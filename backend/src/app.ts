@@ -1,0 +1,162 @@
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import Fastify from 'fastify'
+import type { FastifyInstance, FastifyPluginAsync } from 'fastify'
+import cors from '@fastify/cors'
+import multipart from '@fastify/multipart'
+import fastifyStatic from '@fastify/static'
+import { getConfig } from './config.js'
+import authPlugin from './plugins/auth.js'
+import prismaPlugin from './plugins/prisma.js'
+import responsePlugin from './plugins/response.js'
+import { registerAdminCrowdfundingProjectRoutes } from './routes/crowdfunding-projects.js'
+import { registerAdminCampsiteRoutes } from './routes/campsites.js'
+import { registerAdminCommunityRoutes } from './routes/admin-community.js'
+import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
+import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
+import { registerAdminHelpRoutes } from './routes/admin-help.js'
+import { registerAdminMarketingShareInviteRoutes } from './routes/admin-marketing-share-invite.js'
+import { registerAdminMembershipRoutes } from './routes/admin-membership.js'
+import { registerAdminNotificationRoutes } from './routes/admin-notifications.js'
+import { registerAdminSpecialOfferRoutes } from './routes/admin-special-offers.js'
+import { registerAdminSystemRoutes } from './routes/admin-system.js'
+import { registerAdminOrderAftersaleRoutes } from './routes/admin-order-aftersale.js'
+import { registerAdminStoreRoutes } from './routes/admin-stores.js'
+import { registerAdminUserRoutes } from './routes/admin-users.js'
+import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
+import { registerHealthRoutes } from './routes/health.js'
+import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
+import { registerAdminHostingOperationsRoutes } from './routes/hosting-operations.js'
+import { registerAdminFulfillmentRoutes, registerOpsFulfillmentRoutes } from './routes/fulfillment.js'
+import { registerAdminHostingPurchaseApplicationRoutes } from './routes/hosting-purchase-applications.js'
+import { registerAdminHostingSelfUseRequestRoutes } from './routes/hosting-self-use-requests.js'
+import { registerAdminPaymentReviewRoutes } from './routes/payment-review.js'
+import { registerAdminTourRoutes } from './routes/tours.js'
+import { registerAdminWalletWithdrawalRoutes } from './routes/wallet-withdrawals.js'
+import { registerAuthRoutes } from './routes/v1/auth.js'
+import { registerCampsiteRoutes } from './routes/v1/campsites.js'
+import { registerContactRoutes } from './routes/v1/contacts.js'
+import { registerCommunityRoutes } from './routes/v1/community.js'
+import { registerCouponRoutes } from './routes/v1/coupons.js'
+import { registerCrowdfundingRoutes } from './routes/v1/crowdfunding.js'
+import { registerHostingRoutes } from './routes/v1/hosting.js'
+import { registerHelpRoutes } from './routes/v1/help.js'
+import { registerMembershipRoutes } from './routes/v1/membership.js'
+import { registerMiniprogramRoutes } from './routes/v1/miniprogram.js'
+import { registerNotificationRoutes } from './routes/v1/notifications.js'
+import { registerOrderRoutes } from './routes/v1/orders.js'
+import { registerPaymentRoutes } from './routes/v1/payments.js'
+import { registerRatingRoutes } from './routes/v1/ratings.js'
+import { registerRuleRoutes } from './routes/v1/rules.js'
+import { registerShareRoutes } from './routes/v1/share.js'
+import { registerSpecialOfferRoutes } from './routes/v1/special-offers.js'
+import { registerStoreRoutes } from './routes/v1/stores.js'
+import { registerTourRoutes } from './routes/v1/tours.js'
+import { registerUploadRoutes } from './routes/v1/upload.js'
+import { registerUserRoutes } from './routes/v1/users.js'
+import { registerVehicleRoutes } from './routes/v1/vehicles.js'
+import { registerWalletRoutes } from './routes/v1/wallet.js'
+import type { AppConfig } from './config.js'
+
+export async function buildApp(config: AppConfig) {
+  const app = Fastify({
+    logger: {
+      level: config.nodeEnv === 'development' ? 'info' : 'warn'
+    }
+  })
+
+  await app.register(cors, {
+    origin: true,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+  })
+
+  mkdirSync(path.resolve(config.uploadBaseDir), { recursive: true })
+
+  await app.register(multipart, {
+    limits: {
+      files: 1,
+      fileSize: 10 * 1024 * 1024
+    }
+  })
+  await app.register(fastifyStatic, {
+    root: path.resolve(config.uploadBaseDir),
+    prefix: '/uploads/',
+    decorateReply: false
+  })
+  await app.register(prismaPlugin)
+  await app.register(responsePlugin)
+  await app.register(authPlugin, { jwtSecret: config.jwtSecret })
+  await registerHealthRoutes(app)
+
+  const registerV1Routes = async (instance: FastifyInstance) => {
+    await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
+    await registerUserRoutes(instance)
+    await registerStoreRoutes(instance)
+    await registerRuleRoutes(instance)
+    await registerContactRoutes(instance)
+    await registerVehicleRoutes(instance)
+    await registerCouponRoutes(instance)
+    await registerWalletRoutes(instance)
+    await registerMembershipRoutes(instance)
+    await registerHostingRoutes(instance)
+    await registerCrowdfundingRoutes(instance)
+    await registerCampsiteRoutes(instance)
+    await registerTourRoutes(instance)
+    await registerSpecialOfferRoutes(instance)
+    await registerHelpRoutes(instance)
+    await registerMiniprogramRoutes(instance)
+    await registerNotificationRoutes(instance)
+    await registerCommunityRoutes(instance)
+    await registerShareRoutes(instance)
+    await registerRatingRoutes(instance)
+    await registerOrderRoutes(instance)
+    await registerPaymentRoutes(instance)
+    await registerUploadRoutes(instance)
+  }
+
+  const registerV1RoutesPlugin: FastifyPluginAsync = async (instance) => {
+    await registerV1Routes(instance)
+  }
+
+  const registerAdminRoutesPlugin: FastifyPluginAsync = async (instance) => {
+    await registerAdminUserRoutes(instance)
+    await registerAdminStoreRoutes(instance)
+    await registerAdminVehicleRoutes(instance)
+    await registerAdminOrderAftersaleRoutes(instance)
+    await registerAdminFinanceRoutes(instance)
+    await registerAdminCrowdfundingProjectRoutes(instance)
+    await registerAdminCampsiteRoutes(instance)
+    await registerAdminCommunityRoutes(instance)
+    await registerAdminCouponRoutes(instance)
+    await registerAdminHelpRoutes(instance)
+    await registerAdminMarketingShareInviteRoutes(instance)
+    await registerAdminNotificationRoutes(instance)
+    await registerAdminMembershipRoutes(instance)
+    await registerAdminSpecialOfferRoutes(instance)
+    await registerAdminSystemRoutes(instance)
+    await registerAdminTourRoutes(instance)
+    await registerAdminFulfillmentRoutes(instance)
+    await registerAdminHostingOwnerCarApplicationRoutes(instance)
+    await registerAdminHostingOperationsRoutes(instance)
+    await registerAdminHostingPurchaseApplicationRoutes(instance)
+    await registerAdminHostingSelfUseRequestRoutes(instance)
+    await registerAdminPaymentReviewRoutes(instance)
+    await registerAdminWalletWithdrawalRoutes(instance)
+  }
+
+  const registerOpsRoutesPlugin: FastifyPluginAsync = async (instance) => {
+    await registerOpsFulfillmentRoutes(instance)
+  }
+
+  await registerV1Routes(app)
+  await app.register(registerV1RoutesPlugin, { prefix: '/api' })
+  await app.register(registerAdminRoutesPlugin, { prefix: '/api/admin' })
+  await app.register(registerOpsRoutesPlugin, { prefix: '/api/ops' })
+
+  return app
+}
+
+export async function createApp() {
+  return buildApp(getConfig())
+}

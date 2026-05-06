@@ -1,0 +1,593 @@
+import { spawnSync } from 'node:child_process'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let customerToken = ''
+let adminToken = ''
+
+const DEFAULT_CUSTOMER_BALANCE = 500_000
+const TOUR_TEST_BALANCE = 2_000_000
+const CONTACT_PHONE = '13800000000'
+const PAID_CONTACT_NAME = 'tour-paid-contact'
+const CANCELLED_CONTACT_NAME = 'tour-cancelled-contact'
+const EMERGENCY_CONTACT = 'tour-emergency-contact'
+const INSURANCE_PLAN_ID = 'basic'
+const INSURANCE_PLAN_NAME = 'basic-plan'
+const ADDITIONAL_SERVICE_ID = 'oxygen_pack'
+const ADDITIONAL_SERVICE_NAME = 'oxygen-pack'
+
+function reseedDatabase() {
+  const command = process.platform === 'win32' ? 'cmd.exe' : 'npm'
+  const args = process.platform === 'win32' ? ['/d', '/s', '/c', 'npm run prisma:seed'] : ['run', 'prisma:seed']
+  const result = spawnSync(command, args, {
+    cwd: process.cwd(),
+    stdio: 'inherit',
+    env: process.env
+  })
+
+  if (result.error) {
+    throw result.error
+  }
+
+  if (typeof result.status === 'number' && result.status !== 0) {
+    throw new Error(`prisma:seed failed with status ${result.status}`)
+  }
+}
+
+async function login(phone: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password: 'Passw0rd!'
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toMatchObject({
+    code: 0,
+    message: 'success',
+    data: {
+      token: expect.any(String)
+    }
+  })
+
+  return response.json().data.token as string
+}
+
+async function cleanupTourArtifacts() {
+  await prisma.$executeRawUnsafe('DELETE FROM "TourBookingPayment"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "TourBooking"').catch(() => undefined)
+}
+
+async function resetCustomerBalance(balance = TOUR_TEST_BALANCE) {
+  await prisma.account.update({
+    where: { phone: CONTACT_PHONE },
+    data: { balance }
+  })
+}
+
+async function fetchFirstTourBatch() {
+  const listResponse = await app.inject({
+    method: 'GET',
+    url: '/api/v1/tours?page=1&pageSize=10'
+  })
+
+  expect(listResponse.statusCode).toBe(200)
+  const listPayload = listResponse.json()
+  expect(listPayload.code).toBe(0)
+
+  const tourId = listPayload.data.list[0]?.id as string | undefined
+  expect(tourId).toBeTruthy()
+
+  const detailResponse = await app.inject({
+    method: 'GET',
+    url: `/api/v1/tours/${tourId}`
+  })
+
+  expect(detailResponse.statusCode).toBe(200)
+  const detailPayload = detailResponse.json()
+  expect(detailPayload.code).toBe(0)
+
+  const batchId = detailPayload.data.batches[0]?.id as string | undefined
+  expect(batchId).toBeTruthy()
+
+  return {
+    tourId: tourId as string,
+    batchId: batchId as string
+  }
+}
+
+beforeAll(async () => {
+  reseedDatabase()
+  app = await createApp()
+  await app.ready()
+  customerToken = await login(CONTACT_PHONE)
+  adminToken = await login('13900000000')
+})
+
+beforeEach(async () => {
+  await cleanupTourArtifacts()
+  await resetCustomerBalance()
+})
+
+afterAll(async () => {
+  await cleanupTourArtifacts()
+  await resetCustomerBalance(DEFAULT_CUSTOMER_BALANCE)
+  await app.close()
+})
+
+describe('tour contract', () => {
+  it('lists tours, checks availability, creates a booking, pays and queries it', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/tours?page=1&pageSize=10'
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: expect.arrayContaining([
+          expect.objectContaining({
+            id: expect.any(String),
+            title: expect.any(String),
+            days: expect.any(Number),
+            price: expect.any(Number),
+            status: expect.any(String),
+            available: expect.any(Number)
+          })
+        ]),
+        page: 1,
+        pageSize: 10,
+        total: expect.any(Number),
+        hasMore: expect.any(Boolean)
+      }
+    })
+
+    const tourId = listResponse.json().data.list[0].id as string
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tours/${tourId}`
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: tourId,
+        title: expect.any(String),
+        destination: expect.any(String),
+        pricePerPerson: expect.any(Number),
+        childPrice: expect.any(Number),
+        announcement: expect.any(String),
+        batches: expect.arrayContaining([
+          expect.objectContaining({
+            id: expect.any(String),
+            departureDate: expect.any(String),
+            status: expect.any(String),
+            currentPeople: expect.any(Number),
+            maxPeople: expect.any(Number)
+          })
+        ]),
+        itinerary: expect.any(Array),
+        priceIncludes: expect.any(Array),
+        priceExcludes: expect.any(Array),
+        bookingNotices: expect.any(Array),
+        cancellationPolicy: expect.any(Array)
+      }
+    })
+
+    const batchId = detailResponse.json().data.batches[0].id as string
+
+    const batchListResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tours/${tourId}/batches`
+    })
+
+    expect(batchListResponse.statusCode).toBe(200)
+    expect(batchListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: batchId,
+          departureDate: expect.any(String),
+          status: expect.any(String),
+          currentPeople: expect.any(Number),
+          maxPeople: expect.any(Number)
+        })
+      ])
+    })
+
+    const priceResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tours/calculate-price',
+      payload: {
+        tourId,
+        batchId,
+        adults: 2,
+        children: 1
+      }
+    })
+
+    expect(priceResponse.statusCode).toBe(200)
+    expect(priceResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        adultFee: expect.any(Number),
+        childFee: expect.any(Number),
+        insuranceFee: expect.any(Number),
+        totalPrice: expect.any(Number),
+        breakdown: expect.arrayContaining([
+          expect.objectContaining({
+            name: '成人费用',
+            amount: expect.any(Number),
+            description: expect.any(String)
+          }),
+          expect.objectContaining({
+            name: '儿童费用',
+            amount: expect.any(Number),
+            description: expect.any(String)
+          }),
+          expect.objectContaining({
+            name: '保险费用',
+            amount: expect.any(Number),
+            description: expect.any(String)
+          })
+        ])
+      }
+    })
+
+    const availabilityResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tours/check-availability',
+      payload: {
+        tourId,
+        batchId,
+        people: 3
+      }
+    })
+
+    expect(availabilityResponse.statusCode).toBe(200)
+    expect(availabilityResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        available: expect.any(Boolean),
+        remainingSeats: expect.any(Number),
+        message: expect.stringContaining('名额')
+      }
+    })
+
+    const createBookingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tours/bookings',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        tourId,
+        batchId,
+        adults: 2,
+        children: 1,
+        contactName: PAID_CONTACT_NAME,
+        contactPhone: CONTACT_PHONE,
+        idCard: '330102199001011234',
+        emergencyContact: EMERGENCY_CONTACT,
+        emergencyPhone: '13900000000',
+        remark: 'backend tour contract booking',
+        insurancePlanId: INSURANCE_PLAN_ID,
+        insurancePlanName: INSURANCE_PLAN_NAME,
+        additionalServices: [
+          {
+            id: ADDITIONAL_SERVICE_ID,
+            name: ADDITIONAL_SERVICE_NAME,
+            quantity: 3,
+            perPerson: true,
+            price: 80
+          }
+        ]
+      }
+    })
+
+    expect(createBookingResponse.statusCode).toBe(200)
+    expect(createBookingResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        orderId: expect.any(String),
+        orderNo: expect.any(String),
+        status: 'pending_payment',
+        totalPrice: expect.any(Number),
+        paymentDeadline: expect.any(String)
+      }
+    })
+
+    const bookingNo = createBookingResponse.json().data.orderNo as string
+    const totalPrice = createBookingResponse.json().data.totalPrice as number
+
+    const bookingDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tours/bookings/${bookingNo}`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(bookingDetailResponse.statusCode).toBe(200)
+    expect(bookingDetailResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        orderNo: bookingNo,
+        orderType: 'tour',
+        status: 'pending_payment',
+        statusText: '待支付',
+        batchStatus: expect.any(String),
+        batchStatusText: '招募中',
+        adults: 2,
+        children: 1,
+        guests: 3,
+        contactName: PAID_CONTACT_NAME,
+        contactPhone: CONTACT_PHONE,
+        tour: {
+          id: tourId
+        },
+        batch: {
+          id: batchId
+        },
+        totalPrice,
+        actualPrice: totalPrice,
+        tourFeeDetails: {
+          adultFee: expect.any(Number),
+          childFee: expect.any(Number),
+          insuranceFee: expect.any(Number),
+          servicesFee: expect.any(Number),
+          couponDiscount: expect.any(Number)
+        }
+      }
+    })
+
+    const createPaymentResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/tours/bookings/${bookingNo}/payments`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        paymentMethod: 'balance',
+        amount: totalPrice
+      }
+    })
+
+    expect(createPaymentResponse.statusCode).toBe(200)
+    expect(createPaymentResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        paymentNo: expect.any(String),
+        orderNo: bookingNo,
+        status: 'success',
+        paymentMethod: 'balance',
+        paidAt: expect.any(String)
+      }
+    })
+
+    const paymentNo = createPaymentResponse.json().data.paymentNo as string
+
+    const paymentStatusResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tours/payments/${paymentNo}/status`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(paymentStatusResponse.statusCode).toBe(200)
+    expect(paymentStatusResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        paymentNo,
+        orderNo: bookingNo,
+        status: 'success',
+        paymentMethod: 'balance',
+        amount: totalPrice
+      }
+    })
+
+    const paidBookingDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tours/bookings/${bookingNo}`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(paidBookingDetailResponse.statusCode).toBe(200)
+    expect(paidBookingDetailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo: bookingNo,
+        status: 'paid',
+        paymentSummary: {
+          paymentNo,
+          paymentMethod: 'balance',
+          paymentStatus: 'success'
+        }
+      }
+    })
+
+    const adminPaidBookingsResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/tours/bookings?status=paid&tourId=${tourId}&page=1&pageSize=20`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(adminPaidBookingsResponse.statusCode).toBe(200)
+    const adminPaidBookingsPayload = adminPaidBookingsResponse.json()
+    expect(adminPaidBookingsPayload.code).toBe(0)
+    expect(adminPaidBookingsPayload.message).toBe('success')
+    expect(adminPaidBookingsPayload.data.pagination).toEqual(expect.any(Object))
+
+    const paidBooking = adminPaidBookingsPayload.data.bookings.find(
+      (item: { orderNo: string }) => item.orderNo === bookingNo
+    )
+
+    expect(paidBooking).toMatchObject({
+      orderNo: bookingNo,
+      status: 'paid',
+      statusText: expect.any(String),
+      batchStatus: expect.any(String),
+      batchStatusText: expect.any(String),
+      tourId,
+      tourTitle: expect.any(String),
+      contactName: PAID_CONTACT_NAME,
+      contactPhone: CONTACT_PHONE,
+      paymentStatus: 'success',
+      paymentMethod: 'balance'
+    })
+  })
+
+  it('lists admin tour resources and allows cancelling an unpaid booking', async () => {
+    const { tourId, batchId } = await fetchFirstTourBatch()
+
+    const createBookingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tours/bookings',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        tourId,
+        batchId,
+        adults: 1,
+        children: 0,
+        contactName: CANCELLED_CONTACT_NAME,
+        contactPhone: CONTACT_PHONE,
+        idCard: '330102199001011234',
+        emergencyContact: EMERGENCY_CONTACT,
+        emergencyPhone: '13900000000',
+        remark: 'backend tour admin list booking'
+      }
+    })
+
+    expect(createBookingResponse.statusCode).toBe(200)
+    const bookingNo = createBookingResponse.json().data.orderNo as string
+
+    const adminToursResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/tours',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(adminToursResponse.statusCode).toBe(200)
+    expect(adminToursResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: tourId,
+          title: expect.any(String),
+          destination: expect.any(String),
+          minPrice: expect.any(Number)
+        })
+      ])
+    })
+
+    const adminBookingsResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/tours/bookings?status=pending_payment&tourId=${tourId}&page=1&pageSize=20`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(adminBookingsResponse.statusCode).toBe(200)
+    const adminBookingsPayload = adminBookingsResponse.json()
+    expect(adminBookingsPayload.code).toBe(0)
+    expect(adminBookingsPayload.message).toBe('success')
+    expect(adminBookingsPayload.data.pagination).toEqual(expect.any(Object))
+
+    const pendingBooking = adminBookingsPayload.data.bookings.find(
+      (item: { orderNo: string }) => item.orderNo === bookingNo
+    )
+
+    expect(pendingBooking).toMatchObject({
+      orderNo: bookingNo,
+      status: 'pending_payment',
+      statusText: expect.any(String),
+      batchStatus: expect.any(String),
+      batchStatusText: expect.any(String),
+      tourId,
+      contactName: CANCELLED_CONTACT_NAME,
+      contactPhone: CONTACT_PHONE,
+      paymentStatus: 'unpaid'
+    })
+
+    const cancelBookingResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/tours/bookings/${bookingNo}/cancel`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        reason: 'contract cancel'
+      }
+    })
+
+    expect(cancelBookingResponse.statusCode).toBe(200)
+    expect(cancelBookingResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        success: true,
+        orderNo: bookingNo,
+        status: 'cancelled'
+      }
+    })
+
+    const adminCancelledBookingsResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/tours/bookings?status=cancelled&tourId=${tourId}&page=1&pageSize=20`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(adminCancelledBookingsResponse.statusCode).toBe(200)
+    const adminCancelledBookingsPayload = adminCancelledBookingsResponse.json()
+    expect(adminCancelledBookingsPayload.code).toBe(0)
+    expect(adminCancelledBookingsPayload.message).toBe('success')
+    expect(adminCancelledBookingsPayload.data.pagination).toEqual(expect.any(Object))
+
+    const cancelledBooking = adminCancelledBookingsPayload.data.bookings.find(
+      (item: { orderNo: string }) => item.orderNo === bookingNo
+    )
+
+    expect(cancelledBooking).toMatchObject({
+      orderNo: bookingNo,
+      status: 'cancelled',
+      statusText: expect.any(String),
+      batchStatus: expect.any(String),
+      batchStatusText: expect.any(String),
+      tourId,
+      tourTitle: expect.any(String),
+      contactName: CANCELLED_CONTACT_NAME,
+      contactPhone: CONTACT_PHONE,
+      paymentStatus: 'unpaid'
+    })
+  })
+})

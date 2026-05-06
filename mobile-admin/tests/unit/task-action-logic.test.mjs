@@ -1,0 +1,348 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  buildAdvanceTaskAction,
+  buildCompleteTaskAction,
+  performTaskAction
+} from '../../utils/task-action-logic.mjs'
+
+test('buildAdvanceTaskAction maps the next status and success copy for a pending task', () => {
+  assert.deepEqual(
+    buildAdvanceTaskAction(
+      {
+        id: 'task-1',
+        taskNo: 'TK202604230001',
+        status: 'pending'
+      },
+      {
+        getNextTaskStatusCode: (task) => (task.status === 'pending' ? 'accepted' : ''),
+        getTaskStatusName: (status) => (status === 'accepted' ? 'Accepted' : status)
+      }
+    ),
+    {
+      nextStatus: 'accepted',
+      title: '确认推进任务',
+      content: '确认将任务 TK202604230001 推进到Accepted？',
+      successMessage: '已推进到Accepted'
+    }
+  )
+})
+
+test('buildAdvanceTaskAction returns null when the task cannot advance', () => {
+  assert.equal(
+    buildAdvanceTaskAction(
+      {
+        id: 'task-1',
+        taskNo: 'TK202604230001',
+        status: 'completed'
+      },
+      {
+        getNextTaskStatusCode: () => '',
+        getTaskStatusName: () => 'Completed'
+      }
+    ),
+    null
+  )
+})
+
+test('buildCompleteTaskAction builds the completion note from the task type', () => {
+  assert.deepEqual(
+    buildCompleteTaskAction(
+      {
+        id: 'task-1',
+        taskNo: 'TK202604230001'
+      },
+      {
+        getTaskTypeName: () => 'Pickup'
+      }
+    ),
+    {
+      nextStatus: 'completed',
+      note: '移动管理端已完成Pickup',
+      title: '确认完成任务',
+      content: '确认完成Pickup TK202604230001？',
+      successMessage: '任务已完成'
+    }
+  )
+})
+
+test('performTaskAction stops when the user cancels the confirmation', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      id: 'task-1'
+    },
+    action: {
+      nextStatus: 'accepted',
+      title: '确认推进任务',
+      content: 'Advance task',
+      successMessage: 'Updated'
+    },
+    confirmAction: async (title, content) => {
+      calls.push(['confirmAction', title, content])
+      return false
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+    }
+  })
+
+  assert.deepEqual(result, { kind: 'cancelled' })
+  assert.deepEqual(calls, [['confirmAction', '确认推进任务', 'Advance task']])
+})
+
+test('performTaskAction returns cancelled when action is null', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      id: 'task-1'
+    },
+    action: null,
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+      return []
+    }
+  })
+
+  assert.deepEqual(result, { kind: 'cancelled' })
+  assert.deepEqual(calls, [])
+})
+
+test('performTaskAction returns invalid before confirmation when task id is missing', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      taskNo: 'TK202604230001'
+    },
+    action: {
+      nextStatus: 'accepted',
+      title: '确认推进任务',
+      content: 'Advance task',
+      successMessage: 'Updated'
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+      return []
+    }
+  })
+
+  assert.deepEqual(result, { kind: 'invalid', reason: 'missing_task_id' })
+  assert.deepEqual(calls, [])
+})
+
+test('performTaskAction treats blank task id as missing', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      id: '   ',
+      taskNo: 'TK202604230001'
+    },
+    action: {
+      nextStatus: 'completed',
+      title: '确认完成任务',
+      content: 'Complete task',
+      successMessage: 'Completed'
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+      return []
+    }
+  })
+
+  assert.deepEqual(result, { kind: 'invalid', reason: 'missing_task_id' })
+  assert.deepEqual(calls, [])
+})
+
+test('performTaskAction returns invalid before confirmation when next status is missing', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      id: 'task-1',
+      taskNo: 'TK202604230001'
+    },
+    action: {
+      title: '确认推进任务',
+      content: 'Advance task',
+      successMessage: 'Updated'
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+      return []
+    }
+  })
+
+  assert.deepEqual(result, { kind: 'invalid', reason: 'missing_next_status' })
+  assert.deepEqual(calls, [])
+})
+
+test('performTaskAction treats blank next status as missing', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      id: 'task-1',
+      taskNo: 'TK202604230001'
+    },
+    action: {
+      nextStatus: '   ',
+      title: '确认推进任务',
+      content: 'Advance task',
+      successMessage: 'Updated'
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+      return []
+    }
+  })
+
+  assert.deepEqual(result, { kind: 'invalid', reason: 'missing_next_status' })
+  assert.deepEqual(calls, [])
+})
+
+test('performTaskAction updates the task and reloads the list on success', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      id: 'task-1'
+    },
+    action: {
+      nextStatus: 'completed',
+      note: '移动管理端已完成Pickup',
+      title: '确认完成任务',
+      content: 'Complete task',
+      successMessage: '任务已完成'
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    updateFulfillmentTaskStatus: async (taskId, status, note) => {
+      calls.push(['updateFulfillmentTaskStatus', taskId, status, note])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+      return [{ id: 'task-1', status: 'completed' }]
+    }
+  })
+
+  assert.deepEqual(result, {
+    kind: 'success',
+    successMessage: '任务已完成',
+    tasks: [{ id: 'task-1', status: 'completed' }]
+  })
+  assert.deepEqual(calls, [
+    ['confirmAction'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成Pickup'],
+    ['reloadTasks']
+  ])
+})
+
+test('performTaskAction trims next status before updating the task', async () => {
+  const calls = []
+
+  const result = await performTaskAction({
+    task: {
+      id: 'task-1'
+    },
+    action: {
+      nextStatus: '  accepted  ',
+      title: '确认推进任务',
+      content: 'Advance task',
+      successMessage: 'Updated'
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    updateFulfillmentTaskStatus: async (taskId, status, note) => {
+      calls.push(['updateFulfillmentTaskStatus', taskId, status, note])
+    },
+    reloadTasks: async () => {
+      calls.push(['reloadTasks'])
+      return [{ id: 'task-1', status: 'accepted' }]
+    }
+  })
+
+  assert.deepEqual(result, {
+    kind: 'success',
+    successMessage: 'Updated',
+    tasks: [{ id: 'task-1', status: 'accepted' }]
+  })
+  assert.deepEqual(calls, [
+    ['confirmAction'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'accepted', undefined],
+    ['reloadTasks']
+  ])
+})
+
+test('performTaskAction returns the backend error without swallowing it', async () => {
+  const backendError = new Error('session expired')
+  backendError.statusCode = 401
+
+  const result = await performTaskAction({
+    task: {
+      id: 'task-1'
+    },
+    action: {
+      nextStatus: 'accepted',
+      title: '确认推进任务',
+      content: 'Advance task',
+      successMessage: 'Updated'
+    },
+    confirmAction: async () => true,
+    updateFulfillmentTaskStatus: async () => {
+      throw backendError
+    },
+    reloadTasks: async () => {
+      throw new Error('reload should not run')
+    }
+  })
+
+  assert.equal(result.kind, 'error')
+  assert.equal(result.error, backendError)
+})

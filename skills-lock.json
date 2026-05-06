@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "skills": {
+    "ai-slop-cleaner": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/ai-slop-cleaner/SKILL.md",
+      "computedHash": "f7f510e05360c1ee70d6dea6bd080b12885d234fcd6829ba5672315e16416c34"
+    },
+    "ask": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/ask/SKILL.md",
+      "computedHash": "df1afc7fd345b0f064d3bccc58369c9230345264d6d2c405cabdc7d76280b6c1"
+    },
+    "autopilot": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/autopilot/SKILL.md",
+      "computedHash": "fd762809569d0cc50f3903f9afbceb6b3a10785cb7a8de1aee331d1f8b35c1ff"
+    },
+    "cancel": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/cancel/SKILL.md",
+      "computedHash": "3fa5d1c40ec18f22a7c4617cd215edcbc8da80dee50e368616f0d1704a0b3dbf"
+    },
+    "ccg": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/ccg/SKILL.md",
+      "computedHash": "4f23a9880f5538fedd6aac28e3903c26174d53e4ddb5ed8444a7da28fc580951"
+    },
+    "configure-notifications": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/configure-notifications/SKILL.md",
+      "computedHash": "c7bd28338044a339575512e68f4b478a70fcd7cc927c37038d67c237d933a791"
+    },
+    "debug": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/debug/SKILL.md",
+      "computedHash": "685266e99acf35559ce001aa360cd53ee9690918b3a6e6094fe05d131cef36ca"
+    },
+    "deep-dive": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/deep-dive/SKILL.md",
+      "computedHash": "244b62c281d8156c06de4e042eaf7a3f3059e7d73383ac9b08e1559491893d7f"
+    },
+    "deep-interview": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/deep-interview/SKILL.md",
+      "computedHash": "3546a5e7bf7af7d6ba6febf822ae84ef9e9cafbbe20dd455c234bf900bd73ca3"
+    },
+    "deepinit": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/deepinit/SKILL.md",
+      "computedHash": "585de0b0f9bd1474bdfa277ea256fecaf9e56d10c3505708c54ea7ff777768d7"
+    },
+    "external-context": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/external-context/SKILL.md",
+      "computedHash": "4addb3e31cbb6531e54473f72e448ca305bd54f0a417ddcc36a7db81d83691a5"
+    },
+    "hud": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/hud/SKILL.md",
+      "computedHash": "3842f632af0e09d6f561e3b7bb46213659245358df7f6f637a2bd7481f0f0b50"
+    },
+    "learner": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/learner/SKILL.md",
+      "computedHash": "0d6f7c5153f262958f79d3c45b19f269ecf6c1bbb56d8bafed229754256eb7c0"
+    },
+    "mcp-setup": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/mcp-setup/SKILL.md",
+      "computedHash": "44b395fb7fe4691d447b06baddda99ddd4ecda2c216447fb22bb23a6020c1dc7"
+    },
+    "omc-doctor": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/omc-doctor/SKILL.md",
+      "computedHash": "68b710a223bf3767e0f8144cd166d31a5fc8398fa2626821e5620efa5931d96d"
+    },
+    "omc-plan": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/plan/SKILL.md",
+      "computedHash": "1dc4ade1d859e2f0594edda33728b6413b75e314ad4fb4c14e7bf0dfdf177702"
+    },
+    "omc-reference": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/omc-reference/SKILL.md",
+      "computedHash": "2ddbc21978c3bd25eeb8c5851b9d1b75704cfbda6022e3615f92f1ccde22f30d"
+    },
+    "omc-setup": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/omc-setup/SKILL.md",
+      "computedHash": "2cdf2ce18202ec8ed566fb195093f992fbab2ced74e95488478aad3e8288145f"
+    },
+    "omc-teams": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/omc-teams/SKILL.md",
+      "computedHash": "35a7c595176207fd3a81812508c301c69eabc706e7239919ccdd5fe8dbfc0745"
+    },
+    "project-session-manager": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/project-session-manager/SKILL.md",
+      "computedHash": "f40625f69d06afc4dba714790f8f47ccbfb03c4da31b543501495d16307da768"
+    },
+    "ralph": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/ralph/SKILL.md",
+      "computedHash": "c9b200717d0c9c7403d7d4e4a1c4c2c00491d8c6004b3aab025c2896fa86a8d5"
+    },
+    "ralplan": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/ralplan/SKILL.md",
+      "computedHash": "d6b22ad17c9370ad4f8d7b033a0523fbd5658c535cbc85f2238b2395a256da32"
+    },
+    "release": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/release/SKILL.md",
+      "computedHash": "dc64b0caee27a55e75e07bba37ef6f2c2fa6af50191b55e88316f7fdb6ab6a99"
+    },
+    "remember": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/remember/SKILL.md",
+      "computedHash": "5c297ab8ffaf5be38c48c9e874ec3fb0dcce8f7c4aa4d68de21794865b9163e1"
+    },
+    "sciomc": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/sciomc/SKILL.md",
+      "computedHash": "c0a59df107f2f257c603f6a26ad68817e9d9ab4d14e49224a68c66d343f4b3c5"
+    },
+    "self-improve": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/self-improve/SKILL.md",
+      "computedHash": "ac7375f30a1d4e4c92297902739d5a195fb5e6a604ddbc9eb2a84c75acbb9171"
+    },
+    "setup": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/setup/SKILL.md",
+      "computedHash": "672620149708750bc76e2e78624f0cedb15a4019b04e7d2ea8722a3b05638698"
+    },
+    "skill": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/skill/SKILL.md",
+      "computedHash": "9a510097905604b4e5c6395c7e869cdc7e5b98438a92cc589c9b3825df9747db"
+    },
+    "skillify": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/skillify/SKILL.md",
+      "computedHash": "e3ad2cd764399efab024309f5ff1914f6e6930068e79f14e16aa57a929994614"
+    },
+    "team": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/team/SKILL.md",
+      "computedHash": "23a233ff6ee8d23b3bce7d9e4dea8af88f33120e3521b81ba97e40012fc503e5"
+    },
+    "trace": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/trace/SKILL.md",
+      "computedHash": "fd14a39b17f526ea5cfc3ab3d845c28f91c40c0cdda14e959a1314fd4d9d9cd2"
+    },
+    "ultraqa": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/ultraqa/SKILL.md",
+      "computedHash": "0aac36d334137ac346fbf5b6cd3d64ef9800a2690a90c3333c0ce2a599206906"
+    },
+    "ultrawork": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/ultrawork/SKILL.md",
+      "computedHash": "766dd29572597eca24219cf565340727a7e9ca47b7c4250fcede5aab7b6d7e6a"
+    },
+    "verify": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/verify/SKILL.md",
+      "computedHash": "329c036f5dae1c62ebba0bcf5fd45225faacc441351bda18da4c46f9b4c8cd08"
+    },
+    "visual-verdict": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/visual-verdict/SKILL.md",
+      "computedHash": "6f55cd821f60c7f09c43de30dd43966b7d41d58d33548d5260179d5ca4c10bb9"
+    },
+    "writer-memory": {
+      "source": "daodaorv/oh-my-claudecode",
+      "sourceType": "github",
+      "skillPath": "skills/writer-memory/SKILL.md",
+      "computedHash": "f00e2763f8f271520d96297385857c1bd27f98bbd017dccba996aaa8efbcb1f8"
+    }
+  }
+}

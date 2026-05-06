@@ -1,0 +1,170 @@
+import type {
+  CalculatePriceParams,
+  CreateOrderParams,
+  OrderListResponse,
+  OrderRecord,
+  OrderStatus,
+  PriceDetail
+} from '@/types/order'
+import { del, get, post, put } from '@/utils/request'
+import { logger } from '@/utils/logger'
+
+const MAX_ORDER_LIST_LIMIT = 50
+
+type OrderListQuery = {
+  status?: string
+  page?: number
+  limit?: number
+}
+
+function normalizeOrderListParams(params?: OrderListQuery): OrderListQuery | undefined {
+  if (!params) {
+    return params
+  }
+
+  const normalizedLimit = typeof params.limit === 'number'
+    ? Math.min(Math.max(1, params.limit), MAX_ORDER_LIST_LIMIT)
+    : params.limit
+
+  return {
+    ...params,
+    limit: normalizedLimit
+  }
+}
+
+function normalizeOrderListResponse(payload: OrderListResponse): OrderListResponse {
+  const orders = Array.isArray(payload?.orders)
+    ? payload.orders
+    : (Array.isArray(payload?.list) ? payload.list : [])
+
+  return {
+    ...payload,
+    orders,
+    list: orders
+  }
+}
+
+export function calculatePrice(data: CalculatePriceParams) {
+  logger.debug('计算订单价格', data)
+  return post<PriceDetail>('/v1/orders/calculate-price', data).then((response) => response.data)
+}
+
+export function createOrder(data: CreateOrderParams) {
+  logger.debug('创建订单', data)
+  return post<OrderRecord>('/v1/orders', data).then((response) => response.data)
+}
+
+export function getOrders(params?: OrderListQuery) {
+  return getUserOrders(params)
+}
+
+export function getUserOrders(params?: OrderListQuery) {
+  const normalizedParams = normalizeOrderListParams(params)
+  logger.debug('获取用户订单列表', normalizedParams)
+  return get<OrderListResponse>('/v1/orders', normalizedParams).then((response) => normalizeOrderListResponse(response.data))
+}
+
+export function getOrderStatusList() {
+  logger.debug('获取订单状态列表')
+  return get<OrderStatus[]>('/v1/orders/statuses').then((response) => response.data)
+}
+
+export function getOrderDetail(orderIdOrOrderNo: string) {
+  logger.debug('获取订单详情', { orderIdOrOrderNo })
+  return get<OrderRecord>(`/v1/orders/${orderIdOrOrderNo}`).then((response) => response.data)
+}
+
+export function cancelOrder(orderId: string, reason?: string) {
+  logger.debug('取消订单', { orderId, reason })
+  return post<{ success: boolean; orderNo?: string; status?: string }>(
+    `/v1/orders/${orderId}/cancel`,
+    { reason }
+  ).then((response) => response.data)
+}
+
+export function deleteOrder(orderId: string) {
+  logger.debug('删除订单', { orderId })
+  return del<{ success: boolean; orderId?: string }>(`/v1/orders/${orderId}`).then((response) => response.data)
+}
+
+export function updateOrderStatus(orderNo: string, status: string) {
+  logger.debug('更新订单状态', { orderNo, status })
+  return put<{ success: boolean; orderNo?: string; status?: string }>(
+    `/v1/orders/${orderNo}/status`,
+    { status }
+  ).then((response) => response.data)
+}
+
+export interface RenewalCalculateResult {
+  orderId: string
+  orderNo: string
+  requestedDays: number
+  originalReturnTime: string
+  newReturnTime: string
+  dailyPrice: number
+  totalAmount: number
+}
+
+export interface RenewalCreateResult extends RenewalCalculateResult {
+  extensionId: string
+  extensionNo: string
+  status: string
+}
+
+export interface IncidentReportCreateResult {
+  reportId: string
+  reportNo: string
+  orderId: string
+  orderNo: string
+  reportType: 'accident' | 'breakdown'
+  status: string
+  contactPhone: string
+  location: {
+    address: string
+    latitude?: number
+    longitude?: number
+  }
+  createdAt: string
+}
+
+export function calculateRenewal(orderId: string, days: number) {
+  logger.debug('计算续租费用', { orderId, days })
+  return post<RenewalCalculateResult>(`/v1/orders/${orderId}/renewal/calculate`, { days }).then((response) => response.data)
+}
+
+export function createRenewal(orderId: string, days: number) {
+  logger.debug('提交续租申请', { orderId, days })
+  return post<RenewalCreateResult>(`/v1/orders/${orderId}/renewal`, { days }).then((response) => response.data)
+}
+
+export function createIncidentReport(orderId: string, data: {
+  reportType: 'accident' | 'breakdown'
+  description: string
+  images: string[]
+  contactPhone: string
+  location: {
+    address: string
+    latitude?: number
+    longitude?: number
+  }
+}) {
+  logger.debug('提交订单异常申报', { orderId, reportType: data.reportType })
+  return post<IncidentReportCreateResult>(`/v1/orders/${orderId}/incidents`, data).then((response) => response.data)
+}
+
+export const orderApi = {
+  calculatePrice,
+  createOrder,
+  getOrders,
+  getUserOrders,
+  getOrderStatusList,
+  getOrderDetail,
+  cancelOrder,
+  deleteOrder,
+  updateOrderStatus,
+  calculateRenewal,
+  createRenewal,
+  createIncidentReport
+}
+
+export default orderApi

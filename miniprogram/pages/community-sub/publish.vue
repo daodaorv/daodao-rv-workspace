@@ -1,0 +1,709 @@
+﻿<template>
+  <view class="publish-page">
+    <view class="custom-navbar" :style="{ paddingTop: `${statusBarHeight}px` }">
+      <view class="navbar-content">
+        <view class="navbar-left" @click="handleCancel">
+          <u-icon name="close" size="24" color="#333333" />
+        </view>
+        <view class="navbar-title">发布内容</view>
+        <view class="navbar-right"></view>
+      </view>
+    </view>
+
+    <view v-if="pageReady" class="page-content" :style="{ paddingTop: `${statusBarHeight + 44}px` }">
+      <view class="type-section">
+        <view class="section-title">选择类型</view>
+        <view class="type-list">
+          <view
+            v-for="type in postTypes"
+            :key="type.value"
+            class="type-item"
+            :class="{ active: formData.type === type.value }"
+            @click="selectType(type.value)"
+          >
+            <u-icon :name="type.icon" size="24" :color="formData.type === type.value ? '#FF9F29' : '#999999'" />
+            <text class="type-name">{{ type.label }}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="title-section">
+        <textarea
+          v-model="formData.title"
+          class="title-input"
+          placeholder="请输入标题（必填）"
+          maxlength="50"
+          :auto-height="true"
+        />
+        <view class="char-count">{{ formData.title.length }}/50</view>
+      </view>
+
+      <view class="content-section">
+        <textarea
+          v-model="formData.content"
+          class="content-input"
+          placeholder="分享你的房车旅行故事..."
+          maxlength="5000"
+          :auto-height="true"
+        />
+        <view class="char-count">{{ formData.content.length }}/5000</view>
+      </view>
+
+      <view class="image-section">
+        <view class="section-title">添加图片（最多 9 张）</view>
+        <view class="image-list">
+          <view v-for="(image, index) in formData.images" :key="image" class="image-item">
+            <image :src="image" class="image" mode="aspectFill" />
+            <view class="image-delete" @click="deleteImage(index)">
+              <u-icon name="close" size="16" color="#FFFFFF" />
+            </view>
+          </view>
+          <view v-if="formData.images.length < 9" class="image-upload" @click="chooseImage">
+            <u-icon name="camera" size="32" color="#CCCCCC" />
+            <text class="upload-text">上传图片</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="tag-section">
+        <view class="section-title">添加标签（最多 5 个）</view>
+        <view class="tag-input-wrapper">
+          <input v-model="tagInput" class="tag-input" placeholder="输入标签后按完成添加" @confirm="addTag" />
+        </view>
+        <view v-if="formData.tags.length > 0" class="tag-list">
+          <view v-for="(tag, index) in formData.tags" :key="tag" class="tag-item">
+            <text class="tag-text">{{ tag }}</text>
+            <view class="tag-delete" @click="deleteTag(index)">
+              <u-icon name="close" size="12" color="#FF9F29" />
+            </view>
+          </view>
+        </view>
+        <view class="tag-suggestions">
+          <text class="suggestion-title">推荐标签：</text>
+          <view
+            v-for="tag in suggestedTags"
+            :key="tag"
+            class="suggestion-tag"
+            @click="addSuggestedTag(tag)"
+          >
+            {{ tag }}
+          </view>
+        </view>
+      </view>
+
+      <view class="location-section" @click="chooseLocation">
+        <view class="section-title">添加位置（可选）</view>
+        <view class="location-display">
+          <u-icon name="map-fill" size="20" color="#999999" />
+          <text class="location-text">{{ formData.location || '点击添加位置' }}</text>
+          <u-icon name="arrow-right" size="16" color="#CCCCCC" />
+        </view>
+      </view>
+
+      <view class="notice-section">
+        <view class="notice-title">
+          <u-icon name="info" size="16" color="#FF9F29" />
+          <text>发布须知</text>
+        </view>
+        <view class="notice-content">
+          <text>1. 内容将提交到后台真实接口并进入待审核状态。</text>
+          <text>2. 图片上传已改为真实 multipart，请确保网络可用。</text>
+          <text>3. 请勿发布违法违规、营销灌水或侵权内容。</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="pageReady" class="bottom-bar">
+      <view class="publish-button" :class="{ disabled: !canPublish || isPublishing }" @click="handlePublish">
+        {{ isPublishing ? '发布中...' : '发布' }}
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { createPost, PostType, uploadImage, type CreatePostParams } from '@/api/community'
+import { logger } from '@/utils/logger'
+
+const statusBarHeight = ref(0)
+const pageReady = ref(false)
+const isPublishing = ref(false)
+const tagInput = ref('')
+
+let routeParams: Record<string, string | undefined> = {}
+
+const formData = ref<CreatePostParams>({
+  type: PostType.GUIDE,
+  title: '',
+  content: '',
+  images: [],
+  tags: [],
+  location: '',
+  relatedProduct: undefined
+})
+
+const postTypes = [
+  { value: PostType.GUIDE, label: '攻略', icon: 'map' },
+  { value: PostType.EXPERIENCE, label: '体验', icon: 'heart' },
+  { value: PostType.ACTIVITY, label: '活动', icon: 'pushpin' },
+  { value: PostType.QA, label: '问答', icon: 'question-circle' }
+]
+
+const suggestedTags = ['房车旅行', '自驾游', '露营', '川西', '新疆', '西藏', '海南', '云南']
+
+const canPublish = computed(() => formData.value.title.trim() !== '' && formData.value.content.trim() !== '')
+
+function buildRedirectUrl(path: string, params: Record<string, string | undefined>) {
+  const query = Object.entries(params)
+    .filter(([, value]) => typeof value === 'string' && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value as string)}`)
+    .join('&')
+
+  return query ? `${path}?${query}` : path
+}
+
+function hasToken() {
+  const token = uni.getStorageSync('token')
+  return typeof token === 'string' && token.length > 0
+}
+
+function ensureAuth() {
+  if (hasToken()) {
+    pageReady.value = true
+    return true
+  }
+
+  pageReady.value = false
+  uni.navigateTo({
+    url: `/pages/auth/login?redirect=${encodeURIComponent(buildRedirectUrl('/pages/community-sub/publish', routeParams))}`
+  })
+  return false
+}
+
+function selectType(type: PostType) {
+  formData.value.type = type
+}
+
+async function chooseImage() {
+  const remainingCount = 9 - formData.value.images.length
+  if (remainingCount <= 0) {
+    return
+  }
+
+  uni.chooseImage({
+    count: remainingCount,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success: async (res) => {
+      const tempFilePaths = Array.isArray(res.tempFilePaths) ? res.tempFilePaths : []
+      if (tempFilePaths.length === 0) {
+        return
+      }
+
+      uni.showLoading({ title: '上传中...' })
+      try {
+        const uploaded = await Promise.all(tempFilePaths.map((filePath) => uploadImage(filePath)))
+        formData.value.images.push(...uploaded.map((item) => item.url))
+        uni.showToast({
+          title: '上传成功',
+          icon: 'success'
+        })
+      } catch (error) {
+        logger.error('社区图片上传失败', error)
+        uni.showToast({
+          title: '上传失败',
+          icon: 'none'
+        })
+      } finally {
+        uni.hideLoading()
+      }
+    }
+  })
+}
+
+function deleteImage(index: number) {
+  uni.showModal({
+    title: '提示',
+    content: '确定删除这张图片吗？',
+    success: (res) => {
+      if (res.confirm) {
+        formData.value.images.splice(index, 1)
+      }
+    }
+  })
+}
+
+function addTag() {
+  const tag = tagInput.value.trim()
+  if (!tag) {
+    return
+  }
+
+  if (formData.value.tags.length >= 5) {
+    uni.showToast({
+      title: '最多添加 5 个标签',
+      icon: 'none'
+    })
+    return
+  }
+
+  if (formData.value.tags.includes(tag)) {
+    uni.showToast({
+      title: '标签已存在',
+      icon: 'none'
+    })
+    return
+  }
+
+  formData.value.tags.push(tag)
+  tagInput.value = ''
+}
+
+function addSuggestedTag(tag: string) {
+  tagInput.value = tag
+  addTag()
+}
+
+function deleteTag(index: number) {
+  formData.value.tags.splice(index, 1)
+}
+
+function chooseLocation() {
+  uni.chooseLocation({
+    success: (res) => {
+      formData.value.location = res.name || res.address
+    }
+  })
+}
+
+function handleCancel() {
+  if (formData.value.title || formData.value.content || formData.value.images.length > 0) {
+    uni.showModal({
+      title: '提示',
+      content: '确定放弃本次发布吗？',
+      success: (res) => {
+        if (res.confirm) {
+          uni.navigateBack()
+        }
+      }
+    })
+    return
+  }
+
+  uni.navigateBack()
+}
+
+async function handlePublish() {
+  if (!canPublish.value) {
+    uni.showToast({
+      title: '请填写标题和内容',
+      icon: 'none'
+    })
+    return
+  }
+
+  if (!ensureAuth() || isPublishing.value) {
+    return
+  }
+
+  isPublishing.value = true
+  uni.showLoading({ title: '发布中...' })
+
+  try {
+    const created = await createPost({
+      ...formData.value,
+      title: formData.value.title.trim(),
+      content: formData.value.content.trim(),
+      tags: formData.value.tags.slice(0, 5),
+      images: formData.value.images.slice(0, 9)
+    })
+
+    uni.showToast({
+      title: '发布成功',
+      icon: 'success'
+    })
+
+    setTimeout(() => {
+      uni.redirectTo({
+        url: `/pages/community-sub/detail?id=${created.id}`
+      })
+    }, 300)
+  } catch (error) {
+    logger.error('发布社区内容失败', error)
+    uni.showToast({
+      title: '发布失败',
+      icon: 'none'
+    })
+  } finally {
+    uni.hideLoading()
+    isPublishing.value = false
+  }
+}
+
+onLoad((options) => {
+  statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
+  routeParams = (options || {}) as Record<string, string | undefined>
+  ensureAuth()
+})
+
+onShow(() => {
+  if (!pageReady.value && hasToken()) {
+    pageReady.value = true
+  }
+})
+</script>
+
+<style lang="scss" scoped>
+.publish-page {
+  min-height: 100vh;
+  background: $uni-bg-color;
+  position: relative;
+}
+
+.custom-navbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: #ffffff;
+  border-bottom: 1rpx solid $uni-border-color-light;
+  z-index: 1000;
+}
+
+.navbar-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 88rpx;
+  padding: 0 $uni-spacing-lg;
+}
+
+.navbar-left,
+.navbar-right {
+  width: 80rpx;
+}
+
+.navbar-title {
+  flex: 1;
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: 500;
+  color: $uni-text-color;
+}
+
+.page-content {
+  min-height: 100vh;
+  padding-bottom: calc(120rpx + env(safe-area-inset-bottom));
+}
+
+.type-section,
+.title-section,
+.content-section,
+.image-section,
+.tag-section,
+.location-section,
+.product-section {
+  background: #ffffff;
+  padding: $uni-spacing-lg;
+  margin-bottom: $uni-spacing-md;
+}
+
+.section-title {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: $uni-text-color;
+  margin-bottom: $uni-spacing-md;
+}
+
+.type-list,
+.product-types {
+  display: flex;
+  gap: $uni-spacing-md;
+}
+
+.type-item,
+.product-type-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $uni-spacing-sm;
+  padding: $uni-spacing-md 0;
+  background: $uni-bg-color;
+  border-radius: $uni-radius-md;
+  border: 2rpx solid transparent;
+}
+
+.type-item.active,
+.product-type-item.active {
+  background: #fff8f0;
+  border-color: $uni-color-primary;
+}
+
+.type-name,
+.product-type-name {
+  font-size: 24rpx;
+  color: $uni-text-color-secondary;
+}
+
+.title-section,
+.content-section {
+  position: relative;
+}
+
+.title-input,
+.content-input {
+  width: 100%;
+}
+
+.title-input {
+  font-size: 32rpx;
+  font-weight: 500;
+  color: $uni-text-color;
+  line-height: 1.5;
+  min-height: 80rpx;
+}
+
+.content-input {
+  font-size: 28rpx;
+  color: $uni-text-color-secondary;
+  line-height: 1.8;
+  min-height: 300rpx;
+}
+
+.char-count {
+  position: absolute;
+  right: $uni-spacing-lg;
+  bottom: $uni-spacing-md;
+  font-size: 24rpx;
+  color: $uni-text-color-placeholder;
+}
+
+.image-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $uni-spacing-md;
+}
+
+.image-item {
+  position: relative;
+  width: 200rpx;
+  height: 200rpx;
+}
+
+.image {
+  width: 100%;
+  height: 100%;
+  border-radius: $uni-radius-sm;
+}
+
+.image-delete {
+  position: absolute;
+  top: $uni-spacing-xs;
+  right: $uni-spacing-xs;
+  width: 40rpx;
+  height: 40rpx;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-upload {
+  width: 200rpx;
+  height: 200rpx;
+  background: $uni-bg-color;
+  border: 2rpx dashed $uni-border-color-light;
+  border-radius: $uni-radius-sm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $uni-spacing-sm;
+}
+
+.upload-text {
+  font-size: 24rpx;
+  color: $uni-text-color-placeholder;
+}
+
+.tag-input {
+  display: block;
+  width: auto;
+  height: 80rpx;
+  padding: 0 $uni-spacing-md;
+  background: $uni-bg-color;
+  border-radius: $uni-radius-sm;
+  font-size: 28rpx;
+  color: $uni-text-color;
+}
+
+.tag-list,
+.tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $uni-spacing-md;
+  margin-top: $uni-spacing-md;
+}
+
+.tag-item {
+  display: flex;
+  align-items: center;
+  gap: $uni-spacing-xs;
+  padding: $uni-spacing-xs $uni-spacing-md;
+  background: #fff8f0;
+  border: 1rpx solid $uni-color-primary;
+  border-radius: 32rpx;
+}
+
+.tag-text {
+  font-size: 24rpx;
+  color: $uni-color-primary;
+}
+
+.suggestion-title {
+  font-size: 24rpx;
+  color: $uni-text-color-placeholder;
+}
+
+.suggestion-tag {
+  padding: $uni-spacing-xs $uni-spacing-md;
+  background: $uni-bg-color;
+  border-radius: 32rpx;
+  font-size: 24rpx;
+  color: $uni-text-color-secondary;
+}
+
+.location-display,
+.selector-display {
+  display: flex;
+  align-items: center;
+  gap: $uni-spacing-sm;
+  padding: $uni-spacing-md;
+  background: $uni-bg-color;
+  border-radius: $uni-radius-sm;
+}
+
+.location-text,
+.selector-text {
+  flex: 1;
+  font-size: 28rpx;
+  color: $uni-text-color-secondary;
+}
+
+.section-desc {
+  font-size: 24rpx;
+  color: $uni-text-color-placeholder;
+  margin-bottom: $uni-spacing-md;
+}
+
+.product-selector {
+  margin-top: $uni-spacing-md;
+}
+
+.selected-product {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $uni-spacing-md;
+  background: #fff8f0;
+  border: 1rpx solid $uni-color-primary;
+  border-radius: $uni-radius-md;
+  margin-top: $uni-spacing-md;
+}
+
+.product-info {
+  display: flex;
+  align-items: center;
+  gap: $uni-spacing-md;
+  flex: 1;
+}
+
+.product-image {
+  width: 100rpx;
+  height: 100rpx;
+  border-radius: $uni-radius-sm;
+}
+
+.product-details {
+  display: flex;
+  flex-direction: column;
+  gap: $uni-spacing-xs;
+}
+
+.product-name {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: $uni-text-color;
+}
+
+.product-price {
+  font-size: 24rpx;
+  color: $uni-color-primary;
+}
+
+.notice-section {
+  background: #ffffff;
+  padding: $uni-spacing-lg;
+  margin: 0 $uni-spacing-lg;
+  border-radius: $uni-radius-md;
+}
+
+.notice-title {
+  display: flex;
+  align-items: center;
+  gap: $uni-spacing-xs;
+  margin-bottom: $uni-spacing-md;
+}
+
+.notice-title text {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: $uni-text-color;
+}
+
+.notice-content {
+  display: flex;
+  flex-direction: column;
+  gap: $uni-spacing-sm;
+}
+
+.notice-content text {
+  font-size: 24rpx;
+  color: $uni-text-color-placeholder;
+  line-height: 1.6;
+}
+
+.bottom-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #ffffff;
+  padding: $uni-spacing-md $uni-spacing-lg;
+  padding-bottom: calc(#{$uni-spacing-md} + env(safe-area-inset-bottom));
+  box-shadow: 0 -4rpx 16rpx rgba(0, 0, 0, 0.08);
+  z-index: 999;
+}
+
+.publish-button {
+  width: 100%;
+  height: 88rpx;
+  background: $uni-color-primary-gradient;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 500;
+  border-radius: $uni-radius-lg;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.publish-button.disabled {
+  background: #cccccc;
+  opacity: 0.6;
+}
+</style>

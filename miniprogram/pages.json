@@ -1,0 +1,584 @@
+{
+	"pages": [
+		{
+			"path": "pages/index/index",
+			"style": {
+				"navigationBarTitleText": "叨叨房车",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/community/index",
+			"style": {
+				"navigationBarTitleText": "社区",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/hosting/index",
+			"style": {
+				"navigationBarTitleText": "托管中心",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/profile/index",
+			"style": {
+				"navigationBarTitleText": "我的",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/auth/login",
+			"style": {
+				"navigationBarTitleText": "登录"
+			}
+		},
+		{
+			"path": "pages/auth/register",
+			"style": {
+				"navigationBarTitleText": "注册"
+			}
+		},
+		{
+			"path": "pages/auth/bind-phone",
+			"style": {
+				"navigationBarTitleText": "绑定手机号"
+			}
+		},
+		{
+			"path": "pages/auth/reset-password",
+			"style": {
+				"navigationBarTitleText": "重置密码"
+			}
+		},
+		{
+			"path": "pages/vehicle/list",
+			"style": {
+				"navigationBarTitleText": "选择房车"
+			}
+		},
+		{
+			"path": "pages/vehicle/detail",
+			"style": {
+				"navigationBarTitleText": "房车详情",
+				"navigationStyle": "custom"
+			}
+		}
+	],
+	"subPackages": [
+		{
+			"root": "pages/community-sub",
+			"name": "community",
+			"pages": [
+				{
+					"path": "publish",
+					"style": {
+						"navigationBarTitleText": "发布内容",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "detail",
+					"style": {
+						"navigationBarTitleText": "详情"
+					}
+				},
+				{
+					"path": "user",
+					"style": {
+						"navigationBarTitleText": "个人主页"
+					}
+				}
+			]
+		},
+		{
+			"root": "pages/hosting-sub",
+			"name": "hosting",
+			"pages": [
+				{
+					"path": "old-car/index",
+					"style": {
+						"navigationBarTitleText": "自有车托管"
+					}
+				},
+				{
+					"path": "new-car/index",
+					"style": {
+						"navigationBarTitleText": "购车托管"
+					}
+				},
+				{
+					"path": "self-use/index",
+					"style": {
+						"navigationBarTitleText": "车主自用申请"
+					}
+				},
+				{
+					"path": "income/index",
+					"style": {
+						"navigationBarTitleText": "收益管理"
+					}
+				},
+				{
+					"path": "vehicle-list/index",
+					"style": {
+						"navigationBarTitleText": "托管车辆",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "agreement/index",
+					"style": {
+						"navigationBarTitleText": "托管协议与帮助"
+					}
+				},
+				{
+					"path": "vehicle-detail/index",
+					"style": {
+						"navigationBarTitleText": "车辆详情"
+					}
+				},
+				{
+					"path": "model-detail/index",
+					"style": {
+						"navigationBarTitleText": "车型详情",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "model-list/index",
+					"style": {
+						"navigationBarTitleText": "购车托管车型",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "crowdfunding/index",
+					"style": {
+						"navigationBarTitleText": "众筹托管",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "crowdfunding/models",
+					"style": {
+						"navigationBarTitleText": "可众筹车型",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "crowdfunding/projects",
+					"style": {
+						"navigationBarTitleText": "众筹项目",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "crowdfunding/model-detail",
+					"style": {
+						"navigationBarTitleText": "车型详情",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "crowdfunding/project-detail",
+					"style": {
+						"navigationBarTitleText": "项目详情"
+					}
+				},
+				{
+					"path": "crowdfunding/participate",
+					"style": {
+						"navigationBarTitleText": "参与众筹"
+					}
+				},
+				{
+					"path": "crowdfunding/create",
+					"style": {
+						"navigationBarTitleText": "发起众筹"
+					}
+				},
+				{
+					"path": "crowdfunding/my-crowdfunding",
+					"style": {
+						"navigationBarTitleText": "我的众筹",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "crowdfunding/share-market",
+					"style": {
+						"navigationBarTitleText": "份额交易市场",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "crowdfunding/share-detail",
+					"style": {
+						"navigationBarTitleText": "份额详情"
+					}
+				},
+				{
+					"path": "crowdfunding/sell-share",
+					"style": {
+						"navigationBarTitleText": "出售份额"
+					}
+				},
+				{
+					"path": "crowdfunding/income-detail",
+					"style": {
+						"navigationBarTitleText": "众筹收益明细"
+					}
+				},
+				{
+					"path": "crowdfunding/self-use-booking",
+					"style": {
+						"navigationBarTitleText": "自用预约"
+					}
+				}
+			]
+		},
+		{
+			"root": "pages/order",
+			"name": "order",
+			"pages": [
+				{
+					"path": "confirm",
+					"style": {
+						"navigationBarTitleText": "确认订单"
+					}
+				},
+				{
+					"path": "pay",
+					"style": {
+						"navigationBarTitleText": "收银台"
+					}
+				},
+				{
+					"path": "list",
+					"style": {
+						"navigationBarTitleText": "我的订单",
+						"navigationStyle": "custom",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "detail",
+					"style": {
+						"navigationBarTitleText": "订单详情",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "renewal",
+					"style": {
+						"navigationBarTitleText": "续租申请"
+					}
+				},
+				{
+					"path": "report",
+					"style": {
+						"navigationBarTitleText": "事故/故障申报"
+					}
+				},
+				{
+					"path": "select-coupon",
+					"style": {
+						"navigationBarTitleText": "选择优惠券"
+					}
+				},
+				{
+					"path": "transfer-pay",
+					"style": {
+						"navigationBarTitleText": "转账支付"
+					}
+				}
+			]
+		},
+		{
+			"root": "pages/profile-sub",
+			"name": "profile",
+			"pages": [
+				{
+					"path": "edit",
+					"style": {
+						"navigationBarTitleText": "个人信息"
+					}
+				},
+				{
+					"path": "complete-info",
+					"style": {
+						"navigationBarTitleText": "完善个人信息"
+					}
+				},
+				{
+					"path": "favorites",
+					"style": {
+						"navigationBarTitleText": "我的收藏",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "contacts",
+					"style": {
+						"navigationBarTitleText": "常用联系人"
+					}
+				},
+				{
+					"path": "contact-edit",
+					"style": {
+						"navigationBarTitleText": "添加联系人"
+					}
+				},
+				{
+					"path": "address",
+					"style": {
+						"navigationBarTitleText": "地址管理"
+					}
+				},
+				{
+					"path": "address-edit",
+					"style": {
+						"navigationBarTitleText": "编辑地址"
+					}
+				},
+				{
+					"path": "password-login",
+					"style": {
+						"navigationBarTitleText": "修改登录密码"
+					}
+				},
+				{
+					"path": "password-pay",
+					"style": {
+						"navigationBarTitleText": "设置支付密码"
+					}
+				},
+				{
+					"path": "settings",
+					"style": {
+						"navigationBarTitleText": "设置"
+					}
+				},
+				{
+					"path": "about",
+					"style": {
+						"navigationBarTitleText": "关于我们"
+					}
+				},
+				{
+					"path": "wallet",
+					"style": {
+						"navigationBarTitleText": "我的钱包"
+					}
+				},
+				{
+					"path": "coupons",
+					"style": {
+						"navigationBarTitleText": "优惠券"
+					}
+				},
+				{
+					"path": "promotion-center",
+					"style": {
+						"navigationBarTitleText": "推广中心",
+						"enablePullDownRefresh": true
+					}
+				}
+			]
+		},
+		{
+			"root": "pages/business",
+			"name": "business",
+			"pages": [
+				{
+					"path": "campsite/list",
+					"style": {
+						"navigationBarTitleText": "营地预订",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "campsite/detail",
+					"style": {
+						"navigationBarTitleText": "营地详情"
+					}
+				},
+				{
+					"path": "campsite/booking",
+					"style": {
+						"navigationBarTitleText": "预订营位"
+					}
+				},
+				{
+					"path": "tour/list",
+					"style": {
+						"navigationBarTitleText": "房车旅游",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "tour/detail",
+					"style": {
+						"navigationBarTitleText": "线路详情"
+					}
+				},
+				{
+					"path": "tour/booking",
+					"style": {
+						"navigationBarTitleText": "预订线路"
+					}
+				},
+				{
+					"path": "special-offer/list",
+					"style": {
+						"navigationBarTitleText": "特惠租车",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "special-offer/detail",
+					"style": {
+						"navigationBarTitleText": "套餐详情"
+					}
+				},
+				{
+					"path": "coupon-mall/index",
+					"style": {
+						"navigationBarTitleText": "特惠商城",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "coupon-mall/detail",
+					"style": {
+						"navigationBarTitleText": "优惠券详情"
+					}
+				},
+				{
+					"path": "membership/index",
+					"style": {
+						"navigationBarTitleText": "PLUS会员"
+					}
+				},
+				{
+					"path": "membership/purchase",
+					"style": {
+						"navigationBarTitleText": "开通会员"
+					}
+				},
+				{
+					"path": "rating/create",
+					"style": {
+						"navigationBarTitleText": "评价服务"
+					}
+				},
+				{
+					"path": "rating/list",
+					"style": {
+						"navigationBarTitleText": "我的评价",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "help/index",
+					"style": {
+						"navigationBarTitleText": "帮助中心"
+					}
+				},
+				{
+					"path": "help/article",
+					"style": {
+						"navigationBarTitleText": "帮助详情"
+					}
+				},
+				{
+					"path": "help/category",
+					"style": {
+						"navigationBarTitleText": "帮助分类"
+					}
+				},
+				{
+					"path": "share/achievements",
+					"style": {
+						"navigationBarTitleText": "分享成就"
+					}
+				},
+				{
+					"path": "store/list",
+					"style": {
+						"navigationBarTitleText": "门店列表",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "store/detail",
+					"style": {
+						"navigationBarTitleText": "门店详情"
+					}
+				}
+			]
+		}
+	],
+	"preloadRule": {
+		"pages/index/index": {
+			"network": "all",
+			"packages": ["order", "business"]
+		},
+		"pages/hosting/index": {
+			"network": "all",
+			"packages": ["hosting"]
+		},
+		"pages/profile/index": {
+			"network": "all",
+			"packages": ["profile", "order"]
+		}
+	},
+	"tabBar": {
+		"color": "rgba(0, 0, 0, 0.6)",
+		"selectedColor": "#FF9F29",
+		"backgroundColor": "#FFFFFF",
+		"borderStyle": "black",
+		"list": [
+			{
+				"pagePath": "pages/index/index",
+				"text": "首页",
+				"iconPath": "/static/tabbar/home.png",
+				"selectedIconPath": "/static/tabbar/home-active.png"
+			},
+			{
+				"pagePath": "pages/community/index",
+				"text": "社区",
+				"iconPath": "/static/tabbar/community.png",
+				"selectedIconPath": "/static/tabbar/community-active.png"
+			},
+			{
+				"pagePath": "pages/hosting/index",
+				"text": "托管中心",
+				"iconPath": "/static/tabbar/hosting.png",
+				"selectedIconPath": "/static/tabbar/hosting-active.png"
+			},
+			{
+				"pagePath": "pages/profile/index",
+				"text": "我的",
+				"iconPath": "/static/tabbar/profile.png",
+				"selectedIconPath": "/static/tabbar/profile-active.png"
+			}
+		]
+	},
+	"globalStyle": {
+		"navigationBarTextStyle": "black",
+		"navigationBarTitleText": "叨叨房车",
+		"navigationBarBackgroundColor": "#FFFFFF",
+		"backgroundColor": "#F8F8F8"
+	},
+	"easycom": {
+		"autoscan": true,
+		"custom": {
+			"^u--(.*)": "@/uni_modules/uview-plus/components/u-$1/u-$1.vue",
+			"^up-(.*)": "@/uni_modules/uview-plus/components/u-$1/u-$1.vue",
+			"^u-([^-].*)": "@/uni_modules/uview-plus/components/u-$1/u-$1.vue"
+		}
+	}
+}

@@ -1,0 +1,577 @@
+import type {
+  AdminFinanceGuaranteeListPayload,
+  AdminFinanceGuaranteeRecord,
+  AdminFinanceInviteRewardListPayload,
+  AdminFinancePaymentDetailPayload,
+  AdminFinancePaymentListPayload,
+  AdminFinancePaymentRecord,
+  AdminFinanceReconciliationExportPayload,
+  AdminFinanceReconciliationRow,
+  AdminFinanceRefundListPayload,
+  AdminFinanceRefundRecord,
+  AdminInviteRewardRecord,
+  AdminShareInviteAccount,
+  AdminWalletTransactionListPayload,
+  AdminWalletTransactionRecord,
+  PaginationPayload
+} from '@/api/types'
+
+type UnsafeRecord = Record<string, unknown>
+
+function isRecord(value: unknown): value is UnsafeRecord {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function normalizeString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function normalizeOptionalString(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized || undefined
+}
+
+function normalizeNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function normalizePositiveInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) > 0 ? (value as number) : fallback
+}
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback
+}
+
+function normalizeAction(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized === 'approve' || normalized === 'reject' ? normalized : ''
+}
+
+function normalizeGuaranteeType(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized === 'rental_deposit' || normalized === 'violation_deposit' ? normalized : ''
+}
+
+function normalizeGuaranteeAction(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized === 'release' || normalized === 'deduct' ? normalized : ''
+}
+
+function normalizeRewardType(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized || 'cash'
+}
+
+function normalizeShareInviteAccount(value: unknown): AdminShareInviteAccount | null {
+  if (!isRecord(value)) {
+    return null
+  }
+
+  return {
+    id: normalizeString(value.id),
+    phone: normalizeString(value.phone),
+    nickname: normalizeString(value.nickname),
+    avatar: normalizeString(value.avatar) || null,
+    inviteCode: normalizeString(value.inviteCode) || null
+  }
+}
+
+export function evaluateFinanceLoad(state: { loading: boolean }) {
+  return {
+    status: state.loading ? 'busy' : 'ready'
+  } as const
+}
+
+function normalizePagination(value: unknown, fallback: PaginationPayload, count: number): PaginationPayload {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    current: normalizePositiveInteger(source.current, fallback.current),
+    pageSize: normalizePositiveInteger(source.pageSize, fallback.pageSize),
+    total: normalizeNonNegativeInteger(source.total, count),
+    pages: normalizeNonNegativeInteger(source.pages, fallback.pages)
+  }
+}
+
+function normalizeRecord(value: unknown) {
+  return isRecord(value) ? value : {}
+}
+
+function normalizePaymentPayload(value: unknown): AdminFinancePaymentRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    paymentNo: normalizeString(source.paymentNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    paymentMethod: normalizeString(source.paymentMethod),
+    status: normalizeString(source.status),
+    amount: normalizeNumber(source.amount),
+    paidAt: normalizeString(source.paidAt),
+    customer: normalizeRecord(source.customer),
+    order: normalizeRecord(source.order),
+    vehicle: normalizeRecord(source.vehicle),
+    proofSummary: normalizeRecord(source.proofSummary),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+function normalizeFinanceRefundPayload(value: unknown): AdminFinanceRefundRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    refundNo: normalizeString(source.refundNo),
+    paymentId: normalizeString(source.paymentId),
+    paymentNo: normalizeString(source.paymentNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    amount: normalizeNumber(source.amount),
+    reason: normalizeString(source.reason),
+    status: normalizeString(source.status),
+    reviewRemark: normalizeString(source.reviewRemark),
+    reviewedAt: normalizeString(source.reviewedAt),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt),
+    payment: normalizeRecord(source.payment),
+    order: normalizeRecord(source.order),
+    customer: normalizeRecord(source.customer),
+    reviewer: isRecord(source.reviewer) ? source.reviewer : null,
+    walletTransaction: isRecord(source.walletTransaction) ? source.walletTransaction : null
+  }
+}
+
+function normalizeWalletTransactionPayload(value: unknown): AdminWalletTransactionRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    accountId: normalizeString(source.accountId),
+    type: normalizeString(source.type),
+    source: normalizeString(source.source),
+    status: normalizeString(source.status),
+    amount: normalizeNumber(source.amount),
+    balanceAfter: normalizeNumber(source.balanceAfter),
+    description: normalizeString(source.description),
+    relatedType: normalizeString(source.relatedType),
+    relatedId: normalizeString(source.relatedId),
+    account: normalizeRecord(source.account),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+function normalizeGuaranteePayload(value: unknown): AdminFinanceGuaranteeRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    guaranteeNo: normalizeString(source.guaranteeNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    guaranteeType: normalizeString(source.guaranteeType),
+    status: normalizeString(source.status),
+    amount: normalizeNumber(source.amount),
+    frozenAmount: normalizeNumber(source.frozenAmount),
+    deductedAmount: normalizeNumber(source.deductedAmount),
+    releasedAmount: normalizeNumber(source.releasedAmount),
+    reason: normalizeString(source.reason),
+    operationRemark: normalizeString(source.operationRemark),
+    operatedAt: normalizeString(source.operatedAt),
+    operatedById: normalizeString(source.operatedById),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt),
+    order: normalizeRecord(source.order),
+    customer: normalizeRecord(source.customer),
+    operator: isRecord(source.operator) ? source.operator : null
+  }
+}
+
+function normalizeInviteRewardPayload(value: unknown): AdminInviteRewardRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    inviterAccountId: normalizeString(source.inviterAccountId),
+    invitedAccountId: normalizeString(source.invitedAccountId),
+    rewardAmount: normalizeNumber(source.rewardAmount),
+    rewardStatus: normalizeString(source.rewardStatus),
+    rewardSource: normalizeString(source.rewardSource),
+    rewardType: normalizeRewardType(source.rewardType),
+    ruleId: normalizeString(source.ruleId) || null,
+    couponId: normalizeString(source.couponId) || null,
+    orderId: normalizeString(source.orderId) || null,
+    orderNo: normalizeString(source.orderNo) || null,
+    settledAt: normalizeString(source.settledAt) || null,
+    riskStatus: normalizeString(source.riskStatus) || 'clear',
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt),
+    inviter: normalizeShareInviteAccount(source.inviter),
+    invited: normalizeShareInviteAccount(source.invited),
+    walletTransaction: isRecord(source.walletTransaction) ? source.walletTransaction : null
+  }
+}
+
+function normalizeReconciliationRowPayload(value: unknown): AdminFinanceReconciliationRow {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    category: normalizeString(source.category),
+    paymentNo: normalizeString(source.paymentNo),
+    refundId: normalizeString(source.refundId),
+    refundNo: normalizeString(source.refundNo),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    source: normalizeString(source.source),
+    status: normalizeString(source.status),
+    amount: normalizeNumber(source.amount),
+    occurredAt: normalizeString(source.occurredAt),
+    description: normalizeString(source.description),
+    relatedType: normalizeString(source.relatedType),
+    relatedId: normalizeString(source.relatedId)
+  }
+}
+
+export function normalizeFinancePaymentListPayload(
+  payload: Partial<AdminFinancePaymentListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const payments = Array.isArray(source.payments)
+    ? source.payments.map(normalizePaymentPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    payments,
+    pagination: normalizePagination(source.pagination, fallbackPagination, payments.length)
+  }
+}
+
+export function normalizeFinanceRefundListPayload(
+  payload: Partial<AdminFinanceRefundListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const refunds = Array.isArray(source.refunds)
+    ? source.refunds.map(normalizeFinanceRefundPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    refunds,
+    pagination: normalizePagination(source.pagination, fallbackPagination, refunds.length)
+  }
+}
+
+export function normalizeWalletTransactionListPayload(
+  payload: Partial<AdminWalletTransactionListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const transactions = Array.isArray(source.transactions)
+    ? source.transactions.map(normalizeWalletTransactionPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    transactions,
+    pagination: normalizePagination(source.pagination, fallbackPagination, transactions.length)
+  }
+}
+
+export function normalizeFinanceGuaranteeListPayload(
+  payload: Partial<AdminFinanceGuaranteeListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const guarantees = Array.isArray(source.guarantees)
+    ? source.guarantees.map(normalizeGuaranteePayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    guarantees,
+    pagination: normalizePagination(source.pagination, fallbackPagination, guarantees.length)
+  }
+}
+
+export function normalizeFinanceInviteRewardListPayload(
+  payload: Partial<AdminFinanceInviteRewardListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const rewards = Array.isArray(source.rewards)
+    ? source.rewards.map(normalizeInviteRewardPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    rewards,
+    pagination: normalizePagination(source.pagination, fallbackPagination, rewards.length)
+  }
+}
+
+export function normalizeFinancePaymentDetailPayload(
+  payload: Partial<AdminFinancePaymentDetailPayload> | unknown
+): AdminFinancePaymentDetailPayload {
+  const source = isRecord(payload) ? payload : {}
+
+  return {
+    payment: normalizePaymentPayload(source.payment),
+    order: normalizeRecord(source.order),
+    customer: normalizeRecord(source.customer),
+    vehicle: normalizeRecord(source.vehicle),
+    proofs: Array.isArray(source.proofs) ? source.proofs.map(normalizeRecord) : [],
+    refunds: Array.isArray(source.refunds) ? source.refunds.map(normalizeFinanceRefundPayload).filter((item) => Boolean(item.id)) : [],
+    walletTransactions: Array.isArray(source.walletTransactions)
+      ? source.walletTransactions.map(normalizeWalletTransactionPayload).filter((item) => Boolean(item.id))
+      : []
+  }
+}
+
+export function normalizeFinanceReconciliationExportPayload(
+  payload: Partial<AdminFinanceReconciliationExportPayload> | unknown
+): AdminFinanceReconciliationExportPayload {
+  const source = isRecord(payload) ? payload : {}
+  const summary = normalizeRecord(source.summary)
+  const range = normalizeRecord(source.range)
+  const rows = Array.isArray(source.rows)
+    ? source.rows.map(normalizeReconciliationRowPayload).filter((item) => Boolean(item.category))
+    : []
+
+  return {
+    generatedAt: normalizeString(source.generatedAt),
+    range: {
+      from: normalizeString(range.from),
+      to: normalizeString(range.to)
+    },
+    summary: {
+      paymentCount: normalizeNumber(summary.paymentCount),
+      refundCount: normalizeNumber(summary.refundCount),
+      walletTransactionCount: normalizeNumber(summary.walletTransactionCount),
+      paymentAmount: normalizeNumber(summary.paymentAmount),
+      refundAmount: normalizeNumber(summary.refundAmount),
+      walletIncomeAmount: normalizeNumber(summary.walletIncomeAmount),
+      walletExpenseAmount: normalizeNumber(summary.walletExpenseAmount)
+    },
+    rows,
+    csvText: normalizeString(source.csvText)
+  }
+}
+
+export function buildFinanceRefundCreatePlan(input: {
+  loading: boolean
+  paymentNo: unknown
+  amount: unknown
+  reason: unknown
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const paymentNo = normalizeString(input.paymentNo)
+  const amount = normalizeNumber(input.amount)
+  const reason = normalizeString(input.reason)
+
+  if (!paymentNo) {
+    return { status: 'invalid', reason: 'missing_payment_no' } as const
+  }
+  if (amount <= 0) {
+    return { status: 'invalid', reason: 'invalid_amount' } as const
+  }
+  if (!reason) {
+    return { status: 'invalid', reason: 'missing_reason' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      paymentNo,
+      amount,
+      reason
+    }
+  } as const
+}
+
+export function buildFinanceRefundReviewPlan(input: {
+  loading: boolean
+  refund: Partial<AdminFinanceRefundRecord> | null | undefined
+  action: unknown
+  remark?: unknown
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const refund = normalizeFinanceRefundPayload(input.refund)
+  const action = normalizeAction(input.action)
+  const remark = normalizeOptionalString(input.remark)
+
+  if (!refund.id) {
+    return { status: 'invalid', reason: 'missing_refund_id' } as const
+  }
+  if (refund.status !== 'pending') {
+    return { status: 'not_reviewable', reason: 'refund_not_pending' } as const
+  }
+  if (!action) {
+    return { status: 'invalid', reason: 'invalid_action' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      id: refund.id,
+      action,
+      ...(remark ? { remark } : {})
+    }
+  } as const
+}
+
+export function buildFinanceGuaranteeCreatePlan(input: {
+  loading: boolean
+  orderNo: unknown
+  guaranteeType: unknown
+  amount: unknown
+  reason: unknown
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const orderNo = normalizeString(input.orderNo)
+  const guaranteeType = normalizeGuaranteeType(input.guaranteeType)
+  const amount = normalizeNumber(input.amount)
+  const reason = normalizeString(input.reason)
+
+  if (!orderNo) {
+    return { status: 'invalid', reason: 'missing_order_no' } as const
+  }
+  if (!guaranteeType) {
+    return { status: 'invalid', reason: 'invalid_guarantee_type' } as const
+  }
+  if (amount <= 0) {
+    return { status: 'invalid', reason: 'invalid_amount' } as const
+  }
+  if (!reason) {
+    return { status: 'invalid', reason: 'missing_reason' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      orderNo,
+      guaranteeType,
+      amount,
+      reason
+    }
+  } as const
+}
+
+export function buildFinanceGuaranteeActionPlan(input: {
+  loading: boolean
+  guarantee: Partial<AdminFinanceGuaranteeRecord> | null | undefined
+  action: unknown
+  amount: unknown
+  remark?: unknown
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const guarantee = normalizeGuaranteePayload(input.guarantee)
+  const action = normalizeGuaranteeAction(input.action)
+  const amount = normalizeNumber(input.amount)
+  const remark = normalizeOptionalString(input.remark)
+
+  if (!guarantee.id) {
+    return { status: 'invalid', reason: 'missing_guarantee_id' } as const
+  }
+  if (['released', 'deducted', 'cancelled'].includes(guarantee.status)) {
+    return { status: 'not_actionable', reason: 'guarantee_closed' } as const
+  }
+  if (!action) {
+    return { status: 'invalid', reason: 'invalid_action' } as const
+  }
+  if (amount <= 0) {
+    return { status: 'invalid', reason: 'invalid_amount' } as const
+  }
+  if (amount > guarantee.frozenAmount) {
+    return { status: 'invalid', reason: 'amount_exceeds_frozen' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      id: guarantee.id,
+      action,
+      amount,
+      ...(remark ? { remark } : {})
+    }
+  } as const
+}
+
+export function buildFinanceInviteRewardSettlementPlan(input: {
+  loading: boolean
+  reward: Partial<AdminInviteRewardRecord> | null | undefined
+  reason: unknown
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const reward = normalizeInviteRewardPayload(input.reward)
+  const reason = normalizeString(input.reason)
+
+  if (!reward.id) {
+    return { status: 'invalid', reason: 'missing_reward_id' } as const
+  }
+  if (reward.rewardStatus !== 'pending') {
+    return { status: 'not_settleable', reason: 'reward_not_pending' } as const
+  }
+  if (reward.rewardType !== 'cash') {
+    return { status: 'not_settleable', reason: 'reward_not_cash' } as const
+  }
+  if (reward.riskStatus !== 'clear') {
+    return { status: 'not_settleable', reason: 'reward_risk_not_clear' } as const
+  }
+  if (reward.rewardAmount <= 0) {
+    return { status: 'not_settleable', reason: 'reward_amount_not_positive' } as const
+  }
+  if (!reason) {
+    return { status: 'invalid', reason: 'missing_reason' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      id: reward.id,
+      reason
+    }
+  } as const
+}
+
+export function buildReconciliationExportPlan(input: {
+  from?: unknown
+  to?: unknown
+  status?: unknown
+  paymentMethod?: unknown
+  orderNo?: unknown
+  accountId?: unknown
+}) {
+  return {
+    status: 'ready',
+    query: {
+      ...(normalizeOptionalString(input.from) ? { from: normalizeOptionalString(input.from) } : {}),
+      ...(normalizeOptionalString(input.to) ? { to: normalizeOptionalString(input.to) } : {}),
+      ...(normalizeOptionalString(input.status)?.toLowerCase() === 'all' || !normalizeOptionalString(input.status)
+        ? {}
+        : { status: normalizeOptionalString(input.status) }),
+      ...(normalizeOptionalString(input.paymentMethod)?.toLowerCase() === 'all' || !normalizeOptionalString(input.paymentMethod)
+        ? {}
+        : { paymentMethod: normalizeOptionalString(input.paymentMethod) }),
+      ...(normalizeOptionalString(input.orderNo) ? { orderNo: normalizeOptionalString(input.orderNo) } : {}),
+      ...(normalizeOptionalString(input.accountId) ? { accountId: normalizeOptionalString(input.accountId) } : {})
+    }
+  } as const
+}

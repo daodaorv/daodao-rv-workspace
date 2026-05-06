@@ -1,0 +1,171 @@
+import type {
+  AdminCommunityAuthor,
+  AdminCommunityCommentRecord,
+  AdminCommunityPostRecord,
+  PaginationPayload,
+  ReviewAdminCommunityPostParams
+} from '@/api/types'
+
+type UnsafeRecord = Record<string, unknown>
+
+export type CommunityPostPaginationState = PaginationPayload
+
+export function evaluateCommunityPostsLoad(state: { loading: boolean }) {
+  return {
+    status: state.loading ? 'busy' : 'ready'
+  } as const
+}
+
+function isRecord(value: unknown): value is UnsafeRecord {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function normalizeString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function normalizeNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function normalizeBoolean(value: unknown) {
+  return typeof value === 'boolean' ? value : false
+}
+
+function normalizeStringArray(value: unknown) {
+  return Array.isArray(value)
+    ? value.map((item) => normalizeString(item)).filter(Boolean)
+    : []
+}
+
+function normalizePositiveInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) > 0 ? (value as number) : fallback
+}
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback
+}
+
+function normalizeAuthor(value: unknown): AdminCommunityAuthor {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    nickname: normalizeString(source.nickname),
+    avatar: normalizeString(source.avatar),
+    phone: normalizeString(source.phone)
+  }
+}
+
+export function normalizeCommunityPostFilter(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized || undefined
+}
+
+export function normalizeCommunityCommentPayload(value: unknown): AdminCommunityCommentRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    postId: normalizeString(source.postId),
+    authorId: normalizeString(source.authorId),
+    author: normalizeAuthor(source.author),
+    content: normalizeString(source.content),
+    likeCount: normalizeNumber(source.likeCount),
+    parentId: normalizeString(source.parentId) || null,
+    createdAt: normalizeString(source.createdAt)
+  }
+}
+
+export function normalizeCommunityPostPayload(value: unknown): AdminCommunityPostRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    authorId: normalizeString(source.authorId),
+    author: normalizeAuthor(source.author),
+    type: normalizeString(source.type),
+    status: normalizeString(source.status),
+    title: normalizeString(source.title),
+    content: normalizeString(source.content),
+    images: normalizeStringArray(source.images),
+    tags: normalizeStringArray(source.tags),
+    location: normalizeString(source.location),
+    relatedProduct: isRecord(source.relatedProduct) ? source.relatedProduct : null,
+    viewCount: normalizeNumber(source.viewCount),
+    likeCount: normalizeNumber(source.likeCount),
+    commentCount: normalizeNumber(source.commentCount),
+    favoriteCount: normalizeNumber(source.favoriteCount),
+    isFeatured: normalizeBoolean(source.isFeatured),
+    comments: Array.isArray(source.comments)
+      ? source.comments.map(normalizeCommunityCommentPayload).filter((comment) => Boolean(comment.id))
+      : [],
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+export function normalizeCommunityPostPagination(
+  value: Partial<Record<keyof CommunityPostPaginationState, unknown>> | null | undefined,
+  fallback: CommunityPostPaginationState,
+  postCount: number
+) {
+  return {
+    current: normalizePositiveInteger(value?.current, fallback.current),
+    pageSize: normalizePositiveInteger(value?.pageSize, fallback.pageSize),
+    total: normalizeNonNegativeInteger(value?.total, postCount),
+    pages: normalizeNonNegativeInteger(value?.pages, fallback.pages)
+  }
+}
+
+export function normalizeCommunityPostListPayload(
+  payload: {
+    posts: unknown
+    pagination?: Partial<Record<keyof CommunityPostPaginationState, unknown>> | null
+  },
+  fallbackPagination: CommunityPostPaginationState
+) {
+  const posts = Array.isArray(payload.posts)
+    ? payload.posts.map(normalizeCommunityPostPayload).filter((post) => Boolean(post.id))
+    : []
+
+  return {
+    posts,
+    pagination: normalizeCommunityPostPagination(payload.pagination, fallbackPagination, posts.length)
+  }
+}
+
+export function buildCommunityPostReviewPlan(options: {
+  activePostId: string
+  postId: unknown
+  action: unknown
+  remark?: unknown
+  isFeatured?: unknown
+}) {
+  if (options.activePostId) {
+    return { status: 'busy' } as const
+  }
+
+  const postId = normalizeString(options.postId)
+  if (!postId) {
+    return { status: 'invalid', message: 'missing post id' } as const
+  }
+
+  const action = normalizeString(options.action)
+  if (action !== 'approve' && action !== 'reject') {
+    return { status: 'invalid', message: 'invalid review action' } as const
+  }
+
+  const payload: ReviewAdminCommunityPostParams = {
+    postId,
+    action,
+    remark: normalizeString(options.remark) || undefined,
+    isFeatured: typeof options.isFeatured === 'boolean' ? options.isFeatured : undefined
+  }
+
+  return {
+    status: 'ready',
+    postId,
+    payload
+  } as const
+}

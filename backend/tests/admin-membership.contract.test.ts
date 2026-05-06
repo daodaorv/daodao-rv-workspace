@@ -1,0 +1,379 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let adminToken = ''
+let customerToken = ''
+let customerId = ''
+
+const TEST_BENEFIT_IDS = ['membership_admin_contract_benefit_a', 'membership_admin_contract_benefit_b']
+const TEST_PACKAGE_ID = 'membership_admin_contract_package'
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  return response.json().data.token as string
+}
+
+async function cleanupMembershipFixture() {
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      module: 'membership',
+      OR: [
+        {
+          targetType: 'membership_package',
+          targetId: TEST_PACKAGE_ID
+        },
+        {
+          targetType: 'membership_benefit',
+          targetId: {
+            in: TEST_BENEFIT_IDS
+          }
+        }
+      ]
+    }
+  })
+  await prisma.membershipPackageBenefit.deleteMany({
+    where: {
+      packageId: TEST_PACKAGE_ID
+    }
+  })
+  await prisma.membershipPackage.deleteMany({
+    where: {
+      id: TEST_PACKAGE_ID
+    }
+  })
+  await prisma.membershipBenefit.deleteMany({
+    where: {
+      id: {
+        in: TEST_BENEFIT_IDS
+      }
+    }
+  })
+}
+
+async function resetMembershipFixture() {
+  await cleanupMembershipFixture()
+
+  await prisma.membershipBenefit.createMany({
+    data: [
+      {
+        id: TEST_BENEFIT_IDS[0],
+        name: '合同专属折扣',
+        description: '会员套餐测试权益 A',
+        icon: 'discount',
+        type: 'DISCOUNT',
+        value: '95 折',
+        active: true,
+        sort: 1
+      },
+      {
+        id: TEST_BENEFIT_IDS[1],
+        name: '合同专属客服',
+        description: '会员套餐测试权益 B',
+        icon: 'service',
+        type: 'SERVICE',
+        value: '专属客服',
+        active: true,
+        sort: 2
+      }
+    ]
+  })
+
+  await prisma.membershipPackage.create({
+    data: {
+      id: TEST_PACKAGE_ID,
+      name: '测试会员包',
+      price: 88,
+      originalPrice: 128,
+      durationMonths: 6,
+      autoRenewEnabled: true,
+      autoRenewDescription: '测试自动续费说明',
+      isRecommended: false,
+      active: true,
+      sort: 8,
+      packageBenefits: {
+        create: [
+          { benefitId: TEST_BENEFIT_IDS[0], sort: 1 },
+          { benefitId: TEST_BENEFIT_IDS[1], sort: 2 }
+        ]
+      }
+    }
+  })
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+  adminToken = await login('13900000000')
+  customerToken = await login('13800000000')
+  customerId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+})
+
+beforeEach(async () => {
+  await resetMembershipFixture()
+})
+
+afterEach(async () => {
+  await cleanupMembershipFixture()
+})
+
+afterAll(async () => {
+  await cleanupMembershipFixture()
+  await app.close()
+})
+
+describe('admin membership contract', () => {
+  it('rejects unauthenticated and non-pc-admin access', async () => {
+    const unauthenticated = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/membership/packages'
+    })
+    expect(unauthenticated.statusCode).toBe(401)
+
+    const nonAdmin = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/membership/packages',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+    expect(nonAdmin.statusCode).toBe(403)
+    expect(nonAdmin.json()).toMatchObject({
+      code: 403,
+      message: 'pc admin permission required'
+    })
+  })
+
+  it('lists packages and benefits for pc admin', async () => {
+    const packagesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/membership/packages?status=active&keyword=测试',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(packagesResponse.statusCode).toBe(200)
+    expect(packagesResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        packages: expect.arrayContaining([
+          expect.objectContaining({
+            id: TEST_PACKAGE_ID,
+            name: '测试会员包',
+            benefitCount: 2,
+            benefits: expect.arrayContaining([
+              expect.objectContaining({
+                id: TEST_BENEFIT_IDS[0]
+              })
+            ])
+          })
+        ])
+      }
+    })
+
+    const benefitsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/membership/benefits?status=active&type=DISCOUNT&keyword=合同',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(benefitsResponse.statusCode).toBe(200)
+    expect(benefitsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        benefits: expect.arrayContaining([
+          expect.objectContaining({
+            id: TEST_BENEFIT_IDS[0],
+            name: '合同专属折扣',
+            packageCount: 1
+          })
+        ])
+      }
+    })
+  })
+
+  it('updates package fields and keeps public membership packages aligned', async () => {
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/membership/packages/${TEST_PACKAGE_ID}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        name: '测试会员包升级版',
+        price: 98,
+        originalPrice: 168,
+        durationMonths: 12,
+        isRecommended: true,
+        active: true,
+        autoRenewEnabled: false,
+        autoRenewDescription: '升级版自动续费说明',
+        sort: 3,
+        benefitIds: [TEST_BENEFIT_IDS[1], TEST_BENEFIT_IDS[0]]
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_PACKAGE_ID,
+        name: '测试会员包升级版',
+        price: 98,
+        originalPrice: 168,
+        durationMonths: 12,
+        isRecommended: true,
+        autoRenewEnabled: false,
+        benefitCount: 2,
+        benefits: expect.arrayContaining([
+          expect.objectContaining({
+            id: TEST_BENEFIT_IDS[1]
+          })
+        ])
+      }
+    })
+
+    const publicPackagesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/membership/packages'
+    })
+
+    expect(publicPackagesResponse.statusCode).toBe(200)
+    expect(publicPackagesResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: TEST_PACKAGE_ID,
+          name: '测试会员包升级版',
+          duration: 12,
+          benefits: expect.arrayContaining([
+            expect.objectContaining({
+              id: TEST_BENEFIT_IDS[0]
+            })
+          ])
+        })
+      ])
+    })
+
+    const purchaseResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/membership/purchase',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        packageId: TEST_PACKAGE_ID,
+        autoRenew: true,
+        paymentMethod: 'balance'
+      }
+    })
+
+    expect(purchaseResponse.statusCode).toBe(200)
+    const purchasedAccount = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId },
+      select: {
+        memberPackageId: true,
+        memberAutoRenew: true
+      }
+    })
+    expect(purchasedAccount.memberPackageId).toBe(TEST_PACKAGE_ID)
+    expect(purchasedAccount.memberAutoRenew).toBe(true)
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'membership',
+        action: 'membership.package.update',
+        targetType: 'membership_package',
+        targetId: TEST_PACKAGE_ID
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String)
+    })
+    expect(auditLog?.before).toMatchObject({
+      name: '测试会员包',
+      price: 88
+    })
+    expect(auditLog?.after).toMatchObject({
+      name: '测试会员包升级版',
+      price: 98
+    })
+  })
+
+  it('updates benefit fields and hides inactive benefits from public membership endpoints', async () => {
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/membership/benefits/${TEST_BENEFIT_IDS[1]}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        name: '合同专属客服升级',
+        description: '会员套餐测试权益 B 升级版',
+        icon: 'service',
+        type: 'PRIVILEGE',
+        value: '升级客服',
+        active: false,
+        sort: 5
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_BENEFIT_IDS[1],
+        name: '合同专属客服升级',
+        active: false,
+        sort: 5,
+        packageCount: 1
+      }
+    })
+
+    const publicBenefitsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/membership/benefits'
+    })
+
+    expect(publicBenefitsResponse.statusCode).toBe(200)
+    const publicBenefitsPayload = publicBenefitsResponse.json()
+    expect(publicBenefitsPayload.data.some((item: { id: string }) => item.id === TEST_BENEFIT_IDS[1])).toBe(false)
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'membership',
+        action: 'membership.benefit.update',
+        targetType: 'membership_benefit',
+        targetId: TEST_BENEFIT_IDS[1]
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String)
+    })
+    expect(auditLog?.before).toMatchObject({
+      name: '合同专属客服',
+      active: true
+    })
+    expect(auditLog?.after).toMatchObject({
+      name: '合同专属客服升级',
+      active: false
+    })
+  })
+})

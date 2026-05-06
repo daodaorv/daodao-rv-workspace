@@ -1,0 +1,108 @@
+import { requireProfilePayload } from './session-core.mjs'
+import { buildLoginPayload } from './api-logic.mjs'
+
+function normalizeLoginEnvString(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function isEnabledFlag(value) {
+  if (value === true) {
+    return true
+  }
+
+  return typeof value === 'string' && value.trim().toLowerCase() === 'true'
+}
+
+export function createLoginInitialState(env = {}) {
+  const phone = normalizeLoginEnvString(env?.VITE_MOBILE_ADMIN_LOGIN_PHONE)
+  const password = normalizeLoginEnvString(env?.VITE_MOBILE_ADMIN_LOGIN_PASSWORD)
+  const canShowHint = isEnabledFlag(env?.VITE_MOBILE_ADMIN_SHOW_LOGIN_HINT) && phone && password
+
+  return {
+    phone,
+    password,
+    credentialHint: canShowHint ? `联调账号：${phone} / ${password}` : ''
+  }
+}
+
+export async function submitLoginAndFetchProfile({
+  phone,
+  password,
+  loginWithPassword,
+  fetchProfile,
+  saveSession,
+  now = Date.now
+}) {
+  const loginResult = await loginWithPassword(buildLoginPayload({
+    phone,
+    password
+  }))
+  const token = typeof loginResult?.token === 'string' ? loginResult.token.trim() : ''
+
+  if (!token) {
+    throw new Error('login response missing token')
+  }
+
+  const baseSession = {
+    token,
+    refreshToken: loginResult.refreshToken,
+    loggedInAt: now()
+  }
+
+  saveSession(baseSession)
+
+  const profile = requireProfilePayload(await fetchProfile())
+  const nextSession = {
+    ...baseSession,
+    profile
+  }
+
+  saveSession(nextSession)
+
+  return nextSession
+}
+
+export function createLoginPageFlow({
+  state,
+  submitLoginAndFetchProfile,
+  showToast,
+  switchTab
+}) {
+  async function submit() {
+    if (state.loading.value) {
+      return { kind: 'busy' }
+    }
+
+    state.loading.value = true
+
+    try {
+      await submitLoginAndFetchProfile({
+        phone: state.phone.value,
+        password: state.password.value
+      })
+
+      switchTab({
+        url: '/pages/workbench/index'
+      })
+
+      return { kind: 'success' }
+    } catch (error) {
+      const message = error?.message || 'Login failed'
+      showToast({
+        title: message,
+        icon: 'none'
+      })
+
+      return {
+        kind: 'error',
+        message
+      }
+    } finally {
+      state.loading.value = false
+    }
+  }
+
+  return {
+    submit
+  }
+}

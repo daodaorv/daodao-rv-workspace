@@ -1,0 +1,379 @@
+<template>
+  <div class="page">
+    <section class="page__summary">
+      <div>
+        <p class="eyebrow">支付审核</p>
+        <h2>支付审核联调页</h2>
+      </div>
+      <p>
+        这里不新开财务中心，直接在订单审核视角完成线下转账凭证的查看、通过与驳回。
+      </p>
+    </section>
+
+    <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+
+    <el-table v-loading="loading" :data="reviewOrders" border empty-text="暂无待跟进支付订单">
+      <el-table-column prop="orderNo" label="订单号" min-width="180" />
+      <el-table-column label="订单状态" min-width="120">
+        <template #default="{ row }">
+          <el-tag :type="getOrderStatusTagType(row)">
+            {{ getOrderStatusName(row) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="支付方式" min-width="120">
+        <template #default="{ row }">
+          {{ getPaymentMethodName(row) }}
+        </template>
+      </el-table-column>
+      <el-table-column label="支付状态" min-width="150">
+        <template #default="{ row }">
+          <el-tag :type="getPaymentStatusTagType(row)">
+            {{ getPaymentStatusName(row) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="审核结果" min-width="140">
+        <template #default="{ row }">
+          <el-tag :type="getProofReviewTagType(row)">
+            {{ getProofReviewStatusName(row) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="金额" min-width="120">
+        <template #default="{ row }">
+          {{ formatAmount(row.paymentSummary?.amount ?? row.actualAmount) }}
+        </template>
+      </el-table-column>
+      <el-table-column label="凭证" min-width="140">
+        <template #default="{ row }">
+          {{ row.transferProofCount || row.paymentSummary?.proofCount || 0 }} 张
+        </template>
+      </el-table-column>
+      <el-table-column label="最新凭证时间" min-width="170">
+        <template #default="{ row }">
+          {{ formatDateTime(row.latestTransferProofSubmittedAt || row.paymentSummary?.latestProofAt || undefined) }}
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" min-width="180">
+        <template #default="{ row }">
+          <el-button
+            v-if="canReviewOrder(row)"
+            link
+            type="success"
+            :loading="isOrderReviewActionBusy(actionReviewKey, row) && actionType === 'approve'"
+            @click="handleReview(row, 'approve')"
+          >
+            审核通过
+          </el-button>
+          <el-button
+            v-if="canReviewOrder(row)"
+            link
+            type="danger"
+            :loading="isOrderReviewActionBusy(actionReviewKey, row) && actionType === 'reject'"
+            @click="handleReview(row, 'reject')"
+          >
+            驳回
+          </el-button>
+          <el-button link type="primary" @click="openDetail(row)">查看详情</el-button>
+          <el-button link @click="loadOrders">刷新</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElAlert, ElButton, ElMessage, ElMessageBox, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { fetchOrders, reviewTransferProof } from '@/api/order'
+import type { OrderRecord } from '@/api/types'
+import { buildReviewFollowUp } from '../review-follow-up'
+import {
+  buildOrderReviewActionPlan,
+  canReviewTransferProofOrder,
+  evaluateOrderReviewLoad,
+  getOrderReviewRowKey,
+  isOrderReviewActionBusy,
+  normalizeOrderReviewListPayload
+} from '../order-review-page-logic'
+import {
+  formatAmount,
+  formatDateTime,
+  getOrderStatusCode,
+  getOrderStatusName,
+  getOrderStatusTagType
+} from '../order-utils'
+
+const router = useRouter()
+
+const orders = ref<OrderRecord[]>([])
+const loading = ref(false)
+const errorMessage = ref('')
+const actionReviewKey = ref('')
+const actionType = ref<'approve' | 'reject' | ''>('')
+
+const reviewOrders = computed(() =>
+  orders.value.filter((order) => {
+    const orderStatus = getOrderStatusCode(order)
+    return (
+      ['pending', 'paid', 'confirmed'].includes(orderStatus) ||
+      Boolean(order.paymentSummary) ||
+      Boolean(order.transferProofSubmitted)
+    )
+  })
+)
+
+function getPaymentMethodName(order: OrderRecord) {
+  if (!order.paymentSummary?.paymentMethod && order.transferProofSubmitted) {
+    return '线下转账'
+  }
+
+  return (
+    {
+      bank_transfer: '线下转账',
+      balance: '余额支付',
+      wechat: '微信支付',
+      alipay: '支付宝支付'
+    }[order.paymentSummary?.paymentMethod || ''] || '--'
+  )
+}
+
+function getPaymentStatusName(order: OrderRecord) {
+  if (order.paymentSummary?.paymentMethod === 'bank_transfer') {
+    return (
+      {
+        pending: '待审核',
+        success: '审核通过',
+        failed: '审核驳回',
+        cancelled: '已取消'
+      }[order.paymentSummary?.paymentStatus || ''] || '待审核'
+    )
+  }
+
+  if (!order.paymentSummary?.paymentStatus && order.transferProofSubmitted) {
+    return '已提交凭证'
+  }
+
+  return (
+    {
+      pending: '待支付 / 待回查',
+      success: '支付成功',
+      failed: '支付失败',
+      cancelled: '支付取消'
+    }[order.paymentSummary?.paymentStatus || ''] || '暂无支付记录'
+  )
+}
+
+function getPaymentStatusTagType(order: OrderRecord) {
+  if (order.paymentSummary?.paymentMethod === 'bank_transfer') {
+    return (
+      {
+        pending: 'warning',
+        success: 'success',
+        failed: 'danger',
+        cancelled: 'info'
+      }[order.paymentSummary?.paymentStatus || ''] || 'warning'
+    ) as 'success' | 'warning' | 'danger' | 'info'
+  }
+
+  if (!order.paymentSummary?.paymentStatus && order.transferProofSubmitted) {
+    return 'warning'
+  }
+
+  return (
+    {
+      pending: 'warning',
+      success: 'success',
+      failed: 'danger',
+      cancelled: 'info'
+    }[order.paymentSummary?.paymentStatus || ''] || 'info'
+  ) as 'success' | 'warning' | 'danger' | 'info'
+}
+
+function getProofReviewStatusName(order: OrderRecord) {
+  const reviewStatus = order.latestTransferProofReviewStatus || order.paymentSummary?.reviewStatus
+
+  return (
+    {
+      pending: '待审核',
+      approved: '已通过',
+      rejected: '已驳回'
+    }[reviewStatus || ''] || (order.transferProofSubmitted ? '待审核' : '--')
+  )
+}
+
+function getProofReviewTagType(order: OrderRecord) {
+  const reviewStatus = order.latestTransferProofReviewStatus || order.paymentSummary?.reviewStatus
+
+  return (
+    {
+      pending: 'warning',
+      approved: 'success',
+      rejected: 'danger'
+    }[reviewStatus || ''] || 'info'
+  ) as 'success' | 'warning' | 'danger' | 'info'
+}
+
+function canReviewOrder(order: OrderRecord) {
+  return canReviewTransferProofOrder(order)
+}
+
+async function loadOrders() {
+  const loadPlan = evaluateOrderReviewLoad({
+    loading: loading.value
+  })
+
+  if (loadPlan.status === 'busy') {
+    return 'busy'
+  }
+
+  loading.value = true
+  errorMessage.value = ''
+
+  try {
+    const payload = await fetchOrders({
+      page: 1,
+      pageSize: 50
+    })
+
+    orders.value = normalizeOrderReviewListPayload(payload)
+    return 'loaded'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '支付审核数据加载失败'
+    return 'error'
+  } finally {
+    loading.value = false
+  }
+}
+
+function openDetail(order: OrderRecord) {
+  const orderNo = typeof order.orderNo === 'string' ? order.orderNo.trim() : ''
+  const orderIdOrOrderNo = orderNo || getOrderReviewRowKey(order)
+
+  if (!orderIdOrOrderNo) {
+    errorMessage.value = '缺少订单标识'
+    return 'invalid'
+  }
+
+  router.push({
+    name: 'order-detail',
+    params: {
+      orderIdOrOrderNo
+    }
+  })
+}
+
+async function handleReview(order: OrderRecord, action: 'approve' | 'reject') {
+  const actionPlan = buildOrderReviewActionPlan({
+    activeReviewKey: actionReviewKey.value,
+    order,
+    action
+  })
+
+  if (actionPlan.status === 'busy') {
+    return 'busy'
+  }
+
+  if (actionPlan.status === 'invalid' || actionPlan.status === 'not_reviewable') {
+    errorMessage.value = actionPlan.message
+    return actionPlan.status
+  }
+
+  actionReviewKey.value = actionPlan.rowKey
+  actionType.value = actionPlan.action
+  errorMessage.value = ''
+
+  let remark = ''
+
+  if (action === 'approve') {
+    const confirmed = await ElMessageBox.confirm(
+      `确认通过订单 ${actionPlan.orderNo} 的转账凭证审核吗？`,
+      '审核通过',
+      { type: 'warning' }
+    ).catch(() => false)
+
+    if (!confirmed) {
+      actionReviewKey.value = ''
+      actionType.value = ''
+      return 'cancelled'
+    }
+  } else {
+    const promptResult = await ElMessageBox.prompt(
+      `请填写订单 ${actionPlan.orderNo} 的驳回原因`,
+      '驳回凭证',
+      {
+        inputPlaceholder: '例如：到账金额不匹配',
+        inputPattern: /\S+/,
+        inputErrorMessage: '请填写驳回原因'
+      }
+    ).catch(() => null)
+
+    if (!promptResult) {
+      actionReviewKey.value = ''
+      actionType.value = ''
+      return 'cancelled'
+    }
+
+    remark = promptResult.value.trim()
+  }
+
+  try {
+    const result = await reviewTransferProof({
+      orderNo: actionPlan.orderNo,
+      action: actionPlan.action,
+      remark: remark || undefined
+    })
+    const followUp = buildReviewFollowUp(result)
+
+    if (followUp) {
+      ElMessage.success(followUp.message)
+      await router.push(followUp.route)
+      return
+    }
+    ElMessage.success(actionPlan.action === 'approve' ? '凭证审核已通过' : '凭证已驳回')
+    await loadOrders()
+    return 'reviewed'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '支付审核操作失败'
+    return 'error'
+  } finally {
+    actionReviewKey.value = ''
+    actionType.value = ''
+  }
+}
+
+onMounted(() => {
+  void loadOrders()
+})
+</script>
+
+<style scoped>
+.page {
+  display: grid;
+  gap: 20px;
+}
+
+.page__summary {
+  display: grid;
+  gap: 8px;
+  padding: 24px;
+  border: 1px solid var(--dd-line);
+  border-radius: 24px;
+  background: var(--dd-card);
+}
+
+.page__summary h2,
+.page__summary p {
+  margin: 0;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 12px;
+  color: rgba(22, 33, 47, 0.56);
+}
+</style>

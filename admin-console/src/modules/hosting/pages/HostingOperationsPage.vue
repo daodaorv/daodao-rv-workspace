@@ -1,0 +1,623 @@
+<template>
+  <div class="page">
+    <section class="page__hero">
+      <div>
+        <p class="eyebrow">HOSTING OPERATIONS</p>
+        <h2>托管运营台账</h2>
+      </div>
+
+      <div class="toolbar">
+        <el-select v-model="statusFilter" placeholder="状态" clearable @change="handleFilterChange">
+          <el-option label="全部" value="" />
+          <el-option label="运营中" value="active" />
+          <el-option label="暂停" value="paused" />
+          <el-option label="已终止" value="terminated" />
+          <el-option label="待完善" value="pending" />
+        </el-select>
+        <el-input
+          v-model="keyword"
+          clearable
+          placeholder="车牌 / 合同 / 车主"
+          @keyup.enter="handleFilterChange"
+        />
+        <el-button @click="loadBindings">刷新</el-button>
+        <el-button type="primary" @click="openCreateDrawer">新增绑定</el-button>
+      </div>
+    </section>
+
+    <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+
+    <section class="summary-row">
+      <div class="metric">
+        <span>累计收益</span>
+        <strong>{{ formatMoney(incomeLedger.summary.totalIncome) }}</strong>
+      </div>
+      <div class="metric">
+        <span>今日待结</span>
+        <strong>{{ formatMoney(incomeLedger.summary.todayPending) }}</strong>
+      </div>
+      <div class="metric">
+        <span>本月预估</span>
+        <strong>{{ formatMoney(incomeLedger.summary.monthEstimate) }}</strong>
+      </div>
+    </section>
+
+    <el-tabs v-model="activeTab">
+      <el-tab-pane label="车辆绑定" name="bindings">
+        <el-table v-loading="loading" :data="bindings" border empty-text="暂无托管车辆绑定">
+          <el-table-column prop="plateNumber" label="车牌" min-width="130" />
+          <el-table-column label="车主" min-width="190">
+            <template #default="{ row }">
+              <div class="summary">
+                <strong>{{ row.account?.nickname || row.accountId }}</strong>
+                <span>{{ row.account?.phone || '--' }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="车辆 / 门店" min-width="230">
+            <template #default="{ row }">
+              <div class="summary">
+                <strong>{{ row.vehicle?.name || row.vehicleId }}</strong>
+                <span>{{ row.vehicle?.cityName || '--' }} / {{ row.vehicle?.storeName || '--' }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" min-width="110">
+            <template #default="{ row }">
+              <el-tag :type="getBindingStatusTag(row.status)">
+                {{ getBindingStatusLabel(row.status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="合同" min-width="210">
+            <template #default="{ row }">
+              <div class="summary">
+                <strong>{{ row.contractNo || '--' }}</strong>
+                <span>{{ getContractStatusLabel(row.contractStatus) }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="收益" min-width="170">
+            <template #default="{ row }">
+              <div class="summary">
+                <strong>{{ formatMoney(row.incomeSummary.totalIncome) }}</strong>
+                <span>本月 {{ formatMoney(row.incomeSummary.monthEstimate) }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="维保 / 保险" min-width="200">
+            <template #default="{ row }">
+              <div class="summary">
+                <strong>{{ row.insuranceStatus || '--' }}</strong>
+                <span>{{ formatDate(row.nextMaintenanceAt) || '--' }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" min-width="110" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openEditDrawer(row)">编辑</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="pagination">
+          <el-pagination
+            background
+            layout="total, prev, pager, next"
+            :current-page="bindingPagination.current"
+            :page-size="bindingPagination.pageSize"
+            :total="bindingPagination.total"
+            @current-change="handleBindingPageChange"
+          />
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="收益台账" name="income">
+        <div class="toolbar toolbar--inline">
+          <el-input v-model="incomeFilters.accountId" clearable placeholder="车主 accountId" />
+          <el-input v-model="incomeFilters.vehicleId" clearable placeholder="车辆 ID" />
+          <el-date-picker v-model="incomeFilters.startDate" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" />
+          <el-date-picker v-model="incomeFilters.endDate" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" />
+          <el-button @click="loadIncomeLedger">查询</el-button>
+        </div>
+
+        <el-table v-loading="incomeLoading" :data="incomeLedger.incomeRecords" border empty-text="暂无收益记录">
+          <el-table-column prop="orderNo" label="订单号" min-width="170" />
+          <el-table-column label="车辆" min-width="210">
+            <template #default="{ row }">
+              <div class="summary">
+                <strong>{{ row.vehicleName || row.vehicleId }}</strong>
+                <span>{{ row.plateNumber || '--' }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="车主" min-width="180">
+            <template #default="{ row }">
+              <div class="summary">
+                <strong>{{ row.account?.nickname || row.accountId || '--' }}</strong>
+                <span>{{ row.account?.phone || '--' }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="period" label="租期" min-width="170" />
+          <el-table-column label="实收" min-width="120">
+            <template #default="{ row }">
+              {{ formatMoney(row.amount) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" min-width="120">
+            <template #default="{ row }">
+              <el-tag>{{ row.statusText || row.status }}</el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="pagination">
+          <el-pagination
+            background
+            layout="total, prev, pager, next"
+            :current-page="incomePagination.current"
+            :page-size="incomePagination.pageSize"
+            :total="incomePagination.total"
+            @current-change="handleIncomePageChange"
+          />
+        </div>
+      </el-tab-pane>
+    </el-tabs>
+
+    <el-drawer v-model="drawerVisible" :title="editingBindingId ? '编辑托管绑定' : '新增托管绑定'" size="520px">
+      <el-form label-position="top">
+        <el-form-item label="车主 accountId">
+          <el-input v-model="form.accountId" :disabled="Boolean(editingBindingId)" />
+        </el-form-item>
+        <el-form-item label="车辆 ID">
+          <el-input v-model="form.vehicleId" :disabled="Boolean(editingBindingId)" />
+        </el-form-item>
+        <el-form-item label="车牌">
+          <el-input v-model="form.plateNumber" />
+        </el-form-item>
+        <el-form-item label="来源">
+          <el-input v-model="form.sourceType" />
+        </el-form-item>
+        <el-form-item label="运营状态">
+          <el-select v-model="form.status">
+            <el-option label="运营中" value="active" />
+            <el-option label="暂停" value="paused" />
+            <el-option label="已终止" value="terminated" />
+            <el-option label="待完善" value="pending" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="所在位置">
+          <el-input v-model="form.location" />
+        </el-form-item>
+        <el-form-item label="保险状态">
+          <el-input v-model="form.insuranceStatus" />
+        </el-form-item>
+        <el-form-item label="下次维保">
+          <el-date-picker v-model="form.nextMaintenanceAt" type="date" value-format="YYYY-MM-DD" />
+        </el-form-item>
+        <el-form-item label="合同编号">
+          <el-input v-model="form.contractNo" />
+        </el-form-item>
+        <el-form-item label="合同状态">
+          <el-select v-model="form.contractStatus">
+            <el-option label="草稿" value="draft" />
+            <el-option label="有效" value="active" />
+            <el-option label="暂停" value="paused" />
+            <el-option label="终止" value="terminated" />
+            <el-option label="到期" value="expired" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="合同起止">
+          <div class="date-pair">
+            <el-date-picker v-model="form.contractStartDate" type="date" value-format="YYYY-MM-DD" />
+            <el-date-picker v-model="form.contractEndDate" type="date" value-format="YYYY-MM-DD" />
+          </div>
+        </el-form-item>
+        <el-form-item label="合同文件 URL">
+          <el-input v-model="form.contractFileUrl" />
+        </el-form-item>
+        <el-form-item label="分成比例">
+          <el-input-number v-model="form.revenueSharePercent" :min="0" :max="100" />
+        </el-form-item>
+        <el-form-item label="原因">
+          <el-input v-model="form.reason" type="textarea" :rows="3" />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="drawerVisible = false">取消</el-button>
+        <el-button type="primary" :loading="Boolean(activeBindingId)" @click="submitBinding">保存</el-button>
+      </template>
+    </el-drawer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import {
+  ElAlert,
+  ElButton,
+  ElDatePicker,
+  ElDrawer,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElInputNumber,
+  ElMessage,
+  ElOption,
+  ElPagination,
+  ElSelect,
+  ElTabPane,
+  ElTable,
+  ElTableColumn,
+  ElTabs,
+  ElTag
+} from 'element-plus'
+import {
+  createHostingVehicleBinding,
+  fetchHostingIncomeLedger,
+  fetchHostingVehicleBindings,
+  updateHostingVehicleBinding
+} from '@/api/hosting'
+import type {
+  HostingIncomeLedgerPayload,
+  HostingVehicleBindingRecord,
+  SubmitHostingVehicleBindingParams
+} from '@/api/types'
+import {
+  buildHostingBindingSubmitPlan,
+  evaluateHostingOperationsLoad,
+  normalizeHostingBindingListPayload,
+  normalizeHostingIncomeLedgerPayload
+} from '../hosting-operations-page-logic'
+
+const fallbackPagination = {
+  current: 1,
+  pageSize: 20,
+  total: 0,
+  pages: 0
+}
+const emptyIncomeLedger: HostingIncomeLedgerPayload = {
+  summary: {
+    totalIncome: 0,
+    todayPending: 0,
+    monthEstimate: 0
+  },
+  incomeRecords: [],
+  withdrawRecords: [],
+  pagination: fallbackPagination
+}
+
+const activeTab = ref('bindings')
+const bindings = ref<HostingVehicleBindingRecord[]>([])
+const loading = ref(false)
+const incomeLoading = ref(false)
+const errorMessage = ref('')
+const statusFilter = ref('active')
+const keyword = ref('')
+const bindingPagination = ref({ ...fallbackPagination })
+const incomePagination = ref({ ...fallbackPagination })
+const incomeLedger = ref(normalizeHostingIncomeLedgerPayload(emptyIncomeLedger, fallbackPagination))
+const incomeFilters = ref({
+  accountId: '',
+  vehicleId: '',
+  startDate: '',
+  endDate: ''
+})
+const drawerVisible = ref(false)
+const editingBindingId = ref('')
+const activeBindingId = ref('')
+const form = ref<SubmitHostingVehicleBindingParams>({
+  status: 'active',
+  sourceType: 'owner_car',
+  contractStatus: 'active'
+})
+
+function formatMoney(value: number) {
+  return `¥${Number(value || 0).toFixed(2)}`
+}
+
+function formatDate(value?: string | null) {
+  return value ? value.slice(0, 10) : ''
+}
+
+function getBindingStatusLabel(status?: string | null) {
+  return (
+    {
+      active: '运营中',
+      paused: '暂停',
+      terminated: '已终止',
+      pending: '待完善'
+    }[status || ''] || status || '--'
+  )
+}
+
+function getBindingStatusTag(status?: string | null) {
+  return (
+    {
+      active: 'success',
+      paused: 'warning',
+      terminated: 'danger',
+      pending: 'info'
+    }[status || ''] || 'info'
+  ) as 'success' | 'warning' | 'danger' | 'info'
+}
+
+function getContractStatusLabel(status?: string | null) {
+  return (
+    {
+      draft: '草稿',
+      active: '有效',
+      paused: '暂停',
+      terminated: '终止',
+      expired: '到期'
+    }[status || ''] || status || '--'
+  )
+}
+
+async function loadBindings() {
+  const loadPlan = evaluateHostingOperationsLoad({
+    loading: loading.value
+  })
+
+  if (loadPlan.status === 'busy') {
+    return 'busy'
+  }
+
+  loading.value = true
+  errorMessage.value = ''
+
+  try {
+    const payload = await fetchHostingVehicleBindings({
+      status: statusFilter.value || undefined,
+      keyword: keyword.value || undefined,
+      page: bindingPagination.value.current,
+      pageSize: bindingPagination.value.pageSize
+    })
+    const nextState = normalizeHostingBindingListPayload(payload, bindingPagination.value)
+
+    bindings.value = nextState.bindings
+    bindingPagination.value = nextState.pagination
+    return 'loaded'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '托管绑定加载失败'
+    return 'error'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadIncomeLedger() {
+  const loadPlan = evaluateHostingOperationsLoad({
+    loading: incomeLoading.value
+  })
+
+  if (loadPlan.status === 'busy') {
+    return 'busy'
+  }
+
+  incomeLoading.value = true
+  errorMessage.value = ''
+
+  try {
+    const payload = await fetchHostingIncomeLedger({
+      accountId: incomeFilters.value.accountId || undefined,
+      vehicleId: incomeFilters.value.vehicleId || undefined,
+      startDate: incomeFilters.value.startDate || undefined,
+      endDate: incomeFilters.value.endDate || undefined,
+      page: incomePagination.value.current,
+      pageSize: incomePagination.value.pageSize
+    })
+    const nextState = normalizeHostingIncomeLedgerPayload(payload, incomePagination.value)
+
+    incomeLedger.value = nextState
+    incomePagination.value = nextState.pagination
+    return 'loaded'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '收益台账加载失败'
+    return 'error'
+  } finally {
+    incomeLoading.value = false
+  }
+}
+
+function handleFilterChange() {
+  bindingPagination.value.current = 1
+  void loadBindings()
+}
+
+function handleBindingPageChange(page: number) {
+  bindingPagination.value.current = page
+  void loadBindings()
+}
+
+function handleIncomePageChange(page: number) {
+  incomePagination.value.current = page
+  void loadIncomeLedger()
+}
+
+function openCreateDrawer() {
+  editingBindingId.value = ''
+  form.value = {
+    status: 'active',
+    sourceType: 'owner_car',
+    contractStatus: 'active'
+  }
+  drawerVisible.value = true
+}
+
+function openEditDrawer(binding: HostingVehicleBindingRecord) {
+  editingBindingId.value = binding.id
+  form.value = {
+    id: binding.id,
+    accountId: binding.accountId,
+    vehicleId: binding.vehicleId,
+    status: binding.status,
+    sourceType: binding.sourceType,
+    plateNumber: binding.plateNumber,
+    location: binding.location ?? undefined,
+    insuranceStatus: binding.insuranceStatus ?? undefined,
+    nextMaintenanceAt: formatDate(binding.nextMaintenanceAt),
+    contractNo: binding.contractNo ?? undefined,
+    contractStatus: binding.contractStatus ?? undefined,
+    contractSignedAt: formatDate(binding.contractSignedAt),
+    contractStartDate: formatDate(binding.contractStartDate),
+    contractEndDate: formatDate(binding.contractEndDate),
+    contractFileUrl: binding.contractFileUrl ?? undefined,
+    revenueSharePercent: binding.revenueSharePercent ?? undefined
+  }
+  drawerVisible.value = true
+}
+
+async function submitBinding() {
+  const submitPlan = buildHostingBindingSubmitPlan({
+    activeBindingId: activeBindingId.value,
+    form: form.value
+  })
+
+  if (submitPlan.status === 'busy') {
+    return 'busy'
+  }
+
+  if (submitPlan.status === 'invalid') {
+    errorMessage.value = submitPlan.message
+    return 'invalid'
+  }
+
+  activeBindingId.value = submitPlan.bindingId || 'creating'
+  errorMessage.value = ''
+
+  try {
+    if (submitPlan.bindingId) {
+      await updateHostingVehicleBinding({
+        ...submitPlan.payload,
+        id: submitPlan.bindingId
+      })
+    } else {
+      await createHostingVehicleBinding(submitPlan.payload)
+    }
+
+    ElMessage.success('托管绑定已保存')
+    drawerVisible.value = false
+    await Promise.all([loadBindings(), loadIncomeLedger()])
+    return 'saved'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '托管绑定保存失败'
+    return 'error'
+  } finally {
+    activeBindingId.value = ''
+  }
+}
+
+onMounted(() => {
+  void Promise.all([loadBindings(), loadIncomeLedger()])
+})
+</script>
+
+<style scoped>
+.page {
+  display: grid;
+  gap: 20px;
+}
+
+.page__hero {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--dd-line);
+  border-radius: 24px;
+  background: var(--dd-card);
+}
+
+.page__hero h2,
+.eyebrow {
+  margin: 0;
+}
+
+.eyebrow {
+  margin-bottom: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 12px;
+  color: rgba(22, 33, 47, 0.56);
+}
+
+.toolbar {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.toolbar :deep(.el-input),
+.toolbar :deep(.el-select) {
+  width: 180px;
+}
+
+.toolbar--inline {
+  justify-content: flex-start;
+  margin-bottom: 14px;
+}
+
+.summary-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.metric {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: 16px;
+  background: rgba(22, 33, 47, 0.03);
+}
+
+.metric span,
+.summary span {
+  color: rgba(22, 33, 47, 0.64);
+}
+
+.metric strong {
+  font-size: 24px;
+}
+
+.summary {
+  display: grid;
+  gap: 4px;
+}
+
+.date-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+@media (max-width: 980px) {
+  .page__hero,
+  .toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .toolbar :deep(.el-input),
+  .toolbar :deep(.el-select) {
+    width: 100%;
+  }
+
+  .summary-row {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+

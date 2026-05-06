@@ -1,0 +1,998 @@
+import type {
+  AdminIncidentListPayload,
+  AdminIncidentRecord,
+  AdminIncidentExpenseListPayload,
+  AdminIncidentExpenseRecord,
+  AdminIncidentReconciliationExportPayload,
+  AdminIncidentReconciliationExportQuery,
+  AdminIncidentReconciliationRow,
+  AdminIncidentVendorSettlementListPayload,
+  AdminIncidentVendorSettlementRecord,
+  AdminIncidentOperationRecord,
+  AdminIncidentResolutionListPayload,
+  AdminIncidentResolutionRecord,
+  CreateAdminIncidentExpenseParams,
+  CreateAdminIncidentResolutionParams,
+  CreateAdminIncidentVendorSettlementParams,
+  ReviewAdminIncidentExpenseParams,
+  UpdateAdminIncidentExpenseTaxValidationParams,
+  UpdateAdminIncidentResolutionStatusParams,
+  UpdateAdminIncidentVendorSettlementPaymentProofParams,
+  UpdateAdminIncidentVendorSettlementStatusParams,
+  UpdateAdminIncidentStatusParams,
+  AdminRenewalListPayload,
+  AdminRenewalRecord,
+  AdminAftersaleOrderSummary,
+  PaginationPayload
+} from '@/api/types'
+
+type UnsafeRecord = Record<string, unknown>
+
+function isRecord(value: unknown): value is UnsafeRecord {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function normalizeString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function normalizeNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function normalizeOptionalNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function normalizeStringArray(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+    : []
+}
+
+function normalizePositiveInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) > 0 ? (value as number) : fallback
+}
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback
+}
+
+export function evaluateAftersaleLoad(state: { loading: boolean }) {
+  return {
+    status: state.loading ? 'busy' : 'ready'
+  } as const
+}
+
+function normalizeAftersaleOrderSummary(value: unknown): AdminAftersaleOrderSummary | undefined {
+  const source = isRecord(value) ? value : {}
+  const id = normalizeString(source.id)
+  const orderNo = normalizeString(source.orderNo)
+  const status = normalizeString(source.status)
+
+  if (!id || !orderNo || !status) {
+    return undefined
+  }
+
+  const summary: AdminAftersaleOrderSummary = {
+    id,
+    orderNo,
+    status
+  }
+
+  const pickupTime = normalizeString(source.pickupTime)
+  if (pickupTime) {
+    summary.pickupTime = pickupTime
+  }
+
+  const returnTime = normalizeString(source.returnTime)
+  if (returnTime) {
+    summary.returnTime = returnTime
+  }
+
+  const actualAmount = normalizeOptionalNumber(source.actualAmount)
+  if (actualAmount !== undefined) {
+    summary.actualAmount = actualAmount
+  }
+
+  return summary
+}
+
+function normalizeOperationRecordPayload(value: unknown): AdminIncidentOperationRecord | null {
+  const source = isRecord(value) ? value : null
+  if (!source) {
+    return null
+  }
+
+  const recordType = normalizeString(source.recordType)
+  const title = normalizeString(source.title)
+  if (!recordType || !title) {
+    return null
+  }
+
+  const record: AdminIncidentOperationRecord = {
+    id: normalizeString(source.id),
+    vehicleId: normalizeString(source.vehicleId),
+    recordType,
+    title,
+    status: normalizeString(source.status),
+    occurredAt: normalizeString(source.occurredAt),
+    cost: normalizeNumber(source.cost),
+    mileage: normalizeOptionalNumber(source.mileage) ?? null,
+    handlerName: normalizeString(source.handlerName) || null,
+    description: normalizeString(source.description) || null,
+    attachments: normalizeStringArray(source.attachments),
+    createdById: normalizeString(source.createdById) || null,
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+
+  return record
+}
+
+function normalizeResolutionPayload(value: unknown): AdminIncidentResolutionRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    resolutionNo: normalizeString(source.resolutionNo),
+    incidentId: normalizeString(source.incidentId),
+    reportNo: normalizeString(source.reportNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    responsibility: normalizeString(source.responsibility),
+    claimStatus: normalizeString(source.claimStatus),
+    claimAmount: normalizeNumber(source.claimAmount),
+    approvedClaimAmount: normalizeNumber(source.approvedClaimAmount),
+    compensationType: normalizeString(source.compensationType),
+    compensationAmount: normalizeNumber(source.compensationAmount),
+    deductGuaranteeAmount: normalizeNumber(source.deductGuaranteeAmount),
+    resolution: normalizeString(source.resolution),
+    negotiationSummary: normalizeString(source.negotiationSummary) || null,
+    attachments: normalizeStringArray(source.attachments),
+    status: normalizeString(source.status),
+    settledAt: normalizeString(source.settledAt) || null,
+    operatedAt: normalizeString(source.operatedAt) || null,
+    operatedById: normalizeString(source.operatedById) || null,
+    incident: isRecord(source.incident) ? source.incident : undefined,
+    customer: isRecord(source.customer) ? source.customer : undefined,
+    operator: isRecord(source.operator) ? source.operator : null,
+    order: normalizeAftersaleOrderSummary(source.order),
+    vehicle: isRecord(source.vehicle) ? source.vehicle : undefined,
+    pickupStore: isRecord(source.pickupStore) ? source.pickupStore : undefined,
+    returnStore: isRecord(source.returnStore) ? source.returnStore : undefined,
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+function normalizeExpensePayload(value: unknown): AdminIncidentExpenseRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    expenseNo: normalizeString(source.expenseNo),
+    incidentId: normalizeString(source.incidentId),
+    reportNo: normalizeString(source.reportNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    operationRecordId: normalizeString(source.operationRecordId) || null,
+    expenseType: normalizeString(source.expenseType),
+    vendorName: normalizeString(source.vendorName),
+    invoiceNo: normalizeString(source.invoiceNo) || null,
+    amount: normalizeNumber(source.amount),
+    taxAmount: normalizeNumber(source.taxAmount),
+    description: normalizeString(source.description) || null,
+    attachments: normalizeStringArray(source.attachments),
+    status: normalizeString(source.status),
+    reviewRemark: normalizeString(source.reviewRemark) || null,
+    reviewedAt: normalizeString(source.reviewedAt) || null,
+    reviewedById: normalizeString(source.reviewedById) || null,
+    taxValidationStatus: normalizeString(source.taxValidationStatus) || 'unchecked',
+    taxValidationRemark: normalizeString(source.taxValidationRemark) || null,
+    taxValidationAttachments: normalizeStringArray(source.taxValidationAttachments),
+    taxValidatedAt: normalizeString(source.taxValidatedAt) || null,
+    taxValidatedById: normalizeString(source.taxValidatedById) || null,
+    incident: isRecord(source.incident) ? source.incident : undefined,
+    operationRecord: normalizeOperationRecordPayload(source.operationRecord),
+    customer: isRecord(source.customer) ? source.customer : undefined,
+    reviewer: isRecord(source.reviewer) ? source.reviewer : null,
+    order: normalizeAftersaleOrderSummary(source.order),
+    vehicle: isRecord(source.vehicle) ? source.vehicle : undefined,
+    pickupStore: isRecord(source.pickupStore) ? source.pickupStore : undefined,
+    returnStore: isRecord(source.returnStore) ? source.returnStore : undefined,
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+function normalizeVendorSettlementPayload(value: unknown): AdminIncidentVendorSettlementRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    settlementNo: normalizeString(source.settlementNo),
+    expenseId: normalizeString(source.expenseId),
+    expenseNo: normalizeString(source.expenseNo),
+    incidentId: normalizeString(source.incidentId),
+    reportNo: normalizeString(source.reportNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    operationRecordId: normalizeString(source.operationRecordId) || null,
+    expenseType: normalizeString(source.expenseType),
+    vendorName: normalizeString(source.vendorName),
+    invoiceNo: normalizeString(source.invoiceNo) || null,
+    payableAmount: normalizeNumber(source.payableAmount),
+    taxAmount: normalizeNumber(source.taxAmount),
+    payeeAccountName: normalizeString(source.payeeAccountName) || null,
+    payeeAccountNo: normalizeString(source.payeeAccountNo) || null,
+    payeeBankName: normalizeString(source.payeeBankName) || null,
+    plannedPayAt: normalizeString(source.plannedPayAt) || null,
+    settlementRemark: normalizeString(source.settlementRemark) || null,
+    attachments: normalizeStringArray(source.attachments),
+    paidAmount: source.paidAmount === null || source.paidAmount === undefined ? null : normalizeNumber(source.paidAmount),
+    paymentMethod: normalizeString(source.paymentMethod) || null,
+    paymentReferenceNo: normalizeString(source.paymentReferenceNo) || null,
+    paymentProofAttachments: normalizeStringArray(source.paymentProofAttachments),
+    paymentRemark: normalizeString(source.paymentRemark) || null,
+    paidAt: normalizeString(source.paidAt) || null,
+    paidById: normalizeString(source.paidById) || null,
+    status: normalizeString(source.status),
+    settledAt: normalizeString(source.settledAt) || null,
+    operatedAt: normalizeString(source.operatedAt) || null,
+    operatedById: normalizeString(source.operatedById) || null,
+    expense: isRecord(source.expense) ? source.expense : undefined,
+    incident: isRecord(source.incident) ? source.incident : undefined,
+    operationRecord: normalizeOperationRecordPayload(source.operationRecord),
+    customer: isRecord(source.customer) ? source.customer : undefined,
+    operator: isRecord(source.operator) ? source.operator : null,
+    order: normalizeAftersaleOrderSummary(source.order),
+    vehicle: isRecord(source.vehicle) ? source.vehicle : undefined,
+    pickupStore: isRecord(source.pickupStore) ? source.pickupStore : undefined,
+    returnStore: isRecord(source.returnStore) ? source.returnStore : undefined,
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+function normalizePagination(value: unknown, fallback: PaginationPayload, count: number): PaginationPayload {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    current: normalizePositiveInteger(source.current, fallback.current),
+    pageSize: normalizePositiveInteger(source.pageSize, fallback.pageSize),
+    total: normalizeNonNegativeInteger(source.total, count),
+    pages: normalizeNonNegativeInteger(source.pages, fallback.pages)
+  }
+}
+
+export function normalizeRenewalPayload(value: unknown): AdminRenewalRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    extensionNo: normalizeString(source.extensionNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    requestedDays: normalizeNumber(source.requestedDays),
+    originalReturnTime: normalizeString(source.originalReturnTime),
+    newReturnTime: normalizeString(source.newReturnTime),
+    dailyPrice: normalizeNumber(source.dailyPrice),
+    totalAmount: normalizeNumber(source.totalAmount),
+    status: normalizeString(source.status),
+    customer: isRecord(source.customer) ? source.customer : {},
+    vehicle: isRecord(source.vehicle) ? source.vehicle : {},
+    pickupStore: isRecord(source.pickupStore) ? source.pickupStore : {},
+    returnStore: isRecord(source.returnStore) ? source.returnStore : {},
+    order: normalizeAftersaleOrderSummary(source.order),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+export function normalizeIncidentPayload(value: unknown): AdminIncidentRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    reportNo: normalizeString(source.reportNo),
+    orderId: normalizeString(source.orderId),
+    orderNo: normalizeString(source.orderNo),
+    reportType: normalizeString(source.reportType),
+    description: normalizeString(source.description),
+    imageUrls: Array.isArray(source.imageUrls) ? source.imageUrls : [],
+    contactPhone: normalizeString(source.contactPhone),
+    location: isRecord(source.location) ? source.location as AdminIncidentRecord['location'] : undefined,
+    status: normalizeString(source.status),
+    customer: isRecord(source.customer) ? source.customer : {},
+    vehicle: isRecord(source.vehicle) ? source.vehicle : {},
+    pickupStore: isRecord(source.pickupStore) ? source.pickupStore : {},
+    returnStore: isRecord(source.returnStore) ? source.returnStore : {},
+    order: normalizeAftersaleOrderSummary(source.order),
+    followUpTask: isRecord(source.followUpTask) ? source.followUpTask : null,
+    operationRecord: normalizeOperationRecordPayload(source.operationRecord),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+export function normalizeRenewalListPayload(
+  payload: Partial<AdminRenewalListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const renewals = Array.isArray(source.renewals)
+    ? source.renewals.map(normalizeRenewalPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    renewals,
+    pagination: normalizePagination(source.pagination, fallbackPagination, renewals.length)
+  }
+}
+
+export function normalizeIncidentListPayload(
+  payload: Partial<AdminIncidentListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const incidents = Array.isArray(source.incidents)
+    ? source.incidents.map(normalizeIncidentPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    incidents,
+    pagination: normalizePagination(source.pagination, fallbackPagination, incidents.length)
+  }
+}
+
+export function normalizeIncidentResolutionListPayload(
+  payload: Partial<AdminIncidentResolutionListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const resolutions = Array.isArray(source.resolutions)
+    ? source.resolutions.map(normalizeResolutionPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    resolutions,
+    pagination: normalizePagination(source.pagination, fallbackPagination, resolutions.length)
+  }
+}
+
+export function normalizeIncidentExpenseListPayload(
+  payload: Partial<AdminIncidentExpenseListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const expenses = Array.isArray(source.expenses)
+    ? source.expenses.map(normalizeExpensePayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    expenses,
+    pagination: normalizePagination(source.pagination, fallbackPagination, expenses.length)
+  }
+}
+
+export function normalizeIncidentVendorSettlementListPayload(
+  payload: Partial<AdminIncidentVendorSettlementListPayload> | unknown,
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+  const settlements = Array.isArray(source.settlements)
+    ? source.settlements.map(normalizeVendorSettlementPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    settlements,
+    pagination: normalizePagination(source.pagination, fallbackPagination, settlements.length)
+  }
+}
+
+function normalizeReconciliationRowPayload(value: unknown): AdminIncidentReconciliationRow {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    category: normalizeString(source.category),
+    recordId: normalizeString(source.recordId),
+    recordNo: normalizeString(source.recordNo),
+    expenseNo: normalizeString(source.expenseNo),
+    settlementNo: normalizeString(source.settlementNo),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    incidentId: normalizeString(source.incidentId),
+    reportNo: normalizeString(source.reportNo),
+    expenseType: normalizeString(source.expenseType),
+    vendorName: normalizeString(source.vendorName),
+    invoiceNo: normalizeString(source.invoiceNo),
+    status: normalizeString(source.status),
+    amount: normalizeNumber(source.amount),
+    payableAmount: normalizeNumber(source.payableAmount),
+    taxAmount: normalizeNumber(source.taxAmount),
+    occurredAt: normalizeString(source.occurredAt),
+    description: normalizeString(source.description)
+  }
+}
+
+export function normalizeIncidentReconciliationExportPayload(
+  payload: Partial<AdminIncidentReconciliationExportPayload> | unknown
+): AdminIncidentReconciliationExportPayload {
+  const source = isRecord(payload) ? payload : {}
+  const range = isRecord(source.range) ? source.range : {}
+  const summary = isRecord(source.summary) ? source.summary : {}
+  const rows = Array.isArray(source.rows)
+    ? source.rows.map(normalizeReconciliationRowPayload).filter((item) => Boolean(item.category))
+    : []
+
+  return {
+    exportBatchNo: normalizeString(source.exportBatchNo),
+    generatedAt: normalizeString(source.generatedAt),
+    range: {
+      from: normalizeString(range.from),
+      to: normalizeString(range.to)
+    },
+    summary: {
+      expenseCount: normalizeNumber(summary.expenseCount),
+      expenseAmount: normalizeNumber(summary.expenseAmount),
+      settlementCount: normalizeNumber(summary.settlementCount),
+      payableAmount: normalizeNumber(summary.payableAmount),
+      taxAmount: normalizeNumber(summary.taxAmount)
+    },
+    rows,
+    csvText: normalizeString(source.csvText)
+  }
+}
+
+export function buildRenewalReviewPlan(options: {
+  activeId: string
+  renewal: AdminRenewalRecord | undefined
+  action: 'approve' | 'reject'
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const renewalId = options.renewal?.id.trim() ?? ''
+  if (!renewalId) {
+    return { status: 'invalid', message: 'missing renewal id' } as const
+  }
+
+  if (!['pending_payment', 'pending', 'submitted'].includes(options.renewal?.status ?? '')) {
+    return { status: 'not_reviewable', message: 'renewal is not reviewable' } as const
+  }
+
+  return {
+    status: 'ready',
+    renewalId,
+    action: options.action
+  } as const
+}
+
+export function buildIncidentStatusPlan(options: {
+  activeId: string
+  incident: AdminIncidentRecord | undefined
+  status: 'reported' | 'processing' | 'resolved' | 'closed' | 'rejected'
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const incidentId = options.incident?.id.trim() ?? ''
+  if (!incidentId) {
+    return { status: 'invalid', message: 'missing incident id' } as const
+  }
+
+  if (options.incident?.status === options.status) {
+    return { status: 'not_changed', message: 'status is unchanged' } as const
+  }
+
+  return {
+    status: 'ready',
+    incidentId,
+    nextStatus: options.status
+  } as const
+}
+
+const INCIDENT_TASK_TYPES = new Set(['incident_followup', 'repair', 'cleaning', 'maintenance', 'inspection'])
+const INCIDENT_STATUSES = new Set(['reported', 'processing', 'resolved', 'closed', 'rejected'])
+const VEHICLE_STATUSES = new Set(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning'])
+const OPERATION_RECORD_TYPES = new Set(['maintenance', 'cleaning', 'accident', 'inspection'])
+const RESOLUTION_RESPONSIBILITIES = new Set(['customer', 'platform', 'vehicle_owner', 'third_party', 'shared', 'unknown'])
+const RESOLUTION_CLAIM_STATUSES = new Set(['not_required', 'pending', 'submitted', 'approved', 'rejected', 'settled'])
+const RESOLUTION_COMPENSATION_TYPES = new Set(['none', 'refund', 'coupon', 'wallet_credit', 'offline'])
+const RESOLUTION_STATUSES = new Set(['draft', 'confirmed', 'settled', 'cancelled'])
+const CLOSED_RESOLUTION_STATUSES = new Set(['settled', 'cancelled'])
+const INCIDENT_EXPENSE_TYPES = new Set(['repair_invoice', 'repair_quote', 'cleaning_invoice', 'inspection_report', 'other'])
+const TAX_VALIDATION_STATUSES = new Set(['unchecked', 'valid', 'invalid', 'not_applicable'])
+const VENDOR_SETTLEMENT_STATUSES = new Set(['pending', 'confirmed', 'paid', 'cancelled'])
+const CLOSED_VENDOR_SETTLEMENT_STATUSES = new Set(['paid', 'cancelled'])
+
+function pickSupported(value: unknown, supported: Set<string>, fallback: string) {
+  const normalized = normalizeString(value)
+  return supported.has(normalized) ? normalized : fallback
+}
+
+function appendOptionalString(body: Record<string, unknown>, key: string, value: unknown) {
+  const normalized = normalizeString(value)
+  if (normalized) {
+    body[key] = normalized
+  }
+}
+
+function appendOptionalNumber(body: Record<string, unknown>, key: string, value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    body[key] = value
+  }
+}
+
+function appendOptionalQueryString(
+  query: AdminIncidentReconciliationExportQuery,
+  key: keyof AdminIncidentReconciliationExportQuery,
+  value: unknown
+) {
+  const normalized = normalizeString(value)
+  if (normalized && normalized.toLowerCase() !== 'all') {
+    query[key] = normalized
+  }
+}
+
+function buildOperationRecordPlan(value: unknown) {
+  const source = isRecord(value) ? value : {}
+  const title = normalizeString(source.title)
+  if (!title) {
+    return {
+      status: 'invalid',
+      message: 'operation record title is required'
+    } as const
+  }
+
+  const payload: Record<string, unknown> = {
+    recordType: pickSupported(source.recordType, OPERATION_RECORD_TYPES, 'maintenance'),
+    title
+  }
+
+  appendOptionalString(payload, 'status', source.status)
+  appendOptionalString(payload, 'occurredAt', source.occurredAt)
+  appendOptionalNumber(payload, 'cost', source.cost)
+  appendOptionalNumber(payload, 'mileage', source.mileage)
+  appendOptionalString(payload, 'handlerName', source.handlerName)
+  appendOptionalString(payload, 'description', source.description)
+  const attachments = normalizeStringArray(source.attachments)
+  if (attachments.length > 0) {
+    payload.attachments = attachments
+  }
+
+  return {
+    status: 'ready',
+    payload
+  } as const
+}
+
+export function buildIncidentWorkOrderPlan(options: {
+  activeId: string
+  incident: AdminIncidentRecord | undefined
+  form: {
+    status?: string
+    taskType?: string
+    assigneeId?: string
+    dueAt?: string
+    vehicleStatus?: string
+    remark?: string
+    operationRecord?: Partial<AdminIncidentOperationRecord>
+  }
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const incidentId = options.incident?.id.trim() ?? ''
+  if (!incidentId) {
+    return { status: 'invalid', message: 'missing incident id' } as const
+  }
+
+  const operationRecordPlan = buildOperationRecordPlan(options.form.operationRecord)
+  if (operationRecordPlan.status !== 'ready') {
+    return operationRecordPlan
+  }
+
+  const payload: UpdateAdminIncidentStatusParams = {
+    incidentId,
+    status: pickSupported(options.form.status, INCIDENT_STATUSES, 'processing') as UpdateAdminIncidentStatusParams['status'],
+    createTask: true,
+    taskType: pickSupported(options.form.taskType, INCIDENT_TASK_TYPES, 'incident_followup'),
+    operationRecord: operationRecordPlan.payload as unknown as AdminIncidentOperationRecord
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'assigneeId', options.form.assigneeId)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'dueAt', options.form.dueAt)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'remark', options.form.remark)
+  const vehicleStatus = pickSupported(options.form.vehicleStatus, VEHICLE_STATUSES, '')
+  if (vehicleStatus) {
+    payload.vehicleStatus = vehicleStatus
+  }
+
+  return {
+    status: 'ready',
+    incidentId,
+    payload
+  } as const
+}
+
+export function buildIncidentResolutionCreatePlan(options: {
+  activeId: string
+  incident: AdminIncidentRecord | undefined
+  form: Partial<CreateAdminIncidentResolutionParams>
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const incidentId = options.incident?.id.trim() ?? ''
+  if (!incidentId) {
+    return { status: 'invalid', message: 'missing incident id' } as const
+  }
+
+  const resolution = normalizeString(options.form.resolution)
+  if (!resolution) {
+    return { status: 'invalid', message: 'resolution is required' } as const
+  }
+
+  const payload: CreateAdminIncidentResolutionParams = {
+    incidentId,
+    responsibility: pickSupported(options.form.responsibility, RESOLUTION_RESPONSIBILITIES, 'unknown'),
+    claimStatus: pickSupported(options.form.claimStatus, RESOLUTION_CLAIM_STATUSES, 'not_required'),
+    compensationType: pickSupported(options.form.compensationType, RESOLUTION_COMPENSATION_TYPES, 'none'),
+    resolution,
+    status: pickSupported(options.form.status, RESOLUTION_STATUSES, 'draft')
+  }
+
+  appendOptionalNumber(payload as unknown as Record<string, unknown>, 'claimAmount', options.form.claimAmount)
+  appendOptionalNumber(payload as unknown as Record<string, unknown>, 'approvedClaimAmount', options.form.approvedClaimAmount)
+  appendOptionalNumber(payload as unknown as Record<string, unknown>, 'compensationAmount', options.form.compensationAmount)
+  appendOptionalNumber(payload as unknown as Record<string, unknown>, 'deductGuaranteeAmount', options.form.deductGuaranteeAmount)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'negotiationSummary', options.form.negotiationSummary)
+  const attachments = normalizeStringArray(options.form.attachments)
+  if (attachments.length > 0) {
+    payload.attachments = attachments
+  }
+
+  return {
+    status: 'ready',
+    incidentId,
+    payload
+  } as const
+}
+
+export function buildIncidentResolutionStatusPlan(options: {
+  activeId: string
+  resolution: AdminIncidentResolutionRecord | undefined
+  status: 'confirmed' | 'settled' | 'cancelled'
+  remark?: string
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const resolutionId = options.resolution?.id.trim() ?? ''
+  if (!resolutionId) {
+    return { status: 'invalid', message: 'missing resolution id' } as const
+  }
+
+  if (CLOSED_RESOLUTION_STATUSES.has(options.resolution?.status ?? '')) {
+    return { status: 'closed', message: 'resolution ledger is closed' } as const
+  }
+
+  if (options.resolution?.status === options.status) {
+    return { status: 'not_changed', message: 'status is unchanged' } as const
+  }
+
+  const payload: UpdateAdminIncidentResolutionStatusParams = {
+    resolutionId,
+    status: options.status
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'remark', options.remark)
+
+  return {
+    status: 'ready',
+    resolutionId,
+    payload
+  } as const
+}
+
+export function buildIncidentExpenseCreatePlan(options: {
+  activeId: string
+  incident: AdminIncidentRecord | undefined
+  form: Partial<CreateAdminIncidentExpenseParams>
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const incidentId = options.incident?.id.trim() ?? ''
+  if (!incidentId) {
+    return { status: 'invalid', message: 'missing incident id' } as const
+  }
+
+  const vendorName = normalizeString(options.form.vendorName)
+  if (!vendorName) {
+    return { status: 'invalid', message: 'vendor name is required' } as const
+  }
+
+  if (typeof options.form.amount !== 'number' || !Number.isFinite(options.form.amount) || options.form.amount <= 0) {
+    return { status: 'invalid', message: 'amount must be positive' } as const
+  }
+
+  const payload: CreateAdminIncidentExpenseParams = {
+    incidentId,
+    expenseType: pickSupported(options.form.expenseType, INCIDENT_EXPENSE_TYPES, 'other'),
+    vendorName,
+    amount: options.form.amount
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'operationRecordId', options.form.operationRecordId)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'invoiceNo', options.form.invoiceNo)
+  appendOptionalNumber(payload as unknown as Record<string, unknown>, 'taxAmount', options.form.taxAmount)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'description', options.form.description)
+  const attachments = normalizeStringArray(options.form.attachments)
+  if (attachments.length > 0) {
+    payload.attachments = attachments
+  }
+
+  return {
+    status: 'ready',
+    incidentId,
+    payload
+  } as const
+}
+
+export function buildIncidentExpenseReviewPlan(options: {
+  activeId: string
+  expense: AdminIncidentExpenseRecord | undefined
+  action: 'approve' | 'reject'
+  remark?: string
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const expenseId = options.expense?.id.trim() ?? ''
+  if (!expenseId) {
+    return { status: 'invalid', message: 'missing expense id' } as const
+  }
+
+  if (options.expense?.status !== 'pending') {
+    return { status: 'not_reviewable', message: 'expense is not pending' } as const
+  }
+
+  const payload: ReviewAdminIncidentExpenseParams = {
+    expenseId,
+    action: options.action
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'remark', options.remark)
+
+  return {
+    status: 'ready',
+    expenseId,
+    payload
+  } as const
+}
+
+export function buildIncidentExpenseTaxValidationPlan(options: {
+  activeId: string
+  expense: AdminIncidentExpenseRecord | undefined
+  status: 'unchecked' | 'valid' | 'invalid' | 'not_applicable' | string
+  remark?: string
+  attachments?: unknown
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const expenseId = options.expense?.id.trim() ?? ''
+  if (!expenseId) {
+    return { status: 'invalid', message: 'missing expense id' } as const
+  }
+
+  if (options.expense?.status !== 'approved') {
+    return { status: 'not_reviewable', message: 'expense is not approved' } as const
+  }
+
+  const status = pickSupported(options.status, TAX_VALIDATION_STATUSES, 'unchecked') as UpdateAdminIncidentExpenseTaxValidationParams['status']
+  if (status === 'valid' && !normalizeString(options.expense?.invoiceNo)) {
+    return { status: 'invalid', message: 'invoice number is required' } as const
+  }
+
+  const payload: UpdateAdminIncidentExpenseTaxValidationParams = {
+    expenseId,
+    status
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'remark', options.remark)
+  const attachments = normalizeStringArray(options.attachments)
+  if (attachments.length > 0) {
+    payload.attachments = attachments
+  }
+
+  return {
+    status: 'ready',
+    expenseId,
+    payload
+  } as const
+}
+
+export function buildIncidentVendorSettlementCreatePlan(options: {
+  activeId: string
+  expense: AdminIncidentExpenseRecord | undefined
+  form: Partial<CreateAdminIncidentVendorSettlementParams>
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const expenseId = options.expense?.id.trim() ?? ''
+  if (!expenseId) {
+    return { status: 'invalid', message: 'missing expense id' } as const
+  }
+
+  if (options.expense?.status !== 'approved') {
+    return { status: 'not_reviewable', message: 'expense is not approved' } as const
+  }
+
+  if (typeof options.form.payableAmount !== 'number' || !Number.isFinite(options.form.payableAmount) || options.form.payableAmount <= 0) {
+    return { status: 'invalid', message: 'payable amount must be positive' } as const
+  }
+
+  const payload: CreateAdminIncidentVendorSettlementParams = {
+    expenseId,
+    payableAmount: options.form.payableAmount,
+    status: pickSupported(options.form.status, VENDOR_SETTLEMENT_STATUSES, 'pending')
+  }
+
+  appendOptionalNumber(payload as unknown as Record<string, unknown>, 'taxAmount', options.form.taxAmount)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'payeeAccountName', options.form.payeeAccountName)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'payeeAccountNo', options.form.payeeAccountNo)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'payeeBankName', options.form.payeeBankName)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'plannedPayAt', options.form.plannedPayAt)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'settlementRemark', options.form.settlementRemark)
+  const attachments = normalizeStringArray(options.form.attachments)
+  if (attachments.length > 0) {
+    payload.attachments = attachments
+  }
+
+  return {
+    status: 'ready',
+    expenseId,
+    payload
+  } as const
+}
+
+export function buildIncidentVendorSettlementStatusPlan(options: {
+  activeId: string
+  settlement: AdminIncidentVendorSettlementRecord | undefined
+  status: 'confirmed' | 'paid' | 'cancelled'
+  remark?: string
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const settlementId = options.settlement?.id.trim() ?? ''
+  if (!settlementId) {
+    return { status: 'invalid', message: 'missing settlement id' } as const
+  }
+
+  if (CLOSED_VENDOR_SETTLEMENT_STATUSES.has(options.settlement?.status ?? '')) {
+    return { status: 'closed', message: 'vendor settlement is closed' } as const
+  }
+
+  if (options.settlement?.status === options.status) {
+    return { status: 'not_changed', message: 'status is unchanged' } as const
+  }
+
+  const payload: UpdateAdminIncidentVendorSettlementStatusParams = {
+    settlementId,
+    status: options.status
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'remark', options.remark)
+
+  return {
+    status: 'ready',
+    settlementId,
+    payload
+  } as const
+}
+
+export function buildIncidentVendorSettlementPaymentProofPlan(options: {
+  activeId: string
+  settlement: AdminIncidentVendorSettlementRecord | undefined
+  form: Partial<UpdateAdminIncidentVendorSettlementPaymentProofParams>
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const settlementId = options.settlement?.id.trim() ?? ''
+  if (!settlementId) {
+    return { status: 'invalid', message: 'missing settlement id' } as const
+  }
+
+  if (CLOSED_VENDOR_SETTLEMENT_STATUSES.has(options.settlement?.status ?? '')) {
+    return { status: 'closed', message: 'vendor settlement is closed' } as const
+  }
+
+  if (options.settlement?.status !== 'confirmed') {
+    return { status: 'not_payable', message: 'vendor settlement is not confirmed' } as const
+  }
+
+  if (typeof options.form.paidAmount !== 'number' || !Number.isFinite(options.form.paidAmount) || options.form.paidAmount <= 0) {
+    return { status: 'invalid', message: 'paid amount must be positive' } as const
+  }
+
+  if (options.form.paidAmount > options.settlement.payableAmount) {
+    return { status: 'invalid', message: 'paid amount cannot exceed payable amount' } as const
+  }
+
+  const paymentMethod = normalizeString(options.form.paymentMethod)
+  if (!paymentMethod) {
+    return { status: 'invalid', message: 'payment method is required' } as const
+  }
+
+  const paymentReferenceNo = normalizeString(options.form.paymentReferenceNo)
+  if (!paymentReferenceNo) {
+    return { status: 'invalid', message: 'payment reference no is required' } as const
+  }
+
+  const payload: UpdateAdminIncidentVendorSettlementPaymentProofParams = {
+    settlementId,
+    paidAmount: options.form.paidAmount,
+    paymentMethod,
+    paymentReferenceNo
+  }
+
+  const paymentProofAttachments = normalizeStringArray(options.form.paymentProofAttachments)
+  if (paymentProofAttachments.length > 0) {
+    payload.paymentProofAttachments = paymentProofAttachments
+  }
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'paymentRemark', options.form.paymentRemark)
+
+  return {
+    status: 'ready',
+    settlementId,
+    payload
+  } as const
+}
+
+export function buildIncidentReconciliationExportPlan(input: {
+  loading: boolean
+  from?: unknown
+  to?: unknown
+  status?: unknown
+  expenseType?: unknown
+  orderNo?: unknown
+  vendorName?: unknown
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const query: AdminIncidentReconciliationExportQuery = {}
+  appendOptionalQueryString(query, 'from', input.from)
+  appendOptionalQueryString(query, 'to', input.to)
+  appendOptionalQueryString(query, 'status', input.status)
+  appendOptionalQueryString(query, 'expenseType', input.expenseType)
+  appendOptionalQueryString(query, 'orderNo', input.orderNo)
+  appendOptionalQueryString(query, 'vendorName', input.vendorName)
+
+  return {
+    status: 'ready',
+    query
+  } as const
+}

@@ -1,0 +1,32 @@
+{
+  "name": "daodao-miniprogram",
+  "version": "1.0.0",
+  "description": "叨叨房车租赁小程序",
+  "main": "main.js",
+  "scripts": {
+    "test": "npm run test:ui && npm run test:contract",
+    "test:ui": "node --no-warnings --experimental-strip-types --test tests/ui/payment-review.test.ts tests/ui/aftersale-summary.test.ts tests/unit/payment-review.test.ts tests/unit/wallet.test.ts tests/unit/hosting.test.ts tests/unit/crowdfunding.test.ts tests/unit/campsite.test.ts tests/unit/tour.test.ts tests/unit/request-data.test.ts tests/unit/network-error.test.ts tests/unit/real-api-smoke-cleanup.test.ts tests/unit/coupon.test.ts tests/unit/special-offer.test.ts tests/unit/source-hygiene.test.ts tests/unit/socket-close.test.ts tests/unit/image-url.test.ts tests/unit/community-normalize.test.ts",
+    "test:contract": "node scripts/run-contract-tests.mjs",
+    "test:smoke": "node scripts/real-api-smoke.mjs",
+    "postinstall": "node scripts/fix-uview-font.js && node scripts/sync-uview-plus.js",
+    "fix-font": "node scripts/fix-uview-font.js"
+  },
+  "keywords": [
+    "uni-app",
+    "miniprogram",
+    "rental"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "clipboard": "^2.0.11",
+    "dayjs": "^1.11.10",
+    "qqmap-wx-jssdk": "^1.0.0",
+    "uview-plus": "^3.6.18"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.29",
+    "sass": "^1.63.2",
+    "sass-loader": "^10.4.1"
+  }
+}

@@ -1,0 +1,325 @@
+import type {
+  HostingIncomeLedgerPayload,
+  HostingIncomeLedgerRecord,
+  HostingIncomeSummary,
+  HostingVehicleBindingListPayload,
+  HostingVehicleBindingRecord,
+  HostingWithdrawLedgerRecord,
+  SubmitHostingVehicleBindingParams
+} from '@/api/types'
+
+export type HostingOperationsPaginationState = {
+  current: number
+  pageSize: number
+  total: number
+  pages: number
+}
+
+type UnsafeListPayload = Partial<{
+  bindings: unknown
+  pagination: Partial<Record<keyof HostingOperationsPaginationState, unknown>> | null
+}>
+
+type UnsafeIncomePayload = Partial<{
+  summary: unknown
+  incomeRecords: unknown
+  withdrawRecords: unknown
+  pagination: Partial<Record<keyof HostingOperationsPaginationState, unknown>> | null
+}>
+
+export function evaluateHostingOperationsLoad(state: { loading: boolean }) {
+  return {
+    status: state.loading ? 'busy' : 'ready'
+  } as const
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function normalizeString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function normalizeNullableString(value: unknown) {
+  if (value === null) {
+    return null
+  }
+
+  const normalized = normalizeString(value)
+  return normalized || undefined
+}
+
+function normalizeNumber(value: unknown, fallback = 0) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value
+  }
+
+  const parsed = typeof value === 'string' && value.trim() ? Number(value.trim()) : Number.NaN
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function normalizePositiveInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) > 0 ? value as number : fallback
+}
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) >= 0 ? value as number : fallback
+}
+
+function normalizePagination(
+  value: unknown,
+  fallbackPagination: HostingOperationsPaginationState,
+  count: number
+) {
+  const pagination = isRecord(value) ? value : {}
+
+  return {
+    current: normalizePositiveInteger(pagination.current, fallbackPagination.current),
+    pageSize: normalizePositiveInteger(pagination.pageSize, fallbackPagination.pageSize),
+    total: normalizeNonNegativeInteger(pagination.total, count),
+    pages: normalizeNonNegativeInteger(pagination.pages, fallbackPagination.pages)
+  }
+}
+
+function normalizeIncomeSummary(value: unknown): HostingIncomeSummary {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    totalIncome: normalizeNumber(source.totalIncome),
+    todayPending: normalizeNumber(source.todayPending),
+    monthEstimate: normalizeNumber(source.monthEstimate)
+  }
+}
+
+function normalizeAccount(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    nickname: normalizeNullableString(source.nickname),
+    phone: normalizeNullableString(source.phone),
+    avatar: normalizeNullableString(source.avatar)
+  }
+}
+
+function normalizeVehicle(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    name: normalizeNullableString(source.name),
+    brand: normalizeNullableString(source.brand),
+    model: normalizeNullableString(source.model),
+    storeId: normalizeNullableString(source.storeId),
+    storeName: normalizeNullableString(source.storeName),
+    cityId: normalizeNullableString(source.cityId),
+    cityName: normalizeNullableString(source.cityName),
+    status: normalizeNullableString(source.status),
+    licensePlate: normalizeNullableString(source.licensePlate),
+    image: normalizeNullableString(source.image)
+  }
+}
+
+export function normalizeHostingBindingPayload(value: unknown): HostingVehicleBindingRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    accountId: normalizeString(source.accountId),
+    vehicleId: normalizeString(source.vehicleId),
+    status: normalizeString(source.status) || 'pending',
+    sourceType: normalizeString(source.sourceType),
+    plateNumber: normalizeString(source.plateNumber),
+    location: normalizeNullableString(source.location),
+    insuranceStatus: normalizeNullableString(source.insuranceStatus),
+    nextMaintenanceAt: normalizeNullableString(source.nextMaintenanceAt),
+    contractNo: normalizeNullableString(source.contractNo),
+    contractStatus: normalizeNullableString(source.contractStatus),
+    contractSignedAt: normalizeNullableString(source.contractSignedAt),
+    contractStartDate: normalizeNullableString(source.contractStartDate),
+    contractEndDate: normalizeNullableString(source.contractEndDate),
+    contractFileUrl: normalizeNullableString(source.contractFileUrl),
+    revenueSharePercent: normalizeNumber(source.revenueSharePercent),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeNullableString(source.updatedAt) ?? undefined,
+    account: isRecord(source.account) ? normalizeAccount(source.account) : null,
+    vehicle: isRecord(source.vehicle) ? normalizeVehicle(source.vehicle) : null,
+    incomeSummary: normalizeIncomeSummary(source.incomeSummary)
+  }
+}
+
+export function normalizeHostingBindingListPayload(
+  payload: UnsafeListPayload | HostingVehicleBindingListPayload,
+  fallbackPagination: HostingOperationsPaginationState
+) {
+  const bindings = Array.isArray(payload.bindings)
+    ? payload.bindings.map(normalizeHostingBindingPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    bindings,
+    pagination: normalizePagination(payload.pagination, fallbackPagination, bindings.length)
+  }
+}
+
+function normalizeIncomeRecord(value: unknown): HostingIncomeLedgerRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    orderNo: normalizeString(source.orderNo),
+    accountId: normalizeString(source.accountId),
+    account: isRecord(source.account) ? normalizeAccount(source.account) : null,
+    vehicleId: normalizeString(source.vehicleId),
+    vehicleName: normalizeNullableString(source.vehicleName),
+    plateNumber: normalizeNullableString(source.plateNumber),
+    orderAmount: normalizeNumber(source.orderAmount),
+    amount: normalizeNumber(source.amount),
+    period: normalizeNullableString(source.period),
+    settleDate: normalizeNullableString(source.settleDate),
+    status: normalizeString(source.status),
+    statusText: normalizeNullableString(source.statusText)
+  }
+}
+
+function normalizeWithdrawRecord(value: unknown): HostingWithdrawLedgerRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    withdrawalNo: normalizeNullableString(source.withdrawalNo),
+    amount: normalizeNumber(source.amount),
+    status: normalizeString(source.status),
+    statusText: normalizeNullableString(source.statusText),
+    accountType: normalizeNullableString(source.accountType),
+    accountInfo: normalizeNullableString(source.accountInfo),
+    createdAt: normalizeNullableString(source.createdAt),
+    date: normalizeNullableString(source.date)
+  }
+}
+
+export function normalizeHostingIncomeLedgerPayload(
+  payload: UnsafeIncomePayload | HostingIncomeLedgerPayload,
+  fallbackPagination: HostingOperationsPaginationState
+) {
+  const incomeRecords = Array.isArray(payload.incomeRecords)
+    ? payload.incomeRecords.map(normalizeIncomeRecord).filter((item) => Boolean(item.id))
+    : []
+  const withdrawRecords = Array.isArray(payload.withdrawRecords)
+    ? payload.withdrawRecords.map(normalizeWithdrawRecord).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    summary: normalizeIncomeSummary(payload.summary),
+    incomeRecords,
+    withdrawRecords,
+    pagination: normalizePagination(payload.pagination, fallbackPagination, incomeRecords.length)
+  }
+}
+
+function hasInvalidContractRange(form: SubmitHostingVehicleBindingParams) {
+  const start = normalizeString(form.contractStartDate)
+  const end = normalizeString(form.contractEndDate)
+
+  if (!start || !end) {
+    return false
+  }
+
+  const startDate = new Date(start)
+  const endDate = new Date(end)
+
+  return !Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime()) && endDate <= startDate
+}
+
+export function buildHostingBindingSubmitPlan(options: {
+  activeBindingId: string
+  form: SubmitHostingVehicleBindingParams
+}) {
+  if (options.activeBindingId) {
+    return {
+      status: 'busy'
+    } as const
+  }
+
+  const payload: SubmitHostingVehicleBindingParams = {}
+  const id = normalizeString(options.form.id)
+  const accountId = normalizeString(options.form.accountId)
+  const vehicleId = normalizeString(options.form.vehicleId)
+  const plateNumber = normalizeString(options.form.plateNumber)
+  const sourceType = normalizeString(options.form.sourceType)
+
+  if (!accountId) {
+    return {
+      status: 'invalid',
+      message: 'missing owner account'
+    } as const
+  }
+
+  if (!vehicleId) {
+    return {
+      status: 'invalid',
+      message: 'missing hosting vehicle'
+    } as const
+  }
+
+  if (!plateNumber) {
+    return {
+      status: 'invalid',
+      message: 'missing plate number'
+    } as const
+  }
+
+  if (!sourceType) {
+    return {
+      status: 'invalid',
+      message: 'missing source type'
+    } as const
+  }
+
+  if (hasInvalidContractRange(options.form)) {
+    return {
+      status: 'invalid',
+      message: 'contract end date must be after start date'
+    } as const
+  }
+
+  if (id) {
+    payload.id = id
+  }
+  payload.accountId = accountId
+  payload.vehicleId = vehicleId
+  payload.plateNumber = plateNumber
+  payload.sourceType = sourceType
+
+  for (const field of [
+    'status',
+    'location',
+    'insuranceStatus',
+    'nextMaintenanceAt',
+    'contractNo',
+    'contractStatus',
+    'contractSignedAt',
+    'contractStartDate',
+    'contractEndDate',
+    'contractFileUrl',
+    'reason'
+  ] as const) {
+    const value = normalizeString(options.form[field])
+    if (value) {
+      payload[field] = value
+    }
+  }
+
+  const revenueSharePercent = normalizeNumber(options.form.revenueSharePercent, Number.NaN)
+  if (Number.isFinite(revenueSharePercent)) {
+    payload.revenueSharePercent = revenueSharePercent
+  }
+
+  return {
+    status: 'ready',
+    bindingId: id,
+    payload
+  } as const
+}
+

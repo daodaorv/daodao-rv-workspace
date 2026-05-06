@@ -1,0 +1,1297 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let accessToken = ''
+let adminToken = ''
+let mobileAdminToken = ''
+let customerAccountId = ''
+let mobileAdminId = ''
+
+function formatDate(offsetDays: number, hour: string) {
+  const date = new Date()
+  date.setDate(date.getDate() + offsetDays)
+  const yyyy = date.getFullYear()
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  return {
+    date: `${yyyy}-${mm}-${dd}`,
+    dateTime: `${yyyy}-${mm}-${dd} ${hour}:00`
+  }
+}
+
+async function login(phone: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password: 'Passw0rd!'
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toMatchObject({
+    code: 0,
+    message: 'success',
+    data: {
+      token: expect.any(String)
+    }
+  })
+
+  return response.json().data.token as string
+}
+
+async function cleanupHostingArtifacts() {
+  await prisma.$executeRawUnsafe('DELETE FROM "HostingSelfUseRequest"').catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "id" LIKE 'binding_%'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`
+    DELETE FROM "HostingOwnerCarApplication"
+    WHERE "id" NOT IN (
+      'owner_car_seed_pending',
+      'owner_car_seed_verify_pending',
+      'owner_car_seed_verified'
+    )
+  `).catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "HostingPurchaseApplication"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "WalletWithdrawal"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "WalletTransaction"').catch(() => undefined)
+
+  if (!customerAccountId) {
+    return
+  }
+
+  await prisma.account.update({
+    where: {
+      id: customerAccountId
+    },
+    data: {
+      balance: 500_000
+    }
+  })
+
+  const orders = await prisma.order.findMany({
+    where: {
+      accountId: customerAccountId
+    },
+    select: {
+      id: true,
+      orderNo: true
+    }
+  })
+
+  if (orders.length === 0) {
+    return
+  }
+
+  const orderIds = orders.map((order) => order.id)
+  const orderNos = orders.map((order) => order.orderNo)
+
+  await prisma.fulfillmentTaskLog.deleteMany({
+    where: {
+      task: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    }
+  })
+
+  await prisma.fulfillmentTask.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+
+  await prisma.transferProof.deleteMany({
+    where: {
+      orderNo: {
+        in: orderNos
+      }
+    }
+  })
+
+  await prisma.payment.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+
+  await prisma.orderStatusLog.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+
+  await prisma.order.deleteMany({
+    where: {
+      id: {
+        in: orderIds
+      }
+    }
+  })
+
+  await prisma.vehicleLock.deleteMany({
+    where: {
+      accountId: customerAccountId
+    }
+  })
+}
+
+async function ensureHostingVehicleBinding(vehicleId = 'vehicle_001') {
+  await prisma.$executeRawUnsafe(`
+    INSERT INTO "HostingVehicleBinding" (
+      "id",
+      "accountId",
+      "vehicleId",
+      "status",
+      "sourceType",
+      "plateNumber",
+      "location",
+      "insuranceStatus",
+      "nextMaintenanceAt",
+      "createdAt",
+      "updatedAt"
+    )
+    VALUES (
+      'binding_${vehicleId}',
+      '${customerAccountId}',
+      '${vehicleId}',
+      'active',
+      'seed',
+      '${vehicleId === 'vehicle_001' ? '浙A-RV001' : '沪A-RV002'}',
+      '${vehicleId === 'vehicle_001' ? '杭州西湖门店' : '上海虹桥门店'}',
+      '有效至 2026-12-31',
+      NOW() + INTERVAL '30 days',
+      NOW(),
+      NOW()
+    )
+    ON CONFLICT ("accountId", "vehicleId")
+    DO UPDATE SET
+      "status" = EXCLUDED."status",
+      "sourceType" = EXCLUDED."sourceType",
+      "plateNumber" = EXCLUDED."plateNumber",
+      "location" = EXCLUDED."location",
+      "insuranceStatus" = EXCLUDED."insuranceStatus",
+      "nextMaintenanceAt" = EXCLUDED."nextMaintenanceAt",
+      "updatedAt" = NOW()
+  `)
+}
+
+async function createSelfUseApplication() {
+  await ensureHostingVehicleBinding()
+
+  const pickup = formatDate(3, '10')
+  const returnDate = formatDate(5, '10')
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/hosting/self-use/apply',
+    headers: {
+      authorization: `Bearer ${accessToken}`
+    },
+    payload: {
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: pickup.dateTime,
+      returnTime: returnDate.dateTime,
+      insurancePlan: 'basic',
+      differentLocation: false,
+      serviceFee: 300,
+      insuranceFee: 100,
+      crossCityFee: 0,
+      totalFee: 400
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toMatchObject({
+    code: 0,
+    message: 'success',
+    data: {
+      id: expect.any(String),
+      applicationNo: expect.any(String),
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: expect.any(String),
+      returnTime: expect.any(String),
+      insurancePlan: 'basic',
+      status: 'pending',
+      differentLocation: false,
+      serviceFee: 300,
+      insuranceFee: 100,
+      crossCityFee: 0,
+      totalFee: 400
+    }
+  })
+
+  return response.json().data as {
+    id: string
+    applicationNo: string
+  }
+}
+
+async function createHostingIncomeOrder(input: {
+  orderNo: string
+  status: string
+  pickupTime: Date
+  returnTime: Date
+  totalAmount: number
+  actualAmount: number
+  remarks?: string | null
+}) {
+  const order = await prisma.order.create({
+    data: {
+      orderNo: input.orderNo,
+      accountId: customerAccountId,
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: input.pickupTime,
+      returnTime: input.returnTime,
+      status: input.status,
+      totalAmount: input.totalAmount,
+      actualAmount: input.actualAmount,
+      insuranceType: 'basic',
+      remarks: input.remarks ?? null,
+      contactName: 'hosting income customer',
+      contactPhone: '13800000000'
+    }
+  })
+
+  await prisma.orderStatusLog.create({
+    data: {
+      orderId: order.id,
+      status: input.status,
+      message: `seeded for hosting income contract: ${input.orderNo}`
+    }
+  })
+
+  return order
+}
+
+async function seedHostingIncomeFixtures() {
+  await ensureHostingVehicleBinding()
+
+  const now = new Date()
+  const todayStart = new Date(now)
+  todayStart.setHours(8, 0, 0, 0)
+
+  const tomorrow = new Date(todayStart)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 10, 0, 0, 0)
+  const monthReturn = new Date(monthStart)
+  monthReturn.setDate(monthReturn.getDate() + 2)
+
+  const historicalPickup = new Date(monthStart)
+  historicalPickup.setDate(Math.max(1, historicalPickup.getDate() + 3))
+  const historicalReturn = new Date(historicalPickup)
+  historicalReturn.setDate(historicalReturn.getDate() + 2)
+
+  const suffix = Date.now().toString()
+
+  await createHostingIncomeOrder({
+    orderNo: `HOST${suffix}A`,
+    status: 'in_use',
+    pickupTime: todayStart,
+    returnTime: tomorrow,
+    totalAmount: 120_000,
+    actualAmount: 120_000
+  })
+
+  await createHostingIncomeOrder({
+    orderNo: `HOST${suffix}B`,
+    status: 'completed',
+    pickupTime: historicalPickup,
+    returnTime: historicalReturn,
+    totalAmount: 80_000,
+    actualAmount: 80_000
+  })
+
+  await createHostingIncomeOrder({
+    orderNo: `HOST${suffix}C`,
+    status: 'completed',
+    pickupTime: monthStart,
+    returnTime: monthReturn,
+    totalAmount: 20_000,
+    actualAmount: 20_000,
+    remarks: `hosting-self-use:HSU${suffix}`
+  })
+
+  return {
+    totalIncome: 2_000,
+    todayPending: 1_200,
+    monthEstimate: 2_000
+  }
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+  const customer = await prisma.account.findUnique({
+    where: {
+      phone: '13800000000'
+    },
+    select: {
+      id: true
+    }
+  })
+  const mobileAdmin = await prisma.account.findUnique({
+    where: {
+      phone: '13700000000'
+    },
+    select: {
+      id: true
+    }
+  })
+
+  if (!customer) {
+    throw new Error('seeded customer account missing')
+  }
+  if (!mobileAdmin) {
+    throw new Error('seeded mobile admin account missing')
+  }
+
+  customerAccountId = customer.id
+  mobileAdminId = mobileAdmin.id
+  accessToken = await login('13800000000')
+  adminToken = await login('13900000000')
+  mobileAdminToken = await login('13700000000')
+})
+
+beforeEach(async () => {
+  await cleanupHostingArtifacts()
+})
+
+afterAll(async () => {
+  await cleanupHostingArtifacts()
+  await app.close()
+})
+
+describe('hosting contract', () => {
+  it('returns popular hosting models and model detail', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/models/popular'
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: expect.any(String),
+          name: expect.any(String),
+          brand: expect.any(String),
+          image: expect.any(String),
+          price: expect.any(Number)
+        })
+      ])
+    })
+
+    const modelId = listResponse.json().data[0].id as string
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/hosting/models/${modelId}`
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: modelId,
+        name: expect.any(String),
+        brand: expect.any(String),
+        images: expect.any(Array),
+        specs: expect.any(Object),
+        hostingInfo: expect.any(Object),
+        detailedFeatures: expect.any(Array)
+      }
+    })
+  })
+
+  it('creates purchase applications from miniprogram endpoints and allows admin review', async () => {
+    const approvedRemark = 'purchase review approved'
+    const rejectedRemark = 'purchase review rejected'
+    const modelsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/models/popular'
+    })
+
+    expect(modelsResponse.statusCode).toBe(200)
+    const modelId = modelsResponse.json().data[0].id as string
+
+    const applyResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/new-car/apply',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        modelId,
+        name: 'purchase applicant',
+        phone: '13800000000'
+      }
+    })
+
+    expect(applyResponse.statusCode).toBe(200)
+    expect(applyResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        applicationNo: expect.any(String),
+        source: 'new_car_apply',
+        status: 'pending',
+        modelId,
+        modelName: expect.any(String),
+        contactName: 'purchase applicant',
+        contactPhone: '13800000000'
+      }
+    })
+
+    const bookingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/models/booking',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        modelId,
+        name: 'booking applicant',
+        phone: '13800000000',
+        city: 'Hangzhou',
+        remark: 'please contact me soon'
+      }
+    })
+
+    expect(bookingResponse.statusCode).toBe(200)
+    expect(bookingResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        applicationNo: expect.any(String),
+        source: 'model_booking',
+        status: 'pending',
+        modelId,
+        city: 'Hangzhou',
+        remark: 'please contact me soon'
+      }
+    })
+
+    const pendingListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/purchase-applications?status=pending&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(pendingListResponse.statusCode).toBe(200)
+    expect(pendingListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: applyResponse.json().data.id,
+            source: 'new_car_apply',
+            status: 'pending'
+          }),
+          expect.objectContaining({
+            id: bookingResponse.json().data.id,
+            source: 'model_booking',
+            status: 'pending'
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/hosting/purchase-applications/${applyResponse.json().data.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: approvedRemark
+      }
+    })
+
+    expect(approveResponse.statusCode).toBe(200)
+    expect(approveResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: applyResponse.json().data.id,
+        status: 'approved',
+        reviewRemark: approvedRemark
+      }
+    })
+
+    const approvedListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/purchase-applications?status=approved&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(approvedListResponse.statusCode).toBe(200)
+    expect(approvedListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: applyResponse.json().data.id,
+            applicationNo: applyResponse.json().data.applicationNo,
+            source: 'new_car_apply',
+            status: 'approved',
+            reviewRemark: approvedRemark
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const rejectResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/hosting/purchase-applications/${bookingResponse.json().data.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'reject',
+        remark: rejectedRemark
+      }
+    })
+
+    expect(rejectResponse.statusCode).toBe(200)
+    expect(rejectResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: bookingResponse.json().data.id,
+        status: 'rejected',
+        reviewRemark: rejectedRemark
+      }
+    })
+
+    const rejectedListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/purchase-applications?status=rejected&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(rejectedListResponse.statusCode).toBe(200)
+    expect(rejectedListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: bookingResponse.json().data.id,
+            applicationNo: bookingResponse.json().data.applicationNo,
+            source: 'model_booking',
+            status: 'rejected',
+            reviewRemark: rejectedRemark
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+  })
+
+  it('creates owner-car applications with real store data and allows admin review', async () => {
+    const storeListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/stores?cityId=330100'
+    })
+
+    expect(storeListResponse.statusCode).toBe(200)
+    expect(storeListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: 'store_hz_001',
+          cityId: '330100',
+          name: expect.any(String),
+          address: expect.any(String),
+          latitude: expect.any(Number),
+          longitude: expect.any(Number)
+        })
+      ])
+    })
+
+    const applyResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/old-car/apply',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        licenseImage: 'https://example.com/uploads/owner-car-license.jpg',
+        photos: [
+          'https://example.com/uploads/owner-car-photo-1.jpg',
+          'https://example.com/uploads/owner-car-photo-2.jpg'
+        ],
+        ownerName: 'owner car applicant',
+        phone: '13800000000',
+        cityId: '330100',
+        storeId: 'store_hz_001'
+      }
+    })
+
+    expect(applyResponse.statusCode).toBe(200)
+    expect(applyResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        applicationNo: expect.any(String),
+        ownerName: 'owner car applicant',
+        phone: '13800000000',
+        cityId: '330100',
+        cityName: expect.any(String),
+        storeId: 'store_hz_001',
+        storeName: expect.any(String),
+        licenseImage: 'https://example.com/uploads/owner-car-license.jpg',
+        photos: [
+          'https://example.com/uploads/owner-car-photo-1.jpg',
+          'https://example.com/uploads/owner-car-photo-2.jpg'
+        ],
+        status: 'pending',
+        applicant: {
+          phone: '13800000000'
+        }
+      }
+    })
+
+    const pendingListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/owner-car-applications?status=pending&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(pendingListResponse.statusCode).toBe(200)
+    expect(pendingListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: applyResponse.json().data.id,
+            applicationNo: applyResponse.json().data.applicationNo,
+            ownerName: 'owner car applicant',
+            phone: '13800000000',
+            cityId: '330100',
+            storeId: 'store_hz_001',
+            status: 'pending'
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const reviewResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/hosting/owner-car-applications/${applyResponse.json().data.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'owner car review approved'
+      }
+    })
+
+    expect(reviewResponse.statusCode).toBe(200)
+    expect(reviewResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: applyResponse.json().data.id,
+        status: 'verify_pending',
+        reviewRemark: 'owner car review approved',
+        fulfillmentTaskId: expect.any(String),
+        fulfillmentTaskNo: expect.stringMatching(/^TK\d{8}[A-Z0-9]{6}$/),
+        fulfillmentTaskStatus: 'pending'
+      }
+    })
+
+    const reviewPayload = reviewResponse.json().data as {
+      fulfillmentTaskId: string
+      fulfillmentTaskNo: string
+    }
+
+    const verifyPendingListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/owner-car-applications?status=verify_pending&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(verifyPendingListResponse.statusCode).toBe(200)
+    expect(verifyPendingListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: applyResponse.json().data.id,
+            applicationNo: applyResponse.json().data.applicationNo,
+            status: 'verify_pending',
+            fulfillmentTaskId: reviewPayload.fulfillmentTaskId,
+            fulfillmentTaskNo: reviewPayload.fulfillmentTaskNo,
+            fulfillmentTaskStatus: 'pending'
+          })
+        ])
+      }
+    })
+
+    const adminTaskListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/fulfillment/tasks?taskType=hosting_verify&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(adminTaskListResponse.statusCode).toBe(200)
+    expect(adminTaskListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        tasks: expect.arrayContaining([
+          expect.objectContaining({
+            id: reviewPayload.fulfillmentTaskId,
+            taskNo: reviewPayload.fulfillmentTaskNo,
+            taskType: 'hosting_verify',
+            orderId: null,
+            orderNo: null,
+            applicationNo: applyResponse.json().data.applicationNo,
+            storeId: 'store_hz_001',
+            contactName: 'owner car applicant',
+            contactPhone: '13800000000'
+          })
+        ])
+      }
+    })
+
+    const assignResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/fulfillment/tasks/${reviewPayload.fulfillmentTaskId}/assign`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        assigneeId: mobileAdminId,
+        dueAt: formatDate(1, '18').dateTime
+      }
+    })
+
+    expect(assignResponse.statusCode).toBe(200)
+    expect(assignResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: reviewPayload.fulfillmentTaskId,
+        taskType: 'hosting_verify',
+        assigneeId: mobileAdminId
+      }
+    })
+
+    const opsTaskListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/ops/v1/tasks?taskType=hosting_verify&status=pending&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      }
+    })
+
+    expect(opsTaskListResponse.statusCode).toBe(200)
+    expect(opsTaskListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        tasks: expect.arrayContaining([
+          expect.objectContaining({
+            id: reviewPayload.fulfillmentTaskId,
+            taskType: 'hosting_verify',
+            assigneeId: mobileAdminId,
+            applicationNo: applyResponse.json().data.applicationNo
+          })
+        ])
+      }
+    })
+
+    const completeResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'owner-car verification passed'
+      }
+    })
+
+    expect(completeResponse.statusCode).toBe(200)
+    expect(completeResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: reviewPayload.fulfillmentTaskId,
+        taskType: 'hosting_verify',
+        status: {
+          code: 'completed'
+        },
+        note: 'owner-car verification passed'
+      }
+    })
+
+    const verifiedListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/owner-car-applications?status=verified&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(verifiedListResponse.statusCode).toBe(200)
+    expect(verifiedListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: applyResponse.json().data.id,
+            applicationNo: applyResponse.json().data.applicationNo,
+            status: 'verified',
+            fulfillmentTaskId: reviewPayload.fulfillmentTaskId,
+            fulfillmentTaskNo: reviewPayload.fulfillmentTaskNo,
+            fulfillmentTaskStatus: 'completed'
+          })
+        ])
+      }
+    })
+  })
+
+  it('returns hosting income summary, bound vehicles, and bound vehicle detail', async () => {
+    const expected = await seedHostingIncomeFixtures()
+
+    const incomeResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/income',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(incomeResponse.statusCode).toBe(200)
+    expect(incomeResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        totalIncome: expected.totalIncome,
+        todayPending: expected.todayPending,
+        monthEstimate: expected.monthEstimate,
+        availableBalance: 5000,
+        frozenBalance: 0
+      }
+    })
+
+    const vehiclesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/vehicles',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(vehiclesResponse.statusCode).toBe(200)
+    expect(vehiclesResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: [
+        expect.objectContaining({
+          id: 'vehicle_001',
+          thumbnail: expect.any(String),
+          plateNumber: expect.any(String),
+          status: expect.any(String),
+          statusText: expect.any(String),
+          todayIncome: expected.todayPending,
+          monthIncome: expected.monthEstimate,
+          totalIncome: expected.totalIncome,
+          location: expect.any(String),
+          defaultStoreId: 'store_hz_001'
+        })
+      ]
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/vehicles/vehicle_001',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: 'vehicle_001',
+        name: expect.any(String),
+        plate: expect.any(String),
+        image: expect.any(String),
+        status: expect.any(String),
+        statusText: expect.any(String),
+        todayIncome: expected.todayPending,
+        monthIncome: expected.monthEstimate,
+        totalIncome: expected.totalIncome,
+        location: expect.any(String),
+        insurance: expect.any(String),
+        nextMaintenance: expect.any(String),
+        defaultStoreId: 'store_hz_001',
+        blockedRanges: expect.any(Array)
+      }
+    })
+  })
+
+  it('does not allow an owner to read an unbound hosting vehicle detail', async () => {
+    await ensureHostingVehicleBinding('vehicle_001')
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/vehicles/vehicle_002',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(404)
+    expect(response.json()).toMatchObject({
+      code: 404,
+      data: null
+    })
+  })
+
+  it('submits a self-use application with the miniprogram field contract', async () => {
+    await createSelfUseApplication()
+  })
+
+  it('returns hosting income detail with income records and withdraw records', async () => {
+    const expected = await seedHostingIncomeFixtures()
+    const withdrawal = await app.inject({
+      method: 'POST',
+      url: '/api/v1/wallet/withdraw',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        amount: 100,
+        accountType: 'wechat',
+        accountInfo: 'hosting-income-detail-wechat'
+      }
+    })
+
+    expect(withdrawal.statusCode).toBe(200)
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/hosting/income/detail?page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        summary: {
+          totalIncome: expected.totalIncome,
+          todayPending: expected.todayPending,
+          monthEstimate: expected.monthEstimate,
+          availableBalance: 4900,
+          frozenBalance: 100
+        },
+        incomeRecords: expect.arrayContaining([
+          expect.objectContaining({
+            orderNo: expect.stringMatching(/^HOST/),
+            vehicleId: 'vehicle_001',
+            vehicleName: expect.any(String),
+            orderAmount: expect.any(Number),
+            amount: expect.any(Number),
+            status: expect.any(String),
+            statusText: expect.any(String)
+          })
+        ]),
+        withdrawRecords: [
+          expect.objectContaining({
+            withdrawalNo: expect.any(String),
+            amount: 100,
+            status: 'pending',
+            statusText: expect.any(String),
+            accountType: 'wechat'
+          })
+        ],
+        pagination: {
+          current: 1,
+          pageSize: 20,
+          total: 2,
+          pages: 1
+        }
+      }
+    })
+  })
+
+  it('submits a hosting withdraw request and exposes it in the existing admin wallet review queue', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/withdraw',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        amount: 100,
+        method: 'wechat',
+        account: 'hosting-wechat-13800000000',
+        accountName: 'hosting owner'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        withdrawalNo: expect.any(String),
+        amount: 100,
+        accountType: 'wechat',
+        accountInfo: expect.stringContaining('hosting-wechat-13800000000'),
+        status: 'pending',
+        createdAt: expect.any(String)
+      }
+    })
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/wallet/withdrawals?status=pending&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        withdrawals: expect.arrayContaining([
+          expect.objectContaining({
+            id: response.json().data.id,
+            withdrawalNo: response.json().data.withdrawalNo,
+            amount: 100,
+            status: 'pending',
+            accountType: 'wechat'
+          })
+        ])
+      }
+    })
+  })
+
+  it('allows pc admin to approve a self-use application and create a ready order with pickup task', async () => {
+    const application = await createSelfUseApplication()
+
+    const pendingListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/self-use-requests?status=pending&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(pendingListResponse.statusCode).toBe(200)
+    expect(pendingListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: application.id,
+            applicationNo: application.applicationNo,
+            vehicleId: 'vehicle_001',
+            status: 'pending'
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const reviewResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/hosting/self-use-requests/${application.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'self-use approved'
+      }
+    })
+
+    expect(reviewResponse.statusCode).toBe(200)
+    expect(reviewResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: application.id,
+        applicationNo: application.applicationNo,
+        action: 'approve',
+        status: 'approved',
+        reviewRemark: 'self-use approved',
+        orderId: expect.any(String),
+        orderNo: expect.stringMatching(/^DD\d{8}[A-Z0-9]{6}$/),
+        orderStatus: 'ready',
+        fulfillmentTaskId: expect.any(String),
+        fulfillmentTaskNo: expect.stringMatching(/^TK\d{8}[A-Z0-9]{6}$/)
+      }
+    })
+
+    const payload = reviewResponse.json().data as {
+      orderNo: string
+      fulfillmentTaskId: string
+      fulfillmentTaskNo: string
+    }
+
+    const approvedListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/hosting/self-use-requests?status=approved&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(approvedListResponse.statusCode).toBe(200)
+    expect(approvedListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        applications: expect.arrayContaining([
+          expect.objectContaining({
+            id: application.id,
+            applicationNo: application.applicationNo,
+            status: 'approved',
+            orderNo: payload.orderNo,
+            fulfillmentTaskId: payload.fulfillmentTaskId,
+            fulfillmentTaskNo: payload.fulfillmentTaskNo
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const orderResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${encodeURIComponent(payload.orderNo)}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(orderResponse.statusCode).toBe(200)
+    expect(orderResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        orderNo: payload.orderNo,
+        status: {
+          code: 'ready'
+        },
+        vehicleId: 'vehicle_001',
+        pickupStoreId: 'store_hz_001',
+        returnStoreId: 'store_hz_001'
+      }
+    })
+
+    const pickupTask = await prisma.fulfillmentTask.findUnique({
+      where: {
+        id: payload.fulfillmentTaskId
+      }
+    })
+
+    expect(pickupTask).toMatchObject({
+      orderId: expect.any(String),
+      taskType: 'pickup',
+      status: 'pending'
+    })
+  })
+
+  it('allows pc admin to reject a self-use application without creating an order', async () => {
+    const application = await createSelfUseApplication()
+
+    const reviewResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/hosting/self-use-requests/${application.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'reject',
+        remark: 'self-use rejected'
+      }
+    })
+
+    expect(reviewResponse.statusCode).toBe(200)
+    expect(reviewResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: application.id,
+        applicationNo: application.applicationNo,
+        action: 'reject',
+        status: 'rejected',
+        reviewRemark: 'self-use rejected',
+        orderId: null,
+        orderNo: null,
+        fulfillmentTaskId: null,
+        fulfillmentTaskNo: null
+      }
+    })
+
+    const orderCount = await prisma.order.count({
+      where: {
+        accountId: customerAccountId
+      }
+    })
+
+    expect(orderCount).toBe(0)
+  })
+})

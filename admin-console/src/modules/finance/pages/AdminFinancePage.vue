@@ -1,0 +1,800 @@
+<template>
+  <div class="page">
+    <section class="toolbar">
+      <div>
+        <p class="eyebrow">财务中心</p>
+        <h2>支付单、退款单、保证金与钱包流水</h2>
+      </div>
+      <el-button type="primary" :loading="loading" @click="loadAll">刷新</el-button>
+    </section>
+
+    <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+
+    <el-tabs>
+      <el-tab-pane label="支付单">
+        <el-table v-loading="loading" :data="payments" row-key="id" border empty-text="暂无支付单">
+          <el-table-column prop="paymentNo" label="支付单" min-width="150" />
+          <el-table-column prop="orderNo" label="订单" min-width="150" />
+          <el-table-column prop="paymentMethod" label="方式" min-width="110" />
+          <el-table-column label="状态" min-width="100">
+            <template #default="{ row }">
+              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="金额" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column label="用户" min-width="160">
+            <template #default="{ row }">{{ getRecordText(row.customer, 'phone') }}</template>
+          </el-table-column>
+          <el-table-column label="操作" fixed="right" min-width="180">
+            <template #default="{ row }">
+              <el-button size="small" @click="loadPaymentDetail(row)">详情</el-button>
+              <el-button
+                size="small"
+                type="warning"
+                :disabled="row.status !== 'success'"
+                @click="openRefundDialog(row)"
+              >
+                退款
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="退款单">
+        <el-table v-loading="loading" :data="refunds" row-key="id" border empty-text="暂无退款单">
+          <el-table-column prop="refundNo" label="退款单" min-width="150" />
+          <el-table-column prop="paymentNo" label="支付单" min-width="150" />
+          <el-table-column prop="orderNo" label="订单" min-width="150" />
+          <el-table-column label="金额" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column label="状态" min-width="110">
+            <template #default="{ row }">
+              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="reason" label="原因" min-width="220" />
+          <el-table-column label="用户" min-width="150">
+            <template #default="{ row }">{{ getRecordText(row.customer, 'phone') }}</template>
+          </el-table-column>
+          <el-table-column label="操作" fixed="right" min-width="170">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                type="success"
+                :disabled="row.status !== 'pending'"
+                @click="reviewRefund(row, 'approve')"
+              >
+                通过
+              </el-button>
+              <el-button
+                size="small"
+                type="danger"
+                :disabled="row.status !== 'pending'"
+                @click="reviewRefund(row, 'reject')"
+              >
+                驳回
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="保证金台账">
+        <section class="tab-actions">
+          <el-button type="primary" @click="openGuaranteeDialog()">新增保证金</el-button>
+        </section>
+        <el-table v-loading="loading" :data="guarantees" row-key="id" border empty-text="暂无保证金台账">
+          <el-table-column prop="guaranteeNo" label="台账号" min-width="160" />
+          <el-table-column prop="orderNo" label="订单" min-width="150" />
+          <el-table-column label="类型" min-width="130">
+            <template #default="{ row }">{{ getGuaranteeTypeText(row.guaranteeType) }}</template>
+          </el-table-column>
+          <el-table-column label="状态" min-width="120">
+            <template #default="{ row }">
+              <el-tag :type="getStatusTagType(row.status)">{{ row.status || '--' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="总金额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column label="冻结余额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.frozenAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="已扣减" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.deductedAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="已释放" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.releasedAmount) }}</template>
+          </el-table-column>
+          <el-table-column prop="reason" label="原因" min-width="220" />
+          <el-table-column label="用户" min-width="150">
+            <template #default="{ row }">{{ getRecordText(row.customer, 'phone') }}</template>
+          </el-table-column>
+          <el-table-column label="操作" fixed="right" min-width="190">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                type="success"
+                :disabled="!isGuaranteeActionable(row)"
+                @click="openGuaranteeActionDialog(row, 'release')"
+              >
+                释放
+              </el-button>
+              <el-button
+                size="small"
+                type="warning"
+                :disabled="!isGuaranteeActionable(row)"
+                @click="openGuaranteeActionDialog(row, 'deduct')"
+              >
+                扣减
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="邀请奖励结算">
+        <el-table v-loading="loading" :data="inviteRewards" row-key="id" border empty-text="暂无邀请奖励">
+          <el-table-column prop="rewardSource" label="来源" min-width="150" />
+          <el-table-column label="邀请人" min-width="160">
+            <template #default="{ row }">{{ getRecordText(row.inviter, 'phone') }}</template>
+          </el-table-column>
+          <el-table-column label="被邀请人" min-width="160">
+            <template #default="{ row }">{{ getRecordText(row.invited, 'phone') }}</template>
+          </el-table-column>
+          <el-table-column label="奖励金额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.rewardAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="状态" min-width="110">
+            <template #default="{ row }">
+              <el-tag :type="getStatusTagType(row.rewardStatus)">{{ row.rewardStatus || '--' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="rewardType" label="类型" min-width="100" />
+          <el-table-column prop="riskStatus" label="风控" min-width="110" />
+          <el-table-column label="钱包流水" min-width="180">
+            <template #default="{ row }">{{ getInviteRewardWalletText(row) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" fixed="right" min-width="130">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                type="primary"
+                :disabled="!isInviteRewardSettleable(row)"
+                @click="openInviteRewardDialog(row)"
+              >
+                结算
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="钱包流水">
+        <el-table v-loading="loading" :data="transactions" row-key="id" border empty-text="暂无钱包流水">
+          <el-table-column prop="type" label="类型" min-width="100" />
+          <el-table-column prop="source" label="来源" min-width="150" />
+          <el-table-column prop="status" label="状态" min-width="100" />
+          <el-table-column label="金额" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column label="余额" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.balanceAfter) }}</template>
+          </el-table-column>
+          <el-table-column prop="description" label="说明" min-width="240" />
+          <el-table-column label="用户" min-width="150">
+            <template #default="{ row }">{{ getRecordText(row.account, 'phone') }}</template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="对账导出">
+        <section class="export-panel">
+          <el-date-picker v-model="exportFilters.from" value-format="YYYY-MM-DD" type="date" placeholder="开始日期" />
+          <el-date-picker v-model="exportFilters.to" value-format="YYYY-MM-DD" type="date" placeholder="结束日期" />
+          <el-select v-model="exportFilters.status" placeholder="状态">
+            <el-option label="全部状态" value="all" />
+            <el-option label="成功" value="success" />
+            <el-option label="待处理" value="pending" />
+            <el-option label="已退款" value="succeeded" />
+          </el-select>
+          <el-select v-model="exportFilters.paymentMethod" placeholder="支付方式">
+            <el-option label="全部方式" value="all" />
+            <el-option label="余额" value="balance" />
+            <el-option label="微信" value="wechat" />
+            <el-option label="支付宝" value="alipay" />
+            <el-option label="线下转账" value="bank_transfer" />
+          </el-select>
+          <el-button type="primary" :loading="exporting" @click="exportReconciliation">生成</el-button>
+        </section>
+
+        <section v-if="reconciliationExport" class="summary-grid">
+          <div>
+            <span>支付金额</span>
+            <strong>{{ formatAmount(reconciliationExport.summary.paymentAmount) }}</strong>
+          </div>
+          <div>
+            <span>退款金额</span>
+            <strong>{{ formatAmount(reconciliationExport.summary.refundAmount) }}</strong>
+          </div>
+          <div>
+            <span>流水条数</span>
+            <strong>{{ reconciliationExport.summary.walletTransactionCount }}</strong>
+          </div>
+          <div>
+            <span>记录数</span>
+            <strong>{{ reconciliationExport.rows.length }}</strong>
+          </div>
+        </section>
+
+        <el-input
+          v-if="reconciliationExport"
+          :model-value="reconciliationExport.csvText"
+          type="textarea"
+          :rows="8"
+          readonly
+        />
+      </el-tab-pane>
+    </el-tabs>
+
+    <el-drawer v-model="detailDrawerVisible" title="支付详情" size="48%">
+      <div v-if="paymentDetail" class="detail-body">
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="支付单">{{ paymentDetail.payment.paymentNo }}</el-descriptions-item>
+          <el-descriptions-item label="订单">{{ paymentDetail.payment.orderNo }}</el-descriptions-item>
+          <el-descriptions-item label="金额">{{ formatAmount(paymentDetail.payment.amount) }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ paymentDetail.payment.status }}</el-descriptions-item>
+          <el-descriptions-item label="用户">{{ getRecordText(paymentDetail.customer, 'phone') }}</el-descriptions-item>
+          <el-descriptions-item label="车辆">{{ getRecordText(paymentDetail.vehicle, 'name') }}</el-descriptions-item>
+        </el-descriptions>
+
+        <h3>退款追溯</h3>
+        <el-table :data="paymentDetail.refunds" row-key="id" border empty-text="暂无退款">
+          <el-table-column prop="refundNo" label="退款单" min-width="150" />
+          <el-table-column prop="status" label="状态" min-width="100" />
+          <el-table-column label="金额" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column prop="reason" label="原因" min-width="180" />
+        </el-table>
+
+        <h3>钱包流水追踪</h3>
+        <el-table :data="paymentDetail.walletTransactions" row-key="id" border empty-text="暂无流水">
+          <el-table-column prop="source" label="来源" min-width="130" />
+          <el-table-column prop="status" label="状态" min-width="100" />
+          <el-table-column label="金额" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column prop="description" label="说明" min-width="220" />
+        </el-table>
+      </div>
+    </el-drawer>
+
+    <el-dialog v-model="refundDialogVisible" title="发起退款" width="420px">
+      <div class="form-grid">
+        <el-input v-model="refundForm.paymentNo" placeholder="支付单号" />
+        <el-input-number v-model="refundForm.amount" :min="0" :precision="2" :step="10" />
+        <el-input v-model="refundForm.reason" type="textarea" :rows="3" placeholder="退款原因" />
+      </div>
+      <template #footer>
+        <el-button @click="refundDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="refundSubmitting" @click="submitRefund">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="guaranteeDialogVisible" title="新增保证金台账" width="460px">
+      <div class="form-grid">
+        <el-input v-model="guaranteeForm.orderNo" placeholder="订单号" />
+        <el-select v-model="guaranteeForm.guaranteeType" placeholder="保证金类型">
+          <el-option label="租车押金" value="rental_deposit" />
+          <el-option label="违章保证金" value="violation_deposit" />
+        </el-select>
+        <el-input-number v-model="guaranteeForm.amount" :min="0" :precision="2" :step="100" />
+        <el-input v-model="guaranteeForm.reason" type="textarea" :rows="3" placeholder="冻结原因" />
+      </div>
+      <template #footer>
+        <el-button @click="guaranteeDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="guaranteeSubmitting" @click="submitGuarantee">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="guaranteeActionDialogVisible" :title="guaranteeActionTitle" width="420px">
+      <div class="form-grid">
+        <el-input :model-value="selectedGuarantee?.guaranteeNo || ''" readonly placeholder="台账号" />
+        <el-input-number
+          v-model="guaranteeActionForm.amount"
+          :min="0"
+          :max="selectedGuarantee?.frozenAmount || undefined"
+          :precision="2"
+          :step="100"
+        />
+        <el-input v-model="guaranteeActionForm.remark" type="textarea" :rows="3" placeholder="操作备注" />
+      </div>
+      <template #footer>
+        <el-button @click="guaranteeActionDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="guaranteeActionSubmitting" @click="submitGuaranteeAction">确认</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="inviteRewardDialogVisible" title="邀请奖励结算" width="420px">
+      <div class="form-grid">
+        <el-input :model-value="selectedInviteReward?.id || ''" readonly placeholder="奖励记录" />
+        <el-input :model-value="formatAmount(selectedInviteReward?.rewardAmount || 0)" readonly placeholder="奖励金额" />
+        <el-input v-model="inviteRewardSettleReason" type="textarea" :rows="3" placeholder="结算原因" />
+      </div>
+      <template #footer>
+        <el-button @click="inviteRewardDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="inviteRewardSubmitting" @click="submitInviteRewardSettlement">确认结算</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import {
+  ElAlert,
+  ElButton,
+  ElDatePicker,
+  ElDescriptions,
+  ElDescriptionsItem,
+  ElDialog,
+  ElDrawer,
+  ElInput,
+  ElInputNumber,
+  ElMessage,
+  ElOption,
+  ElSelect,
+  ElTabPane,
+  ElTable,
+  ElTableColumn,
+  ElTabs,
+  ElTag
+} from 'element-plus'
+import {
+  actionAdminFinanceGuarantee,
+  createAdminFinanceGuarantee,
+  createAdminFinanceRefund,
+  exportAdminFinanceReconciliation,
+  fetchAdminFinanceGuarantees,
+  fetchAdminFinanceInviteRewards,
+  fetchAdminFinancePaymentDetail,
+  fetchAdminFinancePayments,
+  fetchAdminFinanceRefunds,
+  fetchAdminWalletTransactions,
+  reviewAdminFinanceRefund,
+  settleAdminFinanceInviteReward
+} from '@/api/finance'
+import type {
+  AdminFinanceGuaranteeAction,
+  AdminFinanceGuaranteeRecord,
+  AdminFinanceGuaranteeType,
+  AdminFinancePaymentDetailPayload,
+  AdminFinancePaymentRecord,
+  AdminFinanceReconciliationExportPayload,
+  AdminFinanceRefundRecord,
+  AdminInviteRewardRecord,
+  AdminWalletTransactionRecord
+} from '@/api/types'
+import {
+  buildFinanceGuaranteeActionPlan,
+  buildFinanceGuaranteeCreatePlan,
+  buildFinanceInviteRewardSettlementPlan,
+  buildFinanceRefundCreatePlan,
+  buildFinanceRefundReviewPlan,
+  buildReconciliationExportPlan,
+  evaluateFinanceLoad,
+  normalizeFinanceGuaranteeListPayload,
+  normalizeFinanceInviteRewardListPayload,
+  normalizeFinancePaymentDetailPayload,
+  normalizeFinancePaymentListPayload,
+  normalizeFinanceReconciliationExportPayload,
+  normalizeFinanceRefundListPayload,
+  normalizeWalletTransactionListPayload
+} from '../finance-page-logic'
+
+const payments = ref<AdminFinancePaymentRecord[]>([])
+const refunds = ref<AdminFinanceRefundRecord[]>([])
+const guarantees = ref<AdminFinanceGuaranteeRecord[]>([])
+const inviteRewards = ref<AdminInviteRewardRecord[]>([])
+const transactions = ref<AdminWalletTransactionRecord[]>([])
+const paymentDetail = ref<AdminFinancePaymentDetailPayload | null>(null)
+const reconciliationExport = ref<AdminFinanceReconciliationExportPayload | null>(null)
+const loading = ref(false)
+const detailDrawerVisible = ref(false)
+const refundDialogVisible = ref(false)
+const guaranteeDialogVisible = ref(false)
+const guaranteeActionDialogVisible = ref(false)
+const inviteRewardDialogVisible = ref(false)
+const refundSubmitting = ref(false)
+const guaranteeSubmitting = ref(false)
+const guaranteeActionSubmitting = ref(false)
+const inviteRewardSubmitting = ref(false)
+const exporting = ref(false)
+const errorMessage = ref('')
+const paymentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const refundPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const guaranteePagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const inviteRewardPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const transactionPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const refundForm = ref({ paymentNo: '', amount: 0, reason: '' })
+const guaranteeForm = ref<{
+  orderNo: string
+  guaranteeType: AdminFinanceGuaranteeType
+  amount: number
+  reason: string
+}>({
+  orderNo: '',
+  guaranteeType: 'rental_deposit',
+  amount: 0,
+  reason: ''
+})
+const selectedGuarantee = ref<AdminFinanceGuaranteeRecord | null>(null)
+const selectedInviteReward = ref<AdminInviteRewardRecord | null>(null)
+const inviteRewardSettleReason = ref('')
+const guaranteeActionForm = ref<{
+  id: string
+  action: AdminFinanceGuaranteeAction
+  amount: number
+  remark: string
+}>({
+  id: '',
+  action: 'release',
+  amount: 0,
+  remark: ''
+})
+const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all' })
+
+const guaranteeActionTitle = computed(() =>
+  guaranteeActionForm.value.action === 'deduct' ? '扣减保证金' : '释放保证金'
+)
+
+async function loadAll() {
+  if (evaluateFinanceLoad({ loading: loading.value }).status === 'busy') {
+    return
+  }
+
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const [paymentPayload, refundPayload, guaranteePayload, inviteRewardPayload, transactionPayload] = await Promise.all([
+      fetchAdminFinancePayments({ page: 1, pageSize: 20 }),
+      fetchAdminFinanceRefunds({ page: 1, pageSize: 20 }),
+      fetchAdminFinanceGuarantees({ page: 1, pageSize: 20 }),
+      fetchAdminFinanceInviteRewards({ page: 1, pageSize: 20 }),
+      fetchAdminWalletTransactions({ page: 1, pageSize: 20 })
+    ])
+    const normalizedPayments = normalizeFinancePaymentListPayload(paymentPayload, paymentPagination.value)
+    const normalizedRefunds = normalizeFinanceRefundListPayload(refundPayload, refundPagination.value)
+    const normalizedGuarantees = normalizeFinanceGuaranteeListPayload(guaranteePayload, guaranteePagination.value)
+    const normalizedInviteRewards = normalizeFinanceInviteRewardListPayload(inviteRewardPayload, inviteRewardPagination.value)
+    const normalizedTransactions = normalizeWalletTransactionListPayload(transactionPayload, transactionPagination.value)
+    payments.value = normalizedPayments.payments
+    refunds.value = normalizedRefunds.refunds
+    guarantees.value = normalizedGuarantees.guarantees
+    inviteRewards.value = normalizedInviteRewards.rewards
+    transactions.value = normalizedTransactions.transactions
+    paymentPagination.value = normalizedPayments.pagination
+    refundPagination.value = normalizedRefunds.pagination
+    guaranteePagination.value = normalizedGuarantees.pagination
+    inviteRewardPagination.value = normalizedInviteRewards.pagination
+    transactionPagination.value = normalizedTransactions.pagination
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '财务数据加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadPaymentDetail(row: AdminFinancePaymentRecord) {
+  try {
+    const payload = await fetchAdminFinancePaymentDetail(row.paymentNo || row.id)
+    paymentDetail.value = normalizeFinancePaymentDetailPayload(payload)
+    detailDrawerVisible.value = true
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '支付详情加载失败')
+  }
+}
+
+function openRefundDialog(row: AdminFinancePaymentRecord) {
+  refundForm.value = {
+    paymentNo: row.paymentNo,
+    amount: row.amount,
+    reason: ''
+  }
+  refundDialogVisible.value = true
+}
+
+function openGuaranteeDialog(orderNo = '') {
+  guaranteeForm.value = {
+    orderNo,
+    guaranteeType: 'rental_deposit',
+    amount: 0,
+    reason: ''
+  }
+  guaranteeDialogVisible.value = true
+}
+
+async function submitRefund() {
+  const plan = buildFinanceRefundCreatePlan({
+    loading: refundSubmitting.value,
+    ...refundForm.value
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning('请填写完整退款信息')
+    return
+  }
+
+  refundSubmitting.value = true
+  try {
+    await createAdminFinanceRefund(plan.payload)
+    refundDialogVisible.value = false
+    ElMessage.success('退款单已创建')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '退款单创建失败')
+  } finally {
+    refundSubmitting.value = false
+  }
+}
+
+async function submitGuarantee() {
+  const plan = buildFinanceGuaranteeCreatePlan({
+    loading: guaranteeSubmitting.value,
+    ...guaranteeForm.value
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning('请填写完整保证金信息')
+    return
+  }
+
+  guaranteeSubmitting.value = true
+  try {
+    await createAdminFinanceGuarantee(plan.payload)
+    guaranteeDialogVisible.value = false
+    ElMessage.success('保证金台账已创建')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保证金台账创建失败')
+  } finally {
+    guaranteeSubmitting.value = false
+  }
+}
+
+async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | 'reject') {
+  const plan = buildFinanceRefundReviewPlan({
+    loading: refundSubmitting.value,
+    refund: row,
+    action,
+    remark: action === 'approve' ? 'finance approved' : 'finance rejected'
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning('当前退款单不可审核')
+    return
+  }
+
+  refundSubmitting.value = true
+  try {
+    await reviewAdminFinanceRefund(plan.payload)
+    ElMessage.success(action === 'approve' ? '退款已通过' : '退款已驳回')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '退款审核失败')
+  } finally {
+    refundSubmitting.value = false
+  }
+}
+
+function isGuaranteeActionable(row: AdminFinanceGuaranteeRecord) {
+  return row.frozenAmount > 0 && !['released', 'deducted', 'cancelled'].includes(row.status)
+}
+
+function openGuaranteeActionDialog(row: AdminFinanceGuaranteeRecord, action: AdminFinanceGuaranteeAction) {
+  selectedGuarantee.value = row
+  guaranteeActionForm.value = {
+    id: row.id,
+    action,
+    amount: row.frozenAmount,
+    remark: ''
+  }
+  guaranteeActionDialogVisible.value = true
+}
+
+function isInviteRewardSettleable(row: AdminInviteRewardRecord) {
+  return buildFinanceInviteRewardSettlementPlan({
+    loading: false,
+    reward: row,
+    reason: 'settle'
+  }).status === 'ready'
+}
+
+function openInviteRewardDialog(row: AdminInviteRewardRecord) {
+  selectedInviteReward.value = row
+  inviteRewardSettleReason.value = 'finance invite reward settlement'
+  inviteRewardDialogVisible.value = true
+}
+
+async function submitInviteRewardSettlement() {
+  const plan = buildFinanceInviteRewardSettlementPlan({
+    loading: inviteRewardSubmitting.value,
+    reward: selectedInviteReward.value,
+    reason: inviteRewardSettleReason.value
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning('当前邀请奖励不可结算')
+    return
+  }
+
+  inviteRewardSubmitting.value = true
+  try {
+    await settleAdminFinanceInviteReward(plan.payload)
+    inviteRewardDialogVisible.value = false
+    ElMessage.success('邀请奖励已结算')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '邀请奖励结算失败')
+  } finally {
+    inviteRewardSubmitting.value = false
+  }
+}
+
+async function submitGuaranteeAction() {
+  const plan = buildFinanceGuaranteeActionPlan({
+    loading: guaranteeActionSubmitting.value,
+    guarantee: selectedGuarantee.value,
+    ...guaranteeActionForm.value
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning('当前保证金台账不可操作')
+    return
+  }
+
+  guaranteeActionSubmitting.value = true
+  try {
+    await actionAdminFinanceGuarantee(plan.payload)
+    guaranteeActionDialogVisible.value = false
+    ElMessage.success(plan.payload.action === 'deduct' ? '保证金已扣减' : '保证金已释放')
+    await loadAll()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保证金操作失败')
+  } finally {
+    guaranteeActionSubmitting.value = false
+  }
+}
+
+async function exportReconciliation() {
+  const plan = buildReconciliationExportPlan(exportFilters.value)
+  exporting.value = true
+  try {
+    const payload = await exportAdminFinanceReconciliation(plan.query)
+    reconciliationExport.value = normalizeFinanceReconciliationExportPayload(payload)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '对账导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
+
+function formatAmount(value: number) {
+  return `¥${Number.isFinite(value) ? value.toFixed(2) : '0.00'}`
+}
+
+function getRecordText(record: Record<string, unknown> | null | undefined, key: string) {
+  const value = record?.[key]
+  return typeof value === 'string' && value.trim() ? value.trim() : '--'
+}
+
+function getInviteRewardWalletText(row: AdminInviteRewardRecord) {
+  const walletTransaction = row.walletTransaction
+  if (!walletTransaction || typeof walletTransaction !== 'object') {
+    return '--'
+  }
+
+  const source = getRecordText(walletTransaction as Record<string, unknown>, 'source')
+  const id = getRecordText(walletTransaction as Record<string, unknown>, 'id')
+  return source === '--' && id === '--' ? '--' : `${source} ${id}`
+}
+
+function getGuaranteeTypeText(type?: string) {
+  if (type === 'rental_deposit') {
+    return '租车押金'
+  }
+  if (type === 'violation_deposit') {
+    return '违章保证金'
+  }
+  return type || '--'
+}
+
+function getStatusTagType(status?: string) {
+  if (status === 'success' || status === 'succeeded' || status === 'approved' || status === 'released') {
+    return 'success'
+  }
+  if (status === 'pending' || status === 'frozen' || status === 'partially_deducted') {
+    return 'warning'
+  }
+  if (status === 'failed' || status === 'rejected') {
+    return 'danger'
+  }
+  return 'info'
+}
+
+onMounted(loadAll)
+</script>
+
+<style scoped>
+.page,
+.detail-body,
+.form-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 16px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: rgba(22, 33, 47, 0.56);
+  font-size: 12px;
+}
+
+.toolbar h2,
+.detail-body h3 {
+  margin: 0;
+}
+
+.tab-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.export-panel {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr)) auto;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.summary-grid div {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.summary-grid span {
+  color: rgba(22, 33, 47, 0.58);
+  font-size: 12px;
+}
+
+@media (max-width: 960px) {
+  .export-panel,
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

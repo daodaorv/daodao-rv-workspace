@@ -1,0 +1,446 @@
+import { customAlphabet } from 'nanoid'
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { prisma } from '../../lib/prisma.js'
+import { success } from '../../lib/response.js'
+import { settleFirstOrderInviteReward } from '../../services/invite-reward-service.js'
+import { applyWalletOrderPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
+
+const paymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+
+const createPaymentSchema = z.object({
+  orderId: z.string().min(1),
+  orderNo: z.string().optional(),
+  paymentMethod: z.string().min(1),
+  amount: z.number().nonnegative().optional(),
+  splitPayment: z.array(
+    z.object({
+      method: z.string().min(1),
+      amount: z.number().positive()
+    })
+  ).optional()
+})
+
+const createTransferProofSchema = z.object({
+  orderNo: z.string().min(1),
+  imageUrls: z.array(z.string().url()).min(1),
+  remark: z.string().trim().max(200).optional(),
+  orderType: z.string().optional(),
+  projectId: z.string().optional()
+})
+
+function isAdminUser(request: { user: { userType: string } }) {
+  return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
+}
+
+function generatePaymentNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `PM${y}${m}${d}${paymentNoAlphabet()}`
+}
+
+function normalizePaymentMethod(method: string) {
+  const normalized = method.trim().toLowerCase()
+
+  switch (normalized) {
+    case 'wechat':
+    case 'wxpay':
+      return 'wechat'
+    case 'alipay':
+      return 'alipay'
+    case 'balance':
+    case 'wallet':
+      return 'balance'
+    case 'bank_transfer':
+    case 'transfer':
+    case 'offline_transfer':
+      return 'bank_transfer'
+    default:
+      return undefined
+  }
+}
+
+function toPaymentPayload(payment: {
+  paymentNo: string
+  orderNo: string
+  paymentMethod: string
+  amount: number
+  status: string
+  paidAt: Date | null
+  paymentParams?: unknown
+}) {
+  return {
+    paymentNo: payment.paymentNo,
+    orderNo: payment.orderNo,
+    status: payment.status,
+    method: payment.paymentMethod,
+    paymentMethod: payment.paymentMethod,
+    amount: centsToYuan(payment.amount),
+    paidAt: payment.paidAt?.toISOString() ?? null,
+    paymentParams: payment.paymentParams ?? null
+  }
+}
+
+async function assertOrderAccess(
+  request: { user: { sub: string; userType: string } },
+  orderIdOrNo: string
+) {
+  const order = await prisma.order.findFirst({
+    where: {
+      OR: [
+        { id: orderIdOrNo },
+        { orderNo: orderIdOrNo }
+      ]
+    }
+  })
+
+  if (!order) {
+    return {
+      ok: false as const,
+      statusCode: 404,
+      message: '订单不存在'
+    }
+  }
+
+  if (!isAdminUser(request) && order.accountId !== request.user.sub) {
+    return {
+      ok: false as const,
+      statusCode: 404,
+      message: '订单不存在'
+    }
+  }
+
+  return {
+    ok: true as const,
+    order
+  }
+}
+
+async function assertPaymentAccess(
+  request: { user: { sub: string; userType: string } },
+  paymentNo: string
+) {
+  const payment = await prisma.payment.findUnique({
+    where: { paymentNo },
+    include: {
+      order: true
+    }
+  })
+
+  if (!payment) {
+    return {
+      ok: false as const,
+      statusCode: 404,
+      message: '支付单不存在'
+    }
+  }
+
+  if (!isAdminUser(request) && payment.order.accountId !== request.user.sub) {
+    return {
+      ok: false as const,
+      statusCode: 404,
+      message: '支付单不存在'
+    }
+  }
+
+  return {
+    ok: true as const,
+    payment
+  }
+}
+
+function resolvePaymentRequest(body: z.infer<typeof createPaymentSchema>) {
+  if (Array.isArray(body.splitPayment) && body.splitPayment.length > 1) {
+    return {
+      ok: false as const,
+      statusCode: 400,
+      message: '当前 MVP 暂不支持组合支付，请选择单一支付方式'
+    }
+  }
+
+  const splitItem = body.splitPayment?.[0]
+  const effectiveMethod = normalizePaymentMethod(splitItem?.method ?? body.paymentMethod)
+
+  if (!effectiveMethod) {
+    return {
+      ok: false as const,
+      statusCode: 400,
+      message: '支付方式无效'
+    }
+  }
+
+  const effectiveAmount = splitItem?.amount ?? body.amount
+
+  if (typeof effectiveAmount !== 'number' || Number.isNaN(effectiveAmount) || effectiveAmount <= 0) {
+    return {
+      ok: false as const,
+      statusCode: 400,
+      message: '支付金额无效'
+    }
+  }
+
+  return {
+    ok: true as const,
+    paymentMethod: effectiveMethod,
+    amountCents: yuanToCents(effectiveAmount)
+  }
+}
+
+export async function registerPaymentRoutes(app: FastifyInstance) {
+  app.post('/v1/payments', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const body = createPaymentSchema.parse(request.body)
+    const resolvedPayment = resolvePaymentRequest(body)
+
+    if (!resolvedPayment.ok) {
+      return reply.status(resolvedPayment.statusCode).send({
+        code: resolvedPayment.statusCode,
+        message: resolvedPayment.message,
+        data: null
+      })
+    }
+
+    const orderResult = await assertOrderAccess(request, body.orderId)
+    if (!orderResult.ok) {
+      return reply.status(orderResult.statusCode).send({
+        code: orderResult.statusCode,
+        message: orderResult.message,
+        data: null
+      })
+    }
+
+    if (body.orderNo && body.orderNo !== orderResult.order.orderNo) {
+      return reply.status(400).send({ code: 400, message: '订单号与订单 ID 不匹配', data: null })
+    }
+
+    if (orderResult.order.status !== 'pending') {
+      return reply.status(409).send({ code: 409, message: '当前订单状态不可创建支付单', data: null })
+    }
+
+    if (resolvedPayment.amountCents !== orderResult.order.actualAmount) {
+      return reply.status(400).send({ code: 400, message: '支付金额必须与订单应付金额一致', data: null })
+    }
+
+    if (resolvedPayment.paymentMethod === 'balance') {
+      let payment
+
+      try {
+        payment = await prisma.$transaction(async (tx) => {
+          await applyWalletOrderPayment(tx, {
+            accountId: orderResult.order.accountId,
+            orderId: orderResult.order.id,
+            orderNo: orderResult.order.orderNo,
+            amount: orderResult.order.actualAmount
+          })
+
+          const createdPayment = await tx.payment.create({
+            data: {
+              paymentNo: generatePaymentNo(),
+              orderId: orderResult.order.id,
+              orderNo: orderResult.order.orderNo,
+              paymentMethod: 'balance',
+              amount: orderResult.order.actualAmount,
+              status: 'success',
+              paidAt: new Date()
+            }
+          })
+
+          await tx.order.update({
+            where: { id: orderResult.order.id },
+            data: {
+              status: 'paid'
+            }
+          })
+
+          await settleFirstOrderInviteReward(tx, {
+            invitedAccountId: orderResult.order.accountId,
+            orderId: orderResult.order.id,
+            orderNo: orderResult.order.orderNo,
+            settledAt: createdPayment.paidAt ?? new Date()
+          })
+
+          await tx.orderStatusLog.create({
+            data: {
+              orderId: orderResult.order.id,
+              status: 'paid',
+              message: '余额支付完成'
+            }
+          })
+
+          return createdPayment
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '余额支付失败'
+        const statusCode = message === '钱包余额不足' ? 400 : 404
+        return reply.status(statusCode).send({
+          code: statusCode,
+          message,
+          data: null
+        })
+      }
+
+      return success(toPaymentPayload(payment))
+    }
+
+    const payment = await prisma.payment.create({
+      data: {
+        paymentNo: generatePaymentNo(),
+        orderId: orderResult.order.id,
+        orderNo: orderResult.order.orderNo,
+        paymentMethod: resolvedPayment.paymentMethod,
+        amount: orderResult.order.actualAmount,
+        status: 'pending',
+        paymentParams: {
+          provider: resolvedPayment.paymentMethod,
+          mockMode: 'status_refresh',
+          paymentNo: ''
+        }
+      }
+    })
+
+    const paymentParams = {
+      provider: resolvedPayment.paymentMethod,
+      mockMode: 'status_refresh',
+      paymentNo: payment.paymentNo
+    }
+
+    const updatedPayment = await prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        paymentParams
+      }
+    })
+
+    return success(toPaymentPayload(updatedPayment))
+  })
+
+  app.get('/v1/payments/:paymentNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const params = request.params as { paymentNo: string }
+    const paymentResult = await assertPaymentAccess(request, params.paymentNo)
+
+    if (!paymentResult.ok) {
+      return reply.status(paymentResult.statusCode).send({
+        code: paymentResult.statusCode,
+        message: paymentResult.message,
+        data: null
+      })
+    }
+
+    return success(toPaymentPayload(paymentResult.payment))
+  })
+
+  app.post('/v1/payments/transfer-proof', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const body = createTransferProofSchema.parse(request.body)
+    const orderResult = await assertOrderAccess(request, body.orderNo)
+
+    if (!orderResult.ok) {
+      return reply.status(orderResult.statusCode).send({
+        code: orderResult.statusCode,
+        message: orderResult.message,
+        data: null
+      })
+    }
+
+    if (!['pending', 'paid'].includes(orderResult.order.status)) {
+      return reply.status(409).send({ code: 409, message: '当前订单状态不可提交转账凭证', data: null })
+    }
+
+    const [activeOnlinePayment, latestTransferPayment] = await Promise.all([
+      prisma.payment.findFirst({
+        where: {
+          orderId: orderResult.order.id,
+          paymentMethod: {
+            not: 'bank_transfer'
+          },
+          status: {
+            in: ['pending', 'success']
+          }
+        },
+        orderBy: {
+          createdAt: 'desc'
+        }
+      }),
+      prisma.payment.findFirst({
+        where: {
+          orderId: orderResult.order.id,
+          paymentMethod: 'bank_transfer'
+        },
+        orderBy: {
+          createdAt: 'desc'
+        }
+      })
+    ])
+
+    if (activeOnlinePayment) {
+      return reply.status(409).send({ code: 409, message: '当前订单已存在在线支付记录', data: null })
+    }
+
+    if (latestTransferPayment?.status === 'success') {
+      return reply.status(409).send({ code: 409, message: '当前订单的转账凭证已审核通过', data: null })
+    }
+
+    const proof = await prisma.$transaction(async (tx) => {
+      const payment =
+        latestTransferPayment?.status === 'pending'
+          ? latestTransferPayment
+          : await tx.payment.create({
+              data: {
+                paymentNo: generatePaymentNo(),
+                orderId: orderResult.order.id,
+                orderNo: orderResult.order.orderNo,
+                paymentMethod: 'bank_transfer',
+                amount: orderResult.order.actualAmount,
+                status: 'pending',
+                paymentParams: {
+                  provider: 'bank_transfer',
+                  reviewRequired: true,
+                  source: 'transfer_proof'
+                }
+              }
+            })
+
+      const createdProof = await tx.transferProof.create({
+        data: {
+          paymentId: payment.id,
+          orderNo: orderResult.order.orderNo,
+          imageUrls: body.imageUrls,
+          remark: body.remark || null,
+          reviewStatus: 'pending'
+        }
+      })
+
+      if (orderResult.order.status !== 'paid') {
+        await tx.order.update({
+          where: { id: orderResult.order.id },
+          data: {
+            status: 'paid'
+          }
+        })
+      }
+
+      await tx.orderStatusLog.create({
+        data: {
+          orderId: orderResult.order.id,
+          status: 'paid',
+          message: '已提交转账凭证，待后台审核'
+        }
+      })
+
+      return {
+        proof: createdProof,
+        payment
+      }
+    })
+
+    return success({
+      proofId: proof.proof.id,
+      paymentNo: proof.payment.paymentNo,
+      orderNo: proof.proof.orderNo,
+      status: 'submitted',
+      imageUrls: Array.isArray(proof.proof.imageUrls) ? proof.proof.imageUrls : [],
+      remark: proof.proof.remark,
+      submittedAt: proof.proof.createdAt.toISOString()
+    })
+  })
+}

@@ -1,0 +1,1036 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let customerAccountId = ''
+let accessToken = ''
+const ORDER_NO_PATTERN = /^DD\d{8}[A-Z0-9]{6}$/
+
+async function login() {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone: '13800000000',
+      password: 'Passw0rd!'
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return payload.data.token as string
+}
+
+async function cleanupOrdersForAccount(accountId: string) {
+  const orders = await prisma.order.findMany({
+    where: { accountId },
+    select: {
+      id: true,
+      orderNo: true
+    }
+  })
+
+  if (orders.length > 0) {
+    const orderIds = orders.map((order) => order.id)
+    const orderNos = orders.map((order) => order.orderNo)
+
+    await prisma.orderIncidentReport.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
+    await prisma.orderExtensionRequest.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
+    await prisma.transferProof.deleteMany({
+      where: {
+        orderNo: {
+          in: orderNos
+        }
+      }
+    })
+
+    await prisma.payment.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
+    await prisma.orderStatusLog.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
+    await prisma.order.deleteMany({
+      where: {
+        id: {
+          in: orderIds
+        }
+      }
+    })
+  }
+
+  await prisma.vehicleOperationRecord.deleteMany({
+    where: {
+      createdById: accountId,
+      title: {
+        contains: 'Order detail timeline'
+      }
+    }
+  })
+
+  await prisma.userCoupon.updateMany({
+    where: {
+      accountId,
+      couponId: 'coupon_vehicle_discount_50'
+    },
+    data: {
+      status: 'available',
+      usedAt: null,
+      orderNo: null
+    }
+  })
+
+  await prisma.vehicleLock.deleteMany({
+    where: { accountId }
+  })
+}
+
+async function createPendingOrder() {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/orders',
+    headers: {
+      authorization: `Bearer ${accessToken}`
+    },
+    payload: {
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: '2026-04-20 10:00:00',
+      returnTime: '2026-04-22 10:00:00',
+      insuranceType: 'basic',
+      couponId: '',
+      remarks: '租车人：张三，电话：13800000000',
+      contactInfo: {
+        name: '张三',
+        phone: '13800000000',
+        idCard: '330102199001011234',
+        driverLicense: 'DL-2026-0001'
+      }
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload).toMatchObject({
+    code: 0,
+    message: 'success',
+    data: {
+      id: expect.any(String),
+      orderNo: expect.stringMatching(ORDER_NO_PATTERN),
+      status: {
+        code: 'pending',
+        name: '待支付'
+      },
+      vehicle: {
+        id: 'vehicle_001'
+      },
+      pickupStore: {
+        id: 'store_hz_001'
+      },
+      returnStore: {
+        id: 'store_hz_001'
+      },
+      couponId: null,
+      actualAmount: expect.any(Number)
+    }
+  })
+
+  return payload.data as {
+    id: string
+    orderNo: string
+  }
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+
+  const account = await prisma.account.findUnique({
+    where: { phone: '13800000000' }
+  })
+
+  if (!account) {
+    throw new Error('seeded customer account missing')
+  }
+
+  customerAccountId = account.id
+  accessToken = await login()
+})
+
+beforeEach(async () => {
+  await cleanupOrdersForAccount(customerAccountId)
+})
+
+afterAll(async () => {
+  await cleanupOrdersForAccount(customerAccountId)
+  await app.close()
+})
+
+describe('orders contract', () => {
+  it('calculates order price using miniprogram-compatible payload', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/orders/calculate-price',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        vehicleId: 'vehicle_001',
+        pickupDate: '2026-04-20',
+        returnDate: '2026-04-22',
+        insuranceType: 'basic'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        rentalFee: expect.any(Number),
+        insuranceFee: expect.any(Number),
+        serviceFee: expect.any(Number),
+        depositAmount: expect.any(Number),
+        totalAmount: expect.any(Number),
+        actualAmount: expect.any(Number)
+      }
+    })
+  })
+
+  it('applies a claimed coupon during price calculation', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/orders/calculate-price',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        vehicleId: 'vehicle_001',
+        pickupDate: '2026-04-20',
+        returnDate: '2026-04-22',
+        insuranceType: 'basic',
+        couponId: 'coupon_vehicle_discount_50'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        couponDiscount: 50,
+        totalAmount: expect.any(Number),
+        actualAmount: expect.any(Number)
+      }
+    })
+  })
+
+  it('creates an order with a claimed coupon and consumes the coupon', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/orders',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        vehicleId: 'vehicle_001',
+        pickupStoreId: 'store_hz_001',
+        returnStoreId: 'store_hz_001',
+        pickupTime: '2026-04-20 10:00:00',
+        returnTime: '2026-04-22 10:00:00',
+        insuranceType: 'basic',
+        couponId: 'coupon_vehicle_discount_50',
+        remarks: '租车人：张三，电话：13800000000',
+        contactInfo: {
+          name: '张三',
+          phone: '13800000000',
+          idCard: '330102199001011234',
+          driverLicense: 'DL-2026-0001'
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const payload = response.json()
+    expect(payload).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        orderNo: expect.stringMatching(ORDER_NO_PATTERN),
+        couponId: 'coupon_vehicle_discount_50',
+        totalAmount: expect.any(Number),
+        actualAmount: expect.any(Number)
+      }
+    })
+
+    const orderNo = payload.data.orderNo as string
+    const userCoupon = await prisma.userCoupon.findUnique({
+      where: {
+        accountId_couponId: {
+          accountId: customerAccountId,
+          couponId: 'coupon_vehicle_discount_50'
+        }
+      }
+    })
+
+    expect(userCoupon).toMatchObject({
+      status: 'used',
+      orderNo
+    })
+  })
+  it('creates an order, creates a vehicle lock, and returns list/detail/status dictionaries', async () => {
+    const createdOrder = await createPendingOrder()
+
+    const lock = await prisma.vehicleLock.findFirst({
+      where: {
+        accountId: customerAccountId,
+        orderNo: createdOrder.orderNo,
+        releasedAt: null
+      }
+    })
+
+    expect(lock).toMatchObject({
+      vehicleId: 'vehicle_001',
+      orderNo: createdOrder.orderNo
+    })
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        orders: [
+          {
+            id: createdOrder.id,
+            orderNo: createdOrder.orderNo,
+            status: {
+              code: 'pending',
+              name: '待支付'
+            },
+            vehicle: {
+              id: 'vehicle_001',
+              name: expect.any(String)
+            },
+            pickupStore: {
+              id: 'store_hz_001'
+            },
+            returnStore: {
+              id: 'store_hz_001'
+            },
+            totalAmount: expect.any(Number),
+            actualAmount: expect.any(Number)
+          }
+        ],
+        pagination: {
+          current: 1,
+          pageSize: 20,
+          total: 1,
+          pages: 1
+        }
+      }
+    })
+
+    const detailByIdResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${createdOrder.id}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailByIdResponse.statusCode).toBe(200)
+    expect(detailByIdResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: createdOrder.id,
+        orderNo: createdOrder.orderNo,
+        status: {
+          code: 'pending',
+          name: '待支付'
+        },
+        vehicle: {
+          id: 'vehicle_001'
+        },
+        pickupStore: {
+          id: 'store_hz_001'
+        },
+        returnStore: {
+          id: 'store_hz_001'
+        },
+        pickupTime: expect.any(String),
+        returnTime: expect.any(String),
+        createdAt: expect.any(String)
+      }
+    })
+
+    const detailByOrderNoResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${createdOrder.orderNo}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailByOrderNoResponse.statusCode).toBe(200)
+    expect(detailByOrderNoResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: createdOrder.id,
+        orderNo: createdOrder.orderNo
+      }
+    })
+
+    const statusesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders/statuses',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(statusesResponse.statusCode).toBe(200)
+    expect(statusesResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: [
+        { code: 'pending', name: '待支付' },
+        { code: 'paid', name: '已支付' },
+        { code: 'confirmed', name: '已确认' },
+        { code: 'ready', name: '待取车' },
+        { code: 'in_use', name: '使用中' },
+        { code: 'completed', name: '已完成' },
+        { code: 'cancelled', name: '已取消' },
+        { code: 'refunded', name: '已退款' }
+      ]
+    })
+  })
+
+  it('cancels an order, releases the vehicle lock, and allows deleting it afterwards', async () => {
+    const createdOrder = await createPendingOrder()
+
+    const cancelResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${createdOrder.id}/cancel`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        reason: '行程调整'
+      }
+    })
+
+    expect(cancelResponse.statusCode).toBe(200)
+    expect(cancelResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        success: true,
+        orderNo: createdOrder.orderNo,
+        status: 'cancelled'
+      }
+    })
+
+    const releasedLock = await prisma.vehicleLock.findFirst({
+      where: {
+        orderNo: createdOrder.orderNo
+      }
+    })
+
+    expect(releasedLock?.releasedAt).toBeTruthy()
+
+    const deleteResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/orders/${createdOrder.id}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(deleteResponse.statusCode).toBe(200)
+    expect(deleteResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        success: true,
+        orderId: createdOrder.id
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${createdOrder.id}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(404)
+  })
+
+  it('calculates and creates a renewal request for an active order', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const calculateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${pendingOrder.id}/renewal/calculate`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        days: 2
+      }
+    })
+
+    expect(calculateResponse.statusCode).toBe(200)
+    expect(calculateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderId: pendingOrder.id,
+        orderNo: pendingOrder.orderNo,
+        requestedDays: 2,
+        dailyPrice: expect.any(Number),
+        totalAmount: expect.any(Number)
+      }
+    })
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${pendingOrder.id}/renewal`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        days: 2
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    const createPayload = createResponse.json()
+    expect(createPayload).toMatchObject({
+      code: 0,
+      data: {
+        extensionNo: expect.stringMatching(/^RN\d{8}[A-Z0-9]{6}$/),
+        orderId: pendingOrder.id,
+        orderNo: pendingOrder.orderNo,
+        requestedDays: 2,
+        status: 'pending_payment'
+      }
+    })
+
+    const extension = await prisma.orderExtensionRequest.findUnique({
+      where: { extensionNo: createPayload.data.extensionNo }
+    })
+    expect(extension).not.toBeNull()
+    expect(extension?.requestedDays).toBe(2)
+  })
+
+  it('creates an incident report for an active order', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${pendingOrder.id}/incidents`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        reportType: 'accident',
+        description: '高速路段追尾，前保险杠受损，车辆可以缓慢移动。',
+        images: [
+          'https://example.com/report/1.jpg',
+          'https://example.com/report/2.jpg',
+          'https://example.com/report/3.jpg',
+          'https://example.com/report/4.jpg',
+          'https://example.com/report/5.jpg',
+          'https://example.com/report/6.jpg'
+        ],
+        contactPhone: '13800000000',
+        location: {
+          address: '杭州市滨江区江南大道 100 号',
+          latitude: 30.2084,
+          longitude: 120.2121
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const payload = response.json()
+    expect(payload).toMatchObject({
+      code: 0,
+      data: {
+        reportNo: expect.stringMatching(/^IR\d{8}[A-Z0-9]{6}$/),
+        orderId: pendingOrder.id,
+        orderNo: pendingOrder.orderNo,
+        reportType: 'accident',
+        status: 'reported',
+        contactPhone: '13800000000',
+        location: {
+          address: '杭州市滨江区江南大道 100 号',
+          latitude: 30.2084,
+          longitude: 120.2121
+        }
+      }
+    })
+
+    const report = await prisma.orderIncidentReport.findUnique({
+      where: { reportNo: payload.data.reportNo }
+    })
+    expect(report).not.toBeNull()
+    expect(report?.reportType).toBe('accident')
+  })
+
+  it('exposes a sanitized aftersale summary on order detail', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const now = new Date()
+    const reportedAt = new Date('2026-05-06T08:00:00.000Z')
+    const taskLoggedAt = new Date('2026-05-06T09:00:00.000Z')
+    const operationAt = new Date('2026-05-06T10:00:00.000Z')
+    const resolutionAt = new Date('2026-05-06T11:00:00.000Z')
+    const expenseAt = new Date('2026-05-06T12:00:00.000Z')
+    const guaranteeAt = new Date('2026-05-06T13:00:00.000Z')
+    const settlementAt = new Date('2026-05-06T14:00:00.000Z')
+
+    await prisma.orderStatusLog.create({
+      data: {
+        orderId: pendingOrder.id,
+        status: 'in_use',
+        message: '订单进入使用中',
+        createdAt: new Date('2026-05-06T07:30:00.000Z')
+      }
+    })
+
+    const incident = await prisma.orderIncidentReport.create({
+      data: {
+        orderId: pendingOrder.id,
+        reportNo: 'IRORDERDETAIL01',
+        reportType: 'accident',
+        description: '前保险杠剐蹭，等待售后处理。',
+        imageUrls: [
+          'https://example.com/customer/incident-1.jpg',
+          'https://example.com/customer/incident-2.jpg',
+          'https://example.com/customer/incident-3.jpg'
+        ],
+        contactPhone: '13800000000',
+        address: '杭州市滨江区江南大道 100 号',
+        status: 'processing',
+        createdAt: reportedAt
+      }
+    })
+
+    const operationRecord = await prisma.vehicleOperationRecord.create({
+      data: {
+        vehicleId: 'vehicle_001',
+        recordType: 'repair',
+        title: 'Order detail timeline repair completed',
+        status: 'completed',
+        occurredAt: operationAt,
+        costCents: 38000,
+        mileage: 12000,
+        handlerName: 'Internal handler should stay private',
+        description: '维修处理完成，车辆可继续使用。',
+        attachments: ['https://example.com/internal/operation.pdf'],
+        createdById: customerAccountId
+      }
+    })
+
+    const followUpTask = await prisma.fulfillmentTask.create({
+      data: {
+        taskNo: 'TKORDERDETAIL01',
+        orderId: pendingOrder.id,
+        taskType: 'repair',
+        status: 'completed',
+        startedAt: taskLoggedAt,
+        completedAt: taskLoggedAt,
+        assigneeId: customerAccountId,
+        createdById: customerAccountId,
+        lastNote: 'internal repair task note'
+      }
+    })
+
+    await prisma.fulfillmentTaskLog.create({
+      data: {
+        taskId: followUpTask.id,
+        action: 'completed',
+        status: 'completed',
+        note: '现场跟进已完成',
+        operatorId: customerAccountId,
+        createdAt: taskLoggedAt
+      }
+    })
+
+    await prisma.orderIncidentReport.update({
+      where: { id: incident.id },
+      data: {
+        followUpTaskId: followUpTask.id,
+        operationRecordId: operationRecord.id
+      }
+    })
+
+    await prisma.orderExtensionRequest.create({
+      data: {
+        orderId: pendingOrder.id,
+        extensionNo: 'RNORDERDETAIL01',
+        requestedDays: 2,
+        originalReturnTime: new Date('2026-04-22T10:00:00.000Z'),
+        newReturnTime: new Date('2026-04-24T10:00:00.000Z'),
+        dailyPrice: 50000,
+        totalAmount: 100000,
+        status: 'approved',
+        createdAt: new Date('2026-05-06T07:45:00.000Z')
+      }
+    })
+
+    await prisma.orderIncidentResolutionLedger.create({
+      data: {
+        resolutionNo: 'RSORDERDETAIL01',
+        incidentId: incident.id,
+        reportNo: incident.reportNo,
+        orderId: pendingOrder.id,
+        orderNo: pendingOrder.orderNo,
+        accountId: customerAccountId,
+        responsibility: 'shared',
+        claimStatus: 'approved',
+        claimAmount: 80000,
+        approvedClaimAmount: 60000,
+        compensationType: 'wallet_credit',
+        compensationAmount: 12000,
+        deductGuaranteeAmount: 5000,
+        resolution: '已确认保险理赔，平台补偿将按处理结果发放。',
+        negotiationSummary: 'internal negotiation summary should stay private',
+        attachments: ['https://example.com/internal/resolution.pdf'],
+        status: 'settled',
+        settledAt: resolutionAt,
+        createdAt: resolutionAt
+      }
+    })
+
+    const expense = await prisma.orderIncidentExpenseReview.create({
+      data: {
+        expenseNo: 'EXORDERDETAIL01',
+        incidentId: incident.id,
+        reportNo: incident.reportNo,
+        orderId: pendingOrder.id,
+        orderNo: pendingOrder.orderNo,
+        accountId: customerAccountId,
+        expenseType: 'repair_invoice',
+        vendorName: 'Sensitive Repair Vendor',
+        invoiceNo: 'INV-SENSITIVE-001',
+        amount: 38000,
+        taxAmount: 1200,
+        taxValidationStatus: 'valid',
+        taxValidationRemark: 'internal tax remark',
+        taxValidationAttachments: ['https://example.com/internal/tax-proof.pdf'],
+        description: 'front bumper repair',
+        attachments: ['https://example.com/internal/invoice.pdf'],
+        status: 'approved',
+        reviewedAt: expenseAt,
+        createdAt: expenseAt
+      }
+    })
+
+    await prisma.orderIncidentVendorSettlementLedger.create({
+      data: {
+        settlementNo: 'VSORDERDETAIL01',
+        expenseId: expense.id,
+        expenseNo: expense.expenseNo,
+        incidentId: incident.id,
+        reportNo: incident.reportNo,
+        orderId: pendingOrder.id,
+        orderNo: pendingOrder.orderNo,
+        accountId: customerAccountId,
+        expenseType: expense.expenseType,
+        vendorName: expense.vendorName,
+        invoiceNo: expense.invoiceNo,
+        payableAmount: 38000,
+        taxAmount: 1200,
+        payeeAccountName: 'Sensitive Payee',
+        payeeAccountNo: '6222000000000000',
+        payeeBankName: 'Sensitive Bank',
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'BANK-SECRET-REF',
+        paymentProofAttachments: ['https://example.com/internal/payment-proof.pdf'],
+        paidAmount: 38000,
+        paymentRemark: 'internal payment remark',
+        paidAt: settlementAt,
+        attachments: ['https://example.com/internal/settlement.pdf'],
+        status: 'paid',
+        settledAt: settlementAt,
+        createdAt: settlementAt
+      }
+    })
+
+    await prisma.orderGuaranteeLedger.create({
+      data: {
+        guaranteeNo: 'GGORDERDETAIL01',
+        orderId: pendingOrder.id,
+        orderNo: pendingOrder.orderNo,
+        accountId: customerAccountId,
+        guaranteeType: 'violation_deposit',
+        status: 'partially_deducted',
+        amount: 200000,
+        frozenAmount: 150000,
+        deductedAmount: 5000,
+        releasedAmount: 45000,
+        reason: '违章保证金',
+        createdAt: guaranteeAt
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${pendingOrder.id}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    const detailPayload = detailResponse.json()
+    expect(detailPayload).toMatchObject({
+      code: 0,
+      data: {
+        orderNo: pendingOrder.orderNo,
+        aftersaleSummary: {
+          hasAftersale: true,
+          renewals: {
+            total: 1,
+            latest: {
+              extensionNo: 'RNORDERDETAIL01',
+              status: 'approved',
+              requestedDays: 2,
+              totalAmount: 1000
+            }
+          },
+          incidents: {
+            total: 1,
+            latest: {
+              reportNo: 'IRORDERDETAIL01',
+              reportType: 'accident',
+              status: 'processing'
+            }
+          },
+          resolutions: {
+            total: 1,
+            totalApprovedClaimAmount: 600,
+            totalCompensationAmount: 120,
+            totalDeductGuaranteeAmount: 50,
+            latest: {
+              responsibility: 'shared',
+              claimStatus: 'approved',
+              compensationType: 'wallet_credit',
+              compensationAmount: 120,
+              resolution: '已确认保险理赔，平台补偿将按处理结果发放。'
+            }
+          },
+          expenses: {
+            total: 1,
+            approvedCount: 1,
+            approvedAmount: 380,
+            taxAmount: 12
+          },
+          guarantees: {
+            total: 1,
+            frozenAmount: 1500,
+            deductedAmount: 50,
+            releasedAmount: 450
+          },
+          vendorSettlements: {
+            total: 1,
+            paidCount: 1,
+            payableAmount: 380,
+            paidAmount: 380
+          }
+        }
+      }
+    })
+    expect(detailPayload.data.aftersaleTimeline).toEqual([
+      expect.objectContaining({
+        category: 'vendor_settlement',
+        title: '售后费用已处理',
+        status: 'paid',
+        occurredAt: settlementAt.toISOString(),
+        amount: 380,
+        meta: expect.objectContaining({
+          settlementNo: 'VSORDERDETAIL01',
+          expenseType: 'repair_invoice'
+        })
+      }),
+      expect.objectContaining({
+        category: 'guarantee',
+        title: '保证金处理',
+        status: 'partially_deducted',
+        occurredAt: guaranteeAt.toISOString(),
+        amount: 2000
+      }),
+      expect.objectContaining({
+        category: 'expense_review',
+        title: '费用凭证已审核',
+        status: 'approved',
+        occurredAt: expenseAt.toISOString(),
+        amount: 380
+      }),
+      expect.objectContaining({
+        category: 'resolution',
+        title: '理赔/赔付方案已结清',
+        status: 'settled',
+        occurredAt: resolutionAt.toISOString(),
+        amount: 120
+      }),
+      expect.objectContaining({
+        category: 'vehicle_operation',
+        title: '车辆处理记录',
+        status: 'completed',
+        occurredAt: operationAt.toISOString(),
+        amount: 380,
+        meta: expect.objectContaining({
+          recordType: 'repair'
+        })
+      }),
+      expect.objectContaining({
+        category: 'fulfillment_task',
+        title: '移动端跟进任务已完成',
+        status: 'completed',
+        occurredAt: taskLoggedAt.toISOString(),
+        meta: expect.objectContaining({
+          taskNo: 'TKORDERDETAIL01',
+          taskType: 'repair'
+        })
+      }),
+      expect.objectContaining({
+        category: 'incident_reported',
+        title: '事故申报已提交',
+        status: 'processing',
+        occurredAt: reportedAt.toISOString(),
+        meta: expect.objectContaining({
+          reportNo: 'IRORDERDETAIL01'
+        })
+      }),
+      expect.objectContaining({
+        category: 'renewal',
+        title: '续租申请已通过',
+        status: 'approved',
+        amount: 1000
+      }),
+      expect.objectContaining({
+        category: 'order_status',
+        title: '订单状态更新',
+        status: 'in_use'
+      })
+    ])
+    const timelineTimes = detailPayload.data.aftersaleTimeline.map((item: { occurredAt: string }) => item.occurredAt)
+    expect(timelineTimes).toEqual([...timelineTimes].sort((left, right) => right.localeCompare(left)))
+    const serializedSummary = JSON.stringify(detailPayload.data.aftersaleSummary)
+    const serializedTimeline = JSON.stringify(detailPayload.data.aftersaleTimeline)
+    expect(serializedSummary).not.toContain('Sensitive Payee')
+    expect(serializedSummary).not.toContain('6222000000000000')
+    expect(serializedSummary).not.toContain('BANK-SECRET-REF')
+    expect(serializedSummary).not.toContain('payment-proof.pdf')
+    expect(serializedSummary).not.toContain('internal negotiation summary')
+    expect(serializedSummary).not.toContain('internal tax remark')
+    expect(serializedTimeline).not.toContain('Sensitive Payee')
+    expect(serializedTimeline).not.toContain('6222000000000000')
+    expect(serializedTimeline).not.toContain('BANK-SECRET-REF')
+    expect(serializedTimeline).not.toContain('payment-proof.pdf')
+    expect(serializedTimeline).not.toContain('internal repair task note')
+    expect(serializedTimeline).not.toContain('Internal handler should stay private')
+    expect(serializedTimeline).not.toContain(customerAccountId)
+  })
+
+  it('updates order status by order number using shared canonical status codes', async () => {
+    const createdOrder = await createPendingOrder()
+
+    const updateResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/orders/${createdOrder.orderNo}/status`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        status: 'ready'
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        success: true,
+        orderNo: createdOrder.orderNo,
+        status: 'ready'
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${createdOrder.orderNo}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo: createdOrder.orderNo,
+        status: {
+          code: 'ready',
+          name: '待取车'
+        }
+      }
+    })
+  })
+})

@@ -1,0 +1,669 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
+
+assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
+
+function getOrderStatusCode(order) {
+  if (typeof order?.status === 'string') {
+    return order.status
+  }
+
+  return order?.status?.code ?? ''
+}
+
+function formatDate(offsetDays, hour) {
+  const date = new Date()
+  date.setDate(date.getDate() + offsetDays)
+  const yyyy = date.getFullYear()
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd} ${hour}:00:00`
+}
+
+async function requestJson(url, options = {}) {
+  const headers = {
+    ...(options.headers ?? {})
+  }
+
+  if (typeof options.body !== 'undefined') {
+    headers['content-type'] = 'application/json'
+  }
+
+  const response = await fetch(`${baseUrl}${url}`, {
+    ...options,
+    headers
+  })
+  const payload = await response.json().catch(() => null)
+
+  if (!response.ok || payload?.code !== 0) {
+    const message = payload?.message ?? `request failed: ${response.status}`
+    throw new Error(message)
+  }
+
+  return payload
+}
+
+async function uploadAsset(url, headers, filename, content) {
+  const formData = new FormData()
+  formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
+
+  const response = await fetch(`${baseUrl}${url}`, {
+    method: 'POST',
+    headers: {
+      Authorization: headers.Authorization
+    },
+    body: formData
+  })
+  const payload = await response.json().catch(() => null)
+
+  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
+    const message = payload?.message ?? `upload failed: ${response.status}`
+    throw new Error(message)
+  }
+
+  return payload.data.url
+}
+
+async function login(phone) {
+  const payload = await requestJson('/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      phone,
+      password: 'Passw0rd!'
+    })
+  })
+
+  assert.equal(typeof payload.data.token, 'string')
+  assert.equal(typeof payload.data.refreshToken, 'string')
+  assert.equal(payload.data.user.phone, phone)
+
+  return payload.data.token
+}
+
+async function cleanupOrders(headers) {
+  const ordersPayload = await requestJson('/v1/orders?page=1&pageSize=50', {
+    headers
+  })
+  const orders = Array.isArray(ordersPayload?.data?.orders) ? ordersPayload.data.orders : []
+
+  for (const order of orders) {
+    const status = getOrderStatusCode(order)
+
+    if (['pending', 'paid', 'confirmed', 'ready'].includes(status)) {
+      await requestJson(`/v1/orders/${order.id}/cancel`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ reason: 'miniprogram contract cleanup' })
+      }).catch(() => null)
+    }
+
+    await requestJson(`/v1/orders/${order.id}`, {
+      method: 'DELETE',
+      headers
+    }).catch(() => null)
+  }
+}
+
+async function cleanupPendingWithdrawals(adminHeaders) {
+  const pendingPayload = await requestJson('/admin/v1/wallet/withdrawals?status=pending&page=1&pageSize=50', {
+    headers: adminHeaders
+  }).catch(() => null)
+
+  const withdrawals = Array.isArray(pendingPayload?.data?.withdrawals) ? pendingPayload.data.withdrawals : []
+
+  for (const withdrawal of withdrawals) {
+    if (withdrawal?.applicant?.phone !== '13800000000') {
+      continue
+    }
+
+    await requestJson(`/admin/v1/wallet/withdrawals/${withdrawal.id}/review`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        action: 'reject',
+        remark: 'contract cleanup reject'
+      })
+    }).catch(() => null)
+  }
+}
+
+async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-CONTRACT-001') {
+  const payload = await requestJson('/v1/orders', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: formatDate(offsetDays, '10'),
+      returnTime: formatDate(offsetDays + 2, '10'),
+      insuranceType: 'basic',
+      remarks: remark,
+      contactInfo: {
+        name: '张三',
+        phone: '13800000000',
+        idCard: '330102199001011234',
+        driverLicense
+      }
+    })
+  })
+
+  assert.equal(typeof payload.data.id, 'string')
+  assert.equal(typeof payload.data.orderNo, 'string')
+  assert.equal(getOrderStatusCode(payload.data), 'pending')
+
+  return payload.data
+}
+
+test('miniprogram P0 real API contract stays aligned with backend', async (t) => {
+  const token = await login('13800000000')
+  const adminToken = await login('13900000000')
+  const headers = {
+    Authorization: `Bearer ${token}`
+  }
+  const adminHeaders = {
+    Authorization: `Bearer ${adminToken}`
+  }
+
+  await cleanupOrders(headers)
+  await cleanupPendingWithdrawals(adminHeaders)
+
+  try {
+    await t.test('auth and profile payloads expose fields used by miniprogram', async () => {
+      const loginPayload = await requestJson('/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          phone: '13800000000',
+          password: 'Passw0rd!'
+        })
+      })
+
+      assert.equal(loginPayload.data.user.phone, '13800000000')
+      assert.equal(typeof loginPayload.data.user.id, 'string')
+      assert.equal(typeof loginPayload.data.user.nickname, 'string')
+      assert.equal(typeof loginPayload.data.user.avatar, 'string')
+      assert.ok(Array.isArray(loginPayload.data.user.roles))
+
+      const refreshPayload = await requestJson('/v1/auth/refresh-token', {
+        method: 'POST',
+        body: JSON.stringify({
+          refreshToken: loginPayload.data.refreshToken
+        })
+      })
+
+      assert.equal(typeof refreshPayload.data.token, 'string')
+      assert.equal(typeof refreshPayload.data.refreshToken, 'string')
+
+      const profilePayload = await requestJson('/v1/users/profile', {
+        headers
+      })
+
+      assert.equal(profilePayload.data.phone, '13800000000')
+      assert.equal(typeof profilePayload.data.nickname, 'string')
+      assert.equal(typeof profilePayload.data.avatar, 'string')
+      assert.ok(Array.isArray(profilePayload.data.roles))
+    })
+
+    await t.test('stores and vehicles keep the fields consumed by booking and detail pages', async () => {
+      const citiesPayload = await requestJson('/v1/stores/cities')
+      assert.ok(Array.isArray(citiesPayload.data))
+      assert.ok(citiesPayload.data.some((city) => city.id === '330100'))
+      assert.equal(typeof citiesPayload.data[0].name, 'string')
+      assert.equal(typeof citiesPayload.data[0].storeCount, 'number')
+
+      const storesPayload = await requestJson('/v1/stores?cityId=330100')
+      assert.ok(Array.isArray(storesPayload.data))
+      const store = storesPayload.data.find((item) => item.id === 'store_hz_001')
+      assert.ok(store)
+      assert.equal(store.cityId, '330100')
+      assert.equal(typeof store.cityName, 'string')
+      assert.equal(typeof store.address, 'string')
+      assert.equal(typeof store.businessHours, 'string')
+      assert.equal(typeof store.vehicleCount, 'number')
+
+      const storeDetailPayload = await requestJson('/v1/stores/store_hz_001')
+      assert.equal(storeDetailPayload.data.id, 'store_hz_001')
+      assert.ok(Array.isArray(storeDetailPayload.data.images))
+      assert.ok(Array.isArray(storeDetailPayload.data.facilities))
+      assert.ok(Array.isArray(storeDetailPayload.data.services))
+
+      const vehiclesPayload = await requestJson(
+        '/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=2026-04-20&endDate=2026-04-22&page=1&pageSize=10'
+      )
+      assert.ok(Array.isArray(vehiclesPayload.data.list))
+      const vehicle = vehiclesPayload.data.list.find((item) => item.id === 'vehicle_001')
+      assert.ok(vehicle)
+      assert.equal(typeof vehicle.name, 'string')
+      assert.equal(typeof vehicle.image, 'string')
+      assert.ok(Array.isArray(vehicle.images))
+      assert.ok(Array.isArray(vehicle.features))
+      assert.equal(typeof vehicle.dailyPrice, 'number')
+      assert.equal(typeof vehicle.storeId, 'string')
+      assert.equal(typeof vehicle.storeName, 'string')
+
+      const detailPayload = await requestJson('/v1/vehicles/vehicle_001')
+      assert.equal(detailPayload.data.id, 'vehicle_001')
+      assert.equal(typeof detailPayload.data.description, 'string')
+      assert.ok(Array.isArray(detailPayload.data.gallery))
+      assert.ok(Array.isArray(detailPayload.data.equipment))
+      assert.equal(typeof detailPayload.data.specifications?.seats, 'number')
+      assert.equal(typeof detailPayload.data.insurance?.basic, 'number')
+      assert.ok(Array.isArray(detailPayload.data.services))
+    })
+
+    await t.test('favorites and inventory lock responses stay compatible with vehicle pages', async () => {
+      const favoriteOnPayload = await requestJson('/v1/vehicles/vehicle_001/favorite', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({})
+      })
+      assert.equal(favoriteOnPayload.data.favorited, true)
+
+      const favoritesPayload = await requestJson('/v1/vehicles/favorites?page=1&limit=10', {
+        headers
+      })
+      assert.ok(Array.isArray(favoritesPayload.data.list))
+      assert.ok(favoritesPayload.data.list.some((item) => item.vehicleId === 'vehicle_001'))
+
+      const favoriteOffPayload = await requestJson('/v1/vehicles/vehicle_001/favorite', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({})
+      })
+      assert.equal(favoriteOffPayload.data.favorited, false)
+
+      const lockPayload = await requestJson('/v1/vehicles/lock', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          vehicleId: 'vehicle_001',
+          orderNo: 'MINIPROGRAM_CONTRACT_LOCK',
+          startDate: '2026-04-20',
+          endDate: '2026-04-22'
+        })
+      })
+      assert.equal(typeof lockPayload.data.lockId, 'string')
+      assert.equal(typeof lockPayload.data.expiresAt, 'string')
+
+      const unlockPayload = await requestJson('/v1/vehicles/unlock', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ lockId: lockPayload.data.lockId })
+      })
+      assert.equal(unlockPayload.data.unlocked, true)
+      assert.equal(typeof unlockPayload.data.unlockedAt, 'string')
+    })
+
+    await t.test('orders keep canonical status objects and list/detail fields used by miniprogram pages', async () => {
+      const pricePayload = await requestJson('/v1/orders/calculate-price', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          vehicleId: 'vehicle_001',
+          pickupDate: '2026-04-20',
+          returnDate: '2026-04-22',
+          insuranceType: 'basic'
+        })
+      })
+      assert.equal(typeof pricePayload.data.totalAmount, 'number')
+      assert.equal(typeof pricePayload.data.depositAmount, 'number')
+
+      const createdOrder = await createOrder(headers, 5, 'miniprogram contract order')
+
+      const ordersPayload = await requestJson('/v1/orders?page=1&pageSize=20', {
+        headers
+      })
+      assert.ok(Array.isArray(ordersPayload.data.orders))
+      assert.ok(ordersPayload.data.orders.some((item) => item.orderNo === createdOrder.orderNo))
+      assert.equal(typeof ordersPayload.data.pagination.total, 'number')
+
+      const detailPayload = await requestJson(`/v1/orders/${createdOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(detailPayload.data.orderNo, createdOrder.orderNo)
+      assert.equal(detailPayload.data.status.code, 'pending')
+      assert.equal(typeof detailPayload.data.status.name, 'string')
+      assert.equal(detailPayload.data.vehicle.id, 'vehicle_001')
+      assert.equal(detailPayload.data.pickupStore.id, 'store_hz_001')
+      assert.equal(detailPayload.data.returnStore.id, 'store_hz_001')
+      assert.equal(typeof detailPayload.data.actualAmount, 'number')
+      assert.equal(typeof detailPayload.data.totalAmount, 'number')
+
+      const statusesPayload = await requestJson('/v1/orders/statuses', {
+        headers
+      })
+      assert.ok(Array.isArray(statusesPayload.data))
+      assert.ok(statusesPayload.data.some((item) => item.code === 'ready'))
+      assert.ok(statusesPayload.data.some((item) => item.code === 'in_use'))
+
+      const updatePayload = await requestJson(`/v1/orders/${createdOrder.orderNo}/status`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ status: 'ready' })
+      })
+      assert.equal(updatePayload.data.status, 'ready')
+
+      const readyDetailPayload = await requestJson(`/v1/orders/${createdOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(readyDetailPayload.data.status.code, 'ready')
+
+      const cancelableOrder = await createOrder(headers, 9, 'miniprogram contract cancel order', 'DL-MP-CONTRACT-002')
+
+      const cancelPayload = await requestJson(`/v1/orders/${cancelableOrder.id}/cancel`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ reason: 'contract cancel' })
+      })
+      assert.equal(cancelPayload.data.success, true)
+      assert.equal(cancelPayload.data.status, 'cancelled')
+
+      const deletePayload = await requestJson(`/v1/orders/${cancelableOrder.id}`, {
+        method: 'DELETE',
+        headers
+      })
+      assert.equal(deletePayload.data.success, true)
+      assert.equal(deletePayload.data.orderId, cancelableOrder.id)
+    })
+
+    await t.test('payments, transfer proof, and uploads keep the P0 transaction chain aligned', async () => {
+      const uploadAvatarUrl = await uploadAsset(
+        '/v1/upload/avatar',
+        headers,
+        'miniprogram-avatar.txt',
+        'miniprogram avatar upload contract'
+      )
+      assert.match(uploadAvatarUrl, /\/uploads\/avatar\//)
+
+      const uploadDriverLicenseUrl = await uploadAsset(
+        '/v1/upload/driver-license',
+        headers,
+        'miniprogram-driver-license.txt',
+        'miniprogram driver license upload contract'
+      )
+      assert.match(uploadDriverLicenseUrl, /\/uploads\/driver-license\//)
+
+      const walletPayload = await requestJson('/v1/users/wallet', {
+        headers
+      })
+      assert.equal(typeof walletPayload.data.balance, 'number')
+      assert.equal(typeof walletPayload.data.frozenAmount, 'number')
+
+      const walletTransactionsPayload = await requestJson('/v1/wallet/transactions?page=1&pageSize=20', {
+        headers
+      })
+      assert.ok(Array.isArray(walletTransactionsPayload.data.list))
+      assert.equal(typeof walletTransactionsPayload.data.total, 'number')
+
+      const withdrawalPayload = await requestJson('/v1/wallet/withdraw', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          amount: 100,
+          accountType: 'wechat',
+          accountInfo: 'wechat-13800000000'
+        })
+      })
+      assert.equal(typeof withdrawalPayload.data.id, 'string')
+      assert.equal(withdrawalPayload.data.status, 'pending')
+      assert.equal(withdrawalPayload.data.accountType, 'wechat')
+
+      const pendingWalletPayload = await requestJson('/v1/users/wallet', {
+        headers
+      })
+      assert.ok(pendingWalletPayload.data.frozenAmount >= 100)
+
+      const pendingTransactionsPayload = await requestJson('/v1/wallet/transactions?page=1&pageSize=20', {
+        headers
+      })
+      assert.ok(
+        pendingTransactionsPayload.data.list.some(
+          (item) =>
+            item.relatedId === withdrawalPayload.data.id &&
+            item.source === 'WITHDRAWAL' &&
+            item.status === 'pending'
+        )
+      )
+
+      const rejectWithdrawalPayload = await requestJson(
+        `/admin/v1/wallet/withdrawals/${withdrawalPayload.data.id}/review`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            action: 'reject',
+            remark: 'contract reject wallet withdrawal'
+          })
+        }
+      )
+      assert.equal(rejectWithdrawalPayload.data.status, 'rejected')
+      assert.equal(rejectWithdrawalPayload.data.restoredAmount, 100)
+
+      const settledWalletPayload = await requestJson('/v1/users/wallet', {
+        headers
+      })
+      assert.equal(settledWalletPayload.data.frozenAmount, 0)
+
+      const settledTransactionsPayload = await requestJson('/v1/wallet/transactions?page=1&pageSize=20', {
+        headers
+      })
+      assert.ok(
+        settledTransactionsPayload.data.list.some(
+          (item) =>
+            item.relatedId === withdrawalPayload.data.id &&
+            item.source === 'WITHDRAWAL' &&
+            item.status === 'rejected'
+        )
+      )
+      assert.ok(
+        settledTransactionsPayload.data.list.some(
+          (item) => item.source === 'REFUND' && item.description === '提现驳回退回余额'
+        )
+      )
+
+      const balanceOrder = await createOrder(headers, 13, 'miniprogram contract balance payment', 'DL-MP-CONTRACT-003')
+      const balancePaymentPayload = await requestJson('/v1/payments', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          orderId: balanceOrder.id,
+          orderNo: balanceOrder.orderNo,
+          paymentMethod: 'balance',
+          amount: balanceOrder.actualAmount
+        })
+      })
+      assert.equal(typeof balancePaymentPayload.data.paymentNo, 'string')
+      assert.equal(balancePaymentPayload.data.status, 'success')
+      assert.equal(balancePaymentPayload.data.method, 'balance')
+
+      const balanceStatusPayload = await requestJson(`/v1/payments/${balancePaymentPayload.data.paymentNo}/status`, {
+        headers
+      })
+      assert.equal(balanceStatusPayload.data.status, 'success')
+      assert.equal(balanceStatusPayload.data.orderNo, balanceOrder.orderNo)
+
+      const paidDetailPayload = await requestJson(`/v1/orders/${balanceOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(paidDetailPayload.data.status.code, 'paid')
+      assert.equal(paidDetailPayload.data.paymentSummary.paymentStatus, 'success')
+
+      const channelOrder = await createOrder(headers, 17, 'miniprogram contract channel payment', 'DL-MP-CONTRACT-004')
+      const channelPaymentPayload = await requestJson('/v1/payments', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          orderId: channelOrder.id,
+          orderNo: channelOrder.orderNo,
+          paymentMethod: 'wechat',
+          amount: channelOrder.actualAmount
+        })
+      })
+      assert.equal(channelPaymentPayload.data.status, 'pending')
+      assert.equal(channelPaymentPayload.data.paymentParams.provider, 'wechat')
+      assert.equal(channelPaymentPayload.data.paymentParams.mockMode, 'status_refresh')
+
+      const channelStatusPayload = await requestJson(`/v1/payments/${channelPaymentPayload.data.paymentNo}/status`, {
+        headers
+      })
+      assert.equal(channelStatusPayload.data.status, 'pending')
+
+      const proofOrder = await createOrder(headers, 21, 'miniprogram contract transfer proof', 'DL-MP-CONTRACT-005')
+      const uploadedProofUrl = await uploadAsset(
+        '/v1/payments/transfer-proof/upload',
+        headers,
+        'miniprogram-transfer-proof.txt',
+        'miniprogram transfer proof upload contract'
+      )
+      assert.match(uploadedProofUrl, /\/uploads\/transfer-proof\//)
+
+      const transferProofPayload = await requestJson('/v1/payments/transfer-proof', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          orderNo: proofOrder.orderNo,
+          imageUrls: [uploadedProofUrl],
+          remark: 'miniprogram contract transfer proof'
+        })
+      })
+      assert.equal(transferProofPayload.data.status, 'submitted')
+      assert.equal(transferProofPayload.data.orderNo, proofOrder.orderNo)
+      assert.equal(typeof transferProofPayload.data.paymentNo, 'string')
+
+      const proofDetailPayload = await requestJson(`/v1/orders/${proofOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(proofDetailPayload.data.status.code, 'paid')
+      assert.equal(proofDetailPayload.data.transferProofSubmitted, true)
+      assert.equal(proofDetailPayload.data.paymentSummary.paymentMethod, 'bank_transfer')
+      assert.equal(proofDetailPayload.data.paymentSummary.paymentStatus, 'pending')
+      assert.equal(proofDetailPayload.data.latestTransferProofReviewStatus, 'pending')
+      assert.ok(Array.isArray(proofDetailPayload.data.transferProofs))
+      assert.ok(proofDetailPayload.data.transferProofs.length > 0)
+      assert.equal(proofDetailPayload.data.transferProofs[0].remark, 'miniprogram contract transfer proof')
+      assert.equal(proofDetailPayload.data.transferProofs[0].reviewStatus, 'pending')
+
+      const approveProofPayload = await requestJson('/admin/v1/payments/review', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          orderNo: proofOrder.orderNo,
+          action: 'approve',
+          remark: 'contract approve'
+        })
+      })
+      assert.equal(approveProofPayload.data.paymentStatus, 'success')
+      assert.equal(approveProofPayload.data.orderStatus, 'ready')
+
+      const approvedProofDetailPayload = await requestJson(`/v1/orders/${proofOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(approvedProofDetailPayload.data.status.code, 'ready')
+      assert.equal(approvedProofDetailPayload.data.paymentSummary.paymentStatus, 'success')
+      assert.equal(approvedProofDetailPayload.data.paymentSummary.reviewStatus, 'approved')
+      assert.equal(approvedProofDetailPayload.data.transferProofs[0].reviewStatus, 'approved')
+      assert.equal(approvedProofDetailPayload.data.transferProofs[0].reviewRemark, 'contract approve')
+
+      const rejectedProofOrder = await createOrder(headers, 25, 'miniprogram contract rejected transfer proof', 'DL-MP-CONTRACT-006')
+      const rejectedProofUrl = await uploadAsset(
+        '/v1/payments/transfer-proof/upload',
+        headers,
+        'miniprogram-transfer-proof-rejected.txt',
+        'miniprogram transfer proof rejected contract'
+      )
+
+      const rejectedInitialProofPayload = await requestJson('/v1/payments/transfer-proof', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          orderNo: rejectedProofOrder.orderNo,
+          imageUrls: [rejectedProofUrl],
+          remark: 'miniprogram contract rejected proof'
+        })
+      })
+
+      const rejectProofPayload = await requestJson('/admin/v1/payments/review', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          orderNo: rejectedProofOrder.orderNo,
+          action: 'reject',
+          remark: '到账金额不匹配'
+        })
+      })
+      assert.equal(rejectProofPayload.data.paymentStatus, 'failed')
+      assert.equal(rejectProofPayload.data.orderStatus, 'pending')
+
+      const rejectedProofDetailPayload = await requestJson(`/v1/orders/${rejectedProofOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(rejectedProofDetailPayload.data.status.code, 'pending')
+      assert.equal(rejectedProofDetailPayload.data.paymentSummary.paymentStatus, 'failed')
+      assert.equal(rejectedProofDetailPayload.data.paymentSummary.reviewStatus, 'rejected')
+      assert.equal(rejectedProofDetailPayload.data.transferProofs[0].reviewStatus, 'rejected')
+      assert.equal(rejectedProofDetailPayload.data.transferProofs[0].reviewRemark, '到账金额不匹配')
+
+      const resubmittedProofUrl = await uploadAsset(
+        '/v1/payments/transfer-proof/upload',
+        headers,
+        'miniprogram-transfer-proof-resubmit.txt',
+        'miniprogram transfer proof resubmit contract'
+      )
+
+      const resubmittedProofPayload = await requestJson('/v1/payments/transfer-proof', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          orderNo: rejectedProofOrder.orderNo,
+          imageUrls: [resubmittedProofUrl],
+          remark: 'miniprogram contract resubmitted proof'
+        })
+      })
+      assert.equal(resubmittedProofPayload.data.status, 'submitted')
+      assert.equal(resubmittedProofPayload.data.orderNo, rejectedProofOrder.orderNo)
+      assert.equal(typeof resubmittedProofPayload.data.paymentNo, 'string')
+      assert.notEqual(resubmittedProofPayload.data.paymentNo, rejectedInitialProofPayload.data.paymentNo)
+
+      const resubmittedProofDetailPayload = await requestJson(`/v1/orders/${rejectedProofOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(resubmittedProofDetailPayload.data.status.code, 'paid')
+      assert.equal(resubmittedProofDetailPayload.data.paymentSummary.paymentStatus, 'pending')
+      assert.equal(resubmittedProofDetailPayload.data.paymentSummary.reviewStatus, 'pending')
+      assert.equal(resubmittedProofDetailPayload.data.latestTransferProofReviewStatus, 'pending')
+      assert.equal(resubmittedProofDetailPayload.data.latestTransferProofReviewRemark, null)
+      assert.equal(resubmittedProofDetailPayload.data.transferProofs.length, 2)
+      assert.equal(resubmittedProofDetailPayload.data.transferProofs[0].remark, 'miniprogram contract resubmitted proof')
+      assert.equal(resubmittedProofDetailPayload.data.transferProofs[0].reviewStatus, 'pending')
+      assert.equal(resubmittedProofDetailPayload.data.transferProofs[1].reviewStatus, 'rejected')
+      assert.equal(resubmittedProofDetailPayload.data.transferProofs[1].reviewRemark, '到账金额不匹配')
+
+      const approveResubmittedProofPayload = await requestJson('/admin/v1/payments/review', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          orderNo: rejectedProofOrder.orderNo,
+          action: 'approve',
+          remark: 'second contract approve'
+        })
+      })
+      assert.equal(approveResubmittedProofPayload.data.paymentStatus, 'success')
+      assert.equal(approveResubmittedProofPayload.data.orderStatus, 'ready')
+
+      const approvedResubmittedProofDetailPayload = await requestJson(`/v1/orders/${rejectedProofOrder.orderNo}`, {
+        headers
+      })
+      assert.equal(approvedResubmittedProofDetailPayload.data.status.code, 'ready')
+      assert.equal(approvedResubmittedProofDetailPayload.data.paymentSummary.paymentStatus, 'success')
+      assert.equal(approvedResubmittedProofDetailPayload.data.paymentSummary.reviewStatus, 'approved')
+      assert.equal(approvedResubmittedProofDetailPayload.data.paymentSummary.reviewRemark, 'second contract approve')
+      assert.equal(approvedResubmittedProofDetailPayload.data.transferProofs[0].reviewStatus, 'approved')
+      assert.equal(approvedResubmittedProofDetailPayload.data.transferProofs[0].reviewRemark, 'second contract approve')
+      assert.equal(approvedResubmittedProofDetailPayload.data.transferProofs[1].reviewStatus, 'rejected')
+    })
+  } finally {
+    await cleanupOrders(headers)
+  }
+})

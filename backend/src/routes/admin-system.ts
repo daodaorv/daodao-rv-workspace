@@ -1,0 +1,739 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { success } from '../lib/response.js'
+import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+
+const auditExportAlphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+const AUDIT_EXPORT_LIMIT = 1000
+const AUDIT_REDACTED_TEXT = '[REDACTED]'
+const SENSITIVE_AUDIT_KEY_NAMES = new Set([
+  'accesscredential',
+  'accesssecret',
+  'accesstoken',
+  'accountinfo',
+  'accountno',
+  'accountnumber',
+  'authorization',
+  'bankaccount',
+  'bankaccountname',
+  'bankaccountno',
+  'bankaccountnumber',
+  'bankcardno',
+  'bankname',
+  'businesslicense',
+  'businesslicenseno',
+  'cardno',
+  'credential',
+  'driverlicense',
+  'driverlicenseback',
+  'driverlicensebackurl',
+  'driverlicensefront',
+  'driverlicensefronturl',
+  'driverlicenseno',
+  'idcard',
+  'idcardno',
+  'identitycard',
+  'identitycardno',
+  'identitydocument',
+  'identitydocumentno',
+  'invoiceattachment',
+  'invoiceattachments',
+  'password',
+  'paymentproof',
+  'paymentproofattachment',
+  'paymentproofattachments',
+  'paymentreferenceno',
+  'proofattachment',
+  'proofattachments',
+  'refreshtoken',
+  'secret',
+  'supplieraccount',
+  'supplieraccountname',
+  'supplieraccountno',
+  'supplierbankaccount',
+  'supplierbankaccountno',
+  'supplierbankname',
+  'taxvalidationattachment',
+  'taxvalidationattachments',
+  'token'
+])
+const SENSITIVE_AUDIT_KEY_PARTS = ['password', 'token', 'secret']
+
+const roleSchema = z.object({
+  id: z.coerce.number().int().positive(),
+  code: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(64),
+  type: z.string().trim().min(1).max(32)
+})
+
+const listAccountsQuerySchema = z.object({
+  keyword: z.string().trim().optional(),
+  userType: z.string().trim().optional(),
+  status: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const updateAccountStatusSchema = z.object({
+  status: z.enum(['active', 'disabled', 'frozen']),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const updateAccountRolesSchema = z.object({
+  roles: z.array(roleSchema).min(1).max(10),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const updateRolePermissionsSchema = z.object({
+  permissions: z.array(z.string().trim().min(1).max(100)).min(1).max(200),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const listAuditLogsQuerySchema = z.object({
+  module: z.string().trim().optional(),
+  action: z.string().trim().optional(),
+  actorId: z.string().trim().optional(),
+  targetType: z.string().trim().optional(),
+  targetId: z.string().trim().optional(),
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const exportAuditLogsQuerySchema = listAuditLogsQuerySchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(AUDIT_EXPORT_LIMIT).default(AUDIT_EXPORT_LIMIT)
+})
+
+const roleDefinitions = [
+  {
+    id: 2,
+    code: 'pc_admin',
+    name: 'PC管理员',
+    type: 'admin',
+    description: '平台全量后台管理角色',
+    defaultPermissions: [
+      'dashboard.view',
+      'system.accounts.manage',
+      'system.roles.manage',
+      'system.audit.view',
+      'users.manage',
+      'vehicles.manage',
+      'stores.manage',
+      'orders.view',
+      'finance.view'
+    ]
+  },
+  {
+    id: 3,
+    code: 'mobile_admin',
+    name: '移动管理员',
+    type: 'admin',
+    description: '移动履约执行角色',
+    defaultPermissions: ['ops.fulfillment.view', 'ops.fulfillment.update']
+  },
+  {
+    id: 5,
+    code: 'store_operator',
+    name: '门店运营',
+    type: 'admin',
+    description: '门店资料、任务与现场履约协同角色',
+    defaultPermissions: ['stores.view', 'fulfillment.dispatch', 'orders.view']
+  },
+  {
+    id: 6,
+    code: 'finance_admin',
+    name: '财务管理员',
+    type: 'admin',
+    description: '支付单、退款、钱包与对账处理角色',
+    defaultPermissions: ['finance.view', 'finance.refunds.review', 'wallet.withdrawals.review']
+  },
+  {
+    id: 7,
+    code: 'content_admin',
+    name: '内容运营',
+    type: 'admin',
+    description: '内容配置、帮助文章和社区治理角色',
+    defaultPermissions: ['content.home', 'content.help_articles.manage', 'community.posts.review']
+  },
+  {
+    id: 1,
+    code: 'normal',
+    name: '普通用户',
+    type: 'customer',
+    description: '小程序 C 端默认用户角色',
+    defaultPermissions: []
+  }
+]
+
+type RoleRecord = z.infer<typeof roleSchema>
+
+function uniqueStrings(values: string[]) {
+  const result: string[] = []
+  const seen = new Set<string>()
+
+  for (const value of values) {
+    const normalized = value.trim()
+    if (!normalized || seen.has(normalized)) {
+      continue
+    }
+    seen.add(normalized)
+    result.push(normalized)
+  }
+
+  return result
+}
+
+function parseDateBound(value?: string) {
+  if (!value) {
+    return undefined
+  }
+
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? undefined : date
+}
+
+function generateAuditExportBatchNo() {
+  const now = new Date()
+  const date = [
+    now.getFullYear(),
+    `${now.getMonth() + 1}`.padStart(2, '0'),
+    `${now.getDate()}`.padStart(2, '0')
+  ].join('')
+  let suffix = ''
+  for (let index = 0; index < 6; index += 1) {
+    suffix += auditExportAlphabet[Math.floor(Math.random() * auditExportAlphabet.length)]
+  }
+  return `ALX${date}${suffix}`
+}
+
+function stringifyAuditJson(value: Prisma.JsonValue | null) {
+  if (value === null || value === undefined) {
+    return ''
+  }
+  return JSON.stringify(value)
+}
+
+function normalizeAuditKey(key: string) {
+  return key.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()
+}
+
+function isSensitiveAuditKey(key: string) {
+  const normalized = normalizeAuditKey(key)
+  return SENSITIVE_AUDIT_KEY_NAMES.has(normalized) || SENSITIVE_AUDIT_KEY_PARTS.some((part) => normalized.includes(part))
+}
+
+function redactAuditPayload(value: unknown): Prisma.JsonValue | null {
+  if (value === null || value === undefined) {
+    return null
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactAuditPayload(item)) as Prisma.JsonArray
+  }
+
+  if (typeof value === 'object') {
+    const result: Record<string, Prisma.JsonValue | null | string> = {}
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = isSensitiveAuditKey(key) ? AUDIT_REDACTED_TEXT : redactAuditPayload(item)
+    }
+    return result as Prisma.JsonObject
+  }
+
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value
+  }
+
+  return String(value)
+}
+
+function csvEscape(value: unknown) {
+  const textValue = String(value ?? '')
+  return /[",\n\r]/.test(textValue) ? `"${textValue.replace(/"/g, '""')}"` : textValue
+}
+
+function buildAuditCsv(rows: Array<Record<string, unknown>>) {
+  const headers = [
+    'id',
+    'module',
+    'action',
+    'actorId',
+    'actorPhone',
+    'targetType',
+    'targetId',
+    'reason',
+    'createdAt',
+    'beforeText',
+    'afterText',
+    'metadataText'
+  ]
+
+  return [
+    headers.join(','),
+    ...rows.map((row) => headers.map((header) => csvEscape(row[header])).join(','))
+  ].join('\n')
+}
+
+function buildAuditWhere(query: z.infer<typeof listAuditLogsQuerySchema>) {
+  const createdAt: Prisma.DateTimeFilter = {}
+  const from = parseDateBound(query.from)
+  const to = parseDateBound(query.to)
+
+  if (from) {
+    createdAt.gte = from
+  }
+  if (to) {
+    createdAt.lte = to
+  }
+
+  const where: Prisma.AdminAuditLogWhereInput = {
+    module: query.module,
+    action: query.action,
+    actorId: query.actorId,
+    targetType: query.targetType,
+    targetId: query.targetId,
+    createdAt: Object.keys(createdAt).length > 0 ? createdAt : undefined
+  }
+
+  return {
+    where,
+    from,
+    to
+  }
+}
+
+function normalizeRoles(value: unknown): RoleRecord[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  const roles: RoleRecord[] = []
+  const seen = new Set<string>()
+
+  for (const item of value) {
+    const parsed = roleSchema.safeParse(item)
+    if (!parsed.success || seen.has(parsed.data.code)) {
+      continue
+    }
+    seen.add(parsed.data.code)
+    roles.push(parsed.data)
+  }
+
+  return roles
+}
+
+function buildAccountWhere(query: z.infer<typeof listAccountsQuerySchema>) {
+  const where: Prisma.AccountWhereInput = {}
+
+  if (query.userType) {
+    where.userType = query.userType
+  }
+
+  if (query.status) {
+    where.status = query.status
+  }
+
+  if (query.keyword) {
+    where.OR = [
+      { phone: { contains: query.keyword } },
+      { nickname: { contains: query.keyword } },
+      { id: { contains: query.keyword } }
+    ]
+  }
+
+  return where
+}
+
+async function toSystemAccountPayload(app: FastifyInstance, account: {
+  id: string
+  phone: string
+  nickname: string
+  avatar: string
+  userType: string
+  status: string
+  roles: Prisma.JsonValue
+  createdAt: Date
+  updatedAt: Date
+}) {
+  const now = new Date()
+  const [activeSessionCount, lastSession] = await Promise.all([
+    app.prisma.session.count({
+      where: {
+        accountId: account.id,
+        revokedAt: null,
+        expiresAt: {
+          gt: now
+        }
+      }
+    }),
+    app.prisma.session.findFirst({
+      where: { accountId: account.id },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+    })
+  ])
+
+  return {
+    id: account.id,
+    phone: account.phone,
+    nickname: account.nickname,
+    avatar: account.avatar,
+    userType: account.userType,
+    status: account.status,
+    roles: normalizeRoles(account.roles),
+    sessionSummary: {
+      activeSessionCount,
+      lastLoginAt: toIsoString(lastSession?.createdAt)
+    },
+    createdAt: account.createdAt.toISOString(),
+    updatedAt: account.updatedAt.toISOString()
+  }
+}
+
+async function findAccountOrThrow(app: FastifyInstance, id: string) {
+  const account = await app.prisma.account.findUnique({
+    where: { id }
+  })
+
+  if (!account) {
+    throw createHttpError(404, 'account not found')
+  }
+
+  return account
+}
+
+function getActor(request: FastifyRequest) {
+  return {
+    actorId: request.user.sub,
+    actorPhone: request.user.phone,
+    actorName: request.user.phone
+  }
+}
+
+export async function createAdminAuditLog(
+  app: FastifyInstance,
+  input: {
+    module: string
+    action: string
+    actorId?: string | null
+    actorPhone?: string | null
+    actorName?: string | null
+    targetType: string
+    targetId?: string | null
+    reason?: string | null
+    before?: Prisma.InputJsonValue
+    after?: Prisma.InputJsonValue
+    metadata?: Prisma.InputJsonValue
+  }
+) {
+  return app.prisma.adminAuditLog.create({
+    data: {
+      module: input.module,
+      action: input.action,
+      actorId: input.actorId ?? undefined,
+      actorPhone: input.actorPhone ?? undefined,
+      actorName: input.actorName ?? undefined,
+      targetType: input.targetType,
+      targetId: input.targetId ?? undefined,
+      reason: input.reason ?? undefined,
+      before: input.before,
+      after: input.after,
+      metadata: input.metadata
+    }
+  })
+}
+
+export async function registerAdminSystemRoutes(app: FastifyInstance) {
+  app.get('/v1/system/accounts', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listAccountsQuerySchema.parse(request.query)
+    const where = buildAccountWhere(query)
+    const skip = (query.page - 1) * query.pageSize
+
+    const [total, accounts] = await Promise.all([
+      app.prisma.account.count({ where }),
+      app.prisma.account.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      accounts: await Promise.all(accounts.map((account) => toSystemAccountPayload(app, account))),
+      pagination: buildPagination({
+        page: query.page,
+        pageSize: query.pageSize,
+        total
+      })
+    })
+  })
+
+  app.patch('/v1/system/accounts/:id/status', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = updateAccountStatusSchema.parse(request.body)
+    const account = await findAccountOrThrow(app, id)
+    const before = { status: account.status }
+
+    const updated = await app.prisma.account.update({
+      where: { id },
+      data: { status: body.status }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.account.status.update',
+      targetType: 'account',
+      targetId: id,
+      reason: body.reason,
+      before,
+      after: { status: updated.status }
+    })
+
+    return success({
+      id: updated.id,
+      phone: updated.phone,
+      userType: updated.userType,
+      status: updated.status,
+      reason: body.reason,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+
+  app.patch('/v1/system/accounts/:id/roles', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = updateAccountRolesSchema.parse(request.body)
+    const account = await findAccountOrThrow(app, id)
+    const beforeRoles = normalizeRoles(account.roles)
+
+    const updated = await app.prisma.account.update({
+      where: { id },
+      data: { roles: body.roles }
+    })
+
+    const afterRoles = normalizeRoles(updated.roles)
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.account.roles.update',
+      targetType: 'account',
+      targetId: id,
+      reason: body.reason,
+      before: { roles: beforeRoles },
+      after: { roles: afterRoles }
+    })
+
+    return success({
+      id: updated.id,
+      phone: updated.phone,
+      userType: updated.userType,
+      roles: afterRoles,
+      reason: body.reason,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+
+  app.get('/v1/system/roles', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const records = await app.prisma.adminRolePermission.findMany()
+    const recordByCode = new Map(records.map((record) => [record.roleCode, record]))
+
+    return success({
+      roles: roleDefinitions.map((definition) => {
+        const record = recordByCode.get(definition.code)
+        const permissions = Array.isArray(record?.permissions)
+          ? uniqueStrings(record.permissions.filter((value): value is string => typeof value === 'string'))
+          : definition.defaultPermissions
+
+        return {
+          id: definition.id,
+          code: definition.code,
+          name: definition.name,
+          type: definition.type,
+          description: definition.description,
+          permissions,
+          updatedAt: toIsoString(record?.updatedAt)
+        }
+      })
+    })
+  })
+
+  app.patch('/v1/system/roles/:code/permissions', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { code } = request.params as { code: string }
+    const roleCode = code.trim()
+    const definition = roleDefinitions.find((role) => role.code === roleCode)
+    if (!definition) {
+      throw createHttpError(404, 'role not found')
+    }
+
+    const body = updateRolePermissionsSchema.parse(request.body)
+    const permissions = uniqueStrings(body.permissions)
+    if (permissions.length === 0) {
+      throw createHttpError(400, 'permissions are required')
+    }
+
+    const existing = await app.prisma.adminRolePermission.findUnique({
+      where: { roleCode }
+    })
+    const beforePermissions = Array.isArray(existing?.permissions)
+      ? uniqueStrings(existing.permissions.filter((value): value is string => typeof value === 'string'))
+      : definition.defaultPermissions
+
+    const updated = await app.prisma.adminRolePermission.upsert({
+      where: { roleCode },
+      update: {
+        roleName: definition.name,
+        roleType: definition.type,
+        permissions
+      },
+      create: {
+        roleCode,
+        roleName: definition.name,
+        roleType: definition.type,
+        permissions
+      }
+    })
+    const updatedPermissions = Array.isArray(updated.permissions)
+      ? uniqueStrings(updated.permissions.filter((value): value is string => typeof value === 'string'))
+      : []
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.role.permissions.update',
+      targetType: 'role',
+      targetId: roleCode,
+      reason: body.reason,
+      before: { permissions: beforePermissions },
+      after: { permissions }
+    })
+
+    return success({
+      id: definition.id,
+      code: roleCode,
+      name: definition.name,
+      type: definition.type,
+      description: definition.description,
+      permissions: updatedPermissions,
+      reason: body.reason,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+
+  app.get('/v1/system/audit-logs', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listAuditLogsQuerySchema.parse(request.query)
+    const skip = (query.page - 1) * query.pageSize
+    const { where } = buildAuditWhere(query)
+
+    const [total, logs] = await Promise.all([
+      app.prisma.adminAuditLog.count({ where }),
+      app.prisma.adminAuditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      logs: logs.map((log) => ({
+        id: log.id,
+        module: log.module,
+        action: log.action,
+        actorId: log.actorId,
+        actorPhone: log.actorPhone,
+        actorName: log.actorName,
+        targetType: log.targetType,
+        targetId: log.targetId,
+        reason: log.reason,
+        before: redactAuditPayload(log.before),
+        after: redactAuditPayload(log.after),
+        metadata: redactAuditPayload(log.metadata),
+        createdAt: log.createdAt.toISOString()
+      })),
+      pagination: buildPagination({
+        page: query.page,
+        pageSize: query.pageSize,
+        total
+      })
+    })
+  })
+
+  app.get('/v1/system/audit-logs/export', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = exportAuditLogsQuerySchema.parse(request.query)
+    const { where, from, to } = buildAuditWhere(query)
+    const exportBatchNo = generateAuditExportBatchNo()
+
+    const logs = await app.prisma.adminAuditLog.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.pageSize
+    })
+    const rows = logs.map((log) => ({
+      id: log.id,
+      module: log.module,
+      action: log.action,
+      actorId: log.actorId ?? '',
+      actorPhone: log.actorPhone ?? '',
+      targetType: log.targetType,
+      targetId: log.targetId ?? '',
+      reason: log.reason ?? '',
+      createdAt: log.createdAt.toISOString(),
+      beforeText: stringifyAuditJson(redactAuditPayload(log.before)),
+      afterText: stringifyAuditJson(redactAuditPayload(log.after)),
+      metadataText: stringifyAuditJson(redactAuditPayload(log.metadata))
+    }))
+    const modules = rows.reduce<Record<string, number>>((counts, row) => {
+      counts[row.module] = (counts[row.module] ?? 0) + 1
+      return counts
+    }, {})
+    const actions = rows.reduce<Record<string, number>>((counts, row) => {
+      counts[row.action] = (counts[row.action] ?? 0) + 1
+      return counts
+    }, {})
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.audit_logs.export',
+      targetType: 'admin_audit_log_export',
+      targetId: exportBatchNo,
+      reason: 'audit log export',
+      metadata: {
+        filters: {
+          module: query.module,
+          action: query.action,
+          actorId: query.actorId,
+          targetType: query.targetType,
+          targetId: query.targetId,
+          from: query.from,
+          to: query.to
+        },
+        total: rows.length
+      }
+    })
+
+    return success({
+      exportBatchNo,
+      generatedAt: new Date().toISOString(),
+      range: {
+        from: toIsoString(from),
+        to: toIsoString(to)
+      },
+      summary: {
+        total: rows.length,
+        modules,
+        actions
+      },
+      rows,
+      csvText: buildAuditCsv(rows)
+    })
+  })
+}

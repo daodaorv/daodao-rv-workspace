@@ -1,0 +1,16 @@
+{
+  "name": "daodao-rv-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "doctor": "node scripts/doctor.mjs",
+    "lint": "node scripts/run-present.mjs lint backend admin-console mobile-admin",
+    "typecheck": "node scripts/run-present.mjs typecheck backend admin-console mobile-admin",
+    "test": "node scripts/run-workspace-tests.mjs",
+    "test:contract": "node scripts/run-present.mjs test:contract backend miniprogram",
+    "test:smoke": "node scripts/run-present.mjs test:smoke miniprogram mobile-admin admin-console",
+    "docker:prepare": "node scripts/prepare-backend-base-image.mjs",
+    "docker:up": "node scripts/docker-up.mjs",
+    "docker:down": "docker compose down --remove-orphans"
+  }
+}

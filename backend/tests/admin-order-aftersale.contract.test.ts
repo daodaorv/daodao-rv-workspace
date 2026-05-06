@@ -1,0 +1,1654 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let adminToken = ''
+let customerId = ''
+let mobileAdminId = ''
+let orderId = ''
+let renewalId = ''
+let incidentId = ''
+
+const ORDER_NO = 'ADMIN_AFTERSALE_ORDER'
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return payload.data.token as string
+}
+
+async function cleanupAftersaleFixture() {
+  const orders = await prisma.order.findMany({
+    where: { orderNo: ORDER_NO },
+    select: { id: true, orderNo: true }
+  })
+
+  if (orders.length === 0) {
+    return
+  }
+
+  const orderIds = orders.map((order) => order.id)
+  const [renewalIds, incidentIds, resolutionIds] = await Promise.all([
+    prisma.orderExtensionRequest.findMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      },
+      select: { id: true }
+    }),
+    prisma.orderIncidentReport.findMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      },
+      select: { id: true }
+    }),
+    prisma.orderIncidentResolutionLedger.findMany({
+      where: {
+        orderNo: ORDER_NO
+      },
+      select: { id: true }
+    })
+  ])
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      module: 'orders',
+      targetType: {
+        in: [
+          'order_incident_vendor_settlement_ledger',
+          'order_incident_reconciliation_export'
+        ]
+      }
+    }
+  })
+  try {
+    await prisma.$executeRawUnsafe('DELETE FROM "OrderIncidentVendorSettlementLedger" WHERE "orderNo" = $1', ORDER_NO)
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('OrderIncidentVendorSettlementLedger')) {
+      throw error
+    }
+  }
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      module: 'orders',
+      targetType: 'order_incident_expense_review'
+    }
+  })
+  try {
+    await prisma.$executeRawUnsafe('DELETE FROM "OrderIncidentExpenseReview" WHERE "orderNo" = $1', ORDER_NO)
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('OrderIncidentExpenseReview')) {
+      throw error
+    }
+  }
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      module: 'orders',
+      targetType: 'order_incident_resolution_ledger',
+      targetId: {
+        in: resolutionIds.map((resolution) => resolution.id)
+      }
+    }
+  })
+  await prisma.orderIncidentResolutionLedger.deleteMany({
+    where: { orderNo: ORDER_NO }
+  })
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      module: 'orders',
+      OR: [
+        {
+          targetType: 'order_extension_request',
+          targetId: {
+            in: renewalIds.map((renewal) => renewal.id)
+          }
+        },
+        {
+          targetType: 'order_incident_report',
+          targetId: {
+            in: incidentIds.map((incident) => incident.id)
+          }
+        }
+      ]
+    }
+  })
+  await prisma.fulfillmentTaskLog.deleteMany({
+    where: {
+      task: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    }
+  })
+  await prisma.fulfillmentTask.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+  await prisma.vehicleOperationRecord.deleteMany({
+    where: {
+      vehicleId: 'vehicle_001',
+      title: {
+        contains: 'Admin aftersale repair'
+      }
+    }
+  })
+  await prisma.orderIncidentReport.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+  await prisma.orderExtensionRequest.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+  await prisma.payment.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+  await prisma.orderStatusLog.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+  await prisma.order.deleteMany({
+    where: {
+      id: {
+        in: orderIds
+      }
+    }
+  })
+  await prisma.vehicle.updateMany({
+    where: { id: 'vehicle_001' },
+    data: { status: 'available' }
+  })
+}
+
+async function createAftersaleFixture() {
+  await cleanupAftersaleFixture()
+
+  const order = await prisma.order.create({
+    data: {
+      orderNo: ORDER_NO,
+      accountId: customerId,
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2026-05-10T10:00:00.000Z'),
+      returnTime: new Date('2026-05-12T10:00:00.000Z'),
+      status: 'in_use',
+      totalAmount: 240000,
+      actualAmount: 240000,
+      insuranceType: 'basic',
+      remarks: 'admin aftersale fixture',
+      contactName: 'Admin Aftersale User',
+      contactPhone: '13800000000',
+      contactIdCard: '330102199001011234',
+      contactDriverLicense: 'DL-ADMIN-AFTERSALE'
+    }
+  })
+
+  const renewal = await prisma.orderExtensionRequest.create({
+    data: {
+      orderId: order.id,
+      extensionNo: 'RNADMIN001',
+      requestedDays: 2,
+      originalReturnTime: order.returnTime,
+      newReturnTime: new Date('2026-05-14T10:00:00.000Z'),
+      dailyPrice: 120000,
+      totalAmount: 240000,
+      status: 'pending_payment'
+    }
+  })
+
+  const incident = await prisma.orderIncidentReport.create({
+    data: {
+      orderId: order.id,
+      reportNo: 'IRADMIN001',
+      reportType: 'breakdown',
+      description: 'Air conditioner failure',
+      imageUrls: [
+        'https://example.com/uploads/incident-1.jpg',
+        'https://example.com/uploads/incident-2.jpg',
+        'https://example.com/uploads/incident-3.jpg'
+      ],
+      contactPhone: '13800000000',
+      address: 'Hangzhou West Lake Store',
+      status: 'reported'
+    }
+  })
+
+  orderId = order.id
+  renewalId = renewal.id
+  incidentId = incident.id
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+
+  const [customer, mobileAdmin] = await Promise.all([
+    prisma.account.findUnique({ where: { phone: '13800000000' } }),
+    prisma.account.findUnique({ where: { phone: '13700000000' } })
+  ])
+
+  if (!customer) {
+    throw new Error('seeded customer missing')
+  }
+  if (!mobileAdmin) {
+    throw new Error('seeded mobile admin missing')
+  }
+
+  customerId = customer.id
+  mobileAdminId = mobileAdmin.id
+  adminToken = await login('13900000000')
+})
+
+beforeEach(async () => {
+  await createAftersaleFixture()
+})
+
+afterEach(async () => {
+  await cleanupAftersaleFixture()
+})
+
+afterAll(async () => {
+  await cleanupAftersaleFixture()
+  await app.close()
+})
+
+describe('admin order aftersale contract', () => {
+  it('lists renewal requests and approves one into the order timeline', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/orders/renewals?status=pending_payment&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        renewals: expect.arrayContaining([
+          expect.objectContaining({
+            id: renewalId,
+            orderId,
+            orderNo: ORDER_NO,
+            status: 'pending_payment',
+            requestedDays: 2,
+            customer: expect.objectContaining({
+              id: customerId
+            }),
+            vehicle: expect.objectContaining({
+              id: 'vehicle_001'
+            })
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const reviewResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/renewals/${encodeURIComponent(renewalId)}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'renewal accepted'
+      }
+    })
+
+    expect(reviewResponse.statusCode).toBe(200)
+    expect(reviewResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: renewalId,
+        action: 'approve',
+        status: 'approved',
+        orderNo: ORDER_NO
+      }
+    })
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId }
+    })
+    expect(order?.returnTime.toISOString()).toBe('2026-05-14T10:00:00.000Z')
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.renewal.review',
+        targetType: 'order_extension_request',
+        targetId: renewalId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'renewal accepted'
+    })
+    expect(auditLog?.before).toMatchObject({
+      status: 'pending_payment'
+    })
+    expect(auditLog?.after).toMatchObject({
+      status: 'approved'
+    })
+  })
+
+  it('lists incident reports and creates a mobile fulfillment follow-up task', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/orders/incidents?status=reported&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        incidents: expect.arrayContaining([
+          expect.objectContaining({
+            id: incidentId,
+            orderId,
+            orderNo: ORDER_NO,
+            reportType: 'breakdown',
+            status: 'reported',
+            customer: expect.objectContaining({
+              id: customerId
+            }),
+            vehicle: expect.objectContaining({
+              id: 'vehicle_001'
+            })
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const statusResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'processing',
+        remark: 'dispatch field verification',
+        createTask: true,
+        assigneeId: mobileAdminId,
+        dueAt: '2026-05-11T09:00:00.000Z'
+      }
+    })
+
+    expect(statusResponse.statusCode).toBe(200)
+    expect(statusResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: incidentId,
+        status: 'processing',
+        followUpTask: expect.objectContaining({
+          orderId,
+          taskType: 'incident_followup',
+          assigneeId: mobileAdminId
+        })
+      }
+    })
+
+    const task = await prisma.fulfillmentTask.findFirst({
+      where: {
+        orderId,
+        taskType: 'incident_followup',
+        assigneeId: mobileAdminId
+      }
+    })
+    expect(task).toBeTruthy()
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.status.update',
+        targetType: 'order_incident_report',
+        targetId: incidentId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'dispatch field verification'
+    })
+    expect(auditLog?.before).toMatchObject({
+      status: 'reported'
+    })
+    expect(auditLog?.after).toMatchObject({
+      status: 'processing'
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      createdTaskId: expect.any(String),
+      assigneeId: mobileAdminId
+    })
+  })
+
+  it('links incident repair work orders with vehicle operation cost records', async () => {
+    const statusResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'processing',
+        remark: 'repair and cost follow-up',
+        createTask: true,
+        taskType: 'repair',
+        assigneeId: mobileAdminId,
+        dueAt: '2026-05-11T09:00:00.000Z',
+        vehicleStatus: 'maintenance',
+        operationRecord: {
+          recordType: 'maintenance',
+          title: 'Admin aftersale repair - air conditioner',
+          status: 'pending',
+          occurredAt: '2026-05-11T08:00:00.000Z',
+          cost: 860,
+          mileage: 32000,
+          handlerName: 'Repair vendor A',
+          description: 'Created from incident IRADMIN001',
+          attachments: [
+            ' https://example.com/uploads/repair-quote.jpg ',
+            ''
+          ]
+        }
+      }
+    })
+
+    expect(statusResponse.statusCode).toBe(200)
+    const responsePayload = statusResponse.json()
+    expect(responsePayload).toMatchObject({
+      code: 0,
+      data: {
+        id: incidentId,
+        status: 'processing',
+        followUpTask: expect.objectContaining({
+          orderId,
+          taskType: 'repair',
+          assigneeId: mobileAdminId
+        }),
+        operationRecord: expect.objectContaining({
+          vehicleId: 'vehicle_001',
+          recordType: 'maintenance',
+          title: 'Admin aftersale repair - air conditioner',
+          status: 'pending',
+          cost: 860,
+          mileage: 32000,
+          handlerName: 'Repair vendor A',
+          attachments: ['https://example.com/uploads/repair-quote.jpg']
+        })
+      }
+    })
+
+    const linkedRows = await prisma.$queryRawUnsafe<Array<{
+      followUpTaskId: string | null
+      operationRecordId: string | null
+    }>>(`SELECT "followUpTaskId", "operationRecordId" FROM "OrderIncidentReport" WHERE "id" = '${incidentId}'`)
+    expect(linkedRows[0]?.followUpTaskId).toBe(responsePayload.data.followUpTask.id)
+    expect(linkedRows[0]?.operationRecordId).toBe(responsePayload.data.operationRecord.id)
+
+    const vehicle = await prisma.vehicle.findUnique({
+      where: { id: 'vehicle_001' }
+    })
+    expect(vehicle?.status).toBe('maintenance')
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/orders/incidents?status=processing&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        incidents: expect.arrayContaining([
+          expect.objectContaining({
+            id: incidentId,
+            followUpTask: expect.objectContaining({
+              taskType: 'repair'
+            }),
+            operationRecord: expect.objectContaining({
+              recordType: 'maintenance',
+              cost: 860
+            })
+          })
+        ])
+      }
+    })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.status.update',
+        targetType: 'order_incident_report',
+        targetId: incidentId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog?.metadata).toMatchObject({
+      createdTaskId: responsePayload.data.followUpTask.id,
+      taskType: 'repair',
+      operationRecordId: responsePayload.data.operationRecord.id,
+      vehicleStatus: 'maintenance'
+    })
+  })
+
+  it('creates and settles incident resolution ledgers without finance side effects', async () => {
+    const refundCountBefore = await prisma.paymentRefund.count({
+      where: { orderNo: ORDER_NO }
+    })
+    const guaranteeCountBefore = await prisma.orderGuaranteeLedger.count({
+      where: { orderNo: ORDER_NO }
+    })
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/resolution`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        responsibility: 'customer',
+        claimStatus: 'submitted',
+        claimAmount: 1500,
+        approvedClaimAmount: 1200,
+        compensationType: 'wallet_credit',
+        compensationAmount: 300,
+        deductGuaranteeAmount: 200,
+        resolution: 'Customer covers the repair gap after insurance approval',
+        negotiationSummary: 'Customer agreed by phone, pending offline signature',
+        attachments: [
+          ' https://example.com/uploads/claim-form.jpg ',
+          '',
+          'https://example.com/uploads/settlement.pdf'
+        ],
+        status: 'confirmed'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    const createdPayload = createResponse.json()
+    expect(createdPayload).toMatchObject({
+      code: 0,
+      data: {
+        id: expect.any(String),
+        resolutionNo: expect.stringMatching(/^RS/),
+        incidentId,
+        reportNo: 'IRADMIN001',
+        orderId,
+        orderNo: ORDER_NO,
+        accountId: customerId,
+        responsibility: 'customer',
+        claimStatus: 'submitted',
+        claimAmount: 1500,
+        approvedClaimAmount: 1200,
+        compensationType: 'wallet_credit',
+        compensationAmount: 300,
+        deductGuaranteeAmount: 200,
+        resolution: 'Customer covers the repair gap after insurance approval',
+        negotiationSummary: 'Customer agreed by phone, pending offline signature',
+        attachments: [
+          'https://example.com/uploads/claim-form.jpg',
+          'https://example.com/uploads/settlement.pdf'
+        ],
+        status: 'confirmed',
+        customer: expect.objectContaining({
+          id: customerId
+        }),
+        incident: expect.objectContaining({
+          id: incidentId,
+          reportNo: 'IRADMIN001'
+        })
+      }
+    })
+
+    const resolutionId = createdPayload.data.id as string
+    const storedRows = await prisma.$queryRawUnsafe<Array<{
+      claimAmount: number
+      approvedClaimAmount: number
+      compensationAmount: number
+      deductGuaranteeAmount: number
+      status: string
+    }>>(`SELECT "claimAmount", "approvedClaimAmount", "compensationAmount", "deductGuaranteeAmount", "status" FROM "OrderIncidentResolutionLedger" WHERE "id" = '${resolutionId}'`)
+    expect(storedRows[0]).toMatchObject({
+      claimAmount: 150000,
+      approvedClaimAmount: 120000,
+      compensationAmount: 30000,
+      deductGuaranteeAmount: 20000,
+      status: 'confirmed'
+    })
+
+    await expect(prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(refundCountBefore)
+    await expect(prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(guaranteeCountBefore)
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents/resolutions?incidentId=${encodeURIComponent(incidentId)}&status=confirmed&responsibility=customer&claimStatus=submitted&page=1&pageSize=10`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        resolutions: expect.arrayContaining([
+          expect.objectContaining({
+            id: resolutionId,
+            incidentId,
+            orderNo: ORDER_NO,
+            responsibility: 'customer',
+            claimStatus: 'submitted',
+            status: 'confirmed'
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const settleResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'settled',
+        remark: 'offline settlement complete'
+      }
+    })
+
+    expect(settleResponse.statusCode).toBe(200)
+    expect(settleResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: resolutionId,
+        status: 'settled',
+        settledAt: expect.any(String),
+        remark: 'offline settlement complete'
+      }
+    })
+
+    const closedResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'cancelled',
+        remark: 'should not reopen'
+      }
+    })
+
+    expect(closedResponse.statusCode).toBe(409)
+
+    const createAuditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.resolution.create',
+        targetType: 'order_incident_resolution_ledger',
+        targetId: resolutionId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(createAuditLog?.metadata).toMatchObject({
+      reportNo: 'IRADMIN001',
+      responsibility: 'customer',
+      claimStatus: 'submitted'
+    })
+
+    const statusAuditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.resolution.status.update',
+        targetType: 'order_incident_resolution_ledger',
+        targetId: resolutionId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(statusAuditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'offline settlement complete'
+    })
+    expect(statusAuditLog?.before).toMatchObject({
+      status: 'confirmed'
+    })
+    expect(statusAuditLog?.after).toMatchObject({
+      status: 'settled'
+    })
+  })
+
+  it('creates and reviews incident expense invoices without payment side effects', async () => {
+    const workOrderResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'processing',
+        remark: 'repair invoice follow-up',
+        createTask: true,
+        taskType: 'repair',
+        assigneeId: mobileAdminId,
+        vehicleStatus: 'maintenance',
+        operationRecord: {
+          recordType: 'maintenance',
+          title: 'Admin aftersale repair - invoice review',
+          status: 'pending',
+          cost: 980,
+          handlerName: 'Repair vendor B',
+          description: 'invoice review fixture',
+          attachments: ['https://example.com/uploads/quote.jpg']
+        }
+      }
+    })
+    expect(workOrderResponse.statusCode).toBe(200)
+    const operationRecordId = workOrderResponse.json().data.operationRecord.id as string
+    const refundCountBefore = await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })
+    const guaranteeCountBefore = await prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        operationRecordId,
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor B',
+        invoiceNo: 'INV-ADMIN-001',
+        amount: 980,
+        taxAmount: 58.8,
+        description: 'Air conditioner repair invoice',
+        attachments: [
+          ' https://example.com/uploads/invoice.jpg ',
+          '',
+          'https://example.com/uploads/payment-proof.jpg'
+        ]
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    const createdPayload = createResponse.json()
+    expect(createdPayload).toMatchObject({
+      code: 0,
+      data: {
+        id: expect.any(String),
+        expenseNo: expect.stringMatching(/^EX/),
+        incidentId,
+        reportNo: 'IRADMIN001',
+        orderId,
+        orderNo: ORDER_NO,
+        accountId: customerId,
+        operationRecordId,
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor B',
+        invoiceNo: 'INV-ADMIN-001',
+        amount: 980,
+        taxAmount: 58.8,
+        status: 'pending',
+        attachments: [
+          'https://example.com/uploads/invoice.jpg',
+          'https://example.com/uploads/payment-proof.jpg'
+        ]
+      }
+    })
+
+    const expenseId = createdPayload.data.id as string
+    const storedRows = await prisma.$queryRawUnsafe<Array<{
+      amount: number
+      taxAmount: number
+      status: string
+    }>>(`SELECT "amount", "taxAmount", "status" FROM "OrderIncidentExpenseReview" WHERE "id" = '${expenseId}'`)
+    expect(storedRows[0]).toMatchObject({
+      amount: 98000,
+      taxAmount: 5880,
+      status: 'pending'
+    })
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents/expenses?incidentId=${encodeURIComponent(incidentId)}&status=pending&expenseType=repair_invoice&vendorName=Repair%20vendor%20B&page=1&pageSize=10`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        expenses: expect.arrayContaining([
+          expect.objectContaining({
+            id: expenseId,
+            incidentId,
+            orderNo: ORDER_NO,
+            expenseType: 'repair_invoice',
+            vendorName: 'Repair vendor B',
+            status: 'pending'
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const reviewResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'invoice verified'
+      }
+    })
+
+    expect(reviewResponse.statusCode).toBe(200)
+    expect(reviewResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: expenseId,
+        action: 'approve',
+        status: 'approved',
+        reviewedAt: expect.any(String),
+        reviewRemark: 'invoice verified'
+      }
+    })
+
+    const repeatResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'reject',
+        remark: 'repeat review'
+      }
+    })
+
+    expect(repeatResponse.statusCode).toBe(409)
+    await expect(prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(refundCountBefore)
+    await expect(prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(guaranteeCountBefore)
+
+    const createAuditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.expense.create',
+        targetType: 'order_incident_expense_review',
+        targetId: expenseId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(createAuditLog?.metadata).toMatchObject({
+      reportNo: 'IRADMIN001',
+      expenseType: 'repair_invoice',
+      vendorName: 'Repair vendor B'
+    })
+
+    const reviewAuditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.expense.review',
+        targetType: 'order_incident_expense_review',
+        targetId: expenseId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(reviewAuditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'invoice verified'
+    })
+    expect(reviewAuditLog?.before).toMatchObject({
+      status: 'pending'
+    })
+    expect(reviewAuditLog?.after).toMatchObject({
+      status: 'approved'
+    })
+  })
+
+  it('updates incident expense tax invoice validation without finance side effects', async () => {
+    const createExpenseResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor Tax',
+        invoiceNo: 'INV-TAX-001',
+        amount: 620,
+        taxAmount: 37.2,
+        description: 'Tax invoice validation fixture',
+        attachments: ['https://example.com/uploads/tax-invoice.jpg']
+      }
+    })
+    expect(createExpenseResponse.statusCode).toBe(200)
+    const expenseId = createExpenseResponse.json().data.id as string
+
+    const pendingValidationResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/tax-validation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'valid',
+        remark: 'should require approved expense'
+      }
+    })
+    expect(pendingValidationResponse.statusCode).toBe(409)
+
+    const reviewExpenseResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'approved for tax validation'
+      }
+    })
+    expect(reviewExpenseResponse.statusCode).toBe(200)
+
+    const refundCountBefore = await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })
+    const guaranteeCountBefore = await prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })
+    const walletTransactionCountBefore = await prisma.walletTransaction.count()
+
+    const validResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/tax-validation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'valid',
+        remark: ' Invoice manually verified ',
+        attachments: [
+          ' https://example.com/uploads/tax-validation.pdf ',
+          '',
+          'https://example.com/uploads/tax-screen.png'
+        ]
+      }
+    })
+    expect(validResponse.statusCode).toBe(200)
+    const validPayload = validResponse.json()
+    expect(validPayload).toMatchObject({
+      code: 0,
+      data: {
+        id: expenseId,
+        invoiceNo: 'INV-TAX-001',
+        taxValidationStatus: 'valid',
+        taxValidationRemark: 'Invoice manually verified',
+        taxValidationAttachments: [
+          'https://example.com/uploads/tax-validation.pdf',
+          'https://example.com/uploads/tax-screen.png'
+        ],
+        taxValidatedAt: expect.any(String),
+        taxValidatedById: expect.any(String)
+      }
+    })
+
+    const invalidResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/tax-validation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'invalid',
+        remark: 'tax amount mismatch'
+      }
+    })
+    expect(invalidResponse.statusCode).toBe(200)
+    expect(invalidResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: expenseId,
+        taxValidationStatus: 'invalid',
+        taxValidationRemark: 'tax amount mismatch'
+      }
+    })
+
+    await expect(prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(refundCountBefore)
+    await expect(prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(guaranteeCountBefore)
+    await expect(prisma.walletTransaction.count()).resolves.toBe(walletTransactionCountBefore)
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.expense.tax_validation.update',
+        targetType: 'order_incident_expense_review',
+        targetId: expenseId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'tax amount mismatch'
+    })
+    expect(auditLog?.before).toMatchObject({
+      taxValidationStatus: 'valid'
+    })
+    expect(auditLog?.after).toMatchObject({
+      taxValidationStatus: 'invalid'
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      expenseNo: validPayload.data.expenseNo,
+      invoiceNo: 'INV-TAX-001',
+      taxValidationStatus: 'invalid'
+    })
+  })
+
+  it('creates and marks vendor payable settlements without payment side effects', async () => {
+    const createExpenseResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor C',
+        invoiceNo: 'INV-ADMIN-SETTLE-001',
+        amount: 1280,
+        taxAmount: 76.8,
+        description: 'Repair invoice payable settlement',
+        attachments: ['https://example.com/uploads/vendor-invoice.jpg']
+      }
+    })
+    expect(createExpenseResponse.statusCode).toBe(200)
+    const expenseId = createExpenseResponse.json().data.id as string
+
+    const reviewExpenseResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'approved for vendor settlement'
+      }
+    })
+    expect(reviewExpenseResponse.statusCode).toBe(200)
+
+    const refundCountBefore = await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })
+    const guaranteeCountBefore = await prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })
+    const walletTransactionCountBefore = await prisma.walletTransaction.count()
+
+    const createSettlementResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/vendor-settlement`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        payableAmount: 1280,
+        taxAmount: 76.8,
+        payeeAccountName: ' Repair vendor C Co. ',
+        payeeAccountNo: ' 6222000011112222 ',
+        payeeBankName: ' Hangzhou Bank ',
+        plannedPayAt: '2026-05-20T10:00:00.000Z',
+        settlementRemark: ' Pay after finance confirmation ',
+        attachments: [
+          ' https://example.com/uploads/vendor-invoice.jpg ',
+          '',
+          'https://example.com/uploads/vendor-contract.pdf'
+        ],
+        status: 'pending'
+      }
+    })
+
+    expect(createSettlementResponse.statusCode).toBe(200)
+    const createdPayload = createSettlementResponse.json()
+    expect(createdPayload).toMatchObject({
+      code: 0,
+      data: {
+        id: expect.any(String),
+        settlementNo: expect.stringMatching(/^VS/),
+        expenseId,
+        incidentId,
+        reportNo: 'IRADMIN001',
+        orderId,
+        orderNo: ORDER_NO,
+        accountId: customerId,
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor C',
+        invoiceNo: 'INV-ADMIN-SETTLE-001',
+        payableAmount: 1280,
+        taxAmount: 76.8,
+        payeeAccountName: 'Repair vendor C Co.',
+        payeeAccountNo: '6222000011112222',
+        payeeBankName: 'Hangzhou Bank',
+        plannedPayAt: '2026-05-20T10:00:00.000Z',
+        settlementRemark: 'Pay after finance confirmation',
+        attachments: [
+          'https://example.com/uploads/vendor-invoice.jpg',
+          'https://example.com/uploads/vendor-contract.pdf'
+        ],
+        status: 'pending',
+        expense: expect.objectContaining({
+          id: expenseId,
+          status: 'approved'
+        }),
+        customer: expect.objectContaining({
+          id: customerId
+        })
+      }
+    })
+
+    const settlementId = createdPayload.data.id as string
+    const storedRows = await prisma.$queryRawUnsafe<Array<{
+      payableAmount: number
+      taxAmount: number
+      status: string
+    }>>(`SELECT "payableAmount", "taxAmount", "status" FROM "OrderIncidentVendorSettlementLedger" WHERE "id" = '${settlementId}'`)
+    expect(storedRows[0]).toMatchObject({
+      payableAmount: 128000,
+      taxAmount: 7680,
+      status: 'pending'
+    })
+
+    const duplicateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/vendor-settlement`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        payableAmount: 1280,
+        settlementRemark: 'duplicate should be rejected'
+      }
+    })
+    expect(duplicateResponse.statusCode).toBe(409)
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements?expenseId=${encodeURIComponent(expenseId)}&status=pending&vendorName=Repair%20vendor%20C&orderNo=${ORDER_NO}&page=1&pageSize=10`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        settlements: expect.arrayContaining([
+          expect.objectContaining({
+            id: settlementId,
+            expenseId,
+            vendorName: 'Repair vendor C',
+            orderNo: ORDER_NO,
+            status: 'pending'
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const confirmResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(settlementId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'confirmed',
+        remark: 'finance confirmed payable'
+      }
+    })
+    expect(confirmResponse.statusCode).toBe(200)
+    expect(confirmResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: settlementId,
+        status: 'confirmed',
+        remark: 'finance confirmed payable'
+      }
+    })
+
+    const paidResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(settlementId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'paid',
+        remark: 'offline payment completed'
+      }
+    })
+    expect(paidResponse.statusCode).toBe(200)
+    expect(paidResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: settlementId,
+        status: 'paid',
+        settledAt: expect.any(String),
+        remark: 'offline payment completed'
+      }
+    })
+
+    const closedResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(settlementId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'cancelled',
+        remark: 'cannot update closed settlement'
+      }
+    })
+    expect(closedResponse.statusCode).toBe(409)
+
+    await expect(prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(refundCountBefore)
+    await expect(prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(guaranteeCountBefore)
+    await expect(prisma.walletTransaction.count()).resolves.toBe(walletTransactionCountBefore)
+
+    const createAuditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.vendor_settlement.create',
+        targetType: 'order_incident_vendor_settlement_ledger',
+        targetId: settlementId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(createAuditLog?.metadata).toMatchObject({
+      reportNo: 'IRADMIN001',
+      expenseId,
+      vendorName: 'Repair vendor C'
+    })
+
+    const statusAuditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.vendor_settlement.status.update',
+        targetType: 'order_incident_vendor_settlement_ledger',
+        targetId: settlementId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(statusAuditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'offline payment completed'
+    })
+    expect(statusAuditLog?.before).toMatchObject({
+      status: 'confirmed'
+    })
+    expect(statusAuditLog?.after).toMatchObject({
+      status: 'paid'
+    })
+  })
+
+  it('registers vendor settlement payment proof without finance side effects', async () => {
+    const createApprovedExpense = async (suffix: string, amount: number) => {
+      const createExpenseResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          expenseType: 'repair_invoice',
+          vendorName: `Payment proof vendor ${suffix}`,
+          invoiceNo: `INV-PROOF-${suffix}`,
+          amount,
+          taxAmount: Number((amount * 0.06).toFixed(2)),
+          description: `Payment proof invoice ${suffix}`,
+          attachments: [`https://example.com/uploads/proof-${suffix}.jpg`]
+        }
+      })
+      expect(createExpenseResponse.statusCode).toBe(200)
+      const expenseId = createExpenseResponse.json().data.id as string
+
+      const reviewExpenseResponse = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          action: 'approve',
+          remark: `approved for payment proof ${suffix}`
+        }
+      })
+      expect(reviewExpenseResponse.statusCode).toBe(200)
+
+      return expenseId
+    }
+
+    const createVendorSettlement = async (expenseId: string, status: 'pending' | 'confirmed', payableAmount: number) => {
+      const createSettlementResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/vendor-settlement`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          payableAmount,
+          taxAmount: Number((payableAmount * 0.06).toFixed(2)),
+          payeeAccountName: `Payment proof vendor ${status}`,
+          payeeAccountNo: `62220000${Math.round(payableAmount)}`,
+          payeeBankName: 'Hangzhou Bank',
+          plannedPayAt: '2026-05-20T10:00:00.000Z',
+          settlementRemark: `payment proof ${status}`,
+          attachments: [`https://example.com/uploads/settlement-${status}.pdf`],
+          status
+        }
+      })
+      expect(createSettlementResponse.statusCode).toBe(200)
+      return createSettlementResponse.json().data.id as string
+    }
+
+    const confirmedExpenseId = await createApprovedExpense('CONFIRMED', 1280)
+    const confirmedSettlementId = await createVendorSettlement(confirmedExpenseId, 'confirmed', 1280)
+    const pendingExpenseId = await createApprovedExpense('PENDING', 640)
+    const pendingSettlementId = await createVendorSettlement(pendingExpenseId, 'pending', 640)
+
+    const refundCountBefore = await prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })
+    const guaranteeCountBefore = await prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })
+    const walletTransactionCountBefore = await prisma.walletTransaction.count()
+
+    const pendingProofResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(pendingSettlementId)}/payment-proof`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        paidAmount: 640,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'PAY-PENDING-001'
+      }
+    })
+    expect(pendingProofResponse.statusCode).toBe(409)
+
+    const overpayResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/payment-proof`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        paidAmount: 1280.01,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'PAY-OVERPAY-001'
+      }
+    })
+    expect(overpayResponse.statusCode).toBe(409)
+
+    const paymentProofResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/payment-proof`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        paidAmount: 1280,
+        paymentMethod: ' bank_transfer ',
+        paymentReferenceNo: ' PAY-20260506001 ',
+        paymentProofAttachments: [
+          ' https://example.com/uploads/payment-proof.jpg ',
+          '',
+          'https://example.com/uploads/payment-bank-receipt.pdf'
+        ],
+        paymentRemark: ' offline bank payment completed '
+      }
+    })
+    expect(paymentProofResponse.statusCode).toBe(200)
+    expect(paymentProofResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: confirmedSettlementId,
+        status: 'paid',
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'PAY-20260506001',
+        paymentProofAttachments: [
+          'https://example.com/uploads/payment-proof.jpg',
+          'https://example.com/uploads/payment-bank-receipt.pdf'
+        ],
+        paymentRemark: 'offline bank payment completed',
+        paidAt: expect.any(String),
+        paidById: expect.any(String),
+        settledAt: expect.any(String),
+        operatedAt: expect.any(String),
+        operatedById: expect.any(String)
+      }
+    })
+
+    const listPaidResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements?status=paid&orderNo=${ORDER_NO}&page=1&pageSize=10`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(listPaidResponse.statusCode).toBe(200)
+    expect(listPaidResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        settlements: expect.arrayContaining([
+          expect.objectContaining({
+            id: confirmedSettlementId,
+            status: 'paid',
+            paidAmount: 1280,
+            paymentReferenceNo: 'PAY-20260506001'
+          })
+        ])
+      }
+    })
+
+    await expect(prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(refundCountBefore)
+    await expect(prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(guaranteeCountBefore)
+    await expect(prisma.walletTransaction.count()).resolves.toBe(walletTransactionCountBefore)
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.vendor_settlement.payment_proof.update',
+        targetType: 'order_incident_vendor_settlement_ledger',
+        targetId: confirmedSettlementId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'offline bank payment completed'
+    })
+    expect(auditLog?.before).toMatchObject({
+      status: 'confirmed'
+    })
+    expect(auditLog?.after).toMatchObject({
+      status: 'paid',
+      paidAmount: 1280,
+      paymentMethod: 'bank_transfer',
+      paymentReferenceNo: 'PAY-20260506001'
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      orderNo: ORDER_NO,
+      expenseId: confirmedExpenseId,
+      paidAmount: 1280,
+      paymentReferenceNo: 'PAY-20260506001'
+    })
+  })
+
+  it('exports incident expense and vendor settlement reconciliation rows', async () => {
+    const createExpenseResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor Export, C',
+        invoiceNo: 'INV-ADMIN-EXPORT-001',
+        amount: 1330,
+        taxAmount: 79.8,
+        description: 'Repair invoice export, includes comma\nand newline',
+        attachments: ['https://example.com/uploads/export-invoice.jpg']
+      }
+    })
+    expect(createExpenseResponse.statusCode).toBe(200)
+    const expenseId = createExpenseResponse.json().data.id as string
+
+    const reviewExpenseResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'approved for reconciliation export'
+      }
+    })
+    expect(reviewExpenseResponse.statusCode).toBe(200)
+
+    const createSettlementResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/vendor-settlement`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        payableAmount: 1280,
+        taxAmount: 76.8,
+        payeeAccountName: 'Repair vendor Export Co.',
+        settlementRemark: 'CSV export should include this payable row',
+        status: 'confirmed'
+      }
+    })
+    expect(createSettlementResponse.statusCode).toBe(200)
+    const settlementId = createSettlementResponse.json().data.id as string
+
+    const exportResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents/reconciliation/export?from=2026-01-01&to=2026-12-31&expenseType=repair_invoice&vendorName=${encodeURIComponent('Repair vendor Export')}&orderNo=${ORDER_NO}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(exportResponse.statusCode).toBe(200)
+    const payload = exportResponse.json()
+    expect(payload).toMatchObject({
+      code: 0,
+      data: {
+        exportBatchNo: expect.stringMatching(/^ASX/),
+        summary: {
+          expenseCount: 1,
+          expenseAmount: 1330,
+          settlementCount: 1,
+          payableAmount: 1280,
+          taxAmount: 156.6
+        },
+        rows: expect.arrayContaining([
+          expect.objectContaining({
+            category: 'incident_expense',
+            recordId: expenseId,
+            orderNo: ORDER_NO,
+            expenseType: 'repair_invoice',
+            vendorName: 'Repair vendor Export, C',
+            amount: 1330,
+            taxAmount: 79.8,
+            status: 'approved'
+          }),
+          expect.objectContaining({
+            category: 'vendor_settlement',
+            recordId: settlementId,
+            orderNo: ORDER_NO,
+            expenseType: 'repair_invoice',
+            vendorName: 'Repair vendor Export, C',
+            payableAmount: 1280,
+            taxAmount: 76.8,
+            status: 'confirmed'
+          })
+        ]),
+        csvText: expect.stringContaining('category,recordId,recordNo,expenseNo,settlementNo,orderNo')
+      }
+    })
+    expect(payload.data.csvText).toContain('"Repair vendor Export, C"')
+    expect(payload.data.csvText).toContain('"Repair invoice export, includes comma\nand newline"')
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.reconciliation.export',
+        targetType: 'order_incident_reconciliation_export',
+        targetId: payload.data.exportBatchNo
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String)
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      query: {
+        from: '2026-01-01',
+        to: '2026-12-31',
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor Export',
+        orderNo: ORDER_NO
+      },
+      summary: {
+        expenseCount: 1,
+        settlementCount: 1
+      }
+    })
+  })
+})

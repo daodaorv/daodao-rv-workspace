@@ -1,0 +1,426 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const fetchMock = vi.fn<typeof fetch>()
+
+vi.stubGlobal('fetch', fetchMock)
+
+function createSuccessPayload<T>(data: T) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ code: 0, message: 'success', data })
+  } as Response
+}
+
+describe('admin aftersale api', () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    localStorage.clear()
+    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'token-aftersale' }))
+  })
+
+  it('requests renewal and incident lists with sanitized query params', async () => {
+    const { fetchAdminIncidentReports, fetchAdminRenewalRequests } = await import('@/api/aftersale')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ renewals: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ incidents: [], pagination: { current: 2, pageSize: 10, total: 0, pages: 0 } }))
+
+    await fetchAdminRenewalRequests({ status: ' pending_payment ', page: 1, pageSize: 20 } as any)
+    await fetchAdminIncidentReports({ status: ' reported ', reportType: ' breakdown ', page: 2, pageSize: 10 } as any)
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/renewals?status=pending_payment&page=1&pageSize=20'
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents?status=reported&reportType=breakdown&page=2&pageSize=10'
+    )
+  })
+
+  it('reviews renewals and updates incident status with json bodies', async () => {
+    const { reviewAdminRenewalRequest, updateAdminIncidentStatus } = await import('@/api/aftersale')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'renewal/1', status: 'approved' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'incident/1', status: 'processing' }))
+
+    await reviewAdminRenewalRequest({
+      renewalId: ' renewal/1 ',
+      action: ' approve ' as any,
+      remark: ' ok '
+    })
+    await updateAdminIncidentStatus({
+      incidentId: ' incident/1 ',
+      status: ' processing ' as any,
+      remark: ' dispatch ',
+      createTask: true,
+      assigneeId: ' mobile-1 ',
+      dueAt: ' 2026-05-11T09:00:00.000Z '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/renewals/renewal%2F1/review'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: 'ok' }))
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/status'
+    )
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
+      JSON.stringify({
+        status: 'processing',
+        remark: 'dispatch',
+        createTask: true,
+        assigneeId: 'mobile-1',
+        dueAt: '2026-05-11T09:00:00.000Z'
+      })
+    )
+  })
+
+  it('sends typed incident work-order and operation-record payloads', async () => {
+    const { updateAdminIncidentStatus } = await import('@/api/aftersale')
+
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'incident/2', status: 'processing' }))
+
+    await updateAdminIncidentStatus({
+      incidentId: ' incident/2 ',
+      status: ' processing ' as any,
+      remark: ' repair follow-up ',
+      createTask: true,
+      taskType: ' repair ' as any,
+      assigneeId: ' mobile-1 ',
+      dueAt: ' 2026-05-11T09:00:00.000Z ',
+      vehicleStatus: ' maintenance ' as any,
+      operationRecord: {
+        recordType: ' maintenance ' as any,
+        title: ' AC repair quote ',
+        status: ' pending ',
+        occurredAt: ' 2026-05-11T08:00:00.000Z ',
+        cost: 860,
+        mileage: 32000,
+        handlerName: ' Repair vendor A ',
+        description: ' compressor repair ',
+        attachments: [' https://example.com/quote.jpg ', '', 123 as any]
+      }
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F2/status'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        status: 'processing',
+        remark: 'repair follow-up',
+        createTask: true,
+        taskType: 'repair',
+        assigneeId: 'mobile-1',
+        dueAt: '2026-05-11T09:00:00.000Z',
+        vehicleStatus: 'maintenance',
+        operationRecord: {
+          recordType: 'maintenance',
+          title: 'AC repair quote',
+          status: 'pending',
+          occurredAt: '2026-05-11T08:00:00.000Z',
+          cost: 860,
+          mileage: 32000,
+          handlerName: 'Repair vendor A',
+          description: 'compressor repair',
+          attachments: ['https://example.com/quote.jpg']
+        }
+      })
+    )
+  })
+
+  it('requests incident resolution ledgers with sanitized query params', async () => {
+    const { fetchAdminIncidentResolutionLedgers } = await import('@/api/aftersale')
+
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({
+      resolutions: [],
+      pagination: { current: 1, pageSize: 10, total: 0, pages: 0 }
+    }))
+
+    await fetchAdminIncidentResolutionLedgers({
+      incidentId: ' incident/1 ',
+      status: ' confirmed ',
+      responsibility: ' customer ',
+      claimStatus: ' submitted ',
+      orderNo: ' DD20260506001 ',
+      accountId: ' account-1 ',
+      page: 1,
+      pageSize: 10
+    } as any)
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/resolutions?incidentId=incident%2F1&status=confirmed&responsibility=customer&claimStatus=submitted&orderNo=DD20260506001&accountId=account-1&page=1&pageSize=10'
+    )
+  })
+
+  it('creates and updates incident resolution ledgers with json bodies', async () => {
+    const { createAdminIncidentResolutionLedger, updateAdminIncidentResolutionStatus } = await import('@/api/aftersale')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'resolution/1', status: 'confirmed' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'resolution/1', status: 'settled' }))
+
+    await createAdminIncidentResolutionLedger({
+      incidentId: ' incident/1 ',
+      responsibility: ' customer ' as any,
+      claimStatus: ' submitted ' as any,
+      claimAmount: 1500,
+      approvedClaimAmount: 1200,
+      compensationType: ' wallet_credit ' as any,
+      compensationAmount: 300,
+      deductGuaranteeAmount: 200,
+      resolution: ' customer covers repair gap ',
+      negotiationSummary: ' agreed by phone ',
+      attachments: [' https://example.com/claim.jpg ', '', 42 as any],
+      status: ' confirmed ' as any
+    })
+    await updateAdminIncidentResolutionStatus({
+      resolutionId: ' resolution/1 ',
+      status: ' settled ' as any,
+      remark: ' offline settled '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/resolution'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        responsibility: 'customer',
+        claimStatus: 'submitted',
+        claimAmount: 1500,
+        approvedClaimAmount: 1200,
+        compensationType: 'wallet_credit',
+        compensationAmount: 300,
+        deductGuaranteeAmount: 200,
+        resolution: 'customer covers repair gap',
+        negotiationSummary: 'agreed by phone',
+        attachments: ['https://example.com/claim.jpg'],
+        status: 'confirmed'
+      })
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/resolutions/resolution%2F1/status'
+    )
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'settled', remark: 'offline settled' }))
+  })
+
+  it('requests, creates, and reviews incident expense invoices with sanitized payloads', async () => {
+    const {
+      createAdminIncidentExpenseReview,
+      fetchAdminIncidentExpenseReviews,
+      reviewAdminIncidentExpense
+    } = await import('@/api/aftersale')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ expenses: [], pagination: { current: 1, pageSize: 10, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'expense/1', status: 'pending' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'expense/1', status: 'approved' }))
+
+    await fetchAdminIncidentExpenseReviews({
+      incidentId: ' incident/1 ',
+      status: ' pending ',
+      expenseType: ' repair_invoice ',
+      orderNo: ' DD20260506001 ',
+      vendorName: ' Repair vendor B ',
+      accountId: ' account-1 ',
+      page: 1,
+      pageSize: 10
+    } as any)
+    await createAdminIncidentExpenseReview({
+      incidentId: ' incident/1 ',
+      operationRecordId: ' operation/1 ',
+      expenseType: ' repair_invoice ' as any,
+      vendorName: ' Repair vendor B ',
+      invoiceNo: ' INV-ADMIN-001 ',
+      amount: 980,
+      taxAmount: 58.8,
+      description: ' Air conditioner repair invoice ',
+      attachments: [' https://example.com/invoice.jpg ', '', 42 as any]
+    })
+    await reviewAdminIncidentExpense({
+      expenseId: ' expense/1 ',
+      action: ' approve ' as any,
+      remark: ' verified '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses?incidentId=incident%2F1&status=pending&expenseType=repair_invoice&orderNo=DD20260506001&vendorName=Repair+vendor+B&accountId=account-1&page=1&pageSize=10'
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/expenses'
+    )
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
+      JSON.stringify({
+        operationRecordId: 'operation/1',
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor B',
+        invoiceNo: 'INV-ADMIN-001',
+        amount: 980,
+        taxAmount: 58.8,
+        description: 'Air conditioner repair invoice',
+        attachments: ['https://example.com/invoice.jpg']
+      })
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses/expense%2F1/review'
+    )
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: 'verified' }))
+  })
+
+  it('updates incident expense tax invoice validation with sanitized payloads', async () => {
+    const { updateAdminIncidentExpenseTaxValidation } = await import('@/api/aftersale')
+
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'expense/1', taxValidationStatus: 'valid' }))
+
+    await updateAdminIncidentExpenseTaxValidation({
+      expenseId: ' expense/1 ',
+      status: ' valid ' as any,
+      remark: ' invoice verified ',
+      attachments: [' https://example.com/tax.pdf ', '', 42 as any]
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses/expense%2F1/tax-validation'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        status: 'valid',
+        remark: 'invoice verified',
+        attachments: ['https://example.com/tax.pdf']
+      })
+    )
+  })
+
+  it('requests, creates, and updates incident vendor settlements with sanitized payloads', async () => {
+    const {
+      createAdminIncidentVendorSettlement,
+      fetchAdminIncidentVendorSettlements,
+      updateAdminIncidentVendorSettlementStatus
+    } = await import('@/api/aftersale')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ settlements: [], pagination: { current: 1, pageSize: 10, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'settlement/1', status: 'pending' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'settlement/1', status: 'confirmed' }))
+
+    await fetchAdminIncidentVendorSettlements({
+      expenseId: ' expense/1 ',
+      status: ' pending ',
+      vendorName: ' Repair vendor B ',
+      orderNo: ' DD20260506001 ',
+      page: 1,
+      pageSize: 10
+    } as any)
+    await createAdminIncidentVendorSettlement({
+      expenseId: ' expense/1 ',
+      payableAmount: 1280,
+      taxAmount: 76.8,
+      payeeAccountName: ' Repair vendor B Co. ',
+      payeeAccountNo: ' 6222000011112222 ',
+      payeeBankName: ' Hangzhou Bank ',
+      plannedPayAt: ' 2026-05-20T10:00:00.000Z ',
+      settlementRemark: ' Pay after finance confirmation ',
+      attachments: [' https://example.com/vendor-invoice.jpg ', '', 42 as any],
+      status: ' pending ' as any
+    })
+    await updateAdminIncidentVendorSettlementStatus({
+      settlementId: ' settlement/1 ',
+      status: ' confirmed ' as any,
+      remark: ' finance confirmed '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements?expenseId=expense%2F1&status=pending&orderNo=DD20260506001&vendorName=Repair+vendor+B&page=1&pageSize=10'
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses/expense%2F1/vendor-settlement'
+    )
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
+      JSON.stringify({
+        payableAmount: 1280,
+        taxAmount: 76.8,
+        payeeAccountName: 'Repair vendor B Co.',
+        payeeAccountNo: '6222000011112222',
+        payeeBankName: 'Hangzhou Bank',
+        plannedPayAt: '2026-05-20T10:00:00.000Z',
+        settlementRemark: 'Pay after finance confirmation',
+        attachments: ['https://example.com/vendor-invoice.jpg'],
+        status: 'pending'
+      })
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/status'
+    )
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ status: 'confirmed', remark: 'finance confirmed' }))
+  })
+
+  it('updates incident vendor settlement payment proof with sanitized payloads', async () => {
+    const { updateAdminIncidentVendorSettlementPaymentProof } = await import('@/api/aftersale')
+
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({
+      id: 'settlement/1',
+      status: 'paid',
+      paidAmount: 1280,
+      paymentMethod: 'bank_transfer',
+      paymentReferenceNo: 'PAY-20260506001'
+    }))
+
+    await updateAdminIncidentVendorSettlementPaymentProof({
+      settlementId: ' settlement/1 ',
+      paidAmount: 1280,
+      paymentMethod: ' bank_transfer ',
+      paymentReferenceNo: ' PAY-20260506001 ',
+      paymentProofAttachments: [' https://example.com/payment-proof.jpg ', '', 42 as any],
+      paymentRemark: ' offline bank payment '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/payment-proof'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'PAY-20260506001',
+        paymentProofAttachments: ['https://example.com/payment-proof.jpg'],
+        paymentRemark: 'offline bank payment'
+      })
+    )
+  })
+
+  it('exports incident reconciliation rows with sanitized query params', async () => {
+    const { exportAdminIncidentReconciliation } = await import('@/api/aftersale')
+
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({
+      exportBatchNo: 'ASX202605060001',
+      rows: [],
+      summary: {},
+      csvText: ''
+    }))
+
+    await exportAdminIncidentReconciliation({
+      from: ' 2026-01-01 ',
+      to: ' 2026-12-31 ',
+      status: ' confirmed ',
+      expenseType: ' repair_invoice ',
+      orderNo: ' DD20260506001 ',
+      vendorName: ' Repair vendor C '
+    } as any)
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/reconciliation/export?from=2026-01-01&to=2026-12-31&status=confirmed&expenseType=repair_invoice&orderNo=DD20260506001&vendorName=Repair+vendor+C'
+    )
+  })
+})

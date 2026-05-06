@@ -1,0 +1,76 @@
+/**
+ * 支付相关 API 接口
+ */
+
+import { get, post } from '@/utils/request'
+
+export interface CreatePaymentParams {
+  orderId: string
+  orderNo?: string
+  paymentMethod: string
+  amount: number
+  splitPayment?: Array<{ method: string; amount: number }>
+}
+
+export interface CreatePaymentResult {
+  paymentNo: string
+  orderNo?: string
+  status?: 'pending' | 'success' | 'failed' | 'cancelled'
+  method?: string
+  paymentMethod?: string
+  amount?: number
+  paidAt?: string | null
+  paymentParams?: Record<string, unknown> | null
+}
+
+export interface PaymentStatusResult {
+  paymentNo: string
+  orderNo: string
+  status: 'pending' | 'success' | 'failed' | 'cancelled'
+  method?: string
+  paymentMethod?: string
+  amount?: number
+  paidAt?: string | null
+  paymentParams?: Record<string, unknown> | null
+}
+
+export interface WalletBalanceResult {
+  balance: number
+  frozenAmount: number
+  totalIncome: number
+  totalExpense: number
+}
+
+export interface TransferProofParams {
+  orderNo: string
+  imageUrls: string[]
+  remark?: string
+  orderType?: string
+  projectId?: string
+}
+
+export interface TransferProofResult {
+  proofId: string
+  paymentNo?: string
+  orderNo: string
+  status: 'submitted'
+  imageUrls: string[]
+  remark?: string
+  submittedAt: string
+}
+
+export function createPayment(data: CreatePaymentParams) {
+  return post<CreatePaymentResult>('/v1/payments', data).then((response) => response.data)
+}
+
+export function getPaymentStatus(paymentNo: string) {
+  return get<PaymentStatusResult>(`/v1/payments/${paymentNo}/status`).then((response) => response.data)
+}
+
+export function getWalletBalance() {
+  return get<WalletBalanceResult>('/v1/users/wallet').then((response) => response.data)
+}
+
+export function uploadTransferProof(data: TransferProofParams) {
+  return post<TransferProofResult>('/v1/payments/transfer-proof', data).then((response) => response.data)
+}

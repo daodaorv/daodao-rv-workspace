@@ -1,0 +1,130 @@
+<template>
+  <div class="page">
+    <section class="toolbar">
+      <div>
+        <p class="eyebrow">角色权限</p>
+        <h2>角色与动作权限</h2>
+      </div>
+      <el-button type="primary" @click="loadRoles">刷新</el-button>
+    </section>
+
+    <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+
+    <el-table v-loading="loading" :data="roles" row-key="code" border empty-text="暂无角色数据">
+      <el-table-column prop="name" label="角色" min-width="150" />
+      <el-table-column prop="code" label="编码" min-width="160" />
+      <el-table-column prop="type" label="类型" min-width="100" />
+      <el-table-column prop="description" label="说明" min-width="240" />
+      <el-table-column label="权限数" min-width="100">
+        <template #default="{ row }">{{ row.permissions.length }}</template>
+      </el-table-column>
+      <el-table-column label="操作" min-width="120">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openPermissionDrawer(row)">权限</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-drawer v-model="permissionDrawerVisible" size="520px" title="权限配置">
+      <div class="drawer-form">
+        <strong>{{ selectedRole?.name }}</strong>
+        <el-input v-model="permissionText" type="textarea" :rows="12" placeholder="每行一个 actionCode" />
+        <el-input v-model="permissionReason" type="textarea" :rows="3" placeholder="变更原因" />
+        <el-button type="primary" :loading="activeRoleCode === selectedRole?.code" @click="savePermissions">
+          保存权限
+        </el-button>
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElTable, ElTableColumn } from 'element-plus'
+import { fetchSystemRoles, updateSystemRolePermissions } from '@/api/system'
+import type { SystemRoleRecord } from '@/api/types'
+import {
+  buildSystemRolePermissionUpdatePlan,
+  normalizeSystemRoleListPayload
+} from '../system-roles-page-logic'
+
+const roles = ref<SystemRoleRecord[]>([])
+const loading = ref(false)
+const errorMessage = ref('')
+const activeRoleCode = ref('')
+const selectedRole = ref<SystemRoleRecord | null>(null)
+const permissionDrawerVisible = ref(false)
+const permissionText = ref('')
+const permissionReason = ref('')
+
+async function loadRoles() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    roles.value = normalizeSystemRoleListPayload(await fetchSystemRoles())
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '角色权限加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+function openPermissionDrawer(role: SystemRoleRecord) {
+  selectedRole.value = role
+  permissionText.value = role.permissions.join('\n')
+  permissionReason.value = ''
+  permissionDrawerVisible.value = true
+}
+
+async function savePermissions() {
+  const plan = buildSystemRolePermissionUpdatePlan({
+    activeRoleCode: activeRoleCode.value,
+    role: selectedRole.value,
+    permissions: permissionText.value.split('\n'),
+    reason: permissionReason.value
+  })
+
+  if (plan.status !== 'ready') {
+    errorMessage.value = '权限配置参数不完整'
+    return
+  }
+
+  activeRoleCode.value = plan.payload.roleCode
+  try {
+    await updateSystemRolePermissions(plan.payload)
+    ElMessage.success('角色权限已更新')
+    permissionDrawerVisible.value = false
+    await loadRoles()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '角色权限更新失败'
+  } finally {
+    activeRoleCode.value = ''
+  }
+}
+
+onMounted(loadRoles)
+</script>
+
+<style scoped>
+.page,
+.toolbar,
+.drawer-form {
+  display: grid;
+  gap: 16px;
+}
+
+.toolbar {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: rgba(22, 33, 47, 0.56);
+  font-size: 12px;
+}
+
+.toolbar h2 {
+  margin: 0;
+}
+</style>

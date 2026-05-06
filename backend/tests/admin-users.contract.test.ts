@@ -1,0 +1,708 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let adminToken = ''
+let customerId = ''
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return payload.data.token as string
+}
+
+async function resetCustomerState() {
+  await prisma.$executeRawUnsafe(`DELETE FROM "WalletFreezeLedger" WHERE "accountId" = '${customerId}'`).catch(() => undefined)
+  await prisma.walletTransaction.deleteMany({
+    where: {
+      accountId: customerId,
+      source: 'WALLET_FREEZE_DEDUCTION'
+    }
+  })
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      module: 'users',
+      targetId: customerId
+    }
+  })
+
+  await prisma.account.update({
+    where: { id: customerId },
+    data: {
+      status: 'active',
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null,
+      balance: 500000
+    }
+  })
+
+  await prisma.driverLicense.upsert({
+    where: { accountId: customerId },
+    update: {
+      licenseNo: 'DL-ADMIN-USER-001',
+      frontImage: 'https://example.com/uploads/admin-user-license-front.jpg',
+      backImage: 'https://example.com/uploads/admin-user-license-back.jpg',
+      status: 'pending'
+    },
+    create: {
+      accountId: customerId,
+      licenseNo: 'DL-ADMIN-USER-001',
+      frontImage: 'https://example.com/uploads/admin-user-license-front.jpg',
+      backImage: 'https://example.com/uploads/admin-user-license-back.jpg',
+      status: 'pending'
+    }
+  })
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+
+  const customer = await prisma.account.findUnique({
+    where: { phone: '13800000000' }
+  })
+
+  if (!customer) {
+    throw new Error('seeded customer missing')
+  }
+
+  customerId = customer.id
+  adminToken = await login('13900000000')
+})
+
+beforeEach(async () => {
+  await resetCustomerState()
+})
+
+afterEach(async () => {
+  await resetCustomerState()
+})
+
+afterAll(async () => {
+  await app.close()
+})
+
+describe('admin users contract', () => {
+  it('requires pc admin authentication for the user list', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/users?page=1&pageSize=10'
+    })
+
+    expect(response.statusCode).toBe(401)
+  })
+
+  it('lists users with driver-license and business summaries', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/users?userType=customer&keyword=13800000000&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        users: expect.arrayContaining([
+          expect.objectContaining({
+            id: customerId,
+            phone: '13800000000',
+            userType: 'customer',
+            status: 'active',
+            riskLevel: 'normal',
+            riskTags: [],
+            riskRemark: null,
+            balance: expect.any(Number),
+            driverLicense: expect.objectContaining({
+              licenseNo: 'DL-ADMIN-USER-001',
+              status: 'pending'
+            }),
+            summary: expect.objectContaining({
+              orderCount: expect.any(Number),
+              couponCount: expect.any(Number),
+              contactCount: expect.any(Number),
+              walletTransactionCount: expect.any(Number)
+            })
+          })
+        ]),
+        pagination: {
+          current: 1,
+          pageSize: 10,
+          total: expect.any(Number),
+          pages: expect.any(Number)
+        }
+      }
+    })
+  })
+
+  it('returns user detail and reviews the driver license', async () => {
+    await prisma.walletTransaction.create({
+      data: {
+        accountId: customerId,
+        type: 'INCOME',
+        source: 'CONTRACT_ASSET_FIXTURE',
+        status: 'success',
+        amount: 12345,
+        balanceAfter: 512345,
+        description: 'admin user asset aggregation fixture',
+        relatedType: 'contract',
+        relatedId: 'asset-fixture-1'
+      }
+    })
+    await prisma.shareRecord.create({
+      data: {
+        accountId: customerId,
+        scene: 'vehicle',
+        method: 'wechat',
+        businessId: 'vehicle_001',
+        viewCount: 3,
+        conversionCount: 1
+      }
+    })
+    await prisma.ratingReview.create({
+      data: {
+        accountId: customerId,
+        orderId: 'asset-rating-order',
+        type: 'vehicle',
+        targetId: 'vehicle_001',
+        targetName: '大通房车 V90',
+        rating: 5,
+        content: 'Great vehicle',
+        images: [],
+        tags: ['clean'],
+        status: 'PUBLISHED',
+        rewardPoints: 20
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: customerId,
+        phone: '13800000000',
+        riskLevel: 'normal',
+        riskTags: [],
+        driverLicense: expect.objectContaining({
+          status: 'pending'
+        }),
+        assetOverview: expect.objectContaining({
+          walletTransactionCount: expect.any(Number),
+          inviteRewardLedgerCount: expect.any(Number),
+          ratingReviewCount: expect.any(Number),
+          shareRecordCount: expect.any(Number),
+          shareViewCount: expect.any(Number),
+          shareConversionCount: expect.any(Number),
+          ratingRewardPoints: expect.any(Number)
+        }),
+        walletTransactions: expect.arrayContaining([
+          expect.objectContaining({
+            type: 'INCOME',
+            source: 'CONTRACT_ASSET_FIXTURE',
+            amount: 123.45,
+            balanceAfter: 5123.45,
+            description: 'admin user asset aggregation fixture'
+          })
+        ]),
+        invite: expect.objectContaining({
+          referrer: null,
+          invitedAccounts: expect.any(Array)
+        }),
+        inviteRewardLedgers: expect.any(Array),
+        ratingReviews: expect.arrayContaining([
+          expect.objectContaining({
+            type: 'vehicle',
+            targetName: '大通房车 V90',
+            rating: 5,
+            rewardPoints: 20
+          })
+        ]),
+        shareRecords: expect.arrayContaining([
+          expect.objectContaining({
+            scene: 'vehicle',
+            method: 'wechat',
+            businessId: 'vehicle_001',
+            viewCount: 3,
+            conversionCount: 1
+          })
+        ]),
+        contacts: expect.any(Array),
+        recentOrders: expect.any(Array),
+        wallet: expect.objectContaining({
+          balance: expect.any(Number)
+        })
+      }
+    })
+
+    const reviewResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/driver-license/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'verified in admin contract test'
+      }
+    })
+
+    expect(reviewResponse.statusCode).toBe(200)
+    expect(reviewResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        accountId: customerId,
+        action: 'approve',
+        driverLicense: {
+          status: 'approved'
+        }
+      }
+    })
+
+    const license = await prisma.driverLicense.findUnique({
+      where: { accountId: customerId }
+    })
+    expect(license?.status).toBe('approved')
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'users',
+        action: 'users.driver_license.review',
+        targetType: 'driver_license',
+        targetId: customerId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'verified in admin contract test'
+    })
+    expect(auditLog?.after).toMatchObject({
+      status: 'approved'
+    })
+  })
+
+  it('freezes and restores a user account status', async () => {
+    const freezeResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'frozen',
+        reason: 'risk review'
+      }
+    })
+
+    expect(freezeResponse.statusCode).toBe(200)
+    expect(freezeResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: customerId,
+        status: 'frozen'
+      }
+    })
+
+    const restoreResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'active',
+        reason: 'risk cleared'
+      }
+    })
+
+    const auditLogs = await prisma.adminAuditLog.findMany({
+      where: {
+        module: 'users',
+        action: 'users.account.status.update',
+        targetType: 'account',
+        targetId: customerId
+      },
+      orderBy: { createdAt: 'asc' }
+    })
+
+    expect(auditLogs).toHaveLength(2)
+    expect(auditLogs[0]).toMatchObject({
+      reason: 'risk review'
+    })
+    expect(auditLogs[0]?.after).toMatchObject({
+      status: 'frozen'
+    })
+    expect(auditLogs[1]).toMatchObject({
+      reason: 'risk cleared'
+    })
+    expect(auditLogs[1]?.before).toMatchObject({
+      status: 'frozen'
+    })
+
+    expect(restoreResponse.statusCode).toBe(200)
+    expect(restoreResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: customerId,
+        status: 'active'
+      }
+    })
+  })
+
+  it('updates user risk markers with audit traceability', async () => {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/risk`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        riskLevel: 'restricted',
+        riskTags: [' late_return ', 'deposit_issue', 'late_return', ''],
+        riskRemark: 'Needs deposit pre-check',
+        reason: 'manual risk review'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: customerId,
+        riskLevel: 'restricted',
+        riskTags: ['late_return', 'deposit_issue'],
+        riskRemark: 'Needs deposit pre-check',
+        riskUpdatedAt: expect.any(String),
+        riskUpdatedById: expect.any(String),
+        reason: 'manual risk review'
+      }
+    })
+
+    const account = await prisma.account.findUnique({
+      where: { id: customerId }
+    })
+    expect(account).toMatchObject({
+      riskLevel: 'restricted',
+      riskRemark: 'Needs deposit pre-check',
+      riskUpdatedById: expect.any(String)
+    })
+    expect(account?.riskTags).toEqual(['late_return', 'deposit_issue'])
+    expect(account?.riskUpdatedAt).toBeInstanceOf(Date)
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'users',
+        action: 'users.risk.update',
+        targetType: 'account',
+        targetId: customerId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'manual risk review'
+    })
+    expect(auditLog?.before).toMatchObject({
+      riskLevel: 'normal',
+      riskTags: []
+    })
+    expect(auditLog?.after).toMatchObject({
+      riskLevel: 'restricted',
+      riskTags: ['late_return', 'deposit_issue'],
+      riskRemark: 'Needs deposit pre-check'
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: customerId,
+        riskLevel: 'restricted',
+        riskTags: ['late_return', 'deposit_issue'],
+        riskRemark: 'Needs deposit pre-check'
+      }
+    })
+  })
+
+  it('creates, releases and deducts wallet freeze ledgers with audit traceability', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        amount: 120,
+        freezeType: 'risk_review',
+        reason: 'deposit dispute hold'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    const createdFreeze = createResponse.json().data
+    expect(createdFreeze).toMatchObject({
+      id: expect.any(String),
+      accountId: customerId,
+      freezeType: 'risk_review',
+      status: 'active',
+      amount: 120,
+      remainingAmount: 120,
+      reason: 'deposit dispute hold',
+      operatedById: expect.any(String),
+      createdAt: expect.any(String)
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        wallet: {
+          balance: 5000,
+          manualFrozenAmount: 120,
+          availableBalance: 4880,
+          frozenAmount: 120
+        },
+        walletFreezeLedgers: [
+          expect.objectContaining({
+            id: createdFreeze.id,
+            status: 'active',
+            amount: 120,
+            remainingAmount: 120,
+            reason: 'deposit dispute hold'
+          })
+        ]
+      }
+    })
+
+    const releaseResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes/${encodeURIComponent(createdFreeze.id)}/release`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        reason: 'manual review cleared'
+      }
+    })
+
+    expect(releaseResponse.statusCode).toBe(200)
+    expect(releaseResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: createdFreeze.id,
+        status: 'released',
+        remainingAmount: 0,
+        releaseReason: 'manual review cleared'
+      }
+    })
+    const releasedAccount = await prisma.account.findUnique({
+      where: { id: customerId },
+      select: { balance: true }
+    })
+    expect(releasedAccount?.balance).toBe(500000)
+
+    const createDeductFreezeResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        amount: 80,
+        freezeType: 'incident_compensation',
+        relatedType: 'order_incident',
+        relatedId: 'incident-freeze-001',
+        reason: 'incident compensation reserve'
+      }
+    })
+    expect(createDeductFreezeResponse.statusCode).toBe(200)
+    const deductFreeze = createDeductFreezeResponse.json().data
+
+    const deductResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/wallet-freezes/${encodeURIComponent(deductFreeze.id)}/deduct`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        reason: 'incident compensation confirmed'
+      }
+    })
+
+    expect(deductResponse.statusCode).toBe(200)
+    expect(deductResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: deductFreeze.id,
+        status: 'deducted',
+        deductedAmount: 80,
+        remainingAmount: 0,
+        deductReason: 'incident compensation confirmed',
+        walletTransaction: {
+          type: 'EXPENSE',
+          source: 'WALLET_FREEZE_DEDUCTION',
+          relatedType: 'wallet_freeze_ledger',
+          relatedId: deductFreeze.id,
+          amount: 80,
+          balance: 4920
+        }
+      }
+    })
+
+    const account = await prisma.account.findUnique({
+      where: { id: customerId },
+      select: { balance: true }
+    })
+    expect(account?.balance).toBe(492000)
+
+    const auditLogs = await prisma.adminAuditLog.findMany({
+      where: {
+        module: 'users',
+        targetType: 'wallet_freeze_ledger',
+        targetId: {
+          in: [createdFreeze.id, deductFreeze.id]
+        }
+      },
+      orderBy: [{ createdAt: 'asc' }]
+    })
+
+    expect(auditLogs.map((log) => log.action)).toEqual([
+      'users.wallet_freeze.create',
+      'users.wallet_freeze.release',
+      'users.wallet_freeze.create',
+      'users.wallet_freeze.deduct'
+    ])
+  })
+
+  it('exports filtered users with risk markers and audit traceability', async () => {
+    await prisma.account.update({
+      where: { id: customerId },
+      data: {
+        riskLevel: 'watch',
+        riskTags: ['late_return', 'deposit_issue'],
+        riskRemark: 'Needs export follow-up',
+        riskUpdatedAt: new Date(),
+        riskUpdatedById: customerId
+      }
+    })
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/users/export?userType=customer&status=active&riskLevel=watch&keyword=13800000000&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        exportBatchNo: expect.stringMatching(/^AUX\d{8}[A-Z0-9]{6}$/),
+        generatedAt: expect.any(String),
+        summary: {
+          total: expect.any(Number),
+          statuses: expect.objectContaining({
+            active: expect.any(Number)
+          }),
+          riskLevels: expect.objectContaining({
+            watch: expect.any(Number)
+          })
+        },
+        rows: expect.arrayContaining([
+          expect.objectContaining({
+            id: customerId,
+            phone: '13800000000',
+            userType: 'customer',
+            status: 'active',
+            riskLevel: 'watch',
+            riskTagsText: 'late_return,deposit_issue',
+            riskRemark: 'Needs export follow-up',
+            driverLicenseStatus: 'pending',
+            orderCount: expect.any(Number),
+            walletTransactionCount: expect.any(Number)
+          })
+        ]),
+        csvText: expect.stringContaining('id,phone,nickname,userType,status,riskLevel,riskTagsText')
+      }
+    })
+    expect(response.json().data.csvText).toContain('Needs export follow-up')
+    expect(JSON.stringify(response.json().data)).not.toContain('driverLicenseFront')
+    expect(JSON.stringify(response.json().data)).not.toContain('idCard')
+    expect(JSON.stringify(response.json().data)).not.toContain('bankAccount')
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'users',
+        action: 'users.export',
+        targetType: 'account_export'
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: 'user export'
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      filters: {
+        userType: 'customer',
+        status: 'active',
+        riskLevel: 'watch',
+        keyword: '13800000000'
+      },
+      total: expect.any(Number)
+    })
+
+    const forbiddenResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/users/export',
+      headers: {
+        authorization: `Bearer ${await login('13800000000')}`
+      }
+    })
+    expect(forbiddenResponse.statusCode).toBe(403)
+  })
+})

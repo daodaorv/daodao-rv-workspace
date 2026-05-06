@@ -1,0 +1,17 @@
+import dotenv from 'dotenv'
+import { z } from 'zod'
+
+dotenv.config()
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().default(3001),
+  JWT_SECRET: z.string().min(16).default('dev_access_secret_replace_me'),
+  JWT_EXPIRES_IN: z.string().default('1h'),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().default(30),
+  DATABASE_URL: z.string().min(1),
+  UPLOAD_BASE_DIR: z.string().default('./storage/uploads'),
+  PUBLIC_BASE_URL: z.string().url().default('http://127.0.0.1:3001')
+})
+
+export const env = schema.parse(process.env)

@@ -1,0 +1,152 @@
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { success } from '../lib/response.js'
+import {
+  HOSTING_OWNER_CAR_PENDING_STATUSES,
+  reviewHostingOwnerCarApplication,
+  toHostingOwnerCarApplicationPayload
+} from '../services/hosting-service.js'
+
+const listHostingOwnerCarApplicationsQuerySchema = z.object({
+  status: z.enum(['pending', 'approved', 'rejected', 'verify_pending', 'verified']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const reviewHostingOwnerCarApplicationSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  remark: z.string().trim().max(200).optional()
+})
+
+function ensurePcAdminUser(request: { user: { userType: string } }) {
+  if (request.user.userType !== 'pc_admin') {
+    throw new Error('pc admin permission required')
+  }
+}
+
+function sendError(reply: { status: (code: number) => { send: (payload: unknown) => unknown } }, statusCode: number, message: string) {
+  return reply.status(statusCode).send({
+    code: statusCode,
+    message,
+    data: null
+  })
+}
+
+export async function registerAdminHostingOwnerCarApplicationRoutes(app: FastifyInstance) {
+  app.get('/v1/hosting/owner-car-applications', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const query = listHostingOwnerCarApplicationsQuerySchema.parse(request.query)
+      const skip = (query.page - 1) * query.pageSize
+      const where = query.status
+        ? { status: query.status }
+        : {
+            status: {
+              in: HOSTING_OWNER_CAR_PENDING_STATUSES as unknown as string[]
+            }
+          }
+
+      const [total, applications] = await Promise.all([
+        app.prisma.hostingOwnerCarApplication.count({ where }),
+        app.prisma.hostingOwnerCarApplication.findMany({
+          where,
+          include: {
+            account: {
+              select: {
+                id: true,
+                nickname: true,
+                phone: true
+              }
+            },
+            city: {
+              select: {
+                id: true,
+                name: true
+              }
+            },
+            store: {
+              select: {
+                id: true,
+                name: true,
+                address: true,
+                phone: true,
+                latitude: true,
+                longitude: true,
+                businessHours: true,
+                vehicleCount: true,
+                rating: true,
+                images: true,
+                facilities: true,
+                services: true
+              }
+            },
+            fulfillmentTasks: {
+              where: {
+                taskType: 'hosting_verify'
+              },
+              orderBy: [
+                {
+                  updatedAt: 'desc'
+                },
+                {
+                  createdAt: 'desc'
+                }
+              ]
+            }
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip,
+          take: query.pageSize
+        })
+      ])
+
+      return success({
+        applications: applications.map(toHostingOwnerCarApplicationPayload),
+        pagination: {
+          current: query.page,
+          pageSize: query.pageSize,
+          total,
+          pages: total === 0 ? 0 : Math.ceil(total / query.pageSize)
+        }
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to load owner-car applications'
+      const statusCode = message === 'pc admin permission required' ? 403 : 400
+      return sendError(reply, statusCode, message)
+    }
+  })
+
+  app.post('/v1/hosting/owner-car-applications/:id/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const { id } = request.params as { id: string }
+      const body = reviewHostingOwnerCarApplicationSchema.parse(request.body)
+
+      const application = await app.prisma.$transaction((tx) =>
+        reviewHostingOwnerCarApplication(tx, {
+          applicationId: id,
+          reviewerId: request.user.sub,
+          action: body.action,
+          reviewRemark: body.remark
+        })
+      )
+
+      return success({
+        ...toHostingOwnerCarApplicationPayload(application),
+        action: body.action
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to review owner-car application'
+      const statusCode =
+        message === 'pc admin permission required'
+          ? 403
+          : message === 'owner-car application not found'
+            ? 404
+            : message === 'owner-car application already reviewed'
+              ? 409
+              : 400
+
+      return sendError(reply, statusCode, message)
+    }
+  })
+}

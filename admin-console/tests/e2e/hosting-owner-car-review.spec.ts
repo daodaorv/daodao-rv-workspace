@@ -1,0 +1,529 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
+const ADMIN_PHONE = '13900000000'
+const CUSTOMER_PHONE = '13800000000'
+const MOBILE_ADMIN_PHONE = '13700000000'
+const DEFAULT_PASSWORD = 'Passw0rd!'
+const AUTH_STORAGE_KEY = 'daodao-admin-auth'
+
+interface LoginPayload {
+  token: string
+  refreshToken: string
+  user: {
+    id: string
+    nickname: string
+    phone: string
+  }
+}
+
+interface OwnerCarApplicationPayload {
+  id: string
+  applicationNo: string
+  status: string
+  ownerName: string
+  phone: string
+}
+
+async function requestJson<T>(
+  url: string,
+  options: RequestInit & {
+    headers?: Record<string, string>
+  } = {}
+): Promise<T> {
+  const headers = {
+    ...(options.headers ?? {})
+  }
+
+  if (typeof options.body !== 'undefined' && !headers['content-type']) {
+    headers['content-type'] = 'application/json'
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers
+  })
+  const payload = await response.json().catch(() => null)
+
+  if (!response.ok || payload?.code !== 0) {
+    const message = payload?.message ?? `request failed: ${response.status}`
+    throw new Error(message)
+  }
+
+  return payload.data as T
+}
+
+async function login(phone: string) {
+  return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
+    method: 'POST',
+    body: JSON.stringify({
+      phone,
+      password: DEFAULT_PASSWORD
+    })
+  })
+}
+
+async function fetchMobileAdminAssignee(adminToken: string) {
+  const payload = await requestJson<
+    Array<{
+      id: string
+      nickname: string
+      phone: string
+    }>
+  >(`${API_BASE_URL}/admin/v1/fulfillment/assignees`, {
+    headers: {
+      Authorization: `Bearer ${adminToken}`
+    }
+  })
+
+  return payload.find((item) => item.phone === MOBILE_ADMIN_PHONE) ?? null
+}
+
+async function fetchAdminTaskById(adminToken: string, taskId: string) {
+  const payload = await requestJson<{
+    tasks: Array<{
+      id: string
+      taskType: string
+      applicationNo?: string | null
+      assigneeId?: string | null
+      assigneePhone?: string | null
+      status: {
+        code: string
+      }
+    }>
+  }>(`${API_BASE_URL}/admin/v1/fulfillment/tasks?page=1&pageSize=50`, {
+    headers: {
+      Authorization: `Bearer ${adminToken}`
+    }
+  })
+
+  return payload.tasks.find((item) => item.id === taskId) ?? null
+}
+
+async function fetchOpsWorkbenchTask(mobileAdminToken: string, taskId: string) {
+  const payload = await requestJson<{
+    recentTasks: Array<{
+      id: string
+      taskType: string
+      applicationNo?: string | null
+    }>
+  }>(`${API_BASE_URL}/ops/v1/workbench`, {
+    headers: {
+      Authorization: `Bearer ${mobileAdminToken}`
+    }
+  })
+
+  return payload.recentTasks.find((item) => item.id === taskId) ?? null
+}
+
+async function fetchOpsTaskById(mobileAdminToken: string, taskId: string) {
+  const payload = await requestJson<{
+    tasks: Array<{
+      id: string
+      taskType: string
+      applicationNo?: string | null
+      remarks?: string | null
+    }>
+  }>(`${API_BASE_URL}/ops/v1/tasks?taskType=hosting_verify&status=pending&page=1&pageSize=50`, {
+    headers: {
+      Authorization: `Bearer ${mobileAdminToken}`
+    }
+  })
+
+  return payload.tasks.find((item) => item.id === taskId) ?? null
+}
+
+async function updateOpsTaskStatus(mobileAdminToken: string, taskId: string, note: string) {
+  return requestJson<{
+    id: string
+    taskType: string
+    status: {
+      code: string
+    }
+    note?: string | null
+  }>(`${API_BASE_URL}/ops/v1/tasks/${taskId}/status`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${mobileAdminToken}`
+    },
+    body: JSON.stringify({
+      status: 'completed',
+      note
+    })
+  })
+}
+
+async function uploadAsset(
+  token: string,
+  url: string,
+  filename: string,
+  content: string,
+  extraFormData: Record<string, string> = {}
+) {
+  const formData = new FormData()
+  formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
+
+  for (const [key, value] of Object.entries(extraFormData)) {
+    formData.set(key, value)
+  }
+
+  const response = await fetch(`${API_BASE_URL}${url}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: formData
+  })
+  const payload = await response.json().catch(() => null)
+
+  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
+    const message = payload?.message ?? `upload failed: ${response.status}`
+    throw new Error(message)
+  }
+
+  return payload.data.url as string
+}
+
+async function createOwnerCarApplication(customerToken: string) {
+  const suffix = Date.now().toString().slice(-6)
+  const licenseImage = await uploadAsset(
+    customerToken,
+    '/v1/upload/driver-license',
+    `pw-owner-license-${suffix}.txt`,
+    'playwright owner car license',
+    { side: 'front' }
+  )
+  const photo1 = await uploadAsset(
+    customerToken,
+    '/v1/community/upload/image',
+    `pw-owner-photo-1-${suffix}.txt`,
+    'playwright owner car photo 1'
+  )
+  const photo2 = await uploadAsset(
+    customerToken,
+    '/v1/community/upload/image',
+    `pw-owner-photo-2-${suffix}.txt`,
+    'playwright owner car photo 2'
+  )
+
+  return requestJson<OwnerCarApplicationPayload>(`${API_BASE_URL}/v1/hosting/old-car/apply`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${customerToken}`
+    },
+    body: JSON.stringify({
+      licenseImage,
+      photos: [photo1, photo2],
+      ownerName: `Playwright Owner ${suffix}`,
+      phone: CUSTOMER_PHONE,
+      cityId: '330100',
+      storeId: 'store_hz_001'
+    })
+  })
+}
+
+async function cleanupPendingOwnerCarApplications(adminToken: string) {
+  const payload = await requestJson<{
+    applications: Array<{
+      id: string
+      phone?: string
+      status: string
+    }>
+  }>(`${API_BASE_URL}/admin/v1/hosting/owner-car-applications?status=pending&page=1&pageSize=50`, {
+    headers: {
+      Authorization: `Bearer ${adminToken}`
+    }
+  }).catch(() => ({ applications: [] }))
+
+  for (const application of payload.applications) {
+    if (application.phone !== CUSTOMER_PHONE) {
+      continue
+    }
+
+    await requestJson(`${API_BASE_URL}/admin/v1/hosting/owner-car-applications/${application.id}/review`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({
+        action: 'reject',
+        remark: 'playwright cleanup reject'
+      })
+    }).catch(() => null)
+  }
+}
+
+async function seedAdminSession(page: Page, adminSession: LoginPayload) {
+  await page.addInitScript(
+    ({ session, storageKey }) => {
+      localStorage.setItem(storageKey, JSON.stringify(session))
+    },
+    {
+      storageKey: AUTH_STORAGE_KEY,
+      session: {
+        token: adminSession.token,
+        refreshToken: adminSession.refreshToken,
+        profile: adminSession.user
+      }
+    }
+  )
+}
+
+async function switchStatusFilter(page: Page, label: string) {
+  await page.locator('.toolbar .el-select').click()
+  await page.locator('.el-select-dropdown:visible .el-select-dropdown__item').filter({ hasText: label }).click()
+}
+
+test('owner-car review approval creates a verification task and keeps verified traceability after reload', async ({
+  page
+}) => {
+  test.setTimeout(60_000)
+  const adminSession = await login(ADMIN_PHONE)
+  const customerSession = await login(CUSTOMER_PHONE)
+  const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
+  const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
+
+  await cleanupPendingOwnerCarApplications(adminSession.token)
+  const application = await createOwnerCarApplication(customerSession.token)
+  await seedAdminSession(page, adminSession)
+
+  if (!mobileAdminAssignee?.id) {
+    throw new Error('missing seeded mobile admin assignee')
+  }
+
+  try {
+    await page.goto('/hosting/owner-car-applications')
+
+    const row = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(row).toBeVisible()
+
+    const reviewRequest = page.waitForResponse((response) => {
+      return (
+        response.url().endsWith(`/api/admin/v1/hosting/owner-car-applications/${application.id}/review`) &&
+        response.request().method() === 'POST'
+      )
+    })
+
+    await row.getByRole('button', { name: '通过并生成核验任务' }).click()
+    await expect(page.locator('.el-message-box')).toBeVisible()
+    await page.locator('.el-message-box__btns .el-button--primary').click()
+
+    const reviewResponse = await reviewRequest
+    const reviewPayload = await reviewResponse.json()
+
+    expect(reviewPayload?.data?.id).toBe(application.id)
+    expect(reviewPayload?.data?.status).toBe('verify_pending')
+    expect(typeof reviewPayload?.data?.fulfillmentTaskId).toBe('string')
+    expect(typeof reviewPayload?.data?.fulfillmentTaskNo).toBe('string')
+    const taskId = reviewPayload?.data?.fulfillmentTaskId as string | undefined
+    const taskNo = reviewPayload?.data?.fulfillmentTaskNo as string | undefined
+
+    if (!taskId || !taskNo) {
+      throw new Error('owner-car review response missing fulfillment task handoff identifiers')
+    }
+
+    await page.waitForURL((url) => {
+      return (
+        url.pathname === '/fulfillment/tasks' &&
+        url.searchParams.get('taskId') === taskId &&
+        url.searchParams.get('taskNo') === taskNo &&
+        url.searchParams.get('taskType') === 'hosting_verify' &&
+        url.searchParams.get('autoAssign') === '1'
+      )
+    })
+
+    await expect(page.locator('.el-alert .el-alert__title').first()).toHaveText(
+      `已定位现场核验任务 ${taskNo}，请先选择执行人完成指派`
+    )
+
+    const assigneeField = page.locator('.dispatch-form .el-form-item').nth(2)
+    const assigneeInput = assigneeField.locator('input').first()
+    await expect(assigneeInput).toHaveValue('')
+
+    const assignRequest = page.waitForResponse((response) => {
+      return (
+        response.url().endsWith(`/api/admin/v1/fulfillment/tasks/${taskId}/assign`) &&
+        response.request().method() === 'PUT'
+      )
+    })
+
+    await assigneeField.locator('.el-select').click()
+    await page.locator('.el-select-dropdown__item').filter({ hasText: mobileAdminAssignee.phone }).first().click()
+    await page.getByRole('button', { name: '保存指派' }).click()
+
+    const assignResponse = await assignRequest
+    const assignPayload = await assignResponse.json()
+    expect(assignPayload?.data?.id).toBe(taskId)
+    expect(assignPayload?.data?.assigneeId).toBe(mobileAdminAssignee.id)
+    expect(assignPayload?.data?.taskType).toBe('hosting_verify')
+
+    const assignedTaskRow = page.locator('tr').filter({ hasText: taskNo }).first()
+    await expect(assignedTaskRow).toContainText(mobileAdminAssignee.nickname)
+    await expect(assignedTaskRow).toContainText(MOBILE_ADMIN_PHONE)
+
+    const verifyPendingList = await requestJson<{
+      applications: Array<{
+        id: string
+        status: string
+        fulfillmentTaskId?: string | null
+        fulfillmentTaskNo?: string | null
+        fulfillmentTaskStatus?: string | null
+      }>
+    }>(`${API_BASE_URL}/admin/v1/hosting/owner-car-applications?status=verify_pending&page=1&pageSize=20`, {
+      headers: {
+        Authorization: `Bearer ${adminSession.token}`
+      }
+    })
+
+    expect(
+      verifyPendingList.applications.some(
+        (item) =>
+          item.id === application.id &&
+          item.status === 'verify_pending' &&
+          item.fulfillmentTaskId === taskId &&
+          item.fulfillmentTaskNo === taskNo &&
+          item.fulfillmentTaskStatus === 'pending'
+      )
+    ).toBe(true)
+
+    const adminTask = await fetchAdminTaskById(adminSession.token, taskId)
+    expect(adminTask?.taskType).toBe('hosting_verify')
+    expect(adminTask?.applicationNo).toBe(application.applicationNo)
+    expect(adminTask?.assigneeId).toBe(mobileAdminAssignee.id)
+    expect(adminTask?.assigneePhone).toBe(MOBILE_ADMIN_PHONE)
+    expect(adminTask?.status?.code).toBe('pending')
+
+    const opsWorkbenchTask = await fetchOpsWorkbenchTask(mobileAdminSession.token, taskId)
+    expect(opsWorkbenchTask?.taskType).toBe('hosting_verify')
+    expect(opsWorkbenchTask?.applicationNo).toBe(application.applicationNo)
+
+    const opsTask = await fetchOpsTaskById(mobileAdminSession.token, taskId)
+    expect(opsTask?.taskType).toBe('hosting_verify')
+    expect(opsTask?.applicationNo).toBe(application.applicationNo)
+    expect(opsTask?.remarks).toBe(`hosting-owner-car:${application.applicationNo}`)
+
+    await page.goto('/hosting/owner-car-applications')
+    await switchStatusFilter(page, '待现场核验')
+
+    const verifyPendingRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(verifyPendingRow).toBeVisible()
+    await expect(verifyPendingRow).toContainText(taskNo)
+    await expect(verifyPendingRow).toContainText('待现场核验')
+    await expect(verifyPendingRow).toContainText('待指派')
+    await expect(verifyPendingRow).toContainText('已处理')
+
+    await page.reload()
+    await switchStatusFilter(page, '待现场核验')
+
+    const reloadedVerifyPendingRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(reloadedVerifyPendingRow).toBeVisible()
+    await expect(reloadedVerifyPendingRow).toContainText(taskNo)
+    await expect(reloadedVerifyPendingRow).toContainText('待现场核验')
+    await expect(reloadedVerifyPendingRow).toContainText('待指派')
+    await expect(reloadedVerifyPendingRow).toContainText('已处理')
+
+    const completionNote = 'playwright owner-car verification completed'
+    const completePayload = await updateOpsTaskStatus(mobileAdminSession.token, taskId, completionNote)
+    expect(completePayload.id).toBe(taskId)
+    expect(completePayload.taskType).toBe('hosting_verify')
+    expect(completePayload.status.code).toBe('completed')
+    expect(completePayload.note).toBe(completionNote)
+
+    const verifiedList = await requestJson<{
+      applications: Array<{
+        id: string
+        applicationNo: string
+        status: string
+        fulfillmentTaskId?: string | null
+        fulfillmentTaskNo?: string | null
+        fulfillmentTaskStatus?: string | null
+      }>
+    }>(`${API_BASE_URL}/admin/v1/hosting/owner-car-applications?status=verified&page=1&pageSize=20`, {
+      headers: {
+        Authorization: `Bearer ${adminSession.token}`
+      }
+    })
+
+    expect(
+      verifiedList.applications.some(
+        (item) =>
+          item.id === application.id &&
+          item.applicationNo === application.applicationNo &&
+          item.status === 'verified' &&
+          item.fulfillmentTaskId === taskId &&
+          item.fulfillmentTaskNo === taskNo &&
+          item.fulfillmentTaskStatus === 'completed'
+      )
+    ).toBe(true)
+
+    await page.goto('/hosting/owner-car-applications')
+    await switchStatusFilter(page, '已核验')
+
+    const verifiedRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(verifiedRow).toBeVisible()
+    await expect(verifiedRow).toContainText(taskNo)
+    await expect(verifiedRow).toContainText('已核验')
+    await expect(verifiedRow).toContainText('已完成')
+    await expect(verifiedRow).toContainText('已处理')
+
+    await page.reload()
+    await switchStatusFilter(page, '已核验')
+
+    const reloadedVerifiedRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(reloadedVerifiedRow).toBeVisible()
+    await expect(reloadedVerifiedRow).toContainText(taskNo)
+    await expect(reloadedVerifiedRow).toContainText('已核验')
+    await expect(reloadedVerifiedRow).toContainText('已完成')
+    await expect(reloadedVerifiedRow).toContainText('已处理')
+  } finally {
+    await cleanupPendingOwnerCarApplications(adminSession.token)
+  }
+})
+
+test('owner-car review rejection keeps the remark in rejected list', async ({ page }) => {
+  test.setTimeout(60_000)
+  const rejectRemark = 'playwright reject owner-car application'
+  const adminSession = await login(ADMIN_PHONE)
+  const customerSession = await login(CUSTOMER_PHONE)
+
+  await cleanupPendingOwnerCarApplications(adminSession.token)
+  const application = await createOwnerCarApplication(customerSession.token)
+  await seedAdminSession(page, adminSession)
+
+  try {
+    await page.goto('/hosting/owner-car-applications')
+
+    const row = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(row).toBeVisible()
+
+    const reviewRequest = page.waitForResponse((response) => {
+      return (
+        response.url().endsWith(`/api/admin/v1/hosting/owner-car-applications/${application.id}/review`) &&
+        response.request().method() === 'POST'
+      )
+    })
+
+    await row.getByRole('button', { name: '驳回' }).click()
+    await expect(page.locator('.el-message-box')).toBeVisible()
+    await page.locator('.el-message-box__input input').fill(rejectRemark)
+    await page.locator('.el-message-box__btns .el-button--primary').click()
+
+    const reviewResponse = await reviewRequest
+    const reviewPayload = await reviewResponse.json()
+
+    expect(reviewPayload?.data?.id).toBe(application.id)
+    expect(reviewPayload?.data?.status).toBe('rejected')
+    expect(reviewPayload?.data?.reviewRemark).toBe(rejectRemark)
+    await expect(row).toHaveCount(0)
+
+    await switchStatusFilter(page, '已驳回')
+
+    const rejectedRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(rejectedRow).toBeVisible()
+    await expect(rejectedRow).toContainText(rejectRemark)
+    await expect(rejectedRow).toContainText('已驳回')
+    await expect(rejectedRow).toContainText('已处理')
+  } finally {
+    await cleanupPendingOwnerCarApplications(adminSession.token)
+  }
+})

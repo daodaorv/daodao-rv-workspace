@@ -1,0 +1,1700 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                                  String                       @id @default(cuid())
+  phone                               String                       @unique
+  passwordHash                        String
+  nickname                            String
+  avatar                              String
+  gender                              Int?
+  userType                            String
+  status                              String                       @default("active")
+  roles                               Json
+  balance                             Int                          @default(0)
+  riskLevel                           String                       @default("normal")
+  riskTags                            Json                         @default("[]")
+  riskRemark                          String?
+  riskUpdatedAt                       DateTime?
+  riskUpdatedById                     String?
+  memberTagName                       String?
+  memberStartedAt                     DateTime?
+  memberEndsAt                        DateTime?
+  memberAutoRenew                     Boolean                      @default(false)
+  memberPackageId                     String?
+  memberPackage                       MembershipPackage?           @relation("AccountMembershipPackage", fields: [memberPackageId], references: [id], onDelete: SetNull)
+  inviteCode                          String?                      @unique
+  referredById                        String?
+  referredAt                          DateTime?
+  createdAt                           DateTime                     @default(now())
+  updatedAt                           DateTime                     @updatedAt
+  driverLicense                       DriverLicense?
+  sessions                            Session[]
+  favorites                           VehicleFavorite[]
+  vehicleLocks                        VehicleLock[]
+  orders                              Order[]
+  contacts                            Contact[]
+  assignedFulfillmentTasks            FulfillmentTask[]            @relation("FulfillmentTaskAssignee")
+  communityPosts                      CommunityPost[]              @relation("CommunityPostAuthor")
+  communityComments                   CommunityComment[]           @relation("CommunityCommentAuthor")
+  reviewedCommunityComments           CommunityComment[]           @relation("CommunityCommentReviewer")
+  communityPostLikes                  CommunityPostLike[]
+  communityPostFavorites              CommunityPostFavorite[]
+  communityFollowing                  CommunityFollow[]            @relation("CommunityFollowFollower")
+  communityFollowers                  CommunityFollow[]            @relation("CommunityFollowFollowing")
+  communityReports                    CommunityReport[]            @relation("CommunityReportReporter")
+  handledCommunityReports             CommunityReport[]            @relation("CommunityReportHandler")
+  walletTransactions                  WalletTransaction[]
+  walletFreezeLedgers                 WalletFreezeLedger[]         @relation("WalletFreezeLedgerAccount")
+  operatedWalletFreezeLedgers         WalletFreezeLedger[]         @relation("WalletFreezeLedgerOperator")
+  walletWithdrawals                   WalletWithdrawal[]           @relation("WalletWithdrawalApplicant")
+  reviewedWalletWithdrawals           WalletWithdrawal[]           @relation("WalletWithdrawalReviewer")
+  paymentRefunds                      PaymentRefund[]              @relation("PaymentRefundApplicant")
+  reviewedPaymentRefunds              PaymentRefund[]              @relation("PaymentRefundReviewer")
+  orderGuaranteeLedgers               OrderGuaranteeLedger[]        @relation("OrderGuaranteeLedgerAccount")
+  operatedOrderGuaranteeLedgers       OrderGuaranteeLedger[]        @relation("OrderGuaranteeLedgerOperator")
+  incidentResolutionLedgers           OrderIncidentResolutionLedger[] @relation("OrderIncidentResolutionLedgerAccount")
+  operatedIncidentResolutionLedgers   OrderIncidentResolutionLedger[] @relation("OrderIncidentResolutionLedgerOperator")
+  incidentExpenseReviews              OrderIncidentExpenseReview[] @relation("OrderIncidentExpenseReviewAccount")
+  reviewedIncidentExpenseReviews      OrderIncidentExpenseReview[] @relation("OrderIncidentExpenseReviewReviewer")
+  incidentVendorSettlementLedgers     OrderIncidentVendorSettlementLedger[] @relation("OrderIncidentVendorSettlementLedgerAccount")
+  operatedIncidentVendorSettlementLedgers OrderIncidentVendorSettlementLedger[] @relation("OrderIncidentVendorSettlementLedgerOperator")
+  hostingPurchaseApplications         HostingPurchaseApplication[] @relation("HostingPurchaseApplicationApplicant")
+  reviewedHostingPurchaseApplications HostingPurchaseApplication[] @relation("HostingPurchaseApplicationReviewer")
+  hostingOwnerCarApplications         HostingOwnerCarApplication[] @relation("HostingOwnerCarApplicationApplicant")
+  reviewedHostingOwnerCarApplications HostingOwnerCarApplication[] @relation("HostingOwnerCarApplicationReviewer")
+  hostingVehicleBindings              HostingVehicleBinding[]      @relation("HostingVehicleBindingOwner")
+  hostingSelfUseRequests              HostingSelfUseRequest[]      @relation("HostingSelfUseRequestApplicant")
+  reviewedHostingSelfUseRequests      HostingSelfUseRequest[]      @relation("HostingSelfUseRequestReviewer")
+  initiatedCrowdfundingProjects       CrowdfundingProject[]        @relation("CrowdfundingProjectInitiator")
+  reviewedCrowdfundingProjects        CrowdfundingProject[]        @relation("CrowdfundingProjectReviewer")
+  crowdfundingSubscriptions           CrowdfundingSubscription[]
+  campsiteBookings                    CampsiteBooking[]
+  tourBookings                        TourBooking[]
+  userCoupons                         UserCoupon[]
+  referrer                            Account?                     @relation("AccountInviteRelation", fields: [referredById], references: [id], onDelete: SetNull)
+  invitedAccounts                     Account[]                    @relation("AccountInviteRelation")
+  shareRecords                        ShareRecord[]
+  ratingReviews                       RatingReview[]
+  notificationMessages                NotificationMessage[]       @relation("NotificationMessageRecipient")
+
+  @@index([referredById, createdAt])
+  @@index([riskLevel, riskUpdatedAt])
+}
+
+model AdminRolePermission {
+  roleCode    String   @id
+  roleName    String
+  roleType    String   @default("admin")
+  permissions Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  module     String
+  action     String
+  actorId    String?
+  actorPhone String?
+  actorName  String?
+  targetType String
+  targetId   String?
+  reason     String?
+  before     Json?
+  after      Json?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([module, action, createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId, createdAt])
+}
+
+model MembershipBenefit {
+  id              String                     @id
+  name            String
+  description     String
+  icon            String
+  type            String
+  value           String?
+  active          Boolean                    @default(true)
+  sort            Int                        @default(0)
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+  packageBenefits MembershipPackageBenefit[]
+}
+
+model MembershipPackage {
+  id                   String                     @id
+  name                 String
+  price                Int
+  originalPrice        Int
+  durationMonths       Int
+  autoRenewEnabled     Boolean                    @default(true)
+  autoRenewDescription String                     @default("")
+  isRecommended        Boolean                    @default(false)
+  active               Boolean                    @default(true)
+  sort                 Int                        @default(0)
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+  memberAccounts       Account[]                  @relation("AccountMembershipPackage")
+  packageBenefits      MembershipPackageBenefit[]
+}
+
+model MembershipPackageBenefit {
+  packageId String
+  benefitId String
+  sort      Int               @default(0)
+  package   MembershipPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  benefit   MembershipBenefit @relation(fields: [benefitId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, benefitId])
+  @@index([benefitId])
+  @@index([packageId, sort])
+}
+
+model SpecialOfferProduct {
+  id                  String   @id
+  routeKey            String
+  routeFrom           String
+  routeTo             String
+  vehicleId           String
+  pickupStoreId       String
+  returnStoreId       String
+  packagePriceCents   Int
+  originalPriceCents  Int
+  rentalDays          Int
+  totalQuota          Int
+  availableStartDate  String
+  availableEndDate    String
+  announcement        String
+  packageIncludes     Json
+  bookingNotices      Json
+  cancellationPolicy  Json
+  active              Boolean  @default(true)
+  sort                Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  vehicle             Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  pickupStore         Store    @relation("SpecialOfferPickupStore", fields: [pickupStoreId], references: [id], onDelete: Restrict)
+  returnStore         Store    @relation("SpecialOfferReturnStore", fields: [returnStoreId], references: [id], onDelete: Restrict)
+
+  @@index([routeKey, active, sort])
+  @@index([active, sort])
+  @@index([vehicleId])
+  @@index([pickupStoreId])
+  @@index([returnStoreId])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  accountId        String
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  account          Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+model DriverLicense {
+  id         String   @id @default(cuid())
+  accountId  String   @unique
+  licenseNo  String?
+  frontImage String?
+  backImage  String?
+  status     String   @default("pending")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+model City {
+  id                          String                       @id
+  name                        String
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @updatedAt
+  stores                      Store[]
+  campsites                   Campsite[]
+  hostingOwnerCarApplications HostingOwnerCarApplication[]
+}
+
+model Campsite {
+  id                 String             @id
+  cityId             String?
+  name               String
+  type               String
+  coverImage         String
+  images             Json
+  tags               Json
+  address            String
+  latitude           Float
+  longitude          Float
+  rating             Float              @default(4.8)
+  reviewCount        Int                @default(0)
+  distance           Float              @default(0)
+  minPrice           Int
+  isHot              Boolean            @default(false)
+  announcement       String?
+  description        String
+  descriptionHtml    String?
+  features           Json
+  facilities         Json
+  checkInNotices     Json
+  cancellationPolicy Json
+  reviews            Json
+  status             String             @default("active")
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  city               City?              @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  siteTypes          CampsiteSiteType[]
+  bookings           CampsiteBooking[]
+
+  @@index([cityId, status])
+}
+
+model CampsiteSiteType {
+  id          String            @id
+  campsiteId  String
+  name        String
+  description String
+  area        Int
+  capacity    Int
+  price       Int
+  totalStock  Int
+  sort        Int               @default(0)
+  status      String            @default("active")
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  campsite    Campsite          @relation(fields: [campsiteId], references: [id], onDelete: Cascade)
+  bookings    CampsiteBooking[]
+
+  @@index([campsiteId, sort])
+}
+
+model CampsiteBooking {
+  id                 String                   @id @default(cuid())
+  orderNo            String                   @unique
+  campsiteId         String
+  siteTypeId         String
+  accountId          String
+  checkInDate        DateTime
+  checkOutDate       DateTime
+  guests             Int
+  contactName        String
+  contactPhone       String
+  remark             String?
+  couponId           String?
+  contactId          String?
+  insurancePlanId    String?
+  insurancePlanName  String?
+  additionalServices Json
+  nights             Int
+  siteFee            Int
+  cleaningFee        Int
+  insuranceFee       Int                      @default(0)
+  servicesFee        Int                      @default(0)
+  couponDiscount     Int                      @default(0)
+  totalAmount        Int
+  actualAmount       Int
+  status             String                   @default("pending_payment")
+  paymentDeadline    DateTime
+  cancelledAt        DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  campsite           Campsite                 @relation(fields: [campsiteId], references: [id], onDelete: Restrict)
+  siteType           CampsiteSiteType         @relation(fields: [siteTypeId], references: [id], onDelete: Restrict)
+  account            Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  payments           CampsiteBookingPayment[]
+
+  @@index([accountId, createdAt])
+  @@index([campsiteId, checkInDate, checkOutDate])
+  @@index([status, createdAt])
+}
+
+model CampsiteBookingPayment {
+  id            String          @id @default(cuid())
+  paymentNo     String          @unique
+  bookingId     String
+  orderNo       String
+  paymentMethod String
+  amount        Int
+  status        String
+  paymentParams Json?
+  paidAt        DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  booking       CampsiteBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+}
+
+model Tour {
+  id                 String        @id
+  title              String
+  coverImage         String
+  images             Json
+  tags               Json
+  days               Int
+  minPeople          Int
+  maxPeople          Int
+  destination        String
+  pricePerPerson     Int
+  childPrice         Int
+  isHot              Boolean       @default(false)
+  announcement       String?
+  itinerary          Json
+  priceIncludes      Json
+  priceExcludes      Json
+  bookingNotices     Json
+  cancellationPolicy Json
+  sort               Int           @default(0)
+  status             String        @default("active")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  batches            TourBatch[]
+  bookings           TourBooking[]
+
+  @@index([status, isHot, sort])
+}
+
+model TourBatch {
+  id            String        @id
+  tourId        String
+  departureDate DateTime
+  status        String        @default("recruiting")
+  currentPeople Int           @default(0)
+  maxPeople     Int
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  tour          Tour          @relation(fields: [tourId], references: [id], onDelete: Cascade)
+  bookings      TourBooking[]
+
+  @@index([tourId, departureDate])
+  @@index([status, departureDate])
+}
+
+model TourBooking {
+  id                 String               @id @default(cuid())
+  orderNo            String               @unique
+  tourId             String
+  batchId            String
+  accountId          String
+  adults             Int
+  children           Int
+  guests             Int
+  contactName        String
+  contactPhone       String
+  idCard             String
+  emergencyContact   String
+  emergencyPhone     String
+  remark             String?
+  couponId           String?
+  contactId          String?
+  insurancePlanId    String?
+  insurancePlanName  String?
+  additionalServices Json
+  adultFee           Int
+  childFee           Int
+  insuranceFee       Int                  @default(0)
+  servicesFee        Int                  @default(0)
+  couponDiscount     Int                  @default(0)
+  totalAmount        Int
+  actualAmount       Int
+  status             String               @default("pending_payment")
+  paymentDeadline    DateTime
+  cancelledAt        DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  tour               Tour                 @relation(fields: [tourId], references: [id], onDelete: Restrict)
+  batch              TourBatch            @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  account            Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  payments           TourBookingPayment[]
+
+  @@index([accountId, createdAt])
+  @@index([tourId, batchId, createdAt])
+  @@index([status, createdAt])
+}
+
+model TourBookingPayment {
+  id            String      @id @default(cuid())
+  paymentNo     String      @unique
+  bookingId     String
+  orderNo       String
+  paymentMethod String
+  amount        Int
+  status        String
+  paymentParams Json?
+  paidAt        DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  booking       TourBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+}
+
+model Store {
+  id                           String                       @id
+  cityId                       String
+  name                         String
+  address                      String
+  phone                        String
+  latitude                     Float
+  longitude                    Float
+  businessHours                String
+  openingDate                  String?
+  description                  String?
+  images                       Json
+  facilities                   Json
+  services                     Json
+  serviceCapabilities          Json?
+  serviceFeeRules              Json?
+  crossStoreReturnRules        Json?
+  notificationReceivers        Json?
+  defaultAssignees             Json?
+  status                       String                       @default("active")
+  serviceArea                  Json?
+  vehicleCount                 Int                          @default(0)
+  rating                       Float                        @default(4.8)
+  reviewCount                  Int                          @default(0)
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
+  city                         City                         @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  vehicles                     Vehicle[]
+  pickupOrders                 Order[]                      @relation("PickupStore")
+  returnOrders                 Order[]                      @relation("ReturnStore")
+  hostingOwnerCarApplications  HostingOwnerCarApplication[]
+  pickupHostingSelfUseRequests HostingSelfUseRequest[]      @relation("HostingSelfUsePickupStore")
+  returnHostingSelfUseRequests HostingSelfUseRequest[]      @relation("HostingSelfUseReturnStore")
+  pickupSpecialOfferProducts   SpecialOfferProduct[]        @relation("SpecialOfferPickupStore")
+  returnSpecialOfferProducts   SpecialOfferProduct[]        @relation("SpecialOfferReturnStore")
+  operationLogs                StoreOperationLog[]
+  vehicleTransfersFrom         VehicleTransferRecord[]      @relation("VehicleTransferFromStore")
+  vehicleTransfersTo           VehicleTransferRecord[]      @relation("VehicleTransferToStore")
+  notificationMessages         NotificationMessage[]         @relation("NotificationMessageStore")
+
+  @@index([cityId, status])
+}
+
+model StoreOperationLog {
+  id         String   @id @default(cuid())
+  storeId    String
+  action     String
+  operatorId String?
+  reason     String?
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@index([action, createdAt])
+}
+
+model Vehicle {
+  id                     String                  @id
+  modelCatalogId         String?
+  storeId                String
+  name                   String
+  brand                  String
+  model                  String
+  type                   String
+  status                 String
+  dailyPrice             Int
+  seats                  Int
+  beds                   Int
+  transmission           String
+  fuelType               String
+  description            String
+  image                  String
+  images                 Json
+  features               Json
+  tags                   Json
+  licensePlate           String?                 @unique
+  vin                    String?                 @unique
+  sourceType             String                  @default("self_operated")
+  operationCertificateNo String?
+  insuranceStatus        String?
+  insuranceExpireAt      DateTime?
+  inspectionExpireAt     DateTime?
+  nextMaintenanceAt      DateTime?
+  assetOwner             String?
+  adminNotes             String?
+  rating                 Float                   @default(4.8)
+  reviewCount            Int                     @default(0)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  modelCatalog           VehicleModelCatalog?    @relation(fields: [modelCatalogId], references: [id], onDelete: SetNull)
+  store                  Store                   @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  favorites              VehicleFavorite[]
+  locks                  VehicleLock[]
+  orders                 Order[]
+  hostingBindings        HostingVehicleBinding[]
+  hostingSelfUseRequests HostingSelfUseRequest[]
+  specialOfferProducts   SpecialOfferProduct[]
+  operationRecords       VehicleOperationRecord[]
+  transferRecords        VehicleTransferRecord[]
+
+  @@index([modelCatalogId])
+  @@index([storeId, status])
+  @@index([sourceType, status])
+}
+
+model VehicleModelCatalog {
+  id                String    @id @default(cuid())
+  code              String    @unique
+  name              String
+  brand             String
+  model             String
+  type              String    @default("motorhome")
+  defaultDailyPrice Int
+  seats             Int       @default(0)
+  beds              Int       @default(0)
+  transmission      String    @default("automatic")
+  fuelType          String    @default("diesel")
+  description       String    @default("")
+  image             String    @default("")
+  images            Json
+  features          Json
+  tags              Json
+  status            String    @default("active")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  vehicles          Vehicle[]
+
+  @@index([status, createdAt])
+  @@index([brand, model])
+}
+
+model VehicleOperationRecord {
+  id          String   @id @default(cuid())
+  vehicleId   String
+  recordType  String
+  title       String
+  status      String   @default("completed")
+  occurredAt  DateTime @default(now())
+  costCents   Int      @default(0)
+  mileage     Int?
+  handlerName String?
+  description String?
+  attachments Json
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  incidentReport OrderIncidentReport? @relation("IncidentOperationRecord")
+  incidentExpenseReviews OrderIncidentExpenseReview[]
+  incidentVendorSettlements OrderIncidentVendorSettlementLedger[]
+
+  @@index([vehicleId, occurredAt])
+  @@index([recordType, occurredAt])
+}
+
+model VehicleTransferRecord {
+  id                  String   @id @default(cuid())
+  vehicleId           String
+  fromStoreId         String
+  toStoreId           String
+  statusAfterTransfer String?
+  reason              String
+  scheduledAt         DateTime?
+  transferredAt       DateTime @default(now())
+  createdById         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  vehicle             Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  fromStore           Store    @relation("VehicleTransferFromStore", fields: [fromStoreId], references: [id], onDelete: Restrict)
+  toStore             Store    @relation("VehicleTransferToStore", fields: [toStoreId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, transferredAt])
+  @@index([fromStoreId, transferredAt])
+  @@index([toStoreId, transferredAt])
+}
+
+model HostingVehicleModel {
+  id                    String                       @id
+  name                  String
+  brand                 String
+  image                 String
+  images                Json
+  price                 Int
+  seats                 Int
+  beds                  Int
+  transmission          String
+  length                Int
+  width                 Int
+  height                Int
+  weight                Int
+  fuelType              String
+  displacement          String
+  minMonthlyIncome      Int
+  profitShare           Int
+  estimatedYearlyIncome Int
+  subsidyPolicy         String
+  insurance             String
+  description           String
+  detailedFeatures      Json
+  isPopular             Boolean                      @default(false)
+  sort                  Int                          @default(0)
+  status                String                       @default("active")
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+  applications          HostingPurchaseApplication[]
+}
+
+model HostingPurchaseApplication {
+  id             String              @id @default(cuid())
+  applicationNo  String              @unique
+  accountId      String
+  modelId        String
+  source         String
+  contactName    String
+  contactPhone   String
+  city           String?
+  purchaseMethod String?
+  budget         Int?
+  remark         String?
+  status         String              @default("pending")
+  reviewRemark   String?
+  reviewedAt     DateTime?
+  reviewedById   String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  account        Account             @relation("HostingPurchaseApplicationApplicant", fields: [accountId], references: [id], onDelete: Cascade)
+  model          HostingVehicleModel @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  reviewer       Account?            @relation("HostingPurchaseApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([modelId, createdAt])
+  @@index([status, createdAt])
+}
+
+model HostingOwnerCarApplication {
+  id               String            @id @default(cuid())
+  applicationNo    String            @unique
+  accountId        String
+  ownerName        String
+  phone            String
+  cityId           String
+  storeId          String
+  licenseImage     String
+  photos           Json
+  status           String            @default("pending")
+  reviewRemark     String?
+  reviewedAt       DateTime?
+  reviewedById     String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  account          Account           @relation("HostingOwnerCarApplicationApplicant", fields: [accountId], references: [id], onDelete: Cascade)
+  city             City              @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  store            Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  reviewer         Account?          @relation("HostingOwnerCarApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  fulfillmentTasks FulfillmentTask[]
+
+  @@index([accountId, createdAt])
+  @@index([cityId, createdAt])
+  @@index([storeId, createdAt])
+  @@index([status, createdAt])
+}
+
+model HostingVehicleBinding {
+  id                String                  @id @default(cuid())
+  accountId         String
+  vehicleId         String
+  status            String                  @default("active")
+  sourceType        String
+  plateNumber       String
+  location          String?
+  insuranceStatus   String?
+  nextMaintenanceAt DateTime?
+  contractNo        String?
+  contractStatus    String                  @default("active")
+  contractSignedAt  DateTime?
+  contractStartDate DateTime?
+  contractEndDate   DateTime?
+  contractFileUrl   String?
+  revenueSharePercent Int?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  account           Account                 @relation("HostingVehicleBindingOwner", fields: [accountId], references: [id], onDelete: Cascade)
+  vehicle           Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  selfUseRequests   HostingSelfUseRequest[]
+
+  @@unique([accountId, vehicleId])
+  @@index([accountId, status, createdAt])
+  @@index([vehicleId, createdAt])
+}
+
+model HostingSelfUseRequest {
+  id                String                @id @default(cuid())
+  applicationNo     String                @unique
+  accountId         String
+  bindingId         String
+  vehicleId         String
+  pickupStoreId     String
+  returnStoreId     String
+  pickupTime        DateTime
+  returnTime        DateTime
+  insurancePlan     String?
+  differentLocation Boolean               @default(false)
+  serviceFee        Int                   @default(0)
+  insuranceFee      Int                   @default(0)
+  crossCityFee      Int                   @default(0)
+  totalFee          Int
+  status            String                @default("pending")
+  reviewRemark      String?
+  reviewedAt        DateTime?
+  reviewedById      String?
+  orderId           String?               @unique
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  account           Account               @relation("HostingSelfUseRequestApplicant", fields: [accountId], references: [id], onDelete: Cascade)
+  binding           HostingVehicleBinding @relation(fields: [bindingId], references: [id], onDelete: Restrict)
+  vehicle           Vehicle               @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  pickupStore       Store                 @relation("HostingSelfUsePickupStore", fields: [pickupStoreId], references: [id], onDelete: Restrict)
+  returnStore       Store                 @relation("HostingSelfUseReturnStore", fields: [returnStoreId], references: [id], onDelete: Restrict)
+  reviewer          Account?              @relation("HostingSelfUseRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  order             Order?                @relation("HostingSelfUseRequestOrder", fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([bindingId, createdAt])
+  @@index([vehicleId, createdAt])
+  @@index([status, createdAt])
+  @@index([pickupStoreId, createdAt])
+  @@index([returnStoreId, createdAt])
+}
+
+model CrowdfundingModel {
+  id                     String                @id
+  name                   String
+  brand                  String
+  thumbnail              String
+  images                 Json
+  purchasePrice          Int
+  suggestedShares        Int
+  suggestedPricePerShare Int
+  estimatedMonthlyIncome Int
+  estimatedAnnualReturn  Float
+  description            String
+  specifications         Json
+  isRecommended          Boolean               @default(false)
+  sort                   Int                   @default(0)
+  status                 String                @default("active")
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  projects               CrowdfundingProject[]
+}
+
+model CrowdfundingProject {
+  id                     String                     @id @default(cuid())
+  projectNo              String                     @unique
+  modelId                String
+  initiatorId            String
+  title                  String
+  description            String
+  images                 Json
+  totalShares            Int
+  pricePerShare          Int
+  targetAmount           Int
+  soldShares             Int                        @default(0)
+  participantCount       Int                        @default(0)
+  estimatedMonthlyIncome Int
+  estimatedAnnualReturn  Float
+  durationDays           Int
+  contactName            String
+  contactPhone           String
+  status                 String                     @default("pending")
+  reviewRemark           String?
+  reviewedAt             DateTime?
+  reviewedById           String?
+  startTime              DateTime?
+  endTime                DateTime?
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
+  model                  CrowdfundingModel          @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  initiator              Account                    @relation("CrowdfundingProjectInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
+  reviewer               Account?                   @relation("CrowdfundingProjectReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  subscriptions          CrowdfundingSubscription[]
+
+  @@index([modelId, createdAt])
+  @@index([initiatorId, createdAt])
+  @@index([status, createdAt])
+}
+
+model CrowdfundingSubscription {
+  id             String              @id @default(cuid())
+  subscriptionNo String              @unique
+  projectId      String
+  accountId      String
+  shareCount     Int
+  amount         Int
+  contactName    String
+  contactPhone   String
+  remark         String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  project        CrowdfundingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  account        Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([projectId, accountId])
+}
+
+model VehicleFavorite {
+  id        String   @id @default(cuid())
+  accountId String
+  vehicleId String
+  createdAt DateTime @default(now())
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, vehicleId])
+}
+
+model VehicleLock {
+  id         String    @id @default(cuid())
+  vehicleId  String
+  accountId  String
+  orderNo    String?
+  startDate  DateTime
+  endDate    DateTime
+  expiresAt  DateTime
+  releasedAt DateTime?
+  lockType   String    @default("customer_order")
+  reason     String?
+  createdById String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  account    Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  vehicle    Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, releasedAt, expiresAt])
+  @@index([lockType, createdAt])
+}
+
+model Order {
+  id                    String                  @id @default(cuid())
+  orderNo               String                  @unique
+  accountId             String
+  vehicleId             String
+  pickupStoreId         String
+  returnStoreId         String
+  pickupTime            DateTime
+  returnTime            DateTime
+  status                String
+  totalAmount           Int
+  actualAmount          Int
+  insuranceType         String?
+  couponId              String?
+  remarks               String?
+  contactName           String
+  contactPhone          String
+  contactIdCard         String?
+  contactDriverLicense  String?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  account               Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  vehicle               Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  pickupStore           Store                   @relation("PickupStore", fields: [pickupStoreId], references: [id], onDelete: Restrict)
+  returnStore           Store                   @relation("ReturnStore", fields: [returnStoreId], references: [id], onDelete: Restrict)
+  payments              Payment[]
+  refunds               PaymentRefund[]
+  guaranteeLedgers      OrderGuaranteeLedger[]
+  statusLogs            OrderStatusLog[]
+  fulfillmentTasks      FulfillmentTask[]
+  hostingSelfUseRequest HostingSelfUseRequest?  @relation("HostingSelfUseRequestOrder")
+  extensionRequests     OrderExtensionRequest[]
+  incidentReports       OrderIncidentReport[]
+  incidentResolutionLedgers OrderIncidentResolutionLedger[]
+  incidentExpenseReviews OrderIncidentExpenseReview[]
+  incidentVendorSettlements OrderIncidentVendorSettlementLedger[]
+}
+
+model OrderStatusLog {
+  id        String   @id @default(cuid())
+  orderId   String
+  status    String
+  message   String?
+  createdAt DateTime @default(now())
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model OrderExtensionRequest {
+  id                 String   @id @default(cuid())
+  orderId            String
+  extensionNo        String   @unique
+  requestedDays      Int
+  originalReturnTime DateTime
+  newReturnTime      DateTime
+  dailyPrice         Int
+  totalAmount        Int
+  status             String   @default("pending_payment")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  order              Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderIncidentReport {
+  id                String                  @id @default(cuid())
+  orderId           String
+  reportNo          String                  @unique
+  reportType        String
+  description       String
+  imageUrls         Json
+  contactPhone      String
+  address           String
+  latitude          Float?
+  longitude         Float?
+  status            String                  @default("reported")
+  followUpTaskId    String?                 @unique
+  operationRecordId String?                 @unique
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  order             Order                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  followUpTask      FulfillmentTask?        @relation("IncidentFollowUpTask", fields: [followUpTaskId], references: [id], onDelete: SetNull)
+  operationRecord   VehicleOperationRecord? @relation("IncidentOperationRecord", fields: [operationRecordId], references: [id], onDelete: SetNull)
+  resolutionLedgers OrderIncidentResolutionLedger[]
+  expenseReviews    OrderIncidentExpenseReview[]
+  vendorSettlements OrderIncidentVendorSettlementLedger[]
+
+  @@index([orderId, createdAt])
+  @@index([reportType, status, createdAt])
+}
+
+model OrderIncidentResolutionLedger {
+  id                    String              @id @default(cuid())
+  resolutionNo          String              @unique
+  incidentId            String
+  reportNo              String
+  orderId               String
+  orderNo               String
+  accountId             String
+  responsibility        String
+  claimStatus           String              @default("not_required")
+  claimAmount           Int                 @default(0)
+  approvedClaimAmount   Int                 @default(0)
+  compensationType      String              @default("none")
+  compensationAmount    Int                 @default(0)
+  deductGuaranteeAmount Int                 @default(0)
+  resolution            String
+  negotiationSummary    String?
+  attachments           Json
+  status                String              @default("draft")
+  settledAt             DateTime?
+  operatedAt            DateTime?
+  operatedById          String?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  incident              OrderIncidentReport @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  order                 Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  account               Account             @relation("OrderIncidentResolutionLedgerAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  operator              Account?            @relation("OrderIncidentResolutionLedgerOperator", fields: [operatedById], references: [id], onDelete: SetNull)
+
+  @@index([incidentId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([orderNo, createdAt])
+  @@index([accountId, status, createdAt])
+  @@index([responsibility, status, createdAt])
+  @@index([claimStatus, status, createdAt])
+}
+
+model Payment {
+  id            String          @id @default(cuid())
+  paymentNo     String          @unique
+  orderId       String
+  orderNo       String
+  paymentMethod String
+  amount        Int
+  status        String
+  paymentParams Json?
+  paidAt        DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  order         Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  proofs        TransferProof[]
+  refunds       PaymentRefund[]
+}
+
+model OrderIncidentExpenseReview {
+  id                String                  @id @default(cuid())
+  expenseNo         String                  @unique
+  incidentId        String
+  reportNo          String
+  orderId           String
+  orderNo           String
+  accountId         String
+  operationRecordId String?
+  expenseType       String
+  vendorName        String
+  invoiceNo         String?
+  amount            Int
+  taxAmount         Int                     @default(0)
+  taxValidationStatus String                 @default("unchecked")
+  taxValidationRemark String?
+  taxValidationAttachments Json              @default("[]")
+  taxValidatedAt    DateTime?
+  taxValidatedById  String?
+  description       String?
+  attachments       Json
+  status            String                  @default("pending")
+  reviewRemark      String?
+  reviewedAt        DateTime?
+  reviewedById      String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  incident          OrderIncidentReport     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  order             Order                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  account           Account                 @relation("OrderIncidentExpenseReviewAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  operationRecord   VehicleOperationRecord? @relation(fields: [operationRecordId], references: [id], onDelete: SetNull)
+  reviewer          Account?                @relation("OrderIncidentExpenseReviewReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  vendorSettlement  OrderIncidentVendorSettlementLedger?
+
+  @@index([incidentId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([orderNo, createdAt])
+  @@index([accountId, status, createdAt])
+  @@index([expenseType, status, createdAt])
+  @@index([taxValidationStatus, createdAt])
+  @@index([vendorName, createdAt])
+  @@index([operationRecordId, createdAt])
+}
+
+model OrderIncidentVendorSettlementLedger {
+  id                String                  @id @default(cuid())
+  settlementNo      String                  @unique
+  expenseId         String                  @unique
+  expenseNo         String
+  incidentId        String
+  reportNo          String
+  orderId           String
+  orderNo           String
+  accountId         String
+  operationRecordId String?
+  expenseType       String
+  vendorName        String
+  invoiceNo         String?
+  payableAmount     Int
+  taxAmount         Int                     @default(0)
+  payeeAccountName  String?
+  payeeAccountNo    String?
+  payeeBankName     String?
+  plannedPayAt      DateTime?
+  settlementRemark  String?
+  attachments       Json
+  paidAmount        Int?
+  paymentMethod     String?
+  paymentReferenceNo String?
+  paymentProofAttachments Json                    @default("[]")
+  paymentRemark     String?
+  paidAt            DateTime?
+  paidById          String?
+  status            String                  @default("pending")
+  settledAt         DateTime?
+  operatedAt        DateTime?
+  operatedById      String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  expense           OrderIncidentExpenseReview @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  incident          OrderIncidentReport     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  order             Order                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  account           Account                 @relation("OrderIncidentVendorSettlementLedgerAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  operationRecord   VehicleOperationRecord? @relation(fields: [operationRecordId], references: [id], onDelete: SetNull)
+  operator          Account?                @relation("OrderIncidentVendorSettlementLedgerOperator", fields: [operatedById], references: [id], onDelete: SetNull)
+
+  @@index([incidentId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([orderNo, createdAt])
+  @@index([accountId, status, createdAt])
+  @@index([expenseType, status, createdAt])
+  @@index([vendorName, status, createdAt])
+  @@index([operationRecordId, createdAt])
+  @@index([status, paidAt])
+}
+
+model WalletTransaction {
+  id           String   @id @default(cuid())
+  accountId    String
+  type         String
+  source       String
+  status       String   @default("success")
+  amount       Int
+  balanceAfter Int
+  description  String
+  relatedType  String?
+  relatedId    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  paymentRefunds PaymentRefund[] @relation("PaymentRefundWalletTransaction")
+
+  @@index([accountId, createdAt])
+  @@index([accountId, type, createdAt])
+}
+
+model WalletFreezeLedger {
+  id              String    @id @default(cuid())
+  freezeNo        String    @unique
+  accountId       String
+  freezeType      String
+  status          String    @default("active")
+  amount          Int
+  remainingAmount Int
+  deductedAmount  Int       @default(0)
+  releasedAmount  Int       @default(0)
+  reason          String
+  releaseReason   String?
+  deductReason    String?
+  relatedType     String?
+  relatedId       String?
+  operatedAt      DateTime?
+  operatedById    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  account         Account   @relation("WalletFreezeLedgerAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  operator        Account?  @relation("WalletFreezeLedgerOperator", fields: [operatedById], references: [id], onDelete: SetNull)
+
+  @@index([accountId, status, createdAt])
+  @@index([freezeType, status, createdAt])
+  @@index([relatedType, relatedId, status])
+  @@index([operatedById, operatedAt])
+}
+
+model PaymentRefund {
+  id                  String             @id @default(cuid())
+  refundNo            String             @unique
+  paymentId           String
+  paymentNo           String
+  orderId             String
+  orderNo             String
+  accountId           String
+  amount              Int
+  reason              String
+  status              String             @default("pending")
+  reviewRemark        String?
+  reviewedAt          DateTime?
+  reviewedById        String?
+  walletTransactionId String?            @unique
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  payment             Payment            @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  order               Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  account             Account            @relation("PaymentRefundApplicant", fields: [accountId], references: [id], onDelete: Cascade)
+  reviewer            Account?           @relation("PaymentRefundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  walletTransaction   WalletTransaction? @relation("PaymentRefundWalletTransaction", fields: [walletTransactionId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([accountId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderGuaranteeLedger {
+  id             String    @id @default(cuid())
+  guaranteeNo    String    @unique
+  orderId        String
+  orderNo        String
+  accountId      String
+  guaranteeType  String
+  status         String    @default("frozen")
+  amount         Int
+  frozenAmount   Int
+  deductedAmount Int       @default(0)
+  releasedAmount Int       @default(0)
+  reason         String
+  operationRemark String?
+  operatedAt     DateTime?
+  operatedById   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  account        Account   @relation("OrderGuaranteeLedgerAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  operator       Account?  @relation("OrderGuaranteeLedgerOperator", fields: [operatedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([orderNo, createdAt])
+  @@index([accountId, status, createdAt])
+  @@index([guaranteeType, status, createdAt])
+}
+
+model WalletWithdrawal {
+  id           String    @id @default(cuid())
+  withdrawalNo String    @unique
+  accountId    String
+  amount       Int
+  accountType  String
+  accountInfo  String
+  status       String    @default("pending")
+  reviewRemark String?
+  reviewedAt   DateTime?
+  reviewedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  account      Account   @relation("WalletWithdrawalApplicant", fields: [accountId], references: [id], onDelete: Cascade)
+  reviewer     Account?  @relation("WalletWithdrawalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+}
+
+model TransferProof {
+  id           String    @id @default(cuid())
+  paymentId    String?
+  orderNo      String
+  imageUrls    Json
+  remark       String?
+  reviewStatus String    @default("pending")
+  reviewRemark String?
+  reviewedAt   DateTime?
+  reviewedById String?
+  createdAt    DateTime  @default(now())
+  payment      Payment?  @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+}
+
+model FulfillmentTask {
+  id                           String                      @id @default(cuid())
+  taskNo                       String                      @unique
+  orderId                      String?
+  hostingOwnerCarApplicationId String?
+  taskType                     String
+  status                       String                      @default("pending")
+  dueAt                        DateTime?
+  assigneeId                   String?
+  createdById                  String?
+  acceptedAt                   DateTime?
+  startedAt                    DateTime?
+  completedAt                  DateTime?
+  cancelledAt                  DateTime?
+  lastNote                     String?
+  createdAt                    DateTime                    @default(now())
+  updatedAt                    DateTime                    @updatedAt
+  order                        Order?                      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  hostingOwnerCarApplication   HostingOwnerCarApplication? @relation(fields: [hostingOwnerCarApplicationId], references: [id], onDelete: Cascade)
+  assignee                     Account?                    @relation("FulfillmentTaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  logs                         FulfillmentTaskLog[]
+  incidentReport               OrderIncidentReport?        @relation("IncidentFollowUpTask")
+
+  @@index([orderId, taskType])
+  @@index([hostingOwnerCarApplicationId, taskType])
+  @@index([assigneeId, status, updatedAt])
+}
+
+model FulfillmentTaskLog {
+  id         String          @id @default(cuid())
+  taskId     String
+  action     String
+  status     String?
+  note       String?
+  operatorId String?
+  createdAt  DateTime        @default(now())
+  task       FulfillmentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+}
+
+model FileAsset {
+  id         String   @id @default(cuid())
+  kind       String
+  url        String
+  path       String
+  filename   String
+  mimeType   String
+  size       Int
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+}
+
+model RentalRuleDocument {
+  id          String   @id @default(cuid())
+  productType String   @unique
+  version     String
+  sections    Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Contact {
+  id                 String   @id @default(cuid())
+  accountId          String
+  name               String
+  phone              String
+  idCard             String?
+  driverLicenseNo    String
+  driverLicenseFront String
+  driverLicenseBack  String
+  isDefault          Boolean  @default(false)
+  status             String   @default("active")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  account            Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, updatedAt])
+}
+
+model Coupon {
+  id                 String       @id
+  name               String
+  type               String
+  amount             Int
+  minAmount          Int          @default(0)
+  scope              String
+  description        String?
+  stackRule          String?
+  specialLimit       String?
+  price              Int          @default(0)
+  stock              Int          @default(0)
+  limitPerUser       Int          @default(1)
+  claimedCount       Int          @default(0)
+  validFrom          DateTime?
+  validTo            DateTime?
+  badge              String?
+  isNew              Boolean      @default(false)
+  isVip              Boolean      @default(false)
+  isHot              Boolean      @default(false)
+  categoryCode       String
+  categoryName       String
+  applicableProducts Json
+  status             String       @default("active")
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  userCoupons        UserCoupon[]
+  inviteRewardRules  InviteRewardRule[]
+
+  @@index([categoryCode, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model UserCoupon {
+  id        String    @id @default(cuid())
+  accountId String
+  couponId  String
+  status    String    @default("available")
+  claimedAt DateTime  @default(now())
+  usedAt    DateTime?
+  orderId   String?
+  orderNo   String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  coupon    Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, couponId])
+  @@index([accountId, status, claimedAt])
+  @@index([couponId, status, claimedAt])
+}
+
+model ContentBanner {
+  id        String   @id
+  title     String?
+  image     String
+  link      String?
+  sort      Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ContentNotice {
+  id        String   @id
+  content   String
+  link      String?
+  sort      Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model NotificationTemplate {
+  id        String                @id
+  code      String                @unique
+  name      String
+  type      String
+  channel   String                @default("in_app")
+  title     String
+  content   String
+  active    Boolean               @default(true)
+  sort      Int                   @default(0)
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+  messages  NotificationMessage[]
+
+  @@index([type, active, sort])
+  @@index([channel, active])
+}
+
+model NotificationMessage {
+  id                 String                @id @default(cuid())
+  templateId         String?
+  recipientAccountId String?
+  storeId            String?
+  type               String
+  channel            String                @default("in_app")
+  title              String
+  content            String
+  status             String                @default("sent")
+  readAt             DateTime?
+  sentAt             DateTime?
+  metadata           Json?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  template           NotificationTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  recipient          Account?              @relation("NotificationMessageRecipient", fields: [recipientAccountId], references: [id], onDelete: SetNull)
+  store              Store?                @relation("NotificationMessageStore", fields: [storeId], references: [id], onDelete: SetNull)
+
+  @@index([recipientAccountId, status, createdAt])
+  @@index([recipientAccountId, readAt, createdAt])
+  @@index([storeId, createdAt])
+  @@index([type, status, createdAt])
+  @@index([templateId, createdAt])
+}
+
+model HelpCategory {
+  id        String        @id
+  name      String
+  icon      String        @default("file-text")
+  sort      Int           @default(0)
+  active    Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  articles  HelpArticle[]
+
+  @@index([active, sort])
+}
+
+model HelpArticle {
+  id         String       @id
+  categoryId String
+  title      String
+  summary    String
+  content    String
+  views      Int          @default(0)
+  helpful    Int          @default(0)
+  isHot      Boolean      @default(false)
+  status     String       @default("published")
+  sort       Int          @default(0)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  category   HelpCategory @relation(fields: [categoryId], references: [id], onUpdate: Cascade)
+
+  @@index([categoryId, status, sort])
+  @@index([status, isHot, sort])
+}
+
+model CommunityPost {
+  id             String                  @id
+  authorId       String
+  type           String
+  status         String                  @default("PUBLISHED")
+  title          String
+  content        String
+  images         Json
+  tags           Json
+  location       String?
+  relatedProduct Json?
+  viewCount      Int                     @default(0)
+  likeCount      Int                     @default(0)
+  commentCount   Int                     @default(0)
+  favoriteCount  Int                     @default(0)
+  isFeatured     Boolean                 @default(false)
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+  author         Account                 @relation("CommunityPostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  comments       CommunityComment[]
+  likes          CommunityPostLike[]
+  favorites      CommunityPostFavorite[]
+}
+
+model CommunityComment {
+  id           String             @id
+  postId       String
+  authorId     String
+  parentId     String?
+  content      String
+  status       String             @default("PUBLISHED")
+  likeCount    Int                @default(0)
+  reviewReason String?
+  reviewedAt   DateTime?
+  reviewedById String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  post         CommunityPost      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author       Account            @relation("CommunityCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  reviewer     Account?           @relation("CommunityCommentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  parent       CommunityComment?  @relation("CommunityCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies      CommunityComment[] @relation("CommunityCommentReplies")
+
+  @@index([postId, status, createdAt])
+  @@index([authorId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model CommunityReport {
+  id            String   @id @default(cuid())
+  reporterId    String
+  targetType    String
+  targetId      String
+  reason        String
+  description   String?
+  status        String   @default("pending")
+  handledAction String?
+  handledRemark String?
+  handledAt     DateTime?
+  handledById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  reporter      Account  @relation("CommunityReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  handler       Account? @relation("CommunityReportHandler", fields: [handledById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId, status])
+  @@index([reporterId, targetType, targetId, status])
+}
+
+model CommunityPostLike {
+  id        String        @id
+  accountId String
+  postId    String
+  createdAt DateTime      @default(now())
+  account   Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, postId])
+}
+
+model CommunityPostFavorite {
+  id        String        @id
+  accountId String
+  postId    String
+  createdAt DateTime      @default(now())
+  account   Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, postId])
+}
+
+model ShareRecord {
+  id              String         @id @default(cuid())
+  accountId       String
+  scene           String
+  method          String
+  businessId      String
+  shareTime       DateTime       @default(now())
+  viewCount       Int            @default(0)
+  conversionCount Int            @default(0)
+  account         Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  viewLogs        ShareViewLog[]
+
+  @@index([accountId, shareTime])
+  @@index([scene, businessId, shareTime])
+}
+
+model ShareViewLog {
+  id              String      @id @default(cuid())
+  shareRecordId   String
+  viewerAccountId String?
+  scene           String
+  businessId      String
+  shareFromId     String
+  viewTime        DateTime    @default(now())
+  shareRecord     ShareRecord @relation(fields: [shareRecordId], references: [id], onDelete: Cascade)
+
+  @@index([shareRecordId, viewTime])
+  @@index([shareFromId, viewTime])
+}
+
+model ShareAchievementDefinition {
+  id          String   @id
+  name        String
+  description String
+  icon        String
+  target      Int
+  sort        Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model InviteRewardRule {
+  id              String   @id
+  name            String
+  triggerEvent    String
+  rewardType      String   @default("cash")
+  rewardAmount    Int      @default(0)
+  couponId        String?
+  active          Boolean  @default(true)
+  limitPerInviter Int?
+  sort            Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  coupon          Coupon?  @relation(fields: [couponId], references: [id], onDelete: SetNull)
+
+  @@index([triggerEvent, active, sort])
+  @@index([couponId])
+}
+
+model InviteRewardLedger {
+  id               String   @id @default(cuid())
+  inviterAccountId String
+  invitedAccountId String
+  rewardAmount     Int      @default(0)
+  rewardStatus     String   @default("pending")
+  rewardSource     String   @default("register")
+  rewardType       String   @default("cash")
+  ruleId           String?
+  couponId         String?
+  orderId          String?
+  orderNo          String?
+  settledAt        DateTime?
+  riskStatus       String   @default("clear")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([invitedAccountId, rewardSource])
+  @@index([inviterAccountId, createdAt])
+  @@index([rewardSource, rewardStatus, createdAt])
+  @@index([orderId])
+}
+
+model RatingReview {
+  id             String    @id @default(cuid())
+  accountId      String
+  orderId        String
+  type           String
+  targetId       String
+  targetName     String
+  rating         Int
+  content        String
+  images         Json
+  tags           Json
+  status         String    @default("PUBLISHED")
+  rewardPoints   Int       @default(0)
+  replyContent   String?
+  replyCreatedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  account        Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([orderId])
+  @@index([type, createdAt])
+}
+
+model CommunityFollow {
+  id          String   @id
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+  follower    Account  @relation("CommunityFollowFollower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   Account  @relation("CommunityFollowFollowing", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+}

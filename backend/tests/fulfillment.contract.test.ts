@@ -1,0 +1,873 @@
+import { afterAll, beforeAll, afterEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let customerToken = ''
+let adminToken = ''
+let mobileAdminToken = ''
+let mobileAdminId = ''
+let customerAccountId = ''
+
+const TEST_ORDER_REMARK = 'fulfillment-contract-test'
+
+type OpsWorkbenchSummary = {
+  total: number
+  pending: number
+  accepted: number
+  inProgress: number
+  completed: number
+}
+
+type AdminWorkbenchSummary = OpsWorkbenchSummary & {
+  unassigned: number
+}
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  expect(typeof payload.data.token).toBe('string')
+  return payload.data.token as string
+}
+
+function formatDate(offsetDays: number, hour: string) {
+  const date = new Date()
+  date.setDate(date.getDate() + offsetDays)
+  const yyyy = date.getFullYear()
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd} ${hour}:00:00`
+}
+
+async function createPaidOrder() {
+  const createResponse = await app.inject({
+    method: 'POST',
+    url: '/api/v1/orders',
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    },
+    payload: {
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: formatDate(5, '10'),
+      returnTime: formatDate(7, '10'),
+      insuranceType: 'basic',
+      remarks: TEST_ORDER_REMARK,
+      contactInfo: {
+        name: '履约联系人',
+        phone: '13800000000',
+        idCard: '330102199001011234',
+        driverLicense: 'DL-FULFILLMENT-001'
+      }
+    }
+  })
+
+  expect(createResponse.statusCode).toBe(200)
+  const createdPayload = createResponse.json()
+  expect(createdPayload.code).toBe(0)
+
+  const orderId = createdPayload.data.id as string
+  const orderNo = createdPayload.data.orderNo as string
+  const actualAmount = createdPayload.data.actualAmount as number
+
+  expect(orderId).toBeTruthy()
+  expect(orderNo).toBeTruthy()
+  expect(typeof actualAmount).toBe('number')
+
+  const paymentResponse = await app.inject({
+    method: 'POST',
+    url: '/api/v1/payments',
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    },
+    payload: {
+      orderId,
+      orderNo,
+      paymentMethod: 'balance',
+      amount: actualAmount
+    }
+  })
+
+  expect(paymentResponse.statusCode).toBe(200)
+  expect(paymentResponse.json()).toMatchObject({
+    code: 0,
+    data: {
+      orderNo,
+      status: 'success',
+      paymentMethod: 'balance'
+    }
+  })
+
+  return {
+    orderId,
+    orderNo
+  }
+}
+
+async function getCustomerOrders() {
+  const response = await app.inject({
+    method: 'GET',
+    url: '/api/v1/orders?page=1&pageSize=50',
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return Array.isArray(payload.data.orders) ? payload.data.orders : []
+}
+
+async function cleanupTestOrders() {
+  const orders = await getCustomerOrders()
+  const targetOrders = orders.filter((order: { remarks?: string }) => order.remarks === TEST_ORDER_REMARK)
+
+  for (const order of targetOrders) {
+    const orderNo = order.orderNo as string
+    const orderId = order.id as string
+    const orderStatus = typeof order.status === 'string' ? order.status : order.status?.code
+
+    if (orderStatus === 'in_use') {
+      await app.inject({
+        method: 'PUT',
+        url: `/api/v1/orders/${encodeURIComponent(orderNo)}/status`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          status: 'completed'
+        }
+      })
+    } else if (['pending', 'paid', 'confirmed', 'ready'].includes(orderStatus)) {
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${orderId}/cancel`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          reason: 'fulfillment contract cleanup'
+        }
+      })
+    }
+
+    await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/orders/${orderId}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+  }
+}
+
+async function cleanupWalletArtifacts(accountId: string) {
+  await prisma.$executeRawUnsafe(`DELETE FROM "WalletWithdrawal" WHERE "accountId" = '${accountId}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM "WalletTransaction" WHERE "accountId" = '${accountId}'`).catch(() => undefined)
+}
+
+async function resetWalletBalance(accountId: string, balance = 500000) {
+  await prisma.account.update({
+    where: { id: accountId },
+    data: { balance }
+  })
+}
+
+async function getOpsWorkbenchData() {
+  const response = await app.inject({
+    method: 'GET',
+    url: '/api/ops/v1/workbench',
+    headers: {
+      authorization: `Bearer ${mobileAdminToken}`
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload).toMatchObject({
+    code: 0,
+    message: 'success',
+    data: {
+      summary: {
+        total: expect.any(Number),
+        pending: expect.any(Number),
+        accepted: expect.any(Number),
+        inProgress: expect.any(Number),
+        completed: expect.any(Number)
+      },
+      recentTasks: expect.any(Array)
+    }
+  })
+
+  return payload.data as {
+    summary: OpsWorkbenchSummary
+    recentTasks: Array<Record<string, unknown>>
+  }
+}
+
+async function getAdminWorkbenchData() {
+  const response = await app.inject({
+    method: 'GET',
+    url: '/api/admin/v1/workbench',
+    headers: {
+      authorization: `Bearer ${adminToken}`
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload).toMatchObject({
+    code: 0,
+    message: 'success',
+    data: {
+      summary: {
+        total: expect.any(Number),
+        pending: expect.any(Number),
+        accepted: expect.any(Number),
+        inProgress: expect.any(Number),
+        completed: expect.any(Number),
+        unassigned: expect.any(Number)
+      },
+      recentTasks: expect.any(Array)
+    }
+  })
+
+  return payload.data as {
+    summary: AdminWorkbenchSummary
+    recentTasks: Array<Record<string, unknown>>
+  }
+}
+
+function getTaskStatusCode(task: Record<string, unknown> | undefined) {
+  if (typeof task?.status === 'string') {
+    return task.status
+  }
+
+  const status = task?.status as { code?: string } | undefined
+  return status?.code ?? ''
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+
+  const customer = await prisma.account.findUnique({
+    where: { phone: '13800000000' }
+  })
+  const mobileAdmin = await prisma.account.findUnique({
+    where: { phone: '13700000000' }
+  })
+
+  if (!customer) {
+    throw new Error('seeded customer missing')
+  }
+  if (!mobileAdmin) {
+    throw new Error('seeded mobile admin missing')
+  }
+
+  customerAccountId = customer.id
+  mobileAdminId = mobileAdmin.id
+  customerToken = await login('13800000000')
+  adminToken = await login('13900000000')
+  mobileAdminToken = await login('13700000000')
+  await cleanupTestOrders()
+  await cleanupWalletArtifacts(customerAccountId)
+  await resetWalletBalance(customerAccountId)
+})
+
+afterEach(async () => {
+  await cleanupTestOrders()
+  await cleanupWalletArtifacts(customerAccountId)
+  await resetWalletBalance(customerAccountId)
+})
+
+afterAll(async () => {
+  await cleanupTestOrders()
+  await cleanupWalletArtifacts(customerAccountId)
+  await resetWalletBalance(customerAccountId)
+  await app.close()
+})
+
+describe('fulfillment contract', () => {
+  it('keeps ops workbench summary and recent tasks aligned as mobile admin advances a pickup task', async () => {
+    const { orderNo } = await createPaidOrder()
+    const baselineWorkbench = await getOpsWorkbenchData()
+    const baselineSummary = baselineWorkbench.summary
+
+    const assigneeResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/fulfillment/assignees',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(assigneeResponse.statusCode).toBe(200)
+    expect(assigneeResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: mobileAdminId,
+          phone: '13700000000'
+        })
+      ])
+    })
+
+    const createTaskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/fulfillment/tasks',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderNo,
+        taskType: 'pickup',
+        assigneeId: mobileAdminId,
+        dueAt: formatDate(4, '18')
+      }
+    })
+
+    expect(createTaskResponse.statusCode).toBe(200)
+    const createdTaskPayload = createTaskResponse.json()
+    expect(createdTaskPayload).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        taskNo: expect.any(String),
+        taskType: 'pickup',
+        orderNo,
+        assigneeId: mobileAdminId,
+        status: {
+          code: 'pending',
+          name: expect.any(String)
+        }
+      }
+    })
+    const createdTaskId = createdTaskPayload.data.id as string
+
+    const pendingWorkbench = await getOpsWorkbenchData()
+    const pendingTask = pendingWorkbench.recentTasks.find((task) => task.id === createdTaskId)
+
+    expect(pendingWorkbench.summary).toMatchObject({
+      total: baselineSummary.total + 1,
+      pending: baselineSummary.pending + 1,
+      accepted: baselineSummary.accepted,
+      inProgress: baselineSummary.inProgress,
+      completed: baselineSummary.completed
+    })
+    expect(pendingTask).toMatchObject({
+      id: createdTaskId,
+      taskType: 'pickup',
+      orderNo,
+      assigneeId: mobileAdminId
+    })
+    expect(getTaskStatusCode(pendingTask)).toBe('pending')
+
+    const taskListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/ops/v1/tasks?status=pending',
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      }
+    })
+
+    expect(taskListResponse.statusCode).toBe(200)
+    expect(taskListResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        tasks: expect.arrayContaining([
+          expect.objectContaining({
+            taskType: 'pickup',
+            orderNo,
+            assigneeId: mobileAdminId
+          })
+        ])
+      }
+    })
+
+    const acceptTaskResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${createdTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'accepted'
+      }
+    })
+
+    expect(acceptTaskResponse.statusCode).toBe(200)
+
+    const acceptedWorkbench = await getOpsWorkbenchData()
+    const acceptedTask = acceptedWorkbench.recentTasks.find((task) => task.id === createdTaskId)
+
+    expect(acceptedWorkbench.summary).toMatchObject({
+      total: baselineSummary.total + 1,
+      pending: baselineSummary.pending,
+      accepted: baselineSummary.accepted + 1,
+      inProgress: baselineSummary.inProgress,
+      completed: baselineSummary.completed
+    })
+    expect(getTaskStatusCode(acceptedTask)).toBe('accepted')
+
+    const completeTaskResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${createdTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'pickup completed from workbench summary contract'
+      }
+    })
+
+    expect(completeTaskResponse.statusCode).toBe(200)
+
+    const completedWorkbench = await getOpsWorkbenchData()
+    const completedTask = completedWorkbench.recentTasks.find((task) => task.id === createdTaskId)
+
+    expect(completedWorkbench.summary).toMatchObject({
+      total: baselineSummary.total + 1,
+      pending: baselineSummary.pending,
+      accepted: baselineSummary.accepted,
+      inProgress: baselineSummary.inProgress,
+      completed: baselineSummary.completed + 1
+    })
+    expect(getTaskStatusCode(completedTask)).toBe('completed')
+  })
+
+  it('keeps pc admin workbench summary and recent tasks aligned through dispatch, assign, and completion', async () => {
+    const { orderNo } = await createPaidOrder()
+    const baselineWorkbench = await getAdminWorkbenchData()
+    const baselineSummary = baselineWorkbench.summary
+
+    const createTaskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/fulfillment/tasks',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderNo,
+        taskType: 'pickup'
+      }
+    })
+
+    expect(createTaskResponse.statusCode).toBe(200)
+    const createdTaskPayload = createTaskResponse.json()
+    expect(createdTaskPayload).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        taskNo: expect.any(String),
+        taskType: 'pickup',
+        orderNo,
+        assigneeId: null,
+        status: {
+          code: 'pending'
+        }
+      }
+    })
+    const taskId = createdTaskPayload.data.id as string
+
+    const pendingWorkbench = await getAdminWorkbenchData()
+    const pendingTask = pendingWorkbench.recentTasks.find((task) => task.id === taskId)
+
+    expect(pendingWorkbench.summary).toMatchObject({
+      total: baselineSummary.total + 1,
+      pending: baselineSummary.pending + 1,
+      accepted: baselineSummary.accepted,
+      inProgress: baselineSummary.inProgress,
+      completed: baselineSummary.completed,
+      unassigned: baselineSummary.unassigned + 1
+    })
+    expect(pendingTask).toMatchObject({
+      id: taskId,
+      taskType: 'pickup',
+      orderNo,
+      assigneeId: null
+    })
+    expect(getTaskStatusCode(pendingTask)).toBe('pending')
+
+    const assignTaskResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/fulfillment/tasks/${taskId}/assign`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        assigneeId: mobileAdminId,
+        dueAt: formatDate(4, '18')
+      }
+    })
+
+    expect(assignTaskResponse.statusCode).toBe(200)
+    expect(assignTaskResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: taskId,
+        taskType: 'pickup',
+        orderNo,
+        assigneeId: mobileAdminId,
+        assigneePhone: '13700000000',
+        status: {
+          code: 'pending'
+        }
+      }
+    })
+
+    const assignedWorkbench = await getAdminWorkbenchData()
+    const assignedTask = assignedWorkbench.recentTasks.find((task) => task.id === taskId)
+
+    expect(assignedWorkbench.summary).toMatchObject({
+      total: baselineSummary.total + 1,
+      pending: baselineSummary.pending + 1,
+      accepted: baselineSummary.accepted,
+      inProgress: baselineSummary.inProgress,
+      completed: baselineSummary.completed,
+      unassigned: baselineSummary.unassigned
+    })
+    expect(assignedTask).toMatchObject({
+      id: taskId,
+      taskType: 'pickup',
+      orderNo,
+      assigneeId: mobileAdminId,
+      assigneePhone: '13700000000'
+    })
+    expect(getTaskStatusCode(assignedTask)).toBe('pending')
+
+    const acceptTaskResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${taskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'accepted'
+      }
+    })
+
+    expect(acceptTaskResponse.statusCode).toBe(200)
+
+    const acceptedWorkbench = await getAdminWorkbenchData()
+    const acceptedTask = acceptedWorkbench.recentTasks.find((task) => task.id === taskId)
+
+    expect(acceptedWorkbench.summary).toMatchObject({
+      total: baselineSummary.total + 1,
+      pending: baselineSummary.pending,
+      accepted: baselineSummary.accepted + 1,
+      inProgress: baselineSummary.inProgress,
+      completed: baselineSummary.completed,
+      unassigned: baselineSummary.unassigned
+    })
+    expect(getTaskStatusCode(acceptedTask)).toBe('accepted')
+
+    const completeTaskResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${taskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'pc admin workbench summary contract pickup completed'
+      }
+    })
+
+    expect(completeTaskResponse.statusCode).toBe(200)
+
+    const completedWorkbench = await getAdminWorkbenchData()
+    const completedTask = completedWorkbench.recentTasks.find((task) => task.id === taskId)
+
+    expect(completedWorkbench.summary).toMatchObject({
+      total: baselineSummary.total + 1,
+      pending: baselineSummary.pending,
+      accepted: baselineSummary.accepted,
+      inProgress: baselineSummary.inProgress,
+      completed: baselineSummary.completed + 1,
+      unassigned: baselineSummary.unassigned
+    })
+    expect(getTaskStatusCode(completedTask)).toBe('completed')
+  })
+
+  it('allows pc admin to assign an existing unassigned pickup task to a mobile admin', async () => {
+    const { orderNo } = await createPaidOrder()
+
+    const createTaskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/fulfillment/tasks',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderNo,
+        taskType: 'pickup'
+      }
+    })
+
+    expect(createTaskResponse.statusCode).toBe(200)
+    const taskId = createTaskResponse.json().data.id as string
+
+    const assignTaskResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/fulfillment/tasks/${taskId}/assign`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        assigneeId: mobileAdminId,
+        dueAt: formatDate(4, '18')
+      }
+    })
+
+    expect(assignTaskResponse.statusCode).toBe(200)
+    expect(assignTaskResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: taskId,
+        taskType: 'pickup',
+        orderNo,
+        assigneeId: mobileAdminId,
+        status: {
+          code: 'pending'
+        }
+      }
+    })
+
+    const workbenchResponse = await app.inject({
+      method: 'GET',
+      url: '/api/ops/v1/workbench',
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      }
+    })
+
+    expect(workbenchResponse.statusCode).toBe(200)
+    expect(workbenchResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        recentTasks: expect.arrayContaining([
+          expect.objectContaining({
+            id: taskId,
+            taskType: 'pickup',
+            orderNo,
+            assigneeId: mobileAdminId
+          })
+        ])
+      }
+    })
+  })
+
+  it('lists incident repair tasks for both pc admin and mobile admin task centers', async () => {
+    const { orderId, orderNo } = await createPaidOrder()
+    const repairTask = await prisma.fulfillmentTask.create({
+      data: {
+        taskNo: `TKREPAIR${Date.now()}`,
+        orderId,
+        taskType: 'repair',
+        status: 'pending',
+        dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        assigneeId: mobileAdminId,
+        createdById: customerAccountId,
+        lastNote: 'repair task created from incident'
+      }
+    })
+
+    await prisma.fulfillmentTaskLog.create({
+      data: {
+        taskId: repairTask.id,
+        action: 'created',
+        status: 'pending',
+        note: 'repair task created from incident',
+        operatorId: customerAccountId
+      }
+    })
+
+    const adminListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/fulfillment/tasks?taskType=repair&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(adminListResponse.statusCode).toBe(200)
+    const adminListPayload = adminListResponse.json()
+    expect(adminListPayload.code).toBe(0)
+    const adminRepairTask = adminListPayload.data.tasks.find((task: Record<string, unknown>) => task.id === repairTask.id)
+    expect(adminRepairTask).toMatchObject({
+      id: repairTask.id,
+      taskNo: repairTask.taskNo,
+      taskType: 'repair',
+      taskTypeName: 'Repair work order',
+      orderNo,
+      assigneeId: mobileAdminId,
+      status: {
+        code: 'pending'
+      }
+    })
+
+    const opsListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/ops/v1/tasks?taskType=repair&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      }
+    })
+
+    expect(opsListResponse.statusCode).toBe(200)
+    const opsListPayload = opsListResponse.json()
+    expect(opsListPayload.code).toBe(0)
+    const opsRepairTask = opsListPayload.data.tasks.find((task: Record<string, unknown>) => task.id === repairTask.id)
+    expect(opsRepairTask).toMatchObject({
+      id: repairTask.id,
+      taskType: 'repair',
+      orderNo,
+      assigneeId: mobileAdminId
+    })
+  })
+
+  it('updates order fulfillment progress when mobile admin completes pickup and return tasks', async () => {
+    const { orderNo } = await createPaidOrder()
+
+    const pickupTaskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/fulfillment/tasks',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderNo,
+        taskType: 'pickup',
+        assigneeId: mobileAdminId
+      }
+    })
+
+    expect(pickupTaskResponse.statusCode).toBe(200)
+    const pickupTaskId = pickupTaskResponse.json().data.id as string
+
+    const acceptPickupResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${pickupTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'accepted'
+      }
+    })
+
+    expect(acceptPickupResponse.statusCode).toBe(200)
+
+    const completePickupResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${pickupTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'pickup finished'
+      }
+    })
+
+    expect(completePickupResponse.statusCode).toBe(200)
+
+    const inUseOrderDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${encodeURIComponent(orderNo)}`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      }
+    })
+
+    expect(inUseOrderDetailResponse.statusCode).toBe(200)
+    expect(inUseOrderDetailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo,
+        status: {
+          code: 'in_use'
+        }
+      }
+    })
+
+    const returnTaskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/fulfillment/tasks',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderNo,
+        taskType: 'return',
+        assigneeId: mobileAdminId
+      }
+    })
+
+    expect(returnTaskResponse.statusCode).toBe(200)
+    const returnTaskId = returnTaskResponse.json().data.id as string
+
+    const completeReturnResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${returnTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'return finished'
+      }
+    })
+
+    expect(completeReturnResponse.statusCode).toBe(200)
+    expect(completeReturnResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: returnTaskId,
+        status: {
+          code: 'completed'
+        }
+      }
+    })
+
+    const completedOrderDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${encodeURIComponent(orderNo)}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(completedOrderDetailResponse.statusCode).toBe(200)
+    expect(completedOrderDetailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo,
+        status: {
+          code: 'completed'
+        }
+      }
+    })
+  })
+})

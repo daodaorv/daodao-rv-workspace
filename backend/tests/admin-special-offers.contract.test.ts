@@ -1,0 +1,335 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let adminToken = ''
+let customerToken = ''
+
+const TEST_OFFER_ID = 'special_offer_admin_contract_offer'
+const TEST_ROUTE_KEY = 'admin-contract-route'
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return payload.data.token as string
+}
+
+async function cleanupSpecialOfferOrders() {
+  const orders = await prisma.order.findMany({
+    where: {
+      remarks: {
+        contains: `[special-offer]${TEST_OFFER_ID}`
+      }
+    },
+    select: {
+      id: true,
+      orderNo: true
+    }
+  })
+
+  if (orders.length === 0) {
+    return
+  }
+
+  const orderIds = orders.map((order) => order.id)
+  const orderNos = orders.map((order) => order.orderNo)
+
+  await prisma.orderStatusLog.deleteMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    }
+  })
+
+  await prisma.vehicleLock.deleteMany({
+    where: {
+      orderNo: {
+        in: orderNos
+      }
+    }
+  })
+
+  await prisma.order.deleteMany({
+    where: {
+      id: {
+        in: orderIds
+      }
+    }
+  })
+}
+
+async function resetSpecialOfferFixture() {
+  await cleanupSpecialOfferOrders()
+  await prisma.specialOfferProduct.deleteMany({
+    where: {
+      id: TEST_OFFER_ID
+    }
+  })
+
+  await prisma.specialOfferProduct.create({
+    data: {
+      id: TEST_OFFER_ID,
+      routeKey: TEST_ROUTE_KEY,
+      routeFrom: '杭州',
+      routeTo: '湖州',
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_002',
+      packagePriceCents: 168_000,
+      originalPriceCents: 208_000,
+      rentalDays: 3,
+      totalQuota: 6,
+      availableStartDate: '2026-05-20',
+      availableEndDate: '2026-06-20',
+      announcement: 'PC 管理端特惠套餐测试数据',
+      packageIncludes: [
+        { name: '车辆租金', description: '3天2晚固定套餐' },
+        { name: '基础清洁', description: '含交接前基础清洁与检查' }
+      ],
+      bookingNotices: ['套餐按固定租期执行，不支持拆分使用。', '请至少提前30分钟前往门店完成取车核验。'],
+      cancellationPolicy: [
+        { condition: '出发前48小时以上取消', result: '支持全额退款' },
+        { condition: '出发前48小时内取消', result: '按平台规则收取违约费用' }
+      ],
+      active: true,
+      sort: 7
+    }
+  })
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+  adminToken = await login('13900000000')
+  customerToken = await login('13800000000')
+})
+
+beforeEach(async () => {
+  await resetSpecialOfferFixture()
+})
+
+afterEach(async () => {
+  await cleanupSpecialOfferOrders()
+  await prisma.specialOfferProduct.deleteMany({
+    where: {
+      id: TEST_OFFER_ID
+    }
+  })
+})
+
+afterAll(async () => {
+  await cleanupSpecialOfferOrders()
+  await prisma.specialOfferProduct.deleteMany({
+    where: {
+      id: TEST_OFFER_ID
+    }
+  })
+  await app.close()
+})
+
+describe('admin special offers contract', () => {
+  it('rejects unauthenticated and non-pc-admin access', async () => {
+    const unauthenticated = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/special-offers'
+    })
+    expect(unauthenticated.statusCode).toBe(401)
+
+    const nonAdmin = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/special-offers',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+    expect(nonAdmin.statusCode).toBe(403)
+    expect(nonAdmin.json()).toMatchObject({
+      code: 403,
+      message: 'pc admin permission required'
+    })
+  })
+
+  it('lists and returns special-offer configuration for pc admin', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/special-offers?status=active&keyword=admin-contract-route&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        offers: expect.arrayContaining([
+          expect.objectContaining({
+            id: TEST_OFFER_ID,
+            routeKey: TEST_ROUTE_KEY,
+            route: {
+              from: '杭州',
+              to: '湖州'
+            },
+            packagePrice: 1680,
+            originalPrice: 2080,
+            rentalDays: 3,
+            totalQuota: 6,
+            active: true,
+            bookedCount: 0
+          })
+        ]),
+        pagination: {
+          current: 1,
+          pageSize: 10,
+          total: expect.any(Number),
+          pages: expect.any(Number)
+        }
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/special-offers/${TEST_OFFER_ID}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_OFFER_ID,
+        routeKey: TEST_ROUTE_KEY,
+        vehicle: expect.objectContaining({
+          id: 'vehicle_001'
+        }),
+        pickupStore: expect.objectContaining({
+          id: 'store_hz_001'
+        }),
+        returnStore: expect.objectContaining({
+          id: 'store_hz_002'
+        }),
+        packageIncludes: expect.arrayContaining([
+          expect.objectContaining({
+            name: '车辆租金'
+          })
+        ]),
+        bookingNotices: expect.arrayContaining(['套餐按固定租期执行，不支持拆分使用。']),
+        cancellationPolicy: expect.arrayContaining([
+          expect.objectContaining({
+            condition: '出发前48小时以上取消'
+          })
+        ]),
+        bookedCount: 0
+      }
+    })
+  })
+
+  it('updates configuration and keeps public special-offer visibility aligned', async () => {
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/special-offers/${TEST_OFFER_ID}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        routeKey: 'Admin-Contract-Route-Updated',
+        routeFrom: '杭州',
+        routeTo: '宁波',
+        vehicleId: 'vehicle_002',
+        pickupStoreId: 'store_sh_001',
+        returnStoreId: 'store_hz_001',
+        packagePrice: 1880,
+        originalPrice: 2280,
+        rentalDays: 4,
+        totalQuota: 8,
+        availableStartDate: '2026-05-22',
+        availableEndDate: '2026-07-01',
+        announcement: '更新后的特惠套餐配置',
+        packageIncludes: [
+          { name: '车辆租金', description: '4天3晚固定套餐' },
+          { name: '交付指引', description: '门店现场交付与使用说明' }
+        ],
+        bookingNotices: ['套餐名额有限，以订单创建成功并锁定库存为准。'],
+        cancellationPolicy: [
+          { condition: '出发前72小时以上取消', result: '支持全额退款' }
+        ],
+        active: false,
+        sort: 2
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_OFFER_ID,
+        routeKey: 'admin-contract-route-updated',
+        route: {
+          from: '杭州',
+          to: '宁波'
+        },
+        vehicle: expect.objectContaining({
+          id: 'vehicle_002'
+        }),
+        pickupStore: expect.objectContaining({
+          id: 'store_sh_001'
+        }),
+        returnStore: expect.objectContaining({
+          id: 'store_hz_001'
+        }),
+        packagePrice: 1880,
+        originalPrice: 2280,
+        rentalDays: 4,
+        totalQuota: 8,
+        availableTimeRange: {
+          start: '2026-05-22',
+          end: '2026-07-01'
+        },
+        announcement: '更新后的特惠套餐配置',
+        active: false,
+        sort: 2
+      }
+    })
+
+    const inactiveListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/special-offers?status=inactive&keyword=admin-contract-route-updated&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(inactiveListResponse.statusCode).toBe(200)
+    expect(inactiveListResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        offers: expect.arrayContaining([
+          expect.objectContaining({
+            id: TEST_OFFER_ID,
+            active: false
+          })
+        ])
+      }
+    })
+
+    const publicDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/special-offers/${TEST_OFFER_ID}`
+    })
+    expect(publicDetailResponse.statusCode).toBe(404)
+  })
+})

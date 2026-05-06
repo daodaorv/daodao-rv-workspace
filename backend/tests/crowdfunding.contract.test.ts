@@ -1,0 +1,425 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let customerToken = ''
+let adminToken = ''
+
+async function login(phone: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password: 'Passw0rd!'
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toMatchObject({
+    code: 0,
+    message: 'success',
+    data: {
+      token: expect.any(String)
+    }
+  })
+
+  return response.json().data.token as string
+}
+
+async function cleanupCrowdfundingArtifacts() {
+  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingSubscription"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingProject"').catch(() => undefined)
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+  customerToken = await login('13800000000')
+  adminToken = await login('13900000000')
+})
+
+beforeEach(async () => {
+  await cleanupCrowdfundingArtifacts()
+})
+
+afterAll(async () => {
+  await cleanupCrowdfundingArtifacts()
+  await app.close()
+})
+
+describe('crowdfunding contract', () => {
+  it('creates, reviews and subscribes a crowdfunding project', async () => {
+    const modelsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/models?page=1&pageSize=10'
+    })
+
+    expect(modelsResponse.statusCode).toBe(200)
+    expect(modelsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: expect.arrayContaining([
+          expect.objectContaining({
+            id: expect.any(String),
+            name: expect.any(String),
+            brand: expect.any(String),
+            purchasePrice: expect.any(Number)
+          })
+        ]),
+        page: 1,
+        pageSize: 10,
+        total: expect.any(Number),
+        hasMore: expect.any(Boolean)
+      }
+    })
+
+    const modelId = modelsResponse.json().data.list[0].id as string
+    const modelDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/crowdfunding/models/${modelId}`
+    })
+
+    expect(modelDetailResponse.statusCode).toBe(200)
+    expect(modelDetailResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: modelId,
+        suggestedShares: expect.any(Number),
+        suggestedPricePerShare: expect.any(Number),
+        specifications: expect.any(Object)
+      }
+    })
+
+    const createProjectResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/projects',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        modelId,
+        title: '周末亲子众筹房车计划',
+        description: '用于杭州周边亲子出行场景的最小众筹项目',
+        totalShares: 10,
+        pricePerShare: 2.5,
+        durationDays: 30,
+        contactName: '众筹发起人',
+        contactPhone: '13800000000'
+      }
+    })
+
+    expect(createProjectResponse.statusCode).toBe(200)
+    expect(createProjectResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        projectNo: expect.any(String),
+        model: {
+          id: modelId
+        },
+        title: '周末亲子众筹房车计划',
+        status: 'pending',
+        participantCount: 0,
+        soldShares: 0,
+        remainingShares: 10
+      }
+    })
+
+    const projectId = createProjectResponse.json().data.id as string
+    const projectNo = createProjectResponse.json().data.projectNo as string
+
+    const pendingProjectsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/crowdfunding/projects?status=pending&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(pendingProjectsResponse.statusCode).toBe(200)
+    expect(pendingProjectsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        projects: expect.arrayContaining([
+          expect.objectContaining({
+            id: projectId,
+            status: 'pending',
+            title: '周末亲子众筹房车计划'
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/crowdfunding/projects/${projectId}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: '车型与募集信息已确认'
+      }
+    })
+
+    const approvePayload = approveResponse.json()
+
+    expect(approveResponse.statusCode).toBe(200)
+    expect(approvePayload).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: projectId,
+        action: 'approve',
+        status: 'funding',
+        reviewRemark: '车型与募集信息已确认'
+      }
+    })
+
+    const fundingProjectsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/crowdfunding/projects?status=funding&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(fundingProjectsResponse.statusCode).toBe(200)
+    expect(fundingProjectsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        projects: expect.arrayContaining([
+          expect.objectContaining({
+            id: projectId,
+            projectNo,
+            status: 'funding',
+            reviewRemark: approvePayload.data.reviewRemark,
+            reviewedAt: expect.any(String)
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+
+    const publicProjectsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/projects?page=1&pageSize=10'
+    })
+
+    expect(publicProjectsResponse.statusCode).toBe(200)
+    expect(publicProjectsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: expect.arrayContaining([
+          expect.objectContaining({
+            id: projectId,
+            status: 'funding',
+            remainingShares: 10
+          })
+        ])
+      }
+    })
+
+    const subscribeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/participate',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        projectId,
+        shareCount: 2,
+        contactName: '众筹认购人',
+        contactPhone: '13800000000',
+        remark: '先认购两份'
+      }
+    })
+
+    expect(subscribeResponse.statusCode).toBe(200)
+    expect(subscribeResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        projectId,
+        shareCount: 2,
+        amount: 5,
+        contactName: '众筹认购人'
+      }
+    })
+
+    const projectDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/crowdfunding/projects/${projectId}`
+    })
+
+    expect(projectDetailResponse.statusCode).toBe(200)
+    expect(projectDetailResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: projectId,
+        status: 'funding',
+        soldShares: 2,
+        remainingShares: 8,
+        participantCount: 1,
+        progress: 20
+      }
+    })
+
+    const myProjectsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/my-projects',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(myProjectsResponse.statusCode).toBe(200)
+    expect(myProjectsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: projectId,
+          myShares: 2,
+          isParticipated: true
+        })
+      ])
+    })
+
+    const mySharesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/my-shares',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(mySharesResponse.statusCode).toBe(200)
+    expect(mySharesResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          projectId,
+          shares: 2,
+          amount: 5
+        })
+      ])
+    })
+
+    const statisticsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/statistics',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(statisticsResponse.statusCode).toBe(200)
+    expect(statisticsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        projectCount: 1,
+        totalShares: 2,
+        totalInvestment: 5,
+        totalIncome: 0,
+        monthIncome: expect.any(Number),
+        averageReturn: expect.any(Number)
+      }
+    })
+  })
+
+  it('allows admin to reject a pending crowdfunding project', async () => {
+    const modelsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/models?page=1&pageSize=10'
+    })
+
+    const modelId = modelsResponse.json().data.list[0].id as string
+    const createProjectResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/projects',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        modelId,
+        title: '待驳回众筹项目',
+        description: '用于驳回流转测试',
+        totalShares: 8,
+        pricePerShare: 3,
+        durationDays: 21,
+        contactName: '待驳回发起人',
+        contactPhone: '13800000000'
+      }
+    })
+
+    expect(createProjectResponse.statusCode).toBe(200)
+    const projectId = createProjectResponse.json().data.id as string
+    const projectNo = createProjectResponse.json().data.projectNo as string
+
+    const rejectResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/crowdfunding/projects/${projectId}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'reject',
+        remark: '资料不完整，请补充说明'
+      }
+    })
+
+    const rejectPayload = rejectResponse.json()
+
+    expect(rejectResponse.statusCode).toBe(200)
+    expect(rejectPayload).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: projectId,
+        action: 'reject',
+        status: 'rejected',
+        reviewRemark: '资料不完整，请补充说明'
+      }
+    })
+
+    const rejectedProjectsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/crowdfunding/projects?status=rejected&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(rejectedProjectsResponse.statusCode).toBe(200)
+    expect(rejectedProjectsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        projects: expect.arrayContaining([
+          expect.objectContaining({
+            id: projectId,
+            projectNo,
+            status: 'rejected',
+            reviewRemark: rejectPayload.data.reviewRemark,
+            reviewedAt: expect.any(String)
+          })
+        ]),
+        pagination: expect.any(Object)
+      }
+    })
+  })
+})

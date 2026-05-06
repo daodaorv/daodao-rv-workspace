@@ -1,0 +1,788 @@
+<template>
+  <view class="pay-page">
+    <view class="hero-card">
+      <text class="hero-label">支付剩余时间</text>
+      <uni-countdown
+        :show-day="false"
+        :hour="0"
+        :minute="countdownMinutes"
+        :second="countdownSeconds"
+        color="#FF9F29"
+        splitor-color="#1D2129"
+        @timeup="onTimeUp"
+      />
+      <view class="hero-amount">
+        <text class="currency">¥</text>
+        <text class="amount">{{ orderAmount.toFixed(2) }}</text>
+      </view>
+      <text class="hero-order">订单号：{{ orderNo || '--' }}</text>
+    </view>
+
+    <view class="section-card">
+      <view class="section-title">支付方式</view>
+
+      <view class="payment-row">
+        <view class="payment-meta">
+          <view class="payment-icon balance">
+            <u-icon name="rmb-circle-fill" size="24" color="#FFFFFF"></u-icon>
+          </view>
+          <view class="payment-copy">
+            <text class="payment-name">余额支付</text>
+            <text class="payment-desc">
+              可用余额 ¥{{ userBalance.toFixed(2) }}
+            </text>
+          </view>
+        </view>
+        <view class="payment-action">
+          <text v-if="useBalance" class="deduction">-¥{{ deductionAmount.toFixed(2) }}</text>
+          <switch
+            :checked="useBalance"
+            color="#FF9F29"
+            style="transform: scale(0.84)"
+            :disabled="!canUseBalance"
+            @change="toggleBalance"
+          />
+        </view>
+      </view>
+
+      <view
+        class="payment-row selectable"
+        :class="{ active: selectedPayment === 'wechat', disabled: isBalanceCovered }"
+        @tap="selectPayment('wechat')"
+      >
+        <view class="payment-meta">
+          <view class="payment-icon wechat">
+            <u-icon name="weixin-circle-fill" size="24" color="#FFFFFF"></u-icon>
+          </view>
+          <view class="payment-copy">
+            <text class="payment-name">微信支付</text>
+            <text class="payment-desc">本地联调环境会创建支付单并等待状态回查</text>
+          </view>
+        </view>
+        <u-icon
+          v-if="!isBalanceCovered"
+          :name="selectedPayment === 'wechat' ? 'checkmark-circle-fill' : 'checkmark-circle'"
+          size="24"
+          :color="selectedPayment === 'wechat' ? '#FF9F29' : '#D0D4DC'"
+        />
+      </view>
+
+      <view
+        class="payment-row selectable"
+        :class="{ active: selectedPayment === 'alipay', disabled: isBalanceCovered }"
+        @tap="selectPayment('alipay')"
+      >
+        <view class="payment-meta">
+          <view class="payment-icon alipay">
+            <text class="alipay-text">支</text>
+          </view>
+          <view class="payment-copy">
+            <text class="payment-name">支付宝支付</text>
+            <text class="payment-desc">本地联调环境会创建支付单并等待状态回查</text>
+          </view>
+        </view>
+        <u-icon
+          v-if="!isBalanceCovered"
+          :name="selectedPayment === 'alipay' ? 'checkmark-circle-fill' : 'checkmark-circle'"
+          size="24"
+          :color="selectedPayment === 'alipay' ? '#FF9F29' : '#D0D4DC'"
+        />
+      </view>
+
+      <view
+        v-if="allowsBankTransfer"
+        class="payment-row selectable"
+        :class="{ active: selectedPayment === 'bank_transfer', disabled: isBalanceCovered }"
+        @tap="selectPayment('bank_transfer')"
+      >
+        <view class="payment-meta">
+          <view class="payment-icon transfer">
+            <u-icon name="file-text-fill" size="24" color="#FFFFFF"></u-icon>
+          </view>
+          <view class="payment-copy">
+            <text class="payment-name">线下转账</text>
+            <text class="payment-desc">转账后上传凭证，审核通过后自动进入待取车</text>
+          </view>
+        </view>
+        <u-icon
+          v-if="!isBalanceCovered"
+          :name="selectedPayment === 'bank_transfer' ? 'checkmark-circle-fill' : 'checkmark-circle'"
+          size="24"
+          :color="selectedPayment === 'bank_transfer' ? '#FF9F29' : '#D0D4DC'"
+        />
+      </view>
+
+      <view class="hint-box">
+        <text>当前 MVP 支持余额、渠道支付与线下转账：</text>
+        <text>余额支付需全额覆盖，渠道支付会创建真实支付单，线下转账需上传凭证等待审核。</text>
+      </view>
+    </view>
+
+    <view class="bottom-bar">
+      <view class="total-copy">
+        <text class="label">本次应付</text>
+        <view class="price">
+          <text class="currency">¥</text>
+          <text class="value">{{ cashAmount }}</text>
+        </view>
+      </view>
+      <button class="pay-btn" :loading="submitting" @tap="handlePay">
+        {{ payButtonText }}
+      </button>
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import {
+  createCampsitePayment,
+  getCampsiteBookingDetail,
+  getCampsitePaymentStatus
+} from '@/api/campsite'
+import {
+  createTourPayment,
+  getTourBookingDetail,
+  getTourPaymentStatus
+} from '@/api/tour'
+import { getOrderDetail } from '@/api/order'
+import { createPayment, getPaymentStatus, getWalletBalance, type CreatePaymentParams } from '@/api/payment'
+import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
+import { logger } from '@/utils/logger'
+import { buildTransferPayUrl } from '@/utils/paymentReview'
+import { getCampsiteOrderCacheKey } from '@/utils/campsite'
+import { getTourOrderCacheKey } from '@/utils/tour'
+
+type ExternalPaymentMethod = 'wechat' | 'alipay' | 'bank_transfer'
+type SelectedPaymentMethod = ExternalPaymentMethod | ''
+type PayResultState = 'success' | 'pending'
+
+interface PayResult {
+  state: PayResultState
+  paymentNo: string
+  orderNo: string
+  amount: number
+  paymentMethod: string
+  paidAt?: string | null
+}
+
+const orderNo = ref('')
+const orderAmount = ref(0)
+const orderId = ref('')
+const orderType = ref('vehicle')
+const userBalance = ref(0)
+const pageReady = ref(false)
+const redirectUrl = ref('/pages/order/pay')
+const submitting = ref(false)
+
+const countdownMinutes = ref(15)
+const countdownSeconds = ref(0)
+const COUNTDOWN_STORAGE_KEY = 'payment_countdown_'
+
+let cachedRouteParams: Record<string, any> | null = null
+const useBalance = ref(false)
+let defaultPayment: ExternalPaymentMethod = 'wechat'
+// #ifdef MP-ALIPAY
+defaultPayment = 'alipay'
+// #endif
+const selectedPayment = ref<SelectedPaymentMethod>(defaultPayment)
+const isCampsiteOrder = computed(() => orderType.value === 'campsite')
+const isTourOrder = computed(() => orderType.value === 'tour')
+const allowsBankTransfer = computed(() => !isCampsiteOrder.value && !isTourOrder.value)
+
+const canUseBalance = computed(() => userBalance.value >= orderAmount.value && orderAmount.value > 0)
+
+const deductionAmount = computed(() => {
+  if (!useBalance.value || !canUseBalance.value) {
+    return 0
+  }
+  return orderAmount.value
+})
+
+const isBalanceCovered = computed(() => deductionAmount.value >= orderAmount.value && orderAmount.value > 0)
+
+const cashAmount = computed(() => {
+  const amount = isBalanceCovered.value ? 0 : orderAmount.value
+  return amount.toFixed(2)
+})
+
+const payButtonText = computed(() => {
+  if (!isBalanceCovered.value && selectedPayment.value === 'bank_transfer') {
+    return '去上传凭证'
+  }
+
+  return '立即支付'
+})
+
+const initCountdown = (currentOrderNo: string) => {
+  const storageKey = `${COUNTDOWN_STORAGE_KEY}${currentOrderNo}`
+  const savedData = uni.getStorageSync(storageKey)
+
+  if (savedData?.startTime) {
+    const elapsed = Date.now() - savedData.startTime
+    const totalSeconds = 15 * 60 - Math.floor(elapsed / 1000)
+
+    if (totalSeconds > 0) {
+      countdownMinutes.value = Math.floor(totalSeconds / 60)
+      countdownSeconds.value = totalSeconds % 60
+      return
+    }
+
+    countdownMinutes.value = 0
+    countdownSeconds.value = 0
+    onTimeUp()
+    return
+  }
+
+  uni.setStorageSync(storageKey, {
+    startTime: Date.now(),
+    orderNo: currentOrderNo
+  })
+  countdownMinutes.value = 15
+  countdownSeconds.value = 0
+}
+
+const clearCountdown = (currentOrderNo: string) => {
+  uni.removeStorageSync(`${COUNTDOWN_STORAGE_KEY}${currentOrderNo}`)
+}
+
+const onTimeUp = () => {
+  uni.showModal({
+    title: '提示',
+    content: '支付超时，请返回订单详情重新发起支付。',
+    showCancel: false,
+    success: () => {
+      uni.navigateBack()
+    }
+  })
+}
+
+const toggleBalance = (event: any) => {
+  const nextValue = Boolean(event.detail.value)
+
+  if (nextValue && !canUseBalance.value) {
+    uni.showToast({
+      title: '当前余额不足，MVP 仅支持全额余额支付',
+      icon: 'none'
+    })
+    useBalance.value = false
+    return
+  }
+
+  useBalance.value = nextValue
+  if (useBalance.value) {
+    selectedPayment.value = ''
+  } else if (!selectedPayment.value) {
+    selectedPayment.value = defaultPayment
+  }
+}
+
+const selectPayment = (paymentMethod: ExternalPaymentMethod) => {
+  if (isBalanceCovered.value) {
+    return
+  }
+  selectedPayment.value = paymentMethod
+}
+
+const buildRequestPaymentPayload = (paymentMethod: string, paymentParams: Record<string, unknown>) => {
+  const provider = paymentMethod === 'wechat' ? 'wxpay' : paymentMethod
+  return {
+    provider,
+    ...paymentParams
+  }
+}
+
+const toPayResult = (
+  state: PayResultState,
+  paymentNo: string,
+  resolvedOrderNo: string,
+  amount: number,
+  paymentMethod: string,
+  paidAt?: string | null
+): PayResult => ({
+  state,
+  paymentNo,
+  orderNo: resolvedOrderNo,
+  amount,
+  paymentMethod,
+  paidAt
+})
+
+const queryPaymentStatus = async (paymentNo: string) => {
+  if (isCampsiteOrder.value) {
+    return getCampsitePaymentStatus(paymentNo)
+  }
+
+  if (isTourOrder.value) {
+    const response = await getTourPaymentStatus(paymentNo)
+    return response.data
+  }
+
+  return getPaymentStatus(paymentNo)
+}
+
+const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> => {
+  const response = isCampsiteOrder.value
+    ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
+        paymentMethod: paymentData.paymentMethod,
+        amount: paymentData.amount
+      })
+    : isTourOrder.value
+      ? (await createTourPayment(paymentData.orderNo || orderNo.value, {
+          paymentMethod: paymentData.paymentMethod as 'balance' | 'wechat' | 'alipay',
+          amount: paymentData.amount
+        })).data
+      : await createPayment(paymentData)
+  const resolvedOrderNo = response.orderNo || paymentData.orderNo || orderNo.value
+  const resolvedPaymentMethod = response.paymentMethod || response.method || paymentData.paymentMethod
+  const resolvedAmount = Number(response.amount ?? paymentData.amount)
+
+  if (response.status === 'success') {
+    return toPayResult(
+      'success',
+      response.paymentNo,
+      resolvedOrderNo,
+      resolvedAmount,
+      resolvedPaymentMethod,
+      response.paidAt ?? new Date().toISOString()
+    )
+  }
+
+  if (!response.paymentParams) {
+    throw new Error('支付单已创建，但支付参数缺失，请稍后重试')
+  }
+
+  const mockMode = (response.paymentParams as Record<string, unknown>).mockMode
+  if (mockMode === 'status_refresh') {
+    const latestStatus = await queryPaymentStatus(response.paymentNo)
+
+    if (latestStatus.status === 'success') {
+      return toPayResult(
+        'success',
+        latestStatus.paymentNo,
+        latestStatus.orderNo,
+        Number(latestStatus.amount ?? resolvedAmount),
+        latestStatus.paymentMethod || latestStatus.method || resolvedPaymentMethod,
+        latestStatus.paidAt
+      )
+    }
+
+    return toPayResult('pending', response.paymentNo, resolvedOrderNo, resolvedAmount, resolvedPaymentMethod)
+  }
+
+  await new Promise((resolve, reject) => {
+    uni.requestPayment({
+      ...(buildRequestPaymentPayload(
+        resolvedPaymentMethod,
+        response.paymentParams as Record<string, unknown>
+      ) as any),
+      success: resolve,
+      fail: reject
+    })
+  })
+
+  const latestStatus = await queryPaymentStatus(response.paymentNo)
+  if (latestStatus.status === 'success') {
+    return toPayResult(
+      'success',
+      latestStatus.paymentNo,
+      latestStatus.orderNo,
+      Number(latestStatus.amount ?? resolvedAmount),
+      latestStatus.paymentMethod || latestStatus.method || resolvedPaymentMethod,
+      latestStatus.paidAt
+    )
+  }
+
+  if (latestStatus.status === 'failed' || latestStatus.status === 'cancelled') {
+    throw new Error('支付未完成，请稍后重试')
+  }
+
+  return toPayResult('pending', latestStatus.paymentNo, latestStatus.orderNo, resolvedAmount, resolvedPaymentMethod)
+}
+
+const handlePaymentSuccess = async (result: PayResult) => {
+  clearCountdown(result.orderNo)
+  uni.showToast({
+    title: '支付成功',
+    icon: 'success',
+    duration: 2000
+  })
+
+  setTimeout(() => {
+    uni.redirectTo({
+      url: `/pages/order/detail?orderNo=${result.orderNo}&orderType=${orderType.value}`
+    })
+  }, 1800)
+}
+
+const handlePaymentPending = async (result: PayResult) => {
+  uni.showToast({
+    title: '支付单已创建，请到订单详情刷新状态',
+    icon: 'none',
+    duration: 2200
+  })
+
+  setTimeout(() => {
+    uni.redirectTo({
+      url: `/pages/order/detail?orderNo=${result.orderNo}&orderType=${orderType.value}`
+    })
+  }, 1800)
+}
+
+const loadOrderSummary = async (currentOrderNo: string) => {
+  try {
+    const order = isCampsiteOrder.value
+      ? await getCampsiteBookingDetail(currentOrderNo)
+      : isTourOrder.value
+        ? (await getTourBookingDetail(currentOrderNo)).data
+        : await getOrderDetail(currentOrderNo)
+    orderId.value = order.id || ''
+    if (!cachedRouteParams?.amount) {
+      orderAmount.value = Number(order.actualAmount ?? order.totalAmount ?? 0)
+    }
+  } catch (error) {
+    logger.error('加载支付订单摘要失败', error)
+  }
+}
+
+const loadWalletBalance = async () => {
+  try {
+    const wallet = await getWalletBalance()
+    userBalance.value = Number(wallet.balance ?? 0)
+  } catch (error) {
+    logger.error('加载钱包余额失败', error)
+  }
+}
+
+const loadPageData = async () => {
+  if (!orderNo.value) {
+    return
+  }
+
+  await Promise.all([loadOrderSummary(orderNo.value), loadWalletBalance()])
+}
+
+const handlePay = async () => {
+  if (!isLoggedIn()) {
+    requireLogin(redirectUrl.value)
+    return
+  }
+
+  if (submitting.value) {
+    return
+  }
+
+  if (!isBalanceCovered.value && selectedPayment.value === 'bank_transfer') {
+    if (!orderNo.value) {
+      uni.showToast({
+        title: '缺少订单编号，请稍后重试',
+        icon: 'none'
+      })
+      return
+    }
+
+    uni.navigateTo({
+      url: buildTransferPayUrl({
+        orderNo: orderNo.value,
+        amount: orderAmount.value
+      })
+    })
+    return
+  }
+
+  if (!orderId.value) {
+    uni.showToast({
+      title: '订单信息加载中，请稍后重试',
+      icon: 'none'
+    })
+    return
+  }
+
+  if (useBalance.value && !canUseBalance.value) {
+    uni.showToast({
+      title: '当前余额不足，MVP 仅支持全额余额支付',
+      icon: 'none'
+    })
+    useBalance.value = false
+    return
+  }
+
+  if (!isBalanceCovered.value && !selectedPayment.value) {
+    uni.showToast({
+      title: '请选择支付方式',
+      icon: 'none'
+    })
+    return
+  }
+
+  submitting.value = true
+
+  try {
+    const paymentData: CreatePaymentParams = {
+      orderId: orderId.value,
+      orderNo: orderNo.value,
+      paymentMethod: isBalanceCovered.value ? 'balance' : (selectedPayment.value as ExternalPaymentMethod),
+      amount: orderAmount.value
+    }
+
+    uni.showLoading({ title: '支付处理中...' })
+    const result = await doPayment(paymentData)
+    uni.hideLoading()
+
+    if (result.state === 'success') {
+      await handlePaymentSuccess(result)
+      return
+    }
+
+    await handlePaymentPending(result)
+  } catch (error: any) {
+    uni.hideLoading()
+    uni.showToast({
+      title: error?.message || '支付失败，请重试',
+      icon: 'none'
+    })
+  } finally {
+    submitting.value = false
+  }
+}
+
+const ensureAuth = (options: Record<string, any>) => {
+  redirectUrl.value = buildRedirectUrl('/pages/order/pay', options || {})
+  if (isLoggedIn()) {
+    return true
+  }
+  return requireLogin(redirectUrl.value)
+}
+
+const getCachedOrder = (currentOrderNo: string) => {
+  if (!currentOrderNo) {
+    return null
+  }
+
+  return (
+    uni.getStorageSync(getCampsiteOrderCacheKey(currentOrderNo)) ||
+    uni.getStorageSync(getTourOrderCacheKey(currentOrderNo)) ||
+    null
+  )
+}
+
+const setupPayPage = (options: Record<string, any>) => {
+  orderNo.value = options.orderNo || ''
+  orderAmount.value = Number(options.amount || 0)
+  const cachedOrder = getCachedOrder(orderNo.value)
+  orderType.value = options.orderType || cachedOrder?.orderType || 'vehicle'
+  if (!allowsBankTransfer.value && selectedPayment.value === 'bank_transfer') {
+    selectedPayment.value = defaultPayment
+  }
+  if (orderNo.value) {
+    initCountdown(orderNo.value)
+  }
+  pageReady.value = true
+}
+
+onLoad((options: Record<string, any>) => {
+  cachedRouteParams = options || {}
+  pageReady.value = false
+
+  if (!ensureAuth(cachedRouteParams)) {
+    return
+  }
+
+  setupPayPage(cachedRouteParams)
+  void loadPageData()
+})
+
+onShow(() => {
+  if (!pageReady.value && cachedRouteParams && isLoggedIn()) {
+    setupPayPage(cachedRouteParams)
+  }
+
+  if (isLoggedIn()) {
+    void loadPageData()
+  }
+})
+</script>
+
+<style scoped lang="scss">
+.pay-page {
+  min-height: 100vh;
+  padding: 24rpx 24rpx 180rpx;
+  background: #f6f7fb;
+}
+
+.hero-card,
+.section-card {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 32rpx;
+  box-shadow: 0 12rpx 40rpx rgba(15, 23, 42, 0.06);
+}
+
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20rpx;
+  margin-bottom: 24rpx;
+}
+
+.hero-label,
+.hero-order,
+.payment-desc,
+.hint-box,
+.label {
+  color: #6b7280;
+  font-size: 24rpx;
+}
+
+.hero-amount,
+.price {
+  display: flex;
+  align-items: baseline;
+  gap: 6rpx;
+}
+
+.hero-amount .currency,
+.price .currency {
+  font-size: 28rpx;
+  color: #ff9f29;
+}
+
+.hero-amount .amount,
+.price .value {
+  font-size: 56rpx;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.section-title {
+  margin-bottom: 24rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.payment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #eef1f6;
+}
+
+.payment-row:last-of-type {
+  border-bottom: none;
+}
+
+.payment-row.selectable.disabled {
+  opacity: 0.55;
+}
+
+.payment-row.selectable.active {
+  background: linear-gradient(90deg, rgba(255, 159, 41, 0.08), rgba(255, 159, 41, 0));
+}
+
+.payment-meta {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  flex: 1;
+}
+
+.payment-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.payment-icon.balance {
+  background: linear-gradient(135deg, #ffb74d, #fb8c00);
+}
+
+.payment-icon.wechat {
+  background: linear-gradient(135deg, #34d399, #10b981);
+}
+
+.payment-icon.alipay {
+  background: linear-gradient(135deg, #60a5fa, #2563eb);
+}
+
+.payment-icon.transfer {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+}
+
+.alipay-text {
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.payment-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.payment-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.payment-action {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.deduction {
+  color: #ff9f29;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.hint-box {
+  margin-top: 24rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 18rpx;
+  background: #fff8ef;
+  line-height: 1.6;
+}
+
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 24rpx;
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1rpx solid #eef1f6;
+  backdrop-filter: blur(16rpx);
+}
+
+.total-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.pay-btn {
+  min-width: 240rpx;
+  height: 88rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, #ffb74d, #fb8c00);
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 600;
+  border: none;
+}
+</style>

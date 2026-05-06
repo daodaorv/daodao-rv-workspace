@@ -1,0 +1,199 @@
+import type { PaginatedResponse } from './common'
+
+export type CrowdfundingStatus = 'pending' | 'funding' | 'success' | 'rejected'
+
+export type CrowdfundingSortBy = 'time' | 'progress' | 'return'
+
+export interface CrowdfundingModelSpecifications {
+  seats?: number
+  length?: number
+  width?: number
+  height?: number
+  capacity?: number
+  fuelType?: string
+  transmission?: string
+  [key: string]: unknown
+}
+
+export interface CrowdfundingVehicleModel {
+  id: string
+  name: string
+  brand: string
+  thumbnail: string
+  images: string[]
+  purchasePrice: number
+  suggestedShares: number
+  suggestedPricePerShare: number
+  estimatedMonthlyIncome: number
+  estimatedAnnualReturn: number
+  description: string
+  specifications: CrowdfundingModelSpecifications
+  isRecommended: boolean
+  projectCount: number
+}
+
+export interface CrowdfundingProjectModel {
+  id: string
+  name: string
+  brand: string
+  thumbnail: string
+}
+
+export interface CrowdfundingProjectInitiator {
+  id: string
+  name: string
+  avatar: string
+}
+
+export interface CrowdfundingProject {
+  id: string
+  projectNo: string
+  title: string
+  description: string
+  images: string[]
+  totalShares: number
+  pricePerShare: number
+  targetAmount: number
+  soldShares: number
+  remainingShares: number
+  progress: number
+  participantCount: number
+  estimatedMonthlyIncome: number
+  estimatedAnnualReturn: number
+  durationDays: number
+  status: CrowdfundingStatus
+  statusText: string
+  reviewRemark: string
+  startTime: string
+  endTime: string
+  createdAt: string
+  updatedAt: string
+  contactName: string
+  contactPhone: string
+  initiator: CrowdfundingProjectInitiator
+  model: CrowdfundingProjectModel
+  myShares: number
+  myInvestment: number
+  myIncome: number
+  isParticipated: boolean
+}
+
+export interface CrowdfundingShareProject {
+  id: string
+  title: string
+  status: CrowdfundingStatus
+  statusText: string
+  estimatedAnnualReturn: number
+  contactName?: string
+  contactPhone?: string
+  model: CrowdfundingProjectModel
+}
+
+export interface CrowdfundingShare {
+  id: string
+  projectId: string
+  shares: number
+  amount: number
+  holdingDays: number
+  totalIncome: number
+  project: CrowdfundingShareProject
+}
+
+export interface CrowdfundingStats {
+  projectCount: number
+  totalShares: number
+  totalInvestment: number
+  totalIncome: number
+  averageReturn: number
+  monthIncome: number
+}
+
+export interface CreateCrowdfundingProjectParams {
+  modelId: string
+  title: string
+  description: string
+  totalShares: number
+  pricePerShare: number
+  durationDays: number
+  contactName: string
+  contactPhone: string
+  images?: string[]
+}
+
+export interface ParticipateCrowdfundingParams {
+  projectId: string
+  shareCount: number
+  contactName: string
+  contactPhone: string
+  remark?: string
+}
+
+export interface CrowdfundingModelQuery {
+  page?: number
+  pageSize?: number
+}
+
+export interface CrowdfundingProjectQuery {
+  modelId?: string
+  status?: CrowdfundingStatus
+  sortBy?: CrowdfundingSortBy
+  page?: number
+  pageSize?: number
+}
+
+export interface CrowdfundingProjectsResponse extends PaginatedResponse<CrowdfundingProject> {}
+
+export interface CrowdfundingModelsResponse extends PaginatedResponse<CrowdfundingVehicleModel> {}
+
+export enum ParticipantType {
+  INDIVIDUAL = 'individual',
+  COMPANY = 'company'
+}
+
+export enum ShareTransactionStatus {
+  LISTING = 'listing',
+  TRADING = 'trading',
+  COMPLETED = 'completed',
+  CANCELLED = 'cancelled'
+}
+
+export interface ShareTransaction {
+  id: string
+  project: {
+    id: string
+    title: string
+    model: CrowdfundingProjectModel
+    estimatedAnnualReturn?: number
+  }
+  quantity?: number
+  shares?: number
+  pricePerShare: number
+  referencePrice: number
+  priceChange: number
+  returnRate?: number
+  status?: ShareTransactionStatus | string
+  statusText?: string
+  createdAt?: string
+}
+
+export interface CrowdfundingIncomeRecord {
+  id: string
+  projectId?: string
+  amount: number
+  type?: string
+  description?: string
+  createdAt: string
+}
+
+export interface ShareMarketQuery {
+  page?: number
+  pageSize?: number
+}
+
+export interface ListShareForSaleParams {
+  shareId?: string
+  projectId?: string
+  quantity?: number
+  shares?: number
+  pricePerShare: number
+}

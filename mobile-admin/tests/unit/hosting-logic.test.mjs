@@ -1,0 +1,229 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  createHostingCards,
+  createHostingEmptyStateText,
+  createHostingSummary,
+  buildHostingVerifyCompleteAction,
+  canCompleteHostingTask,
+  filterHostingTasksByView,
+  formatHostingTime,
+  getHostingApplicationNo,
+  getHostingTaskScopeLabel,
+  isHostingTask
+} from '../../utils/hosting-logic.mjs'
+
+const hostingPickupTask = {
+  id: 'task-hosting-pickup',
+  taskType: 'pickup',
+  status: 'pending',
+  remarks: 'hosting-self-use:HSU202604230001'
+}
+
+const hostingReturnTask = {
+  id: 'task-hosting-return',
+  taskType: 'return',
+  status: {
+    code: 'completed',
+    name: '已完成'
+  },
+  remarks: 'hosting-self-use:HSU202604230002'
+}
+
+const hostingVerifyTask = {
+  id: 'task-hosting-verify',
+  taskType: 'hosting_verify',
+  status: 'in_progress',
+  applicationNo: 'HOC202604230001',
+  remarks: 'hosting-owner-car:HOC202604230001'
+}
+
+const hostingAcceptedTask = {
+  id: 'task-hosting-accepted',
+  taskType: 'pickup',
+  status: 'accepted',
+  remarks: 'hosting-self-use:HSU202604230003'
+}
+
+const hostingCancelledTask = {
+  id: 'task-hosting-cancelled',
+  taskType: 'return',
+  status: 'cancelled',
+  remarks: 'hosting-self-use:HSU202604230004'
+}
+
+const normalTask = {
+  id: 'task-normal',
+  taskType: 'pickup',
+  status: 'accepted',
+  remarks: 'standard-order'
+}
+
+test('isHostingTask and getHostingApplicationNo match self-use and owner-car verification tasks', () => {
+  assert.equal(isHostingTask(hostingPickupTask), true)
+  assert.equal(isHostingTask(hostingVerifyTask), true)
+  assert.equal(isHostingTask(normalTask), false)
+  assert.equal(getHostingApplicationNo(hostingPickupTask), 'HSU202604230001')
+  assert.equal(getHostingApplicationNo(hostingVerifyTask), 'HOC202604230001')
+  assert.equal(getHostingApplicationNo(normalTask), '')
+})
+
+test('filterHostingTasksByView keeps only hosting tasks and respects view filters', () => {
+  const tasks = [
+    hostingPickupTask,
+    hostingAcceptedTask,
+    hostingReturnTask,
+    hostingVerifyTask,
+    hostingCancelledTask,
+    normalTask
+  ]
+
+  assert.deepEqual(
+    filterHostingTasksByView(tasks, 'all').map((task) => task.id),
+    [
+      'task-hosting-pickup',
+      'task-hosting-accepted',
+      'task-hosting-return',
+      'task-hosting-verify',
+      'task-hosting-cancelled'
+    ]
+  )
+  assert.deepEqual(
+    filterHostingTasksByView(tasks, 'open').map((task) => task.id),
+    ['task-hosting-pickup', 'task-hosting-accepted', 'task-hosting-verify']
+  )
+  assert.deepEqual(filterHostingTasksByView(tasks, 'completed').map((task) => task.id), ['task-hosting-return'])
+  assert.deepEqual(
+    filterHostingTasksByView(tasks, 'invalid-view').map((task) => task.id),
+    [
+      'task-hosting-pickup',
+      'task-hosting-accepted',
+      'task-hosting-return',
+      'task-hosting-verify',
+      'task-hosting-cancelled'
+    ]
+  )
+})
+
+test('hosting task filters and summary normalize padded task status codes', () => {
+  const tasks = [
+    {
+      ...hostingPickupTask,
+      id: 'task-hosting-padded-pending',
+      status: ' pending '
+    },
+    {
+      ...hostingVerifyTask,
+      id: 'task-hosting-padded-progress',
+      status: {
+        code: ' in_progress ',
+        name: 'In progress'
+      }
+    },
+    {
+      ...hostingReturnTask,
+      id: 'task-hosting-padded-completed',
+      status: ' completed '
+    }
+  ]
+
+  assert.deepEqual(
+    filterHostingTasksByView(tasks, 'open').map((task) => task.id),
+    ['task-hosting-padded-pending', 'task-hosting-padded-progress']
+  )
+  assert.deepEqual(
+    filterHostingTasksByView(tasks, 'completed').map((task) => task.id),
+    ['task-hosting-padded-completed']
+  )
+  assert.deepEqual(createHostingSummary(tasks), {
+    total: 3,
+    open: 2,
+    inProgress: 1,
+    completed: 1
+  })
+  assert.equal(canCompleteHostingTask(tasks[1]), true)
+})
+
+test('createHostingSummary and cards report totals for hosting-only tasks', () => {
+  const summary = createHostingSummary([hostingPickupTask, hostingReturnTask, hostingVerifyTask, normalTask])
+
+  assert.deepEqual(summary, {
+    total: 3,
+    open: 2,
+    inProgress: 1,
+    completed: 1
+  })
+  assert.deepEqual(createHostingCards(summary), [
+    {
+      label: '托管任务',
+      value: 3,
+      tip: '当前现场人员可见的托管履约任务。'
+    },
+    {
+      label: '待处理',
+      value: 2,
+      tip: '待接单、已接单和处理中任务仍需现场动作。'
+    },
+    {
+      label: '已完成',
+      value: 1,
+      tip: '已通过标准取还车或核验流程闭环。'
+    }
+  ])
+})
+
+test('formatHostingTime, task scope labels, and empty states stay stable', () => {
+  assert.equal(formatHostingTime('2026-04-23T08:30:45.000Z'), '2026-04-23 08:30')
+  assert.equal(formatHostingTime(''), '--')
+  assert.equal(getHostingTaskScopeLabel(hostingPickupTask), '托管自用取车')
+  assert.equal(getHostingTaskScopeLabel(hostingReturnTask), '托管自用还车')
+  assert.equal(getHostingTaskScopeLabel(hostingVerifyTask), '自有车现场核验')
+  assert.equal(
+    createHostingEmptyStateText('all', 'All'),
+    '当前暂无托管现场任务，PC 管理端派发托管自用或自有车核验任务后会显示在这里。'
+  )
+  assert.equal(createHostingEmptyStateText('open', '待处理'), '当前没有待处理托管任务。')
+})
+
+test('owner-car verification tasks expose a safe completion action while open', () => {
+  assert.equal(canCompleteHostingTask(hostingVerifyTask), true)
+  assert.equal(canCompleteHostingTask(hostingPickupTask), false)
+  assert.equal(canCompleteHostingTask({ ...hostingVerifyTask, status: 'completed' }), false)
+
+  assert.deepEqual(buildHostingVerifyCompleteAction(hostingVerifyTask), {
+    nextStatus: 'completed',
+    note: '移动管理端已完成自有车现场核验：HOC202604230001',
+    title: '确认完成核验',
+    content: '确认完成自有车现场核验 task-hosting-verify？',
+    successMessage: '核验已完成'
+  })
+})
+
+test('hosting application number helpers tolerate missing and padded identity fields', () => {
+  assert.equal(getHostingApplicationNo({ taskType: 'hosting_verify' }), '')
+  assert.equal(getHostingApplicationNo({ taskType: 'hosting_verify', applicationNo: ' HOC001 ' }), 'HOC001')
+  assert.equal(getHostingApplicationNo({ taskType: 'pickup', remarks: 'hosting-self-use: HSU001 ' }), 'HSU001')
+  assert.equal(
+    getHostingApplicationNo({ taskType: 'hosting_verify', remarks: 'hosting-owner-car: HOC002 ' }),
+    'HOC002'
+  )
+})
+
+test('owner-car verification completion action falls back when application number is missing', () => {
+  assert.deepEqual(
+    buildHostingVerifyCompleteAction({
+      id: 'task-1',
+      taskNo: 'TK001',
+      taskType: 'hosting_verify',
+      status: 'pending'
+    }),
+    {
+      nextStatus: 'completed',
+      note: '移动管理端已完成自有车现场核验：TK001',
+      title: '确认完成核验',
+      content: '确认完成自有车现场核验 TK001？',
+      successMessage: '核验已完成'
+    }
+  )
+})

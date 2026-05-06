@@ -1,0 +1,460 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let customerToken = ''
+let isolatedCustomerToken = ''
+let customerId = ''
+let isolatedCustomerId = ''
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return payload.data.token as string
+}
+
+async function resetCouponFixtures() {
+  const couponIds = ['coupon_vehicle_discount_50', 'coupon_vehicle_daily_80', 'coupon_vehicle_service_30', 'coupon_vehicle_special_new', 'coupon_campsite_discount_80']
+
+  await prisma.userCoupon.deleteMany({
+    where: {
+      OR: [
+        { couponId: { in: couponIds } },
+        { accountId: { in: [customerId, isolatedCustomerId] } }
+      ]
+    }
+  })
+
+  await prisma.coupon.deleteMany({
+    where: {
+      id: {
+        in: couponIds
+      }
+    }
+  })
+
+  await prisma.coupon.createMany({
+    data: [
+      {
+        id: 'coupon_vehicle_discount_50',
+        name: '房车租赁满500减50券',
+        type: 'discount',
+        amount: 50_00,
+        minAmount: 500_00,
+        scope: '适用于房车租赁订单',
+        description: '适用于房车租赁订单，满500元可减50元。',
+        stackRule: '不可与其他满减券叠加使用',
+        specialLimit: '',
+        price: 0,
+        stock: 200,
+        limitPerUser: 1,
+        claimedCount: 1,
+        validFrom: new Date('2026-05-01T00:00:00.000Z'),
+        validTo: new Date('2026-12-31T23:59:59.000Z'),
+        badge: '热门',
+        isNew: true,
+        isVip: false,
+        isHot: true,
+        categoryCode: 'discount',
+        categoryName: '满减券',
+        applicableProducts: ['vehicle'],
+        status: 'active'
+      },
+      {
+        id: 'coupon_vehicle_daily_80',
+        name: '房车日租抵扣80元',
+        type: 'daily',
+        amount: 80_00,
+        minAmount: 800_00,
+        scope: '适用于指定房车日租订单',
+        description: '适用于指定房车日租订单，满800元可抵扣80元。',
+        stackRule: '不可与服务费减免券叠加使用',
+        specialLimit: '节假日不可用',
+        price: 0,
+        stock: 120,
+        limitPerUser: 1,
+        claimedCount: 1,
+        validFrom: new Date('2026-05-01T00:00:00.000Z'),
+        validTo: new Date('2026-11-30T23:59:59.000Z'),
+        badge: '日租',
+        isNew: false,
+        isVip: false,
+        isHot: false,
+        categoryCode: 'daily',
+        categoryName: '日租抵扣',
+        applicableProducts: ['vehicle'],
+        status: 'active'
+      },
+      {
+        id: 'coupon_vehicle_service_30',
+        name: '服务费减免30元券',
+        type: 'service',
+        amount: 30_00,
+        minAmount: 300_00,
+        scope: '适用于房车租赁订单服务费',
+        description: '适用于房车租赁订单服务费抵扣。',
+        stackRule: '以券面说明为准',
+        specialLimit: '',
+        price: 0,
+        stock: 80,
+        limitPerUser: 1,
+        claimedCount: 0,
+        validFrom: new Date('2026-05-01T00:00:00.000Z'),
+        validTo: new Date('2026-10-31T23:59:59.000Z'),
+        badge: '',
+        isNew: false,
+        isVip: true,
+        isHot: false,
+        categoryCode: 'service',
+        categoryName: '服务费减免',
+        applicableProducts: ['vehicle'],
+        status: 'active'
+      },
+      {
+        id: 'coupon_vehicle_special_new',
+        name: '新客首单专享100元券',
+        type: 'special',
+        amount: 100_00,
+        minAmount: 1000_00,
+        scope: '适用于房车租赁首单',
+        description: '仅限新用户首单使用。',
+        stackRule: '不可叠加',
+        specialLimit: '仅限新用户首单',
+        price: 0,
+        stock: 50,
+        limitPerUser: 1,
+        claimedCount: 0,
+        validFrom: new Date('2026-05-01T00:00:00.000Z'),
+        validTo: new Date('2026-09-30T23:59:59.000Z'),
+        badge: '新客',
+        isNew: true,
+        isVip: false,
+        isHot: true,
+        categoryCode: 'special',
+        categoryName: '特殊券种',
+        applicableProducts: ['vehicle'],
+        status: 'active'
+      }
+    ]
+  })
+
+  await prisma.userCoupon.createMany({
+    data: [
+      {
+        accountId: customerId,
+        couponId: 'coupon_vehicle_discount_50',
+        status: 'available',
+        claimedAt: new Date('2026-05-02T09:00:00.000Z')
+      },
+      {
+        accountId: isolatedCustomerId,
+        couponId: 'coupon_vehicle_daily_80',
+        status: 'used',
+        claimedAt: new Date('2026-05-01T08:00:00.000Z'),
+        usedAt: new Date('2026-05-02T10:00:00.000Z'),
+        orderId: 'seed-order-id',
+        orderNo: 'ORDSEEDCOUPONUSED'
+      }
+    ]
+  })
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+
+  const [customer, isolatedCustomer] = await Promise.all([
+    prisma.account.findUnique({ where: { phone: '13800000000' } }),
+    prisma.account.findUnique({ where: { phone: '13600000000' } })
+  ])
+
+  if (!customer || !isolatedCustomer) {
+    throw new Error('seeded coupon test accounts missing')
+  }
+
+  customerId = customer.id
+  isolatedCustomerId = isolatedCustomer.id
+  customerToken = await login('13800000000')
+  isolatedCustomerToken = await login('13600000000')
+})
+
+beforeEach(async () => {
+  await resetCouponFixtures()
+})
+
+afterAll(async () => {
+  await resetCouponFixtures()
+  await app.close()
+})
+
+describe('coupon contract', () => {
+  it('returns coupon mall list and categories compatible with miniprogram normalization', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/coupons?category=discount&page=1&pageSize=10'
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: [
+          {
+            id: 'coupon_vehicle_discount_50',
+            type: 'discount',
+            amount: 50,
+            minAmount: 500,
+            condition: '满500元可用',
+            scope: '适用于房车租赁订单',
+            validity: expect.any(String),
+            validFrom: '2026-05-01',
+            validTo: '2026-12-31',
+            claimed: false,
+            soldOut: false,
+            applicableProducts: ['vehicle']
+          }
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 10,
+        hasMore: false
+      }
+    })
+
+    const categoriesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/coupons/categories'
+    })
+
+    expect(categoriesResponse.statusCode).toBe(200)
+    expect(categoriesResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        { id: 'all', name: '全部' },
+        { id: 'discount', name: '满减券' },
+        { id: 'rate', name: '折扣券' },
+        { id: 'daily', name: '日租抵扣' },
+        { id: 'service', name: '服务费减免' },
+        { id: 'special', name: '特殊券种' }
+      ])
+    })
+  })
+
+  it('returns coupon detail and allows claim once per user', async () => {
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/coupons/coupon_vehicle_service_30'
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: 'coupon_vehicle_service_30',
+        type: 'service',
+        amount: 30,
+        minAmount: 300,
+        limitPerUser: 1,
+        applicableProducts: ['vehicle']
+      }
+    })
+
+    const claimResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/coupon_vehicle_service_30/claim',
+      headers: {
+        authorization: `Bearer ${isolatedCustomerToken}`
+      },
+      payload: {}
+    })
+
+    expect(claimResponse.statusCode).toBe(200)
+    expect(claimResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        success: true,
+        couponId: 'coupon_vehicle_service_30',
+        status: 'available',
+        message: '领取成功'
+      }
+    })
+
+    const duplicateClaimResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/coupon_vehicle_service_30/claim',
+      headers: {
+        authorization: `Bearer ${isolatedCustomerToken}`
+      },
+      payload: {}
+    })
+
+    expect(duplicateClaimResponse.statusCode).toBe(400)
+    expect(duplicateClaimResponse.json()).toMatchObject({
+      code: 400,
+      message: '您已领取过该优惠券',
+      data: null
+    })
+  })
+
+  it('returns my coupons and available coupons for authenticated users', async () => {
+    const myCouponsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/coupons/my?status=unused&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(myCouponsResponse.statusCode).toBe(200)
+    expect(myCouponsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: [
+          {
+            id: 'coupon_vehicle_discount_50',
+            status: 'available',
+            claimed: true,
+            soldOut: false
+          }
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 10,
+        hasMore: false
+      }
+    })
+
+    const usedCouponsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/coupons/my?status=used&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${isolatedCustomerToken}`
+      }
+    })
+
+    expect(usedCouponsResponse.statusCode).toBe(200)
+    expect(usedCouponsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        list: [
+          {
+            id: 'coupon_vehicle_daily_80',
+            status: 'used',
+            orderId: 'ORDSEEDCOUPONUSED'
+          }
+        ]
+      }
+    })
+
+    const availableCouponsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/coupons/available?orderAmount=900&vehicleId=vehicle_001&category=discount',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(availableCouponsResponse.statusCode).toBe(200)
+    expect(availableCouponsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: [
+          {
+            id: 'coupon_vehicle_discount_50',
+            status: 'available',
+            claimed: true,
+            soldOut: false
+          }
+        ],
+        total: 1,
+        page: 1,
+        hasMore: false
+      }
+    })
+  })
+
+  it('checks coupon availability against ownership and order amount', async () => {
+    const availableResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/check-availability',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        couponId: 'coupon_vehicle_discount_50',
+        orderAmount: 900
+      }
+    })
+
+    expect(availableResponse.statusCode).toBe(200)
+    expect(availableResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        available: true,
+        reason: ''
+      }
+    })
+
+    const unavailableResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/check-availability',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        couponId: 'coupon_vehicle_discount_50',
+        orderAmount: 300
+      }
+    })
+
+    expect(unavailableResponse.statusCode).toBe(200)
+    expect(unavailableResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        available: false,
+        reason: '订单金额未满500元'
+      }
+    })
+
+    const unclaimedResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/check-availability',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        couponId: 'coupon_vehicle_service_30',
+        orderAmount: 500
+      }
+    })
+
+    expect(unclaimedResponse.statusCode).toBe(200)
+    expect(unclaimedResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        available: false,
+        reason: '请先领取该优惠券'
+      }
+    })
+  })
+})

@@ -1,0 +1,1237 @@
+import type { FastifyInstance } from 'fastify'
+import type { Prisma } from '@prisma/client'
+import { customAlphabet } from 'nanoid'
+import { z } from 'zod'
+import { success } from '../lib/response.js'
+import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { createAdminAuditLog } from './admin-system.js'
+
+const listVehiclesQuerySchema = z.object({
+  keyword: z.string().trim().optional(),
+  storeId: z.string().trim().optional(),
+  cityId: z.string().trim().optional(),
+  status: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const listVehicleModelsQuerySchema = z.object({
+  keyword: z.string().trim().optional(),
+  status: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const updateVehicleStatusSchema = z.object({
+  status: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning', 'retired']),
+  reason: z.string().trim().max(200).optional()
+})
+
+const optionalText = z.string().trim().max(500).nullable().optional()
+
+const updateVehicleProfileSchema = z.object({
+  storeId: optionalText,
+  name: optionalText,
+  brand: optionalText,
+  model: optionalText,
+  type: optionalText,
+  dailyPrice: z.coerce.number().min(0).optional(),
+  seats: z.coerce.number().int().min(0).optional(),
+  beds: z.coerce.number().int().min(0).optional(),
+  transmission: optionalText,
+  fuelType: optionalText,
+  description: optionalText,
+  image: optionalText,
+  images: z.array(z.string().trim()).optional(),
+  features: z.array(z.string().trim()).optional(),
+  tags: z.array(z.string().trim()).optional(),
+  licensePlate: optionalText,
+  vin: optionalText,
+  sourceType: optionalText,
+  operationCertificateNo: optionalText,
+  insuranceStatus: optionalText,
+  insuranceExpireAt: optionalText,
+  inspectionExpireAt: optionalText,
+  nextMaintenanceAt: optionalText,
+  assetOwner: optionalText,
+  adminNotes: optionalText,
+  reason: z.string().trim().max(200).optional()
+})
+
+const createManualLockSchema = z.object({
+  lockType: z.enum(['manual_unavailable', 'maintenance', 'reserved']).default('manual_unavailable'),
+  startDate: z.string().trim().min(1),
+  endDate: z.string().trim().min(1),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const releaseManualLockSchema = z.object({
+  reason: z.string().trim().min(1).max(200)
+})
+
+const createOperationRecordSchema = z.object({
+  recordType: z.enum(['maintenance', 'cleaning', 'accident', 'inspection', 'retire']),
+  title: z.string().trim().min(1).max(120),
+  status: z.string().trim().min(1).max(40).default('completed'),
+  occurredAt: z.string().trim().optional(),
+  cost: z.coerce.number().min(0).default(0),
+  mileage: z.coerce.number().int().min(0).optional(),
+  handlerName: z.string().trim().max(80).optional(),
+  description: z.string().trim().max(1000).optional(),
+  attachments: z.array(z.string().trim()).default([])
+})
+
+const createVehicleTransferSchema = z.object({
+  toStoreId: z.string().trim().min(1),
+  scheduledAt: z.string().trim().optional(),
+  statusAfterTransfer: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning']).optional(),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const retireVehicleSchema = z.object({
+  retireType: z.enum(['retired', 'offline']).default('retired'),
+  occurredAt: z.string().trim().optional(),
+  reason: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).optional(),
+  attachments: z.array(z.string().trim()).default([])
+})
+
+const vehicleModelMutationSchema = z.object({
+  code: optionalText,
+  name: optionalText,
+  brand: optionalText,
+  model: optionalText,
+  type: optionalText,
+  defaultDailyPrice: z.coerce.number().min(0).optional(),
+  seats: z.coerce.number().int().min(0).optional(),
+  beds: z.coerce.number().int().min(0).optional(),
+  transmission: optionalText,
+  fuelType: optionalText,
+  description: optionalText,
+  image: optionalText,
+  images: z.array(z.string().trim()).optional(),
+  features: z.array(z.string().trim()).optional(),
+  tags: z.array(z.string().trim()).optional(),
+  status: optionalText,
+  reason: z.string().trim().max(200).optional()
+})
+
+const createVehicleSchema = updateVehicleProfileSchema.extend({
+  id: optionalText,
+  modelCatalogId: z.string().trim().min(1),
+  storeId: z.string().trim().min(1),
+  licensePlate: z.string().trim().min(1),
+  vin: z.string().trim().min(1),
+  status: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning']).default('offline'),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const vehicleIdGenerator = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
+
+const vehicleInclude = {
+  modelCatalog: true,
+  store: {
+    include: {
+      city: true
+    }
+  },
+  hostingBindings: {
+    include: {
+      account: {
+        select: {
+          id: true,
+          nickname: true,
+          phone: true
+        }
+      }
+    }
+  }
+} satisfies Prisma.VehicleInclude
+
+type VehicleWithRelations = Prisma.VehicleGetPayload<{
+  include: typeof vehicleInclude
+}>
+
+type VehicleModelCatalogRecord = Prisma.VehicleModelCatalogGetPayload<object>
+
+function buildVehicleWhere(query: z.infer<typeof listVehiclesQuerySchema>) {
+  const where: Prisma.VehicleWhereInput = {}
+
+  if (query.status) {
+    where.status = query.status
+  }
+
+  if (query.storeId) {
+    where.storeId = query.storeId
+  }
+
+  if (query.cityId) {
+    where.store = {
+      cityId: query.cityId
+    }
+  }
+
+  if (query.keyword) {
+    where.OR = [
+      { id: { contains: query.keyword } },
+      { name: { contains: query.keyword } },
+      { brand: { contains: query.keyword } },
+      { model: { contains: query.keyword } },
+      { licensePlate: { contains: query.keyword } },
+      { vin: { contains: query.keyword } }
+    ]
+  }
+
+  return where
+}
+
+function buildVehicleModelWhere(query: z.infer<typeof listVehicleModelsQuerySchema>) {
+  const where: Prisma.VehicleModelCatalogWhereInput = {}
+
+  if (query.status) {
+    where.status = query.status
+  }
+
+  if (query.keyword) {
+    where.OR = [
+      { code: { contains: query.keyword } },
+      { name: { contains: query.keyword } },
+      { brand: { contains: query.keyword } },
+      { model: { contains: query.keyword } }
+    ]
+  }
+
+  return where
+}
+
+function normalizeJsonArray(value: unknown) {
+  return Array.isArray(value) ? value : []
+}
+
+function normalizeStringArray(value: string[] | undefined) {
+  return value?.map((item) => item.trim()).filter(Boolean)
+}
+
+function yuanToCents(value: number) {
+  return Math.round(value * 100)
+}
+
+function parseDateOrThrow(value: string | null | undefined, fieldName: string) {
+  if (!value) {
+    return null
+  }
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    throw createHttpError(400, `${fieldName} is invalid`)
+  }
+
+  return date
+}
+
+function assignStringField<T extends Record<string, unknown>>(
+  data: T,
+  field: keyof T,
+  value: string | null | undefined,
+  options: { nullable: boolean }
+) {
+  if (value === undefined) {
+    return
+  }
+
+  const normalized = value === null || value === '' ? null : value
+  if (normalized === null && !options.nullable) {
+    return
+  }
+
+  data[field] = normalized as T[keyof T]
+}
+
+function assignDateField<T extends Record<string, unknown>>(data: T, field: keyof T, value: string | null | undefined) {
+  if (value === undefined) {
+    return
+  }
+
+  data[field] = parseDateOrThrow(value, String(field)) as T[keyof T]
+}
+
+async function getVehicleSummary(app: FastifyInstance, vehicleId: string) {
+  const [activeLockCount, orderCount, hostingBindingCount] = await Promise.all([
+    app.prisma.vehicleLock.count({
+      where: {
+        vehicleId,
+        releasedAt: null,
+        expiresAt: {
+          gt: new Date()
+        }
+      }
+    }),
+    app.prisma.order.count({ where: { vehicleId } }),
+    app.prisma.hostingVehicleBinding.count({ where: { vehicleId } })
+  ])
+
+  return {
+    activeLockCount,
+    orderCount,
+    hostingBindingCount
+  }
+}
+
+function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
+  return {
+    id: vehicle.id,
+    modelCatalogId: vehicle.modelCatalogId,
+    storeId: vehicle.storeId,
+    name: vehicle.name,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    status: vehicle.status,
+    dailyPrice: centsToYuan(vehicle.dailyPrice),
+    licensePlate: vehicle.licensePlate,
+    vin: vehicle.vin,
+    sourceType: vehicle.sourceType,
+    operationCertificateNo: vehicle.operationCertificateNo,
+    insuranceStatus: vehicle.insuranceStatus,
+    insuranceExpireAt: toIsoString(vehicle.insuranceExpireAt),
+    inspectionExpireAt: toIsoString(vehicle.inspectionExpireAt),
+    nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
+    assetOwner: vehicle.assetOwner,
+    adminNotes: vehicle.adminNotes
+  }
+}
+
+function toVehicleModelPayload(model: VehicleModelCatalogRecord) {
+  return {
+    id: model.id,
+    code: model.code,
+    name: model.name,
+    brand: model.brand,
+    model: model.model,
+    type: model.type,
+    defaultDailyPrice: centsToYuan(model.defaultDailyPrice),
+    seats: model.seats,
+    beds: model.beds,
+    transmission: model.transmission,
+    fuelType: model.fuelType,
+    description: model.description,
+    image: model.image,
+    images: normalizeJsonArray(model.images),
+    features: normalizeJsonArray(model.features),
+    tags: normalizeJsonArray(model.tags),
+    status: model.status,
+    createdAt: model.createdAt.toISOString(),
+    updatedAt: model.updatedAt.toISOString()
+  }
+}
+
+function toLockPayload(lock: {
+  id: string
+  vehicleId: string
+  accountId: string
+  orderNo: string | null
+  startDate: Date
+  endDate: Date
+  expiresAt: Date
+  releasedAt: Date | null
+  lockType: string
+  reason: string | null
+  createdById: string | null
+  createdAt?: Date
+  updatedAt?: Date
+}) {
+  return {
+    id: lock.id,
+    vehicleId: lock.vehicleId,
+    accountId: lock.accountId,
+    orderNo: lock.orderNo,
+    startDate: lock.startDate.toISOString(),
+    endDate: lock.endDate.toISOString(),
+    expiresAt: lock.expiresAt.toISOString(),
+    releasedAt: toIsoString(lock.releasedAt),
+    lockType: lock.lockType,
+    reason: lock.reason,
+    createdById: lock.createdById,
+    createdAt: lock.createdAt ? lock.createdAt.toISOString() : null,
+    updatedAt: lock.updatedAt ? lock.updatedAt.toISOString() : null
+  }
+}
+
+function toOperationRecordPayload(record: {
+  id: string
+  vehicleId: string
+  recordType: string
+  title: string
+  status: string
+  occurredAt: Date
+  costCents: number
+  mileage: number | null
+  handlerName: string | null
+  description: string | null
+  attachments: unknown
+  createdById: string | null
+  createdAt: Date
+  updatedAt: Date
+}) {
+  return {
+    id: record.id,
+    vehicleId: record.vehicleId,
+    recordType: record.recordType,
+    title: record.title,
+    status: record.status,
+    occurredAt: record.occurredAt.toISOString(),
+    cost: centsToYuan(record.costCents),
+    mileage: record.mileage,
+    handlerName: record.handlerName,
+    description: record.description,
+    attachments: normalizeJsonArray(record.attachments),
+    createdById: record.createdById,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString()
+  }
+}
+
+function toTransferRecordPayload(record: {
+  id: string
+  vehicleId: string
+  fromStoreId: string
+  toStoreId: string
+  statusAfterTransfer: string | null
+  reason: string
+  scheduledAt: Date | null
+  transferredAt: Date
+  createdById: string | null
+  createdAt: Date
+  updatedAt: Date
+  fromStore?: {
+    name: string
+  }
+  toStore?: {
+    name: string
+  }
+}) {
+  return {
+    id: record.id,
+    vehicleId: record.vehicleId,
+    fromStoreId: record.fromStoreId,
+    toStoreId: record.toStoreId,
+    fromStoreName: record.fromStore?.name ?? null,
+    toStoreName: record.toStore?.name ?? null,
+    statusAfterTransfer: record.statusAfterTransfer,
+    reason: record.reason,
+    scheduledAt: toIsoString(record.scheduledAt),
+    transferredAt: record.transferredAt.toISOString(),
+    createdById: record.createdById,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString()
+  }
+}
+
+async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelations) {
+  return {
+    id: vehicle.id,
+    modelCatalogId: vehicle.modelCatalogId,
+    storeId: vehicle.storeId,
+    name: vehicle.name,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    type: vehicle.type,
+    status: vehicle.status,
+    dailyPrice: centsToYuan(vehicle.dailyPrice),
+    seats: vehicle.seats,
+    beds: vehicle.beds,
+    transmission: vehicle.transmission,
+    fuelType: vehicle.fuelType,
+    description: vehicle.description,
+    image: vehicle.image,
+    images: normalizeJsonArray(vehicle.images),
+    features: normalizeJsonArray(vehicle.features),
+    tags: normalizeJsonArray(vehicle.tags),
+    licensePlate: vehicle.licensePlate,
+    vin: vehicle.vin,
+    sourceType: vehicle.sourceType,
+    operationCertificateNo: vehicle.operationCertificateNo,
+    insuranceStatus: vehicle.insuranceStatus,
+    insuranceExpireAt: toIsoString(vehicle.insuranceExpireAt),
+    inspectionExpireAt: toIsoString(vehicle.inspectionExpireAt),
+    nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
+    assetOwner: vehicle.assetOwner,
+    adminNotes: vehicle.adminNotes,
+    rating: vehicle.rating,
+    reviewCount: vehicle.reviewCount,
+    store: {
+      id: vehicle.store.id,
+      cityId: vehicle.store.cityId,
+      cityName: vehicle.store.city.name,
+      name: vehicle.store.name,
+      address: vehicle.store.address,
+      phone: vehicle.store.phone,
+      businessHours: vehicle.store.businessHours
+    },
+    modelCatalog: vehicle.modelCatalog ? toVehicleModelPayload(vehicle.modelCatalog) : null,
+    hostingBindings: vehicle.hostingBindings.map((binding) => ({
+      id: binding.id,
+      accountId: binding.accountId,
+      ownerName: binding.account.nickname,
+      ownerPhone: binding.account.phone,
+      status: binding.status,
+      sourceType: binding.sourceType,
+      plateNumber: binding.plateNumber,
+      insuranceStatus: binding.insuranceStatus,
+      nextMaintenanceAt: toIsoString(binding.nextMaintenanceAt)
+    })),
+    summary: await getVehicleSummary(app, vehicle.id),
+    createdAt: vehicle.createdAt.toISOString(),
+    updatedAt: vehicle.updatedAt.toISOString()
+  }
+}
+
+async function findVehicleOrThrow(app: FastifyInstance, id: string) {
+  const vehicle = await app.prisma.vehicle.findUnique({
+    where: { id },
+    include: vehicleInclude
+  })
+
+  if (!vehicle) {
+    throw createHttpError(404, 'vehicle not found')
+  }
+
+  return vehicle
+}
+
+async function createVehicleAuditLog(
+  app: FastifyInstance,
+  request: { user: { sub: string } },
+  input: {
+    action: string
+    targetId: string
+    reason?: string | null
+    before?: Prisma.InputJsonValue
+    after?: Prisma.InputJsonValue
+    metadata?: Prisma.InputJsonValue
+    targetType?: string
+  }
+) {
+  await createAdminAuditLog(app, {
+    module: 'vehicles',
+    action: input.action,
+    actorId: request.user.sub,
+    targetType: input.targetType ?? 'vehicle',
+    targetId: input.targetId,
+    reason: input.reason,
+    before: input.before,
+    after: input.after,
+    metadata: input.metadata
+  })
+}
+
+async function ensureStoreExists(app: FastifyInstance, storeId: string) {
+  const store = await app.prisma.store.findUnique({
+    where: { id: storeId },
+    select: { id: true }
+  })
+
+  if (!store) {
+    throw createHttpError(404, 'store not found')
+  }
+}
+
+async function ensureNoActiveLockOverlap(
+  app: FastifyInstance,
+  vehicleId: string,
+  startDate: Date,
+  endDate: Date,
+  excludeLockId?: string
+) {
+  const activeLock = await app.prisma.vehicleLock.findFirst({
+    where: {
+      id: excludeLockId ? { not: excludeLockId } : undefined,
+      vehicleId,
+      releasedAt: null,
+      expiresAt: {
+        gt: new Date()
+      },
+      startDate: {
+        lte: endDate
+      },
+      endDate: {
+        gte: startDate
+      }
+    }
+  })
+
+  if (activeLock) {
+    throw createHttpError(409, 'vehicle has active lock in selected range')
+  }
+}
+
+function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfileSchema>) {
+  const data: Prisma.VehicleUncheckedUpdateInput = {}
+
+  assignStringField(data, 'storeId', body.storeId, { nullable: false })
+  assignStringField(data, 'name', body.name, { nullable: false })
+  assignStringField(data, 'brand', body.brand, { nullable: false })
+  assignStringField(data, 'model', body.model, { nullable: false })
+  assignStringField(data, 'type', body.type, { nullable: false })
+  assignStringField(data, 'transmission', body.transmission, { nullable: false })
+  assignStringField(data, 'fuelType', body.fuelType, { nullable: false })
+  assignStringField(data, 'description', body.description, { nullable: false })
+  assignStringField(data, 'image', body.image, { nullable: false })
+  assignStringField(data, 'licensePlate', body.licensePlate, { nullable: true })
+  assignStringField(data, 'vin', body.vin, { nullable: true })
+  assignStringField(data, 'sourceType', body.sourceType, { nullable: false })
+  assignStringField(data, 'operationCertificateNo', body.operationCertificateNo, { nullable: true })
+  assignStringField(data, 'insuranceStatus', body.insuranceStatus, { nullable: true })
+  assignStringField(data, 'assetOwner', body.assetOwner, { nullable: true })
+  assignStringField(data, 'adminNotes', body.adminNotes, { nullable: true })
+  assignDateField(data, 'insuranceExpireAt', body.insuranceExpireAt)
+  assignDateField(data, 'inspectionExpireAt', body.inspectionExpireAt)
+  assignDateField(data, 'nextMaintenanceAt', body.nextMaintenanceAt)
+
+  if (body.dailyPrice !== undefined) {
+    data.dailyPrice = yuanToCents(body.dailyPrice)
+  }
+
+  if (body.seats !== undefined) {
+    data.seats = body.seats
+  }
+
+  if (body.beds !== undefined) {
+    data.beds = body.beds
+  }
+
+  const images = normalizeStringArray(body.images)
+  if (images) {
+    data.images = images
+  }
+
+  const features = normalizeStringArray(body.features)
+  if (features) {
+    data.features = features
+  }
+
+  const tags = normalizeStringArray(body.tags)
+  if (tags) {
+    data.tags = tags
+  }
+
+  return data
+}
+
+function buildVehicleModelMutationData(body: z.infer<typeof vehicleModelMutationSchema>, options: { create: boolean }) {
+  const data: Prisma.VehicleModelCatalogUncheckedCreateInput | Prisma.VehicleModelCatalogUncheckedUpdateInput = {}
+
+  assignStringField(data, 'code', body.code, { nullable: false })
+  assignStringField(data, 'name', body.name, { nullable: false })
+  assignStringField(data, 'brand', body.brand, { nullable: false })
+  assignStringField(data, 'model', body.model, { nullable: false })
+  assignStringField(data, 'type', body.type, { nullable: false })
+  assignStringField(data, 'transmission', body.transmission, { nullable: false })
+  assignStringField(data, 'fuelType', body.fuelType, { nullable: false })
+  assignStringField(data, 'description', body.description, { nullable: false })
+  assignStringField(data, 'image', body.image, { nullable: false })
+  assignStringField(data, 'status', body.status, { nullable: false })
+
+  if (body.defaultDailyPrice !== undefined) {
+    data.defaultDailyPrice = yuanToCents(body.defaultDailyPrice)
+  }
+
+  if (body.seats !== undefined) {
+    data.seats = body.seats
+  }
+
+  if (body.beds !== undefined) {
+    data.beds = body.beds
+  }
+
+  const images = normalizeStringArray(body.images)
+  if (images) {
+    data.images = images
+  }
+
+  const features = normalizeStringArray(body.features)
+  if (features) {
+    data.features = features
+  }
+
+  const tags = normalizeStringArray(body.tags)
+  if (tags) {
+    data.tags = tags
+  }
+
+  if (options.create) {
+    const missingRequired = ['code', 'name', 'brand', 'model', 'defaultDailyPrice'].filter((field) => data[field as keyof typeof data] === undefined)
+    if (missingRequired.length > 0) {
+      throw createHttpError(400, `vehicle model missing required fields: ${missingRequired.join(', ')}`)
+    }
+
+    data.type ??= 'motorhome'
+    data.seats ??= 0
+    data.beds ??= 0
+    data.transmission ??= 'automatic'
+    data.fuelType ??= 'diesel'
+    data.description ??= ''
+    data.image ??= ''
+    data.images ??= []
+    data.features ??= []
+    data.tags ??= []
+    data.status ??= 'active'
+  }
+
+  return data
+}
+
+function buildVehicleCreateData(
+  body: z.infer<typeof createVehicleSchema>,
+  model: VehicleModelCatalogRecord
+): Prisma.VehicleUncheckedCreateInput {
+  const profileData = buildVehicleProfileUpdateData(body)
+
+  return {
+    id: body.id || `vehicle_${vehicleIdGenerator()}`,
+    modelCatalogId: model.id,
+    storeId: body.storeId,
+    name: typeof profileData.name === 'string' ? profileData.name : model.name,
+    brand: typeof profileData.brand === 'string' ? profileData.brand : model.brand,
+    model: typeof profileData.model === 'string' ? profileData.model : model.model,
+    type: typeof profileData.type === 'string' ? profileData.type : model.type,
+    status: body.status,
+    dailyPrice: typeof profileData.dailyPrice === 'number' ? profileData.dailyPrice : model.defaultDailyPrice,
+    seats: typeof profileData.seats === 'number' ? profileData.seats : model.seats,
+    beds: typeof profileData.beds === 'number' ? profileData.beds : model.beds,
+    transmission: typeof profileData.transmission === 'string' ? profileData.transmission : model.transmission,
+    fuelType: typeof profileData.fuelType === 'string' ? profileData.fuelType : model.fuelType,
+    description: typeof profileData.description === 'string' ? profileData.description : model.description,
+    image: typeof profileData.image === 'string' ? profileData.image : model.image,
+    images: (profileData.images ?? normalizeJsonArray(model.images)) as Prisma.InputJsonValue,
+    features: (profileData.features ?? normalizeJsonArray(model.features)) as Prisma.InputJsonValue,
+    tags: (profileData.tags ?? normalizeJsonArray(model.tags)) as Prisma.InputJsonValue,
+    licensePlate: body.licensePlate,
+    vin: body.vin,
+    sourceType: body.sourceType || 'self_operated',
+    operationCertificateNo: body.operationCertificateNo || null,
+    insuranceStatus: body.insuranceStatus || null,
+    insuranceExpireAt: parseDateOrThrow(body.insuranceExpireAt, 'insuranceExpireAt'),
+    inspectionExpireAt: parseDateOrThrow(body.inspectionExpireAt, 'inspectionExpireAt'),
+    nextMaintenanceAt: parseDateOrThrow(body.nextMaintenanceAt, 'nextMaintenanceAt'),
+    assetOwner: body.assetOwner || null,
+    adminNotes: body.adminNotes || null
+  }
+}
+
+export async function registerAdminVehicleRoutes(app: FastifyInstance) {
+  app.get('/v1/vehicles/models', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listVehicleModelsQuerySchema.parse(request.query)
+    const where = buildVehicleModelWhere(query)
+    const skip = (query.page - 1) * query.pageSize
+
+    const [total, models] = await Promise.all([
+      app.prisma.vehicleModelCatalog.count({ where }),
+      app.prisma.vehicleModelCatalog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      models: models.map(toVehicleModelPayload),
+      pagination: buildPagination({
+        page: query.page,
+        pageSize: query.pageSize,
+        total
+      })
+    })
+  })
+
+  app.post('/v1/vehicles/models', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = vehicleModelMutationSchema.parse(request.body)
+    const data = buildVehicleModelMutationData(body, { create: true }) as Prisma.VehicleModelCatalogUncheckedCreateInput
+
+    const model = await app.prisma.vehicleModelCatalog.create({
+      data
+    })
+
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.model.create',
+      targetType: 'vehicle_model',
+      targetId: model.id,
+      reason: body.reason,
+      after: toVehicleModelPayload(model) as Prisma.InputJsonValue,
+      metadata: { code: model.code } as Prisma.InputJsonValue
+    })
+
+    return success(toVehicleModelPayload(model))
+  })
+
+  app.patch('/v1/vehicles/models/:modelId', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { modelId } = request.params as { modelId: string }
+    const body = vehicleModelMutationSchema.parse(request.body)
+    const before = await app.prisma.vehicleModelCatalog.findUnique({
+      where: { id: modelId }
+    })
+
+    if (!before) {
+      throw createHttpError(404, 'vehicle model not found')
+    }
+
+    const data = buildVehicleModelMutationData(body, { create: false }) as Prisma.VehicleModelCatalogUncheckedUpdateInput
+    if (Object.keys(data).length === 0) {
+      throw createHttpError(400, 'vehicle model update payload is empty')
+    }
+
+    const updated = await app.prisma.vehicleModelCatalog.update({
+      where: { id: modelId },
+      data
+    })
+
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.model.update',
+      targetType: 'vehicle_model',
+      targetId: modelId,
+      reason: body.reason,
+      before: toVehicleModelPayload(before) as Prisma.InputJsonValue,
+      after: toVehicleModelPayload(updated) as Prisma.InputJsonValue,
+      metadata: { code: updated.code } as Prisma.InputJsonValue
+    })
+
+    return success(toVehicleModelPayload(updated))
+  })
+
+  app.get('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listVehiclesQuerySchema.parse(request.query)
+    const where = buildVehicleWhere(query)
+    const skip = (query.page - 1) * query.pageSize
+
+    const [total, vehicles] = await Promise.all([
+      app.prisma.vehicle.count({ where }),
+      app.prisma.vehicle.findMany({
+        where,
+        include: vehicleInclude,
+        orderBy: [{ storeId: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      vehicles: await Promise.all(vehicles.map((vehicle) => toVehicleListItem(app, vehicle))),
+      pagination: buildPagination({
+        page: query.page,
+        pageSize: query.pageSize,
+        total
+      })
+    })
+  })
+
+  app.post('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = createVehicleSchema.parse(request.body)
+    await ensureStoreExists(app, body.storeId)
+
+    const model = await app.prisma.vehicleModelCatalog.findUnique({
+      where: { id: body.modelCatalogId }
+    })
+
+    if (!model) {
+      throw createHttpError(404, 'vehicle model not found')
+    }
+
+    const vehicle = await app.prisma.vehicle.create({
+      data: buildVehicleCreateData(body, model),
+      include: vehicleInclude
+    })
+
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.create',
+      targetId: vehicle.id,
+      reason: body.reason,
+      after: toAuditVehicleSnapshot(vehicle) as Prisma.InputJsonValue,
+      metadata: { modelCatalogId: model.id, modelCode: model.code } as Prisma.InputJsonValue
+    })
+
+    return success(await toVehicleListItem(app, vehicle))
+  })
+
+  app.get('/v1/vehicles/:id', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const vehicle = await findVehicleOrThrow(app, id)
+
+    const [payload, lockCalendar, recentOrders, operationRecords, transferRecords] = await Promise.all([
+      toVehicleListItem(app, vehicle),
+      app.prisma.vehicleLock.findMany({
+        where: { vehicleId: id },
+        include: {
+          account: {
+            select: {
+              id: true,
+              nickname: true,
+              phone: true
+            }
+          }
+        },
+        orderBy: [{ startDate: 'asc' }, { createdAt: 'desc' }],
+        take: 30
+      }),
+      app.prisma.order.findMany({
+        where: { vehicleId: id },
+        include: {
+          account: {
+            select: {
+              id: true,
+              nickname: true,
+              phone: true
+            }
+          },
+          pickupStore: true,
+          returnStore: true
+        },
+        orderBy: [{ createdAt: 'desc' }],
+        take: 10
+      }),
+      app.prisma.vehicleOperationRecord.findMany({
+        where: { vehicleId: id },
+        orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+        take: 20
+      }),
+      app.prisma.vehicleTransferRecord.findMany({
+        where: { vehicleId: id },
+        include: {
+          fromStore: true,
+          toStore: true
+        },
+        orderBy: [{ transferredAt: 'desc' }, { createdAt: 'desc' }],
+        take: 20
+      })
+    ])
+
+    return success({
+      ...payload,
+      lockCalendar: lockCalendar.map((lock) => ({
+        id: lock.id,
+        accountId: lock.accountId,
+        accountName: lock.account.nickname,
+        accountPhone: lock.account.phone,
+        orderNo: lock.orderNo,
+        startDate: lock.startDate.toISOString(),
+        endDate: lock.endDate.toISOString(),
+        expiresAt: lock.expiresAt.toISOString(),
+        releasedAt: toIsoString(lock.releasedAt),
+        lockType: lock.lockType,
+        reason: lock.reason,
+        createdById: lock.createdById
+      })),
+      recentOrders: recentOrders.map((order) => ({
+        id: order.id,
+        orderNo: order.orderNo,
+        status: order.status,
+        accountId: order.accountId,
+        customerName: order.account.nickname,
+        customerPhone: order.account.phone,
+        pickupStoreName: order.pickupStore.name,
+        returnStoreName: order.returnStore.name,
+        actualAmount: centsToYuan(order.actualAmount),
+        pickupTime: order.pickupTime.toISOString(),
+        returnTime: order.returnTime.toISOString(),
+        createdAt: order.createdAt.toISOString()
+      })),
+      operationRecords: operationRecords.map(toOperationRecordPayload),
+      transferRecords: transferRecords.map(toTransferRecordPayload)
+    })
+  })
+
+  app.patch('/v1/vehicles/:id/profile', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = updateVehicleProfileSchema.parse(request.body)
+    const beforeVehicle = await findVehicleOrThrow(app, id)
+    const data = buildVehicleProfileUpdateData(body)
+
+    if (body.storeId) {
+      await ensureStoreExists(app, body.storeId)
+    }
+
+    if (Object.keys(data).length === 0) {
+      throw createHttpError(400, 'vehicle profile update payload is empty')
+    }
+
+    await app.prisma.vehicle.update({
+      where: { id },
+      data
+    })
+
+    const updated = await findVehicleOrThrow(app, id)
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.profile.update',
+      targetId: id,
+      reason: body.reason,
+      before: toAuditVehicleSnapshot(beforeVehicle) as Prisma.InputJsonValue,
+      after: toAuditVehicleSnapshot(updated) as Prisma.InputJsonValue
+    })
+
+    return success(await toVehicleListItem(app, updated))
+  })
+
+  app.post('/v1/vehicles/:id/locks', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = createManualLockSchema.parse(request.body)
+    await findVehicleOrThrow(app, id)
+
+    const startDate = parseDateOrThrow(body.startDate, 'startDate')
+    const endDate = parseDateOrThrow(body.endDate, 'endDate')
+
+    if (!startDate || !endDate || endDate < startDate || endDate <= new Date()) {
+      throw createHttpError(400, 'manual lock date range is invalid')
+    }
+
+    await ensureNoActiveLockOverlap(app, id, startDate, endDate)
+
+    const lock = await app.prisma.vehicleLock.create({
+      data: {
+        vehicleId: id,
+        accountId: request.user.sub,
+        orderNo: 'ADMIN_MANUAL_UNAVAILABLE',
+        startDate,
+        endDate,
+        expiresAt: endDate,
+        lockType: body.lockType,
+        reason: body.reason,
+        createdById: request.user.sub
+      }
+    })
+
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.lock.create',
+      targetId: id,
+      reason: body.reason,
+      after: toLockPayload(lock) as Prisma.InputJsonValue
+    })
+
+    return success(toLockPayload(lock))
+  })
+
+  app.patch('/v1/vehicles/:id/locks/:lockId/release', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id, lockId } = request.params as { id: string; lockId: string }
+    const body = releaseManualLockSchema.parse(request.body)
+    await findVehicleOrThrow(app, id)
+
+    const lock = await app.prisma.vehicleLock.findFirst({
+      where: {
+        id: lockId,
+        vehicleId: id
+      }
+    })
+
+    if (!lock) {
+      throw createHttpError(404, 'vehicle lock not found')
+    }
+
+    if (lock.releasedAt) {
+      return success({
+        ...toLockPayload(lock),
+        released: true,
+        reason: body.reason
+      })
+    }
+
+    const updated = await app.prisma.vehicleLock.update({
+      where: { id: lock.id },
+      data: {
+        releasedAt: new Date()
+      }
+    })
+
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.lock.release',
+      targetId: id,
+      reason: body.reason,
+      before: toLockPayload(lock) as Prisma.InputJsonValue,
+      after: toLockPayload(updated) as Prisma.InputJsonValue
+    })
+
+    return success({
+      ...toLockPayload(updated),
+      released: true,
+      reason: body.reason
+    })
+  })
+
+  app.post('/v1/vehicles/:id/operation-records', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = createOperationRecordSchema.parse(request.body)
+    await findVehicleOrThrow(app, id)
+
+    const occurredAt = body.occurredAt ? parseDateOrThrow(body.occurredAt, 'occurredAt') : new Date()
+    if (!occurredAt) {
+      throw createHttpError(400, 'occurredAt is invalid')
+    }
+
+    const record = await app.prisma.vehicleOperationRecord.create({
+      data: {
+        vehicleId: id,
+        recordType: body.recordType,
+        title: body.title,
+        status: body.status,
+        occurredAt,
+        costCents: yuanToCents(body.cost),
+        mileage: body.mileage,
+        handlerName: body.handlerName,
+        description: body.description,
+        attachments: normalizeStringArray(body.attachments) ?? [],
+        createdById: request.user.sub
+      }
+    })
+
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.operation_record.create',
+      targetId: id,
+      reason: body.title,
+      after: toOperationRecordPayload(record) as Prisma.InputJsonValue
+    })
+
+    return success(toOperationRecordPayload(record))
+  })
+
+  app.post('/v1/vehicles/:id/transfers', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = createVehicleTransferSchema.parse(request.body)
+    const beforeVehicle = await findVehicleOrThrow(app, id)
+    await ensureStoreExists(app, body.toStoreId)
+
+    if (beforeVehicle.storeId === body.toStoreId) {
+      throw createHttpError(409, 'vehicle already belongs to target store')
+    }
+
+    const scheduledAt = parseDateOrThrow(body.scheduledAt, 'scheduledAt')
+
+    const [record] = await app.prisma.$transaction([
+      app.prisma.vehicleTransferRecord.create({
+        data: {
+          vehicleId: id,
+          fromStoreId: beforeVehicle.storeId,
+          toStoreId: body.toStoreId,
+          statusAfterTransfer: body.statusAfterTransfer ?? null,
+          reason: body.reason,
+          scheduledAt,
+          createdById: request.user.sub
+        },
+        include: {
+          fromStore: true,
+          toStore: true
+        }
+      }),
+      app.prisma.vehicle.update({
+        where: { id },
+        data: {
+          storeId: body.toStoreId,
+          ...(body.statusAfterTransfer ? { status: body.statusAfterTransfer } : {})
+        }
+      })
+    ])
+
+    const updated = await findVehicleOrThrow(app, id)
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.transfer.create',
+      targetId: id,
+      reason: body.reason,
+      before: toAuditVehicleSnapshot(beforeVehicle) as Prisma.InputJsonValue,
+      after: toAuditVehicleSnapshot(updated) as Prisma.InputJsonValue,
+      metadata: {
+        transferRecord: toTransferRecordPayload(record)
+      } as Prisma.InputJsonValue
+    })
+
+    return success(toTransferRecordPayload(record))
+  })
+
+  app.post('/v1/vehicles/:id/retire', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = retireVehicleSchema.parse(request.body)
+    const beforeVehicle = await findVehicleOrThrow(app, id)
+    const occurredAt = body.occurredAt ? parseDateOrThrow(body.occurredAt, 'occurredAt') : new Date()
+
+    if (!occurredAt) {
+      throw createHttpError(400, 'occurredAt is invalid')
+    }
+
+    const [updated, record] = await app.prisma.$transaction([
+      app.prisma.vehicle.update({
+        where: { id },
+        data: {
+          status: body.retireType
+        },
+        include: vehicleInclude
+      }),
+      app.prisma.vehicleOperationRecord.create({
+        data: {
+          vehicleId: id,
+          recordType: 'retire',
+          title: body.reason,
+          status: body.retireType,
+          occurredAt,
+          costCents: 0,
+          description: body.description,
+          attachments: normalizeStringArray(body.attachments) ?? [],
+          createdById: request.user.sub
+        }
+      })
+    ])
+
+    const operationRecord = toOperationRecordPayload(record)
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.retire.create',
+      targetId: id,
+      reason: body.reason,
+      before: toAuditVehicleSnapshot(beforeVehicle) as Prisma.InputJsonValue,
+      after: toAuditVehicleSnapshot(updated) as Prisma.InputJsonValue,
+      metadata: {
+        operationRecord
+      } as Prisma.InputJsonValue
+    })
+
+    return success({
+      vehicle: await toVehicleListItem(app, updated),
+      operationRecord
+    })
+  })
+
+  app.patch('/v1/vehicles/:id/status', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = updateVehicleStatusSchema.parse(request.body)
+    const beforeVehicle = await findVehicleOrThrow(app, id)
+
+    const updated = await app.prisma.vehicle.update({
+      where: { id },
+      data: {
+        status: body.status
+      },
+      include: vehicleInclude
+    })
+
+    await createVehicleAuditLog(app, request, {
+      action: 'vehicles.status.update',
+      targetId: id,
+      reason: body.reason,
+      before: toAuditVehicleSnapshot(beforeVehicle) as Prisma.InputJsonValue,
+      after: toAuditVehicleSnapshot(updated) as Prisma.InputJsonValue
+    })
+
+    return success({
+      id: updated.id,
+      status: updated.status,
+      reason: body.reason ?? null,
+      updatedAt: updated.updatedAt.toISOString()
+    })
+  })
+}

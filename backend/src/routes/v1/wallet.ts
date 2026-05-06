@@ -1,0 +1,101 @@
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { success } from '../../lib/response.js'
+import {
+  createWalletWithdrawalRequest,
+  createWalletRecharge,
+  getWalletTransactions,
+  centsToYuan,
+  yuanToCents
+} from '../../services/wallet-service.js'
+
+const listWalletTransactionsQuerySchema = z.object({
+  type: z.enum(['INCOME', 'EXPENSE']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const createWalletWithdrawSchema = z.object({
+  amount: z.number().positive(),
+  accountType: z.enum(['wechat', 'alipay', 'bank']),
+  accountInfo: z.string().trim().min(1).max(100)
+})
+
+const createWalletRechargeSchema = z.object({
+  amount: z.number().positive().min(1).max(50000),
+  paymentMethod: z.enum(['wechat', 'alipay', 'bank_transfer'])
+})
+
+export async function registerWalletRoutes(app: FastifyInstance) {
+  app.get('/v1/wallet/transactions', { preHandler: [app.authenticate] }, async (request) => {
+    const query = listWalletTransactionsQuerySchema.parse(request.query)
+    const payload = await getWalletTransactions({
+      accountId: request.user.sub,
+      type: query.type,
+      page: query.page,
+      pageSize: query.pageSize
+    })
+
+    return success(payload)
+  })
+
+  app.post('/v1/wallet/recharge', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const body = createWalletRechargeSchema.parse(request.body)
+    const amountCents = yuanToCents(body.amount)
+
+    try {
+      const result = await app.prisma.$transaction((tx) =>
+        createWalletRecharge(tx, {
+          accountId: request.user.sub,
+          amount: amountCents,
+          paymentMethod: body.paymentMethod
+        })
+      )
+
+      return success({
+        transactionId: result.transactionId,
+        amount: centsToYuan(result.amount),
+        balanceAfter: centsToYuan(result.balanceAfter),
+        paymentMethod: body.paymentMethod
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '充值失败'
+      return reply.status(400).send({ code: 400, message, data: null })
+    }
+  })
+
+  app.post('/v1/wallet/withdraw', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const body = createWalletWithdrawSchema.parse(request.body)
+    const amountCents = yuanToCents(body.amount)
+
+    try {
+      const withdrawal = await app.prisma.$transaction((tx) =>
+        createWalletWithdrawalRequest(tx, {
+          accountId: request.user.sub,
+          amount: amountCents,
+          accountType: body.accountType,
+          accountInfo: body.accountInfo
+        })
+      )
+
+      return success({
+        id: withdrawal.id,
+        withdrawalNo: withdrawal.withdrawalNo,
+        amount: centsToYuan(withdrawal.amount),
+        accountType: withdrawal.accountType,
+        accountInfo: withdrawal.accountInfo,
+        status: withdrawal.status,
+        estimatedArrival: 'T+1到账',
+        createdAt: withdrawal.createdAt.toISOString()
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '提现申请失败'
+      const statusCode = ['单次提现金额不能低于 100 元', '可提现余额不足'].includes(message) ? 400 : 404
+      return reply.status(statusCode).send({
+        code: statusCode,
+        message,
+        data: null
+      })
+    }
+  })
+}

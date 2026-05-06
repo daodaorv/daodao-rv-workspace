@@ -1,0 +1,667 @@
+<template>
+  <view class="wallet-page">
+    <view class="balance-card">
+      <text class="balance-label">可用余额(元)</text>
+      <view class="balance-amount">
+        <text class="amount-symbol">¥</text>
+        <text class="amount-value">{{ walletInfo.balance.toFixed(2) }}</text>
+      </view>
+
+      <view class="balance-stats">
+        <view class="stat-item">
+          <text class="stat-label">冻结中</text>
+          <text class="stat-value">¥{{ walletInfo.frozenAmount.toFixed(2) }}</text>
+        </view>
+        <view class="stat-item">
+          <text class="stat-label">累计收入</text>
+          <text class="stat-value">¥{{ walletInfo.totalIncome.toFixed(2) }}</text>
+        </view>
+        <view class="stat-item">
+          <text class="stat-label">累计支出</text>
+          <text class="stat-value">¥{{ walletInfo.totalExpense.toFixed(2) }}</text>
+        </view>
+      </view>
+
+      <view class="balance-actions">
+        <button class="action-btn primary" @tap="handleRecharge">充值</button>
+        <button class="action-btn" :loading="submittingWithdrawal" @tap="showWithdrawDialog">申请提现</button>
+      </view>
+
+      <text class="balance-tip">余额可用于订单支付、营地预订等场景。</text>
+    </view>
+
+    <view class="quick-links">
+      <view class="link-item" @tap="goToCoupons">
+        <view class="link-icon coupons">
+          <u-icon name="gift-fill" size="24" color="#F44336"></u-icon>
+        </view>
+        <view class="link-info">
+          <text class="link-title">我的优惠券</text>
+          <text class="link-desc">钱包和下单场景都可继续使用</text>
+        </view>
+        <u-icon name="arrow-right" size="16" color="#999"></u-icon>
+      </view>
+    </view>
+
+    <view class="transactions-section">
+      <view class="section-header">
+        <view>
+          <text class="title">交易流水</text>
+          <text class="section-tip">最近 20 条真实钱包流水</text>
+        </view>
+        <text class="refresh-link" @tap="loadWalletPage">刷新</text>
+      </view>
+
+      <view v-if="pageLoading" class="loading-state">
+        <u-loading-icon mode="circle" size="24"></u-loading-icon>
+        <text class="loading-text">正在加载钱包数据...</text>
+      </view>
+
+      <view v-else-if="transactions.length === 0" class="empty-state">
+        <u-icon name="list" size="72" color="#DDD"></u-icon>
+        <text class="empty-text">暂无交易流水</text>
+      </view>
+
+      <view v-else class="transaction-list">
+        <view v-for="item in transactions" :key="item.id" class="transaction-item">
+          <view class="transaction-main">
+            <view class="transaction-type">
+              <u-icon
+                :name="getWalletTransactionIcon(item)"
+                size="20"
+                :color="getWalletTransactionColor(item.type)"
+              ></u-icon>
+              <view class="transaction-copy">
+                <text class="type-text">{{ item.description }}</text>
+                <text class="type-desc">{{ getWalletTransactionStatusText(item.status) }}</text>
+              </view>
+            </view>
+
+            <view class="transaction-side">
+              <text class="transaction-amount" :class="{ income: item.type === 'INCOME' }">
+                {{ getWalletTransactionAmountPrefix(item.type) }}¥{{ item.amount.toFixed(2) }}
+              </text>
+              <text class="transaction-balance">余额 ¥{{ item.balance.toFixed(2) }}</text>
+            </view>
+          </view>
+
+          <view class="transaction-footer">
+            <text>{{ formatWalletDateTime(item.createdAt) }}</text>
+            <text>{{ item.source }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <u-popup :show="showWithdrawPopup" @close="closeWithdrawDialog" mode="center" :closeable="true">
+      <view class="dialog">
+        <text class="dialog-title">提交提现申请</text>
+
+        <view class="withdraw-info">
+          <text class="info-text">可提现余额：¥{{ walletInfo.balance.toFixed(2) }}</text>
+          <text class="info-tip">单次最低提现 {{ minWithdrawAmount }} 元，审核通过后预计 T+1 到账</text>
+        </view>
+
+        <view class="account-type-group">
+          <view
+            v-for="option in accountTypeOptions"
+            :key="option.value"
+            class="account-type-option"
+            :class="{ selected: selectedAccountType === option.value }"
+            @tap="selectedAccountType = option.value"
+          >
+            <text>{{ option.label }}</text>
+          </view>
+        </view>
+
+        <input
+          class="custom-input"
+          v-model.number="withdrawAmount"
+          name="digit"
+          placeholder="请输入提现金额"
+        />
+        <input
+          class="custom-input"
+          v-model.trim="withdrawAccountInfo"
+          placeholder="请输入收款账号/手机号/银行卡号"
+        />
+
+        <text class="dialog-tip">
+          当前选择：{{ getWalletAccountTypeLabel(selectedAccountType) }}。提交后会进入 PC 管理端审核，若被驳回将自动退回余额。
+        </text>
+
+        <view class="dialog-actions">
+          <button class="cancel-btn" @tap="closeWithdrawDialog">取消</button>
+          <button class="confirm-btn" :loading="submittingWithdrawal" @tap="confirmWithdraw">确认提现</button>
+        </view>
+      </view>
+    </u-popup>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import { BUSINESS } from '@/constants/business'
+import {
+  getWalletSummary,
+  getWalletTransactions,
+  withdrawWallet,
+  rechargeWallet,
+  type WalletSummary,
+  type WalletTransaction,
+  type WalletWithdrawalAccountType
+} from '@/api/wallet'
+import {
+  formatWalletDateTime,
+  getWalletAccountTypeLabel,
+  getWalletTransactionAmountPrefix,
+  getWalletTransactionColor,
+  getWalletTransactionIcon,
+  getWalletTransactionStatusText,
+  validateWalletWithdrawal
+} from '@/utils/wallet'
+
+const walletInfo = ref<WalletSummary>({
+  balance: 0,
+  frozenAmount: 0,
+  totalIncome: 0,
+  totalExpense: 0
+})
+const transactions = ref<WalletTransaction[]>([])
+const pageLoading = ref(false)
+const submittingWithdrawal = ref(false)
+const showWithdrawPopup = ref(false)
+const withdrawAmount = ref<number | null>(null)
+const withdrawAccountInfo = ref('')
+const selectedAccountType = ref<WalletWithdrawalAccountType>('wechat')
+
+const minWithdrawAmount = BUSINESS.MIN_WITHDRAW_AMOUNT
+const accountTypeOptions: Array<{ value: WalletWithdrawalAccountType; label: string }> = [
+  { value: 'wechat', label: '微信' },
+  { value: 'alipay', label: '支付宝' },
+  { value: 'bank', label: '银行卡' }
+]
+
+function showToast(title: string) {
+  uni.showToast({
+    title,
+    icon: 'none'
+  })
+}
+
+function resetWithdrawForm() {
+  withdrawAmount.value = null
+  withdrawAccountInfo.value = ''
+  selectedAccountType.value = 'wechat'
+}
+
+async function loadWalletPage() {
+  pageLoading.value = true
+
+  try {
+    const [summary, transactionPayload] = await Promise.all([
+      getWalletSummary(),
+      getWalletTransactions({
+        page: 1,
+        pageSize: 20
+      })
+    ])
+
+    walletInfo.value = summary
+    transactions.value = Array.isArray(transactionPayload.list) ? transactionPayload.list : []
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : '钱包数据加载失败')
+  } finally {
+    pageLoading.value = false
+    uni.stopPullDownRefresh()
+  }
+}
+
+function handleRecharge() {
+  uni.showModal({
+    title: '余额充值',
+    editable: true,
+    placeholderText: '请输入充值金额（元）',
+    success: async (res) => {
+      if (!res.confirm || !res.content) return
+      const amount = Number(res.content)
+      if (!Number.isFinite(amount) || amount < 1 || amount > 50000) {
+        showToast('充值金额需在 1~50000 元之间')
+        return
+      }
+
+      try {
+        uni.showLoading({ title: '充值中...' })
+        await rechargeWallet({ amount, paymentMethod: 'wechat' })
+        uni.hideLoading()
+        uni.showToast({ title: '充值成功', icon: 'success' })
+        await loadWalletPage()
+      } catch (error) {
+        uni.hideLoading()
+        showToast(error instanceof Error ? error.message : '充值失败')
+      }
+    }
+  })
+}
+
+function showWithdrawDialog() {
+  showWithdrawPopup.value = true
+}
+
+function closeWithdrawDialog() {
+  showWithdrawPopup.value = false
+  resetWithdrawForm()
+}
+
+async function confirmWithdraw() {
+  const validationMessage = validateWalletWithdrawal({
+    amount: withdrawAmount.value,
+    balance: walletInfo.value.balance,
+    minAmount: minWithdrawAmount,
+    accountInfo: withdrawAccountInfo.value
+  })
+
+  if (validationMessage) {
+    showToast(validationMessage)
+    return
+  }
+
+  submittingWithdrawal.value = true
+
+  try {
+    await withdrawWallet({
+      amount: Number(withdrawAmount.value),
+      accountType: selectedAccountType.value,
+      accountInfo: withdrawAccountInfo.value.trim()
+    })
+
+    uni.showToast({
+      title: '提现申请已提交',
+      icon: 'success'
+    })
+    closeWithdrawDialog()
+    await loadWalletPage()
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : '提现申请失败')
+  } finally {
+    submittingWithdrawal.value = false
+  }
+}
+
+function goToCoupons() {
+  uni.navigateTo({
+    url: '/pages/profile-sub/coupons'
+  })
+}
+
+onShow(() => {
+  void loadWalletPage()
+})
+
+onPullDownRefresh(() => {
+  void loadWalletPage()
+})
+</script>
+
+<style lang="scss" scoped>
+.wallet-page {
+  min-height: 100vh;
+  background-color: $uni-bg-color;
+  padding-bottom: $uni-spacing-xl;
+}
+
+.balance-card {
+  margin: $uni-spacing-md $uni-spacing-md 0;
+  padding: 48rpx $uni-spacing-lg;
+  border-radius: $uni-radius-lg;
+  background: $uni-color-primary-gradient;
+  color: #ffffff;
+  box-shadow: 0 10rpx 28rpx rgba(255, 159, 41, 0.25);
+
+  .balance-label {
+    display: block;
+    font-size: 28rpx;
+    opacity: 0.88;
+    margin-bottom: $uni-spacing-md;
+  }
+
+  .balance-amount {
+    display: flex;
+    align-items: baseline;
+    margin-bottom: $uni-spacing-lg;
+
+    .amount-symbol {
+      font-size: 40rpx;
+      font-weight: 600;
+    }
+
+    .amount-value {
+      margin-left: $uni-spacing-xs;
+      font-size: 72rpx;
+      font-weight: 700;
+    }
+  }
+
+  .balance-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: $uni-spacing-sm;
+    margin-bottom: $uni-spacing-lg;
+  }
+
+  .stat-item {
+    padding: $uni-spacing-sm;
+    border-radius: $uni-radius-sm;
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .stat-label,
+  .stat-value {
+    display: block;
+  }
+
+  .stat-label {
+    font-size: 22rpx;
+    opacity: 0.78;
+    margin-bottom: 8rpx;
+  }
+
+  .stat-value {
+    font-size: 28rpx;
+    font-weight: 600;
+  }
+
+  .balance-actions {
+    display: flex;
+    gap: $uni-spacing-md;
+    margin-bottom: $uni-spacing-sm;
+
+    .action-btn {
+      flex: 1;
+      padding: 20rpx;
+      border-radius: $uni-radius-btn;
+      font-size: 30rpx;
+      border: none;
+
+      &.primary {
+        background-color: #ffffff;
+        color: $uni-color-primary;
+      }
+
+      &:not(.primary) {
+        background-color: rgba(255, 255, 255, 0.2);
+        color: #ffffff;
+      }
+    }
+  }
+
+  .balance-tip {
+    display: block;
+    font-size: 24rpx;
+    line-height: 1.5;
+    opacity: 0.9;
+  }
+}
+
+.quick-links,
+.transactions-section {
+  margin: $uni-spacing-md;
+  padding: $uni-spacing-md;
+  border-radius: $uni-radius-md;
+  background-color: #ffffff;
+}
+
+.quick-links {
+  padding: 0 $uni-spacing-md;
+
+  .link-item {
+    display: flex;
+    align-items: center;
+    padding: $uni-spacing-lg 0;
+  }
+
+  .link-icon {
+    width: 72rpx;
+    height: 72rpx;
+    border-radius: $uni-radius-md;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: $uni-spacing-md;
+
+    &.coupons {
+      background: linear-gradient(135deg, #ffebee 0%, #ffcdd2 100%);
+    }
+  }
+
+  .link-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: $uni-spacing-xs;
+  }
+
+  .link-title {
+    font-size: 30rpx;
+    font-weight: 500;
+    color: $uni-text-color;
+  }
+
+  .link-desc {
+    font-size: 24rpx;
+    color: $uni-text-color-secondary;
+  }
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $uni-spacing-md;
+  margin-bottom: $uni-spacing-md;
+
+  .title {
+    display: block;
+    font-size: 32rpx;
+    font-weight: 600;
+    color: $uni-text-color;
+  }
+
+  .section-tip,
+  .refresh-link {
+    font-size: 24rpx;
+    color: $uni-text-color-secondary;
+  }
+}
+
+.loading-state,
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $uni-spacing-sm;
+  padding: 80rpx 0;
+}
+
+.loading-text,
+.empty-text {
+  font-size: 28rpx;
+  color: $uni-text-color-placeholder;
+}
+
+.transaction-list {
+  display: grid;
+  gap: $uni-spacing-sm;
+}
+
+.transaction-item {
+  padding: $uni-spacing-md 0;
+  border-bottom: 2rpx solid $uni-border-color-light;
+
+  &:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+}
+
+.transaction-main {
+  display: flex;
+  justify-content: space-between;
+  gap: $uni-spacing-md;
+}
+
+.transaction-type {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: $uni-spacing-sm;
+}
+
+.transaction-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.type-text {
+  font-size: 30rpx;
+  color: $uni-text-color;
+}
+
+.type-desc,
+.transaction-footer {
+  font-size: 24rpx;
+  color: $uni-text-color-secondary;
+}
+
+.transaction-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8rpx;
+}
+
+.transaction-amount {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #ff4d4f;
+
+  &.income {
+    color: #4caf50;
+  }
+}
+
+.transaction-balance {
+  font-size: 24rpx;
+  color: $uni-text-color-secondary;
+}
+
+.transaction-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: $uni-spacing-sm;
+}
+
+.dialog {
+  width: 620rpx;
+  padding: 48rpx $uni-spacing-lg $uni-spacing-lg;
+  border-radius: $uni-radius-lg;
+  background-color: #ffffff;
+}
+
+.dialog-title {
+  display: block;
+  margin-bottom: 36rpx;
+  text-align: center;
+  font-size: 36rpx;
+  font-weight: 600;
+  color: $uni-text-color;
+}
+
+.withdraw-info {
+  margin-bottom: $uni-spacing-md;
+  padding: $uni-spacing-md;
+  border-radius: $uni-radius-sm;
+  background-color: $uni-bg-color;
+}
+
+.info-text,
+.info-tip {
+  display: block;
+}
+
+.info-text {
+  font-size: 28rpx;
+  color: $uni-text-color;
+  margin-bottom: $uni-spacing-xs;
+}
+
+.info-tip,
+.dialog-tip {
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: $uni-text-color-secondary;
+}
+
+.account-type-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $uni-spacing-sm;
+  margin-bottom: $uni-spacing-md;
+}
+
+.account-type-option {
+  padding: $uni-spacing-md;
+  text-align: center;
+  border: 2rpx solid $uni-border-color-light;
+  border-radius: $uni-radius-sm;
+  font-size: 28rpx;
+  color: $uni-text-color-secondary;
+
+  &.selected {
+    border-color: $uni-color-primary;
+    background-color: rgba(255, 159, 41, 0.1);
+    color: $uni-color-primary;
+    font-weight: 600;
+  }
+}
+
+.custom-input {
+  width: 100%;
+  margin-bottom: $uni-spacing-md;
+  padding: $uni-spacing-md;
+  border: 2rpx solid $uni-border-color-light;
+  border-radius: $uni-radius-sm;
+  font-size: 28rpx;
+}
+
+.dialog-tip {
+  display: block;
+  margin-bottom: 36rpx;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: $uni-spacing-md;
+
+  button {
+    flex: 1;
+    padding: 20rpx;
+    border: none;
+    border-radius: $uni-radius-btn;
+    font-size: 30rpx;
+  }
+
+  .cancel-btn {
+    background-color: $uni-bg-color;
+    color: $uni-text-color-secondary;
+  }
+
+  .confirm-btn {
+    background: $uni-color-primary-gradient;
+    color: #ffffff;
+  }
+}
+</style>

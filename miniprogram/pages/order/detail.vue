@@ -1,0 +1,1136 @@
+<template>
+	<view class="order-detail-page">
+		<!-- 沉浸式头部背景 -->
+		<view class="header-bg" :style="{ background: statusMeta.bgGradient }">
+			<view class="bg-mask"></view>
+		</view>
+
+		<!-- 导航栏占位 (透明) -->
+		<view :style="{ height: statusBarHeight + 44 + 'px' }">
+			<!-- 这里可以放自定义返回按钮 -->
+			<view class="nav-back" :style="{ top: statusBarHeight + 8 + 'px' }" @tap="goBack">
+				<u-icon name="arrow-left" size="20" color="#FFFFFF"></u-icon>
+				<text class="nav-title">订单详情</text>
+			</view>
+		</view>
+
+		<scroll-view scroll-y class="detail-scroll">
+			<view class="content-container">
+				<!-- 状态卡片 -->
+				<view class="status-card">
+					<view class="status-main">
+						<u-icon :name="statusMeta.icon" size="32" color="#FFFFFF"></u-icon>
+						<text class="status-title">{{ statusMeta.title }}</text>
+					</view>
+					<text class="status-desc">{{ statusMeta.desc }}</text>
+					
+					<!-- 状态操作栏 (仅在部分状态显示) -->
+					<view v-if="showStatusActions" class="status-actions">
+						<button v-if="canCancel" class="status-btn ghost" @tap="cancelOrder">取消订单</button>
+						<button v-if="canPay" class="status-btn primary" @tap="goToPayment">{{ paymentActionText }}</button>
+					</view>
+				</view>
+
+				<view
+					v-if="paymentReviewSummary"
+					class="detail-card payment-review-card"
+					:class="`tone-${paymentReviewSummary.tone}`"
+				>
+					<view class="payment-review-header">
+						<view class="payment-review-copy">
+							<text class="payment-review-title">{{ paymentReviewSummary.title }}</text>
+							<text class="payment-review-desc">{{ paymentReviewSummary.description }}</text>
+						</view>
+						<text class="payment-review-pill">{{ paymentReviewStatusText }}</text>
+					</view>
+					<view v-if="paymentReviewSummary.remark" class="payment-review-remark">
+						<text class="remark-label">审核意见</text>
+						<text class="remark-value">{{ paymentReviewSummary.remark }}</text>
+					</view>
+					<button
+						v-if="paymentReviewSummary.actionText"
+						class="payment-review-btn"
+						@tap="goToTransferProofRetry"
+					>
+						{{ paymentReviewSummary.actionText }}
+					</button>
+				</view>
+
+				<view v-if="aftersaleSummaryCard" class="detail-card aftersale-summary-card">
+					<view class="card-header">
+						<text class="card-title">{{ aftersaleSummaryCard.title }}</text>
+					</view>
+					<view class="aftersale-summary-list">
+						<view
+							v-for="row in aftersaleSummaryCard.rows"
+							:key="row.label"
+							class="aftersale-summary-row"
+						>
+							<text class="summary-label">{{ row.label }}</text>
+							<text class="summary-value">{{ row.value }}</text>
+						</view>
+					</view>
+				</view>
+
+				<view v-if="aftersaleTimelineCard" class="detail-card aftersale-timeline-card">
+					<view class="card-header">
+						<text class="card-title">{{ aftersaleTimelineCard.title }}</text>
+					</view>
+					<view class="aftersale-timeline-list">
+						<view
+							v-for="item in aftersaleTimelineCard.items"
+							:key="`${item.occurredAt}-${item.title}`"
+							class="aftersale-timeline-item"
+						>
+							<view class="timeline-marker"></view>
+							<view class="timeline-content">
+								<view class="timeline-title-row">
+									<text class="timeline-title">{{ item.title }}</text>
+									<text v-if="item.amountText" class="timeline-amount">{{ item.amountText }}</text>
+								</view>
+								<text v-if="item.description" class="timeline-desc">{{ item.description }}</text>
+								<view class="timeline-meta">
+									<text class="timeline-time">{{ item.occurredAt }}</text>
+									<text class="timeline-status">{{ item.status }}</text>
+								</view>
+							</view>
+						</view>
+					</view>
+				</view>
+
+				<!-- 车辆/营位卡片 -->
+				<view class="detail-card vehicle-card" @tap="goToVehicle">
+					<view class="card-header">
+						<text class="card-title">{{ order.orderType === 'campsite' ? '预订营位' : '预订车辆' }}</text>
+						<u-icon name="arrow-right" size="12" color="#CCC"></u-icon>
+					</view>
+					<view class="vehicle-body">
+						<image class="vehicle-img" :src="order.vehicleImage" mode="aspectFill"></image>
+						<view class="vehicle-info">
+							<text class="v-name">{{ order.vehicleName }}</text>
+							<text class="v-spec">{{ order.vehicleSpec || '自动挡 | 4座2卧' }}</text>
+							<view class="v-tags">
+								<text class="tag">免费取消</text>
+								<text class="tag" v-if="order.orderType !== 'campsite'">到店付</text>
+							</view>
+						</view>
+					</view>
+				</view>
+
+				<!-- 行程卡片 (Timeline Visual) -->
+				<view class="detail-card trip-card">
+					<view class="trip-row">
+						<view class="trip-point">
+							<view class="time-label">{{ order.orderType === 'campsite' ? '入住' : '取车' }}</view>
+							<text class="time-val">{{ formatTime(order.pickupTime) }}</text>
+							<text class="date-val">{{ formatDate(order.pickupTime) }}</text>
+							<text class="store-val">{{ order.pickupStoreName }}</text>
+						</view>
+
+						<view class="trip-duration">
+							<view class="line"></view>
+							<view class="day-badge">{{ order.orderType === 'campsite' ? (order.nights || duration) + '晚' : duration + '天' }}</view>
+						</view>
+
+						<view class="trip-point right">
+							<view class="time-label">{{ order.orderType === 'campsite' ? '离店' : '还车' }}</view>
+							<text class="time-val">{{ formatTime(order.returnTime) }}</text>
+							<text class="date-val">{{ formatDate(order.returnTime) }}</text>
+							<text class="store-val">{{ order.returnStoreName }}</text>
+						</view>
+					</view>
+				</view>
+
+				<!-- 费用明细 -->
+				<view class="detail-card fee-card">
+					<view class="card-header">
+						<text class="card-title">费用明细</text>
+					</view>
+					<view class="fee-list">
+						<!-- 营地订单费用明细 -->
+						<template v-if="order.orderType === 'campsite'">
+							<view class="fee-item">
+								<text class="fee-name">营位费用 ({{ order.nights || duration }}晚)</text>
+								<text class="fee-amount">¥{{ order.siteFee || 0 }}</text>
+							</view>
+							<view class="fee-item" v-if="order.cleaningFee > 0">
+								<text class="fee-name">清洁费</text>
+								<text class="fee-amount">¥{{ order.cleaningFee }}</text>
+							</view>
+							<view class="fee-item" v-if="order.insuranceFee > 0">
+								<text class="fee-name">保险费用</text>
+								<text class="fee-amount">¥{{ order.insuranceFee }}</text>
+							</view>
+							<view class="fee-item" v-if="order.servicesFee > 0">
+								<text class="fee-name">附加服务</text>
+								<text class="fee-amount">¥{{ order.servicesFee }}</text>
+							</view>
+						</template>
+
+						<!-- 房车订单费用明细 -->
+						<template v-else>
+							<view class="fee-item">
+								<text class="fee-name">车辆租金 ({{ duration }}天)</text>
+								<text class="fee-amount">¥{{ order.rentalFee || 0 }}</text>
+							</view>
+							<view class="fee-item">
+								<text class="fee-name">基础服务费</text>
+								<text class="fee-amount">¥{{ order.serviceFee || 0 }}</text>
+							</view>
+						</template>
+
+						<!-- 优惠减免（通用） -->
+						<view class="fee-item discount" v-if="order.discountAmount > 0">
+							<text class="fee-name">优惠减免</text>
+							<text class="fee-amount">-¥{{ order.discountAmount }}</text>
+						</view>
+						<view class="divider"></view>
+						<view class="total-row">
+							<text class="total-label">实付金额</text>
+							<text class="total-amount">¥{{ order.totalAmount }}</text>
+						</view>
+					</view>
+				</view>
+
+				<!-- 订单信息 -->
+				<view class="detail-card info-card">
+					<view class="card-header">
+						<text class="card-title">订单信息</text>
+					</view>
+					<view class="info-list">
+						<view class="info-item">
+							<text class="label">订单编号</text>
+							<view class="value-box">
+								<text class="value">{{ order.orderNo }}</text>
+								<text class="copy-btn" @tap="copyText(order.orderNo)">复制</text>
+							</view>
+						</view>
+						<view class="info-item">
+							<text class="label">下单时间</text>
+							<text class="value">{{ order.createdAt }}</text>
+						</view>
+						<view class="info-item">
+							<text class="label">联系人</text>
+							<text class="value">{{ order.contactName }} {{ order.contactPhone }}</text>
+						</view>
+					</view>
+				</view>
+			</view>
+			
+			<view class="bottom-safe-area"></view>
+		</scroll-view>
+
+		<!-- 底部操作栏 (Fixed) -->
+		<view class="bottom-bar">
+			<view class="service-btn" @tap="contactService">
+				<u-icon name="server-man" size="20" color="#4E5969"></u-icon>
+				<text>客服</text>
+			</view>
+			<view class="action-group">
+				<!-- 租赁中状态的操作按钮 -->
+				<button v-if="order.status === 'in_progress'" class="btn ghost" @tap="goToReport">车辆异常</button>
+				<button v-if="order.status === 'in_progress'" class="btn primary" @tap="goToRenewal">续租</button>
+
+				<!-- 其他状态的按钮 -->
+				<button v-if="canCancel" class="btn ghost" @tap="cancelOrder">取消订单</button>
+				<button v-if="canPay" class="btn primary" @tap="goToPayment">{{ paymentActionText }}</button>
+				<button v-if="order.status === 'completed'" class="btn ghost" @tap="rebook">再次预订</button>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="ts">
+import { logger } from '@/utils/logger';
+import { ref, computed } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import dayjs from 'dayjs';
+import { cancelCampsiteBooking, getCampsiteBookingDetail } from '@/api/campsite';
+import { cancelTourBooking, getTourBookingDetail } from '@/api/tour';
+import { getOrderDetail, cancelOrder as cancelOrderApi } from '@/api/order';
+import { getStatusConfig, canPayOrder, canCancelOrder } from '@/utils/orderStatus';
+import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
+import { buildAftersaleSummaryCard, buildAftersaleTimelineCard } from './aftersale-summary';
+import { getCampsiteOrderCacheKey } from '@/utils/campsite';
+import { getTourOrderCacheKey } from '@/utils/tour';
+
+const statusBarHeight = ref(0);
+const routeOrderType = ref('vehicle');
+const currentOrderId = ref(''); // 保存当前订单ID，用于刷新
+
+const order = ref<any>({
+	id: '1',
+	orderNo: 'ORD20241206001',
+	status: 'pending',
+	vehicleName: '上汽大通RG10 生活家V90',
+	vehicleImage: '/static/场景推荐2.jpg',
+	vehicleSpec: '自动挡 | 4座2卧 | 2.0T柴油',
+	pickupTime: '2024-12-10 10:00:00',
+	returnTime: '2024-12-12 10:00:00',
+	pickupStoreName: '深圳宝安店',
+	returnStoreName: '深圳宝安店',
+	rentalFee: 1200,
+	serviceFee: 160,
+	discountAmount: 0,
+	totalAmount: 1360,
+	createdAt: '2024-12-06 14:30:20',
+	contactName: '张三',
+	contactPhone: '13800138000',
+	paymentSummary: null,
+	transferProofSubmitted: false,
+	latestTransferProofReviewStatus: null,
+	latestTransferProofReviewRemark: null,
+	aftersaleSummary: null,
+	aftersaleTimeline: []
+});
+
+const applyOrderPayload = (orderData: any) => {
+	const isCampsiteOrder = orderData.orderType === 'campsite';
+	const isTourOrder = orderData.orderType === 'tour';
+
+	let feeDetails: any = {};
+	if (isCampsiteOrder && orderData.campsiteFeeDetails) {
+		feeDetails = {
+			siteFee: orderData.campsiteFeeDetails.siteFee || 0,
+			cleaningFee: orderData.campsiteFeeDetails.cleaningFee || 0,
+			insuranceFee: orderData.campsiteFeeDetails.insuranceFee || 0,
+			servicesFee: orderData.campsiteFeeDetails.servicesFee || 0,
+			discountAmount: orderData.campsiteFeeDetails.couponDiscount || 0,
+			nights: orderData.campsiteFeeDetails.nights || 1
+		};
+	} else if (isTourOrder && orderData.tourFeeDetails) {
+		feeDetails = {
+			rentalFee: Number((orderData.tourFeeDetails.adultFee || 0) + (orderData.tourFeeDetails.childFee || 0)),
+			serviceFee: Number((orderData.tourFeeDetails.insuranceFee || 0) + (orderData.tourFeeDetails.servicesFee || 0)),
+			discountAmount: Number(orderData.tourFeeDetails.couponDiscount || 0)
+		};
+	} else {
+		const serviceFee = Number(orderData.serviceFee ?? 160);
+		const discountAmount = (orderData.totalAmount || 0) - (orderData.actualAmount || 0);
+		feeDetails = {
+			rentalFee: Number(orderData.rentalFee ?? ((orderData.totalAmount || 0) - serviceFee)),
+			serviceFee,
+			discountAmount
+		};
+	}
+
+	order.value = {
+		id: orderData.id,
+		orderNo: orderData.orderNo,
+		status: typeof orderData.status === 'string' ? orderData.status : orderData.status?.code,
+		orderType: orderData.orderType || 'vehicle',
+		vehicleName: orderData.vehicleName || orderData.vehicle?.name || (isCampsiteOrder ? '未知营位' : '未知车辆'),
+		vehicleImage: orderData.vehicle?.images?.[0] || '/static/logo.png',
+		vehicleSpec: isCampsiteOrder
+			? orderData.vehicle?.model || '营位信息'
+			: `${orderData.vehicleBrand || orderData.vehicle?.brand || ''} | ${orderData.vehicle?.specifications?.seats || ''}座`,
+		pickupTime: orderData.startDate || orderData.pickupTime,
+		returnTime: orderData.endDate || orderData.returnTime,
+		pickupStoreName: orderData.storeName || orderData.pickupStore?.name || (isCampsiteOrder ? '未知营地' : '未知门店'),
+		returnStoreName: orderData.returnStoreName || orderData.returnStore?.name || (isCampsiteOrder ? '未知营地' : '未知门店'),
+		totalAmount: orderData.actualAmount ?? orderData.totalAmount ?? 0,
+		actualAmount: orderData.actualAmount ?? orderData.totalAmount ?? 0,
+		createdAt: dayjs(orderData.createdAt).format('YYYY-MM-DD HH:mm:ss'),
+		contactName: orderData.contactName || orderData.pickupContactName || '未知',
+		contactPhone: orderData.contactPhone || orderData.pickupContactPhone || '未知',
+		vehicleId: orderData.vehicle?.id || '',
+		paymentSummary: orderData.paymentSummary ?? null,
+		transferProofSubmitted: Boolean(orderData.transferProofSubmitted),
+		latestTransferProofReviewStatus: orderData.latestTransferProofReviewStatus ?? null,
+		latestTransferProofReviewRemark: orderData.latestTransferProofReviewRemark ?? null,
+		aftersaleSummary: orderData.aftersaleSummary ?? null,
+		aftersaleTimeline: Array.isArray(orderData.aftersaleTimeline) ? orderData.aftersaleTimeline : [],
+		...feeDetails
+	};
+
+	if (isTourOrder) {
+		order.value.vehicleName = orderData.tour?.title || order.value.vehicleName;
+		order.value.vehicleImage = orderData.tour?.image || order.value.vehicleImage;
+		order.value.vehicleSpec = `${orderData.tour?.days || 0}澶? | ${orderData.tour?.destination || orderData.storeName || ''}`;
+		order.value.pickupStoreName = orderData.tour?.destination || order.value.pickupStoreName;
+		order.value.returnStoreName = orderData.tour?.destination || order.value.returnStoreName;
+		order.value.vehicleId = orderData.tour?.id || order.value.vehicleId;
+	}
+};
+
+const fetchAndApplyOrderDetail = async (orderIdOrOrderNo: string) => {
+	const orderData: any =
+		routeOrderType.value === 'campsite'
+			? await getCampsiteBookingDetail(orderIdOrOrderNo)
+			: routeOrderType.value === 'tour'
+				? (await getTourBookingDetail(orderIdOrOrderNo)).data
+				: await getOrderDetail(orderIdOrOrderNo);
+
+	if (!orderData?.id || !orderData?.orderNo || !orderData?.status) {
+		throw new Error('订单数据不完整');
+	}
+
+	applyOrderPayload(orderData);
+	logger.debug('成功加载订单详情', { orderIdOrOrderNo, order: order.value });
+};
+
+onLoad(async (options: any) => {
+	const sys = uni.getSystemInfoSync();
+	statusBarHeight.value = sys.statusBarHeight || 0;
+
+	// 支持通过 id 或 orderNo 参数加载订单详情
+	const orderId = options.id || options.orderNo;
+	const cachedOrder = orderId
+		? uni.getStorageSync(getCampsiteOrderCacheKey(orderId)) || uni.getStorageSync(getTourOrderCacheKey(orderId))
+		: null;
+	routeOrderType.value = options.orderType || cachedOrder?.orderType || 'vehicle';
+
+	// 数据校验：必须提供订单ID
+	if (!orderId) {
+		logger.error('缺少订单ID参数');
+		uni.showToast({
+			title: '订单参数错误',
+			icon: 'none',
+			duration: 2000
+		});
+		setTimeout(() => {
+			uni.navigateBack();
+		}, 1500);
+		return;
+	}
+
+	currentOrderId.value = orderId; // 保存订单ID用于后续刷新
+
+	try {
+		await fetchAndApplyOrderDetail(orderId);
+	} catch (error: unknown) {
+		const errorMessage = error instanceof Error ? error.message : '加载失败';
+		logger.error('加载订单详情失败:', error);
+		uni.showToast({
+			title: errorMessage,
+			icon: 'none',
+			duration: 2000
+		});
+		setTimeout(() => {
+			uni.navigateBack();
+		}, 1500);
+	}
+});
+
+// 页面显示时刷新订单状态（支付完成后返回会触发）
+onShow(async () => {
+	if (currentOrderId.value) {
+		try {
+			await fetchAndApplyOrderDetail(currentOrderId.value);
+		} catch (error: unknown) {
+			logger.error('刷新订单详情失败:', error);
+		}
+	}
+});
+
+// Computed Properties
+const statusMeta = computed(() => {
+	const config = getStatusConfig(order.value.status);
+	return {
+		title: config.name,
+		desc: config.description || '',
+		icon: config.icon,
+		bgGradient: config.bgGradient || 'linear-gradient(135deg, #999999 0%, #BBBBBB 100%)'
+	};
+});
+
+const duration = computed(() => {
+	return dayjs(order.value.returnTime).diff(dayjs(order.value.pickupTime), 'day');
+});
+
+const canCancel = computed(() => canCancelOrder(order.value.status));
+const canPay = computed(() => canPayOrder(order.value.status));
+const showStatusActions = computed(() => canCancel.value || canPay.value);
+const paymentReviewSummary = computed(() => getTransferProofReviewSummary(order.value));
+const paymentReviewStatusText = computed(() => {
+	switch (paymentReviewSummary.value?.kind) {
+		case 'rejected':
+			return '需处理';
+		case 'approved':
+			return '已通过';
+		case 'pending':
+			return '待审核';
+		default:
+			return '';
+	}
+});
+const paymentActionText = computed(() => paymentReviewSummary.value?.actionText ?? '去支付');
+const aftersaleSummaryCard = computed(() => buildAftersaleSummaryCard(order.value.aftersaleSummary));
+const aftersaleTimelineCard = computed(() => buildAftersaleTimelineCard(order.value.aftersaleTimeline));
+
+// Methods
+const goBack = () => uni.navigateBack();
+
+const formatTime = (str: string) => dayjs(str).format('HH:mm');
+const formatDate = (str: string) => dayjs(str).format('MM月DD日');
+
+const cancelOrder = async () => {
+	try {
+		const res = await uni.showModal({
+			title: '确认取消',
+			content: '确定要取消当前订单吗？'
+		});
+		if (!res.confirm) return;
+		if (order.value.orderType === 'campsite') {
+			await cancelCampsiteBooking(order.value.orderNo);
+		} else if (order.value.orderType === 'tour') {
+			await cancelTourBooking(order.value.orderNo);
+		} else {
+			await cancelOrderApi(order.value.id);
+		}
+		uni.showToast({ title: '订单已取消', icon: 'success' });
+		order.value.status = 'cancelled';
+	} catch (error) {
+		logger.error('取消订单失败', error);
+		uni.showToast({ title: '取消订单失败', icon: 'none' });
+	}
+};
+
+const goToPayment = () => {
+	if (paymentReviewSummary.value?.actionText) {
+		goToTransferProofRetry();
+		return;
+	}
+
+	uni.navigateTo({
+		url: `/pages/order/pay?orderNo=${order.value.orderNo}&amount=${order.value.totalAmount}&orderType=${order.value.orderType || routeOrderType.value}`
+	});
+};
+
+const goToTransferProofRetry = () => {
+	if (!order.value.orderNo) {
+		uni.showToast({ title: '缺少订单编号', icon: 'none' });
+		return;
+	}
+
+	uni.navigateTo({
+		url: buildTransferProofRetryUrl(order.value)
+	});
+};
+
+const rebook = () => {
+	if (order.value.orderType === 'campsite') {
+		uni.navigateTo({
+			url: `/pages/business/campsite/detail?id=${order.value.vehicleId}`
+		});
+		return;
+	}
+	if (!order.value.vehicleId) {
+		uni.showToast({ title: '缺少车辆信息', icon: 'none' });
+		return;
+	}
+	uni.navigateTo({
+		url: `/pages/vehicle/detail?id=${order.value.vehicleId}`
+	});
+};
+
+const contactService = () => {
+	uni.makePhoneCall({
+		phoneNumber: '400-123-4567',
+		fail: () => uni.showToast({ title: '拨号失败', icon: 'none' })
+	});
+};
+
+const goToVehicle = () => {
+	if (order.value.orderType === 'campsite') {
+		uni.navigateTo({
+			url: `/pages/business/campsite/detail?id=${order.value.vehicleId}`
+		});
+		return;
+	}
+	if (order.value.orderType === 'tour') {
+		uni.navigateTo({
+			url: `/pages/business/tour/detail?id=${order.value.vehicleId}`
+		});
+		return;
+	}
+	if (!order.value.vehicleId) {
+		uni.showToast({ title: '缺少车辆信息', icon: 'none' });
+		return;
+	}
+	uni.navigateTo({
+		url: `/pages/vehicle/detail?id=${order.value.vehicleId}`
+	});
+};
+
+// 租赁中状态的操作方法
+const goToRenewal = () => {
+	uni.navigateTo({
+		url: `/pages/order/renewal?orderId=${order.value.id}&orderNo=${order.value.orderNo}`
+	});
+};
+
+const goToReport = () => {
+	uni.navigateTo({
+		url: `/pages/order/report?orderId=${order.value.id}&orderNo=${order.value.orderNo}`
+	});
+};
+
+const copyText = (text: string) => {
+	uni.setClipboardData({
+		data: text,
+		success: () => uni.showToast({ title: '已复制' })
+	});
+};
+</script>
+
+<style scoped lang="scss">
+.order-detail-page {
+	min-height: 100vh;
+	background-color: $uni-bg-color;
+	display: flex;
+	flex-direction: column;
+}
+
+.header-bg {
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 400rpx;
+	z-index: 0;
+}
+
+.nav-back {
+	position: fixed;
+	left: 32rpx;
+	z-index: 100;
+	display: flex;
+	align-items: center;
+	gap: 8rpx;
+	
+	.nav-title {
+		font-size: 32rpx;
+		color: #FFFFFF;
+		font-weight: 600;
+	}
+}
+
+.detail-scroll {
+	flex: 1;
+	height: 0;
+	position: relative;
+	z-index: 1;
+}
+
+.content-container {
+	padding: 0 $uni-spacing-lg;
+}
+
+/* 状态卡片 */
+.status-card {
+	margin-top: 20rpx;
+	margin-bottom: $uni-spacing-lg;
+	color: #FFFFFF;
+	
+	.status-main {
+		display: flex;
+		align-items: center;
+		gap: 12rpx;
+		margin-bottom: 8rpx;
+	}
+	
+	.status-title {
+		font-size: 40rpx;
+		font-weight: bold;
+	}
+	
+	.status-desc {
+		font-size: 26rpx;
+		opacity: 0.9;
+	}
+	
+	.status-actions {
+		margin-top: $uni-spacing-md;
+		display: flex;
+		gap: 20rpx;
+	}
+	
+	.status-btn {
+		height: 64rpx;
+		line-height: 64rpx;
+		font-size: 26rpx;
+		border-radius: 32rpx;
+		padding: 0 32rpx;
+		
+		&.ghost {
+			background: rgba(255,255,255,0.2);
+			color: #FFFFFF;
+			border: 1rpx solid rgba(255,255,255,0.4);
+		}
+		
+		&.primary {
+			background: #FFFFFF;
+			color: $uni-color-primary;
+			font-weight: bold;
+			border: none;
+		}
+	}
+}
+
+/* 通用卡片 */
+.detail-card {
+	background-color: #FFFFFF;
+	border-radius: $uni-radius-lg;
+	padding: $uni-spacing-lg;
+	margin-bottom: $uni-spacing-md;
+	box-shadow: $uni-shadow-card;
+}
+
+.payment-review-card {
+	display: flex;
+	flex-direction: column;
+	gap: 20rpx;
+	border: 2rpx solid transparent;
+
+	&.tone-info {
+		background: #f6fbff;
+		border-color: #d9ecff;
+	}
+
+	&.tone-success {
+		background: #f4fff6;
+		border-color: #d7f2dd;
+	}
+
+	&.tone-warning {
+		background: #fff7f7;
+		border-color: #ffd7d7;
+	}
+}
+
+.payment-review-header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 20rpx;
+}
+
+.payment-review-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 8rpx;
+}
+
+.payment-review-title {
+	font-size: 30rpx;
+	font-weight: 700;
+	color: $uni-text-color;
+}
+
+.payment-review-desc {
+	font-size: 24rpx;
+	line-height: 1.6;
+	color: $uni-text-color-secondary;
+}
+
+.payment-review-pill {
+	padding: 10rpx 18rpx;
+	border-radius: 999rpx;
+	font-size: 22rpx;
+	font-weight: 600;
+	color: #2563eb;
+	background: rgba(37, 99, 235, 0.12);
+	white-space: nowrap;
+}
+
+.payment-review-card.tone-success .payment-review-pill {
+	color: #15803d;
+	background: rgba(21, 128, 61, 0.12);
+}
+
+.payment-review-card.tone-warning .payment-review-pill {
+	color: #dc2626;
+	background: rgba(220, 38, 38, 0.12);
+}
+
+.payment-review-remark {
+	display: flex;
+	flex-direction: column;
+	gap: 10rpx;
+	padding: 18rpx 20rpx;
+	border-radius: 18rpx;
+	background: rgba(15, 23, 42, 0.04);
+
+	.remark-label {
+		font-size: 22rpx;
+		font-weight: 600;
+		color: $uni-text-color-secondary;
+	}
+
+	.remark-value {
+		font-size: 26rpx;
+		line-height: 1.6;
+		color: $uni-text-color;
+	}
+}
+
+.payment-review-btn {
+	margin: 0;
+	height: 80rpx;
+	line-height: 80rpx;
+	border-radius: 40rpx;
+	font-size: 28rpx;
+	font-weight: 600;
+	background: $uni-color-primary-gradient;
+	color: #FFFFFF;
+	border: none;
+
+	&::after {
+		border: none;
+	}
+}
+
+.aftersale-summary-card {
+	border: 2rpx solid #d9ecff;
+	background: #f8fbff;
+}
+
+.aftersale-summary-list {
+	display: flex;
+	flex-direction: column;
+	gap: 18rpx;
+}
+
+.aftersale-summary-row {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 20rpx;
+	padding: 16rpx 0;
+	border-bottom: 1rpx solid rgba(15, 23, 42, 0.06);
+
+	&:last-child {
+		border-bottom: none;
+	}
+
+	.summary-label {
+		flex: 0 0 140rpx;
+		font-size: 24rpx;
+		font-weight: 600;
+		color: $uni-text-color-secondary;
+	}
+
+	.summary-value {
+		flex: 1;
+		text-align: right;
+		font-size: 26rpx;
+		line-height: 1.5;
+		color: $uni-text-color;
+		word-break: break-word;
+	}
+}
+
+.aftersale-timeline-card {
+	border: 2rpx solid #dbeafe;
+	background: #ffffff;
+}
+
+.aftersale-timeline-list {
+	display: flex;
+	flex-direction: column;
+	gap: 22rpx;
+}
+
+.aftersale-timeline-item {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+	gap: 18rpx;
+}
+
+.timeline-marker {
+	flex: 0 0 18rpx;
+	width: 18rpx;
+	height: 18rpx;
+	margin-top: 10rpx;
+	border-radius: 50%;
+	background: $uni-color-primary;
+	box-shadow: 0 0 0 8rpx rgba(22, 119, 255, 0.08);
+}
+
+.timeline-content {
+	flex: 1;
+	min-width: 0;
+	padding-bottom: 18rpx;
+	border-bottom: 1rpx solid rgba(15, 23, 42, 0.06);
+}
+
+.aftersale-timeline-item:last-child .timeline-content {
+	border-bottom: none;
+	padding-bottom: 0;
+}
+
+.timeline-title-row {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16rpx;
+}
+
+.timeline-title {
+	flex: 1;
+	min-width: 0;
+	font-size: 28rpx;
+	line-height: 1.4;
+	font-weight: 600;
+	color: $uni-text-color;
+	word-break: break-word;
+}
+
+.timeline-amount {
+	flex: 0 0 auto;
+	font-size: 26rpx;
+	line-height: 1.4;
+	font-weight: 700;
+	color: #1677ff;
+}
+
+.timeline-desc {
+	display: block;
+	margin-top: 8rpx;
+	font-size: 24rpx;
+	line-height: 1.5;
+	color: $uni-text-color-secondary;
+	word-break: break-word;
+}
+
+.timeline-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16rpx;
+	margin-top: 10rpx;
+}
+
+.timeline-time,
+.timeline-status {
+	font-size: 22rpx;
+	line-height: 1.4;
+	color: $uni-text-color-placeholder;
+	word-break: break-word;
+}
+
+.timeline-status {
+	flex: 0 0 auto;
+}
+
+.card-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: $uni-spacing-md;
+
+	.card-title {
+		font-size: 30rpx;
+		font-weight: bold;
+		color: $uni-text-color;
+	}
+}
+
+/* 车辆卡片 */
+.vehicle-body {
+	display: flex;
+	gap: $uni-spacing-md;
+}
+
+.vehicle-img {
+	width: 160rpx;
+	height: 120rpx;
+	border-radius: $uni-radius-sm;
+	background-color: #F2F3F5;
+}
+
+.vehicle-info {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	
+	.v-name { font-size: 30rpx; font-weight: bold; color: $uni-text-color; }
+	.v-spec { font-size: 24rpx; color: $uni-text-color-secondary; }
+	
+	.v-tags {
+		display: flex;
+		gap: $uni-spacing-xs;
+
+		.tag {
+			font-size: 20rpx;
+			color: $uni-color-primary;
+			background-color: rgba(255, 159, 41, 0.1);
+			padding: 2rpx $uni-spacing-xs;
+			border-radius: 6rpx;
+		}
+	}
+}
+
+/* 行程卡片 */
+.trip-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.trip-point {
+	display: flex;
+	flex-direction: column;
+	
+	&.right { align-items: flex-end; text-align: right; }
+	
+	.time-label { font-size: 22rpx; color: $uni-text-color-secondary; margin-bottom: 4rpx; }
+	.time-val { font-size: 36rpx; font-weight: bold; color: $uni-text-color; font-family: 'DIN Alternate'; }
+	.date-val { font-size: 24rpx; color: $uni-text-color; margin-bottom: 4rpx; }
+	.store-val { font-size: 22rpx; color: $uni-text-color-secondary; }
+}
+
+.trip-duration {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 0 20rpx;
+	gap: $uni-spacing-xs;
+
+	.line {
+		width: 100%;
+		height: 2rpx;
+		background-color: $uni-border-color-light;
+	}
+
+	.day-badge {
+		font-size: 20rpx;
+		color: $uni-text-color-secondary;
+		background-color: $uni-bg-color;
+		padding: 2rpx $uni-spacing-sm;
+		border-radius: 20rpx;
+	}
+}
+
+/* 费用卡片 */
+.fee-list {
+	display: flex;
+	flex-direction: column;
+	gap: $uni-spacing-md;
+}
+
+.fee-item {
+	display: flex;
+	justify-content: space-between;
+	font-size: 26rpx;
+	color: $uni-text-color-secondary;
+
+	&.discount { color: #FF4D4F; }
+
+	.fee-amount { font-weight: 500; }
+}
+
+.divider {
+	height: 1rpx;
+	background-color: #F2F3F5;
+	margin: $uni-spacing-md 0;
+}
+
+.total-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+
+	.total-label { font-size: 28rpx; font-weight: bold; color: $uni-text-color; }
+	.total-amount { font-size: 36rpx; font-weight: bold; color: $uni-color-primary; font-family: 'DIN Alternate'; }
+}
+
+/* 信息卡片 */
+.info-list {
+	display: flex;
+	flex-direction: column;
+	gap: $uni-spacing-md;
+}
+
+.info-item {
+	display: flex;
+	justify-content: space-between;
+	font-size: 26rpx;
+
+	.label { color: $uni-text-color-secondary; }
+	.value { color: $uni-text-color; }
+
+	.value-box {
+		display: flex;
+		align-items: center;
+		gap: $uni-spacing-sm;
+	}
+
+	.copy-btn {
+		font-size: 20rpx;
+		color: $uni-color-primary;
+		border: 1rpx solid $uni-color-primary;
+		padding: 2rpx 10rpx;
+		border-radius: 6rpx;
+	}
+}
+
+.bottom-safe-area {
+	height: 180rpx;
+}
+
+/* 底部操作栏 */
+.bottom-bar {
+	position: fixed;
+	bottom: 0;
+	left: 0;
+	width: 100%;
+	background-color: #FFFFFF;
+	padding: 20rpx $uni-spacing-lg;
+	padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+	box-shadow: 0 -4rpx 20rpx rgba(0,0,0,0.05);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	z-index: 99;
+}
+
+.service-btn {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4rpx;
+	font-size: 20rpx;
+	color: $uni-text-color-secondary;
+}
+
+.action-group {
+	display: flex;
+	gap: 20rpx;
+}
+
+.btn {
+	margin: 0;
+	height: 80rpx;
+	line-height: 80rpx;
+	padding: 0 40rpx;
+	border-radius: 40rpx;
+	font-size: 28rpx;
+	transition: all 0.3s ease;
+
+	&.ghost {
+		background: #FFFFFF;
+		color: $uni-text-color;
+		border: 1rpx solid $uni-border-color-light;
+	}
+
+	&.primary {
+		background: $uni-color-primary-gradient;
+		color: #FFFFFF;
+		border: none;
+		font-weight: bold;
+		box-shadow: 0 4rpx 12rpx rgba(255, 159, 41, 0.3);
+	}
+
+	&:active {
+		opacity: 0.8;
+		transform: scale(0.98);
+	}
+
+	&::after { border: none; }
+}
+</style>
