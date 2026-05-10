@@ -239,6 +239,9 @@
 
 ---
 
+
+> **⚠️ 以下为 2026-04-17 之前的历史快照。当前实现状态以本文顶部覆盖说明和 `docs/contract-sync.md` 为准。下方标注的"使用Mock""前端Mock位置"等描述已过时，auth/vehicle/order/community 等核心链路均已切到真实 backend 接口。**
+
 ## 1. 鐢ㄦ埛璁よ瘉妯″潡 (auth)
 
 ### 1.1 鍙戦€侀獙璇佺爜

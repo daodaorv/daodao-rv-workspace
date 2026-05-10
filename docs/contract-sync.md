@@ -345,7 +345,7 @@
 - `GET /api/v1/crowdfunding/statistics`
 - `GET /api/admin/v1/crowdfunding/projects?status&page&pageSize`
 - `POST /api/admin/v1/crowdfunding/projects/{id}/review`
-- 当前只落地“车型池 -> 发起项目 -> PC 审核 -> 募集中 -> 用户认购 -> 我的项目/份额/统计”的最小闭环，不扩展份额市场撮合、收益分配/收益明细、众筹专属提现、自用预约。
+- 当前只落地”车型池 -> 发起项目 -> PC 审核 -> 募集中 -> 用户认购 -> 我的项目/份额/统计”的最小闭环。份额市场撮合（sell/buy/cancel）、收益提现（withdraw）、自用预约（self-use/book）路由已注册但返回 400 占位提示”即将上线”，不提供真实业务逻辑；份额详情（shares/:id）已返回真实数据。
 - 众筹项目状态现行使用 `pending` / `funding` / `success` / `rejected`，金额字段继续统一返回“元”。
 - 小程序现行页面锚点：
   - `pages/hosting-sub/crowdfunding/index.vue`
@@ -387,7 +387,7 @@
 - 社区图片上传现行请求体是 `multipart/form-data` + `file`，不再接受 JSON `{ filePath }` 假上传。
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`，不再单造首页精选接口。
 - 众筹统计现行路径是 `GET /api/v1/crowdfunding/statistics`，不是旧草案中的 `GET /api/v1/crowdfunding/stats`。
-- 当前不提供 `GET /api/v1/crowdfunding/shares/{id}`、`POST /api/v1/crowdfunding/shares/sell`、`GET /api/v1/crowdfunding/share-market`、`POST /api/v1/crowdfunding/shares/buy/{transactionId}`、`POST /api/v1/crowdfunding/shares/cancel/{transactionId}`、`GET /api/v1/crowdfunding/income`、`POST /api/v1/crowdfunding/withdraw`、`GET /api/v1/users/crowdfunding/assets` 等二期接口。
+- 以下二期接口已在 `backend/src/routes/v1/crowdfunding.ts` 注册为占位桩（返回 400 + "即将上线"），不提供真实业务逻辑：`GET /api/v1/crowdfunding/shares/{id}`（已返回真实份额数据）、`POST /api/v1/crowdfunding/shares/sell`、`GET /api/v1/crowdfunding/share-market`、`POST /api/v1/crowdfunding/shares/:id/buy`、`POST /api/v1/crowdfunding/shares/:id/cancel`、`GET /api/v1/crowdfunding/income-records`、`POST /api/v1/crowdfunding/withdraw`、`POST /api/v1/crowdfunding/self-use/book`、`GET /api/v1/crowdfunding/self-use/available-dates`。其中 `shares/{id}` 已返回真实份额详情，其余路由仅返回占位提示。`GET /api/v1/users/crowdfunding/assets` 不存在。
 
 ## 自动化证据入口
 - `E:\daodaorv\backend\tests\home.contract.test.ts`
