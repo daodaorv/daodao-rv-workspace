@@ -11,6 +11,10 @@ import type {
   ActionAdminFinanceGuaranteeParams,
   AdminFinanceInviteRewardListPayload,
   AdminFinanceInviteRewardListQuery,
+  AdminFinanceChannelCallbackJobListPayload,
+  AdminFinanceChannelCallbackJobListQuery,
+  AdminFinanceChannelCallbackJobRecord,
+  AdminFinanceChannelCallbackVerificationPayload,
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeListQuery,
   AdminFinanceGuaranteeRecord,
@@ -18,6 +22,9 @@ import type {
   AdminFinancePaymentListPayload,
   AdminFinancePaymentListQuery,
   AdminFinanceReconciliationExportPayload,
+  AdminFinanceReconciliationFileDownloadPayload,
+  AdminFinanceReconciliationFileListPayload,
+  AdminFinanceReconciliationFileListQuery,
   AdminFinanceReconciliationExportQuery,
   AdminFinanceRefundRecord,
   AdminFinanceRefundListPayload,
@@ -28,9 +35,43 @@ import type {
   CreateAdminFinanceGuaranteeParams,
   CreateAdminFinanceRefundParams,
   ReviewAdminFinanceRefundParams,
-  SettleAdminFinanceInviteRewardParams
+  RetryAdminFinanceChannelCallbackJobParams,
+  SettleAdminFinanceInviteRewardParams,
+  VerifyAdminFinanceChannelCallbackParams
 } from './types'
 
+
+function buildChannelCallbackJobQuery(params?: AdminFinanceChannelCallbackJobListQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'channel', input.channel, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'businessType', input.businessType, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'signatureStatus', input.signatureStatus, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'processingStatus', input.processingStatus, { omitValues: ['all'] })
+    appendOptionalPositiveIntegerParam(query, 'page', input.page)
+    appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
+  }
+
+  return buildQueryString(query)
+}
+
+function buildReconciliationFileQuery(params?: AdminFinanceReconciliationFileListQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'channel', input.channel, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'from', input.from)
+    appendOptionalStringParam(query, 'to', input.to)
+    appendOptionalPositiveIntegerParam(query, 'page', input.page)
+    appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
+  }
+
+  return buildQueryString(query)
+}
 function buildPaymentQuery(params?: AdminFinancePaymentListQuery) {
   const query = new URLSearchParams()
   const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
@@ -150,6 +191,67 @@ function normalizeGuaranteeActionParam(value: unknown) {
   return normalized
 }
 
+
+export function fetchAdminFinanceChannelCallbackJobs(params?: AdminFinanceChannelCallbackJobListQuery) {
+  return request<AdminFinanceChannelCallbackJobListPayload>(
+    `/admin/v1/finance/channel-callback-jobs${buildChannelCallbackJobQuery(params)}`
+  )
+}
+
+export async function verifyAdminFinanceChannelCallback(data: VerifyAdminFinanceChannelCallbackParams) {
+  const input = data as Partial<VerifyAdminFinanceChannelCallbackParams> | null | undefined
+  const channel = normalizeRequiredStringParam(input?.channel, 'channel')
+  if (channel !== 'payment' && channel !== 'insurance' && channel !== 'bank') {
+    throw new TypeError('channel must be payment, insurance or bank')
+  }
+  const businessType = normalizeRequiredStringParam(input?.businessType, 'businessType')
+  const externalEventId = normalizeRequiredStringParam(input?.externalEventId, 'externalEventId')
+  const payload = input?.payload && typeof input.payload === 'object' && !Array.isArray(input.payload) ? input.payload : null
+  if (!payload) {
+    throw new TypeError('payload must be an object')
+  }
+  const mode = typeof input?.mode === 'string' ? input.mode.trim() : undefined
+  if (mode && mode !== 'mock' && mode !== 'local_mock' && mode !== 'production') {
+    throw new TypeError('mode must be mock, local_mock or production')
+  }
+
+  return request<AdminFinanceChannelCallbackVerificationPayload>('/admin/v1/finance/channel-callback-jobs/verify', {
+    method: 'POST',
+    body: JSON.stringify({
+      channel,
+      businessType,
+      externalEventId,
+      payload,
+      ...(mode ? { mode } : {}),
+      ...(input?.headers ? { headers: input.headers } : {}),
+      ...(typeof input?.maxRetries === 'number' ? { maxRetries: input.maxRetries } : {})
+    })
+  })
+}
+
+export async function retryAdminFinanceChannelCallbackJob(data: RetryAdminFinanceChannelCallbackJobParams) {
+  const input = data as Partial<RetryAdminFinanceChannelCallbackJobParams> | null | undefined
+  const reason = typeof input?.reason === 'string' ? input.reason.trim() : ''
+  return request<AdminFinanceChannelCallbackJobListPayload>(
+    `/admin/v1/finance/channel-callback-jobs/${encodeRequiredPathParam(input?.id, 'id')}/retry`,
+    {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {})
+    }
+  )
+}
+
+export function fetchAdminFinanceReconciliationFiles(params?: AdminFinanceReconciliationFileListQuery) {
+  return request<AdminFinanceReconciliationFileListPayload>(
+    `/admin/v1/finance/reconciliation/files${buildReconciliationFileQuery(params)}`
+  )
+}
+
+export function downloadAdminFinanceReconciliationFile(idOrName: string) {
+  return request<AdminFinanceReconciliationFileDownloadPayload>(
+    `/admin/v1/finance/reconciliation/files/${encodeRequiredPathParam(idOrName, 'idOrName')}/download`
+  )
+}
 export function fetchAdminFinancePayments(params?: AdminFinancePaymentListQuery) {
   return request<AdminFinancePaymentListPayload>(`/admin/v1/finance/payments${buildPaymentQuery(params)}`)
 }

@@ -247,4 +247,85 @@ describe('admin finance api', () => {
 
     expect(fetchMock).not.toHaveBeenCalled()
   })
+  it('requests channel callback jobs, verify, retry, and reconciliation file downloads', async () => {
+    const {
+      downloadAdminFinanceReconciliationFile,
+      fetchAdminFinanceChannelCallbackJobs,
+      fetchAdminFinanceReconciliationFiles,
+      retryAdminFinanceChannelCallbackJob,
+      verifyAdminFinanceChannelCallback
+    } = await import('@/api/finance')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ jobs: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'job-1', verification: { ok: true } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'job-1', retryCount: 2 }))
+      .mockResolvedValueOnce(createSuccessPayload({ files: [], pagination: { current: 1, pageSize: 10, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ file: { id: 'file-1' }, content: 'csv' }))
+
+    await fetchAdminFinanceChannelCallbackJobs({
+      channel: ' payment ',
+      businessType: ' payment_success ',
+      signatureStatus: ' failed ',
+      processingStatus: ' retry_scheduled ',
+      page: 1,
+      pageSize: 20
+    } as any)
+    await verifyAdminFinanceChannelCallback({
+      channel: 'payment',
+      businessType: ' payment_success ',
+      mode: ' mock ',
+      externalEventId: ' event/1 ',
+      payload: { orderNo: 'DD1' },
+      headers: { 'x-channel-signature': 'sig' },
+      maxRetries: 3
+    } as any)
+    await retryAdminFinanceChannelCallbackJob({ id: ' job/1 ', reason: ' retry now ' })
+    await fetchAdminFinanceReconciliationFiles({ status: ' ready ', from: ' 2026-01-01 ', page: 1, pageSize: 10 } as any)
+    await downloadAdminFinanceReconciliationFile(' file/1 ')
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/channel-callback-jobs?channel=payment&businessType=payment_success&signatureStatus=failed&processingStatus=retry_scheduled&page=1&pageSize=20'
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/channel-callback-jobs/verify'
+    )
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
+      channel: 'payment',
+      businessType: 'payment_success',
+      externalEventId: 'event/1',
+      payload: { orderNo: 'DD1' },
+      mode: 'mock',
+      headers: { 'x-channel-signature': 'sig' },
+      maxRetries: 3
+    })
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/channel-callback-jobs/job%2F1/retry'
+    )
+    expect(JSON.parse(fetchMock.mock.calls[2]?.[1]?.body as string)).toEqual({ reason: 'retry now' })
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/files?status=ready&from=2026-01-01&page=1&pageSize=10'
+    )
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/files/file%2F1/download'
+    )
+  })
+
+  it('rejects malformed channel callback params before sending a request', async () => {
+    const { retryAdminFinanceChannelCallbackJob, verifyAdminFinanceChannelCallback } = await import('@/api/finance')
+
+    await expect(
+      verifyAdminFinanceChannelCallback({ channel: 'unknown', businessType: 'x', externalEventId: 'e1', payload: {} } as any)
+    ).rejects.toThrow()
+    await expect(
+      verifyAdminFinanceChannelCallback({ channel: 'payment', businessType: '', externalEventId: 'e1', payload: {} } as any)
+    ).rejects.toThrow()
+    await expect(
+      verifyAdminFinanceChannelCallback({ channel: 'payment', businessType: 'x', externalEventId: 'e1', payload: [] } as any)
+    ).rejects.toThrow()
+    await expect(retryAdminFinanceChannelCallbackJob({ id: '' } as any)).rejects.toThrow()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
