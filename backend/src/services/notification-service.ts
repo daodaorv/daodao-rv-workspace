@@ -52,19 +52,24 @@ export async function createNotificationMessage(
 ) {
   const metadata = input.metadata ?? {}
   const template = input.template ?? null
+  const channel = template?.channel ?? input.channel ?? 'in_app'
 
-  return prisma.notificationMessage.create({
+  const message = await prisma.notificationMessage.create({
     data: {
       templateId: template?.id ?? input.templateId ?? null,
       recipientAccountId: input.recipientAccountId ?? null,
       storeId: input.storeId ?? null,
       type: template?.type ?? input.type,
-      channel: template?.channel ?? input.channel ?? 'in_app',
+      channel,
       title: renderNotificationText(template?.title ?? input.title, metadata),
       content: renderNotificationText(template?.content ?? input.content, metadata),
       status: 'sent',
       sentAt: new Date(),
+      failureReason: null,
+      retryCount: 0,
       metadata
     }
   })
+
+  return message
 }

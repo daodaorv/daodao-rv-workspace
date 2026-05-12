@@ -422,4 +422,88 @@ describe('admin notifications contract', () => {
     })
   })
 
+  it('tracks delivery state machine fields (failureReason, retryCount, lastRetriedAt) across retries', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/notifications/templates',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        id: TEST_TEMPLATE_ID,
+        code: 'contract_notification',
+        name: 'Contract notification',
+        type: 'order',
+        channel: 'in_app',
+        title: 'Delivery {{orderNo}}',
+        content: 'Delivery for {{customerName}}',
+        active: true,
+        reason: 'create template for delivery state machine test'
+      }
+    })
+
+    const failedMessage = await prisma.notificationMessage.create({
+      data: {
+        templateId: TEST_TEMPLATE_ID,
+        recipientAccountId: customerAccountId,
+        type: 'order',
+        channel: 'in_app',
+        title: 'Delivery {{orderNo}}',
+        content: 'Delivery for {{customerName}}',
+        status: 'failed',
+        failureReason: 'provider timeout',
+        retryCount: 0,
+        metadata: { orderNo: 'DD-SM-001' }
+      }
+    })
+
+    // Verify initial state includes new fields in list response
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/notifications/messages?status=failed&page=1&pageSize=10`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    const failedRecord = listResponse.json().data.messages.find((m: { id: string }) => m.id === failedMessage.id)
+    expect(failedRecord).toMatchObject({
+      id: failedMessage.id,
+      status: 'failed',
+      failureReason: 'provider timeout',
+      retryCount: 0,
+      lastRetriedAt: null
+    })
+
+    // Retry the message
+    const retryResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/notifications/messages/${encodeURIComponent(failedMessage.id)}/retry`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        metadata: { orderNo: 'DD-SM-001', customerName: '李先生' },
+        reason: 'retry delivery state machine test'
+      }
+    })
+
+    expect(retryResponse.statusCode).toBe(200)
+    const retried = retryResponse.json().data
+    expect(retried).toMatchObject({
+      id: failedMessage.id,
+      status: 'sent',
+      failureReason: null,
+      retryCount: 1
+    })
+    expect(retried.lastRetriedAt).toBeTruthy()
+
+    // Verify non-failed messages cannot be retried
+    const doubleRetry = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/notifications/messages/${encodeURIComponent(failedMessage.id)}/retry`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        metadata: { orderNo: 'DD-SM-001', customerName: '李先生' },
+        reason: 'should fail'
+      }
+    })
+    expect(doubleRetry.statusCode).toBe(400)
+  })
+
 })

@@ -2124,6 +2124,9 @@ export interface AdminNotificationMessageRecord {
   title: string
   content: string
   status: string
+  failureReason?: string | null
+  retryCount: number
+  lastRetriedAt?: string | null
   readAt?: string | null
   sentAt?: string | null
   metadata?: Record<string, unknown>

@@ -5,6 +5,7 @@ import { success } from '../lib/response.js'
 import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { createNotificationMessage, normalizeNotificationMetadata, renderNotificationText } from '../services/notification-service.js'
+import { retryNotificationMessage } from '../services/notification-delivery-service.js'
 
 const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -120,6 +121,9 @@ function toMessagePayload(message: {
   title: string
   content: string
   status: string
+  failureReason?: string | null
+  retryCount: number
+  lastRetriedAt?: Date | null
   readAt?: Date | null
   sentAt?: Date | null
   metadata?: unknown
@@ -152,6 +156,9 @@ function toMessagePayload(message: {
     title: message.title,
     content: message.content,
     status: message.status,
+    failureReason: message.failureReason ?? null,
+    retryCount: message.retryCount,
+    lastRetriedAt: toIsoString(message.lastRetriedAt),
     readAt: toIsoString(message.readAt),
     sentAt: toIsoString(message.sentAt),
     metadata: message.metadata ?? {},
@@ -231,6 +238,7 @@ function buildTemplateUpdateData(body: z.infer<typeof updateTemplateSchema>) {
 
 function buildMessageWhere(query: z.infer<typeof listMessagesQuerySchema>) {
   const where: Prisma.NotificationMessageWhereInput = {}
+  const andConditions: Prisma.NotificationMessageWhereInput[] = []
 
   if (query.type && query.type !== 'all') {
     where.type = query.type
@@ -239,21 +247,29 @@ function buildMessageWhere(query: z.infer<typeof listMessagesQuerySchema>) {
     where.status = query.status
   }
   if (query.failureReason) {
-    where.metadata = {
-      path: ['failureReason'],
-      string_contains: query.failureReason
-    } as Prisma.JsonFilter
+    andConditions.push({
+      OR: [
+        { failureReason: { contains: query.failureReason } },
+        {
+          metadata: {
+            path: ['failureReason'],
+            string_contains: query.failureReason
+          } as Prisma.JsonFilter
+        }
+      ]
+    })
   }
   if (query.keyword) {
-    where.OR = [
-      { id: { contains: query.keyword } },
-      { title: { contains: query.keyword } },
-      { content: { contains: query.keyword } },
-      {
-        recipient: {
-          is: {
-            OR: [{ phone: { contains: query.keyword } }, { nickname: { contains: query.keyword } }]
-          }
+    andConditions.push({
+      OR: [
+        { id: { contains: query.keyword } },
+        { title: { contains: query.keyword } },
+        { content: { contains: query.keyword } },
+        {
+          recipient: {
+            is: {
+              OR: [{ phone: { contains: query.keyword } }, { nickname: { contains: query.keyword } }]
+            }
         }
       },
       {
@@ -264,6 +280,11 @@ function buildMessageWhere(query: z.infer<typeof listMessagesQuerySchema>) {
         }
       }
     ]
+    })
+  }
+
+  if (andConditions.length > 0) {
+    where.AND = andConditions
   }
 
   return where
@@ -460,21 +481,19 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'only failed notification messages can be retried')
     }
 
-    const metadata = normalizeNotificationMetadata({
-      ...toRecord(existing.metadata),
-      ...toRecord(body.metadata)
-    })
+    const beforePayload = toMessagePayload(existing)
+
     const titleTemplate = existing.template?.title ?? existing.title
     const contentTemplate = existing.template?.content ?? existing.content
-    const updated = await app.prisma.notificationMessage.update({
+
+    const { message: updated } = await retryNotificationMessage(app.prisma, id, {
+      metadata: toRecord(body.metadata) as Record<string, unknown>,
+      titleTemplate,
+      contentTemplate
+    })
+
+    const persisted = await app.prisma.notificationMessage.findUniqueOrThrow({
       where: { id },
-      data: {
-        title: renderNotificationText(titleTemplate, metadata),
-        content: renderNotificationText(contentTemplate, metadata),
-        status: 'sent',
-        sentAt: new Date(),
-        metadata
-      },
       include: {
         template: {
           select: {
@@ -500,7 +519,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
         }
       }
     })
-    const payload = toMessagePayload(updated)
+    const payload = toMessagePayload(persisted)
 
     await createAdminAuditLog(app, {
       module: 'notifications',
@@ -511,12 +530,13 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
       targetType: 'notification_message',
       targetId: id,
       reason: body.reason,
-      before: toMessagePayload(existing) as Prisma.InputJsonValue,
+      before: beforePayload as Prisma.InputJsonValue,
       after: payload as Prisma.InputJsonValue,
       metadata: {
         templateId: existing.templateId ?? null,
         recipientAccountId: existing.recipientAccountId ?? null,
-        storeId: existing.storeId ?? null
+        storeId: existing.storeId ?? null,
+        retryCount: persisted.retryCount
       } as Prisma.InputJsonValue
     })
 

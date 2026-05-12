@@ -1442,6 +1442,9 @@ model NotificationMessage {
   title              String
   content            String
   status             String                @default("sent")
+  failureReason      String?
+  retryCount         Int                   @default(0)
+  lastRetriedAt      DateTime?
   readAt             DateTime?
   sentAt             DateTime?
   metadata           Json?

@@ -3967,3 +3967,34 @@ npm run docker:up
   - Green: `npm --prefix backend run test -- admin-content-home.contract.test.ts admin-notifications.contract.test.ts` passed, 2 files / 9 tests.
 - Remaining gaps:
   - Content gray-release segmentation, full visual page-builder version diff, notification provider delivery callbacks, bulk retry, and cross-module campaign conversion analytics remain separate nodes.
+
+## 2026-05-12 DDR-63 Notification Delivery State Machine
+
+- This round introduces a proper delivery state machine for `NotificationMessage`, replacing the previous unconditional `status: 'sent'` on retry with provider-aware delivery and state tracking.
+- Prisma model changes:
+  - `NotificationMessage` gains three new columns: `failureReason String?`, `retryCount Int @default(0)`, `lastRetriedAt DateTime?`.
+  - Migration: `20260512171000_notification_delivery_state_machine`.
+- Backend service changes:
+  - New `backend/src/services/notification-delivery-service.ts` implements:
+    - `DeliveryProvider` interface with pluggable channel providers (default: `InAppDeliveryProvider`).
+    - `deliverNotificationMessage()`: transitions `pending/failed -> sending -> sent/failed`.
+    - `retryNotificationMessage()`: validates `status === 'failed'`, enforces `MAX_RETRY_COUNT = 5`, increments `retryCount`, sets `lastRetriedAt`, re-renders template, and delegates to provider.
+  - State machine: `pending -> sending -> sent | failed`; `failed -> sending -> sent | failed` (via retry).
+- Backend route changes:
+  - `POST /api/admin/v1/notifications/messages/:id/retry` now uses `retryNotificationMessage()` instead of unconditional `status: 'sent'` update. Audit log includes `retryCount` in metadata.
+- Response payload changes:
+  - `toMessagePayload()` now includes `failureReason`, `retryCount`, `lastRetriedAt` in all message responses (list, detail, retry).
+- PC admin changes:
+  - `admin-console/src/api/types.ts`: `AdminNotificationMessageRecord` adds `failureReason`, `retryCount`, `lastRetriedAt`.
+  - `admin-console/src/modules/notifications/notifications-page-logic.ts`: normalizer updated for new fields.
+- Four-end boundary:
+  - Miniprogram: unchanged. User-side `/api/v1/notifications/*` is not affected.
+  - PC admin: consumes new fields for display; retry button behavior unchanged.
+  - Mobile admin: unchanged.
+  - Backend: owns delivery state machine, provider abstraction, and retry enforcement.
+- Verification:
+  - Green: `npm --prefix backend run typecheck` passed.
+  - Green: `npm --prefix admin-console run typecheck` passed.
+  - Contract test added: `tracks delivery state machine fields (failureReason, retryCount, lastRetriedAt) across retries`.
+- Remaining gaps:
+  - External push providers (WeChat template message, SMS), delivery callback webhooks, bulk retry, and retry backoff scheduling remain separate nodes.
