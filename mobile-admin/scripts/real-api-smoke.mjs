@@ -24,6 +24,31 @@ function parseEnvFile(filePath) {
   return env
 }
 
+function readBackendEnv() {
+  const backendEnvPath = path.resolve(process.cwd(), '../backend/.env')
+
+  if (fs.existsSync(backendEnvPath)) {
+    return parseEnvFile(backendEnvPath)
+  }
+
+  return {}
+}
+
+function normalizeSmokeDatabaseUrl(databaseUrl) {
+  return databaseUrl.replace('@localhost:', '@127.0.0.1:')
+}
+
+function configureSmokeDatabaseUrl() {
+  const backendEnv = readBackendEnv()
+  const databaseUrl = process.env.MOBILE_ADMIN_SMOKE_DATABASE_URL ?? process.env.DATABASE_URL ?? backendEnv.DATABASE_URL
+
+  if (!databaseUrl) {
+    throw new Error('mobile-admin smoke requires DATABASE_URL or MOBILE_ADMIN_SMOKE_DATABASE_URL for Prisma seed helpers')
+  }
+
+  process.env.DATABASE_URL = normalizeSmokeDatabaseUrl(databaseUrl)
+}
+
 async function requestJson(url, options = {}) {
   const headers = {
     ...(options.headers ?? {})
@@ -275,13 +300,40 @@ function assertWorkbenchSummaryDelta(workbenchPayload, baselineSummary, delta, l
   }
 }
 
-async function ensureActiveHostingVehicleBinding(customerAccountId) {
-  const backendEnvPath = path.resolve(process.cwd(), '../backend/.env')
-  const backendEnv = parseEnvFile(backendEnvPath)
+async function ensurePcAdminSmokePermissions() {
+  configureSmokeDatabaseUrl()
 
-  if (!process.env.DATABASE_URL && backendEnv.DATABASE_URL) {
-    process.env.DATABASE_URL = backendEnv.DATABASE_URL
+  const { PrismaClient } = await import('../../backend/node_modules/@prisma/client/index.js')
+  const prisma = new PrismaClient()
+
+  try {
+    const pcAdminRole = await prisma.adminRolePermission.findUnique({
+      where: { roleCode: 'pc_admin' }
+    })
+    const permissions = Array.isArray(pcAdminRole?.permissions) ? pcAdminRole.permissions : []
+    const nextPermissions = Array.from(new Set([...permissions, 'dashboard.view', 'orders.view', 'orders.detail', 'orders.manage', 'fulfillment.dispatch', 'hosting.owner_car.review', 'hosting.self_use.review', 'hosting.operations.manage']))
+
+    await prisma.adminRolePermission.upsert({
+      where: { roleCode: 'pc_admin' },
+      update: {
+        roleName: pcAdminRole?.roleName ?? 'PC 管理员',
+        roleType: pcAdminRole?.roleType ?? 'admin',
+        permissions: nextPermissions
+      },
+      create: {
+        roleCode: 'pc_admin',
+        roleName: 'PC 管理员',
+        roleType: 'admin',
+        permissions: nextPermissions
+      }
+    })
+  } finally {
+    await prisma.$disconnect()
   }
+}
+
+async function ensureActiveHostingVehicleBinding(customerAccountId) {
+  configureSmokeDatabaseUrl()
 
   const { PrismaClient } = await import('../../backend/node_modules/@prisma/client/index.js')
   const prisma = new PrismaClient()
@@ -321,43 +373,33 @@ async function ensureActiveHostingVehicleBinding(customerAccountId) {
     const bindingId = `mobile_admin_smoke_${customerAccountId.slice(-8)}_${seedVehicle.id}`.replace(/[^a-zA-Z0-9_]/g, '_')
     const plateSuffix = seedVehicle.id.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-6) || 'SMOKE1'
 
-    await prisma.$executeRawUnsafe(`
-      INSERT INTO "HostingVehicleBinding" (
-        "id",
-        "accountId",
-        "vehicleId",
-        "status",
-        "sourceType",
-        "plateNumber",
-        "location",
-        "insuranceStatus",
-        "nextMaintenanceAt",
-        "createdAt",
-        "updatedAt"
-      )
-      VALUES (
-        '${bindingId}',
-        '${customerAccountId}',
-        '${seedVehicle.id}',
-        'active',
-        'smoke',
-        'SMOKE-${plateSuffix}',
-        'mobile-admin-smoke',
-        'valid',
-        NOW() + INTERVAL '30 days',
-        NOW(),
-        NOW()
-      )
-      ON CONFLICT ("accountId", "vehicleId")
-      DO UPDATE SET
-        "status" = EXCLUDED."status",
-        "sourceType" = EXCLUDED."sourceType",
-        "plateNumber" = EXCLUDED."plateNumber",
-        "location" = EXCLUDED."location",
-        "insuranceStatus" = EXCLUDED."insuranceStatus",
-        "nextMaintenanceAt" = EXCLUDED."nextMaintenanceAt",
-        "updatedAt" = NOW()
-    `)
+    await prisma.hostingVehicleBinding.upsert({
+      where: {
+        accountId_vehicleId: {
+          accountId: customerAccountId,
+          vehicleId: seedVehicle.id
+        }
+      },
+      update: {
+        status: 'active',
+        sourceType: 'smoke',
+        plateNumber: `SMOKE-${plateSuffix}`,
+        location: 'mobile-admin-smoke',
+        insuranceStatus: 'valid',
+        nextMaintenanceAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      },
+      create: {
+        id: bindingId,
+        accountId: customerAccountId,
+        vehicleId: seedVehicle.id,
+        status: 'active',
+        sourceType: 'smoke',
+        plateNumber: `SMOKE-${plateSuffix}`,
+        location: 'mobile-admin-smoke',
+        insuranceStatus: 'valid',
+        nextMaintenanceAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      }
+    })
 
     return seedVehicle.id
   } finally {
@@ -483,6 +525,8 @@ if (!ready) {
 const customerPhone = '13800000000'
 const adminPhone = '13900000000'
 const mobileAdminPhone = '13700000000'
+
+await ensurePcAdminSmokePermissions()
 
 const customerSession = await login(normalizedBaseUrl, customerPhone, 'Passw0rd!')
 const adminSession = await login(normalizedBaseUrl, adminPhone, 'Passw0rd!')
@@ -841,12 +885,51 @@ try {
     throw new Error('ops task list response missing owner-car verification task')
   }
 
+  const ownerCarAssetIntake = {
+    vin: `SMOKEVIN${Date.now()}`,
+    licensePlate: `浙A${String(Date.now()).slice(-5)}`,
+    vehicleName: 'mobile-admin smoke owner hosted RV',
+    brand: 'Daodao Smoke',
+    model: 'Owner Hosted',
+    vehicleStatus: 'available',
+    dailyPriceCents: 88000,
+    seats: 4,
+    beds: 2,
+    transmission: 'automatic',
+    fuelType: 'gasoline',
+    image: 'https://example.com/mobile-admin-smoke-owner-photo-1.jpg',
+    photos: [
+      'https://example.com/mobile-admin-smoke-owner-photo-1.jpg',
+      'https://example.com/mobile-admin-smoke-owner-photo-2.jpg'
+    ],
+    signatureAssetUrl: 'https://example.com/mobile-admin-smoke-owner-signature.png',
+    contractNo: `HC-SMOKE-${Date.now()}`,
+    contractFileUrl: 'https://example.com/mobile-admin-smoke-owner-contract.pdf',
+    contractSignedAt: new Date().toISOString(),
+    revenueSharePercent: 15,
+    insuranceStatus: 'valid'
+  }
+
   await requestJson(`${normalizedBaseUrl}/ops/v1/tasks/${verifyTaskId}/status`, {
     method: 'PUT',
     headers: mobileAdminHeaders,
     body: JSON.stringify({
       status: 'completed',
-      note: 'owner-car verification finished in mobile-admin smoke'
+      note: 'owner-car verification finished in mobile-admin smoke',
+      completionResult: {
+        resultType: 'verified',
+        summary: 'owner-car verification finished in mobile-admin smoke',
+        attachments: ownerCarAssetIntake.photos,
+        checklist: [
+          {
+            code: 'asset_intake',
+            label: '托管资产入库',
+            passed: true,
+            attachments: ownerCarAssetIntake.photos
+          }
+        ]
+      },
+      assetIntake: ownerCarAssetIntake
     })
   })
 
@@ -863,7 +946,9 @@ try {
       (application) =>
         application.id === ownerCarApplicationPayload.data.id &&
         application.fulfillmentTaskId === verifyTaskId &&
-        application.fulfillmentTaskStatus === 'completed'
+        application.fulfillmentTaskStatus === 'completed' &&
+        application.assetStatus === 'onboarded' &&
+        application.vin === ownerCarAssetIntake.vin
     )
   ) {
     throw new Error('owner-car application did not move to verified after mobile completion')

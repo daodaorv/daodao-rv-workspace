@@ -11,6 +11,14 @@ import {
   buildCompleteTaskAction,
   performTaskAction
 } from './task-action-logic.mjs'
+import {
+  TASK_ACTION_DRAFT_RETRY_SUCCESS_MESSAGE,
+  TASK_ACTION_DRAFT_SAVED_MESSAGE,
+  buildTaskActionDraft,
+  getTaskActionDraftKeyFromDraft,
+  getTaskActionDraftTaskId,
+  normalizeTaskActionDraft
+} from './task-action-drafts.mjs'
 
 const STATUS_FLOW = {
   pending: 'accepted',
@@ -198,7 +206,10 @@ export function createTaskPageFlow({
   stopPullDownRefresh,
   clearSession,
   delay = setTimeout,
-  now = () => new Date().toISOString()
+  now = () => new Date().toISOString(),
+  listTaskActionDrafts = () => [],
+  saveTaskActionDraft = () => null,
+  removeTaskActionDraft = () => []
 }) {
   async function ensureSession({ pullDown = false } = {}) {
     const session = getSession()
@@ -226,6 +237,11 @@ export function createTaskPageFlow({
 
   function isUnauthorizedError(error) {
     return error?.statusCode === 401 || error?.code === 401
+  }
+
+  function isRetryableDraftError(error) {
+    const statusCode = Number(error?.statusCode ?? error?.code ?? 0)
+    return !statusCode || statusCode >= 500
   }
 
   function createFlowErrorResult(error, fallbackMessage) {
@@ -257,6 +273,35 @@ export function createTaskPageFlow({
       title: message,
       icon: 'none'
     })
+  }
+
+  function showDraftSaved(draft) {
+    state.errorText.value = TASK_ACTION_DRAFT_SAVED_MESSAGE
+    showToast({
+      title: TASK_ACTION_DRAFT_SAVED_MESSAGE,
+      icon: 'none'
+    })
+
+    return {
+      kind: 'draft_saved',
+      message: TASK_ACTION_DRAFT_SAVED_MESSAGE,
+      draftKey: draft.key
+    }
+  }
+
+  function saveFailedActionDraft(task, action, source) {
+    const draft = buildTaskActionDraft({
+      task,
+      action,
+      source,
+      now
+    })
+
+    return draft ? saveTaskActionDraft(draft) : null
+  }
+
+  function getPendingTaskActionDrafts() {
+    return typeof listTaskActionDrafts === 'function' ? listTaskActionDrafts() : []
   }
 
   async function loadTasks() {
@@ -385,6 +430,13 @@ export function createTaskPageFlow({
           icon: 'success'
         })
       } else if (result.kind === 'error') {
+        if (isRetryableDraftError(result.error)) {
+          const draft = saveFailedActionDraft(task, action, 'tasks')
+          if (draft) {
+            return showDraftSaved(draft)
+          }
+        }
+
         showError(result.error, '任务推进失败')
         return createFlowErrorResult(result.error, '任务推进失败')
       }
@@ -430,11 +482,59 @@ export function createTaskPageFlow({
           icon: 'success'
         })
       } else if (result.kind === 'error') {
+        if (isRetryableDraftError(result.error)) {
+          const draft = saveFailedActionDraft(task, action, 'tasks')
+          if (draft) {
+            return showDraftSaved(draft)
+          }
+        }
+
         showError(result.error, '任务完成失败')
         return createFlowErrorResult(result.error, '任务完成失败')
       }
 
       return result
+    } finally {
+      state.busyTaskId.value = ''
+    }
+  }
+
+  async function retryTaskActionDraft(draft) {
+    const normalizedDraft = normalizeTaskActionDraft(draft)
+    const taskId = getTaskActionDraftTaskId(normalizedDraft)
+    const draftKey = getTaskActionDraftKeyFromDraft(normalizedDraft)
+
+    if (!normalizedDraft || !taskId || !draftKey) {
+      return {
+        kind: 'invalid',
+        reason: 'missing_draft'
+      }
+    }
+
+    if (state.busyTaskId.value === taskId) {
+      return { kind: 'busy' }
+    }
+
+    state.busyTaskId.value = taskId
+
+    try {
+      await updateFulfillmentTaskStatus(taskId, normalizedDraft.nextStatus, normalizedDraft.note, normalizedDraft.submitPayload)
+      const tasks = await loadTasks()
+      removeTaskActionDraft(draftKey)
+      markPageFresh()
+      showToast({
+        title: TASK_ACTION_DRAFT_RETRY_SUCCESS_MESSAGE,
+        icon: 'success'
+      })
+
+      return {
+        kind: 'success',
+        successMessage: TASK_ACTION_DRAFT_RETRY_SUCCESS_MESSAGE,
+        tasks
+      }
+    } catch (error) {
+      showError(error, '草稿重试失败')
+      return createFlowErrorResult(error, '草稿重试失败')
     } finally {
       state.busyTaskId.value = ''
     }
@@ -448,6 +548,8 @@ export function createTaskPageFlow({
     selectStatus,
     toggleExpand,
     handleAdvance,
-    handleComplete
+    handleComplete,
+    retryTaskActionDraft,
+    getPendingTaskActionDrafts
   }
 }

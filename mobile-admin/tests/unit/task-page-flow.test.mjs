@@ -1187,3 +1187,127 @@ test('task page flow returns error message when completion action fails ordinari
     ['showToast', { title: 'service unavailable', icon: 'none' }]
   ])
 })
+
+
+test('task page flow saves a local completion draft with field evidence when weak network completion fails', async () => {
+  const calls = []
+  const savedDrafts = []
+  const state = createState()
+  const task = {
+    id: 'task-1',
+    taskNo: 'TK1',
+    taskType: 'inspection',
+    status: 'in_progress',
+    completionResult: { resultType: 'normal', summary: 'pass' },
+    photos: ['https://cdn.example.com/photo.jpg'],
+    vin: 'VIN12345',
+    signature: 'https://cdn.example.com/signature.png',
+    contractNo: 'contract-001'
+  }
+
+  const flow = createTaskPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async () => ({ tasks: [task], pagination: { total: 1 } }),
+    updateFulfillmentTaskStatus: async () => {
+      throw new Error('request:fail timeout')
+    },
+    saveTaskActionDraft: (draft) => {
+      savedDrafts.push(draft)
+      return draft
+    },
+    confirmAction: async () => true,
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: (options) => calls.push(['reLaunch', options]),
+    stopPullDownRefresh: () => calls.push('stopPullDownRefresh'),
+    clearSession: () => calls.push('clearSession'),
+    now: () => '2026-05-11T15:30:00.000Z'
+  })
+
+  const result = await flow.handleComplete(task)
+
+  assert.deepEqual(result, {
+    kind: 'draft_saved',
+    message: '现场数据已保存为本地草稿，请网络恢复后手动重试',
+    draftKey: 'ops-task-action:task-1:completed'
+  })
+  assert.equal(savedDrafts.length, 1)
+  assert.equal(savedDrafts[0].evidence.VIN, 'VIN12345')
+  assert.deepEqual(savedDrafts[0].submitPayload, {
+    completionResult: { resultType: 'normal', summary: 'pass' }
+  })
+})
+
+test('task page flow does not save local draft when completion action is unauthorized', async () => {
+  const calls = []
+  const savedDrafts = []
+  const state = createState()
+  const task = { id: 'task-1', taskNo: 'TK1', taskType: 'inspection', status: 'in_progress', completionResult: 'pass' }
+
+  const flow = createTaskPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async () => ({ tasks: [task], pagination: { total: 1 } }),
+    updateFulfillmentTaskStatus: async () => {
+      const error = new Error('session expired')
+      error.statusCode = 401
+      throw error
+    },
+    saveTaskActionDraft: (draft) => {
+      savedDrafts.push(draft)
+      return draft
+    },
+    confirmAction: async () => true,
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: (options) => calls.push(['reLaunch', options]),
+    stopPullDownRefresh: () => calls.push('stopPullDownRefresh'),
+    clearSession: () => calls.push('clearSession'),
+    delay: (callback) => callback()
+  })
+
+  const result = await flow.handleComplete(task)
+
+  assert.deepEqual(result, { kind: 'unauthorized', message: 'session expired' })
+  assert.deepEqual(savedDrafts, [])
+})
+
+test('task page flow retries a saved completion draft through ops status API and clears it after success', async () => {
+  const calls = []
+  const removedDraftKeys = []
+  const state = createState()
+
+  const flow = createTaskPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async () => {
+      calls.push(['fetchOpsTasks'])
+      return { tasks: [], pagination: { total: 0 } }
+    },
+    updateFulfillmentTaskStatus: async (taskId, status, note, payload) => {
+      calls.push(['updateFulfillmentTaskStatus', taskId, status, note, payload])
+    },
+    removeTaskActionDraft: (draftKey) => removedDraftKeys.push(draftKey),
+    confirmAction: async () => true,
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: (options) => calls.push(['reLaunch', options]),
+    stopPullDownRefresh: () => calls.push('stopPullDownRefresh'),
+    clearSession: () => calls.push('clearSession')
+  })
+
+  const result = await flow.retryTaskActionDraft({
+    taskId: 'task-1',
+    nextStatus: 'completed',
+    note: '移动管理端已完成Inspection work order',
+    submitPayload: {
+      completionResult: { resultType: 'normal', summary: 'pass' }
+    }
+  })
+
+  assert.equal(result.kind, 'success')
+  assert.deepEqual(removedDraftKeys, ['ops-task-action:task-1:completed'])
+  assert.deepEqual(calls, [
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成Inspection work order', { completionResult: { resultType: 'normal', summary: 'pass' } }],
+    ['fetchOpsTasks'],
+    ['showToast', { title: '草稿已重试提交', icon: 'success' }]
+  ])
+})

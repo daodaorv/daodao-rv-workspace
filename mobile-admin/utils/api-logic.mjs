@@ -225,18 +225,66 @@ export function buildOrderCancelPayload(reason) {
   return normalizedReason ? { reason: normalizedReason } : {}
 }
 
-export function buildFulfillmentTaskStatusPayload(status, note) {
+function normalizeTaskStatusExtraPayloadValue(value, fieldName = '') {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => normalizeTaskStatusExtraPayloadValue(item))
+      .filter((item) => typeof item !== 'undefined')
+  }
+
+  if (value && typeof value === 'object') {
+    const normalized = {}
+
+    for (const [key, nestedValue] of Object.entries(value)) {
+      const nextValue = normalizeTaskStatusExtraPayloadValue(nestedValue, key)
+      if (typeof nextValue !== 'undefined') {
+        normalized[key] = nextValue
+      }
+    }
+
+    return Object.keys(normalized).length > 0 ? normalized : undefined
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim()
+    if (!normalized) {
+      return undefined
+    }
+
+    return fieldName === 'vin' ? normalized.toUpperCase() : normalized
+  }
+
+  return typeof value === 'undefined' ? undefined : value
+}
+
+function normalizeTaskStatusExtraPayload(extraPayload) {
+  if (!extraPayload || typeof extraPayload !== 'object' || Array.isArray(extraPayload)) {
+    return {}
+  }
+
+  const payload = {}
+
+  for (const key of ['completionResult', 'assetIntake']) {
+    const normalized = normalizeTaskStatusExtraPayloadValue(extraPayload[key])
+    if (typeof normalized !== 'undefined') {
+      payload[key] = normalized
+    }
+  }
+
+  return payload
+}
+
+export function buildFulfillmentTaskStatusPayload(status, note, extraPayload) {
   const payload = {
     status: normalizeRequiredBodyParam(status, 'status')
   }
   const normalizedNote = normalizeOptionalStringParam(note)
 
-  return normalizedNote
-    ? {
-        ...payload,
-        note: normalizedNote
-      }
-    : payload
+  return {
+    ...payload,
+    ...(normalizedNote ? { note: normalizedNote } : {}),
+    ...normalizeTaskStatusExtraPayload(extraPayload)
+  }
 }
 
 export function normalizeOpsTaskPayload(task) {

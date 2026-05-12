@@ -10,6 +10,14 @@ import {
 import { getTaskTypeName, normalizeOpsTaskPayload } from './api-logic.mjs'
 import { normalizeSession } from './session-core.mjs'
 import { performTaskAction } from './task-action-logic.mjs'
+import {
+  TASK_ACTION_DRAFT_RETRY_SUCCESS_MESSAGE,
+  TASK_ACTION_DRAFT_SAVED_MESSAGE,
+  buildTaskActionDraft,
+  getTaskActionDraftKeyFromDraft,
+  getTaskActionDraftTaskId,
+  normalizeTaskActionDraft
+} from './task-action-drafts.mjs'
 
 export const HOSTING_PAGE_SIZE = 50
 export const HOSTING_MAX_PAGES = 10
@@ -95,7 +103,10 @@ export async function loadAllOpsTasks({
 export async function loadHostingPageData({
   fetchOpsTasks,
   clearSession,
-  now = Date.now
+  now = Date.now,
+  listTaskActionDrafts = () => [],
+  saveTaskActionDraft = () => null,
+  removeTaskActionDraft = () => []
 }) {
   try {
     const allTasks = await loadAllOpsTasks({
@@ -138,7 +149,10 @@ export function createHostingPageFlow({
   stopPullDownRefresh,
   switchTab,
   delay = setTimeout,
-  now = Date.now
+  now = Date.now,
+  listTaskActionDrafts = () => [],
+  saveTaskActionDraft = () => null,
+  removeTaskActionDraft = () => []
 }) {
   function redirectToLogin(message, { shouldClearSession = true } = {}) {
     if (shouldClearSession) {
@@ -156,6 +170,11 @@ export function createHostingPageFlow({
 
   function isUnauthorizedError(error) {
     return error?.statusCode === 401 || error?.code === 401
+  }
+
+  function isRetryableDraftError(error) {
+    const statusCode = Number(error?.statusCode ?? error?.code ?? 0)
+    return !statusCode || statusCode >= 500
   }
 
   function createUnauthorizedResult(error, fallbackMessage) {
@@ -187,6 +206,35 @@ export function createHostingPageFlow({
       title: message,
       icon: 'none'
     })
+  }
+
+  function showDraftSaved(draft) {
+    state.errorText.value = TASK_ACTION_DRAFT_SAVED_MESSAGE
+    showToast({
+      title: TASK_ACTION_DRAFT_SAVED_MESSAGE,
+      icon: 'none'
+    })
+
+    return {
+      kind: 'draft_saved',
+      message: TASK_ACTION_DRAFT_SAVED_MESSAGE,
+      draftKey: draft.key
+    }
+  }
+
+  function saveFailedActionDraft(task, action, source) {
+    const draft = buildTaskActionDraft({
+      task,
+      action,
+      source,
+      now
+    })
+
+    return draft ? saveTaskActionDraft(draft) : null
+  }
+
+  function getPendingTaskActionDrafts() {
+    return typeof listTaskActionDrafts === 'function' ? listTaskActionDrafts() : []
   }
 
   async function loadPage({ pullDown = false } = {}) {
@@ -289,9 +337,10 @@ export function createHostingPageFlow({
     state.activeTaskId.value = taskId
 
     try {
+      const action = buildHostingVerifyCompleteAction(task)
       const result = await performTaskAction({
         task,
-        action: buildHostingVerifyCompleteAction(task),
+        action,
         confirmAction,
         updateFulfillmentTaskStatus,
         reloadTasks: reloadHostingTasksAfterAction
@@ -303,6 +352,13 @@ export function createHostingPageFlow({
           icon: 'success'
         })
       } else if (result.kind === 'error') {
+        if (isRetryableDraftError(result.error)) {
+          const draft = saveFailedActionDraft(task, action, 'hosting')
+          if (draft) {
+            return showDraftSaved(draft)
+          }
+        }
+
         showError(result.error, 'Verification update failed')
         if (isUnauthorizedError(result.error)) {
           return createUnauthorizedResult(result.error, 'Verification update failed')
@@ -312,6 +368,50 @@ export function createHostingPageFlow({
       }
 
       return result
+    } finally {
+      state.activeTaskId.value = ''
+    }
+  }
+
+  async function retryTaskActionDraft(draft) {
+    const normalizedDraft = normalizeTaskActionDraft(draft)
+    const taskId = getTaskActionDraftTaskId(normalizedDraft)
+    const draftKey = getTaskActionDraftKeyFromDraft(normalizedDraft)
+
+    if (!normalizedDraft || !taskId || !draftKey) {
+      return {
+        kind: 'invalid',
+        reason: 'missing_draft'
+      }
+    }
+
+    if (isHostingTaskBusy(state.activeTaskId.value, { id: taskId })) {
+      return { kind: 'busy' }
+    }
+
+    state.activeTaskId.value = taskId
+
+    try {
+      await updateFulfillmentTaskStatus(taskId, normalizedDraft.nextStatus, normalizedDraft.note, normalizedDraft.submitPayload)
+      const tasks = await reloadHostingTasksAfterAction()
+      removeTaskActionDraft(draftKey)
+      showToast({
+        title: TASK_ACTION_DRAFT_RETRY_SUCCESS_MESSAGE,
+        icon: 'success'
+      })
+
+      return {
+        kind: 'success',
+        successMessage: TASK_ACTION_DRAFT_RETRY_SUCCESS_MESSAGE,
+        tasks
+      }
+    } catch (error) {
+      showError(error, 'Verification draft retry failed')
+      if (isUnauthorizedError(error)) {
+        return createUnauthorizedResult(error, 'Verification draft retry failed')
+      }
+
+      return createErrorResult(error, 'Verification draft retry failed')
     } finally {
       state.activeTaskId.value = ''
     }
@@ -331,6 +431,8 @@ export function createHostingPageFlow({
     selectView,
     handleRefresh,
     handleCompleteVerification,
+    retryTaskActionDraft,
+    getPendingTaskActionDrafts,
     goToTasks,
     goToWorkbench
   }
