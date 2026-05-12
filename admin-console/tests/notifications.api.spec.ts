@@ -161,4 +161,40 @@ describe('admin notifications api', () => {
     )
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+  it('validates template variables, filters failure reason, and retries failed messages', async () => {
+    const {
+      fetchAdminNotificationMessages,
+      retryAdminNotificationMessage,
+      validateAdminNotificationTemplateVariables
+    } = await import('@/api/notifications')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ status: 'valid', variables: ['orderNo'] }))
+      .mockResolvedValueOnce(createSuccessPayload({ messages: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'message-1', status: 'sent' }))
+
+    await validateAdminNotificationTemplateVariables({
+      title: 'Order {{orderNo}}',
+      content: 'Hello {{customerName}}',
+      metadata: { orderNo: 'DD-001' }
+    })
+    await fetchAdminNotificationMessages({ status: 'failed', failureReason: 'customerName' })
+    await retryAdminNotificationMessage(' message/1 ', {
+      metadata: { orderNo: 'DD-001', customerName: '王女士' },
+      reason: ' retry failed message '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/notifications/templates/validate')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/notifications/messages?status=failed&failureReason=customerName'
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/notifications/messages/message%2F1/retry'
+    )
+    expect(JSON.parse(fetchMock.mock.calls[2]?.[1]?.body as string)).toEqual({
+      metadata: { orderNo: 'DD-001', customerName: '王女士' },
+      reason: 'retry failed message'
+    })
+  })
 })

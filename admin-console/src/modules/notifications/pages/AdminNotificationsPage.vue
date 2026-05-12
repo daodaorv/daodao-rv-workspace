@@ -80,6 +80,7 @@
             <el-option label="已发送" value="sent" />
             <el-option label="失败" value="failed" />
           </el-select>
+          <el-input v-model="messageFilters.failureReason" clearable placeholder="失败原因" @keyup.enter="handleMessageFilter" />
           <el-button @click="handleMessageFilter">查询记录</el-button>
         </section>
 
@@ -100,12 +101,25 @@
           <el-table-column label="状态" min-width="100">
             <template #default="{ row }">
               <el-tag :type="row.status === 'sent' ? 'success' : 'danger'">{{ row.status || '--' }}</el-tag>
+              <small v-if="row.metadata?.failureReason" class="muted">{{ row.metadata.failureReason }}</small>
             </template>
           </el-table-column>
           <el-table-column label="发送时间" min-width="170">
             <template #default="{ row }">{{ formatDate(row.sentAt || row.createdAt) }}</template>
           </el-table-column>
-        </el-table>
+                  <el-table-column label="操作" min-width="120">
+            <template #default="{ row }">
+              <el-button
+                v-if="row.status === 'failed'"
+                link
+                type="primary"
+                :loading="retryingMessageId === row.id"
+                @click="handleRetryMessage(row)"
+              >
+                重试
+              </el-button>
+            </template>
+          </el-table-column>        </el-table>
 
         <el-pagination
           v-if="messagePagination.total > 0"
@@ -170,7 +184,15 @@
               <span>操作原因</span>
               <el-input v-model="sendDraft.reason" />
             </label>
+                        <div v-if="variableValidation" class="validation-card">
+              <strong>{{ variableValidation.status === 'valid' ? '变量校验通过' : '变量校验未通过' }}</strong>
+              <span>变量：{{ variableValidation.variables.join('、') || '无' }}</span>
+              <span v-if="variableValidation.missingVariables.length">缺失：{{ variableValidation.missingVariables.join('、') }}</span>
+              <span v-if="variableValidation.unusedMetadataKeys.length">未使用：{{ variableValidation.unusedMetadataKeys.join('、') }}</span>
+              <small>{{ variableValidation.preview.title }} / {{ variableValidation.preview.content }}</small>
+            </div>
             <div class="form-actions">
+              <el-button :loading="validatingVariables" @click="handleValidateVariables">校验变量</el-button>
               <el-button type="primary" :loading="sending" @click="handleSend">发送通知</el-button>
             </div>
           </div>
@@ -256,15 +278,24 @@ import {
   createAdminNotificationTemplate,
   fetchAdminNotificationMessages,
   fetchAdminNotificationTemplates,
+  retryAdminNotificationMessage,
   sendAdminNotificationMessage,
-  updateAdminNotificationTemplate
+  updateAdminNotificationTemplate,
+  validateAdminNotificationTemplateVariables
 } from '@/api/notifications'
-import type { AdminNotificationMessageRecord, AdminNotificationTemplateRecord } from '@/api/types'
+import type {
+  AdminNotificationMessageRecord,
+  AdminNotificationTemplateRecord,
+  AdminNotificationTemplateValidationPayload
+} from '@/api/types'
 import {
+  buildAdminNotificationRetryPlan,
   buildAdminNotificationSendPlan,
   buildAdminNotificationTemplateCreatePlan,
   buildAdminNotificationTemplateUpdatePlan,
+  buildAdminNotificationVariableValidationPlan,
   evaluateAdminNotificationsLoad,
+  explainAdminNotificationSendResult,
   normalizeAdminNotificationFilter,
   normalizeAdminNotificationMessageListPayload,
   normalizeAdminNotificationTemplateListPayload
@@ -280,14 +311,18 @@ const fallbackPagination = {
 const activeTab = ref('templates')
 const loading = ref(false)
 const sending = ref(false)
+const validatingVariables = ref(false)
+const retryingMessageId = ref('')
 const errorMessage = ref('')
 const templates = ref<AdminNotificationTemplateRecord[]>([])
 const messages = ref<AdminNotificationMessageRecord[]>([])
+const variableValidation = ref<AdminNotificationTemplateValidationPayload | null>(null)
 const messagePagination = reactive({ ...fallbackPagination })
 const messageFilters = reactive({
   type: 'all',
   status: 'all',
-  keyword: ''
+  keyword: '',
+  failureReason: ''
 })
 const templateDrawerVisible = ref(false)
 const editingTemplateId = ref('')
@@ -329,6 +364,7 @@ async function refreshMessages() {
     type: normalizeAdminNotificationFilter(messageFilters.type),
     status: normalizeAdminNotificationFilter(messageFilters.status),
     keyword: messageFilters.keyword,
+    failureReason: messageFilters.failureReason,
     page: messagePagination.current,
     pageSize: messagePagination.pageSize
   })
@@ -478,6 +514,65 @@ async function handleSaveTemplate() {
   }
 }
 
+function resolveTemplateForSend() {
+  return templates.value.find((template) => template.id === sendDraft.templateId) ?? null
+}
+
+async function handleValidateVariables() {
+  const template = resolveTemplateForSend()
+  const plan = buildAdminNotificationVariableValidationPlan({
+    validating: validatingVariables.value,
+    title: sendDraft.title || template?.title || '',
+    content: sendDraft.content || template?.content || '',
+    metadataText: sendDraft.metadataText
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return plan.status
+  }
+
+  validatingVariables.value = true
+  try {
+    variableValidation.value = await validateAdminNotificationTemplateVariables(plan.payload)
+    ElMessage[variableValidation.value.status === 'valid' ? 'success' : 'warning'](
+      variableValidation.value.status === 'valid' ? '变量校验通过' : '存在缺失变量'
+    )
+    return variableValidation.value.status
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '变量校验失败')
+    return 'error'
+  } finally {
+    validatingVariables.value = false
+  }
+}
+
+async function handleRetryMessage(row: AdminNotificationMessageRecord) {
+  const plan = buildAdminNotificationRetryPlan({
+    retryingMessageId: retryingMessageId.value,
+    messageId: row.id,
+    metadataText: JSON.stringify(row.metadata ?? {}, null, 2),
+    reason: '失败消息重试'
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return plan.status
+  }
+
+  retryingMessageId.value = row.id
+  try {
+    const retried = await retryAdminNotificationMessage(plan.messageId, plan.payload)
+    ElMessage.success(explainAdminNotificationSendResult(retried).message)
+    await refreshMessages()
+    return 'retried'
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '通知重试失败')
+    return 'error'
+  } finally {
+    retryingMessageId.value = ''
+  }
+}
 async function handleSend() {
   const plan = buildAdminNotificationSendPlan({
     sending: sending.value,
@@ -499,11 +594,11 @@ async function handleSend() {
 
   sending.value = true
   try {
-    await sendAdminNotificationMessage(plan.payload)
+    const sentMessage = await sendAdminNotificationMessage(plan.payload)
     activeTab.value = 'messages'
     messagePagination.current = 1
     await refreshMessages()
-    ElMessage.success('通知已发送')
+    ElMessage.success(explainAdminNotificationSendResult(sentMessage).message)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '通知发送失败')
   } finally {
@@ -605,7 +700,8 @@ onMounted(() => {
   justify-content: flex-start;
 }
 
-.table-toolbar--filters .el-select {
+.table-toolbar--filters .el-select,
+.table-toolbar--filters .el-input {
   width: 170px;
 }
 
@@ -625,9 +721,16 @@ onMounted(() => {
 }
 
 .send-panel__form,
-.drawer-form {
+.drawer-form,
+.validation-card {
   display: grid;
   gap: 14px;
+}
+
+.validation-card {
+  gap: 6px;
+  padding: 12px;
+  background: #f7f9fc;
 }
 
 .drawer-form {

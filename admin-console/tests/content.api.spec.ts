@@ -220,4 +220,38 @@ describe('content api', () => {
     ).toThrow('sections must be an array')
     expect(fetchMock).not.toHaveBeenCalled()
   })
+  it('uses admin home content preview, publish, and rollback endpoints', async () => {
+    const { previewAdminHomeContent, publishAdminHomeContent, rollbackAdminHomeContent } = await import('@/api/content')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ status: 'valid', differences: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ status: 'published', snapshotId: 'home_content_1' }))
+      .mockResolvedValueOnce(createSuccessPayload({ status: 'rolled_back', snapshotId: 'home_content_1' }))
+
+    await previewAdminHomeContent({
+      banners: [{ id: ' banner-1 ', image: ' /banner.jpg ', sort: 1 }],
+      notices: [{ id: ' notice-1 ', content: ' notice ', sort: 1 }]
+    })
+    await publishAdminHomeContent({
+      banners: [{ id: ' banner-1 ', image: ' /banner.jpg ', sort: 1 }],
+      notices: [{ id: ' notice-1 ', content: ' notice ', sort: 1 }],
+      reason: ' publish home '
+    })
+    await rollbackAdminHomeContent({ snapshotId: ' home_content_1 ', reason: ' rollback home ' })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/home/preview')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        banners: [{ id: 'banner-1', image: '/banner.jpg', sort: 1 }],
+        notices: [{ id: 'notice-1', content: 'notice', sort: 1 }]
+      })
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/home/publish')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toContain('publish home')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/home/rollback')
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
+      JSON.stringify({ snapshotId: 'home_content_1', reason: 'rollback home' })
+    )
+  })
 })

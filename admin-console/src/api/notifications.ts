@@ -14,8 +14,11 @@ import type {
   AdminNotificationTemplateListPayload,
   AdminNotificationTemplateRecord,
   CreateAdminNotificationTemplateParams,
+  RetryAdminNotificationMessageParams,
   SendAdminNotificationMessageParams,
-  UpdateAdminNotificationTemplateParams
+  UpdateAdminNotificationTemplateParams,
+  ValidateAdminNotificationTemplateVariablesParams,
+  AdminNotificationTemplateValidationPayload
 } from './types'
 
 function normalizeOptionalNonNegativeInteger(value: unknown) {
@@ -40,6 +43,7 @@ function buildMessageQuery(params?: AdminNotificationMessageListQuery) {
     appendOptionalStringParam(query, 'type', input.type, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'keyword', input.keyword)
+    appendOptionalStringParam(query, 'failureReason', input.failureReason)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
   }
@@ -91,6 +95,33 @@ function buildTemplateUpdatePayload(params: UpdateAdminNotificationTemplateParam
   } as UpdateAdminNotificationTemplateParams
 }
 
+function buildValidationPayload(params: ValidateAdminNotificationTemplateVariablesParams) {
+  const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
+  const payload: ValidateAdminNotificationTemplateVariablesParams = {}
+  const title = normalizeOptionalStringParam(input.title)
+  const content = normalizeOptionalStringParam(input.content)
+  const metadata = normalizeMetadata(input.metadata)
+
+  if (title) payload.title = title
+  if (content) payload.content = content
+  if (metadata) payload.metadata = metadata
+  if (!payload.title && !payload.content) {
+    throw new TypeError('title or content is required')
+  }
+
+  return payload
+}
+
+function buildRetryPayload(params: RetryAdminNotificationMessageParams) {
+  const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
+  const metadata = normalizeMetadata(input.metadata)
+  const payload: RetryAdminNotificationMessageParams = {
+    reason: normalizeRequiredStringParam(input.reason, 'reason')
+  }
+
+  if (metadata) payload.metadata = metadata
+  return payload
+}
 function buildSendPayload(params: SendAdminNotificationMessageParams) {
   const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
   const payload: Partial<SendAdminNotificationMessageParams> = {}
@@ -148,4 +179,20 @@ export function sendAdminNotificationMessage(params: SendAdminNotificationMessag
     method: 'POST',
     body: JSON.stringify(buildSendPayload(params))
   })
+}
+export function validateAdminNotificationTemplateVariables(params: ValidateAdminNotificationTemplateVariablesParams) {
+  return request<AdminNotificationTemplateValidationPayload>('/admin/v1/notifications/templates/validate', {
+    method: 'POST',
+    body: JSON.stringify(buildValidationPayload(params))
+  })
+}
+
+export function retryAdminNotificationMessage(messageId: string, params: RetryAdminNotificationMessageParams) {
+  return request<AdminNotificationMessageRecord>(
+    `/admin/v1/notifications/messages/${encodeRequiredPathParam(messageId, 'messageId')}/retry`,
+    {
+      method: 'POST',
+      body: JSON.stringify(buildRetryPayload(params))
+    }
+  )
 }

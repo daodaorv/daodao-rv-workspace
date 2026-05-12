@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
-import { createNotificationMessage, normalizeNotificationMetadata } from '../services/notification-service.js'
+import { createNotificationMessage, normalizeNotificationMetadata, renderNotificationText } from '../services/notification-service.js'
 
 const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -14,7 +14,8 @@ const paginationSchema = z.object({
 const listMessagesQuerySchema = paginationSchema.extend({
   type: z.string().trim().optional(),
   status: z.string().trim().optional(),
-  keyword: z.string().trim().optional()
+  keyword: z.string().trim().optional(),
+  failureReason: z.string().trim().optional()
 })
 
 const createTemplateSchema = z.object({
@@ -45,6 +46,20 @@ const updateTemplateSchema = z
   .refine((data) => Object.keys(data).some((key) => key !== 'reason'), {
     message: 'at least one notification template field is required'
   })
+
+const validateTemplateVariablesSchema = z.object({
+  title: z.string().trim().max(120).optional().default(''),
+  content: z.string().trim().max(1000).optional().default(''),
+  metadata: z.unknown().optional()
+}).refine((data) => Boolean(data.title || data.content), {
+  path: ['title'],
+  message: 'title or content is required'
+})
+
+const retryMessageSchema = z.object({
+  metadata: z.unknown().optional(),
+  reason: z.string().trim().min(1).max(200)
+})
 
 const sendMessageSchema = z
   .object({
@@ -148,6 +163,57 @@ function toMessagePayload(message: {
   }
 }
 
+function extractTemplateVariables(...texts: string[]) {
+  const variables: string[] = []
+  const seen = new Set<string>()
+  const pattern = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g
+
+  texts.forEach((text) => {
+    pattern.lastIndex = 0
+    let match = pattern.exec(text)
+    while (match) {
+      const key = match[1]
+      if (!seen.has(key)) {
+        seen.add(key)
+        variables.push(key)
+      }
+      match = pattern.exec(text)
+    }
+  })
+
+  return variables
+}
+
+function renderTemplatePreviewText(text: string, metadata: Record<string, unknown>) {
+  return text.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (token, key: string) => {
+    const value = metadata[key]
+    if (value === undefined || value === null || value === '') {
+      return token
+    }
+    return String(value)
+  })
+}
+
+function buildVariableValidation(title: string, content: string, metadata: Record<string, unknown>) {
+  const variables = extractTemplateVariables(title, content)
+  const metadataKeys = Object.keys(metadata)
+  const missingVariables = variables.filter((key) => {
+    const value = metadata[key]
+    return value === undefined || value === null || value === ''
+  })
+  const unusedMetadataKeys = metadataKeys.filter((key) => !variables.includes(key))
+
+  return {
+    status: missingVariables.length > 0 ? 'invalid' : 'valid',
+    variables,
+    missingVariables,
+    unusedMetadataKeys,
+    preview: {
+      title: renderTemplatePreviewText(title, metadata),
+      content: renderTemplatePreviewText(content, metadata)
+    }
+  }
+}
 function buildTemplateUpdateData(body: z.infer<typeof updateTemplateSchema>) {
   const data: Prisma.NotificationTemplateUncheckedUpdateInput = {}
 
@@ -171,6 +237,12 @@ function buildMessageWhere(query: z.infer<typeof listMessagesQuerySchema>) {
   }
   if (query.status && query.status !== 'all') {
     where.status = query.status
+  }
+  if (query.failureReason) {
+    where.metadata = {
+      path: ['failureReason'],
+      string_contains: query.failureReason
+    } as Prisma.JsonFilter
   }
   if (query.keyword) {
     where.OR = [
@@ -214,6 +286,11 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
     })
   })
 
+  app.post('/v1/notifications/templates/validate', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = validateTemplateVariablesSchema.parse(request.body)
+    return success(buildVariableValidation(body.title, body.content, toRecord(body.metadata)))
+  })
   app.post('/v1/notifications/templates', { preHandler: [app.authenticate] }, async (request, reply) => {
     ensurePcAdminUser(request)
     const body = createTemplateSchema.parse(request.body)
@@ -350,6 +427,101 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
     })
   })
 
+  app.post('/v1/notifications/messages/:id/retry', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = retryMessageSchema.parse(request.body)
+    const existing = await app.prisma.notificationMessage.findUnique({
+      where: { id },
+      include: {
+        template: true,
+        recipient: {
+          select: {
+            id: true,
+            phone: true,
+            nickname: true,
+            avatar: true
+          }
+        },
+        store: {
+          select: {
+            id: true,
+            name: true,
+            phone: true
+          }
+        }
+      }
+    })
+
+    if (!existing) {
+      throw createHttpError(404, 'notification message not found')
+    }
+    if (existing.status !== 'failed') {
+      throw createHttpError(400, 'only failed notification messages can be retried')
+    }
+
+    const metadata = normalizeNotificationMetadata({
+      ...toRecord(existing.metadata),
+      ...toRecord(body.metadata)
+    })
+    const titleTemplate = existing.template?.title ?? existing.title
+    const contentTemplate = existing.template?.content ?? existing.content
+    const updated = await app.prisma.notificationMessage.update({
+      where: { id },
+      data: {
+        title: renderNotificationText(titleTemplate, metadata),
+        content: renderNotificationText(contentTemplate, metadata),
+        status: 'sent',
+        sentAt: new Date(),
+        metadata
+      },
+      include: {
+        template: {
+          select: {
+            id: true,
+            code: true,
+            name: true
+          }
+        },
+        recipient: {
+          select: {
+            id: true,
+            phone: true,
+            nickname: true,
+            avatar: true
+          }
+        },
+        store: {
+          select: {
+            id: true,
+            name: true,
+            phone: true
+          }
+        }
+      }
+    })
+    const payload = toMessagePayload(updated)
+
+    await createAdminAuditLog(app, {
+      module: 'notifications',
+      action: 'notifications.message.retry',
+      actorId: request.user.sub,
+      actorPhone: request.user.phone,
+      actorName: request.user.phone,
+      targetType: 'notification_message',
+      targetId: id,
+      reason: body.reason,
+      before: toMessagePayload(existing) as Prisma.InputJsonValue,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        templateId: existing.templateId ?? null,
+        recipientAccountId: existing.recipientAccountId ?? null,
+        storeId: existing.storeId ?? null
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
   app.post('/v1/notifications/messages/send', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = sendMessageSchema.parse(request.body)
