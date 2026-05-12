@@ -4018,3 +4018,13 @@ npm run docker:up
   - If future backend idempotency keys or server-side draft sync are needed, they should be added as an ops contract extension rather than faking success on the mobile side.
 - Verification:
   - Red/green targeted coverage: `node --test mobile-admin/tests/unit/api-logic.test.mjs mobile-admin/tests/unit/task-page-flow.test.mjs mobile-admin/tests/unit/hosting-page-flow.test.mjs` passed, 64 tests.
+
+---
+## 2026-05-12 DDR-60 总集成 DDR-54~DDR-57 主线收束
+
+- 集成范围：在独立分支 `codex/ddr-60-integrate-ddr-54-57` 合入 `ddr-54-finance-channel-productionization`、`codex/ddr-55-pc-ops-maturity-phase2`、`ddr-56-miniprogram-help-community-contract`、`ddr-57-mobile-admin-weak-network-drafts`，保留四端边界：用户侧 `/api/v1/*`、PC 管理 `/api/admin/v1/*`、移动运营 `/api/ops/v1/*`。
+- 冲突收束：`docs/contract-sync.md` 的四段同步记录全部保留；Prisma migration、PC 管理端、小程序、移动管理端代码未出现内容冲突。
+- 集成修复：`backend/tests/admin-content-home.contract.test.ts` 隔离首页内容夹具，避免全局种子内容影响 DDR-55 预览 diff 断言；`backend/prisma/seed.ts` 将会员权益/套餐/关系种子改为 upsert，保证小程序真实契约多轮 reseed 幂等。
+- 验证通过：`git diff --check origin/main...HEAD`、`git diff --check`、`npm --prefix backend run typecheck`、`npm --prefix backend run lint`、`npm --prefix admin-console run typecheck`、`npm --prefix mobile-admin run typecheck`。
+- 关联测试通过：`npm --prefix backend run test -- tests/admin-finance.contract.test.ts tests/admin-content-home.contract.test.ts tests/admin-notifications.contract.test.ts tests/community.contract.test.ts`，4 files / 29 tests；`npm --prefix admin-console run test -- admin-finance.api.spec.ts content.api.spec.ts home-content-page-flow.spec.ts notifications.api.spec.ts notifications-page-flow.spec.ts`，5 files / 40 tests；`node --test mobile-admin/tests/unit/api-logic.test.mjs mobile-admin/tests/unit/task-page-flow.test.mjs mobile-admin/tests/unit/hosting-page-flow.test.mjs`，64 tests；`node --no-warnings --experimental-strip-types --test tests/unit/source-hygiene.test.ts`，9 tests。
+- 总契约通过：启动本地后端 `http://127.0.0.1:3001` 后运行 `npm run test:contract`，backend 3 files / 6 tests，小程序 P0/P1/P2 全部真实契约通过，无 Docker/DB 阻塞遗留。

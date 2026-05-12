@@ -497,90 +497,113 @@ async function seedMembershipContent() {
     }
   }).catch(() => undefined)
 
-  await prisma.membershipBenefit.createMany({
-    data: [
-      {
-        id: 'benefit_discount',
-        name: '租车95折',
-        description: '房车租赁享受95折优惠',
-        icon: 'discount',
-        type: 'DISCOUNT',
-        value: '租车 95 折',
-        active: true,
-        sort: 1
-      },
-      {
-        id: 'benefit_cancel',
-        name: '免费取消',
-        description: '取车前24小时内免费取消',
-        icon: 'cancel',
-        type: 'SERVICE',
-        value: '取车前 24 小时免费取消',
-        active: true,
-        sort: 2
-      },
-      {
-        id: 'benefit_service',
-        name: '专属客服',
-        description: '专属客服优先响应',
-        icon: 'service',
-        type: 'PRIVILEGE',
-        value: '专属客服优先响应',
-        active: true,
-        sort: 3
-      },
-      {
-        id: 'benefit_gift',
-        name: '生日优惠',
-        description: '生日当月8折优惠券',
-        icon: 'gift',
-        type: 'PRIVILEGE',
-        value: '生日当月 8 折券',
-        active: true,
-        sort: 4
-      }
-    ]
-  })
+  const benefits = [
+    {
+      id: 'benefit_discount',
+      name: '租车95折',
+      description: '房车租赁享受95折优惠',
+      icon: 'discount',
+      type: 'DISCOUNT',
+      value: '租车 95 折',
+      active: true,
+      sort: 1
+    },
+    {
+      id: 'benefit_cancel',
+      name: '免费取消',
+      description: '取车前24小时内免费取消',
+      icon: 'cancel',
+      type: 'SERVICE',
+      value: '取车前 24 小时免费取消',
+      active: true,
+      sort: 2
+    },
+    {
+      id: 'benefit_service',
+      name: '专属客服',
+      description: '专属客服优先响应',
+      icon: 'service',
+      type: 'PRIVILEGE',
+      value: '专属客服优先响应',
+      active: true,
+      sort: 3
+    },
+    {
+      id: 'benefit_gift',
+      name: '生日优惠',
+      description: '生日当月8折优惠券',
+      icon: 'gift',
+      type: 'PRIVILEGE',
+      value: '生日当月 8 折券',
+      active: true,
+      sort: 4
+    }
+  ]
 
-  await prisma.membershipPackage.createMany({
-    data: [
-      {
-        id: 'plus_monthly',
-        name: 'PLUS 月卡',
-        price: 29,
-        originalPrice: 59,
-        durationMonths: 1,
-        autoRenewEnabled: true,
-        autoRenewDescription: '月卡支持自动续费，随时可关闭。',
-        isRecommended: false,
-        active: true,
-        sort: 1
-      },
-      {
-        id: 'plus_yearly',
-        name: 'PLUS 年卡',
-        price: 99,
-        originalPrice: 199,
-        durationMonths: 12,
-        autoRenewEnabled: true,
-        autoRenewDescription: '年卡可按月自动续费，适合长期会员。',
-        isRecommended: true,
-        active: true,
-        sort: 2
-      }
-    ]
-  })
+  for (const benefit of benefits) {
+    await prisma.membershipBenefit.upsert({
+      where: { id: benefit.id },
+      update: benefit,
+      create: benefit
+    })
+  }
 
-  await prisma.membershipPackageBenefit.createMany({
-    data: [
-      { packageId: 'plus_monthly', benefitId: 'benefit_discount', sort: 1 },
-      { packageId: 'plus_monthly', benefitId: 'benefit_service', sort: 2 },
-      { packageId: 'plus_yearly', benefitId: 'benefit_discount', sort: 1 },
-      { packageId: 'plus_yearly', benefitId: 'benefit_cancel', sort: 2 },
-      { packageId: 'plus_yearly', benefitId: 'benefit_service', sort: 3 },
-      { packageId: 'plus_yearly', benefitId: 'benefit_gift', sort: 4 }
-    ]
-  })
+  const packages = [
+    {
+      id: 'plus_monthly',
+      name: 'PLUS 月卡',
+      price: 29,
+      originalPrice: 59,
+      durationMonths: 1,
+      autoRenewEnabled: true,
+      autoRenewDescription: '月卡支持自动续费，随时可关闭。',
+      isRecommended: false,
+      active: true,
+      sort: 1
+    },
+    {
+      id: 'plus_yearly',
+      name: 'PLUS 年卡',
+      price: 99,
+      originalPrice: 199,
+      durationMonths: 12,
+      autoRenewEnabled: true,
+      autoRenewDescription: '年卡可按月自动续费，适合长期会员。',
+      isRecommended: true,
+      active: true,
+      sort: 2
+    }
+  ]
+
+  for (const membershipPackage of packages) {
+    await prisma.membershipPackage.upsert({
+      where: { id: membershipPackage.id },
+      update: membershipPackage,
+      create: membershipPackage
+    })
+  }
+
+  const packageBenefits = [
+    { packageId: 'plus_monthly', benefitId: 'benefit_discount', sort: 1 },
+    { packageId: 'plus_monthly', benefitId: 'benefit_service', sort: 2 },
+    { packageId: 'plus_yearly', benefitId: 'benefit_discount', sort: 1 },
+    { packageId: 'plus_yearly', benefitId: 'benefit_cancel', sort: 2 },
+    { packageId: 'plus_yearly', benefitId: 'benefit_service', sort: 3 },
+    { packageId: 'plus_yearly', benefitId: 'benefit_gift', sort: 4 }
+  ]
+
+  for (const packageBenefit of packageBenefits) {
+    await prisma.membershipPackageBenefit.upsert({
+      where: {
+        packageId_benefitId: {
+          packageId: packageBenefit.packageId,
+          benefitId: packageBenefit.benefitId
+        }
+      },
+      update: { sort: packageBenefit.sort },
+      create: packageBenefit
+    })
+  }
 }
 
 async function seedCommunityContent(accounts: {

@@ -9,6 +9,14 @@ let customerToken = ''
 const bannerIds = ['ddr55-current-banner', 'ddr55-draft-banner', 'ddr55-rollback-banner']
 const noticeIds = ['ddr55-current-notice', 'ddr55-draft-notice', 'ddr55-rollback-notice']
 
+type ContentBannerRecord = Awaited<ReturnType<typeof prisma.contentBanner.findMany>>[number]
+type ContentNoticeRecord = Awaited<ReturnType<typeof prisma.contentNotice.findMany>>[number]
+
+let originalHomeContent: {
+  banners: ContentBannerRecord[]
+  notices: ContentNoticeRecord[]
+} | null = null
+
 async function login(phone: string) {
   const response = await app.inject({
     method: 'POST',
@@ -30,8 +38,46 @@ async function cleanupContentFixture() {
       targetId: { startsWith: 'home_content' }
     }
   })
-  await prisma.contentBanner.deleteMany({ where: { id: { in: bannerIds } } })
-  await prisma.contentNotice.deleteMany({ where: { id: { in: noticeIds } } })
+  await prisma.contentBanner.deleteMany()
+  await prisma.contentNotice.deleteMany()
+}
+
+async function captureHomeContent() {
+  originalHomeContent = {
+    banners: await prisma.contentBanner.findMany(),
+    notices: await prisma.contentNotice.findMany()
+  }
+}
+
+async function restoreHomeContent() {
+  await cleanupContentFixture()
+
+  if (originalHomeContent?.banners.length) {
+    await prisma.contentBanner.createMany({
+      data: originalHomeContent.banners.map((banner) => ({
+        id: banner.id,
+        title: banner.title,
+        image: banner.image,
+        link: banner.link,
+        sort: banner.sort,
+        active: banner.active
+      }))
+    })
+  }
+
+  if (originalHomeContent?.notices.length) {
+    await prisma.contentNotice.createMany({
+      data: originalHomeContent.notices.map((notice) => ({
+        id: notice.id,
+        content: notice.content,
+        link: notice.link,
+        sort: notice.sort,
+        active: notice.active
+      }))
+    })
+  }
+
+  originalHomeContent = null
 }
 
 async function seedCurrentContent() {
@@ -64,16 +110,19 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  await captureHomeContent()
   await cleanupContentFixture()
   await seedCurrentContent()
 })
 
 afterEach(async () => {
-  await cleanupContentFixture()
+  await restoreHomeContent()
 })
 
 afterAll(async () => {
-  await cleanupContentFixture()
+  if (originalHomeContent) {
+    await restoreHomeContent()
+  }
   await app.close()
 })
 
