@@ -116,8 +116,3 @@ export const markArticleHelpful = (id: string) => {
   }).then((response) => response.data)
 }
 
-// ==================== Mock 数据 ====================
-
-
-
-

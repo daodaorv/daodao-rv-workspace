@@ -72,11 +72,11 @@
             <view class="comment-body">
               <view class="comment-user-row">
                 <text class="username">{{ comment.userName }}</text>
-                <view class="like-action" @click="likeComment(comment.id)">
+                <view class="like-action comment-like-unavailable" @click="showCommentLikeUnavailable">
                   <u-icon
-                    :name="comment.isLiked ? 'heart-fill' : 'heart'"
+                    name="heart"
                     size="14"
-                    :color="comment.isLiked ? '#FF4D4F' : '#999'"
+                    color="#bbb"
                   />
                   <text class="count" v-if="comment.likeCount > 0">{{ comment.likeCount }}</text>
                 </view>
@@ -429,10 +429,12 @@ function replyComment(comment: Comment) {
   showInput.value = true
 }
 
-function likeComment() {
-  uni.showToast({
-    title: '评论点赞暂未接入',
-    icon: 'none'
+function showCommentLikeUnavailable() {
+  uni.showModal({
+    title: '功能暂不可用',
+    content: '后端暂未提供评论点赞接口，小程序不会伪造本地点赞成功态。',
+    showCancel: false,
+    confirmText: '知道了'
   })
 }
 
@@ -683,6 +685,10 @@ onLoad((options) => {
   display: flex;
   align-items: center;
   gap: 4rpx;
+}
+
+.comment-like-unavailable {
+  opacity: 0.6;
 }
 
 .like-action .count {
