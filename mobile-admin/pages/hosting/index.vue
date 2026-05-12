@@ -57,6 +57,20 @@
       <text class="notice-copy">{{ errorText }}</text>
     </view>
 
+    <view v-if="taskActionDrafts.length" class="notice-card notice-card--draft">
+      <text class="notice-title">有未提交托管核验草稿</text>
+      <text class="notice-copy">
+        弱网失败时已保留 completionResult、照片、VIN、签名、合同、入库结果等现场数据；手动重试会重新调用 /api/ops/v1/tasks 状态接口，不会端侧假装完成。
+      </text>
+      <view v-for="draft in taskActionDrafts" :key="draft.key" class="draft-row">
+        <text class="notice-copy">任务：{{ draft.taskNo || draft.taskId }} / 目标：{{ getTaskStatusName(draft.nextStatus) }}</text>
+        <text class="notice-copy">现场字段：{{ formatDraftEvidence(draft) }}</text>
+        <button class="primary-btn task-action" size="mini" :disabled="activeTaskId === draft.taskId" @click="handleRetryDraft(draft)">
+          {{ activeTaskId === draft.taskId ? '重试中...' : '手动重试' }}
+        </button>
+      </view>
+    </view>
+
     <view v-if="!loading && visibleTaskList.length === 0" class="notice-card">
       <text class="notice-title">暂无托管任务</text>
       <text class="notice-copy">{{ emptyStateText }}</text>
@@ -106,6 +120,12 @@ import {
   updateFulfillmentTaskStatus
 } from '@/utils/api'
 import { clearSession, getSession } from '@/utils/session'
+import {
+  listTaskActionDrafts,
+  removeTaskActionDraft,
+  saveTaskActionDraft
+} from '@/utils/task-action-drafts'
+import { filterTaskActionDraftsBySource } from '@/utils/task-action-drafts.mjs'
 import { ensureArray } from '@/utils/array-guard.mjs'
 import {
   canCompleteHostingTask,
@@ -134,6 +154,7 @@ const loading = ref(false)
 const refreshing = ref(false)
 const errorText = ref('')
 const lastUpdatedAt = ref('')
+const taskActionDrafts = ref([])
 const activeTaskId = ref('')
 
 const scopeItems = computed(() => ensureArray(HOSTING_SCOPE_ITEMS, 'hosting.scopeItems'))
@@ -156,6 +177,25 @@ const emptyStateText = computed(() => createHostingEmptyStateText(activeView.val
 
 function isHostingTaskActionBusy(task) {
   return isHostingTaskBusyById(activeTaskId.value, task)
+}
+
+
+function refreshTaskActionDrafts() {
+  taskActionDrafts.value = filterTaskActionDraftsBySource(listTaskActionDrafts(), 'hosting')
+}
+
+function formatDraftEvidence(draft) {
+  const evidence = draft?.evidence || {}
+  const fieldLabels = []
+
+  if (evidence.completionResult) fieldLabels.push('completionResult')
+  if (Array.isArray(evidence.photos) && evidence.photos.length > 0) fieldLabels.push(`照片${evidence.photos.length}张`)
+  if (evidence.VIN) fieldLabels.push('VIN')
+  if (evidence.signature) fieldLabels.push('签名')
+  if (evidence.contract) fieldLabels.push('合同')
+  if (evidence.entryResult) fieldLabels.push('入库结果')
+
+  return fieldLabels.length ? fieldLabels.join('、') : '仅保留状态和备注'
 }
 
 function confirmAction(title, content) {
@@ -194,17 +234,34 @@ const pageFlow = createHostingPageFlow({
   stopPullDownRefresh: () => uni.stopPullDownRefresh(),
   switchTab: (options) => uni.switchTab(options),
   delay: (callback, timeout) => setTimeout(callback, timeout),
-  now: Date.now
+  now: () => new Date().toISOString(),
+  listTaskActionDrafts: () => filterTaskActionDraftsBySource(listTaskActionDrafts(), 'hosting'),
+  saveTaskActionDraft: (draft) => {
+    const savedDraft = saveTaskActionDraft(draft)
+    refreshTaskActionDrafts()
+    return savedDraft
+  },
+  removeTaskActionDraft: (draftKey) => {
+    const remainingDrafts = removeTaskActionDraft(draftKey)
+    taskActionDrafts.value = filterTaskActionDraftsBySource(remainingDrafts, 'hosting')
+    return remainingDrafts
+  }
 })
 
 const loadPage = pageFlow.loadPage
 const selectView = pageFlow.selectView
 const handleRefresh = pageFlow.handleRefresh
 const handleCompleteVerification = pageFlow.handleCompleteVerification
+async function handleRetryDraft(draft) {
+  const result = await pageFlow.retryTaskActionDraft(draft)
+  refreshTaskActionDrafts()
+  return result
+}
 const goToTasks = pageFlow.goToTasks
 const goToWorkbench = pageFlow.goToWorkbench
 
 onShow(() => {
+  refreshTaskActionDrafts()
   void loadPage()
 })
 
@@ -448,4 +505,16 @@ onPullDownRefresh(() => {
   background: rgba(148, 163, 184, 0.14);
   color: #64748b;
 }
+.notice-card--draft {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.draft-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  padding-top: 16rpx;
+}
+
 </style>

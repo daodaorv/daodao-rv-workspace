@@ -28,6 +28,20 @@
       <text class="notice-copy">{{ errorText }}</text>
     </view>
 
+    <view v-if="taskActionDrafts.length" class="notice-card notice-card--draft">
+      <text class="notice-title">有未提交现场草稿</text>
+      <text class="notice-copy">
+        弱网失败时已保留 completionResult、照片、VIN、签名、合同等现场数据；手动重试会重新调用 /api/ops/v1/tasks 状态接口，不会端侧假装完成。
+      </text>
+      <view v-for="draft in taskActionDrafts" :key="draft.key" class="draft-row">
+        <text class="notice-copy">任务：{{ draft.taskNo || draft.taskId }} / 目标：{{ getTaskStatusName(draft.nextStatus) }}</text>
+        <text class="notice-copy">现场字段：{{ formatDraftEvidence(draft) }}</text>
+        <button class="primary-btn task-action" size="mini" :disabled="busyTaskId === draft.taskId" @click="handleRetryDraft(draft)">
+          {{ busyTaskId === draft.taskId ? '重试中...' : '手动重试' }}
+        </button>
+      </view>
+    </view>
+
     <view v-if="!loading && taskList.length === 0" class="notice-card">
       <text class="notice-title">暂无任务</text>
       <text class="notice-copy">{{ emptyStateText }}</text>
@@ -98,6 +112,12 @@ import {
   updateFulfillmentTaskStatus
 } from '@/utils/api'
 import { clearSession, getSession } from '@/utils/session'
+import {
+  listTaskActionDrafts,
+  removeTaskActionDraft,
+  saveTaskActionDraft
+} from '@/utils/task-action-drafts'
+import { filterTaskActionDraftsBySource } from '@/utils/task-action-drafts.mjs'
 import { ensureArray } from '@/utils/array-guard.mjs'
 import {
   TASK_STATUS_CHIPS,
@@ -122,6 +142,7 @@ const loading = ref(false)
 const refreshing = ref(false)
 const totalCount = ref(0)
 const lastUpdatedAt = ref('')
+const taskActionDrafts = ref([])
 
 const statusChips = computed(() => ensureArray(TASK_STATUS_CHIPS, 'tasks.statusChips'))
 const taskList = computed(() => ensureArray(tasks.value, 'tasks.taskList'))
@@ -159,6 +180,25 @@ function isBusy(task) {
   return isTaskBusy(busyTaskId.value, task)
 }
 
+
+function refreshTaskActionDrafts() {
+  taskActionDrafts.value = filterTaskActionDraftsBySource(listTaskActionDrafts(), 'tasks')
+}
+
+function formatDraftEvidence(draft) {
+  const evidence = draft?.evidence || {}
+  const fieldLabels = []
+
+  if (evidence.completionResult) fieldLabels.push('completionResult')
+  if (Array.isArray(evidence.photos) && evidence.photos.length > 0) fieldLabels.push(`照片${evidence.photos.length}张`)
+  if (evidence.VIN) fieldLabels.push('VIN')
+  if (evidence.signature) fieldLabels.push('签名')
+  if (evidence.contract) fieldLabels.push('合同')
+  if (evidence.entryResult) fieldLabels.push('入库结果')
+
+  return fieldLabels.length ? fieldLabels.join('、') : '仅保留状态和备注'
+}
+
 function confirmAction(title, content) {
   return new Promise((resolve) => {
     uni.showModal({
@@ -191,7 +231,18 @@ const pageFlow = createTaskPageFlow({
   stopPullDownRefresh: () => uni.stopPullDownRefresh(),
   clearSession,
   delay: (callback, timeout) => setTimeout(callback, timeout),
-  now: () => new Date().toISOString()
+  now: () => new Date().toISOString(),
+  listTaskActionDrafts: () => filterTaskActionDraftsBySource(listTaskActionDrafts(), 'tasks'),
+  saveTaskActionDraft: (draft) => {
+    const savedDraft = saveTaskActionDraft(draft)
+    refreshTaskActionDrafts()
+    return savedDraft
+  },
+  removeTaskActionDraft: (draftKey) => {
+    const remainingDrafts = removeTaskActionDraft(draftKey)
+    taskActionDrafts.value = filterTaskActionDraftsBySource(remainingDrafts, 'tasks')
+    return remainingDrafts
+  }
 })
 
 const loadPage = pageFlow.loadPage
@@ -204,8 +255,14 @@ async function handleRefresh() {
 
 const handleAdvance = pageFlow.handleAdvance
 const handleComplete = pageFlow.handleComplete
+async function handleRetryDraft(draft) {
+  const result = await pageFlow.retryTaskActionDraft(draft)
+  refreshTaskActionDrafts()
+  return result
+}
 
 onShow(() => {
+  refreshTaskActionDrafts()
   void loadPage()
 })
 
@@ -411,4 +468,16 @@ onPullDownRefresh(() => {
   padding-top: 20rpx;
   border-top: 1rpx solid #eef2f7;
 }
+.notice-card--draft {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.draft-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  padding-top: 16rpx;
+}
+
 </style>

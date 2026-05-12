@@ -84,6 +84,6 @@ export function fetchOpsTasks(params) {
   return get('/ops/v1/tasks', buildOpsTaskListQueryParams(params))
 }
 
-export function updateFulfillmentTaskStatus(taskId, status, note) {
-  return put(buildFulfillmentTaskStatusPath(taskId), buildFulfillmentTaskStatusPayload(status, note))
+export function updateFulfillmentTaskStatus(taskId, status, note, extraPayload) {
+  return put(buildFulfillmentTaskStatusPath(taskId), buildFulfillmentTaskStatusPayload(status, note, extraPayload))
 }

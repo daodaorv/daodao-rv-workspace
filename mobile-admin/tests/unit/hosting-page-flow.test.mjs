@@ -698,3 +698,133 @@ test('hosting page flow normalizes an invalid view selection back to all', () =>
 
   assert.equal(state.activeView.value, 'all')
 })
+
+
+test('hosting page flow saves verification draft with VIN signature contract evidence after weak network failure', async () => {
+  const calls = []
+  const savedDrafts = []
+  const state = createState()
+  const task = {
+    id: 'task-1',
+    taskNo: 'TK1',
+    taskType: 'hosting_verify',
+    status: 'in_progress',
+    applicationNo: 'HOC001',
+    completionResult: { resultType: 'verified', summary: '现场核验通过' },
+    photos: ['https://cdn.example.com/photo.jpg'],
+    vin: 'VIN12345',
+    signature: 'https://cdn.example.com/signature.png',
+    contractNo: 'HC-001',
+    entryResult: 'ready_for_warehouse',
+    assetIntake: {
+      vin: 'VIN12345',
+      licensePlate: '沪A12345',
+      signatureAssetUrl: 'https://cdn.example.com/signature.png',
+      contractNo: 'HC-001',
+      contractFileUrl: 'https://cdn.example.com/contract.pdf'
+    }
+  }
+
+  const flow = createHostingPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async () => ({ tasks: [task], pagination: { total: 1, pages: 1 } }),
+    updateFulfillmentTaskStatus: async () => {
+      throw new Error('request:fail timeout')
+    },
+    saveTaskActionDraft: (draft) => {
+      savedDrafts.push(draft)
+      return draft
+    },
+    confirmAction: async () => true,
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: (options) => calls.push(['reLaunch', options]),
+    switchTab: (options) => calls.push(['switchTab', options]),
+    stopPullDownRefresh: () => calls.push('stopPullDownRefresh'),
+    clearSession: () => calls.push('clearSession'),
+    now: () => '2026-05-11T15:30:00.000Z'
+  })
+
+  const result = await flow.handleCompleteVerification(task)
+
+  assert.equal(result.kind, 'draft_saved')
+  assert.equal(savedDrafts[0].evidence.VIN, 'VIN12345')
+  assert.equal(savedDrafts[0].evidence.entryResult, 'ready_for_warehouse')
+  assert.deepEqual(savedDrafts[0].submitPayload.assetIntake, task.assetIntake)
+})
+
+test('hosting page flow does not save local draft when verification completion is unauthorized', async () => {
+  const calls = []
+  const savedDrafts = []
+  const state = createState()
+  const task = { id: 'task-1', taskNo: 'TK1', taskType: 'hosting_verify', status: 'in_progress', applicationNo: 'HOC001' }
+
+  const flow = createHostingPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async () => ({ tasks: [task], pagination: { total: 1, pages: 1 } }),
+    updateFulfillmentTaskStatus: async () => {
+      const error = new Error('session expired')
+      error.statusCode = 401
+      throw error
+    },
+    saveTaskActionDraft: (draft) => {
+      savedDrafts.push(draft)
+      return draft
+    },
+    confirmAction: async () => true,
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: (options) => calls.push(['reLaunch', options]),
+    switchTab: (options) => calls.push(['switchTab', options]),
+    stopPullDownRefresh: () => calls.push('stopPullDownRefresh'),
+    clearSession: () => calls.push('clearSession'),
+    delay: (callback) => callback()
+  })
+
+  const result = await flow.handleCompleteVerification(task)
+
+  assert.deepEqual(result, { kind: 'unauthorized', message: 'session expired' })
+  assert.deepEqual(savedDrafts, [])
+})
+
+test('hosting page flow retries verification draft through ops status API and refreshes hosting tasks', async () => {
+  const calls = []
+  const removedDraftKeys = []
+  const state = createState()
+
+  const flow = createHostingPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async (params) => {
+      calls.push(['fetchOpsTasks', params])
+      return { tasks: [], pagination: { total: 0, pages: 1 } }
+    },
+    updateFulfillmentTaskStatus: async (taskId, status, note, payload) => {
+      calls.push(['updateFulfillmentTaskStatus', taskId, status, note, payload])
+    },
+    removeTaskActionDraft: (draftKey) => removedDraftKeys.push(draftKey),
+    confirmAction: async () => true,
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: (options) => calls.push(['reLaunch', options]),
+    switchTab: (options) => calls.push(['switchTab', options]),
+    stopPullDownRefresh: () => calls.push('stopPullDownRefresh'),
+    clearSession: () => calls.push('clearSession'),
+    now: () => '2026-05-11T15:30:00.000Z'
+  })
+
+  const payload = { assetIntake: { vin: 'VIN12345' } }
+  const result = await flow.retryTaskActionDraft({
+    taskId: 'task-1',
+    nextStatus: 'completed',
+    note: '移动管理端已完成自有车现场核验：HOC001',
+    submitPayload: payload
+  })
+
+  assert.equal(result.kind, 'success')
+  assert.deepEqual(removedDraftKeys, ['ops-task-action:task-1:completed'])
+  assert.deepEqual(calls, [
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001', payload],
+    ['fetchOpsTasks', { page: 1, pageSize: 50 }],
+    ['showToast', { title: '草稿已重试提交', icon: 'success' }]
+  ])
+})

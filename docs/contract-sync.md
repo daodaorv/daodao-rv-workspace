@@ -1,6 +1,6 @@
 # 契约同步说明
 
-更新日期：2026-05-06
+更新日期：2026-05-11
 
 ## 单一事实源
 以下文件仍然是当前跨端开发必须优先遵守的契约锚点：
@@ -3999,3 +3999,22 @@ npm run docker:up
 - 帮助中心：`miniprogram/api/help.ts` 移除历史 `Mock 数据` 标记；`GET /api/v1/help/search`、`GET /api/v1/help/hot`、`POST /api/v1/help/articles/{id}/helpful` 继续对齐后端真实契约，端侧不新增 mock 回退。
 - 社区评论点赞：核对 `backend/src/routes/v1/community.ts` 与 `backend/prisma/schema.prisma` 后，当前只有评论 `likeCount` 字段，没有评论 like/unlike 持久化关系或 `/api/v1/community/comments/{id}/like|unlike` 路由；小程序详情页改为“后端暂未提供评论点赞接口”的不可用说明，不伪造本地点赞成功。
 - 测试同步：`miniprogram/tests/unit/source-hygiene.test.ts` 新增 help mock marker 与评论点赞不可伪造断言；`miniprogram/tests/contract/p1-community-contract.test.mjs`、`backend/tests/community.contract.test.ts` 新增评论点赞接口缺口断言，避免端侧先行伪造成功态。
+---
+## 2026-05-11 Mobile Admin Weak-Network Draft Compensation
+
+- This round strengthens mobile-admin on-site reliability for `/api/ops/v1/*` only. It does not switch field workflows to PC `/api/admin/v1/*` APIs.
+- Mobile-admin changes:
+  - `mobile-admin/utils/task-action-drafts.mjs` and `mobile-admin/utils/task-action-drafts.js` add local draft storage under `mobileAdminTaskActionDrafts`.
+  - `mobile-admin/utils/task-page-logic.mjs` saves retryable failed task status advance/completion attempts as local drafts and exposes manual retry through the existing ops status API.
+  - `mobile-admin/utils/hosting-page-logic.mjs` applies the same draft/retry flow to owner-car `hosting_verify` completion.
+  - `mobile-admin/pages/tasks/index.vue` and `mobile-admin/pages/hosting/index.vue` surface a Chinese weak-network draft card and manual retry button instead of silently dropping field data.
+- Preserved field evidence:
+  - Drafts preserve `completionResult`, `photos`, `VIN`, `signature`, `contract`, and hosting `entryResult` when those fields are present on the task/action payload.
+  - Drafts also preserve replayable `submitPayload` with `completionResult` and `assetIntake`; manual retry calls `PUT /api/ops/v1/tasks/{id}/status` with the same structured payload and never marks completion locally without a real ops response.
+  - Auth failures and explicit non-retryable 4xx responses are not stored as weak-network drafts; users are redirected or shown the real failure.
+- Real backend contract alignment:
+  - The running backend now requires `assetIntake` when completing `hosting_verify`; `mobile-admin/scripts/real-api-smoke.mjs` submits `completionResult + assetIntake` and verifies owner-car applications reach `assetStatus=onboarded` with VIN.
+  - The smoke seed helpers require `MOBILE_ADMIN_SMOKE_DATABASE_URL` or `DATABASE_URL` (or local `backend/.env`) for Prisma access; they do not fall back to `.env.example` credentials and do not use unsafe raw SQL.
+  - If future backend idempotency keys or server-side draft sync are needed, they should be added as an ops contract extension rather than faking success on the mobile side.
+- Verification:
+  - Red/green targeted coverage: `node --test mobile-admin/tests/unit/api-logic.test.mjs mobile-admin/tests/unit/task-page-flow.test.mjs mobile-admin/tests/unit/hosting-page-flow.test.mjs` passed, 64 tests.

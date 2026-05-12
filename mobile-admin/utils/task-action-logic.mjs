@@ -14,12 +14,28 @@ export function buildAdvanceTaskAction(task, { getNextTaskStatusCode, getTaskSta
   }
 }
 
+function buildTaskSubmitPayload(task) {
+  const payload = {}
+
+  if (typeof task?.completionResult !== 'undefined') {
+    payload.completionResult = task.completionResult
+  }
+
+  if (typeof task?.assetIntake !== 'undefined') {
+    payload.assetIntake = task.assetIntake
+  }
+
+  return Object.keys(payload).length > 0 ? payload : undefined
+}
+
 export function buildCompleteTaskAction(task, { getTaskTypeName }) {
   const taskTypeName = getTaskTypeName(task)
+  const submitPayload = buildTaskSubmitPayload(task)
 
   return {
     nextStatus: 'completed',
     note: `移动管理端已完成${taskTypeName}`,
+    ...(submitPayload ? { submitPayload } : {}),
     title: '确认完成任务',
     content: `确认完成${taskTypeName} ${task.taskNo}？`,
     successMessage: '任务已完成'
@@ -63,7 +79,7 @@ export async function performTaskAction({
   }
 
   try {
-    await updateFulfillmentTaskStatus(taskId, nextStatus, action.note)
+    await updateFulfillmentTaskStatus(taskId, nextStatus, action.note, action.submitPayload)
     const tasks = await reloadTasks()
 
     return {

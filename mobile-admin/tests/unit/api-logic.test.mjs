@@ -243,3 +243,42 @@ test('normalizeOpsTaskPayload filters malformed tasks and normalizes string stat
     status: 'completed'
   })
 })
+
+
+test('fulfillment task status payload preserves structured completion result and hosting asset intake', () => {
+  assert.deepEqual(
+    buildFulfillmentTaskStatusPayload(' completed ', '  structured  ', {
+      completionResult: {
+        resultType: 'normal',
+        summary: '  checked  ',
+        costCents: 0,
+        attachments: ['https://cdn.example.com/photo.jpg']
+      },
+      assetIntake: {
+        vin: ' lfv3a24g0n1234567 ',
+        licensePlate: ' 沪A12345 ',
+        signatureAssetUrl: 'https://cdn.example.com/signature.png',
+        contractNo: ' HC-001 ',
+        contractFileUrl: 'https://cdn.example.com/contract.pdf'
+      },
+      ignored: 'drop-me'
+    }),
+    {
+      status: 'completed',
+      note: 'structured',
+      completionResult: {
+        resultType: 'normal',
+        summary: 'checked',
+        costCents: 0,
+        attachments: ['https://cdn.example.com/photo.jpg']
+      },
+      assetIntake: {
+        vin: 'LFV3A24G0N1234567',
+        licensePlate: '沪A12345',
+        signatureAssetUrl: 'https://cdn.example.com/signature.png',
+        contractNo: 'HC-001',
+        contractFileUrl: 'https://cdn.example.com/contract.pdf'
+      }
+    }
+  )
+})

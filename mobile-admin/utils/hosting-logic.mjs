@@ -175,16 +175,32 @@ export function canCompleteHostingTask(task) {
   return task?.taskType === 'hosting_verify' && OPEN_TASK_STATUSES.includes(getTaskStatusCode(task))
 }
 
+function buildHostingSubmitPayload(task) {
+  const payload = {}
+
+  if (typeof task?.completionResult !== 'undefined') {
+    payload.completionResult = task.completionResult
+  }
+
+  if (typeof task?.assetIntake !== 'undefined') {
+    payload.assetIntake = task.assetIntake
+  }
+
+  return Object.keys(payload).length > 0 ? payload : undefined
+}
+
 export function buildHostingVerifyCompleteAction(task) {
   if (!canCompleteHostingTask(task)) {
     return null
   }
 
   const applicationNo = getHostingApplicationNo(task)
+  const submitPayload = buildHostingSubmitPayload(task)
 
   return {
     nextStatus: 'completed',
     note: `移动管理端已完成自有车现场核验：${applicationNo || task.taskNo || task.id}`,
+    ...(submitPayload ? { submitPayload } : {}),
     title: '确认完成核验',
     content: `确认完成自有车现场核验 ${task.taskNo || task.id}？`,
     successMessage: '核验已完成'
