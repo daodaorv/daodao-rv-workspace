@@ -2272,6 +2272,7 @@ export interface AdminNotificationMessageListQuery {
   type?: string
   status?: string
   keyword?: string
+  failureReason?: string
   page?: number
   pageSize?: number
 }
@@ -2289,6 +2290,28 @@ export interface SendAdminNotificationMessageParams {
   channel?: string
   title?: string
   content?: string
+  metadata?: Record<string, unknown>
+  reason: string
+}
+
+export interface ValidateAdminNotificationTemplateVariablesParams {
+  title?: string
+  content?: string
+  metadata?: Record<string, unknown>
+}
+
+export interface AdminNotificationTemplateValidationPayload {
+  status: 'valid' | 'invalid' | string
+  variables: string[]
+  missingVariables: string[]
+  unusedMetadataKeys: string[]
+  preview: {
+    title: string
+    content: string
+  }
+}
+
+export interface RetryAdminNotificationMessageParams {
   metadata?: Record<string, unknown>
   reason: string
 }
@@ -3238,6 +3261,77 @@ export interface ContentNoticeItem {
   content: string
   link?: string
   sort?: number
+}
+
+export interface AdminHomeContentDraft {
+  banners: ContentBannerItem[]
+  notices: ContentNoticeItem[]
+}
+
+export interface AdminHomeContentDifference {
+  targetType: 'banner' | 'notice' | string
+  changeType: 'added' | 'updated' | 'removed' | string
+  targetId: string
+  label: string
+  before?: ContentBannerItem | ContentNoticeItem | null
+  after?: ContentBannerItem | ContentNoticeItem | null
+}
+
+export interface AdminHomeContentValidationIssue {
+  targetType: 'banner' | 'notice' | string
+  targetId: string
+  field: string
+  message: string
+}
+
+export interface AdminHomeContentDiffSummary {
+  bannerAdded?: number
+  bannerUpdated?: number
+  bannerRemoved?: number
+  noticeAdded?: number
+  noticeUpdated?: number
+  noticeRemoved?: number
+  totalChanges?: number
+}
+
+export interface AdminHomeContentImpactScope {
+  channel: string
+  affectedUserLabel: string
+  estimatedAffectedUsers?: number
+  apiPaths: string[]
+  adminPath?: string
+}
+
+export interface AdminHomeContentPreviewPayload {
+  status: 'valid' | 'invalid' | string
+  current: AdminHomeContentDraft
+  draft: AdminHomeContentDraft
+  validationIssues: AdminHomeContentValidationIssue[]
+  differences: AdminHomeContentDifference[]
+  diffSummary: AdminHomeContentDiffSummary
+  impactScope: AdminHomeContentImpactScope
+}
+
+export interface PublishAdminHomeContentParams extends AdminHomeContentDraft {
+  reason: string
+}
+
+export interface PublishAdminHomeContentPayload extends AdminHomeContentDraft {
+  status: 'published' | string
+  snapshotId: string
+  diffSummary: AdminHomeContentDiffSummary
+  impactScope: AdminHomeContentImpactScope
+}
+
+export interface RollbackAdminHomeContentParams {
+  snapshotId: string
+  reason: string
+}
+
+export interface RollbackAdminHomeContentPayload extends AdminHomeContentDraft {
+  status: 'rolled_back' | string
+  snapshotId: string
+  impactScope: AdminHomeContentImpactScope
 }
 
 export type RentalRuleProductType = 'vehicle' | 'special-offer'

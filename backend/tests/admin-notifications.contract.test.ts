@@ -127,7 +127,7 @@ describe('admin notifications contract', () => {
         templates: expect.arrayContaining([
           expect.objectContaining({
             code: 'order_payment_success',
-            type: 'order',
+            type: 'payment_success',
             channel: 'in_app',
             active: true
           })
@@ -294,4 +294,132 @@ describe('admin notifications contract', () => {
       reason: 'manual contract notification'
     })
   })
+  it('validates template variables, filters failure reasons, and retries failed messages with audit logs', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/notifications/templates',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        id: TEST_TEMPLATE_ID,
+        code: 'contract_notification',
+        name: 'Contract notification',
+        type: 'order',
+        channel: 'in_app',
+        title: 'Order {{orderNo}}',
+        content: 'Order {{orderNo}} for {{customerName}} is ready',
+        active: true,
+        reason: 'create template for validation'
+      }
+    })
+
+    const validateResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/notifications/templates/validate',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        title: 'Order {{orderNo}}',
+        content: 'Order {{orderNo}} for {{customerName}} is ready',
+        metadata: {
+          orderNo: 'DD-001',
+          unused: true
+        }
+      }
+    })
+
+    expect(validateResponse.statusCode).toBe(200)
+    expect(validateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        status: 'invalid',
+        variables: ['orderNo', 'customerName'],
+        missingVariables: ['customerName'],
+        unusedMetadataKeys: ['unused'],
+        preview: expect.objectContaining({
+          title: 'Order DD-001',
+          content: 'Order DD-001 for {{customerName}} is ready'
+        })
+      }
+    })
+
+    const failedMessage = await prisma.notificationMessage.create({
+      data: {
+        templateId: TEST_TEMPLATE_ID,
+        recipientAccountId: customerAccountId,
+        type: 'order',
+        channel: 'in_app',
+        title: 'Order {{orderNo}}',
+        content: 'Order {{orderNo}} for {{customerName}} is ready',
+        status: 'failed',
+        metadata: {
+          orderNo: 'DD-FAILED-001',
+          failureReason: 'missing customerName',
+          failureCode: 'MISSING_TEMPLATE_VARIABLE'
+        }
+      }
+    })
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/notifications/messages?status=failed&failureReason=customerName&page=1&pageSize=10',
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        messages: [
+          expect.objectContaining({
+            id: failedMessage.id,
+            status: 'failed',
+            metadata: expect.objectContaining({
+              failureReason: 'missing customerName'
+            })
+          })
+        ]
+      }
+    })
+
+    const retryResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/notifications/messages/${encodeURIComponent(failedMessage.id)}/retry`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        metadata: {
+          orderNo: 'DD-FAILED-001',
+          customerName: '王女士'
+        },
+        reason: 'retry after metadata fix'
+      }
+    })
+
+    expect(retryResponse.statusCode).toBe(200)
+    expect(retryResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: failedMessage.id,
+        status: 'sent',
+        title: 'Order DD-FAILED-001',
+        content: 'Order DD-FAILED-001 for 王女士 is ready',
+        metadata: expect.objectContaining({
+          orderNo: 'DD-FAILED-001',
+          customerName: '王女士'
+        })
+      }
+    })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'notifications',
+        action: 'notifications.message.retry',
+        targetType: 'notification_message',
+        targetId: failedMessage.id
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(auditLog).toMatchObject({
+      reason: 'retry after metadata fix'
+    })
+  })
+
 })

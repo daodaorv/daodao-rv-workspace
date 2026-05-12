@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildAdminNotificationRetryPlan,
   buildAdminNotificationSendPlan,
   buildAdminNotificationTemplateCreatePlan,
   buildAdminNotificationTemplateUpdatePlan,
+  buildAdminNotificationVariableValidationPlan,
   evaluateAdminNotificationsLoad,
+  explainAdminNotificationSendResult,
   normalizeAdminNotificationFilter,
   normalizeAdminNotificationMessageListPayload,
   normalizeAdminNotificationMessagePayload,
   normalizeAdminNotificationTemplateListPayload,
   normalizeAdminNotificationTemplatePayload
 } from '@/modules/notifications/notifications-page-logic'
-
 describe('admin notifications page flow', () => {
   it('guards duplicate loads and normalizes filters', () => {
     expect(evaluateAdminNotificationsLoad({ loading: true })).toEqual({ status: 'busy' })
@@ -269,6 +271,72 @@ describe('admin notifications page flow', () => {
         },
         reason: 'manual send'
       }
+    })
+  })
+  it('builds variable validation and failed retry plans', () => {
+    expect(buildAdminNotificationVariableValidationPlan({ validating: true, title: 'Hi', content: 'Hello', metadataText: '{}' })).toEqual({
+      status: 'busy'
+    })
+    expect(buildAdminNotificationVariableValidationPlan({ validating: false, title: '', content: '', metadataText: '{}' })).toEqual({
+      status: 'invalid',
+      message: 'template title or content is required'
+    })
+    expect(buildAdminNotificationVariableValidationPlan({ validating: false, title: 'Hi {{name}}', content: '', metadataText: '{bad' })).toEqual({
+      status: 'invalid',
+      message: 'metadata must be valid JSON object'
+    })
+    expect(buildAdminNotificationVariableValidationPlan({ validating: false, title: 'Hi {{name}}', content: '', metadataText: '{ "name": "王女士" }' })).toEqual({
+      status: 'ready',
+      payload: {
+        title: 'Hi {{name}}',
+        content: '',
+        metadata: {
+          name: '王女士'
+        }
+      }
+    })
+
+    expect(buildAdminNotificationRetryPlan({ retryingMessageId: 'message-1', messageId: 'message-1', metadataText: '{}', reason: 'retry' })).toEqual({
+      status: 'busy'
+    })
+    expect(buildAdminNotificationRetryPlan({ retryingMessageId: '', messageId: '', metadataText: '{}', reason: 'retry' })).toEqual({
+      status: 'invalid',
+      message: 'message id is required'
+    })
+    expect(buildAdminNotificationRetryPlan({ retryingMessageId: '', messageId: ' message-1 ', metadataText: '{ "name": "王女士" }', reason: ' 重试 ' })).toEqual({
+      status: 'ready',
+      messageId: 'message-1',
+      payload: {
+        metadata: {
+          name: '王女士'
+        },
+        reason: '重试'
+      }
+    })
+  })
+
+  it('explains test send result and failure reason for operators', () => {
+    expect(
+      explainAdminNotificationSendResult({
+        status: 'sent',
+        title: '订单通知',
+        content: '订单 DD-001 已支付',
+        metadata: { orderNo: 'DD-001' }
+      })
+    ).toEqual({
+      type: 'success',
+      message: '测试发送成功：订单通知 / 订单 DD-001 已支付'
+    })
+    expect(
+      explainAdminNotificationSendResult({
+        status: 'failed',
+        title: '订单通知',
+        content: '订单 {{orderNo}} 已支付',
+        metadata: { failureReason: '缺少 orderNo' }
+      })
+    ).toEqual({
+      type: 'error',
+      message: '测试发送失败：缺少 orderNo'
     })
   })
 })

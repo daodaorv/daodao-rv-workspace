@@ -3958,3 +3958,37 @@ npm run docker:up
 - `backend/src/routes/admin-finance.ts` 承接验签、重试、对账文件、总账映射与审计。
 - `backend/tests/admin-finance.contract.test.ts` 覆盖 mock/production 验签、重试最终失败、ledger mapping、文件列表/下载。
 - `admin-console/src/api/finance.ts`、`admin-console/src/api/types.ts` 同步 PC 管理端调用字段；用户侧不受影响。
+---
+## 2026-05-11 DDR-55 PC Admin Ops Maturity Phase 2
+
+- This round delivers two low-risk/high-value PC admin maturity nodes after DDR-46~DDR-52 Phase 1: home content preview/publish/rollback and notification template variable/retry operations. It does not duplicate existing coupon, membership, share-invite, or finance Phase 1 flows.
+- Plan and test spec:
+  - `E:\daodaorv\.omx\plans\prd-ddr-55-pc-ops-maturity-phase2.md`
+  - `E:\daodaorv\.omx\plans\test-spec-ddr-55-pc-ops-maturity-phase2.md`
+- Prisma model assessment:
+  - No new Prisma model or migration is introduced.
+  - Home content reuses existing `ContentBanner`, `ContentNotice`, and `AdminAuditLog` records for preview diff, publish audit, and rollback audit.
+  - Notification operations reuse existing `NotificationTemplate`, `NotificationMessage`, and `AdminAuditLog`; retry re-renders and marks an existing failed message as sent with before/after audit evidence instead of mutating customer-side `/api/v1/*` flows.
+- Backend contract changes:
+  - `E:\daodaorv\backend\src\routes\admin-content.ts` adds admin-only `POST /api/admin/v1/content/home/preview`, `POST /api/admin/v1/content/home/publish`, and `POST /api/admin/v1/content/home/rollback`.
+  - Home preview validates draft banners/notices, reports diff counts/details, and exposes publish impact scope for mini-program home visitors. Publish replaces active home content and records `AdminAuditLog(module=content, action=content.home.publish)`. Rollback restores a previous snapshot and records `content.home.rollback`.
+  - `E:\daodaorv\backend\src\routes\admin-notifications.ts` extends `/api/admin/v1/notifications/*` with template variable validation, failed-message `failureReason` filtering, and `POST /messages/:id/retry` with audit log `notifications.message.retry`.
+  - Admin endpoints remain under `/api/admin/v1/*`; user notification routes under `/api/v1/*` are unchanged.
+- PC admin changes:
+  - `E:\daodaorv\admin-console\src\api\content.ts` and `E:\daodaorv\admin-console\src\api\notifications.ts` add the new admin API helpers with request payload normalization.
+  - `E:\daodaorv\admin-console\src\api\types.ts` adds home preview/publish/rollback and notification validation/retry payload types.
+  - `E:\daodaorv\admin-console\src\modules\content\pages\HomeContentPage.vue` adds preview difference, validation issue, impact scope, publish snapshot, and rollback reason UI with publish permission guard.
+  - `E:\daodaorv\admin-console\src\modules\notifications\pages\AdminNotificationsPage.vue` adds template variable validation guidance, failure reason filtering, and failed-message retry entry with permission-aware operator feedback.
+- Four-end boundary:
+  - Miniprogram: unchanged. Home content and notifications continue to consume existing user-side semantics; no customer action is added.
+  - PC admin: owns content publishing/rollback and notification template/retry operations under `/content/home`, `/notifications`, and `/api/admin/v1/*`.
+  - Mobile admin: unchanged. Field staff do not publish content or retry notification templates in this node.
+  - Backend: owns admin-only validation, persistence, audit logs, and route boundary enforcement.
+- Verification:
+  - Green: `npm --prefix backend run prisma:generate` passed before backend typecheck after confirming existing models are sufficient.
+  - Green: `npm --prefix backend run typecheck` passed.
+  - Green: `npm --prefix admin-console run typecheck` passed.
+  - Green: `npm --prefix admin-console run test -- content.api.spec.ts home-content-page-flow.spec.ts notifications.api.spec.ts notifications-page-flow.spec.ts` passed, 4 files / 30 tests.
+  - Green: `npm --prefix backend run test -- admin-content-home.contract.test.ts admin-notifications.contract.test.ts` passed, 2 files / 9 tests.
+- Remaining gaps:
+  - Content gray-release segmentation, full visual page-builder version diff, notification provider delivery callbacks, bulk retry, and cross-module campaign conversion analytics remain separate nodes.

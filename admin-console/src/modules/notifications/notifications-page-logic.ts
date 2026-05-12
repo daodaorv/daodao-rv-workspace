@@ -388,3 +388,84 @@ export function buildAdminNotificationSendPlan(options: {
     payload
   } as const
 }
+
+export function buildAdminNotificationVariableValidationPlan(options: {
+  validating: boolean
+  title?: unknown
+  content?: unknown
+  metadataText?: unknown
+}) {
+  if (options.validating) {
+    return { status: 'busy' } as const
+  }
+
+  const title = normalizeString(options.title)
+  const content = normalizeString(options.content)
+  if (!title && !content) {
+    return { status: 'invalid', message: 'template title or content is required' } as const
+  }
+
+  const metadata = parseMetadataText(options.metadataText)
+  if (!metadata.ok) {
+    return { status: 'invalid', message: 'metadata must be valid JSON object' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      title,
+      content,
+      ...(metadata.value ? { metadata: metadata.value } : {})
+    }
+  } as const
+}
+
+export function buildAdminNotificationRetryPlan(options: {
+  retryingMessageId: string
+  messageId: unknown
+  metadataText?: unknown
+  reason: unknown
+}) {
+  const messageId = normalizeString(options.messageId)
+  if (options.retryingMessageId && options.retryingMessageId === messageId) {
+    return { status: 'busy' } as const
+  }
+  if (!messageId) {
+    return { status: 'invalid', message: 'message id is required' } as const
+  }
+
+  const metadata = parseMetadataText(options.metadataText)
+  if (!metadata.ok) {
+    return { status: 'invalid', message: 'metadata must be valid JSON object' } as const
+  }
+
+  const reason = normalizeString(options.reason)
+  if (!reason) {
+    return { status: 'invalid', message: 'reason is required' } as const
+  }
+
+  return {
+    status: 'ready',
+    messageId,
+    payload: {
+      ...(metadata.value ? { metadata: metadata.value } : {}),
+      reason
+    }
+  } as const
+}
+
+export function explainAdminNotificationSendResult(message: Pick<AdminNotificationMessageRecord, 'status' | 'title' | 'content' | 'metadata'>) {
+  if (message.status === 'failed') {
+    const metadata = normalizeMetadata(message.metadata)
+    const failureReason = normalizeString(metadata.failureReason) || '请检查模板变量、接收方和发送通道'
+    return {
+      type: 'error',
+      message: `测试发送失败：${failureReason}`
+    } as const
+  }
+
+  return {
+    type: 'success',
+    message: `测试发送成功：${normalizeString(message.title) || '--'} / ${normalizeString(message.content) || '--'}`
+  } as const
+}

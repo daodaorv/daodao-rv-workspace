@@ -12,6 +12,7 @@ import responsePlugin from './plugins/response.js'
 import { registerAdminCrowdfundingProjectRoutes } from './routes/crowdfunding-projects.js'
 import { registerAdminCampsiteRoutes } from './routes/campsites.js'
 import { registerAdminCommunityRoutes } from './routes/admin-community.js'
+import { registerAdminContentRoutes } from './routes/admin-content.js'
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
@@ -128,6 +129,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminCrowdfundingProjectRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
+    await registerAdminContentRoutes(instance)
     await registerAdminCouponRoutes(instance)
     await registerAdminHelpRoutes(instance)
     await registerAdminMarketingShareInviteRoutes(instance)

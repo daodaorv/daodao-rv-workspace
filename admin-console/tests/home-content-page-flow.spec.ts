@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildBannerSavePlan,
+  buildHomeContentPreviewPlan,
+  buildHomeContentPublishPlan,
+  buildHomeContentRollbackPlan,
   buildNoticeSavePlan,
   createBannerEditorDisplay,
   createNoticeEditorDisplay,
   evaluateHomeContentLoad,
-  normalizeHomeContentPayload
+  normalizeHomeContentPayload,
+  summarizeHomeContentPreview
 } from '@/modules/content/home-content-page-logic'
-
 describe('home content page flow guards', () => {
   it('returns busy before loading side effects when the page is already loading', () => {
     expect(evaluateHomeContentLoad({ loading: true })).toEqual({
@@ -263,6 +266,61 @@ describe('home content page flow guards', () => {
           sort: 0
         }
       ]
+    })
+  })
+  it('builds preview, publish, and rollback plans with permission guards', () => {
+    const draft = {
+      banners: [{ id: ' banner-1 ', image: ' /banner.jpg ', title: ' 首页 ', link: ' /pages/index/index ' }],
+      notices: [{ id: ' notice-1 ', content: ' 公告 ', link: ' /pages/support/contact ' }]
+    }
+
+    expect(buildHomeContentPreviewPlan({ previewing: true, canPublish: true, ...draft })).toEqual({ status: 'busy' })
+    expect(buildHomeContentPreviewPlan({ previewing: false, canPublish: false, ...draft })).toEqual({
+      status: 'forbidden',
+      message: '缺少内容发布权限'
+    })
+    expect(buildHomeContentPreviewPlan({ previewing: false, canPublish: true, ...draft })).toEqual({
+      status: 'ready',
+      payload: {
+        banners: [{ id: 'banner-1', image: '/banner.jpg', title: '首页', link: '/pages/index/index', sort: 0 }],
+        notices: [{ id: 'notice-1', content: '公告', link: '/pages/support/contact', sort: 0 }]
+      }
+    })
+
+    expect(buildHomeContentPublishPlan({ publishing: false, canPublish: true, reason: ' 发布 ', ...draft })).toEqual({
+      status: 'ready',
+      payload: {
+        banners: [{ id: 'banner-1', image: '/banner.jpg', title: '首页', link: '/pages/index/index', sort: 0 }],
+        notices: [{ id: 'notice-1', content: '公告', link: '/pages/support/contact', sort: 0 }],
+        reason: '发布'
+      }
+    })
+    expect(buildHomeContentPublishPlan({ publishing: false, canPublish: true, reason: ' ', ...draft })).toEqual({
+      status: 'invalid',
+      message: '请填写发布原因'
+    })
+    expect(buildHomeContentRollbackPlan({ rollingBack: false, canPublish: true, snapshotId: ' home_content_1 ', reason: ' 回滚 ' })).toEqual({
+      status: 'ready',
+      payload: {
+        snapshotId: 'home_content_1',
+        reason: '回滚'
+      }
+    })
+  })
+
+  it('summarizes preview validation, diff, and impact scope for operators', () => {
+    expect(
+      summarizeHomeContentPreview({
+        status: 'invalid',
+        validationIssues: [{ message: '第 2 条轮播缺少图片地址' }],
+        diffSummary: { bannerAdded: 1, bannerUpdated: 1, noticeRemoved: 1 },
+        impactScope: { affectedUserLabel: '小程序首页访问用户', estimatedAffectedUsers: 1200 }
+      })
+    ).toEqual({
+      statusText: '存在 1 个发布前问题',
+      diffText: '新增轮播 1，更新轮播 1，移除公告 1',
+      impactText: '影响小程序首页访问用户，预计 1200 人',
+      issueMessages: ['第 2 条轮播缺少图片地址']
     })
   })
 })
