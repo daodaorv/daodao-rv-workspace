@@ -57,6 +57,10 @@ model Account {
   reviewedWalletWithdrawals           WalletWithdrawal[]           @relation("WalletWithdrawalReviewer")
   paymentRefunds                      PaymentRefund[]              @relation("PaymentRefundApplicant")
   reviewedPaymentRefunds              PaymentRefund[]              @relation("PaymentRefundReviewer")
+  financialPostingLedgers             FinancialPostingLedger[]      @relation("FinancialPostingLedgerAccount")
+  operatedFinancialPostingLedgers     FinancialPostingLedger[]      @relation("FinancialPostingLedgerOperator")
+  channelCallbackJobs                 ChannelCallbackJob[]         @relation("ChannelCallbackJobOperator")
+  reconciliationFiles                 ReconciliationFile[]         @relation("ReconciliationFileOperator")
   orderGuaranteeLedgers               OrderGuaranteeLedger[]        @relation("OrderGuaranteeLedgerAccount")
   operatedOrderGuaranteeLedgers       OrderGuaranteeLedger[]        @relation("OrderGuaranteeLedgerOperator")
   incidentResolutionLedgers           OrderIncidentResolutionLedger[] @relation("OrderIncidentResolutionLedgerAccount")
@@ -908,6 +912,7 @@ model Order {
   payments              Payment[]
   refunds               PaymentRefund[]
   guaranteeLedgers      OrderGuaranteeLedger[]
+  financialPostingLedgers FinancialPostingLedger[]
   statusLogs            OrderStatusLog[]
   fulfillmentTasks      FulfillmentTask[]
   hostingSelfUseRequest HostingSelfUseRequest?  @relation("HostingSelfUseRequestOrder")
@@ -1024,6 +1029,7 @@ model Payment {
   order         Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   proofs        TransferProof[]
   refunds       PaymentRefund[]
+  financialPostingLedgers FinancialPostingLedger[]
 }
 
 model OrderIncidentExpenseReview {
@@ -1227,6 +1233,97 @@ model OrderGuaranteeLedger {
   @@index([guaranteeType, status, createdAt])
 }
 
+
+model FinancialPostingLedger {
+  id                String    @id @default(cuid())
+  postingNo         String    @unique
+  sourceType        String
+  sourceId          String
+  businessCategory  String
+  glAccountCode     String
+  glAccountName     String
+  direction         String
+  amount            Int
+  currency          String    @default("CNY")
+  orderId           String?
+  orderNo           String?
+  paymentId         String?
+  paymentNo         String?
+  accountId         String?
+  description       String
+  metadata          Json      @default("{}")
+  postedAt          DateTime  @default(now())
+  operatedById      String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  order             Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  payment           Payment?  @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  account           Account?  @relation("FinancialPostingLedgerAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  operator          Account?  @relation("FinancialPostingLedgerOperator", fields: [operatedById], references: [id], onDelete: SetNull)
+
+  @@unique([sourceType, sourceId, glAccountCode, direction])
+  @@index([sourceType, sourceId])
+  @@index([businessCategory, postedAt])
+  @@index([glAccountCode, postedAt])
+  @@index([orderNo, postedAt])
+  @@index([accountId, postedAt])
+}
+
+model ChannelCallbackJob {
+  id               String    @id @default(cuid())
+  channel          String
+  businessType     String
+  mode             String
+  externalEventId  String
+  signatureStatus  String    @default("pending")
+  processingStatus String    @default("pending")
+  failureReason    String?
+  retryCount       Int       @default(0)
+  maxRetries       Int       @default(3)
+  nextRetryAt      DateTime?
+  finalFailedAt    DateTime?
+  requestHeaders   Json      @default("{}")
+  requestPayload   Json
+  verifiedAt       DateTime?
+  processedAt      DateTime?
+  operatedById     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  operator         Account?  @relation("ChannelCallbackJobOperator", fields: [operatedById], references: [id], onDelete: SetNull)
+
+  @@unique([channel, externalEventId])
+  @@index([channel, businessType, createdAt])
+  @@index([processingStatus, nextRetryAt])
+  @@index([signatureStatus, createdAt])
+}
+
+model ReconciliationFile {
+  id              String    @id @default(cuid())
+  fileNo          String    @unique
+  channel         String
+  fileName        String
+  fileType        String
+  storageType     String    @default("database")
+  storageKey      String
+  downloadUrl     String?
+  checksum        String
+  sizeBytes       Int
+  rowCount        Int       @default(0)
+  status          String    @default("ready")
+  periodStart     DateTime?
+  periodEnd       DateTime?
+  generatedAt     DateTime  @default(now())
+  generatedById   String?
+  metadata        Json      @default("{}")
+  content         String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  generatedBy     Account?  @relation("ReconciliationFileOperator", fields: [generatedById], references: [id], onDelete: SetNull)
+
+  @@index([channel, generatedAt])
+  @@index([status, generatedAt])
+  @@index([periodStart, periodEnd])
+}
 model WalletWithdrawal {
   id           String    @id @default(cuid())
   withdrawalNo String    @unique

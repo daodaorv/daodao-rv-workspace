@@ -3933,3 +3933,28 @@ npm run docker:up
   - Green: root `npm run lint`, `npm run typecheck`, and `npm test` passed on 2026-05-06.
 - Remaining gaps:
   - Bulk invite reward settlement, coupon reward fulfillment, reward risk scoring/enforcement, invite relation governance mutation, wallet balance freeze ledger, and payout channels outside wallet remain separate nodes.
+
+---
+## 2026-05-11 DDR-54 财务渠道回调验签、重试队列与总账映射生产化
+
+### 范围收口
+- 本轮只扩展 PC 管理端 `/api/admin/v1/finance/*`，不改小程序 `/api/v1/*` 与移动运营 `/api/ops/v1/*` 响应结构。
+- 新增可配置支付/保险/银行回调验签层：默认 `mode=production`，不得隐式降级到 mock；`mock`/`local_mock` 必须显式传入并使用本地 SHA-256 canonical payload digest；`production` 使用 HMAC-SHA256 canonical payload，读取 `FINANCE_PAYMENT_CALLBACK_SECRET`、`FINANCE_INSURANCE_CALLBACK_SECRET`、`FINANCE_BANK_CALLBACK_SECRET`，未配置时明确返回未启用/拒绝。
+- `ChannelCallbackJob` 持久化失败原因、重试次数、下次重试时间、最终失败时间，并通过 admin audit 记录 verify/reject/retry/final_fail。
+- `FinancialPostingLedger` 提供最小总账科目映射：租赁支付 `6001`、退款冲减 `6001-REFUND`、钱包往来 `2241`；对账导出行返回 `businessCategory`、`glAccountCode`、`glAccountName`、`postingNo` 与 ledger payload。
+- `ReconciliationFile` 从占位 CSV 文本收束为真实文件元数据与下载契约，导出时保存 checksum、sizeBytes、rowCount、storageKey、downloadUrl 与 content。
+
+### 接口变化（仅 PC 管理端）
+- `GET /api/admin/v1/finance/channel-callback-jobs?channel&businessType&signatureStatus&processingStatus&page&pageSize`
+- `POST /api/admin/v1/finance/channel-callback-jobs/verify`：默认生产验签，payload 先按 JSON key 递归排序形成 canonical 文本后计算签名。
+- `POST /api/admin/v1/finance/channel-callback-jobs/{id}/retry`
+- `GET /api/admin/v1/finance/reconciliation/files?channel&status&from&to&page&pageSize`
+- `GET /api/admin/v1/finance/reconciliation/files/{idOrName}/download`
+- `GET /api/admin/v1/finance/reconciliation/export` 继续返回 `csvText`，并新增 `file` 与 ledger mapping 字段。
+
+### 代码与契约锚点
+- `backend/prisma/schema.prisma` 新增 `FinancialPostingLedger`、`ChannelCallbackJob`、`ReconciliationFile`。
+- `backend/prisma/migrations/20260511143000_admin_finance_channel_productionization/migration.sql` 新增生产化表、索引和外键。
+- `backend/src/routes/admin-finance.ts` 承接验签、重试、对账文件、总账映射与审计。
+- `backend/tests/admin-finance.contract.test.ts` 覆盖 mock/production 验签、重试最终失败、ledger mapping、文件列表/下载。
+- `admin-console/src/api/finance.ts`、`admin-console/src/api/types.ts` 同步 PC 管理端调用字段；用户侧不受影响。

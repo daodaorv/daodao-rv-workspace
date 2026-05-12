@@ -1472,6 +1472,30 @@ export interface AdminFinanceReconciliationSummary {
   walletExpenseAmount?: number
 }
 
+export interface AdminFinanceLedgerRecord {
+  id: string
+  postingNo: string
+  sourceType: string
+  sourceId: string
+  businessCategory: string
+  glAccountCode: string
+  glAccountName: string
+  direction: string
+  amount: number
+  currency: string
+  orderId?: string | null
+  orderNo?: string | null
+  paymentId?: string | null
+  paymentNo?: string | null
+  accountId?: string | null
+  description: string
+  metadata?: Record<string, unknown>
+  postedAt: string
+  operatedById?: string | null
+  createdAt: string
+  updatedAt?: string
+}
+
 export interface AdminFinanceReconciliationRow {
   category: string
   paymentNo?: string
@@ -1486,8 +1510,56 @@ export interface AdminFinanceReconciliationRow {
   description?: string
   relatedType?: string | null
   relatedId?: string | null
+  businessCategory?: string | null
+  glAccountCode?: string | null
+  glAccountName?: string | null
+  ledgerDirection?: string | null
+  postingNo?: string | null
+  ledger?: AdminFinanceLedgerRecord | null
 }
 
+
+export interface AdminFinanceReconciliationFileRecord {
+  id: string
+  fileNo: string
+  channel: string
+  fileName: string
+  fileType: string
+  storageType: string
+  storageKey: string
+  downloadUrl?: string | null
+  checksum: string
+  sizeBytes: number
+  rowCount: number
+  status: string
+  periodStart?: string | null
+  periodEnd?: string | null
+  generatedAt: string
+  generatedById?: string | null
+  generatedBy?: Record<string, unknown> | null
+  metadata?: Record<string, unknown>
+  createdAt: string
+  updatedAt?: string
+}
+
+export interface AdminFinanceReconciliationFileListPayload {
+  files: AdminFinanceReconciliationFileRecord[]
+  pagination: PaginationPayload
+}
+
+export interface AdminFinanceReconciliationFileListQuery {
+  channel?: string
+  status?: string
+  from?: string
+  to?: string
+  page?: number
+  pageSize?: number
+}
+
+export interface AdminFinanceReconciliationFileDownloadPayload {
+  file: AdminFinanceReconciliationFileRecord
+  content: string
+}
 export interface AdminFinanceReconciliationExportPayload {
   generatedAt: string
   range: {
@@ -1496,6 +1568,7 @@ export interface AdminFinanceReconciliationExportPayload {
   }
   summary: AdminFinanceReconciliationSummary
   rows: AdminFinanceReconciliationRow[]
+  file?: AdminFinanceReconciliationFileRecord
   csvText: string
 }
 
@@ -1508,6 +1581,67 @@ export interface AdminFinanceReconciliationExportQuery {
   accountId?: string
 }
 
+
+export interface AdminFinanceChannelCallbackJobRecord {
+  id: string
+  channel: 'payment' | 'insurance' | 'bank' | string
+  businessType: string
+  mode: 'mock' | 'local_mock' | 'production' | string
+  externalEventId: string
+  signatureStatus: string
+  processingStatus: string
+  failureReason?: string | null
+  retryCount: number
+  maxRetries: number
+  nextRetryAt?: string | null
+  finalFailedAt?: string | null
+  requestHeaders?: Record<string, unknown>
+  requestPayload?: Record<string, unknown>
+  verifiedAt?: string | null
+  processedAt?: string | null
+  operatedById?: string | null
+  operator?: Record<string, unknown> | null
+  createdAt: string
+  updatedAt?: string
+}
+
+export interface AdminFinanceChannelCallbackJobListPayload {
+  jobs: AdminFinanceChannelCallbackJobRecord[]
+  pagination: PaginationPayload
+}
+
+export interface AdminFinanceChannelCallbackJobListQuery {
+  channel?: 'payment' | 'insurance' | 'bank' | string
+  businessType?: string
+  signatureStatus?: string
+  processingStatus?: string
+  page?: number
+  pageSize?: number
+}
+
+export interface VerifyAdminFinanceChannelCallbackParams {
+  channel: 'payment' | 'insurance' | 'bank'
+  businessType: string
+  mode?: 'mock' | 'local_mock' | 'production'
+  externalEventId: string
+  payload: Record<string, unknown>
+  headers?: Record<string, string | string[]>
+  maxRetries?: number
+}
+
+export interface AdminFinanceChannelCallbackVerificationPayload extends AdminFinanceChannelCallbackJobRecord {
+  verification?: {
+    ok: boolean
+    mode: string
+    reason?: string | null
+    expectedSignatureConfigured?: boolean
+  }
+}
+
+export interface RetryAdminFinanceChannelCallbackJobParams {
+  id: string
+  reason?: string
+}
 export interface AdminWalletTransactionRecord {
   id: string
   accountId: string

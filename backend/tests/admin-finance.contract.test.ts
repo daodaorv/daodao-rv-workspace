@@ -1,3 +1,4 @@
+import { createHash, createHmac } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -36,8 +37,32 @@ async function cleanupFinanceFixture() {
   await prisma.adminAuditLog.deleteMany({
     where: {
       targetType: {
-        in: ['order_guarantee_ledger', 'invite_reward_ledger']
+        in: [
+          'order_guarantee_ledger',
+          'invite_reward_ledger',
+          'channel_callback_job',
+          'reconciliation_file'
+        ]
       }
+    }
+  }).catch(() => undefined)
+  await prisma.channelCallbackJob.deleteMany({
+    where: {
+      externalEventId: {
+        startsWith: 'DDR54-'
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.reconciliationFile.deleteMany({
+    where: {
+      fileName: {
+        startsWith: 'DDR54-'
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.financialPostingLedger.deleteMany({
+    where: {
+      orderNo: ORDER_NO
     }
   }).catch(() => undefined)
   await prisma.walletTransaction.deleteMany({
@@ -153,6 +178,30 @@ async function createFinanceFixture() {
   orderId = order.id
 }
 
+function canonicalPayloadText(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value)
+  }
+
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalPayloadText(item)).join(',')}]`
+  }
+
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entryValue]) => typeof entryValue !== 'undefined')
+    .sort(([left], [right]) => left.localeCompare(right))
+
+  return `{${entries.map(([key, entryValue]) => `${JSON.stringify(key)}:${canonicalPayloadText(entryValue)}`).join(',')}}`
+}
+
+function signMockCallback(payload: Record<string, unknown>) {
+  return createHash('sha256').update(canonicalPayloadText(payload)).digest('hex')
+}
+
+function signProductionCallback(payload: Record<string, unknown>, secret: string) {
+  return createHmac('sha256', secret).update(canonicalPayloadText(payload)).digest('hex')
+}
+
 async function createInviteRewardFixture(input?: {
   source?: string
   rewardStatus?: string
@@ -161,6 +210,7 @@ async function createInviteRewardFixture(input?: {
   riskStatus?: string
 }) {
   const source = input?.source ?? INVITE_REWARD_SOURCE
+
 
   await prisma.walletTransaction.deleteMany({
     where: {
@@ -665,12 +715,22 @@ describe('admin finance contract', () => {
           expect.objectContaining({
             category: 'payment',
             paymentNo: 'PMADMIN001',
-            orderNo: ORDER_NO
+            orderNo: ORDER_NO,
+            businessCategory: 'rental_payment',
+            glAccountCode: '6001',
+            glAccountName: expect.any(String),
+            ledger: expect.objectContaining({
+              postingNo: expect.any(String),
+              sourceType: 'payment',
+              businessCategory: 'rental_payment'
+            })
           }),
           expect.objectContaining({
             category: 'refund',
             refundId,
-            orderNo: ORDER_NO
+            orderNo: ORDER_NO,
+            businessCategory: 'payment_refund',
+            glAccountCode: '6001-REFUND'
           }),
           expect.objectContaining({
             category: 'wallet_transaction',
@@ -678,7 +738,58 @@ describe('admin finance contract', () => {
             relatedId: refundId
           })
         ]),
+        file: expect.objectContaining({
+          id: expect.any(String),
+          fileName: expect.stringContaining('DDR54-reconciliation'),
+          checksum: expect.any(String),
+          sizeBytes: expect.any(Number),
+          rowCount: expect.any(Number),
+          downloadUrl: expect.stringContaining('/api/admin/v1/finance/reconciliation/files/')
+        }),
         csvText: expect.stringContaining('PMADMIN001')
+      }
+    })
+    const fileId = response.json().data.file.id as string
+    const filesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/reconciliation/files?status=ready&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(filesResponse.statusCode).toBe(200)
+    expect(filesResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        files: expect.arrayContaining([
+          expect.objectContaining({
+            id: fileId,
+            status: 'ready',
+            checksum: response.json().data.file.checksum,
+            rowCount: response.json().data.file.rowCount
+          })
+        ])
+      }
+    })
+
+    const downloadResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/finance/reconciliation/files/${fileId}/download`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(downloadResponse.statusCode).toBe(200)
+    expect(downloadResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        file: expect.objectContaining({
+          id: fileId,
+          checksum: response.json().data.file.checksum
+        }),
+        content: expect.stringContaining('PMADMIN001')
       }
     })
   })
@@ -965,5 +1076,324 @@ describe('admin finance contract', () => {
       code: 409,
       data: null
     })
+  })
+  it('rejects production channel callbacks when the channel secret is not configured', async () => {
+    const payload = {
+      eventId: 'DDR54-PROD-MISSING-SECRET',
+      orderNo: ORDER_NO,
+      amount: 240000
+    }
+    const previousSecret = process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+    const previousGenericSecret = process.env.FINANCE_CHANNEL_CALLBACK_SECRET
+    delete process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+    delete process.env.FINANCE_CHANNEL_CALLBACK_SECRET
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/channel-callback-jobs/verify',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'payment',
+        businessType: 'payment_success',
+        mode: 'production',
+        externalEventId: 'DDR54-PROD-MISSING-SECRET',
+        payload,
+        headers: {
+          'x-channel-signature': signProductionCallback(payload, 'not-configured')
+        },
+        maxRetries: 2
+      }
+    })
+
+    if (previousSecret === undefined) {
+      delete process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+    } else {
+      process.env.FINANCE_PAYMENT_CALLBACK_SECRET = previousSecret
+    }
+    if (previousGenericSecret === undefined) {
+      delete process.env.FINANCE_CHANNEL_CALLBACK_SECRET
+    } else {
+      process.env.FINANCE_CHANNEL_CALLBACK_SECRET = previousGenericSecret
+    }
+
+    expect(response.statusCode).toBe(503)
+    expect(response.json()).toMatchObject({
+      code: 503,
+      message: expect.stringContaining('secret is not configured'),
+      data: expect.objectContaining({
+        channel: 'payment',
+        mode: 'production',
+        externalEventId: 'DDR54-PROD-MISSING-SECRET',
+        signatureStatus: 'failed',
+        processingStatus: 'retry_scheduled',
+        failureReason: expect.stringContaining('secret is not configured'),
+        retryCount: 1,
+        nextRetryAt: expect.any(String)
+      })
+    })
+  })
+
+  it('defaults channel callbacks without explicit mode to production verification', async () => {
+    const payload = {
+      eventId: 'DDR54-PROD-DEFAULT-MODE',
+      orderNo: ORDER_NO,
+      amount: 240000
+    }
+    const previousPaymentSecret = process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+    const previousGenericSecret = process.env.FINANCE_CHANNEL_CALLBACK_SECRET
+    delete process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+    delete process.env.FINANCE_CHANNEL_CALLBACK_SECRET
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/admin/v1/finance/channel-callback-jobs/verify',
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          channel: 'payment',
+          businessType: 'payment_success',
+          externalEventId: 'DDR54-PROD-DEFAULT-MODE',
+          payload,
+          headers: {
+            'x-channel-signature': signProductionCallback(payload, 'not-configured')
+          }
+        }
+      })
+
+      expect(response.statusCode).toBe(503)
+      expect(response.json()).toMatchObject({
+        code: 503,
+        message: expect.stringContaining('secret is not configured'),
+        data: expect.objectContaining({
+          channel: 'payment',
+          mode: 'production',
+          externalEventId: 'DDR54-PROD-DEFAULT-MODE',
+          signatureStatus: 'failed',
+          processingStatus: 'retry_scheduled',
+          failureReason: expect.stringContaining('secret is not configured')
+        })
+      })
+    } finally {
+      if (previousPaymentSecret === undefined) {
+        delete process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+      } else {
+        process.env.FINANCE_PAYMENT_CALLBACK_SECRET = previousPaymentSecret
+      }
+      if (previousGenericSecret === undefined) {
+        delete process.env.FINANCE_CHANNEL_CALLBACK_SECRET
+      } else {
+        process.env.FINANCE_CHANNEL_CALLBACK_SECRET = previousGenericSecret
+      }
+    }
+  })
+
+  it('accepts production signatures built from canonical payload key order', async () => {
+    const secret = 'DDR54-CANONICAL-PROD-SECRET'
+    const signedPayload = {
+      eventId: 'DDR54-PROD-CANONICAL-PAYLOAD',
+      details: {
+        orderNo: ORDER_NO,
+        amount: 240000
+      },
+      lines: [
+        {
+          sku: 'rent',
+          amount: 240000
+        }
+      ]
+    }
+    const callbackPayload = {
+      lines: [
+        {
+          amount: 240000,
+          sku: 'rent'
+        }
+      ],
+      details: {
+        amount: 240000,
+        orderNo: ORDER_NO
+      },
+      eventId: 'DDR54-PROD-CANONICAL-PAYLOAD'
+    }
+    const previousSecret = process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+    process.env.FINANCE_PAYMENT_CALLBACK_SECRET = secret
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/admin/v1/finance/channel-callback-jobs/verify',
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          channel: 'payment',
+          businessType: 'payment_success',
+          mode: 'production',
+          externalEventId: 'DDR54-PROD-CANONICAL-PAYLOAD',
+          payload: callbackPayload,
+          headers: {
+            'x-channel-signature': signProductionCallback(signedPayload, secret)
+          }
+        }
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({
+        code: 0,
+        data: expect.objectContaining({
+          channel: 'payment',
+          mode: 'production',
+          externalEventId: 'DDR54-PROD-CANONICAL-PAYLOAD',
+          signatureStatus: 'verified',
+          processingStatus: 'processed',
+          verification: expect.objectContaining({
+            ok: true,
+            mode: 'production'
+          })
+        })
+      })
+    } finally {
+      if (previousSecret === undefined) {
+        delete process.env.FINANCE_PAYMENT_CALLBACK_SECRET
+      } else {
+        process.env.FINANCE_PAYMENT_CALLBACK_SECRET = previousSecret
+      }
+    }
+  })
+
+  it('accepts local mock channel callback signatures and records audit trace', async () => {
+    const payload = {
+      eventId: 'DDR54-MOCK-PAYMENT-SUCCESS',
+      orderNo: ORDER_NO,
+      paymentNo: 'PMADMIN001',
+      amount: 240000
+    }
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/channel-callback-jobs/verify',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'payment',
+        businessType: 'payment_success',
+        mode: 'mock',
+        externalEventId: 'DDR54-MOCK-PAYMENT-SUCCESS',
+        payload,
+        headers: {
+          'x-channel-signature': signMockCallback(payload)
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        channel: 'payment',
+        mode: 'mock',
+        externalEventId: 'DDR54-MOCK-PAYMENT-SUCCESS',
+        signatureStatus: 'verified',
+        processingStatus: 'processed',
+        retryCount: 0,
+        verifiedAt: expect.any(String),
+        processedAt: expect.any(String),
+        verification: expect.objectContaining({
+          ok: true,
+          mode: 'mock'
+        })
+      })
+    })
+
+    const auditCount = await prisma.adminAuditLog.count({
+      where: {
+        module: 'finance',
+        action: 'finance.channel_callback.verify',
+        targetType: 'channel_callback_job',
+        targetId: response.json().data.id
+      }
+    })
+    expect(auditCount).toBe(1)
+  })
+
+  it('tracks callback failure retries and final failed state through retry endpoint', async () => {
+    const payload = {
+      eventId: 'DDR54-BANK-FAILED-SIGNATURE',
+      orderNo: ORDER_NO,
+      amount: 240000
+    }
+    const verifyResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/channel-callback-jobs/verify',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'bank',
+        businessType: 'settlement_notice',
+        mode: 'mock',
+        externalEventId: 'DDR54-BANK-FAILED-SIGNATURE',
+        payload,
+        headers: {
+          'x-channel-signature': 'bad-signature'
+        },
+        maxRetries: 2
+      }
+    })
+
+    expect(verifyResponse.statusCode).toBe(200)
+    expect(verifyResponse.json()).toMatchObject({
+      data: expect.objectContaining({
+        signatureStatus: 'failed',
+        processingStatus: 'retry_scheduled',
+        failureReason: 'mock signature mismatch',
+        retryCount: 1,
+        maxRetries: 2,
+        nextRetryAt: expect.any(String),
+        finalFailedAt: null
+      })
+    })
+
+    const jobId = verifyResponse.json().data.id as string
+    const retryResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/finance/channel-callback-jobs/${jobId}/retry`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        reason: 'signature still invalid after channel replay'
+      }
+    })
+
+    expect(retryResponse.statusCode).toBe(200)
+    expect(retryResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        id: jobId,
+        retryCount: 2,
+        maxRetries: 2,
+        processingStatus: 'failed',
+        failureReason: 'signature still invalid after channel replay',
+        nextRetryAt: null,
+        finalFailedAt: expect.any(String)
+      })
+    })
+
+    const auditCount = await prisma.adminAuditLog.count({
+      where: {
+        module: 'finance',
+        action: {
+          in: ['finance.channel_callback.reject', 'finance.channel_callback.final_fail']
+        },
+        targetType: 'channel_callback_job',
+        targetId: jobId
+      }
+    })
+    expect(auditCount).toBe(2)
   })
 })

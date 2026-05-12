@@ -1,3 +1,4 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -8,6 +9,8 @@ import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIso
 
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const guaranteeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const postingNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const reconciliationFileNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
 const CLOSED_GUARANTEE_STATUSES = ['released', 'deducted', 'cancelled'] as const
 
@@ -91,6 +94,40 @@ const reconciliationExportQuerySchema = z.object({
   paymentMethod: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   accountId: z.string().trim().optional()
+})
+const channelCallbackChannelSchema = z.enum(['payment', 'insurance', 'bank'])
+const callbackModeSchema = z.enum(['mock', 'local_mock', 'production']).default('production')
+
+const verifyChannelCallbackSchema = z.object({
+  channel: channelCallbackChannelSchema,
+  businessType: z.string().trim().min(1).max(64),
+  mode: callbackModeSchema,
+  externalEventId: z.string().trim().min(1).max(128),
+  payload: z.record(z.unknown()),
+  headers: z.record(z.union([z.string(), z.array(z.string())])).optional(),
+  maxRetries: z.coerce.number().int().min(1).max(10).default(3)
+})
+
+const listChannelCallbackJobsQuerySchema = z.object({
+  channel: channelCallbackChannelSchema.optional(),
+  businessType: z.string().trim().optional(),
+  signatureStatus: z.string().trim().optional(),
+  processingStatus: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const retryChannelCallbackJobSchema = z.object({
+  reason: z.string().trim().max(300).optional()
+})
+
+const listReconciliationFilesQuerySchema = z.object({
+  channel: z.string().trim().optional(),
+  status: z.string().trim().optional(),
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
 const accountSelect = {
@@ -238,6 +275,22 @@ function generateGuaranteeNo() {
   return `GD${y}${m}${d}${guaranteeNoAlphabet()}`
 }
 
+
+function generatePostingNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `GL${y}${m}${d}${postingNoAlphabet()}`
+}
+
+function generateReconciliationFileNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `RC${y}${m}${d}${reconciliationFileNoAlphabet()}`
+}
 function buildPaymentsWhere(query: z.infer<typeof listPaymentsQuerySchema>) {
   const where: Prisma.PaymentWhereInput = {}
   const paymentMethod = query.paymentMethod ?? query.method
@@ -634,6 +687,259 @@ function buildCsv(rows: Array<Record<string, unknown>>) {
   ].join('\n')
 }
 
+
+type LedgerMapping = {
+  businessCategory: string
+  glAccountCode: string
+  glAccountName: string
+  direction: 'debit' | 'credit'
+}
+
+const ledgerMappings: Record<string, LedgerMapping> = {
+  payment: {
+    businessCategory: 'rental_payment',
+    glAccountCode: '6001',
+    glAccountName: '主营业务收入-租赁收入',
+    direction: 'credit'
+  },
+  refund: {
+    businessCategory: 'payment_refund',
+    glAccountCode: '6001-REFUND',
+    glAccountName: '主营业务收入-退款冲减',
+    direction: 'debit'
+  },
+  wallet_transaction_income: {
+    businessCategory: 'wallet_income',
+    glAccountCode: '2241',
+    glAccountName: '其他应付款-用户钱包',
+    direction: 'credit'
+  },
+  wallet_transaction_expense: {
+    businessCategory: 'wallet_expense',
+    glAccountCode: '2241',
+    glAccountName: '其他应付款-用户钱包',
+    direction: 'debit'
+  }
+}
+
+function getCallbackSecret(channel: string) {
+  const normalized = channel.toUpperCase().replace(/[^A-Z0-9]/g, '_')
+  return process.env[`FINANCE_${normalized}_CALLBACK_SECRET`]?.trim() || process.env.FINANCE_CHANNEL_CALLBACK_SECRET?.trim() || ''
+}
+
+function getHeaderValue(headers: Record<string, string | string[] | undefined>, name: string) {
+  const direct = headers[name]
+  const lower = headers[name.toLowerCase()]
+  const value = direct ?? lower
+  return Array.isArray(value) ? value[0] : value
+}
+
+function stablePayloadText(value: unknown): string {
+  if (typeof value === 'undefined') {
+    return 'null'
+  }
+
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value)
+  }
+
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stablePayloadText(item)).join(',')}]`
+  }
+
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entryValue]) => typeof entryValue !== 'undefined')
+    .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+
+  return `{${entries.map(([key, entryValue]) => `${JSON.stringify(key)}:${stablePayloadText(entryValue)}`).join(',')}}`
+}
+
+function isSafeSignatureEqual(left: string, right: string) {
+  const leftBuffer = Buffer.from(left)
+  const rightBuffer = Buffer.from(right)
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
+}
+
+function verifyChannelSignature(input: {
+  channel: string
+  mode: string
+  payload: Record<string, unknown>
+  headers?: Record<string, string | string[] | undefined>
+}) {
+  const headers = input.headers ?? {}
+  const signature = getHeaderValue(headers, 'x-channel-signature')?.trim()
+
+  if (!signature) {
+    return { ok: false, reason: 'missing signature', expected: null as string | null }
+  }
+
+  const payloadText = stablePayloadText(input.payload)
+  if (input.mode === 'production') {
+    const secret = getCallbackSecret(input.channel)
+    if (!secret) {
+      return { ok: false, reason: `production ${input.channel} callback secret is not configured`, expected: null }
+    }
+    const expected = createHmac('sha256', secret).update(payloadText).digest('hex')
+    return {
+      ok: isSafeSignatureEqual(signature, expected),
+      reason: isSafeSignatureEqual(signature, expected) ? null : 'signature mismatch',
+      expected
+    }
+  }
+
+  const expected = createHash('sha256').update(payloadText).digest('hex')
+  return {
+    ok: isSafeSignatureEqual(signature, expected),
+    reason: isSafeSignatureEqual(signature, expected) ? null : 'mock signature mismatch',
+    expected
+  }
+}
+
+function buildNextRetryAt(retryCount: number) {
+  return new Date(Date.now() + Math.min(60, Math.max(1, retryCount)) * 60 * 1000)
+}
+
+function toChannelCallbackJobPayload(job: Prisma.ChannelCallbackJobGetPayload<{ include: { operator: { select: typeof accountSelect } } }>) {
+  return {
+    id: job.id,
+    channel: job.channel,
+    businessType: job.businessType,
+    mode: job.mode,
+    externalEventId: job.externalEventId,
+    signatureStatus: job.signatureStatus,
+    processingStatus: job.processingStatus,
+    failureReason: job.failureReason,
+    retryCount: job.retryCount,
+    maxRetries: job.maxRetries,
+    nextRetryAt: toIsoString(job.nextRetryAt),
+    finalFailedAt: toIsoString(job.finalFailedAt),
+    requestHeaders: job.requestHeaders,
+    requestPayload: job.requestPayload,
+    verifiedAt: toIsoString(job.verifiedAt),
+    processedAt: toIsoString(job.processedAt),
+    operatedById: job.operatedById,
+    operator: job.operator,
+    createdAt: job.createdAt.toISOString(),
+    updatedAt: job.updatedAt.toISOString()
+  }
+}
+
+function toLedgerPayload(ledger: Prisma.FinancialPostingLedgerGetPayload<{}>) {
+  return {
+    id: ledger.id,
+    postingNo: ledger.postingNo,
+    sourceType: ledger.sourceType,
+    sourceId: ledger.sourceId,
+    businessCategory: ledger.businessCategory,
+    glAccountCode: ledger.glAccountCode,
+    glAccountName: ledger.glAccountName,
+    direction: ledger.direction,
+    amount: centsToYuan(ledger.amount),
+    currency: ledger.currency,
+    orderId: ledger.orderId,
+    orderNo: ledger.orderNo,
+    paymentId: ledger.paymentId,
+    paymentNo: ledger.paymentNo,
+    accountId: ledger.accountId,
+    description: ledger.description,
+    metadata: ledger.metadata,
+    postedAt: ledger.postedAt.toISOString(),
+    operatedById: ledger.operatedById,
+    createdAt: ledger.createdAt.toISOString(),
+    updatedAt: ledger.updatedAt.toISOString()
+  }
+}
+
+function toReconciliationFilePayload(file: Prisma.ReconciliationFileGetPayload<{ include: { generatedBy: { select: typeof accountSelect } } }>) {
+  return {
+    id: file.id,
+    fileNo: file.fileNo,
+    channel: file.channel,
+    fileName: file.fileName,
+    fileType: file.fileType,
+    storageType: file.storageType,
+    storageKey: file.storageKey,
+    downloadUrl: file.downloadUrl,
+    checksum: file.checksum,
+    sizeBytes: file.sizeBytes,
+    rowCount: file.rowCount,
+    status: file.status,
+    periodStart: toIsoString(file.periodStart),
+    periodEnd: toIsoString(file.periodEnd),
+    generatedAt: file.generatedAt.toISOString(),
+    generatedById: file.generatedById,
+    generatedBy: file.generatedBy,
+    metadata: file.metadata,
+    createdAt: file.createdAt.toISOString(),
+    updatedAt: file.updatedAt.toISOString()
+  }
+}
+
+function getLedgerMapping(sourceType: string, directionHint?: string) {
+  if (sourceType === 'wallet_transaction') {
+    return directionHint === 'INCOME' ? ledgerMappings.wallet_transaction_income : ledgerMappings.wallet_transaction_expense
+  }
+  return ledgerMappings[sourceType] ?? {
+    businessCategory: sourceType,
+    glAccountCode: '9999',
+    glAccountName: '未映射科目',
+    direction: 'debit'
+  }
+}
+
+async function ensureFinancialPostingLedger(
+  tx: Prisma.TransactionClient | typeof import('../lib/prisma.js').prisma,
+  input: {
+    sourceType: string
+    sourceId: string
+    amount: number
+    description: string
+    orderId?: string | null
+    orderNo?: string | null
+    paymentId?: string | null
+    paymentNo?: string | null
+    accountId?: string | null
+    operatedById?: string | null
+    directionHint?: string
+    metadata?: Prisma.InputJsonValue
+  }
+) {
+  const mapping = getLedgerMapping(input.sourceType, input.directionHint)
+  return tx.financialPostingLedger.upsert({
+    where: {
+      sourceType_sourceId_glAccountCode_direction: {
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        glAccountCode: mapping.glAccountCode,
+        direction: mapping.direction
+      }
+    },
+    update: {
+      amount: input.amount,
+      description: input.description,
+      metadata: input.metadata ?? {},
+      operatedById: input.operatedById ?? undefined
+    },
+    create: {
+      postingNo: generatePostingNo(),
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      businessCategory: mapping.businessCategory,
+      glAccountCode: mapping.glAccountCode,
+      glAccountName: mapping.glAccountName,
+      direction: mapping.direction,
+      amount: input.amount,
+      orderId: input.orderId ?? undefined,
+      orderNo: input.orderNo ?? undefined,
+      paymentId: input.paymentId ?? undefined,
+      paymentNo: input.paymentNo ?? undefined,
+      accountId: input.accountId ?? undefined,
+      description: input.description,
+      metadata: input.metadata ?? {},
+      operatedById: input.operatedById ?? undefined
+    }
+  })
+}
 async function writeFinanceAuditLog(
   tx: Prisma.TransactionClient | typeof import('../lib/prisma.js').prisma,
   input: {
@@ -1268,6 +1574,192 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
     }
   })
 
+
+  app.get('/v1/finance/channel-callback-jobs', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listChannelCallbackJobsQuerySchema.parse(request.query)
+    const where: Prisma.ChannelCallbackJobWhereInput = {
+      ...(query.channel ? { channel: query.channel } : {}),
+      ...(query.businessType ? { businessType: query.businessType } : {}),
+      ...(query.signatureStatus ? { signatureStatus: query.signatureStatus } : {}),
+      ...(query.processingStatus ? { processingStatus: query.processingStatus } : {})
+    }
+    const skip = (query.page - 1) * query.pageSize
+
+    const [total, jobs] = await Promise.all([
+      app.prisma.channelCallbackJob.count({ where }),
+      app.prisma.channelCallbackJob.findMany({
+        where,
+        include: { operator: { select: accountSelect } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      jobs: jobs.map(toChannelCallbackJobPayload),
+      pagination: buildPagination({ page: query.page, pageSize: query.pageSize, total })
+    })
+  })
+
+  app.post('/v1/finance/channel-callback-jobs/verify', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const body = verifyChannelCallbackSchema.parse(request.body)
+      const mode = body.mode
+      const verification = verifyChannelSignature({
+        channel: body.channel,
+        mode,
+        payload: body.payload,
+        headers: body.headers
+      })
+      const now = new Date()
+      const nextRetryAt = verification.ok ? null : buildNextRetryAt(1)
+      const finalFailedAt = verification.ok || body.maxRetries > 1 ? null : now
+
+      const job = await app.prisma.$transaction(async (tx) => {
+        const saved = await tx.channelCallbackJob.upsert({
+          where: {
+            channel_externalEventId: {
+              channel: body.channel,
+              externalEventId: body.externalEventId
+            }
+          },
+          update: {
+            businessType: body.businessType,
+            mode,
+            signatureStatus: verification.ok ? 'verified' : 'failed',
+            processingStatus: verification.ok ? 'processed' : finalFailedAt ? 'failed' : 'retry_scheduled',
+            failureReason: verification.ok ? null : verification.reason,
+            retryCount: verification.ok ? 0 : 1,
+            maxRetries: body.maxRetries,
+            nextRetryAt,
+            finalFailedAt,
+            requestHeaders: (body.headers ?? {}) as Prisma.InputJsonValue,
+            requestPayload: body.payload as Prisma.InputJsonValue,
+            verifiedAt: verification.ok ? now : null,
+            processedAt: verification.ok ? now : null,
+            operatedById: request.user.sub
+          },
+          create: {
+            channel: body.channel,
+            businessType: body.businessType,
+            mode,
+            externalEventId: body.externalEventId,
+            signatureStatus: verification.ok ? 'verified' : 'failed',
+            processingStatus: verification.ok ? 'processed' : finalFailedAt ? 'failed' : 'retry_scheduled',
+            failureReason: verification.ok ? null : verification.reason,
+            retryCount: verification.ok ? 0 : 1,
+            maxRetries: body.maxRetries,
+            nextRetryAt,
+            finalFailedAt,
+            requestHeaders: (body.headers ?? {}) as Prisma.InputJsonValue,
+            requestPayload: body.payload as Prisma.InputJsonValue,
+            verifiedAt: verification.ok ? now : null,
+            processedAt: verification.ok ? now : null,
+            operatedById: request.user.sub
+          },
+          include: { operator: { select: accountSelect } }
+        })
+
+        await writeFinanceAuditLog(tx, {
+          action: verification.ok ? 'finance.channel_callback.verify' : 'finance.channel_callback.reject',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          targetType: 'channel_callback_job',
+          targetId: saved.id,
+          reason: verification.reason,
+          after: saved as unknown as Prisma.InputJsonValue,
+          metadata: {
+            channel: body.channel,
+            businessType: body.businessType,
+            mode,
+            externalEventId: body.externalEventId,
+            signatureEnabled: verification.ok || verification.reason !== `production ${body.channel} callback secret is not configured`
+          } as Prisma.InputJsonValue
+        })
+
+        return saved
+      })
+
+      if (!verification.ok && mode === 'production' && verification.reason?.includes('secret is not configured')) {
+        return reply.status(503).send({
+          code: 503,
+          message: verification.reason,
+          data: job
+        })
+      }
+
+      return success({
+        ...job,
+        verification: {
+          ok: verification.ok,
+          mode,
+          reason: verification.reason,
+          expectedSignatureConfigured: Boolean(verification.expected)
+        }
+      })
+    } catch (error) {
+      return sendError(reply, error, 'verify channel callback failed')
+    }
+  })
+
+  app.post('/v1/finance/channel-callback-jobs/:id/retry', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const { id } = request.params as { id: string }
+      const body = retryChannelCallbackJobSchema.parse(request.body)
+      const now = new Date()
+
+      const updated = await app.prisma.$transaction(async (tx) => {
+        const existing = await tx.channelCallbackJob.findUnique({ where: { id } })
+        if (!existing) {
+          throw createHttpError(404, 'channel callback job not found')
+        }
+        if (existing.processingStatus === 'processed') {
+          throw createHttpError(409, 'channel callback job is already processed')
+        }
+
+        const retryCount = existing.retryCount + 1
+        const isFinalFailure = retryCount >= existing.maxRetries
+        const saved = await tx.channelCallbackJob.update({
+          where: { id },
+          data: {
+            retryCount,
+            processingStatus: isFinalFailure ? 'failed' : 'retry_scheduled',
+            failureReason: body.reason || existing.failureReason || 'manual retry scheduled',
+            nextRetryAt: isFinalFailure ? null : buildNextRetryAt(retryCount),
+            finalFailedAt: isFinalFailure ? now : null,
+            operatedById: request.user.sub
+          },
+          include: { operator: { select: accountSelect } }
+        })
+
+        await writeFinanceAuditLog(tx, {
+          action: isFinalFailure ? 'finance.channel_callback.final_fail' : 'finance.channel_callback.retry',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          targetType: 'channel_callback_job',
+          targetId: id,
+          reason: body.reason,
+          before: existing as unknown as Prisma.InputJsonValue,
+          after: saved as unknown as Prisma.InputJsonValue,
+          metadata: {
+            retryCount,
+            maxRetries: existing.maxRetries,
+            finalFailure: isFinalFailure
+          } as Prisma.InputJsonValue
+        })
+
+        return saved
+      })
+
+      return success(toChannelCallbackJobPayload(updated))
+    } catch (error) {
+      return sendError(reply, error, 'retry channel callback job failed')
+    }
+  })
   app.get('/v1/finance/wallet-transactions', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listWalletTransactionsQuerySchema.parse(request.query)
@@ -1346,7 +1838,77 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       })
     ])
 
-    const paymentRows = payments.map((payment) => ({
+    const ledgers = await app.prisma.$transaction(async (tx) => {
+      const ledgerRecords = []
+      for (const payment of payments) {
+        ledgerRecords.push(await ensureFinancialPostingLedger(tx, {
+          sourceType: 'payment',
+          sourceId: payment.id,
+          amount: payment.amount,
+          description: `payment ${payment.paymentNo}`,
+          orderId: payment.orderId,
+          orderNo: payment.orderNo,
+          paymentId: payment.id,
+          paymentNo: payment.paymentNo,
+          accountId: payment.order.accountId,
+          operatedById: request.user.sub,
+          metadata: {
+            paymentMethod: payment.paymentMethod,
+            status: payment.status
+          } as Prisma.InputJsonValue
+        }))
+      }
+      for (const refund of refunds) {
+        ledgerRecords.push(await ensureFinancialPostingLedger(tx, {
+          sourceType: 'refund',
+          sourceId: refund.id,
+          amount: refund.amount,
+          description: refund.reason,
+          orderId: refund.orderId,
+          orderNo: refund.orderNo,
+          paymentId: refund.paymentId,
+          paymentNo: refund.paymentNo,
+          accountId: refund.accountId,
+          operatedById: request.user.sub,
+          metadata: {
+            refundNo: refund.refundNo,
+            status: refund.status
+          } as Prisma.InputJsonValue
+        }))
+      }
+      for (const transaction of walletTransactions) {
+        ledgerRecords.push(await ensureFinancialPostingLedger(tx, {
+          sourceType: 'wallet_transaction',
+          sourceId: transaction.id,
+          amount: transaction.amount,
+          description: transaction.description,
+          accountId: transaction.accountId,
+          operatedById: request.user.sub,
+          directionHint: transaction.type,
+          metadata: {
+            source: transaction.source,
+            type: transaction.type,
+            status: transaction.status,
+            relatedType: transaction.relatedType,
+            relatedId: transaction.relatedId
+          } as Prisma.InputJsonValue
+        }))
+      }
+      return ledgerRecords
+    })
+    const ledgerBySource = new Map(ledgers.map((ledger) => [`${ledger.sourceType}:${ledger.sourceId}`, ledger]))
+
+    const appendLedger = (row: Record<string, unknown>, ledger?: Prisma.FinancialPostingLedgerGetPayload<{}>) => ({
+      ...row,
+      ledger: ledger ? toLedgerPayload(ledger) : null,
+      businessCategory: ledger?.businessCategory ?? null,
+      glAccountCode: ledger?.glAccountCode ?? null,
+      glAccountName: ledger?.glAccountName ?? null,
+      ledgerDirection: ledger?.direction ?? null,
+      postingNo: ledger?.postingNo ?? null
+    })
+
+    const paymentRows = payments.map((payment) => appendLedger({
       category: 'payment',
       paymentNo: payment.paymentNo,
       refundId: '',
@@ -1358,8 +1920,8 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       amount: centsToYuan(payment.amount),
       occurredAt: payment.createdAt.toISOString(),
       description: `payment ${payment.paymentNo}`
-    }))
-    const refundRows = refunds.map((refund) => ({
+    }, ledgerBySource.get(`payment:${payment.id}`)))
+    const refundRows = refunds.map((refund) => appendLedger({
       category: 'refund',
       paymentNo: refund.paymentNo,
       refundId: refund.id,
@@ -1371,8 +1933,8 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       amount: centsToYuan(refund.amount),
       occurredAt: refund.createdAt.toISOString(),
       description: refund.reason
-    }))
-    const walletRows = walletTransactions.map((transaction) => ({
+    }, ledgerBySource.get(`refund:${refund.id}`)))
+    const walletRows = walletTransactions.map((transaction) => appendLedger({
       category: 'wallet_transaction',
       paymentNo: '',
       refundId: transaction.relatedType === 'payment_refund' ? transaction.relatedId : '',
@@ -1386,11 +1948,60 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       description: transaction.description,
       relatedId: transaction.relatedId,
       relatedType: transaction.relatedType
-    }))
+    }, ledgerBySource.get(`wallet_transaction:${transaction.id}`)))
     const rows = [...paymentRows, ...refundRows, ...walletRows]
+    const csvText = buildCsv(rows)
+    const checksum = createHash('sha256').update(csvText).digest('hex')
+    const generatedAt = new Date()
+    const fileName = `DDR54-reconciliation-${generatedAt.toISOString().slice(0, 10)}-${Date.now()}.csv`
+    const file = await app.prisma.$transaction(async (tx) => {
+      const saved = await tx.reconciliationFile.create({
+        data: {
+          fileNo: generateReconciliationFileNo(),
+          channel: query.paymentMethod ?? 'all',
+          fileName,
+          fileType: 'csv',
+          storageType: 'database',
+          storageKey: `reconciliation/${fileName}`,
+          downloadUrl: `/api/admin/v1/finance/reconciliation/files/${fileName}/download`,
+          checksum,
+          sizeBytes: Buffer.byteLength(csvText, 'utf8'),
+          rowCount: rows.length,
+          status: 'ready',
+          periodStart: from ?? undefined,
+          periodEnd: to ?? undefined,
+          generatedAt,
+          generatedById: request.user.sub,
+          metadata: {
+            filters: query,
+            paymentCount: payments.length,
+            refundCount: refunds.length,
+            walletTransactionCount: walletTransactions.length
+          } as Prisma.InputJsonValue,
+          content: csvText
+        },
+        include: { generatedBy: { select: accountSelect } }
+      })
+
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.reconciliation_file.generate',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        targetType: 'reconciliation_file',
+        targetId: saved.id,
+        after: toReconciliationFilePayload(saved) as Prisma.InputJsonValue,
+        metadata: {
+          checksum,
+          rowCount: rows.length,
+          fileName
+        } as Prisma.InputJsonValue
+      })
+
+      return saved
+    })
 
     return success({
-      generatedAt: new Date().toISOString(),
+      generatedAt: generatedAt.toISOString(),
       range: {
         from: toIsoString(from),
         to: toIsoString(to)
@@ -1413,7 +2024,62 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         )
       },
       rows,
-      csvText: buildCsv(rows)
+      file: toReconciliationFilePayload(file),
+      csvText
+    })
+  })
+
+  app.get('/v1/finance/reconciliation/files', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listReconciliationFilesQuerySchema.parse(request.query)
+    const from = parseDateBoundary(query.from, false)
+    const to = parseDateBoundary(query.to, true)
+    const generatedAt = buildCreatedAtRange(from, to)
+    const where: Prisma.ReconciliationFileWhereInput = {
+      ...(query.channel ? { channel: query.channel } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(generatedAt ? { generatedAt } : {})
+    }
+    const skip = (query.page - 1) * query.pageSize
+
+    const [total, files] = await Promise.all([
+      app.prisma.reconciliationFile.count({ where }),
+      app.prisma.reconciliationFile.findMany({
+        where,
+        include: { generatedBy: { select: accountSelect } },
+        orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      files: files.map(toReconciliationFilePayload),
+      pagination: buildPagination({ page: query.page, pageSize: query.pageSize, total })
+    })
+  })
+
+  app.get('/v1/finance/reconciliation/files/:idOrName/download', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { idOrName } = request.params as { idOrName: string }
+    const file = await app.prisma.reconciliationFile.findFirst({
+      where: {
+        OR: [
+          { id: idOrName },
+          { fileNo: idOrName },
+          { fileName: idOrName }
+        ]
+      },
+      include: { generatedBy: { select: accountSelect } }
+    })
+
+    if (!file) {
+      return reply.status(404).send({ code: 404, message: 'reconciliation file not found', data: null })
+    }
+
+    return success({
+      file: toReconciliationFilePayload(file),
+      content: file.content
     })
   })
 }
