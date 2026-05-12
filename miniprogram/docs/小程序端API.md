@@ -21,6 +21,11 @@
 - `POST /api/v1/community/users/{id}/follow`
 - `POST /api/v1/community/users/{id}/unfollow`
 - `POST /api/v1/community/upload/image`
+- 评论点赞：截至 2026-05-11 后端仅返回评论 `likeCount` 字段，尚无 `POST /api/v1/community/comments/{id}/like|unlike` 真实接口；小程序详情页展示契约化不可用态，不伪造本地点赞成功。
+
+### 帮助中心
+- `GET /api/v1/help/search`、`GET /api/v1/help/hot`、`POST /api/v1/help/articles/{id}/helpful` 继续对齐后端真实契约。
+- `miniprogram/api/help.ts` 已移除历史 `Mock 数据` 标记，端侧不保留帮助中心 mock 成功态。
 
 ### P1 Support 链路
 - `GET /api/v1/rules/rental?productType=vehicle|special-offer`
@@ -43,7 +48,7 @@
 
 ### 当前真实联调状态
 - 首页轮播、公告、社区精选：已接真实 backend
-- 社区详情、评论、点赞、收藏、发布、用户主页、关注：已接真实 backend
+- 社区详情、发评论、帖子点赞/收藏、发布、用户主页、关注：已接真实 backend；评论点赞仍是后端契约缺口，端侧仅展示不可用说明。
 - P1 合同测试：`miniprogram/tests/contract/p1-community-contract.test.mjs` 已覆盖并通过
 - 租车须知、联系人、门店详情：已接真实 backend
 - P1 support 合同测试：`miniprogram/tests/contract/p1-support-contract.test.mjs` 已覆盖并通过

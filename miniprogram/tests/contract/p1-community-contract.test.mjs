@@ -28,6 +28,27 @@ async function requestJson(url, options = {}) {
   return payload
 }
 
+async function rawRequestJson(url, options = {}) {
+  const headers = {
+    ...(options.headers ?? {})
+  }
+
+  if (typeof options.body !== 'undefined') {
+    headers['content-type'] = 'application/json'
+  }
+
+  const response = await fetch(`${baseUrl}${url}`, {
+    ...options,
+    headers
+  })
+  const payload = await response.json().catch(() => null)
+
+  return {
+    status: response.status,
+    payload
+  }
+}
+
 async function login() {
   const payload = await requestJson('/v1/auth/login', {
     method: 'POST',
@@ -159,6 +180,14 @@ test('miniprogram P1 community and home content contract stays aligned with back
   assert.equal(commentPayload.data.content, 'miniprogram p1 contract comment')
   assert.equal(typeof commentPayload.data.userName, 'string')
   assert.equal(typeof commentPayload.data.userAvatar, 'string')
+
+  const commentLikeGapPayload = await rawRequestJson(`/v1/community/comments/${commentPayload.data.id}/like`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({})
+  })
+  assert.notEqual(commentLikeGapPayload.status, 200)
+  assert.notEqual(commentLikeGapPayload.payload?.code, 0)
 
   const profilePayload = await requestJson(`/v1/community/users/${detailPayload.data.userId}/profile`, {
     headers

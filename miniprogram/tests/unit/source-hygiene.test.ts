@@ -116,3 +116,22 @@ test('map reverse geocode key is not hardcoded in the order report page', () => 
   assert.match(mapConfigSource, /TENCENT_MAP_H5_KEY/)
   assert.match(mapConfigSource, /MAP_REVERSE_GEOCODE_PROXY_URL/)
 })
+
+test('help API source no longer carries historical mock markers', () => {
+  const source = readSource('api/help.ts')
+
+  assert.equal(source.includes('Mock 数据'), false)
+  assert.equal(source.includes('mock'), false)
+  assert.match(source, /url:\s*'\/v1\/help\/search'/)
+  assert.match(source, /url:\s*'\/v1\/help\/hot'/)
+  assert.match(source, /url:\s*`\/v1\/help\/articles\/\$\{id\}\/helpful`/)
+})
+
+test('community comment like remains a contract gap instead of mock success', () => {
+  const source = readSource('pages/community-sub/detail.vue')
+
+  assert.equal(source.includes('评论点赞暂未接入'), false)
+  assert.equal(source.includes('/v1/community/comments'), false)
+  assert.match(source, /后端暂未提供评论点赞接口/)
+  assert.match(source, /comment-like-unavailable/)
+})

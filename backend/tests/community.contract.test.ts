@@ -353,6 +353,19 @@ describe('community contract', () => {
         ])
       }
     })
+
+    const commentLikeGapResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/community/comments/${commentResponse.json().data.id}/like`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(commentLikeGapResponse.statusCode).not.toBe(200)
+    expect(commentLikeGapResponse.json()).not.toMatchObject({
+      code: 0
+    })
   })
 
   it('uploads an image, creates a post, and supports user profile follow actions', async () => {

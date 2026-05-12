@@ -3992,3 +3992,10 @@ npm run docker:up
   - Green: `npm --prefix backend run test -- admin-content-home.contract.test.ts admin-notifications.contract.test.ts` passed, 2 files / 9 tests.
 - Remaining gaps:
   - Content gray-release segmentation, full visual page-builder version diff, notification provider delivery callbacks, bulk retry, and cross-module campaign conversion analytics remain separate nodes.
+---
+## 2026-05-11 DDR-56 小程序帮助/社区真实接口收束
+
+- 本轮收束小程序帮助中心和社区评论点赞边界，保持用户侧接口只走 `/api/v1/*`。
+- 帮助中心：`miniprogram/api/help.ts` 移除历史 `Mock 数据` 标记；`GET /api/v1/help/search`、`GET /api/v1/help/hot`、`POST /api/v1/help/articles/{id}/helpful` 继续对齐后端真实契约，端侧不新增 mock 回退。
+- 社区评论点赞：核对 `backend/src/routes/v1/community.ts` 与 `backend/prisma/schema.prisma` 后，当前只有评论 `likeCount` 字段，没有评论 like/unlike 持久化关系或 `/api/v1/community/comments/{id}/like|unlike` 路由；小程序详情页改为“后端暂未提供评论点赞接口”的不可用说明，不伪造本地点赞成功。
+- 测试同步：`miniprogram/tests/unit/source-hygiene.test.ts` 新增 help mock marker 与评论点赞不可伪造断言；`miniprogram/tests/contract/p1-community-contract.test.mjs`、`backend/tests/community.contract.test.ts` 新增评论点赞接口缺口断言，避免端侧先行伪造成功态。
