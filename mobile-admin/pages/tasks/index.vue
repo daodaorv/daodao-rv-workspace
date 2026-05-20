@@ -3,7 +3,7 @@
     <view class="hero-card">
       <view>
         <text class="hero-kicker">任务履约</text>
-        <text class="hero-title">任务中心</text>
+        <text class="hero-title">订单执行现场任务</text>
         <text class="hero-subtitle">{{ heroSubtitle }}</text>
       </view>
       <button class="refresh-btn" size="mini" :disabled="loading || refreshing" @click="handleRefresh">
@@ -82,6 +82,28 @@
         <text class="detail-copy">订单备注：{{ row.display.remarks }}</text>
         <text class="detail-copy">任务备注：{{ row.display.note }}</text>
         <text class="detail-copy">更新时间：{{ row.display.updatedAtText }}</text>
+
+        <view v-if="canSubmitStructuredResult(row.task)" class="completion-form">
+          <text class="detail-title">现场完成结果</text>
+          <textarea
+            class="form-textarea"
+            :value="getCompletionDraft(row.task).summary"
+            placeholder="请填写现场处理结果，例如清洁范围、维修项目或巡检结论"
+            @input="updateCompletionDraft(row.task, 'summary', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).photos"
+            placeholder="凭证图片地址，多个用英文逗号分隔"
+            @input="updateCompletionDraft(row.task, 'photos', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).vin"
+            placeholder="关联 VIN，可选"
+            @input="updateCompletionDraft(row.task, 'vin', $event.detail.value)"
+          />
+        </view>
       </view>
     </view>
   </view>
@@ -108,6 +130,7 @@ import {
   createTaskPageFlow,
   getNextTaskStatusCode,
   getTaskAdvanceLabel,
+  canSubmitStructuredCompletionResult,
   isTaskBusy,
   isTaskExpanded,
   resolveExpandedTaskId
@@ -122,6 +145,7 @@ const loading = ref(false)
 const refreshing = ref(false)
 const totalCount = ref(0)
 const lastUpdatedAt = ref('')
+const completionDrafts = ref({})
 
 const statusChips = computed(() => ensureArray(TASK_STATUS_CHIPS, 'tasks.statusChips'))
 const taskList = computed(() => ensureArray(tasks.value, 'tasks.taskList'))
@@ -130,7 +154,7 @@ const activeStatusName = computed(() => {
   return statusChips.value.find((item) => item.code === activeStatus.value)?.name || '全部'
 })
 const heroSubtitle = computed(() => {
-  const baseText = `${activeStatusName.value} / 共 ${totalCount.value} 项`
+  const baseText = `${activeStatusName.value} / 订单执行共 ${totalCount.value} 项`
   return lastUpdatedAt.value ? `${baseText} / 更新于 ${lastUpdatedAt.value}` : baseText
 })
 
@@ -151,12 +175,40 @@ function canComplete(task) {
   return canCompleteTask(task)
 }
 
+function canSubmitStructuredResult(task) {
+  return canSubmitStructuredCompletionResult(task)
+}
+
 function isExpanded(task) {
   return isTaskExpanded(expandedTaskId.value, task)
 }
 
 function isBusy(task) {
   return isTaskBusy(busyTaskId.value, task)
+}
+
+function getTaskId(task) {
+  return typeof task?.id === 'string' ? task.id.trim() : ''
+}
+
+function getCompletionDraft(task) {
+  const taskId = getTaskId(task)
+  return taskId ? completionDrafts.value[taskId] || {} : {}
+}
+
+function updateCompletionDraft(task, field, value) {
+  const taskId = getTaskId(task)
+  if (!taskId) {
+    return
+  }
+
+  completionDrafts.value = {
+    ...completionDrafts.value,
+    [taskId]: {
+      ...getCompletionDraft(task),
+      [field]: value
+    }
+  }
 }
 
 function confirmAction(title, content) {
@@ -203,7 +255,9 @@ async function handleRefresh() {
 }
 
 const handleAdvance = pageFlow.handleAdvance
-const handleComplete = pageFlow.handleComplete
+function handleComplete(task) {
+  return pageFlow.handleComplete(task, getCompletionDraft(task))
+}
 
 onShow(() => {
   void loadPage()
@@ -410,5 +464,36 @@ onPullDownRefresh(() => {
   margin-top: 24rpx;
   padding-top: 20rpx;
   border-top: 1rpx solid #eef2f7;
+}
+
+.detail-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.completion-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  margin-top: 18rpx;
+  padding: 18rpx;
+  border-radius: 18rpx;
+  background: #f8fafc;
+}
+
+.form-input,
+.form-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18rpx 20rpx;
+  border-radius: 14rpx;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 24rpx;
+}
+
+.form-textarea {
+  min-height: 120rpx;
 }
 </style>

@@ -127,6 +127,8 @@ const tabConfig: Array<{ name: string; status: CouponStatus | 'expiring' }> = [
 	{ name: '已过期', status: 'expired' }
 ];
 
+const COUPON_LIST_PAGE_SIZE = 50;
+
 const currentTab = ref(0);
 const exchangeCode = ref('');
 const exchangePopup = ref<any>(null);
@@ -163,9 +165,9 @@ const loadCoupons = async () => {
 	try {
 		uni.showLoading({ title: '加载中...' });
 		const [availablePayload, usedPayload, expiredPayload] = await Promise.all([
-			getMyCoupons({ status: 'unused', page: 1, pageSize: 100 }),
-			getMyCoupons({ status: 'used', page: 1, pageSize: 100 }),
-			getMyCoupons({ status: 'expired', page: 1, pageSize: 100 })
+			getMyCoupons({ status: 'unused', page: 1, pageSize: COUPON_LIST_PAGE_SIZE }),
+			getMyCoupons({ status: 'used', page: 1, pageSize: COUPON_LIST_PAGE_SIZE }),
+			getMyCoupons({ status: 'expired', page: 1, pageSize: COUPON_LIST_PAGE_SIZE })
 		]);
 		const availableList = Array.isArray(availablePayload?.list) ? availablePayload.list : [];
 		const usedList = Array.isArray(usedPayload?.list) ? usedPayload.list : [];

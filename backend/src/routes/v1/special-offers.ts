@@ -1,8 +1,10 @@
 import { customAlphabet } from 'nanoid'
+import type { Coupon } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
+import { getCouponAvailability } from '../../services/coupon-service.js'
 import {
   addDays,
   buildSpecialOfferBreakdown,
@@ -16,6 +18,7 @@ import {
   listPublicSpecialOffers,
   parsePickupDateTime
 } from '../../services/special-offer-service.js'
+import { centsToYuan } from '../../services/wallet-service.js'
 
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -72,6 +75,67 @@ function generateOrderNo() {
   return `DD${y}${m}${d}${orderNoAlphabet()}`
 }
 
+type SpecialOfferCouponResolution =
+  | {
+      coupon: Coupon
+      discountCents: number
+    }
+  | {
+      error: string
+    }
+  | null
+
+function toCouponPayload(coupon: Coupon, discountCents: number) {
+  return {
+    id: coupon.id,
+    name: coupon.name,
+    amount: centsToYuan(discountCents)
+  }
+}
+
+function toAmountPayload(price: ReturnType<typeof calculateSpecialOfferPrice>) {
+  return {
+    packageFee: centsToYuan(price.packageFeeCents),
+    insuranceFee: centsToYuan(price.insuranceFeeCents),
+    serviceFee: centsToYuan(price.serviceFeeCents),
+    discount: centsToYuan(price.discountCents),
+    originalAmount: centsToYuan(price.originalAmountCents),
+    totalAmount: centsToYuan(price.totalAmountCents)
+  }
+}
+
+async function resolveSpecialOfferCoupon(
+  accountId: string,
+  couponCode: string | undefined,
+  orderAmountCents: number
+): Promise<SpecialOfferCouponResolution> {
+  const couponId = couponCode?.trim()
+  if (!couponId) {
+    return null
+  }
+
+  const availability = await getCouponAvailability(prisma, {
+    accountId,
+    couponId,
+    orderAmount: centsToYuan(orderAmountCents),
+    productType: 'special-offer'
+  })
+
+  if (!availability.available) {
+    return { error: availability.reason || '优惠券不可用' }
+  }
+
+  const coupon = await prisma.coupon.findUnique({ where: { id: couponId } })
+  if (!coupon) {
+    return { error: '优惠券不存在' }
+  }
+
+  return {
+    coupon,
+    discountCents: Math.min(Math.max(coupon.amount, 0), orderAmountCents)
+  }
+}
+
 export async function registerSpecialOfferRoutes(app: FastifyInstance) {
   app.get('/v1/special-offers', async (request) => {
     const query = listSpecialOffersQuerySchema.parse(request.query)
@@ -124,17 +188,20 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
 
-    const price = calculateSpecialOfferPrice(offer, body.insuranceType)
+    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType)
+    const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
+    if (couponResolution && 'error' in couponResolution) {
+      return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
+    }
+
+    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0)
 
     return success({
-      packageFee: Number((price.packageFeeCents / 100).toFixed(2)),
-      insuranceFee: Number((price.insuranceFeeCents / 100).toFixed(2)),
-      serviceFee: Number((price.serviceFeeCents / 100).toFixed(2)),
-      discount: Number((price.discountCents / 100).toFixed(2)),
-      totalAmount: Number((price.totalAmountCents / 100).toFixed(2)),
+      ...toAmountPayload(price),
       breakdown: buildSpecialOfferBreakdown(offer, price.insuranceFeeCents, price.serviceFeeCents, price.discountCents),
       rentalDays: offer.rentalDays,
-      returnTime: addDays(pickupTime, offer.rentalDays).toISOString()
+      returnTime: addDays(pickupTime, offer.rentalDays).toISOString(),
+      ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {})
     })
   })
 
@@ -161,7 +228,13 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const returnTime = addDays(pickupTime, offer.rentalDays)
-    const price = calculateSpecialOfferPrice(offer, body.insuranceType)
+    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType)
+    const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
+    if (couponResolution && 'error' in couponResolution) {
+      return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
+    }
+
+    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const orderNo = generateOrderNo()
@@ -175,10 +248,10 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           pickupTime,
           returnTime,
           status: 'pending',
-          totalAmount: price.totalAmountCents,
+          totalAmount: price.originalAmountCents,
           actualAmount: price.totalAmountCents,
           insuranceType: price.insuranceType ?? null,
-          couponId: null,
+          couponId: couponResolution?.coupon.id ?? null,
           remarks: buildSpecialOfferRemark(body.offerId, body.remarks),
           contactName: body.contactInfo.name,
           contactPhone: body.contactInfo.phone,
@@ -194,6 +267,26 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           message: `特惠套餐订单已创建：${offer.routeFrom}→${offer.routeTo}`
         }
       })
+
+      if (couponResolution) {
+        const updatedCoupon = await tx.userCoupon.updateMany({
+          where: {
+            accountId: request.user.sub,
+            couponId: couponResolution.coupon.id,
+            status: 'available'
+          },
+          data: {
+            status: 'used',
+            usedAt: new Date(),
+            orderId: order.id,
+            orderNo
+          }
+        })
+
+        if (updatedCoupon.count !== 1) {
+          throw new Error('优惠券不可用')
+        }
+      }
 
       await tx.vehicleLock.create({
         data: {
@@ -214,13 +307,8 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
         orderId: createdOrder.id,
         orderNo: createdOrder.orderNo,
         status: 'pending',
-        amount: {
-          packageFee: Number((price.packageFeeCents / 100).toFixed(2)),
-          insuranceFee: Number((price.insuranceFeeCents / 100).toFixed(2)),
-          serviceFee: Number((price.serviceFeeCents / 100).toFixed(2)),
-          discount: Number((price.discountCents / 100).toFixed(2)),
-          totalAmount: Number((price.totalAmountCents / 100).toFixed(2))
-        },
+        amount: toAmountPayload(price),
+        ...(couponResolution ? { coupon: toCouponPayload(couponResolution.coupon, couponResolution.discountCents) } : {}),
         pickupStoreId: offer.pickupStoreId,
         returnStoreId: offer.returnStoreId,
         pickupTime: pickupTime.toISOString(),

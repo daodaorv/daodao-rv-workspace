@@ -9,6 +9,13 @@ export type NotificationTemplateSnapshot = {
   active: boolean
 }
 
+export type NotificationVariablePreview = {
+  key: string
+  sampleValue: string
+  required: boolean
+  missing: boolean
+}
+
 export function normalizeNotificationMetadata(value: unknown): Prisma.InputJsonValue {
   if (value && typeof value === 'object') {
     return value as Prisma.InputJsonValue
@@ -36,6 +43,48 @@ export function renderNotificationText(text: string, metadata: Prisma.InputJsonV
   )
 }
 
+export function extractNotificationVariableKeys(...texts: string[]) {
+  const keys = new Set<string>()
+
+  for (const text of texts) {
+    for (const match of text.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)) {
+      const key = match[1]?.trim()
+      if (key) {
+        keys.add(key)
+      }
+    }
+  }
+
+  return [...keys]
+}
+
+export function buildNotificationTemplatePreview(
+  template: Pick<NotificationTemplateSnapshot, 'id' | 'title' | 'content'>,
+  variables: Prisma.InputJsonValue,
+  version = 1
+) {
+  const variableKeys = extractNotificationVariableKeys(template.title, template.content)
+  const variableRecords: NotificationVariablePreview[] = variableKeys.map((key) => {
+    const value = getMetadataToken(variables, key)
+    return {
+      key,
+      sampleValue: value,
+      required: true,
+      missing: !value
+    }
+  })
+
+  return {
+    templateId: template.id,
+    version,
+    variables: variableRecords,
+    rendered: {
+      title: renderNotificationText(template.title, variables),
+      content: renderNotificationText(template.content, variables)
+    }
+  }
+}
+
 export async function createNotificationMessage(
   prisma: PrismaClient,
   input: {
@@ -48,10 +97,13 @@ export async function createNotificationMessage(
     title: string
     content: string
     metadata?: Prisma.InputJsonValue
+    status?: string
+    sentAt?: Date | null
   }
 ) {
   const metadata = input.metadata ?? {}
   const template = input.template ?? null
+  const status = input.status ?? 'sent'
 
   return prisma.notificationMessage.create({
     data: {
@@ -62,8 +114,8 @@ export async function createNotificationMessage(
       channel: template?.channel ?? input.channel ?? 'in_app',
       title: renderNotificationText(template?.title ?? input.title, metadata),
       content: renderNotificationText(template?.content ?? input.content, metadata),
-      status: 'sent',
-      sentAt: new Date(),
+      status,
+      sentAt: status === 'sent' ? (input.sentAt ?? new Date()) : null,
       metadata
     }
   })

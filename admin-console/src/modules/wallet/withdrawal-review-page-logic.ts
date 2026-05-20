@@ -7,6 +7,7 @@ import type {
 } from '@/api/types'
 
 export type WalletWithdrawalReviewAction = 'approve' | 'reject'
+type PermissionSet = ReadonlySet<string>
 
 export type WalletWithdrawalPaginationState = {
   current: number
@@ -129,10 +130,19 @@ export function buildWalletWithdrawalReviewPlan(options: {
   activeAction: WalletWithdrawalReviewAction | ''
   withdrawal: WalletWithdrawalRecord
   action: WalletWithdrawalReviewAction
+  permissionSet?: PermissionSet
 }) {
   if (options.activeWithdrawalId || options.activeAction) {
     return {
       status: 'busy'
+    } as const
+  }
+
+  if (options.permissionSet && !options.permissionSet.has('wallet.withdrawals.review')) {
+    return {
+      status: 'forbidden',
+      actionCode: 'wallet.withdrawals.review',
+      message: '缺少提现审核权限'
     } as const
   }
 

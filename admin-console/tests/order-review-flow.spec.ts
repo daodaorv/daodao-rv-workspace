@@ -8,65 +8,68 @@ function createApproveResult(overrides: Partial<ReviewTransferProofResult> = {})
     action: 'approve',
     paymentNo: 'PM202604180001',
     paymentStatus: 'success',
-    orderStatus: 'ready',
+    orderStatus: 'paid',
     reviewedAt: '2026-04-18T10:00:00.000Z',
     reviewedProofCount: 1,
-    fulfillmentTaskCreated: true,
-    fulfillmentTaskId: 'task-pickup-1',
-    fulfillmentTaskNo: 'TK202604180001',
+    fulfillmentTaskCreated: false,
+    fulfillmentTaskId: null,
+    fulfillmentTaskNo: null,
     cancelledFulfillmentTaskCount: 0,
     ...overrides
   }
 }
 
 describe('order review follow-up', () => {
-  it('builds a fulfillment assignment redirect when approval creates a pickup task', () => {
+  it('builds an order detail redirect after finance-only payment approval', () => {
     expect(buildReviewFollowUp(createApproveResult())).toEqual({
-      message: '转账凭证审核通过，已自动创建取车任务 TK202604180001，正在前往指派',
+      message: '转账凭证审核通过，资金已确认，请在订单详情完成订单确认或拒单',
       route: {
-        name: 'fulfillment-tasks',
-        query: {
-          taskId: 'task-pickup-1',
-          taskNo: 'TK202604180001',
-          taskType: 'pickup',
-          orderNo: 'DD202604180001',
-          autoAssign: '1'
+        name: 'order-detail',
+        params: {
+          orderIdOrOrderNo: 'DD202604180001'
         }
       }
     })
   })
 
-  it('uses a neutral handoff copy when approval reuses an existing pickup task', () => {
+  it('does not enter fulfillment even if a legacy approval payload includes a pickup task', () => {
     expect(
       buildReviewFollowUp(
         createApproveResult({
+          fulfillmentTaskCreated: true,
+          fulfillmentTaskId: 'task-pickup-1',
+          fulfillmentTaskNo: 'TK202604180001'
+        })
+      )
+    ).toEqual({
+      message: '转账凭证审核通过，资金已确认，请在订单详情完成订单确认或拒单',
+      route: {
+        name: 'order-detail',
+        params: {
+          orderIdOrOrderNo: 'DD202604180001'
+        }
+      }
+    })
+  })
+
+  it('does not enter fulfillment when a legacy approval payload reuses an existing pickup task', () => {
+    expect(
+      buildReviewFollowUp(
+        createApproveResult({
+          fulfillmentTaskId: 'task-pickup-1',
+          fulfillmentTaskNo: 'TK202604180001',
           fulfillmentTaskCreated: false
         })
       )
     ).toEqual({
-      message: '转账凭证审核通过，已自动衔接取车任务 TK202604180001，正在前往指派',
+      message: '转账凭证审核通过，资金已确认，请在订单详情完成订单确认或拒单',
       route: {
-        name: 'fulfillment-tasks',
-        query: {
-          taskId: 'task-pickup-1',
-          taskNo: 'TK202604180001',
-          taskType: 'pickup',
-          orderNo: 'DD202604180001',
-          autoAssign: '1'
+        name: 'order-detail',
+        params: {
+          orderIdOrOrderNo: 'DD202604180001'
         }
       }
     })
-  })
-
-  it('returns no redirect when the review result has no fulfillment task handoff', () => {
-    expect(
-      buildReviewFollowUp(
-        createApproveResult({
-          fulfillmentTaskId: null,
-          fulfillmentTaskNo: null
-        })
-      )
-    ).toBeNull()
   })
 
   it('returns no redirect for rejected transfer proof reviews', () => {

@@ -4,7 +4,7 @@
 		<view class="banner-section">
 			<swiper class="banner-swiper" :indicator-dots="true" :autoplay="true" :interval="3000" :duration="500">
 				<swiper-item v-for="(banner, index) in banners" :key="index">
-					<image :src="banner.image" mode="aspectFill" class="banner-image"></image>
+					<image :src="banner.image" mode="aspectFill" class="banner-image" @tap="handleBannerTap(banner.link)"></image>
 				</swiper-item>
 			</swiper>
 		</view>
@@ -136,15 +136,10 @@
 import { ref, computed, onMounted } from 'vue';
 import { onReachBottom, onShow } from '@dcloudio/uni-app';
 import { claimCoupon as claimCouponRequest, getCouponCategories, getCoupons } from '@/api/coupon';
+import { getCouponMallBanners, type BannerItem } from '@/api/content';
 import { isLoggedIn } from '@/utils/auth';
 import { isCouponExpiringSoon, getDefaultCouponCategories, type CouponCategoryItem, type CouponMallItem } from '@/utils/coupon';
 import { logger } from '@/utils/logger';
-
-interface Banner {
-	id: string;
-	image: string;
-	link?: string;
-}
 
 type CouponFilter = 'all' | 'new' | 'vip' | 'expiring';
 
@@ -158,11 +153,13 @@ const loadMoreStatus = ref<'more' | 'loading' | 'noMore'>('noMore');
 const loading = ref(false);
 const claimingCouponId = ref('');
 
-const banners = ref<Banner[]>([
+const fallbackBanners: BannerItem[] = [
 	{ id: '1', image: '/static/c1.png' },
 	{ id: '2', image: '/static/c2.png' },
 	{ id: '3', image: '/static/c3.png' }
-]);
+];
+
+const banners = ref<BannerItem[]>(fallbackBanners);
 
 const categories = ref<CouponCategoryItem[]>(getDefaultCouponCategories());
 const hotCoupons = ref<CouponMallItem[]>([]);
@@ -174,6 +171,16 @@ const checkLoginStatus = () => {
 
 const syncHotCoupons = () => {
 	hotCoupons.value = allCoupons.value.filter((coupon) => coupon.isHot).slice(0, 6);
+};
+
+const loadBannerDecoration = async () => {
+	try {
+		const items = await getCouponMallBanners();
+		banners.value = Array.isArray(items) && items.length > 0 ? items : fallbackBanners;
+	} catch (error) {
+		logger.warn('加载优惠券商城轮播失败，使用本地兜底', error);
+		banners.value = fallbackBanners;
+	}
 };
 
 const mergeCouponList = (list: CouponMallItem[], append: boolean) => {
@@ -254,11 +261,13 @@ const refreshCouponData = async () => {
 
 onMounted(() => {
 	checkLoginStatus();
+	loadBannerDecoration();
 	refreshCouponData();
 });
 
 onShow(() => {
 	checkLoginStatus();
+	loadBannerDecoration();
 	refreshCouponData();
 });
 
@@ -283,6 +292,15 @@ const filteredCoupons = computed(() => {
 
 	return result;
 });
+
+const handleBannerTap = (link?: string) => {
+	const route = typeof link === 'string' ? link.trim() : '';
+	if (!route) {
+		return;
+	}
+
+	uni.navigateTo({ url: route });
+};
 
 const goToNewUserZone = () => {
 	if (!isLogin.value) {

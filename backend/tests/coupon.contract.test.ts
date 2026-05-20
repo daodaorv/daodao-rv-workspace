@@ -311,7 +311,59 @@ describe('coupon contract', () => {
     })
   })
 
+  it('prevents overselling when two users claim the final stock at the same time', async () => {
+    await prisma.userCoupon.deleteMany({
+      where: {
+        couponId: 'coupon_vehicle_service_30',
+        accountId: { in: [customerId, isolatedCustomerId] }
+      }
+    })
+    await prisma.coupon.update({
+      where: { id: 'coupon_vehicle_service_30' },
+      data: { stock: 1, claimedCount: 0 }
+    })
+
+    const responses = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/coupons/coupon_vehicle_service_30/claim',
+        headers: { authorization: `Bearer ${customerToken}` },
+        payload: {}
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/coupons/coupon_vehicle_service_30/claim',
+        headers: { authorization: `Bearer ${isolatedCustomerToken}` },
+        payload: {}
+      })
+    ])
+
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 400])
+    expect(responses.map((response) => response.json().message).sort()).toEqual(['success', '优惠券已领完'])
+
+    const coupon = await prisma.coupon.findUnique({ where: { id: 'coupon_vehicle_service_30' } })
+    const claimedCount = await prisma.userCoupon.count({ where: { couponId: 'coupon_vehicle_service_30' } })
+
+    expect(coupon?.claimedCount).toBe(1)
+    expect(claimedCount).toBe(1)
+  })
+
   it('returns my coupons and available coupons for authenticated users', async () => {
+    const invalidPageSizeResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/coupons/my?status=unused&page=1&pageSize=100',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(invalidPageSizeResponse.statusCode).toBe(400)
+    expect(invalidPageSizeResponse.json()).toMatchObject({
+      code: 400,
+      message: 'invalid coupon query',
+      data: null
+    })
+
     const myCouponsResponse = await app.inject({
       method: 'GET',
       url: '/api/v1/coupons/my?status=unused&page=1&pageSize=10',

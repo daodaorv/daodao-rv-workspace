@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { routes } from '@/router/routes'
+import {
+  canAccessRoute,
+  getFirstAccessibleRouteLocation,
+  getRouteActionCode,
+  hasActionPermission
+} from '@/router/permission'
 
 describe('admin console routes', () => {
   it('registers the order list, detail, and payment review pages', () => {
@@ -83,6 +89,15 @@ describe('admin console routes', () => {
           })
         }),
         expect.objectContaining({
+          name: 'community-operations',
+          path: 'community/operations',
+          meta: expect.objectContaining({
+            moduleCode: 'community',
+            actionCode: 'community.posts.review',
+            dataScopeType: 'platform'
+          })
+        }),
+        expect.objectContaining({
           name: 'order-detail',
           path: 'orders/:orderIdOrOrderNo'
         }),
@@ -117,7 +132,12 @@ describe('admin console routes', () => {
         }),
         expect.objectContaining({
           name: 'content-home',
-          path: 'content/home'
+          path: 'content/home',
+          meta: expect.objectContaining({
+            moduleCode: 'content',
+            actionCode: 'content.page_decoration.manage',
+            dataScopeType: 'platform'
+          })
         }),
         expect.objectContaining({
           name: 'content-rental-rules',
@@ -128,8 +148,26 @@ describe('admin console routes', () => {
           path: 'content/help'
         }),
         expect.objectContaining({
+          name: 'content-help-operations',
+          path: 'content/help-operations',
+          meta: expect.objectContaining({
+            moduleCode: 'content',
+            actionCode: 'content.customer_service.manage',
+            dataScopeType: 'platform'
+          })
+        }),
+        expect.objectContaining({
           name: 'system-accounts',
           path: 'system/accounts'
+        }),
+        expect.objectContaining({
+          name: 'system-settings',
+          path: 'system/settings',
+          meta: expect.objectContaining({
+            moduleCode: 'system',
+            actionCode: 'system.settings.manage',
+            dataScopeType: 'platform'
+          })
         }),
         expect.objectContaining({
           name: 'system-roles',
@@ -168,5 +206,19 @@ describe('admin console routes', () => {
     const detailRoute = router.resolve('/orders/DD202604270301')
     expect(detailRoute.name).toBe('order-detail')
     expect(detailRoute.params.orderIdOrOrderNo).toBe('DD202604270301')
+  })
+
+  it('evaluates route action permissions and fallback destinations', () => {
+    const childRoutes = routes.flatMap((route) => route.children ?? [])
+    const financeRoute = childRoutes.find((route) => route.name === 'admin-finance')
+    const usersRoute = childRoutes.find((route) => route.name === 'admin-users')
+
+    expect(getRouteActionCode(financeRoute)).toBe('finance.view')
+    expect(hasActionPermission(new Set(['finance.view']), 'finance.view')).toBe(true)
+    expect(hasActionPermission(new Set(['finance.view']), 'users.manage')).toBe(false)
+    expect(canAccessRoute(financeRoute, new Set(['finance.view']))).toBe(true)
+    expect(canAccessRoute(usersRoute, new Set(['finance.view']))).toBe(false)
+    expect(getFirstAccessibleRouteLocation(new Set(['finance.view']))).toEqual({ name: 'admin-finance' })
+    expect(getFirstAccessibleRouteLocation(new Set())).toEqual({ name: 'dashboard' })
   })
 })

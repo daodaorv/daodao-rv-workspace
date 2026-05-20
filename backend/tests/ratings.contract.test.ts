@@ -39,6 +39,33 @@ afterAll(async () => {
 })
 
 describe('ratings contract', () => {
+  it('uploads rating images through the dedicated ratings contract path', async () => {
+    const uploadResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ratings/upload-image',
+      headers: {
+        authorization: `Bearer ${customerToken}`,
+        'content-type': 'multipart/form-data; boundary=boundary'
+      },
+      payload:
+        '--boundary\r\n' +
+        'Content-Disposition: form-data; name="file"; filename="rating-contract.txt"\r\n' +
+        'Content-Type: text/plain\r\n\r\n' +
+        'rating upload contract\r\n' +
+        '--boundary--\r\n'
+    })
+
+    expect(uploadResponse.statusCode).toBe(200)
+    expect(uploadResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        url: expect.stringContaining('/uploads/ratings/'),
+        thumbnail: expect.stringContaining('/uploads/ratings/')
+      }
+    })
+  })
+
   it('creates, lists, updates, reads and deletes ratings through real backend endpoints', async () => {
     const createResponse = await app.inject({
       method: 'POST',

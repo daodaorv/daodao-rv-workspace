@@ -10,22 +10,32 @@ import {
 import type {
   AdminCommunityCommentListPayload,
   AdminCommunityCommentListQuery,
+  AdminCommunityRecommendationListPayload,
+  AdminCommunityRecommendationListQuery,
+  AdminCommunityRecommendationRecord,
+  AdminCommunityTopicListPayload,
+  AdminCommunityTopicListQuery,
+  AdminCommunityTopicRecord,
   AdminCommunityPostListPayload,
   AdminCommunityPostListQuery,
   AdminCommunityPostRecord,
   AdminCommunityReportListPayload,
   AdminCommunityReportListQuery,
+  CreateAdminCommunityRecommendationParams,
+  CreateAdminCommunityTopicParams,
   HandleAdminCommunityReportParams,
   HandleAdminCommunityReportResult,
   ReviewAdminCommunityCommentParams,
   ReviewAdminCommunityCommentResult,
   ReviewAdminCommunityPostParams,
-  ReviewAdminCommunityPostResult
+  ReviewAdminCommunityPostResult,
+  UpdateAdminCommunityRecommendationParams,
+  UpdateAdminCommunityTopicParams
 } from './types'
 
 function buildCommunityPostQuery(params?: AdminCommunityPostListQuery) {
   const query = new URLSearchParams()
-  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
 
   if (input) {
     appendOptionalStringParam(query, 'status', input.status)
@@ -40,7 +50,7 @@ function buildCommunityPostQuery(params?: AdminCommunityPostListQuery) {
 
 function buildCommunityCommentQuery(params?: AdminCommunityCommentListQuery) {
   const query = new URLSearchParams()
-  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
 
   if (input) {
     appendOptionalStringParam(query, 'status', input.status)
@@ -55,7 +65,7 @@ function buildCommunityCommentQuery(params?: AdminCommunityCommentListQuery) {
 
 function buildCommunityReportQuery(params?: AdminCommunityReportListQuery) {
   const query = new URLSearchParams()
-  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
 
   if (input) {
     appendOptionalStringParam(query, 'status', input.status)
@@ -67,6 +77,128 @@ function buildCommunityReportQuery(params?: AdminCommunityReportListQuery) {
   }
 
   return buildQueryString(query)
+}
+
+function buildCommunityTopicQuery(params?: AdminCommunityTopicListQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'keyword', input.keyword)
+  }
+
+  return buildQueryString(query)
+}
+
+function buildCommunityRecommendationQuery(params?: AdminCommunityRecommendationListQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'slot', input.slot, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'keyword', input.keyword)
+    appendOptionalPositiveIntegerParam(query, 'page', input.page)
+    appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
+  }
+
+  return buildQueryString(query)
+}
+
+function normalizeOptionalNonNegativeInteger(value: unknown) {
+  const normalized = typeof value === 'string' ? value.trim() : value
+  if (typeof normalized === 'string' && !normalized) {
+    return undefined
+  }
+
+  const parsed = typeof normalized === 'number' ? normalized : Number(normalized)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+function assignOptionalString(payload: Record<string, unknown>, key: string, value: unknown) {
+  const normalized = normalizeOptionalStringParam(value)
+  if (normalized) {
+    payload[key] = normalized
+  }
+}
+
+function assignNullableString(payload: Record<string, unknown>, key: string, value: unknown) {
+  if (value === null) {
+    payload[key] = null
+    return
+  }
+  assignOptionalString(payload, key, value)
+}
+
+function buildTopicCreatePayload(params: CreateAdminCommunityTopicParams) {
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : {}
+  const sort = normalizeOptionalNonNegativeInteger(input.sort)
+  const payload: CreateAdminCommunityTopicParams = {
+    name: normalizeRequiredCommunityString(input.name, 'name')
+  }
+
+  const description = normalizeOptionalStringParam(input.description)
+  if (description) payload.description = description
+  if (typeof sort === 'number') payload.sort = sort
+  if (typeof input.active === 'boolean') payload.active = input.active
+
+  return payload
+}
+
+function buildTopicUpdatePayload(params: UpdateAdminCommunityTopicParams) {
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : {}
+  const payload: Record<string, unknown> = {}
+  const sort = normalizeOptionalNonNegativeInteger(input.sort)
+
+  assignOptionalString(payload, 'name', input.name)
+  assignOptionalString(payload, 'description', input.description)
+  if (typeof sort === 'number') payload.sort = sort
+  if (typeof input.active === 'boolean') payload.active = input.active
+
+  if (Object.keys(payload).length === 0) {
+    throw new TypeError('community topic update payload is required')
+  }
+
+  return payload
+}
+
+function buildRecommendationCreatePayload(params: CreateAdminCommunityRecommendationParams) {
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : {}
+  const payload: Record<string, unknown> = {
+    slot: normalizeRequiredCommunityString(input.slot, 'slot'),
+    postId: normalizeRequiredCommunityString(input.postId, 'postId')
+  }
+  const sort = normalizeOptionalNonNegativeInteger(input.sort)
+
+  assignOptionalString(payload, 'title', input.title)
+  assignOptionalString(payload, 'reason', input.reason)
+  if (typeof sort === 'number') payload.sort = sort
+  if (typeof input.active === 'boolean') payload.active = input.active
+  assignNullableString(payload, 'startsAt', input.startsAt)
+  assignNullableString(payload, 'endsAt', input.endsAt)
+
+  return payload as unknown as CreateAdminCommunityRecommendationParams
+}
+
+function buildRecommendationUpdatePayload(params: UpdateAdminCommunityRecommendationParams) {
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : {}
+  const payload: Record<string, unknown> = {}
+  const sort = normalizeOptionalNonNegativeInteger(input.sort)
+
+  assignOptionalString(payload, 'slot', input.slot)
+  assignOptionalString(payload, 'title', input.title)
+  assignOptionalString(payload, 'reason', input.reason)
+  if (typeof sort === 'number') payload.sort = sort
+  if (typeof input.active === 'boolean') payload.active = input.active
+  assignNullableString(payload, 'startsAt', input.startsAt)
+  assignNullableString(payload, 'endsAt', input.endsAt)
+
+  if (Object.keys(payload).length === 0) {
+    throw new TypeError('community recommendation update payload is required')
+  }
+
+  return payload as unknown as UpdateAdminCommunityRecommendationParams
 }
 
 function normalizeCommentReviewActionParam(value: unknown, fieldName = 'action') {
@@ -89,6 +221,14 @@ function normalizeReportHandleActionParam(value: unknown, fieldName = 'action') 
     throw new TypeError(`${fieldName} must be resolve, reject, hide_comment, or take_down_post`)
   }
   return normalized as HandleAdminCommunityReportParams['action']
+}
+
+function normalizeRequiredCommunityString(value: unknown, fieldName: string) {
+  const normalized = normalizeOptionalStringParam(value)
+  if (!normalized) {
+    throw new TypeError(`${fieldName} is required`)
+  }
+  return normalized
 }
 
 export function fetchAdminCommunityPosts(params?: AdminCommunityPostListQuery) {
@@ -170,5 +310,59 @@ export function handleAdminCommunityReport(data: HandleAdminCommunityReportParam
       method: 'PATCH',
       body: JSON.stringify(body)
     }
+  )
+}
+
+export function fetchAdminCommunityTopics(params?: AdminCommunityTopicListQuery) {
+  return request<AdminCommunityTopicListPayload>(`/admin/v1/community/topics${buildCommunityTopicQuery(params)}`)
+}
+
+export function createAdminCommunityTopic(params: CreateAdminCommunityTopicParams) {
+  return request<AdminCommunityTopicRecord>('/admin/v1/community/topics', {
+    method: 'POST',
+    body: JSON.stringify(buildTopicCreatePayload(params))
+  })
+}
+
+export function updateAdminCommunityTopic(topicId: string, params: UpdateAdminCommunityTopicParams) {
+  return request<AdminCommunityTopicRecord>(
+    `/admin/v1/community/topics/${encodeRequiredPathParam(topicId, 'topicId')}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(buildTopicUpdatePayload(params))
+    }
+  )
+}
+
+export function fetchAdminCommunityRecommendations(params?: AdminCommunityRecommendationListQuery) {
+  return request<AdminCommunityRecommendationListPayload>(
+    `/admin/v1/community/recommendations${buildCommunityRecommendationQuery(params)}`
+  )
+}
+
+export function createAdminCommunityRecommendation(params: CreateAdminCommunityRecommendationParams) {
+  return request<AdminCommunityRecommendationRecord>('/admin/v1/community/recommendations', {
+    method: 'POST',
+    body: JSON.stringify(buildRecommendationCreatePayload(params))
+  })
+}
+
+export function updateAdminCommunityRecommendation(
+  recommendationId: string,
+  params: UpdateAdminCommunityRecommendationParams
+) {
+  return request<AdminCommunityRecommendationRecord>(
+    `/admin/v1/community/recommendations/${encodeRequiredPathParam(recommendationId, 'recommendationId')}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(buildRecommendationUpdatePayload(params))
+    }
+  )
+}
+
+export function deleteAdminCommunityRecommendation(recommendationId: string) {
+  return request<{ id: string; deleted: boolean }>(
+    `/admin/v1/community/recommendations/${encodeRequiredPathParam(recommendationId, 'recommendationId')}`,
+    { method: 'DELETE' }
   )
 }

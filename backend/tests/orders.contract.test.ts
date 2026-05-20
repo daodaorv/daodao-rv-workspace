@@ -7,12 +7,12 @@ let customerAccountId = ''
 let accessToken = ''
 const ORDER_NO_PATTERN = /^DD\d{8}[A-Z0-9]{6}$/
 
-async function login() {
+async function login(phone = '13800000000') {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/login',
     payload: {
-      phone: '13800000000',
+      phone,
       password: 'Passw0rd!'
     }
   })
@@ -68,6 +68,24 @@ async function cleanupOrdersForAccount(accountId: string) {
       }
     })
 
+    await prisma.fulfillmentTaskLog.deleteMany({
+      where: {
+        task: {
+          orderId: {
+            in: orderIds
+          }
+        }
+      }
+    })
+
+    await prisma.fulfillmentTask.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
     await prisma.orderStatusLog.deleteMany({
       where: {
         orderId: {
@@ -94,15 +112,24 @@ async function cleanupOrdersForAccount(accountId: string) {
     }
   })
 
-  await prisma.userCoupon.updateMany({
+  await prisma.userCoupon.upsert({
     where: {
-      accountId,
-      couponId: 'coupon_vehicle_discount_50'
+      accountId_couponId: {
+        accountId,
+        couponId: 'coupon_vehicle_discount_50'
+      }
     },
-    data: {
+    update: {
       status: 'available',
       usedAt: null,
+      orderId: null,
       orderNo: null
+    },
+    create: {
+      accountId,
+      couponId: 'coupon_vehicle_discount_50',
+      status: 'available',
+      claimedAt: new Date('2026-05-02T09:00:00.000Z')
     }
   })
 
@@ -165,6 +192,7 @@ async function createPendingOrder() {
   return payload.data as {
     id: string
     orderNo: string
+    actualAmount: number
   }
 }
 
@@ -501,6 +529,36 @@ describe('orders contract', () => {
     })
 
     expect(detailResponse.statusCode).toBe(404)
+  })
+
+  it('rejects direct pc-admin order status mutation so status follows decision and fulfillment flows', async () => {
+    const createdOrder = await createPendingOrder()
+    const adminToken = await login('13900000000')
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/orders/${createdOrder.orderNo}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'ready'
+      }
+    })
+
+    expect(response.statusCode).toBe(410)
+    expect(response.json()).toMatchObject({
+      code: 410,
+      message: 'order status must be changed through order decision or fulfillment task flow',
+      data: null
+    })
+
+    const order = await prisma.order.findUnique({
+      where: {
+        id: createdOrder.id
+      }
+    })
+    expect(order?.status).toBe('pending')
   })
 
   it('calculates and creates a renewal request for an active order', async () => {
@@ -940,7 +998,7 @@ describe('orders contract', () => {
       }),
       expect.objectContaining({
         category: 'fulfillment_task',
-        title: '移动端跟进任务已完成',
+        title: '维修任务已完成',
         status: 'completed',
         occurredAt: taskLoggedAt.toISOString(),
         meta: expect.objectContaining({
@@ -988,7 +1046,7 @@ describe('orders contract', () => {
     expect(serializedTimeline).not.toContain(customerAccountId)
   })
 
-  it('updates order status by order number using shared canonical status codes', async () => {
+  it('rejects customer-side direct order status mutation so status follows fulfillment flows', async () => {
     const createdOrder = await createPendingOrder()
 
     const updateResponse = await app.inject({
@@ -1002,15 +1060,11 @@ describe('orders contract', () => {
       }
     })
 
-    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.statusCode).toBe(410)
     expect(updateResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        success: true,
-        orderNo: createdOrder.orderNo,
-        status: 'ready'
-      }
+      code: 410,
+      message: 'order status must be changed through order decision or fulfillment task flow',
+      data: null
     })
 
     const detailResponse = await app.inject({
@@ -1027,8 +1081,7 @@ describe('orders contract', () => {
       data: {
         orderNo: createdOrder.orderNo,
         status: {
-          code: 'ready',
-          name: '待取车'
+          code: 'pending'
         }
       }
     })

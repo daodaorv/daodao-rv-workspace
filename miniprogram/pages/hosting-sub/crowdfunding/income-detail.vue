@@ -1,5 +1,10 @@
 <template>
   <view class="income-detail-page">
+    <view v-if="loadError" class="error-card">
+      <text class="error-text">{{ loadError }}</text>
+      <button class="retry-btn" @click="retryLoad">重试</button>
+    </view>
+
     <!-- 项目信息 -->
     <view class="project-section">
       <image :src="project.model.thumbnail" class="project-img" mode="aspectFill"></image>
@@ -64,8 +69,8 @@
             <text class="income-title">{{ record.title }}</text>
             <text class="income-time">{{ formatTime(record.createdAt) }}</text>
           </view>
-          <view class="income-amount" :class="record.type === 'income' ? 'income-type' : 'withdraw-type'">
-            <text class="amount-text">{{ record.type === 'income' ? '+' : '-' }}¥{{ record.amount.toLocaleString() }}</text>
+          <view class="income-amount" :class="isCrowdfundingIncomeRecordDeduction(record) ? 'withdraw-type' : 'income-type'">
+            <text class="amount-text">{{ isCrowdfundingIncomeRecordDeduction(record) ? '-' : '+' }}¥{{ record.amount.toLocaleString() }}</text>
           </view>
         </view>
       </view>
@@ -112,52 +117,25 @@ import { ref, computed } from 'vue'
 import { onLoad, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app'
 import { getCrowdfundingProjectDetail, getCrowdfundingIncome, withdrawCrowdfundingIncome } from '@/api/crowdfunding'
 import type { CrowdfundingProject, CrowdfundingIncomeRecord } from '@/types/crowdfunding'
+import {
+  createEmptyCrowdfundingProject,
+  getCrowdfundingErrorMessage,
+  getCrowdfundingIncomeAvailableAmount,
+  isCrowdfundingIncomeRecordDeduction,
+  normalizeCrowdfundingIncomeRecord,
+  normalizeCrowdfundingProject
+} from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
 // 数据定义
 const projectId = ref('')
-const project = ref<CrowdfundingProject>({
-  id: '',
-  title: '',
-  model: {
-    id: '',
-    name: '',
-    brand: '',
-    thumbnail: ''
-  },
-  initiator: {
-    id: '',
-    name: '',
-    avatar: ''
-  },
-  vehiclePrice: 0,
-  totalShares: 0,
-  pricePerShare: 0,
-  soldShares: 0,
-  remainingShares: 0,
-  progress: 0,
-  participantCount: 0,
-  status: 'hosting' as any,
-  statusText: '',
-  startTime: '',
-  endTime: '',
-  remainingDays: 0,
-  estimatedMonthlyIncome: 0,
-  estimatedAnnualReturn: 0,
-  description: '',
-  images: [],
-  agreementUrl: '',
-  isParticipated: true,
-  myShares: 0,
-  myIncome: 0,
-  createdAt: '',
-  updatedAt: ''
-})
+const project = ref<CrowdfundingProject>(createEmptyCrowdfundingProject())
 
 const incomeRecords = ref<CrowdfundingIncomeRecord[]>([])
 const loading = ref(false)
 const currentPage = ref(1)
 const hasMore = ref(true)
+const loadError = ref('')
 const showFilterPopup = ref(false)
 const currentFilter = ref<'all' | 'income' | 'withdraw'>('all')
 
@@ -169,20 +147,12 @@ const filterOptions = [
 
 // 累计收益
 const totalIncome = computed(() => {
-  return incomeRecords.value
-    .filter(r => r.type === 'income')
-    .reduce((sum, r) => sum + r.amount, 0)
+  return incomeRecords.value.reduce((sum, record) => sum + record.amount, 0)
 })
 
 // 可提现金额
 const availableIncome = computed(() => {
-  const income = incomeRecords.value
-    .filter(r => r.type === 'income')
-    .reduce((sum, r) => sum + r.amount, 0)
-  const withdrawn = incomeRecords.value
-    .filter(r => r.type === 'withdraw')
-    .reduce((sum, r) => sum + r.amount, 0)
-  return income - withdrawn
+  return incomeRecords.value.reduce((sum, record) => sum + getCrowdfundingIncomeAvailableAmount(record), 0)
 })
 
 // 页面加载
@@ -214,7 +184,7 @@ const loadProjectDetail = async () => {
   try {
     const res = await getCrowdfundingProjectDetail(projectId.value)
     if (res.code === 0) {
-      project.value = res.data
+      project.value = normalizeCrowdfundingProject(res.data as Record<string, unknown>)
     }
   } catch (error) {
     logger.error('加载项目详情失败', error)
@@ -226,6 +196,7 @@ const loadIncomeRecords = async (refresh = false) => {
   if (loading.value) return
 
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getCrowdfundingIncome({
       projectId: projectId.value,
@@ -234,23 +205,37 @@ const loadIncomeRecords = async (refresh = false) => {
     })
 
     if (res.code === 0 && res.data) {
+      const list = Array.isArray(res.data.list) ? res.data.list : []
       if (refresh) {
-        incomeRecords.value = res.data.list || []
+        incomeRecords.value = list.map((item) =>
+          normalizeCrowdfundingIncomeRecord(item as Record<string, unknown>)
+        )
       } else {
-        incomeRecords.value = [...incomeRecords.value, ...(res.data.list || [])]
+        incomeRecords.value = [
+          ...incomeRecords.value,
+          ...list.map((item) => normalizeCrowdfundingIncomeRecord(item as Record<string, unknown>))
+        ]
       }
       hasMore.value = res.data.hasMore ?? false
     }
   } catch (error) {
     logger.error('加载收益记录失败', error)
+    loadError.value = getCrowdfundingErrorMessage(error, '加载收益记录失败，请重试')
     uni.showToast({
-      title: '加载失败',
+      title: loadError.value,
       icon: 'none'
     })
   } finally {
     loading.value = false
     uni.stopPullDownRefresh()
   }
+}
+
+const retryLoad = () => {
+  currentPage.value = 1
+  hasMore.value = true
+  loadProjectDetail()
+  loadIncomeRecords(true)
 }
 
 // 格式化时间
@@ -302,7 +287,8 @@ const handleWithdraw = async () => {
     const res = await withdrawCrowdfundingIncome({
       amount: availableIncome.value,
       method: 'wechat',
-      account: '默认微信账户'
+      account: '默认微信账户',
+      projectId: projectId.value || undefined
     })
 
     uni.hideLoading()
@@ -320,8 +306,9 @@ const handleWithdraw = async () => {
   } catch (error) {
     uni.hideLoading()
     logger.error('提现失败', error)
+    const message = getCrowdfundingErrorMessage(error, '提现失败，请重试')
     uni.showToast({
-      title: '操作失败',
+      title: message,
       icon: 'none'
     })
   }
@@ -333,6 +320,32 @@ const handleWithdraw = async () => {
   min-height: 100vh;
   background-color: #F8F9FC;
   padding-bottom: 40rpx;
+}
+
+.error-card {
+  background: #FFF7E8;
+  border: 1rpx solid #FFD8A8;
+  padding: 24rpx;
+  margin: 24rpx;
+  border-radius: 16rpx;
+}
+
+.error-text {
+  display: block;
+  color: #D46B08;
+  font-size: 26rpx;
+  line-height: 1.5;
+  margin-bottom: 16rpx;
+}
+
+.retry-btn {
+  height: 64rpx;
+  line-height: 64rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #FF9800;
+  color: #D46B08;
+  border-radius: 32rpx;
+  font-size: 26rpx;
 }
 
 // 项目信息

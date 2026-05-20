@@ -1,8 +1,11 @@
 import type {
   AssignFulfillmentTaskParams,
   CreateFulfillmentTaskParams,
+  FulfillmentTaskCompletionResultInput,
   FulfillmentTaskRecord,
-  FulfillmentTaskType
+  FulfillmentTaskStatus,
+  FulfillmentTaskType,
+  UpdateFulfillmentTaskStatusParams
 } from '@/api/types'
 
 export type FulfillmentTaskDraft = Omit<CreateFulfillmentTaskParams, 'taskType'> & {
@@ -19,9 +22,19 @@ export type FulfillmentTaskSubmitState = {
   draftTask: FulfillmentTaskDraft
 }
 
+export type FulfillmentTaskActionDraft = {
+  note?: string
+  summary?: string
+}
+
+export type FulfillmentTaskActionPlan =
+  | { status: 'busy' }
+  | { status: 'invalid'; reason: 'missing_task_id' | 'missing_status' | 'missing_summary'; message: string }
+  | { status: 'ready'; taskId: string; payload: UpdateFulfillmentTaskStatusParams; successMessage: string }
+
 export type FulfillmentTaskSubmitPlan =
   | { status: 'busy' }
-  | { status: 'invalid'; reason: 'missing_order_no' | 'missing_assignee'; message: string }
+  | { status: 'invalid'; reason: 'missing_order_no' | 'missing_task_type' | 'missing_assignee'; message: string }
   | { status: 'create'; payload: CreateFulfillmentTaskParams }
   | { status: 'assign'; taskId: string; payload: AssignFulfillmentTaskParams }
 
@@ -37,7 +50,57 @@ export type FulfillmentTaskCardDisplay = {
   statusName: string
   orderStatusName: string
   canAssign: boolean
+  canAdvance: boolean
+  canComplete: boolean
+  nextStatus?: Exclude<FulfillmentTaskStatus, 'pending' | 'completed' | 'cancelled'>
+  nextActionLabel?: string
+  requiresCompletionSummary: boolean
 }
+
+const TASK_TYPE_LABELS: Record<string, string> = {
+  pickup: '取车任务',
+  return: '还车任务',
+  hosting_verify: '自有车现场核验',
+  incident_followup: '异常跟进任务',
+  repair: '维修任务',
+  cleaning: '整备清洁',
+  maintenance: '维修保养',
+  inspection: '巡检任务'
+}
+
+const TASK_STATUS_LABELS: Record<string, string> = {
+  pending: '待接单',
+  accepted: '已接单',
+  in_progress: '处理中',
+  completed: '已完成',
+  cancelled: '已取消'
+}
+
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending: '待支付',
+  paid: '已支付',
+  confirmed: '已确认',
+  ready: '待取车',
+  in_use: '使用中',
+  completed: '已完成',
+  cancelled: '已取消',
+  refunded: '已退款'
+}
+
+const NEXT_STATUS_FLOW: Partial<Record<FulfillmentTaskStatus, 'accepted' | 'in_progress'>> = {
+  pending: 'accepted',
+  accepted: 'in_progress'
+}
+
+const SUMMARY_REQUIRED_TASK_TYPES = new Set([
+  'pickup',
+  'return',
+  'incident_followup',
+  'repair',
+  'cleaning',
+  'maintenance',
+  'inspection'
+])
 
 export function evaluateFulfillmentTaskLoad(state: FulfillmentTaskLoadState) {
   return {
@@ -82,6 +145,39 @@ function normalizeStatus(value: unknown): FulfillmentTaskRecord['status'] {
   }
 }
 
+function normalizeCompletionResult(value: unknown): FulfillmentTaskRecord['completionResult'] {
+  if (!isPlainRecord(value)) {
+    return null
+  }
+
+  const resultType = normalizeString(value.resultType)
+  if (!resultType) {
+    return null
+  }
+
+  return {
+    id: normalizeString(value.id) || undefined,
+    taskId: normalizeString(value.taskId) || undefined,
+    taskType: normalizeString(value.taskType) || undefined,
+    resultType,
+    status: normalizeString(value.status) || undefined,
+    summary: normalizeString(value.summary) || undefined,
+    costCents: typeof value.costCents === 'number' ? value.costCents : undefined,
+    attachments: Array.isArray(value.attachments)
+      ? value.attachments.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+      : undefined,
+    checklist: Array.isArray(value.checklist)
+      ? value.checklist.filter((item): item is NonNullable<FulfillmentTaskCompletionResultInput['checklist']>[number] => isPlainRecord(item))
+      : undefined,
+    metrics: isPlainRecord(value.metrics) ? value.metrics : undefined,
+    issueReports: Array.isArray(value.issueReports) ? value.issueReports : undefined,
+    assetIntake: value.assetIntake,
+    createdById: normalizeString(value.createdById) || undefined,
+    createdAt: normalizeString(value.createdAt) || undefined,
+    updatedAt: normalizeString(value.updatedAt) || undefined
+  }
+}
+
 function normalizeFulfillmentTask(value: unknown): FulfillmentTaskRecord | null {
   if (!isPlainRecord(value)) {
     return null
@@ -116,6 +212,8 @@ function normalizeFulfillmentTask(value: unknown): FulfillmentTaskRecord | null 
     acceptedAt: normalizeNullableString(value.acceptedAt),
     startedAt: normalizeNullableString(value.startedAt),
     completedAt: normalizeNullableString(value.completedAt),
+    cancelledAt: normalizeNullableString(value.cancelledAt),
+    completionResult: normalizeCompletionResult(value.completionResult),
     createdAt: normalizeString(value.createdAt),
     updatedAt: normalizeString(value.updatedAt)
   }
@@ -129,33 +227,29 @@ export function normalizeFulfillmentTaskListPayload(payload: unknown) {
       ? sourcePayload.tasks
           .map(normalizeFulfillmentTask)
           .filter((task): task is FulfillmentTaskRecord => Boolean(task?.id))
-      : []
+    : []
   }
 }
 
-const TASK_TYPE_LABELS: Record<string, string> = {
-  pickup: '取车任务',
-  return: '还车任务',
-  hosting_verify: '自有车现场核验'
+export function getFulfillmentTaskStatusCode(task: Pick<FulfillmentTaskRecord, 'status'> | null | undefined) {
+  return normalizeString(task?.status?.code) as FulfillmentTaskStatus | ''
 }
 
-const TASK_STATUS_LABELS: Record<string, string> = {
-  pending: '待接单',
-  accepted: '已接单',
-  in_progress: '处理中',
-  completed: '已完成',
-  cancelled: '已取消'
+export function getFulfillmentTaskNextStatus(task: Pick<FulfillmentTaskRecord, 'status'> | null | undefined) {
+  const currentStatus = getFulfillmentTaskStatusCode(task)
+  return currentStatus ? NEXT_STATUS_FLOW[currentStatus] : undefined
 }
 
-const ORDER_STATUS_LABELS: Record<string, string> = {
-  pending: '待支付',
-  paid: '已支付',
-  confirmed: '已确认',
-  ready: '待取车',
-  in_use: '使用中',
-  completed: '已完成',
-  cancelled: '已取消',
-  refunded: '已退款'
+export function canAdvanceFulfillmentTask(task: Pick<FulfillmentTaskRecord, 'status'> | null | undefined) {
+  return Boolean(getFulfillmentTaskNextStatus(task))
+}
+
+export function canCompleteFulfillmentTask(task: Pick<FulfillmentTaskRecord, 'status'> | null | undefined) {
+  return ['pending', 'accepted', 'in_progress'].includes(getFulfillmentTaskStatusCode(task))
+}
+
+export function requiresCompletionSummary(task: Pick<FulfillmentTaskRecord, 'taskType'> | null | undefined) {
+  return SUMMARY_REQUIRED_TASK_TYPES.has(normalizeString(task?.taskType))
 }
 
 export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): FulfillmentTaskCardDisplay {
@@ -172,6 +266,7 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
   const statusName = TASK_STATUS_LABELS[statusCode] || normalizedTask?.status.name || statusCode || '--'
   const orderStatusCode = normalizedTask?.orderStatus?.code || ''
   const orderStatusName = ORDER_STATUS_LABELS[orderStatusCode] || normalizedTask?.orderStatus?.name || orderStatusCode || '--'
+  const nextStatus = getFulfillmentTaskNextStatus(normalizedTask)
 
   return {
     rowKey,
@@ -182,7 +277,12 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
     assigneePhone,
     statusName,
     orderStatusName,
-    canAssign: !['completed', 'cancelled'].includes(statusCode)
+    canAssign: !['completed', 'cancelled'].includes(statusCode),
+    canAdvance: Boolean(nextStatus),
+    canComplete: canCompleteFulfillmentTask(normalizedTask),
+    nextStatus,
+    nextActionLabel: nextStatus ? `推进到${TASK_STATUS_LABELS[nextStatus]}` : undefined,
+    requiresCompletionSummary: requiresCompletionSummary(normalizedTask)
   }
 }
 
@@ -224,7 +324,15 @@ export function buildFulfillmentTaskSubmitPlan(state: FulfillmentTaskSubmitState
     }
   }
 
-  const taskType = state.draftTask.taskType === 'return' ? 'return' : 'pickup'
+  const taskType = normalizeString(state.draftTask.taskType) as FulfillmentTaskType
+
+  if (!taskType || !TASK_TYPE_LABELS[taskType]) {
+    return {
+      status: 'invalid',
+      reason: 'missing_task_type',
+      message: '请选择任务类型'
+    }
+  }
 
   return {
     status: 'create',
@@ -234,5 +342,77 @@ export function buildFulfillmentTaskSubmitPlan(state: FulfillmentTaskSubmitState
       assigneeId,
       ...(dueAt ? { dueAt } : {})
     }
+  }
+}
+
+export function buildFulfillmentTaskActionPlan(options: {
+  task: FulfillmentTaskRecord
+  nextStatus: Exclude<FulfillmentTaskStatus, 'pending'>
+  draft?: FulfillmentTaskActionDraft
+  acting: boolean
+}): FulfillmentTaskActionPlan {
+  if (options.acting) {
+    return {
+      status: 'busy'
+    }
+  }
+
+  const taskId = normalizeString(options.task.id)
+  if (!taskId) {
+    return {
+      status: 'invalid',
+      reason: 'missing_task_id',
+      message: '缺少任务 ID'
+    }
+  }
+
+  const nextStatus = normalizeString(options.nextStatus) as Exclude<FulfillmentTaskStatus, 'pending'>
+  if (!nextStatus) {
+    return {
+      status: 'invalid',
+      reason: 'missing_status',
+      message: '缺少目标状态'
+    }
+  }
+
+  const summary = normalizeString(options.draft?.summary)
+  const note = normalizeString(options.draft?.note)
+
+  if (nextStatus === 'completed' && requiresCompletionSummary(options.task) && !summary) {
+    return {
+      status: 'invalid',
+      reason: 'missing_summary',
+      message: '完成任务前请填写处理摘要'
+    }
+  }
+
+  const payload: UpdateFulfillmentTaskStatusParams = {
+    status: nextStatus
+  }
+
+  if (note) {
+    payload.note = note
+  }
+
+  if (summary) {
+    payload.completionResult = {
+      resultType: 'pc_admin_task_completion',
+      summary
+    }
+
+    if (!payload.note) {
+      payload.note = summary
+    }
+  }
+
+  const successMessage = nextStatus === 'completed'
+    ? '任务已完成并同步状态'
+    : `任务已推进到${TASK_STATUS_LABELS[nextStatus] || nextStatus}`
+
+  return {
+    status: 'ready',
+    taskId,
+    payload,
+    successMessage
   }
 }

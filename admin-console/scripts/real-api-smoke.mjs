@@ -760,6 +760,17 @@ async function reviewOrderTransferProof(baseUrl, adminHeaders, orderNo, action, 
   })
 }
 
+async function reviewAdminOrderDecision(baseUrl, adminHeaders, orderNo, action, reason) {
+  return requestJson(`${baseUrl}/admin/v1/orders/${encodeURIComponent(orderNo)}/decision`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      action,
+      ...(reason ? { reason } : {})
+    })
+  })
+}
+
 async function fetchOrderDetail(baseUrl, headers, orderNo) {
   return requestJson(`${baseUrl}/v1/orders/${encodeURIComponent(orderNo)}`, {
     headers
@@ -1631,9 +1642,9 @@ const approvedProofReviewPayload = await reviewOrderTransferProof(
 
 if (
   approvedProofReviewPayload?.data?.paymentStatus !== 'success' ||
-  approvedProofReviewPayload?.data?.orderStatus !== 'ready' ||
-  !approvedProofReviewPayload?.data?.fulfillmentTaskId ||
-  !approvedProofReviewPayload?.data?.fulfillmentTaskNo
+  approvedProofReviewPayload?.data?.orderStatus !== 'paid' ||
+  approvedProofReviewPayload?.data?.fulfillmentTaskId !== null ||
+  approvedProofReviewPayload?.data?.fulfillmentTaskNo !== null
 ) {
   throw new Error('approved transfer proof review response invalid')
 }
@@ -1642,7 +1653,7 @@ const approvedProofDetailPayload = await fetchOrderDetail(normalizedBaseUrl, adm
 
   if (
     approvedProofDetailPayload?.data?.orderNo !== approvedProofOrder.orderNo ||
-    getOrderStatusCode(approvedProofDetailPayload?.data) !== 'ready' ||
+    getOrderStatusCode(approvedProofDetailPayload?.data) !== 'paid' ||
     approvedProofDetailPayload?.data?.paymentSummary?.paymentStatus !== 'success' ||
   approvedProofDetailPayload?.data?.paymentSummary?.reviewStatus !== 'approved' ||
   approvedProofDetailPayload?.data?.paymentSummary?.reviewRemark !== 'admin-console smoke approve transfer proof' ||
@@ -1650,6 +1661,24 @@ const approvedProofDetailPayload = await fetchOrderDetail(normalizedBaseUrl, adm
   approvedProofDetailPayload?.data?.transferProofs?.[0]?.reviewStatus !== 'approved'
   ) {
     throw new Error('approved transfer proof order detail response invalid')
+  }
+
+  const approvedProofDecisionPayload = await reviewAdminOrderDecision(
+    normalizedBaseUrl,
+    adminHeaders,
+    approvedProofOrder.orderNo,
+    'approve'
+  )
+  const approvedProofTaskId = approvedProofDecisionPayload?.data?.fulfillmentTaskId
+  const approvedProofTaskNo = approvedProofDecisionPayload?.data?.fulfillmentTaskNo
+
+  if (
+    approvedProofDecisionPayload?.data?.status !== 'confirmed' ||
+    approvedProofDecisionPayload?.data?.fulfillmentTaskCreated !== true ||
+    !approvedProofTaskId ||
+    !approvedProofTaskNo
+  ) {
+    throw new Error('approved transfer proof order decision response invalid')
   }
 
   const assigneePayload = await fetchFulfillmentAssignees(normalizedBaseUrl, adminHeaders)
@@ -1664,13 +1693,13 @@ const approvedProofDetailPayload = await fetchOrderDetail(normalizedBaseUrl, adm
   const assignedApprovedProofTaskPayload = await assignFulfillmentTask(
     normalizedBaseUrl,
     adminHeaders,
-    approvedProofReviewPayload.data.fulfillmentTaskId,
+    approvedProofTaskId,
     mobileAdminAssignee.id,
     formatDate(12, '18')
   )
 
   if (
-    assignedApprovedProofTaskPayload?.data?.id !== approvedProofReviewPayload.data.fulfillmentTaskId ||
+    assignedApprovedProofTaskPayload?.data?.id !== approvedProofTaskId ||
     assignedApprovedProofTaskPayload?.data?.assigneeId !== mobileAdminAssignee.id ||
     assignedApprovedProofTaskPayload?.data?.status?.code !== 'pending'
   ) {
@@ -1679,7 +1708,7 @@ const approvedProofDetailPayload = await fetchOrderDetail(normalizedBaseUrl, adm
 
   const adminWorkbenchPayload = await fetchAdminWorkbench(normalizedBaseUrl, adminHeaders)
   assertAdminWorkbenchSummary(adminWorkbenchPayload, 'assigned approved transfer proof')
-  const adminWorkbenchTask = findRecentTask(adminWorkbenchPayload, approvedProofReviewPayload.data.fulfillmentTaskId)
+  const adminWorkbenchTask = findRecentTask(adminWorkbenchPayload, approvedProofTaskId)
 
   if (
     !adminWorkbenchTask ||
@@ -1695,7 +1724,7 @@ const approvedProofDetailPayload = await fetchOrderDetail(normalizedBaseUrl, adm
   const assignedApprovedProofTask = Array.isArray(opsWorkbenchPayload?.data?.recentTasks)
     ? opsWorkbenchPayload.data.recentTasks.find(
         (task) =>
-          task.id === approvedProofReviewPayload.data.fulfillmentTaskId &&
+          task.id === approvedProofTaskId &&
           task.orderNo === approvedProofOrder.orderNo &&
           task.taskType === 'pickup'
       )
@@ -1785,9 +1814,9 @@ const approvedResubmittedProofReviewPayload = await reviewOrderTransferProof(
 
 if (
   approvedResubmittedProofReviewPayload?.data?.paymentStatus !== 'success' ||
-  approvedResubmittedProofReviewPayload?.data?.orderStatus !== 'ready' ||
-  !approvedResubmittedProofReviewPayload?.data?.fulfillmentTaskId ||
-  !approvedResubmittedProofReviewPayload?.data?.fulfillmentTaskNo
+  approvedResubmittedProofReviewPayload?.data?.orderStatus !== 'paid' ||
+  approvedResubmittedProofReviewPayload?.data?.fulfillmentTaskId !== null ||
+  approvedResubmittedProofReviewPayload?.data?.fulfillmentTaskNo !== null
 ) {
   throw new Error('resubmitted transfer proof approve response invalid')
 }
@@ -1799,7 +1828,7 @@ const approvedResubmittedProofDetailPayload = await fetchOrderDetail(
 )
 
 if (
-  getOrderStatusCode(approvedResubmittedProofDetailPayload?.data) !== 'ready' ||
+  getOrderStatusCode(approvedResubmittedProofDetailPayload?.data) !== 'paid' ||
   approvedResubmittedProofDetailPayload?.data?.paymentSummary?.paymentStatus !== 'success' ||
   approvedResubmittedProofDetailPayload?.data?.paymentSummary?.reviewStatus !== 'approved' ||
   approvedResubmittedProofDetailPayload?.data?.paymentSummary?.reviewRemark !==
@@ -1811,6 +1840,23 @@ if (
   approvedResubmittedProofDetailPayload?.data?.transferProofs?.[1]?.reviewStatus !== 'rejected'
 ) {
   throw new Error('approved resubmitted transfer proof order detail response invalid')
+}
+
+const approvedResubmittedProofDecisionPayload = await reviewAdminOrderDecision(
+  normalizedBaseUrl,
+  adminHeaders,
+  rejectedProofOrder.orderNo,
+  'approve'
+)
+const approvedResubmittedProofTaskNo = approvedResubmittedProofDecisionPayload?.data?.fulfillmentTaskNo
+
+if (
+  approvedResubmittedProofDecisionPayload?.data?.status !== 'confirmed' ||
+  approvedResubmittedProofDecisionPayload?.data?.fulfillmentTaskCreated !== true ||
+  !approvedResubmittedProofDecisionPayload?.data?.fulfillmentTaskId ||
+  !approvedResubmittedProofTaskNo
+) {
+  throw new Error('approved resubmitted transfer proof order decision response invalid')
 }
 
 const ordersPayload = await requestJson(`${normalizedBaseUrl}/v1/orders?page=1&pageSize=50`, {
@@ -1915,7 +1961,7 @@ console.log(
       orderNo,
         approvedProofOrderNo: approvedProofOrder.orderNo,
         approvedProofPaymentNo: approvedProofSubmission.payload.data.paymentNo,
-        approvedProofTaskNo: approvedProofReviewPayload.data.fulfillmentTaskNo,
+        approvedProofTaskNo,
         approvedProofTaskAssigneePhone: mobileAdminAssignee.phone,
         adminWorkbenchPending: adminWorkbenchPayload.data.summary.pending,
         adminWorkbenchUnassigned: adminWorkbenchPayload.data.summary.unassigned,
@@ -1924,7 +1970,7 @@ console.log(
         rejectedProofPaymentNo: rejectedProofSubmission.payload.data.paymentNo,
         rejectedProofReviewStatus: rejectedProofDetailPayload.data.paymentSummary.reviewStatus,
         resubmittedProofPaymentNo: resubmittedProofSubmission.payload.data.paymentNo,
-        resubmittedProofTaskNo: approvedResubmittedProofReviewPayload.data.fulfillmentTaskNo,
+        resubmittedProofTaskNo: approvedResubmittedProofTaskNo,
         approvedWalletWithdrawalNo: approvedWalletWithdrawalPayload.data.withdrawalNo,
         rejectedWalletWithdrawalNo: rejectedWalletWithdrawalPayload.data.withdrawalNo,
         approvedProofUrl: approvedProofSubmission.proofUrl,

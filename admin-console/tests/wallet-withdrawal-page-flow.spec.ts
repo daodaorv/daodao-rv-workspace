@@ -200,6 +200,22 @@ describe('wallet withdrawal page flow guards', () => {
     })
   })
 
+  it('blocks withdrawal review when the operator only has page view permission', () => {
+    expect(
+      buildWalletWithdrawalReviewPlan({
+        activeWithdrawalId: '',
+        activeAction: '',
+        withdrawal: createWithdrawal(),
+        action: 'approve',
+        permissionSet: new Set(['wallet.withdrawals.view'])
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'wallet.withdrawals.review',
+      message: '缺少提现审核权限'
+    })
+  })
+
   it('rejects review attempts when the withdrawal id is missing', () => {
     expect(
       buildWalletWithdrawalReviewPlan({

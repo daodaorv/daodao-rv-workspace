@@ -127,7 +127,7 @@ describe('admin notifications contract', () => {
         templates: expect.arrayContaining([
           expect.objectContaining({
             code: 'order_payment_success',
-            type: 'order',
+            type: 'payment_success',
             channel: 'in_app',
             active: true
           })
@@ -293,5 +293,144 @@ describe('admin notifications contract', () => {
     expect(auditLog).toMatchObject({
       reason: 'manual contract notification'
     })
+  })
+
+  it('previews template variables and test-sends failures into message records', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/notifications/templates',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        id: TEST_TEMPLATE_ID,
+        code: 'contract_notification',
+        name: 'Contract notification',
+        type: 'order',
+        channel: 'in_app',
+        title: '订单 {{orderNo}} 支付成功',
+        content: '用户 {{userName}} 的订单 {{orderNo}} 已支付 {{amount}} 元，缺失 {{missingValue}}',
+        active: true,
+        reason: 'create preview template'
+      }
+    })
+
+    const previewResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/notifications/templates/${encodeURIComponent(TEST_TEMPLATE_ID)}/preview`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        variables: {
+          orderNo: 'DD-PREVIEW-001',
+          userName: '张三',
+          amount: 1888
+        }
+      }
+    })
+
+    expect(previewResponse.statusCode).toBe(200)
+    expect(previewResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        templateId: TEST_TEMPLATE_ID,
+        version: 1,
+        variables: [
+          { key: 'orderNo', sampleValue: 'DD-PREVIEW-001', required: true, missing: false },
+          { key: 'userName', sampleValue: '张三', required: true, missing: false },
+          { key: 'amount', sampleValue: '1888', required: true, missing: false },
+          { key: 'missingValue', sampleValue: '', required: true, missing: true }
+        ],
+        rendered: {
+          title: '订单 DD-PREVIEW-001 支付成功',
+          content: '用户 张三 的订单 DD-PREVIEW-001 已支付 1888 元，缺失 '
+        }
+      }
+    })
+
+    const failedTestSend = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/notifications/messages/test-send',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        templateId: TEST_TEMPLATE_ID,
+        recipientAccountId: 'missing-account-id',
+        variables: {
+          orderNo: 'DD-FAIL-001'
+        },
+        reason: 'test missing recipient failure record'
+      }
+    })
+
+    expect(failedTestSend.statusCode).toBe(200)
+    expect(failedTestSend.json()).toMatchObject({
+      code: 0,
+      data: {
+        templateId: TEST_TEMPLATE_ID,
+        recipientAccountId: 'missing-account-id',
+        status: 'failed',
+        failureReason: 'recipient account not found',
+        retryCount: 0,
+        metadata: expect.objectContaining({
+          testSend: true,
+          variables: expect.objectContaining({
+            orderNo: 'DD-FAIL-001'
+          })
+        })
+      }
+    })
+
+    const recordsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/notifications/messages?status=failed&keyword=recipient%20account%20not%20found&page=1&pageSize=10',
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(recordsResponse.statusCode).toBe(200)
+    expect(recordsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        messages: expect.arrayContaining([
+          expect.objectContaining({
+            templateId: TEST_TEMPLATE_ID,
+            status: 'failed',
+            failureReason: 'recipient account not found'
+          })
+        ])
+      }
+    })
+
+    const failedMessageId = failedTestSend.json().data.id as string
+    const retryResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/notifications/messages/${encodeURIComponent(failedMessageId)}/retry`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        reason: 'confirm retry failure reason'
+      }
+    })
+
+    expect(retryResponse.statusCode).toBe(200)
+    expect(retryResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: failedMessageId,
+        status: 'failed',
+        failureReason: 'recipient account not found',
+        retryCount: 1
+      }
+    })
+
+    const auditActions = await prisma.adminAuditLog.findMany({
+      where: {
+        module: 'notifications',
+        action: {
+          in: ['notifications.template.preview', 'notifications.message.test_send', 'notifications.message.retry']
+        }
+      },
+      orderBy: { createdAt: 'asc' }
+    })
+    expect(auditActions.map((log) => log.action)).toEqual([
+      'notifications.template.preview',
+      'notifications.message.test_send',
+      'notifications.message.retry'
+    ])
   })
 })

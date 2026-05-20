@@ -11,6 +11,7 @@ import type {
   AdminStoreSummary,
   CityItem,
   CreateAdminStoreParams,
+  UpdateAdminCityParams,
   PaginationPayload,
   StoreItem,
   UpdateAdminStoreConfigurationParams,
@@ -29,6 +30,7 @@ export type CityCardDisplay = {
 export type StoreTableRowDisplay = {
   rowKey: string
   name: string
+  storeType: string
   cityName: string
   address: string
   phone: string
@@ -50,6 +52,8 @@ export type AdminStoreTableRowDisplay = StoreTableRowDisplay & {
 }
 
 export type AdminStoreProfileForm = {
+  storeType: string
+  address: string
   phone: string
   businessHours: string
   openingDate: string
@@ -57,7 +61,6 @@ export type AdminStoreProfileForm = {
   latitude: number
   longitude: number
   serviceAreaRadiusKm: number
-  serviceAreaCoverageCitiesText: string
   serviceAreaDescription: string
   reason: string
   facilitiesText: string
@@ -71,25 +74,104 @@ export type AdminStoreCreateForm = AdminStoreProfileForm & {
   address: string
 }
 
+export const STORE_TYPE_OPTIONS = [
+  { value: 'direct', label: '直营店' },
+  { value: 'agency', label: '代理商门店' },
+  { value: 'partner', label: '合作商门店' }
+] as const
+
+export type AdminStoreServiceCapabilityForm = AdminStoreServiceCapability
+
 export type AdminStoreConfigurationForm = {
-  serviceCapabilitiesText: string
-  serviceFeeRulesText: string
-  crossStoreReturnEnabled: boolean
-  pricingMode: string
-  baseFee: number
-  perKmFee: number
-  freeDistanceKm: number
-  cityWhitelistText: string
-  crossStoreReturnDescription: string
-  notificationReceiversText: string
-  defaultAssigneesText: string
+  serviceCapabilities: AdminStoreServiceCapabilityForm[]
+  notificationReceivers: AdminStoreNotificationReceiverForm[]
+  defaultAssignees: AdminStoreDefaultAssigneeForm[]
+}
+
+export type AdminStoreNotificationReceiverForm = {
+  accountId: string
+  name: string
+  phone: string
+  role: string
+  channels: string[]
+}
+
+export type AdminStoreDefaultAssigneeForm = {
+  taskType: string
+  assigneeId: string
+  assigneeName: string
+  assigneePhone: string
 }
 
 export type AdminStoreConfigurationSummaryDisplay = {
   capabilityText: string
-  feeText: string
-  crossStoreReturnText: string
 }
+
+export type SystemStoreFeeSummaryDisplay = {
+  enabledText: string
+  serviceFeeText: string
+  crossStoreReturnText: string
+  description: string
+}
+
+export type AdminCityUpdatePlan =
+  | { status: 'busy' }
+  | { status: 'invalid'; message: string }
+  | { status: 'ready'; cityId: string; payload: UpdateAdminCityParams }
+
+export type AdminCityDeletePlan =
+  | { status: 'busy' }
+  | { status: 'invalid'; message: string }
+  | { status: 'ready'; cityId: string }
+
+export const STORE_DESCRIPTION_TEMPLATE = [
+  '门店定位：城市核心交付与还车服务点。',
+  '服务对象：个人租车、托管车辆核验、自用预约取还车。',
+  '运营重点：按预约时段完成交付讲解、车辆检查、异常上报和客服协同。'
+].join('\n')
+
+export const SERVICE_AREA_DESCRIPTION_TEMPLATE = '门店负责所在城市及服务半径内的交付、调度、咨询与基础支持。'
+
+export const STORE_FACILITIES_TEMPLATE = ['停车位', '交付验车区', '充电设施', '客户休息区'].join('\n')
+
+export const STORE_SERVICES_TEMPLATE = ['取车交付', '还车验收', '托管核验', '异店还车咨询', '道路救援协同'].join('\n')
+
+export const DEFAULT_STORE_SERVICE_CAPABILITIES: AdminStoreServiceCapability[] = [
+  {
+    code: 'pickup',
+    name: '取车交付',
+    enabled: true,
+    description: '支持预约取车、现场讲解和交付检查'
+  },
+  {
+    code: 'return',
+    name: '还车验收',
+    enabled: true,
+    description: '支持还车检查、费用确认和异常上报'
+  },
+  {
+    code: 'hosting_verify',
+    name: '托管核验',
+    enabled: true,
+    description: '支持自有车托管现场核验'
+  },
+  {
+    code: 'maintenance',
+    name: '维保整备',
+    enabled: true,
+    description: '支持基础维保、清洁整备与出车前检查'
+  },
+  {
+    code: 'rescue',
+    name: '道路救援',
+    enabled: true,
+    description: '支持门店道路救援响应与异地协同'
+  }
+]
+
+export const SERVICE_CAPABILITIES_TEMPLATE = DEFAULT_STORE_SERVICE_CAPABILITIES.map(
+  (item) => `${item.code}|${item.name}|${item.enabled ? 'enabled' : 'disabled'}|${item.description ?? ''}`
+).join('\n')
 
 export function evaluateStoreListLoad(state: { loading: boolean }) {
   return {
@@ -128,6 +210,16 @@ function normalizeStoreStatus(value: unknown) {
   return normalized === 'disabled' ? 'disabled' : 'active'
 }
 
+export function normalizeStoreType(value: unknown) {
+  const normalized = normalizeString(value)
+  return ['agency', 'partner'].includes(normalized) ? normalized : 'direct'
+}
+
+export function getStoreTypeLabel(value: unknown) {
+  const normalized = normalizeStoreType(value)
+  return STORE_TYPE_OPTIONS.find((item) => item.value === normalized)?.label ?? '直营店'
+}
+
 function normalizePositiveInteger(value: unknown, fallback: number) {
   return Number.isInteger(value) && (value as number) > 0 ? (value as number) : fallback
 }
@@ -164,19 +256,6 @@ function splitLineList(value: unknown) {
         .map((item) => item.trim())
         .filter(Boolean)
     : []
-}
-
-function parseDelimitedLine(line: string) {
-  return line.split('|').map((item) => item.trim())
-}
-
-function normalizeEnabledToken(value: unknown, fallback = true) {
-  const normalized = normalizeString(value).toLowerCase()
-  if (!normalized) {
-    return fallback
-  }
-
-  return !['disabled', 'false', '0', '停用', '否'].includes(normalized)
 }
 
 function normalizeObjectArray<T>(
@@ -238,7 +317,6 @@ function normalizeCrossStoreReturnRules(value: unknown): AdminStoreCrossStoreRet
     baseFee: normalizeNonNegativeNumber(source.baseFee),
     perKmFee: normalizeNonNegativeNumber(source.perKmFee),
     freeDistanceKm: normalizeNonNegativeNumber(source.freeDistanceKm),
-    cityWhitelist: normalizeStringArray(source.cityWhitelist),
     description: normalizeString(source.description)
   }
 }
@@ -248,7 +326,6 @@ function normalizeServiceArea(value: unknown): AdminStoreServiceArea {
 
   return {
     radiusKm: normalizeNonNegativeNumber(source.radiusKm),
-    coverageCities: normalizeStringArray(source.coverageCities),
     description: normalizeString(source.description)
   }
 }
@@ -275,14 +352,16 @@ function normalizeAuditLogs(value: unknown): AdminStoreAuditLog[] {
 
 function normalizeNotificationReceivers(value: unknown): AdminStoreNotificationReceiver[] {
   return normalizeObjectArray(value, (item) => {
+    const accountId = normalizeString(item.accountId)
     const name = normalizeString(item.name)
     const phone = normalizeString(item.phone)
     const role = normalizeString(item.role)
-    if (!name || !phone || !role) {
+    if ((!accountId && !name) || !phone || !role) {
       return null
     }
 
     return {
+      accountId,
       name,
       phone,
       role,
@@ -322,62 +401,75 @@ export function normalizeAdminStoreConfiguration(value: unknown) {
   }
 }
 
-function parseServiceCapabilitiesText(value: unknown): AdminStoreServiceCapability[] {
-  return splitLineList(value)
-    .map((line) => {
-      const [code = '', name = '', enabled = '', description = ''] = parseDelimitedLine(line)
-      return {
-        code: normalizeString(code),
-        name: normalizeString(name),
-        enabled: normalizeEnabledToken(enabled, true),
-        description: normalizeString(description)
-      }
-    })
-    .filter((item) => item.code && item.name)
+function createCapabilitySelectionCatalog() {
+  return DEFAULT_STORE_SERVICE_CAPABILITIES.map((item) => ({
+    ...item,
+    enabled: false
+  }))
 }
 
-function parseServiceFeeRulesText(value: unknown): AdminStoreServiceFeeRule[] {
-  return splitLineList(value)
-    .map((line) => {
-      const [code = '', name = '', amount = '', unit = '', enabled = '', description = ''] = parseDelimitedLine(line)
-      return {
-        code: normalizeString(code),
-        name: normalizeString(name),
-        amount: normalizeNonNegativeNumber(amount),
-        unit: normalizeString(unit),
-        enabled: normalizeEnabledToken(enabled, true),
-        description: normalizeString(description)
-      }
-    })
-    .filter((item) => item.code && item.name && item.unit)
+function mergeServiceCapabilitySelections(value: unknown): AdminStoreServiceCapabilityForm[] {
+  const catalog = createCapabilitySelectionCatalog()
+  const indexByCode = new Map(catalog.map((item, index) => [item.code, index]))
+
+  for (const capability of normalizeServiceCapabilities(value)) {
+    const existingIndex = indexByCode.get(capability.code)
+    if (existingIndex === undefined) {
+      catalog.push(capability)
+      indexByCode.set(capability.code, catalog.length - 1)
+      continue
+    }
+
+    catalog[existingIndex] = {
+      ...catalog[existingIndex],
+      name: capability.name || catalog[existingIndex].name,
+      description: capability.description || catalog[existingIndex].description,
+      enabled: capability.enabled
+    }
+  }
+
+  return catalog
 }
 
-function parseNotificationReceiversText(value: unknown): AdminStoreNotificationReceiver[] {
-  return splitLineList(value)
-    .map((line) => {
-      const [name = '', phone = '', role = '', channels = ''] = parseDelimitedLine(line)
-      return {
-        name: normalizeString(name),
-        phone: normalizeString(phone),
-        role: normalizeString(role),
-        channels: splitTextList(channels)
-      }
-    })
-    .filter((item) => item.name && item.phone && item.role)
+export function normalizeNotificationReceiverRows(value: unknown): AdminStoreNotificationReceiver[] {
+  return Array.isArray(value)
+    ? value
+        .filter(isPlainRecord)
+        .map((item) => {
+          const accountId = normalizeString(item.accountId)
+          const name = normalizeString(item.name)
+          const phone = normalizeString(item.phone)
+          const role = normalizeString(item.role)
+          return {
+            accountId,
+            name,
+            phone,
+            role,
+            channels: normalizeStringArray(item.channels)
+          }
+        })
+        .filter((item) => (item.accountId || item.name) && item.phone && item.role)
+    : []
 }
 
-function parseDefaultAssigneesText(value: unknown): AdminStoreDefaultAssignee[] {
-  return splitLineList(value)
-    .map((line) => {
-      const [taskType = '', assigneeId = '', assigneeName = '', assigneePhone = ''] = parseDelimitedLine(line)
-      return {
-        taskType: normalizeString(taskType),
-        assigneeId: normalizeString(assigneeId),
-        assigneeName: normalizeString(assigneeName),
-        assigneePhone: normalizeString(assigneePhone)
-      }
-    })
-    .filter((item) => item.taskType && item.assigneeId && item.assigneeName && item.assigneePhone)
+export function normalizeDefaultAssigneeRows(value: unknown): AdminStoreDefaultAssignee[] {
+  return Array.isArray(value)
+    ? value
+        .filter(isPlainRecord)
+        .map((item) => {
+          const taskType = normalizeString(item.taskType)
+          const assigneeId = normalizeString(item.assigneeId)
+          const assigneeName = normalizeString(item.assigneeName)
+          const assigneePhone = normalizeString(item.assigneePhone)
+          return {
+            taskType,
+            assigneeId,
+            assigneeName,
+            assigneePhone
+          }
+        })
+        .filter((item) => item.taskType && item.assigneeId && item.assigneeName && item.assigneePhone)
+    : []
 }
 
 export function normalizeSelectedCityId(value: unknown) {
@@ -402,6 +494,7 @@ export function normalizeStorePayload(item: unknown): StoreItem {
     id: normalizeString(source.id),
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
+    storeType: normalizeStoreType(source.storeType),
     name: normalizeString(source.name),
     address: normalizeString(source.address),
     phone: normalizeString(source.phone),
@@ -502,12 +595,61 @@ export function createCityCardDisplay(city: CityItem): CityCardDisplay {
   }
 }
 
+export function buildAdminCityUpdatePlan(input: {
+  activeCityId: string
+  cityId: unknown
+  name: unknown
+}): AdminCityUpdatePlan {
+  if (input.activeCityId) {
+    return { status: 'busy' }
+  }
+
+  const cityId = normalizeString(input.cityId)
+  if (!cityId) {
+    return { status: 'invalid', message: 'missing city id' }
+  }
+
+  const name = normalizeString(input.name)
+  if (!name) {
+    return { status: 'invalid', message: 'missing city name' }
+  }
+
+  return {
+    status: 'ready',
+    cityId,
+    payload: {
+      id: cityId,
+      name
+    }
+  }
+}
+
+export function buildAdminCityDeletePlan(input: { activeCityId: string; city: CityItem }): AdminCityDeletePlan {
+  if (input.activeCityId) {
+    return { status: 'busy' }
+  }
+
+  const city = normalizeCityPayload(input.city)
+  if (!city.id) {
+    return { status: 'invalid', message: 'missing city id' }
+  }
+  if (city.storeCount > 0) {
+    return { status: 'invalid', message: 'city has stores' }
+  }
+
+  return {
+    status: 'ready',
+    cityId: city.id
+  }
+}
+
 export function createStoreTableRowDisplay(store: StoreItem): StoreTableRowDisplay {
   const normalizedStore = normalizeStorePayload(store)
 
   return {
     rowKey: normalizedStore.id || normalizedStore.name || 'unknown-store',
     name: normalizedStore.name || '--',
+    storeType: getStoreTypeLabel(normalizedStore.storeType),
     cityName: normalizedStore.cityName || '--',
     address: normalizedStore.address || '--',
     phone: normalizedStore.phone || '--',
@@ -538,25 +680,19 @@ export function createAdminStoreTableRowDisplay(store: AdminStoreRecord): AdminS
 export function createAdminStoreConfigurationSummaryDisplay(store: AdminStoreRecord | null | undefined): AdminStoreConfigurationSummaryDisplay {
   const normalizedStore = store ? normalizeAdminStorePayload(store) : null
   const capabilities = normalizedStore?.serviceCapabilities ?? []
-  const fees = normalizedStore?.serviceFeeRules ?? []
-  const crossStoreReturnRules = normalizedStore?.crossStoreReturnRules ?? normalizeCrossStoreReturnRules(null)
 
   return {
     capabilityText: capabilities.length
       ? capabilities.map((item) => `${item.name}${item.enabled ? '' : '(停用)'}`).join(' / ')
-      : '--',
-    feeText: fees.length
-      ? fees.map((item) => `${item.name}${item.enabled ? '' : '(停用)'} ${item.amount}元/${item.unit}`).join(' / ')
-      : '--',
-    crossStoreReturnText: crossStoreReturnRules.enabled
-      ? `支持 ${crossStoreReturnRules.pricingMode} / 基础 ${crossStoreReturnRules.baseFee}元 / 免费 ${crossStoreReturnRules.freeDistanceKm}km`
-      : '不支持'
+      : '--'
   }
 }
 
 export function createAdminStoreProfileForm(store: AdminStoreRecord | null | undefined): AdminStoreProfileForm {
   if (!store) {
     return {
+      address: '',
+      storeType: 'direct',
       phone: '',
       businessHours: '',
       openingDate: '',
@@ -564,7 +700,6 @@ export function createAdminStoreProfileForm(store: AdminStoreRecord | null | und
       latitude: 0,
       longitude: 0,
       serviceAreaRadiusKm: 0,
-      serviceAreaCoverageCitiesText: '',
       serviceAreaDescription: '',
       reason: '',
       facilitiesText: '',
@@ -573,20 +708,43 @@ export function createAdminStoreProfileForm(store: AdminStoreRecord | null | und
   }
 
   const normalizedStore = normalizeAdminStorePayload(store)
+  const facilities = normalizedStore.facilities ?? []
+  const services = normalizedStore.services ?? []
 
   return {
+    address: normalizedStore.address,
+    storeType: normalizeStoreType(normalizedStore.storeType),
     phone: normalizedStore.phone,
     businessHours: normalizedStore.businessHours,
     openingDate: normalizedStore.openingDate,
-    description: normalizedStore.description,
+    description: normalizedStore.description || STORE_DESCRIPTION_TEMPLATE,
     latitude: normalizedStore.latitude,
     longitude: normalizedStore.longitude,
     serviceAreaRadiusKm: normalizedStore.serviceArea.radiusKm,
-    serviceAreaCoverageCitiesText: normalizedStore.serviceArea.coverageCities.join('\n'),
-    serviceAreaDescription: normalizedStore.serviceArea.description ?? '',
+    serviceAreaDescription: normalizedStore.serviceArea.description || SERVICE_AREA_DESCRIPTION_TEMPLATE,
     reason: '',
-    facilitiesText: joinTextList(normalizedStore.facilities),
-    servicesText: joinTextList(normalizedStore.services)
+    facilitiesText: facilities.length ? joinTextList(facilities) : STORE_FACILITIES_TEMPLATE,
+    servicesText: services.length ? joinTextList(services) : STORE_SERVICES_TEMPLATE
+  }
+}
+
+export function createSystemStoreFeeSummaryDisplay(storeFee: unknown): SystemStoreFeeSummaryDisplay {
+  const normalized = isPlainRecord(storeFee) ? storeFee : {}
+  const serviceFeeRules = Array.isArray(normalized.serviceFeeRules)
+    ? normalized.serviceFeeRules
+        .filter(isPlainRecord)
+        .map((item) => `${normalizeString(item.name) || normalizeString(item.code)} ${normalizeNumber(item.amount)}元/${normalizeString(item.unit) || 'per_order'}`)
+        .filter(Boolean)
+    : []
+  const crossStoreReturnRules = isPlainRecord(normalized.crossStoreReturnRules) ? normalized.crossStoreReturnRules : {}
+
+  return {
+    enabledText: normalizeBoolean(normalized.enabled, true) ? '启用' : '停用',
+    serviceFeeText: serviceFeeRules.length ? serviceFeeRules.join(' / ') : '--',
+    crossStoreReturnText: normalizeBoolean(crossStoreReturnRules.enabled)
+      ? `支持 ${normalizeString(crossStoreReturnRules.pricingMode) || 'fixed'} / 基础 ${normalizeNumber(crossStoreReturnRules.baseFee)}元 / 免费 ${normalizeNumber(crossStoreReturnRules.freeDistanceKm)}km`
+      : '不支持',
+    description: normalizeString(normalized.description)
   }
 }
 
@@ -598,59 +756,57 @@ export function createAdminStoreCreateForm(store: AdminStoreRecord | null | unde
     ...profile,
     id: normalizedStore?.id ?? '',
     cityId: normalizedStore?.cityId ?? '',
+    storeType: normalizeStoreType(normalizedStore?.storeType),
     name: normalizedStore?.name ?? '',
-    address: normalizedStore?.address ?? ''
+    address: normalizedStore?.address ?? '',
+    description: normalizedStore?.description ?? STORE_DESCRIPTION_TEMPLATE,
+    serviceAreaDescription: normalizedStore?.serviceArea.description ?? SERVICE_AREA_DESCRIPTION_TEMPLATE,
+    facilitiesText: normalizedStore ? joinTextList(normalizedStore.facilities) : STORE_FACILITIES_TEMPLATE,
+    servicesText: normalizedStore ? joinTextList(normalizedStore.services) : STORE_SERVICES_TEMPLATE
   }
 }
 
 export function createAdminStoreConfigurationForm(store: AdminStoreRecord | null | undefined): AdminStoreConfigurationForm {
   if (!store) {
     return {
-      serviceCapabilitiesText: '',
-      serviceFeeRulesText: '',
-      crossStoreReturnEnabled: false,
-      pricingMode: 'fixed',
-      baseFee: 0,
-      perKmFee: 0,
-      freeDistanceKm: 0,
-      cityWhitelistText: '',
-      crossStoreReturnDescription: '',
-      notificationReceiversText: '',
-      defaultAssigneesText: ''
+      serviceCapabilities: createCapabilitySelectionCatalog(),
+      notificationReceivers: [],
+      defaultAssignees: []
     }
   }
 
   const normalizedStore = normalizeAdminStorePayload(store)
 
   return {
-    serviceCapabilitiesText: normalizedStore.serviceCapabilities
-      .map((item) => `${item.code}|${item.name}|${item.enabled ? 'enabled' : 'disabled'}|${item.description ?? ''}`)
-      .join('\n'),
-    serviceFeeRulesText: normalizedStore.serviceFeeRules
-      .map((item) => `${item.code}|${item.name}|${item.amount}|${item.unit}|${item.enabled ? 'enabled' : 'disabled'}|${item.description ?? ''}`)
-      .join('\n'),
-    crossStoreReturnEnabled: normalizedStore.crossStoreReturnRules.enabled,
-    pricingMode: normalizedStore.crossStoreReturnRules.pricingMode,
-    baseFee: normalizedStore.crossStoreReturnRules.baseFee,
-    perKmFee: normalizedStore.crossStoreReturnRules.perKmFee,
-    freeDistanceKm: normalizedStore.crossStoreReturnRules.freeDistanceKm,
-    cityWhitelistText: normalizedStore.crossStoreReturnRules.cityWhitelist.join('\n'),
-    crossStoreReturnDescription: normalizedStore.crossStoreReturnRules.description ?? '',
-    notificationReceiversText: normalizedStore.notificationReceivers
-      .map((item) => `${item.name}|${item.phone}|${item.role}|${item.channels.join(',')}`)
-      .join('\n'),
-    defaultAssigneesText: normalizedStore.defaultAssignees
-      .map((item) => `${item.taskType}|${item.assigneeId}|${item.assigneeName}|${item.assigneePhone}`)
-      .join('\n')
+    serviceCapabilities: mergeServiceCapabilitySelections(normalizedStore.serviceCapabilities),
+    notificationReceivers: normalizedStore.notificationReceivers.map((item) => ({
+      accountId: normalizeString(item.accountId),
+      name: item.name,
+      phone: item.phone,
+      role: item.role,
+      channels: [...item.channels]
+    })),
+    defaultAssignees: normalizedStore.defaultAssignees.map((item) => ({
+      taskType: item.taskType,
+      assigneeId: item.assigneeId,
+      assigneeName: item.assigneeName,
+      assigneePhone: item.assigneePhone
+    }))
   }
 }
 
 function buildServiceAreaFromForm(form: UnsafeRecord): AdminStoreServiceArea {
   return {
     radiusKm: normalizeNonNegativeNumber(form.serviceAreaRadiusKm),
-    coverageCities: splitTextList(form.serviceAreaCoverageCitiesText),
     description: normalizeString(form.serviceAreaDescription)
   }
+}
+
+function hasUsableCoordinates(latitude: unknown, longitude: unknown) {
+  const normalizedLatitude = normalizeFiniteNumber(latitude)
+  const normalizedLongitude = normalizeFiniteNumber(longitude)
+
+  return normalizedLatitude !== 0 || normalizedLongitude !== 0
 }
 
 export function buildAdminStoreUpdatePlan(options: {
@@ -670,8 +826,14 @@ export function buildAdminStoreUpdatePlan(options: {
   const form = isPlainRecord(options.form) ? options.form : {}
   const phone = normalizeString(form.phone)
   const businessHours = normalizeString(form.businessHours)
+  const address = normalizeString(form.address)
+  if (Object.prototype.hasOwnProperty.call(form, 'address') && !address) {
+    return { status: 'invalid', message: 'missing store address' } as const
+  }
+
   const payload: UpdateAdminStoreProfileParams = {
     storeId,
+    storeType: normalizeStoreType(form.storeType),
     openingDate: normalizeString(form.openingDate) || null,
     description: normalizeString(form.description) || null,
     facilities: splitTextList(form.facilitiesText),
@@ -684,6 +846,9 @@ export function buildAdminStoreUpdatePlan(options: {
   if (businessHours) {
     payload.businessHours = businessHours
   }
+  if (address) {
+    payload.address = address
+  }
   if (Object.prototype.hasOwnProperty.call(form, 'latitude')) {
     payload.latitude = normalizeFiniteNumber(form.latitude)
   }
@@ -692,7 +857,6 @@ export function buildAdminStoreUpdatePlan(options: {
   }
   if (
     Object.prototype.hasOwnProperty.call(form, 'serviceAreaRadiusKm') ||
-    Object.prototype.hasOwnProperty.call(form, 'serviceAreaCoverageCitiesText') ||
     Object.prototype.hasOwnProperty.call(form, 'serviceAreaDescription')
   ) {
     payload.serviceArea = buildServiceAreaFromForm(form)
@@ -719,9 +883,6 @@ export function buildAdminStoreCreatePlan(options: {
 
   const form = isPlainRecord(options.form) ? options.form : {}
   const id = normalizeString(form.id)
-  if (!id) {
-    return { status: 'invalid', message: 'missing store id' } as const
-  }
 
   const cityId = normalizeString(form.cityId)
   if (!cityId) {
@@ -735,10 +896,13 @@ export function buildAdminStoreCreatePlan(options: {
   if (!name || !address || !phone || !businessHours) {
     return { status: 'invalid', message: 'missing required store fields' } as const
   }
+  if (!hasUsableCoordinates(form.latitude, form.longitude)) {
+    return { status: 'invalid', message: 'missing store coordinates' } as const
+  }
 
   const payload: CreateAdminStoreParams = {
-    id,
     cityId,
+    storeType: normalizeStoreType(form.storeType),
     name,
     address,
     phone,
@@ -751,6 +915,9 @@ export function buildAdminStoreCreatePlan(options: {
     services: splitTextList(form.servicesText),
     serviceArea: buildServiceAreaFromForm(form)
   }
+  if (id) {
+    payload.id = id
+  }
 
   const reason = normalizeString(form.reason)
   if (reason) {
@@ -759,7 +926,7 @@ export function buildAdminStoreCreatePlan(options: {
 
   return {
     status: 'ready',
-    storeId: id,
+    storeId: id || 'creating',
     payload
   } as const
 }
@@ -821,19 +988,9 @@ export function buildAdminStoreConfigurationUpdatePlan(options: {
   const form = isPlainRecord(options.form) ? options.form : {}
   const payload: UpdateAdminStoreConfigurationParams = {
     storeId,
-    serviceCapabilities: parseServiceCapabilitiesText(form.serviceCapabilitiesText),
-    serviceFeeRules: parseServiceFeeRulesText(form.serviceFeeRulesText),
-    crossStoreReturnRules: {
-      enabled: normalizeBoolean(form.crossStoreReturnEnabled),
-      pricingMode: normalizeString(form.pricingMode) || 'fixed',
-      baseFee: normalizeNonNegativeNumber(form.baseFee),
-      perKmFee: normalizeNonNegativeNumber(form.perKmFee),
-      freeDistanceKm: normalizeNonNegativeNumber(form.freeDistanceKm),
-      cityWhitelist: splitTextList(form.cityWhitelistText),
-      description: normalizeString(form.crossStoreReturnDescription)
-    },
-    notificationReceivers: parseNotificationReceiversText(form.notificationReceiversText),
-    defaultAssignees: parseDefaultAssigneesText(form.defaultAssigneesText)
+    serviceCapabilities: normalizeServiceCapabilities(form.serviceCapabilities),
+    notificationReceivers: normalizeNotificationReceiverRows(form.notificationReceivers),
+    defaultAssignees: normalizeDefaultAssigneeRows(form.defaultAssignees)
   }
 
   return {

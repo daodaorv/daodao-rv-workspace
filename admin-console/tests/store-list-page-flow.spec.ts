@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildAdminCityDeletePlan,
+  buildAdminCityUpdatePlan,
   buildAdminStoreCreatePlan,
   buildAdminStoreStatusUpdatePlan,
   buildAdminStoreUpdatePlan,
@@ -9,16 +11,24 @@ import {
   createAdminStoreConfigurationForm,
   createAdminStoreConfigurationSummaryDisplay,
   createAdminStoreProfileForm,
+  createSystemStoreFeeSummaryDisplay,
   createAdminStoreTableRowDisplay,
   createStoreTableRowDisplay,
   evaluateStoreListLoad,
+  getStoreTypeLabel,
   normalizeAdminStoreListPayload,
   normalizeAdminStorePayload,
   normalizeCityPayload,
   normalizeSelectedCityId,
   normalizeAdminStoreConfiguration,
   normalizeStoreListPayload,
-  normalizeStorePayload
+  normalizeStorePayload,
+  DEFAULT_STORE_SERVICE_CAPABILITIES,
+  SERVICE_AREA_DESCRIPTION_TEMPLATE,
+  SERVICE_CAPABILITIES_TEMPLATE,
+  STORE_DESCRIPTION_TEMPLATE,
+  STORE_FACILITIES_TEMPLATE,
+  STORE_SERVICES_TEMPLATE
 } from '@/modules/stores/store-list-page-logic'
 
 describe('store list page flow guards', () => {
@@ -49,6 +59,7 @@ describe('store list page flow guards', () => {
             id: 'store-1',
             cityId: 'city-1',
             cityName: '深圳',
+            storeType: 'agency',
             name: '南山店',
             address: '南山区科技园',
             phone: '0755-100000',
@@ -71,12 +82,13 @@ describe('store list page flow guards', () => {
           storeCount: 2
         }
       ],
-      stores: [
-        {
-          id: 'store-1',
-          cityId: 'city-1',
-          cityName: '深圳',
-          name: '南山店',
+        stores: [
+          {
+            id: 'store-1',
+            cityId: 'city-1',
+            cityName: '深圳',
+            storeType: 'agency',
+            name: '南山店',
           address: '南山区科技园',
           phone: '0755-100000',
           latitude: 22.5,
@@ -126,6 +138,7 @@ describe('store list page flow guards', () => {
             id: ' store-2 ',
             cityId: ' city-2 ',
             cityName: ' 深圳 ',
+            storeType: ' partner ',
             name: ' 南山店 ',
             address: ' 科技园 ',
             phone: ' 0755-200000 ',
@@ -158,6 +171,7 @@ describe('store list page flow guards', () => {
           id: 'store-2',
           cityId: 'city-2',
           cityName: '深圳',
+          storeType: 'partner',
           name: '南山店',
           address: '科技园',
           phone: '0755-200000',
@@ -192,6 +206,7 @@ describe('store list page flow guards', () => {
         id: ' store-3 ',
         cityId: ' city-3 ',
         cityName: '   ',
+        storeType: ' agency ',
         name: ' 福田店 ',
         address: '   ',
         phone: null,
@@ -204,6 +219,7 @@ describe('store list page flow guards', () => {
     ).toEqual({
       rowKey: 'store-3',
       name: '福田店',
+      storeType: '代理商门店',
       cityName: '--',
       address: '--',
       phone: '--',
@@ -256,6 +272,7 @@ describe('store list page flow guards', () => {
       id: '',
       cityId: '',
       cityName: '',
+      storeType: 'direct',
       name: '门店',
       address: '',
       phone: '',
@@ -279,6 +296,7 @@ describe('store list page flow guards', () => {
               id: ' store-1 ',
               cityId: ' 330100 ',
               cityName: ' 杭州 ',
+              storeType: ' partner ',
               name: ' 西湖店 ',
               address: ' 文三路 ',
               phone: ' 0571-88000001 ',
@@ -317,8 +335,7 @@ describe('store list page flow guards', () => {
                 baseFee: 200,
                 perKmFee: 3,
                 freeDistanceKm: 30,
-                cityWhitelist: [' 310000 ', ' 330100 '],
-                description: ' 支持沪杭异店还车 '
+                description: ' \u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39 '
               },
               notificationReceivers: [
                 {
@@ -361,6 +378,7 @@ describe('store list page flow guards', () => {
         {
           id: 'store-1',
           cityName: '杭州',
+          storeType: 'partner',
           openingDate: '2026-04-01',
           summary: {
             pickupOrderCount: 2,
@@ -392,8 +410,7 @@ describe('store list page flow guards', () => {
             baseFee: 200,
             perKmFee: 3,
             freeDistanceKm: 30,
-            cityWhitelist: ['310000', '330100'],
-            description: '支持沪杭异店还车'
+            description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
           },
           notificationReceivers: [
             {
@@ -426,6 +443,7 @@ describe('store list page flow guards', () => {
     const store = normalizeAdminStorePayload({
       id: ' store-2 ',
       cityName: ' 深圳 ',
+      storeType: ' agency ',
       name: ' 南山店 ',
       address: ' 科技园 ',
       phone: ' 0755-200000 ',
@@ -463,8 +481,7 @@ describe('store list page flow guards', () => {
         baseFee: 180,
         perKmFee: 0,
         freeDistanceKm: 20,
-        cityWhitelist: ['330100'],
-        description: '城市内异店还车'
+        description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u56fa\u5b9a\u89c4\u5219\u8ba1\u8d39'
       },
       summary: {
         vehicleCount: 6,
@@ -478,6 +495,7 @@ describe('store list page flow guards', () => {
     expect(createAdminStoreTableRowDisplay(store)).toMatchObject({
       rowKey: 'store-2',
       name: '南山店',
+      storeType: '代理商门店',
       cityName: '深圳',
       facilitiesText: '停车场 / 交付区',
       servicesText: '取还车 / 救援咨询',
@@ -485,33 +503,71 @@ describe('store list page flow guards', () => {
       selfUseRequestCount: 4
     })
     expect(createAdminStoreProfileForm(store)).toEqual({
+      address: '科技园',
+      storeType: 'agency',
       phone: '0755-200000',
       businessHours: '09:00-18:00',
       openingDate: '2026-05-01',
-      description: '',
+      description: STORE_DESCRIPTION_TEMPLATE,
       latitude: 0,
       longitude: 0,
       serviceAreaRadiusKm: 0,
-      serviceAreaCoverageCitiesText: '',
-      serviceAreaDescription: '',
+      serviceAreaDescription: SERVICE_AREA_DESCRIPTION_TEMPLATE,
       reason: '',
       facilitiesText: '停车场\n交付区',
       servicesText: '取还车\n救援咨询'
     })
     expect(createAdminStoreConfigurationSummaryDisplay(store)).toEqual({
-      capabilityText: '取车交付 / 道路救援(停用)',
-      feeText: '基础服务费 88元/per_order',
-      crossStoreReturnText: '支持 fixed / 基础 180元 / 免费 20km'
+      capabilityText: '取车交付 / 道路救援(停用)'
     })
     expect(createAdminStoreConfigurationForm(store)).toMatchObject({
-      serviceCapabilitiesText: 'pickup|取车交付|enabled|支持到店取车\nrescue|道路救援|disabled|仅提供咨询',
-      serviceFeeRulesText: 'basic_service|基础服务费|88|per_order|enabled|取还车交付',
-      crossStoreReturnEnabled: true,
-      pricingMode: 'fixed',
-      baseFee: 180,
-      freeDistanceKm: 20,
-      cityWhitelistText: '330100',
-      crossStoreReturnDescription: '城市内异店还车'
+      serviceCapabilities: expect.arrayContaining([
+        {
+          code: 'pickup',
+          name: '取车交付',
+          enabled: true,
+          description: '支持到店取车'
+        },
+        {
+          code: 'rescue',
+          name: '道路救援',
+          enabled: false,
+          description: '仅提供咨询'
+        },
+        {
+          code: 'return',
+          name: '还车验收',
+          enabled: false,
+          description: expect.any(String)
+        }
+      ]),
+      notificationReceivers: [],
+      defaultAssignees: []
+    })
+    expect(
+      createSystemStoreFeeSummaryDisplay({
+        enabled: true,
+        serviceFeeRules: [
+          {
+            code: 'basic_service',
+            name: '基础服务费',
+            amount: 88,
+            unit: 'per_order'
+          }
+        ],
+        crossStoreReturnRules: {
+          enabled: true,
+          pricingMode: 'fixed',
+          baseFee: 180,
+          freeDistanceKm: 20
+        },
+        description: '全国统一费用'
+      })
+    ).toEqual({
+      enabledText: '启用',
+      serviceFeeText: '基础服务费 88元/per_order',
+      crossStoreReturnText: '支持 fixed / 基础 180元 / 免费 20km',
+      description: '全国统一费用'
     })
   })
 
@@ -536,6 +592,8 @@ describe('store list page flow guards', () => {
         activeStoreId: '',
         storeId: ' store-1 ',
         form: {
+          storeType: ' partner ',
+          address: ' 杭州西湖区文三路 ',
           phone: ' 0571-88990000 ',
           businessHours: ' 08:30-19:30 ',
           openingDate: '',
@@ -549,6 +607,8 @@ describe('store list page flow guards', () => {
       storeId: 'store-1',
       payload: {
         storeId: 'store-1',
+        storeType: 'partner',
+        address: '杭州西湖区文三路',
         phone: '0571-88990000',
         businessHours: '08:30-19:30',
         openingDate: null,
@@ -557,6 +617,18 @@ describe('store list page flow guards', () => {
         services: ['取还车', '异地还车咨询']
       }
     })
+
+    expect(
+      buildAdminStoreUpdatePlan({
+        activeStoreId: '',
+        storeId: ' store-1 ',
+        form: {
+          storeType: ' agency ',
+          address: '   ',
+          phone: '0571-88990000'
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'missing store address' })
   })
 
   it('normalizes admin store operating configuration and builds guarded update plans', () => {
@@ -598,8 +670,7 @@ describe('store list page flow guards', () => {
           baseFee: 200,
           perKmFee: -2,
           freeDistanceKm: 30,
-          cityWhitelist: [' 310000 ', ''],
-          description: ' 支持沪杭异店还车 '
+          description: ' \u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39 '
         },
         notificationReceivers: [
           {
@@ -643,11 +714,11 @@ describe('store list page flow guards', () => {
         baseFee: 200,
         perKmFee: 0,
         freeDistanceKm: 30,
-        cityWhitelist: ['310000'],
-        description: '支持沪杭异店还车'
+        description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
       },
       notificationReceivers: [
         {
+          accountId: '',
           name: '门店值班',
           phone: '0571-12345678',
           role: 'store_manager',
@@ -684,17 +755,43 @@ describe('store list page flow guards', () => {
         activeStoreId: '',
         storeId: ' store-1 ',
         form: {
-          serviceCapabilitiesText: 'pickup|取车交付|enabled|支持到店取车\nrescue|道路救援|disabled|仅咨询',
-          serviceFeeRulesText: 'basic_service|基础服务费|88|per_order|enabled|取还车交付',
-          crossStoreReturnEnabled: true,
-          pricingMode: ' fixed ',
-          baseFee: 180,
-          perKmFee: -1,
-          freeDistanceKm: 20,
-          cityWhitelistText: '330100\n310000',
-          crossStoreReturnDescription: ' 城市内异店还车 ',
-          notificationReceiversText: '门店店长|0571-88990000|store_manager|sms,in_app',
-          defaultAssigneesText: 'return|mobile-admin-seed|现场执行员|13700000000'
+          serviceCapabilities: [
+            {
+              code: 'pickup',
+              name: '取车交付',
+              enabled: true,
+              description: '支持到店取车'
+            },
+            {
+              code: 'rescue',
+              name: '道路救援',
+              enabled: false,
+              description: '仅咨询'
+            },
+            {
+              code: 'bad',
+              name: '',
+              enabled: true,
+              description: '无效项'
+            }
+          ],
+          notificationReceivers: [
+            {
+              accountId: 'account-1',
+              name: '门店店长',
+              phone: '0571-88990000',
+              role: 'store_manager',
+              channels: ['sms', 'in_app']
+            }
+          ],
+          defaultAssignees: [
+            {
+              taskType: 'return',
+              assigneeId: 'mobile-admin-seed',
+              assigneeName: '现场执行员',
+              assigneePhone: '13700000000'
+            }
+          ]
         }
       })
     ).toEqual({
@@ -716,27 +813,9 @@ describe('store list page flow guards', () => {
             description: '仅咨询'
           }
         ],
-        serviceFeeRules: [
-          {
-            code: 'basic_service',
-            name: '基础服务费',
-            amount: 88,
-            unit: 'per_order',
-            enabled: true,
-            description: '取还车交付'
-          }
-        ],
-        crossStoreReturnRules: {
-          enabled: true,
-          pricingMode: 'fixed',
-          baseFee: 180,
-          perKmFee: 0,
-          freeDistanceKm: 20,
-          cityWhitelist: ['330100', '310000'],
-          description: '城市内异店还车'
-        },
         notificationReceivers: [
           {
+            accountId: 'account-1',
             name: '门店店长',
             phone: '0571-88990000',
             role: 'store_manager',
@@ -770,7 +849,6 @@ describe('store list page flow guards', () => {
         status: ' active ',
         serviceArea: {
           radiusKm: 35,
-          coverageCities: [' 330100 ', '', 123],
           description: ' Urban area '
         },
         auditLogs: [
@@ -799,7 +877,6 @@ describe('store list page flow guards', () => {
       status: 'active',
       serviceArea: {
         radiusKm: 35,
-        coverageCities: ['330100'],
         description: 'Urban area'
       },
       auditLogs: [
@@ -820,6 +897,7 @@ describe('store list page flow guards', () => {
         activeStoreId: '',
         storeId: ' store-1 ',
         form: {
+          address: ' Test Road ',
           phone: ' 0571-88990000 ',
           businessHours: ' 08:30-19:30 ',
           openingDate: '',
@@ -827,7 +905,6 @@ describe('store list page flow guards', () => {
           latitude: '30.2',
           longitude: 120.1,
           serviceAreaRadiusKm: '35',
-          serviceAreaCoverageCitiesText: '330100\n310000',
           serviceAreaDescription: ' Urban area ',
           reason: ' profile sync ',
           facilitiesText: 'parking\ncharging',
@@ -839,6 +916,8 @@ describe('store list page flow guards', () => {
       storeId: 'store-1',
       payload: {
         storeId: 'store-1',
+        storeType: 'direct',
+        address: 'Test Road',
         phone: '0571-88990000',
         businessHours: '08:30-19:30',
         openingDate: null,
@@ -847,7 +926,6 @@ describe('store list page flow guards', () => {
         longitude: 120.1,
         serviceArea: {
           radiusKm: 35,
-          coverageCities: ['330100', '310000'],
           description: 'Urban area'
         },
         reason: 'profile sync',
@@ -861,11 +939,25 @@ describe('store list page flow guards', () => {
     expect(createAdminStoreCreateForm(null)).toMatchObject({
       id: '',
       cityId: '',
+      storeType: 'direct',
       name: '',
       latitude: 0,
       longitude: 0,
-      serviceAreaRadiusKm: 0
+      serviceAreaRadiusKm: 0,
+      description: STORE_DESCRIPTION_TEMPLATE,
+      serviceAreaDescription: SERVICE_AREA_DESCRIPTION_TEMPLATE,
+      facilitiesText: STORE_FACILITIES_TEMPLATE,
+      servicesText: STORE_SERVICES_TEMPLATE
     })
+    expect(createAdminStoreConfigurationForm(null)).toMatchObject({
+      serviceCapabilities: DEFAULT_STORE_SERVICE_CAPABILITIES.map((item) => ({
+        ...item,
+        enabled: false
+      })),
+      notificationReceivers: [],
+      defaultAssignees: []
+    })
+    expect(SERVICE_CAPABILITIES_TEMPLATE).toContain('pickup|取车交付|enabled')
 
     expect(
       buildAdminStoreCreatePlan({
@@ -877,18 +969,29 @@ describe('store list page flow guards', () => {
       buildAdminStoreCreatePlan({
         activeStoreId: '',
         form: {
-          id: ' ',
           cityId: 'city-1',
           name: 'Store'
         }
       })
-    ).toEqual({ status: 'invalid', message: 'missing store id' })
+    ).toEqual({ status: 'invalid', message: 'missing required store fields' })
     expect(
       buildAdminStoreCreatePlan({
         activeStoreId: '',
         form: {
-          id: ' store-1 ',
+          cityId: 'city-1',
+          name: 'Store',
+          address: 'Test Road',
+          phone: '0571-00000000',
+          businessHours: '09:00-18:00'
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'missing store coordinates' })
+    expect(
+      buildAdminStoreCreatePlan({
+        activeStoreId: '',
+        form: {
           cityId: ' city-1 ',
+          storeType: ' agency ',
           name: ' Test Store ',
           address: ' Test Road ',
           phone: ' 0571-00000000 ',
@@ -900,17 +1003,16 @@ describe('store list page flow guards', () => {
           facilitiesText: 'parking\ncharging',
           servicesText: 'pickup,return',
           serviceAreaRadiusKm: '35',
-          serviceAreaCoverageCitiesText: '330100\n310000',
           serviceAreaDescription: ' Urban area ',
           reason: ' initial setup '
         }
       })
     ).toEqual({
       status: 'ready',
-      storeId: 'store-1',
+      storeId: 'creating',
       payload: {
-        id: 'store-1',
         cityId: 'city-1',
+        storeType: 'agency',
         name: 'Test Store',
         address: 'Test Road',
         phone: '0571-00000000',
@@ -923,7 +1025,6 @@ describe('store list page flow guards', () => {
         services: ['pickup', 'return'],
         serviceArea: {
           radiusKm: 35,
-          coverageCities: ['330100', '310000'],
           description: 'Urban area'
         },
         reason: 'initial setup'
@@ -973,6 +1074,95 @@ describe('store list page flow guards', () => {
         status: 'disabled',
         reason: 'renovation'
       }
+    })
+  })
+
+  it('maps store type labels for display text', () => {
+    expect(getStoreTypeLabel('direct')).toBe('直营店')
+    expect(getStoreTypeLabel(' agency ')).toBe('代理商门店')
+    expect(getStoreTypeLabel('partner')).toBe('合作商门店')
+    expect(getStoreTypeLabel('unknown')).toBe('直营店')
+  })
+
+  it('builds guarded admin city update and delete plans', () => {
+    expect(
+      buildAdminCityUpdatePlan({
+        activeCityId: 'city-1',
+        cityId: 'city-1',
+        name: '杭州'
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildAdminCityUpdatePlan({
+        activeCityId: '',
+        cityId: '',
+        name: '杭州'
+      })
+    ).toEqual({ status: 'invalid', message: 'missing city id' })
+    expect(
+      buildAdminCityUpdatePlan({
+        activeCityId: '',
+        cityId: 'city-1',
+        name: '  '
+      })
+    ).toEqual({ status: 'invalid', message: 'missing city name' })
+    expect(
+      buildAdminCityUpdatePlan({
+        activeCityId: '',
+        cityId: ' city-1 ',
+        name: ' 杭州主城 '
+      })
+    ).toEqual({
+      status: 'ready',
+      cityId: 'city-1',
+      payload: {
+        id: 'city-1',
+        name: '杭州主城'
+      }
+    })
+
+    expect(
+      buildAdminCityDeletePlan({
+        activeCityId: 'city-1',
+        city: {
+          id: 'city-1',
+          name: '杭州',
+          storeCount: 0
+        }
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildAdminCityDeletePlan({
+        activeCityId: '',
+        city: {
+          id: '',
+          name: '杭州',
+          storeCount: 0
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'missing city id' })
+    expect(
+      buildAdminCityDeletePlan({
+        activeCityId: '',
+        city: {
+          id: 'city-1',
+          name: '杭州',
+          storeCount: 2
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'city has stores' })
+    expect(
+      buildAdminCityDeletePlan({
+        activeCityId: '',
+        city: {
+          id: ' city-1 ',
+          name: '杭州',
+          storeCount: 0
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      cityId: 'city-1'
     })
   })
 })

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page, type Response } from '@playwright/test'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
 const ADMIN_PHONE = '13900000000'
@@ -6,6 +6,8 @@ const CUSTOMER_PHONE = '13800000000'
 const MOBILE_ADMIN_PHONE = '13700000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
+const createdOrdersForCleanup: Array<{ token: string; orderId: string }> = []
+let transferProofOrderIndex = 0
 
 interface LoginPayload {
   token: string
@@ -15,6 +17,12 @@ interface LoginPayload {
     nickname: string
     phone: string
   }
+}
+
+interface StoredAdminSession {
+  token: string
+  refreshToken: string
+  profile: LoginPayload['user']
 }
 
 async function requestJson<T>(
@@ -90,6 +98,9 @@ async function uploadTransferProofFile(token: string) {
 }
 
 async function createTransferProofOrder(customerToken: string) {
+  const pickupOffsetDays = 30 + (Date.now() % 3000) + transferProofOrderIndex * 3
+  transferProofOrderIndex += 1
+
   const order = await requestJson<{ id: string; orderNo: string; actualAmount: number }>(`${API_BASE_URL}/v1/orders`, {
     method: 'POST',
     headers: {
@@ -99,8 +110,8 @@ async function createTransferProofOrder(customerToken: string) {
       vehicleId: 'vehicle_001',
       pickupStoreId: 'store_hz_001',
       returnStoreId: 'store_hz_001',
-      pickupTime: formatDate(7, '10'),
-      returnTime: formatDate(9, '10'),
+      pickupTime: formatDate(pickupOffsetDays, '10'),
+      returnTime: formatDate(pickupOffsetDays + 2, '10'),
       insuranceType: 'basic',
       remarks: 'playwright payment review handoff order',
       contactInfo: {
@@ -111,6 +122,8 @@ async function createTransferProofOrder(customerToken: string) {
       }
     })
   })
+
+  createdOrdersForCleanup.push({ token: customerToken, orderId: order.id })
 
   const proofUrl = await uploadTransferProofFile(customerToken)
 
@@ -145,25 +158,17 @@ async function fetchMobileAdminAssignee(adminToken: string) {
   return payload.find((item) => item.phone === MOBILE_ADMIN_PHONE) ?? null
 }
 
-async function createPickupTask(adminToken: string, orderNo: string) {
-  return requestJson<{
-    id: string
-    taskNo: string
-    orderNo: string
-    assigneeId?: string | null
-    status: {
-      code: string
-    }
-  }>(`${API_BASE_URL}/admin/v1/fulfillment/tasks`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${adminToken}`
-    },
-    body: JSON.stringify({
-      orderNo,
-      taskType: 'pickup'
-    })
-  })
+function isPaymentReviewApprovalResponse(response: Response, orderNo: string) {
+  if (!response.url().endsWith('/api/admin/v1/payments/review') || response.request().method() !== 'POST') {
+    return false
+  }
+
+  try {
+    const payload = response.request().postDataJSON() as { orderNo?: string; action?: string } | null
+    return payload?.orderNo === orderNo && payload.action === 'approve'
+  } catch {
+    return false
+  }
 }
 
 async function fetchAdminTaskById(adminToken: string, taskId: string) {
@@ -223,20 +228,18 @@ async function cleanupOrder(token: string, orderId: string) {
   }).catch(() => null)
 }
 
-test('approval handoff redirects into fulfillment assign mode', async ({ page }) => {
-  test.setTimeout(60_000)
-  const adminSession = await login(ADMIN_PHONE)
-  const customerSession = await login(CUSTOMER_PHONE)
-  const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
-  const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
-  const order = await createTransferProofOrder(customerSession.token)
-
-  if (!mobileAdminAssignee?.id) {
-    throw new Error('missing seeded mobile admin assignee')
+test.afterEach(async () => {
+  while (createdOrdersForCleanup.length > 0) {
+    const order = createdOrdersForCleanup.pop()
+    if (order) {
+      await cleanupOrder(order.token, order.orderId)
+    }
   }
+})
 
+async function seedAdminSession(page: Page, adminSession: LoginPayload) {
   await page.addInitScript(
-    ({ session, storageKey }) => {
+    ({ session, storageKey }: { session: StoredAdminSession; storageKey: string }) => {
       localStorage.setItem(storageKey, JSON.stringify(session))
     },
     {
@@ -248,80 +251,156 @@ test('approval handoff redirects into fulfillment assign mode', async ({ page })
       }
     }
   )
+}
+
+async function approvePaymentReview(page: Page, orderNo: string) {
+  await page.goto('/orders/review')
+
+  const reviewRow = page.locator('tr').filter({ hasText: orderNo }).first()
+  await expect(reviewRow).toBeVisible()
+
+  const reviewRequest = page.waitForResponse((response) => isPaymentReviewApprovalResponse(response, orderNo))
+  const approveButton = reviewRow.getByRole('button', { name: '审核通过' })
+  await expect(approveButton).toBeVisible()
+  await approveButton.click()
+  await expect(page.locator('.el-message-box')).toBeVisible()
+  await page.locator('.el-message-box__btns .el-button--primary').click()
+
+  const reviewResponse = await reviewRequest
+  const reviewPayload = await reviewResponse.json()
+
+  expect(reviewPayload?.data?.orderNo).toBe(orderNo)
+  expect(reviewPayload?.data?.orderStatus).toBe('paid')
+  expect(reviewPayload?.data?.fulfillmentTaskCreated).toBe(false)
+  expect(reviewPayload?.data?.fulfillmentTaskId ?? null).toBeNull()
+  expect(reviewPayload?.data?.fulfillmentTaskNo ?? null).toBeNull()
+
+  await page.waitForURL((url) => url.pathname === `/orders/${orderNo}`)
+  await expect(page.getByRole('button', { name: '确认订单' })).toBeVisible()
+  await expect(page.locator('.section-copy--warning')).toContainText('当前订单已付款')
+}
+
+async function confirmOrderFromDetail(page: Page, orderNo: string) {
+  const decisionRequest = page.waitForResponse((response) => {
+    return /\/api\/admin\/v1\/orders\/[^/]+\/decision$/.test(response.url()) && response.request().method() === 'POST'
+  })
+
+  await page.getByRole('button', { name: '确认订单' }).click()
+  await expect(page.locator('.el-message-box')).toBeVisible()
+  await page.locator('.el-message-box__btns .el-button--primary').click()
+
+  const decisionResponse = await decisionRequest
+  const decisionPayload = await decisionResponse.json()
+  const taskId = decisionPayload?.data?.fulfillmentTaskId as string | undefined
+  const taskNo = decisionPayload?.data?.fulfillmentTaskNo as string | undefined
+
+  expect(decisionPayload?.data?.orderNo).toBe(orderNo)
+  expect(decisionPayload?.data?.status).toBe('confirmed')
+  expect(taskId).toBeTruthy()
+  expect(taskNo).toBeTruthy()
+
+  if (!taskId || !taskNo) {
+    throw new Error('order confirmation response missing fulfillment handoff task identifiers')
+  }
+
+  return {
+    taskId,
+    taskNo,
+    created: decisionPayload?.data?.fulfillmentTaskCreated === true
+  }
+}
+
+async function expectAndAssignFocusedTask(
+  page: Page,
+  input: {
+    adminToken: string
+    mobileAdminToken: string
+    mobileAdminAssignee: NonNullable<Awaited<ReturnType<typeof fetchMobileAdminAssignee>>>
+    orderNo: string
+    taskId: string
+    taskNo: string
+  }
+) {
+  await page.waitForURL((url) => {
+    return (
+      url.pathname === `/orders/${input.orderNo}` &&
+      url.searchParams.get('taskId') === input.taskId &&
+      url.searchParams.get('taskNo') === input.taskNo &&
+      url.searchParams.get('autoAssign') === '1' &&
+      url.searchParams.get('orderNo') === input.orderNo &&
+      url.searchParams.get('tab') === 'fulfillment'
+    )
+  })
+
+  const orderInput = page.locator('.fulfillment-form-grid .el-form-item').nth(0).locator('input').first()
+  await expect(orderInput).toHaveValue(input.orderNo)
+  await expect(orderInput).toBeDisabled()
+
+  const assigneeField = page.locator('.fulfillment-form-grid .el-form-item').nth(2)
+  const assigneeInput = assigneeField.locator('input').first()
+  await expect(assigneeInput).toHaveValue('')
+
+  const assignRequest = page.waitForResponse((response) => {
+    return (
+      response.url().endsWith(`/api/admin/v1/fulfillment/tasks/${input.taskId}/assign`) &&
+      response.request().method() === 'PUT'
+    )
+  })
+
+  await assigneeField.locator('.el-select').click()
+  await page.locator('.el-select-dropdown__item').filter({ hasText: input.mobileAdminAssignee.phone }).first().click()
+  await page.getByRole('button', { name: '保存指派' }).click()
+
+  const assignResponse = await assignRequest
+  const assignPayload = await assignResponse.json()
+
+  expect(assignPayload?.data?.id).toBe(input.taskId)
+  expect(assignPayload?.data?.assigneeId).toBe(input.mobileAdminAssignee.id)
+  expect(assignPayload?.data?.status?.code).toBe('pending')
+
+  const taskRow = page.locator('.fulfillment-task-item').filter({ hasText: input.taskNo }).first()
+  await expect(taskRow).toContainText(input.mobileAdminAssignee.nickname)
+  await expect(taskRow).toContainText(MOBILE_ADMIN_PHONE)
+
+  const adminTask = await fetchAdminTaskById(input.adminToken, input.taskId)
+  expect(adminTask?.orderNo).toBe(input.orderNo)
+  expect(adminTask?.assigneeId).toBe(input.mobileAdminAssignee.id)
+  expect(adminTask?.assigneePhone).toBe(MOBILE_ADMIN_PHONE)
+  expect(adminTask?.status?.code).toBe('pending')
+
+  const opsTask = await fetchOpsWorkbenchTask(input.mobileAdminToken, input.taskId)
+  expect(opsTask?.orderNo).toBe(input.orderNo)
+  expect(opsTask?.taskType).toBe('pickup')
+}
+
+test('approval handoff redirects into order detail execution assign mode', async ({ page }) => {
+  test.setTimeout(60_000)
+  const adminSession = await login(ADMIN_PHONE)
+  const customerSession = await login(CUSTOMER_PHONE)
+  const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
+  const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
+  const order = await createTransferProofOrder(customerSession.token)
+
+  if (!mobileAdminAssignee?.id) {
+    throw new Error('missing seeded mobile admin assignee')
+  }
+
+  await seedAdminSession(page, adminSession)
 
   try {
-    await page.goto('/orders/review')
+    await approvePaymentReview(page, order.orderNo)
+    const handoff = await confirmOrderFromDetail(page, order.orderNo)
 
-    const reviewRow = page.locator('tr').filter({ hasText: order.orderNo }).first()
-    await expect(reviewRow).toBeVisible()
+    expect(handoff.created).toBe(true)
 
-    const reviewRequest = page.waitForResponse((response) => {
-      return response.url().endsWith('/api/admin/v1/payments/review') && response.request().method() === 'POST'
+    await expectAndAssignFocusedTask(page, {
+      adminToken: adminSession.token,
+      mobileAdminToken: mobileAdminSession.token,
+      mobileAdminAssignee,
+      orderNo: order.orderNo,
+      taskId: handoff.taskId,
+      taskNo: handoff.taskNo
     })
-
-    await reviewRow.locator('button').first().click()
-    await expect(page.locator('.el-message-box')).toBeVisible()
-    await page.locator('.el-message-box__btns .el-button--primary').click()
-
-    const reviewResponse = await reviewRequest
-    const reviewPayload = await reviewResponse.json()
-    const taskId = reviewPayload?.data?.fulfillmentTaskId as string | undefined
-    const taskNo = reviewPayload?.data?.fulfillmentTaskNo as string | undefined
-
-    expect(taskId).toBeTruthy()
-    expect(taskNo).toBeTruthy()
-
-    if (!taskId || !taskNo) {
-      throw new Error('payment review response missing fulfillment handoff task identifiers')
-    }
-
-    await page.waitForURL((url) => {
-      return (
-        url.pathname === '/fulfillment/tasks' &&
-        url.searchParams.get('taskId') === taskId &&
-        url.searchParams.get('autoAssign') === '1' &&
-        url.searchParams.get('orderNo') === order.orderNo
-      )
-    })
-
-    const orderInput = page.locator('.dispatch-form .el-form-item').nth(0).locator('input').first()
-    await expect(orderInput).toHaveValue(order.orderNo)
-    await expect(orderInput).toBeDisabled()
-
-    const assigneeField = page.locator('.dispatch-form .el-form-item').nth(2)
-    const assigneeInput = assigneeField.locator('input').first()
-    await expect(assigneeInput).toHaveValue('')
-
-    const assignRequest = page.waitForResponse((response) => {
-      return (
-        response.url().endsWith(`/api/admin/v1/fulfillment/tasks/${taskId}/assign`) &&
-        response.request().method() === 'PUT'
-      )
-    })
-
-    await assigneeField.locator('.el-select').click()
-    await page.locator('.el-select-dropdown__item').filter({ hasText: mobileAdminAssignee.phone }).first().click()
-    await page.getByRole('button', { name: '保存指派' }).click()
-
-    const assignResponse = await assignRequest
-    const assignPayload = await assignResponse.json()
-
-    expect(assignPayload?.data?.id).toBe(taskId)
-    expect(assignPayload?.data?.assigneeId).toBe(mobileAdminAssignee.id)
-    expect(assignPayload?.data?.status?.code).toBe('pending')
-
-    const taskRow = page.locator('tr').filter({ hasText: taskNo }).first()
-    await expect(taskRow).toContainText(mobileAdminAssignee.nickname)
-    await expect(taskRow).toContainText(MOBILE_ADMIN_PHONE)
-
-    const adminTask = await fetchAdminTaskById(adminSession.token, taskId)
-    expect(adminTask?.assigneeId).toBe(mobileAdminAssignee.id)
-    expect(adminTask?.assigneePhone).toBe(MOBILE_ADMIN_PHONE)
-    expect(adminTask?.status?.code).toBe('pending')
-
-    const opsTask = await fetchOpsWorkbenchTask(mobileAdminSession.token, taskId)
-    expect(opsTask?.orderNo).toBe(order.orderNo)
-    expect(opsTask?.taskType).toBe('pickup')
 
     await page.goto('/orders/review')
 
@@ -340,114 +419,6 @@ test('approval handoff redirects into fulfillment assign mode', async ({ page })
     await expect(reloadedReviewedOrderRow).toContainText('已通过')
     await expect(reloadedReviewedOrderRow.getByRole('button', { name: '审核通过' })).toHaveCount(0)
     await expect(reloadedReviewedOrderRow.getByRole('button', { name: '驳回' })).toHaveCount(0)
-  } finally {
-    await cleanupOrder(customerSession.token, order.id)
-  }
-})
-
-test('approval handoff reuses an existing pickup task and still enters assign mode', async ({ page }) => {
-  test.setTimeout(60_000)
-  const adminSession = await login(ADMIN_PHONE)
-  const customerSession = await login(CUSTOMER_PHONE)
-  const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
-  const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
-  const order = await createTransferProofOrder(customerSession.token)
-  const existingTask = await createPickupTask(adminSession.token, order.orderNo)
-
-  if (!mobileAdminAssignee?.id) {
-    throw new Error('missing seeded mobile admin assignee')
-  }
-
-  await page.addInitScript(
-    ({ session, storageKey }) => {
-      localStorage.setItem(storageKey, JSON.stringify(session))
-    },
-    {
-      storageKey: AUTH_STORAGE_KEY,
-      session: {
-        token: adminSession.token,
-        refreshToken: adminSession.refreshToken,
-        profile: adminSession.user
-      }
-    }
-  )
-
-  try {
-    await page.goto('/orders/review')
-
-    const reviewRow = page.locator('tr').filter({ hasText: order.orderNo }).first()
-    await expect(reviewRow).toBeVisible()
-
-    const reviewRequest = page.waitForResponse((response) => {
-      return response.url().endsWith('/api/admin/v1/payments/review') && response.request().method() === 'POST'
-    })
-
-    await reviewRow.locator('button').first().click()
-    await expect(page.locator('.el-message-box')).toBeVisible()
-    await page.locator('.el-message-box__btns .el-button--primary').click()
-
-    const reviewResponse = await reviewRequest
-    const reviewPayload = await reviewResponse.json()
-    const taskId = reviewPayload?.data?.fulfillmentTaskId as string | undefined
-    const taskNo = reviewPayload?.data?.fulfillmentTaskNo as string | undefined
-
-    expect(reviewPayload?.data?.fulfillmentTaskCreated).toBe(false)
-    expect(taskId).toBe(existingTask.id)
-    expect(taskNo).toBe(existingTask.taskNo)
-
-    if (!taskId || !taskNo) {
-      throw new Error('payment review response missing existing fulfillment handoff task identifiers')
-    }
-
-    await page.waitForURL((url) => {
-      return (
-        url.pathname === '/fulfillment/tasks' &&
-        url.searchParams.get('taskId') === existingTask.id &&
-        url.searchParams.get('taskNo') === existingTask.taskNo &&
-        url.searchParams.get('autoAssign') === '1' &&
-        url.searchParams.get('orderNo') === order.orderNo
-      )
-    })
-
-    const orderInput = page.locator('.dispatch-form .el-form-item').nth(0).locator('input').first()
-    await expect(orderInput).toHaveValue(order.orderNo)
-    await expect(orderInput).toBeDisabled()
-
-    const assigneeField = page.locator('.dispatch-form .el-form-item').nth(2)
-    const assigneeInput = assigneeField.locator('input').first()
-    await expect(assigneeInput).toHaveValue('')
-
-    const assignRequest = page.waitForResponse((response) => {
-      return (
-        response.url().endsWith(`/api/admin/v1/fulfillment/tasks/${existingTask.id}/assign`) &&
-        response.request().method() === 'PUT'
-      )
-    })
-
-    await assigneeField.locator('.el-select').click()
-    await page.locator('.el-select-dropdown__item').filter({ hasText: mobileAdminAssignee.phone }).first().click()
-    await page.getByRole('button', { name: '保存指派' }).click()
-
-    const assignResponse = await assignRequest
-    const assignPayload = await assignResponse.json()
-
-    expect(assignPayload?.data?.id).toBe(existingTask.id)
-    expect(assignPayload?.data?.assigneeId).toBe(mobileAdminAssignee.id)
-    expect(assignPayload?.data?.status?.code).toBe('pending')
-
-    const taskRow = page.locator('tr').filter({ hasText: existingTask.taskNo }).first()
-    await expect(taskRow).toContainText(mobileAdminAssignee.nickname)
-    await expect(taskRow).toContainText(MOBILE_ADMIN_PHONE)
-
-    const adminTask = await fetchAdminTaskById(adminSession.token, existingTask.id)
-    expect(adminTask?.orderNo).toBe(order.orderNo)
-    expect(adminTask?.assigneeId).toBe(mobileAdminAssignee.id)
-    expect(adminTask?.assigneePhone).toBe(MOBILE_ADMIN_PHONE)
-    expect(adminTask?.status?.code).toBe('pending')
-
-    const opsTask = await fetchOpsWorkbenchTask(mobileAdminSession.token, existingTask.id)
-    expect(opsTask?.orderNo).toBe(order.orderNo)
-    expect(opsTask?.taskType).toBe('pickup')
   } finally {
     await cleanupOrder(customerSession.token, order.id)
   }

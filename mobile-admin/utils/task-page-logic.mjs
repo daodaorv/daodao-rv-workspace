@@ -9,6 +9,7 @@ import { normalizeSession } from './session-core.mjs'
 import {
   buildAdvanceTaskAction,
   buildCompleteTaskAction,
+  canCollectStructuredCompletionResult,
   performTaskAction
 } from './task-action-logic.mjs'
 
@@ -40,6 +41,10 @@ function getTaskId(task) {
   return normalizeDisplayString(task?.id)
 }
 
+function normalizeCompletionSummary(completionInput) {
+  return typeof completionInput?.summary === 'string' ? completionInput.summary.trim() : ''
+}
+
 function isPlainRecord(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -59,15 +64,18 @@ export function formatTaskPageTime(value) {
 
 export function buildTaskQueryParams(activeStatus) {
   const status = normalizeTaskStatusCode(activeStatus)
+  const baseQuery = {
+    domain: 'rental',
+    page: 1,
+    pageSize: 20
+  }
 
   if (status === 'all') {
-    return {
-      page: 1,
-      pageSize: 20
-    }
+    return baseQuery
   }
 
   return {
+    ...baseQuery,
     status,
     page: 1,
     pageSize: 20
@@ -76,10 +84,10 @@ export function buildTaskQueryParams(activeStatus) {
 
 export function createTaskEmptyStateText(activeStatus, activeStatusName) {
   if (activeStatus === 'all') {
-    return '当前暂无履约任务，下拉刷新可同步后端最新派发。'
+    return '当前暂无订单执行现场任务，下拉刷新可同步后端最新派发。'
   }
 
-  return `当前没有${activeStatusName}任务。`
+  return `当前没有${activeStatusName}订单执行现场任务。`
 }
 
 export function getNextTaskStatusCode(input) {
@@ -93,6 +101,10 @@ export function getTaskAdvanceLabel(input) {
 
 export function canCompleteTask(input) {
   return ['pending', 'accepted', 'in_progress'].includes(getTaskStatusCode(input))
+}
+
+export function canSubmitStructuredCompletionResult(input) {
+  return canCollectStructuredCompletionResult(input)
 }
 
 export function resolveExpandedTaskId(expandedTaskId, nextTasks) {
@@ -395,7 +407,7 @@ export function createTaskPageFlow({
     }
   }
 
-  async function handleComplete(task) {
+  async function handleComplete(task, completionInput) {
     const taskId = typeof task?.id === 'string' ? task.id.trim() : ''
     if (!taskId) {
       return {
@@ -408,9 +420,22 @@ export function createTaskPageFlow({
       return { kind: 'busy' }
     }
 
+    if (canCollectStructuredCompletionResult(task) && !normalizeCompletionSummary(completionInput)) {
+      const message = '请填写现场完成结果后再完成任务'
+      showToast({
+        title: message,
+        icon: 'none'
+      })
+      return {
+        kind: 'invalid',
+        reason: 'missing_completion_result',
+        message
+      }
+    }
+
     const action = buildCompleteTaskAction(task, {
       getTaskTypeName
-    })
+    }, completionInput)
 
     state.busyTaskId.value = taskId
 

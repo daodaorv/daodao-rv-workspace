@@ -4,9 +4,9 @@
  */
 
 import { ref, computed, onMounted } from 'vue'
-import type { ShareAchievement, ShareStats } from '@/types/share'
-import { shareApi } from '@/api/share'
-import { logger } from '@/utils/logger'
+import type { ShareAchievement, ShareRankingItem, ShareStats } from '../types/share.ts'
+import { shareApi } from '../api/share.ts'
+import { logger } from '../utils/logger.ts'
 
 function toNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
@@ -263,15 +263,7 @@ export function useShareAchievement() {
  * 分享排行榜组合式函数
  */
 export function useShareRanking() {
-  const rankings = ref<Array<{
-    rank: number
-    userId: string
-    username: string
-    avatar: string
-    shareCount: number
-    viewCount: number
-    conversionCount: number
-  }>>([])
+  const rankings = ref<ShareRankingItem[]>([])
   const loading = ref(false)
   const myRank = ref<number | null>(null)
 
@@ -281,44 +273,13 @@ export function useShareRanking() {
   const loadRankings = async () => {
     try {
       loading.value = true
-      // TODO: 调用排行榜API
-      // const res = await shareApi.getShareRankings()
-      // rankings.value = res.data
-
-      // Mock数据
-      rankings.value = [
-        {
-          rank: 1,
-          userId: 'user_001',
-          username: '张***',
-          avatar: 'https://picsum.photos/100/100?random=1',
-          shareCount: 156,
-          viewCount: 1248,
-          conversionCount: 89
-        },
-        {
-          rank: 2,
-          userId: 'user_002',
-          username: '李***',
-          avatar: 'https://picsum.photos/100/100?random=2',
-          shareCount: 142,
-          viewCount: 1156,
-          conversionCount: 78
-        },
-        {
-          rank: 3,
-          userId: 'user_003',
-          username: '王***',
-          avatar: 'https://picsum.photos/100/100?random=3',
-          shareCount: 128,
-          viewCount: 1024,
-          conversionCount: 65
-        }
-      ]
-
-      myRank.value = 15
+      const response = await shareApi.getShareRankings({ page: 1, pageSize: 20 })
+      rankings.value = response.data.list
+      myRank.value = response.data.myRank
     } catch (error) {
       logger.error('加载排行榜失败', error)
+      rankings.value = []
+      myRank.value = null
       uni.showToast({
         title: '加载失败',
         icon: 'none'

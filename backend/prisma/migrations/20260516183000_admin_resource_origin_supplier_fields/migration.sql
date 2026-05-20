@@ -1,0 +1,18 @@
+ALTER TABLE "Store"
+ADD COLUMN IF NOT EXISTS "storeType" TEXT NOT NULL DEFAULT 'direct';
+
+ALTER TABLE "Campsite"
+ADD COLUMN IF NOT EXISTS "supplierType" TEXT NOT NULL DEFAULT 'direct',
+ADD COLUMN IF NOT EXISTS "supplierName" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierContactName" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierContactPhone" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierProductName" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierProductCode" TEXT;
+
+ALTER TABLE "Tour"
+ADD COLUMN IF NOT EXISTS "supplierType" TEXT NOT NULL DEFAULT 'direct',
+ADD COLUMN IF NOT EXISTS "supplierName" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierContactName" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierContactPhone" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierProductName" TEXT,
+ADD COLUMN IF NOT EXISTS "supplierProductCode" TEXT;

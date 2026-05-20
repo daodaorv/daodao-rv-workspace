@@ -11,8 +11,6 @@ import {
   buildOrderDeletePath,
   buildOrderDetailPath,
   buildOrderListQueryParams,
-  buildOrderStatusPayload,
-  buildOrderStatusPath,
   buildStoreQueryParams,
   getOrderStatusCode,
   getOrderStatusName,
@@ -38,11 +36,11 @@ test('order and task helpers map canonical status objects and fallback labels', 
 })
 
 test('task type helpers map incident work-order task labels', () => {
-  assert.equal(getTaskTypeName('incident_followup'), 'Incident follow-up')
-  assert.equal(getTaskTypeName('repair'), 'Repair work order')
-  assert.equal(getTaskTypeName('cleaning'), 'Cleaning work order')
-  assert.equal(getTaskTypeName('maintenance'), 'Maintenance work order')
-  assert.equal(getTaskTypeName('inspection'), 'Inspection work order')
+  assert.equal(getTaskTypeName('incident_followup'), '异常跟进任务')
+  assert.equal(getTaskTypeName('repair'), '维修任务')
+  assert.equal(getTaskTypeName('cleaning'), '整备清洁')
+  assert.equal(getTaskTypeName('maintenance'), '维修保养')
+  assert.equal(getTaskTypeName('inspection'), '巡检任务')
 })
 
 test('task status and type helpers normalize padded or malformed backend codes', () => {
@@ -57,7 +55,6 @@ test('task status and type helpers normalize padded or malformed backend codes',
 
 test('api path builders trim required path parameters before encoding', () => {
   assert.equal(buildOrderDetailPath('  DD202604270001  '), '/v1/orders/DD202604270001')
-  assert.equal(buildOrderStatusPath('  DD202604270001  '), '/v1/orders/DD202604270001/status')
   assert.equal(buildOrderCancelPath('  order-1  '), '/v1/orders/order-1/cancel')
   assert.equal(buildOrderDeletePath('  order-1  '), '/v1/orders/order-1')
   assert.equal(buildFulfillmentTaskStatusPath('  task-1  '), '/ops/v1/tasks/task-1/status')
@@ -90,7 +87,6 @@ test('api path builders reject blank and malformed path parameters before reques
 
   for (const sample of samples) {
     assert.throws(() => buildOrderDetailPath(sample), /orderIdOrOrderNo is required/)
-    assert.throws(() => buildOrderStatusPath(sample), /orderNo is required/)
     assert.throws(() => buildOrderCancelPath(sample), /orderId is required/)
     assert.throws(() => buildOrderDeletePath(sample), /orderId is required/)
     assert.throws(() => buildFulfillmentTaskStatusPath(sample), /taskId is required/)
@@ -113,19 +109,67 @@ test('api query and body builders trim optional string parameters before request
     status: 'completed',
     note: 'all set'
   })
+  assert.deepEqual(
+    buildFulfillmentTaskStatusPayload(
+      ' completed ',
+      '  已完成现场核验  ',
+      {
+        resultType: ' normal ',
+        summary: ' 自有车现场核验完成 ',
+        photos: [' /evidence/a.jpg ', 123, '   '],
+        checklistResults: [
+          { code: ' exterior ', checked: true, note: ' 已核验 ' },
+          { code: 'bad', note: '缺 checked' }
+        ]
+      },
+      {
+        vin: ' lfv3a24g9p3000001 ',
+        licensePlate: ' ZJ-HOC-09 ',
+        signatureAssetUrl: ' /signatures/hoc-1.png ',
+        contractNo: ' HT-20260509-001 ',
+        contractFileUrl: ' /contracts/hoc-1.pdf ',
+        photos: [' /evidence/a.jpg '],
+        revenueSharePercent: '65',
+        ignoredNumber: 123
+      }
+    ),
+    {
+      status: 'completed',
+      note: '已完成现场核验',
+      completionResult: {
+        resultType: 'normal',
+        summary: '自有车现场核验完成',
+        attachments: ['/evidence/a.jpg'],
+        checklist: [
+          { code: 'exterior', passed: true, remark: '已核验' }
+        ]
+      },
+      assetIntake: {
+        vin: 'LFV3A24G9P3000001',
+        licensePlate: 'ZJ-HOC-09',
+        signatureAssetUrl: '/signatures/hoc-1.png',
+        contractNo: 'HT-20260509-001',
+        contractFileUrl: '/contracts/hoc-1.pdf',
+        photos: ['/evidence/a.jpg'],
+        revenueSharePercent: 65
+      }
+    }
+  )
+
   assert.deepEqual(buildFulfillmentTaskStatusPayload('completed', '   '), {
+    status: 'completed'
+  })
+  assert.deepEqual(buildFulfillmentTaskStatusPayload('completed', '', 'bad-result'), {
     status: 'completed'
   })
 })
 
 test('api body builders require normalized status before request', () => {
-  assert.deepEqual(buildOrderStatusPayload('  ready  '), { status: 'ready' })
   assert.deepEqual(buildFulfillmentTaskStatusPayload('  accepted  '), { status: 'accepted' })
 
   const samples = ['   ', '', null, undefined, 123]
 
   for (const sample of samples) {
-    assert.throws(() => buildOrderStatusPayload(sample), /status is required/)
     assert.throws(() => buildFulfillmentTaskStatusPayload(sample), /status is required/)
   }
 })
@@ -150,12 +194,16 @@ test('api list query builders trim filters and numeric pagination before request
     buildOpsTaskListQueryParams({
       status: '  accepted  ',
       taskType: ' hosting_verify ',
+      orderNo: ' DD001 ',
+      domain: ' hosting ',
       page: '3',
       pageSize: 20
     }),
     {
       status: 'accepted',
       taskType: 'hosting_verify',
+      orderNo: 'DD001',
+      domain: 'hosting',
       page: 3,
       pageSize: 20
     }
@@ -206,9 +254,28 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
       orderNo: ' DD001 ',
       applicationId: null,
       applicationNo: ' HOC001 ',
+      sourceType: ' hosting_owner_car_application ',
+      sourceId: ' hoc-1 ',
       contactName: ' Alice ',
       contactPhone: ' 13800000000 ',
       photos: [' /a.jpg ', 123, ' /b.jpg '],
+      checklist: [
+        { code: ' exterior ', label: ' 外观核验 ', required: true },
+        { code: 'bad', label: '   ' },
+        'bad-item'
+      ],
+      completionResult: {
+        resultType: ' onsite_task_completion ',
+        taskType: ' cleaning ',
+        summary: ' 车厢清洁完成 ',
+        vin: ' lfv3a24g9p3000001 ',
+        photos: [' /clean/a.jpg ', 123],
+        checklistResults: [
+          { code: ' interior ', checked: true, note: ' 已清洁 ' },
+          { code: 'bad', note: '缺 checked' },
+          'bad-item'
+        ]
+      },
       remarks: ' hosting-owner-car:HOC001 ',
       ignoredNumber: 123
     }),
@@ -225,9 +292,24 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
       orderNo: 'DD001',
       applicationId: null,
       applicationNo: 'HOC001',
+      sourceType: 'hosting_owner_car_application',
+      sourceId: 'hoc-1',
       contactName: 'Alice',
       contactPhone: '13800000000',
       photos: ['/a.jpg', '/b.jpg'],
+      checklist: [
+        { code: 'exterior', label: '外观核验', required: true }
+      ],
+      completionResult: {
+        resultType: 'onsite_task_completion',
+        taskType: 'cleaning',
+        summary: '车厢清洁完成',
+        vin: 'LFV3A24G9P3000001',
+        attachments: ['/clean/a.jpg'],
+        checklist: [
+          { code: 'interior', passed: true, remark: '已清洁' }
+        ]
+      },
       remarks: 'hosting-owner-car:HOC001',
       ignoredNumber: undefined
     }

@@ -36,6 +36,24 @@ async function cleanupOrdersForAccount(accountId: string) {
     const orderIds = orders.map((order) => order.id)
     const orderNos = orders.map((order) => order.orderNo)
 
+    await prisma.fulfillmentTaskLog.deleteMany({
+      where: {
+        task: {
+          orderId: {
+            in: orderIds
+          }
+        }
+      }
+    })
+
+    await prisma.fulfillmentTask.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
     await prisma.transferProof.deleteMany({
       where: {
         orderNo: {
@@ -420,7 +438,7 @@ describe('payments contract', () => {
     })
   })
 
-  it('moves an approved bank transfer order to ready and auto-creates a pickup task', async () => {
+  it('keeps payment approval in finance review and lets order confirmation create the pickup task handoff', async () => {
     const createdOrder = await createPendingOrder()
     const approvedRemark = 'payment verified'
 
@@ -451,7 +469,8 @@ describe('payments contract', () => {
     })
 
     expect(reviewResponse.statusCode).toBe(200)
-    expect(reviewResponse.json()).toMatchObject({
+    const reviewPayload = reviewResponse.json()
+    expect(reviewPayload).toMatchObject({
       code: 0,
       message: 'success',
       data: {
@@ -459,7 +478,10 @@ describe('payments contract', () => {
         action: 'approve',
         paymentNo: expect.any(String),
         paymentStatus: 'success',
-        orderStatus: 'ready'
+        orderStatus: 'paid',
+        fulfillmentTaskCreated: false,
+        fulfillmentTaskId: null,
+        fulfillmentTaskNo: null
       }
     })
 
@@ -477,7 +499,7 @@ describe('payments contract', () => {
       data: {
         orderNo: createdOrder.orderNo,
         status: {
-          code: 'ready'
+          code: 'paid'
         },
         paymentSummary: {
           paymentMethod: 'bank_transfer',
@@ -514,7 +536,7 @@ describe('payments contract', () => {
     expect(approvedOrder).toMatchObject({
       orderNo: createdOrder.orderNo,
       status: {
-        code: 'ready'
+        code: 'paid'
       },
       paymentSummary: {
         paymentMethod: 'bank_transfer',
@@ -541,10 +563,58 @@ describe('payments contract', () => {
     const pickupTask = Array.isArray(taskListPayload.data?.tasks)
       ? taskListPayload.data.tasks.find((task: { orderNo?: string; taskType?: string }) =>
           task.orderNo === createdOrder.orderNo && task.taskType === 'pickup'
-        )
+        ) ?? null
       : null
 
-    expect(pickupTask).toMatchObject({
+    expect(pickupTask).toBeNull()
+
+    const decisionResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/${createdOrder.orderNo}/decision`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+
+    expect(decisionResponse.statusCode).toBe(200)
+    const decisionPayload = decisionResponse.json()
+    expect(decisionPayload).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        orderNo: createdOrder.orderNo,
+        action: 'approve',
+        status: 'confirmed',
+        fulfillmentTaskCreated: true,
+        fulfillmentTaskId: expect.any(String),
+        fulfillmentTaskNo: expect.any(String)
+      }
+    })
+
+    const confirmedTaskListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/fulfillment/tasks?taskType=pickup&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(confirmedTaskListResponse.statusCode).toBe(200)
+    const confirmedTaskListPayload = confirmedTaskListResponse.json()
+    expect(confirmedTaskListPayload.code).toBe(0)
+
+    const confirmedPickupTask = Array.isArray(confirmedTaskListPayload.data?.tasks)
+      ? confirmedTaskListPayload.data.tasks.find((task: { orderNo?: string; taskType?: string }) =>
+          task.orderNo === createdOrder.orderNo && task.taskType === 'pickup'
+        ) ?? null
+      : null
+
+    expect(confirmedPickupTask).toMatchObject({
+      id: decisionPayload.data.fulfillmentTaskId,
+      taskNo: decisionPayload.data.fulfillmentTaskNo,
       orderNo: createdOrder.orderNo,
       taskType: 'pickup',
       assigneeId: null,
@@ -552,12 +622,12 @@ describe('payments contract', () => {
         code: 'pending'
       },
       orderStatus: {
-        code: 'ready'
+        code: 'confirmed'
       }
     })
   })
 
-  it('reuses an existing open pickup task when approving the latest bank transfer proof', async () => {
+  it('reuses an existing open pickup task when confirming a paid order', async () => {
     const createdOrder = await createPendingOrder()
 
     await app.inject({
@@ -573,24 +643,6 @@ describe('payments contract', () => {
       }
     })
 
-    const createTaskResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/fulfillment/tasks',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo: createdOrder.orderNo,
-        taskType: 'pickup'
-      }
-    })
-
-    expect(createTaskResponse.statusCode).toBe(200)
-    const existingTask = createTaskResponse.json().data as {
-      id: string
-      taskNo: string
-    }
-
     const reviewResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/payments/review',
@@ -600,7 +652,7 @@ describe('payments contract', () => {
       payload: {
         orderNo: createdOrder.orderNo,
         action: 'approve',
-        remark: 'payment verified with existing pickup task'
+        remark: 'payment verified before order confirmation'
       }
     })
 
@@ -613,7 +665,42 @@ describe('payments contract', () => {
         action: 'approve',
         paymentNo: expect.any(String),
         paymentStatus: 'success',
-        orderStatus: 'ready',
+        orderStatus: 'paid',
+        fulfillmentTaskCreated: false,
+        fulfillmentTaskId: null,
+        fulfillmentTaskNo: null
+      }
+    })
+
+    const existingTask = await prisma.fulfillmentTask.create({
+      data: {
+        taskNo: `TKPAYMENT${Date.now()}`,
+        orderId: createdOrder.id,
+        taskType: 'pickup',
+        status: 'pending',
+        createdById: customerAccountId
+      }
+    })
+
+    const decisionResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/${createdOrder.orderNo}/decision`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+
+    expect(decisionResponse.statusCode).toBe(200)
+    expect(decisionResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        orderNo: createdOrder.orderNo,
+        action: 'approve',
+        status: 'confirmed',
         fulfillmentTaskCreated: false,
         fulfillmentTaskId: existingTask.id,
         fulfillmentTaskNo: existingTask.taskNo
@@ -649,7 +736,130 @@ describe('payments contract', () => {
         code: 'pending'
       },
       orderStatus: {
-        code: 'ready'
+        code: 'confirmed'
+      }
+    })
+  })
+
+  it('does not allow order confirmation before a bank transfer proof is approved', async () => {
+    const createdOrder = await createPendingOrder()
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/payments/transfer-proof',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        orderNo: createdOrder.orderNo,
+        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof-confirm-guard.jpg'],
+        remark: 'submit proof but do not approve yet'
+      }
+    })
+
+    const decisionResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/${createdOrder.orderNo}/decision`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+
+    expect(decisionResponse.statusCode).toBe(409)
+    expect(decisionResponse.json()).toMatchObject({
+      code: 409,
+      message: 'order payment must be confirmed before order approval',
+      data: null
+    })
+
+    const taskListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/fulfillment/tasks?taskType=pickup&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(taskListResponse.statusCode).toBe(200)
+    const taskListPayload = taskListResponse.json()
+    expect(taskListPayload.code).toBe(0)
+
+    const pickupTask = Array.isArray(taskListPayload.data?.tasks)
+      ? taskListPayload.data.tasks.find((task: { orderNo?: string; taskType?: string }) =>
+          task.orderNo === createdOrder.orderNo && task.taskType === 'pickup'
+        ) ?? null
+      : null
+
+    expect(pickupTask).toBeNull()
+  })
+
+  it('confirms a balance-paid rental order before creating the pickup task handoff', async () => {
+    const createdOrder = await createPendingOrder()
+
+    const paymentResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/payments',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        orderId: createdOrder.id,
+        paymentMethod: 'balance',
+        amount: createdOrder.actualAmount
+      }
+    })
+
+    expect(paymentResponse.statusCode).toBe(200)
+    expect(paymentResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo: createdOrder.orderNo,
+        status: 'success',
+        method: 'balance'
+      }
+    })
+
+    const preConfirmTaskListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/fulfillment/tasks?taskType=pickup&page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(preConfirmTaskListResponse.statusCode).toBe(200)
+    const preConfirmTaskListPayload = preConfirmTaskListResponse.json()
+    const preConfirmPickupTask = Array.isArray(preConfirmTaskListPayload.data?.tasks)
+      ? preConfirmTaskListPayload.data.tasks.find((task: { orderNo?: string; taskType?: string }) =>
+          task.orderNo === createdOrder.orderNo && task.taskType === 'pickup'
+        ) ?? null
+      : null
+
+    expect(preConfirmPickupTask).toBeNull()
+
+    const decisionResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/${createdOrder.orderNo}/decision`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+
+    expect(decisionResponse.statusCode).toBe(200)
+    expect(decisionResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo: createdOrder.orderNo,
+        status: 'confirmed',
+        fulfillmentTaskCreated: true,
+        fulfillmentTaskId: expect.any(String),
+        fulfillmentTaskNo: expect.any(String)
       }
     })
   })
@@ -671,20 +881,15 @@ describe('payments contract', () => {
       }
     })
 
-    const createTaskResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/fulfillment/tasks',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo: createdOrder.orderNo,
-        taskType: 'pickup'
+    const pickupTaskBeforeReject = await prisma.fulfillmentTask.create({
+      data: {
+        taskNo: `TKREJECT${Date.now()}`,
+        orderId: createdOrder.id,
+        taskType: 'pickup',
+        status: 'pending',
+        createdById: customerAccountId
       }
     })
-
-    expect(createTaskResponse.statusCode).toBe(200)
-    const pickupTaskId = createTaskResponse.json().data.id as string
 
     const reviewResponse = await app.inject({
       method: 'POST',
@@ -708,7 +913,8 @@ describe('payments contract', () => {
         action: 'reject',
         paymentNo: expect.any(String),
         paymentStatus: 'failed',
-        orderStatus: 'pending'
+        orderStatus: 'pending',
+        cancelledFulfillmentTaskCount: 1
       }
     })
 
@@ -788,11 +994,13 @@ describe('payments contract', () => {
     expect(taskListPayload.code).toBe(0)
 
     const pickupTask = Array.isArray(taskListPayload.data?.tasks)
-      ? taskListPayload.data.tasks.find((task: { id?: string }) => task.id === pickupTaskId)
+      ? taskListPayload.data.tasks.find((task: { orderNo?: string; taskType?: string }) =>
+          task.orderNo === createdOrder.orderNo && task.taskType === 'pickup'
+        ) ?? null
       : null
 
     expect(pickupTask).toMatchObject({
-      id: pickupTaskId,
+      id: pickupTaskBeforeReject.id,
       orderNo: createdOrder.orderNo,
       taskType: 'pickup',
       status: {

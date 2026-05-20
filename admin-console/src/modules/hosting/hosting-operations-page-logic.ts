@@ -8,11 +8,27 @@ import type {
   SubmitHostingVehicleBindingParams
 } from '@/api/types'
 
+type PermissionSet = ReadonlySet<string>
+
+const HOSTING_OPERATIONS_ACTION_CODE = 'hosting.operations.manage'
+
 export type HostingOperationsPaginationState = {
   current: number
   pageSize: number
   total: number
   pages: number
+}
+
+function buildForbiddenAction(actionCode: string, message: string) {
+  return {
+    status: 'forbidden',
+    actionCode,
+    message
+  } as const
+}
+
+function checkActionPermission(permissionSet: PermissionSet | undefined, actionCode: string, message: string) {
+  return permissionSet && !permissionSet.has(actionCode) ? buildForbiddenAction(actionCode, message) : null
 }
 
 type UnsafeListPayload = Partial<{
@@ -140,6 +156,7 @@ export function normalizeHostingBindingPayload(value: unknown): HostingVehicleBi
     contractStartDate: normalizeNullableString(source.contractStartDate),
     contractEndDate: normalizeNullableString(source.contractEndDate),
     contractFileUrl: normalizeNullableString(source.contractFileUrl),
+    signatureAssetUrl: normalizeNullableString(source.signatureAssetUrl),
     revenueSharePercent: normalizeNumber(source.revenueSharePercent),
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeNullableString(source.updatedAt) ?? undefined,
@@ -303,6 +320,7 @@ export function buildHostingBindingSubmitPlan(options: {
     'contractStartDate',
     'contractEndDate',
     'contractFileUrl',
+    'signatureAssetUrl',
     'reason'
   ] as const) {
     const value = normalizeString(options.form[field])
@@ -323,3 +341,66 @@ export function buildHostingBindingSubmitPlan(options: {
   } as const
 }
 
+export function buildHostingBindingOperationStatusPlan(options: {
+  activeBindingId: string
+  binding: Pick<HostingVehicleBindingRecord, 'id' | 'status'>
+  status: string
+  reason: string
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeBindingId) {
+    return {
+      status: 'busy'
+    } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    HOSTING_OPERATIONS_ACTION_CODE,
+    '暂无托管运营管理权限'
+  )
+  if (forbidden) {
+    return forbidden
+  }
+
+  const bindingId = normalizeString(options.binding.id)
+  if (!bindingId) {
+    return {
+      status: 'invalid',
+      message: 'missing hosting binding'
+    } as const
+  }
+
+  const nextStatus = normalizeString(options.status)
+  if (!nextStatus) {
+    return {
+      status: 'invalid',
+      message: 'missing hosting operation status'
+    } as const
+  }
+
+  const reason = normalizeString(options.reason)
+  if (!reason) {
+    return {
+      status: 'invalid',
+      message: 'missing operation reason'
+    } as const
+  }
+
+  if (normalizeString(options.binding.status) === nextStatus) {
+    return {
+      status: 'noop',
+      message: 'hosting binding already in target status'
+    } as const
+  }
+
+  return {
+    status: 'ready',
+    bindingId,
+    payload: {
+      id: bindingId,
+      status: nextStatus,
+      reason
+    }
+  } as const
+}

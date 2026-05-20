@@ -378,18 +378,24 @@ export function toAdminSpecialOfferPayload(offer: SpecialOfferProductRecord, boo
   }
 }
 
-export function calculateSpecialOfferPrice(offer: SpecialOfferProductRecord, insuranceType?: string) {
+export function calculateSpecialOfferPrice(
+  offer: SpecialOfferProductRecord,
+  insuranceType?: string,
+  couponDiscountCents = 0
+) {
   const normalizedInsuranceType = normalizeInsuranceType(insuranceType)
   const insuranceFeeCents = (normalizedInsuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[normalizedInsuranceType] ?? 0) : 0) * offer.rentalDays
   const serviceFeeCents = 0
-  const discountCents = 0
-  const totalAmountCents = offer.packagePriceCents + insuranceFeeCents + serviceFeeCents - discountCents
+  const originalAmountCents = offer.packagePriceCents + insuranceFeeCents + serviceFeeCents
+  const discountCents = Math.min(Math.max(0, couponDiscountCents), originalAmountCents)
+  const totalAmountCents = originalAmountCents - discountCents
 
   return {
     insuranceType: normalizedInsuranceType,
     packageFeeCents: offer.packagePriceCents,
     insuranceFeeCents,
     serviceFeeCents,
+    originalAmountCents,
     discountCents,
     totalAmountCents
   }
@@ -429,7 +435,7 @@ export function buildSpecialOfferBreakdown(
     breakdown.push({
       name: '优惠减免',
       amount: -centsToYuan(discountCents),
-      description: '当前特惠套餐暂未启用优惠券抵扣'
+      description: '优惠券抵扣'
     })
   }
 

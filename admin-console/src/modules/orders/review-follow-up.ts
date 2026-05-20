@@ -7,24 +7,17 @@ export interface ReviewFollowUp {
 }
 
 export function buildReviewFollowUp(result: ReviewTransferProofResult): ReviewFollowUp | null {
-  if (result.action !== 'approve' || !result.fulfillmentTaskId) {
+  if (result.action !== 'approve') {
     return null
   }
 
-  const taskNo = result.fulfillmentTaskNo?.trim()
-  const taskLabel = taskNo ? `取车任务 ${taskNo}` : '取车任务'
-  const actionLabel = result.fulfillmentTaskCreated ? '已自动创建' : '已自动衔接'
-
+  const orderNo = result.orderNo.trim()
   return {
-    message: `转账凭证审核通过，${actionLabel}${taskLabel}，正在前往指派`,
+    message: '转账凭证审核通过，资金已确认，请在订单详情完成订单确认或拒单',
     route: {
-      name: 'fulfillment-tasks',
-      query: {
-        taskId: result.fulfillmentTaskId,
-        taskNo: taskNo || undefined,
-        taskType: 'pickup',
-        orderNo: result.orderNo,
-        autoAssign: '1'
+      name: 'order-detail',
+      params: {
+        orderIdOrOrderNo: orderNo
       }
     }
   }

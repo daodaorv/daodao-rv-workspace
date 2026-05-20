@@ -318,7 +318,7 @@ const {
 } = useShare({
   title: `【叨叨房车】${campsiteDetail.value.name}`,
   desc: `${campsiteDetail.value.address} | ¥${campsiteDetail.value.minPrice}/晚 | ${campsiteDetail.value.rating}分`,
-  imageUrl: campsiteDetail.value.images[0] || 'https://picsum.photos/750/500?random=1',
+  imageUrl: campsiteDetail.value.images[0] || '/static/images/campsite-1.jpg',
   path: '/pages/business/campsite/detail',
   scene: ShareScene.CAMPSITE,
   businessId: campsiteId.value || 'demo_campsite',

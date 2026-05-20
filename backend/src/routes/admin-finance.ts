@@ -1,13 +1,23 @@
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { applyWalletInviteRewardSettlement, applyWalletPaymentRefund, yuanToCents } from '../services/wallet-service.js'
+import { createFinancialPosting } from '../services/financial-posting-service.js'
+import { retryChannelCallbackJob } from '../services/channel-callback-job-service.js'
+import {
+  applyWalletInviteRewardSettlement,
+  applyWalletPaymentRefund,
+  createWalletTransaction,
+  generateWalletFreezeNo,
+  getWalletAvailability,
+  yuanToCents
+} from '../services/wallet-service.js'
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const guaranteeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const reconciliationFileNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
 const CLOSED_GUARANTEE_STATUSES = ['released', 'deducted', 'cancelled'] as const
 
@@ -51,7 +61,8 @@ const listGuaranteesQuerySchema = z.object({
 })
 
 const createGuaranteeSchema = z.object({
-  orderNo: z.string().trim().min(1),
+  orderNo: z.string().trim().min(1).optional(),
+  orderId: z.string().trim().min(1).optional(),
   guaranteeType: z.enum(['rental_deposit', 'violation_deposit']),
   amount: z.number().positive(),
   reason: z.string().trim().min(1).max(300)
@@ -91,6 +102,10 @@ const reconciliationExportQuerySchema = z.object({
   paymentMethod: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   accountId: z.string().trim().optional()
+})
+
+const channelCallbackJobParamsSchema = z.object({
+  id: z.string().trim().min(1)
 })
 
 const accountSelect = {
@@ -209,6 +224,25 @@ type PaymentRefundWithRelations = Prisma.PaymentRefundGetPayload<{
 type WalletTransactionWithAccount = Prisma.WalletTransactionGetPayload<{
   include: typeof walletTransactionInclude
 }>
+
+type FinancialPostingExportRow = {
+  postingNo: string
+  postingType: string
+  direction: string
+  status: string
+  amount: number
+  accountId: string
+  orderNo: string
+  relatedType: string
+  relatedId: string
+  channel: string
+  debitAccountCode: string
+  debitAccountName: string
+  creditAccountCode: string
+  creditAccountName: string
+  occurredAt: Date
+  description: string
+}
 
 type OrderGuaranteeLedgerWithRelations = Prisma.OrderGuaranteeLedgerGetPayload<{
   include: typeof guaranteeInclude
@@ -619,11 +653,20 @@ function buildCsv(rows: Array<Record<string, unknown>>) {
     'paymentNo',
     'refundId',
     'refundNo',
+    'postingNo',
+    'postingType',
+    'direction',
     'orderNo',
     'accountId',
     'source',
     'status',
     'amount',
+    'debitAccountCode',
+    'debitAccountName',
+    'creditAccountCode',
+    'creditAccountName',
+    'relatedType',
+    'relatedId',
     'occurredAt',
     'description'
   ]
@@ -632,6 +675,100 @@ function buildCsv(rows: Array<Record<string, unknown>>) {
     headers.join(','),
     ...rows.map((row) => headers.map((header) => csvEscape(row[header])).join(','))
   ].join('\n')
+}
+
+function buildFinancialPostingExportWhereSql(input: {
+  status?: string
+  orderNo?: string
+  accountId?: string
+  from: Date | null
+  to: Date | null
+}) {
+  const conditions: Prisma.Sql[] = []
+
+  if (input.status) {
+    conditions.push(Prisma.sql`"status" = ${input.status}`)
+  }
+  if (input.orderNo) {
+    conditions.push(Prisma.sql`COALESCE("orderNo", '') LIKE ${`%${input.orderNo}%`}`)
+  }
+  if (input.accountId) {
+    conditions.push(Prisma.sql`"accountId" = ${input.accountId}`)
+  }
+  if (input.from) {
+    conditions.push(Prisma.sql`"createdAt" >= ${input.from}`)
+  }
+  if (input.to) {
+    conditions.push(Prisma.sql`"createdAt" <= ${input.to}`)
+  }
+
+  return conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty
+}
+
+async function listFinancialPostingsForReconciliation(
+  prismaClient: FastifyInstance['prisma'],
+  input: {
+    status?: string
+    orderNo?: string
+    accountId?: string
+    from: Date | null
+    to: Date | null
+  }
+) {
+  const whereSql = buildFinancialPostingExportWhereSql(input)
+
+  return prismaClient.$queryRaw<FinancialPostingExportRow[]>(Prisma.sql`
+    SELECT
+      COALESCE("postingNo", '') AS "postingNo",
+      COALESCE("postingType", '') AS "postingType",
+      COALESCE("direction", '') AS "direction",
+      COALESCE("status", '') AS "status",
+      "amount" AS "amount",
+      COALESCE("accountId", '') AS "accountId",
+      COALESCE("orderNo", '') AS "orderNo",
+      COALESCE("relatedType", '') AS "relatedType",
+      COALESCE("relatedId", '') AS "relatedId",
+      COALESCE("channel", '') AS "channel",
+      COALESCE("debitAccountCode", '') AS "debitAccountCode",
+      COALESCE("debitAccountName", '') AS "debitAccountName",
+      COALESCE("creditAccountCode", '') AS "creditAccountCode",
+      COALESCE("creditAccountName", '') AS "creditAccountName",
+      COALESCE("postedAt", "createdAt") AS "occurredAt",
+      COALESCE("description", '') AS "description"
+    FROM "FinancialPostingLedger"
+    ${whereSql}
+    ORDER BY "createdAt" DESC, "id" DESC
+    LIMIT 500
+  `)
+}
+
+function generateReconciliationFileNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `FRC${y}${m}${d}${reconciliationFileNoAlphabet()}`
+}
+
+function toReconciliationFilePayload(file: {
+  id: string
+  fileNo: string
+  fileName: string
+  contentType: string
+  byteSize: number
+  rowCount: number
+  createdAt: Date
+}) {
+  return {
+    id: file.id,
+    fileNo: file.fileNo,
+    fileName: file.fileName,
+    contentType: file.contentType,
+    byteSize: file.byteSize,
+    rowCount: file.rowCount,
+    downloadUrl: `/api/admin/v1/finance/reconciliation/files/${file.id}/download`,
+    createdAt: file.createdAt.toISOString()
+  }
 }
 
 async function writeFinanceAuditLog(
@@ -922,9 +1059,12 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
     try {
       ensurePcAdminUser(request)
       const body = createGuaranteeSchema.parse(request.body)
+      if (!body.orderNo && !body.orderId) {
+        throw createHttpError(400, 'orderNo or orderId is required')
+      }
       const amount = yuanToCents(body.amount)
       const order = await app.prisma.order.findUnique({
-        where: { orderNo: body.orderNo },
+        where: body.orderId ? { id: body.orderId } : { orderNo: body.orderNo },
         select: {
           id: true,
           orderNo: true,
@@ -937,6 +1077,14 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       }
 
       const guarantee = await app.prisma.$transaction(async (tx) => {
+        const availability = await getWalletAvailability(tx, order.accountId)
+        if (!availability) {
+          throw createHttpError(404, 'user not found')
+        }
+        if (availability.availableBalance < amount) {
+          throw createHttpError(409, 'guarantee freeze amount exceeds available wallet balance')
+        }
+
         const created = await tx.orderGuaranteeLedger.create({
           data: {
             guaranteeNo: generateGuaranteeNo(),
@@ -956,6 +1104,44 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           include: guaranteeInclude
         })
 
+        const walletFreeze = await tx.walletFreezeLedger.create({
+          data: {
+            freezeNo: generateWalletFreezeNo(),
+            accountId: order.accountId,
+            freezeType: body.guaranteeType,
+            status: 'active',
+            amount,
+            remainingAmount: amount,
+            deductedAmount: 0,
+            releasedAmount: 0,
+            reason: body.reason,
+            relatedType: 'order_guarantee_ledger',
+            relatedId: created.id,
+            operatedAt: new Date(),
+            operatedById: request.user.sub
+          }
+        })
+
+        await createFinancialPosting(tx, {
+          postingType: 'guarantee_freeze',
+          direction: 'freeze',
+          amount,
+          accountId: order.accountId,
+          orderId: order.id,
+          orderNo: order.orderNo,
+          relatedType: 'order_guarantee_ledger',
+          relatedId: created.id,
+          channel: 'wallet_freeze',
+          channelTransactionNo: walletFreeze.freezeNo,
+          idempotencyKey: `order_guarantee_ledger:${created.id}:freeze`,
+          description: `Guarantee ${created.guaranteeNo} frozen`,
+          metadata: {
+            guaranteeNo: created.guaranteeNo,
+            guaranteeType: body.guaranteeType,
+            walletFreezeLedgerId: walletFreeze.id
+          } as Prisma.InputJsonValue
+        })
+
         await writeFinanceAuditLog(tx, {
           action: 'finance.guarantee.create',
           actorId: request.user.sub,
@@ -965,7 +1151,8 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           after: toGuaranteePayload(created) as Prisma.InputJsonValue,
           metadata: {
             guaranteeType: body.guaranteeType,
-            orderNo: order.orderNo
+            orderNo: order.orderNo,
+            walletFreezeLedgerId: walletFreeze.id
           } as Prisma.InputJsonValue
         })
 
@@ -1168,6 +1355,26 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           }
         })
 
+        await createFinancialPosting(tx, {
+          postingType: 'refund_wallet',
+          direction: 'outbound',
+          amount: lockedRefund.amount,
+          accountId: lockedRefund.accountId,
+          orderId: lockedRefund.orderId,
+          orderNo: lockedRefund.orderNo,
+          relatedType: 'payment_refund',
+          relatedId: lockedRefund.id,
+          channel: 'wallet',
+          channelTransactionNo: walletResult.transaction.id,
+          idempotencyKey: `payment_refund:${lockedRefund.id}:posted`,
+          description: `Payment refund ${lockedRefund.refundNo} wallet posting`,
+          metadata: {
+            refundNo: lockedRefund.refundNo,
+            paymentNo: lockedRefund.paymentNo,
+            walletTransactionId: walletResult.transaction.id
+          } as Prisma.InputJsonValue
+        })
+
         return tx.paymentRefund.update({
           where: { id },
           data: {
@@ -1214,6 +1421,20 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           throw createHttpError(409, 'guarantee action amount exceeds frozen amount')
         }
 
+        const walletFreeze = await tx.walletFreezeLedger.findFirst({
+          where: {
+            accountId: existing.accountId,
+            relatedType: 'order_guarantee_ledger',
+            relatedId: id
+          }
+        })
+        if (!walletFreeze) {
+          throw createHttpError(409, 'guarantee wallet freeze ledger not found')
+        }
+        if (amount > walletFreeze.remainingAmount) {
+          throw createHttpError(409, 'guarantee action amount exceeds wallet freeze amount')
+        }
+
         const nextFrozenAmount = existing.frozenAmount - amount
         const nextDeductedAmount =
           body.action === 'deduct' ? existing.deductedAmount + amount : existing.deductedAmount
@@ -1227,6 +1448,55 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             : nextDeductedAmount > 0
               ? 'deducted'
               : 'released'
+
+        let walletTransaction: Awaited<ReturnType<typeof createWalletTransaction>> | null = null
+        if (body.action === 'deduct') {
+          const account = await tx.account.findUnique({
+            where: { id: existing.accountId },
+            select: { balance: true }
+          })
+          if (!account) {
+            throw createHttpError(404, 'user not found')
+          }
+          if (account.balance < amount) {
+            throw createHttpError(409, 'wallet balance is lower than guarantee deduction amount')
+          }
+          const balanceAfter = account.balance - amount
+          await tx.account.update({
+            where: { id: existing.accountId },
+            data: {
+              balance: {
+                decrement: amount
+              }
+            }
+          })
+          walletTransaction = await createWalletTransaction(tx, {
+            accountId: existing.accountId,
+            type: 'EXPENSE',
+            source: 'GUARANTEE_DEDUCTION',
+            status: 'success',
+            amount,
+            balanceAfter,
+            description: `Guarantee deduction ${existing.guaranteeNo}`,
+            relatedType: 'order_guarantee_ledger',
+            relatedId: existing.id
+          })
+        }
+
+        const nextFreezeRemainingAmount = walletFreeze.remainingAmount - amount
+        const updatedWalletFreeze = await tx.walletFreezeLedger.update({
+          where: { id: walletFreeze.id },
+          data: {
+            status: nextFreezeRemainingAmount > 0 ? 'active' : body.action === 'deduct' ? 'deducted' : 'released',
+            remainingAmount: nextFreezeRemainingAmount,
+            deductedAmount: body.action === 'deduct' ? walletFreeze.deductedAmount + amount : walletFreeze.deductedAmount,
+            releasedAmount: body.action === 'release' ? walletFreeze.releasedAmount + amount : walletFreeze.releasedAmount,
+            deductReason: body.action === 'deduct' ? body.remark ?? null : walletFreeze.deductReason,
+            releaseReason: body.action === 'release' ? body.remark ?? null : walletFreeze.releaseReason,
+            operatedAt: new Date(),
+            operatedById: request.user.sub
+          }
+        })
 
         const updated = await tx.orderGuaranteeLedger.update({
           where: { id },
@@ -1242,6 +1512,27 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           include: guaranteeInclude
         })
 
+        await createFinancialPosting(tx, {
+          postingType: body.action === 'deduct' ? 'guarantee_deduct' : 'guarantee_release',
+          direction: body.action === 'deduct' ? 'outbound' : 'release',
+          amount,
+          accountId: existing.accountId,
+          orderId: existing.orderId,
+          orderNo: existing.orderNo,
+          relatedType: 'order_guarantee_ledger',
+          relatedId: existing.id,
+          channel: body.action === 'deduct' ? 'wallet' : 'wallet_freeze',
+          channelTransactionNo: body.action === 'deduct' ? walletTransaction?.id ?? null : updatedWalletFreeze.freezeNo,
+          idempotencyKey: `order_guarantee_ledger:${existing.id}:${body.action}:${amount}`,
+          description: `Guarantee ${existing.guaranteeNo} ${body.action}`,
+          metadata: {
+            guaranteeNo: existing.guaranteeNo,
+            action: body.action,
+            walletFreezeLedgerId: updatedWalletFreeze.id,
+            walletTransactionId: walletTransaction?.id ?? null
+          } as Prisma.InputJsonValue
+        })
+
         await writeFinanceAuditLog(tx, {
           action: `finance.guarantee.${body.action}`,
           actorId: request.user.sub,
@@ -1252,7 +1543,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           after: toGuaranteePayload(updated) as Prisma.InputJsonValue,
           metadata: {
             action: body.action,
-            actionAmount: body.amount
+            actionAmount: body.amount,
+            walletFreezeLedgerId: updatedWalletFreeze.id,
+            walletTransactionId: walletTransaction?.id ?? null
           } as Prisma.InputJsonValue
         })
 
@@ -1324,8 +1617,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       ...(query.accountId ? { accountId: query.accountId } : {}),
       ...(createdAt ? { createdAt } : {})
     }
-
-    const [payments, refunds, walletTransactions] = await Promise.all([
+    const [payments, refunds, walletTransactions, financialPostings] = await Promise.all([
       app.prisma.payment.findMany({
         where: paymentWhere,
         include: paymentInclude,
@@ -1343,6 +1635,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         include: walletTransactionInclude,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 500
+      }),
+      listFinancialPostingsForReconciliation(app.prisma, {
+        status: query.status,
+        orderNo: query.orderNo,
+        accountId: query.accountId,
+        from,
+        to
       })
     ])
 
@@ -1387,33 +1686,113 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       relatedId: transaction.relatedId,
       relatedType: transaction.relatedType
     }))
-    const rows = [...paymentRows, ...refundRows, ...walletRows]
+    const postingRows = financialPostings.map((posting) => ({
+      category: 'financial_posting',
+      paymentNo: '',
+      refundId: posting.relatedType === 'payment_refund' ? posting.relatedId : '',
+      refundNo: '',
+      postingNo: posting.postingNo,
+      postingType: posting.postingType,
+      direction: posting.direction,
+      orderNo: posting.orderNo,
+      accountId: posting.accountId,
+      source: posting.channel,
+      status: posting.status,
+      amount: centsToYuan(posting.amount),
+      debitAccountCode: posting.debitAccountCode,
+      debitAccountName: posting.debitAccountName,
+      creditAccountCode: posting.creditAccountCode,
+      creditAccountName: posting.creditAccountName,
+      relatedType: posting.relatedType,
+      relatedId: posting.relatedId,
+      occurredAt: posting.occurredAt.toISOString(),
+      description: posting.description
+    }))
+    const rows = [...paymentRows, ...refundRows, ...walletRows, ...postingRows]
+    const summary = {
+      paymentCount: payments.length,
+      refundCount: refunds.length,
+      walletTransactionCount: walletTransactions.length,
+      financialPostingCount: financialPostings.length,
+      paymentAmount: centsToYuan(payments.reduce((sum, payment) => sum + payment.amount, 0)),
+      refundAmount: centsToYuan(refunds.reduce((sum, refund) => sum + refund.amount, 0)),
+      postingAmount: centsToYuan(financialPostings.reduce((sum, posting) => sum + posting.amount, 0)),
+      walletIncomeAmount: centsToYuan(
+        walletTransactions
+          .filter((transaction) => transaction.type === 'INCOME')
+          .reduce((sum, transaction) => sum + transaction.amount, 0)
+      ),
+      walletExpenseAmount: centsToYuan(
+        walletTransactions
+          .filter((transaction) => transaction.type === 'EXPENSE')
+          .reduce((sum, transaction) => sum + transaction.amount, 0)
+      )
+    }
+    const csvText = buildCsv(rows)
+    const generatedAt = new Date()
+    const file = await app.prisma.reconciliationFile.create({
+      data: {
+        fileNo: generateReconciliationFileNo(),
+        scope: 'finance',
+        fileName: `finance-reconciliation-${generatedAt.toISOString().slice(0, 10)}.csv`,
+        contentType: 'text/csv; charset=utf-8',
+        query: query as Prisma.InputJsonValue,
+        summary: summary as Prisma.InputJsonValue,
+        rowCount: rows.length,
+        byteSize: Buffer.byteLength(csvText, 'utf8'),
+        csvText
+      }
+    })
 
     return success({
-      generatedAt: new Date().toISOString(),
+      generatedAt: generatedAt.toISOString(),
       range: {
         from: toIsoString(from),
         to: toIsoString(to)
       },
-      summary: {
-        paymentCount: payments.length,
-        refundCount: refunds.length,
-        walletTransactionCount: walletTransactions.length,
-        paymentAmount: centsToYuan(payments.reduce((sum, payment) => sum + payment.amount, 0)),
-        refundAmount: centsToYuan(refunds.reduce((sum, refund) => sum + refund.amount, 0)),
-        walletIncomeAmount: centsToYuan(
-          walletTransactions
-            .filter((transaction) => transaction.type === 'INCOME')
-            .reduce((sum, transaction) => sum + transaction.amount, 0)
-        ),
-        walletExpenseAmount: centsToYuan(
-          walletTransactions
-            .filter((transaction) => transaction.type === 'EXPENSE')
-            .reduce((sum, transaction) => sum + transaction.amount, 0)
-        )
-      },
+      summary,
       rows,
-      csvText: buildCsv(rows)
+      csvText,
+      file: toReconciliationFilePayload(file)
+    })
+  })
+
+  app.get('/v1/finance/reconciliation/files/:id/download', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const file = await app.prisma.reconciliationFile.findUnique({
+      where: { id }
+    })
+
+    if (!file || file.scope !== 'finance') {
+      throw createHttpError(404, 'reconciliation file not found')
+    }
+
+    reply
+      .header('content-type', file.contentType)
+      .header('content-disposition', `attachment; filename="${file.fileName}"`)
+      .send(file.csvText)
+  })
+
+  app.post('/v1/finance/channel-callback-jobs/:id/retry', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = channelCallbackJobParamsSchema.parse(request.params)
+    const result = await retryChannelCallbackJob(app.prisma, {
+      jobId: id,
+      operatorId: request.user.sub
+    })
+
+    return success({
+      id: result.settlement.id,
+      status: result.settlement.status,
+      paidAmount: result.settlement.paidAmount === null ? null : centsToYuan(result.settlement.paidAmount),
+      paymentReferenceNo: result.settlement.paymentReferenceNo ?? '',
+      channelCallback: {
+        jobId: result.job.id,
+        processingStatus: result.job.processingStatus,
+        signatureStatus: result.job.signatureStatus,
+        idempotentReplay: result.idempotentReplay
+      }
     })
   })
 }

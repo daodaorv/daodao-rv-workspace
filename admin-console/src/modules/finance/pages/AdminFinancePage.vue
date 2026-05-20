@@ -33,7 +33,7 @@
               <el-button
                 size="small"
                 type="warning"
-                :disabled="row.status !== 'success'"
+                :disabled="row.status !== 'success' || !canRunFinanceAction('finance.refunds.create')"
                 @click="openRefundDialog(row)"
               >
                 退款
@@ -65,7 +65,7 @@
               <el-button
                 size="small"
                 type="success"
-                :disabled="row.status !== 'pending'"
+                :disabled="row.status !== 'pending' || !canRunFinanceAction('finance.refunds.review')"
                 @click="reviewRefund(row, 'approve')"
               >
                 通过
@@ -73,7 +73,7 @@
               <el-button
                 size="small"
                 type="danger"
-                :disabled="row.status !== 'pending'"
+                :disabled="row.status !== 'pending' || !canRunFinanceAction('finance.refunds.review')"
                 @click="reviewRefund(row, 'reject')"
               >
                 驳回
@@ -85,7 +85,7 @@
 
       <el-tab-pane label="保证金台账">
         <section class="tab-actions">
-          <el-button type="primary" @click="openGuaranteeDialog()">新增保证金</el-button>
+          <el-button type="primary" :disabled="!canRunFinanceAction('finance.guarantees.manage')" @click="openGuaranteeDialog()">新增保证金</el-button>
         </section>
         <el-table v-loading="loading" :data="guarantees" row-key="id" border empty-text="暂无保证金台账">
           <el-table-column prop="guaranteeNo" label="台账号" min-width="160" />
@@ -119,7 +119,7 @@
               <el-button
                 size="small"
                 type="success"
-                :disabled="!isGuaranteeActionable(row)"
+                :disabled="!isGuaranteeActionable(row) || !canRunFinanceAction('finance.guarantees.manage')"
                 @click="openGuaranteeActionDialog(row, 'release')"
               >
                 释放
@@ -127,7 +127,7 @@
               <el-button
                 size="small"
                 type="warning"
-                :disabled="!isGuaranteeActionable(row)"
+                :disabled="!isGuaranteeActionable(row) || !canRunFinanceAction('finance.guarantees.manage')"
                 @click="openGuaranteeActionDialog(row, 'deduct')"
               >
                 扣减
@@ -164,7 +164,7 @@
               <el-button
                 size="small"
                 type="primary"
-                :disabled="!isInviteRewardSettleable(row)"
+                :disabled="!isInviteRewardSettleable(row) || !canRunFinanceAction('finance.invite_rewards.settle')"
                 @click="openInviteRewardDialog(row)"
               >
                 结算
@@ -209,7 +209,7 @@
             <el-option label="支付宝" value="alipay" />
             <el-option label="线下转账" value="bank_transfer" />
           </el-select>
-          <el-button type="primary" :loading="exporting" @click="exportReconciliation">生成</el-button>
+          <el-button type="primary" :loading="exporting" :disabled="!canRunFinanceAction('finance.reconciliation.export')" @click="exportReconciliation">生成</el-button>
         </section>
 
         <section v-if="reconciliationExport" class="summary-grid">
@@ -226,10 +226,60 @@
             <strong>{{ reconciliationExport.summary.walletTransactionCount }}</strong>
           </div>
           <div>
+            <span>总账分录</span>
+            <strong>{{ reconciliationExport.summary.financialPostingCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>总账金额</span>
+            <strong>{{ formatAmount(reconciliationExport.summary.postingAmount || 0) }}</strong>
+          </div>
+          <div>
             <span>记录数</span>
             <strong>{{ reconciliationExport.rows.length }}</strong>
           </div>
         </section>
+
+        <section v-if="reconciliationExport?.file" class="file-panel">
+          <div>
+            <p class="eyebrow">对账文件</p>
+            <h3>{{ reconciliationExport.file.fileNo || reconciliationExport.file.fileName }}</h3>
+            <p>
+              {{ reconciliationExport.file.fileName }} · {{ reconciliationExport.file.rowCount }} 行 ·
+              {{ formatFileSize(reconciliationExport.file.byteSize) }}
+            </p>
+          </div>
+          <el-button
+            type="success"
+            :loading="reconciliationDownloadId === reconciliationExport.file.id"
+            :disabled="!canRunFinanceAction('finance.reconciliation.export')"
+            @click="downloadReconciliationFile"
+          >下载对账文件</el-button>
+        </section>
+
+        <el-table
+          v-if="reconciliationExport"
+          :data="reconciliationExport.rows"
+          row-key="recordKey"
+          border
+          empty-text="暂无对账明细"
+          class="reconciliation-table"
+        >
+          <el-table-column prop="category" label="类别" min-width="140" />
+          <el-table-column prop="paymentNo" label="支付单" min-width="150" />
+          <el-table-column prop="postingNo" label="总账单" min-width="150" />
+          <el-table-column prop="postingType" label="总账类型" min-width="150" />
+          <el-table-column prop="source" label="渠道" min-width="130" />
+          <el-table-column prop="status" label="状态" min-width="110" />
+          <el-table-column label="金额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column label="总账科目" min-width="260">
+            <template #default="{ row }">
+              <span>{{ formatLedgerAccounts(row) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="occurredAt" label="发生时间" min-width="180" />
+        </el-table>
 
         <el-input
           v-if="reconciliationExport"
@@ -359,6 +409,7 @@ import {
   actionAdminFinanceGuarantee,
   createAdminFinanceGuarantee,
   createAdminFinanceRefund,
+  downloadAdminFinanceReconciliationFile,
   exportAdminFinanceReconciliation,
   fetchAdminFinanceGuarantees,
   fetchAdminFinanceInviteRewards,
@@ -376,10 +427,12 @@ import type {
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentRecord,
   AdminFinanceReconciliationExportPayload,
+  AdminFinanceReconciliationRow,
   AdminFinanceRefundRecord,
   AdminInviteRewardRecord,
   AdminWalletTransactionRecord
 } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import {
   buildFinanceGuaranteeActionPlan,
   buildFinanceGuaranteeCreatePlan,
@@ -398,6 +451,7 @@ import {
 } from '../finance-page-logic'
 
 const payments = ref<AdminFinancePaymentRecord[]>([])
+const authStore = useAuthStore()
 const refunds = ref<AdminFinanceRefundRecord[]>([])
 const guarantees = ref<AdminFinanceGuaranteeRecord[]>([])
 const inviteRewards = ref<AdminInviteRewardRecord[]>([])
@@ -415,6 +469,7 @@ const guaranteeSubmitting = ref(false)
 const guaranteeActionSubmitting = ref(false)
 const inviteRewardSubmitting = ref(false)
 const exporting = ref(false)
+const reconciliationDownloadId = ref('')
 const errorMessage = ref('')
 const paymentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const refundPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
@@ -452,6 +507,14 @@ const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all
 const guaranteeActionTitle = computed(() =>
   guaranteeActionForm.value.action === 'deduct' ? '扣减保证金' : '释放保证金'
 )
+
+function canRunFinanceAction(actionCode: string) {
+  return authStore.hasPermission(actionCode)
+}
+
+function getFinancePlanWarning(plan: { status: string; message?: string }, fallback: string) {
+  return plan.status === 'forbidden' && plan.message ? plan.message : fallback
+}
 
 async function loadAll() {
   if (evaluateFinanceLoad({ loading: loading.value }).status === 'busy') {
@@ -501,6 +564,11 @@ async function loadPaymentDetail(row: AdminFinancePaymentRecord) {
 }
 
 function openRefundDialog(row: AdminFinancePaymentRecord) {
+  if (!canRunFinanceAction('finance.refunds.create')) {
+    ElMessage.warning('缺少退款创建权限')
+    return
+  }
+
   refundForm.value = {
     paymentNo: row.paymentNo,
     amount: row.amount,
@@ -510,6 +578,11 @@ function openRefundDialog(row: AdminFinancePaymentRecord) {
 }
 
 function openGuaranteeDialog(orderNo = '') {
+  if (!canRunFinanceAction('finance.guarantees.manage')) {
+    ElMessage.warning('缺少保证金操作权限')
+    return
+  }
+
   guaranteeForm.value = {
     orderNo,
     guaranteeType: 'rental_deposit',
@@ -522,11 +595,12 @@ function openGuaranteeDialog(orderNo = '') {
 async function submitRefund() {
   const plan = buildFinanceRefundCreatePlan({
     loading: refundSubmitting.value,
-    ...refundForm.value
+    ...refundForm.value,
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning('请填写完整退款信息')
+    ElMessage.warning(getFinancePlanWarning(plan, '请填写完整退款信息'))
     return
   }
 
@@ -546,11 +620,12 @@ async function submitRefund() {
 async function submitGuarantee() {
   const plan = buildFinanceGuaranteeCreatePlan({
     loading: guaranteeSubmitting.value,
-    ...guaranteeForm.value
+    ...guaranteeForm.value,
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning('请填写完整保证金信息')
+    ElMessage.warning(getFinancePlanWarning(plan, '请填写完整保证金信息'))
     return
   }
 
@@ -572,11 +647,12 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
     loading: refundSubmitting.value,
     refund: row,
     action,
-    remark: action === 'approve' ? 'finance approved' : 'finance rejected'
+    remark: action === 'approve' ? '财务审核通过' : '财务审核驳回',
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning('当前退款单不可审核')
+    ElMessage.warning(getFinancePlanWarning(plan, '当前退款单不可审核'))
     return
   }
 
@@ -597,6 +673,11 @@ function isGuaranteeActionable(row: AdminFinanceGuaranteeRecord) {
 }
 
 function openGuaranteeActionDialog(row: AdminFinanceGuaranteeRecord, action: AdminFinanceGuaranteeAction) {
+  if (!canRunFinanceAction('finance.guarantees.manage')) {
+    ElMessage.warning('缺少保证金操作权限')
+    return
+  }
+
   selectedGuarantee.value = row
   guaranteeActionForm.value = {
     id: row.id,
@@ -611,13 +692,19 @@ function isInviteRewardSettleable(row: AdminInviteRewardRecord) {
   return buildFinanceInviteRewardSettlementPlan({
     loading: false,
     reward: row,
-    reason: 'settle'
+    reason: '结算',
+    permissionSet: authStore.permissionSet
   }).status === 'ready'
 }
 
 function openInviteRewardDialog(row: AdminInviteRewardRecord) {
+  if (!canRunFinanceAction('finance.invite_rewards.settle')) {
+    ElMessage.warning('缺少邀请奖励结算权限')
+    return
+  }
+
   selectedInviteReward.value = row
-  inviteRewardSettleReason.value = 'finance invite reward settlement'
+  inviteRewardSettleReason.value = '财务邀请奖励结算'
   inviteRewardDialogVisible.value = true
 }
 
@@ -625,11 +712,12 @@ async function submitInviteRewardSettlement() {
   const plan = buildFinanceInviteRewardSettlementPlan({
     loading: inviteRewardSubmitting.value,
     reward: selectedInviteReward.value,
-    reason: inviteRewardSettleReason.value
+    reason: inviteRewardSettleReason.value,
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning('当前邀请奖励不可结算')
+    ElMessage.warning(getFinancePlanWarning(plan, '当前邀请奖励不可结算'))
     return
   }
 
@@ -650,11 +738,12 @@ async function submitGuaranteeAction() {
   const plan = buildFinanceGuaranteeActionPlan({
     loading: guaranteeActionSubmitting.value,
     guarantee: selectedGuarantee.value,
-    ...guaranteeActionForm.value
+    ...guaranteeActionForm.value,
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning('当前保证金台账不可操作')
+    ElMessage.warning(getFinancePlanWarning(plan, '当前保证金台账不可操作'))
     return
   }
 
@@ -672,7 +761,15 @@ async function submitGuaranteeAction() {
 }
 
 async function exportReconciliation() {
-  const plan = buildReconciliationExportPlan(exportFilters.value)
+  const plan = buildReconciliationExportPlan({
+    ...exportFilters.value,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(plan, '对账导出参数不完整'))
+    return
+  }
+
   exporting.value = true
   try {
     const payload = await exportAdminFinanceReconciliation(plan.query)
@@ -684,8 +781,67 @@ async function exportReconciliation() {
   }
 }
 
+function downloadCsv(csvText: string, filename: string) {
+  if (!csvText) {
+    ElMessage.warning('暂无可下载的对账文件')
+    return
+  }
+
+  const blob = new Blob([`\uFEFF${csvText}`], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+async function downloadReconciliationFile() {
+  const file = reconciliationExport.value?.file
+  if (!file?.id) {
+    ElMessage.warning('暂无可下载的对账文件')
+    return
+  }
+  if (!canRunFinanceAction('finance.reconciliation.export')) {
+    ElMessage.warning('缺少财务对账导出权限')
+    return
+  }
+
+  reconciliationDownloadId.value = file.id
+  try {
+    const payload = await downloadAdminFinanceReconciliationFile(file.id)
+    downloadCsv(payload.csvText, payload.fileName || file.fileName || `${file.fileNo || 'finance-reconciliation'}.csv`)
+    ElMessage.success(`对账文件已下载：${payload.fileName || file.fileName || file.fileNo}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '对账文件下载失败，请稍后重试')
+  } finally {
+    reconciliationDownloadId.value = ''
+  }
+}
+
 function formatAmount(value: number) {
   return `¥${Number.isFinite(value) ? value.toFixed(2) : '0.00'}`
+}
+
+function formatFileSize(value: number) {
+  if (!Number.isFinite(value) || value <= 0) {
+    return '0 B'
+  }
+  if (value < 1024) {
+    return `${value} B`
+  }
+  return `${(value / 1024).toFixed(1)} KB`
+}
+
+function formatLedgerAccounts(row: AdminFinanceReconciliationRow) {
+  const debit = [row.debitAccountCode, row.debitAccountName].filter(Boolean).join(' ')
+  const credit = [row.creditAccountCode, row.creditAccountName].filter(Boolean).join(' ')
+  if (!debit && !credit) {
+    return '--'
+  }
+  return `${debit || '--'} → ${credit || '--'}`
 }
 
 function getRecordText(record: Record<string, unknown> | null | undefined, key: string) {

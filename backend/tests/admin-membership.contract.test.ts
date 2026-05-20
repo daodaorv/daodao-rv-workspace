@@ -6,6 +6,7 @@ let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
 let customerId = ''
+let originalPcAdminPermissions: string[] | null = null
 
 const TEST_BENEFIT_IDS = ['membership_admin_contract_benefit_a', 'membership_admin_contract_benefit_b']
 const TEST_PACKAGE_ID = 'membership_admin_contract_package'
@@ -22,6 +23,40 @@ async function login(phone: string, password = 'Passw0rd!') {
 
   expect(response.statusCode).toBe(200)
   return response.json().data.token as string
+}
+
+function normalizePermissionList(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+async function ensurePcAdminMembershipPermission() {
+  const record = await prisma.adminRolePermission.findUnique({ where: { roleCode: 'pc_admin' } })
+  originalPcAdminPermissions = record ? normalizePermissionList(record.permissions) : null
+  const permissions = new Set(originalPcAdminPermissions ?? [])
+  permissions.add('membership.packages.manage')
+
+  await prisma.adminRolePermission.upsert({
+    where: { roleCode: 'pc_admin' },
+    update: { permissions: Array.from(permissions) },
+    create: {
+      roleCode: 'pc_admin',
+      roleName: 'PC管理员',
+      roleType: 'admin',
+      permissions: Array.from(permissions)
+    }
+  })
+}
+
+async function restorePcAdminMembershipPermission() {
+  if (originalPcAdminPermissions === null) {
+    await prisma.adminRolePermission.deleteMany({ where: { roleCode: 'pc_admin' } })
+    return
+  }
+
+  await prisma.adminRolePermission.update({
+    where: { roleCode: 'pc_admin' },
+    data: { permissions: originalPcAdminPermissions }
+  })
 }
 
 async function cleanupMembershipFixture() {
@@ -42,11 +77,36 @@ async function cleanupMembershipFixture() {
       ]
     }
   })
+  await prisma.membershipEntitlementEvent.deleteMany({
+    where: {
+      entitlement: {
+        OR: [
+          { benefitId: { in: TEST_BENEFIT_IDS } },
+          { packageId: TEST_PACKAGE_ID }
+        ]
+      }
+    }
+  })
+  await prisma.membershipEntitlement.deleteMany({
+    where: {
+      OR: [
+        { benefitId: { in: TEST_BENEFIT_IDS } },
+        { packageId: TEST_PACKAGE_ID }
+      ]
+    }
+  })
   await prisma.membershipPackageBenefit.deleteMany({
     where: {
       packageId: TEST_PACKAGE_ID
     }
   })
+  await prisma.$executeRawUnsafe(
+    'DELETE FROM "MembershipRefund" WHERE "orderId" IN (SELECT "id" FROM "MembershipOrder" WHERE "packageId" = $1)',
+    TEST_PACKAGE_ID
+  ).catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "MembershipOrder" WHERE "packageId" = $1', TEST_PACKAGE_ID).catch(
+    () => undefined
+  )
   await prisma.membershipPackage.deleteMany({
     where: {
       id: TEST_PACKAGE_ID
@@ -81,7 +141,7 @@ async function resetMembershipFixture() {
         name: '合同专属客服',
         description: '会员套餐测试权益 B',
         icon: 'service',
-        type: 'SERVICE',
+        type: 'DEDICATED_SUPPORT',
         value: '专属客服',
         active: true,
         sort: 2
@@ -117,6 +177,7 @@ beforeAll(async () => {
   adminToken = await login('13900000000')
   customerToken = await login('13800000000')
   customerId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+  await ensurePcAdminMembershipPermission()
 })
 
 beforeEach(async () => {
@@ -129,6 +190,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await cleanupMembershipFixture()
+  await restorePcAdminMembershipPermission()
   await app.close()
 })
 
@@ -326,7 +388,7 @@ describe('admin membership contract', () => {
         name: '合同专属客服升级',
         description: '会员套餐测试权益 B 升级版',
         icon: 'service',
-        type: 'PRIVILEGE',
+        type: 'DEDICATED_SUPPORT',
         value: '升级客服',
         active: false,
         sort: 5

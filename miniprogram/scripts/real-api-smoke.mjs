@@ -1438,7 +1438,8 @@ const transferReviewPayload = await requestJson(`${normalizedBaseUrl}/admin/v1/p
 
 if (
   transferReviewPayload?.data?.paymentStatus !== 'success' ||
-  transferReviewPayload?.data?.orderStatus !== 'ready'
+  transferReviewPayload?.data?.orderStatus !== 'paid' ||
+  transferReviewPayload?.data?.fulfillmentTaskId !== null
 ) {
   throw new Error('transfer proof review response invalid')
 }
@@ -1448,12 +1449,29 @@ const reviewedTransferOrderDetailPayload = await requestJson(`${normalizedBaseUr
 })
 
 if (
-  getOrderStatusCode(reviewedTransferOrderDetailPayload?.data) !== 'ready' ||
+  getOrderStatusCode(reviewedTransferOrderDetailPayload?.data) !== 'paid' ||
   reviewedTransferOrderDetailPayload?.data?.paymentSummary?.paymentStatus !== 'success' ||
   reviewedTransferOrderDetailPayload?.data?.paymentSummary?.reviewStatus !== 'approved' ||
   reviewedTransferOrderDetailPayload?.data?.transferProofs?.[0]?.reviewStatus !== 'approved'
 ) {
   throw new Error('transfer proof reviewed order detail response invalid')
+}
+
+const confirmedTransferOrderPayload = await requestJson(`${normalizedBaseUrl}/admin/v1/orders/${transferOrderNo}/decision`, {
+  method: 'POST',
+  headers: adminHeaders,
+  body: JSON.stringify({
+    action: 'approve'
+  })
+})
+
+if (
+  confirmedTransferOrderPayload?.data?.status !== 'confirmed' ||
+  confirmedTransferOrderPayload?.data?.fulfillmentTaskCreated !== true ||
+  !confirmedTransferOrderPayload?.data?.fulfillmentTaskId ||
+  !confirmedTransferOrderPayload?.data?.fulfillmentTaskNo
+) {
+  throw new Error('transfer proof confirmed order response invalid')
 }
 
 const rejectedTransferOrderCreatePayload = await createOrderPayload(21)
@@ -1560,8 +1578,8 @@ const approvedResubmittedTransferReviewPayload = await requestJson(`${normalized
 
 if (
   approvedResubmittedTransferReviewPayload?.data?.paymentStatus !== 'success' ||
-  approvedResubmittedTransferReviewPayload?.data?.orderStatus !== 'ready' ||
-  !approvedResubmittedTransferReviewPayload?.data?.fulfillmentTaskId
+  approvedResubmittedTransferReviewPayload?.data?.orderStatus !== 'paid' ||
+  approvedResubmittedTransferReviewPayload?.data?.fulfillmentTaskId !== null
 ) {
   throw new Error('resubmitted transfer proof approve response invalid')
 }
@@ -1571,7 +1589,7 @@ const approvedResubmittedTransferOrderDetailPayload = await requestJson(`${norma
 })
 
 if (
-  getOrderStatusCode(approvedResubmittedTransferOrderDetailPayload?.data) !== 'ready' ||
+  getOrderStatusCode(approvedResubmittedTransferOrderDetailPayload?.data) !== 'paid' ||
   approvedResubmittedTransferOrderDetailPayload?.data?.paymentSummary?.paymentStatus !== 'success' ||
   approvedResubmittedTransferOrderDetailPayload?.data?.paymentSummary?.reviewStatus !== 'approved' ||
   approvedResubmittedTransferOrderDetailPayload?.data?.paymentSummary?.reviewRemark !== 'miniprogram smoke resubmitted approve' ||
@@ -1579,6 +1597,25 @@ if (
   approvedResubmittedTransferOrderDetailPayload?.data?.transferProofs?.[1]?.reviewStatus !== 'rejected'
 ) {
   throw new Error('approved resubmitted transfer proof order detail response invalid')
+}
+
+const confirmedResubmittedTransferOrderPayload = await requestJson(
+  `${normalizedBaseUrl}/admin/v1/orders/${rejectedTransferOrderNo}/decision`,
+  {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      action: 'approve'
+    })
+  }
+)
+
+if (
+  confirmedResubmittedTransferOrderPayload?.data?.status !== 'confirmed' ||
+  confirmedResubmittedTransferOrderPayload?.data?.fulfillmentTaskCreated !== true ||
+  !confirmedResubmittedTransferOrderPayload?.data?.fulfillmentTaskId
+) {
+  throw new Error('confirmed resubmitted transfer proof order response invalid')
 }
 
 const cancelOrderPayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${orderId}/cancel`, {
@@ -1608,22 +1645,42 @@ if (!statusUpdateOrderId || !statusUpdateOrderNo) {
   throw new Error('second order create response missing id or orderNo')
 }
 
-const updateStatusPayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${statusUpdateOrderNo}/status`, {
-  method: 'PUT',
+const statusUpdatePaymentPayload = await requestJson(`${normalizedBaseUrl}/v1/payments`, {
+  method: 'POST',
   headers: authHeaders,
-  body: JSON.stringify({ status: 'ready' })
+  body: JSON.stringify({
+    orderId: statusUpdateOrderId,
+    orderNo: statusUpdateOrderNo,
+    paymentMethod: 'balance',
+    amount: statusUpdateCreatePayload.data.actualAmount
+  })
 })
 
-if (updateStatusPayload?.data?.status !== 'ready') {
-  throw new Error('order status update response invalid')
+if (statusUpdatePaymentPayload?.data?.status !== 'success') {
+  throw new Error('order payment response invalid before order decision')
+}
+
+const statusUpdateDecisionPayload = await requestJson(`${normalizedBaseUrl}/admin/v1/orders/${statusUpdateOrderNo}/decision`, {
+  method: 'POST',
+  headers: adminHeaders,
+  body: JSON.stringify({
+    action: 'approve'
+  })
+})
+
+if (
+  statusUpdateDecisionPayload?.data?.status !== 'confirmed' ||
+  !statusUpdateDecisionPayload?.data?.fulfillmentTaskId
+) {
+  throw new Error('order decision response invalid')
 }
 
 const updatedOrderDetailPayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${statusUpdateOrderNo}`, {
   headers: authHeaders
 })
 
-if (getOrderStatusCode(updatedOrderDetailPayload?.data) !== 'ready') {
-  throw new Error('updated order detail response missing ready status')
+if (getOrderStatusCode(updatedOrderDetailPayload?.data) !== 'confirmed') {
+  throw new Error('updated order detail response missing confirmed status')
 }
 
 await requestJson(`${normalizedBaseUrl}/v1/orders/${statusUpdateOrderId}/cancel`, {

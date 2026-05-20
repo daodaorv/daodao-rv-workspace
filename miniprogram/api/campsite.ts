@@ -2,6 +2,12 @@
  * 营地预订相关API
  */
 
+import {
+  normalizeCampsiteDetail,
+  normalizeCampsiteListItem,
+  normalizeCampsiteListResponse,
+  normalizeCampsiteReviewsResponse
+} from '@/utils/campsite';
 import { request, type ResponseData } from '@/utils/request';
 
 /**
@@ -284,7 +290,10 @@ export const getCampsiteList = (params: CampsiteListParams): Promise<ResponseDat
     url: '/v1/campsites',
     method: 'GET',
     data: params
-  });
+  }).then((response) => ({
+    ...response,
+    data: normalizeCampsiteListResponse(response.data) as CampsiteListResponse
+  }));
 };
 
 /**
@@ -295,7 +304,10 @@ export const getCampsiteDetail = (id: string): Promise<ResponseData<CampsiteDeta
   return request({
     url: `/v1/campsites/${id}`,
     method: 'GET'
-  });
+  }).then((response) => ({
+    ...response,
+    data: normalizeCampsiteDetail(response.data) as CampsiteDetail
+  }));
 };
 
 /**
@@ -384,7 +396,10 @@ export const getCampsiteReviews = (
     url: `/v1/campsites/${campsiteId}/reviews`,
     method: 'GET',
     data: { page, pageSize }
-  });
+  }).then((response) => ({
+    ...response,
+    data: normalizeCampsiteReviewsResponse(response.data) as { list: Review[]; total: number; hasMore: boolean }
+  }));
 };
 
 /**
@@ -404,7 +419,10 @@ export const getNearbyCampsites = (
     url: '/v1/campsites/nearby',
     method: 'GET',
     data: { latitude, longitude, radius, limit }
-  });
+  }).then((response) => ({
+    ...response,
+    data: Array.isArray(response.data) ? response.data.map((item) => normalizeCampsiteListItem(item)) as Campsite[] : []
+  }));
 };
 
 /**
@@ -416,5 +434,8 @@ export const getHotCampsites = (limit: number = 10): Promise<ResponseData<Campsi
     url: '/v1/campsites/hot',
     method: 'GET',
     data: { limit }
-  });
+  }).then((response) => ({
+    ...response,
+    data: Array.isArray(response.data) ? response.data.map((item) => normalizeCampsiteListItem(item)) as Campsite[] : []
+  }));
 };

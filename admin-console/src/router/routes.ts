@@ -130,7 +130,7 @@ export const routes: RouteRecordRaw[] = [
         meta: {
           requiresAuth: true,
           moduleCode: 'orders',
-          actionCode: 'orders.aftersale',
+          actionCode: 'orders.aftersale.view',
           dataScopeType: 'store_or_above'
         }
       },
@@ -223,6 +223,17 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
+        path: 'community/operations',
+        name: 'community-operations',
+        component: () => import('@/modules/community/pages/CommunityOperationsPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'community',
+          actionCode: 'community.posts.review',
+          dataScopeType: 'platform'
+        }
+      },
+      {
         path: 'orders/:orderIdOrOrderNo',
         name: 'order-detail',
         component: () => import('@/modules/orders/pages/OrderDetailPage.vue'),
@@ -251,7 +262,7 @@ export const routes: RouteRecordRaw[] = [
         meta: {
           requiresAuth: true,
           moduleCode: 'wallet',
-          actionCode: 'wallet.withdrawals.review',
+          actionCode: 'wallet.withdrawals.view',
           dataScopeType: 'platform'
         }
       },
@@ -317,8 +328,8 @@ export const routes: RouteRecordRaw[] = [
         meta: {
           requiresAuth: true,
           moduleCode: 'content',
-          actionCode: 'content.home',
-          dataScopeType: 'store_or_above'
+          actionCode: 'content.page_decoration.manage',
+          dataScopeType: 'platform'
         }
       },
       {
@@ -344,6 +355,17 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
+        path: 'content/help-operations',
+        name: 'content-help-operations',
+        component: () => import('@/modules/content/pages/HelpOperationsPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'content',
+          actionCode: 'content.customer_service.manage',
+          dataScopeType: 'platform'
+        }
+      },
+      {
         path: 'system/accounts',
         name: 'system-accounts',
         component: () => import('@/modules/system/pages/SystemAccountsPage.vue'),
@@ -351,6 +373,17 @@ export const routes: RouteRecordRaw[] = [
           requiresAuth: true,
           moduleCode: 'system',
           actionCode: 'system.accounts.manage',
+          dataScopeType: 'platform'
+        }
+      },
+      {
+        path: 'system/settings',
+        name: 'system-settings',
+        component: () => import('@/modules/system/pages/SystemSettingsPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'system',
+          actionCode: 'system.settings.manage',
           dataScopeType: 'platform'
         }
       },

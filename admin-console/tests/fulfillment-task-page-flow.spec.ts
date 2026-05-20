@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { FulfillmentTaskRecord } from '@/api/types'
 import {
+  canAdvanceFulfillmentTask,
+  canCompleteFulfillmentTask,
   createFulfillmentTaskCardDisplay,
   evaluateFulfillmentTaskLoad,
+  getFulfillmentTaskNextStatus,
   normalizeFulfillmentTaskListPayload
 } from '@/modules/fulfillment/task-page-logic'
 
@@ -119,11 +122,65 @@ describe('fulfillment task page flow guards', () => {
       assigneePhone: '--',
       statusName: '已完成',
       orderStatusName: '--',
-      canAssign: false
+      canAssign: false,
+      canAdvance: false,
+      canComplete: false,
+      nextStatus: undefined,
+      nextActionLabel: undefined,
+      requiresCompletionSummary: true
     })
   })
 
   it('treats pending tasks as assignable in the display layer', () => {
     expect(createFulfillmentTaskCardDisplay(createTask()).canAssign).toBe(true)
+  })
+
+  it('marks pending tasks as advanceable to accepted and completable by pc admin fallback', () => {
+    const task = createTask()
+
+    expect(getFulfillmentTaskNextStatus(task)).toBe('accepted')
+    expect(canAdvanceFulfillmentTask(task)).toBe(true)
+    expect(canCompleteFulfillmentTask(task)).toBe(true)
+    expect(createFulfillmentTaskCardDisplay(task)).toMatchObject({
+      canAdvance: true,
+      canComplete: true,
+      nextStatus: 'accepted',
+      nextActionLabel: '推进到已接单',
+      requiresCompletionSummary: true
+    })
+  })
+
+  it('marks accepted tasks as advanceable to in_progress', () => {
+    const task = createTask({
+      status: {
+        code: 'accepted',
+        name: '已接单'
+      }
+    })
+
+    expect(getFulfillmentTaskNextStatus(task)).toBe('in_progress')
+    expect(createFulfillmentTaskCardDisplay(task)).toMatchObject({
+      canAdvance: true,
+      nextStatus: 'in_progress',
+      nextActionLabel: '推进到处理中'
+    })
+  })
+
+  it('marks completed tasks as non-assignable and non-advanceable', () => {
+    const task = createTask({
+      status: {
+        code: 'completed',
+        name: '已完成'
+      }
+    })
+
+    expect(getFulfillmentTaskNextStatus(task)).toBeUndefined()
+    expect(canAdvanceFulfillmentTask(task)).toBe(false)
+    expect(canCompleteFulfillmentTask(task)).toBe(false)
+    expect(createFulfillmentTaskCardDisplay(task)).toMatchObject({
+      canAssign: false,
+      canAdvance: false,
+      canComplete: false
+    })
   })
 })

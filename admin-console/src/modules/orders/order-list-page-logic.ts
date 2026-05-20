@@ -9,6 +9,8 @@ type UnsafeOrderListPayload = Partial<{
 }>
 
 type UnsafeRecord = Record<string, unknown>
+type NormalizedAftersaleSummary = NonNullable<OrderRecord['aftersaleSummary']>
+type NormalizedAftersaleTimelineItem = NonNullable<OrderRecord['aftersaleTimeline']>[number]
 
 export function evaluateOrderListLoad(state: { loading: boolean }) {
   return {
@@ -158,10 +160,149 @@ function normalizeTransferProofs(value: unknown) {
   return value.map(normalizeTransferProof).filter((proof): proof is TransferProofRecord => Boolean(proof))
 }
 
+function normalizeHostingSelfUseRequestSummary(value: unknown) {
+  if (!isPlainRecord(value)) {
+    return undefined
+  }
+
+  return {
+    applicationNo: normalizeString(value.applicationNo),
+    serviceFee: normalizeNumber(value.serviceFee),
+    insuranceFee: normalizeNumber(value.insuranceFee),
+    crossCityFee: normalizeNumber(value.crossCityFee)
+  }
+}
+
+function normalizeTimelineMeta(value: unknown): Record<string, string | number | null> | undefined {
+  if (!isPlainRecord(value)) {
+    return undefined
+  }
+
+  const meta: Record<string, string | number | null> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string' || (typeof item === 'number' && Number.isFinite(item)) || item === null) {
+      meta[key] = item
+    }
+  }
+
+  return Object.keys(meta).length > 0 ? meta : undefined
+}
+
+function normalizeAftersaleSummary(value: unknown): NormalizedAftersaleSummary | undefined {
+  if (!isPlainRecord(value)) {
+    return undefined
+  }
+
+  const normalizeStatusCounts = (source: unknown): Record<string, number> => {
+    if (!isPlainRecord(source)) {
+      return {}
+    }
+
+    const counts: Record<string, number> = {}
+    for (const [key, count] of Object.entries(source)) {
+      if (typeof count === 'number' && Number.isFinite(count)) {
+        counts[key] = count
+      }
+    }
+    return counts
+  }
+
+  const normalizeNestedSummary = (source: unknown) => {
+    if (!isPlainRecord(source)) {
+      return null
+    }
+
+    return {
+      total: normalizeNumber(source.total),
+      pendingCount: normalizeNumber(source.pendingCount),
+      approvedCount: normalizeNumber(source.approvedCount),
+      rejectedCount: normalizeNumber(source.rejectedCount),
+      latest: isPlainRecord(source.latest) ? source.latest : null
+    }
+  }
+
+  return {
+    hasAftersale: normalizeBoolean(value.hasAftersale),
+    renewals: normalizeNestedSummary(value.renewals) ?? {
+      total: 0,
+      pendingCount: 0,
+      approvedCount: 0,
+      rejectedCount: 0,
+      latest: null
+    },
+    incidents: {
+      total: normalizeNumber(isPlainRecord(value.incidents) ? value.incidents.total : undefined),
+      statusCounts: normalizeStatusCounts(isPlainRecord(value.incidents) ? value.incidents.statusCounts : undefined),
+      latest: isPlainRecord(value.incidents) && isPlainRecord(value.incidents.latest) ? value.incidents.latest : null
+    },
+    resolutions: {
+      total: normalizeNumber(isPlainRecord(value.resolutions) ? value.resolutions.total : undefined),
+      statusCounts: normalizeStatusCounts(isPlainRecord(value.resolutions) ? value.resolutions.statusCounts : undefined),
+      totalApprovedClaimAmount: normalizeNumber(isPlainRecord(value.resolutions) ? value.resolutions.totalApprovedClaimAmount : undefined),
+      totalCompensationAmount: normalizeNumber(isPlainRecord(value.resolutions) ? value.resolutions.totalCompensationAmount : undefined),
+      totalDeductGuaranteeAmount: normalizeNumber(isPlainRecord(value.resolutions) ? value.resolutions.totalDeductGuaranteeAmount : undefined),
+      latest: isPlainRecord(value.resolutions) && isPlainRecord(value.resolutions.latest) ? value.resolutions.latest : null
+    },
+    expenses: {
+      total: normalizeNumber(isPlainRecord(value.expenses) ? value.expenses.total : undefined),
+      pendingCount: normalizeNumber(isPlainRecord(value.expenses) ? value.expenses.pendingCount : undefined),
+      approvedCount: normalizeNumber(isPlainRecord(value.expenses) ? value.expenses.approvedCount : undefined),
+      rejectedCount: normalizeNumber(isPlainRecord(value.expenses) ? value.expenses.rejectedCount : undefined),
+      approvedAmount: normalizeNumber(isPlainRecord(value.expenses) ? value.expenses.approvedAmount : undefined),
+      taxAmount: normalizeNumber(isPlainRecord(value.expenses) ? value.expenses.taxAmount : undefined),
+      statusCounts: normalizeStatusCounts(isPlainRecord(value.expenses) ? value.expenses.statusCounts : undefined),
+      latest: isPlainRecord(value.expenses) && isPlainRecord(value.expenses.latest) ? value.expenses.latest : null
+    },
+    guarantees: {
+      total: normalizeNumber(isPlainRecord(value.guarantees) ? value.guarantees.total : undefined),
+      frozenAmount: normalizeNumber(isPlainRecord(value.guarantees) ? value.guarantees.frozenAmount : undefined),
+      deductedAmount: normalizeNumber(isPlainRecord(value.guarantees) ? value.guarantees.deductedAmount : undefined),
+      releasedAmount: normalizeNumber(isPlainRecord(value.guarantees) ? value.guarantees.releasedAmount : undefined),
+      statusCounts: normalizeStatusCounts(isPlainRecord(value.guarantees) ? value.guarantees.statusCounts : undefined),
+      latest: isPlainRecord(value.guarantees) && isPlainRecord(value.guarantees.latest) ? value.guarantees.latest : null
+    },
+    vendorSettlements: {
+      total: normalizeNumber(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.total : undefined),
+      pendingCount: normalizeNumber(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.pendingCount : undefined),
+      confirmedCount: normalizeNumber(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.confirmedCount : undefined),
+      paidCount: normalizeNumber(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.paidCount : undefined),
+      cancelledCount: normalizeNumber(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.cancelledCount : undefined),
+      payableAmount: normalizeNumber(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.payableAmount : undefined),
+      paidAmount: normalizeNumber(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.paidAmount : undefined),
+      statusCounts: normalizeStatusCounts(isPlainRecord(value.vendorSettlements) ? value.vendorSettlements.statusCounts : undefined),
+      latest: isPlainRecord(value.vendorSettlements) && isPlainRecord(value.vendorSettlements.latest) ? value.vendorSettlements.latest : null
+    }
+  }
+}
+
+function normalizeAftersaleTimeline(value: unknown) {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+    return value
+    .filter(isPlainRecord)
+    .map((item): NormalizedAftersaleTimelineItem => ({
+      id: normalizeString(item.id),
+      category: normalizeString(item.category),
+      title: normalizeString(item.title),
+      description: normalizeString(item.description),
+      status: normalizeString(item.status),
+      occurredAt: normalizeString(item.occurredAt),
+      amount: normalizeNumber(item.amount),
+      meta: normalizeTimelineMeta(item.meta)
+    }))
+    .filter((item) => Boolean(item.id))
+}
+
 export function normalizeOrderRecord(value: unknown): OrderRecord | null {
   if (!isPlainRecord(value)) {
     return null
   }
+
+  const hostingSelfUseRequest = normalizeHostingSelfUseRequestSummary(value.hostingSelfUseRequest)
+  const aftersaleSummary = normalizeAftersaleSummary(value.aftersaleSummary)
+  const aftersaleTimeline = normalizeAftersaleTimeline(value.aftersaleTimeline)
 
   return {
     id: normalizeString(value.id),
@@ -200,7 +341,10 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     latestTransferProofReviewStatus: normalizeNullableString(value.latestTransferProofReviewStatus),
     latestTransferProofReviewedAt: normalizeNullableString(value.latestTransferProofReviewedAt),
     latestTransferProofReviewRemark: normalizeNullableString(value.latestTransferProofReviewRemark),
-    transferProofs: normalizeTransferProofs(value.transferProofs)
+    transferProofs: normalizeTransferProofs(value.transferProofs),
+    ...(hostingSelfUseRequest ? { hostingSelfUseRequest } : {}),
+    ...(aftersaleSummary ? { aftersaleSummary } : {}),
+    ...(aftersaleTimeline.length > 0 ? { aftersaleTimeline } : {})
   }
 }
 
@@ -241,6 +385,46 @@ export function buildOrderDetailNavigationPlan(order: OrderRecord) {
       name: 'order-detail',
       params: {
         orderIdOrOrderNo
+      }
+    }
+  } as const
+}
+
+export function buildOrderFulfillmentNavigationPlan(order: OrderRecord) {
+  const orderNo = normalizeString(order.orderNo)
+  const orderId = getOrderListRowId(order)
+
+  if (!orderNo && !orderId) {
+    return {
+      status: 'invalid',
+      message: '缺少订单标识'
+    } as const
+  }
+
+  if (order.hostingSelfUseRequest) {
+    const hostingSelfUseRequest = order.hostingSelfUseRequest
+    return {
+      status: 'ready',
+      route: {
+        name: 'hosting-self-use-requests',
+        query: {
+          orderNo: orderNo || orderId || undefined,
+          applicationNo: hostingSelfUseRequest.applicationNo,
+          source: 'order'
+        }
+      }
+    } as const
+  }
+
+  return {
+    status: 'ready',
+    route: {
+      name: 'order-detail',
+      params: {
+        orderIdOrOrderNo: orderNo || orderId
+      },
+      query: {
+        tab: 'fulfillment'
       }
     }
   } as const

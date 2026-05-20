@@ -385,6 +385,13 @@
 						"navigationBarTitleText": "推广中心",
 						"enablePullDownRefresh": true
 					}
+				},
+				{
+					"path": "staff-application",
+					"style": {
+						"navigationBarTitleText": "员工账号申请",
+						"enablePullDownRefresh": true
+					}
 				}
 			]
 		},

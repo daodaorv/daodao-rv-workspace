@@ -52,6 +52,8 @@ describe('admin membership page flow', () => {
           icon: 'discount',
           type: 'DISCOUNT',
           value: '95折',
+          grantQuantity: 1,
+          validityDays: undefined,
           active: true,
           sort: 2,
           packageCount: 1,
@@ -114,6 +116,8 @@ describe('admin membership page flow', () => {
               icon: 'discount',
               type: 'DISCOUNT',
               value: '95折',
+              grantQuantity: 1,
+              validityDays: undefined,
               active: false,
               sort: 0,
               packageCount: 0,
@@ -175,7 +179,7 @@ describe('admin membership page flow', () => {
         name: ' 租车95折 ',
         description: ' 说明 ',
         icon: ' discount ',
-        type: 'SERVICE',
+        type: 'DEDICATED_SUPPORT',
         value: ' 95折 ',
         active: true,
         sort: 2
@@ -184,8 +188,10 @@ describe('admin membership page flow', () => {
       name: '租车95折',
       description: '说明',
       icon: 'discount',
-      type: 'SERVICE',
+      type: 'DEDICATED_SUPPORT',
       value: '95折',
+      grantQuantity: 1,
+      validityDays: 0,
       active: true,
       sort: 2
     })
@@ -247,7 +253,7 @@ describe('admin membership page flow', () => {
       name: ' 租车95折 ',
       description: ' 权益说明 ',
       icon: ' discount ',
-      type: ' PRIVILEGE ',
+      type: ' DEDICATED_SUPPORT ',
       value: ' 95折 ',
       active: true,
       sort: 0
@@ -275,8 +281,10 @@ describe('admin membership page flow', () => {
         name: '租车95折',
         description: '权益说明',
         icon: 'discount',
-        type: 'PRIVILEGE',
+        type: 'DEDICATED_SUPPORT',
         value: '95折',
+        grantQuantity: 1,
+        validityDays: undefined,
         active: true,
         sort: 0
       }

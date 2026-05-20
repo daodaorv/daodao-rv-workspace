@@ -20,13 +20,12 @@ export const TASK_STATUS_LABELS = {
 export const TASK_TYPE_LABELS = {
   pickup: '取车任务',
   return: '还车任务',
-  hosting_verify: '自有车现场核验'
-  ,
-  incident_followup: 'Incident follow-up',
-  repair: 'Repair work order',
-  cleaning: 'Cleaning work order',
-  maintenance: 'Maintenance work order',
-  inspection: 'Inspection work order'
+  hosting_verify: '自有车现场核验',
+  incident_followup: '异常跟进任务',
+  repair: '维修任务',
+  cleaning: '整备清洁',
+  maintenance: '维修保养',
+  inspection: '巡检任务'
 }
 
 export function normalizeRequiredPathParam(value, fieldName) {
@@ -122,6 +121,258 @@ function normalizePayloadStringArray(value) {
     : []
 }
 
+function isPlainPayloadRecord(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function normalizePayloadBoolean(value) {
+  if (typeof value === 'boolean') {
+    return value
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    if (normalized === 'true') {
+      return true
+    }
+    if (normalized === 'false') {
+      return false
+    }
+  }
+
+  return undefined
+}
+
+function normalizeVin(value) {
+  return normalizePayloadString(value).toUpperCase()
+}
+
+function normalizeCompletionPhotoPayload(value) {
+  if (Array.isArray(value)) {
+    return normalizePayloadStringArray(value).filter(Boolean)
+  }
+
+  if (typeof value === 'string') {
+    return value
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  }
+
+  return []
+}
+
+function normalizeChecklistItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    return null
+  }
+
+  const code = normalizePayloadString(item.code)
+  const label = normalizePayloadString(item.label)
+  if (!code || !label) {
+    return null
+  }
+
+  const copy = normalizePayloadString(item.copy)
+
+  return {
+    code,
+    label,
+    ...(copy ? { copy } : {}),
+    required: item.required === true
+  }
+}
+
+function normalizeChecklistPayload(value) {
+  return Array.isArray(value)
+    ? value.map((item) => normalizeChecklistItem(item)).filter(Boolean)
+    : []
+}
+
+function normalizeChecklistResultItem(item) {
+  if (!isPlainPayloadRecord(item)) {
+    return null
+  }
+
+  const code = normalizePayloadString(item.code)
+  const checked = normalizePayloadBoolean(item.checked)
+  if (!code || typeof checked !== 'boolean') {
+    return null
+  }
+
+  const note = normalizePayloadString(item.note)
+
+  return {
+    code,
+    passed: checked,
+    ...(note ? { remark: note } : {})
+  }
+}
+
+function normalizeOptionalNumber(value) {
+  const normalized = typeof value === 'string' ? value.trim() : value
+  if (normalized === '' || normalized === null || normalized === undefined) {
+    return undefined
+  }
+
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+function normalizeAssetIntakePayload(value) {
+  if (!isPlainPayloadRecord(value)) {
+    return undefined
+  }
+
+  const normalized = {}
+  const stringFields = [
+    'vin',
+    'licensePlate',
+    'vehicleName',
+    'brand',
+    'model',
+    'vehicleStatus',
+    'transmission',
+    'fuelType',
+    'image',
+    'signatureAssetUrl',
+    'contractNo',
+    'contractFileUrl',
+    'contractSignedAt',
+    'contractStartDate',
+    'contractEndDate',
+    'operationCertificateNo',
+    'insuranceStatus',
+    'insuranceExpireAt',
+    'inspectionExpireAt',
+    'nextMaintenanceAt'
+  ]
+  const numberFields = ['dailyPriceCents', 'seats', 'beds', 'revenueSharePercent']
+
+  for (const field of stringFields) {
+    const normalizedValue = field === 'vin' ? normalizeVin(value[field]) : normalizePayloadString(value[field])
+    if (normalizedValue) {
+      normalized[field] = normalizedValue
+    }
+  }
+
+  for (const field of numberFields) {
+    const normalizedValue = normalizeOptionalNumber(value[field])
+    if (normalizedValue !== undefined) {
+      normalized[field] = normalizedValue
+    }
+  }
+
+  const photos = normalizeCompletionPhotoPayload(value.photos)
+  if (photos.length > 0) {
+    normalized.photos = photos
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined
+}
+
+function normalizeCompletionNestedRecord(record, normalizers) {
+  if (!isPlainPayloadRecord(record)) {
+    return undefined
+  }
+
+  const normalized = {}
+
+  for (const [key, normalizer] of Object.entries(normalizers)) {
+    const value = normalizer(record[key])
+    if (value !== undefined && value !== '') {
+      normalized[key] = value
+    }
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined
+}
+
+function normalizeCompletionResultPayload(value) {
+  if (!isPlainPayloadRecord(value)) {
+    return undefined
+  }
+
+  const resultType = normalizePayloadString(value.resultType)
+  if (!resultType) {
+    return undefined
+  }
+
+  const normalized = { resultType }
+  const stringFields = ['taskType', 'outcome', 'applicationNo', 'summary', 'note', 'status']
+
+  for (const field of stringFields) {
+    const normalizedValue = normalizePayloadString(value[field])
+    if (normalizedValue) {
+      normalized[field] = normalizedValue
+    }
+  }
+
+  const vin = normalizeVin(value.vin)
+  if (vin) {
+    normalized.vin = vin
+  }
+
+  const signature = normalizeCompletionNestedRecord(value.signature, {
+    signerName: normalizePayloadString,
+    signedAt: normalizePayloadString,
+    imageUrl: normalizePayloadString
+  })
+  if (signature) {
+    normalized.signature = signature
+  }
+
+  const contract = normalizeCompletionNestedRecord(value.contract, {
+    confirmed: normalizePayloadBoolean,
+    archiveNo: normalizePayloadString
+  })
+  if (contract) {
+    normalized.contract = contract
+  }
+
+  const vehicleEntry = normalizeCompletionNestedRecord(value.vehicleEntry, {
+    confirmed: normalizePayloadBoolean,
+    location: normalizePayloadString
+  })
+  if (vehicleEntry) {
+    normalized.vehicleEntry = vehicleEntry
+  }
+
+  const photos = normalizeCompletionPhotoPayload(value.photos)
+  const attachments = normalizeCompletionPhotoPayload(value.attachments)
+  const allAttachments = [...new Set([...attachments, ...photos])]
+  if (allAttachments.length > 0) {
+    normalized.attachments = allAttachments
+  }
+
+  const checklistResults = Array.isArray(value.checklistResults)
+    ? value.checklistResults.map((item) => normalizeChecklistResultItem(item)).filter(Boolean)
+    : []
+  const checklist = Array.isArray(value.checklist)
+    ? value.checklist.map((item) => normalizeChecklistResultItem(item)).filter(Boolean)
+    : []
+  const allChecklist = [...checklist, ...checklistResults]
+  if (allChecklist.length > 0) {
+    normalized.checklist = allChecklist
+  }
+
+  const costCents = normalizeOptionalNumber(value.costCents)
+  if (costCents !== undefined) {
+    normalized.costCents = costCents
+  }
+
+  if (Array.isArray(value.issueReports)) {
+    normalized.issueReports = value.issueReports.filter(isPlainPayloadRecord)
+  }
+
+  const assetIntake = normalizeAssetIntakePayload(value.assetIntake)
+  if (assetIntake) {
+    normalized.assetIntake = assetIntake
+  }
+
+  return normalized
+}
+
 const OPS_TASK_CORE_STRING_FIELDS = new Set(['id', 'taskNo', 'taskType', 'taskTypeName'])
 const OPS_TASK_NULLABLE_STRING_FIELDS = new Set([
   'acceptedAt',
@@ -142,6 +393,8 @@ const OPS_TASK_NULLABLE_STRING_FIELDS = new Set([
   'orderId',
   'orderNo',
   'remarks',
+  'sourceId',
+  'sourceType',
   'startedAt',
   'storeId',
   'storeName',
@@ -163,10 +416,6 @@ export function buildLoginPayload(payload) {
 
 export function buildOrderDetailPath(orderIdOrOrderNo) {
   return `/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}`
-}
-
-export function buildOrderStatusPath(orderNo) {
-  return `/v1/orders/${encodeRequiredPathParam(orderNo, 'orderNo')}/status`
 }
 
 export function buildOrderCancelPath(orderId) {
@@ -208,16 +457,12 @@ export function buildOpsTaskListQueryParams(params) {
   const query = {}
   appendOptionalStringParam(query, 'status', params.status, { omitValues: ['all'] })
   appendOptionalStringParam(query, 'taskType', params.taskType, { omitValues: ['all'] })
+  appendOptionalStringParam(query, 'orderNo', params.orderNo)
+  appendOptionalStringParam(query, 'domain', params.domain, { omitValues: ['all'] })
   appendOptionalIntegerParam(query, 'page', params.page)
   appendOptionalIntegerParam(query, 'pageSize', params.pageSize)
 
   return compactQueryParams(query)
-}
-
-export function buildOrderStatusPayload(status) {
-  return {
-    status: normalizeRequiredBodyParam(status, 'status')
-  }
 }
 
 export function buildOrderCancelPayload(reason) {
@@ -225,18 +470,27 @@ export function buildOrderCancelPayload(reason) {
   return normalizedReason ? { reason: normalizedReason } : {}
 }
 
-export function buildFulfillmentTaskStatusPayload(status, note) {
+export function buildFulfillmentTaskStatusPayload(status, note, completionResult, assetIntake) {
   const payload = {
     status: normalizeRequiredBodyParam(status, 'status')
   }
   const normalizedNote = normalizeOptionalStringParam(note)
+  const normalizedCompletionResult = normalizeCompletionResultPayload(completionResult)
+  const normalizedAssetIntake = normalizeAssetIntakePayload(assetIntake)
 
-  return normalizedNote
-    ? {
-        ...payload,
-        note: normalizedNote
-      }
-    : payload
+  if (normalizedNote) {
+    payload.note = normalizedNote
+  }
+
+  if (normalizedCompletionResult) {
+    payload.completionResult = normalizedCompletionResult
+  }
+
+  if (normalizedAssetIntake) {
+    payload.assetIntake = normalizedAssetIntake
+  }
+
+  return payload
 }
 
 export function normalizeOpsTaskPayload(task) {
@@ -253,6 +507,12 @@ export function normalizeOpsTaskPayload(task) {
       normalized[key] = normalizeTaskStatusPayload(value)
     } else if (key === 'photos') {
       normalized[key] = normalizePayloadStringArray(value)
+    } else if (key === 'checklist') {
+      normalized[key] = normalizeChecklistPayload(value)
+    } else if (key === 'completionResult') {
+      normalized[key] = normalizeCompletionResultPayload(value)
+    } else if (key === 'assetIntake') {
+      normalized[key] = normalizeAssetIntakePayload(value)
     } else if (OPS_TASK_CORE_STRING_FIELDS.has(key)) {
       normalized[key] = normalizePayloadString(value)
     } else if (OPS_TASK_NULLABLE_STRING_FIELDS.has(key)) {

@@ -1,6 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import {
+  buildAuthorizedMenuGroups,
+  buildAuthorizedMenuItems,
+  menuGroups,
+  menuItems
+} from '@/layouts/app-shell-navigation'
+import { routes } from '@/router/routes'
 
 const appShellSource = fs.readFileSync(
   path.resolve(import.meta.dirname, '../src/layouts/AppShell.vue'),
@@ -8,20 +15,97 @@ const appShellSource = fs.readFileSync(
 )
 
 describe('app shell navigation', () => {
+  function expectMenuPath(path: string) {
+    expect(menuItems).toEqual(expect.arrayContaining([expect.objectContaining({ to: path })]))
+  }
+
+  function getMenuGroupKeyByPath(path: string) {
+    return menuGroups.find((group) => group.items.some((item) => item.to === path))?.key
+  }
+
+  it('filters sidebar entries by current account permissions', () => {
+    const visibleItems = buildAuthorizedMenuItems(new Set(['dashboard.view', 'finance.view']))
+
+    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/finance'])
+    expect(visibleItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          actionCode: 'finance.view'
+        })
+      ])
+    )
+  })
+
+  it('filters grouped sidebar entries by current account permissions', () => {
+    const visibleGroups = buildAuthorizedMenuGroups(new Set(['dashboard.view', 'finance.view']))
+
+    expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'finance'])
+    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance'])
+  })
+
+  it('groups related business pages under parent navigation sections', () => {
+    expect(getMenuGroupKeyByPath('/orders')).toBe('leasing')
+    expect(getMenuGroupKeyByPath('/orders/aftersale')).toBe('leasing')
+    expect(getMenuGroupKeyByPath('/fulfillment/tasks')).toBe('leasing')
+    expect(getMenuGroupKeyByPath('/vehicles')).toBe('vehicles')
+    expect(getMenuGroupKeyByPath('/stores')).toBe('stores')
+    expect(getMenuGroupKeyByPath('/crowdfunding/projects')).toBe('crowdfunding')
+    expect(getMenuGroupKeyByPath('/hosting/operations')).toBe('hosting')
+    expect(getMenuGroupKeyByPath('/notifications')).toBe('marketing')
+  })
+
+  it('places payment review under finance funds navigation', () => {
+    expect(getMenuGroupKeyByPath('/orders/review')).toBe('finance')
+    expect(menuGroups.find((group) => group.key === 'leasing')?.items.map((item) => item.to)).not.toContain(
+      '/orders/review'
+    )
+  })
+
+  it('keeps menu entries bound to route action codes', () => {
+    expect(menuItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          to: '/system/roles',
+          actionCode: 'system.roles.manage'
+        }),
+        expect.objectContaining({
+          to: '/users',
+          actionCode: 'users.manage'
+        }),
+        expect.objectContaining({
+          to: '/system/settings',
+          actionCode: 'system.settings.manage'
+        })
+      ])
+    )
+  })
+
+  it('keeps every sidebar permission aligned with its routed page permission', () => {
+    const routeActionByPath = new Map(
+      routes
+        .flatMap((route) => route.children ?? [])
+        .map((route) => [`/${route.path}`.replace(/\/+/g, '/'), route.meta?.actionCode])
+    )
+
+    for (const item of menuItems) {
+      expect(item.actionCode, item.to).toBe(routeActionByPath.get(item.to))
+    }
+  })
+
   it('exposes the crowdfunding project review entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/crowdfunding/projects'")
+    expectMenuPath('/crowdfunding/projects')
   })
 
   it('exposes the campsite bookings entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/campsite/bookings'")
+    expectMenuPath('/campsite/bookings')
   })
 
   it('exposes the campsite resources entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/campsite/resources'")
+    expectMenuPath('/campsite/resources')
   })
 
   it('exposes the tour resources entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/tour/resources'")
+    expectMenuPath('/tour/resources')
   })
 
   it('maps the crowdfunding route to a page title', () => {
@@ -41,7 +125,7 @@ describe('app shell navigation', () => {
   })
 
   it('exposes the owner-car hosting review entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/hosting/owner-car-applications'")
+    expectMenuPath('/hosting/owner-car-applications')
   })
 
   it('maps the owner-car hosting route to a page title', () => {
@@ -49,7 +133,7 @@ describe('app shell navigation', () => {
   })
 
   it('exposes the hosting operations entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/hosting/operations'")
+    expectMenuPath('/hosting/operations')
   })
 
   it('maps the hosting operations route to a page title', () => {
@@ -57,34 +141,45 @@ describe('app shell navigation', () => {
   })
 
   it('exposes the newly closed admin gap entries in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/users'")
-    expect(appShellSource).toContain("to: '/vehicles'")
-    expect(appShellSource).toContain("to: '/orders/aftersale'")
-    expect(appShellSource).toContain("to: '/finance'")
+    expectMenuPath('/users')
+    expectMenuPath('/vehicles')
+    expectMenuPath('/orders/aftersale')
+    expectMenuPath('/finance')
   })
 
   it('exposes the community moderation entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/community/posts'")
+    expectMenuPath('/community/posts')
   })
 
   it('exposes the community comment report entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/community/reports'")
+    expectMenuPath('/community/reports')
+  })
+
+  it('exposes the community operations entry in the sidebar', () => {
+    expectMenuPath('/community/operations')
   })
 
   it('exposes the membership package management entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/membership/packages'")
+    expectMenuPath('/membership/packages')
   })
 
   it('exposes the special-offer management entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/special-offers'")
+    expectMenuPath('/special-offers')
   })
 
   it('exposes the share invite management entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/marketing/share-invite'")
+    expectMenuPath('/marketing/share-invite')
   })
 
   it('exposes the notification management entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/notifications'")
+    expectMenuPath('/notifications')
+  })
+
+  it('separates vehicle, store, hosting, and crowdfunding domains into their own business groups', () => {
+    expect(getMenuGroupKeyByPath('/vehicles')).toBe('vehicles')
+    expect(getMenuGroupKeyByPath('/stores')).toBe('stores')
+    expect(getMenuGroupKeyByPath('/hosting/purchase-applications')).toBe('hosting')
+    expect(getMenuGroupKeyByPath('/crowdfunding/projects')).toBe('crowdfunding')
   })
 
   it('maps the newly closed admin gap routes to page titles', () => {
@@ -100,6 +195,10 @@ describe('app shell navigation', () => {
 
   it('maps the community comment report route to a page title', () => {
     expect(appShellSource).toContain("'community-reports'")
+  })
+
+  it('maps the community operations route to a page title', () => {
+    expect(appShellSource).toContain("'community-operations'")
   })
 
   it('maps the membership package management route to a page title', () => {
@@ -119,22 +218,38 @@ describe('app shell navigation', () => {
   })
 
   it('exposes the help article management entry in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/content/help'")
+    expectMenuPath('/content/help')
+  })
+
+  it('exposes the help operations entry in the sidebar', () => {
+    expectMenuPath('/content/help-operations')
   })
 
   it('maps the help article management route to a page title', () => {
     expect(appShellSource).toContain("'content-help'")
   })
 
+  it('maps the help operations route to a page title', () => {
+    expect(appShellSource).toContain("'content-help-operations'")
+  })
+
   it('exposes the system management entries in the sidebar', () => {
-    expect(appShellSource).toContain("to: '/system/accounts'")
-    expect(appShellSource).toContain("to: '/system/roles'")
-    expect(appShellSource).toContain("to: '/system/audit-logs'")
+    expectMenuPath('/system/accounts')
+    expectMenuPath('/system/settings')
+    expectMenuPath('/system/roles')
+    expectMenuPath('/system/audit-logs')
   })
 
   it('maps the system management routes to page titles', () => {
     expect(appShellSource).toContain("'system-accounts'")
+    expect(appShellSource).toContain("'system-settings'")
     expect(appShellSource).toContain("'system-roles'")
     expect(appShellSource).toContain("'system-audit-logs'")
+  })
+
+  it('keeps the PC shell in a left-right layout for desktop validation widths', () => {
+    expect(appShellSource).toContain('grid-template-columns: 280px minmax(0, 1fr);')
+    expect(appShellSource).toContain('@media (max-width: 900px)')
+    expect(appShellSource).not.toContain('@media (max-width: 1080px)')
   })
 })

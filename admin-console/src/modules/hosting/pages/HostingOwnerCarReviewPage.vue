@@ -79,6 +79,29 @@
           <div class="summary">
             <strong>{{ row.fulfillmentTaskNo || '--' }}</strong>
             <span>{{ getTaskStatusLabel(row.fulfillmentTaskStatus) }}</span>
+            <span>{{ getTaskAssigneeText(row) }}</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="现场入库结果" min-width="240">
+        <template #default="{ row }">
+          <div class="summary">
+            <strong>VIN {{ row.vin || '--' }}</strong>
+            <span>{{ getAssetStatusLabel(row.assetStatus) }} / 车辆 {{ row.vehicleId || '--' }}</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="合同 / 签名" min-width="260">
+        <template #default="{ row }">
+          <div class="summary">
+            <strong>{{ row.contractNo || '--' }}</strong>
+            <span>
+              <a v-if="row.contractFileUrl" :href="row.contractFileUrl" target="_blank" rel="noreferrer">合同</a>
+              <span v-else>合同未归档</span>
+              /
+              <a v-if="row.signatureAssetUrl" :href="row.signatureAssetUrl" target="_blank" rel="noreferrer">签名</a>
+              <span v-else>签名未上传</span>
+            </span>
           </div>
         </template>
       </el-table-column>
@@ -104,6 +127,15 @@
             通过并生成核验任务
           </el-button>
           <el-button
+            v-if="row.fulfillmentTaskId && row.status === 'verify_pending'"
+            link
+            type="primary"
+            :loading="activeApplicationId === row.id && activeAction === 'assign'"
+            @click="startAssignTask(row)"
+          >
+            {{ row.fulfillmentAssigneeId ? '改派核验人' : '指派核验人' }}
+          </el-button>
+          <el-button
             v-if="row.status === 'pending'"
             link
             type="danger"
@@ -127,15 +159,62 @@
         @current-change="handlePageChange"
       />
     </div>
+
+    <el-dialog
+      v-model="assignDialogVisible"
+      title="指派现场核验人"
+      width="480px"
+      destroy-on-close
+    >
+      <div class="assign-dialog">
+        <div class="assign-dialog__summary">
+          <strong>{{ activeAssignApplication?.applicationNo || '--' }}</strong>
+          <span>
+            {{ activeAssignApplication?.fulfillmentTaskNo || '--' }} /
+            {{ getTaskStatusLabel(activeAssignApplication?.fulfillmentTaskStatus) }}
+          </span>
+        </div>
+
+        <el-form label-position="top">
+          <el-form-item label="现场核验人">
+            <el-select v-model="assignDraft.assigneeId" filterable placeholder="请选择移动管理端执行人">
+              <el-option
+                v-for="assignee in assignees"
+                :key="assignee.id"
+                :label="`${assignee.nickname} / ${assignee.phone}`"
+                :value="assignee.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="截止时间">
+            <el-date-picker
+              v-model="assignDraft.dueAt"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="选填"
+            />
+          </el-form-item>
+        </el-form>
+      </div>
+
+      <template #footer>
+        <el-button @click="closeAssignDialog">取消</el-button>
+        <el-button type="primary" :loading="Boolean(assigningTaskId)" @click="submitAssignTask">保存指派</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
+  ElDatePicker,
+  ElDialog,
+  ElForm,
+  ElFormItem,
   ElImage,
   ElMessage,
   ElMessageBox,
@@ -146,8 +225,10 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus'
+import { assignFulfillmentTask, fetchFulfillmentAssignees } from '@/api/fulfillment'
 import { fetchHostingOwnerCarApplications, reviewHostingOwnerCarApplication } from '@/api/hosting'
 import type {
+  FulfillmentAssignee,
   HostingOwnerCarApplicationRecord,
   HostingOwnerCarApplicationStatus
 } from '@/api/types'
@@ -162,17 +243,29 @@ import {
 
 const router = useRouter()
 const applications = ref<HostingOwnerCarApplicationRecord[]>([])
+const assignees = ref<FulfillmentAssignee[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 const statusFilter = ref<HostingOwnerCarApplicationStatus | ''>('pending')
 const activeApplicationId = ref('')
-const activeAction = ref<'approve' | 'reject' | ''>('')
+const activeAction = ref<'approve' | 'reject' | 'assign' | ''>('')
 const pagination = ref({
   current: 1,
   pageSize: 20,
   total: 0,
   pages: 0
 })
+const assignDialogVisible = ref(false)
+const assigningTaskId = ref('')
+const assignTargetApplicationId = ref('')
+const assignDraft = ref({
+  assigneeId: '',
+  dueAt: ''
+})
+
+const activeAssignApplication = computed(() =>
+  applications.value.find((item) => item.id === assignTargetApplicationId.value) ?? null
+)
 
 function getStatusLabel(status?: string | null) {
   return (
@@ -210,6 +303,33 @@ function getTaskStatusLabel(status?: string | null) {
   )
 }
 
+function getTaskAssigneeText(application?: HostingOwnerCarApplicationRecord | null) {
+  if (!application?.fulfillmentTaskId) {
+    return '未生成核验任务'
+  }
+
+  if (application.fulfillmentAssigneeName || application.fulfillmentAssigneePhone) {
+    return `${application.fulfillmentAssigneeName || '已指派'} / ${application.fulfillmentAssigneePhone || '--'}`
+  }
+
+  return '待指派'
+}
+
+async function loadAssignees() {
+  const payload = await fetchFulfillmentAssignees()
+  assignees.value = Array.isArray(payload) ? payload : []
+}
+
+function getAssetStatusLabel(status?: string | null) {
+  return (
+    {
+      pending: '待入库',
+      onboarded: '已入库',
+      failed: '入库失败'
+    }[status || ''] || status || '--'
+  )
+}
+
 async function loadApplications() {
   const loadPlan = evaluateHostingOwnerCarLoad({
     loading: loading.value
@@ -223,21 +343,92 @@ async function loadApplications() {
   errorMessage.value = ''
 
   try {
-    const payload = await fetchHostingOwnerCarApplications({
-      status: normalizeHostingOwnerCarStatusFilter(statusFilter.value) as HostingOwnerCarApplicationStatus | undefined,
-      page: pagination.value.current,
-      pageSize: pagination.value.pageSize
-    })
+    const [payload, assigneePayload] = await Promise.all([
+      fetchHostingOwnerCarApplications({
+        status: normalizeHostingOwnerCarStatusFilter(statusFilter.value) as HostingOwnerCarApplicationStatus | undefined,
+        page: pagination.value.current,
+        pageSize: pagination.value.pageSize
+      }),
+      assignees.value.length > 0 ? Promise.resolve(assignees.value) : fetchFulfillmentAssignees()
+    ])
     const nextState = normalizeHostingOwnerCarListPayload(payload, pagination.value)
 
     applications.value = nextState.applications
     pagination.value = nextState.pagination
+    assignees.value = Array.isArray(assigneePayload) ? assigneePayload : []
     return 'loaded'
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '自有车托管审核数据加载失败'
     return 'error'
   } finally {
     loading.value = false
+  }
+}
+
+function closeAssignDialog() {
+  assignDialogVisible.value = false
+  assignDraft.value = {
+    assigneeId: '',
+    dueAt: ''
+  }
+  assignTargetApplicationId.value = ''
+}
+
+function startAssignTask(application: HostingOwnerCarApplicationRecord) {
+  if (!application.fulfillmentTaskId) {
+    errorMessage.value = '当前申请尚未生成核验任务'
+    return
+  }
+
+  assignTargetApplicationId.value = application.id
+  assignDraft.value = {
+    assigneeId: application.fulfillmentAssigneeId || '',
+    dueAt: ''
+  }
+  assignDialogVisible.value = true
+}
+
+async function submitAssignTask() {
+  const application = activeAssignApplication.value
+  const taskId = typeof application?.fulfillmentTaskId === 'string' ? application.fulfillmentTaskId.trim() : ''
+  const draftAssigneeId = typeof assignDraft.value.assigneeId === 'string' ? assignDraft.value.assigneeId.trim() : ''
+  const fallbackAssigneeId =
+    !draftAssigneeId && assignees.value.length === 1 && typeof assignees.value[0]?.id === 'string'
+      ? assignees.value[0].id.trim()
+      : ''
+  const assigneeId = draftAssigneeId || fallbackAssigneeId
+
+  if (!taskId) {
+    errorMessage.value = '缺少核验任务 ID'
+    return 'invalid'
+  }
+
+  if (!assigneeId) {
+    errorMessage.value = '请选择现场核验人'
+    return 'invalid'
+  }
+
+  assigningTaskId.value = taskId
+  activeApplicationId.value = application?.id || ''
+  activeAction.value = 'assign'
+  errorMessage.value = ''
+
+  try {
+    await assignFulfillmentTask(taskId, {
+      assigneeId,
+      dueAt: assignDraft.value.dueAt || undefined
+    })
+    ElMessage.success('现场核验任务已完成指派')
+    closeAssignDialog()
+    await loadApplications()
+    return 'assigned'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '现场核验任务指派失败'
+    return 'error'
+  } finally {
+    assigningTaskId.value = ''
+    activeApplicationId.value = ''
+    activeAction.value = ''
   }
 }
 
@@ -254,7 +445,7 @@ function handlePageChange(page: number) {
 async function handleReview(application: HostingOwnerCarApplicationRecord, action: 'approve' | 'reject') {
   const actionPlan = buildHostingOwnerCarReviewPlan({
     activeApplicationId: activeApplicationId.value,
-    activeAction: activeAction.value,
+    activeAction: activeAction.value === 'assign' ? '' : activeAction.value,
     application,
     action
   })
@@ -312,10 +503,16 @@ async function handleReview(application: HostingOwnerCarApplicationRecord, actio
     })
     const successPlan = buildHostingOwnerCarReviewSuccessPlan(payload, actionPlan.action)
 
-    if (successPlan.status === 'route_to_fulfillment') {
-      ElMessage.success(`申请 ${successPlan.applicationNo} 已进入现场核验，正在打开指派页`)
-      await router.push(successPlan.route)
-      return 'routed'
+    if (successPlan.status === 'reload_with_assignment') {
+      ElMessage.success(`申请 ${successPlan.applicationNo} 已审核通过，请在托管中心继续指派现场核验人`)
+      statusFilter.value = 'verify_pending'
+      pagination.value.current = 1
+      await loadApplications()
+      assignTargetApplicationId.value = application.id
+      startAssignTask(
+        applications.value.find((item) => item.id === application.id) ?? application
+      )
+      return 'assigned_in_hosting'
     }
 
     ElMessage.success(
@@ -335,7 +532,7 @@ async function handleReview(application: HostingOwnerCarApplicationRecord, actio
 }
 
 onMounted(() => {
-  void loadApplications()
+  void Promise.all([loadAssignees(), loadApplications()])
 })
 </script>
 
@@ -413,5 +610,23 @@ onMounted(() => {
 .pagination {
   display: flex;
   justify-content: flex-end;
+}
+
+.assign-dialog {
+  display: grid;
+  gap: 16px;
+}
+
+.assign-dialog__summary {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: 12px;
+  background: rgba(22, 33, 47, 0.03);
+}
+
+.assign-dialog__summary span {
+  color: rgba(22, 33, 47, 0.64);
 }
 </style>

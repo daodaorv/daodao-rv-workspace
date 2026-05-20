@@ -11,6 +11,24 @@ let orderId = ''
 const ORDER_NO = 'ADMIN_FINANCE_ORDER'
 const INVITE_REWARD_SOURCE = 'finance_settlement_fixture'
 
+type FinancialPostingRow = {
+  postingType: string
+  direction: string
+  status: string
+  amount: number
+  accountId: string | null
+  orderNo: string | null
+  relatedType: string
+  relatedId: string
+  channel: string | null
+  channelTransactionNo: string | null
+  idempotencyKey: string | null
+  debitAccountCode: string | null
+  debitAccountName: string | null
+  creditAccountCode: string | null
+  creditAccountName: string | null
+}
+
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
     method: 'POST',
@@ -32,6 +50,21 @@ async function cleanupFinanceFixture() {
     where: { orderNo: ORDER_NO },
     select: { id: true }
   })
+  const guaranteeIds = await prisma.orderGuaranteeLedger.findMany({
+    where: { orderNo: ORDER_NO },
+    select: { id: true }
+  }).catch(() => [])
+
+  await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "orderNo" = $1', ORDER_NO).catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "ReconciliationFile" WHERE "scope" = $1', 'finance').catch(() => undefined)
+  await prisma.walletFreezeLedger.deleteMany({
+    where: {
+      relatedType: 'order_guarantee_ledger',
+      relatedId: {
+        in: guaranteeIds.map((guarantee) => guarantee.id)
+      }
+    }
+  }).catch(() => undefined)
 
   await prisma.adminAuditLog.deleteMany({
     where: {
@@ -93,6 +126,14 @@ async function cleanupFinanceFixture() {
     where: { id: customerId },
     data: { balance: 500000 }
   }).catch(() => undefined)
+}
+
+async function getFinancialPostings(relatedType: string, relatedId: string) {
+  return prisma.$queryRawUnsafe<FinancialPostingRow[]>(
+    'SELECT "postingType", "direction", "status", "amount", "accountId", "orderNo", "relatedType", "relatedId", "channel", "channelTransactionNo", "idempotencyKey", "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName" FROM "FinancialPostingLedger" WHERE "relatedType" = $1 AND "relatedId" = $2 ORDER BY "createdAt" ASC',
+    relatedType,
+    relatedId
+  )
 }
 
 async function createFinanceFixture() {
@@ -342,8 +383,16 @@ describe('admin finance contract', () => {
     })
 
     expect(exportResponse.statusCode).toBe(200)
-    expect(exportResponse.json()).toMatchObject({
+    const exportPayload = exportResponse.json()
+    expect(exportPayload).toMatchObject({
       data: {
+        file: {
+          id: expect.any(String),
+          fileNo: expect.stringMatching(/^FRC/),
+          fileName: expect.stringMatching(/^finance-reconciliation-/),
+          contentType: 'text/csv; charset=utf-8',
+          downloadUrl: expect.stringMatching(/^\/api\/admin\/v1\/finance\/reconciliation\/files\/.+\/download$/)
+        },
         rows: expect.arrayContaining([
           expect.objectContaining({
             category: 'wallet_transaction',
@@ -354,6 +403,18 @@ describe('admin finance contract', () => {
         ])
       }
     })
+
+    const downloadResponse = await app.inject({
+      method: 'GET',
+      url: exportPayload.data.file.downloadUrl,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(downloadResponse.statusCode).toBe(200)
+    expect(downloadResponse.headers['content-type']).toContain('text/csv')
+    expect(downloadResponse.headers['content-disposition']).toContain(exportPayload.data.file.fileName)
+    expect(downloadResponse.body).toContain('wallet_transaction')
 
     const duplicateResponse = await app.inject({
       method: 'POST',
@@ -377,6 +438,58 @@ describe('admin finance contract', () => {
       }
     })
     expect(auditCount).toBe(1)
+  })
+
+  it('exports financial postings with general ledger account mapping', async () => {
+    const guaranteeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/guarantees',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderId,
+        guaranteeType: 'rental_deposit',
+        amount: 1200,
+        reason: 'collect rental deposit for GL mapping'
+      }
+    })
+    expect(guaranteeResponse.statusCode).toBe(200)
+    const guaranteeId = guaranteeResponse.json().data.id as string
+
+    const postings = await getFinancialPostings('order_guarantee_ledger', guaranteeId)
+    expect(postings).toEqual([
+      expect.objectContaining({
+        postingType: 'guarantee_freeze',
+        debitAccountCode: '1122.01',
+        debitAccountName: '客户保证金应收',
+        creditAccountCode: '2241.01',
+        creditAccountName: '客户保证金负债'
+      })
+    ])
+
+    const exportResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31&orderNo=${ORDER_NO}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(exportResponse.statusCode).toBe(200)
+    expect(exportResponse.json()).toMatchObject({
+      data: {
+        rows: expect.arrayContaining([
+          expect.objectContaining({
+            category: 'financial_posting',
+            postingType: 'guarantee_freeze',
+            debitAccountCode: '1122.01',
+            creditAccountCode: '2241.01',
+            relatedType: 'order_guarantee_ledger',
+            relatedId: guaranteeId
+          })
+        ])
+      }
+    })
   })
 
   it('rejects invite rewards that are not finance-settleable', async () => {
@@ -588,6 +701,21 @@ describe('admin finance contract', () => {
         ])
       }
     })
+
+    const postings = await getFinancialPostings('payment_refund', refundId)
+    expect(postings).toEqual([
+      expect.objectContaining({
+        postingType: 'refund_wallet',
+        direction: 'outbound',
+        status: 'posted',
+        amount: 10000,
+        accountId: customerId,
+        orderNo: ORDER_NO,
+        channel: 'wallet',
+        channelTransactionNo: approveResponse.json().data.walletTransaction.id,
+        idempotencyKey: `payment_refund:${refundId}:posted`
+      })
+    ])
   })
 
   it('rejects refund amounts above the remaining refundable payment amount', async () => {
@@ -683,6 +811,78 @@ describe('admin finance contract', () => {
     })
   })
 
+  it('exports reconciliation rows even when legacy financial postings contain null posting type', async () => {
+    const legacyPostingId = `legacy-finance-${Date.now()}`
+    const legacyPostingNo = `FPL-LEGACY-${Date.now()}`
+
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "FinancialPostingLedger" ALTER COLUMN "postingType" DROP NOT NULL'
+    )
+
+    try {
+      await prisma.$executeRawUnsafe(
+        `
+          INSERT INTO "FinancialPostingLedger" (
+            "id", "postingNo", "postingType", "direction", "status", "amount",
+            "accountId", "orderId", "orderNo", "relatedType", "relatedId",
+            "channel", "channelTransactionNo", "idempotencyKey",
+            "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName",
+            "description", "postedAt", "createdAt", "updatedAt"
+          ) VALUES (
+            $1, $2, NULL, 'legacy_outbound', 'posted', 1200,
+            $3, $4, $5, 'legacy_fixture', $1,
+            NULL, NULL, $6,
+            NULL, NULL, NULL, NULL,
+            'legacy posting row', NOW(), NOW(), NOW()
+          )
+        `,
+        legacyPostingId,
+        legacyPostingNo,
+        customerId,
+        orderId,
+        ORDER_NO,
+        `legacy-idempotency-${legacyPostingId}`
+      )
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31',
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        }
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({
+        code: 0,
+        data: {
+          rows: expect.arrayContaining([
+            expect.objectContaining({
+              category: 'financial_posting',
+              postingNo: legacyPostingNo,
+              postingType: '',
+              direction: 'legacy_outbound',
+              orderNo: ORDER_NO,
+              accountId: customerId,
+              relatedType: 'legacy_fixture',
+              relatedId: legacyPostingId,
+              description: 'legacy posting row'
+            })
+          ]),
+          csvText: expect.stringContaining(legacyPostingNo)
+        }
+      })
+    } finally {
+      await prisma.$executeRawUnsafe(
+        'DELETE FROM "FinancialPostingLedger" WHERE "id" = $1',
+        legacyPostingId
+      ).catch(() => undefined)
+      await prisma.$executeRawUnsafe(
+        'ALTER TABLE "FinancialPostingLedger" ALTER COLUMN "postingType" SET NOT NULL'
+      )
+    }
+  })
+
   it('lists wallet transactions globally with account filters', async () => {
     const response = await app.inject({
       method: 'GET',
@@ -732,6 +932,7 @@ describe('admin finance contract', () => {
     })
 
     expect(rentalResponse.statusCode).toBe(200)
+    const rentalGuaranteeId = rentalResponse.json().data.id as string
     expect(rentalResponse.json()).toMatchObject({
       code: 0,
       data: expect.objectContaining({
@@ -748,6 +949,36 @@ describe('admin finance contract', () => {
         reason: 'rental deposit freeze'
       })
     })
+
+    const rentalWalletFreeze = await prisma.walletFreezeLedger.findFirst({
+      where: {
+        accountId: customerId,
+        relatedType: 'order_guarantee_ledger',
+        relatedId: rentalGuaranteeId
+      }
+    })
+    expect(rentalWalletFreeze).toMatchObject({
+      freezeType: 'rental_deposit',
+      status: 'active',
+      amount: 300000,
+      remainingAmount: 300000,
+      reason: 'rental deposit freeze'
+    })
+
+    const rentalPostings = await getFinancialPostings('order_guarantee_ledger', rentalGuaranteeId)
+    expect(rentalPostings).toEqual([
+      expect.objectContaining({
+        postingType: 'guarantee_freeze',
+        direction: 'freeze',
+        status: 'posted',
+        amount: 300000,
+        accountId: customerId,
+        orderNo: ORDER_NO,
+        channel: 'wallet_freeze',
+        channelTransactionNo: rentalWalletFreeze?.freezeNo,
+        idempotencyKey: `order_guarantee_ledger:${rentalGuaranteeId}:freeze`
+      })
+    ])
 
     const violationResponse = await app.inject({
       method: 'POST',
@@ -824,6 +1055,10 @@ describe('admin finance contract', () => {
 
     expect(createResponse.statusCode).toBe(200)
     const guaranteeId = createResponse.json().data.id as string
+    const accountBeforeDeduct = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId },
+      select: { balance: true }
+    })
 
     const deductResponse = await app.inject({
       method: 'PATCH',
@@ -853,6 +1088,27 @@ describe('admin finance contract', () => {
       })
     })
 
+    const accountAfterDeduct = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId },
+      select: { balance: true }
+    })
+    expect(accountAfterDeduct.balance).toBe(accountBeforeDeduct.balance - 30000)
+
+    const deductTransaction = await prisma.walletTransaction.findFirst({
+      where: {
+        accountId: customerId,
+        relatedType: 'order_guarantee_ledger',
+        relatedId: guaranteeId,
+        source: 'GUARANTEE_DEDUCTION'
+      }
+    })
+    expect(deductTransaction).toMatchObject({
+      type: 'EXPENSE',
+      status: 'success',
+      amount: 30000,
+      balanceAfter: accountAfterDeduct.balance
+    })
+
     const releaseResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
@@ -879,6 +1135,48 @@ describe('admin finance contract', () => {
         operationRemark: 'remaining guarantee released'
       })
     })
+
+    const walletFreeze = await prisma.walletFreezeLedger.findFirst({
+      where: {
+        relatedType: 'order_guarantee_ledger',
+        relatedId: guaranteeId
+      }
+    })
+    expect(walletFreeze).toMatchObject({
+      status: 'released',
+      remainingAmount: 0,
+      deductedAmount: 30000,
+      releasedAmount: 170000
+    })
+
+    const postings = await getFinancialPostings('order_guarantee_ledger', guaranteeId)
+    expect(postings).toEqual([
+      expect.objectContaining({
+        postingType: 'guarantee_freeze',
+        direction: 'freeze',
+        amount: 200000,
+        status: 'posted',
+        idempotencyKey: `order_guarantee_ledger:${guaranteeId}:freeze`
+      }),
+      expect.objectContaining({
+        postingType: 'guarantee_deduct',
+        direction: 'outbound',
+        amount: 30000,
+        status: 'posted',
+        channel: 'wallet',
+        channelTransactionNo: deductTransaction?.id,
+        idempotencyKey: `order_guarantee_ledger:${guaranteeId}:deduct:30000`
+      }),
+      expect.objectContaining({
+        postingType: 'guarantee_release',
+        direction: 'release',
+        amount: 170000,
+        status: 'posted',
+        channel: 'wallet_freeze',
+        channelTransactionNo: walletFreeze?.freezeNo,
+        idempotencyKey: `order_guarantee_ledger:${guaranteeId}:release:170000`
+      })
+    ])
 
     const auditCount = await prisma.adminAuditLog.count({
       where: {

@@ -1,10 +1,11 @@
 import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
+import { ensureAdminActionPermission } from '../admin-helpers.js'
 
 const ORDER_STATUS_DEFINITIONS = [
   { code: 'pending', name: '待支付' },
@@ -98,10 +99,6 @@ const listOrdersSchema = z.object({
 
 const cancelOrderSchema = z.object({
   reason: z.string().trim().min(1).optional()
-})
-
-const updateOrderStatusSchema = z.object({
-  status: z.string().min(1)
 })
 
 const renewalCalculateSchema = z.object({
@@ -259,10 +256,11 @@ function getFulfillmentTimelineTitle(taskType: string, status: string) {
   const taskTypeText: Record<string, string> = {
     pickup: '取车任务',
     return: '还车任务',
-    repair: '移动端跟进任务',
-    cleaning: '清洁任务',
+    repair: '维修任务',
+    cleaning: '整备清洁',
+    maintenance: '维修保养',
     inspection: '巡检任务',
-    incident_followup: '移动端跟进任务',
+    incident_followup: '异常跟进任务',
     hosting_verify: '现场核验任务'
   }
   const statusText = status === 'completed'
@@ -360,6 +358,16 @@ function buildStatusPayload(status: string) {
 
 function isAdminUser(request: { user: { userType: string } }) {
   return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
+}
+
+async function ensurePcAdminSharedOrderAction(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  actionCode: string
+) {
+  if (request.user.userType === 'pc_admin') {
+    await ensureAdminActionPermission(app, request, actionCode)
+  }
 }
 
 function getOrderListPageSize(query: z.infer<typeof listOrdersSchema>) {
@@ -468,6 +476,14 @@ function toOrderPayload(order: OrderWithRelations) {
     depositAmount: centsToYuan(price.depositAmount),
     totalAmount: centsToYuan(order.totalAmount),
     actualAmount: centsToYuan(order.actualAmount),
+    hostingSelfUseRequest: order.hostingSelfUseRequest
+      ? {
+          applicationNo: order.hostingSelfUseRequest.applicationNo,
+          serviceFee: centsToYuan(order.hostingSelfUseRequest.serviceFee),
+          insuranceFee: centsToYuan(order.hostingSelfUseRequest.insuranceFee),
+          crossCityFee: centsToYuan(order.hostingSelfUseRequest.crossCityFee)
+        }
+      : null,
     contactName: order.contactName,
     contactPhone: order.contactPhone,
     contactIdCard: order.contactIdCard,
@@ -1566,6 +1582,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/orders', { preHandler: [app.authenticate] }, async (request) => {
+    await ensurePcAdminSharedOrderAction(app, request, 'orders.view')
     const query = listOrdersSchema.parse(request.query)
     const pageSize = getOrderListPageSize(query)
     const skip = (query.page - 1) * pageSize
@@ -1616,7 +1633,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
   })
 
-  app.get('/v1/orders/statuses', { preHandler: [app.authenticate] }, async () => {
+  app.get('/v1/orders/statuses', { preHandler: [app.authenticate] }, async (request) => {
+    await ensurePcAdminSharedOrderAction(app, request, 'orders.view')
     return success(ORDER_STATUS_DEFINITIONS.map((item) => ({
       code: item.code,
       name: item.name
@@ -1624,6 +1642,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/orders/:orderIdOrOrderNo', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await ensurePcAdminSharedOrderAction(app, request, 'orders.detail')
     const params = request.params as { orderIdOrOrderNo: string }
     const result = await assertOrderAccess(request, params.orderIdOrOrderNo)
 
@@ -1640,6 +1659,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/orders/:id/cancel', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await ensurePcAdminSharedOrderAction(app, request, 'orders.detail')
     const params = request.params as { id: string }
     const body = cancelOrderSchema.parse(request.body)
     const result = await assertOrderAccess(request, params.id)
@@ -1687,6 +1707,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   })
 
   app.delete('/v1/orders/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await ensurePcAdminSharedOrderAction(app, request, 'orders.detail')
     const params = request.params as { id: string }
     const result = await assertOrderAccess(request, params.id)
 
@@ -1875,53 +1896,11 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
   })
 
-  app.put('/v1/orders/:orderNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
-    const params = request.params as { orderNo: string }
-    const body = updateOrderStatusSchema.parse(request.body)
-    const normalizedStatus = normalizeOrderStatus(body.status)
-
-    if (!normalizedStatus) {
-      return reply.status(400).send({ code: 400, message: '订单状态无效', data: null })
-    }
-
-    const result = await assertOrderAccess(request, params.orderNo)
-    if (!result.ok) {
-      return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.order.update({
-        where: { id: result.order.id },
-        data: {
-          status: normalizedStatus
-        }
-      })
-
-      await tx.orderStatusLog.create({
-        data: {
-          orderId: result.order.id,
-          status: normalizedStatus,
-          message: `订单状态更新为${ORDER_STATUS_NAMES.get(normalizedStatus)}`
-        }
-      })
-
-      if (['cancelled', 'completed', 'refunded'].includes(normalizedStatus)) {
-        await tx.vehicleLock.updateMany({
-          where: {
-            orderNo: result.order.orderNo,
-            releasedAt: null
-          },
-          data: {
-            releasedAt: new Date()
-          }
-        })
-      }
-    })
-
-    return success({
-      success: true,
-      orderNo: result.order.orderNo,
-      status: normalizedStatus
+  app.put('/v1/orders/:orderNo/status', { preHandler: [app.authenticate] }, async (_, reply) => {
+    return reply.status(410).send({
+      code: 410,
+      message: 'order status must be changed through order decision or fulfillment task flow',
+      data: null
     })
   })
 }

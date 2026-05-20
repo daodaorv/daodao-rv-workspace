@@ -1,8 +1,10 @@
-import type { FastifyInstance } from 'fastify'
+import { randomUUID } from 'node:crypto'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { buildPagination, centsToYuan, ensurePcAdminUser } from './admin-helpers.js'
+import { createAdminAuditLog } from './admin-system.js'
 import { getCouponApplicableProducts } from '../services/coupon-service.js'
 
 const listCouponsQuerySchema = z.object({
@@ -13,8 +15,23 @@ const listCouponsQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
+const couponLifecycleStatuses = ['draft', 'pending', 'active', 'inactive', 'paused', 'expired', 'archived', 'voided'] as const
+
 const updateCouponStatusSchema = z.object({
-  status: z.enum(['active', 'inactive'])
+  status: z.enum(couponLifecycleStatuses),
+  reason: z.string().trim().max(200).optional()
+})
+
+const copyCouponSchema = z.object({
+  reason: z.string().trim().max(200).optional()
+})
+
+const previewCouponQuerySchema = z.object({
+  accountId: z.string().trim().optional(),
+  orderAmount: z.coerce.number().min(0).default(0),
+  productType: z.string().trim().optional(),
+  cityCode: z.string().trim().optional(),
+  memberLevel: z.string().trim().optional()
 })
 
 const couponInclude = {
@@ -29,6 +46,131 @@ type CouponWithCounts = Prisma.CouponGetPayload<{
   include: typeof couponInclude
 }>
 
+type CouponLifecycleStatus = typeof couponLifecycleStatuses[number]
+
+function toCouponJsonInput(value: Prisma.JsonValue): Prisma.InputJsonValue {
+  return value === null ? [] : value as Prisma.InputJsonValue
+}
+
+function buildCopiedCouponName(name: string) {
+  const normalized = name.trim() || '优惠券'
+  return normalized.endsWith('（副本）') ? normalized : `${normalized}（副本）`
+}
+const couponStatusText: Record<CouponLifecycleStatus, string> = {
+  draft: '草稿',
+  pending: '待发布',
+  active: '已发布',
+  inactive: '已停用',
+  paused: '已暂停',
+  expired: '已过期',
+  archived: '已归档',
+  voided: '已作废'
+}
+
+function normalizeLifecycleStatus(status: string): CouponLifecycleStatus {
+  return couponLifecycleStatuses.includes(status as CouponLifecycleStatus) ? status as CouponLifecycleStatus : 'draft'
+}
+
+function getCouponStatusText(status: string) {
+  return couponStatusText[normalizeLifecycleStatus(status)] ?? status
+}
+
+function getCouponNextActions(status: string) {
+  switch (normalizeLifecycleStatus(status)) {
+    case 'draft':
+      return ['submit', 'publish', 'archive']
+    case 'pending':
+      return ['publish', 'pause', 'archive', 'void']
+    case 'active':
+      return ['pause', 'archive', 'void']
+    case 'inactive':
+    case 'paused':
+      return ['publish', 'archive', 'void']
+    case 'expired':
+      return ['archive']
+    case 'archived':
+    case 'voided':
+      return []
+    default:
+      return []
+  }
+}
+
+function roundPercent(numerator: number, denominator: number) {
+  if (denominator <= 0) {
+    return 0
+  }
+
+  return Number(((numerator / denominator) * 100).toFixed(2))
+}
+
+function buildRiskHints(coupon: CouponWithCounts) {
+  const hints: string[] = []
+  if (coupon.limitPerUser > 0) {
+    hints.push(`每人限领 ${coupon.limitPerUser} 张`)
+  }
+  if (coupon.stock > 0) {
+    hints.push(`总库存 ${coupon.stock} 张，剩余 ${Math.max(0, coupon.stock - coupon.claimedCount)} 张`)
+  }
+  if (coupon.stackRule?.trim()) {
+    hints.push(coupon.stackRule.trim())
+  }
+  if (coupon.specialLimit?.trim()) {
+    hints.push(coupon.specialLimit.trim())
+  }
+  return hints
+}
+
+async function buildCouponOperationSummary(app: FastifyInstance, coupon: CouponWithCounts) {
+  const [available, used, expired, unavailable] = await Promise.all([
+    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: 'available' } }),
+    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: 'used' } }),
+    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: 'expired' } }),
+    app.prisma.userCoupon.count({ where: { couponId: coupon.id, status: { notIn: ['available', 'used', 'expired'] } } })
+  ])
+  const total = available + used + expired + unavailable
+  const availableStock = Math.max(0, coupon.stock - coupon.claimedCount)
+
+  return {
+    couponId: coupon.id,
+    lifecycle: {
+      status: coupon.status,
+      statusText: getCouponStatusText(coupon.status),
+      nextActions: getCouponNextActions(coupon.status)
+    },
+    stockSummary: {
+      stock: coupon.stock,
+      claimedCount: coupon.claimedCount,
+      availableStock,
+      claimRate: roundPercent(coupon.claimedCount, coupon.stock)
+    },
+    claimStats: {
+      total,
+      available,
+      used,
+      expired,
+      unavailable,
+      useRate: roundPercent(used, total)
+    },
+    riskHints: buildRiskHints(coupon)
+  }
+}
+
+function getActor(request: FastifyRequest) {
+  return {
+    actorId: request.user.sub,
+    actorPhone: request.user.phone,
+    actorName: request.user.phone
+  }
+}
+
+function isCouponExpired(coupon: CouponWithCounts, now = new Date()) {
+  return Boolean(coupon.validTo && coupon.validTo.getTime() < now.getTime())
+}
+
+function isCouponNotStarted(coupon: CouponWithCounts, now = new Date()) {
+  return Boolean(coupon.validFrom && coupon.validFrom.getTime() > now.getTime())
+}
 function buildCouponWhere(query: z.infer<typeof listCouponsQuerySchema>) {
   const where: Prisma.CouponWhereInput = {}
 
@@ -101,6 +243,8 @@ function toCouponPayload(coupon: CouponWithCounts) {
     categoryName: coupon.categoryName,
     applicableProducts: getCouponApplicableProducts(coupon),
     status: coupon.status,
+    statusText: getCouponStatusText(coupon.status),
+    lifecycleActions: getCouponNextActions(coupon.status),
     claimedUserCount: coupon._count.userCoupons,
     createdAt: coupon.createdAt.toISOString(),
     updatedAt: coupon.updatedAt.toISOString()
@@ -156,6 +300,143 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
     return success(toCouponPayload(coupon))
   })
 
+  app.get('/v1/coupons/:id/operations', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const coupon = await findCouponOr404(app, id)
+
+    if (!coupon) {
+      return reply.status(404).send({ code: 404, message: '优惠券不存在', data: null })
+    }
+
+    return success(await buildCouponOperationSummary(app, coupon))
+  })
+
+  app.post('/v1/coupons/:id/copy', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = copyCouponSchema.parse(request.body ?? {})
+    const source = await findCouponOr404(app, id)
+
+    if (!source) {
+      return reply.status(404).send({ code: 404, message: '优惠券不存在', data: null })
+    }
+
+    const copied = await app.prisma.coupon.create({
+      data: {
+        id: `coupon_copy_${randomUUID().replaceAll('-', '')}`,
+        name: buildCopiedCouponName(source.name),
+        type: source.type,
+        amount: source.amount,
+        minAmount: source.minAmount,
+        scope: source.scope,
+        description: source.description,
+        stackRule: source.stackRule,
+        specialLimit: source.specialLimit,
+        price: source.price,
+        stock: source.stock,
+        limitPerUser: source.limitPerUser,
+        claimedCount: 0,
+        validFrom: source.validFrom,
+        validTo: source.validTo,
+        badge: source.badge,
+        isNew: source.isNew,
+        isVip: source.isVip,
+        isHot: source.isHot,
+        categoryCode: source.categoryCode,
+        categoryName: source.categoryName,
+        applicableProducts: toCouponJsonInput(source.applicableProducts),
+        status: 'draft'
+      },
+      include: couponInclude
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'coupon',
+      action: 'coupon.template.copy',
+      targetType: 'coupon',
+      targetId: copied.id,
+      reason: body.reason,
+      before: {
+        sourceCouponId: source.id,
+        status: source.status
+      },
+      after: {
+        status: copied.status
+      },
+      metadata: {
+        sourceCouponId: source.id,
+        sourceCouponName: source.name
+      }
+    })
+
+    return success(toCouponPayload(copied))
+  })
+  app.get('/v1/coupons/:id/preview', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const query = previewCouponQuerySchema.parse(request.query)
+    const coupon = await findCouponOr404(app, id)
+
+    if (!coupon) {
+      return reply.status(404).send({ code: 404, message: '优惠券不存在', data: null })
+    }
+
+    const explanations: string[] = []
+    const blockers: string[] = []
+    const orderAmountCents = Math.round(query.orderAmount * 100)
+    const discountAmountCents = Math.min(coupon.amount, orderAmountCents)
+    const products = getCouponApplicableProducts(coupon)
+
+    if (coupon.status !== 'active') {
+      blockers.push(`优惠券当前状态为${getCouponStatusText(coupon.status)}`)
+    }
+    if (isCouponNotStarted(coupon)) {
+      blockers.push('优惠券尚未到可用时间')
+    }
+    if (isCouponExpired(coupon)) {
+      blockers.push('优惠券已过期')
+    }
+    if (coupon.stock > 0 && coupon.claimedCount >= coupon.stock) {
+      blockers.push('优惠券库存已领完')
+    }
+    if (orderAmountCents < coupon.minAmount) {
+      blockers.push(`订单金额 ${query.orderAmount} 元未达到最低使用门槛 ${centsToYuan(coupon.minAmount)} 元`)
+    } else {
+      explanations.push(`订单金额 ${query.orderAmount} 元满足最低使用门槛 ${centsToYuan(coupon.minAmount)} 元`)
+    }
+    if (query.productType && products.length > 0 && !products.map(String).includes(query.productType)) {
+      blockers.push(`优惠券不适用于 ${query.productType}`)
+    }
+
+    if (query.accountId) {
+      const userCouponCount = await app.prisma.userCoupon.count({
+        where: {
+          accountId: query.accountId,
+          couponId: coupon.id
+        }
+      })
+      if (coupon.limitPerUser > 0 && userCouponCount > coupon.limitPerUser) {
+        blockers.push(`用户已超过每人限领 ${coupon.limitPerUser} 张限制`)
+      }
+      if (userCouponCount > 0) {
+        explanations.push(`用户已持有 ${userCouponCount} 张该优惠券，可继续核验可用状态`)
+      }
+    }
+
+    const available = blockers.length === 0
+    return success({
+      couponId: coupon.id,
+      available,
+      discountAmount: available ? centsToYuan(discountAmountCents) : 0,
+      payableAmount: available ? centsToYuan(Math.max(0, orderAmountCents - discountAmountCents)) : centsToYuan(orderAmountCents),
+      explanations,
+      blockers,
+      riskHints: buildRiskHints(coupon)
+    })
+  })
+
   app.patch('/v1/coupons/:id/status', { preHandler: [app.authenticate] }, async (request, reply) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
@@ -176,10 +457,31 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
       },
       include: couponInclude
     })
+    const operationSummary = await buildCouponOperationSummary(app, updated)
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'coupon',
+      action: 'coupon.lifecycle.update',
+      targetType: 'coupon',
+      targetId: id,
+      reason: body.reason,
+      before: {
+        status: existing.status
+      },
+      after: {
+        status: updated.status
+      },
+      metadata: {
+        statusText: operationSummary.lifecycle.statusText,
+        nextActions: operationSummary.lifecycle.nextActions
+      }
+    })
 
     return success({
       ...toCouponPayload(updated),
-      previousStatus: existing.status
+      previousStatus: existing.status,
+      operationSummary
     })
   })
 }

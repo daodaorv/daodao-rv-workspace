@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
 import { prisma } from '../../lib/prisma.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
 
 const ratingTypeSchema = z.enum(['VEHICLE', 'CAMPSITE', 'TOUR'])
 const ratingStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED'])
@@ -78,6 +79,14 @@ function toRatingPayload(item: {
 }
 
 export async function registerRatingRoutes(app: FastifyInstance) {
+  app.post('/v1/ratings/upload-image', { preHandler: [app.authenticate] }, async (request) => {
+    const uploaded = await persistMultipartUpload(app, request, 'ratings')
+    return success({
+      url: uploaded.url,
+      thumbnail: uploaded.url
+    })
+  })
+
   app.post('/v1/ratings', { preHandler: [app.authenticate] }, async (request) => {
     const body = createRatingSchema.parse(request.body)
     const created = await prisma.ratingReview.create({

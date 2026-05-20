@@ -3,17 +3,21 @@
  * 提供开发环境调试和生产环境错误追踪功能
  */
 
-import { isNetworkUnavailableError } from './network-error'
+import { isNetworkUnavailableError } from './network-error.ts'
+import { API_BASE_URL } from '../config/api.ts'
+import { omitUndefinedFields } from './request-data.ts'
 
 /**
  * 日志级别枚举
  */
-export enum LogLevel {
-  DEBUG = 'DEBUG',
-  INFO = 'INFO',
-  WARN = 'WARN',
-  ERROR = 'ERROR'
-}
+export const LogLevel = {
+  DEBUG: 'DEBUG',
+  INFO: 'INFO',
+  WARN: 'WARN',
+  ERROR: 'ERROR'
+} as const
+
+export type LogLevel = (typeof LogLevel)[keyof typeof LogLevel]
 
 /**
  * 日志配置接口
@@ -98,6 +102,19 @@ const formatMessage = (level: LogLevel, message: string, data?: unknown): string
   return `${prefix} ${message}`
 }
 
+function withAuthHeader(): Record<string, string> {
+  const header: Record<string, string> = {
+    'Content-Type': 'application/json'
+  }
+  const token = uni.getStorageSync('token')
+
+  if (typeof token === 'string' && token) {
+    header.Authorization = `Bearer ${token}`
+  }
+
+  return header
+}
+
 /**
  * 上报错误到服务器
  */
@@ -106,12 +123,25 @@ const reportError = async (entry: LogEntry): Promise<void> => {
   if (!isDevelopment() && entry.level !== LogLevel.ERROR) return
 
   try {
-    // TODO: 实现错误上报API
-    // await uni.request({
-    //   url: '/api/logs/error',
-    //   method: 'POST',
-    //   data: entry
-    // })
+    await new Promise<void>((resolve, reject) => {
+      uni.request({
+        url: `${API_BASE_URL}/v1/logs/error`,
+        method: 'POST',
+        header: withAuthHeader(),
+        data: omitUndefinedFields(entry),
+        success: (response: { statusCode?: number; data?: unknown }) => {
+          const statusCode = response.statusCode ?? 0
+          if (statusCode >= 200 && statusCode < 300) {
+            resolve()
+            return
+          }
+          reject(new Error(`error report failed: ${statusCode}`))
+        },
+        fail: (error: { errMsg?: string }) => {
+          reject(new Error(error?.errMsg || 'error report failed'))
+        }
+      })
+    })
   } catch (error) {
     // 上报失败时静默处理，避免循环错误
     console.error('Failed to report error:', error)

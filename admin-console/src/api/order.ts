@@ -13,6 +13,8 @@ import type {
   OrderListQuery,
   OrderRecord,
   OrderStatusItem,
+  ReviewAdminOrderDecisionParams,
+  ReviewAdminOrderDecisionResult,
   ReviewTransferProofParams,
   ReviewTransferProofResult
 } from './types'
@@ -76,4 +78,24 @@ export function reviewTransferProof(data: ReviewTransferProofParams) {
     method: 'POST',
     body: JSON.stringify(payload)
   })
+}
+
+export function reviewAdminOrderDecision(data: ReviewAdminOrderDecisionParams) {
+  const input = data as Partial<ReviewAdminOrderDecisionParams> | null | undefined
+  const reason = normalizeOptionalStringParam(input?.reason)
+  const payload: Record<string, string> = {
+    action: normalizeReviewActionParam(input?.action)
+  }
+
+  if (reason) {
+    payload.reason = reason
+  }
+
+  return request<ReviewAdminOrderDecisionResult>(
+    `/admin/v1/orders/${encodeRequiredPathParam(input?.orderIdOrOrderNo, 'orderIdOrOrderNo')}/decision`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  )
 }

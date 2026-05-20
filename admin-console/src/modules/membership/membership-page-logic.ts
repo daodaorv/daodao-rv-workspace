@@ -1,6 +1,17 @@
 import type {
   AdminMembershipBenefitRecord,
+  AdminMembershipBenefitType,
+  AdminMembershipEntitlementActionParams,
+  AdminMembershipEntitlementConsumeParams,
+  AdminMembershipEntitlementEventRecord,
+  AdminMembershipEntitlementRecord,
+  AdminMembershipGrowthLedgerRecord,
+  AdminMembershipOrderRecord,
+  AdminMembershipUserEntitlementsPayload,
   AdminMembershipPackageRecord,
+  AdminMembershipRefundRecord,
+  AdjustAdminMembershipGrowthParams,
+  ReviewAdminMembershipRefundParams,
   UpdateAdminMembershipBenefitParams,
   UpdateAdminMembershipPackageParams
 } from '@/api/types'
@@ -24,10 +35,19 @@ export type EditableAdminMembershipBenefitDraft = {
   name: string
   description: string
   icon: string
-  type: 'DISCOUNT' | 'SERVICE' | 'PRIVILEGE'
+  type: AdminMembershipBenefitType
   value: string
+  grantQuantity: number
+  validityDays: number
   active: boolean
   sort: number
+}
+
+type AdminMembershipOperationStatsInput = {
+  orders?: Array<Partial<AdminMembershipOrderRecord>>
+  refunds?: Array<Partial<AdminMembershipRefundRecord> & { refundAmount?: unknown }>
+  growthLedgers?: Array<Partial<AdminMembershipGrowthLedgerRecord>>
+  entitlements?: Array<Partial<AdminMembershipEntitlementRecord>>
 }
 
 function isRecord(value: unknown): value is UnsafeRecord {
@@ -53,16 +73,31 @@ function normalizeStringArray(value: unknown) {
 }
 
 function normalizePositiveInteger(value: unknown, fallback: number) {
-  return Number.isInteger(value) && (value as number) > 0 ? (value as number) : fallback
+  const normalized = typeof value === 'string' ? value.trim() : value
+  const parsed = typeof normalized === 'number' ? normalized : Number(normalized)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
 }
 
 function normalizeNonNegativeInteger(value: unknown, fallback: number) {
-  return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback
+  const normalized = typeof value === 'string' ? value.trim() : value
+  const parsed = typeof normalized === 'number' ? normalized : Number(normalized)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback
 }
 
-function normalizeMembershipBenefitType(value: unknown) {
+const membershipBenefitTypes = [
+  'DISCOUNT',
+  'COUPON',
+  'FREE_SERVICE',
+  'PRIORITY_BOOKING',
+  'DEPOSIT_WAIVER',
+  'DEDICATED_SUPPORT'
+] as const
+
+function normalizeMembershipBenefitType(value: unknown): AdminMembershipBenefitType {
   const normalized = normalizeString(value)
-  return normalized === 'SERVICE' || normalized === 'PRIVILEGE' ? normalized : 'DISCOUNT'
+  return membershipBenefitTypes.includes(normalized as typeof membershipBenefitTypes[number])
+    ? (normalized as AdminMembershipBenefitType)
+    : 'DISCOUNT'
 }
 
 export function evaluateAdminMembershipLoad(state: { loading: boolean }) {
@@ -91,6 +126,8 @@ export function normalizeAdminMembershipBenefitPayload(value: unknown): AdminMem
     icon: normalizeString(source.icon),
     type: normalizeMembershipBenefitType(source.type),
     value: normalizeString(source.value) || undefined,
+    grantQuantity: normalizePositiveInteger(source.grantQuantity, 1),
+    validityDays: normalizePositiveInteger(source.validityDays, 0) || undefined,
     active: normalizeBoolean(source.active),
     sort: normalizeNumber(source.sort),
     packageCount: normalizeNumber(source.packageCount),
@@ -164,6 +201,8 @@ export function createEditableAdminMembershipBenefitDraft(benefitRecord: unknown
     icon: normalized.icon,
     type: normalizeMembershipBenefitType(normalized.type),
     value: normalized.value ?? '',
+    grantQuantity: normalized.grantQuantity,
+    validityDays: normalized.validityDays ?? 0,
     active: normalized.active,
     sort: normalized.sort
   }
@@ -240,6 +279,8 @@ export function buildAdminMembershipBenefitUpdatePlan(options: {
   icon: unknown
   type: unknown
   value: unknown
+  grantQuantity?: unknown
+  validityDays?: unknown
   active: unknown
   sort: unknown
 }) {
@@ -268,7 +309,7 @@ export function buildAdminMembershipBenefitUpdatePlan(options: {
   }
 
   const type = normalizeString(options.type)
-  if (type !== 'DISCOUNT' && type !== 'SERVICE' && type !== 'PRIVILEGE') {
+  if (!membershipBenefitTypes.includes(type as typeof membershipBenefitTypes[number])) {
     return { status: 'invalid', message: '请选择权益类型' } as const
   }
 
@@ -276,8 +317,10 @@ export function buildAdminMembershipBenefitUpdatePlan(options: {
     name,
     description,
     icon,
-    type,
+    type: type as UpdateAdminMembershipBenefitParams['type'],
     value: normalizeString(options.value) || undefined,
+    grantQuantity: normalizePositiveInteger(options.grantQuantity, 1),
+    validityDays: normalizeNonNegativeInteger(options.validityDays, 0) || undefined,
     active: normalizeBoolean(options.active),
     sort: normalizeNonNegativeInteger(options.sort, 0)
   }
@@ -287,4 +330,226 @@ export function buildAdminMembershipBenefitUpdatePlan(options: {
     benefitId,
     payload
   } as const
+}
+
+function normalizeNullableString(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized || null
+}
+
+function normalizeNullableNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function normalizeAdminMembershipEntitlementEventPayload(value: unknown): AdminMembershipEntitlementEventRecord {
+  const source = isRecord(value) ? value : {}
+  return {
+    id: normalizeString(source.id),
+    action: normalizeString(source.action),
+    quantity: normalizeNullableNumber(source.quantity),
+    beforeRemaining: normalizeNullableNumber(source.beforeRemaining),
+    afterRemaining: normalizeNullableNumber(source.afterRemaining),
+    reason: normalizeString(source.reason),
+    operatorId: normalizeNullableString(source.operatorId),
+    createdAt: normalizeString(source.createdAt)
+  }
+}
+
+export function normalizeAdminMembershipEntitlementPayload(value: unknown): AdminMembershipEntitlementRecord {
+  const source = isRecord(value) ? value : {}
+  return {
+    id: normalizeString(source.id),
+    accountId: normalizeString(source.accountId),
+    benefitId: normalizeString(source.benefitId),
+    benefitName: normalizeString(source.benefitName),
+    benefitDescription: normalizeString(source.benefitDescription),
+    benefitType: normalizeMembershipBenefitType(source.benefitType),
+    benefitValue: normalizeString(source.benefitValue) || undefined,
+    benefitIcon: normalizeString(source.benefitIcon),
+    sourcePackageId: normalizeNullableString(source.sourcePackageId),
+    sourcePackageName: normalizeNullableString(source.sourcePackageName),
+    sourceType: normalizeString(source.sourceType),
+    sourceId: normalizeNullableString(source.sourceId),
+    reason: normalizeString(source.reason),
+    status: normalizeString(source.status),
+    totalQuantity: normalizeNonNegativeInteger(source.totalQuantity, 0),
+    remainingQuantity: normalizeNonNegativeInteger(source.remainingQuantity, 0),
+    usedQuantity: normalizeNonNegativeInteger(source.usedQuantity, 0),
+    validFrom: normalizeString(source.validFrom),
+    expiresAt: normalizeNullableString(source.expiresAt),
+    issuedAt: normalizeString(source.issuedAt),
+    createdAt: normalizeString(source.createdAt),
+    updatedAt: normalizeString(source.updatedAt),
+    events: Array.isArray(source.events)
+      ? source.events.map(normalizeAdminMembershipEntitlementEventPayload).filter((event) => Boolean(event.id))
+      : []
+  }
+}
+
+export function normalizeAdminMembershipUserEntitlementsPayload(value: unknown): AdminMembershipUserEntitlementsPayload {
+  const source = isRecord(value) ? value : {}
+  const account = isRecord(source.account) ? source.account : {}
+  const membership = isRecord(source.membership) ? source.membership : {}
+
+  return {
+    account: {
+      id: normalizeString(account.id),
+      phone: normalizeString(account.phone),
+      nickname: normalizeString(account.nickname),
+      avatar: normalizeNullableString(account.avatar),
+      status: normalizeString(account.status)
+    },
+    membership: {
+      id: normalizeString(membership.id),
+      userId: normalizeString(membership.userId),
+      packageId: normalizeNullableString(membership.packageId),
+      packageName: normalizeNullableString(membership.packageName),
+      tagName: normalizeString(membership.tagName),
+      status: normalizeString(membership.status),
+      startDate: normalizeString(membership.startDate),
+      endDate: normalizeString(membership.endDate),
+      autoRenew: normalizeBoolean(membership.autoRenew)
+    },
+    entitlements: Array.isArray(source.entitlements)
+      ? source.entitlements.map(normalizeAdminMembershipEntitlementPayload).filter((item) => Boolean(item.id))
+      : []
+  }
+}
+
+export function buildAdminMembershipUserEntitlementSearchPlan(options: { loading: boolean; keyword: unknown }) {
+  if (options.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const keyword = normalizeString(options.keyword)
+  if (!keyword) {
+    return { status: 'invalid', message: '请输入用户 ID、手机号或昵称' } as const
+  }
+
+  return { status: 'ready', keyword } as const
+}
+
+export function buildAdminMembershipEntitlementActionPlan(options: {
+  activeEntitlementId: string
+  entitlementId: unknown
+  action: 'consume' | 'freeze' | 'revoke'
+  quantity?: unknown
+  reason: unknown
+}) {
+  if (options.activeEntitlementId) {
+    return { status: 'busy' } as const
+  }
+
+  const entitlementId = normalizeString(options.entitlementId)
+  if (!entitlementId) {
+    return { status: 'invalid', message: 'missing entitlement id' } as const
+  }
+
+  const reason = normalizeString(options.reason)
+  if (!reason) {
+    return { status: 'invalid', message: '请填写权益操作原因' } as const
+  }
+
+  if (options.action === 'consume') {
+    const quantity = normalizePositiveInteger(options.quantity, 0)
+    if (quantity <= 0) {
+      return { status: 'invalid', message: '请输入要消耗的正整数次数' } as const
+    }
+
+    const payload: AdminMembershipEntitlementConsumeParams = { quantity, reason }
+    return { status: 'ready', entitlementId, action: options.action, payload } as const
+  }
+
+  const payload: AdminMembershipEntitlementActionParams = { reason }
+  return { status: 'ready', entitlementId, action: options.action, payload } as const
+}
+
+export function calculateAdminMembershipOperationStats(input: AdminMembershipOperationStatsInput) {
+  const orders = Array.isArray(input.orders) ? input.orders : []
+  const refunds = Array.isArray(input.refunds) ? input.refunds : []
+  const growthLedgers = Array.isArray(input.growthLedgers) ? input.growthLedgers : []
+  const entitlements = Array.isArray(input.entitlements) ? input.entitlements : []
+
+  return {
+    orderCount: orders.length,
+    paidOrderAmount: orders.reduce(
+      (sum, order) => (normalizeString(order.status) === 'paid' ? sum + normalizeNumber(order.amount) : sum),
+      0
+    ),
+    pendingRefundCount: refunds.filter((refund) => normalizeString(refund.status) === 'pending').length,
+    approvedRefundAmount: refunds.reduce(
+      (sum, refund) =>
+        normalizeString(refund.status) === 'approved'
+          ? sum + normalizeNumber(refund.refundAmount ?? refund.amount)
+          : sum,
+      0
+    ),
+    netGrowthPoints: growthLedgers.reduce((sum, ledger) => sum + normalizeNumber(ledger.points), 0),
+    remainingEntitlementQuantity: entitlements.reduce(
+      (sum, entitlement) => sum + normalizeNonNegativeInteger(entitlement.remainingQuantity, 0),
+      0
+    ),
+    usedEntitlementQuantity: entitlements.reduce(
+      (sum, entitlement) => sum + normalizeNonNegativeInteger(entitlement.usedQuantity, 0),
+      0
+    )
+  }
+}
+
+export function buildAdminMembershipRefundReviewPlan(options: {
+  activeRefundId: string
+  refundId: unknown
+  action: unknown
+  remark: unknown
+}) {
+  if (options.activeRefundId) {
+    return { status: 'busy' } as const
+  }
+
+  const refundId = normalizeString(options.refundId)
+  if (!refundId) {
+    return { status: 'invalid', message: 'missing refund id' } as const
+  }
+
+  const action = normalizeString(options.action)
+  if (action !== 'approve' && action !== 'reject') {
+    return { status: 'invalid', message: '请选择退款审核结果' } as const
+  }
+
+  const remark = normalizeString(options.remark)
+  if (!remark) {
+    return { status: 'invalid', message: '请填写退款审核备注' } as const
+  }
+
+  const payload: ReviewAdminMembershipRefundParams = { action, remark }
+  return { status: 'ready', refundId, payload } as const
+}
+
+export function buildAdminMembershipGrowthAdjustmentPlan(options: {
+  loading: boolean
+  accountId: unknown
+  points: unknown
+  reason: unknown
+}) {
+  if (options.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const accountId = normalizeString(options.accountId)
+  if (!accountId) {
+    return { status: 'invalid', message: '请输入会员账号 ID' } as const
+  }
+
+  const points = normalizeNumber(typeof options.points === 'string' ? Number(options.points.trim()) : options.points)
+  if (!Number.isInteger(points) || points === 0) {
+    return { status: 'invalid', message: '成长值调整不能为 0' } as const
+  }
+
+  const reason = normalizeString(options.reason)
+  if (!reason) {
+    return { status: 'invalid', message: '请填写成长值调整原因' } as const
+  }
+
+  const payload: AdjustAdminMembershipGrowthParams = { accountId, points, reason }
+  return { status: 'ready', payload } as const
 }

@@ -84,6 +84,8 @@ export interface CrowdfundingShareProject {
   status: CrowdfundingStatus
   statusText: string
   estimatedAnnualReturn: number
+  totalShares?: number
+  progress?: number
   contactName?: string
   contactPhone?: string
   model: CrowdfundingProjectModel
@@ -159,11 +161,24 @@ export enum ShareTransactionStatus {
 
 export interface ShareTransaction {
   id: string
+  projectId?: string
+  shareId?: string
   project: {
     id: string
     title: string
     model: CrowdfundingProjectModel
+    totalShares?: number
+    progress?: number
+    status?: CrowdfundingStatus | string
+    statusText?: string
     estimatedAnnualReturn?: number
+    contactName?: string
+    contactPhone?: string
+  }
+  seller?: {
+    id: string
+    name: string
+    avatar: string
   }
   quantity?: number
   shares?: number
@@ -171,23 +186,36 @@ export interface ShareTransaction {
   referencePrice: number
   priceChange: number
   returnRate?: number
+  holdingDays?: number
+  totalIncome?: number
   status?: ShareTransactionStatus | string
   statusText?: string
+  listedAt?: string
   createdAt?: string
+  updatedAt?: string
 }
 
 export interface CrowdfundingIncomeRecord {
   id: string
   projectId?: string
+  listingId?: string
   amount: number
+  availableAmount?: number
+  withdrawnAmount?: number
+  pendingWithdrawalAmount?: number
   type?: string
+  title?: string
   description?: string
+  status?: string
+  statusText?: string
   createdAt: string
 }
 
 export interface ShareMarketQuery {
   page?: number
   pageSize?: number
+  sortBy?: string
+  priceFilter?: string
 }
 
 export interface ListShareForSaleParams {
@@ -196,4 +224,40 @@ export interface ListShareForSaleParams {
   quantity?: number
   shares?: number
   pricePerShare: number
+}
+
+export interface CrowdfundingSelfUseQuota {
+  period: string
+  total: number
+  used: number
+  remaining: number
+}
+
+export interface CrowdfundingSelfUseStore {
+  id: string
+  name: string
+  address?: string
+}
+
+export interface CrowdfundingSelfUseAvailability {
+  dates: string[]
+  maxDaysPerMonth: number
+  quota: CrowdfundingSelfUseQuota
+  stores: CrowdfundingSelfUseStore[]
+}
+
+export interface CrowdfundingSelfUseBookingParams {
+  projectId: string
+  shareId?: string
+  startDate: string
+  endDate: string
+  storeId?: string
+  purpose?: string
+}
+
+export interface CrowdfundingWithdrawParams {
+  amount: number
+  method: string
+  account: string
+  projectId?: string
 }

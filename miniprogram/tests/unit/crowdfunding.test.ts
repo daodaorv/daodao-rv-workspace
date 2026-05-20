@@ -2,11 +2,25 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  buildCrowdfundingSelfUseBookingPayload,
   buildCrowdfundingParticipationPayload,
   buildCrowdfundingProjectPayload,
+  buildCrowdfundingWithdrawPayload,
+  buildShareForSalePayload,
+  getCrowdfundingErrorMessage,
+  getCrowdfundingIncomeAvailableAmount,
+  isCrowdfundingIncomeRecordDeduction,
+  normalizeCrowdfundingIncomeRecord,
+  normalizeCrowdfundingIncomeResponse,
+  normalizeCrowdfundingModelListResponse,
   normalizeCrowdfundingModelSummary,
   normalizeCrowdfundingProject,
+  normalizeCrowdfundingProjectListResponse,
   normalizeCrowdfundingShare,
+  normalizeCrowdfundingShareList,
+  normalizeCrowdfundingSelfUseAvailability,
+  normalizeShareMarketResponse,
+  normalizeShareTransaction,
   validateCrowdfundingPhone
 } from '../../utils/crowdfunding.ts'
 
@@ -85,8 +99,8 @@ test('normalizeCrowdfundingModelSummary fills missing arrays and counts safely',
       id: 'crowd-model-2',
       name: '生活家 V90',
       brand: '上汽大通',
-      thumbnail: 'https://example.com/model.jpg',
-      images: ['https://example.com/model.jpg'],
+      thumbnail: '/static/default-vehicle.png',
+      images: ['/static/default-vehicle.png'],
       purchasePrice: 32.98,
       suggestedShares: 10,
       suggestedPricePerShare: 3.298,
@@ -100,6 +114,43 @@ test('normalizeCrowdfundingModelSummary fills missing arrays and counts safely',
   )
 })
 
+test('crowdfunding normalizers rewrite placeholder images and avatars to local fallbacks', () => {
+  const model = normalizeCrowdfundingModelSummary({
+    id: 'crowd-model-placeholder',
+    images: ['https://example.com/crowdfunding/model-v90-cover.jpg']
+  })
+  assert.equal(model.thumbnail, '/static/default-vehicle.png')
+  assert.deepEqual(model.images, ['/static/default-vehicle.png'])
+
+  const project = normalizeCrowdfundingProject({
+    id: 'crowd-project-placeholder',
+    images: ['https://example.com/crowdfunding/project-cover.jpg'],
+    model: {
+      thumbnail: 'https://example.com/crowdfunding/model-v90-cover.jpg'
+    },
+    initiator: {
+      avatar: 'https://example.com/avatar/default.png'
+    }
+  })
+  assert.deepEqual(project.images, ['/static/default-vehicle.png'])
+  assert.equal(project.model.thumbnail, '/static/default-vehicle.png')
+  assert.equal(project.initiator.avatar, '/static/default-avatar.png')
+
+  const share = normalizeShareTransaction({
+    id: 'share-placeholder',
+    project: {
+      model: {
+        thumbnail: 'https://example.com/crowdfunding/model-v90-cover.jpg'
+      }
+    },
+    seller: {
+      avatar: 'https://example.com/avatar/seller.jpg'
+    }
+  } as Record<string, unknown>)
+  assert.equal(share.project.model.thumbnail, '/static/default-vehicle.png')
+  assert.equal(share.seller.avatar, '/static/default-avatar.png')
+})
+
 test('normalizeCrowdfundingProject fills nested objects and participation defaults', () => {
   assert.deepEqual(
     normalizeCrowdfundingProject({
@@ -107,7 +158,7 @@ test('normalizeCrowdfundingProject fills nested objects and participation defaul
       projectNo: 'CFP202604200001',
       title: '环杭州房车众筹',
       description: '测试项目',
-      images: ['https://example.com/project.jpg'],
+      images: ['/static/default-vehicle.png'],
       totalShares: 10,
       pricePerShare: 2.5,
       targetAmount: 25,
@@ -131,7 +182,7 @@ test('normalizeCrowdfundingProject fills nested objects and participation defaul
       initiator: {
         id: 'account-1',
         name: '发起人',
-        avatar: 'https://example.com/avatar.jpg'
+        avatar: '/static/default-avatar.png'
       }
     }),
     {
@@ -139,7 +190,7 @@ test('normalizeCrowdfundingProject fills nested objects and participation defaul
       projectNo: 'CFP202604200001',
       title: '环杭州房车众筹',
       description: '测试项目',
-      images: ['https://example.com/project.jpg'],
+      images: ['/static/default-vehicle.png'],
       totalShares: 10,
       pricePerShare: 2.5,
       targetAmount: 25,
@@ -162,13 +213,13 @@ test('normalizeCrowdfundingProject fills nested objects and participation defaul
       initiator: {
         id: 'account-1',
         name: '发起人',
-        avatar: 'https://example.com/avatar.jpg'
+        avatar: '/static/default-avatar.png'
       },
       model: {
         id: 'crowd-model-2',
         name: '生活家 V90',
         brand: '上汽大通',
-        thumbnail: 'https://example.com/model.jpg'
+        thumbnail: '/static/default-vehicle.png'
       },
       myShares: 0,
       myInvestment: 0,
@@ -197,7 +248,7 @@ test('normalizeCrowdfundingShare keeps project info and fills safe numbers', () 
           id: 'crowd-model-2',
           name: '生活家 V90',
           brand: '上汽大通',
-          thumbnail: 'https://example.com/model.jpg'
+          thumbnail: '/static/default-vehicle.png'
         }
       }
     }),
@@ -218,9 +269,215 @@ test('normalizeCrowdfundingShare keeps project info and fills safe numbers', () 
           id: 'crowd-model-2',
           name: '生活家 V90',
           brand: '上汽大通',
-          thumbnail: 'https://example.com/model.jpg'
+          thumbnail: '/static/default-vehicle.png'
         }
       }
     }
   )
+})
+
+test('normalizeCrowdfundingShare accepts backend share detail contract', () => {
+  assert.deepEqual(
+    normalizeCrowdfundingShare({
+      id: 'sub-1',
+      shareCount: 3,
+      amount: 7.5,
+      holdingDays: 18,
+      totalIncome: 120,
+      project: {
+        id: 'crowd-project-3',
+        projectNo: 'CFP202605080001',
+        modelName: '生活家 V90',
+        totalShares: 10,
+        soldShares: 6,
+        pricePerShare: 2.5,
+        estimatedAnnualReturn: 13.2,
+        contactName: '众筹运营',
+        contactPhone: '13800000002',
+        status: 'funding'
+      }
+    }),
+    {
+      id: 'sub-1',
+      projectId: 'crowd-project-3',
+      shares: 3,
+      amount: 7.5,
+      holdingDays: 18,
+      totalIncome: 120,
+      project: {
+        id: 'crowd-project-3',
+        title: 'CFP202605080001',
+        status: 'funding',
+        statusText: '募集中',
+        estimatedAnnualReturn: 13.2,
+        totalShares: 10,
+        contactName: '众筹运营',
+        contactPhone: '13800000002',
+        model: {
+          id: '',
+          name: '生活家 V90',
+          brand: '',
+          thumbnail: '/static/default-vehicle.png'
+        }
+      }
+    }
+  )
+})
+
+test('normalizeShareTransaction fills market card fields without page mocks', () => {
+  assert.deepEqual(
+    normalizeShareTransaction({
+      id: 'tx-1',
+      shareId: 'sub-1',
+      quantity: 2,
+      pricePerShare: 2.8,
+      referencePrice: 2.5,
+      status: 'listing',
+      listedAt: '2026-05-08T10:00:00.000Z',
+      seller: {
+        id: 'seller-1',
+        nickname: '房车玩家',
+        avatarUrl: 'https://example.com/avatar.jpg'
+      },
+      project: {
+        id: 'crowd-project-4',
+        title: '川西环线房车众筹',
+        status: 'funding',
+        totalShares: 10,
+        progress: 60,
+        estimatedAnnualReturn: 11.5,
+        model: {
+          id: 'model-1',
+          name: '探索家 T90',
+          brand: '大通',
+          thumbnail: 'https://example.com/model.jpg'
+        }
+      }
+    }).priceChange,
+    12
+  )
+})
+
+test('normalizeCrowdfundingSelfUseAvailability keeps backend quota and safe empty defaults', () => {
+  assert.deepEqual(
+    normalizeCrowdfundingSelfUseAvailability({
+      dates: ['2026-05-20', '', '2026-05-21'],
+      maxDaysPerMonth: 3,
+      quota: {
+        period: '2026年5月',
+        total: 6,
+        used: 2,
+        remaining: 4
+      }
+    }),
+    {
+      dates: ['2026-05-20', '2026-05-21'],
+      maxDaysPerMonth: 3,
+      quota: {
+        period: '2026年5月',
+        total: 6,
+        used: 2,
+        remaining: 4
+      },
+      stores: []
+    }
+  )
+
+  assert.equal(normalizeCrowdfundingSelfUseAvailability({ dates: [], maxDaysPerMonth: 0 }).quota.total, 0)
+})
+
+test('crowdfunding action payload helpers trim and omit empty optional fields', () => {
+  assert.deepEqual(
+    buildShareForSalePayload({
+      shareId: ' sub-1 ',
+      projectId: ' ',
+      quantity: 2,
+      pricePerShare: 2.8
+    }),
+    {
+      shareId: 'sub-1',
+      quantity: 2,
+      pricePerShare: 2.8
+    }
+  )
+
+  assert.deepEqual(
+    buildCrowdfundingSelfUseBookingPayload({
+      projectId: ' crowd-project-1 ',
+      shareId: ' ',
+      startDate: ' 2026-05-20 ',
+      endDate: ' 2026-05-22 ',
+      storeId: undefined,
+      purpose: ' 家庭自用 '
+    }),
+    {
+      projectId: 'crowd-project-1',
+      startDate: '2026-05-20',
+      endDate: '2026-05-22',
+      purpose: '家庭自用'
+    }
+  )
+
+  assert.deepEqual(
+    buildCrowdfundingWithdrawPayload({
+      amount: 120,
+      method: ' wechat ',
+      account: ' 默认微信账户 ',
+      projectId: ' crowd-project-1 '
+    }),
+    {
+      amount: 120,
+      method: 'wechat',
+      account: '默认微信账户',
+      projectId: 'crowd-project-1'
+    }
+  )
+})
+
+test('normalizeCrowdfundingIncomeRecord and error messages are user-safe', () => {
+  assert.deepEqual(
+    normalizeCrowdfundingIncomeRecord({
+      id: 'income-1',
+      projectId: 'crowd-project-1',
+      listingId: 'listing-1',
+      amount: 88,
+      availableAmount: '66.5',
+      withdrawnAmount: '11',
+      pendingWithdrawalAmount: '10.5',
+      type: 'share_transfer',
+      description: '运营收益分账',
+      createdAt: '2026-05-08T10:00:00.000Z'
+    }),
+    {
+      id: 'income-1',
+      projectId: 'crowd-project-1',
+      listingId: 'listing-1',
+      amount: 88,
+      availableAmount: 66.5,
+      withdrawnAmount: 11,
+      pendingWithdrawalAmount: 10.5,
+      type: 'share_transfer',
+      title: '运营收益分账',
+      description: '运营收益分账',
+      status: '',
+      statusText: '',
+      createdAt: '2026-05-08T10:00:00.000Z'
+    }
+  )
+
+  const normalizedRecord = normalizeCrowdfundingIncomeRecord({ amount: 88, availableAmount: 66.5, type: 'share_transfer' })
+  assert.equal(getCrowdfundingIncomeAvailableAmount(normalizedRecord), 66.5)
+  assert.equal(getCrowdfundingIncomeAvailableAmount({ ...normalizedRecord, availableAmount: undefined, withdrawnAmount: 11, pendingWithdrawalAmount: 10.5 }), 66.5)
+  assert.equal(isCrowdfundingIncomeRecordDeduction(normalizedRecord), false)
+  assert.equal(isCrowdfundingIncomeRecordDeduction({ ...normalizedRecord, type: 'withdraw' }), true)
+  assert.equal(getCrowdfundingErrorMessage(new Error('可提现收益不足')), '可提现收益不足')
+  assert.equal(getCrowdfundingErrorMessage({ message: '' }, '请稍后重试'), '请稍后重试')
+})
+
+test('crowdfunding paginated normalizers guard non-array lists before page append', () => {
+  assert.deepEqual(normalizeCrowdfundingModelListResponse({ list: null }).list, [])
+  assert.deepEqual(normalizeCrowdfundingProjectListResponse({ list: { id: 'not-array' } }).list, [])
+  assert.deepEqual(normalizeShareMarketResponse({ list: null }).list, [])
+  assert.deepEqual(normalizeCrowdfundingIncomeResponse({ list: { id: 'not-array' } }).list, [])
+  assert.deepEqual(normalizeCrowdfundingShareList(null), [])
 })

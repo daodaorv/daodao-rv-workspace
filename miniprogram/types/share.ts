@@ -214,6 +214,31 @@ export interface ShareAchievement {
 }
 
 /**
+ * 分享排行榜条目
+ */
+export interface ShareRankingItem {
+  rank: number
+  userId: string
+  username: string
+  avatar: string
+  shareCount: number
+  viewCount: number
+  conversionCount: number
+}
+
+/**
+ * 分享排行榜响应数据
+ */
+export interface ShareRankingData {
+  list: ShareRankingItem[]
+  myRank: number | null
+  total: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
+/**
  * 分享奖励规则
  */
 export interface ShareRewardRule {
@@ -240,5 +265,6 @@ export interface ShareRecordResponse extends ApiResponse<ShareRecord> {}
 export interface ShareStatsResponse extends ApiResponse<ShareStats> {}
 export interface InviteRecordsResponse extends ApiResponse<InviteRecord[]> {}
 export interface InviteStatsResponse extends ApiResponse<InviteStats> {}
-export interface PosterUrlResponse extends ApiResponse<{ url: string }> {}
+export interface PosterUrlResponse extends ApiResponse<{ url: string; miniProgramCodeUrl?: string }> {}
 export interface ShareAchievementsResponse extends ApiResponse<ShareAchievement[]> {}
+export interface ShareRankingResponse extends ApiResponse<ShareRankingData> {}

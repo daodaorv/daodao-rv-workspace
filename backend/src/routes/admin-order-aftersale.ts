@@ -3,6 +3,11 @@ import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
+import { createFinancialPosting, findFinancialPostingByChannel } from '../services/financial-posting-service.js'
+import { getNextRetryAt, upsertChannelCallbackJob } from '../services/channel-callback-job-service.js'
+import { verifyChannelCallbackPayload } from '../services/channel-callback-service.js'
+import { processVendorPaymentCallback } from '../services/vendor-payment-callback-service.js'
+import { createWalletTransaction } from '../services/wallet-service.js'
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 
@@ -13,6 +18,7 @@ const vendorSettlementNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRS
 const reconciliationExportNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const CLOSED_RESOLUTION_STATUSES = ['settled', 'cancelled'] as const
 const CLOSED_VENDOR_SETTLEMENT_STATUSES = ['paid', 'cancelled'] as const
+const CLOSED_GUARANTEE_LEDGER_STATUSES = ['released', 'deducted', 'cancelled'] as const
 
 const listRenewalsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -83,6 +89,24 @@ const updateIncidentResolutionStatusSchema = z.object({
   remark: z.string().trim().max(300).optional()
 })
 
+const incidentClaimCallbackSchema = z.object({
+  channel: z.string().trim().min(1).max(60),
+  channelTransactionNo: z.string().trim().min(1).max(120),
+  providerClaimNo: z.string().trim().max(120).optional(),
+  claimStatus: z.enum(['submitted', 'approved', 'rejected', 'settled']),
+  approvedClaimAmount: z.coerce.number().min(0),
+  remark: z.string().trim().max(300).optional(),
+  callbackPayload: z.record(z.unknown()).optional()
+})
+
+const productionChannelCallbackFields = {
+  timestamp: z.string().trim().min(1).max(80),
+  nonce: z.string().trim().min(1).max(120),
+  signature: z.string().trim().min(1).max(256)
+}
+
+const productionIncidentClaimCallbackSchema = incidentClaimCallbackSchema.extend(productionChannelCallbackFields)
+
 const listIncidentExpensesQuerySchema = z.object({
   incidentId: z.string().trim().optional(),
   status: z.string().trim().optional(),
@@ -152,6 +176,14 @@ const updateIncidentVendorSettlementPaymentProofSchema = z.object({
   paymentProofAttachments: z.array(z.string().trim()).default([]),
   paymentRemark: z.string().trim().max(300).optional()
 })
+
+const incidentVendorSettlementPaymentCallbackSchema = updateIncidentVendorSettlementPaymentProofSchema.extend({
+  channel: z.string().trim().min(1).max(60),
+  channelTransactionNo: z.string().trim().min(1).max(120),
+  callbackPayload: z.record(z.unknown()).optional()
+})
+
+const productionIncidentVendorSettlementPaymentCallbackSchema = incidentVendorSettlementPaymentCallbackSchema.extend(productionChannelCallbackFields)
 
 const incidentReconciliationExportQuerySchema = z.object({
   from: z.string().trim().optional(),
@@ -317,6 +349,19 @@ type IncidentVendorSettlementWithRelations = Prisma.OrderIncidentVendorSettlemen
   include: typeof incidentVendorSettlementInclude
 }>
 
+type ChannelCallbackStatusPayload = {
+  jobId: string
+  processingStatus: string
+  signatureStatus: string
+  retryCount: number
+  maxRetryCount: number
+  nextRetryAt: string | null
+  errorMessage: string | null
+  channel: string
+  channelTransactionNo: string
+  idempotentReplay: boolean
+}
+
 function generateTaskNo() {
   const now = new Date()
   const y = now.getFullYear()
@@ -406,6 +451,16 @@ function normalizeJsonArray(value: unknown) {
 
 function normalizeStringArray(value: string[] | undefined) {
   return value?.map((item) => item.trim()).filter(Boolean)
+}
+
+function toProductionCallbackPayload(input: Record<string, unknown>) {
+  return input as Prisma.InputJsonValue
+}
+
+function createRouteError(statusCode: number, message: string) {
+  const error = new Error(message) as Error & { statusCode: number }
+  error.statusCode = statusCode
+  return error
 }
 
 function buildIncidentResolutionWhere(query: z.infer<typeof listIncidentResolutionsQuerySchema>) {
@@ -727,6 +782,7 @@ function toIncidentResolutionPayload(resolution: IncidentResolutionWithRelations
     vehicle: toVehicleSummary(resolution.order),
     pickupStore: toStoreSummary(resolution.order.pickupStore),
     returnStore: toStoreSummary(resolution.order.returnStore),
+    channelCallback: null,
     createdAt: resolution.createdAt.toISOString(),
     updatedAt: resolution.updatedAt.toISOString()
   }
@@ -833,9 +889,70 @@ function toIncidentVendorSettlementPayload(settlement: IncidentVendorSettlementW
     vehicle: toVehicleSummary(settlement.order),
     pickupStore: toStoreSummary(settlement.order.pickupStore),
     returnStore: toStoreSummary(settlement.order.returnStore),
+    channelCallback: null,
     createdAt: settlement.createdAt.toISOString(),
     updatedAt: settlement.updatedAt.toISOString()
   }
+}
+
+function toChannelCallbackStatusPayload(
+  job: Pick<
+    Prisma.ChannelCallbackJobGetPayload<Record<string, never>>,
+    | 'id'
+    | 'processingStatus'
+    | 'signatureStatus'
+    | 'retryCount'
+    | 'maxRetryCount'
+    | 'nextRetryAt'
+    | 'errorMessage'
+    | 'channel'
+    | 'channelTransactionNo'
+  >
+): ChannelCallbackStatusPayload {
+  return {
+    jobId: job.id,
+    processingStatus: job.processingStatus,
+    signatureStatus: job.signatureStatus,
+    retryCount: job.retryCount,
+    maxRetryCount: job.maxRetryCount,
+    nextRetryAt: toIsoString(job.nextRetryAt),
+    errorMessage: job.errorMessage ?? null,
+    channel: job.channel,
+    channelTransactionNo: job.channelTransactionNo,
+    idempotentReplay: false
+  }
+}
+
+async function buildLatestChannelCallbackMap(
+  app: FastifyInstance,
+  relatedType: string,
+  relatedIds: string[]
+) {
+  const uniqueIds = [...new Set(relatedIds.filter(Boolean))]
+  const map = new Map<string, ChannelCallbackStatusPayload>()
+
+  if (uniqueIds.length === 0) {
+    return map
+  }
+
+  const jobs = await app.prisma.channelCallbackJob.findMany({
+    where: {
+      relatedType,
+      relatedId: {
+        in: uniqueIds
+      }
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+  })
+
+  for (const job of jobs) {
+    if (map.has(job.relatedId)) {
+      continue
+    }
+    map.set(job.relatedId, toChannelCallbackStatusPayload(job))
+  }
+
+  return map
 }
 
 async function findRenewalOrThrow(app: FastifyInstance, id: string) {
@@ -1175,8 +1292,17 @@ export async function registerAdminOrderAftersaleRoutes(app: FastifyInstance) {
       })
     ])
 
+    const callbackMap = await buildLatestChannelCallbackMap(
+      app,
+      'order_incident_resolution_ledger',
+      resolutions.map((resolution) => resolution.id)
+    )
+
     return success({
-      resolutions: resolutions.map(toIncidentResolutionPayload),
+      resolutions: resolutions.map((resolution) => ({
+        ...toIncidentResolutionPayload(resolution),
+        channelCallback: callbackMap.get(resolution.id) ?? null
+      })),
       pagination: buildPagination({
         page: query.page,
         pageSize: query.pageSize,
@@ -1250,15 +1376,187 @@ export async function registerAdminOrderAftersaleRoutes(app: FastifyInstance) {
       throw createHttpError(409, 'incident resolution status is unchanged')
     }
 
-    const updated = await app.prisma.orderIncidentResolutionLedger.update({
-      where: { id },
-      data: {
-        status: body.status,
-        settledAt: body.status === 'settled' ? new Date() : existing.settledAt,
-        operatedAt: new Date(),
-        operatedById: request.user.sub
-      },
-      include: incidentResolutionInclude
+    const updated = await app.prisma.$transaction(async (tx) => {
+      const locked = await tx.orderIncidentResolutionLedger.findUnique({
+        where: { id },
+        include: incidentResolutionInclude
+      })
+
+      if (!locked) {
+        throw createHttpError(404, 'incident resolution ledger not found')
+      }
+      if (CLOSED_RESOLUTION_STATUSES.includes(locked.status as typeof CLOSED_RESOLUTION_STATUSES[number])) {
+        throw createHttpError(409, 'incident resolution ledger is closed')
+      }
+      if (locked.status === body.status) {
+        throw createHttpError(409, 'incident resolution status is unchanged')
+      }
+
+      if (body.status === 'settled') {
+        let currentBalance: number | null = null
+
+        if (locked.compensationType === 'wallet_credit' && locked.compensationAmount > 0) {
+          const account = await tx.account.findUnique({
+            where: { id: locked.accountId },
+            select: { balance: true }
+          })
+          if (!account) {
+            throw createHttpError(404, 'user not found')
+          }
+          currentBalance = account.balance + locked.compensationAmount
+          await tx.account.update({
+            where: { id: locked.accountId },
+            data: {
+              balance: currentBalance
+            }
+          })
+          const transaction = await createWalletTransaction(tx, {
+            accountId: locked.accountId,
+            type: 'INCOME',
+            source: 'INCIDENT_COMPENSATION',
+            status: 'success',
+            amount: locked.compensationAmount,
+            balanceAfter: currentBalance,
+            description: `Incident compensation ${locked.resolutionNo}`,
+            relatedType: 'order_incident_resolution_ledger',
+            relatedId: locked.id
+          })
+          await createFinancialPosting(tx, {
+            postingType: 'incident_wallet_compensation',
+            direction: 'outbound',
+            amount: locked.compensationAmount,
+            accountId: locked.accountId,
+            orderId: locked.orderId,
+            orderNo: locked.orderNo,
+            relatedType: 'order_incident_resolution_ledger',
+            relatedId: locked.id,
+            channel: 'wallet',
+            channelTransactionNo: transaction.id,
+            idempotencyKey: `order_incident_resolution_ledger:${locked.id}:wallet_compensation`,
+            description: `Incident compensation ${locked.resolutionNo}`,
+            metadata: {
+              resolutionNo: locked.resolutionNo,
+              walletTransactionId: transaction.id
+            } as Prisma.InputJsonValue
+          })
+        }
+
+        if (locked.deductGuaranteeAmount > 0) {
+          const guarantee = await tx.orderGuaranteeLedger.findFirst({
+            where: {
+              orderId: locked.orderId,
+              accountId: locked.accountId,
+              status: {
+                notIn: CLOSED_GUARANTEE_LEDGER_STATUSES as unknown as string[]
+              },
+              frozenAmount: {
+                gte: locked.deductGuaranteeAmount
+              }
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+          })
+          if (!guarantee) {
+            throw createHttpError(409, 'active guarantee ledger is not enough for incident deduction')
+          }
+          const walletFreeze = await tx.walletFreezeLedger.findFirst({
+            where: {
+              accountId: locked.accountId,
+              relatedType: 'order_guarantee_ledger',
+              relatedId: guarantee.id
+            }
+          })
+          if (!walletFreeze || walletFreeze.remainingAmount < locked.deductGuaranteeAmount) {
+            throw createHttpError(409, 'active guarantee wallet freeze is not enough for incident deduction')
+          }
+          if (currentBalance === null) {
+            const account = await tx.account.findUnique({
+              where: { id: locked.accountId },
+              select: { balance: true }
+            })
+            if (!account) {
+              throw createHttpError(404, 'user not found')
+            }
+            currentBalance = account.balance
+          }
+          if (currentBalance < locked.deductGuaranteeAmount) {
+            throw createHttpError(409, 'wallet balance is lower than incident guarantee deduction amount')
+          }
+          currentBalance -= locked.deductGuaranteeAmount
+          await tx.account.update({
+            where: { id: locked.accountId },
+            data: {
+              balance: currentBalance
+            }
+          })
+          const transaction = await createWalletTransaction(tx, {
+            accountId: locked.accountId,
+            type: 'EXPENSE',
+            source: 'GUARANTEE_DEDUCTION',
+            status: 'success',
+            amount: locked.deductGuaranteeAmount,
+            balanceAfter: currentBalance,
+            description: `Incident guarantee deduction ${locked.resolutionNo}`,
+            relatedType: 'order_guarantee_ledger',
+            relatedId: guarantee.id
+          })
+          const nextFrozenAmount = guarantee.frozenAmount - locked.deductGuaranteeAmount
+          const nextDeductedAmount = guarantee.deductedAmount + locked.deductGuaranteeAmount
+          await tx.orderGuaranteeLedger.update({
+            where: { id: guarantee.id },
+            data: {
+              status: nextFrozenAmount > 0 ? 'partially_deducted' : 'deducted',
+              frozenAmount: nextFrozenAmount,
+              deductedAmount: nextDeductedAmount,
+              operationRemark: body.remark ?? null,
+              operatedAt: new Date(),
+              operatedById: request.user.sub
+            }
+          })
+          const nextFreezeRemainingAmount = walletFreeze.remainingAmount - locked.deductGuaranteeAmount
+          await tx.walletFreezeLedger.update({
+            where: { id: walletFreeze.id },
+            data: {
+              status: nextFreezeRemainingAmount > 0 ? 'active' : 'deducted',
+              remainingAmount: nextFreezeRemainingAmount,
+              deductedAmount: walletFreeze.deductedAmount + locked.deductGuaranteeAmount,
+              deductReason: body.remark ?? null,
+              operatedAt: new Date(),
+              operatedById: request.user.sub
+            }
+          })
+          await createFinancialPosting(tx, {
+            postingType: 'guarantee_deduct',
+            direction: 'outbound',
+            amount: locked.deductGuaranteeAmount,
+            accountId: locked.accountId,
+            orderId: locked.orderId,
+            orderNo: locked.orderNo,
+            relatedType: 'order_guarantee_ledger',
+            relatedId: guarantee.id,
+            channel: 'wallet',
+            channelTransactionNo: transaction.id,
+            idempotencyKey: `order_incident_resolution_ledger:${locked.id}:guarantee_deduct:${guarantee.id}`,
+            description: `Incident guarantee deduction ${locked.resolutionNo}`,
+            metadata: {
+              resolutionNo: locked.resolutionNo,
+              guaranteeNo: guarantee.guaranteeNo,
+              walletTransactionId: transaction.id,
+              walletFreezeLedgerId: walletFreeze.id
+            } as Prisma.InputJsonValue
+          })
+        }
+      }
+
+      return tx.orderIncidentResolutionLedger.update({
+        where: { id },
+        data: {
+          status: body.status,
+          settledAt: body.status === 'settled' ? new Date() : locked.settledAt,
+          operatedAt: new Date(),
+          operatedById: request.user.sub
+        },
+        include: incidentResolutionInclude
+      })
     })
 
     await createAdminAuditLog(app, {
@@ -1284,6 +1582,266 @@ export async function registerAdminOrderAftersaleRoutes(app: FastifyInstance) {
     return success({
       ...toIncidentResolutionPayload(updated),
       remark: body.remark ?? null
+    })
+  })
+
+  app.post('/v1/orders/incidents/resolutions/:id/claim-callback', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = incidentClaimCallbackSchema.parse(request.body)
+    const amount = yuanToCents(body.approvedClaimAmount)
+
+    const updated = await app.prisma.$transaction(async (tx) => {
+      const existing = await tx.orderIncidentResolutionLedger.findUnique({
+        where: { id },
+        include: incidentResolutionInclude
+      })
+      if (!existing) {
+        throw createHttpError(404, 'incident resolution ledger not found')
+      }
+      if (amount > existing.claimAmount) {
+        throw createHttpError(409, 'approved claim amount cannot exceed claim amount')
+      }
+      const duplicate = await findFinancialPostingByChannel(tx, {
+        postingType: 'insurance_claim',
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo
+      })
+      if (duplicate) {
+        throw createHttpError(409, 'insurance claim callback already posted')
+      }
+
+      const result = await tx.orderIncidentResolutionLedger.update({
+        where: { id },
+        data: {
+          claimStatus: body.claimStatus,
+          approvedClaimAmount: amount,
+          settledAt: body.claimStatus === 'settled' ? new Date() : existing.settledAt,
+          operatedAt: new Date(),
+          operatedById: request.user.sub
+        },
+        include: incidentResolutionInclude
+      })
+
+      if (amount > 0 && ['approved', 'settled'].includes(body.claimStatus)) {
+        await createFinancialPosting(tx, {
+          postingType: 'insurance_claim',
+          direction: 'inbound',
+          amount,
+          accountId: existing.accountId,
+          orderId: existing.orderId,
+          orderNo: existing.orderNo,
+          relatedType: 'order_incident_resolution_ledger',
+          relatedId: existing.id,
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          idempotencyKey: `insurance_claim:${body.channel}:${body.channelTransactionNo}`,
+          description: `Insurance claim ${existing.resolutionNo} callback`,
+          callbackPayload: body.callbackPayload as Prisma.InputJsonValue | undefined,
+          metadata: {
+            resolutionNo: existing.resolutionNo,
+            providerClaimNo: body.providerClaimNo ?? null,
+            claimStatus: body.claimStatus
+          } as Prisma.InputJsonValue
+        })
+      }
+
+      return result
+    })
+
+    await createAdminAuditLog(app, {
+      module: 'orders',
+      action: 'orders.incident.resolution.claim_callback',
+      actorId: request.user.sub,
+      targetType: 'order_incident_resolution_ledger',
+      targetId: id,
+      reason: body.remark,
+      after: {
+        claimStatus: updated.claimStatus,
+        approvedClaimAmount: centsToYuan(updated.approvedClaimAmount)
+      } as Prisma.InputJsonValue,
+      metadata: {
+        reportNo: updated.reportNo,
+        orderNo: updated.orderNo,
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo,
+        providerClaimNo: body.providerClaimNo ?? null
+      } as Prisma.InputJsonValue
+    })
+
+    return success({
+      ...toIncidentResolutionPayload(updated),
+      remark: body.remark ?? null
+    })
+  })
+
+  app.post('/v1/orders/incidents/resolutions/:id/production-claim-callback', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = productionIncidentClaimCallbackSchema.parse(request.body)
+    const idempotencyKey = `insurance_claim:${body.channel}:${body.channelTransactionNo}`
+    const requestPayload = toProductionCallbackPayload(body)
+    const verification = verifyChannelCallbackPayload(body)
+
+    if (!verification.verified) {
+      await app.prisma.$transaction(async (tx) => {
+        await upsertChannelCallbackJob(tx, {
+          businessType: 'insurance_claim',
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          signatureStatus: verification.signatureStatus,
+          processingStatus: 'failed',
+          relatedType: 'order_incident_resolution_ledger',
+          relatedId: id,
+          idempotencyKey,
+          requestPayload,
+          errorMessage: verification.errorMessage ?? 'channel callback signature verification failed'
+        })
+      })
+      throw createRouteError(401, verification.errorMessage ?? 'channel callback signature verification failed')
+    }
+
+    const processed = await app.prisma.$transaction(async (tx) => {
+      const existingJob = await tx.channelCallbackJob.findUnique({
+        where: { idempotencyKey }
+      })
+      if (existingJob?.processingStatus === 'processed') {
+        const resolution = await tx.orderIncidentResolutionLedger.findUnique({
+          where: { id },
+          include: incidentResolutionInclude
+        })
+        if (!resolution) {
+          throw createRouteError(404, 'incident resolution ledger not found')
+        }
+        return {
+          resolution,
+          job: existingJob,
+          idempotentReplay: true
+        }
+      }
+
+      try {
+        const amount = yuanToCents(body.approvedClaimAmount)
+        const existing = await tx.orderIncidentResolutionLedger.findUnique({
+          where: { id },
+          include: incidentResolutionInclude
+        })
+        if (!existing) {
+          throw createHttpError(404, 'incident resolution ledger not found')
+        }
+        if (amount > existing.claimAmount) {
+          throw createHttpError(409, 'approved claim amount cannot exceed claim amount')
+        }
+
+        const duplicate = await findFinancialPostingByChannel(tx, {
+          postingType: 'insurance_claim',
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo
+        })
+        if (duplicate) {
+          throw createHttpError(409, 'insurance claim callback already posted')
+        }
+
+        const resolution = await tx.orderIncidentResolutionLedger.update({
+          where: { id },
+          data: {
+            claimStatus: body.claimStatus,
+            approvedClaimAmount: amount,
+            settledAt: body.claimStatus === 'settled' ? new Date() : existing.settledAt,
+            operatedAt: new Date(),
+            operatedById: request.user.sub
+          },
+          include: incidentResolutionInclude
+        })
+
+        if (amount > 0 && ['approved', 'settled'].includes(body.claimStatus)) {
+          await createFinancialPosting(tx, {
+            postingType: 'insurance_claim',
+            direction: 'inbound',
+            amount,
+            accountId: existing.accountId,
+            orderId: existing.orderId,
+            orderNo: existing.orderNo,
+            relatedType: 'order_incident_resolution_ledger',
+            relatedId: existing.id,
+            channel: body.channel,
+            channelTransactionNo: body.channelTransactionNo,
+            idempotencyKey,
+            description: `Insurance claim ${existing.resolutionNo} production callback`,
+            callbackPayload: requestPayload,
+            metadata: {
+              resolutionNo: existing.resolutionNo,
+              providerClaimNo: body.providerClaimNo ?? null,
+              claimStatus: body.claimStatus
+            } as Prisma.InputJsonValue
+          })
+        }
+
+        const job = await upsertChannelCallbackJob(tx, {
+          businessType: 'insurance_claim',
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          signatureStatus: 'verified',
+          processingStatus: 'processed',
+          relatedType: 'order_incident_resolution_ledger',
+          relatedId: id,
+          idempotencyKey,
+          requestPayload,
+          responsePayload: {
+            resolutionId: resolution.id,
+            claimStatus: resolution.claimStatus
+          } as Prisma.InputJsonValue,
+          processedAt: new Date()
+        })
+        return { resolution, job, idempotentReplay: false }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'process insurance claim callback failed'
+        await upsertChannelCallbackJob(tx, {
+          businessType: 'insurance_claim',
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          signatureStatus: 'verified',
+          processingStatus: 'retry_scheduled',
+          relatedType: 'order_incident_resolution_ledger',
+          relatedId: id,
+          idempotencyKey,
+          requestPayload,
+          errorMessage: message,
+          retryCount: 1,
+          nextRetryAt: getNextRetryAt(1)
+        })
+        throw error
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      module: 'orders',
+      action: 'orders.incident.resolution.production_claim_callback',
+      actorId: request.user.sub,
+      targetType: 'order_incident_resolution_ledger',
+      targetId: id,
+      reason: body.remark,
+      after: {
+        claimStatus: processed.resolution.claimStatus,
+        approvedClaimAmount: centsToYuan(processed.resolution.approvedClaimAmount)
+      } as Prisma.InputJsonValue,
+      metadata: {
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo,
+        channelCallbackJobId: processed.job.id,
+        idempotentReplay: processed.idempotentReplay
+      } as Prisma.InputJsonValue
+    })
+
+    return success({
+      ...toIncidentResolutionPayload(processed.resolution),
+      remark: body.remark ?? null,
+      channelCallback: {
+        jobId: processed.job.id,
+        processingStatus: processed.job.processingStatus,
+        signatureStatus: processed.job.signatureStatus,
+        idempotentReplay: processed.idempotentReplay
+      }
     })
   })
 
@@ -1497,8 +2055,17 @@ export async function registerAdminOrderAftersaleRoutes(app: FastifyInstance) {
       })
     ])
 
+    const callbackMap = await buildLatestChannelCallbackMap(
+      app,
+      'order_incident_vendor_settlement_ledger',
+      settlements.map((settlement) => settlement.id)
+    )
+
     return success({
-      settlements: settlements.map(toIncidentVendorSettlementPayload),
+      settlements: settlements.map((settlement) => ({
+        ...toIncidentVendorSettlementPayload(settlement),
+        channelCallback: callbackMap.get(settlement.id) ?? null
+      })),
       pagination: buildPagination({
         page: query.page,
         pageSize: query.pageSize,
@@ -1755,6 +2322,203 @@ export async function registerAdminOrderAftersaleRoutes(app: FastifyInstance) {
     return success(toIncidentVendorSettlementPayload(updated))
   })
 
+
+  app.post('/v1/orders/incidents/vendor-settlements/:id/production-payment-callback', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = productionIncidentVendorSettlementPaymentCallbackSchema.parse(request.body)
+    const idempotencyKey = `vendor_payment:${body.channel}:${body.channelTransactionNo}`
+    const requestPayload = toProductionCallbackPayload(body)
+    const verification = verifyChannelCallbackPayload(body)
+
+    if (!verification.verified) {
+      await app.prisma.$transaction(async (tx) => {
+        await upsertChannelCallbackJob(tx, {
+          businessType: 'vendor_payment',
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          signatureStatus: verification.signatureStatus,
+          processingStatus: 'failed',
+          relatedType: 'order_incident_vendor_settlement_ledger',
+          relatedId: id,
+          idempotencyKey,
+          requestPayload,
+          errorMessage: verification.errorMessage ?? 'channel callback signature verification failed'
+        })
+      })
+      throw createRouteError(401, verification.errorMessage ?? 'channel callback signature verification failed')
+    }
+
+    const processed = await app.prisma.$transaction(async (tx) => {
+      const existingJob = await tx.channelCallbackJob.findUnique({
+        where: { idempotencyKey }
+      })
+      if (existingJob?.processingStatus === 'processed') {
+        const settlement = await tx.orderIncidentVendorSettlementLedger.findUnique({
+          where: { id },
+          include: incidentVendorSettlementInclude
+        })
+        if (!settlement) {
+          throw createRouteError(404, 'incident vendor settlement ledger not found')
+        }
+        return {
+          settlement,
+          job: existingJob,
+          idempotentReplay: true
+        }
+      }
+
+      try {
+        const result = await processVendorPaymentCallback(tx, {
+          settlementId: id,
+          operatorId: request.user.sub,
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          paidAmount: body.paidAmount,
+          paymentMethod: body.paymentMethod,
+          paymentReferenceNo: body.paymentReferenceNo,
+          paymentProofAttachments: normalizeStringArray(body.paymentProofAttachments) ?? [],
+          paymentRemark: body.paymentRemark,
+          callbackPayload: requestPayload
+        }, incidentVendorSettlementInclude)
+
+        const job = await upsertChannelCallbackJob(tx, {
+          businessType: 'vendor_payment',
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          signatureStatus: 'verified',
+          processingStatus: 'processed',
+          relatedType: 'order_incident_vendor_settlement_ledger',
+          relatedId: id,
+          idempotencyKey,
+          requestPayload,
+          responsePayload: {
+            settlementId: result.settlement.id,
+            status: result.settlement.status,
+            idempotentReplay: result.idempotentReplay
+          } as Prisma.InputJsonValue,
+          processedAt: new Date()
+        })
+
+        return {
+          settlement: result.settlement,
+          job,
+          idempotentReplay: result.idempotentReplay
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'process vendor payment callback failed'
+        const job = await upsertChannelCallbackJob(tx, {
+          businessType: 'vendor_payment',
+          channel: body.channel,
+          channelTransactionNo: body.channelTransactionNo,
+          signatureStatus: 'verified',
+          processingStatus: 'retry_scheduled',
+          relatedType: 'order_incident_vendor_settlement_ledger',
+          relatedId: id,
+          idempotencyKey,
+          requestPayload,
+          errorMessage: message,
+          retryCount: 1,
+          nextRetryAt: getNextRetryAt(1)
+        })
+        return {
+          settlement: null,
+          job,
+          idempotentReplay: false,
+          error
+        }
+      }
+    })
+
+    if (processed.error || !processed.settlement) {
+      throw processed.error ?? createRouteError(500, 'process vendor payment callback failed')
+    }
+    const processedSettlement = processed.settlement
+
+    await createAdminAuditLog(app, {
+      module: 'orders',
+      action: 'orders.incident.vendor_settlement.production_payment_callback',
+      actorId: request.user.sub,
+      targetType: 'order_incident_vendor_settlement_ledger',
+      targetId: id,
+      reason: body.paymentRemark,
+      after: {
+        status: processedSettlement.status,
+        paidAmount: centsToYuan(processedSettlement.paidAmount ?? 0),
+        paymentMethod: processedSettlement.paymentMethod,
+        paymentReferenceNo: processedSettlement.paymentReferenceNo
+      } as Prisma.InputJsonValue,
+      metadata: {
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo,
+        channelCallbackJobId: processed.job.id,
+        idempotentReplay: processed.idempotentReplay
+      } as Prisma.InputJsonValue
+    })
+
+    return success({
+      ...toIncidentVendorSettlementPayload(processedSettlement),
+      channelCallback: {
+        jobId: processed.job.id,
+        processingStatus: processed.job.processingStatus,
+        signatureStatus: processed.job.signatureStatus,
+        idempotentReplay: processed.idempotentReplay
+      }
+    })
+  })
+
+  app.post('/v1/orders/incidents/vendor-settlements/:id/payment-callback', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = incidentVendorSettlementPaymentCallbackSchema.parse(request.body)
+
+    const updated = await app.prisma.$transaction(async (tx) => {
+      const result = await processVendorPaymentCallback(tx, {
+        settlementId: id,
+        operatorId: request.user.sub,
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo,
+        paidAmount: body.paidAmount,
+        paymentMethod: body.paymentMethod,
+        paymentReferenceNo: body.paymentReferenceNo,
+        paymentProofAttachments: normalizeStringArray(body.paymentProofAttachments) ?? [],
+        paymentRemark: body.paymentRemark,
+        callbackPayload: body.callbackPayload as Prisma.InputJsonValue | undefined
+      }, incidentVendorSettlementInclude)
+      if (result.idempotentReplay) {
+        throw createHttpError(409, 'vendor payment callback already posted')
+      }
+      return result.settlement
+    })
+
+
+    await createAdminAuditLog(app, {
+      module: 'orders',
+      action: 'orders.incident.vendor_settlement.payment_callback',
+      actorId: request.user.sub,
+      targetType: 'order_incident_vendor_settlement_ledger',
+      targetId: id,
+      reason: body.paymentRemark,
+      after: {
+        status: updated.status,
+        paidAmount: centsToYuan(updated.paidAmount ?? 0),
+        paymentMethod: updated.paymentMethod,
+        paymentReferenceNo: updated.paymentReferenceNo
+      } as Prisma.InputJsonValue,
+      metadata: {
+        reportNo: updated.reportNo,
+        orderId: updated.orderId,
+        orderNo: updated.orderNo,
+        expenseId: updated.expenseId,
+        expenseNo: updated.expenseNo,
+        vendorName: updated.vendorName,
+        channel: body.channel,
+        channelTransactionNo: body.channelTransactionNo
+      } as Prisma.InputJsonValue
+    })
+
+    return success(toIncidentVendorSettlementPayload(updated))
+  })
   app.patch('/v1/orders/incidents/vendor-settlements/:id/status', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }

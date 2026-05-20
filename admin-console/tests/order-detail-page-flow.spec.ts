@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { OrderRecord } from '@/api/types'
 import {
   buildOrderDetailActionPlan,
+  buildOrderDetailFulfillmentQuery,
   buildOrderDetailRouteChangePlan,
   evaluateOrderDetailLoad,
   normalizeOrderDetailPayload,
-  normalizeOrderDetailTarget
+  normalizeOrderDetailTarget,
+  shouldUseHostingFulfillmentLane
 } from '@/modules/orders/order-detail-page-logic'
 
 function createOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
@@ -106,6 +108,76 @@ describe('order detail page flow guards', () => {
     })
     expect(normalizeOrderDetailPayload(createOrder({ id: '', orderNo: 'DD202604270203' }))).toMatchObject({
       orderNo: 'DD202604270203'
+    })
+  })
+
+  it('keeps hosting self-use summary fields when normalizing detail payloads', () => {
+    expect(
+      normalizeOrderDetailPayload(
+        createOrder({
+          hostingSelfUseRequest: {
+            applicationNo: 'TEST-HSU-001',
+            serviceFee: 120,
+            insuranceFee: 30,
+            crossCityFee: 80
+          }
+        })
+      )
+    ).toMatchObject({
+      hostingSelfUseRequest: {
+        applicationNo: 'TEST-HSU-001',
+        serviceFee: 120,
+        insuranceFee: 30,
+        crossCityFee: 80
+      }
+    })
+  })
+
+  it('routes normal rental order details to the rental fulfillment query', () => {
+    expect(
+      buildOrderDetailFulfillmentQuery(
+        createOrder({
+          orderNo: ' DD202604270888 '
+        })
+      )
+    ).toEqual({
+      status: 'ready',
+      query: {
+        domain: 'rental',
+        orderNo: 'DD202604270888',
+        page: 1,
+        pageSize: 20
+      }
+    })
+  })
+
+  it('marks hosting self-use order details as handled by hosting center', () => {
+    const detail = createOrder({
+      orderNo: 'DD202604270889',
+      hostingSelfUseRequest: {
+        applicationNo: 'TEST-HSU-889',
+        serviceFee: 120,
+        insuranceFee: 30,
+        crossCityFee: 50
+      }
+    })
+
+    expect(shouldUseHostingFulfillmentLane(detail)).toBe(true)
+    expect(buildOrderDetailFulfillmentQuery(detail)).toEqual({
+      status: 'hosting',
+      message: '托管自用订单请回托管中心处理'
+    })
+  })
+
+  it('rejects invalid detail payloads before building fulfillment queries', () => {
+    expect(buildOrderDetailFulfillmentQuery(null)).toEqual({
+      status: 'invalid',
+      message: '缺少订单详情'
+    })
+
+    expect(buildOrderDetailFulfillmentQuery(createOrder({ orderNo: '   ' }))).toEqual({
+      status: 'invalid',
+      message: '缺少订单号'
     })
   })
 

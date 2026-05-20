@@ -49,6 +49,8 @@ export interface CouponListPayload<T> {
   hasMore: boolean
 }
 
+export const COUPON_QUERY_PAGE_SIZE_LIMIT = 50
+
 const DEFAULT_CATEGORY_ITEMS: CouponCategoryItem[] = [
   { id: 'all', name: '全部' },
   { id: 'discount', name: '满减券' },
@@ -94,6 +96,23 @@ function pickNumber(value: unknown, fallback = 0) {
 function pickPositiveInteger(value: unknown, fallback: number) {
   const parsed = Math.trunc(pickNumber(value, fallback))
   return parsed > 0 ? parsed : fallback
+}
+
+export function normalizeCouponListParams<T extends { page?: number; pageSize?: number }>(
+  params?: T
+): T | undefined {
+  if (!params) {
+    return undefined
+  }
+
+  const page = pickPositiveInteger(params.page, 1)
+  const pageSize = Math.min(pickPositiveInteger(params.pageSize, COUPON_QUERY_PAGE_SIZE_LIMIT), COUPON_QUERY_PAGE_SIZE_LIMIT)
+
+  return {
+    ...params,
+    page,
+    pageSize
+  }
 }
 
 function pickBoolean(value: unknown) {

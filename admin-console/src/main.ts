@@ -15,6 +15,33 @@ app.use(ElementPlus)
 
 const authStore = useAuthStore(pinia)
 authStore.hydrate()
-authStore.restoreSession().catch(() => undefined)
 
 app.mount('#app')
+
+function redirectToLoginIfProtectedRoute() {
+  const currentRoute = router.currentRoute.value
+  if (!currentRoute.meta.requiresAuth) {
+    return
+  }
+
+  router
+    .replace({
+      name: 'login',
+      query: {
+        redirect: currentRoute.fullPath
+      }
+    })
+    .catch(() => undefined)
+}
+
+router
+  .isReady()
+  .then(async () => {
+    const restored = await authStore.restoreSession()
+    if (!restored) {
+      redirectToLoginIfProtectedRoute()
+    }
+  })
+  .catch(() => {
+    redirectToLoginIfProtectedRoute()
+  })

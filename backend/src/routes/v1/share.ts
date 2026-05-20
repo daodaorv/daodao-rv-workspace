@@ -1,6 +1,10 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { deflateSync } from 'node:zlib'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { env } from '../../config/env.js'
 import { success } from '../../lib/response.js'
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
 
@@ -72,6 +76,21 @@ const miniProgramCodeSchema = z.object({
   width: z.coerce.number().int().min(80).max(1280).default(200)
 })
 
+const sharePosterSchema = z.object({
+  scene: z.enum(shareScenes),
+  businessId: z.string().trim().min(1),
+  page: z.string().trim().min(1).default('/pages/index/index'),
+  title: z.string().trim().min(1).max(80),
+  subtitle: z.string().trim().max(120).optional(),
+  imageUrl: z.string().trim().url().optional(),
+  price: z.string().trim().max(40).optional(),
+  width: z.coerce.number().int().min(320).max(1280).default(750)
+})
+
+const shareRankingQuerySchema = paginationSchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(100).default(20)
+})
+
 const bindInviteSchema = z.object({
   inviteCode: z.string().trim().min(4).max(32)
 })
@@ -106,6 +125,80 @@ function buildBySceneMap() {
   return Object.fromEntries(
     shareScenes.map((scene) => [scene, { shares: 0, views: 0, conversions: 0 }])
   ) as Record<ShareScene, { shares: number; views: number; conversions: number }>
+}
+
+const pngCrcTable = Array.from({ length: 256 }, (_, index) => {
+  let value = index
+  for (let bit = 0; bit < 8; bit += 1) {
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
+  }
+  return value >>> 0
+})
+
+function crc32(buffer: Buffer) {
+  let crc = 0xffffffff
+  for (const byte of buffer) {
+    crc = pngCrcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer) {
+  const typeBuffer = Buffer.from(type, 'ascii')
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length, 0)
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(Buffer.concat([typeBuffer, data])), 0)
+  return Buffer.concat([length, typeBuffer, data, crc])
+}
+
+function createGeneratedPng(width: number, height: number, seed: string) {
+  const normalizedWidth = Math.max(80, Math.min(width, 1280))
+  const normalizedHeight = Math.max(80, Math.min(height, 1800))
+  const rawRows: Buffer[] = []
+  const hash = Array.from(seed).reduce((sum, char) => sum + char.charCodeAt(0), 0)
+
+  for (let y = 0; y < normalizedHeight; y += 1) {
+    const row = Buffer.alloc(1 + normalizedWidth * 4)
+    row[0] = 0
+    for (let x = 0; x < normalizedWidth; x += 1) {
+      const offset = 1 + x * 4
+      const stripe = Math.floor((x + y + hash) / 36) % 2
+      const highlight = x > normalizedWidth * 0.12 && x < normalizedWidth * 0.88 && y > normalizedHeight * 0.68 && y < normalizedHeight * 0.83
+      row[offset] = highlight ? 255 : stripe ? 255 : 255
+      row[offset + 1] = highlight ? 184 : stripe ? 178 : 159
+      row[offset + 2] = highlight ? 77 : stripe ? 77 : 41
+      row[offset + 3] = 255
+    }
+    rawRows.push(row)
+  }
+
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(normalizedWidth, 0)
+  header.writeUInt32BE(normalizedHeight, 4)
+  header[8] = 8
+  header[9] = 6
+  header[10] = 0
+  header[11] = 0
+  header[12] = 0
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(Buffer.concat(rawRows))),
+    pngChunk('IEND', Buffer.alloc(0))
+  ])
+}
+
+function safeFileToken(value: string) {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'share'
+}
+
+async function writeGeneratedPng(filename: string, width: number, height: number, seed: string) {
+  const directory = path.resolve(env.UPLOAD_BASE_DIR, 'generated')
+  await mkdir(directory, { recursive: true })
+  await writeFile(path.join(directory, filename), createGeneratedPng(width, height, seed))
+  return `${env.PUBLIC_BASE_URL}/uploads/generated/${filename}`
 }
 
 async function ensureAchievementDefinitions(app: FastifyInstance) {
@@ -322,6 +415,62 @@ export async function registerShareRoutes(app: FastifyInstance) {
     )
   })
 
+  app.get('/v1/share/rankings', { preHandler: [app.authenticate] }, async (request) => {
+    const query = shareRankingQuerySchema.parse(request.query)
+    const grouped = await app.prisma.shareRecord.groupBy({
+      by: ['accountId'],
+      _count: { _all: true },
+      _sum: {
+        viewCount: true,
+        conversionCount: true
+      }
+    })
+
+    const accountIds = grouped.map((item) => item.accountId)
+    const accounts = await app.prisma.account.findMany({
+      where: { id: { in: accountIds } },
+      select: {
+        id: true,
+        nickname: true,
+        avatar: true
+      }
+    })
+    const accountMap = new Map(accounts.map((account) => [account.id, account]))
+
+    const ranked = grouped
+      .map((item) => ({
+        userId: item.accountId,
+        username: accountMap.get(item.accountId)?.nickname ?? '分享用户',
+        avatar: accountMap.get(item.accountId)?.avatar ?? '',
+        shareCount: item._count._all,
+        viewCount: item._sum.viewCount ?? 0,
+        conversionCount: item._sum.conversionCount ?? 0
+      }))
+      .sort((left, right) =>
+        right.shareCount - left.shareCount ||
+        right.conversionCount - left.conversionCount ||
+        right.viewCount - left.viewCount ||
+        left.userId.localeCompare(right.userId)
+      )
+      .map((item, index) => ({
+        rank: index + 1,
+        ...item
+      }))
+
+    const skip = (query.page - 1) * query.pageSize
+    const list = ranked.slice(skip, skip + query.pageSize)
+    const myRank = ranked.find((item) => item.userId === request.user.sub)?.rank ?? null
+
+    return success({
+      list,
+      myRank,
+      total: ranked.length,
+      page: query.page,
+      pageSize: query.pageSize,
+      hasMore: skip + list.length < ranked.length
+    })
+  })
+
   app.post('/v1/share/commission/preview', { preHandler: [app.authenticate] }, async (request) => {
     const body = commissionPreviewSchema.parse(request.body)
     const productType = body.productType.toLowerCase()
@@ -342,11 +491,40 @@ export async function registerShareRoutes(app: FastifyInstance) {
 
   app.post('/v1/share/mini-program-code', { preHandler: [app.authenticate] }, async (request) => {
     const body = miniProgramCodeSchema.parse(request.body)
-    const safeScene = encodeURIComponent(body.scene)
+    const safeScene = safeFileToken(body.scene)
     const safePage = encodeURIComponent(body.page)
-    const url = `${publicBaseUrl}/uploads/generated/mini-program-code-${safeScene}.png?page=${safePage}&width=${body.width}`
+    const url = await writeGeneratedPng(`mini-program-code-${safeScene}.png`, body.width, body.width, `${body.scene}:${body.page}`)
 
-    return success({ url })
+    return success({ url: `${url}?page=${safePage}&width=${body.width}` })
+  })
+
+  app.post('/v1/share/poster', { preHandler: [app.authenticate] }, async (request) => {
+    const body = sharePosterSchema.parse(request.body)
+    const token = `${safeFileToken(body.scene)}-${safeFileToken(body.businessId)}`
+    const miniProgramCodeUrl = await writeGeneratedPng(
+      `mini-program-code-${token}.png`,
+      240,
+      240,
+      `${body.scene}:${body.businessId}:${body.page}`
+    )
+    const posterUrl = await writeGeneratedPng(
+      `share-poster-${token}.png`,
+      body.width,
+      Math.round(body.width * 1.778),
+      `${body.title}:${body.subtitle ?? ''}:${body.price ?? ''}:${body.imageUrl ?? ''}`
+    )
+
+    return success({
+      url: posterUrl,
+      posterUrl,
+      miniProgramCodeUrl,
+      scene: body.scene,
+      businessId: body.businessId,
+      page: body.page,
+      title: body.title,
+      subtitle: body.subtitle,
+      price: body.price
+    })
   })
 
   app.post('/v1/invite/generate-code', { preHandler: [app.authenticate] }, async (request) => {
@@ -361,7 +539,10 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const [inviteCode, invitedAccounts, rewardLedger] = await Promise.all([
       ensureAccountInviteCode(app, request.user.sub),
       app.prisma.account.findMany({
-        where: { referredById: request.user.sub },
+        where: {
+          referredById: request.user.sub,
+          inviteRelationStatus: 'active'
+        },
         select: {
           id: true,
           createdAt: true
@@ -373,14 +554,16 @@ export async function registerShareRoutes(app: FastifyInstance) {
       })
     ])
 
+    const activeInvitedAccountIds = new Set(invitedAccounts.map((item) => item.id))
+    const activeRewardLedger = rewardLedger.filter((item) => activeInvitedAccountIds.has(item.invitedAccountId))
     const firstOrderCompletedIds = new Set(
-      rewardLedger.filter((item) => item.rewardSource === 'first_order_completed').map((item) => item.invitedAccountId)
+      activeRewardLedger.filter((item) => item.rewardSource === 'first_order_completed').map((item) => item.invitedAccountId)
     )
-    const totalRewards = rewardLedger.reduce((sum, item) => sum + item.rewardAmount, 0)
+    const totalRewards = activeRewardLedger.reduce((sum, item) => sum + item.rewardAmount, 0)
 
     return success({
       totalInvites: invitedAccounts.length,
-      successfulRegistrations: rewardLedger.filter((item) => item.rewardSource === 'register').length,
+      successfulRegistrations: activeRewardLedger.filter((item) => item.rewardSource === 'register').length,
       completedFirstOrders: firstOrderCompletedIds.size,
       totalRewards: roundCurrency(totalRewards / 100),
       inviteCode
@@ -390,9 +573,13 @@ export async function registerShareRoutes(app: FastifyInstance) {
   app.get('/v1/invite/records', { preHandler: [app.authenticate] }, async (request) => {
     const query = paginationSchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
-    const total = await app.prisma.account.count({ where: { referredById: request.user.sub } })
+    const activeInviteWhere = {
+      referredById: request.user.sub,
+      inviteRelationStatus: 'active'
+    }
+    const total = await app.prisma.account.count({ where: activeInviteWhere })
     const accounts = await app.prisma.account.findMany({
-      where: { referredById: request.user.sub },
+      where: activeInviteWhere,
       orderBy: { createdAt: 'desc' },
       skip,
       take: query.pageSize,
@@ -484,7 +671,11 @@ export async function registerShareRoutes(app: FastifyInstance) {
         where: { id: currentAccount.id },
         data: {
           referredById: inviter.id,
-          referredAt: now
+          referredAt: now,
+          inviteRelationStatus: 'active',
+          inviteRelationRemark: null,
+          inviteRelationUpdatedAt: null,
+          inviteRelationUpdatedById: null
         }
       })
 

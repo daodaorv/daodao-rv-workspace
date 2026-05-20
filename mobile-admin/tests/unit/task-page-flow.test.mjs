@@ -52,7 +52,7 @@ test('task page flow loads tasks using the active status query', async () => {
   const result = await flow.loadPage()
 
   assert.deepEqual(result, [{ id: 'task-1', taskNo: 'TK1', status: 'pending' }])
-  assert.deepEqual(calls, [['fetchOpsTasks', { status: 'pending', page: 1, pageSize: 20 }]])
+  assert.deepEqual(calls, [['fetchOpsTasks', { domain: 'rental', status: 'pending', page: 1, pageSize: 20 }]])
   assert.deepEqual(state.tasks.value, [{ id: 'task-1', taskNo: 'TK1', status: 'pending' }])
   assert.equal(state.expandedTaskId.value, '')
   assert.equal(state.totalCount.value, 1)
@@ -98,7 +98,7 @@ test('task page flow falls back to valid task length when pagination total is ma
   assert.deepEqual(state.tasks.value, result)
   assert.equal(state.totalCount.value, 2)
   assert.equal(state.lastUpdatedAt.value, '2026-04-23 10:00')
-  assert.deepEqual(calls, [['fetchOpsTasks', { page: 1, pageSize: 20 }]])
+  assert.deepEqual(calls, [['fetchOpsTasks', { domain: 'rental', page: 1, pageSize: 20 }]])
 })
 
 test('task page flow falls back to zero when tasks and pagination total are malformed', async () => {
@@ -133,7 +133,35 @@ test('task page flow falls back to zero when tasks and pagination total are malf
   assert.deepEqual(state.tasks.value, [])
   assert.equal(state.totalCount.value, 0)
   assert.equal(state.lastUpdatedAt.value, '2026-04-23 10:00')
-  assert.deepEqual(calls, [['fetchOpsTasks', { page: 1, pageSize: 20 }]])
+  assert.deepEqual(calls, [['fetchOpsTasks', { domain: 'rental', page: 1, pageSize: 20 }]])
+})
+
+test('task page flow always writes an iterable task list when backend returns null', async () => {
+  const state = createState()
+  const flow = createTaskPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async () => ({
+      tasks: null,
+      pagination: null
+    }),
+    updateFulfillmentTaskStatus: async () => {
+      throw new Error('update should not run')
+    },
+    confirmAction: async () => true,
+    showToast: () => {},
+    reLaunch: () => {},
+    stopPullDownRefresh: () => {},
+    clearSession: () => {},
+    now: () => '2026-04-23T10:00:00.000Z'
+  })
+
+  const result = await flow.loadPage()
+
+  assert.deepEqual(result, [])
+  assert.deepEqual(state.tasks.value, [])
+  assert.deepEqual([...state.tasks.value], [])
+  assert.equal(state.totalCount.value, 0)
 })
 
 test('task page flow filters and normalizes task list payload before writing state', async () => {
@@ -465,7 +493,7 @@ test('task page flow reloads when selecting a new status', async () => {
   await flow.selectStatus('accepted')
 
   assert.equal(state.activeStatus.value, 'accepted')
-  assert.deepEqual(calls, [{ status: 'accepted', page: 1, pageSize: 20 }])
+  assert.deepEqual(calls, [{ domain: 'rental', status: 'accepted', page: 1, pageSize: 20 }])
 })
 
 test('task page flow normalizes invalid selected status before loading', async () => {
@@ -497,7 +525,7 @@ test('task page flow normalizes invalid selected status before loading', async (
 
   assert.deepEqual(result, [{ id: 'task-all' }])
   assert.equal(state.activeStatus.value, 'all')
-  assert.deepEqual(calls, [{ page: 1, pageSize: 20 }])
+  assert.deepEqual(calls, [{ domain: 'rental', page: 1, pageSize: 20 }])
 })
 
 test('task page flow skips invalid selected status when already on populated all view', async () => {
@@ -595,7 +623,7 @@ test('task page flow rolls back the selected status when filtered loading fails'
   assert.deepEqual(state.tasks.value, [{ id: 'task-1', taskNo: 'TK1', status: 'pending' }])
   assert.equal(state.errorText.value, 'service unavailable')
   assert.deepEqual(calls, [
-    ['fetchOpsTasks', { status: 'completed', page: 1, pageSize: 20 }],
+    ['fetchOpsTasks', { domain: 'rental', status: 'completed', page: 1, pageSize: 20 }],
     ['showToast', { title: 'service unavailable', icon: 'none' }]
   ])
 })
@@ -643,9 +671,108 @@ test('task page flow completes a task, reloads the list, and clears busy state',
   assert.deepEqual(calls, [
     ['confirmAction', '确认完成任务', '确认完成custom_pickup TK1？'],
     ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成custom_pickup'],
-    ['fetchOpsTasks', { page: 1, pageSize: 20 }],
+    ['fetchOpsTasks', { domain: 'rental', page: 1, pageSize: 20 }],
     ['showToast', { title: '任务已完成', icon: 'success' }]
   ])
+})
+
+test('task page flow submits structured completion result for cleaning repair and inspection tasks', async () => {
+  const calls = []
+  const state = createState()
+  state.tasks.value = [{ id: 'task-1', taskNo: 'TK1', taskType: 'repair', status: 'in_progress' }]
+  const flow = createTaskPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async (params) => {
+      calls.push(['fetchOpsTasks', params])
+      return {
+        tasks: [{ id: 'task-1', taskNo: 'TK1', taskType: 'repair', status: 'completed' }],
+        pagination: {
+          total: 1
+        }
+      }
+    },
+    updateFulfillmentTaskStatus: async (taskId, status, note, completionResult) => {
+      calls.push(['updateFulfillmentTaskStatus', taskId, status, note, completionResult])
+    },
+    confirmAction: async (title, content) => {
+      calls.push(['confirmAction', title, content])
+      return true
+    },
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: () => {},
+    stopPullDownRefresh: () => {},
+    clearSession: () => {},
+    now: () => '2026-05-09T10:00:00.000Z'
+  })
+
+  const result = await flow.handleComplete(
+    {
+      id: 'task-1',
+      taskNo: 'TK1',
+      taskType: 'repair',
+      status: 'in_progress'
+    },
+    {
+      summary: ' 更换水泵并完成试车 ',
+      photos: ' /repair/a.jpg, /repair/b.jpg '
+    }
+  )
+
+  assert.equal(result.kind, 'success')
+  assert.deepEqual(calls[1], [
+    'updateFulfillmentTaskStatus',
+    'task-1',
+    'completed',
+    '移动管理端已完成维修任务：更换水泵并完成试车',
+    {
+      resultType: 'onsite_task_completion',
+      summary: '更换水泵并完成试车',
+      attachments: ['/repair/a.jpg', '/repair/b.jpg']
+    }
+  ])
+})
+
+test('task page flow blocks field task completion when structured result is missing', async () => {
+  const calls = []
+  const state = createState()
+  const flow = createTaskPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    fetchOpsTasks: async () => {
+      calls.push(['fetchOpsTasks'])
+      return { tasks: [], pagination: { total: 0 } }
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
+      return true
+    },
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: () => {},
+    stopPullDownRefresh: () => {},
+    clearSession: () => {},
+    now: () => '2026-05-09T10:00:00.000Z'
+  })
+
+  const result = await flow.handleComplete({
+    id: 'task-1',
+    taskNo: 'TK1',
+    taskType: 'inspection',
+    status: 'in_progress'
+  }, {
+    summary: '   '
+  })
+
+  assert.deepEqual(result, {
+    kind: 'invalid',
+    reason: 'missing_completion_result',
+    message: '请填写现场完成结果后再完成任务'
+  })
+  assert.equal(state.busyTaskId.value, '')
+  assert.deepEqual(calls, [['showToast', { title: '请填写现场完成结果后再完成任务', icon: 'none' }]])
 })
 
 test('task page flow clears stale error chrome and refreshes filtered state after advance succeeds', async () => {
@@ -705,7 +832,7 @@ test('task page flow clears stale error chrome and refreshes filtered state afte
     'showToast'
   ])
   assert.deepEqual(calls[1], ['updateFulfillmentTaskStatus', 'task-1', 'accepted', undefined])
-  assert.deepEqual(calls[2], ['fetchOpsTasks', { status: 'pending', page: 1, pageSize: 20 }])
+  assert.deepEqual(calls[2], ['fetchOpsTasks', { domain: 'rental', status: 'pending', page: 1, pageSize: 20 }])
   assert.deepEqual(calls[3], ['showToast', { title: calls[3][1].title, icon: 'success' }])
 })
 

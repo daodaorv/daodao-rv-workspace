@@ -4,12 +4,12 @@
   "version": "0.1.0",
   "description": "叨叨房车移动管理端 uni-app 工程",
   "scripts": {
-    "dev": "node scripts/validate-scaffold.mjs dev && node scripts/hbuilder-hint.mjs dev",
-    "build": "node scripts/validate-scaffold.mjs build && node scripts/hbuilder-hint.mjs build",
+    "dev": "node scripts/validate-scaffold.mjs dev && node scripts/patch-runtime-socket.mjs && node scripts/hbuilder-hint.mjs dev",
+    "build": "node scripts/validate-scaffold.mjs build && node scripts/patch-runtime-socket.mjs && node scripts/hbuilder-hint.mjs build",
     "lint": "node scripts/validate-scaffold.mjs lint",
     "typecheck": "node scripts/validate-scaffold.mjs typecheck",
     "test:toolchain": "node scripts/toolchain-smoke.mjs",
-    "test:unit": "node --test tests/unit/api-logic.test.mjs tests/unit/array-guard.test.mjs tests/unit/request-core.test.mjs tests/unit/session-core.test.mjs tests/unit/scaffold-page-registration.test.mjs tests/unit/workbench-logic.test.mjs tests/unit/workbench-page-logic.test.mjs tests/unit/workbench-page-flow.test.mjs tests/unit/task-page-logic.test.mjs tests/unit/task-page-flow.test.mjs tests/unit/task-action-logic.test.mjs tests/unit/login-page-logic.test.mjs tests/unit/login-page-flow.test.mjs tests/unit/mine-page-logic.test.mjs tests/unit/mine-page-flow.test.mjs tests/unit/hosting-logic.test.mjs tests/unit/hosting-page-logic.test.mjs tests/unit/hosting-page-flow.test.mjs",
+    "test:unit": "node --test tests/unit/api-logic.test.mjs tests/unit/array-guard.test.mjs tests/unit/request-core.test.mjs tests/unit/session-core.test.mjs tests/unit/scaffold-page-registration.test.mjs tests/unit/patch-runtime-socket.test.mjs tests/unit/workbench-logic.test.mjs tests/unit/workbench-page-logic.test.mjs tests/unit/workbench-page-flow.test.mjs tests/unit/task-page-logic.test.mjs tests/unit/task-page-flow.test.mjs tests/unit/task-action-logic.test.mjs tests/unit/login-page-logic.test.mjs tests/unit/login-page-flow.test.mjs tests/unit/mine-page-logic.test.mjs tests/unit/mine-page-flow.test.mjs tests/unit/hosting-logic.test.mjs tests/unit/hosting-page-logic.test.mjs tests/unit/hosting-page-flow.test.mjs",
     "test": "node scripts/validate-scaffold.mjs test && npm run test:unit && npm run test:toolchain && node scripts/smoke-check.mjs && node scripts/real-api-smoke.mjs",
     "test:smoke": "node scripts/validate-scaffold.mjs test:smoke && npm run test:toolchain && node scripts/smoke-check.mjs && node scripts/real-api-smoke.mjs"
   }

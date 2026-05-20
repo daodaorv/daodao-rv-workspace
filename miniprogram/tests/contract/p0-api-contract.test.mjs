@@ -45,6 +45,49 @@ async function requestJson(url, options = {}) {
   return payload
 }
 
+async function requestJsonAllowFailure(url, options = {}) {
+  const headers = {
+    ...(options.headers ?? {})
+  }
+
+  if (typeof options.body !== 'undefined') {
+    headers['content-type'] = 'application/json'
+  }
+
+  const response = await fetch(`${baseUrl}${url}`, {
+    ...options,
+    headers
+  })
+  const payload = await response.json().catch(() => null)
+
+  return {
+    status: response.status,
+    ok: response.ok,
+    payload
+  }
+}
+
+async function listVehiclesAcrossPages(queryString) {
+  const firstPagePayload = await requestJson(`/v1/vehicles?${queryString}&page=1&pageSize=50`)
+  const firstPageList = Array.isArray(firstPagePayload?.data?.list) ? firstPagePayload.data.list : []
+  const total = Number(firstPagePayload?.data?.total ?? 0)
+  const pageSize = Number(firstPagePayload?.data?.pageSize ?? 50) || 50
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const vehicles = [...firstPageList]
+
+  for (let page = 2; page <= totalPages; page += 1) {
+    const payload = await requestJson(`/v1/vehicles?${queryString}&page=${page}&pageSize=50`)
+    const list = Array.isArray(payload?.data?.list) ? payload.data.list : []
+    vehicles.push(...list)
+  }
+
+  return {
+    vehicles,
+    total,
+    pageSize
+  }
+}
+
 async function uploadAsset(url, headers, filename, content) {
   const formData = new FormData()
   formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
@@ -206,6 +249,53 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.ok(Array.isArray(profilePayload.data.roles))
     })
 
+    await t.test('staff account applications can be submitted and reviewed from the four-end account chain', async () => {
+      const applicationPayload = await requestJson('/v1/users/staff-applications', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          targetUserType: 'mobile_admin',
+          roleCode: 'mobile_admin',
+          applicantName: '小程序员工申请',
+          applicantPhone: '13800000000',
+          identityDocumentNo: '330102199001011234',
+          identityDocumentFront: 'https://example.com/miniprogram-id-front.jpg',
+          reason: 'miniprogram contract staff application'
+        })
+      })
+
+      assert.match(applicationPayload.data.applicationNo, /^SAA\d{8}[A-Z0-9]{6}$/)
+      assert.equal(applicationPayload.data.status, 'pending')
+      assert.equal(applicationPayload.data.targetUserType, 'mobile_admin')
+      assert.equal(applicationPayload.data.roleCode, 'mobile_admin')
+
+      const ownApplicationsPayload = await requestJson('/v1/users/staff-applications?page=1&pageSize=10', {
+        headers
+      })
+      assert.ok(Array.isArray(ownApplicationsPayload.data.applications))
+      assert.ok(ownApplicationsPayload.data.applications.some((item) => item.id === applicationPayload.data.id))
+
+      const adminApplicationsPayload = await requestJson(
+        '/admin/v1/system/account-applications?status=pending&targetUserType=mobile_admin&page=1&pageSize=10',
+        {
+          headers: adminHeaders
+        }
+      )
+      assert.ok(Array.isArray(adminApplicationsPayload.data.applications))
+      assert.ok(adminApplicationsPayload.data.applications.some((item) => item.id === applicationPayload.data.id))
+
+      const reviewPayload = await requestJson(`/admin/v1/system/account-applications/${applicationPayload.data.id}/review`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          action: 'reject',
+          remark: 'contract cleanup reject staff application'
+        })
+      })
+      assert.equal(reviewPayload.data.status, 'rejected')
+      assert.equal(reviewPayload.data.account.phone, '13800000000')
+    })
+
     await t.test('stores and vehicles keep the fields consumed by booking and detail pages', async () => {
       const citiesPayload = await requestJson('/v1/stores/cities')
       assert.ok(Array.isArray(citiesPayload.data))
@@ -229,11 +319,11 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.ok(Array.isArray(storeDetailPayload.data.facilities))
       assert.ok(Array.isArray(storeDetailPayload.data.services))
 
-      const vehiclesPayload = await requestJson(
-        '/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=2026-04-20&endDate=2026-04-22&page=1&pageSize=10'
-      )
-      assert.ok(Array.isArray(vehiclesPayload.data.list))
-      const vehicle = vehiclesPayload.data.list.find((item) => item.id === 'vehicle_001')
+      const vehicleListQuery = 'cityId=330100&storeId=store_hz_001&startDate=2026-04-20&endDate=2026-04-22'
+      const vehiclesPayload = await listVehiclesAcrossPages(vehicleListQuery)
+      assert.ok(Array.isArray(vehiclesPayload.vehicles))
+      assert.ok(vehiclesPayload.total > 0)
+      const vehicle = vehiclesPayload.vehicles.find((item) => item.id === 'vehicle_001')
       assert.ok(vehicle)
       assert.equal(typeof vehicle.name, 'string')
       assert.equal(typeof vehicle.image, 'string')
@@ -338,17 +428,22 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.ok(statusesPayload.data.some((item) => item.code === 'ready'))
       assert.ok(statusesPayload.data.some((item) => item.code === 'in_use'))
 
-      const updatePayload = await requestJson(`/v1/orders/${createdOrder.orderNo}/status`, {
+      const updatePayload = await requestJsonAllowFailure(`/v1/orders/${createdOrder.orderNo}/status`, {
         method: 'PUT',
         headers,
         body: JSON.stringify({ status: 'ready' })
       })
-      assert.equal(updatePayload.data.status, 'ready')
+      assert.equal(updatePayload.status, 410)
+      assert.equal(updatePayload.payload.code, 410)
+      assert.equal(
+        updatePayload.payload.message,
+        'order status must be changed through order decision or fulfillment task flow'
+      )
 
       const readyDetailPayload = await requestJson(`/v1/orders/${createdOrder.orderNo}`, {
         headers
       })
-      assert.equal(readyDetailPayload.data.status.code, 'ready')
+      assert.equal(readyDetailPayload.data.status.code, 'pending')
 
       const cancelableOrder = await createOrder(headers, 9, 'miniprogram contract cancel order', 'DL-MP-CONTRACT-002')
 
@@ -384,6 +479,13 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         'miniprogram driver license upload contract'
       )
       assert.match(uploadDriverLicenseUrl, /\/uploads\/driver-license\//)
+      const uploadRatingImageUrl = await uploadAsset(
+        '/v1/ratings/upload-image',
+        headers,
+        'miniprogram-rating-image.txt',
+        'miniprogram rating image upload contract'
+      )
+      assert.match(uploadRatingImageUrl, /\/uploads\/ratings\//)
 
       const walletPayload = await requestJson('/v1/users/wallet', {
         headers
@@ -555,16 +657,29 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         })
       })
       assert.equal(approveProofPayload.data.paymentStatus, 'success')
-      assert.equal(approveProofPayload.data.orderStatus, 'ready')
+      assert.equal(approveProofPayload.data.orderStatus, 'paid')
+      assert.equal(approveProofPayload.data.fulfillmentTaskId, null)
 
       const approvedProofDetailPayload = await requestJson(`/v1/orders/${proofOrder.orderNo}`, {
         headers
       })
-      assert.equal(approvedProofDetailPayload.data.status.code, 'ready')
+      assert.equal(approvedProofDetailPayload.data.status.code, 'paid')
       assert.equal(approvedProofDetailPayload.data.paymentSummary.paymentStatus, 'success')
       assert.equal(approvedProofDetailPayload.data.paymentSummary.reviewStatus, 'approved')
       assert.equal(approvedProofDetailPayload.data.transferProofs[0].reviewStatus, 'approved')
       assert.equal(approvedProofDetailPayload.data.transferProofs[0].reviewRemark, 'contract approve')
+
+      const confirmProofOrderPayload = await requestJson(`/admin/v1/orders/${proofOrder.orderNo}/decision`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          action: 'approve'
+        })
+      })
+      assert.equal(confirmProofOrderPayload.data.status, 'confirmed')
+      assert.equal(confirmProofOrderPayload.data.fulfillmentTaskCreated, true)
+      assert.equal(typeof confirmProofOrderPayload.data.fulfillmentTaskId, 'string')
+      assert.equal(typeof confirmProofOrderPayload.data.fulfillmentTaskNo, 'string')
 
       const rejectedProofOrder = await createOrder(headers, 25, 'miniprogram contract rejected transfer proof', 'DL-MP-CONTRACT-006')
       const rejectedProofUrl = await uploadAsset(
@@ -650,18 +765,86 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         })
       })
       assert.equal(approveResubmittedProofPayload.data.paymentStatus, 'success')
-      assert.equal(approveResubmittedProofPayload.data.orderStatus, 'ready')
+      assert.equal(approveResubmittedProofPayload.data.orderStatus, 'paid')
+      assert.equal(approveResubmittedProofPayload.data.fulfillmentTaskId, null)
 
       const approvedResubmittedProofDetailPayload = await requestJson(`/v1/orders/${rejectedProofOrder.orderNo}`, {
         headers
       })
-      assert.equal(approvedResubmittedProofDetailPayload.data.status.code, 'ready')
+      assert.equal(approvedResubmittedProofDetailPayload.data.status.code, 'paid')
       assert.equal(approvedResubmittedProofDetailPayload.data.paymentSummary.paymentStatus, 'success')
       assert.equal(approvedResubmittedProofDetailPayload.data.paymentSummary.reviewStatus, 'approved')
       assert.equal(approvedResubmittedProofDetailPayload.data.paymentSummary.reviewRemark, 'second contract approve')
       assert.equal(approvedResubmittedProofDetailPayload.data.transferProofs[0].reviewStatus, 'approved')
       assert.equal(approvedResubmittedProofDetailPayload.data.transferProofs[0].reviewRemark, 'second contract approve')
       assert.equal(approvedResubmittedProofDetailPayload.data.transferProofs[1].reviewStatus, 'rejected')
+
+      const confirmResubmittedProofOrderPayload = await requestJson(`/admin/v1/orders/${rejectedProofOrder.orderNo}/decision`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          action: 'approve'
+        })
+      })
+      assert.equal(confirmResubmittedProofOrderPayload.data.status, 'confirmed')
+      assert.equal(confirmResubmittedProofOrderPayload.data.fulfillmentTaskCreated, true)
+      assert.equal(typeof confirmResubmittedProofOrderPayload.data.fulfillmentTaskId, 'string')
+    })
+
+    await t.test('share poster, ranking, and error reporting stay on real backend contracts', async () => {
+      const shareRecordPayload = await requestJson('/v1/share/record', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          scene: 'vehicle',
+          method: 'poster',
+          businessId: 'contract_vehicle_001',
+          shareTime: '2026-05-08T10:00:00.000Z'
+        })
+      })
+      assert.equal(shareRecordPayload.data.scene, 'vehicle')
+      assert.equal(shareRecordPayload.data.method, 'poster')
+
+      const posterPayload = await requestJson('/v1/share/poster', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          scene: 'vehicle',
+          businessId: 'contract_vehicle_001',
+          page: '/pages/vehicle/detail',
+          title: '小程序契约海报',
+          subtitle: '真实后端生成',
+          imageUrl: 'https://assets.example.com/contract-vehicle.jpg',
+          price: '¥680/天',
+          width: 750
+        })
+      })
+      assert.match(posterPayload.data.posterUrl, /\/uploads\/generated\/share-poster-vehicle-contract_vehicle_001\.png/)
+      assert.match(posterPayload.data.miniProgramCodeUrl, /\/uploads\/generated\/mini-program-code-vehicle-contract_vehicle_001\.png/)
+
+      const rankingsPayload = await requestJson('/v1/share/rankings?page=1&pageSize=10', {
+        headers
+      })
+      assert.ok(Array.isArray(rankingsPayload.data.list))
+      assert.ok(rankingsPayload.data.list.some((item) => item.userId && item.rank > 0 && item.shareCount > 0))
+      assert.equal(typeof rankingsPayload.data.total, 'number')
+      assert.ok(rankingsPayload.data.myRank === null || typeof rankingsPayload.data.myRank === 'number')
+
+      const errorReportPayload = await requestJson('/v1/logs/error', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          level: 'ERROR',
+          message: '小程序契约错误上报',
+          data: {
+            source: 'contract'
+          },
+          timestamp: '2026-05-08T10:05:00.000Z',
+          pagePath: '/pages/vehicle/detail'
+        })
+      })
+      assert.equal(errorReportPayload.data.received, true)
+      assert.equal(errorReportPayload.data.level, 'ERROR')
     })
   } finally {
     await cleanupOrders(headers)

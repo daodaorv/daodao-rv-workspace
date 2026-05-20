@@ -34,6 +34,10 @@ function getFallbackRule(input: RewardSettlementInput): InviteRewardRule {
     rewardType: 'cash',
     rewardAmount: input.fallbackAmount ?? 0,
     couponId: null,
+    startsAt: null,
+    endsAt: null,
+    audienceType: 'all',
+    channelParams: {},
     active: true,
     limitPerInviter: null,
     sort: 9999,
@@ -49,7 +53,19 @@ export async function findActiveInviteRewardRule(
   return tx.inviteRewardRule.findFirst({
     where: {
       triggerEvent,
-      active: true
+      active: true,
+      OR: [
+        { startsAt: null },
+        { startsAt: { lte: new Date() } }
+      ],
+      AND: [
+        {
+          OR: [
+            { endsAt: null },
+            { endsAt: { gte: new Date() } }
+          ]
+        }
+      ]
     },
     orderBy: [{ sort: 'asc' }, { updatedAt: 'desc' }, { id: 'asc' }]
   })
@@ -194,11 +210,15 @@ export async function settleFirstOrderInviteReward(
     where: { id: input.invitedAccountId },
     select: {
       id: true,
-      referredById: true
+      referredById: true,
+      inviteRelationStatus: true
     }
   })
 
   if (!invited?.referredById || invited.referredById === invited.id) {
+    return { ledger: null, created: false }
+  }
+  if (invited.inviteRelationStatus !== 'active') {
     return { ledger: null, created: false }
   }
 

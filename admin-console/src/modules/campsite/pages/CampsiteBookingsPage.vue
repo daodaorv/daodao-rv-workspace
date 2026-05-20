@@ -27,6 +27,7 @@
           />
         </el-select>
         <el-button :loading="loading" @click="loadPage">刷新</el-button>
+        <el-button :disabled="!canReviewRefunds" @click="refundReviewVisible = true">退款审核</el-button>
       </div>
     </section>
 
@@ -83,12 +84,83 @@
           </el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="状态推进" fixed="right" min-width="170">
+        <template #default="{ row }">
+          <el-button
+            v-if="getNextCampsiteBookingStatus(row)"
+            size="small"
+            type="primary"
+            plain
+            :disabled="!canReviewRefunds"
+            :loading="activeStatusOrderNo === row.orderNo"
+            @click="handleAdvanceBooking(row)"
+          >
+            推进到{{ getCampsiteBookingProgressLabel(getNextCampsiteBookingStatus(row)) }}
+          </el-button>
+          <span v-else class="cell-muted">无可推进状态</span>
+        </template>
+      </el-table-column>
       <el-table-column label="创建时间" min-width="180">
         <template #default="{ row }">
           {{ formatDateTime(row.createdAt) }}
         </template>
       </el-table-column>
+      <el-table-column label="退款操作" fixed="right" min-width="140">
+        <template #default="{ row }">
+          <el-button
+            size="small"
+            type="primary"
+            plain
+            :disabled="!canReviewRefunds || row.status !== 'paid' || row.paymentStatus !== 'success'"
+            :loading="activeRefundOrderNo === row.orderNo"
+            @click="openRefundCreate(row)"
+          >
+            发起退款
+          </el-button>
+        </template>
+      </el-table-column>
     </el-table>
+
+    <el-dialog v-model="refundCreateVisible" title="发起营地退款" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="预订单号">
+          <el-input :model-value="selectedRefundBooking?.orderNo || ''" disabled />
+        </el-form-item>
+        <el-form-item label="退款金额">
+          <el-input-number v-model="refundCreateForm.amount" :min="0" :precision="2" :step="10" />
+          <span class="form-hint">最多 {{ formatAmount(selectedRefundBooking?.actualAmount || 0) }}</span>
+        </el-form-item>
+        <el-form-item label="退款原因">
+          <el-input v-model="refundCreateForm.reason" type="textarea" :rows="3" placeholder="请填写用户申请、天气、行程变更等原因" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="refundCreateVisible = false">取消</el-button>
+        <el-button type="primary" :loading="activeRefundOrderNo === selectedRefundBooking?.orderNo" @click="submitRefundCreate">提交退款申请</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="refundReviewVisible" title="营地退款审核" width="520px">
+      <el-alert type="info" :closable="false" title="当前后端按退款单号审核，请使用发起退款后返回的退款单号或财务流转单号。" />
+      <el-form label-position="top" class="review-form">
+        <el-form-item label="退款单号">
+          <el-input v-model="refundReviewForm.refundNo" placeholder="例如 CR20260510XXXXXX" />
+        </el-form-item>
+        <el-form-item label="审核动作">
+          <el-radio-group v-model="refundReviewForm.action">
+            <el-radio-button label="approve">通过</el-radio-button>
+            <el-radio-button label="reject">驳回</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="审核备注">
+          <el-input v-model="refundReviewForm.remark" type="textarea" :rows="3" placeholder="请输入审核说明，可同步用于审计记录" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="refundReviewVisible = false">取消</el-button>
+        <el-button type="primary" :loading="activeRefundNo === refundReviewForm.refundNo" @click="submitRefundReview">提交审核</el-button>
+      </template>
+    </el-dialog>
 
     <div class="pagination">
       <el-pagination
@@ -107,15 +179,30 @@
 import {
   ElAlert,
   ElButton,
+  ElDialog,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElInputNumber,
+  ElMessage,
+  ElMessageBox,
   ElOption,
   ElPagination,
+  ElRadioButton,
+  ElRadioGroup,
   ElSelect,
   ElTable,
   ElTableColumn,
   ElTag
 } from 'element-plus'
-import { onMounted, ref } from 'vue'
-import { fetchAdminCampsiteBookings, fetchAdminCampsites } from '@/api/campsite'
+import { computed, onMounted, ref } from 'vue'
+import {
+  createAdminCampsiteBookingRefund,
+  fetchAdminCampsiteBookings,
+  fetchAdminCampsites,
+  updateAdminCampsiteBookingStatus,
+  reviewAdminCampsiteRefund
+} from '@/api/campsite'
 import type {
   AdminCampsiteBookingRecord,
   AdminCampsiteBookingStatus,
@@ -123,15 +210,27 @@ import type {
   AdminCampsiteRecord
 } from '@/api/types'
 import { formatAmount, formatDateTime } from '@/modules/orders/order-utils'
+import { useAuthStore } from '@/stores/auth'
 import {
+  buildCampsiteBookingStatusUpdatePlan,
+  buildCampsiteRefundCreatePlan,
+  buildCampsiteRefundReviewPlan,
   evaluateCampsiteBookingsLoad,
+  getCampsiteBookingProgressLabel,
+  getNextCampsiteBookingStatus,
   normalizeCampsiteBookingFilter,
   normalizeCampsiteBookingsPagePayload
 } from '../campsite-bookings-page-logic'
 
+const authStore = useAuthStore()
+
 const bookingStatuses: Array<{ value: AdminCampsiteBookingStatus; label: string }> = [
   { value: 'pending_payment', label: '待支付' },
   { value: 'paid', label: '已支付' },
+  { value: 'confirmed', label: '已确认' },
+  { value: 'checked_in', label: '已入住' },
+  { value: 'checked_out', label: '已离营' },
+  { value: 'completed', label: '已完成' },
   { value: 'cancelled', label: '已取消' }
 ]
 
@@ -141,12 +240,147 @@ const loading = ref(false)
 const errorMessage = ref('')
 const selectedStatus = ref<AdminCampsiteBookingStatus | ''>('pending_payment')
 const selectedCampsiteId = ref('')
+const canReviewRefunds = computed(() => authStore.permissionSet.has('campsite.bookings.view'))
+const activeStatusOrderNo = ref('')
+const refundCreateVisible = ref(false)
+const refundReviewVisible = ref(false)
+const selectedRefundBooking = ref<AdminCampsiteBookingRecord | null>(null)
+const activeRefundOrderNo = ref('')
+const activeRefundNo = ref('')
+const refundCreateForm = ref({ amount: 0, reason: '' })
+const refundReviewForm = ref<{ refundNo: string; action: 'approve' | 'reject'; remark: string }>({
+  refundNo: '',
+  action: 'approve',
+  remark: ''
+})
 const pagination = ref({
   current: 1,
   pageSize: 20,
   total: 0,
   pages: 0
 })
+
+function showPlanMessage(plan: { status: string; message?: string }) {
+  if (plan.status === 'forbidden' || plan.status === 'invalid') {
+    ElMessage.warning(plan.message || '当前退款操作不可执行')
+  }
+}
+
+function openRefundCreate(booking: AdminCampsiteBookingRecord) {
+  selectedRefundBooking.value = booking
+  refundCreateForm.value = { amount: booking.actualAmount, reason: '' }
+  refundCreateVisible.value = true
+}
+
+async function handleAdvanceBooking(booking: AdminCampsiteBookingRecord) {
+  if (!getNextCampsiteBookingStatus(booking)) {
+    return
+  }
+
+  let cancelled = false
+  const remark = await ElMessageBox.prompt(
+    `请输入${booking.campsiteName || '营地'}预订推进备注（可留空）`,
+    '推进状态',
+    {
+      inputPlaceholder: '可记录现场原因、交接说明或异常处理',
+      inputValidator: () => true,
+      confirmButtonText: '确认推进',
+      cancelButtonText: '取消'
+    }
+  )
+    .then((result) => result.value)
+    .catch(() => {
+      cancelled = true
+      return ''
+    })
+
+  if (cancelled) {
+    return
+  }
+
+  const plan = buildCampsiteBookingStatusUpdatePlan({
+    booking,
+    activeOrderNo: activeStatusOrderNo.value,
+    remark,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status !== 'busy') {
+      showPlanMessage(plan)
+    }
+    return
+  }
+
+  activeStatusOrderNo.value = plan.orderNo
+  errorMessage.value = ''
+  try {
+    const payload = await updateAdminCampsiteBookingStatus(plan.payload)
+    ElMessage.success(`营地预订已推进到${getCampsiteBookingProgressLabel(payload.status)}`)
+    await loadPage()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地预订状态更新失败'
+  } finally {
+    activeStatusOrderNo.value = ''
+  }
+}
+
+async function submitRefundCreate() {
+  const plan = buildCampsiteRefundCreatePlan({
+    activeOrderNo: activeRefundOrderNo.value,
+    booking: selectedRefundBooking.value,
+    amount: refundCreateForm.value.amount,
+    reason: refundCreateForm.value.reason,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    showPlanMessage(plan)
+    return
+  }
+
+  activeRefundOrderNo.value = plan.orderNo
+  errorMessage.value = ''
+  try {
+    const payload = await createAdminCampsiteBookingRefund(plan.payload)
+    refundReviewForm.value.refundNo = payload.refundNo
+    refundCreateVisible.value = false
+    refundReviewVisible.value = true
+    ElMessage.success(`营地退款申请已创建：${payload.refundNo}，操作已记录审计`)
+    await loadBookings()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地退款申请创建失败'
+  } finally {
+    activeRefundOrderNo.value = ''
+  }
+}
+
+async function submitRefundReview() {
+  const plan = buildCampsiteRefundReviewPlan({
+    activeRefundNo: activeRefundNo.value,
+    refundNo: refundReviewForm.value.refundNo,
+    action: refundReviewForm.value.action,
+    remark: refundReviewForm.value.remark,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    showPlanMessage(plan)
+    return
+  }
+
+  activeRefundNo.value = plan.refundNo
+  errorMessage.value = ''
+  try {
+    const payload = await reviewAdminCampsiteRefund(plan.payload)
+    refundReviewVisible.value = false
+    refundReviewForm.value = { refundNo: '', action: 'approve', remark: '' }
+    ElMessage.success(`营地退款${payload.status === 'succeeded' ? '已通过' : '已驳回'}，操作已记录审计`)
+    await loadBookings()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地退款审核失败'
+  } finally {
+    activeRefundNo.value = ''
+  }
+}
 
 function getBookingLabel(status?: string | null, statusText?: string | null) {
   if (statusText) {
@@ -157,6 +391,10 @@ function getBookingLabel(status?: string | null, statusText?: string | null) {
     {
       pending_payment: '待支付',
       paid: '已支付',
+      confirmed: '已确认',
+      checked_in: '已入住',
+      checked_out: '已离营',
+      completed: '已完成',
       cancelled: '已取消'
     }[status || ''] || status || '--'
   )
@@ -167,6 +405,10 @@ function getBookingTagType(status?: string | null) {
     {
       pending_payment: 'warning',
       paid: 'success',
+      confirmed: 'warning',
+      checked_in: 'success',
+      checked_out: 'info',
+      completed: 'info',
       cancelled: 'info'
     }[status || ''] || 'info'
   ) as 'success' | 'warning' | 'danger' | 'info' | 'primary'
@@ -327,6 +569,16 @@ onMounted(() => {
   margin-top: 10px;
   color: rgba(22, 33, 47, 0.72);
   line-height: 1.6;
+}
+
+.review-form {
+  margin-top: 12px;
+}
+
+.form-hint {
+  margin-left: 10px;
+  color: rgba(22, 33, 47, 0.56);
+  font-size: 13px;
 }
 
 .page__filters {

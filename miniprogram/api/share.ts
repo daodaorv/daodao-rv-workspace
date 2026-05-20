@@ -3,20 +3,22 @@
  * @description 分享记录、统计、邀请关系等API接口
  */
 
-import { get, post } from '@/utils/request'
+import { get, post } from '../utils/request.ts'
 import type {
   ShareRecord,
   ShareStats,
   InviteRecord,
   InviteStats,
   ShareAchievement,
+  ShareRankingItem,
   ShareRecordResponse,
   ShareStatsResponse,
   InviteRecordsResponse,
   InviteStatsResponse,
   PosterUrlResponse,
-  ShareAchievementsResponse
-} from '@/types/share'
+  ShareAchievementsResponse,
+  ShareRankingResponse
+} from '../types/share.ts'
 
 interface CommissionPreview {
   isPlusReward?: boolean
@@ -119,7 +121,43 @@ function normalizeShareAchievement(input: unknown): ShareAchievement | null {
 function normalizePosterUrlResponse(input: unknown) {
   const data = pickRecord(input)
   return {
-    url: trimString(data.url) || trimString(data.codeUrl) || trimString(data.imageUrl)
+    url: trimString(data.url) || trimString(data.posterUrl) || trimString(data.codeUrl) || trimString(data.imageUrl),
+    miniProgramCodeUrl: trimString(data.miniProgramCodeUrl) || trimString(data.codeUrl) || undefined
+  }
+}
+
+function normalizeShareRankingItem(input: unknown): ShareRankingItem | null {
+  const data = pickRecord(input)
+  const rank = pickNumber(data.rank)
+  const userId = trimString(data.userId) || trimString(data.accountId)
+
+  if (rank <= 0 || !userId) {
+    return null
+  }
+
+  return {
+    rank,
+    userId,
+    username: trimString(data.username) || trimString(data.nickname) || '分享用户',
+    avatar: trimString(data.avatar),
+    shareCount: pickNumber(data.shareCount),
+    viewCount: pickNumber(data.viewCount),
+    conversionCount: pickNumber(data.conversionCount)
+  }
+}
+
+function normalizeShareRankingResponse(input: unknown) {
+  const data = pickRecord(input)
+  const myRank = pickNumber(data.myRank)
+  return {
+    list: pickArray(data.list)
+      .map((item) => normalizeShareRankingItem(item))
+      .filter((item): item is ShareRankingItem => item !== null),
+    myRank: myRank > 0 ? myRank : null,
+    total: pickNumber(data.total),
+    page: Math.max(1, pickNumber(data.page) || 1),
+    pageSize: Math.max(1, pickNumber(data.pageSize) || 20),
+    hasMore: data.hasMore === true
   }
 }
 
@@ -243,6 +281,25 @@ export const shareApi = {
   },
 
   /**
+   * 生成分享海报
+   */
+  generatePoster(data: {
+    scene: string
+    businessId: string
+    page: string
+    title: string
+    subtitle?: string
+    imageUrl?: string
+    price?: string
+    width?: number
+  }): Promise<PosterUrlResponse> {
+    return post('/v1/share/poster', data).then((response) => ({
+      ...response,
+      data: normalizePosterUrlResponse(response.data)
+    }))
+  },
+
+  /**
    * 绑定邀请关系
    * @param data 邀请码
    */
@@ -263,6 +320,32 @@ export const shareApi = {
         .map((item) => normalizeShareAchievement(item))
         .filter((item): item is ShareAchievement => item !== null)
     }))
+  },
+
+  /**
+   * 获取分享排行榜
+   */
+  getShareRankings(params?: {
+    page?: number
+    pageSize?: number
+  }): Promise<ShareRankingResponse> {
+    return get('/v1/share/rankings', params).then((response) => ({
+      ...response,
+      data: normalizeShareRankingResponse(response.data)
+    }))
+  },
+
+  /**
+   * 生成邀请码
+   */
+  generateInviteCode(): Promise<{ inviteCode: string; inviteUrl: string }> {
+    return post('/v1/invite/generate-code').then((response) => {
+      const data = pickRecord(response.data)
+      return {
+        inviteCode: trimString(data.inviteCode),
+        inviteUrl: trimString(data.inviteUrl)
+      }
+    })
   },
 
   /**

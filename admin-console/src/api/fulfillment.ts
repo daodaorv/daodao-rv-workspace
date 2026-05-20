@@ -14,7 +14,8 @@ import type {
   FulfillmentAssignee,
   FulfillmentTaskListPayload,
   FulfillmentTaskQuery,
-  FulfillmentTaskRecord
+  FulfillmentTaskRecord,
+  UpdateFulfillmentTaskStatusParams
 } from './types'
 
 function buildTaskQuery(params?: FulfillmentTaskQuery) {
@@ -24,6 +25,8 @@ function buildTaskQuery(params?: FulfillmentTaskQuery) {
   if (input) {
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'taskType', input.taskType, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'orderNo', input.orderNo)
+    appendOptionalStringParam(query, 'domain', input.domain, { omitValues: ['all'] })
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
   }
@@ -79,6 +82,31 @@ export function assignFulfillmentTask(taskId: string, payload: AssignFulfillment
 
   return request<FulfillmentTaskRecord>(
     `/admin/v1/fulfillment/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/assign`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    }
+  )
+}
+
+export function updateFulfillmentTaskStatus(taskId: string, payload: UpdateFulfillmentTaskStatusParams) {
+  const input = payload as Partial<UpdateFulfillmentTaskStatusParams> | null | undefined
+  const status = normalizeRequiredStringParam(input?.status, 'status')
+  const note = normalizeOptionalStringParam(input?.note)
+  const body: Record<string, unknown> = {
+    status
+  }
+
+  if (note) {
+    body.note = note
+  }
+
+  if (input?.completionResult && typeof input.completionResult === 'object') {
+    body.completionResult = input.completionResult
+  }
+
+  return request<FulfillmentTaskRecord>(
+    `/ops/v1/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/status`,
     {
       method: 'PUT',
       body: JSON.stringify(body)

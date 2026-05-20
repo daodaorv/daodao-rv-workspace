@@ -5,16 +5,36 @@ import type {
   CrowdfundingSubscription,
   Prisma
 } from '@prisma/client'
+import { prisma } from '../lib/prisma.js'
 import { centsToYuan, yuanToCents } from './hosting-service.js'
+import { createWalletTransaction, getWalletAvailability } from './wallet-service.js'
 
 const projectNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const subscriptionNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const listingNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const incomeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const incomeWithdrawalNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const selfUseBookingNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH = 3
+const ACTIVE_SELF_USE_BOOKING_STATUSES = ['pending', 'approved', 'confirmed'] as const
 
 const projectStatusTextMap: Record<string, string> = {
   pending: '待审核',
   funding: '募集中',
   success: '募集完成',
   rejected: '已驳回'
+}
+
+const shareListingStatusTextMap: Record<string, string> = {
+  listing: '挂牌中',
+  completed: '已成交',
+  cancelled: '已取消'
+}
+
+const incomeStatusTextMap: Record<string, string> = {
+  available: '可提现',
+  pending_withdrawal: '提现处理中',
+  withdrawn: '已提现'
 }
 
 type CrowdfundingProjectRecord = CrowdfundingProject & {
@@ -34,6 +54,42 @@ type CrowdfundingSubscriptionRecord = CrowdfundingSubscription & {
     model: Pick<CrowdfundingModel, 'id' | 'name' | 'brand' | 'thumbnail'>
   }
 }
+
+type CrowdfundingShareListingRecord = Prisma.CrowdfundingShareListingGetPayload<{
+  include: {
+    subscription: true
+    project: {
+      include: {
+        model: {
+          select: {
+            id: true
+            name: true
+            brand: true
+            thumbnail: true
+          }
+        }
+      }
+    }
+    seller: {
+      select: {
+        id: true
+        nickname: true
+        avatar: true
+      }
+    }
+    buyer: {
+      select: {
+        id: true
+        nickname: true
+        avatar: true
+      }
+    }
+  }
+}>
+
+type CrowdfundingIncomeRecordPayload = Prisma.CrowdfundingIncomeRecordGetPayload<Record<string, never>>
+
+type CrowdfundingSelfUseBookingRecord = Prisma.CrowdfundingSelfUseBookingGetPayload<Record<string, never>>
 
 function roundNumber(value: number, digits = 2) {
   const factor = 10 ** digits
@@ -56,6 +112,30 @@ function generateSubscriptionNo() {
   return `CFS${y}${m}${d}${subscriptionNoAlphabet()}`
 }
 
+function generateDatedNo(prefix: string, alphabet: () => string) {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `${prefix}${y}${m}${d}${alphabet()}`
+}
+
+function generateListingNo() {
+  return generateDatedNo('CFL', listingNoAlphabet)
+}
+
+function generateIncomeNo() {
+  return generateDatedNo('CFI', incomeNoAlphabet)
+}
+
+function generateIncomeWithdrawalNo() {
+  return generateDatedNo('CFW', incomeWithdrawalNoAlphabet)
+}
+
+function generateSelfUseBookingNo() {
+  return generateDatedNo('CFU', selfUseBookingNoAlphabet)
+}
+
 function pickStringArray(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
@@ -66,6 +146,14 @@ function pickObject(value: unknown) {
 
 function getStatusText(status: string) {
   return projectStatusTextMap[status] ?? status
+}
+
+function getShareListingStatusText(status: string) {
+  return shareListingStatusTextMap[status] ?? status
+}
+
+function getIncomeStatusText(status: string) {
+  return incomeStatusTextMap[status] ?? status
 }
 
 function calculateProgress(soldShares: number, totalShares: number) {
@@ -83,6 +171,35 @@ function calculateRemainingShares(soldShares: number, totalShares: number) {
 function calculateDays(start: Date, end: Date) {
   const diff = end.getTime() - start.getTime()
   return Math.max(0, Math.ceil(diff / (24 * 60 * 60 * 1000)))
+}
+
+function normalizeDateOnly(value: Date) {
+  return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()))
+}
+
+function calculateInclusiveDays(start: Date, end: Date) {
+  const normalizedStart = normalizeDateOnly(start)
+  const normalizedEnd = normalizeDateOnly(end)
+  const diff = normalizedEnd.getTime() - normalizedStart.getTime()
+  return Math.max(0, Math.floor(diff / (24 * 60 * 60 * 1000)) + 1)
+}
+
+function getMonthRange(value: Date) {
+  const monthStart = new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), 1))
+  const nextMonthStart = new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth() + 1, 1))
+  return {
+    monthStart,
+    nextMonthStart,
+    period: `${value.getUTCFullYear()}-${`${value.getUTCMonth() + 1}`.padStart(2, '0')}`
+  }
+}
+
+function calculatePriceChange(pricePerShare: number, referencePrice: number) {
+  if (referencePrice <= 0) {
+    return 0
+  }
+
+  return Math.round(((pricePerShare - referencePrice) / referencePrice) * 100)
 }
 
 export function toCrowdfundingModelSummaryPayload(
@@ -197,6 +314,104 @@ export function toCrowdfundingSubscriptionPayload(subscription: CrowdfundingSubs
   }
 }
 
+export function toCrowdfundingShareListingPayload(listing: CrowdfundingShareListingRecord) {
+  const pricePerShare = centsToYuan(listing.pricePerShare)
+  const referencePrice = centsToYuan(listing.referencePrice)
+
+  return {
+    id: listing.id,
+    listingNo: listing.listingNo,
+    projectId: listing.projectId,
+    shareId: listing.subscriptionId,
+    sellerId: listing.sellerId,
+    buyerId: listing.buyerId,
+    project: {
+      id: listing.project.id,
+      title: listing.project.title,
+      model: {
+        id: listing.project.model.id,
+        name: listing.project.model.name,
+        brand: listing.project.model.brand,
+        thumbnail: listing.project.model.thumbnail
+      },
+      totalShares: listing.project.totalShares,
+      progress: calculateProgress(listing.project.soldShares, listing.project.totalShares),
+      status: listing.project.status,
+      statusText: getStatusText(listing.project.status),
+      estimatedAnnualReturn: roundNumber(listing.project.estimatedAnnualReturn),
+      contactName: listing.project.contactName,
+      contactPhone: listing.project.contactPhone
+    },
+    seller: {
+      id: listing.seller.id,
+      name: listing.seller.nickname,
+      avatar: listing.seller.avatar
+    },
+    buyer: listing.buyer
+      ? {
+          id: listing.buyer.id,
+          name: listing.buyer.nickname,
+          avatar: listing.buyer.avatar
+        }
+      : null,
+    quantity: listing.shares,
+    shares: listing.shares,
+    pricePerShare,
+    referencePrice,
+    priceChange: calculatePriceChange(listing.pricePerShare, listing.referencePrice),
+    amount: centsToYuan(listing.totalAmount),
+    returnRate: roundNumber(listing.project.estimatedAnnualReturn),
+    holdingDays: calculateDays(listing.subscription?.createdAt ?? listing.createdAt, new Date()),
+    totalIncome: 0,
+    status: listing.status,
+    statusText: getShareListingStatusText(listing.status),
+    listedAt: listing.listedAt.toISOString(),
+    createdAt: listing.createdAt.toISOString(),
+    updatedAt: listing.updatedAt.toISOString()
+  }
+}
+
+export function toCrowdfundingIncomeRecordPayload(record: CrowdfundingIncomeRecordPayload) {
+  const availableAmount = Math.max(record.amount - record.withdrawnAmount - record.pendingWithdrawalAmount, 0)
+
+  return {
+    id: record.id,
+    incomeNo: record.incomeNo,
+    projectId: record.projectId,
+    listingId: record.listingId,
+    amount: centsToYuan(record.amount),
+    availableAmount: centsToYuan(availableAmount),
+    withdrawnAmount: centsToYuan(record.withdrawnAmount),
+    pendingWithdrawalAmount: centsToYuan(record.pendingWithdrawalAmount),
+    type: record.type,
+    title: record.title,
+    description: record.description,
+    status: record.status,
+    statusText: getIncomeStatusText(record.status),
+    createdAt: record.createdAt.toISOString()
+  }
+}
+
+export function toCrowdfundingSelfUseBookingPayload(
+  booking: CrowdfundingSelfUseBookingRecord,
+  quota: { period: string; total: number; used: number; remaining: number }
+) {
+  return {
+    id: booking.id,
+    bookingNo: booking.bookingNo,
+    projectId: booking.projectId,
+    shareId: booking.shareId,
+    storeId: booking.storeId,
+    startDate: booking.startDate.toISOString().slice(0, 10),
+    endDate: booking.endDate.toISOString().slice(0, 10),
+    days: booking.days,
+    purpose: booking.purpose,
+    status: booking.status,
+    quota,
+    createdAt: booking.createdAt.toISOString()
+  }
+}
+
 export function buildCrowdfundingSharePayload(subscriptions: CrowdfundingSubscriptionRecord[]) {
   const grouped = new Map<
     string,
@@ -294,6 +509,118 @@ export function buildCrowdfundingStatistics(
     totalIncome: 0,
     averageReturn,
     monthIncome
+  }
+}
+
+const crowdfundingShareListingInclude = {
+  subscription: true,
+  project: {
+    include: {
+      model: {
+        select: {
+          id: true,
+          name: true,
+          brand: true,
+          thumbnail: true
+        }
+      }
+    }
+  },
+  seller: {
+    select: {
+      id: true,
+      nickname: true,
+      avatar: true
+    }
+  },
+  buyer: {
+    select: {
+      id: true,
+      nickname: true,
+      avatar: true
+    }
+  }
+} satisfies Prisma.CrowdfundingShareListingInclude
+
+async function getActiveListedShares(tx: Prisma.TransactionClient, subscriptionId: string) {
+  const aggregate = await tx.crowdfundingShareListing.aggregate({
+    where: {
+      subscriptionId,
+      status: 'listing'
+    },
+    _sum: {
+      shares: true
+    }
+  })
+
+  return aggregate._sum.shares ?? 0
+}
+
+async function getAvailableIncomeCents(tx: Prisma.TransactionClient, accountId: string, projectId?: string) {
+  const aggregate = await tx.crowdfundingIncomeRecord.aggregate({
+    where: {
+      accountId,
+      ...(projectId ? { projectId } : {})
+    },
+    _sum: {
+      amount: true,
+      withdrawnAmount: true,
+      pendingWithdrawalAmount: true
+    }
+  })
+
+  return Math.max(
+    (aggregate._sum.amount ?? 0) -
+      (aggregate._sum.withdrawnAmount ?? 0) -
+      (aggregate._sum.pendingWithdrawalAmount ?? 0),
+    0
+  )
+}
+
+async function updateIncomeRecordStatus(tx: Prisma.TransactionClient, recordId: string) {
+  const record = await tx.crowdfundingIncomeRecord.findUnique({ where: { id: recordId } })
+  if (!record) {
+    return null
+  }
+
+  const availableAmount = Math.max(record.amount - record.withdrawnAmount - record.pendingWithdrawalAmount, 0)
+  const status =
+    availableAmount > 0 ? 'available' : record.pendingWithdrawalAmount > 0 ? 'pending_withdrawal' : 'withdrawn'
+
+  return tx.crowdfundingIncomeRecord.update({
+    where: { id: recordId },
+    data: { status }
+  })
+}
+
+export async function listCrowdfundingShareMarket(input: {
+  page: number
+  pageSize: number
+  projectId?: string
+}) {
+  const skip = (input.page - 1) * input.pageSize
+  const where: Prisma.CrowdfundingShareListingWhereInput = {
+    status: 'listing',
+    ...(input.projectId ? { projectId: input.projectId } : {})
+  }
+
+  const [total, list] = await Promise.all([
+    prisma.crowdfundingShareListing.count({ where }),
+    prisma.crowdfundingShareListing.findMany({
+      where,
+      include: crowdfundingShareListingInclude,
+      orderBy: [{ listedAt: 'desc' }, { id: 'desc' }],
+      skip,
+      take: input.pageSize
+    })
+  ])
+
+  return {
+    list: list.map(toCrowdfundingShareListingPayload),
+    total,
+    page: input.page,
+    pageSize: input.pageSize,
+    hasMore: input.page * input.pageSize < total
   }
 }
 
@@ -518,4 +845,513 @@ export async function createCrowdfundingSubscription(
   })
 
   return subscription
+}
+
+export async function createCrowdfundingShareListing(
+  tx: Prisma.TransactionClient,
+  input: {
+    accountId: string
+    shareId?: string
+    projectId?: string
+    shares: number
+    pricePerShare: number
+  }
+) {
+  const pricePerShare = yuanToCents(input.pricePerShare)
+  const subscription = await tx.crowdfundingSubscription.findFirst({
+    where: {
+      id: input.shareId,
+      accountId: input.accountId,
+      ...(input.projectId ? { projectId: input.projectId } : {})
+    },
+    include: {
+      project: true
+    }
+  })
+
+  if (!subscription) {
+    throw new Error('份额不存在')
+  }
+
+  if (!['funding', 'success'].includes(subscription.project.status)) {
+    throw new Error('当前项目不可挂牌')
+  }
+
+  if (input.shares <= 0) {
+    throw new Error('挂牌份额必须大于 0')
+  }
+
+  const activeListedShares = await getActiveListedShares(tx, subscription.id)
+  const availableShares = subscription.shareCount - activeListedShares
+
+  if (input.shares > availableShares) {
+    throw new Error('可挂牌份额不足')
+  }
+
+  const listing = await tx.crowdfundingShareListing.create({
+    data: {
+      listingNo: generateListingNo(),
+      subscriptionId: subscription.id,
+      projectId: subscription.projectId,
+      sellerId: input.accountId,
+      shares: input.shares,
+      pricePerShare,
+      referencePrice: subscription.project.pricePerShare,
+      totalAmount: pricePerShare * input.shares,
+      status: 'listing'
+    },
+    include: crowdfundingShareListingInclude
+  })
+
+  return listing
+}
+
+export async function buyCrowdfundingShareListing(
+  tx: Prisma.TransactionClient,
+  input: {
+    buyerId: string
+    listingId: string
+    paymentMethod: string
+  }
+) {
+  if (input.paymentMethod !== 'wallet') {
+    throw new Error('当前仅支持钱包余额支付')
+  }
+
+  const listing = await tx.crowdfundingShareListing.findUnique({
+    where: { id: input.listingId },
+    include: {
+      subscription: true,
+      project: true
+    }
+  })
+
+  if (!listing) {
+    throw new Error('份额挂单不存在')
+  }
+
+  if (listing.status !== 'listing') {
+    throw new Error('当前挂单不可购买')
+  }
+
+  if (listing.sellerId === input.buyerId) {
+    throw new Error('不能购买自己的份额')
+  }
+
+  const updateResult = await tx.crowdfundingShareListing.updateMany({
+    where: {
+      id: input.listingId,
+      status: 'listing'
+    },
+    data: {
+      status: 'completed',
+      buyerId: input.buyerId,
+      paymentMethod: input.paymentMethod,
+      completedAt: new Date()
+    }
+  })
+
+  if (updateResult.count !== 1) {
+    throw new Error('当前挂单不可购买')
+  }
+
+  const buyerAvailability = await getWalletAvailability(tx, input.buyerId)
+  if (!buyerAvailability) {
+    throw new Error('用户不存在')
+  }
+
+  if (buyerAvailability.availableBalance < listing.totalAmount) {
+    throw new Error('钱包余额不足')
+  }
+
+  const sellerAccount = await tx.account.findUnique({
+    where: { id: listing.sellerId },
+    select: { balance: true }
+  })
+
+  if (!sellerAccount) {
+    throw new Error('卖家不存在')
+  }
+
+  const buyerBalanceAfter = buyerAvailability.balance - listing.totalAmount
+  const sellerBalanceAfter = sellerAccount.balance + listing.totalAmount
+
+  await tx.account.update({
+    where: { id: input.buyerId },
+    data: {
+      balance: {
+        decrement: listing.totalAmount
+      }
+    }
+  })
+
+  await createWalletTransaction(tx, {
+    accountId: input.buyerId,
+    type: 'EXPENSE',
+    source: 'CROWDFUNDING_SHARE_PURCHASE',
+    status: 'success',
+    amount: listing.totalAmount,
+    balanceAfter: buyerBalanceAfter,
+    description: `购买众筹份额 ${listing.listingNo}`,
+    relatedType: 'crowdfunding_share_listing',
+    relatedId: listing.id
+  })
+
+  await tx.account.update({
+    where: { id: listing.sellerId },
+    data: {
+      balance: {
+        increment: listing.totalAmount
+      }
+    }
+  })
+
+  await createWalletTransaction(tx, {
+    accountId: listing.sellerId,
+    type: 'INCOME',
+    source: 'CROWDFUNDING_SHARE_TRANSFER',
+    status: 'success',
+    amount: listing.totalAmount,
+    balanceAfter: sellerBalanceAfter,
+    description: `出售众筹份额 ${listing.listingNo}`,
+    relatedType: 'crowdfunding_share_listing',
+    relatedId: listing.id
+  })
+
+  await tx.crowdfundingSubscription.update({
+    where: { id: listing.subscriptionId },
+    data: {
+      shareCount: {
+        decrement: listing.shares
+      },
+      amount: {
+        decrement: Math.min(listing.subscription.amount, listing.referencePrice * listing.shares)
+      }
+    }
+  })
+
+  await tx.crowdfundingSubscription.create({
+    data: {
+      subscriptionNo: generateSubscriptionNo(),
+      projectId: listing.projectId,
+      accountId: input.buyerId,
+      shareCount: listing.shares,
+      amount: listing.totalAmount,
+      contactName: '份额受让人',
+      contactPhone: '13800000000',
+      remark: `share-listing:${listing.listingNo}`
+    }
+  })
+
+  await tx.crowdfundingIncomeRecord.create({
+    data: {
+      incomeNo: generateIncomeNo(),
+      accountId: listing.sellerId,
+      projectId: listing.projectId,
+      listingId: listing.id,
+      amount: listing.totalAmount,
+      type: 'share_transfer',
+      status: 'available',
+      title: '众筹份额转让收入',
+      description: `挂单 ${listing.listingNo} 已成交`
+    }
+  })
+
+  const updatedListing = await tx.crowdfundingShareListing.findUniqueOrThrow({
+    where: { id: input.listingId },
+    include: crowdfundingShareListingInclude
+  })
+
+  return updatedListing
+}
+
+export async function cancelCrowdfundingShareListing(
+  tx: Prisma.TransactionClient,
+  input: {
+    accountId: string
+    listingId: string
+  }
+) {
+  const listing = await tx.crowdfundingShareListing.findUnique({
+    where: { id: input.listingId }
+  })
+
+  if (!listing) {
+    throw new Error('份额挂单不存在')
+  }
+
+  if (listing.sellerId !== input.accountId) {
+    throw new Error('只能取消自己的挂单')
+  }
+
+  if (listing.status !== 'listing') {
+    throw new Error('当前挂单不可取消')
+  }
+
+  return tx.crowdfundingShareListing.update({
+    where: { id: input.listingId },
+    data: {
+      status: 'cancelled',
+      cancelledAt: new Date()
+    },
+    include: crowdfundingShareListingInclude
+  })
+}
+
+export async function listCrowdfundingIncomeRecords(input: {
+  accountId: string
+  projectId?: string
+  page: number
+  pageSize: number
+}) {
+  const skip = (input.page - 1) * input.pageSize
+  const where: Prisma.CrowdfundingIncomeRecordWhereInput = {
+    accountId: input.accountId,
+    ...(input.projectId ? { projectId: input.projectId } : {})
+  }
+
+  const [total, list] = await Promise.all([
+    prisma.crowdfundingIncomeRecord.count({ where }),
+    prisma.crowdfundingIncomeRecord.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip,
+      take: input.pageSize
+    })
+  ])
+
+  return {
+    list: list.map(toCrowdfundingIncomeRecordPayload),
+    total,
+    page: input.page,
+    pageSize: input.pageSize,
+    hasMore: input.page * input.pageSize < total
+  }
+}
+
+export async function createCrowdfundingIncomeWithdrawal(
+  tx: Prisma.TransactionClient,
+  input: {
+    accountId: string
+    amount: number
+    method: string
+    account: string
+    projectId?: string
+  }
+) {
+  const amount = yuanToCents(input.amount)
+  if (amount <= 0) {
+    throw new Error('提现金额必须大于 0')
+  }
+
+  const availableIncome = await getAvailableIncomeCents(tx, input.accountId, input.projectId)
+  if (amount > availableIncome) {
+    throw new Error('可提现收益不足')
+  }
+
+  const withdrawal = await tx.crowdfundingIncomeWithdrawal.create({
+    data: {
+      withdrawalNo: generateIncomeWithdrawalNo(),
+      accountId: input.accountId,
+      amount,
+      method: input.method,
+      accountInfo: input.account,
+      status: 'pending'
+    }
+  })
+
+  let remainingAmount = amount
+  const records = await tx.crowdfundingIncomeRecord.findMany({
+    where: {
+      accountId: input.accountId,
+      ...(input.projectId ? { projectId: input.projectId } : {})
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+  })
+
+  for (const record of records) {
+    if (remainingAmount <= 0) {
+      break
+    }
+
+    const recordAvailable = Math.max(record.amount - record.withdrawnAmount - record.pendingWithdrawalAmount, 0)
+    if (recordAvailable <= 0) {
+      continue
+    }
+
+    const frozenAmount = Math.min(recordAvailable, remainingAmount)
+    await tx.crowdfundingIncomeRecord.update({
+      where: { id: record.id },
+      data: {
+        pendingWithdrawalAmount: {
+          increment: frozenAmount
+        }
+      }
+    })
+    await updateIncomeRecordStatus(tx, record.id)
+    remainingAmount -= frozenAmount
+  }
+
+  return {
+    withdrawal,
+    availableIncome: centsToYuan(Math.max(availableIncome - amount, 0))
+  }
+}
+
+export async function getCrowdfundingSelfUseAvailability(input: {
+  accountId: string
+  projectId?: string
+  shareId?: string
+}) {
+  const share = await prisma.crowdfundingSubscription.findFirst({
+    where: {
+      accountId: input.accountId,
+      ...(input.shareId ? { id: input.shareId } : {}),
+      ...(input.projectId ? { projectId: input.projectId } : {})
+    }
+  })
+  const quota = share
+    ? await getCrowdfundingSelfUseQuota(prisma, input.accountId, share.projectId, new Date())
+    : {
+        period: getMonthRange(new Date()).period,
+        total: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH,
+        used: 0,
+        remaining: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH
+      }
+  const stores = await prisma.store.findMany({
+    where: { status: 'active' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 20
+  })
+
+  return {
+    dates: [],
+    maxDaysPerMonth: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH,
+    quota,
+    stores: stores.map((store) => ({
+      id: store.id,
+      name: store.name,
+      address: store.address
+    }))
+  }
+}
+
+async function getCrowdfundingSelfUseQuota(
+  tx: Pick<Prisma.TransactionClient, 'crowdfundingSelfUseBooking'>,
+  accountId: string,
+  projectId: string,
+  date: Date
+) {
+  const { monthStart, nextMonthStart, period } = getMonthRange(date)
+  const aggregate = await tx.crowdfundingSelfUseBooking.aggregate({
+    where: {
+      accountId,
+      projectId,
+      status: {
+        in: ACTIVE_SELF_USE_BOOKING_STATUSES as unknown as string[]
+      },
+      startDate: {
+        gte: monthStart,
+        lt: nextMonthStart
+      }
+    },
+    _sum: {
+      days: true
+    }
+  })
+  const used = aggregate._sum.days ?? 0
+
+  return {
+    period,
+    total: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH,
+    used,
+    remaining: Math.max(CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH - used, 0)
+  }
+}
+
+export async function createCrowdfundingSelfUseBooking(
+  tx: Prisma.TransactionClient,
+  input: {
+    accountId: string
+    projectId: string
+    shareId?: string
+    startDate: Date
+    endDate: Date
+    storeId?: string
+    purpose?: string
+  }
+) {
+  const startDate = normalizeDateOnly(input.startDate)
+  const endDate = normalizeDateOnly(input.endDate)
+  const days = calculateInclusiveDays(startDate, endDate)
+
+  if (days <= 0 || endDate < startDate) {
+    throw new Error('自用预约日期不合法')
+  }
+
+  const share = await tx.crowdfundingSubscription.findFirst({
+    where: {
+      id: input.shareId,
+      projectId: input.projectId,
+      accountId: input.accountId,
+      shareCount: {
+        gt: 0
+      }
+    }
+  })
+
+  if (!share) {
+    throw new Error('可预约份额不存在')
+  }
+
+  const store = input.storeId
+    ? await tx.store.findFirst({ where: { id: input.storeId, status: 'active' } })
+    : await tx.store.findFirst({ where: { status: 'active' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+
+  if (!store) {
+    throw new Error('预约门店不存在')
+  }
+
+  const overlappingBooking = await tx.crowdfundingSelfUseBooking.findFirst({
+    where: {
+      accountId: input.accountId,
+      projectId: input.projectId,
+      status: {
+        in: ACTIVE_SELF_USE_BOOKING_STATUSES as unknown as string[]
+      },
+      startDate: {
+        lte: endDate
+      },
+      endDate: {
+        gte: startDate
+      }
+    }
+  })
+
+  if (overlappingBooking) {
+    throw new Error('该日期已有自用预约')
+  }
+
+  const quotaBefore = await getCrowdfundingSelfUseQuota(tx, input.accountId, input.projectId, startDate)
+  if (days > quotaBefore.remaining) {
+    throw new Error('本月自用额度不足')
+  }
+
+  const booking = await tx.crowdfundingSelfUseBooking.create({
+    data: {
+      bookingNo: generateSelfUseBookingNo(),
+      accountId: input.accountId,
+      projectId: input.projectId,
+      shareId: share.id,
+      storeId: store.id,
+      startDate,
+      endDate,
+      days,
+      purpose: input.purpose ?? null,
+      status: 'pending'
+    }
+  })
+
+  const quotaAfter = await getCrowdfundingSelfUseQuota(tx, input.accountId, input.projectId, startDate)
+  return toCrowdfundingSelfUseBookingPayload(booking, quotaAfter)
 }

@@ -277,8 +277,13 @@ function handleNoticeClick(notice: NoticeItem) {
   }
 }
 
-function handleSearch(params: Record<string, unknown>) {
-  const queryString = Object.entries(params)
+function handleSearch(params: Record<string, unknown> | null | undefined) {
+  const safeParams =
+    params && typeof params === 'object' && !Array.isArray(params)
+      ? params
+      : {}
+
+  const queryString = Object.entries(safeParams)
     .map(([key, value]) => `${key}=${encodeURIComponent(String(value ?? ''))}`)
     .join('&')
 

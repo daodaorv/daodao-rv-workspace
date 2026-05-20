@@ -1,24 +1,153 @@
-# Local Development Environment
+# 本地环境与验证
 
-See [local-dev.md](/E:/daodaorv/docs/local-dev.md) for the current executable workflow.
+更新日期：2026-05-17
 
-## Current workspace shape
+## 当前可运行工程
 
-- `backend`: runnable Fastify + Prisma service with Docker-backed PostgreSQL
-- `miniprogram`: runnable uni-app mini-program project with real API contract/smoke coverage
-- `admin-console`: runnable Vue 3 + Vite management console
-- `mobile-admin`: runnable uni-app mobile admin project
+- `backend`：Fastify + Prisma + PostgreSQL，负责统一后端接口与合同测试
+- `miniprogram`：uni-app 小程序工程，已接真实 API 与合同/冒烟验证
+- `admin-console`：Vue 3 + Vite PC 管理端，已接真实管理端接口
+- `mobile-admin`：uni-app 移动管理端，已接真实履约与托管核验接口
 
-Root remains a coordination workspace rather than a single git monorepo root.
+## 环境前置
 
-## Verified entry points
+- Node.js 18+
+- npm
+- Docker Desktop（Linux 容器可用）
+- HBuilderX
+- 微信开发者工具 CLI
 
-- `npm run doctor`
-- `npm run test:contract`
-- `npm run test:smoke`
+根级 `.env.example` / `.env` 维护跨工程公共变量：
+
+- `POSTGRES_DB`
+- `POSTGRES_USER`
+- `POSTGRES_PASSWORD`
+- `POSTGRES_PORT`
+- `BACKEND_PORT`
+- `BACKEND_BASE_IMAGE`
+- `BACKEND_BASE_IMAGE_SOURCE`
+- `BACKEND_BASE_IMAGE_TAR`
+- `ADMIN_CONSOLE_API_BASE_URL`
+- `MOBILE_ADMIN_API_BASE_URL`
+- `MINIPROGRAM_API_BASE_URL`
+- `HBUILDERX_PATH`
+- `WECHAT_DEVTOOLS_PATH`
+
+默认本地 API 基址为 `http://127.0.0.1:3001/api`。
+
+## 推荐启动方式
+
+### 1. 安装依赖
+
+```powershell
+cd E:\daodaorv\backend; npm install
+cd E:\daodaorv\admin-console; npm install
+cd E:\daodaorv\mobile-admin; npm install
+cd E:\daodaorv\miniprogram; npm install
+```
+
+### 2. 启动数据库与后端
+
+```powershell
+cd E:\daodaorv
+npm run docker:up
+docker compose ps
+Invoke-RestMethod http://127.0.0.1:3001/ready
+```
+
+说明：
+
+- `npm run docker:up` 会先准备 backend base image，再启动 `postgres` 和 `backend`
+- backend 容器内固定监听 `3001`
+- 不要把 backend Docker 默认基镜像改回公共 `node:24-alpine`
+
+### 2.5 清空并重建本地测试库
+
+```powershell
+cd E:\daodaorv
+npm run db:reset:test-data
+```
+
+说明：
+
+- 该命令会清空本地开发库 `daodao_dev`
+- 自动执行 Prisma migrate reset、基础 seed 与人工验收 seed
+- 所有人工验收数据统一带 `[TEST]`、`TEST-`、`test_` 标记
+- 重置完成后会自动等待 `http://127.0.0.1:3001/ready`
+
+详细覆盖范围见 [测试数据初始化与验收清单](测试数据初始化与验收清单.md)。
+
+### 3. 前端与端内验证
+
+- `admin-console`：`npm run dev`
+- `mobile-admin`：使用 HBuilderX 打开 `E:\daodaorv\mobile-admin`
+- `miniprogram`：使用 HBuilderX 打开 `E:\daodaorv\miniprogram`
+
+## 推荐验证命令
+
+### 仓库级总闸门
+
+```powershell
+cd E:\daodaorv
+npm run lint
+npm run typecheck
+npm test
+```
+
+### 其他常用入口
+
+```powershell
+cd E:\daodaorv
+npm run doctor
+npm run test:contract
+npm run test:smoke
+npm run db:reset:test-data
+```
+
+### 分端入口
+
+```powershell
+cd E:\daodaorv\backend
+npm run typecheck
+npm test
+```
+
+```powershell
+cd E:\daodaorv\admin-console
+npm run typecheck
+npm test
+npm run test:e2e
+```
+
+```powershell
+cd E:\daodaorv\mobile-admin
+npm run typecheck
+npm test
+```
+
+```powershell
+cd E:\daodaorv\miniprogram
+npm run test:contract
+npm run test:smoke
+```
+
+## 当前已验证基线
+
+截至 2026-05-17，以下命令已通过：
+
+- `npm run lint`
+- `npm run typecheck`
 - `npm test`
 
-## Notes
+其中 `npm test` 已覆盖：
 
-- `docker compose ps` may warn inside restricted execution contexts even when Docker works in the interactive shell.
-- Device-level validation still depends on HBuilderX and WeChat DevTools.
+- backend build 与合同测试
+- admin-console 单测、真实 API smoke、Playwright E2E 链路
+- mobile-admin 结构校验、单测、真实 API smoke
+- miniprogram 合同测试与真实 API 冒烟链路
+
+## 已知边界
+
+- 真机、小程序 IDE、HBuilderX 运行表现仍需人工复核
+- 真实支付渠道、真实消息渠道和生产环境配置需要按环境继续联调
+- `docker compose ps` 在受限执行上下文中可能出现噪声告警，交互式 shell 复核结果优先

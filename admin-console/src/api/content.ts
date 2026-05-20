@@ -1,10 +1,26 @@
 import { request } from './http'
-import { normalizeRequiredStringParam } from './params'
+import {
+  appendOptionalPositiveIntegerParam,
+  appendOptionalStringParam,
+  buildQueryString,
+  encodeRequiredPathParam,
+  normalizeRequiredStringParam
+} from './params'
 import type {
+  AdminUploadAssetPayload,
+  ContentPageBlockRecord,
+  ContentPageListPayload,
+  ContentPageListQuery,
+  ContentPagePreviewPayload,
+  ContentPageRecord,
   ContentBannerItem,
+  CreateContentPageParams,
+  PublishContentPageParams,
   ContentNoticeItem,
   RentalRuleDocument,
-  RentalRuleProductType
+  RentalRuleProductType,
+  RollbackContentPageParams,
+  SaveContentPageDraftParams
 } from './types'
 
 function requireArray<T>(value: T[], fieldName: string) {
@@ -33,6 +49,154 @@ function normalizeRentalRuleDocument(document: RentalRuleDocument) {
     version,
     sections: document.sections
   }
+}
+
+function buildContentPageQuery(params?: ContentPageListQuery) {
+  const query = new URLSearchParams()
+  appendOptionalStringParam(query, 'channel', params?.channel, { omitValues: ['all'] })
+  appendOptionalStringParam(query, 'status', params?.status, { omitValues: ['all'] })
+  appendOptionalStringParam(query, 'keyword', params?.keyword)
+  appendOptionalPositiveIntegerParam(query, 'page', params?.page)
+  appendOptionalPositiveIntegerParam(query, 'pageSize', params?.pageSize)
+  return buildQueryString(query)
+}
+
+function normalizeOptionalString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function normalizeOptionalNumber(value: unknown, fallback = 0) {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function normalizeContentPageBlock(block: ContentPageBlockRecord) {
+  if (!block || typeof block !== 'object' || Array.isArray(block)) {
+    throw new TypeError('content page block is required')
+  }
+  const id = normalizeOptionalString(block.id)
+  const type = normalizeRequiredStringParam(block.type, 'type')
+  const config = block.config && typeof block.config === 'object' && !Array.isArray(block.config) ? block.config : {}
+
+  return {
+    id: id || undefined,
+    type,
+    title: normalizeOptionalString(block.title),
+    sort: normalizeOptionalNumber(block.sort),
+    enabled: block.enabled !== false,
+    config
+  }
+}
+
+function normalizeContentPageBlocks(blocks: unknown) {
+  if (!Array.isArray(blocks)) {
+    throw new TypeError('blocks must be an array')
+  }
+  return blocks.map((block) => normalizeContentPageBlock(block as ContentPageBlockRecord))
+}
+
+function normalizeCreateContentPagePayload(params: CreateContentPageParams) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    throw new TypeError('content page create payload is required')
+  }
+  return {
+    key: normalizeRequiredStringParam(params.key, 'key'),
+    title: normalizeRequiredStringParam(params.title, 'title'),
+    channel: normalizeOptionalString(params.channel) || 'miniprogram',
+    description: normalizeOptionalString(params.description)
+  }
+}
+
+function normalizePublishParams(params?: PublishContentPageParams) {
+  return {
+    remark: normalizeOptionalString(params?.remark)
+  }
+}
+
+function normalizeRollbackParams(params: RollbackContentPageParams) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    throw new TypeError('content page rollback payload is required')
+  }
+  const versionNo = normalizeOptionalNumber(params.versionNo)
+  if (!Number.isInteger(versionNo) || versionNo < 1) {
+    throw new TypeError('versionNo must be a positive integer')
+  }
+  return {
+    versionNo,
+    remark: normalizeOptionalString(params.remark)
+  }
+}
+
+function normalizeSaveDraftParams(params: SaveContentPageDraftParams) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    throw new TypeError('content page draft payload is required')
+  }
+  return {
+    blocks: normalizeContentPageBlocks(params.blocks),
+    action: params.action === 'publish' ? 'publish' : 'save_draft',
+    remark: normalizeOptionalString(params.remark)
+  }
+}
+
+export function fetchContentPages(params?: ContentPageListQuery) {
+  return request<ContentPageListPayload>(`/admin/v1/content/pages${buildContentPageQuery(params)}`)
+}
+
+export function createContentPage(params: CreateContentPageParams) {
+  return request<ContentPageRecord>('/admin/v1/content/pages', {
+    method: 'POST',
+    body: JSON.stringify(normalizeCreateContentPagePayload(params))
+  })
+}
+
+export function fetchContentPage(pageKey: string) {
+  return request<ContentPageRecord>(`/admin/v1/content/pages/${encodeRequiredPathParam(pageKey, 'pageKey')}`)
+}
+
+export function saveContentPageDraft(pageKey: string, params: SaveContentPageDraftParams) {
+  return request<ContentPageRecord>(`/admin/v1/content/pages/${encodeRequiredPathParam(pageKey, 'pageKey')}/draft`, {
+    method: 'PUT',
+    body: JSON.stringify(normalizeSaveDraftParams(params))
+  })
+}
+
+export function previewContentPage(pageKey: string, versionNo?: number) {
+  const query = new URLSearchParams()
+  appendOptionalPositiveIntegerParam(query, 'versionNo', versionNo)
+  return request<ContentPagePreviewPayload>(
+    `/admin/v1/content/pages/${encodeRequiredPathParam(pageKey, 'pageKey')}/preview${buildQueryString(query)}`
+  )
+}
+
+export function publishContentPage(pageKey: string, params?: PublishContentPageParams) {
+  return request<ContentPageRecord>(`/admin/v1/content/pages/${encodeRequiredPathParam(pageKey, 'pageKey')}/publish`, {
+    method: 'POST',
+    body: JSON.stringify(normalizePublishParams(params))
+  })
+}
+
+export function rollbackContentPage(pageKey: string, params: RollbackContentPageParams) {
+  return request<ContentPageRecord>(`/admin/v1/content/pages/${encodeRequiredPathParam(pageKey, 'pageKey')}/rollback`, {
+    method: 'POST',
+    body: JSON.stringify(normalizeRollbackParams(params))
+  })
+}
+
+export function offlineContentPage(pageKey: string, params?: PublishContentPageParams) {
+  return request<ContentPageRecord>(`/admin/v1/content/pages/${encodeRequiredPathParam(pageKey, 'pageKey')}/offline`, {
+    method: 'POST',
+    body: JSON.stringify(normalizePublishParams(params))
+  })
+}
+
+export function uploadContentAsset(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  return request<AdminUploadAssetPayload>('/admin/v1/content/assets/upload', {
+    method: 'POST',
+    body: formData
+  })
 }
 
 export function fetchBanners() {

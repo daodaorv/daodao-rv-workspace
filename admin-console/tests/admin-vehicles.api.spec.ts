@@ -83,6 +83,7 @@ describe('admin vehicles api', () => {
     await updateAdminVehicleProfile({
       vehicleId: ' vehicle/1 ',
       storeId: ' store_hz_002 ',
+      sourceType: ' partner ',
       licensePlate: ' 浙A-RV901 ',
       vin: ' LDDRV202605050001 ',
       dailyPrice: 680,
@@ -119,6 +120,7 @@ describe('admin vehicles api', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       storeId: 'store_hz_002',
+      sourceType: 'partner',
       licensePlate: '浙A-RV901',
       vin: 'LDDRV202605050001',
       dailyPrice: 680,
@@ -157,14 +159,16 @@ describe('admin vehicles api', () => {
       createAdminVehicle,
       createAdminVehicleModel,
       fetchAdminVehicleModels,
+      uploadAdminVehicleAsset,
       updateAdminVehicleModel
     } = await import('@/api/vehicles')
 
     fetchMock
       .mockResolvedValueOnce(createSuccessPayload({ models: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'model/1' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'model/1', code: 'VM-AB12CD34' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'model/1', status: 'active' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
+      .mockResolvedValueOnce(createSuccessPayload({ url: 'https://example.com/uploads/model-cover.png' }))
 
     await fetchAdminVehicleModels({
       keyword: ' V90 ',
@@ -173,11 +177,12 @@ describe('admin vehicles api', () => {
       pageSize: '20'
     } as any)
     await createAdminVehicleModel({
-      code: ' model-v90 ',
       name: ' V90 Plus ',
       brand: ' 上汽大通 ',
       model: ' V90 ',
+      type: ' camper_van ',
       defaultDailyPrice: 899,
+      description: '<p>支持富文本</p><p><img src="https://example.com/model-cover.png"></p>',
       features: [' 独立卫浴 ', '', '太阳能'],
       reason: ' create model '
     } as any)
@@ -188,25 +193,27 @@ describe('admin vehicles api', () => {
       reason: ' update model '
     } as any)
     await createAdminVehicle({
-      id: ' vehicle/1 ',
       modelCatalogId: ' model/1 ',
       storeId: ' store_hz_001 ',
       status: ' available ',
       licensePlate: ' 浙A-RV777 ',
       vin: ' LDDRV202605050777 ',
+      sourceType: ' agency ',
       reason: ' create vehicle '
     } as any)
+    await uploadAdminVehicleAsset(new File(['cover'], 'cover.png', { type: 'image/png' }))
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/vehicles/models?keyword=V90&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/models')
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
-      code: 'model-v90',
       name: 'V90 Plus',
       brand: '上汽大通',
       model: 'V90',
+      type: 'camper_van',
       defaultDailyPrice: 899,
+      description: '<p>支持富文本</p><p><img src="https://example.com/model-cover.png"></p>',
       features: ['独立卫浴', '太阳能'],
       reason: 'create model'
     })
@@ -218,14 +225,18 @@ describe('admin vehicles api', () => {
     })
     expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles')
     expect(JSON.parse(fetchMock.mock.calls[3]?.[1]?.body as string)).toEqual({
-      id: 'vehicle/1',
       modelCatalogId: 'model/1',
       storeId: 'store_hz_001',
       status: 'available',
       licensePlate: '浙A-RV777',
       vin: 'LDDRV202605050777',
+      sourceType: 'agency',
       reason: 'create vehicle'
     })
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/assets/upload')
+    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[4]?.[1]?.body).toBeInstanceOf(FormData)
+    expect(new Headers(fetchMock.mock.calls[4]?.[1]?.headers).get('content-type')).toBeNull()
   })
 
   it('requests vehicle transfer and retire APIs', async () => {
@@ -271,6 +282,34 @@ describe('admin vehicles api', () => {
       reason: 'lifecycle complete',
       description: 'no longer rentable',
       attachments: ['https://example.com/retire.pdf']
+    })
+  })
+
+  it('normalizes vehicle source types for profile and creation payloads', async () => {
+    const { createAdminVehicle, updateAdminVehicleProfile } = await import('@/api/vehicles')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
+
+    await createAdminVehicle({
+      modelCatalogId: ' model/1 ',
+      storeId: ' store_hz_001 ',
+      licensePlate: ' 浙A-RV888 ',
+      vin: ' LDDRV202605050888 ',
+      sourceType: ' hosting ',
+      reason: ' create vehicle '
+    } as any)
+    await updateAdminVehicleProfile({
+      vehicleId: ' vehicle/1 ',
+      sourceType: ' agency '
+    } as any)
+
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toMatchObject({
+      sourceType: 'hosting'
+    })
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toMatchObject({
+      sourceType: 'agency'
     })
   })
 })

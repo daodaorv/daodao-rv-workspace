@@ -1,5 +1,7 @@
 import type {
   AdminCouponListPayload,
+  AdminCouponOperationSummaryPayload,
+  AdminCouponPreviewPayload,
   AdminCouponRecord,
   PaginationPayload
 } from '@/api/types'
@@ -91,6 +93,8 @@ export function normalizeAdminCouponPayload(value: unknown): AdminCouponRecord {
     categoryName: normalizeString(source.categoryName),
     applicableProducts: normalizeStringArray(source.applicableProducts),
     status: normalizeString(source.status),
+    statusText: normalizeString(source.statusText),
+    lifecycleActions: normalizeStringArray(source.lifecycleActions),
     claimedUserCount: normalizeNumber(source.claimedUserCount),
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeString(source.updatedAt)
@@ -112,10 +116,119 @@ export function normalizeAdminCouponListPayload(
   }
 }
 
+export function normalizeAdminCouponOperationSummaryPayload(value: unknown): AdminCouponOperationSummaryPayload {
+  const source = isRecord(value) ? value : {}
+  const lifecycle = isRecord(source.lifecycle) ? source.lifecycle : {}
+  const stockSummary = isRecord(source.stockSummary) ? source.stockSummary : {}
+  const claimStats = isRecord(source.claimStats) ? source.claimStats : {}
+
+  return {
+    couponId: normalizeString(source.couponId),
+    lifecycle: {
+      status: normalizeString(lifecycle.status),
+      statusText: normalizeString(lifecycle.statusText),
+      nextActions: normalizeStringArray(lifecycle.nextActions)
+    },
+    stockSummary: {
+      stock: normalizeNumber(stockSummary.stock),
+      claimedCount: normalizeNumber(stockSummary.claimedCount),
+      availableStock: normalizeNumber(stockSummary.availableStock),
+      claimRate: normalizeNumber(stockSummary.claimRate)
+    },
+    claimStats: {
+      total: normalizeNumber(claimStats.total),
+      available: normalizeNumber(claimStats.available),
+      used: normalizeNumber(claimStats.used),
+      expired: normalizeNumber(claimStats.expired),
+      unavailable: normalizeNumber(claimStats.unavailable),
+      useRate: normalizeNumber(claimStats.useRate)
+    },
+    riskHints: normalizeStringArray(source.riskHints)
+  }
+}
+
+export function normalizeAdminCouponPreviewPayload(value: unknown): AdminCouponPreviewPayload {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    couponId: normalizeString(source.couponId),
+    available: normalizeBoolean(source.available),
+    discountAmount: normalizeNumber(source.discountAmount),
+    payableAmount: normalizeNumber(source.payableAmount),
+    explanations: normalizeStringArray(source.explanations),
+    blockers: normalizeStringArray(source.blockers),
+    riskHints: normalizeStringArray(source.riskHints)
+  }
+}
+
 export function buildAdminCouponStatusPlan(options: {
   activeCouponId: string
   coupon: AdminCouponRecord | undefined
-  status: 'active' | 'inactive'
+  status: string
+  reason?: string
+  canManageLifecycle?: boolean
+}) {
+  if (options.activeCouponId) {
+    return { status: 'busy' } as const
+  }
+
+  if (options.canManageLifecycle === false) {
+    return { status: 'forbidden', message: 'missing coupon lifecycle permission' } as const
+  }
+
+  const couponId = options.coupon?.id.trim() ?? ''
+  if (!couponId) {
+    return { status: 'invalid', message: 'missing coupon id' } as const
+  }
+
+  const nextStatus = normalizeString(options.status)
+  if (!nextStatus) {
+    return { status: 'invalid', message: 'missing coupon status' } as const
+  }
+
+  if (options.coupon?.status === nextStatus) {
+    return { status: 'not_changed', message: 'status is unchanged' } as const
+  }
+
+  return {
+    status: 'ready',
+    couponId,
+    nextStatus,
+    reason: normalizeString(options.reason)
+  } as const
+}
+
+export function buildAdminCouponCopyPlan(options: {
+  activeCouponId: string
+  coupon: AdminCouponRecord | undefined
+  reason?: string
+  canManageLifecycle?: boolean
+}) {
+  if (options.activeCouponId) {
+    return { status: 'busy' } as const
+  }
+
+  if (options.canManageLifecycle === false) {
+    return { status: 'forbidden', message: 'missing coupon lifecycle permission' } as const
+  }
+
+  const couponId = options.coupon?.id.trim() ?? ''
+  if (!couponId) {
+    return { status: 'invalid', message: 'missing coupon id' } as const
+  }
+
+  return {
+    status: 'ready',
+    couponId,
+    reason: normalizeString(options.reason)
+  } as const
+}
+
+export function buildAdminCouponPreviewPlan(options: {
+  activeCouponId: string
+  coupon: AdminCouponRecord | undefined
+  orderAmount: number
+  productType?: string
 }) {
   if (options.activeCouponId) {
     return { status: 'busy' } as const
@@ -126,13 +239,10 @@ export function buildAdminCouponStatusPlan(options: {
     return { status: 'invalid', message: 'missing coupon id' } as const
   }
 
-  if (options.coupon?.status === options.status) {
-    return { status: 'not_changed', message: 'status is unchanged' } as const
-  }
-
   return {
     status: 'ready',
     couponId,
-    nextStatus: options.status
+    orderAmount: Number.isFinite(options.orderAmount) && options.orderAmount >= 0 ? options.orderAmount : 0,
+    productType: normalizeString(options.productType)
   } as const
 }

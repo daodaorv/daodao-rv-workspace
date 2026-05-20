@@ -1,8 +1,18 @@
 import type { FastifyInstance } from 'fastify'
+import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { listSystemSettingPayloads, getSystemSettingPayload } from '../services/system-settings-service.js'
+import {
+  buildPagination,
+  createHttpError,
+  ensureAdminStoreScope,
+  ensurePcAdminUser,
+  getAdminDataScope,
+  toIsoString,
+  type AdminDataScopeContext
+} from './admin-helpers.js'
 
 const listStoresQuerySchema = z.object({
   cityId: z.string().trim().optional(),
@@ -17,18 +27,22 @@ const storeStatusSchema = z.enum(['active', 'disabled'])
 
 const serviceAreaSchema = z.object({
   radiusKm: z.coerce.number().min(0).default(0),
-  coverageCities: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
   description: z.string().trim().max(300).optional().default('')
 })
 
 const createCitySchema = z.object({
-  id: z.string().trim().min(1).max(40),
+  id: z.string().trim().min(1).max(40).optional(),
+  name: z.string().trim().min(1).max(80)
+})
+
+const updateCitySchema = z.object({
   name: z.string().trim().min(1).max(80)
 })
 
 const createStoreSchema = z.object({
-  id: z.string().trim().min(1).max(80),
+  id: z.string().trim().min(1).max(80).optional(),
   cityId: z.string().trim().min(1).max(40),
+  storeType: z.enum(['direct', 'agency', 'partner']).default('direct'),
   name: z.string().trim().min(1).max(80),
   address: z.string().trim().min(1).max(200),
   phone: z.string().trim().min(1).max(40),
@@ -67,11 +81,11 @@ const crossStoreReturnRulesSchema = z.object({
   baseFee: z.coerce.number().min(0).default(0),
   perKmFee: z.coerce.number().min(0).default(0),
   freeDistanceKm: z.coerce.number().min(0).default(0),
-  cityWhitelist: z.array(z.string().trim().min(1).max(40)).max(50).default([]),
   description: z.string().trim().max(300).optional().default('')
 })
 
 const notificationReceiverSchema = z.object({
+  accountId: z.string().trim().min(1).max(80).optional(),
   name: z.string().trim().min(1).max(60),
   phone: z.string().trim().min(1).max(40),
   role: z.string().trim().min(1).max(40),
@@ -87,6 +101,7 @@ const defaultAssigneeSchema = z.object({
 
 const updateStoreSchema = z.object({
   cityId: z.string().trim().min(1).max(40).optional(),
+  storeType: z.enum(['direct', 'agency', 'partner']).optional(),
   name: z.string().trim().min(1).max(80).optional(),
   address: z.string().trim().min(1).max(200).optional(),
   phone: z.string().trim().min(1).max(40).optional(),
@@ -104,8 +119,6 @@ const updateStoreSchema = z.object({
 
 const updateStoreConfigurationSchema = z.object({
   serviceCapabilities: z.array(serviceCapabilitySchema).max(20).optional(),
-  serviceFeeRules: z.array(serviceFeeRuleSchema).max(30).optional(),
-  crossStoreReturnRules: crossStoreReturnRulesSchema.optional(),
   notificationReceivers: z.array(notificationReceiverSchema).max(20).optional(),
   defaultAssignees: z.array(defaultAssigneeSchema).max(20).optional(),
   reason: z.string().trim().max(200).optional().default('')
@@ -138,10 +151,51 @@ type StoreWithRelations = Prisma.StoreGetPayload<{
   include: typeof storeInclude
 }>
 
+type CityWithCounts = Prisma.CityGetPayload<{
+  include: {
+    _count: {
+      select: {
+        stores: true
+        campsites: true
+        hostingOwnerCarApplications: true
+      }
+    }
+  }
+}>
+
 function normalizeJsonStringArray(value: unknown) {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
     : []
+}
+
+function toCityPayload(city: CityWithCounts) {
+  return {
+    id: city.id,
+    name: city.name,
+    storeCount: city._count.stores
+  }
+}
+
+async function findCityWithCountsOrThrow(app: FastifyInstance, id: string) {
+  const city = await app.prisma.city.findUnique({
+    where: { id },
+    include: {
+      _count: {
+        select: {
+          stores: true,
+          campsites: true,
+          hostingOwnerCarApplications: true
+        }
+      }
+    }
+  })
+
+  if (!city) {
+    throw createHttpError(404, 'city not found')
+  }
+
+  return city
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -150,6 +204,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function normalizeString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+function createGeneratedId(prefix: string, maxLength: number) {
+  const suffix = randomUUID().replace(/-/g, '').slice(0, 16)
+  return `${prefix}_${suffix}`.slice(0, maxLength)
+}
+
+async function generateUniqueCityId(app: FastifyInstance) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = createGeneratedId('city', 40)
+    const existing = await app.prisma.city.findUnique({
+      where: { id: candidate }
+    })
+    if (!existing) {
+      return candidate
+    }
+  }
+
+  throw createHttpError(500, 'unable to generate city id')
+}
+
+async function generateUniqueStoreId(app: FastifyInstance) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = createGeneratedId('store', 80)
+    const existing = await app.prisma.store.findUnique({
+      where: { id: candidate }
+    })
+    if (!existing) {
+      return candidate
+    }
+  }
+
+  throw createHttpError(500, 'unable to generate store id')
 }
 
 function normalizeNumber(value: unknown) {
@@ -218,7 +305,6 @@ function normalizeCrossStoreReturnRules(value: unknown) {
     baseFee: normalizeNumber(source.baseFee),
     perKmFee: normalizeNumber(source.perKmFee),
     freeDistanceKm: normalizeNumber(source.freeDistanceKm),
-    cityWhitelist: normalizeJsonStringArray(source.cityWhitelist),
     description: normalizeString(source.description)
   }
 }
@@ -228,21 +314,22 @@ function normalizeServiceArea(value: unknown) {
 
   return {
     radiusKm: normalizeNumber(source.radiusKm),
-    coverageCities: normalizeJsonStringArray(source.coverageCities),
     description: normalizeString(source.description)
   }
 }
 
 function normalizeNotificationReceivers(value: unknown) {
   return normalizeJsonObjectArray(value, (item) => {
+    const accountId = normalizeString(item.accountId)
     const name = normalizeString(item.name)
     const phone = normalizeString(item.phone)
     const role = normalizeString(item.role)
-    if (!name || !phone || !role) {
+    if ((!accountId && !name) || !phone || !role) {
       return null
     }
 
     return {
+      accountId,
       name,
       phone,
       role,
@@ -282,6 +369,17 @@ function normalizeStoreConfiguration(store: Pick<StoreWithRelations, 'serviceCap
 
 function toJsonInput(value: unknown): Prisma.InputJsonValue {
   return value as Prisma.InputJsonValue
+}
+
+function applyStoreDataScope(where: Prisma.StoreWhereInput, scope: AdminDataScopeContext) {
+  if (scope.type === 'platform') {
+    return where
+  }
+
+  return {
+    ...where,
+    id: scope.storeId ?? '__admin_scope_denied__'
+  }
 }
 
 function buildStoreWhere(query: z.infer<typeof listStoresQuerySchema>) {
@@ -324,6 +422,7 @@ function toStoreAuditSnapshot(store: StoreWithRelations) {
   return {
     id: store.id,
     cityId: store.cityId,
+    storeType: store.storeType,
     name: store.name,
     address: store.address,
     phone: store.phone,
@@ -346,6 +445,7 @@ function toStorePayload(store: StoreWithRelations) {
     id: store.id,
     cityId: store.cityId,
     cityName: store.city.name,
+    storeType: store.storeType,
     name: store.name,
     address: store.address,
     phone: store.phone,
@@ -405,25 +505,90 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
   app.post('/v1/stores/cities', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = createCitySchema.parse(request.body)
-    const city = await app.prisma.city.upsert({
-      where: { id: body.id },
-      update: { name: body.name },
-      create: {
-        id: body.id,
-        name: body.name
-      }
+    const cityId = body.id || (await generateUniqueCityId(app))
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'city',
+      targetId: cityId,
+      storeId: null,
+      organizationId: cityId
+    })
+    const city = body.id
+      ? await app.prisma.city.upsert({
+          where: { id: cityId },
+          update: { name: body.name },
+          create: {
+            id: cityId,
+            name: body.name
+          }
+        })
+      : await app.prisma.city.create({
+          data: {
+            id: cityId,
+            name: body.name
+          }
+        })
+
+    const cityWithCounts = await findCityWithCountsOrThrow(app, city.id)
+
+    return success(toCityPayload(cityWithCounts))
+  })
+
+  app.patch('/v1/stores/cities/:id', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    await findCityWithCountsOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'city',
+      targetId: id,
+      storeId: null,
+      organizationId: id
+    })
+    const body = updateCitySchema.parse(request.body)
+
+    await app.prisma.city.update({
+      where: { id },
+      data: { name: body.name }
+    })
+
+    return success(toCityPayload(await findCityWithCountsOrThrow(app, id)))
+  })
+
+  app.delete('/v1/stores/cities/:id', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const city = await findCityWithCountsOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'city',
+      targetId: id,
+      storeId: null,
+      organizationId: id
+    })
+
+    if (city._count.stores > 0 || city._count.campsites > 0 || city._count.hostingOwnerCarApplications > 0) {
+      throw createHttpError(409, '城市仍有关联门店、营地或托管申请，不能删除')
+    }
+
+    await app.prisma.city.delete({
+      where: { id }
     })
 
     return success({
-      id: city.id,
-      name: city.name
+      id,
+      deleted: true
     })
   })
 
   app.get('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listStoresQuerySchema.parse(request.query)
-    const where = buildStoreWhere(query)
+    const scope = await getAdminDataScope(app, request)
+    const where = applyStoreDataScope(buildStoreWhere(query), scope)
     const skip = (query.page - 1) * query.pageSize
 
     const [total, stores] = await Promise.all([
@@ -447,16 +612,86 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     })
   })
 
+  app.get('/v1/stores/configuration-options', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const scope = await getAdminDataScope(app, request)
+    const [systemSettings, activeAccounts] = await Promise.all([
+      listSystemSettingPayloads(app.prisma),
+      app.prisma.account.findMany({
+        where: {
+          status: 'active',
+          userType: { in: ['pc_admin', 'mobile_admin'] }
+        },
+        select: {
+          id: true,
+          phone: true,
+          nickname: true,
+          roles: true,
+          userType: true
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 200
+      })
+    ])
+    const systemStoreFee = systemSettings.find((item) => item.category === 'store_fee') ?? (await getSystemSettingPayload(app.prisma, 'store_fee'))
+    const notificationAccounts = activeAccounts
+      .filter((account) => account.userType === 'pc_admin')
+      .map((account) => ({
+        id: account.id,
+        nickname: account.nickname,
+        phone: account.phone,
+        roleCode: 'pc_admin',
+        roleName: 'PC管理员'
+      }))
+    const assignees = activeAccounts
+      .filter((account) => account.userType === 'mobile_admin')
+      .map((account) => ({
+        id: account.id,
+        nickname: account.nickname,
+        phone: account.phone,
+        roleCode: 'mobile_admin',
+        roleName: '移动管理员'
+      }))
+
+    void scope
+
+    return success({
+      storeFee: systemStoreFee.config,
+      notificationAccounts,
+      assignees,
+      channelOptions: [
+        { code: 'sms', name: '短信' },
+        { code: 'in_app', name: '站内信' },
+        { code: 'wechat', name: '微信' }
+      ],
+      taskTypeOptions: [
+        { code: 'pickup', name: '取车交付' },
+        { code: 'return', name: '还车验收' },
+        { code: 'hosting_verify', name: '托管核验' }
+      ]
+    })
+  })
+
   app.post('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = createStoreSchema.parse(request.body)
+    const storeId = body.id || (await generateUniqueStoreId(app))
+    const scope = await getAdminDataScope(app, request)
     await ensureCityExists(app, body.cityId)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'store',
+      targetId: storeId,
+      storeId,
+      organizationId: body.cityId
+    })
 
     const store = await app.prisma.$transaction(async (tx) => {
       await tx.store.create({
         data: {
-          id: body.id,
+          id: storeId,
           cityId: body.cityId,
+          storeType: body.storeType,
           name: body.name,
           address: body.address,
           phone: body.phone,
@@ -473,12 +708,12 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         }
       })
       const created = await tx.store.findUniqueOrThrow({
-        where: { id: body.id },
+        where: { id: storeId },
         include: storeInclude
       })
       await tx.storeOperationLog.create({
         data: {
-          storeId: body.id,
+          storeId,
           action: 'create',
           operatorId: request.user.sub,
           reason: body.reason || 'store created',
@@ -487,7 +722,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
       })
 
       return tx.store.findUniqueOrThrow({
-        where: { id: body.id },
+        where: { id: storeId },
         include: storeInclude
       })
     })
@@ -499,6 +734,14 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const store = await findStoreOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'store',
+      targetId: id,
+      storeId: store.id,
+      organizationId: store.cityId
+    })
 
     return success(toStorePayload(store))
   })
@@ -507,17 +750,33 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const previous = await findStoreOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'store',
+      targetId: id,
+      storeId: previous.id,
+      organizationId: previous.cityId
+    })
     const body = updateStoreSchema.parse(request.body)
     if (body.cityId) {
       await ensureCityExists(app, body.cityId)
+      await ensureAdminStoreScope(app, request, scope, {
+        actionCode: 'stores.view',
+        targetType: 'store',
+        targetId: id,
+        storeId: previous.id,
+        organizationId: body.cityId
+      })
     }
 
     const updated = await app.prisma.$transaction(async (tx) => {
       const next = await tx.store.update({
         where: { id },
         data: {
-          ...(body.cityId !== undefined ? { cityId: body.cityId } : {}),
-          ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.cityId !== undefined ? { cityId: body.cityId } : {}),
+        ...(body.storeType !== undefined ? { storeType: body.storeType } : {}),
+        ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.address !== undefined ? { address: body.address } : {}),
           ...(body.phone !== undefined ? { phone: body.phone } : {}),
           ...(body.latitude !== undefined ? { latitude: body.latitude } : {}),
@@ -560,6 +819,14 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const previous = await findStoreOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'store',
+      targetId: id,
+      storeId: previous.id,
+      organizationId: previous.cityId
+    })
     const body = updateStoreConfigurationSchema.parse(request.body)
 
     const updated = await app.prisma.$transaction(async (tx) => {
@@ -567,8 +834,6 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         where: { id },
         data: {
           ...(body.serviceCapabilities !== undefined ? { serviceCapabilities: toJsonInput(body.serviceCapabilities) } : {}),
-          ...(body.serviceFeeRules !== undefined ? { serviceFeeRules: toJsonInput(body.serviceFeeRules) } : {}),
-          ...(body.crossStoreReturnRules !== undefined ? { crossStoreReturnRules: toJsonInput(body.crossStoreReturnRules) } : {}),
           ...(body.notificationReceivers !== undefined ? { notificationReceivers: toJsonInput(body.notificationReceivers) } : {}),
           ...(body.defaultAssignees !== undefined ? { defaultAssignees: toJsonInput(body.defaultAssignees) } : {})
         },
@@ -602,6 +867,14 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const previous = await findStoreOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'store',
+      targetId: id,
+      storeId: previous.id,
+      organizationId: previous.cityId
+    })
     const body = updateStoreStatusSchema.parse(request.body)
 
     const updated = await app.prisma.$transaction(async (tx) => {

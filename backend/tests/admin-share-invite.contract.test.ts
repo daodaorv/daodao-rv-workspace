@@ -10,6 +10,8 @@ let invitedAccountId = ''
 
 const TEST_SHARE_RECORD_ID = 'admin_share_invite_record'
 const TEST_ACHIEVEMENT_ID = 'admin_share_invite_achievement'
+const TEST_ORDER_ID = 'admin_share_invite_order'
+const TEST_ORDER_NO = 'DDADMINSHAREINVITE001'
 
 async function login(phone: string) {
   const response = await app.inject({
@@ -38,6 +40,8 @@ async function cleanupMarketingFixture() {
   await prisma.shareViewLog.deleteMany({ where: { shareRecordId: TEST_SHARE_RECORD_ID } })
   await prisma.shareRecord.deleteMany({ where: { id: TEST_SHARE_RECORD_ID } })
   await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId } })
+  await prisma.orderStatusLog.deleteMany({ where: { orderId: TEST_ORDER_ID } })
+  await prisma.order.deleteMany({ where: { id: TEST_ORDER_ID } })
   await prisma.shareAchievementDefinition.deleteMany({ where: { id: TEST_ACHIEVEMENT_ID } })
   if (invitedAccountId) {
     await prisma.account.update({
@@ -98,8 +102,45 @@ async function resetMarketingFixture() {
       invitedAccountId,
       rewardAmount: 500,
       rewardStatus: 'pending',
-      rewardSource: 'register'
+      rewardSource: 'register',
+      rewardType: 'cash',
+      riskStatus: 'same_device'
     }
+  })
+
+  await prisma.order.create({
+    data: {
+      id: TEST_ORDER_ID,
+      orderNo: TEST_ORDER_NO,
+      accountId: invitedAccountId,
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2026-05-10T08:00:00.000Z'),
+      returnTime: new Date('2026-05-12T08:00:00.000Z'),
+      status: 'completed',
+      totalAmount: 20000,
+      actualAmount: 18000,
+      contactName: 'Invitee',
+      contactPhone: '13600000000'
+    }
+  })
+
+  await prisma.orderStatusLog.createMany({
+    data: [
+      {
+        orderId: TEST_ORDER_ID,
+        status: 'paid',
+        message: 'paid by invitee',
+        createdAt: new Date('2026-05-10T09:00:00.000Z')
+      },
+      {
+        orderId: TEST_ORDER_ID,
+        status: 'completed',
+        message: 'completed by invitee',
+        createdAt: new Date('2026-05-12T09:00:00.000Z')
+      }
+    ]
   })
 
   await prisma.shareAchievementDefinition.create({
@@ -169,7 +210,7 @@ describe('admin share invite contract', () => {
   })
 
   it('lists share summary, share records, invite rewards, and achievement rules', async () => {
-    const [summaryResponse, recordsResponse, rewardsResponse, achievementsResponse] = await Promise.all([
+    const [summaryResponse, recordsResponse, rewardsResponse, achievementsResponse, operationLogsResponse] = await Promise.all([
       app.inject({
         method: 'GET',
         url: '/api/admin/v1/marketing/share-invite/summary',
@@ -189,6 +230,11 @@ describe('admin share invite contract', () => {
         method: 'GET',
         url: '/api/admin/v1/marketing/share-achievements',
         headers: { authorization: `Bearer ${adminToken}` }
+      }),
+      app.inject({
+        method: 'GET',
+        url: '/api/admin/v1/marketing/share-invite/operation-logs?page=1&pageSize=10',
+        headers: { authorization: `Bearer ${adminToken}` }
       })
     ])
 
@@ -199,10 +245,33 @@ describe('admin share invite contract', () => {
         totalShares: expect.any(Number),
         totalViews: expect.any(Number),
         totalConversions: expect.any(Number),
+        totalRegistrations: expect.any(Number),
+        totalOrders: expect.any(Number),
+        totalPaidOrders: expect.any(Number),
+        totalCompletedOrders: expect.any(Number),
+        clickConversionRate: expect.any(Number),
+        registrationConversionRate: expect.any(Number),
+        paidOrderConversionRate: expect.any(Number),
+        completedOrderConversionRate: expect.any(Number),
         inviteRewardCount: expect.any(Number),
         pendingRewardCount: expect.any(Number),
+        approvedRewardCount: expect.any(Number),
+        grantedRewardCount: expect.any(Number),
+        revokedRewardCount: expect.any(Number),
+        frozenRewardCount: expect.any(Number),
         pendingRewardAmount: expect.any(Number)
       }
+    })
+    expect(summaryResponse.json().data).toMatchObject({
+      totalRegistrations: 1,
+      totalOrders: 1,
+      totalPaidOrders: 1,
+      totalCompletedOrders: 1,
+      registrationConversionRate: 0.3333,
+      paidOrderConversionRate: 0.3333,
+      completedOrderConversionRate: 0.3333,
+      pendingRewardCount: 1,
+      frozenRewardCount: 0
     })
 
     expect(recordsResponse.statusCode).toBe(200)
@@ -242,6 +311,11 @@ describe('admin share invite contract', () => {
             rewardAmount: 5,
             rewardStatus: 'pending',
             rewardSource: 'register',
+            reviewStatus: 'pending',
+            lifecycleStatus: 'completed',
+            orderNo: null,
+            riskStatus: 'same_device',
+            riskReasons: ['same_device'],
             inviter: expect.objectContaining({
               phone: '13800000000'
             }),
@@ -271,6 +345,15 @@ describe('admin share invite contract', () => {
         ])
       }
     })
+
+    expect(operationLogsResponse.statusCode).toBe(200)
+    expect(operationLogsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        logs: [],
+        pagination: expect.objectContaining({ current: 1, pageSize: 10 })
+      }
+    })
   })
 
   it('updates invite reward status and writes an admin audit log', async () => {
@@ -290,7 +373,7 @@ describe('admin share invite contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        status: 'granted',
+        status: 'approved',
         reason: 'verified first registration reward'
       }
     })
@@ -300,8 +383,9 @@ describe('admin share invite contract', () => {
       code: 0,
       data: {
         id: ledger.id,
-        rewardStatus: 'granted',
+        rewardStatus: 'approved',
         previousStatus: 'pending',
+        reviewStatus: 'approved',
         rewardAmount: 5
       }
     })
@@ -321,7 +405,28 @@ describe('admin share invite contract', () => {
       reason: 'verified first registration reward'
     })
     expect(auditLog?.before).toMatchObject({ rewardStatus: 'pending' })
-    expect(auditLog?.after).toMatchObject({ rewardStatus: 'granted' })
+    expect(auditLog?.after).toMatchObject({ rewardStatus: 'approved', reviewStatus: 'approved' })
+
+    const operationLogsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/marketing/share-invite/operation-logs?action=marketing.invite_reward.status.update&page=1&pageSize=10',
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(operationLogsResponse.statusCode).toBe(200)
+    expect(operationLogsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        logs: [
+          expect.objectContaining({
+            action: 'marketing.invite_reward.status.update',
+            targetType: 'invite_reward_ledger',
+            targetId: ledger.id,
+            reason: 'verified first registration reward',
+            after: expect.objectContaining({ rewardStatus: 'approved' })
+          })
+        ]
+      }
+    })
 
     const statsResponse = await app.inject({
       method: 'GET',

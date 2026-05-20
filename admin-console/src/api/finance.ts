@@ -1,4 +1,4 @@
-import { request } from './http'
+import { request, requestText } from './http'
 import {
   appendOptionalPositiveIntegerParam,
   appendOptionalStringParam,
@@ -19,6 +19,7 @@ import type {
   AdminFinancePaymentListQuery,
   AdminFinanceReconciliationExportPayload,
   AdminFinanceReconciliationExportQuery,
+  AdminFinanceReconciliationFileDownloadPayload,
   AdminFinanceRefundRecord,
   AdminFinanceRefundListPayload,
   AdminFinanceRefundListQuery,
@@ -269,4 +270,32 @@ export function exportAdminFinanceReconciliation(params?: AdminFinanceReconcilia
   return request<AdminFinanceReconciliationExportPayload>(
     `/admin/v1/finance/reconciliation/export${buildReconciliationQuery(params)}`
   )
+}
+
+function parseDownloadFileName(value: string | null) {
+  if (!value) {
+    return ''
+  }
+
+  const utf8Match = value.match(/filename\*=UTF-8''([^;]+)/i)
+  if (utf8Match?.[1]) {
+    return decodeURIComponent(utf8Match[1].trim())
+  }
+
+  const quotedMatch = value.match(/filename="?([^";]+)"?/i)
+  return quotedMatch?.[1]?.trim() ?? ''
+}
+
+export async function downloadAdminFinanceReconciliationFile(
+  id: string
+): Promise<AdminFinanceReconciliationFileDownloadPayload> {
+  const response = await requestText(
+    `/admin/v1/finance/reconciliation/files/${encodeRequiredPathParam(id, 'reconciliationFileId')}/download`
+  )
+
+  return {
+    csvText: await response.text(),
+    contentType: response.headers.get('content-type') ?? '',
+    fileName: parseDownloadFileName(response.headers.get('content-disposition'))
+  }
 }

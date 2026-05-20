@@ -79,8 +79,11 @@
           <el-select v-model="benefitTypeFilter" placeholder="类型" @change="loadMembershipData">
             <el-option label="全部类型" value="all" />
             <el-option label="折扣" value="DISCOUNT" />
-            <el-option label="服务" value="SERVICE" />
-            <el-option label="特权" value="PRIVILEGE" />
+            <el-option label="优惠券" value="COUPON" />
+            <el-option label="免费服务" value="FREE_SERVICE" />
+            <el-option label="优先预约" value="PRIORITY_BOOKING" />
+            <el-option label="押金减免" value="DEPOSIT_WAIVER" />
+            <el-option label="专属客服" value="DEDICATED_SUPPORT" />
           </el-select>
           <el-select v-model="benefitStatusFilter" placeholder="状态" @change="loadMembershipData">
             <el-option label="全部状态" value="all" />
@@ -109,6 +112,12 @@
             <small v-if="row.value" class="muted">{{ row.value }}</small>
           </template>
         </el-table-column>
+        <el-table-column label="发放规则" min-width="140">
+          <template #default="{ row }">
+            {{ row.grantQuantity }} 次
+            <small class="muted">{{ row.validityDays ? `${row.validityDays} 天有效` : '跟随会员期' }}</small>
+          </template>
+        </el-table-column>
         <el-table-column label="关联" min-width="100">
           <template #default="{ row }">{{ row.packageCount }} 个套餐</template>
         </el-table-column>
@@ -124,6 +133,304 @@
         </el-table-column>
       </el-table>
     </section>
+
+
+    <section class="section">
+      <div class="toolbar">
+        <div>
+          <p class="eyebrow">会员运营台账</p>
+          <h2>订单、退款审核与成长值变更</h2>
+        </div>
+        <div class="toolbar__actions toolbar__actions--operations">
+          <el-input v-model="operationKeyword" clearable placeholder="订单号 / 退款号 / 用户" @keyup.enter="loadMembershipOperations" />
+          <el-select v-model="orderStatusFilter" placeholder="订单状态" @change="loadMembershipOperations">
+            <el-option label="全部订单" value="all" />
+            <el-option label="待支付" value="pending" />
+            <el-option label="已支付" value="paid" />
+            <el-option label="已生效" value="active" />
+            <el-option label="已退款" value="refunded" />
+          </el-select>
+          <el-select v-model="refundStatusFilter" placeholder="退款状态" @change="loadMembershipOperations">
+            <el-option label="全部退款" value="all" />
+            <el-option label="待审核" value="pending" />
+            <el-option label="已通过" value="approved" />
+            <el-option label="已拒绝" value="rejected" />
+          </el-select>
+          <el-button :loading="operationLoading" @click="loadMembershipOperations">刷新台账</el-button>
+          <el-button type="primary" @click="openRefundDrawer()">新建退款</el-button>
+          <el-button type="success" @click="openGrowthDrawer()">调整成长值</el-button>
+        </div>
+      </div>
+
+      <div class="operation-stats">
+        <div>
+          <small class="muted">订单数</small>
+          <strong>{{ operationStats.orderCount }}</strong>
+          <span class="muted">已支付 {{ formatPrice(operationStats.paidOrderAmount) }}</span>
+        </div>
+        <div>
+          <small class="muted">待审退款</small>
+          <strong>{{ operationStats.pendingRefundCount }}</strong>
+          <span class="muted">通过退款 {{ formatPrice(operationStats.approvedRefundAmount) }}</span>
+        </div>
+        <div>
+          <small class="muted">成长值净变更</small>
+          <strong>{{ formatSignedNumber(operationStats.netGrowthPoints) }}</strong>
+          <span class="muted">来自真实成长值流水</span>
+        </div>
+        <div>
+          <small class="muted">权益核销</small>
+          <strong>已用 {{ operationStats.usedEntitlementQuantity }}</strong>
+          <span class="muted">剩余 {{ operationStats.remainingEntitlementQuantity }}</span>
+        </div>
+      </div>
+
+      <el-table v-loading="operationLoading" :data="membershipOrders" row-key="id" border empty-text="暂无会员订单数据">
+        <el-table-column label="订单" min-width="210">
+          <template #default="{ row }">
+            <strong>{{ row.orderNo }}</strong>
+            <small class="muted">{{ row.orderTypeText || row.orderType }} · {{ row.source }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="会员与套餐" min-width="220">
+          <template #default="{ row }">
+            {{ row.account.nickname || row.account.phone }}
+            <small class="muted">{{ row.package.name }} · {{ row.package.durationMonths }} 个月</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="金额" min-width="110">
+          <template #default="{ row }">{{ formatPrice(row.amount) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" min-width="120">
+          <template #default="{ row }">
+            <el-tag :type="orderStatusTagType(row.status)">{{ row.statusText || operationStatusLabel(row.status, orderStatusMap) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="时间" min-width="210">
+          <template #default="{ row }">
+            创建 {{ formatDateTime(row.createdAt) }}
+            <small class="muted">支付 {{ formatDateTime(row.paidAt) }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="110">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openRefundDrawer(row)">发起退款</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table v-loading="operationLoading" :data="membershipRefunds" row-key="id" border empty-text="暂无会员退款审核记录">
+        <el-table-column label="退款" min-width="210">
+          <template #default="{ row }">
+            <strong>{{ row.refundNo }}</strong>
+            <small class="muted">订单 {{ row.orderNo }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="会员与套餐" min-width="220">
+          <template #default="{ row }">
+            {{ row.account.nickname || row.account.phone }}
+            <small class="muted">{{ row.order.packageName }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="金额与原因" min-width="220">
+          <template #default="{ row }">
+            {{ formatPrice(row.amount) }}
+            <small class="muted">{{ row.reason }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="审核" min-width="190">
+          <template #default="{ row }">
+            <el-tag :type="refundStatusTagType(row.status)">{{ row.statusText || operationStatusLabel(row.status, refundStatusMap) }}</el-tag>
+            <small class="muted">{{ row.reviewRemark || '等待审核备注' }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="150">
+          <template #default="{ row }">
+            <el-button link type="success" :disabled="row.status !== 'pending'" :loading="activeRefundId === row.id" @click="runRefundReview(row, 'approve')">通过</el-button>
+            <el-button link type="danger" :disabled="row.status !== 'pending'" :loading="activeRefundId === row.id" @click="runRefundReview(row, 'reject')">拒绝</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="toolbar toolbar--subtle">
+        <div>
+          <p class="eyebrow">成长值流水</p>
+          <h2>变更来源、余额与操作人</h2>
+        </div>
+        <div class="toolbar__actions toolbar__actions--growth">
+          <el-select v-model="growthEventTypeFilter" placeholder="事件类型" @change="loadMembershipOperations">
+            <el-option label="全部类型" value="all" />
+            <el-option label="购买奖励" value="purchase_reward" />
+            <el-option label="退款扣回" value="refund_reversal" />
+            <el-option label="后台调整" value="manual_adjust" />
+          </el-select>
+        </div>
+      </div>
+
+      <el-table v-loading="operationLoading" :data="growthLedgers" row-key="id" border empty-text="暂无成长值变更记录">
+        <el-table-column label="会员" min-width="190">
+          <template #default="{ row }">
+            {{ row.account.nickname || row.account.phone }}
+            <small class="muted">{{ row.accountId }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="变更" min-width="150">
+          <template #default="{ row }">
+            <strong>{{ formatSignedNumber(row.points) }}</strong>
+            <small class="muted">余额 {{ row.balanceAfter }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="来源" min-width="220">
+          <template #default="{ row }">
+            {{ operationStatusLabel(row.eventType, growthEventTypeMap) }}
+            <small class="muted">{{ row.sourceType }} {{ row.sourceId || '' }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="原因与操作" min-width="260">
+          <template #default="{ row }">
+            {{ row.reason }}
+            <small class="muted">操作人 {{ row.operator?.nickname || row.operator?.phone || row.operatorId || '系统' }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="时间" min-width="170">
+          <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+
+    <section class="section">
+      <div class="toolbar">
+        <div>
+          <p class="eyebrow">用户权益台账</p>
+          <h2>为什么有权益、还能用几次、什么时候过期</h2>
+        </div>
+        <div class="toolbar__actions toolbar__actions--ledger">
+          <el-input
+            v-model="entitlementKeyword"
+            clearable
+            placeholder="用户 ID / 手机号 / 昵称"
+            @keyup.enter="loadUserEntitlements"
+          />
+          <el-button type="primary" :loading="entitlementLoading" @click="loadUserEntitlements">查询权益</el-button>
+        </div>
+      </div>
+
+      <div v-if="userEntitlementLedger" class="ledger-summary">
+        <div>
+          <small class="muted">用户</small>
+          <strong>{{ userEntitlementLedger.account.nickname || userEntitlementLedger.account.phone }}</strong>
+          <span class="muted">{{ userEntitlementLedger.account.phone }}</span>
+        </div>
+        <div>
+          <small class="muted">会员</small>
+          <strong>{{ userEntitlementLedger.membership.tagName }}</strong>
+          <span class="muted">{{ userEntitlementLedger.membership.packageName || '未绑定套餐' }}</span>
+        </div>
+        <div>
+          <small class="muted">有效期</small>
+          <strong>{{ formatDateTime(userEntitlementLedger.membership.endDate) }}</strong>
+          <span class="muted">{{ userEntitlementLedger.membership.autoRenew ? '自动续费已开' : '未开自动续费' }}</span>
+        </div>
+      </div>
+
+      <el-table
+        v-loading="entitlementLoading"
+        :data="userEntitlementLedger?.entitlements ?? []"
+        row-key="id"
+        border
+        empty-text="请输入用户 ID、手机号或昵称查询权益台账"
+      >
+        <el-table-column label="权益" min-width="190">
+          <template #default="{ row }">
+            <strong>{{ row.benefitName }}</strong>
+            <small class="muted">{{ benefitTypeLabel(row.benefitType) }} · {{ row.benefitId }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="来源与原因" min-width="220">
+          <template #default="{ row }">
+            {{ row.sourcePackageName || row.sourcePackageId || '手工发放' }}
+            <small class="muted">{{ row.reason }}</small>
+            <small v-if="row.sourceId" class="muted">来源单号 {{ row.sourceId }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="可用次数" min-width="120">
+          <template #default="{ row }">
+            <strong>{{ row.remainingQuantity }}</strong> / {{ row.totalQuantity }}
+            <small class="muted">已用 {{ row.usedQuantity }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="有效期" min-width="170">
+          <template #default="{ row }">
+            {{ formatDateTime(row.expiresAt) }}
+            <small class="muted">发放 {{ formatDateTime(row.issuedAt) }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            <el-tag :type="entitlementStatusTagType(row.status)">{{ entitlementStatusLabel(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="最近记录" min-width="240">
+          <template #default="{ row }">
+            <div v-if="row.events.length" class="event-list">
+              <span v-for="event in row.events.slice(0, 3)" :key="event.id">
+                {{ entitlementEventLabel(event.action) }}：{{ event.reason }}
+              </span>
+            </div>
+            <span v-else class="muted">暂无记录</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="180" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" :loading="activeEntitlementId === row.id" @click="consumeEntitlement(row)">消耗</el-button>
+            <el-button link type="warning" :loading="activeEntitlementId === row.id" @click="freezeEntitlement(row)">冻结</el-button>
+            <el-button link type="danger" :loading="activeEntitlementId === row.id" @click="revokeEntitlement(row)">撤销</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <el-drawer v-model="refundDrawerVisible" size="520px" title="新建会员退款申请">
+      <el-form label-width="110px" class="editor-form">
+        <el-form-item label="会员订单号">
+          <el-input v-model="newRefundOrderNo" placeholder="MB202605100001" />
+        </el-form-item>
+        <el-form-item label="退款金额">
+          <el-input-number v-model="newRefundAmount" :min="1" />
+          <small class="muted">金额单位沿用后端会员订单契约</small>
+        </el-form-item>
+        <el-form-item label="退款原因">
+          <el-input v-model="newRefundReason" type="textarea" :rows="3" />
+        </el-form-item>
+        <div class="drawer-actions">
+          <el-button @click="refundDrawerVisible = false">取消</el-button>
+          <el-button type="primary" :loading="operationLoading" @click="submitMembershipRefund">提交退款申请</el-button>
+        </div>
+      </el-form>
+    </el-drawer>
+
+    <el-drawer v-model="growthDrawerVisible" size="520px" title="调整会员成长值">
+      <el-form label-width="110px" class="editor-form">
+        <el-form-item label="会员账号 ID">
+          <el-input v-model="growthAccountId" placeholder="account id" />
+        </el-form-item>
+        <el-form-item label="调整值">
+          <el-input-number v-model="growthPoints" />
+          <small class="muted">正数增加、负数扣减，后端会阻止负余额</small>
+        </el-form-item>
+        <el-form-item label="来源单号">
+          <el-input v-model="growthSourceId" placeholder="可选：订单号/退款号/活动号" />
+        </el-form-item>
+        <el-form-item label="调整原因">
+          <el-input v-model="growthReason" type="textarea" :rows="3" />
+        </el-form-item>
+        <div class="drawer-actions">
+          <el-button @click="growthDrawerVisible = false">取消</el-button>
+          <el-button type="primary" :loading="operationLoading" @click="submitGrowthAdjustment">提交成长值调整</el-button>
+        </div>
+      </el-form>
+    </el-drawer>
 
     <el-drawer v-model="packageDrawerVisible" size="520px" title="编辑会员套餐">
       <el-form label-width="110px" class="editor-form">
@@ -193,12 +500,22 @@
         <el-form-item label="类型">
           <el-select v-model="benefitDraft.type">
             <el-option label="折扣" value="DISCOUNT" />
-            <el-option label="服务" value="SERVICE" />
-            <el-option label="特权" value="PRIVILEGE" />
+            <el-option label="优惠券" value="COUPON" />
+            <el-option label="免费服务" value="FREE_SERVICE" />
+            <el-option label="优先预约" value="PRIORITY_BOOKING" />
+            <el-option label="押金减免" value="DEPOSIT_WAIVER" />
+            <el-option label="专属客服" value="DEDICATED_SUPPORT" />
           </el-select>
         </el-form-item>
         <el-form-item label="值">
           <el-input v-model="benefitDraft.value" />
+        </el-form-item>
+        <el-form-item label="发放次数">
+          <el-input-number v-model="benefitDraft.grantQuantity" :min="1" />
+        </el-form-item>
+        <el-form-item label="有效天数">
+          <el-input-number v-model="benefitDraft.validityDays" :min="0" />
+          <small class="muted">填 0 表示跟随会员套餐有效期</small>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="benefitDraft.active" />
@@ -218,7 +535,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   ElAlert,
   ElButton,
@@ -236,25 +553,47 @@ import {
   ElTag
 } from 'element-plus'
 import {
+  adjustAdminMembershipGrowth,
+  consumeAdminMembershipEntitlement,
+  createAdminMembershipRefund,
   fetchAdminMembershipBenefits,
+  fetchAdminMembershipGrowthLedgers,
+  fetchAdminMembershipOrders,
   fetchAdminMembershipPackages,
+  fetchAdminMembershipRefunds,
+  fetchAdminMembershipUserEntitlements,
+  freezeAdminMembershipEntitlement,
+  reviewAdminMembershipRefund,
+  revokeAdminMembershipEntitlement,
   updateAdminMembershipBenefit,
   updateAdminMembershipPackage
 } from '@/api/membership'
 import type {
   AdminMembershipBenefitRecord,
-  AdminMembershipPackageRecord
+  AdminMembershipEntitlementRecord,
+  AdminMembershipGrowthLedgerRecord,
+  AdminMembershipOrderRecord,
+  AdminMembershipPackageRecord,
+  AdminMembershipRefundRecord,
+  AdminMembershipUserEntitlementsPayload
 } from '@/api/types'
 import {
+  buildAdminMembershipGrowthAdjustmentPlan,
   buildAdminMembershipBenefitUpdatePlan,
+  buildAdminMembershipEntitlementActionPlan,
   buildAdminMembershipPackageUpdatePlan,
+  buildAdminMembershipRefundReviewPlan,
+  buildAdminMembershipUserEntitlementSearchPlan,
+  calculateAdminMembershipOperationStats,
   createEditableAdminMembershipBenefitDraft,
   createEditableAdminMembershipPackageDraft,
   evaluateAdminMembershipLoad,
   normalizeAdminMembershipBenefitListPayload,
   normalizeAdminMembershipBenefitTypeFilter,
+  normalizeAdminMembershipEntitlementPayload,
   normalizeAdminMembershipPackageListPayload,
   normalizeAdminMembershipStatusFilter,
+  normalizeAdminMembershipUserEntitlementsPayload,
   type EditableAdminMembershipBenefitDraft,
   type EditableAdminMembershipPackageDraft
 } from '../membership-page-logic'
@@ -262,19 +601,42 @@ import {
 const packages = ref<AdminMembershipPackageRecord[]>([])
 const benefits = ref<AdminMembershipBenefitRecord[]>([])
 const benefitCatalog = ref<AdminMembershipBenefitRecord[]>([])
+const membershipOrders = ref<AdminMembershipOrderRecord[]>([])
+const membershipRefunds = ref<AdminMembershipRefundRecord[]>([])
+const growthLedgers = ref<AdminMembershipGrowthLedgerRecord[]>([])
 const packageKeyword = ref('')
 const packageStatusFilter = ref('all')
 const benefitKeyword = ref('')
 const benefitStatusFilter = ref('all')
 const benefitTypeFilter = ref('all')
+const operationKeyword = ref('')
+const orderStatusFilter = ref('all')
+const refundStatusFilter = ref('pending')
+const growthEventTypeFilter = ref('all')
 const loading = ref(false)
+const operationLoading = ref(false)
 const errorMessage = ref('')
 const packageDrawerVisible = ref(false)
 const benefitDrawerVisible = ref(false)
+const refundDrawerVisible = ref(false)
+const growthDrawerVisible = ref(false)
 const activePackageId = ref('')
 const activeBenefitId = ref('')
+const activeRefundId = ref('')
 const editingPackageId = ref('')
 const editingBenefitId = ref('')
+const entitlementKeyword = ref('')
+const entitlementLoading = ref(false)
+const activeEntitlementId = ref('')
+const userEntitlementLedger = ref<AdminMembershipUserEntitlementsPayload | null>(null)
+
+const newRefundOrderNo = ref('')
+const newRefundAmount = ref(0)
+const newRefundReason = ref('后台会员退款申请')
+const growthAccountId = ref('')
+const growthPoints = ref(0)
+const growthReason = ref('后台成长值调整')
+const growthSourceId = ref('')
 
 function createEmptyPackageDraft(): EditableAdminMembershipPackageDraft {
   return {
@@ -298,6 +660,8 @@ function createEmptyBenefitDraft(): EditableAdminMembershipBenefitDraft {
     icon: '',
     type: 'DISCOUNT',
     value: '',
+    grantQuantity: 1,
+    validityDays: 0,
     active: true,
     sort: 0
   }
@@ -308,8 +672,48 @@ const benefitDraft = ref<EditableAdminMembershipBenefitDraft>(createEmptyBenefit
 
 const benefitTypeMap: Record<string, string> = {
   DISCOUNT: '折扣',
-  SERVICE: '服务',
-  PRIVILEGE: '特权'
+  COUPON: '优惠券',
+  FREE_SERVICE: '免费服务',
+  PRIORITY_BOOKING: '优先预约',
+  DEPOSIT_WAIVER: '押金减免',
+  DEDICATED_SUPPORT: '专属客服'
+}
+
+const orderStatusMap: Record<string, string> = {
+  pending: '待支付',
+  active: '已生效',
+  paid: '已支付',
+  refunded: '已退款',
+  cancelled: '已取消',
+  failed: '失败'
+}
+
+const refundStatusMap: Record<string, string> = {
+  pending: '待审核',
+  approved: '已通过',
+  rejected: '已拒绝'
+}
+
+const growthEventTypeMap: Record<string, string> = {
+  purchase_reward: '购买奖励',
+  refund_reversal: '退款扣回',
+  manual_adjust: '后台调整'
+}
+
+const entitlementStatusMap: Record<string, string> = {
+  active: '可用',
+  frozen: '冻结',
+  consumed: '已用完',
+  expired: '已过期',
+  revoked: '已撤销'
+}
+
+const entitlementEventMap: Record<string, string> = {
+  issue: '发放',
+  consume: '消耗',
+  freeze: '冻结',
+  expire: '过期',
+  revoke: '撤销'
 }
 
 function benefitTypeLabel(type: string) {
@@ -319,6 +723,58 @@ function benefitTypeLabel(type: string) {
 function formatPrice(value: number) {
   return `¥${value}`
 }
+
+function formatSignedNumber(value: number) {
+  return value > 0 ? `+${value}` : `${value}`
+}
+
+function formatDateTime(value?: string | null) {
+  if (!value) return '未设置'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { hour12: false })
+}
+
+function entitlementStatusLabel(status: string) {
+  return entitlementStatusMap[status] ?? status
+}
+
+function entitlementEventLabel(action: string) {
+  return entitlementEventMap[action] ?? action
+}
+
+function entitlementStatusTagType(status: string) {
+  if (status === 'active') return 'success'
+  if (status === 'frozen') return 'warning'
+  if (status === 'revoked') return 'danger'
+  return 'info'
+}
+
+function operationStatusLabel(status: string, map: Record<string, string>) {
+  return map[status] ?? status
+}
+
+function refundStatusTagType(status: string) {
+  if (status === 'approved') return 'success'
+  if (status === 'rejected') return 'danger'
+  return 'warning'
+}
+
+function orderStatusTagType(status: string) {
+  if (status === 'paid' || status === 'active') return 'success'
+  if (status === 'refunded') return 'warning'
+  if (status === 'cancelled' || status === 'failed') return 'danger'
+  return 'info'
+}
+
+const operationStats = computed(() =>
+  calculateAdminMembershipOperationStats({
+    orders: membershipOrders.value,
+    refunds: membershipRefunds.value,
+    growthLedgers: growthLedgers.value,
+    entitlements: userEntitlementLedger.value?.entitlements ?? []
+  })
+)
 
 async function loadMembershipData() {
   if (evaluateAdminMembershipLoad({ loading: loading.value }).status === 'busy') {
@@ -349,6 +805,47 @@ async function loadMembershipData() {
   } finally {
     loading.value = false
   }
+}
+
+async function loadMembershipOperations() {
+  if (operationLoading.value) return
+
+  operationLoading.value = true
+  errorMessage.value = ''
+  try {
+    const [ordersPayload, refundsPayload, growthPayload] = await Promise.all([
+      fetchAdminMembershipOrders({
+        keyword: operationKeyword.value,
+        status: normalizeAdminMembershipStatusFilter(orderStatusFilter.value),
+        page: 1,
+        pageSize: 10
+      }),
+      fetchAdminMembershipRefunds({
+        keyword: operationKeyword.value,
+        status: normalizeAdminMembershipStatusFilter(refundStatusFilter.value),
+        page: 1,
+        pageSize: 10
+      }),
+      fetchAdminMembershipGrowthLedgers({
+        keyword: operationKeyword.value,
+        eventType: normalizeAdminMembershipStatusFilter(growthEventTypeFilter.value),
+        page: 1,
+        pageSize: 10
+      })
+    ])
+
+    membershipOrders.value = ordersPayload.orders ?? []
+    membershipRefunds.value = refundsPayload.refunds ?? []
+    growthLedgers.value = growthPayload.ledgers ?? []
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '会员运营台账加载失败'
+  } finally {
+    operationLoading.value = false
+  }
+}
+
+async function refreshAllMembershipData() {
+  await Promise.all([loadMembershipData(), loadMembershipOperations()])
 }
 
 function openPackageEditor(packageRecord: AdminMembershipPackageRecord) {
@@ -413,7 +910,204 @@ async function saveBenefit() {
   }
 }
 
-onMounted(loadMembershipData)
+
+async function loadUserEntitlements() {
+  const plan = buildAdminMembershipUserEntitlementSearchPlan({
+    loading: entitlementLoading.value,
+    keyword: entitlementKeyword.value
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return
+  }
+
+  entitlementLoading.value = true
+  errorMessage.value = ''
+  try {
+    const payload = await fetchAdminMembershipUserEntitlements({ keyword: plan.keyword })
+    userEntitlementLedger.value = normalizeAdminMembershipUserEntitlementsPayload(payload)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '用户权益台账加载失败'
+  } finally {
+    entitlementLoading.value = false
+  }
+}
+
+function openRefundDrawer(order?: AdminMembershipOrderRecord) {
+  newRefundOrderNo.value = order?.orderNo ?? ''
+  newRefundAmount.value = order?.amount ?? 0
+  newRefundReason.value = '后台会员退款申请'
+  refundDrawerVisible.value = true
+}
+
+async function submitMembershipRefund() {
+  if (!newRefundOrderNo.value.trim()) {
+    ElMessage.warning('请输入会员订单号')
+    return
+  }
+  if (!Number.isInteger(newRefundAmount.value) || newRefundAmount.value <= 0) {
+    ElMessage.warning('请输入正整数退款金额')
+    return
+  }
+  if (!newRefundReason.value.trim()) {
+    ElMessage.warning('请输入退款原因')
+    return
+  }
+
+  operationLoading.value = true
+  errorMessage.value = ''
+  try {
+    await createAdminMembershipRefund({
+      orderNo: newRefundOrderNo.value.trim(),
+      amount: newRefundAmount.value,
+      reason: newRefundReason.value.trim()
+    })
+    ElMessage.success('会员退款申请已创建，操作审计由后端记录')
+    refundDrawerVisible.value = false
+    await loadMembershipOperations()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '会员退款申请创建失败'
+  } finally {
+    operationLoading.value = false
+  }
+}
+
+async function runRefundReview(refund: AdminMembershipRefundRecord, action: 'approve' | 'reject') {
+  const defaultRemark = action === 'approve' ? '同意会员退款并回收权益' : '拒绝会员退款申请'
+  const remark = globalThis.prompt('请输入退款审核备注', defaultRemark)
+  if (remark === null) return
+
+  const plan = buildAdminMembershipRefundReviewPlan({
+    activeRefundId: activeRefundId.value,
+    refundId: refund.id,
+    action,
+    remark
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return
+  }
+
+  activeRefundId.value = plan.refundId
+  try {
+    await reviewAdminMembershipRefund(plan.refundId, plan.payload)
+    ElMessage.success('会员退款审核已提交，操作审计由后端记录')
+    await loadMembershipOperations()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '会员退款审核失败'
+  } finally {
+    activeRefundId.value = ''
+  }
+}
+
+function openGrowthDrawer(accountId = '') {
+  growthAccountId.value = accountId
+  growthPoints.value = 0
+  growthReason.value = '后台成长值调整'
+  growthSourceId.value = ''
+  growthDrawerVisible.value = true
+}
+
+async function submitGrowthAdjustment() {
+  const plan = buildAdminMembershipGrowthAdjustmentPlan({
+    loading: operationLoading.value,
+    accountId: growthAccountId.value,
+    points: growthPoints.value,
+    reason: growthReason.value
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return
+  }
+
+  operationLoading.value = true
+  errorMessage.value = ''
+  try {
+    await adjustAdminMembershipGrowth({
+      ...plan.payload,
+      sourceId: growthSourceId.value.trim() || undefined
+    })
+    ElMessage.success('成长值已调整，操作审计由后端记录')
+    growthDrawerVisible.value = false
+    await loadMembershipOperations()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '成长值调整失败'
+  } finally {
+    operationLoading.value = false
+  }
+}
+
+function replaceEntitlement(updated: unknown) {
+  if (!userEntitlementLedger.value) return
+  const normalized = normalizeAdminMembershipEntitlementPayload(updated)
+  userEntitlementLedger.value = {
+    ...userEntitlementLedger.value,
+    entitlements: userEntitlementLedger.value.entitlements.map((item) =>
+      item.id === normalized.id ? normalized : item
+    )
+  }
+}
+
+async function runEntitlementAction(
+  entitlement: AdminMembershipEntitlementRecord,
+  action: 'consume' | 'freeze' | 'revoke'
+) {
+  const quantityText = action === 'consume' ? globalThis.prompt('请输入要消耗的权益次数', '1') : undefined
+  if (action === 'consume' && quantityText === null) return
+
+  const defaultReason = action === 'consume' ? '后台核销权益' : action === 'freeze' ? '后台冻结权益' : '后台撤销权益'
+  const reason = globalThis.prompt('请输入权益操作原因', defaultReason)
+  if (reason === null) return
+
+  const plan = buildAdminMembershipEntitlementActionPlan({
+    activeEntitlementId: activeEntitlementId.value,
+    entitlementId: entitlement.id,
+    action,
+    quantity: quantityText,
+    reason
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return
+  }
+
+  activeEntitlementId.value = plan.entitlementId
+  try {
+    if (plan.action === 'consume') {
+      const updated = await consumeAdminMembershipEntitlement(plan.entitlementId, plan.payload)
+      replaceEntitlement(updated)
+    } else if (plan.action === 'freeze') {
+      const updated = await freezeAdminMembershipEntitlement(plan.entitlementId, plan.payload)
+      replaceEntitlement(updated)
+    } else {
+      const updated = await revokeAdminMembershipEntitlement(plan.entitlementId, plan.payload)
+      replaceEntitlement(updated)
+    }
+    ElMessage.success('权益台账已更新')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '权益台账操作失败'
+  } finally {
+    activeEntitlementId.value = ''
+  }
+}
+
+function consumeEntitlement(entitlement: AdminMembershipEntitlementRecord) {
+  return runEntitlementAction(entitlement, 'consume')
+}
+
+function freezeEntitlement(entitlement: AdminMembershipEntitlementRecord) {
+  return runEntitlementAction(entitlement, 'freeze')
+}
+
+function revokeEntitlement(entitlement: AdminMembershipEntitlementRecord) {
+  return runEntitlementAction(entitlement, 'revoke')
+}
+
+onMounted(refreshAllMembershipData)
 </script>
 
 <style scoped>
@@ -448,6 +1142,23 @@ onMounted(loadMembershipData)
   grid-template-columns: 220px 120px 130px auto;
 }
 
+.toolbar__actions--ledger {
+  grid-template-columns: 260px auto;
+}
+
+.toolbar__actions--operations {
+  grid-template-columns: 220px 120px 120px repeat(3, auto);
+}
+
+.toolbar__actions--growth {
+  grid-template-columns: 160px;
+}
+
+.toolbar--subtle {
+  align-items: center;
+  padding-top: 4px;
+}
+
 .eyebrow {
   margin: 0 0 6px;
   color: rgba(22, 33, 47, 0.56);
@@ -463,10 +1174,49 @@ onMounted(loadMembershipData)
   color: rgba(22, 33, 47, 0.6);
 }
 
-.tag-list {
+.tag-list,
+.event-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.event-list {
+  flex-direction: column;
+}
+
+.ledger-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: 12px;
+  background: rgba(58, 111, 248, 0.04);
+}
+
+.operation-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.operation-stats > div {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.operation-stats strong {
+  font-size: 20px;
+}
+
+.ledger-summary > div {
+  display: grid;
+  gap: 4px;
 }
 
 .editor-form {
@@ -488,7 +1238,15 @@ onMounted(loadMembershipData)
 
   .toolbar__actions,
   .toolbar__actions--packages,
-  .toolbar__actions--benefits {
+  .toolbar__actions--benefits,
+  .toolbar__actions--ledger,
+  .toolbar__actions--operations,
+  .toolbar__actions--growth {
+    grid-template-columns: 1fr;
+  }
+
+  .ledger-summary,
+  .operation-stats {
     grid-template-columns: 1fr;
   }
 }

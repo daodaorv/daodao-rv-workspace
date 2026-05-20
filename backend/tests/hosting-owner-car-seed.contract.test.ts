@@ -90,4 +90,32 @@ describe('owner-car hosting seed fixtures', () => {
       completedAt: expect.any(Date)
     })
   })
+
+  it('keeps the seeded pc admin role aligned with current PC route permissions', async () => {
+    const pcAdminRole = await prisma.adminRolePermission.findUnique({
+      where: { roleCode: 'pc_admin' }
+    })
+
+    expect(pcAdminRole).toMatchObject({
+      roleCode: 'pc_admin',
+      roleType: 'admin'
+    })
+    expect(pcAdminRole?.permissions).toEqual(
+      expect.arrayContaining([
+        'dashboard.view',
+        'campsite.bookings.view',
+        'tour.bookings.view',
+        'crowdfunding.operations.manage',
+        'hosting.purchase.review',
+        'hosting.owner_car.review',
+        'hosting.self_use.review',
+        'payment.review',
+        'wallet.withdrawals.review',
+        'system.accounts.manage',
+        'system.settings.manage',
+        'system.roles.manage',
+        'system.audit.view'
+      ])
+    )
+  })
 })

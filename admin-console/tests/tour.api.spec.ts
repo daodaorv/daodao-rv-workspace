@@ -221,6 +221,12 @@ describe('tour api', () => {
     await fetchAdminTourDetail(' tour/1 ')
     await updateAdminTourProfile({
       tourId: ' tour/1 ',
+      supplierType: ' agency ',
+      supplierName: ' 西南旅行代理 ',
+      supplierContactName: ' 赵经理 ',
+      supplierContactPhone: ' 13600000000 ',
+      supplierProductName: ' 稻城暑期团 ',
+      supplierProductCode: ' TOUR-DC-001 ',
       pricePerPerson: 5199,
       childPrice: 2599,
       minPeople: 4,
@@ -243,6 +249,12 @@ describe('tour api', () => {
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
+        supplierType: 'agency',
+        supplierName: '西南旅行代理',
+        supplierContactName: '赵经理',
+        supplierContactPhone: '13600000000',
+        supplierProductName: '稻城暑期团',
+        supplierProductCode: 'TOUR-DC-001',
         pricePerPerson: 5199,
         childPrice: 2599,
         minPeople: 4,
@@ -284,6 +296,86 @@ describe('tour api', () => {
     )
   })
 
+  it('requests tour image, calendar and refund operations against admin endpoints', async () => {
+    const {
+      addAdminTourImage,
+      createAdminTourBookingRefund,
+      deleteAdminTourImage,
+      fetchAdminTourBatchCalendar,
+      reorderAdminTourImages,
+      reviewAdminTourRefund,
+      updateAdminTourBatchCalendar
+    } = await import('@/api/tour')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'tour/1', images: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'tour/1', images: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'tour/1', images: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ batchId: 'batch/1', currentPeople: 6, items: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ batchId: 'batch/1', currentPeople: 6, items: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ refundNo: 'TR202605100001', status: 'pending' }))
+      .mockResolvedValueOnce(createSuccessPayload({ refundNo: 'TR202605100001', status: 'rejected' }))
+
+    await addAdminTourImage({ tourId: ' tour/1 ', url: ' https://example.com/tour.jpg ', sort: '1' as any })
+    await reorderAdminTourImages({
+      tourId: ' tour/1 ',
+      images: [' https://example.com/cover.jpg ', '', 'https://example.com/tour.jpg']
+    })
+    await deleteAdminTourImage({ tourId: ' tour/1 ', url: ' https://example.com/tour.jpg ' })
+    await fetchAdminTourBatchCalendar({
+      batchId: ' batch/1 ',
+      startDate: ' 2026-06-18 ',
+      endDate: '2026-06-19'
+    })
+    await updateAdminTourBatchCalendar({
+      batchId: ' batch/1 ',
+      items: [
+        { date: ' 2026-06-18 ', adultPrice: 5299, childPrice: 2699, stock: 8, status: 'available' },
+        { date: '2026-06-19', adultPrice: 5399, childPrice: 2799, stock: 6, status: 'closed', remark: ' 活动管制 ' },
+        { date: '', adultPrice: 1, childPrice: 1, stock: 1, status: 'available' }
+      ]
+    })
+    await createAdminTourBookingRefund({
+      orderNo: ' TR202605100001 ',
+      amount: '500.5' as any,
+      reason: ' 游客行程变更 '
+    })
+    await reviewAdminTourRefund({
+      refundNo: ' TR202605100001 ',
+      action: 'reject',
+      remark: ' 已过无损取消期限 '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1/images')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ url: 'https://example.com/tour.jpg', sort: 1 }))
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1/images/order')
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ images: ['https://example.com/cover.jpg', 'https://example.com/tour.jpg'] }))
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1/images')
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('DELETE')
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ url: 'https://example.com/tour.jpg' }))
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/tours/batches/batch%2F1/calendar?startDate=2026-06-18&endDate=2026-06-19'
+    )
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/batches/batch%2F1/calendar')
+    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('PUT')
+    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
+      JSON.stringify({
+        items: [
+          { date: '2026-06-18', adultPrice: 5299, childPrice: 2699, stock: 8, status: 'available' },
+          { date: '2026-06-19', adultPrice: 5399, childPrice: 2799, stock: 6, status: 'closed', remark: '活动管制' }
+        ]
+      })
+    )
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/bookings/TR202605100001/refunds')
+    expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ amount: 500.5, reason: '游客行程变更' }))
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/refunds/TR202605100001/review')
+    expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ action: 'reject', remark: '已过无损取消期限' }))
+  })
+
   it('rejects malformed tour resource path params before request', async () => {
     const {
       fetchAdminTourDetail,
@@ -306,6 +398,20 @@ describe('tour api', () => {
         } as any)
       )
     ).rejects.toThrow('batchId is required')
+
+    const {
+      addAdminTourImage,
+      createAdminTourBookingRefund,
+      fetchAdminTourBatchCalendar,
+      reviewAdminTourRefund,
+      updateAdminTourBatchCalendar
+    } = await import('@/api/tour')
+    await expect(Promise.resolve().then(() => addAdminTourImage({ tourId: '', url: 'https://example.com/a.jpg' }))).rejects.toThrow('tourId is required')
+    await expect(Promise.resolve().then(() => addAdminTourImage({ tourId: 't1', url: ' ' }))).rejects.toThrow('image url is required')
+    await expect(Promise.resolve().then(() => fetchAdminTourBatchCalendar({ batchId: '' }))).rejects.toThrow('batchId is required')
+    await expect(Promise.resolve().then(() => updateAdminTourBatchCalendar({ batchId: 'b1', items: [] }))).rejects.toThrow('calendar items are required')
+    await expect(Promise.resolve().then(() => createAdminTourBookingRefund({ orderNo: '', amount: 1, reason: 'r' }))).rejects.toThrow('orderNo is required')
+    await expect(Promise.resolve().then(() => reviewAdminTourRefund({ refundNo: 'r1', action: 'cancel' as any }))).rejects.toThrow('action must be approve or reject')
 
     expect(fetchMock).not.toHaveBeenCalled()
   })

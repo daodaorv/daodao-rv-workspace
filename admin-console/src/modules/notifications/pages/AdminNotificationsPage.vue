@@ -42,10 +42,11 @@
         <el-table v-loading="loading" :data="templates" row-key="id" border empty-text="暂无通知模板">
           <el-table-column label="模板" min-width="240">
             <template #default="{ row }">
-              <strong>{{ row.name || row.code }}</strong>
-              <small class="muted">{{ row.code }}</small>
-            </template>
-          </el-table-column>
+                <strong>{{ row.name || row.code }}</strong>
+                <small class="muted">{{ row.code }}</small>
+                <small class="muted">{{ row.content }}</small>
+              </template>
+            </el-table-column>
           <el-table-column label="类型" min-width="100" prop="type" />
           <el-table-column label="渠道" min-width="100" prop="channel" />
           <el-table-column label="标题" min-width="180" prop="title" />
@@ -61,6 +62,9 @@
           <el-table-column label="操作" min-width="110">
             <template #default="{ row }">
               <el-button link type="primary" @click="openTemplateEditor(row)">编辑</el-button>
+              <el-button link type="primary" @click="handleToggleTemplateStatus(row)">
+                {{ row.active ? '停用' : '启用' }}
+              </el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -102,8 +106,19 @@
               <el-tag :type="row.status === 'sent' ? 'success' : 'danger'">{{ row.status || '--' }}</el-tag>
             </template>
           </el-table-column>
+          <el-table-column label="失败/重试" min-width="180">
+            <template #default="{ row }">
+              <span>{{ row.failureReason || '--' }}</span>
+              <small class="muted">重试 {{ row.retryCount || 0 }} 次</small>
+            </template>
+          </el-table-column>
           <el-table-column label="发送时间" min-width="170">
             <template #default="{ row }">{{ formatDate(row.sentAt || row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" min-width="100">
+            <template #default="{ row }">
+              <el-button link type="primary" :disabled="row.status === 'sent'" @click="handleRetry(row)">重试</el-button>
+            </template>
           </el-table-column>
         </el-table>
 
@@ -171,7 +186,27 @@
               <el-input v-model="sendDraft.reason" />
             </label>
             <div class="form-actions">
+              <el-button :loading="previewing" @click="handlePreview">变量预览</el-button>
+              <el-button :loading="testSending" @click="handleTestSend">测试发送</el-button>
               <el-button type="primary" :loading="sending" @click="handleSend">发送通知</el-button>
+            </div>
+            <div v-if="previewResult" class="preview-card">
+              <div>
+                <span>预览版本</span>
+                <strong>v{{ previewResult.version }}</strong>
+              </div>
+              <div>
+                <span>标题</span>
+                <p>{{ previewResult.rendered.title || '--' }}</p>
+              </div>
+              <div>
+                <span>内容</span>
+                <p>{{ previewResult.rendered.content || '--' }}</p>
+              </div>
+              <div>
+                <span>变量</span>
+                <p>{{ previewVariableSummary }}</p>
+              </div>
             </div>
           </div>
         </section>
@@ -256,17 +291,29 @@ import {
   createAdminNotificationTemplate,
   fetchAdminNotificationMessages,
   fetchAdminNotificationTemplates,
+  previewAdminNotificationTemplate,
+  retryAdminNotificationMessage,
   sendAdminNotificationMessage,
+  testSendAdminNotificationMessage,
+  updateAdminNotificationTemplateStatus,
   updateAdminNotificationTemplate
 } from '@/api/notifications'
-import type { AdminNotificationMessageRecord, AdminNotificationTemplateRecord } from '@/api/types'
+import type {
+  AdminNotificationMessageRecord,
+  AdminNotificationTemplatePreviewPayload,
+  AdminNotificationTemplateRecord
+} from '@/api/types'
 import {
   buildAdminNotificationSendPlan,
   buildAdminNotificationTemplateCreatePlan,
+  buildAdminNotificationTemplatePreviewPlan,
+  buildAdminNotificationTemplateStatusPlan,
   buildAdminNotificationTemplateUpdatePlan,
+  buildAdminNotificationTestSendPlan,
   evaluateAdminNotificationsLoad,
   normalizeAdminNotificationFilter,
   normalizeAdminNotificationMessageListPayload,
+  normalizeAdminNotificationTemplatePreviewPayload,
   normalizeAdminNotificationTemplateListPayload
 } from '../notifications-page-logic'
 
@@ -280,9 +327,12 @@ const fallbackPagination = {
 const activeTab = ref('templates')
 const loading = ref(false)
 const sending = ref(false)
+const testSending = ref(false)
+const previewing = ref(false)
 const errorMessage = ref('')
 const templates = ref<AdminNotificationTemplateRecord[]>([])
 const messages = ref<AdminNotificationMessageRecord[]>([])
+const previewResult = ref<AdminNotificationTemplatePreviewPayload | null>(null)
 const messagePagination = reactive({ ...fallbackPagination })
 const messageFilters = reactive({
   type: 'all',
@@ -318,6 +368,13 @@ const sendDraft = reactive({
 
 const activeTemplateCount = computed(() => templates.value.filter((template) => template.active).length)
 const unreadInPageCount = computed(() => messages.value.filter((message) => !message.readAt).length)
+const previewVariableSummary = computed(() =>
+  previewResult.value?.variables.length
+    ? previewResult.value.variables
+        .map((variable) => `${variable.key}${variable.missing ? '（缺失）' : `=${variable.sampleValue}`}`)
+        .join('，')
+    : '未检测到变量'
+)
 
 async function refreshTemplates() {
   const payload = await fetchAdminNotificationTemplates()
@@ -408,6 +465,32 @@ function openTemplateEditor(template?: AdminNotificationTemplateRecord) {
     reason: ''
   })
   templateDrawerVisible.value = true
+}
+
+async function handleToggleTemplateStatus(template: AdminNotificationTemplateRecord) {
+  const nextActive = !template.active
+  const plan = buildAdminNotificationTemplateStatusPlan({
+    activeTemplateId: activeTemplateId.value,
+    templateId: template.id,
+    active: nextActive,
+    reason: `${nextActive ? '启用' : '停用'}通知模板`
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return
+  }
+
+  activeTemplateId.value = template.id
+  try {
+    await updateAdminNotificationTemplateStatus(plan.templateId, plan.payload)
+    await loadTemplatesWithLoading()
+    ElMessage.success(nextActive ? '通知模板已启用' : '通知模板已停用')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '通知模板状态更新失败')
+  } finally {
+    activeTemplateId.value = ''
+  }
 }
 
 async function handleSaveTemplate() {
@@ -508,6 +591,71 @@ async function handleSend() {
     ElMessage.error(error instanceof Error ? error.message : '通知发送失败')
   } finally {
     sending.value = false
+  }
+}
+
+async function handlePreview() {
+  const plan = buildAdminNotificationTemplatePreviewPlan({
+    previewing: previewing.value,
+    templateId: sendDraft.templateId,
+    variablesText: sendDraft.metadataText
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return
+  }
+
+  previewing.value = true
+  try {
+    const payload = await previewAdminNotificationTemplate(plan.templateId, plan.payload)
+    previewResult.value = normalizeAdminNotificationTemplatePreviewPayload(payload)
+    ElMessage.success('变量预览已生成')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '变量预览失败')
+  } finally {
+    previewing.value = false
+  }
+}
+
+async function handleTestSend() {
+  const plan = buildAdminNotificationTestSendPlan({
+    sending: testSending.value,
+    templateId: sendDraft.templateId,
+    recipientAccountId: sendDraft.recipientAccountId,
+    storeId: sendDraft.storeId,
+    variablesText: sendDraft.metadataText,
+    reason: sendDraft.reason || '通知模板测试发送'
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') ElMessage.warning(plan.message)
+    return
+  }
+
+  testSending.value = true
+  try {
+    const message = await testSendAdminNotificationMessage(plan.payload)
+    activeTab.value = 'messages'
+    messagePagination.current = 1
+    await refreshMessages()
+    ElMessage.success(message.status === 'sent' ? '测试发送成功' : `测试发送已记录失败：${message.failureReason || '未知原因'}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '测试发送失败')
+  } finally {
+    testSending.value = false
+  }
+}
+
+async function handleRetry(row: AdminNotificationMessageRecord) {
+  if (!row.id || row.status === 'sent') return
+
+  try {
+    const message = await retryAdminNotificationMessage(row.id, { reason: '通知发送记录重试' })
+    await refreshMessages()
+    ElMessage.success(message.status === 'sent' ? '重试成功' : `重试失败：${message.failureReason || '未知原因'}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '通知重试失败')
   }
 }
 
@@ -628,6 +776,24 @@ onMounted(() => {
 .drawer-form {
   display: grid;
   gap: 14px;
+}
+
+.preview-card {
+  display: grid;
+  gap: 10px;
+  border: 1px dashed var(--dd-line);
+  border-radius: 12px;
+  padding: 12px;
+  background: #f8fbff;
+}
+
+.preview-card span {
+  color: rgba(22, 33, 47, 0.58);
+  font-size: 12px;
+}
+
+.preview-card p {
+  margin: 4px 0 0;
 }
 
 .drawer-form {

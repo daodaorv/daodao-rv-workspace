@@ -1,3 +1,4 @@
+import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -5,12 +6,24 @@ import { success } from '../lib/response.js'
 import { createHttpError, ensurePcAdminUser } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
+  adjustAdminMembershipGrowth,
+  consumeMembershipEntitlement,
+  createAdminMembershipRefund,
   findMembershipPackageById,
+  freezeMembershipEntitlement,
   getAdminMembershipBenefits,
   getAdminMembershipPackages,
+  getAdminMembershipUserEntitlements,
+  listAdminMembershipGrowthLedgers,
+  listAdminMembershipOrders,
+  listAdminMembershipRefunds,
+  reviewAdminMembershipRefund,
+  revokeMembershipEntitlement,
   toAdminMembershipBenefitPayload,
   toAdminMembershipPackagePayload
 } from '../services/membership-service.js'
+
+const membershipRefundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
 const listPackagesQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -21,6 +34,62 @@ const listBenefitsQuerySchema = z.object({
   status: z.string().trim().optional(),
   type: z.string().trim().optional(),
   keyword: z.string().trim().optional()
+})
+
+const userEntitlementsQuerySchema = z.object({
+  keyword: z.string().trim().min(1)
+})
+
+
+const listOrdersQuerySchema = z.object({
+  status: z.string().trim().optional(),
+  orderType: z.string().trim().optional(),
+  keyword: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const listRefundsQuerySchema = z.object({
+  status: z.string().trim().optional(),
+  keyword: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const createRefundSchema = z.object({
+  orderNo: z.string().trim().min(1),
+  amount: z.coerce.number().int().positive(),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const reviewRefundSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  remark: z.string().trim().max(200).optional()
+})
+
+const listGrowthLedgersQuerySchema = z.object({
+  accountId: z.string().trim().optional(),
+  eventType: z.string().trim().optional(),
+  keyword: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const adjustGrowthSchema = z.object({
+  accountId: z.string().trim().min(1),
+  points: z.coerce.number().int().refine((value) => value !== 0, {
+    message: 'points must not be zero'
+  }),
+  reason: z.string().trim().min(1).max(200),
+  sourceId: z.string().trim().optional()
+})
+const entitlementConsumeSchema = z.object({
+  quantity: z.coerce.number().int().min(1),
+  reason: z.string().trim().min(1).max(120)
+})
+
+const entitlementActionSchema = z.object({
+  reason: z.string().trim().min(1).max(120)
 })
 
 const updatePackageSchema = z
@@ -45,8 +114,10 @@ const updateBenefitSchema = z
     name: z.string().trim().min(1).max(40).optional(),
     description: z.string().trim().min(1).max(120).optional(),
     icon: z.string().trim().min(1).max(40).optional(),
-    type: z.enum(['DISCOUNT', 'SERVICE', 'PRIVILEGE']).optional(),
+    type: z.enum(['DISCOUNT', 'COUPON', 'FREE_SERVICE', 'PRIORITY_BOOKING', 'DEPOSIT_WAIVER', 'DEDICATED_SUPPORT']).optional(),
     value: z.string().trim().min(1).max(120).optional(),
+    grantQuantity: z.coerce.number().int().min(1).max(999).optional(),
+    validityDays: z.coerce.number().int().min(1).max(3650).optional(),
     active: z.boolean().optional(),
     sort: z.coerce.number().int().min(0).optional()
   })
@@ -54,6 +125,13 @@ const updateBenefitSchema = z
     message: 'at least one membership benefit field is required'
   })
 
+function generateMembershipRefundNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `MRF${y}${m}${d}${membershipRefundNoAlphabet()}`
+}
 async function ensureBenefitIdsExist(app: FastifyInstance, benefitIds: string[]) {
   const uniqueBenefitIds = Array.from(new Set(benefitIds.filter(Boolean)))
   if (uniqueBenefitIds.length === 0) {
@@ -79,6 +157,105 @@ async function ensureBenefitIdsExist(app: FastifyInstance, benefitIds: string[])
 }
 
 export async function registerAdminMembershipRoutes(app: FastifyInstance) {
+
+  app.get('/v1/membership/orders', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listOrdersQuerySchema.parse(request.query)
+    return success(await listAdminMembershipOrders(app.prisma, query))
+  })
+
+  app.get('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listRefundsQuerySchema.parse(request.query)
+    return success(await listAdminMembershipRefunds(app.prisma, query))
+  })
+
+  app.post('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = createRefundSchema.parse(request.body)
+    const payload = await createAdminMembershipRefund(app.prisma, {
+      orderNo: body.orderNo,
+      amount: body.amount,
+      reason: body.reason,
+      refundNo: generateMembershipRefundNo()
+    })
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.refund.create',
+      actorId: request.user.sub,
+      targetType: 'membership_refund',
+      targetId: payload.id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        orderNo: payload.orderNo,
+        amount: payload.amount
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+  app.patch('/v1/membership/refunds/:id/review', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = reviewRefundSchema.parse(request.body)
+    const payload = await reviewAdminMembershipRefund(app.prisma, {
+      refundId: id,
+      action: body.action,
+      remark: body.remark,
+      reviewerId: request.user.sub
+    })
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.refund.review',
+      actorId: request.user.sub,
+      targetType: 'membership_refund',
+      targetId: id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        action: body.action,
+        orderNo: payload.orderNo
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+  app.get('/v1/membership/growth-ledgers', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listGrowthLedgersQuerySchema.parse(request.query)
+    return success(await listAdminMembershipGrowthLedgers(app.prisma, query))
+  })
+
+  app.post('/v1/membership/growth-ledgers/adjust', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = adjustGrowthSchema.parse(request.body)
+    const payload = await adjustAdminMembershipGrowth(app.prisma, {
+      accountId: body.accountId,
+      points: body.points,
+      reason: body.reason,
+      sourceId: body.sourceId,
+      operatorId: request.user.sub
+    })
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.growth.adjust',
+      actorId: request.user.sub,
+      targetType: 'membership_growth_ledger',
+      targetId: payload.id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        accountId: payload.accountId,
+        points: payload.points,
+        balanceAfter: payload.balanceAfter
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
   app.get('/v1/membership/packages', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listPackagesQuerySchema.parse(request.query)
@@ -177,6 +354,103 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     })
   })
 
+  app.get('/v1/membership/user-entitlements', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const query = userEntitlementsQuerySchema.parse(request.query)
+    const payload = await getAdminMembershipUserEntitlements(app.prisma, query.keyword)
+
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员账号不存在', data: null })
+    }
+
+    return success(payload)
+  })
+
+  app.post('/v1/membership/entitlements/:id/consume', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = entitlementConsumeSchema.parse(request.body)
+    const payload = await consumeMembershipEntitlement(app.prisma, id, {
+      quantity: body.quantity,
+      reason: body.reason,
+      operatorId: request.user.sub
+    })
+
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
+    }
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.entitlement.consume',
+      actorId: request.user.sub,
+      targetType: 'membership_entitlement',
+      targetId: id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        quantity: body.quantity,
+        reason: body.reason
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+  app.post('/v1/membership/entitlements/:id/freeze', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = entitlementActionSchema.parse(request.body)
+    const payload = await freezeMembershipEntitlement(app.prisma, id, {
+      reason: body.reason,
+      operatorId: request.user.sub
+    })
+
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
+    }
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.entitlement.freeze',
+      actorId: request.user.sub,
+      targetType: 'membership_entitlement',
+      targetId: id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        reason: body.reason
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
+
+  app.post('/v1/membership/entitlements/:id/revoke', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = entitlementActionSchema.parse(request.body)
+    const payload = await revokeMembershipEntitlement(app.prisma, id, {
+      reason: body.reason,
+      operatorId: request.user.sub
+    })
+
+    if (!payload) {
+      return reply.status(404).send({ code: 404, message: '会员权益不存在', data: null })
+    }
+
+    await createAdminAuditLog(app, {
+      module: 'membership',
+      action: 'membership.entitlement.revoke',
+      actorId: request.user.sub,
+      targetType: 'membership_entitlement',
+      targetId: id,
+      after: payload as Prisma.InputJsonValue,
+      metadata: {
+        reason: body.reason
+      } as Prisma.InputJsonValue
+    })
+
+    return success(payload)
+  })
   app.patch('/v1/membership/benefits/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
@@ -204,6 +478,8 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
         ...(typeof body.icon === 'string' ? { icon: body.icon } : {}),
         ...(typeof body.type === 'string' ? { type: body.type } : {}),
         ...(typeof body.value === 'string' ? { value: body.value } : {}),
+        ...(typeof body.grantQuantity === 'number' ? { grantQuantity: body.grantQuantity } : {}),
+        ...(typeof body.validityDays === 'number' ? { validityDays: body.validityDays } : {}),
         ...(typeof body.active === 'boolean' ? { active: body.active } : {}),
         ...(typeof body.sort === 'number' ? { sort: body.sort } : {})
       },

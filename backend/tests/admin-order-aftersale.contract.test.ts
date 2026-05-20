@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { signChannelCallbackPayload } from '../src/services/channel-callback-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -11,6 +12,24 @@ let renewalId = ''
 let incidentId = ''
 
 const ORDER_NO = 'ADMIN_AFTERSALE_ORDER'
+
+type FinancialPostingRow = {
+  postingType: string
+  direction: string
+  status: string
+  amount: number
+  accountId: string | null
+  orderNo: string | null
+  relatedType: string
+  relatedId: string
+  channel: string | null
+  channelTransactionNo: string | null
+  idempotencyKey: string | null
+  debitAccountCode: string | null
+  debitAccountName: string | null
+  creditAccountCode: string | null
+  creditAccountName: string | null
+}
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -39,7 +58,7 @@ async function cleanupAftersaleFixture() {
   }
 
   const orderIds = orders.map((order) => order.id)
-  const [renewalIds, incidentIds, resolutionIds] = await Promise.all([
+  const [renewalIds, incidentIds, resolutionIds, guaranteeIds] = await Promise.all([
     prisma.orderExtensionRequest.findMany({
       where: {
         orderId: {
@@ -61,8 +80,32 @@ async function cleanupAftersaleFixture() {
         orderNo: ORDER_NO
       },
       select: { id: true }
+    }),
+    prisma.orderGuaranteeLedger.findMany({
+      where: { orderNo: ORDER_NO },
+      select: { id: true }
     })
   ])
+  await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "orderNo" = $1', ORDER_NO).catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "ChannelCallbackJob" WHERE "relatedType" IN ($1, $2)', 'order_incident_resolution_ledger', 'order_incident_vendor_settlement_ledger').catch(() => undefined)
+  await prisma.walletTransaction.deleteMany({
+    where: {
+      relatedType: {
+        in: ['order_incident_resolution_ledger', 'order_guarantee_ledger']
+      },
+      relatedId: {
+        in: [...resolutionIds.map((resolution) => resolution.id), ...guaranteeIds.map((guarantee) => guarantee.id)]
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.walletFreezeLedger.deleteMany({
+    where: {
+      relatedType: 'order_guarantee_ledger',
+      relatedId: {
+        in: guaranteeIds.map((guarantee) => guarantee.id)
+      }
+    }
+  }).catch(() => undefined)
   await prisma.adminAuditLog.deleteMany({
     where: {
       module: 'orders',
@@ -106,6 +149,9 @@ async function cleanupAftersaleFixture() {
   await prisma.orderIncidentResolutionLedger.deleteMany({
     where: { orderNo: ORDER_NO }
   })
+  await prisma.orderGuaranteeLedger.deleteMany({
+    where: { orderNo: ORDER_NO }
+  }).catch(() => undefined)
   await prisma.adminAuditLog.deleteMany({
     where: {
       module: 'orders',
@@ -190,8 +236,36 @@ async function cleanupAftersaleFixture() {
   })
 }
 
+async function getFinancialPostings(relatedType: string, relatedId: string) {
+  return prisma.$queryRawUnsafe<FinancialPostingRow[]>(
+    'SELECT "postingType", "direction", "status", "amount", "accountId", "orderNo", "relatedType", "relatedId", "channel", "channelTransactionNo", "idempotencyKey", "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName" FROM "FinancialPostingLedger" WHERE "relatedType" = $1 AND "relatedId" = $2 ORDER BY "createdAt" ASC',
+    relatedType,
+    relatedId
+  )
+}
+
+function signedChannelPayload<T extends Record<string, unknown>>(payload: T) {
+  const timestamp = '2026-05-09T12:00:00.000Z'
+  const nonce = `nonce-${payload.channelTransactionNo}`
+  const unsignedPayload = {
+    paymentProofAttachments: [],
+    ...payload,
+    timestamp,
+    nonce
+  }
+  return {
+    ...unsignedPayload,
+    signature: signChannelCallbackPayload(unsignedPayload, 'test_bank_secret')
+  }
+}
+
 async function createAftersaleFixture() {
   await cleanupAftersaleFixture()
+
+  await prisma.account.update({
+    where: { id: customerId },
+    data: { balance: 500000 }
+  })
 
   const order = await prisma.order.create({
     data: {
@@ -576,12 +650,45 @@ describe('admin order aftersale contract', () => {
     })
   })
 
-  it('creates and settles incident resolution ledgers without finance side effects', async () => {
+  it('settles incident resolution ledgers with wallet compensation and guarantee deduction postings', async () => {
     const refundCountBefore = await prisma.paymentRefund.count({
       where: { orderNo: ORDER_NO }
     })
-    const guaranteeCountBefore = await prisma.orderGuaranteeLedger.count({
-      where: { orderNo: ORDER_NO }
+    const accountBefore = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId },
+      select: { balance: true }
+    })
+    const guarantee = await prisma.orderGuaranteeLedger.create({
+      data: {
+        guaranteeNo: 'GDADMINAFTERSALE001',
+        orderId,
+        orderNo: ORDER_NO,
+        accountId: customerId,
+        guaranteeType: 'violation_deposit',
+        status: 'frozen',
+        amount: 50000,
+        frozenAmount: 50000,
+        deductedAmount: 0,
+        releasedAmount: 0,
+        reason: 'aftersale resolution deposit fixture',
+        operatedAt: new Date('2026-05-10T12:00:00.000Z')
+      }
+    })
+    await prisma.walletFreezeLedger.create({
+      data: {
+        freezeNo: 'WFADMINAFTERSALE001',
+        accountId: customerId,
+        freezeType: 'violation_deposit',
+        status: 'active',
+        amount: 50000,
+        remainingAmount: 50000,
+        deductedAmount: 0,
+        releasedAmount: 0,
+        reason: 'aftersale resolution deposit fixture',
+        relatedType: 'order_guarantee_ledger',
+        relatedId: guarantee.id,
+        operatedAt: new Date('2026-05-10T12:00:00.000Z')
+      }
     })
 
     const createResponse = await app.inject({
@@ -662,7 +769,6 @@ describe('admin order aftersale contract', () => {
     })
 
     await expect(prisma.paymentRefund.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(refundCountBefore)
-    await expect(prisma.orderGuaranteeLedger.count({ where: { orderNo: ORDER_NO } })).resolves.toBe(guaranteeCountBefore)
 
     const listResponse = await app.inject({
       method: 'GET',
@@ -713,6 +819,80 @@ describe('admin order aftersale contract', () => {
       }
     })
 
+    const accountAfter = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId },
+      select: { balance: true }
+    })
+    expect(accountAfter.balance).toBe(accountBefore.balance + 30000 - 20000)
+
+    const walletTransactions = await prisma.walletTransaction.findMany({
+      where: {
+        relatedId: {
+          in: [resolutionId, guarantee.id]
+        }
+      },
+      orderBy: { createdAt: 'asc' }
+    })
+    expect(walletTransactions).toEqual([
+      expect.objectContaining({
+        accountId: customerId,
+        type: 'INCOME',
+        source: 'INCIDENT_COMPENSATION',
+        status: 'success',
+        amount: 30000,
+        relatedType: 'order_incident_resolution_ledger',
+        relatedId: resolutionId
+      }),
+      expect.objectContaining({
+        accountId: customerId,
+        type: 'EXPENSE',
+        source: 'GUARANTEE_DEDUCTION',
+        status: 'success',
+        amount: 20000,
+        relatedType: 'order_guarantee_ledger',
+        relatedId: guarantee.id
+      })
+    ])
+
+    const updatedGuarantee = await prisma.orderGuaranteeLedger.findUniqueOrThrow({
+      where: { id: guarantee.id }
+    })
+    expect(updatedGuarantee).toMatchObject({
+      status: 'partially_deducted',
+      frozenAmount: 30000,
+      deductedAmount: 20000,
+      releasedAmount: 0
+    })
+
+    const resolutionPostings = await getFinancialPostings('order_incident_resolution_ledger', resolutionId)
+    expect(resolutionPostings).toEqual([
+      expect.objectContaining({
+        postingType: 'incident_wallet_compensation',
+        direction: 'outbound',
+        status: 'posted',
+        amount: 30000,
+        accountId: customerId,
+        orderNo: ORDER_NO,
+        channel: 'wallet',
+        channelTransactionNo: walletTransactions[0].id,
+        idempotencyKey: `order_incident_resolution_ledger:${resolutionId}:wallet_compensation`
+      })
+    ])
+    const guaranteePostings = await getFinancialPostings('order_guarantee_ledger', guarantee.id)
+    expect(guaranteePostings).toEqual([
+      expect.objectContaining({
+        postingType: 'guarantee_deduct',
+        direction: 'outbound',
+        status: 'posted',
+        amount: 20000,
+        accountId: customerId,
+        orderNo: ORDER_NO,
+        channel: 'wallet',
+        channelTransactionNo: walletTransactions[1].id,
+        idempotencyKey: `order_incident_resolution_ledger:${resolutionId}:guarantee_deduct:${guarantee.id}`
+      })
+    ])
+
     const closedResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/status`,
@@ -726,6 +906,7 @@ describe('admin order aftersale contract', () => {
     })
 
     expect(closedResponse.statusCode).toBe(409)
+    await expect(getFinancialPostings('order_incident_resolution_ledger', resolutionId)).resolves.toHaveLength(1)
 
     const createAuditLog = await prisma.adminAuditLog.findFirst({
       where: {
@@ -760,6 +941,200 @@ describe('admin order aftersale contract', () => {
     })
     expect(statusAuditLog?.after).toMatchObject({
       status: 'settled'
+    })
+  })
+
+  it('records insurer claim callbacks as inbound financial postings and rejects duplicate callback numbers', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/resolution`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        responsibility: 'platform',
+        claimStatus: 'submitted',
+        claimAmount: 1500,
+        approvedClaimAmount: 0,
+        compensationType: 'none',
+        compensationAmount: 0,
+        deductGuaranteeAmount: 0,
+        resolution: 'Insurance claim submitted to carrier',
+        attachments: ['https://example.com/uploads/insurer-claim.pdf'],
+        status: 'confirmed'
+      }
+    })
+    expect(createResponse.statusCode).toBe(200)
+    const resolutionId = createResponse.json().data.id as string
+
+    const excessiveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/claim-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'mock_insurer',
+        channelTransactionNo: 'INS-CB-OVERPAY-001',
+        claimStatus: 'approved',
+        approvedClaimAmount: 1500.01,
+        providerClaimNo: 'INS-CLAIM-OVERPAY-001'
+      }
+    })
+    expect(excessiveResponse.statusCode).toBe(409)
+
+    const callbackResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/claim-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'mock_insurer',
+        channelTransactionNo: 'INS-CB-20260508001',
+        claimStatus: 'approved',
+        approvedClaimAmount: 1180,
+        providerClaimNo: 'INS-CLAIM-20260508001',
+        remark: 'insurer approved partial claim',
+        callbackPayload: {
+          rawStatus: 'APPROVED',
+          settledAt: '2026-05-08T10:00:00.000Z'
+        }
+      }
+    })
+    expect(callbackResponse.statusCode).toBe(200)
+    expect(callbackResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        id: resolutionId,
+        claimStatus: 'approved',
+        approvedClaimAmount: 1180,
+        remark: 'insurer approved partial claim'
+      })
+    })
+
+    const duplicateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/claim-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'mock_insurer',
+        channelTransactionNo: 'INS-CB-20260508001',
+        claimStatus: 'settled',
+        approvedClaimAmount: 1180,
+        providerClaimNo: 'INS-CLAIM-20260508001'
+      }
+    })
+    expect(duplicateResponse.statusCode).toBe(409)
+
+    const postings = await getFinancialPostings('order_incident_resolution_ledger', resolutionId)
+    expect(postings).toEqual([
+      expect.objectContaining({
+        postingType: 'insurance_claim',
+        direction: 'inbound',
+        status: 'posted',
+        amount: 118000,
+        accountId: customerId,
+        orderNo: ORDER_NO,
+        channel: 'mock_insurer',
+        channelTransactionNo: 'INS-CB-20260508001',
+        idempotencyKey: 'insurance_claim:mock_insurer:INS-CB-20260508001'
+      })
+    ])
+  })
+
+  it('verifies signed production insurer callbacks and exposes callback status in the resolution list', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/resolution`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        responsibility: 'platform',
+        claimStatus: 'submitted',
+        claimAmount: 1680,
+        approvedClaimAmount: 0,
+        compensationType: 'none',
+        compensationAmount: 0,
+        deductGuaranteeAmount: 0,
+        resolution: 'Production insurance callback resolution fixture',
+        attachments: ['https://example.com/uploads/production-insurer-claim.pdf'],
+        status: 'confirmed'
+      }
+    })
+    expect(createResponse.statusCode).toBe(200)
+    const resolutionId = createResponse.json().data.id as string
+
+    const timestamp = '2026-05-09T15:00:00.000Z'
+    const nonce = 'nonce-production-claim-001'
+    const unsignedPayload = {
+      channel: 'prod_insurer',
+      channelTransactionNo: 'PROD-INS-20260509001',
+      providerClaimNo: 'PROD-CLAIM-20260509001',
+      claimStatus: 'approved',
+      approvedClaimAmount: 1360,
+      remark: 'signed production insurer callback',
+      callbackPayload: {
+        rawStatus: 'APPROVED',
+        settledAt: '2026-05-09T15:00:00.000Z'
+      },
+      timestamp,
+      nonce
+    }
+    const callbackResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/resolutions/${encodeURIComponent(resolutionId)}/production-claim-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        ...unsignedPayload,
+        signature: signChannelCallbackPayload(unsignedPayload, 'test_insurer_secret')
+      }
+    })
+    expect(callbackResponse.statusCode).toBe(200)
+    expect(callbackResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        id: resolutionId,
+        claimStatus: 'approved',
+        approvedClaimAmount: 1360,
+        channelCallback: expect.objectContaining({
+          jobId: expect.any(String),
+          processingStatus: 'processed',
+          signatureStatus: 'verified',
+          idempotentReplay: false
+        })
+      })
+    })
+
+    const resolutionListResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents/resolutions?incidentId=${encodeURIComponent(incidentId)}&page=1&pageSize=20`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(resolutionListResponse.statusCode).toBe(200)
+    expect(resolutionListResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        resolutions: expect.arrayContaining([
+          expect.objectContaining({
+            id: resolutionId,
+            channelCallback: expect.objectContaining({
+              processingStatus: 'processed',
+              signatureStatus: 'verified',
+              channel: 'prod_insurer',
+              channelTransactionNo: 'PROD-INS-20260509001',
+              idempotentReplay: false
+            })
+          })
+        ])
+      }
     })
   })
 
@@ -1523,6 +1898,426 @@ describe('admin order aftersale contract', () => {
       expenseId: confirmedExpenseId,
       paidAmount: 1280,
       paymentReferenceNo: 'PAY-20260506001'
+    })
+  })
+
+  it('records supplier bank payment callbacks as outbound financial postings', async () => {
+    const createApprovedExpense = async (suffix: string, amount: number) => {
+      const createExpenseResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          expenseType: 'repair_invoice',
+          vendorName: `Callback vendor ${suffix}`,
+          invoiceNo: `INV-CALLBACK-${suffix}`,
+          amount,
+          taxAmount: Number((amount * 0.06).toFixed(2)),
+          description: `Payment callback invoice ${suffix}`,
+          attachments: [`https://example.com/uploads/callback-${suffix}.jpg`]
+        }
+      })
+      expect(createExpenseResponse.statusCode).toBe(200)
+      const expenseId = createExpenseResponse.json().data.id as string
+
+      const reviewExpenseResponse = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          action: 'approve',
+          remark: `approved for callback ${suffix}`
+        }
+      })
+      expect(reviewExpenseResponse.statusCode).toBe(200)
+      return expenseId
+    }
+
+    const createSettlement = async (expenseId: string, status: 'pending' | 'confirmed', payableAmount: number) => {
+      const createSettlementResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/vendor-settlement`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          payableAmount,
+          taxAmount: Number((payableAmount * 0.06).toFixed(2)),
+          payeeAccountName: `Callback vendor ${status}`,
+          payeeAccountNo: `62220000${Math.round(payableAmount)}`,
+          payeeBankName: 'Hangzhou Bank',
+          plannedPayAt: '2026-05-22T10:00:00.000Z',
+          settlementRemark: `callback settlement ${status}`,
+          attachments: [`https://example.com/uploads/callback-settlement-${status}.pdf`],
+          status
+        }
+      })
+      expect(createSettlementResponse.statusCode).toBe(200)
+      return createSettlementResponse.json().data.id as string
+    }
+
+    const pendingExpenseId = await createApprovedExpense('PENDING', 680)
+    const pendingSettlementId = await createSettlement(pendingExpenseId, 'pending', 680)
+    const confirmedExpenseId = await createApprovedExpense('CONFIRMED', 1280)
+    const confirmedSettlementId = await createSettlement(confirmedExpenseId, 'confirmed', 1280)
+
+    const pendingCallbackResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(pendingSettlementId)}/payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'mock_bank',
+        channelTransactionNo: 'BANK-PENDING-001',
+        paidAmount: 680,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'BANK-PENDING-REF-001'
+      }
+    })
+    expect(pendingCallbackResponse.statusCode).toBe(409)
+
+    const overpayResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'mock_bank',
+        channelTransactionNo: 'BANK-OVERPAY-001',
+        paidAmount: 1280.01,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'BANK-OVERPAY-REF-001'
+      }
+    })
+    expect(overpayResponse.statusCode).toBe(409)
+
+    const callbackResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'mock_bank',
+        channelTransactionNo: 'BANK-PAY-20260508001',
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'BANK-REF-20260508001',
+        paymentProofAttachments: ['https://example.com/uploads/bank-callback.pdf'],
+        paymentRemark: 'bank callback paid supplier',
+        callbackPayload: {
+          rawStatus: 'SUCCESS',
+          bankSerialNo: 'BANK-PAY-20260508001'
+        }
+      }
+    })
+    expect(callbackResponse.statusCode).toBe(200)
+    expect(callbackResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        id: confirmedSettlementId,
+        status: 'paid',
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'BANK-REF-20260508001',
+        paymentRemark: 'bank callback paid supplier'
+      })
+    })
+
+    const duplicateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        channel: 'mock_bank',
+        channelTransactionNo: 'BANK-PAY-20260508001',
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'BANK-REF-20260508001'
+      }
+    })
+    expect(duplicateResponse.statusCode).toBe(409)
+
+    const postings = await getFinancialPostings('order_incident_vendor_settlement_ledger', confirmedSettlementId)
+    expect(postings).toEqual([
+      expect.objectContaining({
+        postingType: 'vendor_payment',
+        direction: 'outbound',
+        status: 'posted',
+        amount: 128000,
+        accountId: customerId,
+        orderNo: ORDER_NO,
+        channel: 'mock_bank',
+        channelTransactionNo: 'BANK-PAY-20260508001',
+        idempotencyKey: 'vendor_payment:mock_bank:BANK-PAY-20260508001'
+      })
+    ])
+  })
+
+  it('verifies signed production vendor callbacks, records retry jobs and replays idempotently', async () => {
+    const createApprovedExpense = async (suffix: string, amount: number) => {
+      const createExpenseResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/incidents/${encodeURIComponent(incidentId)}/expenses`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          expenseType: 'repair_invoice',
+          vendorName: `Production bank vendor ${suffix}`,
+          invoiceNo: `INV-PROD-${suffix}`,
+          amount,
+          taxAmount: Number((amount * 0.06).toFixed(2)),
+          description: `Production callback expense ${suffix}`,
+          attachments: [`https://example.com/uploads/prod-expense-${suffix}.jpg`]
+        }
+      })
+      expect(createExpenseResponse.statusCode).toBe(200)
+      const expenseId = createExpenseResponse.json().data.id as string
+
+      const reviewExpenseResponse = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/review`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          action: 'approve',
+          remark: `approved production expense ${suffix}`
+        }
+      })
+      expect(reviewExpenseResponse.statusCode).toBe(200)
+      return expenseId
+    }
+
+    const createSettlement = async (expenseId: string, status: 'pending' | 'confirmed', payableAmount: number) => {
+      const createSettlementResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/incidents/expenses/${encodeURIComponent(expenseId)}/vendor-settlement`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          payableAmount,
+          taxAmount: Number((payableAmount * 0.06).toFixed(2)),
+          payeeAccountName: `Production callback vendor ${status}`,
+          payeeAccountNo: `62228888${Math.round(payableAmount)}`,
+          payeeBankName: 'Production Bank',
+          settlementRemark: `production callback ${status}`,
+          attachments: [`https://example.com/uploads/prod-settlement-${status}.pdf`],
+          status
+        }
+      })
+      expect(createSettlementResponse.statusCode).toBe(200)
+      return createSettlementResponse.json().data.id as string
+    }
+
+    const pendingExpenseId = await createApprovedExpense('RETRY', 860)
+    const pendingSettlementId = await createSettlement(pendingExpenseId, 'pending', 860)
+    const confirmedExpenseId = await createApprovedExpense('SIGNED', 980)
+    const confirmedSettlementId = await createSettlement(confirmedExpenseId, 'confirmed', 980)
+
+    const badSignaturePayload = signedChannelPayload({
+      channel: 'prod_bank',
+      channelTransactionNo: 'PROD-BANK-BAD-SIGN-001',
+      paidAmount: 980,
+      paymentMethod: 'bank_transfer',
+      paymentReferenceNo: 'PROD-BANK-REF-BAD',
+      callbackPayload: {
+        rawStatus: 'SUCCESS'
+      }
+    })
+    const badSignatureResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/production-payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        ...badSignaturePayload,
+        signature: 'bad-signature'
+      }
+    })
+    expect(badSignatureResponse.statusCode).toBe(401)
+
+    const retryPayload = signedChannelPayload({
+      channel: 'prod_bank',
+      channelTransactionNo: 'PROD-BANK-RETRY-001',
+      paidAmount: 860,
+      paymentMethod: 'bank_transfer',
+      paymentReferenceNo: 'PROD-BANK-REF-RETRY',
+      paymentRemark: 'first attempt should enter retry queue',
+      callbackPayload: {
+        rawStatus: 'SUCCESS'
+      }
+    })
+    const retryQueuedResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(pendingSettlementId)}/production-payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: retryPayload
+    })
+    expect(retryQueuedResponse.statusCode).toBe(409)
+
+    const retryJob = await prisma.channelCallbackJob.findFirstOrThrow({
+      where: {
+        businessType: 'vendor_payment',
+        channelTransactionNo: 'PROD-BANK-RETRY-001'
+      }
+    })
+    expect(retryJob).toMatchObject({
+      processingStatus: 'retry_scheduled',
+      retryCount: 1,
+      signatureStatus: 'verified',
+      relatedId: pendingSettlementId
+    })
+    expect(retryJob.nextRetryAt).toBeInstanceOf(Date)
+
+    const validPayload = signedChannelPayload({
+      channel: 'prod_bank',
+      channelTransactionNo: 'PROD-BANK-PAY-20260509001',
+      paidAmount: 980,
+      paymentMethod: 'bank_transfer',
+      paymentReferenceNo: 'PROD-BANK-REF-20260509001',
+      paymentProofAttachments: ['https://example.com/uploads/prod-bank-callback.pdf'],
+      paymentRemark: 'signed production bank callback',
+      callbackPayload: {
+        rawStatus: 'SUCCESS',
+        bankSerialNo: 'PROD-BANK-PAY-20260509001'
+      }
+    })
+    const callbackResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/production-payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: validPayload
+    })
+    expect(callbackResponse.statusCode).toBe(200)
+    expect(callbackResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        id: confirmedSettlementId,
+        status: 'paid',
+        paidAmount: 980,
+        channelCallback: expect.objectContaining({
+          processingStatus: 'processed',
+          idempotentReplay: false
+        })
+      })
+    })
+
+    const replayResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(confirmedSettlementId)}/production-payment-callback`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: validPayload
+    })
+    expect(replayResponse.statusCode).toBe(200)
+    expect(replayResponse.json()).toMatchObject({
+      data: expect.objectContaining({
+        id: confirmedSettlementId,
+        channelCallback: expect.objectContaining({
+          processingStatus: 'processed',
+          idempotentReplay: true
+        })
+      })
+    })
+
+    const postings = await getFinancialPostings('order_incident_vendor_settlement_ledger', confirmedSettlementId)
+    expect(postings).toEqual([
+      expect.objectContaining({
+        postingType: 'vendor_payment',
+        direction: 'outbound',
+        channel: 'prod_bank',
+        channelTransactionNo: 'PROD-BANK-PAY-20260509001',
+        debitAccountCode: '6602.03',
+        debitAccountName: '维修供应商成本',
+        creditAccountCode: '1002.01',
+        creditAccountName: '银行存款'
+      })
+    ])
+
+    const confirmPendingResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements/${encodeURIComponent(pendingSettlementId)}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'confirmed',
+        remark: 'confirm before retry'
+      }
+    })
+    expect(confirmPendingResponse.statusCode).toBe(200)
+
+    const manualRetryResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/finance/channel-callback-jobs/${retryJob.id}/retry`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(manualRetryResponse.statusCode).toBe(200)
+    expect(manualRetryResponse.json()).toMatchObject({
+      data: expect.objectContaining({
+        id: pendingSettlementId,
+        status: 'paid',
+        channelCallback: expect.objectContaining({
+          jobId: retryJob.id,
+          processingStatus: 'processed'
+        })
+      })
+    })
+
+    const settlementListResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents/vendor-settlements?orderNo=${ORDER_NO}&page=1&pageSize=20`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(settlementListResponse.statusCode).toBe(200)
+    expect(settlementListResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        settlements: expect.arrayContaining([
+          expect.objectContaining({
+            id: confirmedSettlementId,
+            channelCallback: expect.objectContaining({
+              processingStatus: 'processed',
+              signatureStatus: 'verified',
+              channel: 'prod_bank',
+              channelTransactionNo: 'PROD-BANK-PAY-20260509001',
+              idempotentReplay: false
+            })
+          }),
+          expect.objectContaining({
+            id: pendingSettlementId,
+            channelCallback: expect.objectContaining({
+              jobId: retryJob.id,
+              processingStatus: 'processed',
+              signatureStatus: 'verified',
+              channel: 'prod_bank',
+              channelTransactionNo: 'PROD-BANK-RETRY-001',
+              idempotentReplay: false
+            })
+          })
+        ])
+      }
     })
   })
 

@@ -1,0 +1,185 @@
+# Codex 项目协作手册
+
+更新日期：2026-05-19
+
+本手册给 Codex、Claude 和其它 AI 编码工具使用。`AGENTS.md` 负责短规则，本文件负责把长期开发线程中已经验证过的项目经验沉淀成可执行口径。
+
+## 1. 项目定位
+
+- `E:\daodaorv` 是主项目，不是示例仓库。
+- CRMEB 和其它开源项目只能作为参考，不是迁移目标，也不能替换叨叨房车现有架构。
+- 当前项目已经进入“结果文档沉淀 + 真实环境验证”阶段，不再以堆叠过程性计划文档为主要产出。
+- 四端职责固定：
+  - `miniprogram`：用户侧真实业务锚点。
+  - `backend`：统一状态机、接口、上传、seed、合同测试。
+  - `admin-console`：审核、配置、调度、财务、运营、权限。
+  - `mobile-admin`：取车、还车、自有车现场核验等现场履约动作。
+
+## 2. 权威事实源
+
+遇到需求、缺口、字段或状态争议时按这个顺序找证据：
+
+1. 当前代码：小程序 `pages.json`、页面实现、后端路由、管理端路由、测试。
+2. `docs/contract-sync.md`
+3. `docs/项目现状总览.md`
+4. `跨端共享业务定义.md`
+5. `miniprogram/docs/小程序端API.md`
+6. `docs/development-environment.md`
+7. `docs/测试数据初始化与验收清单.md`
+8. `docs/四端用户培训FAQ.md`
+
+不要把已删除的历史 PRD、旧 README、旧测试计划或聊天记忆当作当前事实源。记忆只能提示你去查哪里，结论以当前文件和验证结果为准。
+
+## 3. 跨端边界
+
+- `/api/v1/*`：小程序和用户侧共享接口。
+- `/api/admin/v1/*`：PC 管理端接口。
+- `/api/ops/v1/*`：移动管理端现场执行接口。
+- 金额内部以“分”存储，对外接口展示“元”。
+- PC 管理端支付审核归入“财务资金”语义，不要混成普通订单页功能。
+- 移动管理端只承接现场动作，不承接支付审核、提现审核、内容配置、众筹审核、会员运营等 PC 管理职责。
+- 页面装修当前统一由 PC 管理端 `/content/home` 管理，小程序通过 `GET /api/v1/content/pages/{pageKey}` 读取，当前 `pageKey` 包括 `home`、`coupon_mall`、`membership`、`community`、`hosting`、`promotion_center`。
+
+## 4. 开发纪律
+
+- 不用 mock、假成功态、静态页面壳或本地算法伪装真实闭环。
+- 新增或修改跨端能力时，同步考虑后端合同、前端接入、真实 API smoke、结果文档。
+- 先补或运行能锁定行为的测试，再改共享边界。
+- 清理/重构只清任务范围内文件，优先删除过期代码和重复逻辑，不引入无必要抽象。
+- 不新增依赖，除非用户明确要求或现有工具无法合理完成任务。
+- 不写明文 seed 密码、真实密钥、真实第三方凭据到文档或测试。
+- 可见界面文案必须中文化，代码标识、接口名、枚举 code 和第三方专名可以保留英文。
+
+## 5. 常见坑与固定处理口径
+
+### 5.1 401 / token 过期
+
+不要只删除 storage token。认证过期必须清理完整会话并通知运行中的 app/store。当前共享口径：
+
+- `miniprogram/utils/auth-session.ts`
+- `AUTH_EXPIRED_EVENT`
+- `miniprogram/utils/request.ts`
+- `miniprogram/App.vue`
+
+### 5.2 `object null is not iterable`
+
+优先在 API 边界归一化数组，避免 `v-for` 直接吃到 `null`。社区链路当前归一化口径在 `miniprogram/utils/community-normalize.ts`。
+
+### 5.3 请求参数 `undefined`
+
+小程序请求参数边界使用 `miniprogram/utils/request-data.ts`，递归移除 `undefined`，保留 `null`。不要在页面里散落临时过滤。
+
+### 5.4 上传
+
+评价、社区、支付凭证等上传要走真实 multipart 和 `Authorization: Bearer <token>`。已有共享上传逻辑时复用，不要直接复制 `uni.uploadFile` 分叉实现。
+
+### 5.5 `ERR_CONNECTION_REFUSED 127.0.0.1:3001`
+
+先查服务栈，不先改前端：
+
+```powershell
+npm run docker:up
+docker compose ps
+Invoke-RestMethod http://127.0.0.1:3001/ready
+```
+
+### 5.6 HBuilderX / Vue 模板结束标签错误
+
+先检查具体报错行附近是否有编码损坏、`?/text>`、`?/view>` 之类异常闭合。不要扩大成全页面重写。
+
+### 5.7 uview-plus 字体
+
+微信小程序 WXSS 不接受本地 `@font-face` 文件路径。使用当前脚本链：
+
+```powershell
+npm --prefix miniprogram run postinstall
+```
+
+脚本会执行 `miniprogram/scripts/fix-uview-font.js` 并同步 `uni_modules/uview-plus`。
+
+### 5.8 移动管理端开发日志 WebSocket
+
+微信开发者工具里若出现 `closeSocket:fail ... code must be either 1000, or between 3000 and 4999. 1006 is neither`，先区分它和业务接口错误。`ws://*:8090/mp-weixin__*` 属于 HBuilderX/uni-app 开发日志通道，不是 `/api/ops/v1` 业务接口。
+
+当前移动管理端通过以下脚本修补 HBuilderX 生成产物中的三类已知开发期问题：
+
+1. 把开发日志通道超时关闭码从微信不允许的 `1006` 改为允许的 `1000`。
+2. 给 `mp-weixin/common/vendor.js` 中的 `instance.propsOptions` 访问增加空值防御，避免工具链生成运行时在渲染层对 `null` 做数组解构后抛出 `object null is not iterable`。
+3. 给 `mp-weixin/common/vendor.js` 中的开发日志转发参数增加数组防御，并清理 `mp-weixin/app.js` 里由旧 `App.vue` 生命周期日志生成的转发调用，避免日志通道失败时从 `app.js` 启动栈触发渲染层异常。
+
+```powershell
+npm --prefix mobile-admin run dev
+# 或在 HBuilderX 重新生成后单独执行
+node mobile-admin/scripts/patch-runtime-socket.mjs
+```
+
+如果直接在 HBuilderX GUI 中重新运行并覆盖了 `unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本；脚本会同时处理 `common/vendor.js` 和 `app.js`。
+
+页面渲染层若同时出现 `object null is not iterable`，先分两步排查：业务页列表数据仍按数组边界处理，确认 `mobile-admin` 的工作台、租赁执行和托管任务页把后端 `null` 列表归一化成空数组；若页面边界已经有回归覆盖，再检查 HBuilderX 重新生成后的 `vendor.js` 是否已经执行上述运行时补丁。
+
+### 5.9 Windows 与中文路径
+
+- 优先用 PowerShell `-LiteralPath`。
+- `rg.exe` 如遇 `Access is denied`，换 PowerShell `Get-ChildItem` / `Select-String` / 直接读目标文件。
+- 控制台乱码不等于文件损坏；需要时用 UTF-8 方式读文件验证。
+
+## 6. 推荐验证命令
+
+仓库级总闸门：
+
+```powershell
+npm run lint
+npm run typecheck
+npm test
+```
+
+环境检查：
+
+```powershell
+npm run doctor
+npm run docker:up
+docker compose ps
+Invoke-RestMethod http://127.0.0.1:3001/ready
+```
+
+测试数据：
+
+```powershell
+npm run db:reset:test-data
+```
+
+分端常用验证：
+
+```powershell
+npm --prefix backend run typecheck
+npm --prefix backend test
+npm --prefix admin-console run typecheck
+npm --prefix admin-console test
+npm --prefix admin-console run test:e2e
+npm --prefix mobile-admin test
+npm --prefix miniprogram run test:contract
+npm --prefix miniprogram run test:smoke
+```
+
+选择验证时按风险缩放：小改动跑 targeted test；跨端、状态机、权限、支付、数据清理、页面装修等改动要跑相关端验证，必要时跑总闸门。
+
+## 7. 下一步开发优先级
+
+当用户只说“继续推进”或“按建议继续”时，优先从当前结果文档中的下一步判断，而不是重新发散：
+
+1. 真机与工具链复核：HBuilderX、微信开发者工具、真机权限和基础库行为。
+2. 第三方渠道真实联调：支付、短信、订阅消息、客服、电子合同、地图。
+3. 运营规则和报表数据治理：真实费率、审批策略、渠道配置、结算口径、审计报表。
+
+若用户要求继续补 PC 管理端能力，优先关注长期线程里反复提到的运营成熟度模块：RBAC、优惠券、通知、会员、分享邀请、内容运营、客服反馈。执行时仍以当前代码和契约为准。
+
+## 8. 输出与文档同步
+
+完成任务后的报告要短，但必须包含：
+
+- 改动文件。
+- 解决了哪个真实问题。
+- 跑了哪些验证，结果是什么。
+- 哪些边界仍需人工真机、第三方或生产环境验证。
+
+如果改动影响跨端契约或当前完成度，更新 `docs/contract-sync.md` 或 `docs/项目现状总览.md`。如果只影响培训口径，更新 `docs/四端用户培训FAQ.md`。不要新增长期过程文档来替代这些结果文档。

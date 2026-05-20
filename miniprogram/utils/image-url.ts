@@ -12,7 +12,12 @@ export function isPlaceholderRemoteImageUrl(url?: string | null) {
     return false
   }
 
-  return PLACEHOLDER_REMOTE_HOSTS.some((host) => value.includes(`${host}/`))
+  try {
+    const parsed = new URL(value)
+    return PLACEHOLDER_REMOTE_HOSTS.includes(parsed.hostname.toLowerCase())
+  } catch {
+    return PLACEHOLDER_REMOTE_HOSTS.some((host) => value.startsWith(`https://${host}/`) || value.startsWith(`http://${host}/`))
+  }
 }
 
 export function resolveImageUrl(url: string | null | undefined, fallback: string) {

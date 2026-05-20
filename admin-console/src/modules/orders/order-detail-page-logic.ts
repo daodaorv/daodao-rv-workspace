@@ -1,9 +1,10 @@
-import type { OrderRecord } from '@/api/types'
+import type { FulfillmentTaskQuery, OrderRecord } from '@/api/types'
 import { canCancelOrder, canDeleteOrder } from './order-utils'
 import { getOrderListRowId, normalizeOrderRecord } from './order-list-page-logic'
 
 export type OrderDetailAction = 'cancel' | 'delete'
 export type OrderRouteTarget = string | string[] | null | undefined
+export type OrderDecisionAction = 'approve' | 'reject'
 
 export function evaluateOrderDetailLoad(state: { loading: boolean }) {
   return {
@@ -57,6 +58,44 @@ export function normalizeOrderDetailPayload(payload: unknown) {
   return hasIdentifier ? order : null
 }
 
+export function shouldUseHostingFulfillmentLane(detail: OrderRecord | null | undefined) {
+  return Boolean(detail?.hostingSelfUseRequest)
+}
+
+export function buildOrderDetailFulfillmentQuery(detail: OrderRecord | null | undefined) {
+  if (!detail) {
+    return {
+      status: 'invalid',
+      message: '缺少订单详情'
+    } as const
+  }
+
+  if (shouldUseHostingFulfillmentLane(detail)) {
+    return {
+      status: 'hosting',
+      message: '托管自用订单请回托管中心处理'
+    } as const
+  }
+
+  const orderNo = typeof detail.orderNo === 'string' ? detail.orderNo.trim() : ''
+  if (!orderNo) {
+    return {
+      status: 'invalid',
+      message: '缺少订单号'
+    } as const
+  }
+
+  return {
+    status: 'ready',
+    query: {
+      domain: 'rental',
+      orderNo,
+      page: 1,
+      pageSize: 20
+    } satisfies FulfillmentTaskQuery
+  } as const
+}
+
 export function buildOrderDetailActionPlan(options: {
   busy: boolean
   detail: OrderRecord | null
@@ -103,5 +142,64 @@ export function buildOrderDetailActionPlan(options: {
     action: options.action,
     orderId,
     orderNo: typeof options.detail.orderNo === 'string' ? options.detail.orderNo.trim() : ''
+  } as const
+}
+
+export function canReviewOrderDecision(detail: OrderRecord | null | undefined) {
+  return Boolean(detail && getOrderListRowId(detail) && detail.orderNo?.trim() && detail && detail.status && (
+    typeof detail.status === 'string' ? detail.status.trim() === 'paid' : detail.status?.code === 'paid'
+  ))
+}
+
+export function buildOrderDecisionPlan(options: {
+  busy: boolean
+  detail: OrderRecord | null
+  action: OrderDecisionAction
+  reason?: string
+}) {
+  if (options.busy) {
+    return {
+      status: 'busy'
+    } as const
+  }
+
+  if (!options.detail) {
+    return {
+      status: 'invalid',
+      message: '缺少订单详情'
+    } as const
+  }
+
+  if (!canReviewOrderDecision(options.detail)) {
+    return {
+      status: 'not_allowed',
+      message: '当前订单不支持确认或拒单'
+    } as const
+  }
+
+  const orderIdOrOrderNo = getOrderListRowId(options.detail)
+  const orderNo = typeof options.detail.orderNo === 'string' ? options.detail.orderNo.trim() : ''
+
+  if (!orderIdOrOrderNo || !orderNo) {
+    return {
+      status: 'invalid',
+      message: '缺少订单标识'
+    } as const
+  }
+
+  const reason = typeof options.reason === 'string' ? options.reason.trim() : ''
+  if (options.action === 'reject' && !reason) {
+    return {
+      status: 'invalid',
+      message: '请填写拒单原因'
+    } as const
+  }
+
+  return {
+    status: 'ready',
+    action: options.action,
+    orderIdOrOrderNo,
+    orderNo,
+    reason: reason || undefined
   } as const
 }

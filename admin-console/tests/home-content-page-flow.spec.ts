@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildBannerSavePlan,
+  buildContentPageDraftPlan,
+  buildContentPagePublishPlan,
   buildNoticeSavePlan,
   createBannerEditorDisplay,
+  createEditableContentBlock,
   createNoticeEditorDisplay,
   evaluateHomeContentLoad,
+  normalizeContentPagePayload,
   normalizeHomeContentPayload
 } from '@/modules/content/home-content-page-logic'
 
@@ -263,6 +267,133 @@ describe('home content page flow guards', () => {
           sort: 0
         }
       ]
+    })
+  })
+
+  it('normalizes content decoration page payload into editable blocks', () => {
+    expect(
+      normalizeContentPagePayload({
+        key: ' home ',
+        title: ' 小程序首页 ',
+        channel: ' miniprogram ',
+        status: ' published ',
+        publishedVersionNo: 2,
+        blocks: [
+          {
+            id: ' hero ',
+            type: ' banner ',
+            title: ' 首屏 ',
+            sort: '1',
+            enabled: true,
+            config: { image: '/hero.jpg' }
+          }
+        ],
+        versions: [{ versionNo: 2 }]
+      })
+    ).toMatchObject({
+      key: 'home',
+      title: '小程序首页',
+      channel: 'miniprogram',
+      status: 'published',
+      publishedVersionNo: 2,
+      blocks: [
+        {
+          id: 'hero',
+          type: 'banner',
+          title: '首屏',
+          sort: 1,
+          enabled: true,
+          configText: '{\n  "image": "/hero.jpg"\n}'
+        }
+      ]
+    })
+  })
+
+  it('creates typed default decoration blocks', () => {
+    const block = createEditableContentBlock('activity_entry', 3)
+    expect(block).toMatchObject({
+      type: 'activity_entry',
+      title: '活动入口',
+      sort: 3,
+      enabled: true
+    })
+    expect(JSON.parse(block.configText)).toEqual({
+      activityId: '',
+      activityStatus: 'active',
+      link: '/pages/activity/index'
+    })
+  })
+
+  it('rejects invalid decoration JSON before save', () => {
+    expect(
+      buildContentPageDraftPlan({
+        saving: false,
+        blocks: [
+          {
+            id: 'hero',
+            type: 'banner',
+            title: '首屏',
+            sort: 0,
+            enabled: true,
+            configText: '{bad json'
+          }
+        ]
+      })
+    ).toEqual({
+      status: 'invalid',
+      reason: 'invalid_block_config',
+      message: '第 1 个区块配置不是合法 JSON'
+    })
+  })
+
+  it('builds save and publish payloads for content decoration blocks', () => {
+    const state = {
+      saving: false,
+      remark: ' 发布首页 ',
+      blocks: [
+        {
+          id: ' hero ',
+          type: 'banner',
+          title: ' 首屏 ',
+          sort: 9,
+          enabled: true,
+          configText: '{"image":"/hero.jpg","link":"/pages/index/index"}'
+        }
+      ]
+    }
+
+    expect(buildContentPageDraftPlan(state)).toEqual({
+      status: 'save',
+      payload: {
+        blocks: [
+          {
+            id: 'hero',
+            type: 'banner',
+            title: '首屏',
+            sort: 0,
+            enabled: true,
+            config: { image: '/hero.jpg', link: '/pages/index/index' }
+          }
+        ],
+        remark: '发布首页'
+      }
+    })
+    expect(buildContentPagePublishPlan(state)).toEqual({
+      status: 'publish',
+      payload: {
+        blocks: [
+          {
+            id: 'hero',
+            type: 'banner',
+            title: '首屏',
+            sort: 0,
+            enabled: true,
+            config: { image: '/hero.jpg', link: '/pages/index/index' }
+          }
+        ],
+        remark: '发布首页',
+        action: 'publish'
+      }
     })
   })
 })

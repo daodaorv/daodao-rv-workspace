@@ -271,6 +271,51 @@ test('workbench page flow writes normalized recent tasks into page state', async
   assert.equal(state.loading.value, false)
 })
 
+test('workbench page flow always writes an iterable recent task list when backend returns null', async () => {
+  const state = createState()
+  const flow = createWorkbenchPageFlow({
+    state,
+    getSession: () => ({
+      token: 'token-1',
+      profile: {
+        nickname: 'cached'
+      }
+    }),
+    fetchProfile: async () => ({
+      nickname: 'fresh',
+      phone: '13700000000'
+    }),
+    fetchOpsWorkbench: async () => ({
+      summary: null,
+      recentTasks: null
+    }),
+    saveSession: () => {},
+    clearSession: () => {
+      throw new Error('clearSession should not run')
+    },
+    showToast: () => {
+      throw new Error('showToast should not run')
+    },
+    reLaunch: () => {
+      throw new Error('reLaunch should not run')
+    },
+    now: () => 1700000000000
+  })
+
+  const result = await flow.loadPage()
+
+  assert.equal(result.kind, 'success')
+  assert.deepEqual(state.summary.value, {
+    total: 0,
+    pending: 0,
+    accepted: 0,
+    inProgress: 0,
+    completed: 0
+  })
+  assert.deepEqual(state.recentTasks.value, [])
+  assert.deepEqual([...state.recentTasks.value], [])
+})
+
 test('workbench page flow shows cached profile while latest workbench data is loading', async () => {
   const savedSessions = []
   const state = createState()

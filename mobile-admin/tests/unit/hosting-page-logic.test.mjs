@@ -51,8 +51,8 @@ test('loadAllOpsTasks paginates through the ops task list until all pages are lo
 
   assert.deepEqual(tasks, [{ id: 'task-1' }, { id: 'task-2' }])
   assert.deepEqual(calls, [
-    { page: 1, pageSize: 50 },
-    { page: 2, pageSize: 50 }
+    { domain: 'hosting', page: 1, pageSize: 50 },
+    { domain: 'hosting', page: 2, pageSize: 50 }
   ])
 })
 
@@ -74,7 +74,7 @@ test('loadAllOpsTasks stops after the current page when pagination pages is malf
   })
 
   assert.deepEqual(tasks, [{ id: 'task-1' }])
-  assert.deepEqual(calls, [{ page: 1, pageSize: 50 }])
+  assert.deepEqual(calls, [{ domain: 'hosting', page: 1, pageSize: 50 }])
 })
 
 test('loadAllOpsTasks filters and normalizes task payloads from every page', async () => {
@@ -94,7 +94,8 @@ test('loadAllOpsTasks filters and normalizes task payloads from every page', asy
                 name: ' In progress '
               },
               applicationNo: ' HOC001 ',
-              photos: [' /a.jpg ', false]
+              photos: [' /a.jpg ', false],
+              checklist: [{ code: ' exterior ', label: ' 外观核验 ', required: true }]
             },
             'bad-task'
           ],
@@ -132,7 +133,8 @@ test('loadAllOpsTasks filters and normalizes task payloads from every page', asy
         name: 'In progress'
       },
       applicationNo: 'HOC001',
-      photos: ['/a.jpg']
+      photos: ['/a.jpg'],
+      checklist: [{ code: 'exterior', label: '外观核验', required: true }]
     },
     {
       id: 'task-2',
@@ -157,7 +159,8 @@ test('createHostingTaskCardDisplay normalizes hosting task summary fields for re
     contactPhone: ' 13800000000 ',
     dueAt: '2026-04-22T08:30:45.000Z',
     updatedAt: '2026-04-22T10:11:12.000Z',
-    remarks: ' hosting-self-use: HSU001 '
+    remarks: ' hosting-self-use: HSU001 ',
+    checklist: [{ code: ' exterior ', label: ' 外观核验 ', required: true }]
   })
 
   assert.equal(display.taskId, 'task-1')
@@ -172,6 +175,7 @@ test('createHostingTaskCardDisplay normalizes hosting task summary fields for re
   assert.equal(display.contactText, 'Alice / 13800000000')
   assert.equal(display.dueAtText, '2026-04-22 08:30')
   assert.equal(display.updatedAtText, '2026-04-22 10:11')
+  assert.deepEqual(display.checklist, [{ code: 'exterior', label: '外观核验', required: true }])
 })
 
 test('createHostingTaskCardDisplay falls back safely for malformed optional fields', () => {

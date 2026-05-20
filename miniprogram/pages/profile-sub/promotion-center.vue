@@ -214,26 +214,20 @@
       <u-loading-icon mode="circle" size="50"></u-loading-icon>
       <text class="loading-text">加载中...</text>
     </view>
-
-    <!-- 隐藏的Canvas用于生成海报 -->
-    <canvas
-      id="poster-canvas"
-      type="2d"
-      style="position: fixed; left: -9999px; top: -9999px; width: 750px; height: 1334px;"
-    />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import { getPromotionPosterTemplate, type PosterTemplateItem } from '@/api/content'
 import type { InviteRecord, InviteStats } from '@/types/share'
 import { ShareScene } from '@/types/share'
 import { useInvite } from '@/composables/useShare'
 import { useShareAchievement } from '@/composables/useShareAchievement'
 import { shareApi } from '@/api/share'
 import { shareRewardRules } from '@/config/share-config'
-import { generatePoster, savePosterToAlbum } from '@/utils/poster'
+import { savePosterToAlbum } from '@/utils/poster'
 import { logger } from '@/utils/logger'
 import { requireLogin, isLoggedIn, buildRedirectUrl, getCurrentUser } from '@/utils/auth'
 import InviteSheet from '@/components/share/InviteSheet.vue'
@@ -255,6 +249,23 @@ const recentRecords = ref<InviteRecord[]>([])
 const showPosterPopup = ref(false)
 const posterImage = ref('')
 const isGeneratingPoster = ref(false)
+
+const fallbackPosterTemplate: PosterTemplateItem = {
+  id: 'promotion-poster-fallback',
+  title: '邀请好友，共享优惠',
+  subtitle: '注册即送新人专享券',
+  image: '/static/share/invite-bg.jpg'
+}
+
+const posterTemplate = ref<PosterTemplateItem>(fallbackPosterTemplate)
+
+const resolveRemoteImageUrl = (value: string) => {
+  const normalized = value.trim()
+  if (normalized.startsWith('https://') || normalized.startsWith('http://')) {
+    return normalized
+  }
+  return undefined
+}
 
 // 使用邀请功能
 const {
@@ -333,6 +344,7 @@ const loadRecentRecords = async () => {
 const handleRefresh = async () => {
   try {
     await Promise.all([
+      loadPosterDecoration(),
       refreshStats(),
       loadInviteStats(),
       loadRecentRecords()
@@ -362,23 +374,21 @@ const handleGeneratePoster = async () => {
     isGeneratingPoster.value = true
     const currentInviteCode = await getInviteCodeValue()
 
-    const qrCodeRes = await shareApi.generateMiniProgramCode({
-      scene: currentInviteCode,
+    const response = await shareApi.generatePoster({
+      scene: ShareScene.INVITE,
+      businessId: currentInviteCode,
       page: '/pages/index/index',
-      width: 200
+      title: posterTemplate.value.title || fallbackPosterTemplate.title,
+      subtitle: posterTemplate.value.subtitle || fallbackPosterTemplate.subtitle,
+      imageUrl: resolveRemoteImageUrl(posterTemplate.value.image || fallbackPosterTemplate.image),
+      width: 750
     })
 
-    const posterConfig = {
-      scene: ShareScene.INVITE,
-      businessId: getCurrentUser()?.id || 'guest',
-      mainImage: 'https://picsum.photos/670/500?random=invite',
-      title: '邀请好友，共享优惠',
-      subtitle: '注册即送新人专享券',
-      qrCode: qrCodeRes.data.url,
-      inviteCode: currentInviteCode
+    const imagePath = response.data.url.trim()
+    if (!imagePath) {
+      throw new Error('后端未返回海报图片')
     }
 
-    const imagePath = await generatePoster(posterConfig)
     posterImage.value = imagePath
     showPosterPopup.value = true
   } catch (error) {
@@ -499,11 +509,22 @@ const initPageData = async () => {
   await Promise.all([loadInviteStats(), loadRecentRecords()])
 }
 
+const loadPosterDecoration = async () => {
+  try {
+    const template = await getPromotionPosterTemplate()
+    posterTemplate.value = template ?? fallbackPosterTemplate
+  } catch (error) {
+    logger.warn('加载推广海报模板失败，使用本地兜底', error)
+    posterTemplate.value = fallbackPosterTemplate
+  }
+}
+
 /**
  * 页面初始化设置
  */
 const setupPromotionCenterPage = async (options: any) => {
   pageReady.value = true
+  await loadPosterDecoration()
   await initPageData()
 }
 
@@ -538,6 +559,7 @@ onShow(async () => {
     await setupPromotionCenterPage(cachedRouteParams)
   } else if (pageReady.value && isLoggedIn()) {
     // 页面已初始化且已登录，刷新数据
+    await loadPosterDecoration()
     handleRefresh()
   }
 })

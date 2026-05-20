@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildFulfillmentTaskActionPlan,
   buildFulfillmentTaskSubmitPlan,
   evaluateFulfillmentTaskLoad
 } from '@/modules/fulfillment/task-page-logic'
+import type { FulfillmentTaskRecord } from '@/api/types'
 
 const baseDraft = {
   orderNo: 'DD202604260001',
@@ -70,7 +72,7 @@ describe('fulfillment page flow guards', () => {
     })
   })
 
-  it('builds the current compatible create payload for hosting verify selections', () => {
+  it('builds create payloads for repair and other rental fulfillment task types', () => {
     expect(
       buildFulfillmentTaskSubmitPlan({
         creating: false,
@@ -78,14 +80,14 @@ describe('fulfillment page flow guards', () => {
         draftTask: {
           ...baseDraft,
           orderNo: ' DD202604260002 ',
-          taskType: 'hosting_verify'
+          taskType: 'repair'
         }
       })
     ).toEqual({
       status: 'create',
       payload: {
         orderNo: 'DD202604260002',
-        taskType: 'pickup',
+        taskType: 'repair',
         assigneeId: 'mobile-admin-1',
         dueAt: '2026-04-26 18:00:00'
       }
@@ -108,6 +110,58 @@ describe('fulfillment page flow guards', () => {
       payload: {
         assigneeId: 'mobile-admin-1'
       }
+    })
+  })
+
+  it('requires summary before completing pickup or return tasks from PC admin', () => {
+    expect(
+      buildFulfillmentTaskActionPlan({
+        acting: false,
+        nextStatus: 'completed',
+        task: {
+          id: 'task-1',
+          taskType: 'pickup',
+          status: { code: 'accepted', name: '已接单' }
+        } as FulfillmentTaskRecord,
+        draft: {
+          summary: '   ',
+          note: '现场已联系'
+        }
+      })
+    ).toEqual({
+      status: 'invalid',
+      reason: 'missing_summary',
+      message: '完成任务前请填写处理摘要'
+    })
+  })
+
+  it('builds completion payload for pc admin task fallback handling', () => {
+    expect(
+      buildFulfillmentTaskActionPlan({
+        acting: false,
+        nextStatus: 'completed',
+        task: {
+          id: ' task-1 ',
+          taskType: 'pickup',
+          status: { code: 'accepted', name: '已接单' }
+        } as FulfillmentTaskRecord,
+        draft: {
+          summary: ' 已完成交车并核对证件 ',
+          note: ' PC 值班兜底处理 '
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      taskId: 'task-1',
+      payload: {
+        status: 'completed',
+        note: 'PC 值班兜底处理',
+        completionResult: {
+          resultType: 'pc_admin_task_completion',
+          summary: '已完成交车并核对证件'
+        }
+      },
+      successMessage: '任务已完成并同步状态'
     })
   })
 })

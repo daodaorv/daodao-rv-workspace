@@ -10,6 +10,22 @@ export function assertProfilePayload(input: any): asserts input is Record<string
 
 function normalizeProfile(input: any): UserProfile {
   assertProfilePayload(input)
+  const permissions: string[] = []
+  const seenPermissions = new Set<string>()
+
+  if (Array.isArray(input.permissions)) {
+    for (const item of input.permissions) {
+      if (typeof item !== 'string') {
+        continue
+      }
+      const permission = item.trim()
+      if (!permission || seenPermissions.has(permission)) {
+        continue
+      }
+      seenPermissions.add(permission)
+      permissions.push(permission)
+    }
+  }
 
   return {
     id: input.id,
@@ -22,7 +38,8 @@ function normalizeProfile(input: any): UserProfile {
     driverLicenseNo: input.profile?.driverLicenseNo ?? input.driverLicenseNo ?? null,
     driverLicenseFront: input.profile?.driverLicenseFront ?? input.driverLicenseFront ?? null,
     driverLicenseBack: input.profile?.driverLicenseBack ?? input.driverLicenseBack ?? null,
-    roles: input.roles ?? []
+    roles: input.roles ?? [],
+    permissions
   }
 }
 

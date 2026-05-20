@@ -25,6 +25,7 @@ describe('admin share invite api', () => {
 
   it('requests share invite resources with sanitized query and payloads', async () => {
     const {
+      fetchAdminMarketingShareInviteOperationLogs,
       fetchAdminInviteRewards,
       fetchAdminShareAchievements,
       fetchAdminShareInviteSummary,
@@ -38,6 +39,7 @@ describe('admin share invite api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ records: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
       .mockResolvedValueOnce(createSuccessPayload({ rewards: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
       .mockResolvedValueOnce(createSuccessPayload({ achievements: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ logs: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'reward/1' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'achievement/1' }))
 
@@ -56,9 +58,15 @@ describe('admin share invite api', () => {
       pageSize: 10
     })
     await fetchAdminShareAchievements()
+    await fetchAdminMarketingShareInviteOperationLogs({
+      action: ' marketing.invite_reward.status.update ',
+      targetType: ' invite_reward_ledger ',
+      page: '1' as any,
+      pageSize: '20' as any
+    })
     await updateAdminInviteRewardStatus({
       rewardId: ' reward/1 ',
-      status: ' granted ' as any,
+      status: ' approved ' as any,
       reason: ' verified reward '
     })
     await updateAdminShareAchievement(' achievement/1 ', {
@@ -78,16 +86,19 @@ describe('admin share invite api', () => {
       'http://127.0.0.1:3001/api/admin/v1/marketing/invite-rewards?status=pending&source=register&keyword=13600000000&page=2&pageSize=10'
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/share-achievements')
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-rewards/reward%2F1/status')
-    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('PATCH')
-    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/marketing/share-invite/operation-logs?action=marketing.invite_reward.status.update&targetType=invite_reward_ledger&page=1&pageSize=20'
+    )
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-rewards/reward%2F1/status')
+    expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(
       JSON.stringify({
-        status: 'granted',
+        status: 'approved',
         reason: 'verified reward'
       })
     )
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/share-achievements/achievement%2F1')
-    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/share-achievements/achievement%2F1')
+    expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(
       JSON.stringify({
         name: 'Share Pro',
         description: 'Complete five shares',
@@ -97,7 +108,7 @@ describe('admin share invite api', () => {
         reason: 'update rule'
       })
     )
-    expect(new Headers(fetchMock.mock.calls[5]?.[1]?.headers).get('authorization')).toBe('Bearer token-marketing')
+    expect(new Headers(fetchMock.mock.calls[6]?.[1]?.headers).get('authorization')).toBe('Bearer token-marketing')
   })
 
   it('omits empty filters and rejects malformed update requests before fetch', async () => {
@@ -131,7 +142,7 @@ describe('admin share invite api', () => {
 
     expect(() => updateAdminInviteRewardStatus({ rewardId: '', status: 'granted', reason: 'ok' })).toThrow('rewardId is required')
     expect(() => updateAdminInviteRewardStatus({ rewardId: 'reward-1', status: 'unknown' as any, reason: 'ok' })).toThrow(
-      'status must be pending, granted, rejected, or frozen'
+      'status must be pending, approved, granted, revoked, or frozen'
     )
     expect(() => updateAdminInviteRewardStatus({ rewardId: 'reward-1', status: 'granted', reason: '   ' })).toThrow(
       'reason is required'
@@ -160,6 +171,10 @@ describe('admin share invite api', () => {
       triggerEvent: ' first_order_completed ' as any,
       rewardType: ' cash ' as any,
       rewardAmount: '15' as any,
+      startsAt: ' 2026-05-10T00:00:00.000Z ',
+      endsAt: ' 2026-06-10T00:00:00.000Z ',
+      audienceType: ' new_user ',
+      channelParams: { scene: 'invite', campaign: 'spring' },
       active: true,
       limitPerInviter: '20' as any,
       sort: '5' as any,
@@ -174,19 +189,21 @@ describe('admin share invite api', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-reward-rules')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-reward-rules')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
-      JSON.stringify({
-        id: 'invite-rule-1',
-        name: 'First order cash',
-        triggerEvent: 'first_order_completed',
-        rewardType: 'cash',
-        rewardAmount: 15,
-        active: true,
-        limitPerInviter: 20,
-        sort: 5,
-        reason: 'launch rule'
-      })
-    )
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      id: 'invite-rule-1',
+      name: 'First order cash',
+      triggerEvent: 'first_order_completed',
+      rewardType: 'cash',
+      rewardAmount: 15,
+      active: true,
+      startsAt: '2026-05-10T00:00:00.000Z',
+      endsAt: '2026-06-10T00:00:00.000Z',
+      audienceType: 'new_user',
+      channelParams: { scene: 'invite', campaign: 'spring' },
+      limitPerInviter: 20,
+      sort: 5,
+      reason: 'launch rule'
+    })
     expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-reward-rules/invite-rule-1')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(

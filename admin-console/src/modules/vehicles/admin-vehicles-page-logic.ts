@@ -18,12 +18,62 @@ import type {
 
 type UnsafeRecord = Record<string, unknown>
 
+export const VEHICLE_SOURCE_TYPE_OPTIONS = [
+  { value: 'self_operated', label: '自有车辆' },
+  { value: 'hosting', label: '托管车辆' },
+  { value: 'agency', label: '代理商车辆' },
+  { value: 'partner', label: '合作商车辆' }
+] as const
+
+export const VEHICLE_TYPE_OPTIONS = [
+  { value: 'motorhome', label: '自行式房车' },
+  { value: 'trailer', label: '拖挂式房车' },
+  { value: 'camper_van', label: '露营车' },
+  { value: 'rv', label: '休闲车' }
+] as const
+
 function isRecord(value: unknown): value is UnsafeRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
 function normalizeString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+export function normalizeRichTextHtml(value: unknown) {
+  const normalized = normalizeString(value)
+  if (!normalized) {
+    return ''
+  }
+
+  const hasMedia = /<(img|video|audio|iframe)\b/i.test(normalized)
+  const textContent = normalized
+    .replace(/<br\s*\/?>/gi, '')
+    .replace(/&nbsp;/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .trim()
+
+  return hasMedia || textContent ? normalized : ''
+}
+
+export function normalizeVehicleSourceType(value: unknown) {
+  const normalized = normalizeString(value)
+  return ['hosting', 'agency', 'partner'].includes(normalized) ? normalized : 'self_operated'
+}
+
+export function getVehicleSourceTypeLabel(value: unknown) {
+  const normalized = normalizeVehicleSourceType(value)
+  return VEHICLE_SOURCE_TYPE_OPTIONS.find((item) => item.value === normalized)?.label ?? '自有车辆'
+}
+
+export function normalizeVehicleType(value: unknown) {
+  const normalized = normalizeString(value)
+  return VEHICLE_TYPE_OPTIONS.find((item) => item.value === normalized)?.value ?? 'motorhome'
+}
+
+export function getVehicleTypeLabel(value: unknown) {
+  const normalized = normalizeString(value)
+  return VEHICLE_TYPE_OPTIONS.find((item) => item.value === normalized)?.label ?? (normalized || '自行式房车')
 }
 
 function normalizeNumber(value: unknown) {
@@ -60,6 +110,24 @@ function normalizeDateTimeInput(value: unknown) {
 
   const time = Date.parse(normalized)
   return Number.isNaN(time) ? '' : normalized
+}
+
+function normalizeDateInput(value: unknown) {
+  const normalized = normalizeString(value)
+  if (!normalized) {
+    return ''
+  }
+
+  const time = Date.parse(normalized)
+  if (Number.isNaN(time)) {
+    return normalized.slice(0, 10)
+  }
+
+  const date = new Date(time)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 function parseComparableTime(value: string) {
@@ -193,7 +261,7 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
     vin: normalizeString(source.vin) || null,
-    sourceType: normalizeString(source.sourceType) || null,
+    sourceType: normalizeVehicleSourceType(source.sourceType),
     operationCertificateNo: normalizeString(source.operationCertificateNo) || null,
     insuranceStatus: normalizeString(source.insuranceStatus) || null,
     insuranceExpireAt: normalizeString(source.insuranceExpireAt) || null,
@@ -330,7 +398,6 @@ export interface AdminVehicleModelForm {
 }
 
 export interface AdminVehicleCreateForm {
-  id?: string
   modelCatalogId: string
   storeId: string
   status?: string
@@ -354,13 +421,77 @@ function linesToStrings(value: unknown) {
     .filter(Boolean)
 }
 
+function buildDayRange(date: Date) {
+  const year = date.getUTCFullYear()
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  const isoDate = `${year}-${month}-${day}`
+  return {
+    dayKey: isoDate,
+    startDate: `${isoDate}T00:00:00.000Z`,
+    endDate: `${isoDate}T23:59:59.000Z`
+  }
+}
+
+export function buildVehicleLockBatchesFromDates(value: unknown) {
+  const items = Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+    : []
+
+  const days = items
+    .map((item) => {
+      const parsed = new Date(`${item}T00:00:00.000Z`)
+      return Number.isNaN(parsed.getTime()) ? null : parsed
+    })
+    .filter((item): item is Date => Boolean(item))
+    .sort((left, right) => left.getTime() - right.getTime())
+
+  const uniqueDays = days.filter((item, index) => index === 0 || item.getTime() !== days[index - 1]?.getTime())
+  if (uniqueDays.length === 0) {
+    return []
+  }
+
+  const batches: Array<{ startDate: string; endDate: string; dates: string[] }> = []
+  let groupStart = uniqueDays[0]
+  let previous = uniqueDays[0]
+  let groupDates = [buildDayRange(uniqueDays[0]).dayKey]
+
+  for (let index = 1; index < uniqueDays.length; index += 1) {
+    const current = uniqueDays[index]
+    const dayDistance = Math.round((current.getTime() - previous.getTime()) / 86400000)
+
+    if (dayDistance === 1) {
+      groupDates.push(buildDayRange(current).dayKey)
+      previous = current
+      continue
+    }
+
+    batches.push({
+      startDate: buildDayRange(groupStart).startDate,
+      endDate: buildDayRange(previous).endDate,
+      dates: [...groupDates]
+    })
+    groupStart = current
+    previous = current
+    groupDates = [buildDayRange(current).dayKey]
+  }
+
+  batches.push({
+    startDate: buildDayRange(groupStart).startDate,
+    endDate: buildDayRange(previous).endDate,
+    dates: [...groupDates]
+  })
+
+  return batches
+}
+
 export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined): AdminVehicleProfileForm {
   return {
     storeId: vehicle?.storeId ?? '',
     name: vehicle?.name ?? '',
     brand: vehicle?.brand ?? '',
     model: vehicle?.model ?? '',
-    type: vehicle?.type ?? '',
+    type: normalizeVehicleType(vehicle?.type),
     dailyPrice: vehicle?.dailyPrice ?? 0,
     seats: vehicle?.seats ?? 0,
     beds: vehicle?.beds ?? 0,
@@ -373,12 +504,12 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     vin: vehicle?.vin ?? '',
-    sourceType: vehicle?.sourceType ?? 'self_operated',
+    sourceType: normalizeVehicleSourceType(vehicle?.sourceType),
     operationCertificateNo: vehicle?.operationCertificateNo ?? '',
     insuranceStatus: vehicle?.insuranceStatus ?? '',
-    insuranceExpireAt: vehicle?.insuranceExpireAt ?? '',
-    inspectionExpireAt: vehicle?.inspectionExpireAt ?? '',
-    nextMaintenanceAt: vehicle?.nextMaintenanceAt ?? '',
+    insuranceExpireAt: normalizeDateInput(vehicle?.insuranceExpireAt),
+    inspectionExpireAt: normalizeDateInput(vehicle?.inspectionExpireAt),
+    nextMaintenanceAt: normalizeDateInput(vehicle?.nextMaintenanceAt),
     assetOwner: vehicle?.assetOwner ?? '',
     adminNotes: vehicle?.adminNotes ?? '',
     reason: ''
@@ -391,7 +522,7 @@ export function buildVehicleModelForm(model: AdminVehicleModelRecord | undefined
     name: model?.name ?? '',
     brand: model?.brand ?? '',
     model: model?.model ?? '',
-    type: model?.type ?? 'motorhome',
+    type: normalizeVehicleType(model?.type),
     defaultDailyPrice: model?.defaultDailyPrice ?? 0,
     seats: model?.seats ?? 0,
     beds: model?.beds ?? 0,
@@ -425,17 +556,16 @@ export function buildVehicleModelPlan(options: {
   }
 
   const payload: UpsertAdminVehicleModelParams = {
-    code: normalizeString(options.form.code),
     name,
     brand,
     model: normalizeString(options.form.model),
-    type: normalizeString(options.form.type) || 'motorhome',
+    type: normalizeVehicleType(options.form.type),
     defaultDailyPrice,
     seats: normalizeNumber(options.form.seats),
     beds: normalizeNumber(options.form.beds),
     transmission: normalizeString(options.form.transmission) || 'automatic',
     fuelType: normalizeString(options.form.fuelType) || 'diesel',
-    description: normalizeString(options.form.description),
+    description: normalizeRichTextHtml(options.form.description),
     image: normalizeString(options.form.image),
     images: linesToStrings(options.form.imagesText),
     features: linesToStrings(options.form.featuresText),
@@ -474,13 +604,12 @@ export function buildVehicleCreatePlan(options: {
   }
 
   const payload: CreateAdminVehicleParams = {
-    id: normalizeString(options.form.id),
     modelCatalogId,
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
     vin,
-    sourceType: normalizeString(options.form.sourceType),
+    sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),
     insuranceExpireAt: normalizeDateTimeInput(options.form.insuranceExpireAt),
@@ -526,14 +655,14 @@ export function buildVehicleProfileUpdatePlan(options: {
     beds: normalizeNumber(options.form.beds),
     transmission: normalizeString(options.form.transmission),
     fuelType: normalizeString(options.form.fuelType),
-    description: normalizeString(options.form.description),
+    description: normalizeRichTextHtml(options.form.description),
     image: normalizeString(options.form.image),
     images: linesToStrings(options.form.imagesText),
     features: linesToStrings(options.form.featuresText),
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     vin: normalizeString(options.form.vin),
-    sourceType: normalizeString(options.form.sourceType),
+    sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),
     insuranceExpireAt: normalizeDateTimeInput(options.form.insuranceExpireAt),
@@ -735,13 +864,15 @@ export function normalizeAdminVehicleListPayload(
 export function buildVehicleStatusPlan(options: {
   activeVehicleId: string
   vehicle: AdminVehicleRecord | undefined
-  status: 'available' | 'locked' | 'maintenance' | 'offline' | 'in_use' | 'cleaning'
+  status: 'available' | 'locked' | 'maintenance' | 'offline' | 'in_use' | 'cleaning' | 'retired'
+  reason?: string
 }) {
   if (options.activeVehicleId) {
     return { status: 'busy' } as const
   }
 
   const vehicleId = options.vehicle?.id.trim() ?? ''
+  const reason = normalizeString(options.reason)
   if (!vehicleId) {
     return { status: 'invalid', message: 'missing vehicle id' } as const
   }
@@ -750,9 +881,14 @@ export function buildVehicleStatusPlan(options: {
     return { status: 'not_changed', message: 'status is unchanged' } as const
   }
 
+  if (!reason) {
+    return { status: 'invalid', message: 'missing status reason' } as const
+  }
+
   return {
     status: 'ready',
     vehicleId,
-    nextStatus: options.status
+    nextStatus: options.status,
+    reason
   } as const
 }

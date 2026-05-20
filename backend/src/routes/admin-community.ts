@@ -50,6 +50,59 @@ const handleReportSchema = z.object({
   remark: z.string().trim().max(300).optional()
 })
 
+const listTopicsQuerySchema = z.object({
+  keyword: z.string().trim().optional(),
+  status: z.string().trim().optional()
+})
+
+const createTopicSchema = z.object({
+  name: z.string().trim().min(1).max(30),
+  description: z.string().trim().max(200).optional(),
+  sort: z.coerce.number().int().min(0).max(100000).default(0),
+  active: z.boolean().default(true)
+})
+
+const updateTopicSchema = z.object({
+  name: z.string().trim().min(1).max(30).optional(),
+  description: z.string().trim().max(200).optional(),
+  sort: z.coerce.number().int().min(0).max(100000).optional(),
+  active: z.boolean().optional()
+}).refine((data) => Object.keys(data).length > 0, {
+  message: 'at least one community topic field is required'
+})
+
+const listRecommendationsQuerySchema = z.object({
+  slot: z.string().trim().optional(),
+  status: z.string().trim().optional(),
+  keyword: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const createRecommendationSchema = z.object({
+  slot: z.string().trim().min(1).max(60),
+  postId: z.string().trim().min(1),
+  title: z.string().trim().max(80).optional(),
+  reason: z.string().trim().max(200).optional(),
+  sort: z.coerce.number().int().min(0).max(100000).default(0),
+  active: z.boolean().default(true),
+  startsAt: z.string().datetime().optional(),
+  endsAt: z.string().datetime().optional()
+})
+
+const updateRecommendationSchema = z.object({
+  slot: z.string().trim().min(1).max(60).optional(),
+  postId: z.string().trim().min(1).optional(),
+  title: z.string().trim().max(80).optional(),
+  reason: z.string().trim().max(200).optional(),
+  sort: z.coerce.number().int().min(0).max(100000).optional(),
+  active: z.boolean().optional(),
+  startsAt: z.string().datetime().nullable().optional(),
+  endsAt: z.string().datetime().nullable().optional()
+}).refine((data) => Object.keys(data).length > 0, {
+  message: 'at least one community recommendation field is required'
+})
+
 type CommunityPostRecord = Prisma.CommunityPostGetPayload<{}>
 
 function pickStringArray(value: unknown) {
@@ -271,6 +324,169 @@ async function writeCommunityAuditLog(
   })
 }
 
+function toTopicPayload(
+  topic: {
+    id: string
+    name: string
+    description: string | null
+    sort: number
+    active: boolean
+    createdAt: Date
+    updatedAt: Date
+  },
+  postCount: number
+) {
+  return {
+    id: topic.id,
+    name: topic.name,
+    description: topic.description ?? '',
+    sort: topic.sort,
+    active: topic.active,
+    postCount,
+    createdAt: toIsoString(topic.createdAt),
+    updatedAt: toIsoString(topic.updatedAt)
+  }
+}
+
+async function buildTopicPostCountMap(app: FastifyInstance, topicNames: string[]) {
+  const names = new Set(topicNames)
+  const countMap = new Map(topicNames.map((name) => [name, 0]))
+
+  if (names.size === 0) {
+    return countMap
+  }
+
+  const posts = await app.prisma.communityPost.findMany({
+    where: { status: 'PUBLISHED' },
+    select: { tags: true }
+  })
+
+  for (const post of posts) {
+    const uniqueTags = new Set(pickStringArray(post.tags))
+    for (const tag of uniqueTags) {
+      if (names.has(tag)) {
+        countMap.set(tag, (countMap.get(tag) ?? 0) + 1)
+      }
+    }
+  }
+
+  return countMap
+}
+
+function toOptionalDate(value: string | null | undefined) {
+  if (value === null) {
+    return null
+  }
+  return value ? new Date(value) : undefined
+}
+
+function toRecommendationPostPayload(post: {
+  id: string
+  title: string
+  type: string
+  status: string
+  images: unknown
+  tags: unknown
+  isFeatured: boolean
+} | null | undefined) {
+  if (!post) {
+    return null
+  }
+
+  return {
+    id: post.id,
+    title: post.title,
+    type: normalizePostType(post.type),
+    status: normalizePostStatus(post.status),
+    images: pickStringArray(post.images),
+    tags: pickStringArray(post.tags),
+    isFeatured: post.isFeatured
+  }
+}
+
+function toRecommendationPayload(
+  recommendation: {
+    id: string
+    slot: string
+    postId: string
+    title: string | null
+    reason: string | null
+    sort: number
+    active: boolean
+    startsAt: Date | null
+    endsAt: Date | null
+    createdAt: Date
+    updatedAt: Date
+  },
+  post?: {
+    id: string
+    title: string
+    type: string
+    status: string
+    images: unknown
+    tags: unknown
+    isFeatured: boolean
+  } | null
+) {
+  return {
+    id: recommendation.id,
+    slot: recommendation.slot,
+    postId: recommendation.postId,
+    title: recommendation.title ?? '',
+    reason: recommendation.reason ?? '',
+    sort: recommendation.sort,
+    active: recommendation.active,
+    startsAt: toIsoString(recommendation.startsAt),
+    endsAt: toIsoString(recommendation.endsAt),
+    createdAt: toIsoString(recommendation.createdAt),
+    updatedAt: toIsoString(recommendation.updatedAt),
+    post: toRecommendationPostPayload(post)
+  }
+}
+
+async function buildRecommendationPostMap(app: FastifyInstance, postIds: string[]) {
+  const uniquePostIds = [...new Set(postIds)]
+  if (uniquePostIds.length === 0) {
+    return new Map<string, {
+      id: string
+      title: string
+      type: string
+      status: string
+      images: unknown
+      tags: unknown
+      isFeatured: boolean
+    }>()
+  }
+
+  const posts = await app.prisma.communityPost.findMany({
+    where: { id: { in: uniquePostIds } },
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      status: true,
+      images: true,
+      tags: true,
+      isFeatured: true
+    }
+  })
+
+  return new Map(posts.map((post) => [post.id, post]))
+}
+
+async function syncCommunityPostFeatured(app: FastifyInstance, postId: string) {
+  const activeRecommendationCount = await app.prisma.communityRecommendation.count({
+    where: {
+      postId,
+      active: true
+    }
+  })
+
+  await app.prisma.communityPost.update({
+    where: { id: postId },
+    data: { isFeatured: activeRecommendationCount > 0 }
+  }).catch(() => undefined)
+}
 function toReportPayload(
   report: {
     id: string
@@ -958,4 +1174,268 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
       action: body.action
     })
   })
-}
+
+  app.get('/v1/community/topics', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (!ensurePcAdmin(request, reply)) {
+      return
+    }
+
+    const query = listTopicsQuerySchema.parse(request.query)
+    const where = {
+      ...(query.status === 'active' ? { active: true } : {}),
+      ...(query.status === 'inactive' ? { active: false } : {}),
+      ...(query.keyword
+        ? {
+            OR: [
+              { name: { contains: query.keyword } },
+              { description: { contains: query.keyword } }
+            ]
+          }
+        : {})
+    }
+
+    const topics = await app.prisma.communityTopic.findMany({
+      where,
+      orderBy: [{ active: 'desc' }, { sort: 'asc' }, { updatedAt: 'desc' }]
+    })
+    const postCountMap = await buildTopicPostCountMap(app, topics.map((topic) => topic.name))
+
+    return success({
+      topics: topics.map((topic) => toTopicPayload(topic, postCountMap.get(topic.name) ?? 0))
+    })
+  })
+
+  app.post('/v1/community/topics', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (!ensurePcAdmin(request, reply)) {
+      return
+    }
+
+    const body = createTopicSchema.parse(request.body)
+    const existing = await app.prisma.communityTopic.findUnique({ where: { name: body.name } })
+    if (existing) {
+      return reply.status(409).send({ code: 409, message: 'community topic already exists', data: null })
+    }
+
+    const topic = await app.prisma.communityTopic.create({
+      data: body
+    })
+    const postCountMap = await buildTopicPostCountMap(app, [topic.name])
+    await writeCommunityAuditLog(app, request, {
+      action: 'community.topic.create',
+      targetType: 'community_topic',
+      targetId: topic.id,
+      reason: body.description,
+      after: toTopicPayload(topic, postCountMap.get(topic.name) ?? 0)
+    })
+
+    return success(toTopicPayload(topic, postCountMap.get(topic.name) ?? 0))
+  })
+
+  app.patch('/v1/community/topics/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (!ensurePcAdmin(request, reply)) {
+      return
+    }
+
+    const { id } = request.params as { id: string }
+    const body = updateTopicSchema.parse(request.body)
+    const existing = await app.prisma.communityTopic.findUnique({ where: { id } })
+    if (!existing) {
+      return reply.status(404).send({ code: 404, message: 'community topic not found', data: null })
+    }
+
+    if (body.name && body.name !== existing.name) {
+      const duplicated = await app.prisma.communityTopic.findUnique({ where: { name: body.name } })
+      if (duplicated) {
+        return reply.status(409).send({ code: 409, message: 'community topic already exists', data: null })
+      }
+    }
+
+    const topic = await app.prisma.communityTopic.update({
+      where: { id },
+      data: body
+    })
+    const postCountMap = await buildTopicPostCountMap(app, [topic.name])
+    await writeCommunityAuditLog(app, request, {
+      action: 'community.topic.update',
+      targetType: 'community_topic',
+      targetId: topic.id,
+      before: toTopicPayload(existing, postCountMap.get(existing.name) ?? 0),
+      after: toTopicPayload(topic, postCountMap.get(topic.name) ?? 0)
+    })
+
+    return success(toTopicPayload(topic, postCountMap.get(topic.name) ?? 0))
+  })
+
+  app.get('/v1/community/recommendations', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (!ensurePcAdmin(request, reply)) {
+      return
+    }
+
+    const query = listRecommendationsQuerySchema.parse(request.query)
+    const skip = (query.page - 1) * query.pageSize
+    const where = {
+      ...(query.slot && query.slot !== 'all' ? { slot: query.slot } : {}),
+      ...(query.status === 'active' ? { active: true } : {}),
+      ...(query.status === 'inactive' ? { active: false } : {}),
+      ...(query.keyword
+        ? {
+            OR: [
+              { slot: { contains: query.keyword } },
+              { title: { contains: query.keyword } },
+              { reason: { contains: query.keyword } },
+              { postId: { contains: query.keyword } }
+            ]
+          }
+        : {})
+    }
+
+    const [total, recommendations] = await Promise.all([
+      app.prisma.communityRecommendation.count({ where }),
+      app.prisma.communityRecommendation.findMany({
+        where,
+        orderBy: [{ active: 'desc' }, { sort: 'asc' }, { updatedAt: 'desc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+    const postMap = await buildRecommendationPostMap(app, recommendations.map((item) => item.postId))
+
+    return success({
+      recommendations: recommendations.map((item) => toRecommendationPayload(item, postMap.get(item.postId))),
+      pagination: buildPagination({
+        page: query.page,
+        pageSize: query.pageSize,
+        total
+      })
+    })
+  })
+
+  app.post('/v1/community/recommendations', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (!ensurePcAdmin(request, reply)) {
+      return
+    }
+
+    const body = createRecommendationSchema.parse(request.body)
+    const post = await app.prisma.communityPost.findUnique({
+      where: { id: body.postId },
+      select: {
+        id: true,
+        title: true,
+        type: true,
+        status: true,
+        images: true,
+        tags: true,
+        isFeatured: true
+      }
+    })
+    if (!post) {
+      return reply.status(404).send({ code: 404, message: 'community post not found', data: null })
+    }
+
+    const duplicated = await app.prisma.communityRecommendation.findUnique({
+      where: {
+        slot_postId: {
+          slot: body.slot,
+          postId: body.postId
+        }
+      }
+    })
+    if (duplicated) {
+      return reply.status(409).send({ code: 409, message: 'community recommendation already exists', data: null })
+    }
+
+    const recommendation = await app.prisma.communityRecommendation.create({
+      data: {
+        slot: body.slot,
+        postId: body.postId,
+        title: body.title ?? null,
+        reason: body.reason ?? null,
+        sort: body.sort,
+        active: body.active,
+        startsAt: toOptionalDate(body.startsAt),
+        endsAt: toOptionalDate(body.endsAt)
+      }
+    })
+    await syncCommunityPostFeatured(app, recommendation.postId)
+    const postMap = await buildRecommendationPostMap(app, [recommendation.postId])
+    await writeCommunityAuditLog(app, request, {
+      action: 'community.recommendation.create',
+      targetType: 'community_recommendation',
+      targetId: recommendation.id,
+      reason: body.reason,
+      after: toRecommendationPayload(recommendation, postMap.get(recommendation.postId))
+    })
+
+    return success(toRecommendationPayload(recommendation, postMap.get(recommendation.postId)))
+  })
+
+  app.patch('/v1/community/recommendations/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (!ensurePcAdmin(request, reply)) {
+      return
+    }
+
+    const { id } = request.params as { id: string }
+    const body = updateRecommendationSchema.parse(request.body)
+    const existing = await app.prisma.communityRecommendation.findUnique({ where: { id } })
+    if (!existing) {
+      return reply.status(404).send({ code: 404, message: 'community recommendation not found', data: null })
+    }
+
+    if (body.postId) {
+      const post = await app.prisma.communityPost.findUnique({ where: { id: body.postId }, select: { id: true } })
+      if (!post) {
+        return reply.status(404).send({ code: 404, message: 'community post not found', data: null })
+      }
+    }
+
+    const recommendation = await app.prisma.communityRecommendation.update({
+      where: { id },
+      data: {
+        ...(body.slot ? { slot: body.slot } : {}),
+        ...(body.postId ? { postId: body.postId } : {}),
+        ...(body.title !== undefined ? { title: body.title || null } : {}),
+        ...(body.reason !== undefined ? { reason: body.reason || null } : {}),
+        ...(body.sort !== undefined ? { sort: body.sort } : {}),
+        ...(body.active !== undefined ? { active: body.active } : {}),
+        ...(body.startsAt !== undefined ? { startsAt: toOptionalDate(body.startsAt) } : {}),
+        ...(body.endsAt !== undefined ? { endsAt: toOptionalDate(body.endsAt) } : {})
+      }
+    })
+    await syncCommunityPostFeatured(app, existing.postId)
+    if (existing.postId !== recommendation.postId) {
+      await syncCommunityPostFeatured(app, recommendation.postId)
+    }
+    const postMap = await buildRecommendationPostMap(app, [recommendation.postId])
+    await writeCommunityAuditLog(app, request, {
+      action: 'community.recommendation.update',
+      targetType: 'community_recommendation',
+      targetId: recommendation.id,
+      before: toRecommendationPayload(existing),
+      after: toRecommendationPayload(recommendation, postMap.get(recommendation.postId))
+    })
+
+    return success(toRecommendationPayload(recommendation, postMap.get(recommendation.postId)))
+  })
+
+  app.delete('/v1/community/recommendations/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (!ensurePcAdmin(request, reply)) {
+      return
+    }
+
+    const { id } = request.params as { id: string }
+    const existing = await app.prisma.communityRecommendation.findUnique({ where: { id } })
+    if (!existing) {
+      return reply.status(404).send({ code: 404, message: 'community recommendation not found', data: null })
+    }
+
+    await app.prisma.communityRecommendation.delete({ where: { id } })
+    await syncCommunityPostFeatured(app, existing.postId)
+    await writeCommunityAuditLog(app, request, {
+      action: 'community.recommendation.delete',
+      targetType: 'community_recommendation',
+      targetId: id,
+      before: toRecommendationPayload(existing)
+    })
+
+    return success({ id, deleted: true })
+  })}

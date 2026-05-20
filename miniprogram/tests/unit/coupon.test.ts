@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  COUPON_QUERY_PAGE_SIZE_LIMIT,
   getCouponExpiryDays,
   isCouponExpiringSoon,
+  normalizeCouponListParams,
   normalizeCouponCategories,
   normalizeCouponDetailPayload,
   normalizeCouponListPayload,
@@ -119,4 +121,18 @@ test('normalizeCouponStatus and expiry helpers classify used and expiring coupon
   assert.equal(isCouponExpiringSoon(futureDate, 'available'), true)
   assert.equal(isCouponExpiringSoon(futureDate, 'used'), false)
   assert.ok(getCouponExpiryDays(futureDate) >= 1)
+})
+
+test('normalizeCouponListParams clamps pageSize to backend pagination contract', () => {
+  assert.equal(COUPON_QUERY_PAGE_SIZE_LIMIT, 50)
+  assert.deepEqual(normalizeCouponListParams({ status: 'unused', page: 0, pageSize: 100 }), {
+    status: 'unused',
+    page: 1,
+    pageSize: 50
+  })
+  assert.deepEqual(normalizeCouponListParams({ page: 2, pageSize: 20 }), {
+    page: 2,
+    pageSize: 20
+  })
+  assert.equal(normalizeCouponListParams(undefined), undefined)
 })

@@ -115,4 +115,63 @@ test('map reverse geocode key is not hardcoded in the order report page', () => 
   assert.match(reportSource, /reverseGeocodeLocation/)
   assert.match(mapConfigSource, /TENCENT_MAP_H5_KEY/)
   assert.match(mapConfigSource, /MAP_REVERSE_GEOCODE_PROXY_URL/)
+  assert.match(mapConfigSource, /\/v1\/location\/reverse-geocode/)
+  assert.doesNotMatch(mapConfigSource, /https:\/\/apis\.map\.qq\.com\/ws\/geocoder\/v1\//)
+})
+
+test('share poster and ranking flows do not keep mock success fallbacks', () => {
+  const useShareSource = readSource('composables/useShare.ts')
+  const achievementSource = readSource('composables/useShareAchievement.ts')
+  const shareButtonSource = readSource('components/share/ShareButton.vue')
+  const promotionCenterSource = readSource('pages/profile-sub/promotion-center.vue')
+
+  assert.doesNotMatch(useShareSource, /简化版|TODO: 完整的海报生成功能|使用业务图片作为临时海报|\/static\/logo\.png/)
+  assert.doesNotMatch(achievementSource, /TODO: 调用排行榜API|Mock数据|picsum\.photos|myRank\.value\s*=\s*15/)
+  assert.doesNotMatch(shareButtonSource, /TODO: 实现海报生成逻辑/)
+  assert.doesNotMatch(promotionCenterSource, /picsum\.photos|generatePoster\(posterConfig\)/)
+  assert.match(promotionCenterSource, /shareApi\.generatePoster/)
+})
+
+test('managed decoration pages consume the unified content api', () => {
+  const files = [
+    'pages/index/index.vue',
+    'pages/business/coupon-mall/index.vue',
+    'pages/business/membership/index.vue',
+    'pages/community/index.vue',
+    'pages/hosting/index.vue',
+    'pages/profile-sub/promotion-center.vue'
+  ]
+
+  for (const file of files) {
+    assert.match(
+      readSource(file),
+      /@\/api\/content/,
+      `${file} should read managed page decoration data from @/api/content`
+    )
+  }
+})
+
+test('homepage booking components do not contain malformed source fragments', () => {
+  const files = [
+    'components/business/BookingForm.vue',
+    'components/business/CityStorePicker.vue',
+    'components/business/RentDatePicker.vue'
+  ]
+
+  const brokenFragments = ['?->', '?/view>', '?/text>', '?/button>', '鍏眥{']
+
+  for (const file of files) {
+    const source = readSource(file)
+    for (const fragment of brokenFragments) {
+      assert.equal(source.includes(fragment), false, `${file} still contains malformed fragment ${fragment}`)
+    }
+  }
+})
+
+test('location store helpers guard nullish collections before sorting', () => {
+  const source = readSource('utils/location.ts')
+
+  assert.match(source, /sortStoresByDistance[\s\S]*!Array\.isArray\(stores\) \|\| stores\.length === 0 \|\| !userLocation/)
+  assert.match(source, /sortStoresByName[\s\S]*!Array\.isArray\(stores\) \|\| stores\.length === 0/)
+  assert.match(source, /findNearestStore[\s\S]*sortStoresByDistance\(stores, userLocation\)/)
 })

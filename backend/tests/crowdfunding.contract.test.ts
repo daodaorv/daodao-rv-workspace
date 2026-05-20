@@ -4,7 +4,10 @@ import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
+let buyerToken = ''
 let adminToken = ''
+let customerAccountId = ''
+let buyerAccountId = ''
 
 async function login(phone: string) {
   const response = await app.inject({
@@ -29,23 +32,155 @@ async function login(phone: string) {
 }
 
 async function cleanupCrowdfundingArtifacts() {
+  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingSelfUseBooking"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingIncomeWithdrawal"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingIncomeRecord"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingShareListing"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingSubscription"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "CrowdfundingProject"').catch(() => undefined)
+  if (customerAccountId && buyerAccountId) {
+    await prisma.walletWithdrawal.deleteMany({
+      where: {
+        accountId: {
+          in: [customerAccountId, buyerAccountId]
+        }
+      }
+    })
+    await prisma.walletTransaction.deleteMany({
+      where: {
+        accountId: {
+          in: [customerAccountId, buyerAccountId]
+        }
+      }
+    })
+  }
+}
+
+async function resetCrowdfundingWallets(input: { sellerBalance?: number; buyerBalance?: number } = {}) {
+  await prisma.account.update({
+    where: { id: customerAccountId },
+    data: { balance: input.sellerBalance ?? 0 }
+  })
+  await prisma.account.update({
+    where: { id: buyerAccountId },
+    data: { balance: input.buyerBalance ?? 500_000 }
+  })
+}
+
+async function createReviewedCrowdfundingProject(input: { totalShares?: number; shareCount?: number } = {}) {
+  const modelsResponse = await app.inject({
+    method: 'GET',
+    url: '/api/v1/crowdfunding/models?page=1&pageSize=10'
+  })
+
+  expect(modelsResponse.statusCode).toBe(200)
+  const modelId = modelsResponse.json().data.list[0].id as string
+  const totalShares = input.totalShares ?? 5
+
+  const createProjectResponse = await app.inject({
+    method: 'POST',
+    url: '/api/v1/crowdfunding/projects',
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    },
+    payload: {
+      modelId,
+      title: `份额流转项目 ${Date.now()}`,
+      description: '用于众筹份额流转、自用预约和收益提现契约测试',
+      totalShares,
+      pricePerShare: 2.5,
+      durationDays: 30,
+      contactName: '众筹发起人',
+      contactPhone: '13800000000'
+    }
+  })
+
+  expect(createProjectResponse.statusCode).toBe(200)
+  const projectId = createProjectResponse.json().data.id as string
+
+  const approveResponse = await app.inject({
+    method: 'POST',
+    url: `/api/admin/v1/crowdfunding/projects/${projectId}/review`,
+    headers: {
+      authorization: `Bearer ${adminToken}`
+    },
+    payload: {
+      action: 'approve',
+      remark: 'contract approve'
+    }
+  })
+
+  expect(approveResponse.statusCode).toBe(200)
+
+  const participateResponse = await app.inject({
+    method: 'POST',
+    url: '/api/v1/crowdfunding/participate',
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    },
+    payload: {
+      projectId,
+      shareCount: input.shareCount ?? totalShares,
+      contactName: '众筹认购人',
+      contactPhone: '13800000000',
+      remark: 'contract holding'
+    }
+  })
+
+  expect(participateResponse.statusCode).toBe(200)
+
+  return {
+    projectId,
+    shareId: participateResponse.json().data.id as string
+  }
+}
+
+async function listShareForSale(input: { shareId: string; shares?: number; pricePerShare?: number }) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/crowdfunding/shares/sell',
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    },
+    payload: {
+      shareId: input.shareId,
+      shares: input.shares ?? 1,
+      pricePerShare: input.pricePerShare ?? 3
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  return response.json().data as { id: string; shares: number; pricePerShare: number; status: string }
 }
 
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
+
+  const [customerAccount, buyerAccount] = await Promise.all([
+    prisma.account.findUnique({ where: { phone: '13800000000' } }),
+    prisma.account.findUnique({ where: { phone: '13600000000' } })
+  ])
+
+  if (!customerAccount || !buyerAccount) {
+    throw new Error('required seeded crowdfunding accounts missing')
+  }
+
+  customerAccountId = customerAccount.id
+  buyerAccountId = buyerAccount.id
   customerToken = await login('13800000000')
+  buyerToken = await login('13600000000')
   adminToken = await login('13900000000')
 })
 
 beforeEach(async () => {
   await cleanupCrowdfundingArtifacts()
+  await resetCrowdfundingWallets()
 })
 
 afterAll(async () => {
   await cleanupCrowdfundingArtifacts()
+  await resetCrowdfundingWallets()
   await app.close()
 })
 
@@ -421,5 +556,386 @@ describe('crowdfunding contract', () => {
         pagination: expect.any(Object)
       }
     })
+  })
+
+  it('lists a held share for sale and exposes it on the public market', async () => {
+    const { projectId, shareId } = await createReviewedCrowdfundingProject()
+    const listing = await listShareForSale({ shareId, shares: 2, pricePerShare: 3 })
+
+    expect(listing).toMatchObject({
+      id: expect.any(String),
+      shareId,
+      projectId,
+      shares: 2,
+      quantity: 2,
+      pricePerShare: 3,
+      referencePrice: 2.5,
+      priceChange: 20,
+      status: 'listing'
+    })
+
+    const marketResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/share-market?page=1&pageSize=20'
+    })
+
+    expect(marketResponse.statusCode).toBe(200)
+    expect(marketResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: [
+          expect.objectContaining({
+            id: listing.id,
+            projectId,
+            shareId,
+            shares: 2,
+            status: 'listing',
+            seller: expect.objectContaining({
+              id: customerAccountId,
+              name: expect.any(String)
+            })
+          })
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        hasMore: false
+      }
+    })
+  })
+
+  it('rejects listing more shares than the active holding can cover', async () => {
+    const { shareId } = await createReviewedCrowdfundingProject({ totalShares: 4, shareCount: 4 })
+
+    const firstListing = await listShareForSale({ shareId, shares: 3, pricePerShare: 3 })
+    expect(firstListing.status).toBe('listing')
+
+    const overListingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/shares/sell',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        shareId,
+        shares: 2,
+        pricePerShare: 3
+      }
+    })
+
+    expect(overListingResponse.statusCode).toBe(400)
+    expect(overListingResponse.json()).toMatchObject({
+      code: 400,
+      data: null
+    })
+  })
+
+  it('rejects share purchase when wallet balance is insufficient', async () => {
+    await resetCrowdfundingWallets({ buyerBalance: 100 })
+    const { shareId } = await createReviewedCrowdfundingProject()
+    const listing = await listShareForSale({ shareId, shares: 1, pricePerShare: 3 })
+
+    const buyResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/crowdfunding/shares/${listing.id}/buy`,
+      headers: {
+        authorization: `Bearer ${buyerToken}`
+      },
+      payload: {
+        paymentMethod: 'wallet'
+      }
+    })
+
+    expect(buyResponse.statusCode).toBe(400)
+    expect(buyResponse.json()).toMatchObject({
+      code: 400,
+      data: null
+    })
+  })
+
+  it('allows only one concurrent buyer to complete a listed share', async () => {
+    const { projectId, shareId } = await createReviewedCrowdfundingProject()
+    const listing = await listShareForSale({ shareId, shares: 1, pricePerShare: 3 })
+
+    const [firstBuyResponse, duplicateBuyResponse] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: `/api/v1/crowdfunding/shares/${listing.id}/buy`,
+        headers: {
+          authorization: `Bearer ${buyerToken}`
+        },
+        payload: {
+          paymentMethod: 'wallet'
+        }
+      }),
+      app.inject({
+        method: 'POST',
+        url: `/api/v1/crowdfunding/shares/${listing.id}/buy`,
+        headers: {
+          authorization: `Bearer ${buyerToken}`
+        },
+        payload: {
+          paymentMethod: 'wallet'
+        }
+      })
+    ])
+
+    const statusCodes = [firstBuyResponse.statusCode, duplicateBuyResponse.statusCode].sort()
+    expect(statusCodes).toEqual([200, 400])
+
+    const successResponse = firstBuyResponse.statusCode === 200 ? firstBuyResponse : duplicateBuyResponse
+    expect(successResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: listing.id,
+        projectId,
+        shareId,
+        buyerId: buyerAccountId,
+        status: 'completed',
+        shares: 1,
+        amount: 3
+      }
+    })
+
+    const buyerSharesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/my-shares',
+      headers: {
+        authorization: `Bearer ${buyerToken}`
+      }
+    })
+
+    expect(buyerSharesResponse.statusCode).toBe(200)
+    expect(buyerSharesResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          projectId,
+          shares: 1,
+          amount: 3
+        })
+      ])
+    })
+  })
+
+  it('cancels an active listing and rejects repeated cancel submissions', async () => {
+    const { shareId } = await createReviewedCrowdfundingProject()
+    const listing = await listShareForSale({ shareId, shares: 1, pricePerShare: 3 })
+
+    const cancelResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/crowdfunding/shares/${listing.id}/cancel`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(cancelResponse.statusCode).toBe(200)
+    expect(cancelResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: listing.id,
+        status: 'cancelled'
+      }
+    })
+
+    const repeatedCancelResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/crowdfunding/shares/${listing.id}/cancel`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(repeatedCancelResponse.statusCode).toBe(400)
+  })
+
+  it('withdraws available crowdfunding income once and freezes duplicate withdrawal quota', async () => {
+    const { shareId } = await createReviewedCrowdfundingProject()
+    const listing = await listShareForSale({ shareId, shares: 2, pricePerShare: 3 })
+
+    const buyResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/crowdfunding/shares/${listing.id}/buy`,
+      headers: {
+        authorization: `Bearer ${buyerToken}`
+      },
+      payload: {
+        paymentMethod: 'wallet'
+      }
+    })
+    expect(buyResponse.statusCode).toBe(200)
+
+    const incomeResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/income-records?page=1&pageSize=20',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(incomeResponse.statusCode).toBe(200)
+    expect(incomeResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        list: [
+          expect.objectContaining({
+            amount: 6,
+            type: 'share_transfer',
+            status: 'available'
+          })
+        ],
+        total: 1
+      }
+    })
+
+    const withdrawResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/withdraw',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        amount: 4,
+        method: 'wechat',
+        account: 'wechat-13800000000'
+      }
+    })
+
+    expect(withdrawResponse.statusCode).toBe(200)
+    expect(withdrawResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        withdrawalNo: expect.any(String),
+        amount: 4,
+        method: 'wechat',
+        account: 'wechat-13800000000',
+        status: 'pending',
+        availableIncome: 2
+      }
+    })
+
+    const duplicateWithdrawResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/withdraw',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        amount: 3,
+        method: 'wechat',
+        account: 'wechat-13800000000'
+      }
+    })
+
+    expect(duplicateWithdrawResponse.statusCode).toBe(400)
+    expect(duplicateWithdrawResponse.json()).toMatchObject({
+      code: 400,
+      data: null
+    })
+  })
+
+  it('books crowdfunding self-use within quota and rejects duplicate or over-quota bookings', async () => {
+    const { projectId, shareId } = await createReviewedCrowdfundingProject()
+
+    const availabilityResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/crowdfunding/self-use/available-dates?projectId=${projectId}&shareId=${shareId}`,
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(availabilityResponse.statusCode).toBe(200)
+    expect(availabilityResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        dates: expect.any(Array),
+        maxDaysPerMonth: 3,
+        quota: {
+          total: 3,
+          used: 0,
+          remaining: 3
+        },
+        stores: expect.arrayContaining([
+          expect.objectContaining({
+            id: expect.any(String),
+            name: expect.any(String)
+          })
+        ])
+      }
+    })
+
+    const storeId = availabilityResponse.json().data.stores[0].id as string
+    const bookingPayload = {
+      projectId,
+      shareId,
+      startDate: '2030-06-01',
+      endDate: '2030-06-02',
+      storeId,
+      purpose: 'family trip'
+    }
+
+    const bookingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/self-use/book',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: bookingPayload
+    })
+
+    expect(bookingResponse.statusCode).toBe(200)
+    expect(bookingResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: expect.any(String),
+        bookingNo: expect.any(String),
+        projectId,
+        shareId,
+        days: 2,
+        status: 'pending',
+        quota: {
+          total: 3,
+          used: 2,
+          remaining: 1
+        }
+      }
+    })
+
+    const duplicateBookingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/self-use/book',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: bookingPayload
+    })
+    expect(duplicateBookingResponse.statusCode).toBe(400)
+
+    const overQuotaResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/self-use/book',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        projectId,
+        shareId,
+        startDate: '2030-06-03',
+        endDate: '2030-06-05',
+        storeId,
+        purpose: 'over quota trip'
+      }
+    })
+    expect(overQuotaResponse.statusCode).toBe(400)
   })
 })

@@ -28,6 +28,27 @@ async function requestJson(url, options = {}) {
   return payload
 }
 
+async function requestRawJson(url, options = {}) {
+  const headers = {
+    ...(options.headers ?? {})
+  }
+
+  if (typeof options.body !== 'undefined') {
+    headers['content-type'] = 'application/json'
+  }
+
+  const response = await fetch(`${baseUrl}${url}`, {
+    ...options,
+    headers
+  })
+  const payload = await response.json().catch(() => null)
+
+  return {
+    status: response.status,
+    ok: response.ok,
+    payload
+  }
+}
 async function login(phone = '13800000000') {
   const payload = await requestJson('/v1/auth/login', {
     method: 'POST',
@@ -42,6 +63,7 @@ async function login(phone = '13800000000') {
 
 test('miniprogram P2 crowdfunding contract stays aligned with backend', async () => {
   const token = await login()
+  const buyerToken = await login('13600000000')
   const adminToken = await login('13900000000')
 
   const modelsPayload = await requestJson('/v1/crowdfunding/models?page=1&pageSize=10')
@@ -118,8 +140,156 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
       Authorization: `Bearer ${token}`
     }
   })
-  assert.ok(mySharesPayload.data.some((item) => item.projectId === createPayload.data.id && item.shares >= 2))
+  const heldShare = mySharesPayload.data.find((item) => item.projectId === createPayload.data.id && item.shares >= 2)
+  assert.ok(heldShare)
 
+  const shareDetailPayload = await requestJson(`/v1/crowdfunding/shares/${heldShare.id}`, {
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  })
+  assert.equal(shareDetailPayload.data.id, heldShare.id)
+  assert.equal(shareDetailPayload.data.project.id, createPayload.data.id)
+  assert.equal(typeof shareDetailPayload.data.project.contactPhone, 'string')
+
+  const marketPayload = await requestJson('/v1/crowdfunding/share-market?page=1&pageSize=10')
+  assert.ok(Array.isArray(marketPayload.data.list))
+  assert.equal(typeof marketPayload.data.hasMore, 'boolean')
+
+  const incomePayload = await requestJson(`/v1/crowdfunding/income-records?projectId=${createPayload.data.id}&page=1&pageSize=10`, {
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  })
+  assert.ok(Array.isArray(incomePayload.data.list))
+
+  const availabilityPayload = await requestJson(
+    `/v1/crowdfunding/self-use/available-dates?projectId=${createPayload.data.id}&shareId=${heldShare.id}`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    }
+  )
+  assert.ok(Array.isArray(availabilityPayload.data.dates))
+  assert.equal(typeof availabilityPayload.data.maxDaysPerMonth, 'number')
+
+  const sellPayload = await requestJson('/v1/crowdfunding/shares/sell', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      shareId: heldShare.id,
+      quantity: 1,
+      pricePerShare: 2.5
+    })
+  })
+  assert.equal(sellPayload.data.shareId, heldShare.id)
+  assert.equal(sellPayload.data.projectId, createPayload.data.id)
+  assert.equal(sellPayload.data.quantity, 1)
+  assert.equal(sellPayload.data.shares, 1)
+  assert.equal(sellPayload.data.pricePerShare, 2.5)
+  assert.equal(sellPayload.data.status, 'listing')
+  assert.equal(sellPayload.data.statusText, '挂牌中')
+
+  const listedMarketPayload = await requestJson(
+    `/v1/crowdfunding/share-market?projectId=${createPayload.data.id}&page=1&pageSize=10`
+  )
+  assert.ok(listedMarketPayload.data.list.some((item) => item.id === sellPayload.data.id && item.status === 'listing'))
+
+  const unsupportedBuyPayload = await requestRawJson(`/v1/crowdfunding/shares/${sellPayload.data.id}/buy`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ paymentMethod: 'wechat' })
+  })
+  assert.equal(unsupportedBuyPayload.status, 400)
+  assert.match(unsupportedBuyPayload.payload.message, /仅支持钱包余额支付/)
+
+  const buyPayload = await requestJson(`/v1/crowdfunding/shares/${sellPayload.data.id}/buy`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${buyerToken}`
+    },
+    body: JSON.stringify({ paymentMethod: 'wallet' })
+  })
+  assert.equal(buyPayload.data.id, sellPayload.data.id)
+  assert.equal(buyPayload.data.buyerId, buyPayload.data.buyer.id)
+  assert.equal(buyPayload.data.status, 'completed')
+  assert.equal(buyPayload.data.statusText, '已成交')
+
+  const transferIncomePayload = await requestJson(
+    `/v1/crowdfunding/income-records?projectId=${createPayload.data.id}&page=1&pageSize=10`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    }
+  )
+  const transferIncome = transferIncomePayload.data.list.find((item) => item.listingId === sellPayload.data.id)
+  assert.ok(transferIncome)
+  assert.equal(transferIncome.type, 'share_transfer')
+  assert.equal(transferIncome.amount, 2.5)
+  assert.equal(transferIncome.availableAmount, 2.5)
+
+  const cancellableListingPayload = await requestJson('/v1/crowdfunding/shares/sell', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      shareId: heldShare.id,
+      quantity: 1,
+      pricePerShare: 2.6
+    })
+  })
+  assert.equal(cancellableListingPayload.data.status, 'listing')
+
+  const cancelPayload = await requestJson(`/v1/crowdfunding/shares/${cancellableListingPayload.data.id}/cancel`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  })
+  assert.equal(cancelPayload.data.id, cancellableListingPayload.data.id)
+  assert.equal(cancelPayload.data.status, 'cancelled')
+  assert.equal(cancelPayload.data.statusText, '已取消')
+
+  const withdrawPayload = await requestJson('/v1/crowdfunding/withdraw', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ amount: 1, method: 'wechat', account: '默认微信账户', projectId: createPayload.data.id })
+  })
+  assert.equal(typeof withdrawPayload.data.id, 'string')
+  assert.equal(typeof withdrawPayload.data.withdrawalNo, 'string')
+  assert.equal(withdrawPayload.data.amount, 1)
+  assert.equal(withdrawPayload.data.method, 'wechat')
+  assert.equal(withdrawPayload.data.status, 'pending')
+  assert.equal(withdrawPayload.data.availableIncome, 1.5)
+
+  const selfUseBookPayload = await requestJson('/v1/crowdfunding/self-use/book', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      projectId: createPayload.data.id,
+      shareId: heldShare.id,
+      startDate: '2026-05-20',
+      endDate: '2026-05-22',
+      storeId: availabilityPayload.data.stores[0]?.id,
+      purpose: 'contract self use'
+    })
+  })
+  assert.equal(selfUseBookPayload.data.projectId, createPayload.data.id)
+  assert.equal(selfUseBookPayload.data.shareId, heldShare.id)
+  assert.equal(selfUseBookPayload.data.status, 'pending')
+  assert.equal(selfUseBookPayload.data.days, 3)
+  assert.equal(typeof selfUseBookPayload.data.quota.remaining, 'number')
   const statsPayload = await requestJson('/v1/crowdfunding/statistics', {
     headers: {
       Authorization: `Bearer ${token}`

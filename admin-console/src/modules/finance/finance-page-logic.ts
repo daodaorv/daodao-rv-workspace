@@ -17,6 +17,19 @@ import type {
 } from '@/api/types'
 
 type UnsafeRecord = Record<string, unknown>
+type PermissionSet = ReadonlySet<string>
+
+function buildForbiddenAction(actionCode: string, message: string) {
+  return {
+    status: 'forbidden',
+    actionCode,
+    message
+  } as const
+}
+
+function checkActionPermission(permissionSet: PermissionSet | undefined, actionCode: string, message: string) {
+  return permissionSet && !permissionSet.has(actionCode) ? buildForbiddenAction(actionCode, message) : null
+}
 
 function isRecord(value: unknown): value is UnsafeRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -230,10 +243,39 @@ function normalizeReconciliationRowPayload(value: unknown): AdminFinanceReconcil
     source: normalizeString(source.source),
     status: normalizeString(source.status),
     amount: normalizeNumber(source.amount),
+    postingNo: normalizeString(source.postingNo),
+    postingType: normalizeString(source.postingType),
+    direction: normalizeString(source.direction),
+    debitAccountCode: normalizeString(source.debitAccountCode),
+    debitAccountName: normalizeString(source.debitAccountName),
+    creditAccountCode: normalizeString(source.creditAccountCode),
+    creditAccountName: normalizeString(source.creditAccountName),
     occurredAt: normalizeString(source.occurredAt),
     description: normalizeString(source.description),
     relatedType: normalizeString(source.relatedType),
     relatedId: normalizeString(source.relatedId)
+  }
+}
+
+function normalizeReconciliationFilePayload(value: unknown) {
+  if (!isRecord(value)) {
+    return null
+  }
+
+  const id = normalizeString(value.id)
+  if (!id) {
+    return null
+  }
+
+  return {
+    id,
+    fileNo: normalizeString(value.fileNo),
+    fileName: normalizeString(value.fileName),
+    contentType: normalizeString(value.contentType),
+    byteSize: normalizeNonNegativeInteger(value.byteSize, 0),
+    rowCount: normalizeNonNegativeInteger(value.rowCount, 0),
+    downloadUrl: normalizeString(value.downloadUrl),
+    createdAt: normalizeString(value.createdAt)
   }
 }
 
@@ -350,13 +392,16 @@ export function normalizeFinanceReconciliationExportPayload(
       paymentCount: normalizeNumber(summary.paymentCount),
       refundCount: normalizeNumber(summary.refundCount),
       walletTransactionCount: normalizeNumber(summary.walletTransactionCount),
+      financialPostingCount: normalizeNumber(summary.financialPostingCount),
       paymentAmount: normalizeNumber(summary.paymentAmount),
       refundAmount: normalizeNumber(summary.refundAmount),
+      postingAmount: normalizeNumber(summary.postingAmount),
       walletIncomeAmount: normalizeNumber(summary.walletIncomeAmount),
       walletExpenseAmount: normalizeNumber(summary.walletExpenseAmount)
     },
     rows,
-    csvText: normalizeString(source.csvText)
+    csvText: normalizeString(source.csvText),
+    file: normalizeReconciliationFilePayload(source.file)
   }
 }
 
@@ -365,9 +410,15 @@ export function buildFinanceRefundCreatePlan(input: {
   paymentNo: unknown
   amount: unknown
   reason: unknown
+  permissionSet?: PermissionSet
 }) {
   if (input.loading) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.refunds.create', '缺少退款创建权限')
+  if (forbidden) {
+    return forbidden
   }
 
   const paymentNo = normalizeString(input.paymentNo)
@@ -399,9 +450,15 @@ export function buildFinanceRefundReviewPlan(input: {
   refund: Partial<AdminFinanceRefundRecord> | null | undefined
   action: unknown
   remark?: unknown
+  permissionSet?: PermissionSet
 }) {
   if (input.loading) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.refunds.review', '缺少退款审核权限')
+  if (forbidden) {
+    return forbidden
   }
 
   const refund = normalizeFinanceRefundPayload(input.refund)
@@ -434,9 +491,15 @@ export function buildFinanceGuaranteeCreatePlan(input: {
   guaranteeType: unknown
   amount: unknown
   reason: unknown
+  permissionSet?: PermissionSet
 }) {
   if (input.loading) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.guarantees.manage', '缺少保证金操作权限')
+  if (forbidden) {
+    return forbidden
   }
 
   const orderNo = normalizeString(input.orderNo)
@@ -474,9 +537,15 @@ export function buildFinanceGuaranteeActionPlan(input: {
   action: unknown
   amount: unknown
   remark?: unknown
+  permissionSet?: PermissionSet
 }) {
   if (input.loading) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.guarantees.manage', '缺少保证金操作权限')
+  if (forbidden) {
+    return forbidden
   }
 
   const guarantee = normalizeGuaranteePayload(input.guarantee)
@@ -515,9 +584,19 @@ export function buildFinanceInviteRewardSettlementPlan(input: {
   loading: boolean
   reward: Partial<AdminInviteRewardRecord> | null | undefined
   reason: unknown
+  permissionSet?: PermissionSet
 }) {
   if (input.loading) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    input.permissionSet,
+    'finance.invite_rewards.settle',
+    '缺少邀请奖励结算权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const reward = normalizeInviteRewardPayload(input.reward)
@@ -558,7 +637,13 @@ export function buildReconciliationExportPlan(input: {
   paymentMethod?: unknown
   orderNo?: unknown
   accountId?: unknown
+  permissionSet?: PermissionSet
 }) {
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.export', '缺少财务对账导出权限')
+  if (forbidden) {
+    return forbidden
+  }
+
   return {
     status: 'ready',
     query: {

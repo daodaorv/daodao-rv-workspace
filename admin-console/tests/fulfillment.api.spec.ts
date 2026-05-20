@@ -75,6 +75,8 @@ describe('fulfillment api', () => {
     await fetchFulfillmentTasks({
       status: 'pending',
       taskType: 'pickup',
+      domain: 'rental',
+      orderNo: 'DD202604180001',
       page: 2,
       pageSize: 20
     })
@@ -82,7 +84,7 @@ describe('fulfillment api', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/workbench')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/assignees')
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks?status=pending&taskType=pickup&page=2&pageSize=20'
+      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks?status=pending&taskType=pickup&orderNo=DD202604180001&domain=rental&page=2&pageSize=20'
     )
 
     for (const [, init] of fetchMock.mock.calls) {
@@ -109,6 +111,8 @@ describe('fulfillment api', () => {
     await fetchFulfillmentTasks({
       status: ' accepted ',
       taskType: ' pickup ',
+      orderNo: ' DD202604180001 ',
+      domain: ' rental ',
       page: ' 2 ',
       pageSize: '20',
       ignored: 'keep-out'
@@ -122,7 +126,7 @@ describe('fulfillment api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks?status=accepted&taskType=pickup&page=2&pageSize=20'
+      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks?status=accepted&taskType=pickup&orderNo=DD202604180001&domain=rental&page=2&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks')
   })
@@ -183,6 +187,73 @@ describe('fulfillment api', () => {
         dueAt: '2026-04-18T20:00:00.000Z'
       })
     )
+  })
+
+  it('creates expanded rental aftersale task types against the admin endpoint', async () => {
+    const { createFulfillmentTask } = await import('@/api/fulfillment')
+
+    fetchMock.mockResolvedValueOnce(
+      createSuccessPayload({
+        id: 'task-repair-1',
+        taskNo: 'TK202605200001',
+        orderNo: 'DD202605200001',
+        taskType: 'repair'
+      })
+    )
+
+    await createFulfillmentTask({
+      orderNo: 'DD202605200001',
+      taskType: 'repair',
+      assigneeId: 'mobile-admin-1'
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        orderNo: 'DD202605200001',
+        taskType: 'repair',
+        assigneeId: 'mobile-admin-1'
+      })
+    )
+  })
+
+  it('updates fulfillment task status through the shared ops endpoint for pc fallback handling', async () => {
+    const { updateFulfillmentTaskStatus } = await import('@/api/fulfillment')
+
+    fetchMock.mockResolvedValueOnce(
+      createSuccessPayload({
+        id: 'task-9',
+        taskNo: 'TK202605170001',
+        status: {
+          code: 'completed',
+          name: '已完成'
+        }
+      })
+    )
+
+    await updateFulfillmentTaskStatus(' task-9 ', {
+      status: 'completed',
+      note: ' PC 值班完成处理 ',
+      completionResult: {
+        resultType: 'pc_admin_task_completion',
+        summary: ' 已完成交车 '
+      }
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/ops/v1/tasks/task-9/status')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'PUT',
+      body: JSON.stringify({
+        status: 'completed',
+        note: 'PC 值班完成处理',
+        completionResult: {
+          resultType: 'pc_admin_task_completion',
+          summary: ' 已完成交车 '
+        }
+      })
+    })
   })
 
   it('normalizes fulfillment task path and body params before request', async () => {

@@ -10,6 +10,7 @@ import {
 import type {
   AdminVehicleListPayload,
   AdminVehicleListQuery,
+  AdminUploadAssetPayload,
   AdminVehicleModelListPayload,
   AdminVehicleModelListQuery,
   AdminVehicleModelRecord,
@@ -68,6 +69,16 @@ export function fetchAdminVehicleModels(params?: AdminVehicleModelListQuery) {
   return request<AdminVehicleModelListPayload>(`/admin/v1/vehicles/models${buildVehicleModelQuery(params)}`)
 }
 
+export function uploadAdminVehicleAsset(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  return request<AdminUploadAssetPayload>('/admin/v1/vehicles/assets/upload', {
+    method: 'POST',
+    body: formData
+  })
+}
+
 export function fetchAdminVehicleDetail(vehicleId: string) {
   return request<AdminVehicleRecord>(`/admin/v1/vehicles/${encodeRequiredPathParam(vehicleId, 'vehicleId')}`)
 }
@@ -104,7 +115,6 @@ function buildVehicleModelBody(data: UpsertAdminVehicleModelParams) {
   const input = data as Partial<UpsertAdminVehicleModelParams> | null | undefined
   const body: Record<string, unknown> = {}
 
-  appendOptionalBodyString(body, 'code', input?.code)
   appendOptionalBodyString(body, 'name', input?.name)
   appendOptionalBodyString(body, 'brand', input?.brand)
   appendOptionalBodyString(body, 'model', input?.model)
@@ -148,7 +158,6 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   const input = data as Partial<CreateAdminVehicleParams> | null | undefined
   const body: Record<string, unknown> = {}
 
-  appendOptionalBodyString(body, 'id', input?.id)
   appendOptionalBodyString(body, 'modelCatalogId', input?.modelCatalogId)
   appendOptionalBodyString(body, 'storeId', input?.storeId)
   appendOptionalBodyString(body, 'status', input?.status)

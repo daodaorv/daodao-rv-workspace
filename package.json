@@ -9,6 +9,7 @@
     "test": "node scripts/run-workspace-tests.mjs",
     "test:contract": "node scripts/run-present.mjs test:contract backend miniprogram",
     "test:smoke": "node scripts/run-present.mjs test:smoke miniprogram mobile-admin admin-console",
+    "db:reset:test-data": "node scripts/reset-test-database.mjs",
     "docker:prepare": "node scripts/prepare-backend-base-image.mjs",
     "docker:up": "node scripts/docker-up.mjs",
     "docker:down": "docker compose down --remove-orphans"

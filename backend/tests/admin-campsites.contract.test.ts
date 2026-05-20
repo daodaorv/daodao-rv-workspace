@@ -7,6 +7,8 @@ let adminToken = ''
 
 const CAMPSITE_ID = 'campsite_001'
 const SITE_TYPE_ID = 'campsite_site_001'
+const REFUND_BOOKING_ORDER_NO = 'CSADMINREFUND001'
+const REFUND_PAYMENT_NO = 'CPADMINREFUND001'
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -25,9 +27,17 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function resetCampsiteFixture() {
+  await cleanupAdminCampsiteOperationArtifacts()
+
   await prisma.campsite.update({
     where: { id: CAMPSITE_ID },
     data: {
+      supplierType: 'direct',
+      supplierName: '道道自营营地资源中心',
+      supplierContactName: '营地运营经理',
+      supplierContactPhone: '13888880001',
+      supplierProductName: '千岛湖湖景标准营位',
+      supplierProductCode: 'CAMP-QDH-STD',
       name: '千岛湖房车营地',
       type: 'lake',
       address: '浙江省杭州市淳安县千岛湖镇环湖路 88 号',
@@ -85,6 +95,61 @@ async function resetCampsiteFixture() {
   })
 }
 
+async function cleanupAdminCampsiteOperationArtifacts() {
+  await prisma.adminAuditLog.deleteMany({ where: { module: 'campsite' } }).catch(() => undefined)
+  await prisma
+    .$executeRawUnsafe(`DELETE FROM "CampsiteBookingRefund" WHERE "orderNo" = '${REFUND_BOOKING_ORDER_NO}'`)
+    .catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM "CampsiteSiteCalendar" WHERE "siteTypeId" = '${SITE_TYPE_ID}'`).catch(() => undefined)
+  await prisma.campsiteBookingPayment.deleteMany({ where: { orderNo: REFUND_BOOKING_ORDER_NO } }).catch(() => undefined)
+  await prisma.campsiteBooking.deleteMany({ where: { orderNo: REFUND_BOOKING_ORDER_NO } }).catch(() => undefined)
+}
+
+async function seedPaidCampsiteBooking() {
+  await cleanupAdminCampsiteOperationArtifacts()
+  const customer = await prisma.account.findFirstOrThrow({
+    where: { userType: 'customer' },
+    select: { id: true }
+  })
+
+  const booking = await prisma.campsiteBooking.create({
+    data: {
+      orderNo: REFUND_BOOKING_ORDER_NO,
+      campsiteId: CAMPSITE_ID,
+      siteTypeId: SITE_TYPE_ID,
+      accountId: customer.id,
+      checkInDate: new Date('2026-06-08T14:00:00.000Z'),
+      checkOutDate: new Date('2026-06-09T12:00:00.000Z'),
+      guests: 2,
+      contactName: '营地退款测试用户',
+      contactPhone: '13800000000',
+      remark: 'DDR-37 admin campsite refund fixture',
+      additionalServices: [],
+      nights: 1,
+      siteFee: 280_00,
+      cleaningFee: 50_00,
+      totalAmount: 330_00,
+      actualAmount: 330_00,
+      status: 'paid',
+      paymentDeadline: new Date('2026-06-01T10:00:00.000Z')
+    }
+  })
+
+  await prisma.campsiteBookingPayment.create({
+    data: {
+      paymentNo: REFUND_PAYMENT_NO,
+      bookingId: booking.id,
+      orderNo: booking.orderNo,
+      paymentMethod: 'balance',
+      amount: booking.actualAmount,
+      status: 'success',
+      paidAt: new Date('2026-06-01T09:30:00.000Z')
+    }
+  })
+
+  return booking
+}
+
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
@@ -121,6 +186,9 @@ describe('admin campsites contract', () => {
         expect.objectContaining({
           id: CAMPSITE_ID,
           name: '千岛湖房车营地',
+          supplierType: 'direct',
+          supplierName: '道道自营营地资源中心',
+          supplierProductName: '千岛湖湖景标准营位',
           minPrice: 280,
           status: 'active',
           siteTypeCount: expect.any(Number),
@@ -145,6 +213,12 @@ describe('admin campsites contract', () => {
       code: 0,
       data: {
         id: CAMPSITE_ID,
+        supplierType: 'direct',
+        supplierName: '道道自营营地资源中心',
+        supplierContactName: '营地运营经理',
+        supplierContactPhone: '13888880001',
+        supplierProductName: '千岛湖湖景标准营位',
+        supplierProductCode: 'CAMP-QDH-STD',
         minPrice: 280,
         features: expect.arrayContaining(['湖景']),
         facilities: expect.arrayContaining([expect.objectContaining({ name: '淋浴间' })]),
@@ -159,6 +233,12 @@ describe('admin campsites contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
+        supplierType: 'partner',
+        supplierName: '千岛湖文旅合作营地',
+        supplierContactName: '王营地',
+        supplierContactPhone: '13900001234',
+        supplierProductName: '亲子露营双车位套餐',
+        supplierProductCode: 'CAMP-QDH-FAM',
         minPrice: 299,
         isHot: false,
         announcement: 'Admin updated announcement',
@@ -175,6 +255,12 @@ describe('admin campsites contract', () => {
       code: 0,
       data: {
         id: CAMPSITE_ID,
+        supplierType: 'partner',
+        supplierName: '千岛湖文旅合作营地',
+        supplierContactName: '王营地',
+        supplierContactPhone: '13900001234',
+        supplierProductName: '亲子露营双车位套餐',
+        supplierProductCode: 'CAMP-QDH-FAM',
         minPrice: 299,
         isHot: false,
         announcement: 'Admin updated announcement',
@@ -215,6 +301,212 @@ describe('admin campsites contract', () => {
           })
         ])
       }
+    })
+  })
+  it('adds, reorders and deletes campsite images without deleting the cover image', async () => {
+    const newImage = 'https://example.com/campsite/admin-gallery-new.jpg'
+    const coverImage = 'https://example.com/campsite/qiandaohu-cover.jpg'
+    const firstGalleryImage = 'https://example.com/campsite/qiandaohu-gallery-1.jpg'
+    const secondGalleryImage = 'https://example.com/campsite/qiandaohu-gallery-2.jpg'
+
+    const addResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/campsites/${CAMPSITE_ID}/images`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        url: newImage,
+        sort: 1
+      }
+    })
+
+    expect(addResponse.statusCode).toBe(200)
+    expect(addResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: CAMPSITE_ID,
+        images: [coverImage, newImage, firstGalleryImage, secondGalleryImage]
+      }
+    })
+
+    const reorderResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/campsites/${CAMPSITE_ID}/images/order`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        images: [coverImage, secondGalleryImage, newImage, firstGalleryImage]
+      }
+    })
+
+    expect(reorderResponse.statusCode).toBe(200)
+    expect(reorderResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: CAMPSITE_ID,
+        images: [coverImage, secondGalleryImage, newImage, firstGalleryImage]
+      }
+    })
+
+    const deleteCoverResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/v1/campsites/${CAMPSITE_ID}/images`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { url: coverImage }
+    })
+
+    expect(deleteCoverResponse.statusCode).toBe(409)
+    expect(deleteCoverResponse.json()).toMatchObject({
+      code: 409,
+      message: '封面图不能直接删除，请先更换封面图'
+    })
+
+    const deleteResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/v1/campsites/${CAMPSITE_ID}/images`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { url: newImage }
+    })
+
+    expect(deleteResponse.statusCode).toBe(200)
+    expect(deleteResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: CAMPSITE_ID,
+        images: [coverImage, secondGalleryImage, firstGalleryImage]
+      }
+    })
+
+    await expect(prisma.adminAuditLog.findMany({
+      where: {
+        module: 'campsite',
+        targetId: CAMPSITE_ID,
+        action: { in: ['campsite.images.add', 'campsite.images.order', 'campsite.images.delete'] }
+      },
+      orderBy: { createdAt: 'asc' }
+    })).resolves.toEqual([
+      expect.objectContaining({ action: 'campsite.images.add', targetType: 'campsite', reason: newImage }),
+      expect.objectContaining({ action: 'campsite.images.order', targetType: 'campsite' }),
+      expect.objectContaining({ action: 'campsite.images.delete', targetType: 'campsite', reason: newImage })
+    ])
+  })
+
+  it('maintains campsite site type calendar prices and stock', async () => {
+    const updateResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/campsites/site-types/${SITE_TYPE_ID}/calendar`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        items: [
+          { date: '2026-06-01', price: 399, stock: 5, status: 'available' },
+          { date: '2026-06-02', price: 429, stock: 0, status: 'closed', remark: '包场维护' }
+        ]
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        siteTypeId: SITE_TYPE_ID,
+        items: [
+          expect.objectContaining({ date: '2026-06-01', price: 399, stock: 5, status: 'available' }),
+          expect.objectContaining({ date: '2026-06-02', price: 429, stock: 0, status: 'closed', remark: '包场维护' })
+        ]
+      }
+    })
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/campsites/site-types/${SITE_TYPE_ID}/calendar?startDate=2026-06-01&endDate=2026-06-02`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        siteTypeId: SITE_TYPE_ID,
+        items: [
+          expect.objectContaining({ date: '2026-06-01', price: 399, stock: 5, status: 'available' }),
+          expect.objectContaining({ date: '2026-06-02', price: 429, stock: 0, status: 'closed', remark: '包场维护' })
+        ]
+      }
+    })
+  })
+
+  it('creates and reviews campsite booking refunds for paid orders', async () => {
+    await seedPaidCampsiteBooking()
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/campsites/bookings/${REFUND_BOOKING_ORDER_NO}/refunds`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        amount: 120,
+        reason: '用户因天气原因申请部分退款'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        refundNo: expect.stringMatching(/^CR/),
+        orderNo: REFUND_BOOKING_ORDER_NO,
+        paymentNo: REFUND_PAYMENT_NO,
+        amount: 120,
+        status: 'pending',
+        reason: '用户因天气原因申请部分退款'
+      }
+    })
+
+    const refundNo = createResponse.json().data.refundNo as string
+    const approveResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/campsites/refunds/${refundNo}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        action: 'approve',
+        remark: '同意退款'
+      }
+    })
+
+    expect(approveResponse.statusCode).toBe(200)
+    expect(approveResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        refundNo,
+        status: 'succeeded',
+        reviewRemark: '同意退款',
+        reviewedAt: expect.any(String)
+      }
+    })
+
+    await expect(prisma.adminAuditLog.findMany({
+      where: {
+        module: 'campsite',
+        targetId: refundNo,
+        action: { in: ['campsite.refund.create', 'campsite.refund.review'] }
+      },
+      orderBy: { createdAt: 'asc' }
+    })).resolves.toEqual([
+      expect.objectContaining({ action: 'campsite.refund.create', targetType: 'campsite_refund', reason: '用户因天气原因申请部分退款' }),
+      expect.objectContaining({ action: 'campsite.refund.review', targetType: 'campsite_refund', reason: '同意退款' })
+    ])
+
+    const duplicateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/campsites/refunds/${refundNo}/review`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        action: 'reject',
+        remark: '重复审核'
+      }
+    })
+
+    expect(duplicateResponse.statusCode).toBe(409)
+    expect(duplicateResponse.json()).toMatchObject({
+      code: 409,
+      message: '退款申请已审核，不能重复处理'
     })
   })
 })

@@ -44,8 +44,23 @@ async function login(phone: string) {
 }
 
 async function cleanupHostingArtifacts() {
+  await prisma.$executeRawUnsafe(`
+    DELETE FROM "Vehicle"
+    WHERE "id" IN (
+      SELECT "vehicleId"
+      FROM "HostingOwnerCarApplication"
+      WHERE "id" NOT IN (
+        'owner_car_seed_pending',
+        'owner_car_seed_verify_pending',
+        'owner_car_seed_verified'
+      )
+      AND "vehicleId" IS NOT NULL
+    )
+  `).catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "HostingSelfUseRequest"').catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "sourceType" = 'owner_car_application'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "id" LIKE 'binding_%'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM "Vehicle" WHERE "vin" = 'LDDRV202600000099'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`
     DELETE FROM "HostingOwnerCarApplication"
     WHERE "id" NOT IN (
@@ -620,6 +635,11 @@ describe('hosting contract', () => {
   })
 
   it('creates owner-car applications with real store data and allows admin review', async () => {
+    const assetVin = 'LDDRV202600000099'
+    const contractNo = 'HOC-CONTRACT-20260509-01'
+    const signatureAssetUrl = 'https://example.com/signatures/hoc-09.png'
+    const contractFileUrl = 'https://example.com/contracts/hoc-09.pdf'
+
     const storeListResponse = await app.inject({
       method: 'GET',
       url: '/api/v1/hosting/stores?cityId=330100'
@@ -790,10 +810,24 @@ describe('hosting contract', () => {
             taskType: 'hosting_verify',
             orderId: null,
             orderNo: null,
+            sourceType: 'hosting_owner_car_application',
+            sourceId: applyResponse.json().data.id,
             applicationNo: applyResponse.json().data.applicationNo,
             storeId: 'store_hz_001',
             contactName: 'owner car applicant',
-            contactPhone: '13800000000'
+            contactPhone: '13800000000',
+            checklist: expect.arrayContaining([
+              expect.objectContaining({
+                code: 'exterior',
+                label: '外观核验',
+                required: true
+              }),
+              expect.objectContaining({
+                code: 'vin_signature',
+                label: 'VIN 与签字确认',
+                required: true
+              })
+            ])
           })
         ])
       }
@@ -840,7 +874,15 @@ describe('hosting contract', () => {
             id: reviewPayload.fulfillmentTaskId,
             taskType: 'hosting_verify',
             assigneeId: mobileAdminId,
-            applicationNo: applyResponse.json().data.applicationNo
+            sourceType: 'hosting_owner_car_application',
+            sourceId: applyResponse.json().data.id,
+            applicationNo: applyResponse.json().data.applicationNo,
+            checklist: expect.arrayContaining([
+              expect.objectContaining({
+                code: 'exterior',
+                label: '外观核验'
+              })
+            ])
           })
         ])
       }
@@ -854,7 +896,48 @@ describe('hosting contract', () => {
       },
       payload: {
         status: 'completed',
-        note: 'owner-car verification passed'
+        note: 'owner-car verification passed',
+        assetIntake: {
+          vin: assetVin,
+          licensePlate: 'ZJ-HOC-09',
+          vehicleName: 'Owner Hosted RV 09',
+          brand: 'MAXUS',
+          model: 'V90',
+          dailyPriceCents: 68000,
+          seats: 4,
+          beds: 2,
+          transmission: 'automatic',
+          fuelType: 'diesel',
+          image: 'https://example.com/uploads/asset-cover.jpg',
+          photos: ['https://example.com/uploads/asset-cover.jpg'],
+          signatureAssetUrl,
+          contractNo,
+          contractFileUrl,
+          contractSignedAt: '2026-05-09T10:00:00.000Z',
+          contractStartDate: '2026-05-10',
+          contractEndDate: '2029-05-09',
+          revenueSharePercent: 65,
+          insuranceStatus: 'valid',
+          operationCertificateNo: 'OP-HOC-09'
+        },
+        completionResult: {
+          resultType: 'normal',
+          summary: 'owner-car verification passed with formal assets',
+          mileage: 12600,
+          checklist: [
+            {
+              code: 'exterior',
+              passed: true,
+              attachments: ['https://example.com/uploads/asset-exterior.jpg']
+            },
+            {
+              code: 'vin_signature',
+              passed: true,
+              remark: 'VIN and e-signature captured'
+            }
+          ],
+          attachments: ['https://example.com/uploads/asset-exterior.jpg']
+        }
       }
     })
 
@@ -868,8 +951,69 @@ describe('hosting contract', () => {
         status: {
           code: 'completed'
         },
-        note: 'owner-car verification passed'
+        note: 'owner-car verification passed',
+        completionResult: {
+          summary: 'owner-car verification passed with formal assets',
+          checklist: expect.arrayContaining([
+            expect.objectContaining({
+              code: 'vin_signature',
+              passed: true
+            })
+          ]),
+          assetIntake: expect.objectContaining({
+            vin: assetVin,
+            vehicleId: expect.any(String),
+            bindingId: expect.any(String),
+            assetStatus: 'onboarded',
+            contractNo,
+            signatureAssetUrl,
+            contractFileUrl
+          })
+        }
       }
+    })
+
+    const onboardedApplication = await prisma.hostingOwnerCarApplication.findUniqueOrThrow({
+      where: { id: applyResponse.json().data.id }
+    })
+    expect(onboardedApplication).toMatchObject({
+      status: 'verified',
+      assetStatus: 'onboarded',
+      vin: assetVin,
+      contractNo,
+      contractFileUrl,
+      signatureAssetUrl
+    })
+    expect(onboardedApplication.vehicleId).toEqual(expect.any(String))
+    expect(onboardedApplication.bindingId).toEqual(expect.any(String))
+
+    const onboardedVehicle = await prisma.vehicle.findUniqueOrThrow({
+      where: { vin: assetVin }
+    })
+    expect(onboardedVehicle).toMatchObject({
+      name: 'Owner Hosted RV 09',
+      licensePlate: 'ZJ-HOC-09',
+      sourceType: 'owner_hosted',
+      status: 'available',
+      storeId: 'store_hz_001'
+    })
+
+    const onboardedBinding = await prisma.hostingVehicleBinding.findUniqueOrThrow({
+      where: {
+        accountId_vehicleId: {
+          accountId: customerAccountId,
+          vehicleId: onboardedVehicle.id
+        }
+      }
+    })
+    expect(onboardedBinding).toMatchObject({
+      status: 'active',
+      sourceType: 'owner_car_application',
+      plateNumber: 'ZJ-HOC-09',
+      contractNo,
+      contractFileUrl,
+      signatureAssetUrl,
+      revenueSharePercent: 65
     })
 
     const verifiedListResponse = await app.inject({
@@ -890,6 +1034,13 @@ describe('hosting contract', () => {
             id: applyResponse.json().data.id,
             applicationNo: applyResponse.json().data.applicationNo,
             status: 'verified',
+            assetStatus: 'onboarded',
+            vin: assetVin,
+            vehicleId: onboardedVehicle.id,
+            bindingId: onboardedBinding.id,
+            contractNo,
+            contractFileUrl,
+            signatureAssetUrl,
             fulfillmentTaskId: reviewPayload.fulfillmentTaskId,
             fulfillmentTaskNo: reviewPayload.fulfillmentTaskNo,
             fulfillmentTaskStatus: 'completed'

@@ -48,6 +48,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => token.value.length > 0)
   const displayName = computed(() => profile.value?.realName || profile.value?.nickname || '运营主管')
+  const permissionSet = computed(() => new Set(profile.value?.permissions ?? []))
 
   function persistSession() {
     if (!token.value) {
@@ -116,12 +117,21 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(AUTH_STORAGE_KEY)
   }
 
+  function hasPermission(actionCode?: string | null) {
+    if (!actionCode) {
+      return true
+    }
+    return permissionSet.value.has(actionCode)
+  }
+
   return {
     token,
     refreshToken,
     profile,
+    permissionSet,
     displayName,
     isAuthenticated,
+    hasPermission,
     hydrate,
     refreshProfile,
     login,

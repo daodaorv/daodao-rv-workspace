@@ -8,7 +8,9 @@ import {
   findMembershipPackageById,
   findPublicMembershipPackageById,
   getPublicMembershipBenefits,
-  getPublicMembershipPackages
+  getPublicMembershipPackages,
+  issueMembershipEntitlementsForPackage,
+  recordMembershipOrder
 } from '../../services/membership-service.js'
 
 const membershipPurchaseSchema = z.object({
@@ -93,6 +95,9 @@ export async function registerMembershipRoutes(app: FastifyInstance) {
 
     const startAt = new Date()
     const endAt = addMonths(startAt, pkg.durationMonths)
+    const timestamp = Date.now()
+    const orderId = `${request.user.sub}-membership-${timestamp}`
+    const orderNo = `MB${timestamp}`
 
     await prisma.account.update({
       where: { id: request.user.sub },
@@ -105,9 +110,33 @@ export async function registerMembershipRoutes(app: FastifyInstance) {
       }
     })
 
+    if (body.paymentMethod === 'balance') {
+      await issueMembershipEntitlementsForPackage(prisma, {
+        accountId: request.user.sub,
+        membershipPackage: pkg,
+        sourceType: 'membership_purchase',
+        sourceId: orderNo,
+        reason: '会员购买发放',
+        validFrom: startAt
+      })
+    }
+
+    await recordMembershipOrder(prisma, {
+      orderId,
+      orderNo,
+      accountId: request.user.sub,
+      packageId: pkg.id,
+      orderType: 'purchase',
+      paymentMethod: body.paymentMethod,
+      amount: pkg.price,
+      autoRenew: body.autoRenew,
+      activated: body.paymentMethod === 'balance',
+      occurredAt: startAt
+    })
+
     return success({
-      orderId: `${request.user.sub}-membership-${Date.now()}`,
-      orderNo: `MB${Date.now()}`,
+      orderId,
+      orderNo,
       amount: pkg.price,
       paymentMethod: body.paymentMethod,
       autoRenew: body.autoRenew,
@@ -132,20 +161,49 @@ export async function registerMembershipRoutes(app: FastifyInstance) {
     const base = account.memberEndsAt && account.memberEndsAt.getTime() > Date.now() ? account.memberEndsAt : new Date()
     const nextEndAt = addMonths(base, pkg.durationMonths)
 
+    const startAt = account.memberEndsAt ?? new Date()
+    const timestamp = Date.now()
+    const orderId = `${request.user.sub}-membership-renew-${timestamp}`
+    const orderNo = `MR${timestamp}`
+
     await prisma.account.update({
       where: { id: request.user.sub },
       data: {
         memberTagName: 'PLUS会员',
-        memberStartedAt: account.memberEndsAt ?? new Date(),
+        memberStartedAt: startAt,
         memberEndsAt: nextEndAt,
         memberAutoRenew: body.autoRenew,
         memberPackageId: pkg.id
       }
     })
 
+    if (body.paymentMethod === 'balance') {
+      await issueMembershipEntitlementsForPackage(prisma, {
+        accountId: request.user.sub,
+        membershipPackage: pkg,
+        sourceType: 'membership_renew',
+        sourceId: orderNo,
+        reason: '会员续费发放',
+        validFrom: new Date()
+      })
+    }
+
+    await recordMembershipOrder(prisma, {
+      orderId,
+      orderNo,
+      accountId: request.user.sub,
+      packageId: pkg.id,
+      orderType: 'renew',
+      paymentMethod: body.paymentMethod,
+      amount: pkg.price,
+      autoRenew: body.autoRenew,
+      activated: body.paymentMethod === 'balance',
+      occurredAt: new Date()
+    })
+
     return success({
-      orderId: `${request.user.sub}-membership-renew-${Date.now()}`,
-      orderNo: `MR${Date.now()}`,
+      orderId,
+      orderNo,
       amount: pkg.price,
       paymentMethod: body.paymentMethod,
       autoRenew: body.autoRenew,

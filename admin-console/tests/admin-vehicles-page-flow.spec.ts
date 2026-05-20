@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildVehicleCreatePlan,
+  buildVehicleLockBatchesFromDates,
   buildVehicleManualLockPlan,
   buildVehicleModelForm,
   buildVehicleModelPlan,
@@ -11,8 +12,13 @@ import {
   buildVehicleStatusPlan,
   buildVehicleTransferPlan,
   evaluateAdminVehicleLoad,
+  getVehicleSourceTypeLabel,
+  getVehicleTypeLabel,
   normalizeAdminVehicleListPayload,
   normalizeAdminVehicleModelListPayload,
+  normalizeRichTextHtml,
+  normalizeVehicleSourceType,
+  normalizeVehicleType,
   normalizeAdminVehicleStatusFilter
 } from '@/modules/vehicles/admin-vehicles-page-logic'
 
@@ -41,6 +47,7 @@ describe('admin vehicles page flow', () => {
             beds: 2,
             transmission: ' automatic ',
             fuelType: ' diesel ',
+            sourceType: ' partner ',
             store: {
               id: 'store-1',
               cityId: '330100',
@@ -67,15 +74,24 @@ describe('admin vehicles page flow', () => {
     expect(payload.vehicles[0]).toMatchObject({
       id: 'vehicle-1',
       status: 'available',
+      sourceType: 'partner',
       store: {
         id: 'store-1'
       }
     })
-    expect(buildVehicleStatusPlan({ activeVehicleId: '', vehicle: payload.vehicles[0], status: 'maintenance' })).toEqual({
+    expect(buildVehicleStatusPlan({
+      activeVehicleId: '',
+      vehicle: payload.vehicles[0],
+      status: 'maintenance',
+      reason: ' 转入维保 '
+    })).toEqual({
       status: 'ready',
       vehicleId: 'vehicle-1',
-      nextStatus: 'maintenance'
+      nextStatus: 'maintenance',
+      reason: '转入维保'
     })
+    expect(buildVehicleStatusPlan({ activeVehicleId: '', vehicle: payload.vehicles[0], status: 'maintenance', reason: ' ' }))
+      .toMatchObject({ status: 'invalid' })
   })
 
   it('builds vehicle profile, manual lock and operation record plans', () => {
@@ -161,11 +177,14 @@ describe('admin vehicles page flow', () => {
     })
 
     const form = buildVehicleProfileForm(vehicle)
+    expect(form.featuresText).toBe('')
+    expect(form.tagsText).toBe('')
     expect(buildVehicleProfileUpdatePlan({
       activeVehicleId: '',
       vehicleId: vehicle.id,
       form: {
         ...form,
+        sourceType: ' agency ',
         licensePlate: ' 浙A-RV901 ',
         reason: ' 资料校准 '
       }
@@ -173,6 +192,7 @@ describe('admin vehicles page flow', () => {
       status: 'ready',
       vehicleId: 'vehicle-1',
       payload: expect.objectContaining({
+        sourceType: 'agency',
         licensePlate: '浙A-RV901',
         reason: '资料校准'
       })
@@ -208,6 +228,26 @@ describe('admin vehicles page flow', () => {
         reason: 'bad'
       }
     })).toMatchObject({ status: 'invalid' })
+
+    expect(buildVehicleLockBatchesFromDates([
+      '2026-08-10',
+      '2026-08-12',
+      '2026-08-11',
+      '2026-08-15',
+      '2026-08-15',
+      'invalid-date'
+    ])).toEqual([
+      {
+        startDate: '2026-08-10T00:00:00.000Z',
+        endDate: '2026-08-12T23:59:59.000Z',
+        dates: ['2026-08-10', '2026-08-11', '2026-08-12']
+      },
+      {
+        startDate: '2026-08-15T00:00:00.000Z',
+        endDate: '2026-08-15T23:59:59.000Z',
+        dates: ['2026-08-15']
+      }
+    ])
 
     expect(buildVehicleOperationRecordPlan({
       activeVehicleId: '',
@@ -286,17 +326,25 @@ describe('admin vehicles page flow', () => {
       features: ['独立卫浴'],
       tags: ['高配']
     })
+    expect(normalizeVehicleType(' trailer ')).toBe('trailer')
+    expect(getVehicleTypeLabel('camper_van')).toBe('露营车')
+    expect(normalizeRichTextHtml('<p><strong>车型亮点</strong></p><p><img src="https://example.com/model.jpg"></p>'))
+      .toBe('<p><strong>车型亮点</strong></p><p><img src="https://example.com/model.jpg"></p>')
+    expect(normalizeRichTextHtml('<p><br></p>')).toBe('')
 
     const modelForm = buildVehicleModelForm(models.models[0])
+    expect(modelForm.featuresText).toBe('独立卫浴')
+    expect(modelForm.tagsText).toBe('高配')
     expect(buildVehicleModelPlan({
       activeVehicleId: '',
       modelId: '',
       form: {
         ...modelForm,
-        code: ' model-v90-plus ',
         name: ' V90 Plus ',
         brand: ' 上汽大通 ',
+        type: ' camper_van ',
         defaultDailyPrice: 899,
+        description: '<p>车型亮点</p><p><video controls src="https://example.com/model.mp4"></video></p>',
         featuresText: ' 独立卫浴 \n 太阳能 ',
         reason: ' 新增车型 '
       }
@@ -304,11 +352,12 @@ describe('admin vehicles page flow', () => {
       status: 'ready',
       modelId: '',
       payload: expect.objectContaining({
-        code: 'model-v90-plus',
         name: 'V90 Plus',
         brand: '上汽大通',
         defaultDailyPrice: 899,
         features: ['独立卫浴', '太阳能'],
+        type: 'camper_van',
+        description: '<p>车型亮点</p><p><video controls src="https://example.com/model.mp4"></video></p>',
         reason: '新增车型'
       })
     })
@@ -326,23 +375,23 @@ describe('admin vehicles page flow', () => {
     expect(buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        id: ' vehicle-1 ',
         modelCatalogId: ' model-1 ',
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
         vin: ' LDDRV202605050777 ',
+        sourceType: ' partner ',
         reason: ' 新增车辆 '
       }
     })).toEqual({
       status: 'ready',
       payload: {
-        id: 'vehicle-1',
         modelCatalogId: 'model-1',
         storeId: 'store_hz_001',
         status: 'available',
         licensePlate: '浙A-RV777',
         vin: 'LDDRV202605050777',
+        sourceType: 'partner',
         reason: '新增车辆'
       }
     })
@@ -493,5 +542,12 @@ describe('admin vehicles page flow', () => {
         reason: ''
       }
     })).toMatchObject({ status: 'invalid' })
+  })
+
+  it('normalizes source type labels for vehicles', () => {
+    expect(normalizeVehicleSourceType(' agency ')).toBe('agency')
+    expect(normalizeVehicleSourceType(' partner ')).toBe('partner')
+    expect(getVehicleSourceTypeLabel('partner')).toBe('合作商车辆')
+    expect(getVehicleSourceTypeLabel('hosting')).toBe('托管车辆')
   })
 })

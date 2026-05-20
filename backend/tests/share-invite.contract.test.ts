@@ -69,7 +69,14 @@ beforeAll(async () => {
   })
   await prisma.account.updateMany({
     where: { id: { in: [customerAccountId, communityAuthorId] } },
-    data: { referredById: null, referredAt: null }
+    data: {
+      referredById: null,
+      referredAt: null,
+      inviteRelationStatus: 'active',
+      inviteRelationRemark: null,
+      inviteRelationUpdatedAt: null,
+      inviteRelationUpdatedById: null
+    }
   })
 })
 
@@ -100,7 +107,14 @@ afterAll(async () => {
   })
   await prisma.account.updateMany({
     where: { id: { in: [customerAccountId, communityAuthorId] } },
-    data: { referredById: null, referredAt: null }
+    data: {
+      referredById: null,
+      referredAt: null,
+      inviteRelationStatus: 'active',
+      inviteRelationRemark: null,
+      inviteRelationUpdatedAt: null,
+      inviteRelationUpdatedById: null
+    }
   })
   await app.close()
 })
@@ -285,6 +299,99 @@ describe('share and invite contract', () => {
         url: expect.stringContaining('mini-program-code-DDTEST01.png')
       }
     })
+
+    const posterResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/share/poster',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        scene: 'vehicle',
+        businessId: 'vehicle_001',
+        page: '/pages/vehicle/detail',
+        title: '大通旅行家 V90',
+        subtitle: '适合 4 人出行',
+        imageUrl: 'https://assets.example.com/vehicle.jpg',
+        price: '¥680/天',
+        width: 750
+      }
+    })
+    expect(posterResponse.statusCode).toBe(200)
+    const posterPayload = posterResponse.json()
+    expect(posterPayload).toMatchObject({
+      code: 0,
+      data: {
+        scene: 'vehicle',
+        businessId: 'vehicle_001',
+        title: '大通旅行家 V90'
+      }
+    })
+    expect(posterPayload.data.posterUrl).toContain('/uploads/generated/share-poster-vehicle-vehicle_001.png')
+    expect(posterPayload.data.miniProgramCodeUrl).toContain('/uploads/generated/mini-program-code-vehicle-vehicle_001.png')
+
+    const rankingsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/share/rankings?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+    expect(rankingsResponse.statusCode).toBe(200)
+    expect(rankingsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        list: [
+          {
+            rank: 1,
+            userId: customerAccountId,
+            username: expect.any(String),
+            shareCount: 1,
+            viewCount: 1,
+            conversionCount: 0
+          }
+        ],
+        myRank: 1,
+        total: 1,
+        page: 1,
+        pageSize: 10,
+        hasMore: false
+      }
+    })
+  })
+
+  it('accepts miniprogram error reports without page-level patches', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/logs/error',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        level: 'ERROR',
+        message: '页面渲染失败',
+        data: {
+          name: 'Error',
+          message: 'boom'
+        },
+        timestamp: '2026-05-08T10:00:00.000Z',
+        stack: 'Error: boom\n    at Page.render',
+        pagePath: '/pages/vehicle/detail',
+        routeParams: {
+          id: 'vehicle_001'
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        received: true,
+        level: 'ERROR',
+        message: '页面渲染失败'
+      }
+    })
   })
 
   it('supports invite code generation, binding, and invite stats/records', async () => {
@@ -309,7 +416,14 @@ describe('share and invite contract', () => {
 
     await prisma.account.update({
       where: { id: communityAuthorId },
-      data: { referredById: null, referredAt: null }
+      data: {
+        referredById: null,
+        referredAt: null,
+        inviteRelationStatus: 'active',
+        inviteRelationRemark: null,
+        inviteRelationUpdatedAt: null,
+        inviteRelationUpdatedById: null
+      }
     })
     await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId: communityAuthorId } })
 
@@ -378,6 +492,55 @@ describe('share and invite contract', () => {
           }
         ],
         total: 1,
+        page: 1,
+        pageSize: 10,
+        hasMore: false
+      }
+    })
+
+    await prisma.account.update({
+      where: { id: communityAuthorId },
+      data: {
+        inviteRelationStatus: 'frozen',
+        inviteRelationRemark: 'admin abnormal invitation review',
+        inviteRelationUpdatedAt: new Date('2026-05-06T09:00:00.000Z')
+      }
+    })
+
+    const [frozenStatsResponse, frozenRecordsResponse] = await Promise.all([
+      app.inject({
+        method: 'GET',
+        url: '/api/v1/invite/stats',
+        headers: {
+          authorization: `Bearer ${customerToken}`
+        }
+      }),
+      app.inject({
+        method: 'GET',
+        url: '/api/v1/invite/records?page=1&pageSize=10',
+        headers: {
+          authorization: `Bearer ${customerToken}`
+        }
+      })
+    ])
+
+    expect(frozenStatsResponse.statusCode).toBe(200)
+    expect(frozenStatsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        totalInvites: 0,
+        successfulRegistrations: 0,
+        completedFirstOrders: 0,
+        totalRewards: 0,
+        inviteCode: generatedInviteCode
+      }
+    })
+    expect(frozenRecordsResponse.statusCode).toBe(200)
+    expect(frozenRecordsResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        list: [],
+        total: 0,
         page: 1,
         pageSize: 10,
         hasMore: false

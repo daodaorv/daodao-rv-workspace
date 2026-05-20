@@ -4,16 +4,22 @@ This workspace is an active four-end implementation repository, not a documentat
 
 Before making changes, read:
 
-- `E:\daodaorv\docs\AI协作接手指南-Claude-Code.md`
+- `E:\daodaorv\README.md`
+- `E:\daodaorv\docs\项目现状总览.md`
 - `E:\daodaorv\docs\contract-sync.md`
+- `E:\daodaorv\docs\Codex项目协作手册.md`
 - `E:\daodaorv\跨端共享业务定义.md`
 - `E:\daodaorv\miniprogram\docs\小程序端API.md`
+- `E:\daodaorv\docs\development-environment.md`
 
 Core rule:
 
 - The WeChat mini-program is the business anchor.
 - Keep backend, admin-console, mobile-admin, and miniprogram contracts synchronized.
 - Every completed node must have real backend integration, relevant frontend integration, automated tests, Docker/local reproducibility where applicable, and documentation updates.
+- This repo keeps result docs only; temporary planning notes should be collapsed back into the retained result-doc set before completion.
+- Do not overwrite unrelated dirty files. This workspace often contains large in-progress cross-end changes.
+- User-facing, operator-facing, and field-worker-facing UI copy must stay in Chinese.
 
 Default verification before claiming completion:
 

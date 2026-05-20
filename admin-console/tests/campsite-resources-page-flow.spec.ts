@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildCampsiteCalendarLoadPlan,
+  buildCampsiteCalendarSavePlan,
+  buildCampsiteImageAddPlan,
+  buildCampsiteImageDeletePlan,
+  buildCampsiteImageOrderPlan,
   buildCampsiteProfileUpdatePlan,
   buildCampsiteSiteTypeUpdatePlan,
+  createCampsiteCalendarEditorForm,
+  createCampsiteImageForm,
   createCampsiteResourceForm,
   createCampsiteSiteTypeForm,
   evaluateCampsiteResourcesLoad,
+  getSupplierSummaryLabel,
+  normalizeCampsiteCalendarItemsPayload,
   normalizeCampsiteDetailPayload,
   normalizeCampsiteResourceFilter,
   normalizeCampsiteResourceListPayload
@@ -25,6 +34,9 @@ describe('campsite resources page flow', () => {
           id: ' campsite_001 ',
           cityId: ' 330100 ',
           cityName: ' 杭州 ',
+          supplierType: ' agency ',
+          supplierName: ' 湖旅营地运营 ',
+          supplierProductName: ' 千岛湖营位套餐 ',
           name: ' 千岛湖房车营地 ',
           type: ' lake ',
           minPrice: 280,
@@ -47,6 +59,12 @@ describe('campsite resources page flow', () => {
         id: 'campsite_001',
         cityId: '330100',
         cityName: '杭州',
+        supplierType: 'agency',
+        supplierName: '湖旅营地运营',
+        supplierContactName: '',
+        supplierContactPhone: '',
+        supplierProductName: '千岛湖营位套餐',
+        supplierProductCode: '',
         name: '千岛湖房车营地',
         type: 'lake',
         minPrice: 280,
@@ -63,6 +81,12 @@ describe('campsite resources page flow', () => {
 
     const detail = normalizeCampsiteDetailPayload({
       id: 'campsite_001',
+      supplierType: ' partner ',
+      supplierName: ' 营地合作商 ',
+      supplierContactName: ' 王经理 ',
+      supplierContactPhone: ' 13800000000 ',
+      supplierProductName: ' 湖景露营位 ',
+      supplierProductCode: ' CAMP-LAKE-001 ',
       name: '千岛湖房车营地',
       minPrice: 280,
       isHot: true,
@@ -85,6 +109,9 @@ describe('campsite resources page flow', () => {
     })
 
     expect(detail.tags).toEqual(['湖景'])
+    expect(detail.supplierType).toBe('partner')
+    expect(detail.supplierName).toBe('营地合作商')
+    expect(detail.supplierProductCode).toBe('CAMP-LAKE-001')
     expect(detail.facilities).toEqual([{ name: '补给站', icon: 'shop' }])
     expect(detail.siteTypes[0]).toMatchObject({
       id: 'site_001',
@@ -97,6 +124,12 @@ describe('campsite resources page flow', () => {
   it('builds campsite resource and site type edit forms', () => {
     const detail = normalizeCampsiteDetailPayload({
       id: 'campsite_001',
+      supplierType: ' agency ',
+      supplierName: ' 湖旅营地运营 ',
+      supplierContactName: ' 张主管 ',
+      supplierContactPhone: ' 13900000000 ',
+      supplierProductName: ' 湖景营位套餐 ',
+      supplierProductCode: ' CAMP-SET-01 ',
       minPrice: 280,
       isHot: true,
       status: 'active',
@@ -110,6 +143,12 @@ describe('campsite resources page flow', () => {
     })
 
     expect(createCampsiteResourceForm(detail)).toMatchObject({
+      supplierType: 'agency',
+      supplierName: '湖旅营地运营',
+      supplierContactName: '张主管',
+      supplierContactPhone: '13900000000',
+      supplierProductName: '湖景营位套餐',
+      supplierProductCode: 'CAMP-SET-01',
       minPrice: 280,
       isHot: true,
       status: 'active',
@@ -145,6 +184,12 @@ describe('campsite resources page flow', () => {
         activeCampsiteId: '',
         campsiteId: ' campsite_001 ',
         form: {
+          supplierType: ' other ',
+          supplierName: ' 第三方营地供应商 ',
+          supplierContactName: ' 李经理 ',
+          supplierContactPhone: ' 13700000000 ',
+          supplierProductName: ' 亲子营位 ',
+          supplierProductCode: ' CAMP-KID-001 ',
           minPrice: 299,
           isHot: false,
           status: 'inactive',
@@ -161,6 +206,12 @@ describe('campsite resources page flow', () => {
       campsiteId: 'campsite_001',
       payload: {
         campsiteId: 'campsite_001',
+        supplierType: 'other',
+        supplierName: '第三方营地供应商',
+        supplierContactName: '李经理',
+        supplierContactPhone: '13700000000',
+        supplierProductName: '亲子营位',
+        supplierProductCode: 'CAMP-KID-001',
         minPrice: 299,
         isHot: false,
         status: 'inactive',
@@ -207,6 +258,106 @@ describe('campsite resources page flow', () => {
         price: 360,
         totalStock: 9,
         status: 'inactive'
+      }
+    })
+  })
+
+  it('builds supplier summary labels for campsite resources', () => {
+    expect(getSupplierSummaryLabel('agency', '湖旅营地运营', '湖景营位套餐')).toBe('代理供应 / 湖旅营地运营 / 湖景营位套餐')
+    expect(getSupplierSummaryLabel('other', '', '')).toBe('其他供应商')
+  })
+
+  it('builds guarded campsite image and calendar operation plans', () => {
+    const allowed = new Set(['campsite.resources.manage'])
+    const denied = new Set(['campsite.bookings.view'])
+
+    expect(
+      buildCampsiteImageAddPlan({
+        activeImageKey: 'campsite_001:image',
+        campsiteId: 'campsite_001',
+        form: createCampsiteImageForm(),
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildCampsiteImageAddPlan({
+        activeImageKey: '',
+        campsiteId: 'campsite_001',
+        form: createCampsiteImageForm(),
+        permissionSet: denied
+      })
+    ).toEqual({ status: 'forbidden', actionCode: 'campsite.resources.manage', message: '暂无营地图片管理权限' })
+    expect(
+      buildCampsiteImageAddPlan({
+        activeImageKey: '',
+        campsiteId: ' campsite_001 ',
+        form: { url: ' https://example.com/camp.jpg ', sort: 1 },
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      campsiteId: 'campsite_001',
+      payload: { campsiteId: 'campsite_001', url: 'https://example.com/camp.jpg', sort: 1 }
+    })
+    expect(
+      buildCampsiteImageOrderPlan({
+        activeImageKey: '',
+        campsiteId: ' campsite_001 ',
+        images: [' https://example.com/cover.jpg ', '', 'https://example.com/camp.jpg'],
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      campsiteId: 'campsite_001',
+      payload: { campsiteId: 'campsite_001', images: ['https://example.com/cover.jpg', 'https://example.com/camp.jpg'] }
+    })
+    expect(
+      buildCampsiteImageDeletePlan({
+        activeImageKey: '',
+        campsiteId: 'campsite_001',
+        imageUrl: 'https://example.com/cover.jpg',
+        coverImage: 'https://example.com/cover.jpg',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'invalid', message: '封面图不能直接删除，请先更换封面图' })
+
+    const calendarItems = normalizeCampsiteCalendarItemsPayload([
+      { date: '2026-06-01', price: 399, stock: 5, status: 'available' },
+      { date: '2026-06-02', price: 429, stock: 0, status: 'closed', remark: '维护' }
+    ])
+    expect(createCampsiteCalendarEditorForm(calendarItems, { startDate: '2026-06-01', endDate: '2026-06-02' })).toEqual({
+      startDate: '2026-06-01',
+      endDate: '2026-06-02',
+      rowsText: '2026-06-01|399|5|available|\n2026-06-02|429|0|closed|维护'
+    })
+    expect(
+      buildCampsiteCalendarLoadPlan({
+        activeCalendarSiteTypeId: '',
+        siteTypeId: ' site_001 ',
+        form: { startDate: ' 2026-06-01 ', endDate: '2026-06-02' },
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      siteTypeId: 'site_001',
+      payload: { siteTypeId: 'site_001', startDate: '2026-06-01', endDate: '2026-06-02' }
+    })
+    expect(
+      buildCampsiteCalendarSavePlan({
+        activeCalendarSiteTypeId: '',
+        siteTypeId: ' site_001 ',
+        form: { startDate: '', endDate: '', rowsText: '2026-06-01|399|5|available\n2026-06-02|429|0|closed|维护' },
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      siteTypeId: 'site_001',
+      payload: {
+        siteTypeId: 'site_001',
+        items: [
+          { date: '2026-06-01', price: 399, stock: 5, status: 'available' },
+          { date: '2026-06-02', price: 429, stock: 0, status: 'closed', remark: '维护' }
+        ]
       }
     })
   })

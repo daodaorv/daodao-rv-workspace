@@ -1,10 +1,15 @@
 <template>
   <view class="booking-page">
+    <view v-if="pageError" class="error-card">
+      <text class="error-text">{{ pageError }}</text>
+      <button class="retry-btn" @click="loadPageData">重试</button>
+    </view>
+
     <!-- 额度信息 -->
     <view class="quota-card">
       <view class="quota-header">
         <text class="quota-title">自用额度</text>
-        <text class="quota-period">{{ quotaInfo.period }}</text>
+        <text class="quota-period">{{ quotaInfo.period || '当前周期' }}</text>
       </view>
       <view class="quota-content">
         <view class="quota-used">
@@ -25,10 +30,10 @@
 
     <!-- 车辆信息 -->
     <view class="vehicle-card">
-      <image :src="projectInfo.thumbnail" class="vehicle-img" mode="aspectFill"></image>
+      <image :src="projectInfo.thumbnail || '/static/default-vehicle.png'" class="vehicle-img" mode="aspectFill"></image>
       <view class="vehicle-info">
-        <text class="vehicle-name">{{ projectInfo.title }}</text>
-        <text class="vehicle-plate">{{ projectInfo.plateNumber || '待上牌' }}</text>
+        <text class="vehicle-name">{{ projectInfo.title || '众筹项目加载中' }}</text>
+        <text class="vehicle-plate">{{ projectInfo.plateNumber || projectInfo.modelName || '车辆信息待平台确认' }}</text>
       </view>
     </view>
 
@@ -59,15 +64,17 @@
       </view>
 
       <!-- 取车门店 -->
-      <view class="form-item" @click="showStorePicker = true">
-        <text class="form-label">取车门店</text>
-        <view class="form-value">
-          <text :class="{ placeholder: !formData.storeName }">
-            {{ formData.storeName || '请选择取车门店' }}
-          </text>
-          <u-icon name="arrow-right" size="14" color="#C9CDD4"></u-icon>
+      <picker mode="selector" :range="storeList" range-key="name" :disabled="storeList.length === 0" @change="onStoreChange">
+        <view class="form-item">
+          <text class="form-label">取车门店</text>
+          <view class="form-value">
+            <text :class="{ placeholder: !formData.storeName }">
+              {{ formData.storeName || (storeList.length ? '请选择取车门店' : '暂无可选门店') }}
+            </text>
+            <u-icon name="arrow-right" size="14" color="#C9CDD4"></u-icon>
+          </view>
         </view>
-      </view>
+      </picker>
     </view>
 
     <!-- 费用预估 -->
@@ -120,7 +127,7 @@
     <!-- 底部按钮 -->
     <view class="bottom-bar">
       <button class="submit-btn" :disabled="!canSubmit" @click="submitBooking">
-        提交预约
+        {{ submitting ? '提交中...' : '提交预约' }}
       </button>
     </view>
 
@@ -146,6 +153,19 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import {
+  bookCrowdfundingSelfUse,
+  getCrowdfundingProjectDetail,
+  getCrowdfundingSelfUseAvailability,
+  getShareDetail
+} from '@/api/crowdfunding'
+import {
+  createEmptyCrowdfundingSelfUseAvailability,
+  getCrowdfundingErrorMessage,
+  normalizeCrowdfundingProject,
+  normalizeCrowdfundingSelfUseAvailability,
+  normalizeCrowdfundingShare
+} from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
 // 页面参数
@@ -155,15 +175,17 @@ const shareId = ref('')
 // 日期选择器状态
 const showStartPicker = ref(false)
 const showEndPicker = ref(false)
-const showStorePicker = ref(false)
 const minDate = Date.now()
+const loading = ref(false)
+const submitting = ref(false)
+const pageError = ref('')
 
 // 额度信息
 const quotaInfo = ref({
-  period: '2026年度',
-  total: 60,
-  used: 15,
-  remaining: 45
+  period: '',
+  total: 0,
+  used: 0,
+  remaining: 0
 })
 
 // 项目信息
@@ -171,10 +193,11 @@ const projectInfo = ref({
   id: '',
   title: '',
   thumbnail: '',
+  modelName: '',
   plateNumber: '',
-  dailyRent: 800,
-  insurancePerDay: 50,
-  servicePerDay: 30
+  dailyRent: 0,
+  insurancePerDay: 0,
+  servicePerDay: 0
 })
 
 // 表单数据
@@ -182,14 +205,13 @@ const formData = ref({
   startDate: '',
   endDate: '',
   storeId: '',
-  storeName: ''
+  storeName: '',
+  purpose: ''
 })
 
 // 门店列表
-const storeList = ref([
-  { id: '1', name: '成都总店', address: '成都市武侯区xxx路' },
-  { id: '2', name: '重庆分店', address: '重庆市渝北区xxx路' }
-])
+const storeList = ref<{ id: string; name: string; address?: string }[]>([])
+const availabilityInfo = ref(createEmptyCrowdfundingSelfUseAvailability())
 
 // 计算属性：额度使用百分比
 const quotaPercent = computed(() => {
@@ -250,9 +272,11 @@ const totalFee = computed(() => {
 
 // 计算属性：是否可提交
 const canSubmit = computed(() => {
-  return formData.value.startDate &&
+  return !loading.value &&
+         !submitting.value &&
+         projectId.value &&
+         formData.value.startDate &&
          formData.value.endDate &&
-         formData.value.storeId &&
          bookingDays.value > 0
 })
 
@@ -281,39 +305,87 @@ const onEndDateConfirm = (e: { value: number }) => {
   showEndPicker.value = false
 }
 
+const onStoreChange = (event: { detail: { value: number | string } }) => {
+  const index = Number(event.detail.value)
+  const store = storeList.value[index]
+  if (!store) return
+
+  formData.value.storeId = store.id
+  formData.value.storeName = store.name
+}
+
 // 加载项目详情
 const loadProjectDetail = async () => {
-  try {
-    // Mock 数据
-    projectInfo.value = {
-      id: projectId.value,
-      title: '上汽大通RG10 - 川西环线专用车',
-      thumbnail: '/static/default-vehicle.png',
-      plateNumber: '川A·12345',
-      dailyRent: 800,
-      insurancePerDay: 50,
-      servicePerDay: 30
-    }
-  } catch (error) {
-    logger.error('加载项目详情失败', error)
+  const payload = await getCrowdfundingProjectDetail(projectId.value)
+  const project = normalizeCrowdfundingProject(payload.data as Record<string, unknown>)
+
+  projectInfo.value = {
+    id: project.id,
+    title: project.title,
+    thumbnail: project.images[0] || project.model.thumbnail,
+    modelName: `${project.model.brand} ${project.model.name}`.trim(),
+    plateNumber: '',
+    dailyRent: 0,
+    insurancePerDay: 0,
+    servicePerDay: 0
   }
 }
 
 // 加载额度信息
 const loadQuotaInfo = async () => {
+  const payload = await getCrowdfundingSelfUseAvailability({
+    projectId: projectId.value,
+    shareId: shareId.value || undefined
+  })
+  const availability = normalizeCrowdfundingSelfUseAvailability(payload.data as Record<string, unknown>)
+  availabilityInfo.value = availability
+  quotaInfo.value = availability.quota
+  storeList.value = availability.stores
+}
+
+const loadShareProjectFallback = async () => {
+  if (!shareId.value || projectInfo.value.title) return
+
+  const payload = await getShareDetail(shareId.value)
+  const share = normalizeCrowdfundingShare(payload.data as Record<string, unknown>)
+  if (share.projectId && !projectId.value) {
+    projectId.value = share.projectId
+  }
+  projectInfo.value = {
+    id: share.projectId,
+    title: share.project.title,
+    thumbnail: share.project.model.thumbnail,
+    modelName: `${share.project.model.brand} ${share.project.model.name}`.trim(),
+    plateNumber: '',
+    dailyRent: 0,
+    insurancePerDay: 0,
+    servicePerDay: 0
+  }
+}
+
+const loadPageData = async () => {
+  if (!projectId.value && !shareId.value) {
+    pageError.value = '缺少众筹项目参数，请返回后重试'
+    return
+  }
+
+  loading.value = true
+  pageError.value = ''
   try {
-    // Mock 数据 - 按份额比例计算
-    // 假设用户持有 20% 份额，年度总额度 60 天
-    const sharePercent = 0.2
-    const yearlyQuota = 60
-    quotaInfo.value = {
-      period: '2026年度',
-      total: Math.round(yearlyQuota * sharePercent),
-      used: 3,
-      remaining: Math.round(yearlyQuota * sharePercent) - 3
-    }
+    await loadShareProjectFallback()
+    await Promise.all([
+      projectId.value ? loadProjectDetail() : Promise.resolve(),
+      loadQuotaInfo()
+    ])
   } catch (error) {
-    logger.error('加载额度信息失败', error)
+    logger.error('加载自用预约数据失败', error)
+    pageError.value = getCrowdfundingErrorMessage(error, '加载自用预约数据失败，请重试')
+    uni.showToast({
+      title: pageError.value,
+      icon: 'none'
+    })
+  } finally {
+    loading.value = false
   }
 }
 
@@ -322,13 +394,15 @@ const submitBooking = async () => {
   if (!canSubmit.value) return
 
   try {
+    submitting.value = true
     uni.showLoading({ title: '提交中...' })
 
-    const { post } = await import('@/utils/request')
-    await post('/v1/crowdfunding/self-use/book', {
+    await bookCrowdfundingSelfUse({
       projectId: projectId.value,
+      shareId: shareId.value || undefined,
       startDate: formData.value.startDate,
       endDate: formData.value.endDate,
+      storeId: formData.value.storeId || undefined,
       purpose: formData.value.purpose
     })
 
@@ -344,10 +418,13 @@ const submitBooking = async () => {
   } catch (error) {
     uni.hideLoading()
     logger.error('提交预约失败', error)
+    const message = getCrowdfundingErrorMessage(error, '预约失败，请重试')
     uni.showToast({
-      title: '预约失败，请重试',
+      title: message,
       icon: 'none'
     })
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -359,8 +436,7 @@ onLoad((options: Record<string, string | undefined>) => {
   if (options.shareId) {
     shareId.value = options.shareId
   }
-  loadProjectDetail()
-  loadQuotaInfo()
+  loadPageData()
 })
 </script>
 
@@ -370,6 +446,32 @@ onLoad((options: Record<string, string | undefined>) => {
   background-color: #F8F9FC;
   padding: 24rpx 32rpx;
   padding-bottom: 160rpx;
+}
+
+.error-card {
+  background: #FFF7E8;
+  border: 1rpx solid #FFD8A8;
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+}
+
+.error-text {
+  display: block;
+  color: #D46B08;
+  font-size: 26rpx;
+  line-height: 1.5;
+  margin-bottom: 16rpx;
+}
+
+.retry-btn {
+  height: 64rpx;
+  line-height: 64rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #FF9800;
+  color: #D46B08;
+  border-radius: 32rpx;
+  font-size: 26rpx;
 }
 
 // 额度卡片

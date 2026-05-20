@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
+import { ensureAdminActionPermission } from '../admin-helpers.js'
 
 const rentalRuleProductTypeSchema = z.enum(['vehicle', 'special-offer'])
 
@@ -24,18 +25,6 @@ const rentalRuleDocumentSchema = z.object({
   version: z.string().trim().min(1).max(40),
   sections: z.array(rentalRuleSectionSchema)
 })
-
-function isAdminUser(request: { user: { userType: string } }) {
-  return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
-}
-
-function ensureAdminUser(request: { user: { userType: string } }) {
-  if (!isAdminUser(request)) {
-    const error = new Error('admin permission required') as Error & { statusCode: number }
-    error.statusCode = 403
-    throw error
-  }
-}
 
 function toRentalRulePayload(document: {
   productType: string
@@ -69,7 +58,7 @@ export async function registerRuleRoutes(app: FastifyInstance) {
   })
 
   app.put('/v1/rules/rental', { preHandler: [app.authenticate] }, async (request) => {
-    ensureAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'content.rental_rules')
     const body = rentalRuleDocumentSchema.parse(request.body)
 
     const saved = await prisma.rentalRuleDocument.upsert({

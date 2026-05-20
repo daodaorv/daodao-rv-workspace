@@ -81,7 +81,7 @@ async function issueSession(
   return success({
     token: session.token,
     refreshToken: session.refreshToken,
-    user: toUserPayload(account),
+    user: await toUserPayload(account),
     isNewUser
   })
 }

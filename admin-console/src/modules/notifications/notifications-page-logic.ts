@@ -2,11 +2,14 @@ import type {
   AdminNotificationMessageRecord,
   AdminNotificationRecipientSummary,
   AdminNotificationStoreSummary,
+  AdminNotificationTemplatePreviewPayload,
   AdminNotificationTemplateRecord,
   AdminNotificationTemplateSummary,
   CreateAdminNotificationTemplateParams,
   PaginationPayload,
   SendAdminNotificationMessageParams,
+  TestSendAdminNotificationMessageParams,
+  UpdateAdminNotificationTemplateStatusParams,
   UpdateAdminNotificationTemplateParams
 } from '@/api/types'
 
@@ -99,6 +102,30 @@ function normalizeTemplateSummary(value: unknown): AdminNotificationTemplateSumm
   }
 }
 
+function normalizePreviewVariable(value: unknown) {
+  if (!isRecord(value)) {
+    return null
+  }
+
+  const key = normalizeString(value.key)
+  if (!key) {
+    return null
+  }
+
+  return {
+    key,
+    sampleValue: normalizeString(value.sampleValue),
+    required: normalizeBoolean(value.required),
+    missing: normalizeBoolean(value.missing)
+  }
+}
+
+function isPreviewVariable(
+  value: ReturnType<typeof normalizePreviewVariable>
+): value is NonNullable<ReturnType<typeof normalizePreviewVariable>> {
+  return Boolean(value)
+}
+
 function normalizeOptionalInteger(value: unknown) {
   if (value === undefined || value === '') {
     return undefined
@@ -165,6 +192,25 @@ export function normalizeAdminNotificationTemplateListPayload(payload: { templat
   }
 }
 
+export function normalizeAdminNotificationTemplatePreviewPayload(
+  value: unknown
+): AdminNotificationTemplatePreviewPayload {
+  const source = isRecord(value) ? value : {}
+  const rendered = isRecord(source.rendered) ? source.rendered : {}
+
+  return {
+    templateId: normalizeString(source.templateId),
+    version: normalizePositiveInteger(source.version, 1),
+    variables: Array.isArray(source.variables)
+      ? source.variables.map(normalizePreviewVariable).filter(isPreviewVariable)
+      : [],
+    rendered: {
+      title: normalizeString(rendered.title),
+      content: normalizeString(rendered.content)
+    }
+  }
+}
+
 export function normalizeAdminNotificationMessagePayload(value: unknown): AdminNotificationMessageRecord {
   const source = isRecord(value) ? value : {}
 
@@ -178,6 +224,8 @@ export function normalizeAdminNotificationMessagePayload(value: unknown): AdminN
     title: normalizeString(source.title),
     content: normalizeString(source.content),
     status: normalizeString(source.status),
+    failureReason: normalizeString(source.failureReason) || null,
+    retryCount: normalizeNonNegativeInteger(source.retryCount, 0),
     readAt: normalizeString(source.readAt),
     sentAt: normalizeString(source.sentAt),
     metadata: normalizeMetadata(source.metadata),
@@ -331,6 +379,67 @@ export function buildAdminNotificationTemplateUpdatePlan(options: {
   } as const
 }
 
+export function buildAdminNotificationTemplateStatusPlan(options: {
+  activeTemplateId: string
+  templateId: unknown
+  active: unknown
+  reason: unknown
+}) {
+  if (options.activeTemplateId) {
+    return { status: 'busy' } as const
+  }
+
+  const templateId = normalizeString(options.templateId)
+  if (!templateId) {
+    return { status: 'invalid', message: 'template id is required' } as const
+  }
+  if (typeof options.active !== 'boolean') {
+    return { status: 'invalid', message: 'active is required' } as const
+  }
+
+  const reason = normalizeString(options.reason)
+  if (!reason) {
+    return { status: 'invalid', message: 'reason is required' } as const
+  }
+
+  return {
+    status: 'ready',
+    templateId,
+    payload: {
+      active: options.active,
+      reason
+    } as UpdateAdminNotificationTemplateStatusParams
+  } as const
+}
+
+export function buildAdminNotificationTemplatePreviewPlan(options: {
+  previewing: boolean
+  templateId: unknown
+  variablesText?: unknown
+}) {
+  if (options.previewing) {
+    return { status: 'busy' } as const
+  }
+
+  const templateId = normalizeString(options.templateId)
+  if (!templateId) {
+    return { status: 'invalid', message: 'template id is required' } as const
+  }
+
+  const variables = parseMetadataText(options.variablesText)
+  if (!variables.ok) {
+    return { status: 'invalid', message: 'variables must be valid JSON object' } as const
+  }
+
+  return {
+    status: 'ready',
+    templateId,
+    payload: {
+      variables: variables.value ?? {}
+    }
+  } as const
+}
+
 export function buildAdminNotificationSendPlan(options: {
   sending: boolean
   templateId?: unknown
@@ -382,6 +491,53 @@ export function buildAdminNotificationSendPlan(options: {
   if (title) payload.title = title
   if (content) payload.content = content
   if (metadata.value) payload.metadata = metadata.value
+
+  return {
+    status: 'ready',
+    payload
+  } as const
+}
+
+export function buildAdminNotificationTestSendPlan(options: {
+  sending: boolean
+  templateId?: unknown
+  recipientAccountId?: unknown
+  storeId?: unknown
+  variablesText?: unknown
+  reason: unknown
+}) {
+  if (options.sending) {
+    return { status: 'busy' } as const
+  }
+
+  const templateId = normalizeString(options.templateId)
+  if (!templateId) {
+    return { status: 'invalid', message: 'template id is required' } as const
+  }
+
+  const recipientAccountId = normalizeString(options.recipientAccountId)
+  const storeId = normalizeString(options.storeId)
+  if (!recipientAccountId && !storeId) {
+    return { status: 'invalid', message: 'recipient account or store is required' } as const
+  }
+
+  const variables = parseMetadataText(options.variablesText)
+  if (!variables.ok) {
+    return { status: 'invalid', message: 'variables must be valid JSON object' } as const
+  }
+
+  const reason = normalizeString(options.reason)
+  if (!reason) {
+    return { status: 'invalid', message: 'reason is required' } as const
+  }
+
+  const payload: TestSendAdminNotificationMessageParams = {
+    templateId,
+    variables: variables.value ?? {},
+    reason
+  }
+  if (recipientAccountId) payload.recipientAccountId = recipientAccountId
+  if (storeId) payload.storeId = storeId
 
   return {
     status: 'ready',

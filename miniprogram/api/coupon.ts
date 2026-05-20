@@ -8,6 +8,7 @@ import {
   normalizeCouponCategories,
   normalizeCouponDetailPayload,
   normalizeCouponListPayload,
+  normalizeCouponListParams,
   normalizeUserCouponItem,
   type CouponCategoryItem,
   type CouponListPayload,
@@ -57,7 +58,9 @@ function normalizeMyCouponStatus(status?: MyCouponListParams['status']): CouponS
 }
 
 export function getCoupons(params?: CouponListParams): Promise<CouponListPayload<CouponMallItem>> {
-  return get('/v1/coupons', params).then((response) => normalizeCouponListPayload(response.data, normalizeUserCouponItem))
+  return get('/v1/coupons', normalizeCouponListParams(params)).then((response) =>
+    normalizeCouponListPayload(response.data, normalizeUserCouponItem)
+  )
 }
 
 export function getCouponDetail(id: string): Promise<CouponMallItem> {
@@ -84,7 +87,7 @@ export function checkCouponAvailability(params: CouponAvailabilityParams): Promi
 
 export function getMyCoupons(params?: MyCouponListParams): Promise<CouponListPayload<UserCouponItem>> {
   const fallbackStatus = normalizeMyCouponStatus(params?.status)
-  return get('/v1/coupons/my', params).then((response) =>
+  return get('/v1/coupons/my', normalizeCouponListParams(params)).then((response) =>
     normalizeCouponListPayload(response.data, (item) => normalizeUserCouponItem(item, fallbackStatus))
   )
 }

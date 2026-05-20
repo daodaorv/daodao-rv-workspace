@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { cleanupOwnerCarTestArtifacts } from '../../scripts/hosting-owner-car-test-cleanup.mjs'
 
 function parseEnvFile(filePath) {
   const env = {}
@@ -164,11 +165,29 @@ async function cleanupCustomerOrders(baseUrl, customerHeaders, adminHeaders) {
     const status = getOrderStatusCode(order)
 
     if (status === 'in_use') {
-      await requestJson(`${baseUrl}/v1/orders/${encodeURIComponent(order.orderNo)}/status`, {
-        method: 'PUT',
+      const returnTaskPayload = await requestJson(`${baseUrl}/admin/v1/fulfillment/tasks`, {
+        method: 'POST',
         headers: adminHeaders,
-        body: JSON.stringify({ status: 'completed' })
+        body: JSON.stringify({
+          orderNo: order.orderNo,
+          taskType: 'return'
+        })
       }).catch(() => null)
+      const returnTaskId = returnTaskPayload?.data?.id
+      if (returnTaskId) {
+        await requestJson(`${baseUrl}/ops/v1/tasks/${returnTaskId}/status`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            status: 'completed',
+            note: 'mobile-admin smoke cleanup return completion',
+            completionResult: {
+              resultType: 'cleanup',
+              summary: 'mobile-admin smoke cleanup return completion'
+            }
+          })
+        }).catch(() => null)
+      }
     } else if (['pending', 'paid', 'confirmed', 'ready'].includes(status)) {
       await requestJson(`${baseUrl}/v1/orders/${order.id}/cancel`, {
         method: 'POST',
@@ -228,6 +247,13 @@ async function cleanupPendingOwnerCarApplications(baseUrl, adminHeaders, custome
       })
     }).catch(() => null)
   }
+}
+
+async function cleanupOwnerCarSmokeArtifacts(baseUrl, adminHeaders, customerPhone) {
+  await cleanupPendingOwnerCarApplications(baseUrl, adminHeaders, customerPhone)
+  await cleanupOwnerCarTestArtifacts({
+    customerPhone
+  }).catch(() => null)
 }
 
 async function assertSeedOwnerCarVerifyTaskVisible(baseUrl, mobileAdminHeaders) {
@@ -497,7 +523,7 @@ let caughtError = null
 try {
   await cleanupCustomerOrders(normalizedBaseUrl, customerHeaders, adminHeaders)
   await cleanupPendingSelfUseRequests(normalizedBaseUrl, adminHeaders, customerPhone)
-  await cleanupPendingOwnerCarApplications(normalizedBaseUrl, adminHeaders, customerPhone)
+  await cleanupOwnerCarSmokeArtifacts(normalizedBaseUrl, adminHeaders, customerPhone)
 
   const profilePayload = await requestJson(`${normalizedBaseUrl}/v1/users/profile`, {
     headers: mobileAdminHeaders
@@ -846,7 +872,20 @@ try {
     headers: mobileAdminHeaders,
     body: JSON.stringify({
       status: 'completed',
-      note: 'owner-car verification finished in mobile-admin smoke'
+      note: 'owner-car verification finished in mobile-admin smoke',
+      completionResult: {
+        resultType: 'normal',
+        summary: 'owner-car verification finished in mobile-admin smoke'
+      },
+      assetIntake: {
+        vin: 'LFV3A24G9P3000001',
+        licensePlate: 'ZJ-SMOKE-001',
+        signatureAssetUrl: 'https://example.com/mobile-admin-smoke-signature.png',
+        contractNo: `SMOKE-${ownerCarApplicationPayload.data.applicationNo}`,
+        contractFileUrl: 'https://example.com/mobile-admin-smoke-contract.pdf',
+        contractSignedAt: new Date().toISOString(),
+        photos: ['https://example.com/mobile-admin-smoke-owner-photo-1.jpg']
+      }
     })
   })
 
@@ -857,16 +896,20 @@ try {
     }
   )
 
+  const verifiedOwnerCarApplication = Array.isArray(verifiedOwnerCarPayload?.data?.applications)
+    ? verifiedOwnerCarPayload.data.applications.find(
+        (application) =>
+          application.id === ownerCarApplicationPayload.data.id &&
+          application.fulfillmentTaskId === verifyTaskId
+      )
+    : null
+
   if (
-    !Array.isArray(verifiedOwnerCarPayload?.data?.applications) ||
-    !verifiedOwnerCarPayload.data.applications.some(
-      (application) =>
-        application.id === ownerCarApplicationPayload.data.id &&
-        application.fulfillmentTaskId === verifyTaskId &&
-        application.fulfillmentTaskStatus === 'completed'
-    )
+    !verifiedOwnerCarApplication ||
+    verifiedOwnerCarApplication.fulfillmentTaskStatus !== 'completed' ||
+    verifiedOwnerCarApplication.assetStatus !== 'onboarded'
   ) {
-    throw new Error('owner-car application did not move to verified after mobile completion')
+    throw new Error('owner-car application did not move to verified and onboarded after mobile completion')
   }
 
   output = {
@@ -892,7 +935,7 @@ try {
   caughtError = error
 } finally {
   await cleanupPendingSelfUseRequests(normalizedBaseUrl, adminHeaders, customerPhone).catch(() => null)
-  await cleanupPendingOwnerCarApplications(normalizedBaseUrl, adminHeaders, customerPhone).catch(() => null)
+  await cleanupOwnerCarSmokeArtifacts(normalizedBaseUrl, adminHeaders, customerPhone).catch(() => null)
   await cleanupCustomerOrders(normalizedBaseUrl, customerHeaders, adminHeaders).catch(() => null)
 }
 

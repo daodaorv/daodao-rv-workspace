@@ -147,3 +147,154 @@ export function buildNoticeSavePlan(state: { saving: boolean; notices: UnsafeCon
     payload
   } as const
 }
+
+export type EditableContentPageBlock = {
+  id: string
+  type: string
+  title: string
+  sort: number
+  enabled: boolean
+  configText: string
+}
+
+export type ContentPageEditorState = {
+  saving: boolean
+  blocks: EditableContentPageBlock[]
+  remark?: string
+}
+
+export const contentBlockTypeOptions = [
+  { value: 'banner', label: 'Banner 轮播' },
+  { value: 'vehicle_recommendation', label: '车辆推荐' },
+  { value: 'activity_entry', label: '活动入口' },
+  { value: 'campsite_recommendation', label: '营地推荐' },
+  { value: 'article_list', label: '文章列表' },
+  { value: 'customer_service', label: '客服入口' }
+]
+
+export function normalizeContentPageBlockPayload(value: unknown): EditableContentPageBlock {
+  const source = isPlainRecord(value) ? value : {}
+  const id = trimOptionalString(source.id) || `block-${Date.now()}`
+  const config = isPlainRecord(source.config) ? source.config : {}
+  const sort = typeof source.sort === 'number' ? source.sort : Number(source.sort)
+
+  return {
+    id,
+    type: trimOptionalString(source.type) || 'banner',
+    title: trimOptionalString(source.title),
+    sort: Number.isFinite(sort) ? sort : 0,
+    enabled: source.enabled !== false,
+    configText: JSON.stringify(config, null, 2)
+  }
+}
+
+export function normalizeContentPagePayload(payload: unknown) {
+  const source = isPlainRecord(payload) ? payload : {}
+  return {
+    key: trimOptionalString(source.key),
+    title: trimOptionalString(source.title),
+    channel: trimOptionalString(source.channel) || 'miniprogram',
+    description: trimOptionalString(source.description),
+    status: trimOptionalString(source.status) || 'draft',
+    publishedVersionNo: typeof source.publishedVersionNo === 'number' ? source.publishedVersionNo : null,
+    blocks: Array.isArray(source.blocks)
+      ? source.blocks.filter(isPlainRecord).map(normalizeContentPageBlockPayload)
+      : [],
+    versions: Array.isArray(source.versions) ? source.versions.filter(isPlainRecord) : []
+  }
+}
+
+export function createEditableContentBlock(type = 'banner', index = 0): EditableContentPageBlock {
+  const normalizedType = trimOptionalString(type) || 'banner'
+  const defaults: Record<string, Record<string, unknown>> = {
+    banner: { image: '', link: '/pages/index/index' },
+    vehicle_recommendation: { title: '热门车型', vehicleIds: [] },
+    activity_entry: { activityId: '', activityStatus: 'active', link: '/pages/activity/index' },
+    campsite_recommendation: { campsiteIds: [] },
+    article_list: { categoryId: '', limit: 4 },
+    customer_service: { phone: '400-000-0000', link: '/pages/support/contact' }
+  }
+
+  return {
+    id: `${normalizedType}-${Date.now()}`,
+    type: normalizedType,
+    title: contentBlockTypeOptions.find((item) => item.value === normalizedType)?.label ?? '内容区块',
+    sort: index,
+    enabled: true,
+    configText: JSON.stringify(defaults[normalizedType] ?? {}, null, 2)
+  }
+}
+
+function parseBlockConfig(block: EditableContentPageBlock, index: number) {
+  try {
+    const parsed = JSON.parse(block.configText || '{}')
+    if (!isPlainRecord(parsed)) {
+      return {
+        ok: false,
+        message: `第 ${index + 1} 个区块配置必须是 JSON 对象`
+      } as const
+    }
+
+    return {
+      ok: true,
+      config: parsed
+    } as const
+  } catch {
+    return {
+      ok: false,
+      message: `第 ${index + 1} 个区块配置不是合法 JSON`
+    } as const
+  }
+}
+
+export function buildContentPageDraftPlan(state: ContentPageEditorState) {
+  if (state.saving) {
+    return { status: 'busy' } as const
+  }
+
+  const blocks = state.blocks.map((block, index) => {
+    const parsed = parseBlockConfig(block, index)
+    if (!parsed.ok) {
+      return { parsed, block, index }
+    }
+    return { parsed, block, index }
+  })
+  const invalid = blocks.find((item) => !item.parsed.ok)
+  if (invalid && !invalid.parsed.ok) {
+    return {
+      status: 'invalid',
+      reason: 'invalid_block_config',
+      message: invalid.parsed.message
+    } as const
+  }
+
+  return {
+    status: 'save',
+    payload: {
+      blocks: blocks.map((item, index) => ({
+        id: trimOptionalString(item.block.id),
+        type: trimOptionalString(item.block.type) || 'banner',
+        title: trimOptionalString(item.block.title),
+        sort: index,
+        enabled: item.block.enabled !== false,
+        config: item.parsed.ok ? item.parsed.config : {}
+      })),
+      remark: trimOptionalString(state.remark)
+    }
+  } as const
+}
+
+export function buildContentPagePublishPlan(state: ContentPageEditorState) {
+  const draftPlan = buildContentPageDraftPlan(state)
+  if (draftPlan.status !== 'save') {
+    return draftPlan
+  }
+
+  return {
+    status: 'publish',
+    payload: {
+      ...draftPlan.payload,
+      action: 'publish' as const
+    }
+  } as const
+}

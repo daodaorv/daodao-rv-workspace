@@ -3,8 +3,8 @@
     <section class="page__hero">
       <div>
         <p class="eyebrow">订单管理</p>
-        <h2>订单与履约最小联调页</h2>
-        <p class="hero-copy">直接读取真实后端订单，先打通列表、详情、取消、删除闭环。</p>
+        <h2>订单执行台</h2>
+        <p class="hero-copy">普通租赁订单从这里进入详情、指派和执行链路；托管自用订单回托管中心闭环处理。</p>
       </div>
 
       <div class="page__filters">
@@ -56,10 +56,31 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" min-width="240" fixed="right">
+      <el-table-column label="操作" min-width="300" fixed="right">
         <template #default="{ row }">
           <div class="actions">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openFulfillment(row)">
+              {{ row.hostingSelfUseRequest ? '前往托管中心' : '进入执行' }}
+            </el-button>
+            <el-button link @click="openDetail(row)">
+              查看详情
+            </el-button>
+            <el-tag
+              v-if="row.hostingSelfUseRequest"
+              size="small"
+              type="warning"
+              effect="plain"
+            >
+              托管自用
+            </el-tag>
+            <el-tag
+              v-else
+              size="small"
+              type="success"
+              effect="plain"
+            >
+              普通租赁
+            </el-tag>
             <el-button
               v-if="canCancelOrder(row)"
               link
@@ -93,6 +114,7 @@ import { cancelOrder, deleteOrder, fetchOrders, fetchOrderStatuses } from '@/api
 import type { OrderRecord, OrderStatusItem } from '@/api/types'
 import {
   buildOrderDetailNavigationPlan,
+  buildOrderFulfillmentNavigationPlan,
   buildOrderListActionPlan,
   evaluateOrderListLoad,
   isOrderListActionBusy,
@@ -146,6 +168,16 @@ async function loadOrders() {
 
 function openDetail(order: OrderRecord) {
   const navigationPlan = buildOrderDetailNavigationPlan(order)
+  if (navigationPlan.status !== 'ready') {
+    ElMessage.warning(navigationPlan.message)
+    return
+  }
+
+  router.push(navigationPlan.route)
+}
+
+function openFulfillment(order: OrderRecord) {
+  const navigationPlan = buildOrderFulfillmentNavigationPlan(order)
   if (navigationPlan.status !== 'ready') {
     ElMessage.warning(navigationPlan.message)
     return
@@ -298,6 +330,7 @@ onMounted(() => {
 
 .actions {
   display: flex;
+  align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }

@@ -62,10 +62,10 @@
       </view>
 
       <view v-else class="hero-empty">
-        <image class="empty-image" src="/static/images/empty-vehicle.png" mode="aspectFit"></image>
-        <text class="hero-title">{{ copy.emptyTitle }}</text>
-        <text class="hero-subtitle">{{ copy.emptySubtitle }}</text>
-        <button class="primary-btn light-btn" @tap="scrollToFeatures">{{ copy.goHosting }}</button>
+        <image class="empty-image" :src="emptyState.image" mode="aspectFit"></image>
+        <text class="hero-title">{{ emptyState.title }}</text>
+        <text class="hero-subtitle">{{ emptyState.subtitle }}</text>
+        <button class="primary-btn light-btn" @tap="handleEmptyAction">{{ emptyState.buttonText || copy.goHosting }}</button>
       </view>
     </view>
 
@@ -151,6 +151,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh, onShareAppMessage, onShow } from '@dcloudio/uni-app'
+import { getHostingDecoration, type EmptyStateItem, type NoticeItem } from '@/api/content'
 import ShareSheet from '@/components/share/ShareSheet.vue'
 import PosterPreview from '@/components/share/PosterPreview.vue'
 import { getHostingIncome, getHostingVehicles } from '@/api/hosting'
@@ -193,11 +194,23 @@ const copy = {
   guideSubtitle: '查看托管协议与帮助说明'
 }
 
-const noticeItems = ref([
-  { id: 1, content: '托管车辆享受平台统保方案，降低运营期保险成本。' },
-  { id: 2, content: '淡季补贴与收益活动会在这里第一时间同步。' },
-  { id: 3, content: '收益、提现进度与冻结金额都已接入真实数据。' }
-])
+const fallbackNoticeItems: NoticeItem[] = [
+  { id: 'hosting-notice-1', content: '托管车辆享受平台统保方案，降低运营期保险成本。' },
+  { id: 'hosting-notice-2', content: '淡季补贴与收益活动会在这里第一时间同步。' },
+  { id: 'hosting-notice-3', content: '收益、提现进度与冻结金额都已接入真实数据。' }
+]
+
+const fallbackEmptyState: EmptyStateItem = {
+  id: 'hosting-empty-fallback',
+  title: copy.emptyTitle,
+  subtitle: copy.emptySubtitle,
+  image: '/static/images/empty-vehicle.png',
+  buttonText: copy.goHosting,
+  link: '/pages/hosting-sub/old-car/index'
+}
+
+const noticeItems = ref<NoticeItem[]>(fallbackNoticeItems)
+const emptyState = ref<EmptyStateItem>(fallbackEmptyState)
 
 const isLogin = ref(false)
 const pageLoading = ref(false)
@@ -258,6 +271,18 @@ const featureItems = [
     action: goToOldCarHosting
   }
 ]
+
+async function loadHostingDecoration() {
+  try {
+    const decoration = await getHostingDecoration()
+    noticeItems.value = decoration.notices.length > 0 ? decoration.notices : fallbackNoticeItems
+    emptyState.value = decoration.emptyState ?? fallbackEmptyState
+  } catch (error) {
+    logger.warn('加载托管中心装修失败，使用本地兜底', error)
+    noticeItems.value = fallbackNoticeItems
+    emptyState.value = fallbackEmptyState
+  }
+}
 
 function formatAmount(value: number) {
   return Number(value || 0).toFixed(2)
@@ -327,6 +352,21 @@ function scrollToFeatures() {
     selector: '#features',
     duration: 300
   })
+}
+
+function handleEmptyAction() {
+  const route = emptyState.value.link?.trim()
+  if (route) {
+    if (!ensureLogin()) {
+      goToLogin()
+      return
+    }
+
+    uni.navigateTo({ url: route })
+    return
+  }
+
+  scrollToFeatures()
 }
 
 function goToIncomeDetail(action = '') {
@@ -416,8 +456,11 @@ function handleShare() {
   openShareSheet()
 }
 
-function handleNoticeClick(notice: { id: number; content: string }) {
+function handleNoticeClick(notice: NoticeItem) {
   logger.info('点击托管公告', notice)
+  if (notice.link) {
+    uni.navigateTo({ url: notice.link })
+  }
 }
 
 onLoad((options) => {
@@ -431,6 +474,7 @@ onLoad((options) => {
 })
 
 onShow(() => {
+  void loadHostingDecoration()
   if (!ensureLogin()) {
     return
   }
@@ -439,6 +483,7 @@ onShow(() => {
 })
 
 onPullDownRefresh(() => {
+  void loadHostingDecoration()
   void loadHostingData()
 })
 

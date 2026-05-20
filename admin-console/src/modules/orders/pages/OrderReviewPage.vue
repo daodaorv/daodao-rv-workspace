@@ -3,10 +3,10 @@
     <section class="page__summary">
       <div>
         <p class="eyebrow">支付审核</p>
-        <h2>支付审核联调页</h2>
+        <h2>支付审核工作台</h2>
       </div>
       <p>
-        这里不新开财务中心，直接在订单审核视角完成线下转账凭证的查看、通过与驳回。
+        线下转账只在这里完成资金审核；审核通过后订单进入已支付，需在订单详情完成运营确认后再进入车辆指派与现场执行。
       </p>
     </section>
 
@@ -332,7 +332,7 @@ async function handleReview(order: OrderRecord, action: 'approve' | 'reject') {
       await router.push(followUp.route)
       return
     }
-    ElMessage.success(actionPlan.action === 'approve' ? '凭证审核已通过' : '凭证已驳回')
+    ElMessage.success(actionPlan.action === 'approve' ? '凭证审核已通过，待订单确认' : '凭证已驳回')
     await loadOrders()
     return 'reviewed'
   } catch (error) {

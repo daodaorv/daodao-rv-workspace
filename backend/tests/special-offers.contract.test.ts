@@ -6,6 +6,8 @@ let app: Awaited<ReturnType<typeof createApp>>
 let accessToken = ''
 let customerAccountId = ''
 
+const SPECIAL_OFFER_COUPON_ID = 'coupon_special_offer_contract_50'
+
 async function login() {
   const response = await app.inject({
     method: 'POST',
@@ -66,6 +68,52 @@ async function cleanupSpecialOfferOrders(accountId: string) {
   })
 }
 
+async function resetSpecialOfferCoupon(accountId: string) {
+  await prisma.userCoupon.deleteMany({
+    where: {
+      OR: [{ couponId: SPECIAL_OFFER_COUPON_ID }, { accountId, couponId: SPECIAL_OFFER_COUPON_ID }]
+    }
+  })
+  await prisma.coupon.deleteMany({ where: { id: SPECIAL_OFFER_COUPON_ID } })
+
+  await prisma.coupon.create({
+    data: {
+      id: SPECIAL_OFFER_COUPON_ID,
+      name: '特惠套餐满1000减50券',
+      type: 'discount',
+      amount: 50_00,
+      minAmount: 1000_00,
+      scope: '适用于特惠套餐订单',
+      description: '特惠套餐订单满1000元可减50元。',
+      stackRule: '不可叠加',
+      specialLimit: '',
+      price: 0,
+      stock: 20,
+      limitPerUser: 1,
+      claimedCount: 1,
+      validFrom: new Date('2026-05-01T00:00:00.000Z'),
+      validTo: new Date('2026-12-31T23:59:59.000Z'),
+      badge: '特惠',
+      isNew: true,
+      isVip: false,
+      isHot: true,
+      categoryCode: 'discount',
+      categoryName: '满减券',
+      applicableProducts: ['special-offer'],
+      status: 'active'
+    }
+  })
+
+  await prisma.userCoupon.create({
+    data: {
+      accountId,
+      couponId: SPECIAL_OFFER_COUPON_ID,
+      status: 'available',
+      claimedAt: new Date('2026-05-02T09:00:00.000Z')
+    }
+  })
+}
+
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
@@ -84,10 +132,13 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await cleanupSpecialOfferOrders(customerAccountId)
+  await resetSpecialOfferCoupon(customerAccountId)
 })
 
 afterAll(async () => {
   await cleanupSpecialOfferOrders(customerAccountId)
+  await prisma.userCoupon.deleteMany({ where: { couponId: SPECIAL_OFFER_COUPON_ID } })
+  await prisma.coupon.deleteMany({ where: { id: SPECIAL_OFFER_COUPON_ID } })
   await app.close()
 })
 
@@ -285,5 +336,111 @@ describe('special offers contract', () => {
       vehicleId: 'vehicle_001',
       orderNo: createdOrderNo
     })
+  })
+
+  it('applies special-offer coupons in cents and marks the user coupon used after order creation', async () => {
+    const priceResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/special-offers/calculate-price',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        offerId: 'offer_hz_qdh_3d',
+        pickupDate: '2026-05-21',
+        pickupTime: '09:00',
+        insuranceType: 'standard',
+        selectedServices: [],
+        couponCode: SPECIAL_OFFER_COUPON_ID
+      }
+    })
+
+    expect(priceResponse.statusCode).toBe(200)
+    expect(priceResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        packageFee: 1280,
+        insuranceFee: 240,
+        serviceFee: 0,
+        discount: 50,
+        originalAmount: 1520,
+        totalAmount: 1470,
+        coupon: {
+          id: SPECIAL_OFFER_COUPON_ID,
+          name: '特惠套餐满1000减50券',
+          amount: 50
+        }
+      }
+    })
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/special-offers/orders',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        offerId: 'offer_hz_qdh_3d',
+        pickupDate: '2026-05-21',
+        pickupTime: '09:00',
+        insuranceType: 'standard',
+        selectedServices: [],
+        couponCode: SPECIAL_OFFER_COUPON_ID,
+        contactInfo: {
+          name: '张三',
+          phone: '13800000000',
+          idCard: '330102199001011234',
+          driverLicense: 'DL-SPECIAL-0001'
+        }
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    const createPayload = createResponse.json()
+    expect(createPayload).toMatchObject({
+      code: 0,
+      message: '订单创建成功',
+      data: {
+        orderId: expect.any(String),
+        amount: {
+          packageFee: 1280,
+          insuranceFee: 240,
+          serviceFee: 0,
+          discount: 50,
+          originalAmount: 1520,
+          totalAmount: 1470
+        },
+        coupon: {
+          id: SPECIAL_OFFER_COUPON_ID,
+          name: '特惠套餐满1000减50券',
+          amount: 50
+        }
+      }
+    })
+
+    const createdOrderId = createPayload.data.orderId as string
+    const createdOrderNo = createPayload.data.orderNo as string
+    const persistedOrder = await prisma.order.findUnique({ where: { id: createdOrderId } })
+    expect(persistedOrder).toMatchObject({
+      couponId: SPECIAL_OFFER_COUPON_ID,
+      totalAmount: 152000,
+      actualAmount: 147000
+    })
+
+    const userCoupon = await prisma.userCoupon.findUnique({
+      where: {
+        accountId_couponId: {
+          accountId: customerAccountId,
+          couponId: SPECIAL_OFFER_COUPON_ID
+        }
+      }
+    })
+    expect(userCoupon).toMatchObject({
+      status: 'used',
+      orderId: createdOrderId,
+      orderNo: createdOrderNo
+    })
+    expect(userCoupon?.usedAt).toBeInstanceOf(Date)
   })
 })

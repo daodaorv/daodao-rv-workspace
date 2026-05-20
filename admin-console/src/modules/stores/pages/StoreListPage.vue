@@ -24,6 +24,12 @@
         <span>{{ city.display.name }}</span>
         <strong>{{ city.display.storeCount }}</strong>
         <small>门店数</small>
+        <div class="city-card__actions">
+          <el-button link type="primary" :disabled="Boolean(activeCityId)" @click="renameCityByPrompt(city.city)">改名</el-button>
+          <el-button link type="danger" :disabled="Boolean(activeCityId) || city.display.storeCount > 0" @click="deleteCityByConfirm(city.city)">
+            删除
+          </el-button>
+        </div>
       </article>
     </div>
 
@@ -36,6 +42,9 @@
       </el-table-column>
       <el-table-column label="城市" min-width="120">
         <template #default="{ row }">{{ row.display.cityName }}</template>
+      </el-table-column>
+      <el-table-column label="门店类型" min-width="120">
+        <template #default="{ row }">{{ row.display.storeType }}</template>
       </el-table-column>
       <el-table-column label="营业信息" min-width="190">
         <template #default="{ row }">
@@ -51,14 +60,14 @@
       </el-table-column>
       <el-table-column label="费用/异店" min-width="260">
         <template #default="{ row }">
-          {{ row.config.feeText }}
-          <small class="muted">{{ row.config.crossStoreReturnText }}</small>
+          系统统一费用
+          <small class="muted">服务费与异地还车费用统一在系统管理配置</small>
         </template>
       </el-table-column>
       <el-table-column label="运营摘要" min-width="260">
         <template #default="{ row }">
           车辆 {{ row.display.vehicleCount }} / 取车 {{ row.display.pickupOrderCount }} / 还车 {{ row.display.returnOrderCount }}
-          <small class="muted">托管 {{ row.display.hostingApplicationCount }} / 自用 {{ row.display.selfUseRequestCount }}</small>
+          <small class="muted">{{ row.display.storeType }} / 托管 {{ row.display.hostingApplicationCount }} / 自用 {{ row.display.selfUseRequestCount }}</small>
         </template>
       </el-table-column>
       <el-table-column label="开业日期" min-width="120">
@@ -99,6 +108,7 @@
         <el-descriptions :column="1" border>
           <el-descriptions-item label="门店">{{ selectedStoreDetail.name }}</el-descriptions-item>
           <el-descriptions-item label="城市">{{ selectedStoreDetail.cityName }}</el-descriptions-item>
+          <el-descriptions-item label="门店类型">{{ getStoreTypeLabel(selectedStoreDetail.storeType) }}</el-descriptions-item>
           <el-descriptions-item label="地址">{{ selectedStoreDetail.address }}</el-descriptions-item>
           <el-descriptions-item label="运营摘要">
             车辆 {{ selectedStoreDetail.summary.vehicleCount }} / 取车 {{ selectedStoreDetail.summary.pickupOrderCount }} /
@@ -107,6 +117,19 @@
         </el-descriptions>
 
         <el-form label-position="top" class="edit-form">
+          <el-form-item label="门店类型">
+            <el-select v-model="editForm.storeType">
+              <el-option v-for="option in STORE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="地址">
+            <el-input v-model="editForm.address">
+              <template #append>
+                <el-button :loading="locatingTarget === 'edit'" @click="geocodeSelectedStoreAddress">定位</el-button>
+              </template>
+            </el-input>
+            <small class="field-hint">地址变更后保存会自动重新定位，经纬度不再手工维护。</small>
+          </el-form-item>
           <el-form-item label="联系电话">
             <el-input v-model="editForm.phone" />
           </el-form-item>
@@ -115,82 +138,166 @@
           </el-form-item>
           <div class="form-grid">
             <el-form-item label="纬度">
-              <el-input-number v-model="editForm.latitude" :controls="false" />
+              <el-input-number v-model="editForm.latitude" :controls="false" disabled />
             </el-form-item>
             <el-form-item label="经度">
-              <el-input-number v-model="editForm.longitude" :controls="false" />
+              <el-input-number v-model="editForm.longitude" :controls="false" disabled />
             </el-form-item>
           </div>
-          <el-form-item label="开业日期">
+          <div class="coordinate-actions">
+            <small class="muted">经纬度由门店地址解析生成，避免手工录入偏移。</small>
+          </div>
+          <el-form-item label="开业日期（用于资历展示/运营统计）">
             <el-date-picker v-model="editForm.openingDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
           </el-form-item>
           <el-form-item label="门店说明">
-            <el-input v-model="editForm.description" type="textarea" :rows="3" />
+            <el-input v-model="editForm.description" type="textarea" :rows="3" :placeholder="STORE_DESCRIPTION_TEMPLATE" />
           </el-form-item>
           <div class="form-grid">
             <el-form-item label="服务半径 km">
               <el-input-number v-model="editForm.serviceAreaRadiusKm" :min="0" :controls="false" />
             </el-form-item>
-            <el-form-item label="覆盖城市 ID">
-              <el-input v-model="editForm.serviceAreaCoverageCitiesText" type="textarea" :rows="2" />
-            </el-form-item>
           </div>
           <el-form-item label="服务范围说明">
-            <el-input v-model="editForm.serviceAreaDescription" type="textarea" :rows="2" />
+            <el-input v-model="editForm.serviceAreaDescription" type="textarea" :rows="2" :placeholder="SERVICE_AREA_DESCRIPTION_TEMPLATE" />
           </el-form-item>
           <el-form-item label="变更原因">
             <el-input v-model="editForm.reason" />
           </el-form-item>
           <el-form-item label="设施配置">
-            <el-input v-model="editForm.facilitiesText" type="textarea" :rows="4" placeholder="每行一个设施" />
+            <el-input v-model="editForm.facilitiesText" type="textarea" :rows="4" :placeholder="STORE_FACILITIES_TEMPLATE" />
           </el-form-item>
           <el-form-item label="服务范围">
-            <el-input v-model="editForm.servicesText" type="textarea" :rows="4" placeholder="每行一个服务" />
+            <el-input v-model="editForm.servicesText" type="textarea" :rows="4" :placeholder="STORE_SERVICES_TEMPLATE" />
           </el-form-item>
 
           <h3 class="section-title">运营能力</h3>
           <el-form-item label="服务能力">
-            <el-input v-model="configForm.serviceCapabilitiesText" type="textarea" :rows="4" placeholder="pickup|取车交付|enabled|支持到店取车" />
+            <div class="capability-grid">
+              <div
+                v-for="capability in configForm.serviceCapabilities"
+                :key="capability.code"
+                class="capability-option"
+                :class="{ 'capability-option--enabled': capability.enabled }"
+              >
+                <el-checkbox v-model="capability.enabled">
+                  <span class="capability-option__title">{{ capability.name }}</span>
+                </el-checkbox>
+                <small class="muted">{{ capability.description || '暂无说明' }}</small>
+              </div>
+            </div>
           </el-form-item>
-          <el-form-item label="服务费模板">
-            <el-input v-model="configForm.serviceFeeRulesText" type="textarea" :rows="4" placeholder="basic_service|基础服务费|99|per_order|enabled|取还车交付" />
-          </el-form-item>
+          <section class="summary-card">
+            <header class="summary-card__header">
+              <div>
+                <h3>系统统一费用</h3>
+                <p>门店服务费与异地还车费用由系统统一配置，全国门店共用。</p>
+              </div>
+              <small>{{ storeFeeSummary.enabledText }}</small>
+            </header>
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item label="门店服务费">{{ storeFeeSummary.serviceFeeText }}</el-descriptions-item>
+              <el-descriptions-item label="异地还车费用">{{ storeFeeSummary.crossStoreReturnText }}</el-descriptions-item>
+              <el-descriptions-item label="费用说明" :span="2">
+                {{ storeFeeSummary.description || '暂无说明' }}
+              </el-descriptions-item>
+            </el-descriptions>
+          </section>
 
-          <h3 class="section-title">异店还车</h3>
-          <el-form-item label="支持状态">
-            <el-checkbox v-model="configForm.crossStoreReturnEnabled">支持异店还车</el-checkbox>
-          </el-form-item>
-          <div class="form-grid">
-            <el-form-item label="定价方式">
-              <el-select v-model="configForm.pricingMode">
-                <el-option label="固定金额" value="fixed" />
-                <el-option label="按距离" value="distance" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="基础费">
-              <el-input-number v-model="configForm.baseFee" :min="0" :controls="false" />
-            </el-form-item>
-            <el-form-item label="里程费">
-              <el-input-number v-model="configForm.perKmFee" :min="0" :controls="false" />
-            </el-form-item>
-            <el-form-item label="免费距离">
-              <el-input-number v-model="configForm.freeDistanceKm" :min="0" :controls="false" />
-            </el-form-item>
-          </div>
-          <el-form-item label="可还城市">
-            <el-input v-model="configForm.cityWhitelistText" type="textarea" :rows="3" placeholder="每行一个城市 ID" />
-          </el-form-item>
-          <el-form-item label="规则说明">
-            <el-input v-model="configForm.crossStoreReturnDescription" type="textarea" :rows="2" />
-          </el-form-item>
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h3 class="section-title">通知接收人</h3>
+              <el-button type="primary" plain @click="appendNotificationReceiver">新增接收人</el-button>
+            </div>
+            <div v-if="configForm.notificationReceivers.length === 0" class="empty-hint">请选择门店通知接收账号，保存后同步到任务与消息提醒。</div>
+            <div
+              v-for="(receiver, index) in configForm.notificationReceivers"
+              :key="`${receiver.accountId || receiver.phone || 'receiver'}-${index}`"
+              class="repeat-card"
+            >
+              <div class="inline-actions">
+                <strong>接收人 {{ index + 1 }}</strong>
+                <el-button link type="danger" @click="removeNotificationReceiver(index)">删除</el-button>
+              </div>
+              <div class="form-grid">
+                <el-form-item label="选择账号">
+                  <el-select
+                    v-model="receiver.accountId"
+                    filterable
+                    placeholder="从系统账号中选择"
+                    @change="applyNotificationReceiverAccount(receiver, receiver.accountId)"
+                  >
+                    <el-option
+                      v-for="option in notificationAccountOptions"
+                      :key="option.id"
+                      :label="`${option.nickname} / ${option.phone}`"
+                      :value="option.id"
+                    />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="通知渠道">
+                  <el-select v-model="receiver.channels" multiple collapse-tags placeholder="选择通知渠道">
+                    <el-option v-for="channel in channelOptions" :key="channel.code" :label="channel.name" :value="channel.code" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="姓名">
+                  <el-input v-model="receiver.name" disabled />
+                </el-form-item>
+                <el-form-item label="电话">
+                  <el-input v-model="receiver.phone" disabled />
+                </el-form-item>
+                <el-form-item label="角色">
+                  <el-input v-model="receiver.role" disabled />
+                </el-form-item>
+              </div>
+            </div>
+          </section>
 
-          <h3 class="section-title">通知与指派</h3>
-          <el-form-item label="通知接收人">
-            <el-input v-model="configForm.notificationReceiversText" type="textarea" :rows="3" placeholder="门店店长|0571-88990000|store_manager|sms,in_app" />
-          </el-form-item>
-          <el-form-item label="默认指派">
-            <el-input v-model="configForm.defaultAssigneesText" type="textarea" :rows="3" placeholder="pickup|mobile-admin-seed|现场执行员|13700000000" />
-          </el-form-item>
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h3 class="section-title">默认指派</h3>
+              <el-button type="primary" plain @click="appendDefaultAssignee">新增指派</el-button>
+            </div>
+            <div v-if="configForm.defaultAssignees.length === 0" class="empty-hint">请选择默认执行人，取车、还车与核验任务会优先按此规则分配。</div>
+            <div
+              v-for="(assignee, index) in configForm.defaultAssignees"
+              :key="`${assignee.assigneeId || assignee.assigneePhone || 'assignee'}-${index}`"
+              class="repeat-card"
+            >
+              <div class="inline-actions">
+                <strong>指派 {{ index + 1 }}</strong>
+                <el-button link type="danger" @click="removeDefaultAssignee(index)">删除</el-button>
+              </div>
+              <div class="form-grid">
+                <el-form-item label="任务类型">
+                  <el-select v-model="assignee.taskType" placeholder="选择任务类型">
+                    <el-option v-for="option in taskTypeOptions" :key="option.code" :label="option.name" :value="option.code" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="选择账号">
+                  <el-select
+                    v-model="assignee.assigneeId"
+                    filterable
+                    placeholder="从移动管理员中选择"
+                    @change="applyDefaultAssigneeAccount(assignee, assignee.assigneeId)"
+                  >
+                    <el-option
+                      v-for="option in assigneeOptions"
+                      :key="option.id"
+                      :label="`${option.nickname} / ${option.phone}`"
+                      :value="option.id"
+                    />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="姓名">
+                  <el-input v-model="assignee.assigneeName" disabled />
+                </el-form-item>
+                <el-form-item label="电话">
+                  <el-input v-model="assignee.assigneePhone" disabled />
+                </el-form-item>
+              </div>
+            </div>
+          </section>
 
           <h3 class="section-title">操作审计</h3>
           <el-table :data="selectedStoreDetail.auditLogs" size="small" border empty-text="暂无审计记录">
@@ -215,13 +322,16 @@
 
     <el-drawer v-model="createVisible" size="640px" title="新增门店">
       <el-form label-position="top" class="edit-form">
+        <p class="field-hint">城市 ID 和门店 ID 均由系统自动生成；门店只归属所属城市，异地还车按费用规则计算。</p>
         <div class="form-grid">
-          <el-form-item label="门店 ID">
-            <el-input v-model="createForm.id" />
-          </el-form-item>
           <el-form-item label="所属城市">
             <el-select v-model="createForm.cityId">
               <el-option v-for="city in cityCards" :key="city.display.rowKey" :label="city.display.name" :value="city.city.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="门店类型">
+            <el-select v-model="createForm.storeType">
+              <el-option v-for="option in STORE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
             </el-select>
           </el-form-item>
         </div>
@@ -229,7 +339,11 @@
           <el-input v-model="createForm.name" />
         </el-form-item>
         <el-form-item label="地址">
-          <el-input v-model="createForm.address" />
+          <el-input v-model="createForm.address">
+            <template #append>
+              <el-button :loading="locatingTarget === 'create'" @click="geocodeCreateAddress">定位</el-button>
+            </template>
+          </el-input>
         </el-form-item>
         <div class="form-grid">
           <el-form-item label="联系电话">
@@ -241,34 +355,32 @@
         </div>
         <div class="form-grid">
           <el-form-item label="纬度">
-            <el-input-number v-model="createForm.latitude" :controls="false" />
+            <el-input-number v-model="createForm.latitude" :controls="false" disabled />
           </el-form-item>
           <el-form-item label="经度">
-            <el-input-number v-model="createForm.longitude" :controls="false" />
+            <el-input-number v-model="createForm.longitude" :controls="false" disabled />
           </el-form-item>
         </div>
-        <el-form-item label="开业日期">
+        <small class="muted">经纬度会在保存前根据地址自动解析，也可以先点“定位”预览。</small>
+        <el-form-item label="开业日期（用于资历展示/运营统计）">
           <el-date-picker v-model="createForm.openingDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
         </el-form-item>
         <el-form-item label="门店说明">
-          <el-input v-model="createForm.description" type="textarea" :rows="3" />
+          <el-input v-model="createForm.description" type="textarea" :rows="3" :placeholder="STORE_DESCRIPTION_TEMPLATE" />
         </el-form-item>
         <div class="form-grid">
           <el-form-item label="服务半径 km">
             <el-input-number v-model="createForm.serviceAreaRadiusKm" :min="0" :controls="false" />
           </el-form-item>
-          <el-form-item label="覆盖城市 ID">
-            <el-input v-model="createForm.serviceAreaCoverageCitiesText" type="textarea" :rows="2" />
-          </el-form-item>
         </div>
         <el-form-item label="服务范围说明">
-          <el-input v-model="createForm.serviceAreaDescription" type="textarea" :rows="2" />
+          <el-input v-model="createForm.serviceAreaDescription" type="textarea" :rows="2" :placeholder="SERVICE_AREA_DESCRIPTION_TEMPLATE" />
         </el-form-item>
         <el-form-item label="设施配置">
-          <el-input v-model="createForm.facilitiesText" type="textarea" :rows="3" />
+          <el-input v-model="createForm.facilitiesText" type="textarea" :rows="3" :placeholder="STORE_FACILITIES_TEMPLATE" />
         </el-form-item>
         <el-form-item label="服务项目">
-          <el-input v-model="createForm.servicesText" type="textarea" :rows="3" />
+          <el-input v-model="createForm.servicesText" type="textarea" :rows="3" :placeholder="STORE_SERVICES_TEMPLATE" />
         </el-form-item>
         <el-form-item label="创建原因">
           <el-input v-model="createForm.reason" />
@@ -308,15 +420,21 @@ import {
 import {
   createAdminCity,
   createAdminStore,
+  deleteAdminCity,
+  fetchAdminStoreConfigurationOptions,
   fetchAdminStoreDetail,
   fetchAdminStores,
   fetchCities,
+  geocodeAddress,
+  updateAdminCity,
   updateAdminStoreConfiguration,
   updateAdminStoreProfile,
   updateAdminStoreStatus
 } from '@/api/store'
-import type { AdminStoreRecord, CityItem } from '@/api/types'
+import type { AdminStoreConfigurationOptionsPayload, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types'
 import {
+  buildAdminCityDeletePlan,
+  buildAdminCityUpdatePlan,
   buildAdminStoreConfigurationUpdatePlan,
   buildAdminStoreCreatePlan,
   buildAdminStoreStatusUpdatePlan,
@@ -327,11 +445,18 @@ import {
   createAdminStoreProfileForm,
   createAdminStoreTableRowDisplay,
   createCityCardDisplay,
+  createSystemStoreFeeSummaryDisplay,
   evaluateStoreListLoad,
+  getStoreTypeLabel,
   normalizeAdminStoreListPayload,
   normalizeAdminStorePayload,
   normalizeSelectedCityId,
-  normalizeStoreListPayload
+  normalizeStoreListPayload,
+  SERVICE_AREA_DESCRIPTION_TEMPLATE,
+  STORE_TYPE_OPTIONS,
+  STORE_DESCRIPTION_TEMPLATE,
+  STORE_FACILITIES_TEMPLATE,
+  STORE_SERVICES_TEMPLATE
 } from '../store-list-page-logic'
 
 const cities = ref<CityItem[]>([])
@@ -340,9 +465,14 @@ const selectedCityId = ref('all')
 const keyword = ref('')
 const loading = ref(false)
 const errorMessage = ref('')
+const activeCityId = ref('')
 const activeStoreId = ref('')
+const locatingTarget = ref<'create' | 'edit' | ''>('')
 const detailVisible = ref(false)
 const createVisible = ref(false)
+const locatedCreateAddress = ref('')
+const locatedEditAddress = ref('')
+const storeConfigurationOptions = ref<AdminStoreConfigurationOptionsPayload | null>(null)
 const selectedStoreDetail = ref<AdminStoreRecord | null>(null)
 const editForm = ref(createAdminStoreProfileForm(null))
 const createForm = ref(createAdminStoreCreateForm(null))
@@ -355,6 +485,12 @@ const cityCards = computed(() =>
     display: createCityCardDisplay(city)
   }))
 )
+const storeFeeSummary = computed(() => createSystemStoreFeeSummaryDisplay(storeConfigurationOptions.value?.storeFee))
+const notificationAccountOptions = computed(() => storeConfigurationOptions.value?.notificationAccounts ?? [])
+const assigneeOptions = computed(() => storeConfigurationOptions.value?.assignees ?? [])
+const channelOptions = computed(() => storeConfigurationOptions.value?.channelOptions ?? [])
+const taskTypeOptions = computed(() => storeConfigurationOptions.value?.taskTypeOptions ?? [])
+
 const storeRows = computed(() =>
   stores.value.map((store) => ({
     store,
@@ -362,6 +498,71 @@ const storeRows = computed(() =>
     config: createAdminStoreConfigurationSummaryDisplay(store)
   }))
 )
+
+function createEmptyNotificationReceiver() {
+  return {
+    accountId: '',
+    name: '',
+    phone: '',
+    role: '',
+    channels: [] as string[]
+  }
+}
+
+function createEmptyDefaultAssignee() {
+  return {
+    taskType: '',
+    assigneeId: '',
+    assigneeName: '',
+    assigneePhone: ''
+  }
+}
+
+function appendNotificationReceiver() {
+  configForm.value.notificationReceivers.push(createEmptyNotificationReceiver())
+}
+
+function removeNotificationReceiver(index: number) {
+  configForm.value.notificationReceivers.splice(index, 1)
+}
+
+function appendDefaultAssignee() {
+  configForm.value.defaultAssignees.push(createEmptyDefaultAssignee())
+}
+
+function removeDefaultAssignee(index: number) {
+  configForm.value.defaultAssignees.splice(index, 1)
+}
+
+function applyNotificationReceiverAccount(receiver: typeof configForm.value.notificationReceivers[number], accountId: string) {
+  const selected = notificationAccountOptions.value.find((item) => item.id === accountId)
+  if (!selected) {
+    receiver.accountId = ''
+    receiver.name = ''
+    receiver.phone = ''
+    receiver.role = ''
+    return
+  }
+
+  receiver.accountId = selected.id
+  receiver.name = selected.nickname
+  receiver.phone = selected.phone
+  receiver.role = selected.roleName || selected.roleCode || ''
+}
+
+function applyDefaultAssigneeAccount(assignee: typeof configForm.value.defaultAssignees[number], assigneeId: string) {
+  const selected = assigneeOptions.value.find((item) => item.id === assigneeId)
+  if (!selected) {
+    assignee.assigneeId = ''
+    assignee.assigneeName = ''
+    assignee.assigneePhone = ''
+    return
+  }
+
+  assignee.assigneeId = selected.id
+  assignee.assigneeName = selected.nickname
+  assignee.assigneePhone = selected.phone
+}
 
 async function loadCities() {
   try {
@@ -372,6 +573,14 @@ async function loadCities() {
     }).cities
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '城市列表加载失败'
+  }
+}
+
+async function loadStoreConfigurationOptions() {
+  try {
+    storeConfigurationOptions.value = await fetchAdminStoreConfigurationOptions()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '门店统一配置选项加载失败'
   }
 }
 
@@ -408,29 +617,231 @@ async function handlePageSizeChange(pageSize: number) {
   await loadStores(1)
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function getCityName(cityId: string) {
+  return cities.value.find((city) => city.id === cityId)?.name ?? ''
+}
+
+function normalizeAddressInput(value: string) {
+  return value.trim()
+}
+
+function readGeocodeCoordinates(payload: LocationGeocodePayload) {
+  const result = isRecord(payload.result) ? payload.result : null
+  const location = result && isRecord(result.location) ? result.location : null
+  const latitude = Number(location?.lat)
+  const longitude = Number(location?.lng)
+
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('地址定位结果缺少经纬度')
+  }
+
+  return {
+    latitude: Number(latitude.toFixed(6)),
+    longitude: Number(longitude.toFixed(6))
+  }
+}
+
+function hasCoordinates(form: { latitude: number; longitude: number }) {
+  return Number.isFinite(form.latitude) && Number.isFinite(form.longitude) && (form.latitude !== 0 || form.longitude !== 0)
+}
+
+async function geocodeStoreAddress(options: {
+  target: 'create' | 'edit'
+  address: string
+  cityName?: string
+  assign: (coordinates: { latitude: number; longitude: number }, address: string) => void
+}) {
+  const address = normalizeAddressInput(options.address)
+  if (!address) {
+    ElMessage.warning('请先填写门店地址')
+    return false
+  }
+
+  locatingTarget.value = options.target
+  errorMessage.value = ''
+
+  try {
+    const payload = await geocodeAddress({
+      address,
+      cityName: options.cityName
+    })
+    const coordinates = readGeocodeCoordinates(payload)
+    options.assign(coordinates, address)
+    ElMessage.success('已根据地址填写经纬度')
+    return true
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '地址定位失败'
+    errorMessage.value = message
+    ElMessage.error(message)
+    return false
+  } finally {
+    locatingTarget.value = ''
+  }
+}
+
+function geocodeCreateAddress() {
+  return geocodeStoreAddress({
+    target: 'create',
+    address: createForm.value.address,
+    cityName: getCityName(createForm.value.cityId),
+    assign(coordinates, address) {
+      createForm.value.latitude = coordinates.latitude
+      createForm.value.longitude = coordinates.longitude
+      locatedCreateAddress.value = address
+    }
+  })
+}
+
+function geocodeSelectedStoreAddress() {
+  if (!selectedStoreDetail.value) {
+    return Promise.resolve(false)
+  }
+
+  return geocodeStoreAddress({
+    target: 'edit',
+    address: editForm.value.address,
+    cityName: selectedStoreDetail.value.cityName,
+    assign(coordinates, address) {
+      editForm.value.latitude = coordinates.latitude
+      editForm.value.longitude = coordinates.longitude
+      locatedEditAddress.value = address
+    }
+  })
+}
+
 function openCreateDrawer() {
   createForm.value = createAdminStoreCreateForm(null)
+  locatedCreateAddress.value = ''
   createVisible.value = true
 }
 
+function getCityOperationMessage(message: string) {
+  const messages: Record<string, string> = {
+    'missing city id': '缺少城市 ID',
+    'missing city name': '请输入城市名称',
+    'city has stores': '城市仍有关联门店，不能删除'
+  }
+
+  return messages[message] ?? message
+}
+
+function getStoreOperationMessage(message: string) {
+  const messages: Record<string, string> = {
+    'missing city id': '请选择所属城市',
+    'missing required store fields': '请完整填写门店名称、地址、电话和营业时间',
+    'missing store address': '请填写门店地址',
+    'missing store coordinates': '请先根据地址定位生成经纬度'
+  }
+
+  return messages[message] ?? message
+}
+
 async function createCityByPrompt() {
+  if (activeCityId.value) {
+    return
+  }
+
   try {
-    const idResult = await ElMessageBox.prompt('请输入城市 ID', '新增城市', {
-      inputPlaceholder: '例如 330100'
-    })
-    const nameResult = await ElMessageBox.prompt('请输入城市名称', '新增城市', {
+    const nameResult = await ElMessageBox.prompt('请输入城市名称，城市 ID 将由系统自动生成', '新增城市', {
       inputPlaceholder: '例如 杭州'
     })
+    activeCityId.value = 'creating'
+    errorMessage.value = ''
     await createAdminCity({
-      id: String(idResult.value ?? ''),
       name: String(nameResult.value ?? '')
     })
     ElMessage.success('城市已保存')
-    await loadCities()
+    await Promise.all([loadCities(), loadStores(pagination.value.current)])
   } catch (error) {
     if (error instanceof Error) {
       errorMessage.value = error.message
     }
+  } finally {
+    activeCityId.value = ''
+  }
+}
+
+async function renameCityByPrompt(city: CityItem) {
+  let nextName = ''
+
+  try {
+    const result = await ElMessageBox.prompt('请输入新的城市名称', '编辑城市', {
+      inputValue: city.name,
+      inputPlaceholder: '例如 杭州主城'
+    })
+    nextName = String(result.value ?? '')
+  } catch {
+    return
+  }
+
+  const plan = buildAdminCityUpdatePlan({
+    activeCityId: activeCityId.value,
+    cityId: city.id,
+    name: nextName
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') {
+      ElMessage.warning(getCityOperationMessage(plan.message))
+    }
+    return
+  }
+
+  activeCityId.value = plan.cityId
+  errorMessage.value = ''
+
+  try {
+    await updateAdminCity(plan.payload)
+    ElMessage.success('城市已更新')
+    await Promise.all([loadCities(), loadStores(pagination.value.current)])
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '城市更新失败'
+  } finally {
+    activeCityId.value = ''
+  }
+}
+
+async function deleteCityByConfirm(city: CityItem) {
+  const plan = buildAdminCityDeletePlan({
+    activeCityId: activeCityId.value,
+    city
+  })
+
+  if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') {
+      ElMessage.warning(getCityOperationMessage(plan.message))
+    }
+    return
+  }
+
+  try {
+    await ElMessageBox.confirm(`确认删除城市「${city.name || plan.cityId}」？`, '删除城市', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+
+  activeCityId.value = plan.cityId
+  errorMessage.value = ''
+
+  try {
+    await deleteAdminCity(plan.cityId)
+    if (selectedCityId.value === plan.cityId) {
+      selectedCityId.value = 'all'
+    }
+    ElMessage.success('城市已删除')
+    await Promise.all([loadCities(), loadStores(1)])
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '城市删除失败'
+  } finally {
+    activeCityId.value = ''
   }
 }
 
@@ -439,10 +850,14 @@ async function loadDetail(store: AdminStoreRecord) {
   errorMessage.value = ''
 
   try {
+    if (!storeConfigurationOptions.value) {
+      await loadStoreConfigurationOptions()
+    }
     const detail = normalizeAdminStorePayload(await fetchAdminStoreDetail(store.id))
     selectedStoreDetail.value = detail
     editForm.value = createAdminStoreProfileForm(detail)
     configForm.value = createAdminStoreConfigurationForm(detail)
+    locatedEditAddress.value = normalizeAddressInput(detail.address)
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '门店配置详情加载失败'
@@ -452,12 +867,22 @@ async function loadDetail(store: AdminStoreRecord) {
 }
 
 async function saveCreatedStore() {
+  if (!hasCoordinates(createForm.value) || normalizeAddressInput(createForm.value.address) !== locatedCreateAddress.value) {
+    const located = await geocodeCreateAddress()
+    if (!located) {
+      return
+    }
+  }
+
   const plan = buildAdminStoreCreatePlan({
     activeStoreId: activeStoreId.value,
     form: createForm.value
   })
 
   if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') {
+      ElMessage.warning(getStoreOperationMessage(plan.message))
+    }
     return
   }
 
@@ -512,6 +937,7 @@ async function changeStoreStatus(store: AdminStoreRecord) {
       selectedStoreDetail.value = updated
       editForm.value = createAdminStoreProfileForm(updated)
       configForm.value = createAdminStoreConfigurationForm(updated)
+      locatedEditAddress.value = normalizeAddressInput(updated.address)
     }
     ElMessage.success('门店状态已更新')
     await Promise.all([loadCities(), loadStores(pagination.value.current)])
@@ -523,6 +949,17 @@ async function changeStoreStatus(store: AdminStoreRecord) {
 }
 
 async function saveStoreProfile() {
+  if (!selectedStoreDetail.value) {
+    return
+  }
+
+  if (!hasCoordinates(editForm.value) || normalizeAddressInput(editForm.value.address) !== locatedEditAddress.value) {
+    const located = await geocodeSelectedStoreAddress()
+    if (!located) {
+      return
+    }
+  }
+
   const plan = buildAdminStoreUpdatePlan({
     activeStoreId: activeStoreId.value,
     storeId: selectedStoreDetail.value?.id,
@@ -530,6 +967,9 @@ async function saveStoreProfile() {
   })
 
   if (plan.status !== 'ready') {
+    if (plan.status === 'invalid') {
+      ElMessage.warning(getStoreOperationMessage(plan.message))
+    }
     return
   }
 
@@ -541,6 +981,7 @@ async function saveStoreProfile() {
     selectedStoreDetail.value = updated
     editForm.value = createAdminStoreProfileForm(updated)
     configForm.value = createAdminStoreConfigurationForm(updated)
+    locatedEditAddress.value = normalizeAddressInput(updated.address)
     ElMessage.success('门店配置已保存')
     await loadStores(pagination.value.current)
   } catch (error) {
@@ -569,6 +1010,7 @@ async function saveStoreConfiguration() {
     selectedStoreDetail.value = updated
     editForm.value = createAdminStoreProfileForm(updated)
     configForm.value = createAdminStoreConfigurationForm(updated)
+    locatedEditAddress.value = normalizeAddressInput(updated.address)
     ElMessage.success('门店运营配置已保存')
     await loadStores(pagination.value.current)
   } catch (error) {
@@ -579,7 +1021,7 @@ async function saveStoreConfiguration() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadCities(), loadStores(1)])
+  await Promise.all([loadCities(), loadStores(1), loadStoreConfigurationOptions()])
 })
 </script>
 
@@ -632,6 +1074,11 @@ onMounted(async () => {
   font-size: 28px;
 }
 
+.city-card__actions {
+  display: flex;
+  gap: 8px;
+}
+
 .muted {
   display: block;
   color: rgba(22, 33, 47, 0.6);
@@ -656,9 +1103,104 @@ onMounted(async () => {
   font-size: 16px;
 }
 
+.summary-card,
+.sub-section {
+  display: grid;
+  gap: 12px;
+}
+
+.summary-card {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: 12px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.summary-card__header,
+.sub-section__header,
+.inline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.summary-card__header h3,
+.sub-section__header h3 {
+  margin: 0;
+}
+
+.summary-card__header p {
+  margin: 4px 0 0;
+  color: rgba(22, 33, 47, 0.6);
+}
+
+.capability-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.capability-option {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: var(--dd-card);
+}
+
+.capability-option--enabled {
+  border-color: var(--el-color-primary);
+  background: rgba(64, 158, 255, 0.06);
+}
+
+.capability-option :deep(.el-checkbox) {
+  align-items: flex-start;
+}
+
+.capability-option__title {
+  font-weight: 600;
+}
+
+.repeat-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.empty-hint {
+  padding: 10px 12px;
+  border: 1px dashed var(--dd-line);
+  border-radius: 8px;
+  color: rgba(22, 33, 47, 0.6);
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.field-hint,
+.coordinate-actions {
+  margin: 0;
+  color: rgba(22, 33, 47, 0.6);
+}
+
+.edit-form :deep(.el-select) {
+  width: 100%;
+}
+
+@media (max-width: 960px) {
+  .toolbar,
+  .toolbar__actions,
+  .form-grid,
+  .capability-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

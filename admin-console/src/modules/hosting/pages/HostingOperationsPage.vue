@@ -96,6 +96,36 @@
           <el-table-column label="操作" min-width="110" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openEditDrawer(row)">编辑</el-button>
+              <el-button
+                v-if="row.status !== 'active'"
+                link
+                type="success"
+                :loading="activeBindingId === `${row.id}:active`"
+                :disabled="!canManageOperations"
+                @click="changeBindingStatus(row, 'active')"
+              >
+                上架
+              </el-button>
+              <el-button
+                v-if="row.status === 'active'"
+                link
+                type="warning"
+                :loading="activeBindingId === `${row.id}:paused`"
+                :disabled="!canManageOperations"
+                @click="changeBindingStatus(row, 'paused')"
+              >
+                下架
+              </el-button>
+              <el-button
+                v-if="row.status !== 'terminated'"
+                link
+                type="danger"
+                :loading="activeBindingId === `${row.id}:terminated`"
+                :disabled="!canManageOperations"
+                @click="changeBindingStatus(row, 'terminated')"
+              >
+                终止
+              </el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -217,6 +247,9 @@
         <el-form-item label="合同文件 URL">
           <el-input v-model="form.contractFileUrl" />
         </el-form-item>
+        <el-form-item label="签名资产 URL">
+          <el-input v-model="form.signatureAssetUrl" />
+        </el-form-item>
         <el-form-item label="分成比例">
           <el-input-number v-model="form.revenueSharePercent" :min="0" :max="100" />
         </el-form-item>
@@ -234,7 +267,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   ElAlert,
   ElButton,
@@ -245,6 +278,7 @@ import {
   ElInput,
   ElInputNumber,
   ElMessage,
+  ElMessageBox,
   ElOption,
   ElPagination,
   ElSelect,
@@ -265,7 +299,9 @@ import type {
   HostingVehicleBindingRecord,
   SubmitHostingVehicleBindingParams
 } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import {
+  buildHostingBindingOperationStatusPlan,
   buildHostingBindingSubmitPlan,
   evaluateHostingOperationsLoad,
   normalizeHostingBindingListPayload,
@@ -278,6 +314,8 @@ const fallbackPagination = {
   total: 0,
   pages: 0
 }
+const authStore = useAuthStore()
+const canManageOperations = computed(() => authStore.hasPermission('hosting.operations.manage'))
 const emptyIncomeLedger: HostingIncomeLedgerPayload = {
   summary: {
     totalIncome: 0,
@@ -465,9 +503,77 @@ function openEditDrawer(binding: HostingVehicleBindingRecord) {
     contractStartDate: formatDate(binding.contractStartDate),
     contractEndDate: formatDate(binding.contractEndDate),
     contractFileUrl: binding.contractFileUrl ?? undefined,
+    signatureAssetUrl: binding.signatureAssetUrl ?? undefined,
     revenueSharePercent: binding.revenueSharePercent ?? undefined
   }
   drawerVisible.value = true
+}
+
+function getOperationStatusTitle(status: string) {
+  return (
+    {
+      active: '上架托管车辆',
+      paused: '下架托管车辆',
+      terminated: '终止托管运营'
+    }[status] || '变更托管运营状态'
+  )
+}
+
+function getOperationStatusPlaceholder(status: string) {
+  return (
+    {
+      active: '例如：合同归档完成，车辆可对外运营',
+      paused: '例如：车辆保养，暂时下架',
+      terminated: '例如：合同终止，退出托管运营'
+    }[status] || '请填写本次状态变更原因'
+  )
+}
+
+async function changeBindingStatus(binding: HostingVehicleBindingRecord, status: string) {
+  let reason = ''
+
+  try {
+    const result = await ElMessageBox.prompt('请输入状态变更原因，原因将写入后端审计日志。', getOperationStatusTitle(status), {
+      inputPlaceholder: getOperationStatusPlaceholder(status),
+      inputPattern: /\S+/,
+      inputErrorMessage: '请填写状态变更原因'
+    })
+    reason = String(result.value ?? '')
+  } catch {
+    return 'cancelled'
+  }
+
+  const plan = buildHostingBindingOperationStatusPlan({
+    activeBindingId: activeBindingId.value,
+    binding,
+    status,
+    reason,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status === 'busy') {
+    return 'busy'
+  }
+
+  if (plan.status === 'forbidden' || plan.status === 'invalid' || plan.status === 'noop') {
+    errorMessage.value = plan.message
+    return plan.status
+  }
+
+  activeBindingId.value = `${plan.bindingId}:${plan.payload.status}`
+  errorMessage.value = ''
+
+  try {
+    await updateHostingVehicleBinding(plan.payload)
+    ElMessage.success('托管运营状态已更新')
+    await Promise.all([loadBindings(), loadIncomeLedger()])
+    return 'updated'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '托管运营状态更新失败'
+    return 'error'
+  } finally {
+    activeBindingId.value = ''
+  }
 }
 
 async function submitBinding() {
@@ -620,4 +726,3 @@ onMounted(() => {
   }
 }
 </style>
-

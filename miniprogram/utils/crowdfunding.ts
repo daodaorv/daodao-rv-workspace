@@ -1,12 +1,21 @@
 import type {
+  CrowdfundingIncomeRecord,
   CrowdfundingProject,
   CrowdfundingProjectInitiator,
   CrowdfundingProjectModel,
   CrowdfundingShare,
+  CrowdfundingSelfUseAvailability,
+  CrowdfundingSelfUseBookingParams,
+  CrowdfundingSelfUseQuota,
+  CrowdfundingSelfUseStore,
   CrowdfundingVehicleModel,
+  CrowdfundingWithdrawParams,
   CreateCrowdfundingProjectParams,
-  ParticipateCrowdfundingParams
+  ListShareForSaleParams,
+  ParticipateCrowdfundingParams,
+  ShareTransaction
 } from '../types/crowdfunding'
+import { resolveAvatarUrl, resolveVehicleImageUrl } from './image-url.ts'
 
 type LooseRecord = Record<string, unknown>
 
@@ -23,6 +32,13 @@ const emptyProjectModel: CrowdfundingProjectModel = {
   name: '',
   brand: '',
   thumbnail: ''
+}
+
+const emptySelfUseQuota: CrowdfundingSelfUseQuota = {
+  period: '',
+  total: 0,
+  used: 0,
+  remaining: 0
 }
 
 const emptyProject: CrowdfundingProject = {
@@ -73,12 +89,107 @@ function pickStringArray(value: unknown) {
     : []
 }
 
+function pickVehicleImageArray(value: unknown) {
+  return pickStringArray(value).map((item) => resolveVehicleImageUrl(item))
+}
+
 function pickNumber(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value
+  }
+
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+
+  return 0
+}
+
+function pickOptionalNumber(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value
+  }
+
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : undefined
+  }
+
+  return undefined
 }
 
 function pickObject(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function normalizePaginatedResponse<T>(input: unknown, mapItem: (item: LooseRecord) => T) {
+  const record = pickObject(input)
+  return {
+    list: Array.isArray(record.list) ? record.list.map((item) => mapItem(pickObject(item))) : [],
+    total: pickNumber(record.total),
+    page: pickNumber(record.page),
+    pageSize: pickNumber(record.pageSize),
+    hasMore: Boolean(record.hasMore)
+  }
+}
+
+function pickFirstNumber(...values: unknown[]) {
+  for (const value of values) {
+    const numericValue = pickNumber(value)
+    if (numericValue !== 0) {
+      return numericValue
+    }
+  }
+
+  return 0
+}
+
+function trimFirstString(...values: unknown[]) {
+  for (const value of values) {
+    const trimmed = trimString(value)
+    if (trimmed) {
+      return trimmed
+    }
+  }
+
+  return ''
+}
+
+function getCrowdfundingStatusText(status: string) {
+  return (
+    {
+      pending: '待审核',
+      preparing: '筹备中',
+      funding: '募集中',
+      success: '募集完成',
+      failed: '募集失败',
+      rejected: '已驳回',
+      operating: '运营中',
+      closed: '已关闭',
+      listing: '挂单中',
+      trading: '交易中',
+      completed: '已成交',
+      cancelled: '已取消'
+    }[status] || status
+  )
+}
+
+function normalizeProjectModel(input: LooseRecord): CrowdfundingProjectModel {
+  return {
+    id: trimString(input.id),
+    name: trimFirstString(input.name, input.modelName),
+    brand: trimString(input.brand),
+    thumbnail: resolveVehicleImageUrl(trimString(input.thumbnail))
+  }
+}
+
+function normalizeSeller(input: LooseRecord) {
+  return {
+    id: trimString(input.id),
+    name: trimFirstString(input.name, input.nickname, input.nickName),
+    avatar: resolveAvatarUrl(trimFirstString(input.avatar, input.avatarUrl))
+  }
 }
 
 export function validateCrowdfundingPhone(phone: string) {
@@ -125,9 +236,72 @@ export function buildCrowdfundingParticipationPayload(
   return payload
 }
 
+export function buildShareForSalePayload(input: ListShareForSaleParams): ListShareForSaleParams {
+  const payload: ListShareForSaleParams = {
+    pricePerShare: input.pricePerShare
+  }
+
+  const shareId = trimOptionalString(input.shareId)
+  const projectId = trimOptionalString(input.projectId)
+  if (shareId) {
+    payload.shareId = shareId
+  }
+  if (projectId) {
+    payload.projectId = projectId
+  }
+  if (typeof input.quantity === 'number') {
+    payload.quantity = input.quantity
+  }
+  if (typeof input.shares === 'number') {
+    payload.shares = input.shares
+  }
+
+  return payload
+}
+
+export function buildCrowdfundingSelfUseBookingPayload(
+  input: CrowdfundingSelfUseBookingParams
+): CrowdfundingSelfUseBookingParams {
+  const payload: CrowdfundingSelfUseBookingParams = {
+    projectId: trimString(input.projectId),
+    startDate: trimString(input.startDate),
+    endDate: trimString(input.endDate)
+  }
+
+  const shareId = trimOptionalString(input.shareId)
+  const storeId = trimOptionalString(input.storeId)
+  const purpose = trimOptionalString(input.purpose)
+  if (shareId) {
+    payload.shareId = shareId
+  }
+  if (storeId) {
+    payload.storeId = storeId
+  }
+  if (purpose) {
+    payload.purpose = purpose
+  }
+
+  return payload
+}
+
+export function buildCrowdfundingWithdrawPayload(input: CrowdfundingWithdrawParams): CrowdfundingWithdrawParams {
+  const payload: CrowdfundingWithdrawParams = {
+    amount: input.amount,
+    method: trimString(input.method),
+    account: trimString(input.account)
+  }
+
+  const projectId = trimOptionalString(input.projectId)
+  if (projectId) {
+    payload.projectId = projectId
+  }
+
+  return payload
+}
+
 export function normalizeCrowdfundingModelSummary(input: LooseRecord): CrowdfundingVehicleModel {
-  const images = pickStringArray(input.images)
-  const thumbnail = trimString(input.thumbnail) || images[0] || ''
+  const images = pickVehicleImageArray(input.images)
+  const thumbnail = resolveVehicleImageUrl(trimString(input.thumbnail) || images[0] || '')
 
   return {
     id: trimString(input.id),
@@ -147,6 +321,10 @@ export function normalizeCrowdfundingModelSummary(input: LooseRecord): Crowdfund
   }
 }
 
+export function normalizeCrowdfundingModelListResponse(input: unknown) {
+  return normalizePaginatedResponse(input, normalizeCrowdfundingModelSummary)
+}
+
 export function normalizeCrowdfundingProject(input: LooseRecord): CrowdfundingProject {
   const project = {
     ...emptyProject,
@@ -154,7 +332,7 @@ export function normalizeCrowdfundingProject(input: LooseRecord): CrowdfundingPr
     projectNo: trimString(input.projectNo),
     title: trimString(input.title),
     description: trimString(input.description),
-    images: pickStringArray(input.images),
+    images: pickVehicleImageArray(input.images),
     totalShares: pickNumber(input.totalShares),
     pricePerShare: pickNumber(input.pricePerShare),
     targetAmount: pickNumber(input.targetAmount),
@@ -183,57 +361,213 @@ export function normalizeCrowdfundingProject(input: LooseRecord): CrowdfundingPr
   const model = pickObject(input.model)
   const initiator = pickObject(input.initiator)
 
-  project.model = {
-    id: trimString(model.id),
-    name: trimString(model.name),
-    brand: trimString(model.brand),
-    thumbnail: trimString(model.thumbnail)
-  }
+  project.model = normalizeProjectModel(model)
 
   project.initiator = {
     id: trimString(initiator.id),
     name: trimString(initiator.name),
-    avatar: trimString(initiator.avatar)
+    avatar: resolveAvatarUrl(trimString(initiator.avatar))
   }
 
   if (!project.statusText) {
-    project.statusText =
-      {
-        pending: '待审核',
-        funding: '募集中',
-        success: '募集完成',
-        rejected: '已驳回'
-      }[project.status] || project.status
+    project.statusText = getCrowdfundingStatusText(project.status)
   }
 
   return project
 }
 
+export function normalizeCrowdfundingProjectListResponse(input: unknown) {
+  return normalizePaginatedResponse(input, normalizeCrowdfundingProject)
+}
+
 export function normalizeCrowdfundingShare(input: LooseRecord): CrowdfundingShare {
   const project = pickObject(input.project)
   const model = pickObject(project.model)
+  const status = trimString(project.status) || 'pending'
+  const projectId = trimFirstString(input.projectId, project.id)
+  const totalShares = pickNumber(project.totalShares)
+  const progress = pickNumber(project.progress)
+  const contactName = trimString(project.contactName)
+  const contactPhone = trimString(project.contactPhone)
+  const normalizedProject: CrowdfundingShare['project'] = {
+    id: trimString(project.id),
+    title: trimFirstString(project.title, project.projectNo, project.modelName),
+    status: status as CrowdfundingShare['project']['status'],
+    statusText: trimString(project.statusText) || getCrowdfundingStatusText(status),
+    estimatedAnnualReturn: pickNumber(project.estimatedAnnualReturn),
+    model: normalizeProjectModel({ ...model, modelName: project.modelName })
+  }
+
+  if (totalShares > 0) {
+    normalizedProject.totalShares = totalShares
+  }
+  if (progress > 0) {
+    normalizedProject.progress = progress
+  }
+  if (contactName) {
+    normalizedProject.contactName = contactName
+  }
+  if (contactPhone) {
+    normalizedProject.contactPhone = contactPhone
+  }
+
+  return {
+    id: trimString(input.id),
+    projectId,
+    shares: pickFirstNumber(input.shares, input.shareCount, input.quantity),
+    amount: pickNumber(input.amount),
+    holdingDays: pickNumber(input.holdingDays),
+    totalIncome: pickNumber(input.totalIncome),
+    project: normalizedProject
+  }
+}
+
+export function normalizeCrowdfundingShareList(input: unknown) {
+  return Array.isArray(input) ? input.map((item) => normalizeCrowdfundingShare(pickObject(item))) : []
+}
+
+export function normalizeShareTransaction(input: LooseRecord): ShareTransaction {
+  const project = pickObject(input.project)
+  const model = pickObject(project.model)
+  const seller = normalizeSeller(pickObject(input.seller))
+  const status = trimString(input.status)
+  const shares = pickFirstNumber(input.shares, input.quantity, input.shareCount)
+  const pricePerShare = pickNumber(input.pricePerShare)
+  const referencePrice = pickNumber(input.referencePrice) || pricePerShare
+  const priceChange =
+    typeof input.priceChange === 'number'
+      ? input.priceChange
+      : referencePrice > 0
+        ? Math.round(((pricePerShare - referencePrice) / referencePrice) * 100)
+        : 0
+  const projectStatus = trimString(project.status)
+
+  return {
+    id: trimString(input.id),
+    projectId: trimFirstString(input.projectId, project.id),
+    shareId: trimString(input.shareId),
+    project: {
+      id: trimString(project.id),
+      title: trimFirstString(project.title, project.projectNo, project.modelName),
+      model: normalizeProjectModel({ ...model, modelName: project.modelName }),
+      totalShares: pickNumber(project.totalShares),
+      progress: pickNumber(project.progress),
+      status: projectStatus,
+      statusText: trimString(project.statusText) || (projectStatus ? getCrowdfundingStatusText(projectStatus) : ''),
+      estimatedAnnualReturn: pickNumber(project.estimatedAnnualReturn),
+      contactName: trimString(project.contactName),
+      contactPhone: trimString(project.contactPhone)
+    },
+    seller,
+    quantity: shares,
+    shares,
+    pricePerShare,
+    referencePrice,
+    priceChange,
+    returnRate: pickNumber(input.returnRate),
+    holdingDays: pickNumber(input.holdingDays),
+    totalIncome: pickNumber(input.totalIncome),
+    status,
+    statusText: trimString(input.statusText) || (status ? getCrowdfundingStatusText(status) : ''),
+    listedAt: trimString(input.listedAt),
+    createdAt: trimString(input.createdAt),
+    updatedAt: trimString(input.updatedAt)
+  }
+}
+
+export function normalizeShareMarketResponse(input: unknown) {
+  return normalizePaginatedResponse(input, normalizeShareTransaction)
+}
+
+export function normalizeCrowdfundingIncomeRecord(input: LooseRecord): CrowdfundingIncomeRecord {
+  const description = trimString(input.description)
+  const title = trimFirstString(input.title, input.description, input.type)
 
   return {
     id: trimString(input.id),
     projectId: trimString(input.projectId),
-    shares: pickNumber(input.shares),
+    listingId: trimString(input.listingId),
     amount: pickNumber(input.amount),
-    holdingDays: pickNumber(input.holdingDays),
-    totalIncome: pickNumber(input.totalIncome),
-    project: {
-      id: trimString(project.id),
-      title: trimString(project.title),
-      status: (trimString(project.status) || 'pending') as CrowdfundingShare['project']['status'],
-      statusText: trimString(project.statusText),
-      estimatedAnnualReturn: pickNumber(project.estimatedAnnualReturn),
-      model: {
-        id: trimString(model.id),
-        name: trimString(model.name),
-        brand: trimString(model.brand),
-        thumbnail: trimString(model.thumbnail)
-      }
+    availableAmount: pickOptionalNumber(input.availableAmount),
+    withdrawnAmount: pickOptionalNumber(input.withdrawnAmount),
+    pendingWithdrawalAmount: pickOptionalNumber(input.pendingWithdrawalAmount),
+    type: trimString(input.type),
+    title,
+    description,
+    status: trimString(input.status),
+    statusText: trimString(input.statusText),
+    createdAt: trimString(input.createdAt)
+  }
+}
+
+export function normalizeCrowdfundingIncomeResponse(input: unknown) {
+  return normalizePaginatedResponse(input, normalizeCrowdfundingIncomeRecord)
+}
+
+export function normalizeCrowdfundingSelfUseAvailability(input: LooseRecord): CrowdfundingSelfUseAvailability {
+  const quota = pickObject(input.quota)
+  const stores = Array.isArray(input.stores) ? input.stores : []
+
+  return {
+    dates: pickStringArray(input.dates),
+    maxDaysPerMonth: pickNumber(input.maxDaysPerMonth),
+    quota: {
+      period: trimString(quota.period),
+      total: pickNumber(quota.total),
+      used: pickNumber(quota.used),
+      remaining: pickNumber(quota.remaining)
+    },
+    stores: stores
+      .map((store): CrowdfundingSelfUseStore => {
+        const storeRecord = pickObject(store)
+        return {
+          id: trimString(storeRecord.id),
+          name: trimString(storeRecord.name),
+          address: trimString(storeRecord.address)
+        }
+      })
+      .filter((store) => store.id && store.name)
+  }
+}
+
+export function createEmptyCrowdfundingSelfUseAvailability(): CrowdfundingSelfUseAvailability {
+  return {
+    dates: [],
+    maxDaysPerMonth: 0,
+    quota: { ...emptySelfUseQuota },
+    stores: []
+  }
+}
+
+export function getCrowdfundingIncomeAvailableAmount(record: CrowdfundingIncomeRecord): number {
+  if (typeof record.availableAmount === 'number') {
+    return Math.max(record.availableAmount, 0)
+  }
+
+  return Math.max(
+    record.amount - (record.withdrawnAmount ?? 0) - (record.pendingWithdrawalAmount ?? 0),
+    0
+  )
+}
+
+export function isCrowdfundingIncomeRecordDeduction(record: CrowdfundingIncomeRecord): boolean {
+  const type = (record.type || '').toLowerCase()
+  return type === 'withdraw' || type === 'withdrawal'
+}
+
+export function getCrowdfundingErrorMessage(error: unknown, fallback = '操作失败，请重试') {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim()
+  }
+
+  if (error && typeof error === 'object') {
+    const message = trimString((error as LooseRecord).message)
+    if (message) {
+      return message
     }
   }
+
+  return fallback
 }
 
 export function createEmptyCrowdfundingProject() {

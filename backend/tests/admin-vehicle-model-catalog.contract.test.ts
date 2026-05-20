@@ -5,6 +5,9 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
+let createdModelId = ''
+let createdModelCode = ''
+let createdVehicleId = ''
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -24,21 +27,26 @@ async function resetCatalogFixtures() {
   await prisma.vehicle.deleteMany({
     where: {
       OR: [
+        createdVehicleId ? { id: createdVehicleId } : undefined,
         { licensePlate: '浙A-RV777' },
         { vin: 'LDDRV202605050777' }
-      ]
+      ].filter(Boolean) as never[]
     } as never
   })
 
   const modelDelegate = (prisma as unknown as {
     vehicleModelCatalog?: {
-      deleteMany: (input: { where: { code: string } }) => Promise<unknown>
+      deleteMany: (input: { where: { OR: Array<Record<string, string>> } }) => Promise<unknown>
     }
   }).vehicleModelCatalog
 
   await modelDelegate?.deleteMany({
     where: {
-      code: 'contract-model-v90-plus'
+      OR: [
+        createdModelId ? { id: createdModelId } : undefined,
+        createdModelCode ? { code: createdModelCode } : undefined,
+        { name: '合同测试车型' }
+      ].filter((item): item is { id: string } | { code: string } | { name: string } => Boolean(item))
     }
   })
 
@@ -46,10 +54,14 @@ async function resetCatalogFixtures() {
     where: {
       module: 'vehicles',
       targetId: {
-        in: ['contract-model-v90-plus', 'vehicle_contract_model_create']
+        in: [createdModelId, createdVehicleId].filter(Boolean)
       }
     }
   })
+
+  createdModelId = ''
+  createdModelCode = ''
+  createdVehicleId = ''
 }
 
 beforeAll(async () => {
@@ -80,7 +92,6 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
         authorization: `Bearer ${customerToken}`
       },
       payload: {
-        code: 'contract-model-v90-plus',
         name: '合同测试车型',
         brand: '测试品牌',
         defaultDailyPrice: 888,
@@ -99,7 +110,6 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        code: 'contract-model-v90-plus',
         name: '合同测试车型',
         brand: '测试品牌',
         model: 'V90 Plus',
@@ -109,7 +119,7 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
         beds: 4,
         transmission: 'automatic',
         fuelType: 'diesel',
-        description: '车型库合同测试模板',
+        description: '<p>车型库合同测试模板</p><p><img src="https://example.com/models/v90-plus-cover.jpg" alt=""></p>',
         image: 'https://example.com/models/v90-plus-cover.jpg',
         images: ['https://example.com/models/v90-plus-cover.jpg'],
         features: ['独立卫浴', '太阳能'],
@@ -120,14 +130,17 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
     })
 
     expect(createModelResponse.statusCode).toBe(200)
-    const model = createModelResponse.json().data as { id: string }
+    const model = createModelResponse.json().data as { id: string; code: string }
+    createdModelId = model.id
+    createdModelCode = model.code
     expect(createModelResponse.json()).toMatchObject({
       code: 0,
       data: {
         id: expect.any(String),
-        code: 'contract-model-v90-plus',
+        code: expect.stringMatching(/^VM-[0-9A-Z]{8}$/),
         name: '合同测试车型',
         brand: '测试品牌',
+        description: '<p>车型库合同测试模板</p><p><img src="https://example.com/models/v90-plus-cover.jpg" alt=""></p>',
         defaultDailyPrice: 888,
         status: 'active'
       }
@@ -146,10 +159,35 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: model.id,
-          code: 'contract-model-v90-plus'
+          code: model.code
         })
       ])
     )
+
+    const uploadResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/vehicles/assets/upload',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': 'multipart/form-data; boundary=boundary'
+      },
+      payload:
+        '--boundary\r\n' +
+        'Content-Disposition: form-data; name="file"; filename="vehicle-model-contract.txt"\r\n' +
+        'Content-Type: text/plain\r\n\r\n' +
+        'vehicle model upload contract\r\n' +
+        '--boundary--\r\n'
+    })
+
+    expect(uploadResponse.statusCode).toBe(200)
+    expect(uploadResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        url: expect.stringContaining('/uploads/vehicle-models/'),
+        publicPath: expect.stringContaining('/uploads/vehicle-models/')
+      }
+    })
 
     const updateModelResponse = await app.inject({
       method: 'PATCH',
@@ -184,7 +222,6 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        id: 'vehicle_contract_model_create',
         modelCatalogId: model.id,
         storeId: 'store_hz_001',
         status: 'available',
@@ -202,10 +239,11 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
     })
 
     expect(createVehicleResponse.statusCode).toBe(200)
+    createdVehicleId = createVehicleResponse.json().data.id as string
     expect(createVehicleResponse.json()).toMatchObject({
       code: 0,
       data: {
-        id: 'vehicle_contract_model_create',
+        id: expect.stringMatching(/^vehicle_[0-9a-z]{10}$/),
         modelCatalogId: model.id,
         storeId: 'store_hz_001',
         name: '合同测试车型',
@@ -226,7 +264,7 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
     expect(publicListResponse.json().data.list).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: 'vehicle_contract_model_create',
+          id: createdVehicleId,
           name: '合同测试车型'
         })
       ])
@@ -234,7 +272,7 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
 
     const publicDetailResponse = await app.inject({
       method: 'GET',
-      url: '/api/v1/vehicles/vehicle_contract_model_create'
+      url: `/api/v1/vehicles/${createdVehicleId}`
     })
 
     expect(publicDetailResponse.statusCode).toBe(200)
@@ -246,7 +284,7 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
 
     const auditResponse = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/system/audit-logs?module=vehicles&targetId=vehicle_contract_model_create',
+      url: `/api/admin/v1/system/audit-logs?module=vehicles&targetId=${createdVehicleId}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -258,7 +296,7 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
         expect.objectContaining({
           action: 'vehicles.create',
           targetType: 'vehicle',
-          targetId: 'vehicle_contract_model_create',
+          targetId: createdVehicleId,
           reason: 'contract test vehicle create'
         })
       ])

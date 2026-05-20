@@ -46,6 +46,8 @@ export interface UserInfo {
   status?: string
   /** 用户角色列表 */
   roles?: UserRole[]
+  /** PC 管理端动作权限，C 端仅兼容保存不消费 */
+  permissions?: string[]
   /** 创建时间 */
   createdAt?: string
 }

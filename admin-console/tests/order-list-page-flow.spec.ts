@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrderRecord } from '@/api/types'
 import {
   buildOrderDetailNavigationPlan,
+  buildOrderFulfillmentNavigationPlan,
   buildOrderListActionPlan,
   evaluateOrderListLoad,
   getOrderListRowId,
@@ -149,6 +150,106 @@ describe('order list page flow guards', () => {
         name: 'order-detail',
         params: {
           orderIdOrOrderNo: 'DD202604270102'
+        }
+      }
+    })
+  })
+
+  it('keeps hosting self-use detail navigation on the order detail page', () => {
+    expect(
+      buildOrderDetailNavigationPlan(
+        createOrder({
+          id: 'order-self-use',
+          orderNo: 'DD202604270999',
+          hostingSelfUseRequest: {
+            applicationNo: 'TEST-HSU-001',
+            serviceFee: 120,
+            insuranceFee: 30,
+            crossCityFee: 80
+          }
+        })
+      )
+    ).toEqual({
+      status: 'ready',
+      route: {
+        name: 'order-detail',
+        params: {
+          orderIdOrOrderNo: 'DD202604270999'
+        }
+      }
+    })
+  })
+
+  it('routes hosting self-use fulfillment entry to hosting center instead of generic fulfillment', () => {
+    expect(
+      buildOrderFulfillmentNavigationPlan(
+        createOrder({
+          id: 'order-self-use',
+          orderNo: 'DD202604270999',
+          hostingSelfUseRequest: {
+            applicationNo: 'TEST-HSU-001',
+            serviceFee: 120,
+            insuranceFee: 30,
+            crossCityFee: 80
+          }
+        })
+      )
+    ).toEqual({
+      status: 'ready',
+      route: {
+        name: 'hosting-self-use-requests',
+        query: {
+          orderNo: 'DD202604270999',
+          applicationNo: 'TEST-HSU-001',
+          source: 'order'
+        }
+      }
+    })
+  })
+
+  it('routes standard rental fulfillment entry to order detail execution tab', () => {
+    expect(
+      buildOrderFulfillmentNavigationPlan(
+        createOrder({
+          id: 'order-rental',
+          orderNo: 'DD202604271111'
+        })
+      )
+    ).toEqual({
+      status: 'ready',
+      route: {
+        name: 'order-detail',
+        params: {
+          orderIdOrOrderNo: 'DD202604271111'
+        },
+        query: {
+          tab: 'fulfillment'
+        }
+      }
+    })
+  })
+
+  it('routes paid standard rental fulfillment entry to order detail confirmation before execution', () => {
+    expect(
+      buildOrderFulfillmentNavigationPlan(
+        createOrder({
+          id: 'order-rental-paid',
+          orderNo: 'DD202604271222',
+          status: {
+            code: 'paid',
+            name: '已支付'
+          }
+        })
+      )
+    ).toEqual({
+      status: 'ready',
+      route: {
+        name: 'order-detail',
+        params: {
+          orderIdOrOrderNo: 'DD202604271222'
+        },
+        query: {
+          tab: 'fulfillment'
         }
       }
     })

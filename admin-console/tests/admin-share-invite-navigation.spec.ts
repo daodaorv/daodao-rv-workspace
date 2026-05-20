@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { menuItems } from '@/layouts/app-shell-navigation'
 import { routes } from '@/router/routes'
 
 const appShellSource = fs.readFileSync(
@@ -29,7 +30,13 @@ describe('admin share invite navigation', () => {
   })
 
   it('exposes the marketing share invite route in the sidebar and title map', () => {
-    expect(appShellSource).toContain("to: '/marketing/share-invite'")
+    expect(menuItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          to: '/marketing/share-invite'
+        })
+      ])
+    )
     expect(appShellSource).toContain("'admin-share-invite'")
   })
 })

@@ -17,6 +17,101 @@ import {
 } from '@/modules/finance/finance-page-logic'
 
 describe('admin finance page flow', () => {
+  it('blocks finance button actions when the operator only has page view permission', () => {
+    const permissionSet = new Set(['finance.view'])
+    const pendingRefund = {
+      id: 'refund-1',
+      status: 'pending'
+    }
+    const frozenGuarantee = {
+      id: 'guarantee-1',
+      status: 'frozen',
+      frozenAmount: 3000
+    }
+    const pendingReward = {
+      id: 'reward-1',
+      rewardStatus: 'pending',
+      rewardType: 'cash',
+      riskStatus: 'clear',
+      rewardAmount: 15
+    }
+
+    expect(
+      buildFinanceRefundCreatePlan({
+        loading: false,
+        paymentNo: 'PM1',
+        amount: 10,
+        reason: '退款原因',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.refunds.create',
+      message: '缺少退款创建权限'
+    })
+    expect(
+      buildFinanceRefundReviewPlan({
+        loading: false,
+        refund: pendingRefund,
+        action: 'approve',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.refunds.review',
+      message: '缺少退款审核权限'
+    })
+    expect(
+      buildFinanceGuaranteeCreatePlan({
+        loading: false,
+        orderNo: 'DD1',
+        guaranteeType: 'rental_deposit',
+        amount: 3000,
+        reason: '冻结保证金',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.guarantees.manage',
+      message: '缺少保证金操作权限'
+    })
+    expect(
+      buildFinanceGuaranteeActionPlan({
+        loading: false,
+        guarantee: frozenGuarantee,
+        action: 'release',
+        amount: 100,
+        permissionSet
+      } as any)
+    ).toMatchObject({
+      status: 'forbidden',
+      actionCode: 'finance.guarantees.manage'
+    })
+    expect(
+      buildFinanceInviteRewardSettlementPlan({
+        loading: false,
+        reward: pendingReward,
+        reason: '结算奖励',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.invite_rewards.settle',
+      message: '缺少邀请奖励结算权限'
+    })
+    expect(
+      buildReconciliationExportPlan({
+        from: '2026-05-01',
+        to: '2026-05-31',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.reconciliation.export',
+      message: '缺少财务对账导出权限'
+    })
+  })
+
   it('guards duplicate loads and normalizes ledgers', () => {
     expect(evaluateFinanceLoad({ loading: true })).toEqual({ status: 'busy' })
     expect(evaluateFinanceLoad({ loading: false })).toEqual({ status: 'ready' })
@@ -132,21 +227,61 @@ describe('admin finance page flow', () => {
           paymentCount: 1,
           paymentAmount: 2400,
           refundCount: 1,
-          refundAmount: 100
+          refundAmount: 100,
+          financialPostingCount: 1,
+          postingAmount: 860
         },
         rows: [
           {
-            category: ' payment ',
+            category: ' financial_posting ',
             paymentNo: ' PM1 ',
             orderNo: ' DD1 ',
-            amount: 2400
+            postingNo: ' FP1 ',
+            postingType: ' insurance_claim ',
+            direction: ' inbound ',
+            source: ' insurance_channel ',
+            amount: 860,
+            debitAccountCode: ' 1122 ',
+            debitAccountName: ' 应收保险理赔 ',
+            creditAccountCode: ' 6001 ',
+            creditAccountName: ' 其他业务收入 '
           }
         ],
-        csvText: 'category,paymentNo'
-      }).rows[0]
+        csvText: 'category,paymentNo',
+        file: {
+          id: ' file-1 ',
+          fileNo: ' FRC20260509A1 ',
+          fileName: ' finance-reconciliation-2026-05-09.csv ',
+          contentType: ' text/csv; charset=utf-8 ',
+          byteSize: 128,
+          rowCount: 1,
+          downloadUrl: ' /api/admin/v1/finance/reconciliation/files/file-1/download ',
+          createdAt: ' 2026-05-09T12:00:00.000Z '
+        }
+      })
     ).toMatchObject({
-      category: 'payment',
-      paymentNo: 'PM1'
+      summary: {
+        financialPostingCount: 1,
+        postingAmount: 860
+      },
+      rows: [
+        {
+          category: 'financial_posting',
+          paymentNo: 'PM1',
+          postingNo: 'FP1',
+          postingType: 'insurance_claim',
+          direction: 'inbound',
+          debitAccountCode: '1122',
+          debitAccountName: '应收保险理赔',
+          creditAccountCode: '6001',
+          creditAccountName: '其他业务收入'
+        }
+      ],
+      file: {
+        id: 'file-1',
+        fileNo: 'FRC20260509A1',
+        downloadUrl: '/api/admin/v1/finance/reconciliation/files/file-1/download'
+      }
     })
   })
 

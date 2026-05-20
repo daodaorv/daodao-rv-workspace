@@ -1,10 +1,8 @@
 <script>
 export default {
   onLaunch() {
-    console.log('Daodao RV mobile-admin launched')
   },
   onShow() {
-    console.log('Daodao RV mobile-admin visible')
   }
 }
 </script>

@@ -176,12 +176,12 @@ describe('order api', () => {
           action: 'approve',
           paymentNo: 'PM202604160002',
           paymentStatus: 'success',
-          orderStatus: 'ready',
+          orderStatus: 'paid',
           reviewedAt: '2026-04-16T02:00:00.000Z',
           reviewedProofCount: 1,
-          fulfillmentTaskCreated: true,
-          fulfillmentTaskId: 'task-approve-1',
-          fulfillmentTaskNo: 'TK202604160001',
+          fulfillmentTaskCreated: false,
+          fulfillmentTaskId: null,
+          fulfillmentTaskNo: null,
           cancelledFulfillmentTaskCount: 0
         })
       )
@@ -200,8 +200,8 @@ describe('order api', () => {
     expect(detail.paymentSummary?.paymentNo).toBe('PM202604160001')
     expect(detail.transferProofs?.[0]?.id).toBe('proof-1')
     expect(reviewResult.paymentStatus).toBe('success')
-    expect(reviewResult.orderStatus).toBe('ready')
-    expect(reviewResult.fulfillmentTaskCreated).toBe(true)
+    expect(reviewResult.orderStatus).toBe('paid')
+    expect(reviewResult.fulfillmentTaskCreated).toBe(false)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/v1/orders/DD202604150001')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/payments/review')
@@ -240,7 +240,7 @@ describe('order api', () => {
           action: 'approve',
           paymentNo: 'PM202604290001',
           paymentStatus: 'success',
-          orderStatus: 'ready',
+          orderStatus: 'paid',
           reviewedAt: '2026-04-29T10:00:00.000Z',
           reviewedProofCount: 1
         })

@@ -3,13 +3,13 @@
 		<!-- 会员状态卡片 -->
 		<view class="member-card" :class="isPlusMember ? 'plus-member' : 'normal-member'">
 			<view class="card-bg">
-				<image v-if="isPlusMember" src="/static/images/member-plus-bg.png" mode="aspectFill" class="bg-image"></image>
+				<image v-if="isPlusMember" :src="membershipHero.image" mode="aspectFill" class="bg-image"></image>
 			</view>
 
 			<view class="card-content">
 				<view class="member-info">
 					<view class="member-level">
-						<text class="level-text">{{ isPlusMember ? 'PLUS会员' : '普通会员' }}</text>
+						<text class="level-text">{{ isPlusMember ? plusMemberTitle : '普通会员' }}</text>
 						<image v-if="isPlusMember" src="/static/icons/crown.png" class="crown-icon"></image>
 					</view>
 
@@ -19,7 +19,7 @@
 					</view>
 
 					<view v-else class="upgrade-tip">
-						<text>开通PLUS会员，享受更多专属权益</text>
+						<text>{{ upgradeTip }}</text>
 					</view>
 				</view>
 
@@ -153,6 +153,7 @@
 import { logger } from '@/utils/logger';
 import { ref, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { getMembershipVisualHero, type VisualHeroItem } from '@/api/content'
 import { cancelAutoRenew, enableAutoRenew, getMembershipInfo, getMembershipPackages, type MembershipInfo, type MemberBenefit } from '@/api/membership'
 import { useUserStore } from '@/stores/user'
 import { isLoggedIn } from '@/utils/auth'
@@ -165,6 +166,18 @@ const isLogin = ref(false)
 
 // 计算属性：是否为 PLUS 会员
 const isPlusMember = computed(() => userStore.isPlusMember)
+
+const fallbackMembershipHero: VisualHeroItem = {
+	id: 'membership-hero-fallback',
+	title: 'PLUS会员',
+	subtitle: '房车出行专属权益',
+	image: '/static/images/member-plus-bg.png'
+}
+
+const membershipHero = ref<VisualHeroItem>(fallbackMembershipHero)
+const plusMemberTitle = computed(() => membershipHero.value.title || 'PLUS会员')
+const plusMemberSubtitle = computed(() => membershipHero.value.subtitle || '房车出行专属权益')
+const upgradeTip = computed(() => `开通${plusMemberTitle.value}，享受${plusMemberSubtitle.value}`)
 
 // 会员信息
 const memberInfo = ref<MembershipInfo>({
@@ -317,6 +330,16 @@ const checkLoginStatus = () => {
 	isLogin.value = isLoggedIn()
 }
 
+const loadMembershipDecoration = async () => {
+	try {
+		const hero = await getMembershipVisualHero()
+		membershipHero.value = hero ?? fallbackMembershipHero
+	} catch (error) {
+		logger.warn('加载会员视觉配置失败，使用本地兜底', error)
+		membershipHero.value = fallbackMembershipHero
+	}
+}
+
 // 加载会员信息
 const loadMembershipInfo = async () => {
 	if (!isLogin.value) {
@@ -351,11 +374,13 @@ const loadMembershipInfo = async () => {
 
 onMounted(() => {
 	checkLoginStatus()
+	loadMembershipDecoration()
 	loadMembershipInfo()
 })
 
 onShow(() => {
 	checkLoginStatus()
+	loadMembershipDecoration()
 	loadMembershipInfo()
 })
 </script>

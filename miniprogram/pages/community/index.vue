@@ -10,24 +10,21 @@
 
 		<!-- 业务入口 (沉浸式卡片) -->
 		<view class="business-grid">
-			<view class="biz-card campsite-card" @click="navigateTo('/pages/business/campsite/list')">
+			<view
+				v-for="card in businessCards"
+				:key="card.id"
+				class="biz-card"
+				:class="resolveCardThemeClass(card.key)"
+				@click="navigateTo(card.link)"
+			>
+				<image v-if="card.image" :src="card.image" class="card-bg-image" mode="aspectFill"></image>
 				<view class="card-overlay"></view>
 				<view class="biz-content">
 					<view class="biz-header">
-						<text class="biz-title">营地预订</text>
+						<text class="biz-title">{{ card.title }}</text>
 						<u-icon name="arrow-right" color="#FFFFFF" :size="14"></u-icon>
 					</view>
-					<text class="biz-desc">精选全国 200+ 优质营地</text>
-				</view>
-			</view>
-			<view class="biz-card tour-card" @click="navigateTo('/pages/business/tour/list')">
-				<view class="card-overlay"></view>
-				<view class="biz-content">
-					<view class="biz-header">
-						<text class="biz-title">房车旅游</text>
-						<u-icon name="arrow-right" color="#FFFFFF" :size="14"></u-icon>
-					</view>
-					<text class="biz-desc">跟团自驾 · 深度体验</text>
+					<text class="biz-desc">{{ card.subtitle }}</text>
 				</view>
 			</view>
 		</view>
@@ -110,6 +107,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { getCommunityFeatureCards, type FeatureCardItem } from '@/api/content'
 import { logger } from '@/utils/logger'
 import { getPosts, PostType } from '@/api/community'
 
@@ -128,6 +127,29 @@ const categories = ref([
 
 // 当前分类
 const currentCategory = ref('all')
+
+const fallbackBusinessCards: FeatureCardItem[] = [
+	{
+		id: 'community-card-campsite',
+		key: 'campsite',
+		title: '营地预订',
+		subtitle: '精选全国 200+ 优质营地',
+		image: '',
+		link: '/pages/business/campsite/list',
+		sort: 0
+	},
+	{
+		id: 'community-card-tour',
+		key: 'tour',
+		title: '房车旅游',
+		subtitle: '跟团自驾 · 深度体验',
+		image: '',
+		link: '/pages/business/tour/list',
+		sort: 1
+	}
+]
+
+const businessCards = ref<FeatureCardItem[]>(fallbackBusinessCards)
 
 const fallbackPosts = [
 	{
@@ -182,6 +204,16 @@ const fallbackPosts = [
 
 const posts = ref(fallbackPosts)
 
+const loadBusinessCards = async () => {
+	try {
+		const cards = await getCommunityFeatureCards()
+		businessCards.value = Array.isArray(cards) && cards.length > 0 ? cards : fallbackBusinessCards
+	} catch (error) {
+		logger.warn('加载社区业务入口卡片失败，使用本地兜底', error)
+		businessCards.value = fallbackBusinessCards
+	}
+}
+
 function resolvePostCover(images?: string[]) {
 	const image = images?.find((item) => typeof item === 'string' && item.trim())
 	if (!image || image.includes('example.com/')) {
@@ -215,6 +247,7 @@ onMounted(() => {
 	statusBarHeight.value = systemInfo.statusBarHeight || 0
 
 	// 加载帖子数据
+	loadBusinessCards()
 	loadPosts()
 })
 
@@ -276,9 +309,20 @@ const goToPublish = () => {
 }
 
 // 页面跳转
-const navigateTo = (url: string) => {
+const navigateTo = (url?: string) => {
+	if (!url) {
+		return
+	}
 	uni.navigateTo({ url })
 }
+
+const resolveCardThemeClass = (key: string) => {
+	return key === 'tour' ? 'tour-card' : 'campsite-card'
+}
+
+onShow(() => {
+	loadBusinessCards()
+})
 </script>
 
 <style scoped lang="scss">
@@ -346,6 +390,14 @@ const navigateTo = (url: string) => {
 }
 
 .card-bg {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+}
+
+.card-bg-image {
 	position: absolute;
 	top: 0;
 	left: 0;

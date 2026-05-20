@@ -20,8 +20,11 @@ export const MY_COUPON_STATUS_MAP: Record<string, string> = {
 const APPLICABLE_PRODUCT_LABELS: Record<string, string> = {
   vehicle: '房车租赁订单',
   campsite: '营地预订订单',
-  tour: '旅游线路订单'
+  tour: '旅游线路订单',
+  'special-offer': '特惠套餐订单'
 }
+
+type CouponProductType = 'vehicle' | 'campsite' | 'tour' | 'special-offer'
 
 export type CouponRecord = Coupon & {
   userCoupons?: Array<Pick<UserCoupon, 'id' | 'status' | 'claimedAt' | 'usedAt' | 'orderId' | 'orderNo'>>
@@ -84,7 +87,8 @@ function buildScope(coupon: Pick<Coupon, 'scope' | 'applicableProducts'>) {
 
 export function getCouponApplicableProducts(coupon: Pick<Coupon, 'applicableProducts'>) {
   return pickJsonStringArray(coupon.applicableProducts as Prisma.JsonValue).filter(
-    (item): item is 'vehicle' | 'campsite' | 'tour' => item === 'vehicle' || item === 'campsite' || item === 'tour'
+    (item): item is CouponProductType =>
+      item === 'vehicle' || item === 'campsite' || item === 'tour' || item === 'special-offer'
   )
 }
 
@@ -161,7 +165,7 @@ export function matchesCouponFilters(
   coupon: Coupon,
   input: {
     category?: string
-    productType?: string
+    productType?: CouponProductType
     orderAmountCents?: number
     includeClaimed?: boolean
     userCoupon?: Pick<UserCoupon, 'status' | 'usedAt'> | null
@@ -182,7 +186,7 @@ export function matchesCouponFilters(
 
   if (input.productType) {
     const products = getCouponApplicableProducts(coupon)
-    if (products.length > 0 && !products.includes(input.productType as 'vehicle' | 'campsite' | 'tour')) {
+    if (products.length > 0 && !products.includes(input.productType)) {
       return false
     }
   }
@@ -261,7 +265,7 @@ export async function getCouponAvailability(
     couponId: string
     orderAmount?: number
     orderId?: string
-    productType?: 'vehicle' | 'campsite' | 'tour'
+    productType?: CouponProductType
   }
 ) {
   const coupon = await prismaClient.coupon.findUnique({

@@ -73,6 +73,7 @@ describe('admin users api', () => {
       fetchAdminUserDetail,
       releaseAdminUserWalletFreeze,
       reviewAdminUserDriverLicense,
+      updateAdminUserInviteRelation,
       updateAdminUserRisk,
       updateAdminUserStatus
     } = await import('@/api/users')
@@ -91,6 +92,8 @@ describe('admin users api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'active' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'released' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/2', status: 'deducted' }))
+      .mockResolvedValueOnce(createSuccessPayload({ accountId: 'user/1', status: 'frozen' }))
+      .mockResolvedValueOnce(createSuccessPayload({ accountId: 'user/1', status: 'active' }))
 
     await fetchAdminUserDetail(' user/1 ')
     await reviewAdminUserDriverLicense({
@@ -127,6 +130,18 @@ describe('admin users api', () => {
       accountId: ' user/1 ',
       freezeId: ' freeze/2 ',
       reason: ' incident compensation confirmed '
+    })
+    await updateAdminUserInviteRelation({
+      accountId: ' user/1 ',
+      action: ' freeze ' as any,
+      reason: ' abnormal invitation review '
+    })
+    await updateAdminUserInviteRelation({
+      accountId: ' user/1 ',
+      action: ' rebind ' as any,
+      inviteCode: ' DDCOMM01 ',
+      referrerAccountId: '',
+      reason: ' manual referrer correction '
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/users/user%2F1')
@@ -167,6 +182,26 @@ describe('admin users api', () => {
       'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/wallet-freezes/freeze%2F2/deduct'
     )
     expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ reason: 'incident compensation confirmed' }))
+    expect(fetchMock.mock.calls[7]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/invite-relation'
+    )
+    expect(fetchMock.mock.calls[7]?.[1]?.method).toBe('PATCH')
+    expect(fetchMock.mock.calls[7]?.[1]?.body).toBe(
+      JSON.stringify({
+        action: 'freeze',
+        reason: 'abnormal invitation review'
+      })
+    )
+    expect(fetchMock.mock.calls[8]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/invite-relation'
+    )
+    expect(fetchMock.mock.calls[8]?.[1]?.body).toBe(
+      JSON.stringify({
+        action: 'rebind',
+        inviteCode: 'DDCOMM01',
+        reason: 'manual referrer correction'
+      })
+    )
   })
 
   it('rejects malformed user action params before request', async () => {
@@ -176,6 +211,7 @@ describe('admin users api', () => {
       fetchAdminUserDetail,
       releaseAdminUserWalletFreeze,
       reviewAdminUserDriverLicense,
+      updateAdminUserInviteRelation,
       updateAdminUserRisk,
       updateAdminUserStatus
     } = await import('@/api/users')
@@ -253,6 +289,42 @@ describe('admin users api', () => {
         } as any)
       )
     ).rejects.toThrow('reason is required')
+    await expect(
+      Promise.resolve().then(() =>
+        updateAdminUserInviteRelation({
+          accountId: '',
+          action: 'freeze',
+          reason: 'x'
+        } as any)
+      )
+    ).rejects.toThrow('accountId is required')
+    await expect(
+      Promise.resolve().then(() =>
+        updateAdminUserInviteRelation({
+          accountId: 'user-1',
+          action: 'pause',
+          reason: 'x'
+        } as any)
+      )
+    ).rejects.toThrow('action must be freeze, clear, restore or rebind')
+    await expect(
+      Promise.resolve().then(() =>
+        updateAdminUserInviteRelation({
+          accountId: 'user-1',
+          action: 'freeze',
+          reason: ' '
+        } as any)
+      )
+    ).rejects.toThrow('reason is required')
+    await expect(
+      Promise.resolve().then(() =>
+        updateAdminUserInviteRelation({
+          accountId: 'user-1',
+          action: 'rebind',
+          reason: 'manual correction'
+        } as any)
+      )
+    ).rejects.toThrow('rebind requires referrerAccountId or inviteCode')
 
     expect(fetchMock).not.toHaveBeenCalled()
   })

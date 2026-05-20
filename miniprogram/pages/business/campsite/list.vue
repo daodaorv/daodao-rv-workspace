@@ -165,7 +165,7 @@ const loadCampsites = async (isRefresh = false) => {
       type: typeValue.value || undefined
     })
 
-    const list = response.data?.list || []
+    const list = Array.isArray(response.data?.list) ? response.data.list : []
     campsites.value = isRefresh ? list : [...campsites.value, ...list]
     page.value = nextPage
     hasMore.value = Boolean(response.data?.hasMore)

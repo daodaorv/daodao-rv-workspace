@@ -1,0 +1,385 @@
+import type { Prisma } from '@prisma/client'
+
+export interface SystemRoleDefinition {
+  id: number
+  code: string
+  name: string
+  type: 'admin' | 'customer'
+  description: string
+  defaultPermissions: string[]
+}
+
+export interface SystemPermissionCatalogItem {
+  actionCode: string
+  moduleCode: string
+  label: string
+  dataScopeType: string
+  riskLevel?: 'normal' | 'high'
+  requiresSecondConfirm?: boolean
+}
+
+export interface SystemRoleRecord {
+  id: number
+  code: string
+  name: string
+  type: 'admin' | 'customer'
+}
+
+export interface PermissionSourceRecord {
+  actionCode: string
+  moduleCode: string
+  label: string
+  dataScopeType: string
+  riskLevel: 'normal' | 'high'
+  requiresSecondConfirm: boolean
+  role: SystemRoleRecord
+  source: 'stored_role_permission' | 'default_role_definition'
+}
+
+export const permissionCatalog: SystemPermissionCatalogItem[] = [
+  { actionCode: 'dashboard.view', moduleCode: 'dashboard', label: '履约工作台', dataScopeType: 'self_or_store' },
+  { actionCode: 'stores.view', moduleCode: 'stores', label: '城市门店查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'crowdfunding.operations.manage', moduleCode: 'crowdfunding', label: '众筹运营管理', dataScopeType: 'platform' },
+  { actionCode: 'campsite.bookings.view', moduleCode: 'campsite', label: '营地预订查看', dataScopeType: 'platform' },
+  { actionCode: 'campsite.resources.manage', moduleCode: 'campsite', label: '营地资源管理', dataScopeType: 'platform' },
+  { actionCode: 'tour.bookings.view', moduleCode: 'tour', label: '旅游订单查看', dataScopeType: 'platform' },
+  { actionCode: 'tour.resources.manage', moduleCode: 'tour', label: '旅游资源管理', dataScopeType: 'platform' },
+  { actionCode: 'orders.view', moduleCode: 'orders', label: '订单列表查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.detail', moduleCode: 'orders', label: '订单详情查看', dataScopeType: 'store_or_above' },
+  {
+    actionCode: 'orders.amount.adjust',
+    moduleCode: 'orders',
+    label: '订单金额调整',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
+  { actionCode: 'orders.aftersale.view', moduleCode: 'orders', label: '订单售后查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.aftersale.renewals.review', moduleCode: 'orders', label: '续租审核', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.aftersale.incidents.handle', moduleCode: 'orders', label: '异常单处理', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.aftersale.work_orders.create', moduleCode: 'orders', label: '售后工单创建', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.aftersale.resolutions.manage', moduleCode: 'orders', label: '理赔赔付处理', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.aftersale.claim_callbacks.submit', moduleCode: 'orders', label: '理赔回调登记', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.expenses.create', moduleCode: 'orders', label: '费用凭证创建', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.aftersale.expenses.review', moduleCode: 'orders', label: '费用凭证审核', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.tax_invoices.validate', moduleCode: 'orders', label: '税票校验', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_settlements.create', moduleCode: 'orders', label: '供应商结算创建', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_settlements.manage', moduleCode: 'orders', label: '供应商结算处理', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_payments.proof', moduleCode: 'orders', label: '供应商付款登记', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.vendor_payments.callback', moduleCode: 'orders', label: '供应商付款回调', dataScopeType: 'platform' },
+  { actionCode: 'orders.aftersale.reconciliation.export', moduleCode: 'orders', label: '售后对账导出', dataScopeType: 'platform' },
+  { actionCode: 'payment.review', moduleCode: 'orders', label: '线下支付审核', dataScopeType: 'store_or_above' },
+  { actionCode: 'users.manage', moduleCode: 'users', label: '用户中心管理', dataScopeType: 'platform' },
+  {
+    actionCode: 'vehicles.manage',
+    moduleCode: 'vehicles',
+    label: '车辆台账管理 / 上下架',
+    dataScopeType: 'store_or_above',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
+  { actionCode: 'finance.view', moduleCode: 'finance', label: '财务中心查看', dataScopeType: 'platform' },
+  {
+    actionCode: 'finance.refunds.create',
+    moduleCode: 'finance',
+    label: '退款单创建',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
+  {
+    actionCode: 'finance.refunds.review',
+    moduleCode: 'finance',
+    label: '退款审核',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
+  {
+    actionCode: 'finance.guarantees.manage',
+    moduleCode: 'finance',
+    label: '保证金 / 订单金额调整',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
+  { actionCode: 'finance.invite_rewards.settle', moduleCode: 'finance', label: '邀请奖励结算', dataScopeType: 'platform' },
+  { actionCode: 'finance.channel_callbacks.retry', moduleCode: 'finance', label: '生产渠道回调重试', dataScopeType: 'platform' },
+  { actionCode: 'finance.reconciliation.export', moduleCode: 'finance', label: '财务对账导出', dataScopeType: 'platform' },
+  { actionCode: 'wallet.withdrawals.view', moduleCode: 'wallet', label: '提现列表查看', dataScopeType: 'platform' },
+  { actionCode: 'wallet.withdrawals.review', moduleCode: 'wallet', label: '提现审核', dataScopeType: 'platform' },
+  { actionCode: 'coupon.templates.view', moduleCode: 'coupon', label: '优惠券模板查看', dataScopeType: 'platform' },
+  {
+    actionCode: 'coupon.templates.manage',
+    moduleCode: 'coupon',
+    label: '优惠券生命周期管理 / 作废',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
+  { actionCode: 'membership.packages.manage', moduleCode: 'membership', label: '会员套餐管理', dataScopeType: 'platform' },
+  { actionCode: 'special-offer.products.manage', moduleCode: 'special-offer', label: '特惠租车配置', dataScopeType: 'platform' },
+  { actionCode: 'marketing.share_invite.manage', moduleCode: 'marketing', label: '分享推广管理', dataScopeType: 'platform' },
+  { actionCode: 'notifications.manage', moduleCode: 'notifications', label: '通知中心管理', dataScopeType: 'platform' },
+  { actionCode: 'community.posts.review', moduleCode: 'community', label: '社区帖子审核', dataScopeType: 'platform' },
+  { actionCode: 'community.reports.handle', moduleCode: 'community', label: '评论举报处理', dataScopeType: 'platform' },
+  { actionCode: 'hosting.purchase.review', moduleCode: 'hosting', label: '托管购车审核', dataScopeType: 'platform' },
+  { actionCode: 'hosting.owner_car.review', moduleCode: 'hosting', label: '自有车托管审核', dataScopeType: 'platform' },
+  { actionCode: 'hosting.self_use.review', moduleCode: 'hosting', label: '托管自用审核', dataScopeType: 'platform' },
+  { actionCode: 'hosting.operations.manage', moduleCode: 'hosting', label: '托管运营管理', dataScopeType: 'platform' },
+  { actionCode: 'fulfillment.dispatch', moduleCode: 'fulfillment', label: '履约任务调度', dataScopeType: 'store_or_above' },
+  { actionCode: 'content.home', moduleCode: 'content', label: '首页内容配置', dataScopeType: 'store_or_above' },
+  { actionCode: 'content.page_decoration.manage', moduleCode: 'content', label: '页面装修管理', dataScopeType: 'platform' },
+  { actionCode: 'content.rental_rules', moduleCode: 'content', label: '租车须知配置', dataScopeType: 'store_or_above' },
+  { actionCode: 'content.help_articles.manage', moduleCode: 'content', label: '帮助文章管理', dataScopeType: 'platform' },
+  { actionCode: 'content.customer_service.manage', moduleCode: 'content', label: '客服工单处理', dataScopeType: 'platform' },
+  { actionCode: 'system.accounts.manage', moduleCode: 'system', label: '系统账号管理', dataScopeType: 'platform' },
+  { actionCode: 'system.settings.manage', moduleCode: 'system', label: '系统配置管理', dataScopeType: 'platform' },
+  { actionCode: 'system.roles.manage', moduleCode: 'system', label: '角色权限配置', dataScopeType: 'platform' },
+  { actionCode: 'system.audit.view', moduleCode: 'system', label: '审计日志查看', dataScopeType: 'platform' }
+]
+
+const pcAdminRoleCodes = new Set(['pc_admin', 'store_operator', 'finance_admin', 'content_admin'])
+const additionalPermissionCatalogItems: SystemPermissionCatalogItem[] = [
+  {
+    actionCode: 'orders.decision.review',
+    moduleCode: 'orders',
+    label: '订单确认 / 拒单',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  }
+]
+
+permissionCatalog.push(...additionalPermissionCatalogItems)
+
+const allPcAdminPermissions = permissionCatalog.map((item) => item.actionCode)
+
+export const roleDefinitions: SystemRoleDefinition[] = [
+  {
+    id: 2,
+    code: 'pc_admin',
+    name: 'PC管理员',
+    type: 'admin',
+    description: '平台全量后台管理角色',
+    defaultPermissions: allPcAdminPermissions
+  },
+  {
+    id: 3,
+    code: 'mobile_admin',
+    name: '移动管理员',
+    type: 'admin',
+    description: '移动履约执行角色',
+    defaultPermissions: ['ops.fulfillment.view', 'ops.fulfillment.update']
+  },
+  {
+    id: 5,
+    code: 'store_operator',
+    name: '门店运营',
+    type: 'admin',
+    description: '门店资料、任务与现场履约协同角色',
+    defaultPermissions: ['stores.view', 'fulfillment.dispatch', 'orders.view']
+  },
+  {
+    id: 6,
+    code: 'finance_admin',
+    name: '财务管理员',
+    type: 'admin',
+    description: '支付单、退款、钱包与对账处理角色',
+    defaultPermissions: [
+      'finance.view',
+      'finance.refunds.create',
+      'finance.refunds.review',
+      'finance.guarantees.manage',
+      'finance.invite_rewards.settle',
+      'finance.reconciliation.export',
+      'wallet.withdrawals.view',
+      'wallet.withdrawals.review'
+    ]
+  },
+  {
+    id: 7,
+    code: 'content_admin',
+    name: '内容运营',
+    type: 'admin',
+    description: '内容配置、帮助文章和社区治理角色',
+    defaultPermissions: ['content.home', 'content.page_decoration.manage', 'content.help_articles.manage', 'content.customer_service.manage', 'community.posts.review']
+  },
+  {
+    id: 1,
+    code: 'normal',
+    name: '普通用户',
+    type: 'customer',
+    description: '小程序 C 端默认用户角色',
+    defaultPermissions: []
+  }
+]
+
+export function findSystemRoleDefinition(roleCode: string) {
+  return roleDefinitions.find((role) => role.code === roleCode)
+}
+
+export function toSystemRoleRecord(role: SystemRoleDefinition): SystemRoleRecord {
+  return {
+    id: role.id,
+    code: role.code,
+    name: role.name,
+    type: role.type
+  }
+}
+
+export function getDefaultCustomerRole() {
+  const role = findSystemRoleDefinition('normal')
+  if (!role) {
+    throw new Error('normal role definition missing')
+  }
+  return toSystemRoleRecord(role)
+}
+
+export function resolveAccountUserTypeForRole(roleCode: string) {
+  if (roleCode === 'mobile_admin') {
+    return 'mobile_admin'
+  }
+  if (pcAdminRoleCodes.has(roleCode)) {
+    return 'pc_admin'
+  }
+  return 'customer'
+}
+
+export function isStaffApplicationRoleAllowed(targetUserType: string, roleCode: string) {
+  if (targetUserType === 'mobile_admin') {
+    return roleCode === 'mobile_admin'
+  }
+  if (targetUserType === 'pc_admin') {
+    return pcAdminRoleCodes.has(roleCode)
+  }
+  return false
+}
+
+export function normalizePermissionValues(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  const permissions: string[] = []
+  const seen = new Set<string>()
+
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      continue
+    }
+    const permission = item.trim()
+    if (!permission || seen.has(permission)) {
+      continue
+    }
+    seen.add(permission)
+    permissions.push(permission)
+  }
+
+  return permissions
+}
+
+export function normalizeRoleValues(value: unknown): SystemRoleRecord[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  const roles: SystemRoleRecord[] = []
+  const seen = new Set<string>()
+
+  for (const item of value) {
+    const input = item && typeof item === 'object' ? item as Partial<SystemRoleRecord> : {}
+    const id = Number(input.id)
+    const code = typeof input.code === 'string' ? input.code.trim() : ''
+    const name = typeof input.name === 'string' ? input.name.trim() : ''
+    const type = input.type === 'customer' ? 'customer' : 'admin'
+
+    if (!Number.isInteger(id) || id <= 0 || !code || !name || seen.has(code)) {
+      continue
+    }
+
+    seen.add(code)
+    roles.push({ id, code, name, type })
+  }
+
+  return roles
+}
+
+export function toPermissionCatalogPayload(item: SystemPermissionCatalogItem) {
+  return {
+    actionCode: item.actionCode,
+    moduleCode: item.moduleCode,
+    label: item.label,
+    dataScopeType: item.dataScopeType,
+    riskLevel: item.riskLevel ?? 'normal',
+    requiresSecondConfirm: item.requiresSecondConfirm === true
+  }
+}
+
+export async function resolveRolePermissionSources(
+  client: Pick<Prisma.TransactionClient, 'adminRolePermission'>,
+  rolesInput: unknown
+): Promise<PermissionSourceRecord[]> {
+  const roles = normalizeRoleValues(rolesInput)
+  const roleCodes = roles.map((role) => role.code)
+
+  if (roleCodes.length === 0) {
+    return []
+  }
+
+  const records = await client.adminRolePermission.findMany({
+    where: {
+      roleCode: {
+        in: roleCodes
+      }
+    }
+  })
+  const recordByCode = new Map(records.map((record) => [record.roleCode, record]))
+  const catalogByActionCode = new Map(permissionCatalog.map((item) => [item.actionCode, item]))
+  const sources: PermissionSourceRecord[] = []
+  const seen = new Set<string>()
+
+  for (const role of roles) {
+    const definition = findSystemRoleDefinition(role.code)
+    const record = recordByCode.get(role.code)
+    const rolePermissions = record
+      ? normalizePermissionValues(record.permissions)
+      : definition?.defaultPermissions ?? []
+    const source = record ? 'stored_role_permission' : 'default_role_definition'
+
+    for (const actionCode of rolePermissions) {
+      const key = `${role.code}:${actionCode}`
+      const catalogItem = catalogByActionCode.get(actionCode)
+      if (seen.has(key)) {
+        continue
+      }
+      const catalogPayload = catalogItem
+        ? toPermissionCatalogPayload(catalogItem)
+        : {
+            actionCode,
+            moduleCode: actionCode.split('.')[0] ?? '',
+            label: actionCode,
+            dataScopeType: 'platform',
+            riskLevel: 'normal' as const,
+            requiresSecondConfirm: false
+          }
+
+      seen.add(key)
+      sources.push({
+        ...catalogPayload,
+        role,
+        source
+      })
+    }
+  }
+
+  return sources
+}
+
+export async function resolveRolePermissions(
+  client: Pick<Prisma.TransactionClient, 'adminRolePermission'>,
+  rolesInput: unknown
+) {
+  const sources = await resolveRolePermissionSources(client, rolesInput)
+  return normalizePermissionValues(sources.map((source) => source.actionCode))
+}

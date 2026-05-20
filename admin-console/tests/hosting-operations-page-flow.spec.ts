@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildHostingBindingOperationStatusPlan,
   buildHostingBindingSubmitPlan,
   evaluateHostingOperationsLoad,
   normalizeHostingBindingListPayload,
@@ -38,6 +39,8 @@ describe('hosting operations page flow guards', () => {
               status: ' active ',
               plateNumber: ' 沪A-HOST2 ',
               contractNo: ' HC-2026-OPS-001 ',
+              contractFileUrl: ' https://example.com/contract.pdf ',
+              signatureAssetUrl: ' https://example.com/signature.png ',
               revenueSharePercent: '70',
               incomeSummary: {
                 totalIncome: '2000',
@@ -64,6 +67,8 @@ describe('hosting operations page flow guards', () => {
           status: 'active',
           plateNumber: '沪A-HOST2',
           contractNo: 'HC-2026-OPS-001',
+          contractFileUrl: 'https://example.com/contract.pdf',
+          signatureAssetUrl: 'https://example.com/signature.png',
           revenueSharePercent: 70,
           incomeSummary: {
             totalIncome: 2000,
@@ -193,6 +198,7 @@ describe('hosting operations page flow guards', () => {
           sourceType: ' owner_car ',
           plateNumber: ' 沪A-HOST2 ',
           contractNo: ' HC-2026-OPS-001 ',
+          signatureAssetUrl: ' https://example.com/signature.png ',
           revenueSharePercent: '70'
         } as any
       })
@@ -207,7 +213,85 @@ describe('hosting operations page flow guards', () => {
         sourceType: 'owner_car',
         plateNumber: '沪A-HOST2',
         contractNo: 'HC-2026-OPS-001',
+        signatureAssetUrl: 'https://example.com/signature.png',
         revenueSharePercent: 70
+      }
+    })
+  })
+
+  it('guards hosting operation status changes with permissions and audit reason', () => {
+    const allowed = new Set(['hosting.operations.manage'])
+    const denied = new Set(['hosting.owner_car.review'])
+
+    expect(
+      buildHostingBindingOperationStatusPlan({
+        activeBindingId: 'binding-1:paused',
+        binding: { id: 'binding-1', status: 'active' } as any,
+        status: 'paused',
+        reason: ' 车辆保养 ',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'busy' })
+
+    expect(
+      buildHostingBindingOperationStatusPlan({
+        activeBindingId: '',
+        binding: { id: 'binding-1', status: 'active' } as any,
+        status: 'paused',
+        reason: ' 车辆保养 ',
+        permissionSet: denied
+      })
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'hosting.operations.manage',
+      message: '暂无托管运营管理权限'
+    })
+
+    expect(
+      buildHostingBindingOperationStatusPlan({
+        activeBindingId: '',
+        binding: { id: ' ', status: 'active' } as any,
+        status: 'paused',
+        reason: ' 车辆保养 ',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'invalid', message: 'missing hosting binding' })
+
+    expect(
+      buildHostingBindingOperationStatusPlan({
+        activeBindingId: '',
+        binding: { id: 'binding-1', status: 'active' } as any,
+        status: 'paused',
+        reason: '  ',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'invalid', message: 'missing operation reason' })
+
+    expect(
+      buildHostingBindingOperationStatusPlan({
+        activeBindingId: '',
+        binding: { id: ' binding-1 ', status: ' paused ' } as any,
+        status: 'paused',
+        reason: ' 车辆保养 ',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'noop', message: 'hosting binding already in target status' })
+
+    expect(
+      buildHostingBindingOperationStatusPlan({
+        activeBindingId: '',
+        binding: { id: ' binding-1 ', status: 'active' } as any,
+        status: 'paused',
+        reason: ' 车辆保养 ',
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      bindingId: 'binding-1',
+      payload: {
+        id: 'binding-1',
+        status: 'paused',
+        reason: '车辆保养'
       }
     })
   })

@@ -46,7 +46,15 @@ type HostingOwnerCarApplicationRecord = HostingOwnerCarApplication & {
     facilities: Prisma.JsonValue
     services: Prisma.JsonValue
   } | null
-  fulfillmentTasks?: Array<Pick<FulfillmentTask, 'id' | 'taskNo' | 'taskType' | 'status' | 'createdAt' | 'updatedAt'>>
+  fulfillmentTasks?: Array<
+    Pick<FulfillmentTask, 'id' | 'taskNo' | 'taskType' | 'status' | 'createdAt' | 'updatedAt'> & {
+      assignee?: {
+        id: string
+        nickname: string
+        phone: string
+      } | null
+    }
+  >
 }
 
 type HostingPurchaseApplicationRecord = HostingPurchaseApplication & {
@@ -217,12 +225,23 @@ export function toHostingOwnerCarApplicationPayload(application: HostingOwnerCar
     licenseImage: application.licenseImage,
     photos: toStringArray(application.photos),
     status: application.status,
+    assetStatus: application.assetStatus ?? 'pending',
+    vin: application.vin ?? null,
+    vehicleId: application.vehicleId ?? null,
+    bindingId: application.bindingId ?? null,
+    contractNo: application.contractNo ?? null,
+    contractFileUrl: application.contractFileUrl ?? null,
+    signatureAssetUrl: application.signatureAssetUrl ?? null,
+    onboardedAt: application.onboardedAt?.toISOString() ?? null,
     reviewRemark: application.reviewRemark,
     reviewedAt: application.reviewedAt?.toISOString() ?? null,
     createdAt: application.createdAt.toISOString(),
     fulfillmentTaskId: verificationTask?.id ?? null,
     fulfillmentTaskNo: verificationTask?.taskNo ?? null,
     fulfillmentTaskStatus: verificationTask?.status ?? null,
+    fulfillmentAssigneeId: verificationTask?.assignee?.id ?? null,
+    fulfillmentAssigneeName: verificationTask?.assignee?.nickname ?? null,
+    fulfillmentAssigneePhone: verificationTask?.assignee?.phone ?? null,
     applicant: application.account
       ? {
           id: application.account.id,
@@ -443,6 +462,15 @@ export async function createHostingOwnerCarApplication(
         where: {
           taskType: 'hosting_verify'
         },
+        include: {
+          assignee: {
+            select: {
+              id: true,
+              nickname: true,
+              phone: true
+            }
+          }
+        },
         orderBy: [
           {
             updatedAt: 'desc'
@@ -586,6 +614,15 @@ export async function reviewHostingOwnerCarApplication(
       fulfillmentTasks: {
         where: {
           taskType: 'hosting_verify'
+        },
+        include: {
+          assignee: {
+            select: {
+              id: true,
+              nickname: true,
+              phone: true
+            }
+          }
         },
         orderBy: [
           {

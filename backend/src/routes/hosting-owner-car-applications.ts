@@ -84,6 +84,15 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
               where: {
                 taskType: 'hosting_verify'
               },
+              include: {
+                assignee: {
+                  select: {
+                    id: true,
+                    nickname: true,
+                    phone: true
+                  }
+                }
+              },
               orderBy: [
                 {
                   updatedAt: 'desc'

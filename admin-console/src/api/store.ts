@@ -8,17 +8,21 @@ import {
   normalizeRequiredStringParam
 } from './params'
 import type {
+  AdminStoreConfigurationOptionsPayload,
   CreateAdminCityParams,
+  DeleteAdminCityPayload,
   CreateAdminStoreParams,
   AdminStoreDetailPayload,
   AdminStoreListPayload,
   AdminStoreListQuery,
   AdminStoreServiceArea,
   CityItem,
+  LocationGeocodePayload,
   StoreItem,
   UpdateAdminStoreConfigurationParams,
   UpdateAdminStoreProfileParams,
-  UpdateAdminStoreStatusParams
+  UpdateAdminStoreStatusParams,
+  UpdateAdminCityParams
 } from './types'
 
 export function fetchCities() {
@@ -95,51 +99,11 @@ function normalizeCapabilityArrayBody(value: unknown) {
     : undefined
 }
 
-function normalizeFeeRuleArrayBody(value: unknown) {
-  return Array.isArray(value)
-    ? value
-        .filter(isRecord)
-        .map((item) => {
-          const code = normalizeOptionalStringParam(item.code) ?? ''
-          const name = normalizeOptionalStringParam(item.name) ?? ''
-          const unit = normalizeOptionalStringParam(item.unit) ?? ''
-          const amount = typeof item.amount === 'number' && Number.isFinite(item.amount) && item.amount >= 0 ? item.amount : null
-
-          return amount === null
-            ? null
-            : {
-                code,
-                name,
-                amount,
-                unit,
-                enabled: normalizeBooleanBody(item.enabled, true),
-                description: normalizeOptionalStringParam(item.description) ?? ''
-              }
-        })
-        .filter((item): item is NonNullable<typeof item> => Boolean(item && item.code && item.name && item.unit))
-    : undefined
-}
-
-function normalizeCrossStoreReturnRulesBody(value: unknown) {
-  const source = isRecord(value) ? value : {}
-
-  return {
-    enabled: normalizeBooleanBody(source.enabled),
-    pricingMode: normalizeOptionalStringParam(source.pricingMode) ?? 'fixed',
-    baseFee: normalizeNonNegativeNumberBody(source.baseFee),
-    perKmFee: normalizeNonNegativeNumberBody(source.perKmFee),
-    freeDistanceKm: normalizeNonNegativeNumberBody(source.freeDistanceKm),
-    cityWhitelist: normalizeStringArrayBody(source.cityWhitelist) ?? [],
-    description: normalizeOptionalStringParam(source.description) ?? ''
-  }
-}
-
 function normalizeServiceAreaBody(value: unknown): AdminStoreServiceArea {
   const source = isRecord(value) ? value : {}
 
   return {
     radiusKm: normalizeNonNegativeNumberBody(source.radiusKm),
-    coverageCities: normalizeStringArrayBody(source.coverageCities) ?? [],
     description: normalizeOptionalStringParam(source.description) ?? ''
   }
 }
@@ -158,18 +122,20 @@ function normalizeNotificationReceiverArrayBody(value: unknown) {
     ? value
         .filter(isRecord)
         .map((item) => {
+          const accountId = normalizeOptionalStringParam(item.accountId) ?? ''
           const name = normalizeOptionalStringParam(item.name) ?? ''
           const phone = normalizeOptionalStringParam(item.phone) ?? ''
           const role = normalizeOptionalStringParam(item.role) ?? ''
 
           return {
+            accountId,
             name,
             phone,
             role,
             channels: normalizeStringArrayBody(item.channels) ?? []
           }
         })
-        .filter((item) => item.name && item.phone && item.role)
+        .filter((item) => (item.accountId || item.name) && item.phone && item.role)
     : undefined
 }
 
@@ -202,22 +168,48 @@ export function fetchAdminStoreDetail(storeId: string) {
   return request<AdminStoreDetailPayload>(`/admin/v1/stores/${encodeRequiredPathParam(storeId, 'storeId')}`)
 }
 
+export function fetchAdminStoreConfigurationOptions() {
+  return request<AdminStoreConfigurationOptionsPayload>('/admin/v1/stores/configuration-options')
+}
+
 export function createAdminCity(data: CreateAdminCityParams) {
   const input = data as Partial<CreateAdminCityParams> | null | undefined
+  const body: CreateAdminCityParams = {
+    name: normalizeRequiredStringParam(input?.name, 'city name')
+  }
+  const id = normalizeOptionalStringParam(input?.id)
+  if (id) {
+    body.id = id
+  }
+
   return request<CityItem>('/admin/v1/stores/cities', {
     method: 'POST',
+    body: JSON.stringify(body)
+  })
+}
+
+export function updateAdminCity(data: UpdateAdminCityParams) {
+  const input = data as Partial<UpdateAdminCityParams> | null | undefined
+  const cityId = normalizeRequiredStringParam(input?.id, 'city id')
+  return request<CityItem>(`/admin/v1/stores/cities/${encodeRequiredPathParam(cityId, 'city id')}`, {
+    method: 'PATCH',
     body: JSON.stringify({
-      id: normalizeRequiredStringParam(input?.id, 'city id'),
       name: normalizeRequiredStringParam(input?.name, 'city name')
     })
+  })
+}
+
+export function deleteAdminCity(cityId: string) {
+  return request<DeleteAdminCityPayload>(`/admin/v1/stores/cities/${encodeRequiredPathParam(cityId, 'city id')}`, {
+    method: 'DELETE'
   })
 }
 
 export function createAdminStore(data: CreateAdminStoreParams) {
   const input = data as Partial<CreateAdminStoreParams> | null | undefined
   const body: CreateAdminStoreParams = {
-    id: normalizeRequiredStringParam(input?.id, 'store id'),
     cityId: normalizeRequiredStringParam(input?.cityId, 'city id'),
+    storeType: normalizeOptionalStringParam(input?.storeType) as CreateAdminStoreParams['storeType'],
     name: normalizeRequiredStringParam(input?.name, 'name'),
     address: normalizeRequiredStringParam(input?.address, 'address'),
     phone: normalizeRequiredStringParam(input?.phone, 'phone'),
@@ -229,6 +221,10 @@ export function createAdminStore(data: CreateAdminStoreParams) {
     images: normalizeStringArrayBody(input?.images) ?? [],
     facilities: normalizeStringArrayBody(input?.facilities) ?? [],
     services: normalizeStringArrayBody(input?.services) ?? []
+  }
+  const id = normalizeOptionalStringParam(input?.id)
+  if (id) {
+    body.id = id
   }
 
   if (input && Object.prototype.hasOwnProperty.call(input, 'serviceArea')) {
@@ -248,7 +244,7 @@ export function createAdminStore(data: CreateAdminStoreParams) {
 export function updateAdminStoreProfile(data: UpdateAdminStoreProfileParams) {
   const input = data as Partial<UpdateAdminStoreProfileParams> | null | undefined
   const body: Partial<Omit<UpdateAdminStoreProfileParams, 'storeId'>> = {}
-  const stringFields = ['cityId', 'name', 'address', 'phone', 'businessHours'] as const
+  const stringFields = ['cityId', 'storeType', 'name', 'address', 'phone', 'businessHours'] as const
 
   for (const field of stringFields) {
     const normalized = normalizeOptionalStringParam(input?.[field])
@@ -302,6 +298,17 @@ export function updateAdminStoreProfile(data: UpdateAdminStoreProfileParams) {
   )
 }
 
+export function geocodeAddress(params: { address: string; cityName?: string }) {
+  const query = new URLSearchParams()
+  query.set('address', normalizeRequiredStringParam(params.address, 'address'))
+  const cityName = normalizeOptionalStringParam(params.cityName)
+  if (cityName) {
+    query.set('city', cityName)
+  }
+
+  return request<LocationGeocodePayload>(`/v1/location/geocode?${query.toString()}`)
+}
+
 export function updateAdminStoreStatus(data: UpdateAdminStoreStatusParams) {
   const input = data as Partial<UpdateAdminStoreStatusParams> | null | undefined
   const body = {
@@ -325,15 +332,6 @@ export function updateAdminStoreConfiguration(data: UpdateAdminStoreConfiguratio
   const serviceCapabilities = normalizeCapabilityArrayBody(input?.serviceCapabilities)
   if (serviceCapabilities) {
     body.serviceCapabilities = serviceCapabilities
-  }
-
-  const serviceFeeRules = normalizeFeeRuleArrayBody(input?.serviceFeeRules)
-  if (serviceFeeRules) {
-    body.serviceFeeRules = serviceFeeRules
-  }
-
-  if (input && Object.prototype.hasOwnProperty.call(input, 'crossStoreReturnRules')) {
-    body.crossStoreReturnRules = normalizeCrossStoreReturnRulesBody(input.crossStoreReturnRules)
   }
 
   const notificationReceivers = normalizeNotificationReceiverArrayBody(input?.notificationReceivers)

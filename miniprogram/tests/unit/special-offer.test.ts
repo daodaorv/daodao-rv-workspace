@@ -74,6 +74,19 @@ test('normalizeSpecialOfferListItem filters invalid rows and normalizes nested v
   )
 })
 
+test('normalizeSpecialOfferListItem rewrites placeholder vehicle images', () => {
+  const offer = normalizeSpecialOfferListItem({
+    id: 'offer_placeholder',
+    vehicle: {
+      image: 'https://example.com/vehicle/2-cover.jpg',
+      images: ['https://example.com/vehicle/2-cover.jpg']
+    }
+  })
+
+  assert.equal(offer?.vehicle.image, '/static/default-vehicle.png')
+  assert.deepEqual(offer?.vehicle.images, ['/static/default-vehicle.png'])
+})
+
 test('normalizeSpecialOfferDetail fills store, includes, policies, and fallback arrays', () => {
   const detail = normalizeSpecialOfferDetail({
     id: 'offer_2',

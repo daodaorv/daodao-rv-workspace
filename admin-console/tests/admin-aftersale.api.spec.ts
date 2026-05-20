@@ -400,6 +400,144 @@ describe('admin aftersale api', () => {
     )
   })
 
+  it('submits insurance claim and vendor payment callbacks with sanitized payloads', async () => {
+    const {
+      retryAdminIncidentVendorPaymentCallback,
+      submitAdminIncidentProductionResolutionClaimCallback,
+      submitAdminIncidentProductionVendorSettlementPaymentCallback,
+      submitAdminIncidentResolutionClaimCallback,
+      submitAdminIncidentVendorSettlementPaymentCallback
+    } = await import('@/api/aftersale')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'resolution/1', claimStatus: 'approved', approvedClaimAmount: 860 }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'settlement/1', status: 'paid', paidAmount: 1280 }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'resolution/1', channelCallback: { signatureStatus: 'verified' } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'settlement/1', channelCallback: { processingStatus: 'processed' } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'settlement/1', channelCallback: { processingStatus: 'processed' } }))
+
+    await submitAdminIncidentResolutionClaimCallback({
+      resolutionId: ' resolution/1 ',
+      channel: ' mock_insurer ',
+      channelTransactionNo: ' CLAIM-CB-20260509001 ',
+      providerClaimNo: ' INS-20260509001 ',
+      claimStatus: ' approved ' as any,
+      approvedClaimAmount: 860,
+      remark: ' insurer approved ',
+      callbackPayload: { event: 'claim_approved' }
+    })
+    await submitAdminIncidentVendorSettlementPaymentCallback({
+      settlementId: ' settlement/1 ',
+      paidAmount: 1280,
+      paymentMethod: ' bank_transfer ',
+      paymentReferenceNo: ' PAY-20260509001 ',
+      paymentProofAttachments: [' https://example.com/payment-callback.jpg ', '', 42 as any],
+      paymentRemark: ' bank callback paid ',
+      channel: ' mock_bank ',
+      channelTransactionNo: ' BANK-CB-20260509001 ',
+      callbackPayload: { event: 'payment_success' }
+    })
+    await submitAdminIncidentProductionResolutionClaimCallback({
+      resolutionId: ' resolution/1 ',
+      channel: ' insurance_channel ',
+      channelTransactionNo: ' CLAIM-PROD-20260509001 ',
+      providerClaimNo: ' INS-PROD-20260509001 ',
+      claimStatus: ' approved ' as any,
+      approvedClaimAmount: 860,
+      remark: ' insurer production approved ',
+      timestamp: ' 2026-05-09T12:00:00+08:00 ',
+      nonce: ' nonce-claim-prod ',
+      signature: ' signature-claim-prod ',
+      callbackPayload: { event: 'claim_approved' }
+    })
+    await submitAdminIncidentProductionVendorSettlementPaymentCallback({
+      settlementId: ' settlement/1 ',
+      paidAmount: 1280,
+      paymentMethod: ' bank_transfer ',
+      paymentReferenceNo: ' PAY-PROD-20260509001 ',
+      paymentProofAttachments: [' https://example.com/payment-prod.jpg ', '', 42 as any],
+      paymentRemark: ' bank production paid ',
+      channel: ' bank_channel ',
+      channelTransactionNo: ' BANK-PROD-20260509001 ',
+      timestamp: ' 2026-05-09T12:05:00+08:00 ',
+      nonce: ' nonce-bank-prod ',
+      signature: ' signature-bank-prod ',
+      callbackPayload: { event: 'payment_success' }
+    })
+    await retryAdminIncidentVendorPaymentCallback(' cb-job/1 ')
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/resolutions/resolution%2F1/claim-callback'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        channel: 'mock_insurer',
+        channelTransactionNo: 'CLAIM-CB-20260509001',
+        providerClaimNo: 'INS-20260509001',
+        claimStatus: 'approved',
+        approvedClaimAmount: 860,
+        remark: 'insurer approved',
+        callbackPayload: { event: 'claim_approved' }
+      })
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/payment-callback'
+    )
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
+      JSON.stringify({
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'PAY-20260509001',
+        paymentProofAttachments: ['https://example.com/payment-callback.jpg'],
+        paymentRemark: 'bank callback paid',
+        channel: 'mock_bank',
+        channelTransactionNo: 'BANK-CB-20260509001',
+        callbackPayload: { event: 'payment_success' }
+      })
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/resolutions/resolution%2F1/production-claim-callback'
+    )
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
+      JSON.stringify({
+        channel: 'insurance_channel',
+        channelTransactionNo: 'CLAIM-PROD-20260509001',
+        providerClaimNo: 'INS-PROD-20260509001',
+        claimStatus: 'approved',
+        approvedClaimAmount: 860,
+        remark: 'insurer production approved',
+        timestamp: '2026-05-09T12:00:00+08:00',
+        nonce: 'nonce-claim-prod',
+        signature: 'signature-claim-prod',
+        callbackPayload: { event: 'claim_approved' }
+      })
+    )
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/production-payment-callback'
+    )
+    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
+      JSON.stringify({
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'PAY-PROD-20260509001',
+        paymentProofAttachments: ['https://example.com/payment-prod.jpg'],
+        paymentRemark: 'bank production paid',
+        channel: 'bank_channel',
+        channelTransactionNo: 'BANK-PROD-20260509001',
+        timestamp: '2026-05-09T12:05:00+08:00',
+        nonce: 'nonce-bank-prod',
+        signature: 'signature-bank-prod',
+        callbackPayload: { event: 'payment_success' }
+      })
+    )
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/channel-callback-jobs/cb-job%2F1/retry'
+    )
+    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
+  })
+
   it('exports incident reconciliation rows with sanitized query params', async () => {
     const { exportAdminIncidentReconciliation } = await import('@/api/aftersale')
 

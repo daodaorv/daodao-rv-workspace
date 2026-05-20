@@ -1,3 +1,5 @@
+import { resolveVehicleImageUrl } from './image-url.ts'
+
 export interface SpecialOfferRoute {
   from: string
   to: string
@@ -112,6 +114,10 @@ function toStringArray(value: unknown): string[] {
     .filter(Boolean)
 }
 
+function toVehicleImageArray(value: unknown): string[] {
+  return toStringArray(value).map((item) => resolveVehicleImageUrl(item))
+}
+
 function normalizeDateRange(raw: unknown): SpecialOfferDateRange {
   const record = toRecord(raw)
   return {
@@ -122,8 +128,9 @@ function normalizeDateRange(raw: unknown): SpecialOfferDateRange {
 
 function normalizeVehicle(raw: unknown): SpecialOfferVehicle {
   const record = toRecord(raw)
-  const image = toTrimmedString(record?.image)
-  const images = toStringArray(record?.images)
+  const rawImage = toTrimmedString(record?.image)
+  const images = toVehicleImageArray(record?.images)
+  const image = rawImage ? resolveVehicleImageUrl(rawImage) : ''
   const normalizedImages = images.length > 0 ? images : image ? [image] : []
   const specificationList = Array.isArray(record?.specifications)
     ? record.specifications

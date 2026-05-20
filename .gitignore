@@ -37,6 +37,7 @@ test-results/
 # Logs and runtime state
 *.log
 logs/
+.tmp/
 tmp/
 temp/
 .runtime/
@@ -109,6 +110,7 @@ Desktop.ini
 .vibe/
 .windsurf/
 .zencoder/
+docs/superpowers/plans/
 
 # Keep repository guidance files tracked
 !AGENTS.md

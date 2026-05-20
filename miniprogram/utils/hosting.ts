@@ -19,6 +19,7 @@ import type {
   WithdrawData,
   PurchaseMethod
 } from '../types/hosting'
+import { resolveVehicleImageUrl } from './image-url.ts'
 
 type LooseRecord = Record<string, unknown>
 
@@ -79,6 +80,10 @@ function pickLooseRecord(value: unknown): LooseRecord {
 
 function pickBoolean(value: unknown) {
   return value === true
+}
+
+function resolveHostingVehicleImage(url: unknown) {
+  return resolveVehicleImageUrl(trimString(url))
 }
 
 function composeVehicleName(input: LooseRecord) {
@@ -302,7 +307,7 @@ export function normalizeHostingModelSummary(input: LooseRecord): HostingModelSu
     id: trimString(input.id),
     name: trimString(input.name),
     brand: trimString(input.brand),
-    image,
+    image: resolveHostingVehicleImage(image),
     price: pickNumber(input.price),
     seats: pickNumber(input.seats),
     beds: pickNumber(input.beds),
@@ -323,8 +328,8 @@ export function normalizeHostingModelDetail(input: LooseRecord): HostingModelDet
     id: trimString(input.id),
     name: trimString(input.name),
     brand: trimString(input.brand),
-    image,
-    images: images.length > 0 ? images : image ? [image] : [],
+    image: resolveHostingVehicleImage(image),
+    images: (images.length > 0 ? images : image ? [image] : []).map((item) => resolveHostingVehicleImage(item)),
     price: pickNumber(input.price),
     description: trimString(input.description),
     specs: {
@@ -354,12 +359,13 @@ export function normalizeHostingModelDetail(input: LooseRecord): HostingModelDet
 export function normalizeHostingVehicleSummary(input: LooseRecord): HostingVehicleSummary {
   const images = pickStringArray(input.images)
   const { status, statusText } = normalizeVehicleStatus(input.status)
+  const thumbnail = trimString(input.thumbnail) || trimString(input.image) || images[0] || ''
 
   return {
     id: trimString(input.id),
     name: composeVehicleName(input),
     plateNumber: trimString(input.plateNumber),
-    thumbnail: trimString(input.thumbnail) || trimString(input.image) || images[0] || '',
+    thumbnail: resolveHostingVehicleImage(thumbnail),
     status,
     statusText,
     todayIncome: pickNumber(input.todayIncome),
@@ -389,7 +395,7 @@ export function normalizeHostingVehicleDetail(input: LooseRecord): HostingVehicl
     id: trimString(input.id),
     name: composeVehicleName(input),
     plate: trimString(input.plate) || trimString(input.plateNumber),
-    image: trimString(input.image) || images[0] || '',
+    image: resolveHostingVehicleImage(trimString(input.image) || images[0] || ''),
     status,
     statusText,
     todayIncome: pickNumber(input.todayIncome),

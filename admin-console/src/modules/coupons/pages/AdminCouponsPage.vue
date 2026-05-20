@@ -2,75 +2,89 @@
   <div class="page">
     <section class="toolbar">
       <div>
-        <p class="eyebrow">优惠券中心</p>
-        <h2>优惠券模板与库存</h2>
+        <p class="eyebrow">营销运营</p>
+        <h2>优惠券中心</h2>
+        <p class="muted">查看优惠券库存、生命周期、领取核销统计，并在发布前做可用性预览。</p>
       </div>
       <div class="toolbar__actions">
-        <el-input v-model="keyword" clearable placeholder="名称 / 编号 / 说明" @keyup.enter="loadCoupons" />
-        <el-select v-model="categoryFilter" placeholder="分类" @change="loadCoupons">
-          <el-option label="全部分类" value="all" />
+        <el-input v-model="keyword" clearable placeholder="搜索名称 / 品类" @keyup.enter="loadCoupons" />
+        <el-select v-model="categoryFilter" placeholder="品类" @change="loadCoupons">
+          <el-option label="全部品类" value="all" />
           <el-option label="满减券" value="discount" />
-          <el-option label="折扣券" value="rate" />
-          <el-option label="日租抵扣" value="daily" />
-          <el-option label="服务费减免" value="service" />
-          <el-option label="特殊券种" value="special" />
+          <el-option label="会员券" value="membership" />
         </el-select>
         <el-select v-model="statusFilter" placeholder="状态" @change="loadCoupons">
           <el-option label="全部状态" value="all" />
-          <el-option label="启用" value="active" />
-          <el-option label="停用" value="inactive" />
+          <el-option label="草稿" value="draft" />
+          <el-option label="待发布" value="pending" />
+          <el-option label="已发布" value="active" />
+          <el-option label="已暂停" value="paused" />
+          <el-option label="已停用" value="inactive" />
+          <el-option label="已归档" value="archived" />
+          <el-option label="已作废" value="voided" />
         </el-select>
-        <el-button type="primary" @click="loadCoupons">刷新</el-button>
+        <el-input v-model="lifecycleReason" clearable placeholder="生命周期操作原因" />
+        <el-button type="primary" :loading="loading" @click="loadCoupons">查询</el-button>
       </div>
     </section>
 
-    <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+    <el-alert v-if="!canManageLifecycle" type="warning" show-icon :closable="false">
+      当前账号只有优惠券查看权限，发布、暂停、归档和作废按钮已禁用。
+    </el-alert>
+    <el-alert v-if="errorMessage" type="error" show-icon :title="errorMessage" />
 
-    <el-table v-loading="loading" :data="coupons" row-key="id" border empty-text="暂无优惠券数据">
-      <el-table-column label="优惠券" min-width="220">
+    <el-table :data="coupons" border stripe v-loading="loading">
+      <el-table-column prop="name" label="优惠券" min-width="220">
         <template #default="{ row }">
           <strong>{{ row.name }}</strong>
-          <small class="muted">{{ row.id }}</small>
+          <span class="muted">{{ row.description || row.scope }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="分类" min-width="120">
+      <el-table-column label="面额 / 门槛" width="140">
+        <template #default="{ row }">¥{{ row.amount }} / 满 ¥{{ row.minAmount }}</template>
+      </el-table-column>
+      <el-table-column label="库存" width="150">
         <template #default="{ row }">
-          {{ row.categoryName }}
+          <strong>{{ row.availableStock }}</strong>
+          <span class="muted">已领 {{ row.claimedCount }} / 总 {{ row.stock }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="面额" min-width="100">
-        <template #default="{ row }">¥{{ row.amount }}</template>
-      </el-table-column>
-      <el-table-column label="库存" min-width="140">
+      <el-table-column label="适用范围" min-width="190">
         <template #default="{ row }">
-          {{ row.availableStock }} / {{ row.stock }}
-          <small class="muted">已领 {{ row.claimedCount }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" min-width="100">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.status }}</el-tag>
+          <div class="flags">
+            <el-tag v-for="product in row.applicableProducts" :key="product" size="small">{{ product }}</el-tag>
+            <el-tag v-if="row.isVip" size="small" type="warning">会员</el-tag>
+            <el-tag v-if="row.isHot" size="small" type="danger">热门</el-tag>
+          </div>
+          <span class="muted">{{ row.stackRule || '未配置叠加说明' }}</span>
         </template>
       </el-table-column>
       <el-table-column label="有效期" min-width="180">
+        <template #default="{ row }">{{ formatValidity(row) }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="110">
         <template #default="{ row }">
-          {{ formatValidity(row) }}
+          <el-tag :type="row.status === 'active' ? 'success' : row.status === 'paused' ? 'warning' : 'info'">
+            {{ row.statusText || row.status }}
+          </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="标签" min-width="160">
-        <template #default="{ row }">
-          <span class="flags">
-            <el-tag v-if="row.isHot" type="danger" effect="plain">hot</el-tag>
-            <el-tag v-if="row.isNew" type="warning" effect="plain">new</el-tag>
-            <el-tag v-if="row.isVip" type="primary" effect="plain">vip</el-tag>
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" min-width="220">
+      <el-table-column label="操作" width="340" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row)">详情</el-button>
-          <el-button link :loading="activeCouponId === row.id" @click="handleStatus(row, row.status === 'active' ? 'inactive' : 'active')">
-            {{ row.status === 'active' ? '停用' : '启用' }}
+          <el-button link type="primary" :loading="operationLoadingId === row.id" @click="showOperations(row)">运营</el-button>
+          <el-button link :loading="previewLoadingId === row.id" @click="handlePreview(row)">预览</el-button>
+          <el-button link type="primary" :disabled="!canManageLifecycle" :loading="copyLoadingId === row.id" @click="handleCopy(row)">复制</el-button>
+          <el-button
+            v-for="action in getRowLifecycleActions(row)"
+            :key="`${row.id}-${action}`"
+            link
+            :type="action === 'publish' ? 'success' : action === 'pause' ? 'warning' : 'danger'"
+            :disabled="!canManageLifecycle"
+            :loading="activeCouponId === row.id"
+            @click="handleLifecycleAction(row, action)"
+          >
+            {{ lifecycleActionText(action) }}
           </el-button>
         </template>
       </el-table-column>
@@ -79,32 +93,125 @@
     <el-drawer v-model="detailVisible" size="560px" title="优惠券详情">
       <pre class="detail-json">{{ selectedCouponDetail }}</pre>
     </el-drawer>
+
+    <el-drawer v-model="operationsVisible" size="560px" title="优惠券运营摘要">
+      <section v-if="operationSummary" class="drawer-section">
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="生命周期">{{ operationSummary.lifecycle.statusText }}</el-descriptions-item>
+          <el-descriptions-item label="下一步动作">{{ operationSummary.lifecycle.nextActions.join('、') || '无' }}</el-descriptions-item>
+          <el-descriptions-item label="剩余库存">{{ operationSummary.stockSummary.availableStock }}</el-descriptions-item>
+          <el-descriptions-item label="领取率">{{ operationSummary.stockSummary.claimRate }}%</el-descriptions-item>
+          <el-descriptions-item label="已领取">{{ operationSummary.claimStats.total }}</el-descriptions-item>
+          <el-descriptions-item label="已核销">{{ operationSummary.claimStats.used }}</el-descriptions-item>
+        </el-descriptions>
+        <el-divider />
+        <h3>风控提示</h3>
+        <ul class="hint-list">
+          <li v-for="hint in operationSummary.riskHints" :key="hint">{{ hint }}</li>
+          <li v-if="operationSummary.riskHints.length === 0">暂无风控提示</li>
+        </ul>
+      </section>
+    </el-drawer>
+
+    <el-drawer v-model="previewVisible" size="560px" title="优惠券使用预览">
+      <section class="drawer-section">
+        <div class="grid-two">
+          <label class="field">
+            <span>订单金额</span>
+            <el-input-number v-model="previewDraft.orderAmount" :min="0" :precision="2" />
+          </label>
+          <label class="field">
+            <span>商品类型</span>
+            <el-input v-model="previewDraft.productType" clearable placeholder="vehicle" />
+          </label>
+        </div>
+        <div class="drawer-actions">
+          <el-button type="primary" :loading="Boolean(previewLoadingId)" @click="handlePreview(selectedCouponForPreview)">重新预览</el-button>
+        </div>
+        <el-divider />
+        <template v-if="previewResult">
+          <el-alert
+            :type="previewResult.available ? 'success' : 'warning'"
+            show-icon
+            :title="previewResult.available ? '当前条件可用' : '当前条件不可用'"
+          />
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="预计优惠">¥{{ previewResult.discountAmount }}</el-descriptions-item>
+            <el-descriptions-item label="预计应付">¥{{ previewResult.payableAmount }}</el-descriptions-item>
+          </el-descriptions>
+          <h3>解释</h3>
+          <ul class="hint-list">
+            <li v-for="item in previewResult.explanations" :key="item">{{ item }}</li>
+            <li v-for="item in previewResult.blockers" :key="item" class="danger">{{ item }}</li>
+          </ul>
+        </template>
+      </section>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElOption, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { fetchAdminCouponDetail, fetchAdminCoupons, updateAdminCouponStatus } from '@/api/coupons'
-import type { AdminCouponRecord } from '@/api/types'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
+  ElAlert,
+  ElButton,
+  ElDescriptions,
+  ElDescriptionsItem,
+  ElDivider,
+  ElDrawer,
+  ElInput,
+  ElInputNumber,
+  ElMessage,
+  ElOption,
+  ElSelect,
+  ElTable,
+  ElTableColumn,
+  ElTag
+} from 'element-plus'
+import {
+  fetchAdminCouponDetail,
+  fetchAdminCouponOperationSummary,
+  fetchAdminCoupons,
+  previewAdminCoupon,
+  copyAdminCoupon,
+  updateAdminCouponStatus
+} from '@/api/coupons'
+import type { AdminCouponOperationSummaryPayload, AdminCouponPreviewPayload, AdminCouponRecord } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
+import {
+  buildAdminCouponPreviewPlan,
   buildAdminCouponStatusPlan,
+  buildAdminCouponCopyPlan,
   evaluateAdminCouponLoad,
   normalizeAdminCouponCategoryFilter,
   normalizeAdminCouponListPayload,
+  normalizeAdminCouponOperationSummaryPayload,
+  normalizeAdminCouponPreviewPayload,
   normalizeAdminCouponStatusFilter
 } from '../coupons-page-logic'
 
+const authStore = useAuthStore()
 const coupons = ref<AdminCouponRecord[]>([])
 const keyword = ref('')
 const categoryFilter = ref('all')
 const statusFilter = ref('all')
+const lifecycleReason = ref('')
 const loading = ref(false)
 const errorMessage = ref('')
 const activeCouponId = ref('')
+const operationLoadingId = ref('')
+const previewLoadingId = ref('')
+const copyLoadingId = ref('')
 const detailVisible = ref(false)
+const operationsVisible = ref(false)
+const previewVisible = ref(false)
 const selectedCouponDetail = ref('')
+const operationSummary = ref<AdminCouponOperationSummaryPayload | null>(null)
+const previewResult = ref<AdminCouponPreviewPayload | null>(null)
+const selectedCouponForPreview = ref<AdminCouponRecord>()
+const previewDraft = reactive({ orderAmount: 350, productType: 'vehicle' })
 const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const canManageLifecycle = computed(() => authStore.hasPermission('coupon.templates.manage'))
 
 function formatValidity(coupon: AdminCouponRecord) {
   const start = coupon.validFrom ? coupon.validFrom.slice(0, 10) : ''
@@ -119,6 +226,41 @@ function formatValidity(coupon: AdminCouponRecord) {
     return `自 ${start}`
   }
   return '不限'
+}
+
+function getRowLifecycleActions(coupon: AdminCouponRecord) {
+  if (coupon.lifecycleActions.length > 0) {
+    return coupon.lifecycleActions
+  }
+  if (coupon.status === 'active') {
+    return ['pause', 'archive', 'void']
+  }
+  if (coupon.status === 'paused' || coupon.status === 'inactive') {
+    return ['publish', 'archive', 'void']
+  }
+  return ['publish', 'archive']
+}
+
+function lifecycleActionText(action: string) {
+  const labels: Record<string, string> = {
+    submit: '提审',
+    publish: '发布',
+    pause: '暂停',
+    archive: '归档',
+    void: '作废'
+  }
+  return labels[action] ?? action
+}
+
+function lifecycleActionStatus(action: string) {
+  const statuses: Record<string, string> = {
+    submit: 'pending',
+    publish: 'active',
+    pause: 'paused',
+    archive: 'archived',
+    void: 'voided'
+  }
+  return statuses[action] ?? action
 }
 
 async function loadCoupons() {
@@ -155,19 +297,101 @@ async function showDetail(coupon: AdminCouponRecord) {
   }
 }
 
-async function handleStatus(coupon: AdminCouponRecord, status: 'active' | 'inactive') {
-  const plan = buildAdminCouponStatusPlan({ activeCouponId: activeCouponId.value, coupon, status })
+async function showOperations(coupon: AdminCouponRecord) {
+  operationLoadingId.value = coupon.id
+  errorMessage.value = ''
+  try {
+    operationSummary.value = normalizeAdminCouponOperationSummaryPayload(await fetchAdminCouponOperationSummary(coupon.id))
+    operationsVisible.value = true
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '优惠券运营摘要加载失败'
+  } finally {
+    operationLoadingId.value = ''
+  }
+}
+
+async function handlePreview(coupon: AdminCouponRecord | undefined) {
+  const plan = buildAdminCouponPreviewPlan({
+    activeCouponId: previewLoadingId.value,
+    coupon,
+    orderAmount: previewDraft.orderAmount,
+    productType: previewDraft.productType
+  })
+  if (plan.status !== 'ready') {
+    return
+  }
+
+  selectedCouponForPreview.value = coupon
+  previewLoadingId.value = plan.couponId
+  errorMessage.value = ''
+  try {
+    previewResult.value = normalizeAdminCouponPreviewPayload(await previewAdminCoupon({
+      couponId: plan.couponId,
+      orderAmount: plan.orderAmount,
+      productType: plan.productType || undefined
+    }))
+    previewVisible.value = true
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '优惠券预览失败'
+  } finally {
+    previewLoadingId.value = ''
+  }
+}
+
+async function handleCopy(coupon: AdminCouponRecord | undefined) {
+  const plan = buildAdminCouponCopyPlan({
+    activeCouponId: copyLoadingId.value,
+    coupon,
+    reason: lifecycleReason.value,
+    canManageLifecycle: canManageLifecycle.value
+  })
+  if (plan.status === 'forbidden') {
+    ElMessage.warning('缺少优惠券生命周期管理权限')
+    return
+  }
+  if (plan.status !== 'ready') {
+    return
+  }
+
+  copyLoadingId.value = plan.couponId
+  errorMessage.value = ''
+  try {
+    await copyAdminCoupon({ couponId: plan.couponId, reason: plan.reason })
+    ElMessage.success('优惠券已复制为草稿')
+    await loadCoupons()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '优惠券复制失败'
+  } finally {
+    copyLoadingId.value = ''
+  }
+}
+
+async function handleLifecycleAction(coupon: AdminCouponRecord, action: string) {
+  const plan = buildAdminCouponStatusPlan({
+    activeCouponId: activeCouponId.value,
+    coupon,
+    status: lifecycleActionStatus(action),
+    reason: lifecycleReason.value,
+    canManageLifecycle: canManageLifecycle.value
+  })
+  if (plan.status === 'forbidden') {
+    ElMessage.warning('缺少优惠券生命周期管理权限')
+    return
+  }
   if (plan.status !== 'ready') {
     return
   }
 
   activeCouponId.value = plan.couponId
   try {
-    await updateAdminCouponStatus({ couponId: plan.couponId, status: plan.nextStatus })
-    ElMessage.success('优惠券状态已更新')
+    const result = await updateAdminCouponStatus({ couponId: plan.couponId, status: plan.nextStatus, reason: plan.reason })
+    if (result.operationSummary) {
+      operationSummary.value = normalizeAdminCouponOperationSummaryPayload(result.operationSummary)
+    }
+    ElMessage.success('优惠券生命周期已更新')
     await loadCoupons()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '优惠券状态更新失败'
+    errorMessage.value = error instanceof Error ? error.message : '优惠券生命周期更新失败'
   } finally {
     activeCouponId.value = ''
   }
@@ -190,7 +414,7 @@ onMounted(loadCoupons)
 
 .toolbar__actions {
   display: grid;
-  grid-template-columns: 240px 140px 120px auto;
+  grid-template-columns: 220px 130px 130px 180px auto;
   gap: 10px;
 }
 
@@ -218,5 +442,37 @@ onMounted(loadCoupons)
 .detail-json {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.drawer-section {
+  display: grid;
+  gap: 16px;
+}
+
+.grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  color: rgba(22, 33, 47, 0.72);
+}
+
+.drawer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.hint-list {
+  margin: 0;
+  padding-left: 18px;
+  color: rgba(22, 33, 47, 0.72);
+}
+
+.danger {
+  color: #c45656;
 }
 </style>

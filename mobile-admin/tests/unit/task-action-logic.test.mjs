@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   buildAdvanceTaskAction,
   buildCompleteTaskAction,
+  buildStructuredCompletionResult,
   performTaskAction
 } from '../../utils/task-action-logic.mjs'
 
@@ -65,6 +66,47 @@ test('buildCompleteTaskAction builds the completion note from the task type', ()
       successMessage: '任务已完成'
     }
   )
+})
+
+test('buildCompleteTaskAction attaches structured onsite completion result for field tasks', () => {
+  assert.deepEqual(
+    buildCompleteTaskAction(
+      {
+        id: 'task-1',
+        taskNo: 'TK202605090001',
+        taskType: 'cleaning'
+      },
+      {
+        getTaskTypeName: () => '清洁任务'
+      },
+      {
+        summary: ' 车厢清洁完成 ',
+        photos: ' /clean/a.jpg, /clean/b.jpg ',
+        checklistResults: [
+          { code: ' interior ', checked: true, note: ' 已清洁 ' },
+          { code: 'bad', note: '缺少勾选态' },
+          'bad-item'
+        ]
+      }
+    ),
+    {
+      nextStatus: 'completed',
+      note: '移动管理端已完成清洁任务：车厢清洁完成',
+      title: '确认完成任务',
+      content: '确认完成清洁任务 TK202605090001？',
+      completionResult: {
+        resultType: 'onsite_task_completion',
+        summary: '车厢清洁完成',
+        attachments: ['/clean/a.jpg', '/clean/b.jpg'],
+        checklist: [
+          { code: 'interior', passed: true, remark: '已清洁' }
+        ]
+      },
+      successMessage: '任务已完成'
+    }
+  )
+
+  assert.equal(buildStructuredCompletionResult({ taskType: 'pickup' }, { summary: '完成取车' }), null)
 })
 
 test('performTaskAction stops when the user cancels the confirmation', async () => {
@@ -253,6 +295,10 @@ test('performTaskAction updates the task and reloads the list on success', async
     action: {
       nextStatus: 'completed',
       note: '移动管理端已完成Pickup',
+      completionResult: {
+        resultType: 'onsite_task_completion',
+        summary: '巡检完成'
+      },
       title: '确认完成任务',
       content: 'Complete task',
       successMessage: '任务已完成'
@@ -261,8 +307,8 @@ test('performTaskAction updates the task and reloads the list on success', async
       calls.push(['confirmAction'])
       return true
     },
-    updateFulfillmentTaskStatus: async (taskId, status, note) => {
-      calls.push(['updateFulfillmentTaskStatus', taskId, status, note])
+    updateFulfillmentTaskStatus: async (taskId, status, note, completionResult) => {
+      calls.push(['updateFulfillmentTaskStatus', taskId, status, note, completionResult])
     },
     reloadTasks: async () => {
       calls.push(['reloadTasks'])
@@ -277,7 +323,10 @@ test('performTaskAction updates the task and reloads the list on success', async
   })
   assert.deepEqual(calls, [
     ['confirmAction'],
-    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成Pickup'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成Pickup', {
+      resultType: 'onsite_task_completion',
+      summary: '巡检完成'
+    }],
     ['reloadTasks']
   ])
 })

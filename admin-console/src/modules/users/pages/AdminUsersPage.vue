@@ -130,6 +130,36 @@
               </div>
             </article>
           </div>
+          <div v-else-if="section.key === 'invite'" class="invite-governance">
+            <div class="invite-governance__status">
+              <div>
+                <span class="muted">Relation status</span>
+                <el-tag :type="getInviteRelationTagType(selectedUserDetail.invite.relation?.status)">
+                  {{ selectedUserDetail.invite.relation?.status || 'unknown' }}
+                </el-tag>
+              </div>
+              <div>
+                <span class="muted">Referrer</span>
+                <strong>{{ selectedUserDetail.invite.referrer?.nickname || selectedUserDetail.invite.referrer?.phone || '-' }}</strong>
+              </div>
+              <div>
+                <span class="muted">Recent invitees</span>
+                <strong>{{ selectedUserDetail.invite.invitedAccounts.length }}</strong>
+              </div>
+            </div>
+            <p v-if="selectedUserDetail.invite.relation?.remark" class="muted">
+              {{ selectedUserDetail.invite.relation.remark }}
+            </p>
+            <div class="invite-governance__actions">
+              <el-button size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('freeze')">Freeze</el-button>
+              <el-button size="small" type="warning" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('clear')">Clear</el-button>
+              <el-button size="small" type="success" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('restore')">Restore</el-button>
+              <el-button size="small" type="primary" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('rebind')">Rebind</el-button>
+            </div>
+            <div v-if="selectedUserDetail.invite.invitedAccounts.length" class="invite-governance__invited">
+              <pre v-for="account in selectedUserDetail.invite.invitedAccounts" :key="String(account.id)">{{ formatDetailRow(account) }}</pre>
+            </div>
+          </div>
           <div v-else-if="section.rows.length" class="detail-list">
             <pre v-for="(row, index) in section.rows" :key="index">{{ formatDetailRow(row) }}</pre>
           </div>
@@ -204,16 +234,45 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="inviteRelationVisible" width="540px" :title="getInviteRelationActionLabel(inviteRelationForm.action)">
+      <el-form label-width="96px">
+        <el-form-item label="Action">
+          <el-radio-group v-model="inviteRelationForm.action">
+            <el-radio-button label="freeze">Freeze</el-radio-button>
+            <el-radio-button label="clear">Clear</el-radio-button>
+            <el-radio-button label="restore">Restore</el-radio-button>
+            <el-radio-button label="rebind">Rebind</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <template v-if="inviteRelationForm.action === 'rebind'">
+          <el-form-item label="Referrer ID">
+            <el-input v-model="inviteRelationForm.referrerAccountId" placeholder="referrer account id" />
+          </el-form-item>
+          <el-form-item label="Invite code">
+            <el-input v-model="inviteRelationForm.inviteCode" placeholder="DDCOMM01" />
+          </el-form-item>
+        </template>
+        <el-form-item label="Reason">
+          <el-input v-model="inviteRelationForm.reason" type="textarea" :rows="3" maxlength="300" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="inviteRelationVisible = false">Cancel</el-button>
+        <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitInviteRelationUpdate">Confirm</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, reviewAdminUserDriverLicense, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
-import type { AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types'
+import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, reviewAdminUserDriverLicense, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
+import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types'
 import {
   buildAdminUserExportPlan,
+  buildAdminUserInviteRelationPlan,
   buildAdminUserRiskUpdatePlan,
   buildAdminUserStatusPlan,
   buildAdminUserWalletFreezeCreatePlan,
@@ -258,6 +317,13 @@ const riskForm = ref({
   riskRemark: '',
   reason: ''
 })
+const inviteRelationVisible = ref(false)
+const inviteRelationForm = ref({
+  action: 'freeze' as AdminInviteRelationAction,
+  referrerAccountId: '',
+  inviteCode: '',
+  reason: ''
+})
 const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 
 const riskLabels: Record<AdminUserRiskLevel, string> = {
@@ -279,6 +345,30 @@ function getRiskTagType(level: AdminUserRiskLevel) {
     return 'warning'
   }
   return 'danger'
+}
+
+function getInviteRelationTagType(status: unknown) {
+  if (status === 'active') {
+    return 'success'
+  }
+  if (status === 'frozen') {
+    return 'warning'
+  }
+  if (status === 'cleared') {
+    return 'info'
+  }
+  return 'danger'
+}
+
+function getInviteRelationActionLabel(action: AdminInviteRelationAction) {
+  const labels: Record<AdminInviteRelationAction, string> = {
+    freeze: 'Freeze invite relation',
+    clear: 'Clear invite relation',
+    restore: 'Restore invite relation',
+    rebind: 'Rebind invite relation'
+  }
+
+  return labels[action] ?? 'Invite relation action'
 }
 
 async function loadUsers() {
@@ -522,6 +612,49 @@ function openRiskDialog(user: AdminUserRecord) {
   riskVisible.value = true
 }
 
+function openInviteRelationDialog(action: AdminInviteRelationAction) {
+  inviteRelationForm.value = {
+    action,
+    referrerAccountId: '',
+    inviteCode: '',
+    reason: ''
+  }
+  inviteRelationVisible.value = true
+}
+
+async function submitInviteRelationUpdate() {
+  const plan = buildAdminUserInviteRelationPlan({
+    activeUserId: activeUserId.value,
+    detail: selectedUserDetail.value ?? undefined,
+    form: inviteRelationForm.value
+  })
+
+  if (plan.status !== 'ready') {
+    errorMessage.value =
+      plan.status === 'busy'
+        ? 'Invite relation action is already running'
+        : plan.reason === 'missing_referrer'
+          ? 'Rebind requires a referrer account id or invite code'
+          : plan.reason === 'missing_reason'
+            ? 'Reason is required'
+            : 'Invite relation action is invalid'
+    return
+  }
+
+  activeUserId.value = plan.payload.accountId
+  try {
+    await updateAdminUserInviteRelation(plan.payload)
+    ElMessage.success('Invite relation updated')
+    inviteRelationVisible.value = false
+    await refreshSelectedUserDetail()
+    await loadUsers()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Invite relation update failed'
+  } finally {
+    activeUserId.value = ''
+  }
+}
+
 async function submitRiskUpdate() {
   const plan = buildAdminUserRiskUpdatePlan({
     activeUserId: activeUserId.value,
@@ -685,5 +818,42 @@ onMounted(loadUsers)
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.invite-governance {
+  display: grid;
+  gap: 10px;
+}
+
+.invite-governance__status {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.invite-governance__status > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.invite-governance__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.invite-governance__invited {
+  display: grid;
+  gap: 8px;
+}
+
+.invite-governance__invited pre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(22, 33, 47, 0.04);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 </style>

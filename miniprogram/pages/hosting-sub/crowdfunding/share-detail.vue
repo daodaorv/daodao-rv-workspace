@@ -1,5 +1,10 @@
 <template>
   <view class="share-detail-page">
+    <view v-if="loadError" class="error-card">
+      <text class="error-text">{{ loadError }}</text>
+      <button class="retry-btn" @click="loadShareDetail">重试</button>
+    </view>
+
     <!-- 项目信息 -->
     <view class="project-section">
       <image :src="share.project.model.thumbnail" class="project-img" mode="aspectFill"></image>
@@ -71,7 +76,7 @@
         </view>
         <view class="info-item">
           <text class="info-label">份额比例</text>
-          <text class="info-value">{{ ((share.shares / share.project.totalShares) * 100).toFixed(2) }}%</text>
+          <text class="info-value">{{ shareRatioPercent }}%</text>
         </view>
       </view>
     </view>
@@ -157,19 +162,13 @@ import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getShareDetail, buyShare } from '@/api/crowdfunding'
 import type { ShareTransaction } from '@/types/crowdfunding'
+import { getCrowdfundingErrorMessage, normalizeCrowdfundingShare, normalizeShareTransaction } from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
-// 支付数据类型定义
-interface PaymentData {
-  timeStamp: string
-  nonceStr: string
-  package: string
-  signType: string
-  paySign: string
-}
 
 // 数据定义
 const shareId = ref('')
+const loadError = ref('')
 const share = ref<ShareTransaction>({
   id: '',
   projectId: '',
@@ -205,10 +204,17 @@ const share = ref<ShareTransaction>({
   updatedAt: ''
 })
 
+const shareQuantity = computed(() => share.value.shares || share.value.quantity || 0)
+
+const shareRatioPercent = computed(() => {
+  const totalShares = share.value.project.totalShares || 0
+  if (totalShares <= 0) return '0.00'
+  return ((shareQuantity.value / totalShares) * 100).toFixed(2)
+})
+
 // 计算预估月收益
 const estimatedMonthlyIncome = computed(() => {
-  const ratio = share.value.shares / share.value.project.totalShares
-  const monthlyIncome = (share.value.pricePerShare * share.value.shares * share.value.project.estimatedAnnualReturn / 100) / 12
+  const monthlyIncome = (share.value.pricePerShare * shareQuantity.value * (share.value.project.estimatedAnnualReturn || 0) / 100) / 12
   return Math.round(monthlyIncome)
 })
 
@@ -228,14 +234,31 @@ onLoad((options: any) => {
 // 加载份额详情
 const loadShareDetail = async () => {
   try {
+    loadError.value = ''
     const res = await getShareDetail(shareId.value)
     if (res.code === 0) {
-      share.value = res.data
+      const normalizedShare = normalizeCrowdfundingShare(res.data as Record<string, unknown>)
+      share.value = normalizeShareTransaction({
+        id: normalizedShare.id,
+        shareId: normalizedShare.id,
+        projectId: normalizedShare.projectId,
+        shares: normalizedShare.shares,
+        pricePerShare: normalizedShare.amount && normalizedShare.shares ? normalizedShare.amount / normalizedShare.shares : 0,
+        referencePrice: normalizedShare.amount && normalizedShare.shares ? normalizedShare.amount / normalizedShare.shares : 0,
+        holdingDays: normalizedShare.holdingDays,
+        totalIncome: normalizedShare.totalIncome,
+        project: normalizedShare.project,
+        seller: {
+          name: normalizedShare.project.contactName || '项目联系人',
+          avatar: ''
+        }
+      })
     }
   } catch (error) {
     logger.error('加载份额详情失败', error)
+    loadError.value = getCrowdfundingErrorMessage(error, '加载份额详情失败，请重试')
     uni.showToast({
-      title: '加载失败',
+      title: loadError.value,
       icon: 'none'
     })
   }
@@ -293,7 +316,7 @@ const handleBuy = async () => {
     const confirmRes = await new Promise<boolean>((resolve) => {
       uni.showModal({
         title: '确认购买',
-        content: `确认以 ¥${(share.value.shares * share.value.pricePerShare).toLocaleString()} 购买 ${share.value.shares} 份额？`,
+        content: `确认使用钱包余额 ¥${(share.value.shares * share.value.pricePerShare).toLocaleString()} 购买 ${share.value.shares} 份额？`,
         success: (res) => {
           resolve(res.confirm)
         }
@@ -308,44 +331,27 @@ const handleBuy = async () => {
       title: '处理中...'
     })
 
-    // 调用购买API
-    const res = await buyShare(shareId.value, 'wechat')
+    // 调用购买API，当前 backend 仅支持钱包余额支付
+    const res = await buyShare(shareId.value, 'wallet')
 
     uni.hideLoading()
 
     if (res.code === 0) {
-      // 调起支付
-      const paymentData = res.data as PaymentData
-      uni.requestPayment({
-        provider: 'wxpay',
-        timeStamp: paymentData.timeStamp,
-        nonceStr: paymentData.nonceStr,
-        package: paymentData.package,
-        signType: paymentData.signType,
-        paySign: paymentData.paySign,
-        success: () => {
-          uni.showToast({
-            title: '购买成功',
-            icon: 'success'
-          })
-          setTimeout(() => {
-            uni.navigateBack()
-          }, 1500)
-        },
-        fail: (error) => {
-          logger.error('支付失败', error)
-          uni.showToast({
-            title: '支付失败',
-            icon: 'none'
-          })
-        }
+      share.value = normalizeShareTransaction(res.data as Record<string, unknown>)
+      uni.showToast({
+        title: '购买成功',
+        icon: 'success'
       })
+      setTimeout(() => {
+        uni.navigateBack()
+      }, 1500)
     }
   } catch (error) {
     uni.hideLoading()
     logger.error('购买份额失败', error)
+    const message = getCrowdfundingErrorMessage(error, '购买份额失败，请重试')
     uni.showToast({
-      title: '操作失败',
+      title: message,
       icon: 'none'
     })
   }
@@ -357,6 +363,32 @@ const handleBuy = async () => {
   min-height: 100vh;
   background-color: #F8F9FC;
   padding-bottom: 120rpx;
+}
+
+.error-card {
+  background: #FFF7E8;
+  border: 1rpx solid #FFD8A8;
+  padding: 24rpx;
+  margin: 24rpx;
+  border-radius: 16rpx;
+}
+
+.error-text {
+  display: block;
+  color: #D46B08;
+  font-size: 26rpx;
+  line-height: 1.5;
+  margin-bottom: 16rpx;
+}
+
+.retry-btn {
+  height: 64rpx;
+  line-height: 64rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #FF9800;
+  color: #D46B08;
+  border-radius: 32rpx;
+  font-size: 26rpx;
 }
 
 // 项目信息

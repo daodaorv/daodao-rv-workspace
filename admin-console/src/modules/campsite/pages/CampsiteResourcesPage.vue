@@ -34,6 +34,12 @@
           <small class="muted">营位 {{ row.siteTypeCount }} / 库存 {{ row.totalStock }}</small>
         </template>
       </el-table-column>
+      <el-table-column label="供应商 / 产品" min-width="220">
+        <template #default="{ row }">
+          {{ getSupplierSummaryLabel(row.supplierType, row.supplierName, row.supplierProductName) }}
+          <small class="muted">{{ row.supplierContactName || '--' }} / {{ row.supplierContactPhone || '--' }}</small>
+        </template>
+      </el-table-column>
       <el-table-column label="热度" min-width="110">
         <template #default="{ row }">
           <el-tag :type="row.isHot ? 'danger' : 'info'">{{ row.isHot ? '热门' : '普通' }}</el-tag>
@@ -57,6 +63,28 @@
     <el-drawer v-model="detailVisible" size="680px" title="营地资源配置">
       <div v-if="selectedCampsite" class="drawer-body">
         <el-form label-position="top" class="edit-form">
+          <div class="form-grid">
+            <el-form-item label="供应类型">
+              <el-select v-model="resourceForm.supplierType">
+                <el-option v-for="option in RESOURCE_SUPPLIER_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="供应商名称">
+              <el-input v-model="resourceForm.supplierName" />
+            </el-form-item>
+            <el-form-item label="联系人">
+              <el-input v-model="resourceForm.supplierContactName" />
+            </el-form-item>
+            <el-form-item label="联系电话">
+              <el-input v-model="resourceForm.supplierContactPhone" />
+            </el-form-item>
+            <el-form-item label="供应产品">
+              <el-input v-model="resourceForm.supplierProductName" />
+            </el-form-item>
+            <el-form-item label="产品编码">
+              <el-input v-model="resourceForm.supplierProductCode" />
+            </el-form-item>
+          </div>
           <el-form-item label="起价">
             <el-input-number v-model="resourceForm.minPrice" :min="0" :step="10" />
           </el-form-item>
@@ -96,6 +124,37 @@
         </el-form>
 
         <section class="site-types">
+          <el-alert type="info" :closable="false" title="图片、日历价库存、资源保存会写入后台审计日志，可在系统审计中按 campsite 模块追踪。" />
+          <h3>图片管理</h3>
+          <el-form label-position="top" class="site-type-form">
+            <el-form-item label="新增图片地址">
+              <el-input v-model="imageForm.url" placeholder="https://..." />
+            </el-form-item>
+            <el-form-item label="插入位置">
+              <el-input-number v-model="imageForm.sort" :min="0" :step="1" />
+            </el-form-item>
+            <div class="drawer-actions">
+              <el-button type="primary" :disabled="!canManageResources" :loading="activeImageKey === `${selectedCampsite.id}:add`" @click="addImage">
+                新增图片
+              </el-button>
+            </div>
+          </el-form>
+          <el-table :data="selectedCampsite.images" border empty-text="暂无营地图片">
+            <el-table-column label="图片地址" min-width="260">
+              <template #default="{ row }">
+                <span>{{ row }}</span>
+                <el-tag v-if="row === selectedCampsite.coverImage" class="inline-tag" type="success">封面</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" min-width="190">
+              <template #default="{ row, $index }">
+                <el-button link type="primary" :disabled="!canManageResources || $index === 0" @click="moveImage(row, -1)">上移</el-button>
+                <el-button link type="primary" :disabled="!canManageResources || $index === selectedCampsite.images.length - 1" @click="moveImage(row, 1)">下移</el-button>
+                <el-button link type="danger" :disabled="!canManageResources || row === selectedCampsite.coverImage" :loading="activeImageKey === `${selectedCampsite.id}:${row}`" @click="deleteImage(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+
           <h3>营位类型</h3>
           <el-table :data="selectedCampsite.siteTypes" row-key="id" border>
             <el-table-column prop="name" label="营位" min-width="170" />
@@ -124,9 +183,28 @@
               </el-select>
             </el-form-item>
             <div class="drawer-actions">
-              <el-button type="primary" :loading="activeSiteTypeId === selectedSiteType.id" @click="saveSiteType">
+              <el-button type="primary" :disabled="!canManageResources" :loading="activeSiteTypeId === selectedSiteType.id" @click="saveSiteType">
                 保存营位
               </el-button>
+            </div>
+          </el-form>
+
+          <el-form v-if="selectedSiteType" label-position="top" class="site-type-form">
+            <h3>日历价 / 库存日历</h3>
+            <div class="form-grid">
+              <el-form-item label="开始日期">
+                <el-input v-model="calendarForm.startDate" placeholder="2026-06-01" />
+              </el-form-item>
+              <el-form-item label="结束日期">
+                <el-input v-model="calendarForm.endDate" placeholder="2026-06-30" />
+              </el-form-item>
+            </div>
+            <el-form-item label="日历行">
+              <el-input v-model="calendarForm.rowsText" type="textarea" :rows="6" placeholder="日期|价格|库存|available/closed|备注" />
+            </el-form-item>
+            <div class="drawer-actions">
+              <el-button :disabled="!canManageResources" :loading="activeCalendarSiteTypeId === selectedSiteType.id" @click="loadCalendar">加载日历</el-button>
+              <el-button type="primary" :disabled="!canManageResources" :loading="activeCalendarSiteTypeId === selectedSiteType.id" @click="saveCalendar">保存日历价库存</el-button>
             </div>
           </el-form>
         </section>
@@ -154,24 +232,40 @@ import {
   ElTag
 } from 'element-plus'
 import {
+  addAdminCampsiteImage,
+  deleteAdminCampsiteImage,
   fetchAdminCampsiteDetail,
+  fetchAdminCampsiteSiteCalendar,
   fetchAdminCampsites,
+  reorderAdminCampsiteImages,
+  updateAdminCampsiteSiteCalendar,
   updateAdminCampsiteProfile,
   updateAdminCampsiteSiteType
 } from '@/api/campsite'
 import type { AdminCampsiteDetailPayload, AdminCampsiteRecord, AdminCampsiteSiteTypeRecord } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import {
+  buildCampsiteCalendarLoadPlan,
+  buildCampsiteCalendarSavePlan,
+  buildCampsiteImageAddPlan,
+  buildCampsiteImageDeletePlan,
+  buildCampsiteImageOrderPlan,
   buildCampsiteProfileUpdatePlan,
   buildCampsiteSiteTypeUpdatePlan,
+  createCampsiteCalendarEditorForm,
+  createCampsiteImageForm,
   createCampsiteResourceForm,
   createCampsiteSiteTypeForm,
   evaluateCampsiteResourcesLoad,
+  getSupplierSummaryLabel,
   normalizeCampsiteDetailPayload,
   normalizeCampsiteResourceFilter,
   normalizeCampsiteResourceListPayload,
-  normalizeCampsiteSiteTypePayload
+  normalizeCampsiteSiteTypePayload,
+  RESOURCE_SUPPLIER_TYPE_OPTIONS
 } from '../campsite-resources-page-logic'
 
+const authStore = useAuthStore()
 const resources = ref<AdminCampsiteRecord[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
@@ -180,10 +274,21 @@ const errorMessage = ref('')
 const detailVisible = ref(false)
 const activeCampsiteId = ref('')
 const activeSiteTypeId = ref('')
+const activeImageKey = ref('')
+const activeCalendarSiteTypeId = ref('')
 const selectedCampsite = ref<AdminCampsiteDetailPayload | null>(null)
 const selectedSiteType = ref<AdminCampsiteSiteTypeRecord | null>(null)
 const resourceForm = ref(createCampsiteResourceForm(null))
 const siteTypeForm = ref(createCampsiteSiteTypeForm(null))
+const imageForm = ref(createCampsiteImageForm())
+const calendarForm = ref(createCampsiteCalendarEditorForm([]))
+const canManageResources = authStore.hasPermission('campsite.resources.manage')
+
+function showPlanMessage(plan: { status: string; message?: string }) {
+  if (plan.status === 'forbidden' || plan.status === 'invalid') {
+    ElMessage.warning(plan.message || '当前操作不可执行')
+  }
+}
 
 async function loadResources() {
   if (evaluateCampsiteResourcesLoad({ loading: loading.value }).status === 'busy') {
@@ -214,6 +319,8 @@ async function loadDetail(campsite: AdminCampsiteRecord) {
     resourceForm.value = createCampsiteResourceForm(detail)
     selectedSiteType.value = detail.siteTypes[0] ?? null
     siteTypeForm.value = createCampsiteSiteTypeForm(selectedSiteType.value)
+    imageForm.value = createCampsiteImageForm()
+    calendarForm.value = createCampsiteCalendarEditorForm([])
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '营地详情加载失败'
@@ -226,9 +333,11 @@ async function saveProfile() {
   const plan = buildCampsiteProfileUpdatePlan({
     activeCampsiteId: activeCampsiteId.value,
     campsiteId: selectedCampsite.value?.id,
-    form: resourceForm.value
+    form: resourceForm.value,
+    permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
+    showPlanMessage(plan)
     return
   }
 
@@ -251,15 +360,18 @@ function editSiteType(siteType: AdminCampsiteSiteTypeRecord) {
   const normalized = normalizeCampsiteSiteTypePayload(siteType)
   selectedSiteType.value = normalized
   siteTypeForm.value = createCampsiteSiteTypeForm(normalized)
+  calendarForm.value = createCampsiteCalendarEditorForm([])
 }
 
 async function saveSiteType() {
   const plan = buildCampsiteSiteTypeUpdatePlan({
     activeSiteTypeId: activeSiteTypeId.value,
     siteTypeId: selectedSiteType.value?.id,
-    form: siteTypeForm.value
+    form: siteTypeForm.value,
+    permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
+    showPlanMessage(plan)
     return
   }
 
@@ -276,6 +388,139 @@ async function saveSiteType() {
     errorMessage.value = error instanceof Error ? error.message : '营位配置保存失败'
   } finally {
     activeSiteTypeId.value = ''
+  }
+}
+
+async function addImage() {
+  const plan = buildCampsiteImageAddPlan({
+    activeImageKey: activeImageKey.value,
+    campsiteId: selectedCampsite.value?.id,
+    form: imageForm.value,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    showPlanMessage(plan)
+    return
+  }
+
+  activeImageKey.value = `${plan.campsiteId}:add`
+  errorMessage.value = ''
+  try {
+    const updated = normalizeCampsiteDetailPayload(await addAdminCampsiteImage(plan.payload))
+    selectedCampsite.value = updated
+    imageForm.value = createCampsiteImageForm()
+    ElMessage.success('营地图片已新增，操作已记录审计')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地图片新增失败'
+  } finally {
+    activeImageKey.value = ''
+  }
+}
+
+async function moveImage(imageUrl: string, offset: number) {
+  const images = [...(selectedCampsite.value?.images ?? [])]
+  const index = images.indexOf(imageUrl)
+  const targetIndex = index + offset
+  if (index < 0 || targetIndex < 0 || targetIndex >= images.length) {
+    return
+  }
+  const [item] = images.splice(index, 1)
+  images.splice(targetIndex, 0, item)
+  const plan = buildCampsiteImageOrderPlan({
+    activeImageKey: activeImageKey.value,
+    campsiteId: selectedCampsite.value?.id,
+    images,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    showPlanMessage(plan)
+    return
+  }
+
+  activeImageKey.value = `${plan.campsiteId}:order`
+  errorMessage.value = ''
+  try {
+    selectedCampsite.value = normalizeCampsiteDetailPayload(await reorderAdminCampsiteImages(plan.payload))
+    ElMessage.success('营地图片排序已保存，操作已记录审计')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地图片排序失败'
+  } finally {
+    activeImageKey.value = ''
+  }
+}
+
+async function deleteImage(imageUrl: string) {
+  const plan = buildCampsiteImageDeletePlan({
+    activeImageKey: activeImageKey.value,
+    campsiteId: selectedCampsite.value?.id,
+    imageUrl,
+    coverImage: selectedCampsite.value?.coverImage,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    showPlanMessage(plan)
+    return
+  }
+
+  activeImageKey.value = `${plan.campsiteId}:${plan.imageUrl}`
+  errorMessage.value = ''
+  try {
+    selectedCampsite.value = normalizeCampsiteDetailPayload(await deleteAdminCampsiteImage(plan.payload))
+    ElMessage.success('营地图片已删除，操作已记录审计')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地图片删除失败'
+  } finally {
+    activeImageKey.value = ''
+  }
+}
+
+async function loadCalendar() {
+  const plan = buildCampsiteCalendarLoadPlan({
+    activeCalendarSiteTypeId: activeCalendarSiteTypeId.value,
+    siteTypeId: selectedSiteType.value?.id,
+    form: calendarForm.value,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    showPlanMessage(plan)
+    return
+  }
+
+  activeCalendarSiteTypeId.value = plan.siteTypeId
+  errorMessage.value = ''
+  try {
+    const payload = await fetchAdminCampsiteSiteCalendar(plan.payload)
+    calendarForm.value = createCampsiteCalendarEditorForm(payload.items, calendarForm.value)
+    ElMessage.success('营地日历价库存已加载')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地日历价库存加载失败'
+  } finally {
+    activeCalendarSiteTypeId.value = ''
+  }
+}
+
+async function saveCalendar() {
+  const plan = buildCampsiteCalendarSavePlan({
+    activeCalendarSiteTypeId: activeCalendarSiteTypeId.value,
+    siteTypeId: selectedSiteType.value?.id,
+    form: calendarForm.value,
+    permissionSet: authStore.permissionSet
+  })
+  if (plan.status !== 'ready') {
+    showPlanMessage(plan)
+    return
+  }
+
+  activeCalendarSiteTypeId.value = plan.siteTypeId
+  errorMessage.value = ''
+  try {
+    const payload = await updateAdminCampsiteSiteCalendar(plan.payload)
+    calendarForm.value = createCampsiteCalendarEditorForm(payload.items, calendarForm.value)
+    ElMessage.success('营地日历价库存已保存，操作已记录审计')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地日历价库存保存失败'
+  } finally {
+    activeCalendarSiteTypeId.value = ''
   }
 }
 

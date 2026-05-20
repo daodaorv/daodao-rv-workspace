@@ -23,13 +23,24 @@
         <strong>{{ summary.totalViews }}</strong>
       </div>
       <div class="metric">
-        <span>转化次数</span>
+        <span>点击转化率</span>
         <strong>{{ summary.totalConversions }}</strong>
+        <small>{{ formatRate(summary.clickConversionRate) }}</small>
       </div>
       <div class="metric">
-        <span>待处理奖励</span>
-        <strong>{{ summary.pendingRewardCount }}</strong>
-        <small>¥{{ summary.pendingRewardAmount }}</small>
+        <span>注册 / 下单</span>
+        <strong>{{ summary.totalRegistrations }} / {{ summary.totalOrders }}</strong>
+        <small>注册率 {{ formatRate(summary.registrationConversionRate) }}</small>
+      </div>
+      <div class="metric">
+        <span>支付 / 完成</span>
+        <strong>{{ summary.totalPaidOrders }} / {{ summary.totalCompletedOrders }}</strong>
+        <small>完成率 {{ formatRate(summary.completedOrderConversionRate) }}</small>
+      </div>
+      <div class="metric">
+        <span>待确认 / 可发放</span>
+        <strong>{{ summary.pendingRewardCount }} / {{ summary.approvedRewardCount }}</strong>
+        <small>待确认 ¥{{ summary.pendingRewardAmount }}，可发放 ¥{{ summary.approvedRewardAmount }}</small>
       </div>
     </section>
 
@@ -38,9 +49,10 @@
         <section class="table-toolbar">
           <el-select v-model="rewardStatusFilter" placeholder="奖励状态" @change="loadRewards">
             <el-option label="全部状态" value="all" />
-            <el-option label="待处理" value="pending" />
+            <el-option label="待确认" value="pending" />
+            <el-option label="可发放" value="approved" />
             <el-option label="已发放" value="granted" />
-            <el-option label="已驳回" value="rejected" />
+            <el-option label="已撤销" value="revoked" />
             <el-option label="已冻结" value="frozen" />
           </el-select>
           <el-button @click="loadRewards">查询奖励</el-button>
@@ -60,6 +72,15 @@
             </template>
           </el-table-column>
           <el-table-column label="来源" min-width="120" prop="rewardSource" />
+          <el-table-column label="链路状态" min-width="120" prop="lifecycleStatus" />
+          <el-table-column label="风控" min-width="150">
+            <template #default="{ row }">
+              <el-tag :type="row.riskStatus && row.riskStatus !== 'clear' ? 'warning' : 'success'">
+                {{ row.riskStatus || 'clear' }}
+              </el-tag>
+              <small v-if="row.riskReasons?.length" class="muted">{{ row.riskReasons.join(' / ') }}</small>
+            </template>
+          </el-table-column>
           <el-table-column label="奖励" min-width="100">
             <template #default="{ row }">¥{{ row.rewardAmount }}</template>
           </el-table-column>
@@ -73,14 +94,17 @@
           </el-table-column>
           <el-table-column label="操作" min-width="220">
             <template #default="{ row }">
-              <el-button link type="primary" :disabled="row.rewardStatus === 'granted'" @click="openRewardStatus(row, 'granted')">
+              <el-button link type="primary" :disabled="row.rewardStatus === 'approved'" @click="openRewardStatus(row, 'approved')">
+                通过
+              </el-button>
+              <el-button link type="success" :disabled="row.rewardStatus === 'granted'" @click="openRewardStatus(row, 'granted')">
                 发放
               </el-button>
               <el-button link type="warning" :disabled="row.rewardStatus === 'frozen'" @click="openRewardStatus(row, 'frozen')">
                 冻结
               </el-button>
-              <el-button link type="danger" :disabled="row.rewardStatus === 'rejected'" @click="openRewardStatus(row, 'rejected')">
-                驳回
+              <el-button link type="danger" :disabled="row.rewardStatus === 'revoked'" @click="openRewardStatus(row, 'revoked')">
+                撤销
               </el-button>
             </template>
           </el-table-column>
@@ -144,10 +168,22 @@
           <el-table-column label="每人上限" min-width="110">
             <template #default="{ row }">{{ row.limitPerInviter || '-' }}</template>
           </el-table-column>
+          <el-table-column label="活动时间" min-width="220">
+            <template #default="{ row }">
+              <span>{{ formatDate(row.startsAt) }}</span>
+              <small class="muted">至 {{ formatDate(row.endsAt) }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="人群/渠道" min-width="180">
+            <template #default="{ row }">
+              <strong>{{ row.audienceType || 'all' }}</strong>
+              <small class="muted">{{ JSON.stringify(row.channelParams || {}) }}</small>
+            </template>
+          </el-table-column>
           <el-table-column label="排序" min-width="90" prop="sort" />
           <el-table-column label="状态" min-width="100">
             <template #default="{ row }">
-              <el-tag :type="row.active ? 'success' : 'info'">{{ row.active ? '启用' : '停用' }}</el-tag>
+              <el-tag :type="row.active ? 'success' : 'info'">{{ row.campaignStatus || (row.active ? 'active' : 'inactive') }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="更新时间" min-width="180">
@@ -157,6 +193,28 @@
             <template #default="{ row }">
               <el-button link type="primary" @click="openInviteRewardRuleEditor(row)">编辑</el-button>
             </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="操作日志" name="logs">
+        <section class="table-toolbar table-toolbar--rules">
+          <el-button @click="loadOperationLogs">刷新日志</el-button>
+        </section>
+        <el-table v-loading="loading" :data="operationLogs" row-key="id" border empty-text="暂无分享推广操作日志">
+          <el-table-column label="动作" min-width="220" prop="action" />
+          <el-table-column label="对象" min-width="180">
+            <template #default="{ row }">
+              <strong>{{ row.targetType }}</strong>
+              <small class="muted">{{ row.targetId }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作人" min-width="160">
+            <template #default="{ row }">{{ row.actorName || row.actorPhone || row.actorId }}</template>
+          </el-table-column>
+          <el-table-column label="原因" min-width="220" prop="reason" />
+          <el-table-column label="时间" min-width="180">
+            <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
@@ -188,9 +246,10 @@
       <el-form label-width="90px">
         <el-form-item label="状态">
           <el-select v-model="rewardDraft.status">
-            <el-option label="待处理" value="pending" />
+            <el-option label="待确认" value="pending" />
+            <el-option label="可发放" value="approved" />
             <el-option label="已发放" value="granted" />
-            <el-option label="已驳回" value="rejected" />
+            <el-option label="已撤销" value="revoked" />
             <el-option label="已冻结" value="frozen" />
           </el-select>
         </el-form-item>
@@ -266,6 +325,18 @@
         <el-form-item label="启用">
           <el-switch v-model="ruleDraft.active" />
         </el-form-item>
+        <el-form-item label="活动开始">
+          <el-input v-model="ruleDraft.startsAt" placeholder="2026-05-10T00:00:00.000Z，留空表示立即开始" />
+        </el-form-item>
+        <el-form-item label="活动结束">
+          <el-input v-model="ruleDraft.endsAt" placeholder="2026-06-10T23:59:59.000Z，留空表示长期有效" />
+        </el-form-item>
+        <el-form-item label="适用人群">
+          <el-input v-model="ruleDraft.audienceType" placeholder="all / new_user / member 等" />
+        </el-form-item>
+        <el-form-item label="渠道参数">
+          <el-input v-model="ruleDraft.channelParamsText" type="textarea" :rows="4" placeholder='{ "channel": "wechat", "campaign": "spring" }' />
+        </el-form-item>
         <el-form-item label="每人上限">
           <el-input-number v-model="ruleDraft.limitPerInviter" :min="1" />
         </el-form-item>
@@ -311,6 +382,7 @@ import {
   createAdminInviteRewardRule,
   fetchAdminInviteRewards,
   fetchAdminInviteRewardRules,
+  fetchAdminMarketingShareInviteOperationLogs,
   fetchAdminShareAchievements,
   fetchAdminShareInviteSummary,
   fetchAdminShareRecords,
@@ -324,6 +396,7 @@ import type {
   AdminInviteRewardRuleRewardType,
   AdminInviteRewardRuleTriggerEvent,
   AdminInviteRewardStatus,
+  AdminMarketingShareInviteOperationLogRecord,
   AdminShareAchievementRecord,
   AdminShareInviteSummaryPayload,
   AdminShareRecord,
@@ -337,6 +410,7 @@ import {
   evaluateAdminShareInviteLoad,
   normalizeAdminInviteRewardListPayload,
   normalizeAdminInviteRewardRuleListPayload,
+  normalizeAdminMarketingShareInviteOperationLogListPayload,
   normalizeAdminShareAchievementListPayload,
   normalizeAdminShareInviteFilter,
   normalizeAdminShareInviteSummaryPayload,
@@ -348,10 +422,22 @@ const emptySummary: AdminShareInviteSummaryPayload = {
   totalShares: 0,
   totalViews: 0,
   totalConversions: 0,
+  totalRegistrations: 0,
+  totalOrders: 0,
+  totalPaidOrders: 0,
+  totalCompletedOrders: 0,
+  clickConversionRate: 0,
+  registrationConversionRate: 0,
+  paidOrderConversionRate: 0,
+  completedOrderConversionRate: 0,
   inviteRewardCount: 0,
   pendingRewardCount: 0,
+  approvedRewardCount: 0,
   grantedRewardCount: 0,
+  revokedRewardCount: 0,
+  frozenRewardCount: 0,
   pendingRewardAmount: 0,
+  approvedRewardAmount: 0,
   grantedRewardAmount: 0
 }
 
@@ -365,9 +451,11 @@ const summary = ref<AdminShareInviteSummaryPayload>({ ...emptySummary })
 const shareRecords = ref<AdminShareRecord[]>([])
 const inviteRewards = ref<AdminInviteRewardRecord[]>([])
 const inviteRewardRules = ref<AdminInviteRewardRuleRecord[]>([])
+const operationLogs = ref<AdminMarketingShareInviteOperationLogRecord[]>([])
 const achievements = ref<AdminShareAchievementRecord[]>([])
 const sharePagination = ref<PaginationPayload>({ ...emptyPagination })
 const rewardPagination = ref<PaginationPayload>({ ...emptyPagination })
+const operationLogPagination = ref<PaginationPayload>({ ...emptyPagination })
 const rewardDialogVisible = ref(false)
 const activeRewardId = ref('')
 const editingRewardId = ref('')
@@ -393,6 +481,10 @@ const ruleDraft = ref({
   rewardType: 'cash' as AdminInviteRewardRuleRewardType,
   rewardAmount: 0,
   couponId: '',
+  startsAt: '',
+  endsAt: '',
+  audienceType: 'all',
+  channelParamsText: '{}',
   active: true,
   limitPerInviter: 100,
   sort: 0,
@@ -402,8 +494,9 @@ const ruleDraft = ref({
 function rewardStatusLabel(status: string) {
   const labels: Record<string, string> = {
     pending: '待处理',
+    approved: '可发放',
     granted: '已发放',
-    rejected: '已驳回',
+    revoked: '已撤销',
     frozen: '已冻结'
   }
   return labels[status] ?? status
@@ -411,13 +504,29 @@ function rewardStatusLabel(status: string) {
 
 function rewardTagType(status: string) {
   if (status === 'granted') return 'success'
-  if (status === 'rejected') return 'danger'
+  if (status === 'approved') return 'primary'
+  if (status === 'revoked') return 'danger'
   if (status === 'frozen') return 'warning'
   return 'info'
 }
 
 function formatDate(value: string) {
   return value ? value.replace('T', ' ').slice(0, 19) : '-'
+}
+
+function formatRate(value: unknown) {
+  const rate = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  return `${(rate * 100).toFixed(1)}%`
+}
+
+function parseChannelParams(text: string) {
+  const trimmed = text.trim()
+  if (!trimmed) return {}
+  const parsed = JSON.parse(trimmed) as unknown
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('渠道参数必须是 JSON 对象')
+  }
+  return parsed as Record<string, unknown>
 }
 
 async function loadSummary() {
@@ -456,6 +565,16 @@ async function loadInviteRewardRules() {
   inviteRewardRules.value = normalizeAdminInviteRewardRuleListPayload(await fetchAdminInviteRewardRules()).rules
 }
 
+async function loadOperationLogs() {
+  const payload = await fetchAdminMarketingShareInviteOperationLogs({
+    page: operationLogPagination.value.current,
+    pageSize: operationLogPagination.value.pageSize
+  })
+  const normalized = normalizeAdminMarketingShareInviteOperationLogListPayload(payload, operationLogPagination.value)
+  operationLogs.value = normalized.logs
+  operationLogPagination.value = normalized.pagination
+}
+
 async function loadShareInviteData() {
   if (evaluateAdminShareInviteLoad({ loading: loading.value }).status === 'busy') {
     return
@@ -464,7 +583,7 @@ async function loadShareInviteData() {
   loading.value = true
   errorMessage.value = ''
   try {
-    await Promise.all([loadSummary(), loadShareRecords(), loadRewards(), loadInviteRewardRules(), loadAchievements()])
+    await Promise.all([loadSummary(), loadShareRecords(), loadRewards(), loadInviteRewardRules(), loadAchievements(), loadOperationLogs()])
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '分享推广数据加载失败'
   } finally {
@@ -503,7 +622,7 @@ async function saveRewardStatus() {
     })
     ElMessage.success('邀请奖励状态已更新')
     rewardDialogVisible.value = false
-    await Promise.all([loadSummary(), loadRewards()])
+    await Promise.all([loadSummary(), loadRewards(), loadOperationLogs()])
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '邀请奖励状态更新失败'
   } finally {
@@ -558,6 +677,10 @@ function openInviteRewardRuleEditor(rule?: AdminInviteRewardRuleRecord) {
     rewardType: rule?.rewardType ?? 'cash',
     rewardAmount: rule?.rewardAmount ?? 0,
     couponId: rule?.couponId ?? '',
+    startsAt: rule?.startsAt ?? '',
+    endsAt: rule?.endsAt ?? '',
+    audienceType: rule?.audienceType ?? 'all',
+    channelParamsText: JSON.stringify(rule?.channelParams ?? {}, null, 2),
     active: rule?.active ?? true,
     limitPerInviter: rule?.limitPerInviter ?? 100,
     sort: rule?.sort ?? 0,
@@ -568,6 +691,13 @@ function openInviteRewardRuleEditor(rule?: AdminInviteRewardRuleRecord) {
 
 async function saveInviteRewardRule() {
   const targetRuleId = editingRuleId.value || ruleDraft.value.id
+  let channelParams: Record<string, unknown>
+  try {
+    channelParams = parseChannelParams(ruleDraft.value.channelParamsText)
+  } catch (error) {
+    ElMessage.warning(error instanceof Error ? error.message : '渠道参数格式错误')
+    return
+  }
   const plan = editingRuleId.value
     ? buildAdminInviteRewardRuleUpdatePlan({
         activeRuleId: activeRuleId.value,
@@ -577,6 +707,10 @@ async function saveInviteRewardRule() {
         rewardType: ruleDraft.value.rewardType,
         rewardAmount: ruleDraft.value.rewardAmount,
         couponId: ruleDraft.value.couponId,
+        startsAt: ruleDraft.value.startsAt,
+        endsAt: ruleDraft.value.endsAt,
+        audienceType: ruleDraft.value.audienceType,
+        channelParams,
         active: ruleDraft.value.active,
         limitPerInviter: ruleDraft.value.limitPerInviter,
         sort: ruleDraft.value.sort,
@@ -584,7 +718,8 @@ async function saveInviteRewardRule() {
       })
     : buildAdminInviteRewardRuleCreatePlan({
         activeRuleId: activeRuleId.value,
-        ...ruleDraft.value
+        ...ruleDraft.value,
+        channelParams
       })
 
   if (plan.status !== 'ready') {
@@ -601,7 +736,7 @@ async function saveInviteRewardRule() {
     }
     ElMessage.success('邀请奖励规则已保存')
     ruleDrawerVisible.value = false
-    await loadInviteRewardRules()
+    await Promise.all([loadInviteRewardRules(), loadOperationLogs()])
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '邀请奖励规则保存失败'
   } finally {
@@ -638,7 +773,7 @@ onMounted(loadShareInviteData)
 
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 

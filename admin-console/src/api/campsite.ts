@@ -4,14 +4,29 @@ import {
   appendOptionalStringParam,
   buildQueryString,
   encodeRequiredPathParam,
-  normalizeOptionalStringParam
+  normalizeOptionalPositiveIntegerParam,
+  normalizeOptionalStringParam,
+  normalizeRequiredStringParam,
+  normalizeReviewActionParam
 } from './params'
 import type {
+  AddAdminCampsiteImageParams,
   AdminCampsiteBookingListPayload,
   AdminCampsiteBookingListQuery,
+  AdminCampsiteBookingRefundPayload,
   AdminCampsiteDetailPayload,
+  AdminCampsiteSiteCalendarItem,
+  AdminCampsiteSiteCalendarPayload,
+  AdminCampsiteSiteCalendarQuery,
   AdminCampsiteListQuery,
   AdminCampsiteRecord,
+  CreateAdminCampsiteBookingRefundParams,
+  DeleteAdminCampsiteImageParams,
+  ReorderAdminCampsiteImagesParams,
+  ReviewAdminCampsiteRefundParams,
+  UpdateAdminCampsiteBookingStatusParams,
+  UpdateAdminCampsiteBookingStatusResult,
+  UpdateAdminCampsiteSiteCalendarParams,
   UpdateAdminCampsiteProfileParams,
   UpdateAdminCampsiteSiteTypeParams
 } from './types'
@@ -37,6 +52,80 @@ function buildBookingQuery(params?: AdminCampsiteBookingListQuery) {
   appendOptionalPositiveIntegerParam(query, 'pageSize', params?.pageSize)
 
   return buildQueryString(query)
+}
+
+function buildCalendarQuery(params?: AdminCampsiteSiteCalendarQuery) {
+  const query = new URLSearchParams()
+
+  appendOptionalStringParam(query, 'startDate', params?.startDate)
+  appendOptionalStringParam(query, 'endDate', params?.endDate)
+
+  return buildQueryString(query)
+}
+
+function normalizePositiveNumberBody(value: unknown, fieldName: string) {
+  const parsed = typeof value === 'number' ? value : Number(value)
+
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new TypeError(`${fieldName} must be positive`)
+  }
+
+  return parsed
+}
+
+function normalizeNonNegativeNumberBody(value: unknown) {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+function normalizeNonNegativeIntegerBody(value: unknown) {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+function normalizeImageArrayBody(value: unknown) {
+  return Array.isArray(value)
+    ? value.map((item) => normalizeOptionalStringParam(item)).filter((item): item is string => Boolean(item))
+    : []
+}
+
+function normalizeCalendarStatus(value: unknown): AdminCampsiteSiteCalendarItem['status'] {
+  const normalized = normalizeOptionalStringParam(value)
+  return normalized === 'closed' ? 'closed' : 'available'
+}
+
+function normalizeCalendarItemsBody(value: unknown) {
+  if (!Array.isArray(value)) {
+    throw new TypeError('calendar items are required')
+  }
+
+  const items = value
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && !Array.isArray(item)))
+    .map((item) => {
+      const date = normalizeOptionalStringParam(item.date)
+      const price = normalizeNonNegativeNumberBody(item.price)
+      const stock = normalizeNonNegativeIntegerBody(item.stock)
+
+      if (!date || typeof price !== 'number' || typeof stock !== 'number') {
+        return null
+      }
+
+      const remark = normalizeOptionalStringParam(item.remark)
+      return {
+        date,
+        price,
+        stock,
+        status: normalizeCalendarStatus(item.status),
+        ...(remark ? { remark } : {})
+      }
+    })
+    .filter((item): item is AdminCampsiteSiteCalendarItem => Boolean(item))
+
+  if (items.length === 0) {
+    throw new TypeError('calendar items are required')
+  }
+
+  return items
 }
 
 function normalizeStringArrayBody(value: unknown) {
@@ -69,6 +158,13 @@ function normalizeCancellationPolicyArrayBody(value: unknown) {
     : undefined
 }
 
+function appendOptionalNullableStringBody(body: Record<string, unknown>, key: string, value: unknown) {
+  if (value === undefined) {
+    return
+  }
+  body[key] = normalizeOptionalStringParam(value) ?? null
+}
+
 export function fetchAdminCampsites(params?: AdminCampsiteListQuery) {
   return request<AdminCampsiteRecord[]>(`/admin/v1/campsites${buildCampsiteQuery(params)}`)
 }
@@ -80,6 +176,13 @@ export function fetchAdminCampsiteDetail(campsiteId: string) {
 export function updateAdminCampsiteProfile(data: UpdateAdminCampsiteProfileParams) {
   const input = data as Partial<UpdateAdminCampsiteProfileParams> | null | undefined
   const body: Partial<Omit<UpdateAdminCampsiteProfileParams, 'campsiteId'>> = {}
+
+  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierType', input?.supplierType)
+  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierName', input?.supplierName)
+  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierContactName', input?.supplierContactName)
+  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierContactPhone', input?.supplierContactPhone)
+  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierProductName', input?.supplierProductName)
+  appendOptionalNullableStringBody(body as Record<string, unknown>, 'supplierProductCode', input?.supplierProductCode)
 
   if (typeof input?.minPrice === 'number' && Number.isFinite(input.minPrice) && input.minPrice >= 0) {
     body.minPrice = input.minPrice
@@ -149,8 +252,123 @@ export function updateAdminCampsiteSiteType(data: UpdateAdminCampsiteSiteTypePar
   )
 }
 
+export function addAdminCampsiteImage(data: AddAdminCampsiteImageParams) {
+  const input = data as Partial<AddAdminCampsiteImageParams> | null | undefined
+  const url = normalizeRequiredStringParam(input?.url, 'image url')
+  const sort = normalizeOptionalPositiveIntegerParam(input?.sort)
+
+  return request<AdminCampsiteDetailPayload>(
+    `/admin/v1/campsites/${encodeRequiredPathParam(input?.campsiteId, 'campsiteId')}/images`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        url,
+        ...(typeof sort === 'number' ? { sort } : {})
+      })
+    }
+  )
+}
+
+export function reorderAdminCampsiteImages(data: ReorderAdminCampsiteImagesParams) {
+  const input = data as Partial<ReorderAdminCampsiteImagesParams> | null | undefined
+  const images = normalizeImageArrayBody(input?.images)
+
+  if (images.length === 0) {
+    throw new TypeError('images are required')
+  }
+
+  return request<AdminCampsiteDetailPayload>(
+    `/admin/v1/campsites/${encodeRequiredPathParam(input?.campsiteId, 'campsiteId')}/images/order`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ images })
+    }
+  )
+}
+
+export function deleteAdminCampsiteImage(data: DeleteAdminCampsiteImageParams) {
+  const input = data as Partial<DeleteAdminCampsiteImageParams> | null | undefined
+
+  return request<AdminCampsiteDetailPayload>(
+    `/admin/v1/campsites/${encodeRequiredPathParam(input?.campsiteId, 'campsiteId')}/images`,
+    {
+      method: 'DELETE',
+      body: JSON.stringify({
+        url: normalizeRequiredStringParam(input?.url, 'image url')
+      })
+    }
+  )
+}
+
+export function fetchAdminCampsiteSiteCalendar(params: AdminCampsiteSiteCalendarQuery) {
+  return request<AdminCampsiteSiteCalendarPayload>(
+    `/admin/v1/campsites/site-types/${encodeRequiredPathParam(params?.siteTypeId, 'siteTypeId')}/calendar${buildCalendarQuery(params)}`
+  )
+}
+
+export function updateAdminCampsiteSiteCalendar(data: UpdateAdminCampsiteSiteCalendarParams) {
+  const input = data as Partial<UpdateAdminCampsiteSiteCalendarParams> | null | undefined
+
+  return request<AdminCampsiteSiteCalendarPayload>(
+    `/admin/v1/campsites/site-types/${encodeRequiredPathParam(input?.siteTypeId, 'siteTypeId')}/calendar`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        items: normalizeCalendarItemsBody(input?.items)
+      })
+    }
+  )
+}
+
+export function createAdminCampsiteBookingRefund(data: CreateAdminCampsiteBookingRefundParams) {
+  const input = data as Partial<CreateAdminCampsiteBookingRefundParams> | null | undefined
+
+  return request<AdminCampsiteBookingRefundPayload>(
+    `/admin/v1/campsites/bookings/${encodeRequiredPathParam(input?.orderNo, 'orderNo')}/refunds`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: normalizePositiveNumberBody(input?.amount, 'amount'),
+        reason: normalizeRequiredStringParam(input?.reason, 'reason')
+      })
+    }
+  )
+}
+
+export function reviewAdminCampsiteRefund(data: ReviewAdminCampsiteRefundParams) {
+  const input = data as Partial<ReviewAdminCampsiteRefundParams> | null | undefined
+  const remark = normalizeOptionalStringParam(input?.remark)
+
+  return request<AdminCampsiteBookingRefundPayload>(
+    `/admin/v1/campsites/refunds/${encodeRequiredPathParam(input?.refundNo, 'refundNo')}/review`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        action: normalizeReviewActionParam(input?.action),
+        ...(remark ? { remark } : {})
+      })
+    }
+  )
+}
+
 export function fetchAdminCampsiteBookings(params?: AdminCampsiteBookingListQuery) {
   return request<AdminCampsiteBookingListPayload>(
     `/admin/v1/campsites/bookings${buildBookingQuery(params)}`
+  )
+}
+
+export function updateAdminCampsiteBookingStatus(data: UpdateAdminCampsiteBookingStatusParams) {
+  const input = data as Partial<UpdateAdminCampsiteBookingStatusParams> | null | undefined
+  const remark = normalizeOptionalStringParam(input?.remark)
+
+  return request<UpdateAdminCampsiteBookingStatusResult>(
+    `/admin/v1/campsites/bookings/${encodeRequiredPathParam(input?.orderNo, 'orderNo')}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status: normalizeRequiredStringParam(input?.status, 'status'),
+        ...(remark ? { remark } : {})
+      })
+    }
   )
 }

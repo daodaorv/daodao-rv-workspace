@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildTourBookingStatusUpdatePlan,
+  buildTourRefundCreatePlan,
+  buildTourRefundReviewPlan,
   evaluateTourBookingsLoad,
+  getNextTourBookingStatus,
   normalizeTourBookingFilter,
   normalizeTourBookingPagination,
   normalizeTourBookingPayload,
@@ -270,6 +274,87 @@ describe('tour bookings page flow guards', () => {
       pageSize: 30,
       total: 2,
       pages: 8
+    })
+  })
+
+  it('builds guarded tour refund create and review plans', () => {
+    const allowed = new Set(['tour.bookings.view'])
+    const denied = new Set(['tour.resources.manage'])
+    const booking = normalizeTourBookingPayload({
+      id: 'booking_001',
+      orderNo: ' TR202605100001 ',
+      status: 'paid',
+      paymentStatus: 'success',
+      actualAmount: 12840
+    })
+
+    expect(buildTourRefundCreatePlan({ activeOrderNo: 'TR202605100001', booking, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({ status: 'busy' })
+    expect(buildTourRefundCreatePlan({ activeOrderNo: '', booking, amount: 1, reason: 'r', permissionSet: denied })).toEqual({
+      status: 'forbidden',
+      actionCode: 'tour.bookings.view',
+      message: '暂无旅游退款发起权限'
+    })
+    expect(buildTourRefundCreatePlan({ activeOrderNo: '', booking: { ...booking, status: 'cancelled' }, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({
+      status: 'invalid',
+      message: '仅已支付旅游订单可发起退款'
+    })
+    expect(buildTourRefundCreatePlan({ activeOrderNo: '', booking, amount: 20000, reason: 'r', permissionSet: allowed })).toEqual({
+      status: 'invalid',
+      message: '退款金额不能超过订单实付金额'
+    })
+    expect(buildTourRefundCreatePlan({ activeOrderNo: '', booking, amount: '500.5', reason: ' 行程变更 ', permissionSet: allowed })).toEqual({
+      status: 'ready',
+      orderNo: 'TR202605100001',
+      payload: { orderNo: 'TR202605100001', amount: 500.5, reason: '行程变更' }
+    })
+
+    expect(buildTourRefundReviewPlan({ activeRefundNo: 'TR202605100001', refundNo: 'TR202605100001', action: 'reject', permissionSet: allowed })).toEqual({ status: 'busy' })
+    expect(buildTourRefundReviewPlan({ activeRefundNo: '', refundNo: '', action: 'reject', permissionSet: allowed })).toEqual({ status: 'invalid', message: 'missing refund no' })
+    expect(buildTourRefundReviewPlan({ activeRefundNo: '', refundNo: 'TR202605100001', action: 'cancel', permissionSet: allowed })).toEqual({ status: 'invalid', message: '请选择审核动作' })
+    expect(buildTourRefundReviewPlan({ activeRefundNo: '', refundNo: ' TR202605100001 ', action: 'reject', remark: ' 已过期限 ', permissionSet: allowed })).toEqual({
+      status: 'ready',
+      refundNo: 'TR202605100001',
+      payload: { refundNo: 'TR202605100001', action: 'reject', remark: '已过期限' }
+    })
+  })
+
+  it('builds guarded tour status update plans', () => {
+    const allowed = new Set(['tour.bookings.view'])
+    const booking = normalizeTourBookingPayload({
+      id: 'booking_001',
+      orderNo: ' TR202605100001 ',
+      status: 'paid',
+      paymentStatus: 'success'
+    })
+
+    expect(getNextTourBookingStatus({ ...booking, status: 'paid' })).toBe('confirmed')
+    expect(getNextTourBookingStatus({ ...booking, status: 'completed' })).toBe('')
+    expect(buildTourBookingStatusUpdatePlan({ booking: { ...booking, status: 'completed' }, permissionSet: allowed })).toEqual({
+      status: 'invalid',
+      message: '当前订单没有可推进的下一状态'
+    })
+    expect(
+      buildTourBookingStatusUpdatePlan({
+        booking,
+        activeOrderNo: 'TR202605100001',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildTourBookingStatusUpdatePlan({
+        booking,
+        remark: ' 团期确认完成 ',
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      orderNo: 'TR202605100001',
+      nextStatus: 'confirmed',
+      payload: {
+        orderNo: 'TR202605100001',
+        status: 'confirmed',
+        remark: '团期确认完成'
+      }
     })
   })
 })

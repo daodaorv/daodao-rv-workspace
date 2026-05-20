@@ -42,6 +42,14 @@ function createApplication(
     fulfillmentTaskId: null,
     fulfillmentTaskNo: null,
     fulfillmentTaskStatus: null,
+    assetStatus: 'pending',
+    vin: null,
+    vehicleId: null,
+    bindingId: null,
+    contractNo: null,
+    contractFileUrl: null,
+    signatureAssetUrl: null,
+    onboardedAt: null,
     ...overrides
   }
 }
@@ -144,7 +152,15 @@ describe('hosting owner-car page flow guards', () => {
         reviewedAt: 123,
         fulfillmentTaskId: ' task-1 ',
         fulfillmentTaskNo: null,
-        fulfillmentTaskStatus: 456
+        fulfillmentTaskStatus: 456,
+        assetStatus: ' onboarded ',
+        vin: ' LDDRV202605100001 ',
+        vehicleId: ' vehicle_001 ',
+        bindingId: ' binding_001 ',
+        contractNo: ' HC-2026-001 ',
+        contractFileUrl: ' https://example.com/contract.pdf ',
+        signatureAssetUrl: ' https://example.com/signature.png ',
+        onboardedAt: '2026-05-10T08:00:00.000Z'
       })
     ).toEqual({
       id: '',
@@ -164,7 +180,18 @@ describe('hosting owner-car page flow guards', () => {
       reviewedAt: undefined,
       fulfillmentTaskId: ' task-1 ',
       fulfillmentTaskNo: null,
-      fulfillmentTaskStatus: undefined
+      fulfillmentTaskStatus: undefined,
+      fulfillmentAssigneeId: undefined,
+      fulfillmentAssigneeName: undefined,
+      fulfillmentAssigneePhone: undefined,
+      assetStatus: 'onboarded',
+      vin: 'LDDRV202605100001',
+      vehicleId: 'vehicle_001',
+      bindingId: 'binding_001',
+      contractNo: 'HC-2026-001',
+      contractFileUrl: 'https://example.com/contract.pdf',
+      signatureAssetUrl: 'https://example.com/signature.png',
+      onboardedAt: '2026-05-10T08:00:00.000Z'
     })
   })
 
@@ -258,7 +285,7 @@ describe('hosting owner-car page flow guards', () => {
     })
   })
 
-  it('routes to fulfillment assignment only when approval returns a valid task id', () => {
+  it('keeps assignment inside hosting center when approval returns a valid task id', () => {
     const result: ReviewHostingOwnerCarApplicationResult = {
       id: 'owner-car-1',
       applicationNo: 'HOC202605010001',
@@ -270,17 +297,10 @@ describe('hosting owner-car page flow guards', () => {
     }
 
     expect(buildHostingOwnerCarReviewSuccessPlan(result, 'approve')).toEqual({
-      status: 'route_to_fulfillment',
+      status: 'reload_with_assignment',
       applicationNo: 'HOC202605010001',
-      route: {
-        name: 'fulfillment-tasks',
-        query: {
-          taskId: 'task-1',
-          taskNo: 'TK202605010001',
-          taskType: 'hosting_verify',
-          autoAssign: '1'
-        }
-      }
+      taskId: 'task-1',
+      taskNo: 'TK202605010001'
     })
   })
 

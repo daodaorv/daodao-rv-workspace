@@ -11,10 +11,15 @@ import type {
   AdminNotificationMessageListPayload,
   AdminNotificationMessageListQuery,
   AdminNotificationMessageRecord,
+  AdminNotificationTemplatePreviewPayload,
   AdminNotificationTemplateListPayload,
   AdminNotificationTemplateRecord,
   CreateAdminNotificationTemplateParams,
+  PreviewAdminNotificationTemplateParams,
+  RetryAdminNotificationMessageParams,
   SendAdminNotificationMessageParams,
+  TestSendAdminNotificationMessageParams,
+  UpdateAdminNotificationTemplateStatusParams,
   UpdateAdminNotificationTemplateParams
 } from './types'
 
@@ -30,6 +35,10 @@ function normalizeOptionalNonNegativeInteger(value: unknown) {
 
 function normalizeMetadata(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+}
+
+function normalizeVariables(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
 function buildMessageQuery(params?: AdminNotificationMessageListQuery) {
@@ -91,6 +100,25 @@ function buildTemplateUpdatePayload(params: UpdateAdminNotificationTemplateParam
   } as UpdateAdminNotificationTemplateParams
 }
 
+function buildTemplateStatusPayload(params: UpdateAdminNotificationTemplateStatusParams) {
+  const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
+  if (typeof input.active !== 'boolean') {
+    throw new TypeError('active is required')
+  }
+
+  return {
+    active: input.active,
+    reason: normalizeRequiredStringParam(input.reason, 'reason')
+  } as UpdateAdminNotificationTemplateStatusParams
+}
+
+function buildTemplatePreviewPayload(params?: PreviewAdminNotificationTemplateParams) {
+  const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
+  return {
+    variables: normalizeVariables(input.variables)
+  } as PreviewAdminNotificationTemplateParams
+}
+
 function buildSendPayload(params: SendAdminNotificationMessageParams) {
   const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
   const payload: Partial<SendAdminNotificationMessageParams> = {}
@@ -118,6 +146,33 @@ function buildSendPayload(params: SendAdminNotificationMessageParams) {
   return payload as SendAdminNotificationMessageParams
 }
 
+function buildTestSendPayload(params: TestSendAdminNotificationMessageParams) {
+  const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
+  const payload: Partial<TestSendAdminNotificationMessageParams> = {}
+
+  payload.templateId = normalizeRequiredStringParam(input.templateId, 'templateId')
+  for (const key of ['recipientAccountId', 'storeId'] as const) {
+    const value = normalizeOptionalStringParam(input[key])
+    if (value) {
+      payload[key] = value
+    }
+  }
+  if (!payload.recipientAccountId && !payload.storeId) {
+    throw new TypeError('recipientAccountId or storeId is required')
+  }
+  payload.variables = normalizeVariables(input.variables)
+  payload.reason = normalizeRequiredStringParam(input.reason, 'reason')
+
+  return payload as TestSendAdminNotificationMessageParams
+}
+
+function buildRetryPayload(params: RetryAdminNotificationMessageParams) {
+  const input = params && typeof params === 'object' ? (params as unknown as Record<string, unknown>) : {}
+  return {
+    reason: normalizeRequiredStringParam(input.reason, 'reason')
+  } as RetryAdminNotificationMessageParams
+}
+
 export function fetchAdminNotificationTemplates() {
   return request<AdminNotificationTemplateListPayload>('/admin/v1/notifications/templates')
 }
@@ -139,6 +194,29 @@ export function updateAdminNotificationTemplate(templateId: string, params: Upda
   )
 }
 
+export function updateAdminNotificationTemplateStatus(
+  templateId: string,
+  params: UpdateAdminNotificationTemplateStatusParams
+) {
+  return request<AdminNotificationTemplateRecord>(
+    `/admin/v1/notifications/templates/${encodeRequiredPathParam(templateId, 'templateId')}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(buildTemplateStatusPayload(params))
+    }
+  )
+}
+
+export function previewAdminNotificationTemplate(templateId: string, params?: PreviewAdminNotificationTemplateParams) {
+  return request<AdminNotificationTemplatePreviewPayload>(
+    `/admin/v1/notifications/templates/${encodeRequiredPathParam(templateId, 'templateId')}/preview`,
+    {
+      method: 'POST',
+      body: JSON.stringify(buildTemplatePreviewPayload(params))
+    }
+  )
+}
+
 export function fetchAdminNotificationMessages(params?: AdminNotificationMessageListQuery) {
   return request<AdminNotificationMessageListPayload>(`/admin/v1/notifications/messages${buildMessageQuery(params)}`)
 }
@@ -148,4 +226,21 @@ export function sendAdminNotificationMessage(params: SendAdminNotificationMessag
     method: 'POST',
     body: JSON.stringify(buildSendPayload(params))
   })
+}
+
+export function testSendAdminNotificationMessage(params: TestSendAdminNotificationMessageParams) {
+  return request<AdminNotificationMessageRecord>('/admin/v1/notifications/messages/test-send', {
+    method: 'POST',
+    body: JSON.stringify(buildTestSendPayload(params))
+  })
+}
+
+export function retryAdminNotificationMessage(messageId: string, params: RetryAdminNotificationMessageParams) {
+  return request<AdminNotificationMessageRecord>(
+    `/admin/v1/notifications/messages/${encodeRequiredPathParam(messageId, 'messageId')}/retry`,
+    {
+      method: 'POST',
+      body: JSON.stringify(buildRetryPayload(params))
+    }
+  )
 }

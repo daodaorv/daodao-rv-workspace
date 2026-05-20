@@ -3,6 +3,7 @@ import type {
   AdminInviteRewardRuleRecord,
   AdminInviteRewardRuleRewardType,
   AdminInviteRewardRuleTriggerEvent,
+  AdminMarketingShareInviteOperationLogRecord,
   AdminShareAchievementRecord,
   AdminShareInviteAccount,
   AdminShareRecord,
@@ -15,7 +16,7 @@ import type {
 
 type UnsafeRecord = Record<string, unknown>
 
-const rewardStatuses = ['pending', 'granted', 'rejected', 'frozen'] as const
+const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] as const
 const inviteRewardRuleTriggerEvents = ['register', 'first_order_completed'] as const
 const inviteRewardRuleRewardTypes = ['cash', 'coupon'] as const
 
@@ -27,12 +28,30 @@ function normalizeString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+function normalizeNullableString(value: unknown) {
+  if (value === null) return null
+  const normalized = normalizeString(value)
+  return normalized || null
+}
+
 function normalizeNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
 function normalizeBoolean(value: unknown, fallback = false) {
   return typeof value === 'boolean' ? value : fallback
+}
+
+function normalizeRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {}
+}
+
+function normalizeStringArray(value: unknown) {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.map(normalizeString).filter(Boolean)
 }
 
 function normalizePositiveInteger(value: unknown, fallback: number) {
@@ -110,10 +129,22 @@ export function normalizeAdminShareInviteSummaryPayload(value: unknown) {
     totalShares: normalizeNumber(source.totalShares),
     totalViews: normalizeNumber(source.totalViews),
     totalConversions: normalizeNumber(source.totalConversions),
+    totalRegistrations: normalizeNumber(source.totalRegistrations),
+    totalOrders: normalizeNumber(source.totalOrders),
+    totalPaidOrders: normalizeNumber(source.totalPaidOrders),
+    totalCompletedOrders: normalizeNumber(source.totalCompletedOrders),
+    clickConversionRate: normalizeNumber(source.clickConversionRate),
+    registrationConversionRate: normalizeNumber(source.registrationConversionRate),
+    paidOrderConversionRate: normalizeNumber(source.paidOrderConversionRate),
+    completedOrderConversionRate: normalizeNumber(source.completedOrderConversionRate),
     inviteRewardCount: normalizeNumber(source.inviteRewardCount),
     pendingRewardCount: normalizeNumber(source.pendingRewardCount),
+    approvedRewardCount: normalizeNumber(source.approvedRewardCount),
     grantedRewardCount: normalizeNumber(source.grantedRewardCount),
+    revokedRewardCount: normalizeNumber(source.revokedRewardCount),
+    frozenRewardCount: normalizeNumber(source.frozenRewardCount),
     pendingRewardAmount: normalizeNumber(source.pendingRewardAmount),
+    approvedRewardAmount: normalizeNumber(source.approvedRewardAmount),
     grantedRewardAmount: normalizeNumber(source.grantedRewardAmount)
   }
 }
@@ -158,6 +189,16 @@ export function normalizeAdminInviteRewardPayload(value: unknown): AdminInviteRe
     rewardAmount: normalizeNumber(source.rewardAmount),
     rewardStatus: normalizeString(source.rewardStatus),
     rewardSource: normalizeString(source.rewardSource),
+    rewardType: normalizeString(source.rewardType) || 'cash',
+    ruleId: normalizeNullableString(source.ruleId),
+    couponId: normalizeNullableString(source.couponId),
+    orderId: normalizeNullableString(source.orderId),
+    orderNo: normalizeNullableString(source.orderNo),
+    settledAt: normalizeNullableString(source.settledAt),
+    reviewStatus: normalizeString(source.reviewStatus),
+    lifecycleStatus: normalizeString(source.lifecycleStatus),
+    riskStatus: normalizeString(source.riskStatus) || 'clear',
+    riskReasons: normalizeStringArray(source.riskReasons),
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeString(source.updatedAt),
     inviter: normalizeAccount(source.inviter),
@@ -214,12 +255,51 @@ export function normalizeAdminInviteRewardRulePayload(value: unknown): AdminInvi
     rewardType: normalizeInviteRewardRuleRewardType(source.rewardType),
     rewardAmount: normalizeNumber(source.rewardAmount),
     couponId: normalizeString(source.couponId),
+    startsAt: normalizeNullableString(source.startsAt),
+    endsAt: normalizeNullableString(source.endsAt),
+    audienceType: normalizeString(source.audienceType) || 'all',
+    channelParams: normalizeRecord(source.channelParams),
+    campaignStatus: normalizeString(source.campaignStatus) || 'active',
     active: normalizeBoolean(source.active),
     limitPerInviter:
       source.limitPerInviter === null ? null : normalizePositiveInteger(source.limitPerInviter, 0) || null,
     sort: normalizeNonNegativeInteger(source.sort, 0),
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+export function normalizeAdminMarketingShareInviteOperationLogPayload(value: unknown): AdminMarketingShareInviteOperationLogRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    module: normalizeString(source.module) || 'marketing',
+    action: normalizeString(source.action),
+    actorId: normalizeString(source.actorId),
+    actorPhone: normalizeString(source.actorPhone),
+    actorName: normalizeString(source.actorName),
+    targetType: normalizeString(source.targetType),
+    targetId: normalizeString(source.targetId),
+    reason: normalizeString(source.reason),
+    before: isRecord(source.before) ? source.before : null,
+    after: isRecord(source.after) ? source.after : null,
+    metadata: isRecord(source.metadata) ? source.metadata : null,
+    createdAt: normalizeString(source.createdAt)
+  }
+}
+
+export function normalizeAdminMarketingShareInviteOperationLogListPayload(
+  payload: { logs?: unknown; pagination?: unknown },
+  fallbackPagination: PaginationPayload
+) {
+  const source = isRecord(payload) ? payload : {}
+
+  return {
+    logs: Array.isArray(source.logs)
+      ? source.logs.map(normalizeAdminMarketingShareInviteOperationLogPayload).filter((log) => Boolean(log.id))
+      : [],
+    pagination: normalizePagination(source.pagination, fallbackPagination)
   }
 }
 
@@ -339,6 +419,10 @@ export function buildAdminInviteRewardRuleCreatePlan(options: {
   rewardType: unknown
   rewardAmount: unknown
   couponId?: unknown
+  startsAt?: unknown
+  endsAt?: unknown
+  audienceType?: unknown
+  channelParams?: unknown
   active: unknown
   limitPerInviter?: unknown
   sort?: unknown
@@ -388,6 +472,11 @@ export function buildAdminInviteRewardRuleCreatePlan(options: {
     return { status: 'invalid', message: 'sort must be non-negative' } as const
   }
 
+  const startsAt = normalizeString(options.startsAt)
+  const endsAt = normalizeString(options.endsAt)
+  const audienceType = normalizeString(options.audienceType)
+  const channelParams = normalizeRecord(options.channelParams)
+
   const reason = normalizeString(options.reason)
   if (!reason) {
     return { status: 'invalid', message: 'reason is required' } as const
@@ -403,6 +492,10 @@ export function buildAdminInviteRewardRuleCreatePlan(options: {
   } as CreateAdminInviteRewardRuleParams
 
   if (couponId) payload.couponId = couponId
+  if (startsAt) payload.startsAt = startsAt
+  if (endsAt) payload.endsAt = endsAt
+  if (audienceType) payload.audienceType = audienceType
+  if (Object.keys(channelParams).length > 0) payload.channelParams = channelParams
   if (Number.isInteger(limitPerInviter) && limitPerInviter >= 1) payload.limitPerInviter = limitPerInviter
   if (Number.isInteger(sort) && sort >= 0) payload.sort = sort
   payload.reason = reason
@@ -421,6 +514,10 @@ export function buildAdminInviteRewardRuleUpdatePlan(options: {
   rewardType?: unknown
   rewardAmount?: unknown
   couponId?: unknown
+  startsAt?: unknown
+  endsAt?: unknown
+  audienceType?: unknown
+  channelParams?: unknown
   active?: unknown
   limitPerInviter?: unknown
   sort?: unknown
@@ -440,6 +537,10 @@ export function buildAdminInviteRewardRuleUpdatePlan(options: {
   const triggerEvent = normalizeString(options.triggerEvent)
   const rewardType = normalizeString(options.rewardType)
   const couponId = normalizeString(options.couponId)
+  const startsAt = normalizeString(options.startsAt)
+  const endsAt = normalizeString(options.endsAt)
+  const audienceType = normalizeString(options.audienceType)
+  const channelParams = normalizeRecord(options.channelParams)
 
   if (name) payload.name = name
   if (options.triggerEvent !== undefined && triggerEvent) {
@@ -462,6 +563,10 @@ export function buildAdminInviteRewardRuleUpdatePlan(options: {
     payload.rewardAmount = rewardAmount
   }
   if (options.couponId !== undefined) payload.couponId = couponId || null
+  if (options.startsAt !== undefined) payload.startsAt = startsAt || null
+  if (options.endsAt !== undefined) payload.endsAt = endsAt || null
+  if (options.audienceType !== undefined && audienceType) payload.audienceType = audienceType
+  if (options.channelParams !== undefined) payload.channelParams = channelParams
   if (typeof options.active === 'boolean') payload.active = options.active
   if (options.limitPerInviter !== undefined && options.limitPerInviter !== '') {
     const limitPerInviter = Number(options.limitPerInviter)

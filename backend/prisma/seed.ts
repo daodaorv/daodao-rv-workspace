@@ -1,12 +1,52 @@
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import { Prisma, PrismaClient } from '@prisma/client'
+import { roleDefinitions } from '../src/services/system-role-service.js'
 
 const prisma = new PrismaClient()
 const defaultAvatar = 'https://example.com/avatar/default.png'
 
 function asJson(value: Prisma.InputJsonValue) {
   return value
+}
+
+async function resetPublicSchema() {
+  const tables = await prisma.$queryRaw<Array<{ tablename: string }>>`
+    SELECT tablename
+    FROM pg_tables
+    WHERE schemaname = 'public'
+      AND tablename <> '_prisma_migrations'
+    ORDER BY tablename ASC
+  `
+
+  if (tables.length === 0) {
+    return
+  }
+
+  const quotedTables = tables
+    .map(({ tablename }) => `"public"."${tablename.replaceAll('"', '""')}"`)
+    .join(', ')
+
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${quotedTables} RESTART IDENTITY CASCADE`)
+}
+
+async function seedSystemRolePermissions() {
+  for (const role of roleDefinitions) {
+    await prisma.adminRolePermission.upsert({
+      where: { roleCode: role.code },
+      update: {
+        roleName: role.name,
+        roleType: role.type,
+        permissions: asJson(role.defaultPermissions)
+      },
+      create: {
+        roleCode: role.code,
+        roleName: role.name,
+        roleType: role.type,
+        permissions: asJson(role.defaultPermissions)
+      }
+    })
+  }
 }
 
 async function upsertAccount(input: {
@@ -108,30 +148,104 @@ async function seedInviteRewardRules() {
 }
 
 async function seedNotificationTemplates() {
-  await prisma.notificationTemplate.upsert({
-    where: { code: 'order_payment_success' },
-    update: {
-      id: 'notification-template-order-payment-success',
-      name: 'Order payment success',
-      type: 'order',
+  const templates = [
+    {
+      id: 'notification-template-order-created',
+      code: 'order_created',
+      name: '下单成功站内信',
+      type: 'order_created',
       channel: 'in_app',
-      title: 'Payment received',
-      content: 'Order {{orderNo}} payment was received.',
+      title: '订单 {{orderNo}} 已创建',
+      content: '用户 {{userName}} 已成功下单，取车门店 {{storeName}}。',
       active: true,
       sort: 1
     },
-    create: {
+    {
       id: 'notification-template-order-payment-success',
       code: 'order_payment_success',
-      name: 'Order payment success',
-      type: 'order',
+      name: '支付成功站内信',
+      type: 'payment_success',
       channel: 'in_app',
-      title: 'Payment received',
-      content: 'Order {{orderNo}} payment was received.',
+      title: '订单 {{orderNo}} 支付成功',
+      content: '订单 {{orderNo}} 已支付 {{amount}} 元，请按 {{pickupTime}} 取车。',
       active: true,
-      sort: 1
+      sort: 2
+    },
+    {
+      id: 'notification-template-order-cancelled',
+      code: 'order_cancelled_sms',
+      name: '订单取消短信',
+      type: 'order_cancelled',
+      channel: 'sms',
+      title: '订单取消提醒',
+      content: '订单 {{orderNo}} 已取消，原因：{{cancelReason}}。',
+      active: true,
+      sort: 3
+    },
+    {
+      id: 'notification-template-refund-progress',
+      code: 'refund_progress_subscribe',
+      name: '退款进度订阅消息',
+      type: 'refund_progress',
+      channel: 'wechat_subscribe',
+      title: '退款 {{refundNo}} 处理中',
+      content: '退款单 {{refundNo}} 当前状态：{{refundStatus}}，预计到账 {{estimatedArrival}}。',
+      active: true,
+      sort: 4
+    },
+    {
+      id: 'notification-template-pickup-reminder',
+      code: 'pickup_reminder_service',
+      name: '取车客服通知',
+      type: 'pickup',
+      channel: 'service',
+      title: '取车提醒 {{orderNo}}',
+      content: '用户 {{userName}} 将于 {{pickupTime}} 在 {{storeName}} 取车，请客服跟进。',
+      active: true,
+      sort: 5
+    },
+    {
+      id: 'notification-template-return-reminder',
+      code: 'return_reminder_service',
+      name: '还车客服通知',
+      type: 'return',
+      channel: 'service',
+      title: '还车提醒 {{orderNo}}',
+      content: '订单 {{orderNo}} 预计 {{returnTime}} 还车，请确认验车与结算。',
+      active: true,
+      sort: 6
+    },
+    {
+      id: 'notification-template-coupon-arrived',
+      code: 'coupon_arrived_in_app',
+      name: '优惠券到账站内信',
+      type: 'coupon_arrived',
+      channel: 'in_app',
+      title: '优惠券 {{couponName}} 已到账',
+      content: '优惠券 {{couponName}} 已发放至账号，有效期至 {{expireAt}}。',
+      active: true,
+      sort: 7
+    },
+    {
+      id: 'notification-template-membership-changed',
+      code: 'membership_entitlement_changed',
+      name: '会员权益变更通知',
+      type: 'membership_entitlement_changed',
+      channel: 'in_app',
+      title: '会员权益 {{entitlementName}} 已变更',
+      content: '会员 {{memberLevel}} 的权益 {{entitlementName}} 已变更为 {{entitlementStatus}}。',
+      active: true,
+      sort: 8
     }
-  })
+  ]
+
+  for (const template of templates) {
+    await prisma.notificationTemplate.upsert({
+      where: { code: template.code },
+      update: template,
+      create: template
+    })
+  }
 }
 
 async function syncCommunityPostCounters(postId: string) {
@@ -470,8 +584,35 @@ async function seedHelpContent() {
 }
 
 async function seedMembershipContent() {
-  const benefitIds = ['benefit_discount', 'benefit_cancel', 'benefit_service', 'benefit_gift']
+  const benefitIds = [
+    'benefit_discount',
+    'benefit_coupon',
+    'benefit_free_service',
+    'benefit_priority_booking',
+    'benefit_deposit_waiver',
+    'benefit_service'
+  ]
   const packageIds = ['plus_monthly', 'plus_yearly']
+
+  await prisma.membershipEntitlementEvent.deleteMany({
+    where: {
+      entitlement: {
+        OR: [
+          { benefitId: { in: benefitIds } },
+          { packageId: { in: packageIds } }
+        ]
+      }
+    }
+  }).catch(() => undefined)
+
+  await prisma.membershipEntitlement.deleteMany({
+    where: {
+      OR: [
+        { benefitId: { in: benefitIds } },
+        { packageId: { in: packageIds } }
+      ]
+    }
+  }).catch(() => undefined)
 
   await prisma.membershipPackageBenefit.deleteMany({
     where: {
@@ -498,6 +639,7 @@ async function seedMembershipContent() {
   }).catch(() => undefined)
 
   await prisma.membershipBenefit.createMany({
+    skipDuplicates: true,
     data: [
       {
         id: 'benefit_discount',
@@ -506,43 +648,76 @@ async function seedMembershipContent() {
         icon: 'discount',
         type: 'DISCOUNT',
         value: '租车 95 折',
+        grantQuantity: 1,
+        validityDays: 180,
         active: true,
         sort: 1
       },
       {
-        id: 'benefit_cancel',
-        name: '免费取消',
-        description: '取车前24小时内免费取消',
-        icon: 'cancel',
-        type: 'SERVICE',
-        value: '取车前 24 小时免费取消',
+        id: 'benefit_coupon',
+        name: '会员专属优惠券',
+        description: '开通会员后发放专属优惠券资格',
+        icon: 'coupon',
+        type: 'COUPON',
+        value: '100 元优惠券',
+        grantQuantity: 1,
+        validityDays: 30,
         active: true,
         sort: 2
+      },
+      {
+        id: 'benefit_free_service',
+        name: '免费露营服务',
+        description: '营地配套服务免费使用次数',
+        icon: 'service',
+        type: 'FREE_SERVICE',
+        value: '2 次',
+        grantQuantity: 2,
+        validityDays: 30,
+        active: true,
+        sort: 3
+      },
+      {
+        id: 'benefit_priority_booking',
+        name: '优先预约',
+        description: '热门车辆与营地资源优先预约',
+        icon: 'priority',
+        type: 'PRIORITY_BOOKING',
+        value: '3 次',
+        grantQuantity: 3,
+        validityDays: 90,
+        active: true,
+        sort: 4
+      },
+      {
+        id: 'benefit_deposit_waiver',
+        name: '押金减免',
+        description: '租车押金减免资格',
+        icon: 'deposit',
+        type: 'DEPOSIT_WAIVER',
+        value: '1 次',
+        grantQuantity: 1,
+        validityDays: 180,
+        active: true,
+        sort: 5
       },
       {
         id: 'benefit_service',
         name: '专属客服',
         description: '专属客服优先响应',
-        icon: 'service',
-        type: 'PRIVILEGE',
+        icon: 'support',
+        type: 'DEDICATED_SUPPORT',
         value: '专属客服优先响应',
+        grantQuantity: 1,
+        validityDays: 180,
         active: true,
-        sort: 3
-      },
-      {
-        id: 'benefit_gift',
-        name: '生日优惠',
-        description: '生日当月8折优惠券',
-        icon: 'gift',
-        type: 'PRIVILEGE',
-        value: '生日当月 8 折券',
-        active: true,
-        sort: 4
+        sort: 6
       }
     ]
   })
 
   await prisma.membershipPackage.createMany({
+    skipDuplicates: true,
     data: [
       {
         id: 'plus_monthly',
@@ -572,17 +747,20 @@ async function seedMembershipContent() {
   })
 
   await prisma.membershipPackageBenefit.createMany({
+    skipDuplicates: true,
     data: [
       { packageId: 'plus_monthly', benefitId: 'benefit_discount', sort: 1 },
-      { packageId: 'plus_monthly', benefitId: 'benefit_service', sort: 2 },
+      { packageId: 'plus_monthly', benefitId: 'benefit_free_service', sort: 2 },
+      { packageId: 'plus_monthly', benefitId: 'benefit_service', sort: 3 },
       { packageId: 'plus_yearly', benefitId: 'benefit_discount', sort: 1 },
-      { packageId: 'plus_yearly', benefitId: 'benefit_cancel', sort: 2 },
-      { packageId: 'plus_yearly', benefitId: 'benefit_service', sort: 3 },
-      { packageId: 'plus_yearly', benefitId: 'benefit_gift', sort: 4 }
+      { packageId: 'plus_yearly', benefitId: 'benefit_coupon', sort: 2 },
+      { packageId: 'plus_yearly', benefitId: 'benefit_free_service', sort: 3 },
+      { packageId: 'plus_yearly', benefitId: 'benefit_priority_booking', sort: 4 },
+      { packageId: 'plus_yearly', benefitId: 'benefit_deposit_waiver', sort: 5 },
+      { packageId: 'plus_yearly', benefitId: 'benefit_service', sort: 6 }
     ]
   })
 }
-
 async function seedCommunityContent(accounts: {
   communityAuthorId: string
   adminId: string
@@ -1470,9 +1648,42 @@ async function seedCampsites() {
       create: siteType
     })
   }
+
+  const campsiteCalendarItems = [
+    {
+      siteTypeId: 'campsite_site_001',
+      date: new Date('2026-06-01T00:00:00.000Z'),
+      price: 399_00,
+      stock: 5,
+      status: 'available',
+      remark: 'DDR-37 运营日历价样例'
+    },
+    {
+      siteTypeId: 'campsite_site_001',
+      date: new Date('2026-06-02T00:00:00.000Z'),
+      price: 429_00,
+      stock: 0,
+      status: 'closed',
+      remark: '包场维护'
+    }
+  ]
+
+  for (const item of campsiteCalendarItems) {
+    await prisma.campsiteSiteCalendar.upsert({
+      where: {
+        siteTypeId_date: {
+          siteTypeId: item.siteTypeId,
+          date: item.date
+        }
+      },
+      update: item,
+      create: item
+    })
+  }
 }
 
 async function seedTours() {
+  await prisma.tourBookingRefund.deleteMany().catch(() => undefined)
   await prisma.tourBookingPayment.deleteMany().catch(() => undefined)
   await prisma.tourBooking.deleteMany().catch(() => undefined)
 
@@ -1638,6 +1849,40 @@ async function seedTours() {
       create: batch
     })
   }
+
+  const tourCalendarItems = [
+    {
+      batchId: 'tour_batch_001',
+      date: new Date('2026-06-18T00:00:00.000Z'),
+      adultPrice: 5299_00,
+      childPrice: 2699_00,
+      stock: 8,
+      status: 'available',
+      remark: 'DDR-37 运营日历价样例'
+    },
+    {
+      batchId: 'tour_batch_001',
+      date: new Date('2026-06-19T00:00:00.000Z'),
+      adultPrice: 5399_00,
+      childPrice: 2799_00,
+      stock: 6,
+      status: 'closed',
+      remark: '当地活动管制'
+    }
+  ]
+
+  for (const item of tourCalendarItems) {
+    await prisma.tourBatchCalendar.upsert({
+      where: {
+        batchId_date: {
+          batchId: item.batchId,
+          date: item.date
+        }
+      },
+      update: item,
+      create: item
+    })
+  }
 }
 
 const storeConfigurationPresets = {
@@ -1692,8 +1937,7 @@ const storeConfigurationPresets = {
       baseFee: 200,
       perKmFee: 3,
       freeDistanceKm: 30,
-      cityWhitelist: ['310000', '330100'],
-      description: '支持沪杭核心门店异店还车'
+      description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
     }),
     notificationReceivers: asJson([
       {
@@ -1743,8 +1987,7 @@ const storeConfigurationPresets = {
       baseFee: 180,
       perKmFee: 0,
       freeDistanceKm: 20,
-      cityWhitelist: ['330100'],
-      description: '支持杭州城市内异店还车'
+      description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u56fa\u5b9a\u89c4\u5219\u8ba1\u8d39'
     }),
     notificationReceivers: asJson([
       {
@@ -1800,8 +2043,7 @@ const storeConfigurationPresets = {
       baseFee: 260,
       perKmFee: 4,
       freeDistanceKm: 30,
-      cityWhitelist: ['310000', '330100'],
-      description: '支持沪杭核心门店异店还车'
+      description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
     }),
     notificationReceivers: asJson([
       {
@@ -1823,6 +2065,24 @@ const storeConfigurationPresets = {
 }
 
 async function main() {
+  // 前置检查：确保数据库可达
+  try {
+    await prisma.$queryRaw`SELECT 1`
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('ECONNREFUSED') || msg.includes('connect')) {
+      console.error(
+        '\n❌ 数据库连接失败：无法连接到 PostgreSQL。\n' +
+        '请确认 Docker 容器已启动：docker compose ps\n' +
+        '如果 postgres 容器未运行，请先执行：npm run docker:up\n' +
+        `当前 DATABASE_URL：${process.env.DATABASE_URL?.replace(/:[^:@]+@/, ':***@') ?? '(未设置)'}\n`
+      )
+    }
+    throw error
+  }
+
+  await resetPublicSchema()
+
   const [customer, communityAuthor, pcAdmin, mobileAdmin] = await Promise.all([
     upsertAccount({
       phone: '13800000000',
@@ -1886,8 +2146,7 @@ async function main() {
       status: 'active',
       serviceArea: asJson({
         radiusKm: 40,
-        coverageCities: ['310000', '330100'],
-        description: '涓婃捣铏规ˉ鏋㈢航涓庢勃鏉仈鍔ㄦ湇鍔?'
+        description: '\u4e0a\u6d77\u95e8\u5e97\u8d1f\u8d23\u672c\u5730\u4ea4\u4ed8\u3001\u8c03\u5ea6\u4e0e\u54a8\u8be2\u652f\u6301'
       }),
       ...storeConfigurationPresets.shanghaiCore
     },
@@ -1908,8 +2167,7 @@ async function main() {
       status: 'active',
       serviceArea: asJson({
         radiusKm: 40,
-        coverageCities: ['310000', '330100'],
-        description: '涓婃捣铏规ˉ鏋㈢航涓庢勃鏉仈鍔ㄦ湇鍔?'
+        description: '\u4e0a\u6d77\u95e8\u5e97\u8d1f\u8d23\u672c\u5730\u4ea4\u4ed8\u3001\u8c03\u5ea6\u4e0e\u54a8\u8be2\u652f\u6301'
       }),
       ...storeConfigurationPresets.shanghaiCore
     }
@@ -1933,8 +2191,7 @@ async function main() {
       status: 'active',
       serviceArea: asJson({
         radiusKm: 50,
-        coverageCities: ['330100'],
-        description: '鏉窞鍛ㄨ竟鏅尯杩樿溅涓庢暣澶囨湇鍔?'
+        description: '\u5343\u5c9b\u6e56\u95e8\u5e97\u8d1f\u8d23\u666f\u533a\u4ea4\u4ed8\u3001\u6574\u5907\u4e0e\u8fd4\u8fd8\u652f\u6301'
       }),
       ...storeConfigurationPresets.hangzhouScenic
     },
@@ -1955,8 +2212,7 @@ async function main() {
       status: 'active',
       serviceArea: asJson({
         radiusKm: 50,
-        coverageCities: ['330100'],
-        description: '鏉窞鍛ㄨ竟鏅尯杩樿溅涓庢暣澶囨湇鍔?'
+        description: '\u5343\u5c9b\u6e56\u95e8\u5e97\u8d1f\u8d23\u666f\u533a\u4ea4\u4ed8\u3001\u6574\u5907\u4e0e\u8fd4\u8fd8\u652f\u6301'
       }),
       ...storeConfigurationPresets.hangzhouScenic
     }
@@ -1980,8 +2236,7 @@ async function main() {
       status: 'active',
       serviceArea: asJson({
         radiusKm: 35,
-        coverageCities: ['330100'],
-        description: '鏉窞涓诲煄鍖哄彇杩樿溅涓庡簵閰嶉€佽揪'
+        description: '\u676d\u5dde\u95e8\u5e97\u8d1f\u8d23\u4e3b\u57ce\u533a\u4ea4\u4ed8\u3001\u8c03\u5ea6\u4e0e\u54a8\u8be2\u652f\u6301'
       }),
       ...storeConfigurationPresets.hangzhouCore
     },
@@ -2002,8 +2257,7 @@ async function main() {
       status: 'active',
       serviceArea: asJson({
         radiusKm: 35,
-        coverageCities: ['330100'],
-        description: '鏉窞涓诲煄鍖哄彇杩樿溅涓庡簵閰嶉€佽揪'
+        description: '\u676d\u5dde\u95e8\u5e97\u8d1f\u8d23\u4e3b\u57ce\u533a\u4ea4\u4ed8\u3001\u8c03\u5ea6\u4e0e\u54a8\u8be2\u652f\u6301'
       }),
       ...storeConfigurationPresets.hangzhouCore
     }
@@ -2257,6 +2511,7 @@ async function main() {
   await seedShareAchievements()
   await seedInviteRewardRules()
   await seedNotificationTemplates()
+  await seedSystemRolePermissions()
   await syncWalletSeed(customer.id)
   await syncWalletSeed(communityAuthor.id)
   await seedCommunityContent({
@@ -2273,6 +2528,14 @@ main()
     await prisma.$disconnect()
   })
   .catch(async (error) => {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('P3009') || msg.includes('failed migrations')) {
+      console.error(
+        '\n❌ Prisma 迁移异常：数据库中存在失败的迁移记录，种子数据无法写入。\n' +
+        '请先修复迁移状态：npx prisma migrate resolve --applied <migration_name>\n' +
+        '然后重新运行：npx tsx prisma/seed.ts\n'
+      )
+    }
     console.error(error)
     await prisma.$disconnect()
     process.exit(1)

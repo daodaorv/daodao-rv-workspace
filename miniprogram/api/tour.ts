@@ -1,4 +1,9 @@
 import { request, type ResponseData } from '@/utils/request'
+import {
+  normalizeTourDetail,
+  normalizeTourListItem,
+  normalizeTourListResponse
+} from '@/utils/tour'
 
 export type TourBatchStatus = 'recruiting' | 'confirmed' | 'departed' | 'completed'
 export type TourBookingStatus = 'pending_payment' | 'paid' | 'cancelled'
@@ -237,13 +242,19 @@ export const getTourList = (params: TourListParams): Promise<ResponseData<TourLi
     url: '/v1/tours',
     method: 'GET',
     data: params
-  })
+  }).then((response) => ({
+    ...response,
+    data: normalizeTourListResponse(response.data) as TourListResponse
+  }))
 
 export const getTourDetail = (id: string): Promise<ResponseData<TourDetail>> =>
   request({
     url: `/v1/tours/${id}`,
     method: 'GET'
-  })
+  }).then((response) => ({
+    ...response,
+    data: normalizeTourDetail(response.data) as TourDetail
+  }))
 
 export const getTourBatches = (tourId: string): Promise<ResponseData<TourBatch[]>> =>
   request({
@@ -321,11 +332,17 @@ export const getHotTours = (limit = 10): Promise<ResponseData<Tour[]>> =>
     url: '/v1/tours/hot',
     method: 'GET',
     data: { limit }
-  })
+  }).then((response) => ({
+    ...response,
+    data: Array.isArray(response.data) ? response.data.map((item) => normalizeTourListItem(item)) as Tour[] : []
+  }))
 
 export const getRecommendedTours = (limit = 10): Promise<ResponseData<Tour[]>> =>
   request({
     url: '/v1/tours/recommended',
     method: 'GET',
     data: { limit }
-  })
+  }).then((response) => ({
+    ...response,
+    data: Array.isArray(response.data) ? response.data.map((item) => normalizeTourListItem(item)) as Tour[] : []
+  }))

@@ -25,8 +25,7 @@ async function login(phone: string, password = 'Passw0rd!') {
 async function resetVehicleFixtures() {
   await prisma.vehicleLock.deleteMany({
     where: {
-      vehicleId: 'vehicle_001',
-      orderNo: 'ADMIN_MANUAL_UNAVAILABLE'
+      vehicleId: 'vehicle_001'
     }
   })
 
@@ -94,13 +93,48 @@ async function resetVehicleFixtures() {
 }
 
 async function listPublicVehiclesForRange() {
-  const response = await app.inject({
+  const firstPageResponse = await app.inject({
     method: 'GET',
-    url: '/api/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=2026-08-10&endDate=2026-08-12&page=1&pageSize=10'
+    url: '/api/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=2026-08-10&endDate=2026-08-12&page=1&pageSize=50'
   })
 
-  expect(response.statusCode).toBe(200)
-  return response.json().data.list as Array<{ id: string }>
+  expect(firstPageResponse.statusCode).toBe(200)
+  const firstPagePayload = firstPageResponse.json().data as {
+    list: Array<{ id: string }>
+    total: number
+    pageSize: number
+  }
+  const vehicles = [...firstPagePayload.list]
+  const totalPages = Math.max(1, Math.ceil(firstPagePayload.total / firstPagePayload.pageSize))
+
+  for (let page = 2; page <= totalPages; page += 1) {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=2026-08-10&endDate=2026-08-12&page=${page}&pageSize=50`
+    })
+
+    expect(response.statusCode).toBe(200)
+    const payload = response.json().data as {
+      list: Array<{ id: string }>
+    }
+    vehicles.push(...payload.list)
+  }
+
+  return vehicles
+}
+
+async function isVehiclePubliclyAvailableForRange(vehicleId: string) {
+  const detailResponse = await app.inject({
+    method: 'GET',
+    url: `/api/v1/vehicles/${vehicleId}`
+  })
+
+  if (detailResponse.statusCode !== 200) {
+    return false
+  }
+
+  const list = await listPublicVehiclesForRange()
+  return list.some((item) => item.id === vehicleId)
 }
 
 beforeAll(async () => {
@@ -151,7 +185,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         name: '依维柯欧胜 C 型房车 Pro',
         licensePlate: '浙A-RV901',
         vin: 'LDDRV202605050001',
-        sourceType: 'self_operated',
+        sourceType: 'agency',
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
@@ -172,6 +206,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         name: '依维柯欧胜 C 型房车 Pro',
         licensePlate: '浙A-RV901',
         vin: 'LDDRV202605050001',
+        sourceType: 'agency',
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
         assetOwner: '道道房车自营',
@@ -195,6 +230,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         storeId: 'store_hz_002',
         licensePlate: '浙A-RV901',
         vin: 'LDDRV202605050001',
+        sourceType: 'agency',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
         inspectionExpireAt: '2027-05-31T00:00:00.000Z',
         operationRecords: []
@@ -224,13 +260,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
   })
 
   it('creates and releases manual unavailable locks that affect public availability', async () => {
-    expect(await listPublicVehiclesForRange()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: 'vehicle_001'
-        })
-      ])
-    )
+    expect(await isVehiclePubliclyAvailableForRange('vehicle_001')).toBe(true)
 
     const lockResponse = await app.inject({
       method: 'POST',
@@ -274,13 +304,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
     })
 
     expect(overlapResponse.statusCode).toBe(409)
-    expect(await listPublicVehiclesForRange()).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: 'vehicle_001'
-        })
-      ])
-    )
+    expect(await isVehiclePubliclyAvailableForRange('vehicle_001')).toBe(false)
 
     const detailResponse = await app.inject({
       method: 'GET',
@@ -322,13 +346,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         reason: 'inspection plan changed'
       }
     })
-    expect(await listPublicVehiclesForRange()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: 'vehicle_001'
-        })
-      ])
-    )
+    expect(await isVehiclePubliclyAvailableForRange('vehicle_001')).toBe(true)
   })
 
   it('creates operation records for maintenance, cleaning and incidents', async () => {

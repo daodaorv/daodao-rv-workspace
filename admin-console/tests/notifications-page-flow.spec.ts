@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 import {
   buildAdminNotificationSendPlan,
   buildAdminNotificationTemplateCreatePlan,
+  buildAdminNotificationTemplatePreviewPlan,
+  buildAdminNotificationTemplateStatusPlan,
   buildAdminNotificationTemplateUpdatePlan,
+  buildAdminNotificationTestSendPlan,
   evaluateAdminNotificationsLoad,
   normalizeAdminNotificationFilter,
   normalizeAdminNotificationMessageListPayload,
   normalizeAdminNotificationMessagePayload,
+  normalizeAdminNotificationTemplatePreviewPayload,
   normalizeAdminNotificationTemplateListPayload,
   normalizeAdminNotificationTemplatePayload
 } from '@/modules/notifications/notifications-page-logic'
@@ -110,6 +114,8 @@ describe('admin notifications page flow', () => {
           title: 'Paid',
           content: 'Order DD-001 paid',
           status: 'sent',
+          failureReason: null,
+          retryCount: 0,
           readAt: '',
           sentAt: '2026-05-05T09:00:00.000Z',
           metadata: { orderNo: 'DD-001' },
@@ -268,6 +274,120 @@ describe('admin notifications page flow', () => {
           orderNo: 'DD-001'
         },
         reason: 'manual send'
+      }
+    })
+  })
+
+  it('normalizes template previews and builds guarded preview/status/test-send plans', () => {
+    expect(
+      normalizeAdminNotificationTemplatePreviewPayload({
+        templateId: ' template-1 ',
+        version: 2,
+        variables: [
+          { key: ' orderNo ', sampleValue: ' DD-001 ', required: true, missing: false },
+          { key: ' ', sampleValue: 'skip' }
+        ],
+        rendered: {
+          title: ' Paid DD-001 ',
+          content: ' Order DD-001 paid '
+        }
+      })
+    ).toEqual({
+      templateId: 'template-1',
+      version: 2,
+      variables: [
+        {
+          key: 'orderNo',
+          sampleValue: 'DD-001',
+          required: true,
+          missing: false
+        }
+      ],
+      rendered: {
+        title: 'Paid DD-001',
+        content: 'Order DD-001 paid'
+      }
+    })
+
+    expect(
+      buildAdminNotificationTemplatePreviewPlan({
+        previewing: true,
+        templateId: 'template-1',
+        variablesText: '{}'
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildAdminNotificationTemplatePreviewPlan({
+        previewing: false,
+        templateId: '',
+        variablesText: '{}'
+      })
+    ).toEqual({ status: 'invalid', message: 'template id is required' })
+    expect(
+      buildAdminNotificationTemplatePreviewPlan({
+        previewing: false,
+        templateId: 'template-1',
+        variablesText: '{bad'
+      })
+    ).toEqual({ status: 'invalid', message: 'variables must be valid JSON object' })
+    expect(
+      buildAdminNotificationTemplatePreviewPlan({
+        previewing: false,
+        templateId: ' template-1 ',
+        variablesText: '{ "orderNo": "DD-001" }'
+      })
+    ).toEqual({
+      status: 'ready',
+      templateId: 'template-1',
+      payload: {
+        variables: {
+          orderNo: 'DD-001'
+        }
+      }
+    })
+
+    expect(
+      buildAdminNotificationTemplateStatusPlan({
+        activeTemplateId: 'template-1',
+        templateId: 'template-1',
+        active: false,
+        reason: 'pause'
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildAdminNotificationTemplateStatusPlan({
+        activeTemplateId: '',
+        templateId: ' template-1 ',
+        active: false,
+        reason: ' pause '
+      })
+    ).toEqual({
+      status: 'ready',
+      templateId: 'template-1',
+      payload: {
+        active: false,
+        reason: 'pause'
+      }
+    })
+
+    expect(
+      buildAdminNotificationTestSendPlan({
+        sending: false,
+        templateId: ' template-1 ',
+        recipientAccountId: ' account-1 ',
+        storeId: '',
+        variablesText: '{ "orderNo": "DD-001" }',
+        reason: ' test send '
+      })
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        templateId: 'template-1',
+        recipientAccountId: 'account-1',
+        variables: {
+          orderNo: 'DD-001'
+        },
+        reason: 'test send'
       }
     })
   })

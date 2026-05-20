@@ -1,0 +1,305 @@
+import type {
+  AdminStoreCrossStoreReturnRules,
+  AdminStoreServiceFeeRule,
+  SystemAlipaySettings,
+  SystemContractSettings,
+  SystemMapSettings,
+  SystemPaymentSettings,
+  SystemSettingRecord,
+  SystemSettingsCategory,
+  SystemSettingsPayload,
+  SystemStoreFeeSettings,
+  SystemWechatSettings,
+  UpdateSystemSettingParams
+} from '@/api/types'
+
+type CategoryConfigMap = {
+  map: SystemMapSettings
+  payment: SystemPaymentSettings
+  store_fee: SystemStoreFeeSettings
+  wechat: SystemWechatSettings
+  alipay: SystemAlipaySettings
+  contract: SystemContractSettings
+}
+
+export type SystemSettingsSavePlan =
+  | { status: 'busy' }
+  | { status: 'invalid'; reason: 'missing_category' | 'missing_reason' }
+  | { status: 'ready'; payload: UpdateSystemSettingParams }
+
+function text(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function booleanValue(value: unknown, fallback = false) {
+  return typeof value === 'boolean' ? value : fallback
+}
+
+function numberValue(value: unknown, fallback = 0) {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function normalizeCategory(value: unknown): SystemSettingsCategory | '' {
+  const category = text(value)
+  if (
+    category === 'map' ||
+    category === 'payment' ||
+    category === 'store_fee' ||
+    category === 'wechat' ||
+    category === 'alipay' ||
+    category === 'contract'
+  ) {
+    return category
+  }
+
+  return ''
+}
+
+function normalizeMapConfig(value: unknown): SystemMapSettings {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    provider: text(input.provider) === 'tencent' ? 'tencent' : 'amap',
+    geocodeEnabled: booleanValue(input.geocodeEnabled, true),
+    webServiceKey: text(input.webServiceKey),
+    securityJsCode: text(input.securityJsCode),
+    regionHint: text(input.regionHint) || '中国'
+  }
+}
+
+function normalizePaymentConfig(value: unknown): SystemPaymentSettings {
+  const input = isRecord(value) ? value : {}
+  const channelMode = text(input.channelMode)
+
+  return {
+    enabled: booleanValue(input.enabled, true),
+    channelMode: channelMode === 'direct' ? 'direct' : 'manual_review',
+    merchantDisplayName: text(input.merchantDisplayName),
+    servicePhone: text(input.servicePhone),
+    bankAccountName: text(input.bankAccountName),
+    bankAccountNo: text(input.bankAccountNo),
+    bankName: text(input.bankName),
+    reviewNotice: text(input.reviewNotice)
+  }
+}
+
+function normalizeStoreFeeRule(value: unknown): AdminStoreServiceFeeRule {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    code: text(input.code),
+    name: text(input.name),
+    amount: numberValue(input.amount, 0),
+    unit: text(input.unit),
+    enabled: booleanValue(input.enabled, true),
+    description: text(input.description)
+  }
+}
+
+function normalizeCrossStoreReturnRules(value: unknown): AdminStoreCrossStoreReturnRules {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    enabled: booleanValue(input.enabled),
+    pricingMode: text(input.pricingMode) || 'fixed',
+    baseFee: numberValue(input.baseFee, 0),
+    perKmFee: numberValue(input.perKmFee, 0),
+    freeDistanceKm: numberValue(input.freeDistanceKm, 0),
+    description: text(input.description)
+  }
+}
+
+function normalizeStoreFeeConfig(value: unknown): SystemStoreFeeSettings {
+  const input = isRecord(value) ? value : {}
+  const serviceFeeRules = Array.isArray(input.serviceFeeRules)
+    ? input.serviceFeeRules
+        .filter(isRecord)
+        .map(normalizeStoreFeeRule)
+        .filter((item) => item.code && item.name && item.unit)
+    : []
+
+  return {
+    enabled: booleanValue(input.enabled, true),
+    serviceFeeRules,
+    crossStoreReturnRules: normalizeCrossStoreReturnRules(input.crossStoreReturnRules),
+    description: text(input.description)
+  }
+}
+
+function normalizeWechatConfig(value: unknown): SystemWechatSettings {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    enabled: booleanValue(input.enabled),
+    appId: text(input.appId),
+    mchId: text(input.mchId),
+    apiV3Key: text(input.apiV3Key),
+    certSerialNo: text(input.certSerialNo),
+    notifyUrl: text(input.notifyUrl)
+  }
+}
+
+function normalizeAlipayConfig(value: unknown): SystemAlipaySettings {
+  const input = isRecord(value) ? value : {}
+  const signType = text(input.signType)
+
+  return {
+    enabled: booleanValue(input.enabled),
+    appId: text(input.appId),
+    signType: signType === 'RSA' ? 'RSA' : 'RSA2',
+    merchantPrivateKey: text(input.merchantPrivateKey),
+    alipayPublicKey: text(input.alipayPublicKey),
+    notifyUrl: text(input.notifyUrl)
+  }
+}
+
+function normalizeContractConfig(value: unknown): SystemContractSettings {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    enabled: booleanValue(input.enabled),
+    provider: text(input.provider),
+    appId: text(input.appId),
+    appSecret: text(input.appSecret),
+    callbackUrl: text(input.callbackUrl),
+    defaultTemplateId: text(input.defaultTemplateId),
+    autoSign: booleanValue(input.autoSign)
+  }
+}
+
+function normalizeConfig(category: SystemSettingsCategory, value: unknown): CategoryConfigMap[typeof category] {
+  if (category === 'map') {
+    return normalizeMapConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'payment') {
+    return normalizePaymentConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'store_fee') {
+    return normalizeStoreFeeConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'wechat') {
+    return normalizeWechatConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'alipay') {
+    return normalizeAlipayConfig(value) as CategoryConfigMap[typeof category]
+  }
+
+  return normalizeContractConfig(value) as CategoryConfigMap[typeof category]
+}
+
+function createDefaultRecord<C extends SystemSettingsCategory>(category: C): SystemSettingRecord<C> {
+  const labels: Record<SystemSettingsCategory, { label: string; description: string; sensitiveFields: string[] }> = {
+    map: {
+      label: '地图服务',
+      description: '门店地址解析与小程序逆地理编码统一走后端代理',
+      sensitiveFields: ['webServiceKey', 'securityJsCode']
+    },
+    payment: {
+      label: '支付中心',
+      description: '线下支付、收款账户与审核说明配置',
+      sensitiveFields: ['bankAccountNo']
+    },
+    store_fee: {
+      label: '门店费用',
+      description: '门店服务费、异地还车费用等全国通用增值费用配置',
+      sensitiveFields: []
+    },
+    wechat: {
+      label: '微信配置',
+      description: '微信支付与微信开放平台运行时参数',
+      sensitiveFields: ['apiV3Key']
+    },
+    alipay: {
+      label: '支付宝配置',
+      description: '支付宝应用、签名与回调参数',
+      sensitiveFields: ['merchantPrivateKey']
+    },
+    contract: {
+      label: '电子合同',
+      description: '电子合同平台账号、模板与签署回调配置',
+      sensitiveFields: ['appSecret']
+    }
+  }
+
+  return {
+    category,
+    ...labels[category],
+    config: normalizeConfig(category, {}) as CategoryConfigMap[C],
+    updatedAt: null,
+    updatedById: null
+  }
+}
+
+export function normalizeSystemSettingsPayload(payload: unknown) {
+  const input = payload && typeof payload === 'object' ? (payload as Partial<SystemSettingsPayload>) : {}
+  const records = Array.isArray(input.settings) ? input.settings : []
+  const byCategory = new Map<SystemSettingsCategory, SystemSettingRecord>()
+
+  for (const item of records) {
+    const record = item && typeof item === 'object' ? (item as Partial<SystemSettingRecord>) : {}
+    const category = normalizeCategory(record.category)
+    if (!category || byCategory.has(category)) {
+      continue
+    }
+
+    byCategory.set(category, {
+      category,
+      label: text(record.label) || createDefaultRecord(category).label,
+      description: text(record.description) || createDefaultRecord(category).description,
+      sensitiveFields: Array.isArray(record.sensitiveFields)
+        ? record.sensitiveFields.filter((field): field is string => typeof field === 'string').map((field) => field.trim()).filter(Boolean)
+        : createDefaultRecord(category).sensitiveFields,
+      config: normalizeConfig(category, record.config),
+      updatedAt: text(record.updatedAt) || null,
+      updatedById: text(record.updatedById) || null
+    })
+  }
+
+  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract']
+  const settings = orderedCategories.map((category) => byCategory.get(category) ?? createDefaultRecord(category))
+
+  return {
+    settings,
+    map: settings.find((item) => item.category === 'map') as SystemSettingRecord<'map'>,
+    payment: settings.find((item) => item.category === 'payment') as SystemSettingRecord<'payment'>,
+    store_fee: settings.find((item) => item.category === 'store_fee') as SystemSettingRecord<'store_fee'>,
+    wechat: settings.find((item) => item.category === 'wechat') as SystemSettingRecord<'wechat'>,
+    alipay: settings.find((item) => item.category === 'alipay') as SystemSettingRecord<'alipay'>,
+    contract: settings.find((item) => item.category === 'contract') as SystemSettingRecord<'contract'>
+  }
+}
+
+export function buildSystemSettingsSavePlan(input: {
+  savingCategory: string
+  category: unknown
+  config: unknown
+  reason: unknown
+}): SystemSettingsSavePlan {
+  if (text(input.savingCategory)) {
+    return { status: 'busy' }
+  }
+
+  const category = normalizeCategory(input.category)
+  if (!category) {
+    return { status: 'invalid', reason: 'missing_category' }
+  }
+
+  const reason = text(input.reason)
+  if (!reason) {
+    return { status: 'invalid', reason: 'missing_reason' }
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      category,
+      config: normalizeConfig(category, input.config),
+      reason
+    }
+  }
+}

@@ -110,7 +110,7 @@ const fetchPage = async (reset = false) => {
       throw new Error(response.message || '加载旅游线路失败')
     }
 
-    const nextList = response.data.list || []
+    const nextList = Array.isArray(response.data.list) ? response.data.list : []
     tours.value = reset ? nextList : [...tours.value, ...nextList]
     currentPage.value = response.data.page + 1
     hasMore.value = response.data.hasMore

@@ -4,12 +4,12 @@
  */
 
 import { ref, computed } from 'vue'
-import type { ShareConfig, ShareMethod, PosterConfig } from '@/types/share'
-import { ShareScene } from '@/types/share'
-import { generateShareContent, recordShare, checkShareLimit } from '@/utils/share'
-import { generatePoster, savePosterToAlbum } from '@/utils/poster'
-import { shareApi } from '@/api/share'
-import { logger } from '@/utils/logger'
+import type { ShareConfig, ShareMethod, PosterConfig } from '../types/share.ts'
+import { ShareScene } from '../types/share.ts'
+import { generateShareContent, recordShare, checkShareLimit } from '../utils/share.ts'
+import { generatePoster, savePosterToAlbum } from '../utils/poster.ts'
+import { shareApi } from '../api/share.ts'
+import { logger } from '../utils/logger.ts'
 
 /**
  * 分享功能组合式函数
@@ -117,13 +117,24 @@ export function useShare(config: ShareConfig) {
     try {
       isGeneratingPoster.value = true
 
-      // TODO: 完整的海报生成功能需要 Canvas 支持
-      // 当前使用简化方案：直接使用业务图片
-      logger.info('开始生成海报（简化版）', { config })
+      logger.info('开始生成分享海报', { scene: config.scene, businessId: config.businessId })
 
-      // 使用业务图片作为临时海报
-      // 在实际项目中，这里应该调用后端 API 生成带二维码的海报图片
-      posterImage.value = config.imageUrl || '/static/logo.png'
+      const posterResponse = await shareApi.generatePoster({
+        scene: config.scene,
+        businessId: config.businessId,
+        page: config.path,
+        title: config.title,
+        subtitle: config.desc,
+        imageUrl: config.imageUrl,
+        width: 750
+      })
+
+      const posterUrl = posterResponse.data.url.trim()
+      if (!posterUrl) {
+        throw new Error('后端未返回海报图片')
+      }
+
+      posterImage.value = posterUrl
 
       // 显示海报预览
       showPosterPopup.value = true
@@ -245,15 +256,15 @@ export function useInvite(userId: string) {
         inviteCode.value = backendInviteCode
         return inviteCode.value
       }
+      throw new Error('后端未返回邀请码')
     } catch (error) {
-      logger.warn('生成邀请码失败，已回退本地算法', { userId, error })
+      logger.error('生成邀请码失败', { userId, error })
+      uni.showToast({
+        title: '邀请码生成失败',
+        icon: 'none'
+      })
+      throw error
     }
-
-    const prefix = 'DD'
-    const timestamp = Date.now().toString(36).toUpperCase()
-    const userHash = userId.slice(0, 4).toUpperCase()
-    inviteCode.value = `${prefix}${userHash}${timestamp}`
-    return inviteCode.value
   }
 
   /**
@@ -308,6 +319,10 @@ export function useInvite(userId: string) {
         page: '/pages/index/index',
         width: 200
       })
+      const qrCodeUrl = qrCodeRes.data.url.trim()
+      if (!qrCodeUrl) {
+        throw new Error('后端未返回小程序码')
+      }
 
       // 生成海报配置
       const posterConfig: PosterConfig = {
@@ -316,7 +331,7 @@ export function useInvite(userId: string) {
         mainImage: '/static/share/invite-bg.jpg',
         title: '邀请好友，共享优惠',
         subtitle: '注册即送新人专享券',
-        qrCode: qrCodeRes.data.url,
+        qrCode: qrCodeUrl,
         inviteCode: inviteCode.value
       }
 

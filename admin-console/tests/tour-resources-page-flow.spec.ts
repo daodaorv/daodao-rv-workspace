@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildTourCalendarLoadPlan,
+  buildTourCalendarSavePlan,
+  buildTourImageAddPlan,
+  buildTourImageDeletePlan,
+  buildTourImageOrderPlan,
   buildTourBatchUpdatePlan,
   buildTourProfileUpdatePlan,
+  createTourCalendarEditorForm,
+  createTourImageForm,
   createTourBatchForm,
   createTourResourceForm,
   evaluateTourResourcesLoad,
+  getSupplierSummaryLabel,
+  normalizeTourCalendarItemsPayload,
   normalizeTourDetailPayload,
   normalizeTourResourceFilter,
   normalizeTourResourceListPayload
@@ -23,6 +32,9 @@ describe('tour resources page flow', () => {
       normalizeTourResourceListPayload([
         {
           id: ' tour_001 ',
+          supplierType: ' partner ',
+          supplierName: ' 高原旅行社 ',
+          supplierProductName: ' 稻城深度游产品 ',
           title: ' 稻城亚丁房车深度游 ',
           destination: ' 四川稻城 ',
           days: 7,
@@ -44,6 +56,12 @@ describe('tour resources page flow', () => {
     ).toEqual([
       {
         id: 'tour_001',
+        supplierType: 'partner',
+        supplierName: '高原旅行社',
+        supplierContactName: '',
+        supplierContactPhone: '',
+        supplierProductName: '稻城深度游产品',
+        supplierProductCode: '',
         title: '稻城亚丁房车深度游',
         destination: '四川稻城',
         days: 7,
@@ -63,6 +81,12 @@ describe('tour resources page flow', () => {
 
     const detail = normalizeTourDetailPayload({
       id: 'tour_001',
+      supplierType: ' agency ',
+      supplierName: ' 西南旅行代理 ',
+      supplierContactName: ' 赵经理 ',
+      supplierContactPhone: ' 13600000000 ',
+      supplierProductName: ' 稻城暑期团 ',
+      supplierProductCode: ' TOUR-DC-001 ',
       title: '稻城亚丁房车深度游',
       minPrice: 4980,
       pricePerPerson: 4980,
@@ -89,6 +113,9 @@ describe('tour resources page flow', () => {
     })
 
     expect(detail.tags).toEqual(['摄影'])
+    expect(detail.supplierType).toBe('agency')
+    expect(detail.supplierName).toBe('西南旅行代理')
+    expect(detail.supplierProductCode).toBe('TOUR-DC-001')
     expect(detail.priceIncludes).toEqual(['领队'])
     expect(detail.cancellationPolicy).toEqual([{ condition: '出发前 24 小时', result: '人工审核退款' }])
     expect(detail.batches[0]).toMatchObject({
@@ -103,6 +130,12 @@ describe('tour resources page flow', () => {
   it('builds tour resource and batch edit forms', () => {
     const detail = normalizeTourDetailPayload({
       id: 'tour_001',
+      supplierType: ' partner ',
+      supplierName: ' 稻城合作社 ',
+      supplierContactName: ' 陈经理 ',
+      supplierContactPhone: ' 13500000000 ',
+      supplierProductName: ' 稻城高原摄影线 ',
+      supplierProductCode: ' TOUR-HL-01 ',
       pricePerPerson: 4980,
       childPrice: 2490,
       minPeople: 5,
@@ -119,6 +152,12 @@ describe('tour resources page flow', () => {
     })
 
     expect(createTourResourceForm(detail)).toMatchObject({
+      supplierType: 'partner',
+      supplierName: '稻城合作社',
+      supplierContactName: '陈经理',
+      supplierContactPhone: '13500000000',
+      supplierProductName: '稻城高原摄影线',
+      supplierProductCode: 'TOUR-HL-01',
       pricePerPerson: 4980,
       childPrice: 2490,
       minPeople: 5,
@@ -168,6 +207,12 @@ describe('tour resources page flow', () => {
         activeTourId: '',
         tourId: ' tour_001 ',
         form: {
+          supplierType: ' other ',
+          supplierName: ' 第三方路线供应商 ',
+          supplierContactName: ' 周经理 ',
+          supplierContactPhone: ' 13400000000 ',
+          supplierProductName: ' 稻城亲子体验团 ',
+          supplierProductCode: ' TOUR-KID-02 ',
           pricePerPerson: 5199,
           childPrice: 2599,
           minPeople: 4,
@@ -187,6 +232,12 @@ describe('tour resources page flow', () => {
       tourId: 'tour_001',
       payload: {
         tourId: 'tour_001',
+        supplierType: 'other',
+        supplierName: '第三方路线供应商',
+        supplierContactName: '周经理',
+        supplierContactPhone: '13400000000',
+        supplierProductName: '稻城亲子体验团',
+        supplierProductCode: 'TOUR-KID-02',
         pricePerPerson: 5199,
         childPrice: 2599,
         minPeople: 4,
@@ -266,5 +317,115 @@ describe('tour resources page flow', () => {
         status: 'confirmed'
       }
     })
+  })
+
+  it('builds guarded tour image and calendar operation plans', () => {
+    const allowed = new Set(['tour.resources.manage'])
+    const denied = new Set(['tour.bookings.view'])
+
+    expect(
+      buildTourImageAddPlan({
+        activeImageKey: 'tour_001:image',
+        tourId: 'tour_001',
+        form: createTourImageForm(),
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildTourImageAddPlan({
+        activeImageKey: '',
+        tourId: 'tour_001',
+        form: createTourImageForm(),
+        permissionSet: denied
+      })
+    ).toEqual({ status: 'forbidden', actionCode: 'tour.resources.manage', message: '暂无旅游图片管理权限' })
+    expect(
+      buildTourImageAddPlan({
+        activeImageKey: '',
+        tourId: ' tour_001 ',
+        form: { url: ' https://example.com/tour.jpg ', sort: 1 },
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      tourId: 'tour_001',
+      payload: { tourId: 'tour_001', url: 'https://example.com/tour.jpg', sort: 1 }
+    })
+    expect(
+      buildTourImageOrderPlan({
+        activeImageKey: '',
+        tourId: ' tour_001 ',
+        images: [' https://example.com/cover.jpg ', '', 'https://example.com/tour.jpg'],
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      tourId: 'tour_001',
+      payload: { tourId: 'tour_001', images: ['https://example.com/cover.jpg', 'https://example.com/tour.jpg'] }
+    })
+    expect(
+      buildTourImageDeletePlan({
+        activeImageKey: '',
+        tourId: 'tour_001',
+        imageUrl: 'https://example.com/cover.jpg',
+        coverImage: 'https://example.com/cover.jpg',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'invalid', message: '封面图不能直接删除，请先更换封面图' })
+
+    const calendarItems = normalizeTourCalendarItemsPayload([
+      { date: '2026-06-18', adultPrice: 5299, childPrice: 2699, stock: 8, status: 'available' },
+      { date: '2026-06-19', adultPrice: 5399, childPrice: 2799, stock: 6, status: 'closed', remark: '管制' }
+    ])
+    expect(createTourCalendarEditorForm(calendarItems, { startDate: '2026-06-18', endDate: '2026-06-19' })).toEqual({
+      startDate: '2026-06-18',
+      endDate: '2026-06-19',
+      rowsText: '2026-06-18|5299|2699|8|available|\n2026-06-19|5399|2799|6|closed|管制'
+    })
+    expect(
+      buildTourCalendarLoadPlan({
+        activeCalendarBatchId: '',
+        batchId: ' batch_001 ',
+        form: { startDate: ' 2026-06-18 ', endDate: '2026-06-19' },
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      batchId: 'batch_001',
+      payload: { batchId: 'batch_001', startDate: '2026-06-18', endDate: '2026-06-19' }
+    })
+    expect(
+      buildTourCalendarSavePlan({
+        activeCalendarBatchId: '',
+        batchId: ' batch_001 ',
+        currentPeople: 6,
+        form: { startDate: '', endDate: '', rowsText: '2026-06-18|5299|2699|8|available\n2026-06-19|5399|2799|6|closed|管制' },
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      batchId: 'batch_001',
+      payload: {
+        batchId: 'batch_001',
+        items: [
+          { date: '2026-06-18', adultPrice: 5299, childPrice: 2699, stock: 8, status: 'available' },
+          { date: '2026-06-19', adultPrice: 5399, childPrice: 2799, stock: 6, status: 'closed', remark: '管制' }
+        ]
+      }
+    })
+    expect(
+      buildTourCalendarSavePlan({
+        activeCalendarBatchId: '',
+        batchId: 'batch_001',
+        currentPeople: 6,
+        form: { startDate: '', endDate: '', rowsText: '2026-06-20|5299|2699|5|available' },
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'invalid', message: '库存不能低于当前已报名人数' })
+  })
+
+  it('builds supplier summary labels for tour resources', () => {
+    expect(getSupplierSummaryLabel('partner', '高原旅行社', '稻城深度游产品')).toBe('合作供应 / 高原旅行社 / 稻城深度游产品')
+    expect(getSupplierSummaryLabel('other', '', '')).toBe('其他供应商')
   })
 })

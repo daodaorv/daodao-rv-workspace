@@ -1,5 +1,6 @@
 import type { Account, DriverLicense } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
+import { normalizeRoleValues, resolveRolePermissions } from './system-role-service.js'
 
 type RoleRecord = Array<{ id: number; code: string; name: string; type: string }>
 export type AccountWithLicense = Account & { driverLicense: DriverLicense | null }
@@ -67,8 +68,9 @@ export async function updateProfile(
   })
 }
 
-export function toUserPayload(account: AccountWithLicense) {
-  const roles = account.roles as RoleRecord
+export async function toUserPayload(account: AccountWithLicense) {
+  const roles = normalizeRoleValues(account.roles) as RoleRecord
+  const permissions = await resolveRolePermissions(prisma, roles)
 
   return {
     id: account.id,
@@ -80,6 +82,9 @@ export function toUserPayload(account: AccountWithLicense) {
     status: account.status,
     balance: Number((account.balance / 100).toFixed(2)),
     roles,
+    permissions,
+    adminStoreId: account.adminStoreId ?? null,
+    adminOrganizationId: account.adminOrganizationId ?? null,
     profile: {
       driverLicenseNo: account.driverLicense?.licenseNo ?? '',
       driverLicenseFront: account.driverLicense?.frontImage ?? '',

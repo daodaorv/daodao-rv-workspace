@@ -161,4 +161,78 @@ describe('admin notifications api', () => {
     )
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('requests variable preview, status toggles, and test sends with sanitized payloads', async () => {
+    const {
+      previewAdminNotificationTemplate,
+      retryAdminNotificationMessage,
+      testSendAdminNotificationMessage,
+      updateAdminNotificationTemplateStatus
+    } = await import('@/api/notifications')
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ templateId: 'template/1', rendered: { title: 'Paid', content: 'Done' } }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'template/1', active: false }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'message/1', status: 'sent' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'message/1', status: 'failed', retryCount: 1 }))
+
+    await previewAdminNotificationTemplate(' template/1 ', {
+      variables: {
+        orderNo: 'DD-API-002'
+      }
+    })
+    await updateAdminNotificationTemplateStatus(' template/1 ', {
+      active: false,
+      reason: ' pause template '
+    })
+    await testSendAdminNotificationMessage({
+      templateId: ' template/1 ',
+      recipientAccountId: ' account/1 ',
+      variables: {
+        orderNo: 'DD-API-002'
+      },
+      reason: ' test send '
+    })
+    await retryAdminNotificationMessage(' message/1 ', {
+      reason: ' retry send '
+    })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/notifications/templates/template%2F1/preview'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        variables: {
+          orderNo: 'DD-API-002'
+        }
+      })
+    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/notifications/templates/template%2F1/status'
+    )
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
+      JSON.stringify({
+        active: false,
+        reason: 'pause template'
+      })
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/notifications/messages/test-send'
+    )
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
+      JSON.stringify({
+        templateId: 'template/1',
+        recipientAccountId: 'account/1',
+        variables: {
+          orderNo: 'DD-API-002'
+        },
+        reason: 'test send'
+      })
+    )
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/notifications/messages/message%2F1/retry'
+    )
+    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ reason: 'retry send' }))
+  })
 })

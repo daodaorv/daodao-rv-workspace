@@ -1,4 +1,4 @@
-import type { SystemRoleListPayload, SystemRoleRecord } from '@/api/types'
+import type { SystemPermissionCatalogItem, SystemRoleListPayload, SystemRoleRecord } from '@/api/types'
 
 export type SystemRolePermissionPlan =
   | { status: 'busy' }
@@ -34,22 +34,54 @@ export function normalizePermissionList(value: unknown) {
   return permissions
 }
 
+export function normalizePermissionCatalog(value: unknown): SystemPermissionCatalogItem[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  const catalog: SystemPermissionCatalogItem[] = []
+  const seen = new Set<string>()
+
+  for (const item of value) {
+    const input = item && typeof item === 'object' ? item as Partial<SystemPermissionCatalogItem> : {}
+    const actionCode = text(input.actionCode)
+    if (!actionCode || seen.has(actionCode)) {
+      continue
+    }
+
+    seen.add(actionCode)
+    catalog.push({
+      actionCode,
+      moduleCode: text(input.moduleCode),
+      label: text(input.label),
+      dataScopeType: text(input.dataScopeType),
+      riskLevel: text(input.riskLevel) === 'high' ? 'high' : 'normal',
+      requiresSecondConfirm: input.requiresSecondConfirm === true
+    })
+  }
+
+  return catalog
+}
+
 export function normalizeSystemRoleListPayload(payload: unknown) {
   const inputPayload = payload && typeof payload === 'object' ? payload as Partial<SystemRoleListPayload> : {}
   const roles = Array.isArray(inputPayload.roles) ? inputPayload.roles : []
 
-  return roles.map((role) => {
-    const input = role as Partial<SystemRoleRecord>
-    return {
-      id: numberValue(input.id),
-      code: text(input.code),
-      name: text(input.name),
-      type: text(input.type) === 'customer' ? 'customer' as const : 'admin' as const,
-      description: text(input.description),
-      permissions: normalizePermissionList(input.permissions),
-      updatedAt: text(input.updatedAt)
-    }
-  }).filter((role) => role.id > 0 && role.code)
+  return {
+    roles: roles.map((role) => {
+      const input = role as Partial<SystemRoleRecord>
+      return {
+        id: numberValue(input.id),
+        code: text(input.code),
+        name: text(input.name),
+        type: text(input.type) === 'customer' ? 'customer' as const : 'admin' as const,
+        description: text(input.description),
+        permissions: normalizePermissionList(input.permissions),
+        updatedAt: text(input.updatedAt)
+      }
+    }).filter((role) => role.id > 0 && role.code),
+    permissionCatalog: normalizePermissionCatalog(inputPayload.permissionCatalog)
+  }
 }
 
 export function buildSystemRolePermissionUpdatePlan(input: {

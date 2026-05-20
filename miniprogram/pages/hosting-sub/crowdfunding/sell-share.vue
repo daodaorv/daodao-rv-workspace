@@ -1,5 +1,10 @@
 <template>
   <view class="sell-share-page">
+    <view v-if="loadError" class="error-card">
+      <text class="error-text">{{ loadError }}</text>
+      <button class="retry-btn" @click="loadProjectDetail">重试</button>
+    </view>
+
     <!-- 项目信息 -->
     <view class="project-section">
       <image :src="project.model.thumbnail" class="project-img" mode="aspectFill"></image>
@@ -34,7 +39,7 @@
         </view>
         <view class="holding-item">
           <text class="holding-label">份额比例</text>
-          <text class="holding-value">{{ ((project.myShares / project.totalShares) * 100).toFixed(2) }}%</text>
+          <text class="holding-value">{{ holdingSharePercent }}%</text>
         </view>
       </view>
     </view>
@@ -160,47 +165,14 @@ import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getCrowdfundingProjectDetail, listShareForSale } from '@/api/crowdfunding'
 import type { CrowdfundingProject } from '@/types/crowdfunding'
+import { createEmptyCrowdfundingProject, getCrowdfundingErrorMessage, normalizeCrowdfundingProject } from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
 // 数据定义
 const projectId = ref('')
-const project = ref<CrowdfundingProject>({
-  id: '',
-  title: '',
-  model: {
-    id: '',
-    name: '',
-    brand: '',
-    thumbnail: ''
-  },
-  initiator: {
-    id: '',
-    name: '',
-    avatar: ''
-  },
-  vehiclePrice: 0,
-  totalShares: 0,
-  pricePerShare: 0,
-  soldShares: 0,
-  remainingShares: 0,
-  progress: 0,
-  participantCount: 0,
-  status: 'hosting' as any,
-  statusText: '',
-  startTime: '',
-  endTime: '',
-  remainingDays: 0,
-  estimatedMonthlyIncome: 0,
-  estimatedAnnualReturn: 0,
-  description: '',
-  images: [],
-  agreementUrl: '',
-  isParticipated: true,
-  myShares: 0,
-  myIncome: 0,
-  createdAt: '',
-  updatedAt: ''
-})
+const shareId = ref('')
+const project = ref<CrowdfundingProject>(createEmptyCrowdfundingProject())
+const loadError = ref('')
 
 const sellShares = ref(1)
 const pricePerShare = ref('')
@@ -210,7 +182,7 @@ const holdingDays = ref(0)
 const referencePrice = computed(() => {
   // 简化计算：原价 + 累计收益 / 份额
   const basePrice = project.value.pricePerShare
-  const incomePerShare = project.value.myIncome / project.value.myShares
+  const incomePerShare = project.value.myShares > 0 ? project.value.myIncome / project.value.myShares : 0
   return Math.round(basePrice + incomePerShare)
 })
 
@@ -233,6 +205,11 @@ const totalAmount = computed(() => {
   return sellShares.value * Number(pricePerShare.value || 0)
 })
 
+const holdingSharePercent = computed(() => {
+  if (project.value.totalShares <= 0) return '0.00'
+  return ((project.value.myShares / project.value.totalShares) * 100).toFixed(2)
+})
+
 // 是否可以提交
 const canSubmit = computed(() => {
   return (
@@ -246,27 +223,34 @@ const canSubmit = computed(() => {
 onLoad((options: any) => {
   if (options.projectId) {
     projectId.value = options.projectId
+  }
+  if (options.shareId) {
+    shareId.value = options.shareId
+  }
+  if (projectId.value) {
     loadProjectDetail()
+  } else {
+    loadError.value = '缺少众筹项目参数，请返回后重试'
   }
 })
 
 // 加载项目详情
 const loadProjectDetail = async () => {
   try {
+    loadError.value = ''
     const res = await getCrowdfundingProjectDetail(projectId.value)
     if (res.code === 0) {
-      project.value = res.data
+      project.value = normalizeCrowdfundingProject(res.data as Record<string, unknown>)
       // 设置默认出售份额为1
       sellShares.value = 1
       // 设置默认价格为参考价
       pricePerShare.value = referencePrice.value.toString()
-      // 计算持有天数（模拟）
-      holdingDays.value = Math.floor(Math.random() * 180) + 30
     }
   } catch (error) {
     logger.error('加载项目详情失败', error)
+    loadError.value = getCrowdfundingErrorMessage(error, '加载项目详情失败，请重试')
     uni.showToast({
-      title: '加载失败',
+      title: loadError.value,
       icon: 'none'
     })
   }
@@ -307,8 +291,9 @@ const handleSubmit = async () => {
 
     // 调用挂单API
     const res = await listShareForSale({
-      shareId: projectId.value, // 使用 shareId 而不是 projectId
-      quantity: sellShares.value, // 使用 quantity 而不是 shares
+      shareId: shareId.value || undefined,
+      projectId: projectId.value,
+      quantity: sellShares.value,
       pricePerShare: Number(pricePerShare.value)
     })
 
@@ -326,8 +311,9 @@ const handleSubmit = async () => {
   } catch (error) {
     uni.hideLoading()
     logger.error('挂单失败', error)
+    const message = getCrowdfundingErrorMessage(error, '挂单失败，请重试')
     uni.showToast({
-      title: '操作失败',
+      title: message,
       icon: 'none'
     })
   }
@@ -339,6 +325,32 @@ const handleSubmit = async () => {
   min-height: 100vh;
   background-color: #F8F9FC;
   padding-bottom: 160rpx;
+}
+
+.error-card {
+  background: #FFF7E8;
+  border: 1rpx solid #FFD8A8;
+  padding: 24rpx;
+  margin: 24rpx;
+  border-radius: 16rpx;
+}
+
+.error-text {
+  display: block;
+  color: #D46B08;
+  font-size: 26rpx;
+  line-height: 1.5;
+  margin-bottom: 16rpx;
+}
+
+.retry-btn {
+  height: 64rpx;
+  line-height: 64rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #FF9800;
+  color: #D46B08;
+  border-radius: 32rpx;
+  font-size: 26rpx;
 }
 
 // 项目信息

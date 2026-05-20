@@ -5,6 +5,7 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerId = ''
+let inviteReferrerId = ''
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -37,6 +38,15 @@ async function resetCustomerState() {
     }
   })
 
+  await prisma.shareRecord.deleteMany({
+    where: {
+      accountId: customerId,
+      scene: 'vehicle',
+      method: 'wechat',
+      businessId: 'vehicle_001'
+    }
+  })
+
   await prisma.account.update({
     where: { id: customerId },
     data: {
@@ -46,6 +56,8 @@ async function resetCustomerState() {
       riskRemark: null,
       riskUpdatedAt: null,
       riskUpdatedById: null,
+      referredById: null,
+      referredAt: null,
       balance: 500000
     }
   })
@@ -72,15 +84,21 @@ beforeAll(async () => {
   app = await createApp()
   await app.ready()
 
-  const customer = await prisma.account.findUnique({
-    where: { phone: '13800000000' }
-  })
+  const [customer, inviteReferrer] = await Promise.all([
+    prisma.account.findUnique({
+      where: { phone: '13800000000' }
+    }),
+    prisma.account.findUnique({
+      where: { phone: '13600000000' }
+    })
+  ])
 
-  if (!customer) {
-    throw new Error('seeded customer missing')
+  if (!customer || !inviteReferrer) {
+    throw new Error('seeded invite relation accounts missing')
   }
 
   customerId = customer.id
+  inviteReferrerId = inviteReferrer.id
   adminToken = await login('13900000000')
 })
 
@@ -182,7 +200,7 @@ describe('admin users contract', () => {
         orderId: 'asset-rating-order',
         type: 'vehicle',
         targetId: 'vehicle_001',
-        targetName: '大通房车 V90',
+        targetName: '澶ч€氭埧杞?V90',
         rating: 5,
         content: 'Great vehicle',
         images: [],
@@ -237,7 +255,7 @@ describe('admin users contract', () => {
         ratingReviews: expect.arrayContaining([
           expect.objectContaining({
             type: 'vehicle',
-            targetName: '大通房车 V90',
+            targetName: '澶ч€氭埧杞?V90',
             rating: 5,
             rewardPoints: 20
           })
@@ -456,6 +474,185 @@ describe('admin users contract', () => {
         riskRemark: 'Needs deposit pre-check'
       }
     })
+  })
+
+  it('governs invite relations with freeze, clear, restore and rebind audit logs', async () => {
+    await prisma.account.update({
+      where: { id: customerId },
+      data: {
+        referredById: inviteReferrerId,
+        referredAt: new Date('2026-05-06T08:00:00.000Z')
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        invite: {
+          relation: {
+            accountId: customerId,
+            status: 'active',
+            referredById: inviteReferrerId,
+            referredAt: '2026-05-06T08:00:00.000Z'
+          },
+          referrer: {
+            id: inviteReferrerId,
+            phone: '13600000000'
+          }
+        }
+      }
+    })
+
+    const freezeResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/invite-relation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'freeze',
+        reason: 'abnormal invitation review'
+      }
+    })
+
+    expect(freezeResponse.statusCode).toBe(200)
+    expect(freezeResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        accountId: customerId,
+        status: 'frozen',
+        referredById: inviteReferrerId,
+        reason: 'abnormal invitation review'
+      }
+    })
+
+    const clearResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/invite-relation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'clear',
+        reason: 'fraud relation confirmed'
+      }
+    })
+
+    expect(clearResponse.statusCode).toBe(200)
+    expect(clearResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        accountId: customerId,
+        status: 'cleared',
+        referredById: inviteReferrerId,
+        reason: 'fraud relation confirmed'
+      }
+    })
+
+    const restoreResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/invite-relation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'restore',
+        reason: 'appeal accepted'
+      }
+    })
+
+    expect(restoreResponse.statusCode).toBe(200)
+    expect(restoreResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        accountId: customerId,
+        status: 'active',
+        referredById: inviteReferrerId,
+        reason: 'appeal accepted'
+      }
+    })
+
+    const selfInviteResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/invite-relation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'rebind',
+        referrerAccountId: customerId,
+        reason: 'invalid self invite'
+      }
+    })
+    expect(selfInviteResponse.statusCode).toBe(400)
+
+    const missingReferrerResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/invite-relation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'rebind',
+        referrerAccountId: 'missing-referrer-account',
+        reason: 'invalid referrer'
+      }
+    })
+    expect(missingReferrerResponse.statusCode).toBe(404)
+
+    const rebindResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/invite-relation`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'rebind',
+        inviteCode: 'DDCOMM01',
+        reason: 'manual referrer correction'
+      }
+    })
+
+    expect(rebindResponse.statusCode).toBe(200)
+    expect(rebindResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        accountId: customerId,
+        status: 'active',
+        referredById: inviteReferrerId,
+        reason: 'manual referrer correction'
+      }
+    })
+
+    const auditLogs = await prisma.adminAuditLog.findMany({
+      where: {
+        module: 'users',
+        action: 'users.invite_relation.update',
+        targetType: 'account',
+        targetId: customerId
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+    })
+
+    expect(auditLogs.map((log) => log.reason)).toEqual([
+      'abnormal invitation review',
+      'fraud relation confirmed',
+      'appeal accepted',
+      'manual referrer correction'
+    ])
+    expect(auditLogs[0]?.before).toMatchObject({ status: 'active', referredById: inviteReferrerId })
+    expect(auditLogs[0]?.after).toMatchObject({ status: 'frozen', referredById: inviteReferrerId })
+    expect(auditLogs[1]?.after).toMatchObject({ status: 'cleared', referredById: inviteReferrerId })
+    expect(auditLogs[3]?.after).toMatchObject({ status: 'active', referredById: inviteReferrerId })
   })
 
   it('creates, releases and deducts wallet freeze ledgers with audit traceability', async () => {

@@ -25,6 +25,12 @@ const TOUR_BATCH_STATUS_TEXT: Record<string, string> = {
   cancelled: '已取消'
 }
 
+Object.assign(TOUR_BOOKING_STATUS_TEXT, {
+  confirmed: '已确认',
+  departed: '已出发',
+  completed: '已完成'
+})
+
 const INSURANCE_PLAN_MAP: Record<
   string,
   {
@@ -357,6 +363,12 @@ export function toAdminTourPayload(
 
   return {
     id: tour.id,
+    supplierType: tour.supplierType,
+    supplierName: tour.supplierName ?? '',
+    supplierContactName: tour.supplierContactName ?? '',
+    supplierContactPhone: tour.supplierContactPhone ?? '',
+    supplierProductName: tour.supplierProductName ?? '',
+    supplierProductCode: tour.supplierProductCode ?? '',
     title: tour.title,
     destination: tour.destination,
     days: tour.days,

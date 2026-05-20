@@ -2,9 +2,9 @@
   <div class="page">
     <section class="page__hero">
       <div>
-        <p class="eyebrow">任务调度</p>
-        <h2>履约任务协同页</h2>
-        <p class="hero-copy">围绕真实订单创建取车/还车任务，并把任务派给移动执行人员。</p>
+        <p class="eyebrow">租赁运营</p>
+        <h2>租赁履约调度台</h2>
+        <p class="hero-copy">这里只处理普通租赁订单与售后整备任务，托管核验与托管自用任务统一留在托管中心闭环。</p>
       </div>
 
       <div class="page__filters">
@@ -21,7 +21,11 @@
           <el-option label="全部类型" value="" />
           <el-option label="取车任务" value="pickup" />
           <el-option label="还车任务" value="return" />
-          <el-option label="自有车现场核验" value="hosting_verify" />
+          <el-option label="异常跟进任务" value="incident_followup" />
+          <el-option label="维修任务" value="repair" />
+          <el-option label="整备清洁" value="cleaning" />
+          <el-option label="维修保养" value="maintenance" />
+          <el-option label="巡检任务" value="inspection" />
         </el-select>
         <el-button :loading="loading" @click="loadPage">刷新</el-button>
       </div>
@@ -29,55 +33,78 @@
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
     <el-alert v-if="focusMessage" :type="focusMessageType" :closable="false" :title="focusMessage" />
+    <el-alert
+      v-if="hostingRerouteMessage"
+      type="warning"
+      :closable="false"
+      :title="hostingRerouteMessage"
+    />
 
-    <section class="dispatch-card">
-      <div class="dispatch-card__header">
-        <div>
-          <p class="eyebrow">{{ editingTaskId ? '指派任务' : '创建任务' }}</p>
-          <h3>{{ editingTaskId ? '指派履约任务' : '新建履约任务' }}</h3>
+    <section class="layout-grid">
+      <article class="dispatch-card">
+        <div class="dispatch-card__header">
+          <div>
+            <p class="eyebrow">{{ editingTaskId ? '指派任务' : '创建任务' }}</p>
+            <h3>{{ editingTaskId ? '指派履约任务' : '新建履约任务' }}</h3>
+          </div>
         </div>
-      </div>
 
-      <el-form :model="draftTask" label-position="top" class="dispatch-form">
-        <el-form-item label="订单号">
-          <el-input
-            v-model="draftTask.orderNo"
-            :disabled="Boolean(editingTaskId)"
-            placeholder="请输入订单号"
-          />
-        </el-form-item>
-        <el-form-item label="任务类型">
-          <el-select v-model="draftTask.taskType" :disabled="Boolean(editingTaskId)" placeholder="选择任务类型">
-            <el-option label="取车任务" value="pickup" />
-            <el-option label="还车任务" value="return" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="执行人">
-          <el-select v-model="draftTask.assigneeId" clearable placeholder="选择移动管理员">
-            <el-option
-              v-for="assignee in assignees"
-              :key="assignee.id"
-              :label="`${assignee.nickname} / ${assignee.phone}`"
-              :value="assignee.id"
+        <el-form :model="draftTask" label-position="top" class="dispatch-form">
+          <el-form-item label="订单号">
+            <el-input
+              v-model="draftTask.orderNo"
+              :disabled="Boolean(editingTaskId)"
+              placeholder="请输入订单号"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="截止时间">
-          <el-date-picker
-            v-model="draftTask.dueAt"
-            type="datetime"
-            placeholder="选填"
-            value-format="YYYY-MM-DD HH:mm:ss"
-          />
-        </el-form-item>
-      </el-form>
+          </el-form-item>
+          <el-form-item label="任务类型">
+            <el-select v-model="draftTask.taskType" :disabled="Boolean(editingTaskId)" placeholder="选择任务类型">
+              <el-option label="取车任务" value="pickup" />
+              <el-option label="还车任务" value="return" />
+              <el-option label="异常跟进任务" value="incident_followup" />
+              <el-option label="维修任务" value="repair" />
+              <el-option label="整备清洁" value="cleaning" />
+              <el-option label="维修保养" value="maintenance" />
+              <el-option label="巡检任务" value="inspection" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="执行人">
+            <el-select v-model="draftTask.assigneeId" clearable placeholder="选择移动管理员">
+              <el-option
+                v-for="assignee in assignees"
+                :key="assignee.id"
+                :label="`${assignee.nickname} / ${assignee.phone}`"
+                :value="assignee.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="截止时间">
+            <el-date-picker
+              v-model="draftTask.dueAt"
+              type="datetime"
+              placeholder="选填"
+              value-format="YYYY-MM-DD HH:mm:ss"
+            />
+          </el-form-item>
+        </el-form>
 
-      <div class="dispatch-card__actions">
-        <el-button type="primary" :loading="creating" @click="handleSubmitTask">
-          {{ editingTaskId ? '保存指派' : '创建并派发' }}
-        </el-button>
-        <el-button v-if="editingTaskId" @click="resetDraftTask">取消</el-button>
-      </div>
+        <div class="dispatch-card__actions">
+          <el-button type="primary" :loading="creating" @click="handleSubmitTask">
+            {{ editingTaskId ? '保存指派' : '创建并派发' }}
+          </el-button>
+          <el-button v-if="editingTaskId" @click="resetDraftTask">取消</el-button>
+        </div>
+      </article>
+
+      <article class="guide-card">
+        <p class="eyebrow">处理原则</p>
+        <h3>PC 与移动端协同规则</h3>
+        <ul class="guide-list">
+          <li>普通租赁订单由订单详情发起执行，调度台负责跨订单兜底和批量调度。</li>
+          <li>移动管理端仍是现场执行主入口，PC 端负责创建、改派、回看进度与关键状态兜底推进。</li>
+          <li>托管核验和托管自用任务不在此处处理，统一回托管中心闭环。</li>
+        </ul>
+      </article>
     </section>
 
     <el-table v-loading="loading" :data="taskRows" row-key="display.rowKey" border empty-text="暂无履约任务数据">
@@ -86,7 +113,7 @@
           {{ row.task.taskNo || '--' }}
         </template>
       </el-table-column>
-      <el-table-column label="任务信息" min-width="240">
+      <el-table-column label="任务信息" min-width="250">
         <template #default="{ row }">
           <div class="cell-stack">
             <strong>{{ row.display.title }}</strong>
@@ -121,16 +148,62 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="操作" min-width="120">
+      <el-table-column label="任务处理" min-width="330">
         <template #default="{ row }">
-          <el-button
-            v-if="row.display.canAssign"
-            link
-            type="primary"
-            @click="startAssignTask(row.task)"
-          >
-            {{ row.task.assigneeId ? '改派' : '指派' }}
-          </el-button>
+          <div class="action-stack">
+            <div class="action-stack__buttons">
+              <el-button
+                v-if="row.display.canAssign"
+                link
+                type="primary"
+                @click="startAssignTask(row.task)"
+              >
+                {{ row.task.assigneeId ? '改派' : '指派' }}
+              </el-button>
+              <el-button
+                v-if="row.display.canAdvance && row.display.nextStatus"
+                link
+                type="warning"
+                :loading="actingTaskId === row.task.id && actionKind === 'advance'"
+                @click="handleAdvance(row.task, row.display.nextStatus)"
+              >
+                {{ row.display.nextActionLabel }}
+              </el-button>
+              <el-button
+                v-if="row.display.canComplete"
+                link
+                type="success"
+                :loading="actingTaskId === row.task.id && actionKind === 'complete'"
+                @click="toggleActionEditor(row.task)"
+              >
+                {{ isEditingAction(row.task.id) ? '收起处理面板' : '完成任务' }}
+              </el-button>
+            </div>
+
+            <div v-if="isEditingAction(row.task.id)" class="action-editor">
+              <el-input
+                v-model="actionDrafts[row.task.id].note"
+                placeholder="处理备注，可用于同步现场说明"
+              />
+              <el-input
+                v-if="row.display.requiresCompletionSummary"
+                v-model="actionDrafts[row.task.id].summary"
+                type="textarea"
+                :rows="3"
+                placeholder="请输入处理摘要，例如完成交车、确认还车、异常处理结果"
+              />
+              <div class="action-editor__footer">
+                <el-button
+                  type="success"
+                  :loading="actingTaskId === row.task.id && actionKind === 'complete'"
+                  @click="confirmComplete(row.task)"
+                >
+                  提交完成
+                </el-button>
+                <el-button @click="clearActionEditor(row.task.id)">取消</el-button>
+              </div>
+            </div>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -152,27 +225,36 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   assignFulfillmentTask,
   createFulfillmentTask,
   fetchFulfillmentAssignees,
-  fetchFulfillmentTasks
+  fetchFulfillmentTasks,
+  updateFulfillmentTaskStatus
 } from '@/api/fulfillment'
-import type { FulfillmentAssignee, FulfillmentTaskRecord } from '@/api/types'
+import type {
+  FulfillmentAssignee,
+  FulfillmentTaskRecord,
+  FulfillmentTaskStatus
+} from '@/api/types'
 import { buildTaskFocusNotice, parseTaskFocusQuery } from '../task-focus'
 import {
+  buildFulfillmentTaskActionPlan,
   buildFulfillmentTaskSubmitPlan,
   createFulfillmentTaskCardDisplay,
   evaluateFulfillmentTaskLoad,
   normalizeFulfillmentTaskListPayload,
+  type FulfillmentTaskActionDraft,
   type FulfillmentTaskDraft
 } from '../task-page-logic'
 
 const route = useRoute()
 const loading = ref(false)
 const creating = ref(false)
+const actingTaskId = ref('')
+const actionKind = ref<'advance' | 'complete' | ''>('')
 const errorMessage = ref('')
 const focusMessage = ref('')
 const focusMessageType = ref<'success' | 'warning'>('success')
@@ -180,8 +262,11 @@ const focusedTaskId = ref('')
 const tasks = ref<FulfillmentTaskRecord[]>([])
 const assignees = ref<FulfillmentAssignee[]>([])
 const editingTaskId = ref('')
+const editingActionTaskId = ref('')
 const selectedStatus = ref('')
 const selectedTaskType = ref('')
+const hostingRerouteMessage = ref('')
+const actionDrafts = reactive<Record<string, FulfillmentTaskActionDraft>>({})
 const taskStatuses = [
   { value: 'pending', label: '待接单' },
   { value: 'accepted', label: '已接单' },
@@ -196,6 +281,7 @@ const draftTask = ref<FulfillmentTaskDraft>({
   assigneeId: '',
   dueAt: ''
 })
+
 const activeTaskFocus = computed(() => parseTaskFocusQuery(route.query))
 const taskRows = computed(() =>
   tasks.value.map((task) => ({
@@ -210,6 +296,40 @@ function formatDateTime(value?: string | null) {
   }
 
   return value.replace('T', ' ').replace('Z', '').slice(0, 16)
+}
+
+function ensureActionDraft(taskId: string) {
+  if (!actionDrafts[taskId]) {
+    actionDrafts[taskId] = {
+      note: '',
+      summary: ''
+    }
+  }
+
+  return actionDrafts[taskId]
+}
+
+function clearActionEditor(taskId: string) {
+  editingActionTaskId.value = ''
+  delete actionDrafts[taskId]
+}
+
+function isEditingAction(taskId: string) {
+  return editingActionTaskId.value === taskId
+}
+
+function toggleActionEditor(task: FulfillmentTaskRecord) {
+  if (!task.id) {
+    return
+  }
+
+  if (editingActionTaskId.value === task.id) {
+    clearActionEditor(task.id)
+    return
+  }
+
+  ensureActionDraft(task.id)
+  editingActionTaskId.value = task.id
 }
 
 function resetDraftTask() {
@@ -271,9 +391,11 @@ async function loadTasks() {
 
   loading.value = true
   errorMessage.value = ''
+  hostingRerouteMessage.value = ''
 
   try {
     const payload = await fetchFulfillmentTasks({
+      domain: 'rental',
       status: selectedStatus.value || undefined,
       taskType: selectedTaskType.value || undefined,
       page: 1,
@@ -302,10 +424,12 @@ async function loadPage() {
 
   loading.value = true
   errorMessage.value = ''
+  hostingRerouteMessage.value = ''
 
   try {
     const [taskPayload, assigneePayload] = await Promise.all([
       fetchFulfillmentTasks({
+        domain: 'rental',
         status: selectedStatus.value || undefined,
         taskType: selectedTaskType.value || undefined,
         page: 1,
@@ -317,6 +441,9 @@ async function loadPage() {
     tasks.value = normalizeFulfillmentTaskListPayload(taskPayload).tasks
     assignees.value = Array.isArray(assigneePayload) ? assigneePayload : []
     applyTaskFocus()
+    if (String(route.query.domain || '') === 'hosting') {
+      hostingRerouteMessage.value = '托管核验与托管自用任务已迁回托管中心，请在托管中心继续处理。'
+    }
     return 'loaded'
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '履约任务加载失败'
@@ -351,7 +478,6 @@ async function handleSubmitTask() {
       ElMessage.success('履约任务已完成指派')
     } else {
       await createFulfillmentTask(submitPlan.payload)
-
       ElMessage.success('履约任务已创建')
     }
 
@@ -366,6 +492,54 @@ async function handleSubmitTask() {
   }
 }
 
+async function runTaskAction(task: FulfillmentTaskRecord, nextStatus: Exclude<FulfillmentTaskStatus, 'pending'>, kind: 'advance' | 'complete') {
+  const taskId = typeof task.id === 'string' ? task.id.trim() : ''
+  const draft = taskId ? ensureActionDraft(taskId) : undefined
+  const actionPlan = buildFulfillmentTaskActionPlan({
+    task,
+    nextStatus,
+    draft,
+    acting: Boolean(actingTaskId.value)
+  })
+
+  if (actionPlan.status === 'busy') {
+    return 'busy'
+  }
+
+  if (actionPlan.status === 'invalid') {
+    errorMessage.value = actionPlan.message
+    return actionPlan.reason
+  }
+
+  actingTaskId.value = actionPlan.taskId
+  actionKind.value = kind
+  errorMessage.value = ''
+
+  try {
+    await updateFulfillmentTaskStatus(actionPlan.taskId, actionPlan.payload)
+    ElMessage.success(actionPlan.successMessage)
+    if (kind === 'complete') {
+      clearActionEditor(actionPlan.taskId)
+    }
+    await loadTasks()
+    return 'saved'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '任务状态更新失败'
+    return 'error'
+  } finally {
+    actingTaskId.value = ''
+    actionKind.value = ''
+  }
+}
+
+function handleAdvance(task: FulfillmentTaskRecord, nextStatus: Exclude<FulfillmentTaskStatus, 'pending' | 'completed' | 'cancelled'>) {
+  return runTaskAction(task, nextStatus, 'advance')
+}
+
+function confirmComplete(task: FulfillmentTaskRecord) {
+  return runTaskAction(task, 'completed', 'complete')
+}
+
 onMounted(() => {
   void loadPage()
 })
@@ -378,10 +552,11 @@ onMounted(() => {
 }
 
 .page__hero,
-.dispatch-card {
+.dispatch-card,
+.guide-card {
   padding: 24px;
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
+  border-radius: 16px;
   background: var(--dd-card);
 }
 
@@ -402,7 +577,8 @@ onMounted(() => {
 
 .page__hero h2,
 .hero-copy,
-.dispatch-card__header h3 {
+.dispatch-card__header h3,
+.guide-card h3 {
   margin: 0;
 }
 
@@ -410,13 +586,22 @@ onMounted(() => {
   margin-top: 10px;
   color: rgba(22, 33, 47, 0.72);
   line-height: 1.6;
+  max-width: 760px;
 }
 
 .page__filters,
-.dispatch-card__actions {
+.dispatch-card__actions,
+.action-stack__buttons,
+.action-editor__footer {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
+  gap: 20px;
 }
 
 .dispatch-form {
@@ -426,14 +611,34 @@ onMounted(() => {
   margin-top: 16px;
 }
 
-.cell-stack {
+.guide-list {
+  margin: 0;
+  padding-left: 18px;
+  color: rgba(22, 33, 47, 0.76);
+  line-height: 1.7;
+}
+
+.cell-stack,
+.action-stack,
+.action-editor {
   display: grid;
-  gap: 4px;
+  gap: 8px;
 }
 
 .cell-stack span {
   color: rgba(22, 33, 47, 0.72);
   font-size: 13px;
+}
+
+.action-stack__buttons {
+  flex-wrap: wrap;
+}
+
+.action-editor {
+  padding: 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.95);
 }
 
 @media (max-width: 1200px) {
@@ -446,6 +651,10 @@ onMounted(() => {
   .page__hero {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .layout-grid {
+    grid-template-columns: 1fr;
   }
 
   .dispatch-form {

@@ -30,7 +30,9 @@ function normalizeUrl(value: string) {
 export const TENCENT_MAP_H5_KEY = readEnvString('VITE_TENCENT_MAP_H5_KEY') || 'GQZBZ-VEYLN-CPSFE-SLP3U-Z7JKT-ODFBM'
 export const TENCENT_MAP_WEBSERVICE_KEY =
   readEnvString('VITE_TENCENT_MAP_WEBSERVICE_KEY') || TENCENT_MAP_H5_KEY
-export const MAP_REVERSE_GEOCODE_PROXY_URL = normalizeUrl(readEnvString('VITE_MAP_REVERSE_GEOCODE_PROXY_URL'))
+export const MAP_REVERSE_GEOCODE_PROXY_URL = normalizeUrl(
+  readEnvString('VITE_MAP_REVERSE_GEOCODE_PROXY_URL') || '/v1/location/reverse-geocode'
+)
 
 function requestJson<T>(url: string, data: Record<string, unknown>) {
   return new Promise<T>((resolve, reject) => {
@@ -76,15 +78,8 @@ function parseReverseGeocodePayload(payload: any, latitude: number, longitude: n
 }
 
 export async function reverseGeocodeLocation(latitude: number, longitude: number): Promise<ReverseGeocodeAddress | null> {
-  const location = `${latitude},${longitude}`
-  const url = MAP_REVERSE_GEOCODE_PROXY_URL || 'https://apis.map.qq.com/ws/geocoder/v1/'
-  const data = MAP_REVERSE_GEOCODE_PROXY_URL
-    ? { latitude, longitude }
-    : {
-        location,
-        key: TENCENT_MAP_WEBSERVICE_KEY,
-        get_poi: 0
-      }
+  const url = MAP_REVERSE_GEOCODE_PROXY_URL
+  const data = { latitude, longitude }
 
   const payload = await requestJson(url, data)
   return parseReverseGeocodePayload(payload, latitude, longitude)

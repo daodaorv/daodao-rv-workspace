@@ -249,6 +249,7 @@ describe('hosting api', () => {
       contractNo: ' HC-2026-OPS-001 ',
       contractStatus: ' active ',
       contractFileUrl: ' https://example.com/contract.pdf ',
+      signatureAssetUrl: ' https://example.com/signature.png ',
       revenueSharePercent: '70',
       reason: ' create binding '
     } as any)
@@ -276,6 +277,7 @@ describe('hosting api', () => {
         contractNo: 'HC-2026-OPS-001',
         contractStatus: 'active',
         contractFileUrl: 'https://example.com/contract.pdf',
+        signatureAssetUrl: 'https://example.com/signature.png',
         revenueSharePercent: 70,
         reason: 'create binding'
       })

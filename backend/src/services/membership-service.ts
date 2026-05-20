@@ -1,8 +1,11 @@
 import type {
   Account,
   MembershipBenefit,
+  MembershipEntitlement,
+  MembershipEntitlementEvent,
   MembershipPackage,
   MembershipPackageBenefit,
+  Prisma,
   PrismaClient
 } from '@prisma/client'
 
@@ -23,6 +26,12 @@ type MembershipPackageRecord = MembershipPackage & {
   }
 }
 
+type MembershipEntitlementRecord = MembershipEntitlement & {
+  benefit: MembershipBenefit
+  package?: MembershipPackage | null
+  events: MembershipEntitlementEvent[]
+}
+
 export type MembershipAccountState = Pick<
   Account,
   'id' | 'memberTagName' | 'memberStartedAt' | 'memberEndsAt' | 'memberAutoRenew' | 'memberPackageId'
@@ -32,6 +41,26 @@ function addMonths(base: Date, months: number) {
   const next = new Date(base)
   next.setMonth(next.getMonth() + months)
   return next
+}
+
+function addDays(base: Date, days: number) {
+  const next = new Date(base)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
+function createMembershipLedgerError(statusCode: number, message: string) {
+  const error = new Error(message) as Error & { statusCode: number }
+  error.statusCode = statusCode
+  return error
+}
+
+function toIsoString(value?: Date | null) {
+  return value ? value.toISOString() : null
+}
+
+function normalizeGrantQuantity(value: number | null | undefined) {
+  return Number.isInteger(value) && Number(value) > 0 ? Number(value) : 1
 }
 
 function sortPackageBenefits(
@@ -51,7 +80,9 @@ function mapBenefitPayload(benefit: MembershipBenefit) {
     description: benefit.description,
     icon: benefit.icon,
     type: benefit.type,
-    value: benefit.value ?? undefined
+    value: benefit.value ?? undefined,
+    grantQuantity: benefit.grantQuantity,
+    validityDays: benefit.validityDays ?? undefined
   }
 }
 
@@ -118,6 +149,47 @@ function mapAdminPackagePayload(membershipPackage: MembershipPackageRecord) {
   }
 }
 
+function mapEntitlementEventPayload(event: MembershipEntitlementEvent) {
+  return {
+    id: event.id,
+    action: event.action,
+    quantity: event.quantity ?? null,
+    beforeRemaining: event.beforeRemaining ?? null,
+    afterRemaining: event.afterRemaining ?? null,
+    reason: event.reason,
+    operatorId: event.operatorId ?? null,
+    createdAt: event.createdAt.toISOString()
+  }
+}
+
+function mapEntitlementPayload(entitlement: MembershipEntitlementRecord) {
+  return {
+    id: entitlement.id,
+    accountId: entitlement.accountId,
+    benefitId: entitlement.benefitId,
+    benefitName: entitlement.benefit.name,
+    benefitDescription: entitlement.benefit.description,
+    benefitType: entitlement.benefit.type,
+    benefitValue: entitlement.benefit.value ?? undefined,
+    benefitIcon: entitlement.benefit.icon,
+    sourcePackageId: entitlement.packageId ?? null,
+    sourcePackageName: entitlement.package?.name ?? null,
+    sourceType: entitlement.sourceType,
+    sourceId: entitlement.sourceId ?? null,
+    reason: entitlement.reason,
+    status: entitlement.status,
+    totalQuantity: entitlement.totalQuantity,
+    remainingQuantity: entitlement.remainingQuantity,
+    usedQuantity: entitlement.usedQuantity,
+    validFrom: entitlement.validFrom.toISOString(),
+    expiresAt: toIsoString(entitlement.expiresAt),
+    issuedAt: entitlement.issuedAt.toISOString(),
+    createdAt: entitlement.createdAt.toISOString(),
+    updatedAt: entitlement.updatedAt.toISOString(),
+    events: entitlement.events.map(mapEntitlementEventPayload)
+  }
+}
+
 function buildMembershipInfo(
   account: MembershipAccountState,
   membershipPackage: MembershipPackageRecord | null
@@ -138,6 +210,19 @@ function buildMembershipInfo(
     status: active ? 'ACTIVE' : 'EXPIRED',
     benefits
   }
+}
+
+async function includeMembershipEntitlementPayload(prisma: PrismaClient, entitlementId: string) {
+  return prisma.membershipEntitlement.findUnique({
+    where: { id: entitlementId },
+    include: {
+      benefit: true,
+      package: true,
+      events: {
+        orderBy: { createdAt: 'desc' }
+      }
+    }
+  })
 }
 
 export async function getPublicMembershipBenefits(prisma: PrismaClient) {
@@ -292,6 +377,280 @@ export async function findDefaultMembershipPackage(prisma: PrismaClient) {
   })
 }
 
+export async function issueMembershipEntitlementsForPackage(
+  prisma: PrismaClient,
+  input: {
+    accountId: string
+    membershipPackage: MembershipPackageRecord
+    sourceType: string
+    sourceId: string
+    reason: string
+    validFrom: Date
+  }
+) {
+  const packageBenefits = sortPackageBenefits(input.membershipPackage.packageBenefits ?? []).filter((item) => item.benefit.active)
+  const created = []
+
+  for (const packageBenefit of packageBenefits) {
+    const quantity = normalizeGrantQuantity(packageBenefit.benefit.grantQuantity)
+    const expiresAt = packageBenefit.benefit.validityDays
+      ? addDays(input.validFrom, packageBenefit.benefit.validityDays)
+      : addMonths(input.validFrom, input.membershipPackage.durationMonths)
+
+    const entitlement = await prisma.membershipEntitlement.create({
+      data: {
+        accountId: input.accountId,
+        benefitId: packageBenefit.benefitId,
+        packageId: input.membershipPackage.id,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        reason: input.reason,
+        status: 'active',
+        totalQuantity: quantity,
+        remainingQuantity: quantity,
+        usedQuantity: 0,
+        validFrom: input.validFrom,
+        expiresAt,
+        issuedAt: input.validFrom,
+        events: {
+          create: {
+            action: 'issue',
+            quantity,
+            beforeRemaining: 0,
+            afterRemaining: quantity,
+            reason: input.reason,
+            metadata: {
+              sourceType: input.sourceType,
+              sourceId: input.sourceId,
+              sourcePackageId: input.membershipPackage.id
+            }
+          }
+        }
+      }
+    })
+    created.push(entitlement)
+  }
+
+  return created
+}
+
+export async function expireActiveMembershipEntitlements(prisma: PrismaClient, accountId: string) {
+  const now = new Date()
+  const expiredEntitlements = await prisma.membershipEntitlement.findMany({
+    where: {
+      accountId,
+      status: 'active',
+      expiresAt: {
+        lt: now
+      }
+    },
+    select: {
+      id: true,
+      remainingQuantity: true
+    }
+  })
+
+  for (const entitlement of expiredEntitlements) {
+    await prisma.membershipEntitlement.update({
+      where: { id: entitlement.id },
+      data: {
+        status: 'expired',
+        remainingQuantity: 0,
+        events: {
+          create: {
+            action: 'expire',
+            quantity: entitlement.remainingQuantity,
+            beforeRemaining: entitlement.remainingQuantity,
+            afterRemaining: 0,
+            reason: '权益已过期'
+          }
+        }
+      }
+    })
+  }
+}
+
+export async function getAdminMembershipUserEntitlements(prisma: PrismaClient, keyword: string) {
+  const normalizedKeyword = keyword.trim()
+  if (!normalizedKeyword) {
+    throw createMembershipLedgerError(400, 'keyword is required')
+  }
+
+  const account = await prisma.account.findFirst({
+    where: {
+      OR: [
+        { id: normalizedKeyword },
+        { phone: normalizedKeyword },
+        { nickname: { contains: normalizedKeyword } }
+      ]
+    },
+    select: {
+      id: true,
+      phone: true,
+      nickname: true,
+      avatar: true,
+      status: true,
+      memberTagName: true,
+      memberStartedAt: true,
+      memberEndsAt: true,
+      memberAutoRenew: true,
+      memberPackageId: true,
+      memberPackage: {
+        include: {
+          packageBenefits: {
+            include: {
+              benefit: true
+            }
+          }
+        }
+      }
+    }
+  })
+
+  if (!account) {
+    return null
+  }
+
+  await expireActiveMembershipEntitlements(prisma, account.id)
+
+  const entitlements = await prisma.membershipEntitlement.findMany({
+    where: { accountId: account.id },
+    orderBy: [{ issuedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+    include: {
+      benefit: true,
+      package: true,
+      events: {
+        orderBy: { createdAt: 'desc' }
+      }
+    }
+  })
+  const membershipInfo = buildMembershipInfo(account, account.memberPackage)
+
+  return {
+    account: {
+      id: account.id,
+      phone: account.phone,
+      nickname: account.nickname,
+      avatar: account.avatar,
+      status: account.status
+    },
+    membership: {
+      ...membershipInfo,
+      packageId: account.memberPackageId ?? account.memberPackage?.id ?? null,
+      packageName: account.memberPackage?.name ?? null
+    },
+    entitlements: entitlements.map(mapEntitlementPayload)
+  }
+}
+
+export async function consumeMembershipEntitlement(
+  prisma: PrismaClient,
+  entitlementId: string,
+  input: { quantity: number; reason: string; operatorId: string }
+) {
+  const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: entitlementId } })
+  if (!entitlement) {
+    return null
+  }
+  if (entitlement.status !== 'active') {
+    throw createMembershipLedgerError(400, '会员权益当前不可核销')
+  }
+  if (entitlement.remainingQuantity < input.quantity) {
+    throw createMembershipLedgerError(400, '会员权益剩余次数不足')
+  }
+
+  const afterRemaining = entitlement.remainingQuantity - input.quantity
+  const updatedStatus = afterRemaining === 0 ? 'consumed' : 'active'
+  await prisma.membershipEntitlement.update({
+    where: { id: entitlementId },
+    data: {
+      status: updatedStatus,
+      remainingQuantity: afterRemaining,
+      usedQuantity: {
+        increment: input.quantity
+      },
+      events: {
+        create: {
+          action: 'consume',
+          quantity: input.quantity,
+          beforeRemaining: entitlement.remainingQuantity,
+          afterRemaining,
+          reason: input.reason,
+          operatorId: input.operatorId
+        }
+      }
+    }
+  })
+
+  const updated = await includeMembershipEntitlementPayload(prisma, entitlementId)
+  return updated ? mapEntitlementPayload(updated) : null
+}
+
+export async function freezeMembershipEntitlement(
+  prisma: PrismaClient,
+  entitlementId: string,
+  input: { reason: string; operatorId: string }
+) {
+  const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: entitlementId } })
+  if (!entitlement) {
+    return null
+  }
+  if (entitlement.status === 'revoked' || entitlement.status === 'expired') {
+    throw createMembershipLedgerError(400, '会员权益当前不可冻结')
+  }
+
+  await prisma.membershipEntitlement.update({
+    where: { id: entitlementId },
+    data: {
+      status: 'frozen',
+      events: {
+        create: {
+          action: 'freeze',
+          beforeRemaining: entitlement.remainingQuantity,
+          afterRemaining: entitlement.remainingQuantity,
+          reason: input.reason,
+          operatorId: input.operatorId
+        }
+      }
+    }
+  })
+
+  const updated = await includeMembershipEntitlementPayload(prisma, entitlementId)
+  return updated ? mapEntitlementPayload(updated) : null
+}
+
+export async function revokeMembershipEntitlement(
+  prisma: PrismaClient,
+  entitlementId: string,
+  input: { reason: string; operatorId: string }
+) {
+  const entitlement = await prisma.membershipEntitlement.findUnique({ where: { id: entitlementId } })
+  if (!entitlement) {
+    return null
+  }
+
+  await prisma.membershipEntitlement.update({
+    where: { id: entitlementId },
+    data: {
+      status: 'revoked',
+      remainingQuantity: 0,
+      events: {
+        create: {
+          action: 'revoke',
+          quantity: entitlement.remainingQuantity,
+          beforeRemaining: entitlement.remainingQuantity,
+          afterRemaining: 0,
+          reason: input.reason,
+          operatorId: input.operatorId
+        }
+      }
+    }
+  })
+
+  const updated = await includeMembershipEntitlementPayload(prisma, entitlementId)
+  return updated ? mapEntitlementPayload(updated) : null
+}
+
 export function toPublicMembershipPackagePayload(membershipPackage: MembershipPackageRecord) {
   return mapPackagePayload(membershipPackage)
 }
@@ -313,4 +672,590 @@ export function createMembershipInfoPayload(
   membershipPackage: MembershipPackageRecord | null
 ) {
   return buildMembershipInfo(account, membershipPackage)
+}
+export const MEMBERSHIP_ORDER_STATUS_TEXT: Record<string, string> = {
+  pending: '待支付',
+  paid: '已支付',
+  active: '已生效',
+  refunded: '已退款',
+  closed: '已关闭'
+}
+
+export const MEMBERSHIP_REFUND_STATUS_TEXT: Record<string, string> = {
+  pending: '待审核',
+  approved: '已通过',
+  rejected: '已拒绝'
+}
+
+type AdminMembershipAccountSummaryRow = {
+  id: string
+  phone: string
+  nickname: string
+  avatar: string | null
+  status: string
+}
+
+type AdminMembershipPackageSummaryRow = {
+  id: string
+  name: string
+  durationMonths: number
+}
+
+type AdminMembershipOrderRow = {
+  id: string
+  orderNo: string
+  accountId: string
+  packageId: string
+  orderType: string
+  paymentMethod: string
+  amount: number
+  autoRenew: boolean
+  status: string
+  statusText: string
+  paidAt: Date | null
+  activatedAt: Date | null
+  refundedAt: Date | null
+  source: string
+  createdAt: Date
+  updatedAt: Date
+  accountIdValue: string
+  accountPhone: string
+  accountNickname: string
+  accountAvatar: string | null
+  accountStatus: string
+  packageName: string
+  packageDurationMonths: number
+}
+
+type AdminMembershipRefundRow = {
+  id: string
+  refundNo: string
+  orderId: string
+  orderNo: string
+  accountId: string
+  amount: number
+  reason: string
+  status: string
+  statusText: string
+  reviewRemark: string | null
+  reviewedAt: Date | null
+  reviewedById: string | null
+  createdAt: Date
+  updatedAt: Date
+  orderPackageId: string
+  orderPackageName: string
+  orderPaymentMethod: string
+  accountPhone: string
+  accountNickname: string
+  reviewerPhone: string | null
+  reviewerNickname: string | null
+}
+
+type AdminMembershipGrowthLedgerRow = {
+  id: string
+  accountId: string
+  eventType: string
+  sourceType: string
+  sourceId: string | null
+  points: number
+  balanceAfter: number
+  reason: string
+  operatorId: string | null
+  createdAt: Date
+  updatedAt: Date
+  accountPhone: string
+  accountNickname: string
+  operatorPhone: string | null
+  operatorNickname: string | null
+}
+
+type AdminMembershipOrderListOptions = {
+  status?: string
+  orderType?: string
+  keyword?: string
+  page: number
+  pageSize: number
+}
+
+type AdminMembershipRefundListOptions = {
+  status?: string
+  keyword?: string
+  page: number
+  pageSize: number
+}
+
+type AdminMembershipGrowthLedgerListOptions = {
+  accountId?: string
+  eventType?: string
+  keyword?: string
+  page: number
+  pageSize: number
+}
+
+function membershipStatusText(status: string) {
+  return MEMBERSHIP_ORDER_STATUS_TEXT[status] ?? status
+}
+
+function membershipRefundStatusText(status: string) {
+  return MEMBERSHIP_REFUND_STATUS_TEXT[status] ?? status
+}
+
+function buildMembershipListPagination(input: { page: number; pageSize: number; total: number }) {
+  return {
+    current: input.page,
+    pageSize: input.pageSize,
+    total: input.total,
+    pages: input.total === 0 ? 0 : Math.ceil(input.total / input.pageSize)
+  }
+}
+
+function getMembershipOrderTypeText(orderType: string) {
+  return orderType === 'renew' ? '会员续费' : '会员购买'
+}
+
+function toAdminMembershipAccountSummary(row: AdminMembershipAccountSummaryRow) {
+  return {
+    id: row.id,
+    phone: row.phone,
+    nickname: row.nickname,
+    avatar: row.avatar,
+    status: row.status
+  }
+}
+
+function toAdminMembershipPackageSummary(row: AdminMembershipPackageSummaryRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    durationMonths: row.durationMonths
+  }
+}
+
+function toAdminMembershipOrderPayload(row: AdminMembershipOrderRow) {
+  return {
+    id: row.id,
+    orderNo: row.orderNo,
+    accountId: row.accountId,
+    packageId: row.packageId,
+    orderType: row.orderType,
+    orderTypeText: getMembershipOrderTypeText(row.orderType),
+    paymentMethod: row.paymentMethod,
+    amount: row.amount,
+    autoRenew: row.autoRenew,
+    status: row.status,
+    statusText: row.statusText || membershipStatusText(row.status),
+    paidAt: toIsoString(row.paidAt),
+    activatedAt: toIsoString(row.activatedAt),
+    refundedAt: toIsoString(row.refundedAt),
+    source: row.source,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    account: toAdminMembershipAccountSummary({
+      id: row.accountIdValue,
+      phone: row.accountPhone,
+      nickname: row.accountNickname,
+      avatar: row.accountAvatar,
+      status: row.accountStatus
+    }),
+    package: toAdminMembershipPackageSummary({
+      id: row.packageId,
+      name: row.packageName,
+      durationMonths: row.packageDurationMonths
+    })
+  }
+}
+
+function toAdminMembershipRefundPayload(row: AdminMembershipRefundRow) {
+  return {
+    id: row.id,
+    refundNo: row.refundNo,
+    orderId: row.orderId,
+    orderNo: row.orderNo,
+    accountId: row.accountId,
+    amount: row.amount,
+    reason: row.reason,
+    status: row.status,
+    statusText: row.statusText || membershipRefundStatusText(row.status),
+    reviewRemark: row.reviewRemark,
+    reviewedAt: toIsoString(row.reviewedAt),
+    reviewedById: row.reviewedById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    order: {
+      id: row.orderId,
+      orderNo: row.orderNo,
+      packageId: row.orderPackageId,
+      packageName: row.orderPackageName,
+      paymentMethod: row.orderPaymentMethod
+    },
+    account: {
+      id: row.accountId,
+      phone: row.accountPhone,
+      nickname: row.accountNickname
+    },
+    reviewer: row.reviewedById
+      ? {
+          id: row.reviewedById,
+          phone: row.reviewerPhone,
+          nickname: row.reviewerNickname
+        }
+      : null
+  }
+}
+
+function toAdminMembershipGrowthLedgerPayload(row: AdminMembershipGrowthLedgerRow) {
+  return {
+    id: row.id,
+    accountId: row.accountId,
+    eventType: row.eventType,
+    sourceType: row.sourceType,
+    sourceId: row.sourceId,
+    points: row.points,
+    balanceAfter: row.balanceAfter,
+    reason: row.reason,
+    operatorId: row.operatorId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    account: {
+      id: row.accountId,
+      phone: row.accountPhone,
+      nickname: row.accountNickname
+    },
+    operator: row.operatorId
+      ? {
+          id: row.operatorId,
+          phone: row.operatorPhone,
+          nickname: row.operatorNickname
+        }
+      : null
+  }
+}
+
+function buildOrderListWhere(options: AdminMembershipOrderListOptions) {
+  const where: string[] = []
+  const values: unknown[] = []
+
+  if (options.status) {
+    values.push(options.status)
+    where.push(`o."status" = $${values.length}`)
+  }
+  if (options.orderType) {
+    values.push(options.orderType)
+    where.push(`o."orderType" = $${values.length}`)
+  }
+  const keyword = options.keyword?.trim()
+  if (keyword) {
+    values.push(`%${keyword}%`)
+    const index = values.length
+    where.push(`(o."orderNo" ILIKE $${index} OR a."phone" ILIKE $${index} OR a."nickname" ILIKE $${index})`)
+  }
+
+  return {
+    clause: where.length > 0 ? `WHERE ${where.join(' AND ')}` : '',
+    values
+  }
+}
+
+function buildRefundListWhere(options: AdminMembershipRefundListOptions) {
+  const where: string[] = []
+  const values: unknown[] = []
+
+  if (options.status) {
+    values.push(options.status)
+    where.push(`r."status" = $${values.length}`)
+  }
+  const keyword = options.keyword?.trim()
+  if (keyword) {
+    values.push(`%${keyword}%`)
+    const index = values.length
+    where.push(`(r."refundNo" ILIKE $${index} OR r."orderNo" ILIKE $${index} OR a."phone" ILIKE $${index} OR a."nickname" ILIKE $${index})`)
+  }
+
+  return {
+    clause: where.length > 0 ? `WHERE ${where.join(' AND ')}` : '',
+    values
+  }
+}
+
+function buildGrowthLedgerWhere(options: AdminMembershipGrowthLedgerListOptions) {
+  const where: string[] = []
+  const values: unknown[] = []
+
+  if (options.accountId) {
+    values.push(options.accountId)
+    where.push(`g."accountId" = $${values.length}`)
+  }
+  if (options.eventType) {
+    values.push(options.eventType)
+    where.push(`g."eventType" = $${values.length}`)
+  }
+  const keyword = options.keyword?.trim()
+  if (keyword) {
+    values.push(`%${keyword}%`)
+    const index = values.length
+    where.push(`(a."phone" ILIKE $${index} OR a."nickname" ILIKE $${index} OR g."reason" ILIKE $${index} OR COALESCE(g."sourceId", '') ILIKE $${index})`)
+  }
+
+  return {
+    clause: where.length > 0 ? `WHERE ${where.join(' AND ')}` : '',
+    values
+  }
+}
+
+async function findMembershipOrderByNo(prisma: PrismaClient, orderNo: string) {
+  const rows = await prisma.$queryRawUnsafe<AdminMembershipOrderRow[]>(
+    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", a."avatar" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
+     FROM "MembershipOrder" o
+     JOIN "Account" a ON a."id" = o."accountId"
+     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+     WHERE o."orderNo" = $1
+     LIMIT 1`,
+    orderNo
+  )
+  return rows[0] ?? null
+}
+
+async function findMembershipRefundById(prisma: PrismaClient, refundId: string) {
+  const rows = await prisma.$queryRawUnsafe<AdminMembershipRefundRow[]>(
+    `SELECT r.*, o."packageId" AS "orderPackageId", p."name" AS "orderPackageName", o."paymentMethod" AS "orderPaymentMethod", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", reviewer."phone" AS "reviewerPhone", reviewer."nickname" AS "reviewerNickname"
+     FROM "MembershipRefund" r
+     JOIN "MembershipOrder" o ON o."id" = r."orderId"
+     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+     JOIN "Account" a ON a."id" = r."accountId"
+     LEFT JOIN "Account" reviewer ON reviewer."id" = r."reviewedById"
+     WHERE r."id" = $1
+     LIMIT 1`,
+    refundId
+  )
+  return rows[0] ?? null
+}
+
+export async function recordMembershipOrder(
+  prisma: PrismaClient,
+  input: {
+    orderId: string
+    orderNo: string
+    accountId: string
+    packageId: string
+    orderType: 'purchase' | 'renew'
+    paymentMethod: string
+    amount: number
+    autoRenew: boolean
+    activated: boolean
+    occurredAt: Date
+  }
+) {
+  const status = input.activated ? 'active' : 'pending'
+  await prisma.$executeRaw`
+    INSERT INTO "MembershipOrder" ("id", "orderNo", "accountId", "packageId", "orderType", "paymentMethod", "amount", "autoRenew", "status", "statusText", "paidAt", "activatedAt", "source", "createdAt", "updatedAt")
+    VALUES (${input.orderId}, ${input.orderNo}, ${input.accountId}, ${input.packageId}, ${input.orderType}, ${input.paymentMethod}, ${input.amount}, ${input.autoRenew}, ${status}, ${membershipStatusText(status)}, ${input.activated ? input.occurredAt : null}, ${input.activated ? input.occurredAt : null}, 'miniprogram', ${input.occurredAt}, ${input.occurredAt})
+    ON CONFLICT ("orderNo") DO NOTHING
+  `
+}
+
+export async function listAdminMembershipOrders(prisma: PrismaClient, options: AdminMembershipOrderListOptions) {
+  const where = buildOrderListWhere(options)
+  const offset = (options.page - 1) * options.pageSize
+  const totalRows = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
+    `SELECT COUNT(*)::bigint AS count
+     FROM "MembershipOrder" o
+     JOIN "Account" a ON a."id" = o."accountId"
+     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+     ${where.clause}`,
+    ...where.values
+  )
+  const rows = await prisma.$queryRawUnsafe<AdminMembershipOrderRow[]>(
+    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", a."avatar" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
+     FROM "MembershipOrder" o
+     JOIN "Account" a ON a."id" = o."accountId"
+     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+     ${where.clause}
+     ORDER BY o."createdAt" DESC, o."id" ASC
+     LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
+    ...where.values,
+    options.pageSize,
+    offset
+  )
+  const total = Number(totalRows[0]?.count ?? 0)
+
+  return {
+    orders: rows.map(toAdminMembershipOrderPayload),
+    pagination: buildMembershipListPagination({ page: options.page, pageSize: options.pageSize, total })
+  }
+}
+
+export async function createAdminMembershipRefund(
+  prisma: PrismaClient,
+  input: { orderNo: string; amount: number; reason: string; refundNo: string }
+) {
+  const order = await findMembershipOrderByNo(prisma, input.orderNo)
+  if (!order) {
+    throw createMembershipLedgerError(404, '会员订单不存在')
+  }
+  if (!['paid', 'active'].includes(order.status)) {
+    throw createMembershipLedgerError(409, '当前会员订单状态不支持退款')
+  }
+  if (input.amount > order.amount) {
+    throw createMembershipLedgerError(409, '退款金额不能超过会员订单实付金额')
+  }
+
+  const created = await prisma.$queryRaw<Array<{ id: string }>>`
+    INSERT INTO "MembershipRefund" ("id", "refundNo", "orderId", "orderNo", "accountId", "amount", "reason", "status", "statusText", "createdAt", "updatedAt")
+    VALUES (${`membership_refund_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`}, ${input.refundNo}, ${order.id}, ${order.orderNo}, ${order.accountId}, ${input.amount}, ${input.reason}, 'pending', ${membershipRefundStatusText('pending')}, NOW(), NOW())
+    RETURNING "id"
+  `
+  const refund = await findMembershipRefundById(prisma, created[0].id)
+  if (!refund) {
+    throw createMembershipLedgerError(500, '会员退款申请创建失败')
+  }
+  return toAdminMembershipRefundPayload(refund)
+}
+
+export async function listAdminMembershipRefunds(prisma: PrismaClient, options: AdminMembershipRefundListOptions) {
+  const where = buildRefundListWhere(options)
+  const offset = (options.page - 1) * options.pageSize
+  const totalRows = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
+    `SELECT COUNT(*)::bigint AS count
+     FROM "MembershipRefund" r
+     JOIN "MembershipOrder" o ON o."id" = r."orderId"
+     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+     JOIN "Account" a ON a."id" = r."accountId"
+     ${where.clause}`,
+    ...where.values
+  )
+  const rows = await prisma.$queryRawUnsafe<AdminMembershipRefundRow[]>(
+    `SELECT r.*, o."packageId" AS "orderPackageId", p."name" AS "orderPackageName", o."paymentMethod" AS "orderPaymentMethod", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", reviewer."phone" AS "reviewerPhone", reviewer."nickname" AS "reviewerNickname"
+     FROM "MembershipRefund" r
+     JOIN "MembershipOrder" o ON o."id" = r."orderId"
+     JOIN "MembershipPackage" p ON p."id" = o."packageId"
+     JOIN "Account" a ON a."id" = r."accountId"
+     LEFT JOIN "Account" reviewer ON reviewer."id" = r."reviewedById"
+     ${where.clause}
+     ORDER BY r."createdAt" DESC, r."id" ASC
+     LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
+    ...where.values,
+    options.pageSize,
+    offset
+  )
+  const total = Number(totalRows[0]?.count ?? 0)
+
+  return {
+    refunds: rows.map(toAdminMembershipRefundPayload),
+    pagination: buildMembershipListPagination({ page: options.page, pageSize: options.pageSize, total })
+  }
+}
+
+export async function reviewAdminMembershipRefund(
+  prisma: PrismaClient,
+  input: { refundId: string; action: 'approve' | 'reject'; remark?: string | null; reviewerId: string }
+) {
+  const existing = await findMembershipRefundById(prisma, input.refundId)
+  if (!existing) {
+    throw createMembershipLedgerError(404, '会员退款申请不存在')
+  }
+  if (existing.status !== 'pending') {
+    throw createMembershipLedgerError(409, '会员退款申请已审核，不能重复处理')
+  }
+
+  const status = input.action === 'approve' ? 'approved' : 'rejected'
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      UPDATE "MembershipRefund"
+      SET "status" = ${status}, "statusText" = ${membershipRefundStatusText(status)}, "reviewRemark" = ${input.remark ?? null}, "reviewedAt" = NOW(), "reviewedById" = ${input.reviewerId}, "updatedAt" = NOW()
+      WHERE "id" = ${input.refundId}
+    `
+
+    if (input.action === 'approve') {
+      await tx.$executeRaw`
+        UPDATE "MembershipOrder"
+        SET "status" = 'refunded', "statusText" = ${membershipStatusText('refunded')}, "refundedAt" = NOW(), "updatedAt" = NOW()
+        WHERE "id" = ${existing.orderId}
+      `
+    }
+  })
+
+  const updated = await findMembershipRefundById(prisma, input.refundId)
+  if (!updated) {
+    throw createMembershipLedgerError(500, '会员退款审核失败')
+  }
+  return toAdminMembershipRefundPayload(updated)
+}
+
+export async function listAdminMembershipGrowthLedgers(
+  prisma: PrismaClient,
+  options: AdminMembershipGrowthLedgerListOptions
+) {
+  const where = buildGrowthLedgerWhere(options)
+  const offset = (options.page - 1) * options.pageSize
+  const totalRows = await prisma.$queryRawUnsafe<Array<{ count: bigint }>>(
+    `SELECT COUNT(*)::bigint AS count
+     FROM "MembershipGrowthLedger" g
+     JOIN "Account" a ON a."id" = g."accountId"
+     ${where.clause}`,
+    ...where.values
+  )
+  const rows = await prisma.$queryRawUnsafe<AdminMembershipGrowthLedgerRow[]>(
+    `SELECT g.*, a."phone" AS "accountPhone", a."nickname" AS "accountNickname", operator."phone" AS "operatorPhone", operator."nickname" AS "operatorNickname"
+     FROM "MembershipGrowthLedger" g
+     JOIN "Account" a ON a."id" = g."accountId"
+     LEFT JOIN "Account" operator ON operator."id" = g."operatorId"
+     ${where.clause}
+     ORDER BY g."createdAt" DESC, g."id" ASC
+     LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
+    ...where.values,
+    options.pageSize,
+    offset
+  )
+  const total = Number(totalRows[0]?.count ?? 0)
+
+  return {
+    ledgers: rows.map(toAdminMembershipGrowthLedgerPayload),
+    pagination: buildMembershipListPagination({ page: options.page, pageSize: options.pageSize, total })
+  }
+}
+
+export async function adjustAdminMembershipGrowth(
+  prisma: PrismaClient,
+  input: { accountId: string; points: number; reason: string; operatorId: string; sourceId?: string | null }
+) {
+  const account = await prisma.account.findUnique({
+    where: { id: input.accountId },
+    select: { id: true }
+  })
+  if (!account) {
+    throw createMembershipLedgerError(404, '会员账号不存在')
+  }
+
+  const lastRows = await prisma.$queryRaw<Array<{ balanceAfter: number }>>`
+    SELECT "balanceAfter"
+    FROM "MembershipGrowthLedger"
+    WHERE "accountId" = ${input.accountId}
+    ORDER BY "createdAt" DESC, "id" DESC
+    LIMIT 1
+  `
+  const balanceAfter = Number(lastRows[0]?.balanceAfter ?? 0) + input.points
+  if (balanceAfter < 0) {
+    throw createMembershipLedgerError(409, '成长值余额不足，不能调整为负数')
+  }
+
+  const created = await prisma.$queryRaw<Array<{ id: string }>>`
+    INSERT INTO "MembershipGrowthLedger" ("id", "accountId", "eventType", "sourceType", "sourceId", "points", "balanceAfter", "reason", "operatorId", "createdAt", "updatedAt")
+    VALUES (${`membership_growth_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`}, ${input.accountId}, 'manual_adjust', 'admin_adjustment', ${input.sourceId ?? null}, ${input.points}, ${balanceAfter}, ${input.reason}, ${input.operatorId}, NOW(), NOW())
+    RETURNING "id"
+  `
+  const rows = await prisma.$queryRawUnsafe<AdminMembershipGrowthLedgerRow[]>(
+    `SELECT g.*, a."phone" AS "accountPhone", a."nickname" AS "accountNickname", operator."phone" AS "operatorPhone", operator."nickname" AS "operatorNickname"
+     FROM "MembershipGrowthLedger" g
+     JOIN "Account" a ON a."id" = g."accountId"
+     LEFT JOIN "Account" operator ON operator."id" = g."operatorId"
+     WHERE g."id" = $1
+     LIMIT 1`,
+    created[0].id
+  )
+  const row = rows[0]
+  if (!row) {
+    throw createMembershipLedgerError(500, '成长值调整失败')
+  }
+
+  return toAdminMembershipGrowthLedgerPayload(row)
 }

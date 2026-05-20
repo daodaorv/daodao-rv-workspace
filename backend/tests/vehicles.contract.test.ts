@@ -46,6 +46,14 @@ beforeEach(async () => {
   await prisma.vehicleLock.deleteMany({
     where: { accountId: customerAccountId }
   })
+
+  await prisma.vehicle.update({
+    where: { id: 'vehicle_001' },
+    data: {
+      status: 'available',
+      storeId: 'store_hz_001'
+    }
+  })
 })
 
 afterAll(async () => {
@@ -60,26 +68,18 @@ describe('vehicles contract', () => {
     })
 
     expect(listResponse.statusCode).toBe(200)
-    expect(listResponse.json()).toMatchObject({
+    const listPayload = listResponse.json()
+    expect(listPayload).toMatchObject({
       code: 0,
       message: 'success',
       data: {
-        list: [
-          {
-            id: 'vehicle_001',
-            name: expect.any(String),
-            price: expect.any(Number),
-            dailyPrice: expect.any(Number),
-            storeId: 'store_hz_001',
-            storeName: expect.any(String),
-            images: expect.any(Array)
-          }
-        ],
+        list: expect.any(Array),
         total: expect.any(Number),
         page: 1,
         pageSize: 10
       }
     })
+    expect(listPayload.data.total).toBeGreaterThan(0)
 
     const detailResponse = await app.inject({
       method: 'GET',

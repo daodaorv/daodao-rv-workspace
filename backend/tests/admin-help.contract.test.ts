@@ -8,6 +8,10 @@ let customerToken = ''
 
 const TEST_CATEGORY_ID = 'help_admin_contract_category'
 const TEST_ARTICLE_ID = 'help_admin_contract_article'
+const TEST_FEEDBACK_TICKET_ID = 'feedback_admin_contract_ticket'
+const TEST_FEEDBACK_ORDER_ID = 'order_help_admin_contract'
+const TEST_FEEDBACK_VEHICLE_ID = 'vehicle_help_admin_contract'
+const TEST_FEEDBACK_AFTERSALE_ID = 'incident_help_admin_contract'
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -26,6 +30,11 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function cleanupHelpFixture() {
+  await prisma.adminAuditLog.deleteMany({ where: { targetId: TEST_FEEDBACK_TICKET_ID } })
+  await prisma.userFeedbackTicket.deleteMany({ where: { id: TEST_FEEDBACK_TICKET_ID } })
+  await prisma.orderIncidentReport.deleteMany({ where: { id: TEST_FEEDBACK_AFTERSALE_ID } })
+  await prisma.order.deleteMany({ where: { id: TEST_FEEDBACK_ORDER_ID } })
+  await prisma.vehicle.deleteMany({ where: { id: TEST_FEEDBACK_VEHICLE_ID } })
   await prisma.helpArticle.deleteMany({ where: { id: TEST_ARTICLE_ID } })
   await prisma.helpCategory.deleteMany({ where: { id: TEST_CATEGORY_ID } })
 }
@@ -53,6 +62,76 @@ async function resetHelpFixture() {
       isHot: true,
       status: 'published',
       sort: 9
+    }
+  })
+
+  const [customer, store] = await Promise.all([
+    prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' }, select: { id: true } }),
+    prisma.store.findFirstOrThrow({ select: { id: true } })
+  ])
+  await prisma.vehicle.create({
+    data: {
+      id: TEST_FEEDBACK_VEHICLE_ID,
+      storeId: store.id,
+      name: '客服闭环测试房车',
+      brand: 'Daodao',
+      model: 'Support 1',
+      type: 'rv',
+      status: 'available',
+      dailyPrice: 88000,
+      seats: 4,
+      beds: 2,
+      transmission: 'automatic',
+      fuelType: 'diesel',
+      description: '客服模块关联车辆',
+      image: 'https://example.com/vehicle.png',
+      images: ['https://example.com/vehicle.png'],
+      features: ['support'],
+      tags: ['客服']
+    }
+  })
+  await prisma.order.create({
+    data: {
+      id: TEST_FEEDBACK_ORDER_ID,
+      orderNo: 'DDRSUPPORT001',
+      accountId: customer.id,
+      vehicleId: TEST_FEEDBACK_VEHICLE_ID,
+      pickupStoreId: store.id,
+      returnStoreId: store.id,
+      pickupTime: new Date('2026-05-11T02:00:00.000Z'),
+      returnTime: new Date('2026-05-13T02:00:00.000Z'),
+      status: 'confirmed',
+      totalAmount: 176000,
+      actualAmount: 176000,
+      contactName: '客服闭环用户',
+      contactPhone: '13800000000'
+    }
+  })
+  await prisma.orderIncidentReport.create({
+    data: {
+      id: TEST_FEEDBACK_AFTERSALE_ID,
+      orderId: TEST_FEEDBACK_ORDER_ID,
+      reportNo: 'ASUPPORT001',
+      reportType: 'service_complaint',
+      description: '客服闭环测试售后单：用于客服模块关联售后记录',
+      imageUrls: [],
+      contactPhone: '13800000000',
+      address: '客服闭环测试门店',
+      status: 'reported'
+    }
+  })
+  await prisma.userFeedbackTicket.create({
+    data: {
+      id: TEST_FEEDBACK_TICKET_ID,
+      accountId: customer.id,
+      source: 'miniprogram',
+      category: 'order',
+      title: '取车后需要客服协助',
+      content: '用户咨询订单押金与车辆取还问题',
+      contactPhone: '13800000000',
+      images: ['https://example.com/ticket.png'],
+      status: 'pending',
+      priority: 'normal'
     }
   })
 }
@@ -287,5 +366,137 @@ describe('admin help article contract', () => {
     expect(publicCategoriesResponse.statusCode).toBe(200)
     const categoryIds = publicCategoriesResponse.json().data.map((item: { id: string }) => item.id)
     expect(categoryIds).not.toContain(TEST_CATEGORY_ID)
+  })
+
+  it('runs customer-service minimal loop with detail, records, links, sla and audit logs', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/help/feedback?status=pending&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        tickets: expect.arrayContaining([
+          expect.objectContaining({
+            id: TEST_FEEDBACK_TICKET_ID,
+            status: 'pending',
+            statusText: '待处理',
+            priority: 'normal',
+            tags: expect.any(Array),
+            sla: expect.objectContaining({
+              firstResponseDueAt: expect.any(String),
+              overdue: expect.any(Boolean)
+            })
+          })
+        ])
+      }
+    })
+
+    const assignResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/help/feedback/${TEST_FEEDBACK_TICKET_ID}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'processing',
+        priority: 'high',
+        assigneeId: 'admin_support_001',
+        tags: ['押金', '取还车'],
+        linkedOrderId: TEST_FEEDBACK_ORDER_ID,
+        linkedVehicleId: TEST_FEEDBACK_VEHICLE_ID,
+        linkedAftersaleId: TEST_FEEDBACK_AFTERSALE_ID,
+        handleRemark: '已分派给客服处理'
+      }
+    })
+    expect(assignResponse.statusCode).toBe(200)
+    expect(assignResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_FEEDBACK_TICKET_ID,
+        status: 'processing',
+        statusText: '处理中',
+        priority: 'high',
+        assigneeId: 'admin_support_001',
+        tags: ['押金', '取还车'],
+        linkedOrder: expect.objectContaining({ id: TEST_FEEDBACK_ORDER_ID, orderNo: 'DDRSUPPORT001' }),
+        linkedVehicle: expect.objectContaining({ id: TEST_FEEDBACK_VEHICLE_ID, name: '客服闭环测试房车' }),
+        linkedAftersale: expect.objectContaining({ id: TEST_FEEDBACK_AFTERSALE_ID, incidentNo: 'ASUPPORT001' })
+      }
+    })
+
+    const waitingResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/help/feedback/${TEST_FEEDBACK_TICKET_ID}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'waiting_user',
+        handleRemark: '已发送说明，等待用户补充照片'
+      }
+    })
+    expect(waitingResponse.statusCode).toBe(200)
+    expect(waitingResponse.json()).toMatchObject({
+      data: {
+        status: 'waiting_user',
+        statusText: '待用户回复'
+      }
+    })
+
+    const closeResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/help/feedback/${TEST_FEEDBACK_TICKET_ID}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'closed',
+        quickReplyId: 'deposit_explained',
+        handleRemark: '用户确认问题已解决，关闭工单'
+      }
+    })
+    expect(closeResponse.statusCode).toBe(200)
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/help/feedback/${TEST_FEEDBACK_TICKET_ID}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_FEEDBACK_TICKET_ID,
+        status: 'closed',
+        records: expect.arrayContaining([
+          expect.objectContaining({ action: 'content.customer_service.assign', remark: '已分派给客服处理' }),
+          expect.objectContaining({ action: 'content.customer_service.status_change', remark: '已发送说明，等待用户补充照片' }),
+          expect.objectContaining({ action: 'content.customer_service.close', remark: '用户确认问题已解决，关闭工单' })
+        ]),
+        quickReplies: expect.arrayContaining([
+          expect.objectContaining({ id: 'deposit_explained', title: expect.any(String), content: expect.any(String) })
+        ])
+      }
+    })
+
+    const auditLogs = await prisma.adminAuditLog.findMany({
+      where: {
+        targetType: 'user_feedback_ticket',
+        targetId: TEST_FEEDBACK_TICKET_ID
+      },
+      orderBy: { createdAt: 'asc' }
+    })
+    expect(auditLogs.map((log) => log.action)).toEqual(expect.arrayContaining([
+      'content.customer_service.assign',
+      'content.customer_service.status_change',
+      'content.customer_service.close'
+    ]))
   })
 })

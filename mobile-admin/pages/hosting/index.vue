@@ -15,7 +15,7 @@
     </view>
 
     <view class="quick-actions">
-      <button class="ghost-btn" size="mini" @click="goToTasks">任务中心</button>
+      <button class="ghost-btn" size="mini" @click="goToTasks">租赁执行</button>
       <button class="ghost-btn" size="mini" @click="goToWorkbench">工作台</button>
     </view>
 
@@ -83,12 +83,80 @@
         <text class="task-copy">更新时间：{{ item.display.updatedAtText }}</text>
       </view>
 
+      <view v-if="item.display.checklist.length > 0" class="inline-checklist">
+        <text class="section-title section-title--small">核验清单</text>
+        <view v-for="check in item.display.checklist" :key="check.code" class="check-item">
+          <text class="check-label">{{ check.label }}{{ check.required ? '（必填）' : '（提示）' }}</text>
+          <text v-if="check.copy" class="panel-copy">{{ check.copy }}</text>
+        </view>
+      </view>
+
+      <view v-if="canCompleteHostingTask(item.task)" class="asset-intake-form">
+        <text class="section-title section-title--small">正式采集</text>
+        <input
+          class="form-input"
+          :value="getAssetIntakeDraft(item.task).vin"
+          placeholder="请输入正式 VIN"
+          @input="updateAssetIntakeDraft(item.task, 'vin', $event.detail.value)"
+        />
+        <input
+          class="form-input"
+          :value="getAssetIntakeDraft(item.task).licensePlate"
+          placeholder="请输入车牌号"
+          @input="updateAssetIntakeDraft(item.task, 'licensePlate', $event.detail.value)"
+        />
+        <input
+          class="form-input"
+          :value="getAssetIntakeDraft(item.task).signerName"
+          placeholder="请输入签字人姓名"
+          @input="updateAssetIntakeDraft(item.task, 'signerName', $event.detail.value)"
+        />
+        <input
+          class="form-input"
+          :value="getAssetIntakeDraft(item.task).signatureImage"
+          placeholder="请输入电子签字凭证地址"
+          @input="updateAssetIntakeDraft(item.task, 'signatureImage', $event.detail.value)"
+        />
+        <input
+          class="form-input"
+          :value="getAssetIntakeDraft(item.task).contractArchiveNo"
+          placeholder="请输入合同归档号"
+          @input="updateAssetIntakeDraft(item.task, 'contractArchiveNo', $event.detail.value)"
+        />
+        <input
+          class="form-input"
+          :value="getAssetIntakeDraft(item.task).contractFileUrl"
+          placeholder="请输入合同归档文件地址"
+          @input="updateAssetIntakeDraft(item.task, 'contractFileUrl', $event.detail.value)"
+        />
+        <label class="form-switch-row">
+          <text>合同已确认归档</text>
+          <switch :checked="getAssetIntakeDraft(item.task).contractConfirmed" @change="updateAssetIntakeDraft(item.task, 'contractConfirmed', $event.detail.value)" />
+        </label>
+        <input
+          class="form-input"
+          :value="getAssetIntakeDraft(item.task).inventoryLocation"
+          placeholder="请输入入库库位"
+          @input="updateAssetIntakeDraft(item.task, 'inventoryLocation', $event.detail.value)"
+        />
+        <label class="form-switch-row">
+          <text>车辆已正式入库</text>
+          <switch :checked="getAssetIntakeDraft(item.task).vehicleEntryConfirmed" @change="updateAssetIntakeDraft(item.task, 'vehicleEntryConfirmed', $event.detail.value)" />
+        </label>
+        <textarea
+          class="form-textarea"
+          :value="getAssetIntakeDraft(item.task).note"
+          placeholder="补充现场说明，可选"
+          @input="updateAssetIntakeDraft(item.task, 'note', $event.detail.value)"
+        />
+      </view>
+
       <button
         v-if="canCompleteHostingTask(item.task)"
         class="primary-btn task-action"
         size="mini"
         :disabled="isHostingTaskActionBusy(item.task)"
-        @click="handleCompleteVerification(item.task)"
+        @click="handleCompleteVerification(item.task, getAssetIntakeDraft(item.task))"
       >
         {{ isHostingTaskActionBusy(item.task) ? '提交中...' : '完成核验' }}
       </button>
@@ -111,6 +179,7 @@ import {
   canCompleteHostingTask,
   createHostingCards,
   createHostingEmptyStateText,
+  createHostingAssetIntakeDraft,
   filterHostingTasksByView,
   HOSTING_CHECKLIST_ITEMS,
   HOSTING_SCOPE_ITEMS,
@@ -135,6 +204,7 @@ const refreshing = ref(false)
 const errorText = ref('')
 const lastUpdatedAt = ref('')
 const activeTaskId = ref('')
+const assetIntakeDrafts = ref({})
 
 const scopeItems = computed(() => ensureArray(HOSTING_SCOPE_ITEMS, 'hosting.scopeItems'))
 const checklistItems = computed(() => ensureArray(HOSTING_CHECKLIST_ITEMS, 'hosting.checklistItems'))
@@ -156,6 +226,31 @@ const emptyStateText = computed(() => createHostingEmptyStateText(activeView.val
 
 function isHostingTaskActionBusy(task) {
   return isHostingTaskBusyById(activeTaskId.value, task)
+}
+
+function getHostingTaskId(task) {
+  return typeof task?.id === 'string' ? task.id.trim() : ''
+}
+
+function getAssetIntakeDraft(task) {
+  const taskId = getHostingTaskId(task)
+  const currentDraft = taskId ? assetIntakeDrafts.value[taskId] : undefined
+  return createHostingAssetIntakeDraft(task, currentDraft)
+}
+
+function updateAssetIntakeDraft(task, field, value) {
+  const taskId = getHostingTaskId(task)
+  if (!taskId) {
+    return
+  }
+
+  assetIntakeDrafts.value = {
+    ...assetIntakeDrafts.value,
+    [taskId]: {
+      ...getAssetIntakeDraft(task),
+      [field]: value
+    }
+  }
 }
 
 function confirmAction(title, content) {
@@ -182,7 +277,8 @@ const pageFlow = createHostingPageFlow({
     refreshing,
     errorText,
     lastUpdatedAt,
-    activeTaskId
+    activeTaskId,
+    assetIntakeDrafts
   },
   getSession,
   clearSession,
@@ -353,12 +449,57 @@ onPullDownRefresh(() => {
   color: #0f172a;
 }
 
+.section-title--small {
+  font-size: 26rpx;
+}
+
 .panel-copy {
   margin-top: 12rpx;
 }
 
 .check-item {
   margin-top: 18rpx;
+}
+
+.inline-checklist {
+  margin-top: 20rpx;
+  padding: 20rpx;
+  border-radius: 18rpx;
+  background: #f8fafc;
+}
+
+.asset-intake-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  margin-top: 20rpx;
+  padding: 20rpx;
+  border-radius: 18rpx;
+  background: #f0fdf4;
+}
+
+.form-input,
+.form-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18rpx 20rpx;
+  border-radius: 14rpx;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 24rpx;
+}
+
+.form-textarea {
+  min-height: 120rpx;
+}
+
+.form-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  color: #166534;
+  font-size: 24rpx;
 }
 
 .check-label {

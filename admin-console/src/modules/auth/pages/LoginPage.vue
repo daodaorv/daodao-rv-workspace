@@ -128,7 +128,7 @@ async function handleSubmit() {
   width: 100%;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .login {
     grid-template-columns: 1fr;
     padding: 16px;

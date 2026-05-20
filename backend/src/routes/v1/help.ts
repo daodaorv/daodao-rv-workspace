@@ -78,6 +78,14 @@ const listArticlesQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
+const createFeedbackSchema = z.object({
+  category: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(80),
+  content: z.string().trim().min(1).max(1000),
+  contactPhone: z.string().trim().max(30).optional(),
+  images: z.array(z.string().trim().min(1)).max(9).default([])
+})
+
 function toPublicArticlePayload(article: {
   id: string
   categoryId: string
@@ -106,6 +114,39 @@ function toPublicArticlePayload(article: {
   }
 }
 
+function toStringArray(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function toFeedbackTicketPayload(ticket: {
+  id: string
+  accountId: string | null
+  source: string
+  category: string
+  title: string
+  content: string
+  contactPhone: string | null
+  images: unknown
+  status: string
+  priority: string
+  createdAt: Date
+  updatedAt: Date
+}) {
+  return {
+    id: ticket.id,
+    accountId: ticket.accountId ?? null,
+    source: ticket.source,
+    category: ticket.category,
+    title: ticket.title,
+    content: ticket.content,
+    contactPhone: ticket.contactPhone ?? '',
+    images: toStringArray(ticket.images),
+    status: ticket.status,
+    priority: ticket.priority,
+    createdAt: ticket.createdAt.toISOString(),
+    updatedAt: ticket.updatedAt.toISOString()
+  }
+}
 async function ensureDefaultHelpContent(app: FastifyInstance) {
   const [categoryCount, articleCount] = await Promise.all([
     app.prisma.helpCategory.count(),
@@ -266,6 +307,24 @@ export async function registerHelpRoutes(app: FastifyInstance) {
     return success(articles.map(toPublicArticlePayload))
   })
 
+  app.post('/v1/help/feedback', { preHandler: [app.authenticate] }, async (request) => {
+    const body = createFeedbackSchema.parse(request.body)
+    const ticket = await app.prisma.userFeedbackTicket.create({
+      data: {
+        accountId: request.user.sub,
+        source: 'miniprogram',
+        category: body.category,
+        title: body.title,
+        content: body.content,
+        contactPhone: body.contactPhone ?? null,
+        images: body.images,
+        status: 'pending',
+        priority: 'normal'
+      }
+    })
+
+    return success(toFeedbackTicketPayload(ticket))
+  })
   app.post('/v1/help/articles/:id/helpful', { preHandler: [app.authenticate] }, async (request, reply) => {
     await ensureDefaultHelpContent(app)
     const params = request.params as { id: string }

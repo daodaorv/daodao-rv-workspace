@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildCampsiteBookingStatusUpdatePlan,
+  buildCampsiteRefundCreatePlan,
+  buildCampsiteRefundReviewPlan,
   evaluateCampsiteBookingsLoad,
+  getNextCampsiteBookingStatus,
   normalizeCampsiteBookingFilter,
   normalizeCampsiteBookingPagination,
   normalizeCampsiteBookingPayload,
@@ -254,6 +258,87 @@ describe('campsite bookings page flow guards', () => {
       pageSize: 30,
       total: 2,
       pages: 8
+    })
+  })
+
+  it('builds guarded campsite refund create and review plans', () => {
+    const allowed = new Set(['campsite.bookings.view'])
+    const denied = new Set(['campsite.resources.manage'])
+    const booking = normalizeCampsiteBookingPayload({
+      id: 'booking_001',
+      orderNo: ' CS202605100001 ',
+      status: 'paid',
+      paymentStatus: 'success',
+      actualAmount: 588
+    })
+
+    expect(buildCampsiteRefundCreatePlan({ activeOrderNo: 'CS202605100001', booking, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({ status: 'busy' })
+    expect(buildCampsiteRefundCreatePlan({ activeOrderNo: '', booking, amount: 1, reason: 'r', permissionSet: denied })).toEqual({
+      status: 'forbidden',
+      actionCode: 'campsite.bookings.view',
+      message: '暂无营地退款发起权限'
+    })
+    expect(buildCampsiteRefundCreatePlan({ activeOrderNo: '', booking: { ...booking, status: 'cancelled' }, amount: 1, reason: 'r', permissionSet: allowed })).toEqual({
+      status: 'invalid',
+      message: '仅已支付营地订单可发起退款'
+    })
+    expect(buildCampsiteRefundCreatePlan({ activeOrderNo: '', booking, amount: 999, reason: 'r', permissionSet: allowed })).toEqual({
+      status: 'invalid',
+      message: '退款金额不能超过订单实付金额'
+    })
+    expect(buildCampsiteRefundCreatePlan({ activeOrderNo: '', booking, amount: '120.5', reason: ' 用户取消 ', permissionSet: allowed })).toEqual({
+      status: 'ready',
+      orderNo: 'CS202605100001',
+      payload: { orderNo: 'CS202605100001', amount: 120.5, reason: '用户取消' }
+    })
+
+    expect(buildCampsiteRefundReviewPlan({ activeRefundNo: 'CR202605100001', refundNo: 'CR202605100001', action: 'approve', permissionSet: allowed })).toEqual({ status: 'busy' })
+    expect(buildCampsiteRefundReviewPlan({ activeRefundNo: '', refundNo: '', action: 'approve', permissionSet: allowed })).toEqual({ status: 'invalid', message: 'missing refund no' })
+    expect(buildCampsiteRefundReviewPlan({ activeRefundNo: '', refundNo: 'CR202605100001', action: 'cancel', permissionSet: allowed })).toEqual({ status: 'invalid', message: '请选择审核动作' })
+    expect(buildCampsiteRefundReviewPlan({ activeRefundNo: '', refundNo: ' CR202605100001 ', action: 'approve', remark: ' 通过 ', permissionSet: allowed })).toEqual({
+      status: 'ready',
+      refundNo: 'CR202605100001',
+      payload: { refundNo: 'CR202605100001', action: 'approve', remark: '通过' }
+    })
+  })
+
+  it('builds guarded campsite status update plans', () => {
+    const allowed = new Set(['campsite.bookings.view'])
+    const booking = normalizeCampsiteBookingPayload({
+      id: 'booking_001',
+      orderNo: ' CS202605100001 ',
+      status: 'paid',
+      paymentStatus: 'success'
+    })
+
+    expect(getNextCampsiteBookingStatus({ ...booking, status: 'paid' })).toBe('confirmed')
+    expect(getNextCampsiteBookingStatus({ ...booking, status: 'completed' })).toBe('')
+    expect(buildCampsiteBookingStatusUpdatePlan({ booking: { ...booking, status: 'completed' }, permissionSet: allowed })).toEqual({
+      status: 'invalid',
+      message: '当前订单没有可推进的下一状态'
+    })
+    expect(
+      buildCampsiteBookingStatusUpdatePlan({
+        booking,
+        activeOrderNo: 'CS202605100001',
+        permissionSet: allowed
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildCampsiteBookingStatusUpdatePlan({
+        booking,
+        remark: ' 现场已交接 ',
+        permissionSet: allowed
+      })
+    ).toEqual({
+      status: 'ready',
+      orderNo: 'CS202605100001',
+      nextStatus: 'confirmed',
+      payload: {
+        orderNo: 'CS202605100001',
+        status: 'confirmed',
+        remark: '现场已交接'
+      }
     })
   })
 })

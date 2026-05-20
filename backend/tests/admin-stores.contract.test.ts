@@ -8,6 +8,8 @@ let adminToken = ''
 const STORE_ID = 'store_hz_001'
 const CRUD_CITY_ID = 'test_city_store_crud'
 const CRUD_STORE_ID = 'test_store_crud_scope'
+let createdCrudCityId = ''
+let createdCrudStoreId = ''
 
 const baseServiceCapabilities = [
   {
@@ -55,8 +57,7 @@ const baseCrossStoreReturnRules = {
   baseFee: 200,
   perKmFee: 3,
   freeDistanceKm: 30,
-  cityWhitelist: ['310000', '330100'],
-  description: '支持沪杭核心门店异店还车'
+  description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
 }
 
 const baseNotificationReceivers = [
@@ -97,6 +98,7 @@ async function resetStoreFixture() {
   await prisma.store.update({
     where: { id: STORE_ID },
     data: {
+      storeType: 'direct',
       name: '杭州西湖门店',
       address: '浙江省杭州市西湖区文三路 123 号',
       phone: '0571-12345678',
@@ -114,7 +116,6 @@ async function resetStoreFixture() {
       status: 'active',
       serviceArea: {
         radiusKm: 35,
-        coverageCities: ['330100'],
         description: 'Hangzhou city service area'
       }
     }
@@ -123,11 +124,23 @@ async function resetStoreFixture() {
 
 async function cleanupCrudStoreFixture() {
   await prisma.store.deleteMany({
-    where: { id: CRUD_STORE_ID }
+    where: {
+      OR: [
+        { id: { in: [CRUD_STORE_ID, createdCrudStoreId].filter(Boolean) } },
+        { name: 'Test CRUD Store' }
+      ]
+    }
   })
   await prisma.city.deleteMany({
-    where: { id: CRUD_CITY_ID }
+    where: {
+      OR: [
+        { id: { in: [CRUD_CITY_ID, createdCrudCityId].filter(Boolean) } },
+        { name: { in: ['Test City Before Rename', 'Test City After Rename', 'Test Store CRUD City'] } }
+      ]
+    }
   })
+  createdCrudCityId = ''
+  createdCrudStoreId = ''
 }
 
 beforeAll(async () => {
@@ -151,6 +164,80 @@ afterAll(async () => {
 })
 
 describe('admin stores contract', () => {
+  it('updates and deletes cities with dependency protection', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/stores/cities',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        name: ' Test City Before Rename '
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    const createdCity = createResponse.json().data
+    createdCrudCityId = createdCity.id
+    expect(createdCity).toMatchObject({
+      id: expect.stringMatching(/^city_/),
+      name: 'Test City Before Rename',
+      storeCount: 0
+    })
+
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/stores/cities/${createdCrudCityId}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        name: ' Test City After Rename '
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: createdCrudCityId,
+        name: 'Test City After Rename',
+        storeCount: 0
+      }
+    })
+
+    const protectedDeleteResponse = await app.inject({
+      method: 'DELETE',
+      url: '/api/admin/v1/stores/cities/330100',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(protectedDeleteResponse.statusCode).toBe(409)
+    expect(protectedDeleteResponse.json()).toMatchObject({
+      code: 409,
+      message: '城市仍有关联门店、营地或托管申请，不能删除'
+    })
+
+    const deleteResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/v1/stores/cities/${createdCrudCityId}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(deleteResponse.statusCode).toBe(200)
+    expect(deleteResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: createdCrudCityId,
+        deleted: true
+      }
+    })
+  })
+
   it('creates cities and stores, updates scope and status with audit logs', async () => {
     const cityResponse = await app.inject({
       method: 'POST',
@@ -159,18 +246,16 @@ describe('admin stores contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        id: ` ${CRUD_CITY_ID} `,
         name: ' Test Store CRUD City '
       }
     })
 
     expect(cityResponse.statusCode).toBe(200)
-    expect(cityResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        id: CRUD_CITY_ID,
-        name: 'Test Store CRUD City'
-      }
+    const createdStoreCity = cityResponse.json().data
+    createdCrudCityId = createdStoreCity.id
+    expect(createdStoreCity).toMatchObject({
+      id: expect.stringMatching(/^city_/),
+      name: 'Test Store CRUD City'
     })
 
     const createResponse = await app.inject({
@@ -180,8 +265,8 @@ describe('admin stores contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        id: ` ${CRUD_STORE_ID} `,
-        cityId: CRUD_CITY_ID,
+        cityId: createdCrudCityId,
+        storeType: 'agency',
         name: ' Test CRUD Store ',
         address: ' No. 100 Test Road ',
         phone: ' 0571-00000000 ',
@@ -195,7 +280,6 @@ describe('admin stores contract', () => {
         services: [' pickup ', ' return '],
         serviceArea: {
           radiusKm: 35,
-          coverageCities: ['330100', CRUD_CITY_ID],
           description: 'Urban delivery and pickup'
         },
         reason: 'initial setup'
@@ -203,44 +287,45 @@ describe('admin stores contract', () => {
     })
 
     expect(createResponse.statusCode).toBe(200)
-    expect(createResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        id: CRUD_STORE_ID,
-        cityId: CRUD_CITY_ID,
-        cityName: 'Test Store CRUD City',
-        name: 'Test CRUD Store',
-        latitude: 30.1234,
-        longitude: 120.5678,
-        status: 'active',
-        serviceArea: {
-          radiusKm: 35,
-          coverageCities: ['330100', CRUD_CITY_ID],
-          description: 'Urban delivery and pickup'
-        },
-        auditLogs: expect.arrayContaining([
-          expect.objectContaining({
-            action: 'create',
-            operatorId: expect.any(String),
-            reason: 'initial setup'
-          })
-        ])
+    const createdStore = createResponse.json().data
+    createdCrudStoreId = createdStore.id
+    expect(createdStore).toMatchObject({
+      id: expect.stringMatching(/^store_/),
+      cityId: createdCrudCityId,
+      cityName: 'Test Store CRUD City',
+      storeType: 'agency',
+      name: 'Test CRUD Store',
+      latitude: 30.1234,
+      longitude: 120.5678,
+      status: 'active',
+      serviceArea: {
+        radiusKm: 35,
+        description: 'Urban delivery and pickup'
       }
     })
+    expect(createdStore.auditLogs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'create',
+          operatorId: expect.any(String),
+          reason: 'initial setup'
+        })
+      ])
+    )
 
     const updateResponse = await app.inject({
       method: 'PATCH',
-      url: `/api/admin/v1/stores/${CRUD_STORE_ID}`,
+      url: `/api/admin/v1/stores/${createdCrudStoreId}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
+        storeType: 'partner',
         latitude: 30.4321,
         longitude: 120.8765,
         businessHours: '10:00-19:00',
         serviceArea: {
           radiusKm: 50,
-          coverageCities: [CRUD_CITY_ID],
           description: 'Expanded service radius'
         },
         reason: 'scope expansion'
@@ -251,13 +336,13 @@ describe('admin stores contract', () => {
     expect(updateResponse.json()).toMatchObject({
       code: 0,
       data: {
-        id: CRUD_STORE_ID,
+        id: createdCrudStoreId,
+        storeType: 'partner',
         latitude: 30.4321,
         longitude: 120.8765,
         businessHours: '10:00-19:00',
         serviceArea: {
           radiusKm: 50,
-          coverageCities: [CRUD_CITY_ID],
           description: 'Expanded service radius'
         },
         auditLogs: expect.arrayContaining([
@@ -271,7 +356,7 @@ describe('admin stores contract', () => {
 
     const statusResponse = await app.inject({
       method: 'PATCH',
-      url: `/api/admin/v1/stores/${CRUD_STORE_ID}/status`,
+      url: `/api/admin/v1/stores/${createdCrudStoreId}/status`,
       headers: {
         authorization: `Bearer ${adminToken}`
       },
@@ -285,7 +370,8 @@ describe('admin stores contract', () => {
     expect(statusResponse.json()).toMatchObject({
       code: 0,
       data: {
-        id: CRUD_STORE_ID,
+        id: createdCrudStoreId,
+        storeType: 'partner',
         status: 'disabled',
         auditLogs: expect.arrayContaining([
           expect.objectContaining({
@@ -298,7 +384,7 @@ describe('admin stores contract', () => {
 
     const detailResponse = await app.inject({
       method: 'GET',
-      url: `/api/admin/v1/stores/${CRUD_STORE_ID}`,
+      url: `/api/admin/v1/stores/${createdCrudStoreId}`,
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -308,7 +394,7 @@ describe('admin stores contract', () => {
     expect(detailResponse.json()).toMatchObject({
       code: 0,
       data: {
-        id: CRUD_STORE_ID,
+        id: createdCrudStoreId,
         status: 'disabled',
         auditLogs: expect.arrayContaining([
           expect.objectContaining({ action: 'create' }),
@@ -338,6 +424,7 @@ describe('admin stores contract', () => {
             id: STORE_ID,
             cityId: '330100',
             cityName: '杭州',
+            storeType: 'direct',
             name: '杭州西湖门店',
             services: expect.arrayContaining(['pickup']),
             facilities: expect.arrayContaining(['充电桩']),
@@ -388,6 +475,7 @@ describe('admin stores contract', () => {
       code: 0,
       data: {
         id: STORE_ID,
+        storeType: 'direct',
         openingDate: '2022-03-18',
         services: expect.arrayContaining(['maintenance']),
         serviceCapabilities: expect.arrayContaining([
@@ -407,7 +495,7 @@ describe('admin stores contract', () => {
           baseFee: 200,
           perKmFee: 3,
           freeDistanceKm: 30,
-          cityWhitelist: ['310000', '330100']
+          description: '\u5f02\u5e97\u8fd8\u8f66\u6309\u91cc\u7a0b\u89c4\u5219\u8ba1\u8d39'
         }),
         notificationReceivers: expect.arrayContaining([
           expect.objectContaining({
@@ -431,6 +519,7 @@ describe('admin stores contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
+        storeType: 'agency',
         phone: '0571-88990000',
         businessHours: '08:30-19:30',
         facilities: ['停车场', '交付区'],
@@ -443,6 +532,7 @@ describe('admin stores contract', () => {
       code: 0,
       data: {
         id: STORE_ID,
+        storeType: 'agency',
         phone: '0571-88990000',
         businessHours: '08:30-19:30',
         facilities: ['停车场', '交付区'],
@@ -451,7 +541,7 @@ describe('admin stores contract', () => {
     })
   })
 
-  it('updates service capabilities, fee rules, cross-store returns and store receivers', async () => {
+  it('updates service capabilities and selector-based store receivers', async () => {
     const response = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/stores/${STORE_ID}/configuration`,
@@ -473,35 +563,9 @@ describe('admin stores contract', () => {
             description: '门店支持救援协同'
           }
         ],
-        serviceFeeRules: [
-          {
-            code: 'basic_service',
-            name: '基础服务费',
-            amount: 88,
-            unit: 'per_order',
-            enabled: true,
-            description: '取还车交付与基础讲解'
-          },
-          {
-            code: 'deep_cleaning',
-            name: '深度清洁费',
-            amount: 160,
-            unit: 'per_order',
-            enabled: true,
-            description: '重度污损时收取'
-          }
-        ],
-        crossStoreReturnRules: {
-          enabled: true,
-          pricingMode: 'fixed',
-          baseFee: 180,
-          perKmFee: 0,
-          freeDistanceKm: 20,
-          cityWhitelist: ['330100'],
-          description: '仅支持杭州城市内异店还车'
-        },
         notificationReceivers: [
           {
+            accountId: 'pc-admin-seed',
             name: '门店店长',
             phone: '0571-88990000',
             role: 'store_manager',
@@ -528,21 +592,9 @@ describe('admin stores contract', () => {
           expect.objectContaining({ code: 'pickup', enabled: true }),
           expect.objectContaining({ code: 'rescue', enabled: true })
         ],
-        serviceFeeRules: [
-          expect.objectContaining({ code: 'basic_service', amount: 88 }),
-          expect.objectContaining({ code: 'deep_cleaning', amount: 160 })
-        ],
-        crossStoreReturnRules: {
-          enabled: true,
-          pricingMode: 'fixed',
-          baseFee: 180,
-          perKmFee: 0,
-          freeDistanceKm: 20,
-          cityWhitelist: ['330100'],
-          description: '仅支持杭州城市内异店还车'
-        },
         notificationReceivers: [
           expect.objectContaining({
+            accountId: 'pc-admin-seed',
             name: '门店店长',
             phone: '0571-88990000',
             channels: ['sms']
@@ -554,6 +606,50 @@ describe('admin stores contract', () => {
             assigneeName: '现场执行员'
           })
         ]
+      }
+    })
+  })
+
+  it('returns store configuration options with system fee, notification accounts and assignees', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/stores/configuration-options',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        storeFee: expect.objectContaining({
+          enabled: expect.any(Boolean),
+          serviceFeeRules: expect.any(Array),
+          crossStoreReturnRules: expect.any(Object)
+        }),
+        notificationAccounts: expect.arrayContaining([
+          expect.objectContaining({
+            id: expect.any(String),
+            nickname: expect.any(String),
+            phone: expect.any(String),
+            roleCode: 'pc_admin'
+          })
+        ]),
+        assignees: expect.arrayContaining([
+          expect.objectContaining({
+            id: expect.any(String),
+            nickname: expect.any(String),
+            phone: expect.any(String),
+            roleCode: 'mobile_admin'
+          })
+        ]),
+        channelOptions: expect.arrayContaining([
+          expect.objectContaining({ code: 'sms', name: '短信' })
+        ]),
+        taskTypeOptions: expect.arrayContaining([
+          expect.objectContaining({ code: 'pickup', name: '取车交付' })
+        ])
       }
     })
   })

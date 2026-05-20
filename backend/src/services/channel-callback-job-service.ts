@@ -1,0 +1,200 @@
+import { customAlphabet } from 'nanoid'
+import { Prisma, type PrismaClient } from '@prisma/client'
+import { processVendorPaymentCallback } from './vendor-payment-callback-service.js'
+
+const callbackJobNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 8)
+
+export type ChannelCallbackJobRecordInput = {
+  businessType: string
+  channel: string
+  channelTransactionNo: string
+  signatureStatus: string
+  processingStatus: string
+  relatedType: string
+  relatedId: string
+  idempotencyKey: string
+  requestPayload: Prisma.InputJsonValue
+  responsePayload?: Prisma.InputJsonValue | null
+  errorMessage?: string | null
+  retryCount?: number
+  nextRetryAt?: Date | null
+  processedAt?: Date | null
+}
+
+const retryVendorSettlementInclude = {
+  expense: true,
+  incident: true,
+  operationRecord: true,
+  order: {
+    include: {
+      account: {
+        select: {
+          id: true,
+          nickname: true,
+          phone: true
+        }
+      },
+      vehicle: true,
+      pickupStore: true,
+      returnStore: true
+    }
+  },
+  account: {
+    select: {
+      id: true,
+      nickname: true,
+      phone: true
+    }
+  },
+  operator: {
+    select: {
+      id: true,
+      nickname: true,
+      phone: true
+    }
+  }
+} satisfies Prisma.OrderIncidentVendorSettlementLedgerInclude
+
+function generateChannelCallbackJobNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `CCB${y}${m}${d}${callbackJobNoAlphabet()}`
+}
+
+export function getNextRetryAt(retryCount: number) {
+  const delayMinutes = Math.min(Math.max(retryCount, 1) * 5, 60)
+  return new Date(Date.now() + delayMinutes * 60 * 1000)
+}
+
+export async function upsertChannelCallbackJob(
+  tx: Prisma.TransactionClient,
+  input: ChannelCallbackJobRecordInput
+) {
+  const existing = await tx.channelCallbackJob.findUnique({
+    where: { idempotencyKey: input.idempotencyKey }
+  })
+
+  if (existing) {
+    return tx.channelCallbackJob.update({
+      where: { id: existing.id },
+      data: {
+        businessType: input.businessType,
+        channel: input.channel,
+        channelTransactionNo: input.channelTransactionNo,
+        signatureStatus: input.signatureStatus,
+        processingStatus: input.processingStatus,
+        relatedType: input.relatedType,
+        relatedId: input.relatedId,
+        requestPayload: input.requestPayload,
+        responsePayload: input.responsePayload === undefined ? undefined : input.responsePayload === null ? Prisma.JsonNull : input.responsePayload,
+        errorMessage: input.errorMessage ?? null,
+        retryCount: input.retryCount ?? existing.retryCount,
+        nextRetryAt: input.nextRetryAt ?? null,
+        processedAt: input.processedAt ?? null
+      }
+    })
+  }
+
+  return tx.channelCallbackJob.create({
+    data: {
+      jobNo: generateChannelCallbackJobNo(),
+      businessType: input.businessType,
+      channel: input.channel,
+      channelTransactionNo: input.channelTransactionNo,
+      signatureStatus: input.signatureStatus,
+      processingStatus: input.processingStatus,
+      relatedType: input.relatedType,
+      relatedId: input.relatedId,
+      idempotencyKey: input.idempotencyKey,
+      requestPayload: input.requestPayload,
+      responsePayload: input.responsePayload === undefined ? undefined : input.responsePayload === null ? Prisma.JsonNull : input.responsePayload,
+      errorMessage: input.errorMessage ?? null,
+      retryCount: input.retryCount ?? 0,
+      nextRetryAt: input.nextRetryAt ?? null,
+      processedAt: input.processedAt ?? null
+    }
+  })
+}
+
+function createServiceError(statusCode: number, message: string) {
+  const error = new Error(message) as Error & { statusCode: number }
+  error.statusCode = statusCode
+  return error
+}
+
+export async function retryChannelCallbackJob(
+  prisma: PrismaClient,
+  input: {
+    jobId: string
+    operatorId: string
+  }
+) {
+  const job = await prisma.channelCallbackJob.findUnique({
+    where: { id: input.jobId }
+  })
+  if (!job) {
+    throw createServiceError(404, 'channel callback job not found')
+  }
+  if (job.businessType !== 'vendor_payment') {
+    throw createServiceError(409, 'channel callback job type is not retryable')
+  }
+  if (!['retry_scheduled', 'failed'].includes(job.processingStatus)) {
+    throw createServiceError(409, 'channel callback job is not pending retry')
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const requestPayload = job.requestPayload as Record<string, unknown>
+    try {
+      const result = await processVendorPaymentCallback(tx, {
+        settlementId: job.relatedId,
+        operatorId: input.operatorId,
+        channel: job.channel,
+        channelTransactionNo: job.channelTransactionNo,
+        paidAmount: Number(requestPayload.paidAmount),
+        paymentMethod: String(requestPayload.paymentMethod),
+        paymentReferenceNo: String(requestPayload.paymentReferenceNo),
+        paymentProofAttachments: Array.isArray(requestPayload.paymentProofAttachments)
+          ? requestPayload.paymentProofAttachments.filter((item): item is string => typeof item === 'string')
+          : [],
+        paymentRemark: typeof requestPayload.paymentRemark === 'string' ? requestPayload.paymentRemark : undefined,
+        callbackPayload: requestPayload as Prisma.InputJsonValue
+      }, retryVendorSettlementInclude)
+
+      const updatedJob = await tx.channelCallbackJob.update({
+        where: { id: job.id },
+        data: {
+          processingStatus: 'processed',
+          signatureStatus: 'verified',
+          responsePayload: {
+            settlementId: result.settlement.id,
+            status: result.settlement.status,
+            idempotentReplay: result.idempotentReplay
+          } as Prisma.InputJsonValue,
+          errorMessage: null,
+          nextRetryAt: null,
+          processedAt: new Date()
+        }
+      })
+
+      return {
+        settlement: result.settlement,
+        job: updatedJob,
+        idempotentReplay: result.idempotentReplay
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'retry channel callback failed'
+      await tx.channelCallbackJob.update({
+        where: { id: job.id },
+        data: {
+          processingStatus: 'retry_scheduled',
+          retryCount: job.retryCount + 1,
+          nextRetryAt: getNextRetryAt(job.retryCount + 1),
+          errorMessage: message
+        }
+      })
+      throw error
+    }
+  })
+}

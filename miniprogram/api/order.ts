@@ -6,7 +6,7 @@ import type {
   OrderStatus,
   PriceDetail
 } from '@/types/order'
-import { del, get, post, put } from '@/utils/request'
+import { del, get, post } from '@/utils/request'
 import { logger } from '@/utils/logger'
 
 const MAX_ORDER_LIST_LIMIT = 50
@@ -87,14 +87,6 @@ export function deleteOrder(orderId: string) {
   return del<{ success: boolean; orderId?: string }>(`/v1/orders/${orderId}`).then((response) => response.data)
 }
 
-export function updateOrderStatus(orderNo: string, status: string) {
-  logger.debug('更新订单状态', { orderNo, status })
-  return put<{ success: boolean; orderNo?: string; status?: string }>(
-    `/v1/orders/${orderNo}/status`,
-    { status }
-  ).then((response) => response.data)
-}
-
 export interface RenewalCalculateResult {
   orderId: string
   orderNo: string
@@ -161,7 +153,6 @@ export const orderApi = {
   getOrderDetail,
   cancelOrder,
   deleteOrder,
-  updateOrderStatus,
   calculateRenewal,
   createRenewal,
   createIncidentReport

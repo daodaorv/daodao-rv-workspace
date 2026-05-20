@@ -6,6 +6,7 @@ import {
   buildAdminUserWalletFreezeCreatePlan,
   buildAdminUserWalletFreezeDeductPlan,
   buildAdminUserWalletFreezeReleasePlan,
+  buildAdminUserInviteRelationPlan,
   buildDriverLicenseReviewPlan,
   buildUserDetailSections,
   evaluateAdminUserLoad,
@@ -223,8 +224,29 @@ describe('admin users page flow', () => {
         }
       ],
       invite: {
-        referrer: null,
-        invitedAccounts: [{ id: ' invited-1 ', phone: ' 13600000000 ', nickname: ' Friend ' }]
+        relation: {
+          accountId: ' user-1 ',
+          status: ' frozen ',
+          referredById: ' referrer-1 ',
+          referredAt: ' 2026-05-04T03:00:00.000Z ',
+          remark: ' abnormal invitation review ',
+          updatedAt: ' 2026-05-04T04:00:00.000Z ',
+          updatedById: ' admin-1 '
+        },
+        referrer: {
+          id: ' referrer-1 ',
+          phone: ' 13600000000 ',
+          nickname: ' Referrer ',
+          inviteCode: ' DDCOMM01 '
+        },
+        invitedAccounts: [
+          {
+            id: ' invited-1 ',
+            phone: ' 13600000000 ',
+            nickname: ' Friend ',
+            inviteRelationStatus: ' active '
+          }
+        ]
       },
       inviteRewardLedgers: [
         {
@@ -284,10 +306,21 @@ describe('admin users page flow', () => {
         }
       ],
       invite: {
+        relation: {
+          accountId: 'user-1',
+          status: 'frozen',
+          referredById: 'referrer-1',
+          remark: 'abnormal invitation review'
+        },
+        referrer: {
+          id: 'referrer-1',
+          inviteCode: 'DDCOMM01'
+        },
         invitedAccounts: [
           {
             id: 'invited-1',
-            phone: '13600000000'
+            phone: '13600000000',
+            inviteRelationStatus: 'active'
           }
         ]
       }
@@ -300,6 +333,112 @@ describe('admin users page flow', () => {
       'ratings',
       'shares'
     ])
+  })
+
+  it('builds invite relation governance plans', () => {
+    const detail = normalizeAdminUserDetailPayload({
+      id: ' user-1 ',
+      phone: ' 13800000000 ',
+      nickname: ' Customer ',
+      userType: ' customer ',
+      status: ' active ',
+      balance: 100,
+      summary: {},
+      createdAt: '2026-05-04T00:00:00.000Z',
+      invite: {
+        relation: {
+          status: ' active ',
+          referredById: ' referrer-1 '
+        },
+        referrer: {
+          id: ' referrer-1 ',
+          phone: ' 13600000000 ',
+          nickname: ' Referrer ',
+          inviteCode: ' DDCOMM01 '
+        },
+        invitedAccounts: []
+      }
+    })
+
+    expect(
+      buildAdminUserInviteRelationPlan({
+        activeUserId: '',
+        detail,
+        form: {
+          action: ' freeze ',
+          reason: ' abnormal invitation review '
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        accountId: 'user-1',
+        action: 'freeze',
+        reason: 'abnormal invitation review'
+      }
+    })
+
+    expect(
+      buildAdminUserInviteRelationPlan({
+        activeUserId: '',
+        detail,
+        form: {
+          action: ' rebind ',
+          inviteCode: ' DDCOMM01 ',
+          referrerAccountId: '',
+          reason: ' manual referrer correction '
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        accountId: 'user-1',
+        action: 'rebind',
+        inviteCode: 'DDCOMM01',
+        reason: 'manual referrer correction'
+      }
+    })
+
+    expect(
+      buildAdminUserInviteRelationPlan({
+        activeUserId: 'user-1',
+        detail,
+        form: {
+          action: 'freeze',
+          reason: 'x'
+        }
+      })
+    ).toEqual({ status: 'busy' })
+    expect(
+      buildAdminUserInviteRelationPlan({
+        activeUserId: '',
+        detail,
+        form: {
+          action: 'pause',
+          reason: 'x'
+        }
+      })
+    ).toEqual({ status: 'invalid', reason: 'invalid_action' })
+    expect(
+      buildAdminUserInviteRelationPlan({
+        activeUserId: '',
+        detail,
+        form: {
+          action: 'clear',
+          reason: ''
+        }
+      })
+    ).toEqual({ status: 'invalid', reason: 'missing_reason' })
+    expect(
+      buildAdminUserInviteRelationPlan({
+        activeUserId: '',
+        detail,
+        form: {
+          action: 'rebind',
+          reason: 'manual correction'
+        }
+      })
+    ).toEqual({ status: 'invalid', reason: 'missing_referrer' })
   })
 
   it('builds wallet freeze action plans', () => {

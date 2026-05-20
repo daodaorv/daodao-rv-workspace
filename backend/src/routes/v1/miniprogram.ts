@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
+import { ensureAdminActionPermission } from '../admin-helpers.js'
 
 const resourceId = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', 12)
 
@@ -22,18 +23,6 @@ const noticeSchema = z.object({
   sort: z.coerce.number().int().min(0).default(0),
   active: z.boolean().optional().default(true)
 })
-
-function isAdminUser(request: { user: { userType: string } }) {
-  return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
-}
-
-function ensureAdminUser(request: { user: { userType: string } }) {
-  if (!isAdminUser(request)) {
-    const error = new Error('admin permission required') as Error & { statusCode: number }
-    error.statusCode = 403
-    throw error
-  }
-}
 
 async function replaceBanners(items: Array<z.infer<typeof bannerSchema>>) {
   await prisma.$transaction(async (tx) => {
@@ -105,7 +94,7 @@ export async function registerMiniprogramRoutes(app: FastifyInstance) {
   })
 
   app.put('/v1/miniprogram/banners', { preHandler: [app.authenticate] }, async (request) => {
-    ensureAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'content.home')
     const banners = await replaceBanners(z.array(bannerSchema).parse(request.body))
 
     return success(
@@ -136,7 +125,7 @@ export async function registerMiniprogramRoutes(app: FastifyInstance) {
   })
 
   app.put('/v1/miniprogram/notices', { preHandler: [app.authenticate] }, async (request) => {
-    ensureAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'content.home')
     const notices = await replaceNotices(z.array(noticeSchema).parse(request.body))
 
     return success(

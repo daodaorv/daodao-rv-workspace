@@ -7,11 +7,39 @@
         <span>围绕真实联调链路，集中处理审核、履约、内容配置和 P2 新业务监控。</span>
       </div>
 
-      <nav class="nav">
-        <RouterLink v-for="item in menuItems" :key="item.to" :to="item.to" class="nav__item">
-          <span>{{ item.label }}</span>
-          <small>{{ item.helper }}</small>
-        </RouterLink>
+      <nav class="nav" aria-label="PC 管理端导航">
+        <section
+          v-for="group in menuGroups"
+          :key="group.key"
+          class="nav__group"
+          :class="{ 'nav__group--active': group.key === activeGroupKey }"
+        >
+          <button
+            class="nav__group-button"
+            type="button"
+            :aria-expanded="isGroupOpen(group.key)"
+            @click="toggleGroup(group.key)"
+          >
+            <span class="nav__group-meta">
+              <strong>{{ group.label }}</strong>
+              <small>{{ group.helper }}</small>
+            </span>
+            <span class="nav__chevron" aria-hidden="true">⌄</span>
+          </button>
+
+          <div v-if="isGroupOpen(group.key)" class="nav__children">
+            <RouterLink
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              class="nav__child"
+              :class="{ 'nav__child--active': isActiveMenuItem(item.to) }"
+            >
+              <span class="nav__child-label">{{ item.label }}</span>
+              <small class="nav__child-helper">{{ item.helper }}</small>
+            </RouterLink>
+          </div>
+        </section>
       </nav>
     </aside>
 
@@ -38,81 +66,83 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { buildAuthorizedMenuGroups } from './app-shell-navigation'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const menuItems = [
-  { to: '/', label: '工作台', helper: '履约总览' },
-  { to: '/crowdfunding/projects', label: '众筹运营', helper: '车型项目与份额' },
-  { to: '/campsite/bookings', label: '营地预订', helper: 'P2 营地监控台' },
-  { to: '/campsite/resources', label: '营地资源', helper: '营地与营位配置' },
-  { to: '/tour/bookings', label: '旅游订单', helper: 'P2 旅游监控台' },
-  { to: '/tour/resources', label: '旅游资源', helper: '路线与团期配置' },
-  { to: '/stores', label: '城市门店', helper: '门店与资源' },
-  { to: '/users', label: '用户中心', helper: '账号与驾照审核' },
-  { to: '/vehicles', label: '车辆台账', helper: '资源状态与锁定' },
-  { to: '/orders', label: '订单列表', helper: '交易主链路' },
-  { to: '/orders/aftersale', label: '订单售后', helper: '续租与异常单' },
-  { to: '/finance', label: '财务中心', helper: '支付单与流水' },
-  { to: '/coupons', label: '优惠券中心', helper: '模板与库存' },
-  { to: '/membership/packages', label: '会员中心', helper: '套餐与权益' },
-  { to: '/special-offers', label: '特惠租车', helper: '套餐与库存' },
-  { to: '/marketing/share-invite', label: '分享推广', helper: '邀请奖励与成就' },
-  { to: '/notifications', label: '通知中心', helper: '模板与发送记录' },
-  { to: '/community/posts', label: '社区审核', helper: '帖子审核与精选' },
-  { to: '/community/reports', label: '评论举报', helper: '评论治理与举报处理' },
-  { to: '/orders/review', label: '支付审核', helper: '线下转账回查' },
-  { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流' },
-  { to: '/hosting/purchase-applications', label: '托管购车', helper: '申请审核' },
-  { to: '/hosting/owner-car-applications', label: '自有车托管', helper: '申请审核' },
-  { to: '/hosting/self-use-requests', label: '托管自用', helper: '订单审核' },
-  { to: '/hosting/operations', label: '托管运营', helper: '车辆合同与收益' },
-  { to: '/fulfillment/tasks', label: '履约协同', helper: '任务调度' },
-  { to: '/content/home', label: '首页内容', helper: 'Banner 与公告' },
-  { to: '/content/rental-rules', label: '租车须知', helper: '文档配置' },
-  { to: '/content/help', label: '帮助文章', helper: '分类与协议' },
-  { to: '/system/accounts', label: '系统账号', helper: '账号与角色绑定' },
-  { to: '/system/roles', label: '角色权限', helper: '动作权限配置' },
-  { to: '/system/audit-logs', label: '审计日志', helper: '敏感操作追踪' }
-]
+const expandedGroupKeys = ref(new Set<string>())
+const menuGroups = computed(() => buildAuthorizedMenuGroups(authStore.permissionSet))
+
+const activeMenuPath = computed(() => {
+  if (route.name === 'order-detail') {
+    return '/orders'
+  }
+
+  return route.path
+})
+
+const activeGroupKey = computed(() => {
+  return menuGroups.value.find((group) => group.items.some((item) => item.to === activeMenuPath.value))?.key ?? ''
+})
+
+function isGroupOpen(groupKey: string) {
+  return groupKey === activeGroupKey.value || expandedGroupKeys.value.has(groupKey)
+}
+
+function toggleGroup(groupKey: string) {
+  const nextGroupKeys = new Set(expandedGroupKeys.value)
+  if (nextGroupKeys.has(groupKey)) {
+    nextGroupKeys.delete(groupKey)
+  } else {
+    nextGroupKeys.add(groupKey)
+  }
+  expandedGroupKeys.value = nextGroupKeys
+}
+
+function isActiveMenuItem(path: string) {
+  return path === activeMenuPath.value
+}
 
 const titleMap: Record<string, { title: string; section: string }> = {
-  dashboard: { title: '履约工作台', section: '履约总览' },
-  'crowdfunding-projects': { title: '众筹运营台账', section: '众筹托管' },
+  dashboard: { title: '运营工作台', section: '工作台' },
+  'crowdfunding-projects': { title: '众筹运营台账', section: '众筹中心' },
   'campsite-bookings': { title: '营地预订工作台', section: '营地预订' },
   'campsite-resources': { title: '营地与营位配置', section: '营地资源' },
   'tour-bookings': { title: '旅游订单工作台', section: '旅游订单' },
   'tour-resources': { title: '旅游路线与团期配置', section: '旅游资源' },
-  stores: { title: '城市门店', section: '门店资源' },
+  stores: { title: '城市门店', section: '门店网络' },
   'admin-users': { title: '用户与驾驶证审核', section: '用户中心' },
-  'admin-vehicles': { title: '车辆资源台账', section: '车辆中心' },
-  orders: { title: '订单列表', section: '订单管理' },
+  'admin-vehicles': { title: '车辆资源台账', section: '车辆资源' },
+  orders: { title: '订单执行台', section: '租赁运营' },
   'admin-aftersale': { title: '续租与异常单', section: '订单售后' },
-  'admin-finance': { title: '支付单与钱包流水', section: '财务中心' },
-  'admin-coupons': { title: '优惠券模板与库存', section: '营销中心' },
+  'admin-finance': { title: '支付单与钱包流水', section: '财务资金' },
+  'admin-coupons': { title: '优惠券模板与库存', section: '营销与通知' },
   'membership-packages': { title: '会员套餐与权益配置', section: '会员中心' },
-  'special-offers': { title: '特惠租车配置', section: '营销中心' },
-  'admin-share-invite': { title: '分享推广与邀请奖励', section: '营销中心' },
+  'special-offers': { title: '特惠租车配置', section: '营销与通知' },
+  'admin-share-invite': { title: '分享推广与邀请奖励', section: '营销与通知' },
   'admin-notifications': { title: '通知模板与发送记录', section: '通知中心' },
   'community-posts': { title: '社区帖子审核', section: '内容治理' },
   'community-reports': { title: '社区评论与举报处理', section: '内容治理' },
-  'order-detail': { title: '订单详情', section: '订单管理' },
-  'orders-review': { title: '支付审核联调页', section: '支付审核' },
+  'community-operations': { title: '社区话题与推荐位', section: '内容治理' },
+  'order-detail': { title: '订单详情', section: '租赁运营' },
+  'orders-review': { title: '支付审核工作台', section: '财务资金' },
   'wallet-withdrawals': { title: '钱包提现审核', section: '钱包资金' },
   'hosting-purchase-applications': { title: '托管购车申请审核台', section: '托管中心' },
   'hosting-owner-car-applications': { title: '自有车托管申请审核台', section: '托管中心' },
   'hosting-self-use-requests': { title: '托管自用申请审核台', section: '托管中心' },
   'hosting-operations': { title: '托管运营台账', section: '托管中心' },
-  'fulfillment-tasks': { title: '履约协同任务', section: '履约协同' },
-  'content-home': { title: '首页内容位', section: '内容配置' },
+  'fulfillment-tasks': { title: '跨订单调度台', section: '租赁运营' },
+  'content-home': { title: '小程序页面装修', section: '内容配置' },
   'content-rental-rules': { title: '租车须知配置', section: '内容配置' },
   'content-help': { title: '帮助中心文章管理', section: '内容配置' },
+  'content-help-operations': { title: '协议版本与客服工单', section: '内容配置' },
   'system-accounts': { title: '系统账号与角色绑定', section: '系统管理' },
+  'system-settings': { title: '系统基础配置', section: '系统管理' },
   'system-roles': { title: '角色权限配置', section: '系统管理' },
   'system-audit-logs': { title: '后台审计日志', section: '系统管理' }
 }
@@ -135,26 +165,30 @@ function handleLogout() {
 .app-shell {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
   display: grid;
-  gap: 20px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
   padding: 20px;
   border-right: 1px solid var(--dd-line);
   background:
     linear-gradient(180deg, rgba(24, 48, 77, 0.95), rgba(34, 56, 84, 0.92)),
     radial-gradient(circle at top left, rgba(217, 111, 50, 0.22), transparent 38%);
   color: #fff8ee;
+  overflow: hidden;
 }
 
 .brand-card {
   display: grid;
-  gap: 10px;
-  padding: 20px;
+  gap: 8px;
+  padding: 16px 18px;
   border: 1px solid rgba(255, 248, 238, 0.12);
-  border-radius: 24px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -167,53 +201,129 @@ function handleLogout() {
 }
 
 .brand-card strong {
-  font-size: 24px;
+  font-size: 20px;
+  line-height: 1.2;
 }
 
 .brand-card span {
+  display: -webkit-box;
   line-height: 1.6;
+  font-size: 13px;
   color: rgba(255, 248, 238, 0.8);
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .nav {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
 }
 
-.nav__item {
+.nav__group {
   display: grid;
   gap: 6px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  color: rgba(255, 248, 238, 0.92);
-  text-decoration: none;
+}
+
+.nav__group-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
   border: 1px solid transparent;
-  transition:
-    transform 0.18s ease,
-    border-color 0.18s ease,
-    background-color 0.18s ease;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 248, 238, 0.9);
+  text-align: left;
+  cursor: pointer;
 }
 
-.nav__item small {
-  color: rgba(255, 248, 238, 0.68);
+.nav__group-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: nowrap;
 }
 
-.nav__item.router-link-active {
-  background: rgba(255, 248, 238, 0.12);
+.nav__group-button strong {
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.nav__group-button small,
+.nav__child small {
+  color: rgba(255, 248, 238, 0.62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav__group-button:hover,
+.nav__group--active .nav__group-button {
+  background: rgba(255, 248, 238, 0.1);
   border-color: rgba(255, 248, 238, 0.14);
 }
 
-.nav__item:hover {
-  transform: translateX(2px);
-  background: rgba(255, 248, 238, 0.08);
+.nav__chevron {
+  transform: rotate(-90deg);
+  transition: transform 0.18s ease;
+}
+
+.nav__group-button[aria-expanded='true'] .nav__chevron {
+  transform: rotate(0deg);
+}
+
+.nav__children {
+  display: grid;
+  gap: 4px;
+  padding: 2px 0 6px 10px;
+  border-left: 1px solid rgba(255, 248, 238, 0.14);
+  margin-left: 12px;
+}
+
+.nav__child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: rgba(255, 248, 238, 0.88);
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+
+.nav__child-label,
+.nav__child-helper {
+  min-width: 0;
+}
+
+.nav__child-helper {
+  text-align: right;
+}
+
+.nav__child:hover,
+.nav__child--active {
+  background: rgba(255, 248, 238, 0.12);
+  border-color: rgba(255, 248, 238, 0.14);
 }
 
 .content {
   display: grid;
   grid-template-rows: auto 1fr;
   gap: 20px;
+  min-width: 0;
+  min-height: 0;
   padding: 20px;
+  overflow: hidden;
 }
 
 .content__header,
@@ -241,6 +351,9 @@ function handleLogout() {
 
 .content__body {
   padding: 24px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
 }
 
 .account {
@@ -268,14 +381,31 @@ function handleLogout() {
   cursor: pointer;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 900px) {
   .app-shell {
     grid-template-columns: 1fr;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
   }
 
   .sidebar {
     border-right: 0;
     border-bottom: 1px solid var(--dd-line);
+    overflow: visible;
+  }
+
+  .nav {
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .content {
+    overflow: visible;
+  }
+
+  .content__body {
+    overflow: visible;
   }
 }
 

@@ -1,0 +1,864 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let adminToken = ''
+let customerToken = ''
+let customerAccountId = ''
+let adminAccountId = ''
+let originalPcAdminPermissions: unknown = null
+
+const TEST_POST_ID = 'post_admin_content_ops_contract'
+const TEST_TOPIC_NAME = '自驾攻略'
+const TEST_HELP_CATEGORY_ID = 'help_category_content_ops_contract'
+const TEST_HELP_ARTICLE_ID = 'help_article_content_ops_contract'
+const TEST_AGREEMENT_TYPE = 'user_agreement'
+const TEST_AGREEMENT_VERSION = '2026.05.10'
+const TEST_DECORATION_PAGE_KEY = 'home_content_ops_contract'
+const TEST_CONTENT_UPLOAD_FILENAME = 'content-page-upload-contract.txt'
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return payload.data.token as string
+}
+
+async function ignoreMissingTable(operation: Promise<unknown>) {
+  await operation.catch(() => undefined)
+}
+
+async function ensurePcAdminContentDecorationPermission() {
+  const existing = await prisma.adminRolePermission.findUnique({ where: { roleCode: 'pc_admin' } })
+  originalPcAdminPermissions = existing?.permissions ?? null
+  const current = Array.isArray(existing?.permissions)
+    ? existing.permissions.filter((item): item is string => typeof item === 'string')
+    : []
+  const permissions = Array.from(new Set([...current, 'content.page_decoration.manage']))
+
+  await prisma.adminRolePermission.upsert({
+    where: { roleCode: 'pc_admin' },
+    update: {
+      roleName: 'PC管理员',
+      roleType: 'admin',
+      permissions
+    },
+    create: {
+      roleCode: 'pc_admin',
+      roleName: 'PC管理员',
+      roleType: 'admin',
+      permissions
+    }
+  })
+}
+
+async function cleanupContentOperationsFixture() {
+  await prisma.fileAsset.deleteMany({
+    where: {
+      kind: 'content-pages',
+      filename: TEST_CONTENT_UPLOAD_FILENAME
+    }
+  })
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      targetType: 'content_page',
+      targetId: TEST_DECORATION_PAGE_KEY
+    }
+  })
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe('DELETE FROM "ContentPagePublication" WHERE "pageKey" = $1', TEST_DECORATION_PAGE_KEY)
+  )
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe('DELETE FROM "ContentPageVersion" WHERE "pageKey" = $1', TEST_DECORATION_PAGE_KEY)
+  )
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe('DELETE FROM "ContentPageBlock" WHERE "pageKey" = $1', TEST_DECORATION_PAGE_KEY)
+  )
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe('DELETE FROM "ContentPage" WHERE "key" = $1', TEST_DECORATION_PAGE_KEY)
+  )
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe(
+      'DELETE FROM "UserFeedbackTicket" WHERE "title" LIKE $1 OR "content" LIKE $2',
+      '%content ops contract%',
+      '%content ops contract%'
+    )
+  )
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe(
+      'DELETE FROM "AgreementVersion" WHERE "type" = $1 AND "version" = $2',
+      TEST_AGREEMENT_TYPE,
+      TEST_AGREEMENT_VERSION
+    )
+  )
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe('DELETE FROM "CommunityRecommendation" WHERE "postId" = $1', TEST_POST_ID)
+  )
+  await ignoreMissingTable(
+    prisma.$executeRawUnsafe('DELETE FROM "CommunityTopic" WHERE "name" = $1', TEST_TOPIC_NAME)
+  )
+  await prisma.helpArticle.deleteMany({ where: { id: TEST_HELP_ARTICLE_ID } })
+  await prisma.helpCategory.deleteMany({ where: { id: TEST_HELP_CATEGORY_ID } })
+  await prisma.communityPostFavorite.deleteMany({ where: { postId: TEST_POST_ID } })
+  await prisma.communityPostLike.deleteMany({ where: { postId: TEST_POST_ID } })
+  await prisma.communityComment.deleteMany({ where: { postId: TEST_POST_ID } })
+  await prisma.communityPost.deleteMany({ where: { id: TEST_POST_ID } })
+}
+
+async function resetContentOperationsFixture() {
+  await cleanupContentOperationsFixture()
+
+  await prisma.helpCategory.create({
+    data: {
+      id: TEST_HELP_CATEGORY_ID,
+      name: '内容运营契约',
+      icon: 'file-text',
+      sort: 99,
+      active: true
+    }
+  })
+
+  await prisma.communityPost.create({
+    data: {
+      id: TEST_POST_ID,
+      authorId: customerAccountId,
+      type: 'GUIDE',
+      status: 'PUBLISHED',
+      title: 'admin content ops community post',
+      content: 'admin content ops contract community content',
+      images: ['https://example.com/community/content-ops.jpg'],
+      tags: [TEST_TOPIC_NAME, 'contract'],
+      location: '杭州',
+      viewCount: 8,
+      likeCount: 2,
+      commentCount: 0,
+      favoriteCount: 1,
+      isFeatured: false
+    }
+  })
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+
+  const [customer, admin] = await Promise.all([
+    prisma.account.findUnique({ where: { phone: '13800000000' } }),
+    prisma.account.findUnique({ where: { phone: '13900000000' } })
+  ])
+  if (!customer || !admin) {
+    throw new Error('required seeded customer or admin account missing')
+  }
+  customerAccountId = customer.id
+  adminAccountId = admin.id
+
+  await ensurePcAdminContentDecorationPermission()
+
+  adminToken = await login('13900000000')
+  customerToken = await login('13800000000')
+})
+
+beforeEach(async () => {
+  await resetContentOperationsFixture()
+})
+
+afterEach(async () => {
+  await cleanupContentOperationsFixture()
+})
+
+afterAll(async () => {
+  await cleanupContentOperationsFixture()
+  if (originalPcAdminPermissions !== null) {
+    await prisma.adminRolePermission.update({
+      where: { roleCode: 'pc_admin' },
+      data: { permissions: originalPcAdminPermissions as any }
+    })
+  }
+  await app.close()
+})
+
+describe('admin content page decoration contracts', () => {
+  it('recreates the managed hosting decoration after seed cleanup in the same app process', async () => {
+    const warmupResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/content/pages/hosting'
+    })
+    expect(warmupResponse.statusCode).toBe(200)
+
+    await ignoreMissingTable(
+      prisma.$executeRawUnsafe('DELETE FROM "ContentPagePublication" WHERE "pageKey" = $1', 'hosting')
+    )
+    await ignoreMissingTable(
+      prisma.$executeRawUnsafe('DELETE FROM "ContentPageVersion" WHERE "pageKey" = $1', 'hosting')
+    )
+    await ignoreMissingTable(
+      prisma.$executeRawUnsafe('DELETE FROM "ContentPageBlock" WHERE "pageKey" = $1', 'hosting')
+    )
+    await ignoreMissingTable(
+      prisma.$executeRawUnsafe('DELETE FROM "ContentPage" WHERE "key" = $1', 'hosting')
+    )
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/content/pages/hosting'
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        pageKey: 'hosting',
+        blocks: expect.arrayContaining([
+          expect.objectContaining({ id: 'hosting-notice-1', type: 'notice' }),
+          expect.objectContaining({ id: 'hosting-empty-state', type: 'empty_state' })
+        ])
+      }
+    })
+  })
+
+  it('keeps draft preview publish and rollback in a real api loop with audit logs', async () => {
+    const customerDenied = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/content/pages',
+      headers: { authorization: `Bearer ${customerToken}` }
+    })
+    expect(customerDenied.statusCode).toBe(403)
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/content/pages',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        key: ` ${TEST_DECORATION_PAGE_KEY} `,
+        title: ' 首页装修契约 ',
+        channel: 'miniprogram',
+        description: 'content decoration contract page'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        key: TEST_DECORATION_PAGE_KEY,
+        title: '首页装修契约',
+        channel: 'miniprogram',
+        status: 'draft',
+        publishedVersionNo: null,
+        blocks: [],
+        versions: []
+      }
+    })
+
+    const saveDraftResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        blocks: [
+          {
+            id: 'hero-banner',
+            type: 'banner',
+            title: ' 首屏轮播 ',
+            sort: 1,
+            enabled: true,
+            config: {
+              image: 'https://example.com/content/hero.jpg',
+              link: '/pages/index/index'
+            }
+          },
+          {
+            id: 'activity-entry',
+            type: 'activity_entry',
+            title: '活动入口',
+            sort: 2,
+            enabled: true,
+            config: {
+              activityId: 'spring-campaign',
+              activityStatus: 'active',
+              link: '/pages/activity/detail?id=spring-campaign'
+            }
+          }
+        ]
+      }
+    })
+
+    expect(saveDraftResponse.statusCode).toBe(200)
+    expect(saveDraftResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        key: TEST_DECORATION_PAGE_KEY,
+        status: 'draft',
+        blocks: [
+          expect.objectContaining({ id: 'hero-banner', type: 'banner', title: '首屏轮播', sort: 1 }),
+          expect.objectContaining({ id: 'activity-entry', type: 'activity_entry', sort: 2 })
+        ]
+      }
+    })
+
+    const invalidPublish = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        blocks: [
+          {
+            id: 'broken-banner',
+            type: 'banner',
+            title: '缺图轮播',
+            enabled: true,
+            config: {
+              link: '/pages/index/index'
+            }
+          }
+        ],
+        action: 'publish',
+        remark: 'invalid publish'
+      }
+    })
+
+    expect(invalidPublish.statusCode).toBe(400)
+    expect(invalidPublish.json()).toMatchObject({
+      code: 400,
+      message: 'content decoration validation failed',
+      data: {
+        errors: [
+          expect.objectContaining({ blockId: 'broken-banner', field: 'config.image' })
+        ]
+      }
+    })
+
+    const previewResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/preview`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(previewResponse.statusCode).toBe(200)
+    expect(previewResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        pageKey: TEST_DECORATION_PAGE_KEY,
+        source: 'draft',
+        validation: { ok: true, errors: [] },
+        blocks: [
+          expect.objectContaining({ id: 'hero-banner', type: 'banner' }),
+          expect.objectContaining({ id: 'activity-entry', type: 'activity_entry' })
+        ]
+      }
+    })
+
+    const publishResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/publish`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { remark: 'content decoration contract publish' }
+    })
+    expect(publishResponse.statusCode).toBe(200)
+    expect(publishResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        key: TEST_DECORATION_PAGE_KEY,
+        status: 'published',
+        publishedVersionNo: 1,
+        versions: [expect.objectContaining({ versionNo: 1, status: 'published' })]
+      }
+    })
+
+    const publishedPublicResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}`
+    })
+    expect(publishedPublicResponse.statusCode).toBe(200)
+    expect(publishedPublicResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        pageKey: TEST_DECORATION_PAGE_KEY,
+        versionNo: 1,
+        blocks: [
+          expect.objectContaining({ id: 'hero-banner', type: 'banner' }),
+          expect.objectContaining({ id: 'activity-entry', type: 'activity_entry' })
+        ]
+      }
+    })
+
+    const secondDraftResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        blocks: [
+          {
+            id: 'hero-banner-v2',
+            type: 'banner',
+            title: '第二版轮播',
+            sort: 1,
+            enabled: true,
+            config: {
+              image: 'https://example.com/content/hero-v2.jpg',
+              link: '/pages/index/index'
+            }
+          }
+        ]
+      }
+    })
+    expect(secondDraftResponse.statusCode).toBe(200)
+
+    const secondPublishResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/publish`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { remark: 'content decoration contract publish v2' }
+    })
+    expect(secondPublishResponse.statusCode).toBe(200)
+    expect(secondPublishResponse.json().data.publishedVersionNo).toBe(2)
+
+    const rollbackResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/rollback`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        versionNo: 1,
+        remark: 'rollback to contract v1'
+      }
+    })
+    expect(rollbackResponse.statusCode).toBe(200)
+    expect(rollbackResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        key: TEST_DECORATION_PAGE_KEY,
+        status: 'published',
+        publishedVersionNo: 3,
+        blocks: [
+          expect.objectContaining({ id: 'hero-banner', type: 'banner' }),
+          expect.objectContaining({ id: 'activity-entry', type: 'activity_entry' })
+        ],
+        versions: expect.arrayContaining([
+          expect.objectContaining({ versionNo: 3, status: 'published', sourceVersionNo: 1 })
+        ])
+      }
+    })
+
+    const offlineResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/offline`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { remark: 'content decoration contract offline' }
+    })
+    expect(offlineResponse.statusCode).toBe(200)
+    expect(offlineResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        key: TEST_DECORATION_PAGE_KEY,
+        status: 'offline'
+      }
+    })
+
+    const publicAfterOffline = await app.inject({
+      method: 'GET',
+      url: `/api/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}`
+    })
+    expect(publicAfterOffline.statusCode).toBe(404)
+
+    await expect(
+      prisma.adminAuditLog.findMany({
+        where: {
+          module: 'content',
+          targetType: 'content_page',
+          targetId: TEST_DECORATION_PAGE_KEY,
+          action: {
+            in: ['content.page.publish', 'content.page.rollback', 'content.page.offline']
+          }
+        },
+        orderBy: { createdAt: 'asc' }
+      })
+    ).resolves.toEqual([
+      expect.objectContaining({ action: 'content.page.publish' }),
+      expect.objectContaining({ action: 'content.page.publish' }),
+      expect.objectContaining({ action: 'content.page.rollback' }),
+      expect.objectContaining({ action: 'content.page.offline' })
+    ])
+  })
+
+  it('uploads content decoration assets through the admin content route', async () => {
+    const uploadResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/content/assets/upload',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': 'multipart/form-data; boundary=boundary'
+      },
+      payload:
+        '--boundary\r\n' +
+        `Content-Disposition: form-data; name="file"; filename="${TEST_CONTENT_UPLOAD_FILENAME}"\r\n` +
+        'Content-Type: text/plain\r\n\r\n' +
+        'content decoration upload contract\r\n' +
+        '--boundary--\r\n'
+    })
+
+    expect(uploadResponse.statusCode).toBe(200)
+    expect(uploadResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        url: expect.stringContaining('/uploads/content-pages/'),
+        publicPath: expect.stringContaining('/uploads/content-pages/')
+      }
+    })
+
+    await expect(
+      prisma.fileAsset.findFirst({
+        where: {
+          kind: 'content-pages',
+          filename: TEST_CONTENT_UPLOAD_FILENAME
+        }
+      })
+    ).resolves.toEqual(
+      expect.objectContaining({
+        kind: 'content-pages',
+        filename: TEST_CONTENT_UPLOAD_FILENAME
+      })
+    )
+  })
+})
+
+describe('admin community topic and recommendation contracts', () => {
+  it('creates topics and exposes post counts for pc admin only', async () => {
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/community/topics',
+      headers: { authorization: `Bearer ${customerToken}` }
+    })
+    expect(denied.statusCode).toBe(403)
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/community/topics',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: ` ${TEST_TOPIC_NAME} `,
+        description: ' content ops contract topic ',
+        sort: '7',
+        active: true
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        name: TEST_TOPIC_NAME,
+        description: 'content ops contract topic',
+        sort: 7,
+        active: true,
+        postCount: 1,
+        createdAt: expect.any(String),
+        updatedAt: expect.any(String)
+      }
+    })
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/community/topics?status=active&keyword=${encodeURIComponent('自驾')}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json().data.topics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: TEST_TOPIC_NAME,
+          postCount: 1
+        })
+      ])
+    )
+
+    const topicId = createResponse.json().data.id as string
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/community/topics/${encodeURIComponent(topicId)}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        active: false,
+        sort: 9
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: topicId,
+        active: false,
+        sort: 9
+      }
+    })
+  })
+
+  it('manages community recommendation slots without changing public response shape', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/community/recommendations',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        slot: 'home_featured',
+        postId: TEST_POST_ID,
+        title: ' content ops recommendation ',
+        reason: '运营精选',
+        sort: 3,
+        active: true
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        slot: 'home_featured',
+        postId: TEST_POST_ID,
+        title: 'content ops recommendation',
+        active: true,
+        post: expect.objectContaining({
+          id: TEST_POST_ID,
+          images: ['https://example.com/community/content-ops.jpg'],
+          tags: [TEST_TOPIC_NAME, 'contract']
+        })
+      }
+    })
+
+    const publicFeatured = await app.inject({
+      method: 'GET',
+      url: '/api/v1/community/posts?featured=true&page=1&pageSize=10'
+    })
+    expect(publicFeatured.statusCode).toBe(200)
+    expect(publicFeatured.json().data.list).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: TEST_POST_ID,
+          images: ['https://example.com/community/content-ops.jpg'],
+          tags: [TEST_TOPIC_NAME, 'contract']
+        })
+      ])
+    )
+
+    const recommendationId = createResponse.json().data.id as string
+    const deleteResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/v1/community/recommendations/${encodeURIComponent(recommendationId)}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(deleteResponse.statusCode).toBe(200)
+    expect(deleteResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: recommendationId,
+        deleted: true
+      }
+    })
+  })
+})
+
+describe('admin help article agreement and feedback contracts', () => {
+  it('creates and deletes help articles while keeping public v1 help aligned', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/help/articles',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        id: ` ${TEST_HELP_ARTICLE_ID} `,
+        categoryId: TEST_HELP_CATEGORY_ID,
+        title: ' content ops help article ',
+        summary: 'content ops help summary',
+        content: '# content ops help article\n\n用户侧可见。',
+        isHot: true,
+        status: 'published',
+        sort: '5'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_HELP_ARTICLE_ID,
+        categoryId: TEST_HELP_CATEGORY_ID,
+        title: 'content ops help article',
+        isHot: true,
+        status: 'published'
+      }
+    })
+
+    const publicDetail = await app.inject({
+      method: 'GET',
+      url: `/api/v1/help/articles/${encodeURIComponent(TEST_HELP_ARTICLE_ID)}`
+    })
+    expect(publicDetail.statusCode).toBe(200)
+    expect(publicDetail.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_HELP_ARTICLE_ID,
+        categoryName: '内容运营契约'
+      }
+    })
+
+    const deleteResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/v1/help/articles/${encodeURIComponent(TEST_HELP_ARTICLE_ID)}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(deleteResponse.statusCode).toBe(200)
+    expect(deleteResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: TEST_HELP_ARTICLE_ID,
+        deleted: true
+      }
+    })
+
+    const publicAfterDelete = await app.inject({
+      method: 'GET',
+      url: `/api/v1/help/articles/${encodeURIComponent(TEST_HELP_ARTICLE_ID)}`
+    })
+    expect(publicAfterDelete.statusCode).toBe(404)
+    await expect(
+      prisma.adminAuditLog.findFirstOrThrow({
+        where: {
+          module: 'content',
+          action: 'content.help_article.delete',
+          targetType: 'help_article',
+          targetId: TEST_HELP_ARTICLE_ID
+        }
+      })
+    ).resolves.toBeTruthy()
+  })
+
+  it('creates agreement versions and lists them by type and status', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/help/agreements',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        type: TEST_AGREEMENT_TYPE,
+        version: TEST_AGREEMENT_VERSION,
+        title: 'DDR-39 用户协议',
+        summary: 'content ops contract agreement',
+        content: '# DDR-39 用户协议\n\n协议版本内容。',
+        status: 'published',
+        effectiveAt: '2026-05-10T00:00:00.000Z'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        type: TEST_AGREEMENT_TYPE,
+        version: TEST_AGREEMENT_VERSION,
+        status: 'published',
+        publishedAt: expect.any(String),
+        effectiveAt: '2026-05-10T00:00:00.000Z'
+      }
+    })
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/help/agreements?type=${TEST_AGREEMENT_TYPE}&status=published`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json().data.agreements).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: TEST_AGREEMENT_TYPE,
+          version: TEST_AGREEMENT_VERSION,
+          title: 'DDR-39 用户协议'
+        })
+      ])
+    )
+  })
+
+  it('accepts user feedback and lets pc admin handle feedback tickets', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/help/feedback',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: {
+        category: 'help_article',
+        title: 'content ops contract feedback',
+        content: 'content ops contract feedback body',
+        contactPhone: '13800000000',
+        images: ['https://example.com/feedback/content-ops.png']
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    expect(createResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        accountId: customerAccountId,
+        category: 'help_article',
+        title: 'content ops contract feedback',
+        images: ['https://example.com/feedback/content-ops.png'],
+        status: 'pending',
+        priority: 'normal'
+      }
+    })
+
+    const ticketId = createResponse.json().data.id as string
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/help/feedback?status=pending&category=help_article&keyword=content%20ops&page=1&pageSize=10',
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json().data.tickets).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: ticketId,
+          account: expect.objectContaining({
+            id: customerAccountId,
+            phone: '13800000000'
+          })
+        })
+      ])
+    )
+
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/help/feedback/${encodeURIComponent(ticketId)}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        status: 'resolved',
+        priority: 'high',
+        assigneeId: adminAccountId,
+        handleRemark: 'content ops contract resolved'
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: ticketId,
+        status: 'resolved',
+        priority: 'high',
+        assigneeId: adminAccountId,
+        handledById: adminAccountId,
+        handleRemark: 'content ops contract resolved',
+        handledAt: expect.any(String)
+      }
+    })
+  })
+})

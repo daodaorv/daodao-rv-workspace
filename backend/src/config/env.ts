@@ -11,7 +11,9 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().default(30),
   DATABASE_URL: z.string().min(1),
   UPLOAD_BASE_DIR: z.string().default('./storage/uploads'),
-  PUBLIC_BASE_URL: z.string().url().default('http://127.0.0.1:3001')
+  PUBLIC_BASE_URL: z.string().url().default('http://127.0.0.1:3001'),
+  TENCENT_MAP_WEBSERVICE_KEY: z.string().default(''),
+  CHANNEL_CALLBACK_SECRETS: z.string().default('')
 })
 
 export const env = schema.parse(process.env)

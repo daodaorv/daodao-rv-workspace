@@ -2,13 +2,39 @@ import type { AdminWorkbenchPayload, FulfillmentTaskRecord } from '@/api/types'
 
 export type AdminWorkbenchSummary = AdminWorkbenchPayload['summary']
 
+export type AdminWorkbenchQuickAction = {
+  key: string
+  title: string
+  helper: string
+  to: string
+}
+
+export type AdminWorkbenchTodoItem = {
+  key: string
+  title: string
+  value: string
+  helper: string
+  to: string
+  emphasis?: 'warning' | 'success' | 'neutral'
+}
+
+export type AdminWorkbenchRiskItem = {
+  key: string
+  title: string
+  description: string
+  to: string
+  level: 'warning' | 'info'
+}
+
 const EMPTY_SUMMARY: AdminWorkbenchSummary = {
   total: 0,
   pending: 0,
   accepted: 0,
   inProgress: 0,
   completed: 0,
-  unassigned: 0
+  unassigned: 0,
+  pendingPaymentReviews: 0,
+  pendingWalletWithdrawals: 0
 }
 
 type UnsafeWorkbenchPayload = Partial<{
@@ -99,6 +125,8 @@ export function normalizeAdminWorkbenchTask(value: unknown): FulfillmentTaskReco
     acceptedAt: normalizeNullableString(value.acceptedAt),
     startedAt: normalizeNullableString(value.startedAt),
     completedAt: normalizeNullableString(value.completedAt),
+    cancelledAt: normalizeNullableString(value.cancelledAt),
+    completionResult: null,
     createdAt: normalizeString(value.createdAt),
     updatedAt: normalizeString(value.updatedAt)
   }
@@ -112,7 +140,9 @@ export function normalizeAdminWorkbenchPayload(payload: UnsafeWorkbenchPayload) 
     accepted: normalizeNumber(sourceSummary.accepted),
     inProgress: normalizeNumber(sourceSummary.inProgress),
     completed: normalizeNumber(sourceSummary.completed),
-    unassigned: normalizeNumber(sourceSummary.unassigned)
+    unassigned: normalizeNumber(sourceSummary.unassigned),
+    pendingPaymentReviews: normalizeNumber(sourceSummary.pendingPaymentReviews),
+    pendingWalletWithdrawals: normalizeNumber(sourceSummary.pendingWalletWithdrawals)
   }
 
   return {
@@ -150,7 +180,7 @@ export function createAdminWorkbenchTaskDisplay(task: FulfillmentTaskRecord) {
   const rowKey = normalizedTask?.id || normalizedTask?.taskNo || 'unknown-task'
   const taskType = normalizedTask?.taskType || ''
   const title = TASK_TYPE_LABELS[taskType] || normalizedTask?.taskTypeName || taskType || '--'
-  const orderNo = normalizedTask?.orderNo || '--'
+  const orderNo = normalizedTask?.orderNo || normalizedTask?.applicationNo || '--'
   const vehicleName = normalizedTask?.vehicleName || '--'
   const storeName = normalizedTask?.storeName || '--'
   const assigneeName = normalizedTask?.assigneeName || '待分配'
@@ -165,4 +195,134 @@ export function createAdminWorkbenchTaskDisplay(task: FulfillmentTaskRecord) {
     assigneeName,
     statusName
   }
+}
+
+export function createAdminWorkbenchQuickActions(): AdminWorkbenchQuickAction[] {
+  return [
+    {
+      key: 'fulfillment',
+      title: '跨订单调度',
+      helper: '处理批量调度、任务池和跨订单兜底',
+      to: '/fulfillment/tasks'
+    },
+    {
+      key: 'order-review',
+      title: '支付审核',
+      helper: '处理各业务转账凭证与资金回查',
+      to: '/orders/review'
+    },
+    {
+      key: 'withdrawals',
+      title: '提现审核',
+      helper: '查看钱包提现申请与审核结果',
+      to: '/wallet/withdrawals'
+    },
+    {
+      key: 'orders',
+      title: '订单执行台',
+      helper: '回到订单主链路处理详情、指派与履约推进',
+      to: '/orders'
+    }
+  ]
+}
+
+export function createAdminWorkbenchTodoItems(summary: AdminWorkbenchSummary): AdminWorkbenchTodoItem[] {
+  return [
+    {
+      key: 'payment-review',
+      title: '待支付审核',
+      value: String(summary.pendingPaymentReviews),
+      helper: '待处理的线下转账凭证审核订单',
+      to: '/orders/review',
+      emphasis: summary.pendingPaymentReviews > 0 ? 'warning' : 'neutral'
+    },
+    {
+      key: 'wallet-withdrawals',
+      title: '待提现审核',
+      value: String(summary.pendingWalletWithdrawals),
+      helper: '待处理的钱包提现申请',
+      to: '/wallet/withdrawals',
+      emphasis: summary.pendingWalletWithdrawals > 0 ? 'warning' : 'neutral'
+    },
+    {
+      key: 'unassigned',
+      title: '待分配履约任务',
+      value: String(summary.unassigned),
+      helper: '还没有执行人的开放任务',
+      to: '/fulfillment/tasks?status=pending',
+      emphasis: summary.unassigned > 0 ? 'warning' : 'neutral'
+    },
+    {
+      key: 'pending',
+      title: '待接单任务',
+      value: String(summary.pending),
+      helper: '已创建但尚未开始处理',
+      to: '/fulfillment/tasks?status=pending',
+      emphasis: summary.pending > 0 ? 'warning' : 'neutral'
+    },
+    {
+      key: 'inflight',
+      title: '执行中任务',
+      value: String(summary.accepted + summary.inProgress),
+      helper: '已接单或处理中，需关注进展',
+      to: '/fulfillment/tasks?status=accepted',
+      emphasis: summary.accepted + summary.inProgress > 0 ? 'success' : 'neutral'
+    }
+  ]
+}
+
+export function createAdminWorkbenchRiskItems(summary: AdminWorkbenchSummary): AdminWorkbenchRiskItem[] {
+  const items: AdminWorkbenchRiskItem[] = []
+
+  if (summary.pendingPaymentReviews > 0) {
+    items.push({
+      key: 'payment-review-risk',
+      title: '存在待支付审核订单',
+      description: `当前有 ${summary.pendingPaymentReviews} 笔线下转账凭证待审核，建议优先处理避免影响订单交付。`,
+      to: '/orders/review',
+      level: 'warning'
+    })
+  }
+
+  if (summary.pendingWalletWithdrawals > 0) {
+    items.push({
+      key: 'wallet-withdrawal-risk',
+      title: '存在待提现审核申请',
+      description: `当前有 ${summary.pendingWalletWithdrawals} 笔提现申请待审核，建议尽快回查资金状态。`,
+      to: '/wallet/withdrawals',
+      level: 'info'
+    })
+  }
+
+  if (summary.unassigned > 0) {
+    items.push({
+      key: 'unassigned-risk',
+      title: '存在未分配履约任务',
+      description: `当前还有 ${summary.unassigned} 个任务没有执行人，建议尽快分派避免漏单。`,
+      to: '/fulfillment/tasks?status=pending',
+      level: 'warning'
+    })
+  }
+
+  if (summary.accepted + summary.inProgress > 0) {
+    items.push({
+      key: 'inflight-risk',
+      title: '执行中任务需要回看进度',
+      description: `当前有 ${summary.accepted + summary.inProgress} 个任务处于进行中，PC 端可直接跟进推进。`,
+      to: '/fulfillment/tasks?status=accepted',
+      level: 'info'
+    })
+  }
+
+  if (items.length === 0) {
+    items.push({
+      key: 'stable',
+      title: '当前履约链路相对平稳',
+      description: '暂未发现未分配或积压中的关键履约风险，可继续关注资金审核与订单异常。',
+      to: '/orders/review',
+      level: 'info'
+    })
+  }
+
+  return items
 }

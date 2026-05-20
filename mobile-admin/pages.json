@@ -16,7 +16,7 @@
     {
       "path": "pages/tasks/index",
       "style": {
-        "navigationBarTitleText": "任务中心",
+        "navigationBarTitleText": "租赁执行",
         "enablePullDownRefresh": true
       }
     },
@@ -46,7 +46,7 @@
       },
       {
         "pagePath": "pages/tasks/index",
-        "text": "任务"
+        "text": "租赁执行"
       },
       {
         "pagePath": "pages/hosting/index",

@@ -62,6 +62,7 @@
             v-if="row.status === 'pending'"
             link
             type="success"
+            :disabled="!canReviewWithdrawalAction"
             :loading="activeWithdrawalId === row.id && activeAction === 'approve'"
             @click="handleReview(row, 'approve')"
           >
@@ -71,6 +72,7 @@
             v-if="row.status === 'pending'"
             link
             type="danger"
+            :disabled="!canReviewWithdrawalAction"
             :loading="activeWithdrawalId === row.id && activeAction === 'reject'"
             @click="handleReview(row, 'reject')"
           >
@@ -95,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   ElAlert,
   ElButton,
@@ -110,6 +112,7 @@ import {
 } from 'element-plus'
 import { fetchWalletWithdrawals, reviewWalletWithdrawal } from '@/api/wallet'
 import type { WalletWithdrawalRecord, WalletWithdrawalStatus } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import {
   buildWalletWithdrawalReviewPlan,
   evaluateWalletWithdrawalLoad,
@@ -118,6 +121,7 @@ import {
 } from '../withdrawal-review-page-logic'
 
 const withdrawals = ref<WalletWithdrawalRecord[]>([])
+const authStore = useAuthStore()
 const loading = ref(false)
 const errorMessage = ref('')
 const statusFilter = ref<WalletWithdrawalStatus | ''>('pending')
@@ -129,6 +133,7 @@ const pagination = ref({
   total: 0,
   pages: 0
 })
+const canReviewWithdrawalAction = computed(() => authStore.hasPermission('wallet.withdrawals.review'))
 
 function formatAmount(amount: number) {
   return `¥${amount.toFixed(2)}`
@@ -229,15 +234,19 @@ async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve
     activeWithdrawalId: activeWithdrawalId.value,
     activeAction: activeAction.value,
     withdrawal,
-    action
+    action,
+    permissionSet: authStore.permissionSet
   })
 
   if (actionPlan.status === 'busy') {
     return 'busy'
   }
 
-  if (actionPlan.status === 'invalid' || actionPlan.status === 'not_reviewable') {
+  if (actionPlan.status === 'forbidden' || actionPlan.status === 'invalid' || actionPlan.status === 'not_reviewable') {
     errorMessage.value = actionPlan.message
+    if (actionPlan.status === 'forbidden') {
+      ElMessage.warning(actionPlan.message)
+    }
     return actionPlan.status
   }
 

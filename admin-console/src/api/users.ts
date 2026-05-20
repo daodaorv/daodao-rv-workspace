@@ -13,12 +13,15 @@ import type {
   AdminUserWalletFreezeActionResult,
   AdminUserExportPayload,
   AdminUserDetailPayload,
+  AdminInviteRelationAction,
   AdminUserListPayload,
   AdminUserListQuery,
   AdminUserRiskLevel,
   CreateAdminUserWalletFreezeParams,
   ReviewAdminUserDriverLicenseParams,
   ReviewAdminUserDriverLicenseResult,
+  UpdateAdminUserInviteRelationParams,
+  UpdateAdminUserInviteRelationResult,
   UpdateAdminUserRiskParams,
   UpdateAdminUserRiskResult,
   UpdateAdminUserStatusParams,
@@ -48,6 +51,15 @@ function normalizeRiskLevelParam(value: unknown): AdminUserRiskLevel {
   }
 
   return normalized as AdminUserRiskLevel
+}
+
+function normalizeInviteRelationActionParam(value: unknown): AdminInviteRelationAction {
+  const normalized = normalizeRequiredStringParam(value, 'action')
+  if (!['freeze', 'clear', 'restore', 'rebind'].includes(normalized)) {
+    throw new TypeError('action must be freeze, clear, restore or rebind')
+  }
+
+  return normalized as AdminInviteRelationAction
 }
 
 function normalizeStringArrayParam(value: unknown) {
@@ -157,6 +169,42 @@ export function updateAdminUserRisk(data: UpdateAdminUserRiskParams) {
 
   return request<UpdateAdminUserRiskResult>(
     `/admin/v1/users/${encodeRequiredPathParam(input?.accountId, 'accountId')}/risk`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body)
+    }
+  )
+}
+
+export function updateAdminUserInviteRelation(data: UpdateAdminUserInviteRelationParams) {
+  const input = data as Partial<UpdateAdminUserInviteRelationParams> | null | undefined
+  const action = normalizeInviteRelationActionParam(input?.action)
+  const referrerAccountId = normalizeOptionalStringParam(input?.referrerAccountId)
+  const inviteCode = normalizeOptionalStringParam(input?.inviteCode)
+  const reason = normalizeRequiredStringParam(input?.reason, 'reason')
+  const body: {
+    action: AdminInviteRelationAction
+    referrerAccountId?: string
+    inviteCode?: string
+    reason?: string
+  } = {
+    action
+  }
+
+  if (action === 'rebind' && !referrerAccountId && !inviteCode) {
+    throw new TypeError('rebind requires referrerAccountId or inviteCode')
+  }
+
+  if (referrerAccountId) {
+    body.referrerAccountId = referrerAccountId
+  }
+  if (inviteCode) {
+    body.inviteCode = inviteCode
+  }
+  body.reason = reason
+
+  return request<UpdateAdminUserInviteRelationResult>(
+    `/admin/v1/users/${encodeRequiredPathParam(input?.accountId, 'accountId')}/invite-relation`,
     {
       method: 'PATCH',
       body: JSON.stringify(body)

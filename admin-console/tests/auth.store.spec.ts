@@ -34,7 +34,8 @@ describe('auth store', () => {
         avatar: '',
         phone: '13900000000',
         gender: 0,
-        roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+        roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }],
+        permissions: ['dashboard.view', 'system.roles.manage']
       },
       isNewUser: false
     })
@@ -49,7 +50,8 @@ describe('auth store', () => {
       driverLicenseNo: null,
       driverLicenseFront: null,
       driverLicenseBack: null,
-      roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+      roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }],
+      permissions: ['dashboard.view', 'system.roles.manage']
     })
 
     const store = useAuthStore()
@@ -66,6 +68,9 @@ describe('auth store', () => {
     expect(fetchProfileMock).toHaveBeenCalledTimes(1)
     expect(store.isAuthenticated).toBe(true)
     expect(store.displayName).toBe('张三')
+    expect(store.permissionSet.has('dashboard.view')).toBe(true)
+    expect(store.hasPermission('system.roles.manage')).toBe(true)
+    expect(store.hasPermission('finance.view')).toBe(false)
 
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
       token: 'token-1',
@@ -73,7 +78,8 @@ describe('auth store', () => {
       profile: {
         id: 'user-1',
         phone: '13900000000',
-        realName: '张三'
+        realName: '张三',
+        permissions: ['dashboard.view', 'system.roles.manage']
       }
     })
   })
@@ -108,7 +114,8 @@ describe('auth store', () => {
           avatar: '',
           phone: '13900000000',
           gender: 0,
-          roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }]
+          roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }],
+          permissions: ['dashboard.view', 'users.manage']
         }
       })
     )
@@ -119,6 +126,8 @@ describe('auth store', () => {
     expect(store.token).toBe('token-1')
     expect(store.refreshToken).toBe('refresh-1')
     expect(store.profile?.phone).toBe('13900000000')
+    expect(store.hasPermission('users.manage')).toBe(true)
+    expect(store.hasPermission('finance.view')).toBe(false)
   })
 
   it('does not hydrate malformed stored sessions', () => {

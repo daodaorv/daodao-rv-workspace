@@ -9,8 +9,6 @@ import {
   buildOrderDeletePath,
   buildOrderDetailPath,
   buildOrderListQueryParams,
-  buildOrderStatusPayload,
-  buildOrderStatusPath,
   buildStoreQueryParams
 } from './api-logic.mjs'
 export {
@@ -26,8 +24,6 @@ export {
   buildOrderDeletePath,
   buildOrderDetailPath,
   buildOrderListQueryParams,
-  buildOrderStatusPayload,
-  buildOrderStatusPath,
   buildStoreQueryParams,
   getOrderStatusCode,
   getOrderStatusName,
@@ -64,10 +60,6 @@ export function fetchOrderDetail(orderIdOrOrderNo) {
   return get(buildOrderDetailPath(orderIdOrOrderNo))
 }
 
-export function updateOrderStatus(orderNo, status) {
-  return put(buildOrderStatusPath(orderNo), buildOrderStatusPayload(status))
-}
-
 export function cancelOrder(orderId, reason) {
   return post(buildOrderCancelPath(orderId), buildOrderCancelPayload(reason))
 }
@@ -84,6 +76,6 @@ export function fetchOpsTasks(params) {
   return get('/ops/v1/tasks', buildOpsTaskListQueryParams(params))
 }
 
-export function updateFulfillmentTaskStatus(taskId, status, note) {
-  return put(buildFulfillmentTaskStatusPath(taskId), buildFulfillmentTaskStatusPayload(status, note))
+export function updateFulfillmentTaskStatus(taskId, status, note, completionResult, assetIntake) {
+  return put(buildFulfillmentTaskStatusPath(taskId), buildFulfillmentTaskStatusPayload(status, note, completionResult, assetIntake))
 }

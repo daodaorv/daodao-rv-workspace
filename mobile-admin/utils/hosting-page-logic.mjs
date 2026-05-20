@@ -1,11 +1,14 @@
 import {
   buildHostingVerifyCompleteAction,
+  createHostingAssetIntakeDraft,
   createHostingSummary,
   filterHostingTasksByView,
   formatHostingTime,
   getHostingApplicationNo,
   getHostingTaskScopeLabel,
-  normalizeHostingViewCode
+  getHostingVerificationChecklist,
+  normalizeHostingViewCode,
+  validateHostingAssetIntakeDraft
 } from './hosting-logic.mjs'
 import { getTaskTypeName, normalizeOpsTaskPayload } from './api-logic.mjs'
 import { normalizeSession } from './session-core.mjs'
@@ -53,7 +56,8 @@ export function createHostingTaskCardDisplay(task) {
     contactPhone,
     contactText: `${contactName} / ${contactPhone}`,
     dueAtText: formatHostingTime(task?.dueAt),
-    updatedAtText: formatHostingTime(task?.updatedAt || task?.createdAt)
+    updatedAtText: formatHostingTime(task?.updatedAt || task?.createdAt),
+    checklist: getHostingVerificationChecklist(task)
   }
 }
 
@@ -72,6 +76,7 @@ export async function loadAllOpsTasks({
 
   for (let page = 1; page <= maxPages; page += 1) {
     const payload = await fetchOpsTasks({
+      domain: 'hosting',
       page,
       pageSize
     })
@@ -124,6 +129,11 @@ export async function loadHostingPageData({
       message: error?.message || ''
     }
   }
+}
+
+function getStoredAssetIntakeDraft(state, taskId) {
+  const drafts = state.assetIntakeDrafts?.value
+  return drafts && typeof drafts === 'object' && !Array.isArray(drafts) ? drafts[taskId] : undefined
 }
 
 export function createHostingPageFlow({
@@ -273,7 +283,7 @@ export function createHostingPageFlow({
     return state.allHostingTasks.value
   }
 
-  async function handleCompleteVerification(task) {
+  async function handleCompleteVerification(task, intakeInput) {
     const taskId = getHostingTaskId(task)
     if (!taskId) {
       return {
@@ -286,12 +296,27 @@ export function createHostingPageFlow({
       return { kind: 'busy' }
     }
 
+    const intakeDraft = createHostingAssetIntakeDraft(task, intakeInput ?? getStoredAssetIntakeDraft(state, taskId))
+    const validation = validateHostingAssetIntakeDraft(intakeDraft)
+    if (!validation.valid) {
+      showToast({
+        title: validation.message,
+        icon: 'none'
+      })
+      return {
+        kind: 'invalid',
+        reason: 'missing_asset_intake',
+        message: validation.message,
+        missingFields: validation.missingFields
+      }
+    }
+
     state.activeTaskId.value = taskId
 
     try {
       const result = await performTaskAction({
         task,
-        action: buildHostingVerifyCompleteAction(task),
+        action: buildHostingVerifyCompleteAction(task, intakeDraft, { now }),
         confirmAction,
         updateFulfillmentTaskStatus,
         reloadTasks: reloadHostingTasksAfterAction
@@ -303,12 +328,12 @@ export function createHostingPageFlow({
           icon: 'success'
         })
       } else if (result.kind === 'error') {
-        showError(result.error, 'Verification update failed')
+        showError(result.error, '核验状态更新失败')
         if (isUnauthorizedError(result.error)) {
-          return createUnauthorizedResult(result.error, 'Verification update failed')
+          return createUnauthorizedResult(result.error, '核验状态更新失败')
         }
 
-        return createErrorResult(result.error, 'Verification update failed')
+        return createErrorResult(result.error, '核验状态更新失败')
       }
 
       return result

@@ -20,19 +20,23 @@ import {
 
 test('buildTaskQueryParams omits status for all and includes it for filtered views', () => {
   assert.deepEqual(buildTaskQueryParams('all'), {
+    domain: 'rental',
     page: 1,
     pageSize: 20
   })
   assert.deepEqual(buildTaskQueryParams('pending'), {
+    domain: 'rental',
     status: 'pending',
     page: 1,
     pageSize: 20
   })
   assert.deepEqual(buildTaskQueryParams('unexpected'), {
+    domain: 'rental',
     page: 1,
     pageSize: 20
   })
   assert.deepEqual(buildTaskQueryParams(' accepted '), {
+    domain: 'rental',
     status: 'accepted',
     page: 1,
     pageSize: 20
@@ -58,9 +62,9 @@ test('formatTaskPageTime returns display text for ISO timestamps and fallback fo
 test('createTaskEmptyStateText distinguishes all-status and filtered empty states', () => {
   assert.equal(
     createTaskEmptyStateText('all', 'All'),
-    '当前暂无履约任务，下拉刷新可同步后端最新派发。'
+    '当前暂无订单执行现场任务，下拉刷新可同步后端最新派发。'
   )
-  assert.equal(createTaskEmptyStateText('accepted', '已接单'), '当前没有已接单任务。')
+  assert.equal(createTaskEmptyStateText('accepted', '已接单'), '当前没有已接单订单执行现场任务。')
 })
 
 test('task status helpers preserve the pending -> accepted -> in_progress flow', () => {

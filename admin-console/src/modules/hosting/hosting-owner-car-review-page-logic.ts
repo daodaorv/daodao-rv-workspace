@@ -44,6 +44,19 @@ function normalizeNullableString(value: unknown) {
   return typeof value === 'string' ? value : undefined
 }
 
+function normalizeTrimmedNullableString(value: unknown) {
+  if (value === null) {
+    return null
+  }
+
+  if (typeof value !== 'string') {
+    return undefined
+  }
+
+  const normalized = value.trim()
+  return normalized || undefined
+}
+
 function normalizeStringArray(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
@@ -90,7 +103,18 @@ export function normalizeHostingOwnerCarApplicationPayload(
     reviewedAt: normalizeNullableString(application.reviewedAt),
     fulfillmentTaskId: normalizeNullableString(application.fulfillmentTaskId),
     fulfillmentTaskNo: normalizeNullableString(application.fulfillmentTaskNo),
-    fulfillmentTaskStatus: normalizeNullableString(application.fulfillmentTaskStatus)
+    fulfillmentTaskStatus: normalizeNullableString(application.fulfillmentTaskStatus),
+    fulfillmentAssigneeId: normalizeTrimmedNullableString(application.fulfillmentAssigneeId),
+    fulfillmentAssigneeName: normalizeTrimmedNullableString(application.fulfillmentAssigneeName),
+    fulfillmentAssigneePhone: normalizeTrimmedNullableString(application.fulfillmentAssigneePhone),
+    assetStatus: normalizeTrimmedNullableString(application.assetStatus),
+    vin: normalizeTrimmedNullableString(application.vin),
+    vehicleId: normalizeTrimmedNullableString(application.vehicleId),
+    bindingId: normalizeTrimmedNullableString(application.bindingId),
+    contractNo: normalizeTrimmedNullableString(application.contractNo),
+    contractFileUrl: normalizeTrimmedNullableString(application.contractFileUrl),
+    signatureAssetUrl: normalizeTrimmedNullableString(application.signatureAssetUrl),
+    onboardedAt: normalizeTrimmedNullableString(application.onboardedAt)
   }
 }
 
@@ -174,17 +198,10 @@ export function buildHostingOwnerCarReviewSuccessPlan(
 
   if (action === 'approve' && taskId) {
     return {
-      status: 'route_to_fulfillment',
+      status: 'reload_with_assignment',
       applicationNo,
-      route: {
-        name: 'fulfillment-tasks',
-        query: {
-          taskId,
-          taskNo: taskNo || undefined,
-          taskType: 'hosting_verify',
-          autoAssign: '1'
-        }
-      }
+      taskId,
+      taskNo: taskNo || null
     } as const
   }
 

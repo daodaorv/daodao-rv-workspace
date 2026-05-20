@@ -6,7 +6,7 @@
         <h2>续租与异常单</h2>
       </div>
       <div class="toolbar-actions">
-        <el-button :loading="exporting" @click="handleReconciliationExport">导出对账</el-button>
+        <el-button :loading="exporting" :disabled="!canRunAftersaleAction('orders.aftersale.reconciliation.export')" @click="handleReconciliationExport">导出对账</el-button>
         <el-button type="primary" @click="loadAll">刷新</el-button>
       </div>
     </section>
@@ -23,8 +23,8 @@
           <el-table-column prop="status" label="状态" min-width="130" />
           <el-table-column label="操作" min-width="180">
             <template #default="{ row }">
-              <el-button link type="success" :loading="activeId === row.id" @click="handleRenewal(row, 'approve')">通过</el-button>
-              <el-button link type="danger" :loading="activeId === row.id" @click="handleRenewal(row, 'reject')">驳回</el-button>
+              <el-button link type="success" :disabled="!canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'approve')">通过</el-button>
+              <el-button link type="danger" :disabled="!canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'reject')">驳回</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -39,14 +39,14 @@
           <el-table-column prop="description" label="描述" min-width="220" />
           <el-table-column label="操作" min-width="240">
             <template #default="{ row }">
-              <el-button link type="primary" :loading="activeId === row.id" @click="handleIncident(row, 'processing', true)">派发跟进</el-button>
-              <el-button link type="warning" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'repair')">维修工单</el-button>
-              <el-button link type="warning" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'cleaning')">清洁工单</el-button>
-              <el-button link type="warning" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'maintenance')">整备工单</el-button>
-              <el-button link type="primary" :loading="activeId === row.id" @click="openResolutionDrawer(row)">理赔/赔付</el-button>
-              <el-button link type="primary" :loading="activeId === row.id" @click="openExpenseDrawer(row)">费用凭证</el-button>
-              <el-button link type="success" :loading="activeId === row.id" @click="handleIncident(row, 'resolved', false)">标记解决</el-button>
-              <el-button link type="danger" :loading="activeId === row.id" @click="handleIncident(row, 'rejected', false)">驳回</el-button>
+              <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'processing', true)">派发跟进</el-button>
+              <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'repair')">维修工单</el-button>
+              <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'cleaning')">清洁工单</el-button>
+              <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'maintenance')">整备工单</el-button>
+              <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="openResolutionDrawer(row)">理赔/赔付</el-button>
+              <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.expenses.create')" :loading="activeId === row.id" @click="openExpenseDrawer(row)">费用凭证</el-button>
+              <el-button link type="success" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'resolved', false)">标记解决</el-button>
+              <el-button link type="danger" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'rejected', false)">驳回</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -60,14 +60,29 @@
           <el-table-column prop="responsibility" label="责任" min-width="110" />
           <el-table-column prop="claimStatus" label="理赔状态" min-width="120" />
           <el-table-column prop="claimAmount" label="理赔金额" min-width="110" />
+          <el-table-column prop="approvedClaimAmount" label="核赔金额" min-width="110" />
           <el-table-column prop="compensationType" label="赔付方式" min-width="120" />
           <el-table-column prop="compensationAmount" label="赔付金额" min-width="110" />
+          <el-table-column label="渠道回调" min-width="260">
+            <template #default="{ row }">
+              <div class="channel-status">
+                <el-tag :type="getChannelSignatureTagType(row.channelCallback?.signatureStatus)">
+                  {{ getChannelSignatureText(row.channelCallback?.signatureStatus) }}
+                </el-tag>
+                <el-tag :type="getChannelProcessingTagType(row.channelCallback?.processingStatus)">
+                  {{ getChannelProcessingText(row.channelCallback?.processingStatus) }}
+                </el-tag>
+                <span>{{ getChannelCallbackSummary(row.channelCallback) }}</span>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column prop="status" label="状态" min-width="110" />
           <el-table-column label="操作" min-width="180">
             <template #default="{ row }">
-              <el-button link type="primary" :disabled="isResolutionClosed(row)" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'confirmed')">确认</el-button>
-              <el-button link type="success" :disabled="isResolutionClosed(row)" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'settled')">结清</el-button>
-              <el-button link type="danger" :disabled="isResolutionClosed(row)" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'cancelled')">取消</el-button>
+              <el-button link type="primary" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'confirmed')">确认</el-button>
+              <el-button link type="success" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'settled')">结清</el-button>
+              <el-button link type="warning" :disabled="isResolutionClosed(row) || row.claimStatus === 'not_required' || !canRunAftersaleAction('orders.aftersale.claim_callbacks.submit')" :loading="activeId === row.id" @click="openResolutionClaimCallbackDrawer(row)">理赔回调</el-button>
+              <el-button link type="danger" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'cancelled')">取消</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -87,12 +102,12 @@
           <el-table-column prop="taxValidationStatus" label="税票校验" min-width="120" />
           <el-table-column label="操作" min-width="320">
             <template #default="{ row }">
-              <el-button link type="success" :disabled="row.status !== 'pending'" :loading="activeId === row.id" @click="handleExpenseReview(row, 'approve')">通过</el-button>
-              <el-button link type="danger" :disabled="row.status !== 'pending'" :loading="activeId === row.id" @click="handleExpenseReview(row, 'reject')">驳回</el-button>
-              <el-button link type="success" :disabled="row.status !== 'approved' || !row.invoiceNo" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'valid')">税票有效</el-button>
-              <el-button link type="warning" :disabled="row.status !== 'approved'" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'invalid')">税票异常</el-button>
-              <el-button link type="info" :disabled="row.status !== 'approved'" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'not_applicable')">无需税票</el-button>
-              <el-button link type="primary" :disabled="row.status !== 'approved'" :loading="activeId === row.id" @click="openVendorSettlementDrawer(row)">生成结算</el-button>
+              <el-button link type="success" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'approve')">通过</el-button>
+              <el-button link type="danger" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'reject')">驳回</el-button>
+              <el-button link type="success" :disabled="row.status !== 'approved' || !row.invoiceNo || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'valid')">税票有效</el-button>
+              <el-button link type="warning" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'invalid')">税票异常</el-button>
+              <el-button link type="info" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'not_applicable')">无需税票</el-button>
+              <el-button link type="primary" :disabled="row.status !== 'approved' || !canRunAftersaleAction('orders.aftersale.vendor_settlements.create')" :loading="activeId === row.id" @click="openVendorSettlementDrawer(row)">生成结算</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -113,11 +128,26 @@
           <el-table-column prop="paymentMethod" label="付款方式" min-width="120" />
           <el-table-column prop="paymentReferenceNo" label="付款流水" min-width="160" />
           <el-table-column prop="paidAt" label="付款时间" min-width="180" />
-          <el-table-column label="操作" min-width="220">
+          <el-table-column label="渠道状态" min-width="300">
             <template #default="{ row }">
-              <el-button link type="primary" :disabled="row.status !== 'pending'" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'confirmed')">确认</el-button>
-              <el-button link type="success" :disabled="row.status !== 'confirmed'" :loading="activeId === row.id" @click="openVendorPaymentProofDrawer(row)">登记付款</el-button>
-              <el-button link type="danger" :disabled="isVendorSettlementClosed(row)" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'cancelled')">取消</el-button>
+              <div class="channel-status">
+                <el-tag :type="getChannelSignatureTagType(row.channelCallback?.signatureStatus)">
+                  {{ getChannelSignatureText(row.channelCallback?.signatureStatus) }}
+                </el-tag>
+                <el-tag :type="getChannelProcessingTagType(row.channelCallback?.processingStatus)">
+                  {{ getChannelProcessingText(row.channelCallback?.processingStatus) }}
+                </el-tag>
+                <span>{{ getChannelCallbackSummary(row.channelCallback) }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" min-width="340">
+            <template #default="{ row }">
+              <el-button link type="primary" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'confirmed')">确认</el-button>
+              <el-button link type="success" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.proof')" :loading="activeId === row.id" @click="openVendorPaymentProofDrawer(row)">登记付款</el-button>
+              <el-button link type="warning" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.id" @click="openVendorPaymentCallbackDrawer(row)">渠道回调</el-button>
+              <el-button link type="danger" :disabled="!canRetryChannelCallback(row) || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.channelCallback?.jobId" @click="retryVendorPaymentChannelCallback(row)">失败重试</el-button>
+              <el-button link type="danger" :disabled="isVendorSettlementClosed(row) || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'cancelled')">取消</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -358,6 +388,98 @@
         </div>
       </el-form>
     </el-drawer>
+
+    <el-drawer v-model="resolutionClaimCallbackDrawerVisible" title="保险理赔回调" size="460px">
+      <el-form label-position="top">
+        <el-form-item label="回调渠道">
+          <el-input v-model="resolutionClaimCallbackForm.channel" />
+        </el-form-item>
+        <el-form-item label="渠道流水号">
+          <el-input v-model="resolutionClaimCallbackForm.channelTransactionNo" />
+        </el-form-item>
+        <el-form-item label="保险公司理赔号">
+          <el-input v-model="resolutionClaimCallbackForm.providerClaimNo" />
+        </el-form-item>
+        <el-form-item label="回调理赔状态">
+          <el-select v-model="resolutionClaimCallbackForm.claimStatus">
+            <el-option label="已提交" value="submitted" />
+            <el-option label="已核赔" value="approved" />
+            <el-option label="已拒赔" value="rejected" />
+            <el-option label="已结算" value="settled" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="核赔金额">
+          <el-input-number v-model="resolutionClaimCallbackForm.approvedClaimAmount" :min="0" :precision="2" />
+        </el-form-item>
+        <el-form-item label="回调备注">
+          <el-input v-model="resolutionClaimCallbackForm.remark" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="验签时间戳">
+          <el-input v-model="resolutionClaimCallbackForm.timestamp" />
+        </el-form-item>
+        <el-form-item label="验签随机串">
+          <el-input v-model="resolutionClaimCallbackForm.nonce" />
+        </el-form-item>
+        <el-form-item label="渠道签名">
+          <el-input v-model="resolutionClaimCallbackForm.signature" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="原始回调 JSON">
+          <el-input v-model="resolutionClaimCallbackForm.callbackPayloadText" type="textarea" :rows="4" />
+        </el-form-item>
+        <div class="drawer-actions">
+          <el-button @click="resolutionClaimCallbackDrawerVisible = false">取消</el-button>
+          <el-button type="primary" :loading="Boolean(activeId)" @click="submitResolutionClaimCallback">提交回调</el-button>
+        </div>
+      </el-form>
+    </el-drawer>
+
+    <el-drawer v-model="vendorPaymentCallbackDrawerVisible" title="供应商付款渠道回调" size="460px">
+      <el-form label-position="top">
+        <el-form-item label="实付金额">
+          <el-input-number v-model="vendorPaymentCallbackForm.paidAmount" :min="0" :precision="2" />
+        </el-form-item>
+        <el-form-item label="付款方式">
+          <el-select v-model="vendorPaymentCallbackForm.paymentMethod">
+            <el-option label="银行转账" value="bank_transfer" />
+            <el-option label="微信支付" value="wechat_pay" />
+            <el-option label="支付宝" value="alipay" />
+            <el-option label="现金" value="cash" />
+            <el-option label="其他" value="other" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="付款流水号">
+          <el-input v-model="vendorPaymentCallbackForm.paymentReferenceNo" />
+        </el-form-item>
+        <el-form-item label="付款凭证 URL">
+          <el-input v-model="vendorPaymentCallbackForm.attachmentText" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="付款备注">
+          <el-input v-model="vendorPaymentCallbackForm.paymentRemark" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="回调渠道">
+          <el-input v-model="vendorPaymentCallbackForm.channel" />
+        </el-form-item>
+        <el-form-item label="渠道流水号">
+          <el-input v-model="vendorPaymentCallbackForm.channelTransactionNo" />
+        </el-form-item>
+        <el-form-item label="验签时间戳">
+          <el-input v-model="vendorPaymentCallbackForm.timestamp" />
+        </el-form-item>
+        <el-form-item label="验签随机串">
+          <el-input v-model="vendorPaymentCallbackForm.nonce" />
+        </el-form-item>
+        <el-form-item label="渠道签名">
+          <el-input v-model="vendorPaymentCallbackForm.signature" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="原始回调 JSON">
+          <el-input v-model="vendorPaymentCallbackForm.callbackPayloadText" type="textarea" :rows="4" />
+        </el-form-item>
+        <div class="drawer-actions">
+          <el-button @click="vendorPaymentCallbackDrawerVisible = false">取消</el-button>
+          <el-button type="primary" :loading="Boolean(activeId)" @click="submitVendorPaymentCallback">提交回调</el-button>
+        </div>
+      </el-form>
+    </el-drawer>
   </div>
 </template>
 
@@ -378,7 +500,8 @@ import {
   ElTabPane,
   ElTable,
   ElTableColumn,
-  ElTabs
+  ElTabs,
+  ElTag
 } from 'element-plus'
 import {
   createAdminIncidentExpenseReview,
@@ -392,6 +515,9 @@ import {
   fetchAdminRenewalRequests,
   reviewAdminIncidentExpense,
   reviewAdminRenewalRequest,
+  retryAdminIncidentVendorPaymentCallback,
+  submitAdminIncidentResolutionClaimCallback,
+  submitAdminIncidentVendorSettlementPaymentCallback,
   updateAdminIncidentExpenseTaxValidation,
   updateAdminIncidentResolutionStatus,
   updateAdminIncidentVendorSettlementPaymentProof,
@@ -403,16 +529,20 @@ import type {
   AdminIncidentRecord,
   AdminIncidentResolutionRecord,
   AdminIncidentVendorSettlementRecord,
+  AdminChannelCallbackStatus,
   AdminRenewalRecord
 } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import {
   buildIncidentExpenseCreatePlan,
   buildIncidentExpenseReviewPlan,
   buildIncidentExpenseTaxValidationPlan,
+  buildIncidentResolutionClaimCallbackPlan,
   buildIncidentResolutionCreatePlan,
   buildIncidentResolutionStatusPlan,
   buildIncidentReconciliationExportPlan,
   buildIncidentVendorSettlementCreatePlan,
+  buildIncidentVendorSettlementPaymentCallbackPlan,
   buildIncidentVendorSettlementPaymentProofPlan,
   buildIncidentVendorSettlementStatusPlan,
   buildIncidentWorkOrderPlan,
@@ -428,6 +558,7 @@ import {
 } from '../aftersale-page-logic'
 
 const renewals = ref<AdminRenewalRecord[]>([])
+const authStore = useAuthStore()
 const incidents = ref<AdminIncidentRecord[]>([])
 const resolutions = ref<AdminIncidentResolutionRecord[]>([])
 const expenses = ref<AdminIncidentExpenseRecord[]>([])
@@ -446,11 +577,15 @@ const resolutionDrawerVisible = ref(false)
 const expenseDrawerVisible = ref(false)
 const vendorSettlementDrawerVisible = ref(false)
 const vendorPaymentProofDrawerVisible = ref(false)
+const resolutionClaimCallbackDrawerVisible = ref(false)
+const vendorPaymentCallbackDrawerVisible = ref(false)
 const selectedIncident = ref<AdminIncidentRecord>()
 const selectedResolutionIncident = ref<AdminIncidentRecord>()
+const selectedResolutionClaimCallback = ref<AdminIncidentResolutionRecord>()
 const selectedExpenseIncident = ref<AdminIncidentRecord>()
 const selectedVendorSettlementExpense = ref<AdminIncidentExpenseRecord>()
 const selectedVendorPaymentSettlement = ref<AdminIncidentVendorSettlementRecord>()
+const selectedVendorPaymentCallbackSettlement = ref<AdminIncidentVendorSettlementRecord>()
 const incidentWorkOrderForm = ref({
   status: 'processing',
   taskType: 'repair',
@@ -510,6 +645,53 @@ const vendorPaymentProofForm = ref({
   attachmentText: '',
   paymentRemark: ''
 })
+const resolutionClaimCallbackForm = ref({
+  channel: 'insurance_channel',
+  channelTransactionNo: '',
+  providerClaimNo: '',
+  claimStatus: 'approved',
+  approvedClaimAmount: 0,
+  remark: '',
+  timestamp: '',
+  nonce: '',
+  signature: '',
+  callbackPayloadText: ''
+})
+const vendorPaymentCallbackForm = ref({
+  paidAmount: 0,
+  paymentMethod: 'bank_transfer',
+  paymentReferenceNo: '',
+  attachmentText: '',
+  paymentRemark: '',
+  channel: 'bank_channel',
+  channelTransactionNo: '',
+  timestamp: '',
+  nonce: '',
+  signature: '',
+  callbackPayloadText: ''
+})
+
+function parseCallbackPayload(text: string) {
+  const normalized = text.trim()
+  if (!normalized) {
+    return undefined
+  }
+
+  try {
+    const parsed = JSON.parse(normalized)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function canRunAftersaleAction(actionCode: string) {
+  return authStore.hasPermission(actionCode)
+}
+
+function getAftersalePlanWarning(plan: { status: string; message?: string }, fallback?: string) {
+  return plan.status === 'forbidden' && plan.message ? plan.message : fallback ?? '当前操作不可用'
+}
 
 function downloadCsv(csvText: string, filename: string) {
   if (!csvText) {
@@ -532,10 +714,12 @@ async function handleReconciliationExport() {
   const plan = buildIncidentReconciliationExportPlan({
     loading: exporting.value,
     status: 'all',
-    expenseType: 'all'
+    expenseType: 'all',
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, '售后对账导出参数不完整'))
     return
   }
 
@@ -592,6 +776,11 @@ async function loadAll() {
 }
 
 function openVendorSettlementDrawer(expense: AdminIncidentExpenseRecord) {
+  if (!canRunAftersaleAction('orders.aftersale.vendor_settlements.create')) {
+    ElMessage.warning('缺少供应商结算创建权限')
+    return
+  }
+
   selectedVendorSettlementExpense.value = expense
   vendorSettlementForm.value = {
     payableAmount: expense.amount,
@@ -618,11 +807,12 @@ async function submitVendorSettlement() {
     form: {
       ...vendorSettlementForm.value,
       attachments
-    }
+    },
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning(plan.status === 'invalid' || plan.status === 'not_reviewable' ? plan.message : '结算信息不完整')
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '结算信息不完整'))
     return
   }
 
@@ -644,6 +834,11 @@ function isVendorSettlementClosed(settlement: AdminIncidentVendorSettlementRecor
 }
 
 function openVendorPaymentProofDrawer(settlement: AdminIncidentVendorSettlementRecord) {
+  if (!canRunAftersaleAction('orders.aftersale.vendor_payments.proof')) {
+    ElMessage.warning('缺少供应商付款登记权限')
+    return
+  }
+
   selectedVendorPaymentSettlement.value = settlement
   vendorPaymentProofForm.value = {
     paidAmount: settlement.payableAmount,
@@ -653,6 +848,29 @@ function openVendorPaymentProofDrawer(settlement: AdminIncidentVendorSettlementR
     paymentRemark: settlement.paymentRemark || ''
   }
   vendorPaymentProofDrawerVisible.value = true
+}
+
+function openVendorPaymentCallbackDrawer(settlement: AdminIncidentVendorSettlementRecord) {
+  if (!canRunAftersaleAction('orders.aftersale.vendor_payments.callback')) {
+    ElMessage.warning('缺少供应商付款回调权限')
+    return
+  }
+
+  selectedVendorPaymentCallbackSettlement.value = settlement
+  vendorPaymentCallbackForm.value = {
+    paidAmount: settlement.payableAmount,
+    paymentMethod: settlement.paymentMethod || 'bank_transfer',
+    paymentReferenceNo: settlement.paymentReferenceNo || `PAY-${settlement.settlementNo || settlement.id}`,
+    attachmentText: Array.isArray(settlement.paymentProofAttachments) ? settlement.paymentProofAttachments.join('\n') : '',
+    paymentRemark: settlement.paymentRemark || '银行渠道回调已付款',
+    channel: 'bank_channel',
+    channelTransactionNo: `BANK-${settlement.settlementNo || settlement.id}`,
+    timestamp: new Date().toISOString(),
+    nonce: `nonce-${settlement.settlementNo || settlement.id}`,
+    signature: '',
+    callbackPayloadText: JSON.stringify({ source: 'pc-admin', settlementNo: settlement.settlementNo }, null, 2)
+  }
+  vendorPaymentCallbackDrawerVisible.value = true
 }
 
 async function submitVendorPaymentProof() {
@@ -669,11 +887,12 @@ async function submitVendorPaymentProof() {
       paymentReferenceNo: vendorPaymentProofForm.value.paymentReferenceNo,
       paymentProofAttachments,
       paymentRemark: vendorPaymentProofForm.value.paymentRemark
-    }
+    },
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning('message' in plan ? plan.message : '付款凭证信息不完整')
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '付款凭证信息不完整'))
     return
   }
 
@@ -690,6 +909,144 @@ async function submitVendorPaymentProof() {
   }
 }
 
+async function submitVendorPaymentCallback() {
+  const paymentProofAttachments = vendorPaymentCallbackForm.value.attachmentText
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const plan = buildIncidentVendorSettlementPaymentCallbackPlan({
+    activeId: activeId.value,
+    settlement: selectedVendorPaymentCallbackSettlement.value,
+    form: {
+      paidAmount: vendorPaymentCallbackForm.value.paidAmount,
+      paymentMethod: vendorPaymentCallbackForm.value.paymentMethod,
+      paymentReferenceNo: vendorPaymentCallbackForm.value.paymentReferenceNo,
+      paymentProofAttachments,
+      paymentRemark: vendorPaymentCallbackForm.value.paymentRemark,
+      channel: vendorPaymentCallbackForm.value.channel,
+      channelTransactionNo: vendorPaymentCallbackForm.value.channelTransactionNo,
+      timestamp: vendorPaymentCallbackForm.value.timestamp,
+      nonce: vendorPaymentCallbackForm.value.nonce,
+      signature: vendorPaymentCallbackForm.value.signature,
+      callbackPayload: parseCallbackPayload(vendorPaymentCallbackForm.value.callbackPayloadText)
+    },
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '付款回调信息不完整'))
+    return
+  }
+
+  activeId.value = plan.settlementId
+  try {
+    await submitAdminIncidentVendorSettlementPaymentCallback(plan.payload)
+    ElMessage.success('供应商付款渠道回调已登记')
+    vendorPaymentCallbackDrawerVisible.value = false
+    await loadAll()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '供应商付款渠道回调失败'
+  } finally {
+    activeId.value = ''
+  }
+}
+
+function getChannelSignatureText(status?: string | null) {
+  if (status === 'verified') {
+    return '验签通过'
+  }
+  if (status === 'invalid') {
+    return '验签失败'
+  }
+  if (status === 'missing_secret') {
+    return '缺少密钥'
+  }
+  return '未验签'
+}
+
+function getChannelSignatureTagType(status?: string | null) {
+  if (status === 'verified') {
+    return 'success'
+  }
+  if (status === 'invalid' || status === 'missing_secret') {
+    return 'danger'
+  }
+  return 'info'
+}
+
+function getChannelProcessingText(status?: string | null) {
+  if (status === 'processed') {
+    return '处理成功'
+  }
+  if (status === 'retry_scheduled') {
+    return '等待重试'
+  }
+  if (status === 'failed') {
+    return '处理失败'
+  }
+  return '未处理'
+}
+
+function getChannelProcessingTagType(status?: string | null) {
+  if (status === 'processed') {
+    return 'success'
+  }
+  if (status === 'retry_scheduled') {
+    return 'warning'
+  }
+  if (status === 'failed') {
+    return 'danger'
+  }
+  return 'info'
+}
+
+function getChannelCallbackSummary(callback?: AdminChannelCallbackStatus | null) {
+  if (!callback) {
+    return '暂无渠道通知'
+  }
+
+  const channel = callback.channel || '--'
+  const transactionNo = callback.channelTransactionNo || '--'
+  const retryText = typeof callback.retryCount === 'number'
+    ? `重试 ${callback.retryCount}/${callback.maxRetryCount || 3}`
+    : '未重试'
+  const nextRetryText = callback.nextRetryAt ? `，下次 ${callback.nextRetryAt}` : ''
+  const errorText = callback.errorMessage ? `，失败原因：${callback.errorMessage}` : ''
+  return `${channel} / ${transactionNo}，${retryText}${nextRetryText}${errorText}`
+}
+
+function canRetryChannelCallback(settlement: AdminIncidentVendorSettlementRecord) {
+  const callback = settlement.channelCallback
+  return Boolean(
+    callback?.jobId &&
+    (callback.processingStatus === 'failed' || callback.processingStatus === 'retry_scheduled')
+  )
+}
+
+async function retryVendorPaymentChannelCallback(settlement: AdminIncidentVendorSettlementRecord) {
+  if (!canRunAftersaleAction('orders.aftersale.vendor_payments.callback')) {
+    ElMessage.warning('缺少供应商付款回调权限')
+    return
+  }
+
+  const jobId = settlement.channelCallback?.jobId || ''
+  if (!jobId) {
+    ElMessage.warning('当前结算单暂无可重试的渠道回调任务')
+    return
+  }
+
+  activeId.value = jobId
+  try {
+    await retryAdminIncidentVendorPaymentCallback(jobId)
+    ElMessage.success('渠道回调重试已提交')
+    await loadAll()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '渠道回调重试失败，请稍后重试'
+  } finally {
+    activeId.value = ''
+  }
+}
+
 async function handleVendorSettlementStatus(
   settlement: AdminIncidentVendorSettlementRecord,
   status: 'confirmed' | 'paid' | 'cancelled'
@@ -698,9 +1055,11 @@ async function handleVendorSettlementStatus(
     activeId: activeId.value,
     settlement,
     status,
-    remark: `PC admin marked vendor settlement ${status}`
+    remark: `供应商结算状态更新为 ${status}`,
+    permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '供应商结算状态不可更新'))
     return
   }
 
@@ -717,6 +1076,11 @@ async function handleVendorSettlementStatus(
 }
 
 function openExpenseDrawer(incident: AdminIncidentRecord) {
+  if (!canRunAftersaleAction('orders.aftersale.expenses.create')) {
+    ElMessage.warning('缺少费用凭证创建权限')
+    return
+  }
+
   selectedExpenseIncident.value = incident
   expenseForm.value = {
     operationRecordId: typeof incident.operationRecord?.id === 'string' ? incident.operationRecord.id : '',
@@ -742,11 +1106,12 @@ async function submitExpense() {
     form: {
       ...expenseForm.value,
       attachments
-    }
+    },
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning(plan.status === 'invalid' ? plan.message : '费用凭证信息不完整')
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '费用凭证信息不完整'))
     return
   }
 
@@ -768,9 +1133,11 @@ async function handleExpenseReview(expense: AdminIncidentExpenseRecord, action: 
     activeId: activeId.value,
     expense,
     action,
-    remark: action === 'approve' ? 'PC admin approved incident expense' : 'PC admin rejected incident expense'
+    remark: action === 'approve' ? '费用凭证审核通过' : '费用凭证审核驳回',
+    permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '当前费用凭证不可审核'))
     return
   }
 
@@ -791,18 +1158,19 @@ async function handleExpenseTaxValidation(
   status: 'valid' | 'invalid' | 'not_applicable'
 ) {
   const remarks = {
-    valid: 'PC admin marked tax invoice valid',
-    invalid: 'PC admin marked tax invoice invalid',
-    not_applicable: 'PC admin marked tax invoice not applicable'
+    valid: '税票校验为有效',
+    invalid: '税票校验为异常',
+    not_applicable: '税票校验为无需税票'
   }
   const plan = buildIncidentExpenseTaxValidationPlan({
     activeId: activeId.value,
     expense,
     status,
-    remark: remarks[status]
+    remark: remarks[status],
+    permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
-    if (plan.status === 'invalid' || plan.status === 'not_reviewable') {
+    if (plan.status === 'forbidden' || plan.status === 'invalid' || plan.status === 'not_reviewable') {
       ElMessage.warning(plan.message)
     }
     return
@@ -821,8 +1189,9 @@ async function handleExpenseTaxValidation(
 }
 
 async function handleRenewal(renewal: AdminRenewalRecord, action: 'approve' | 'reject') {
-  const plan = buildRenewalReviewPlan({ activeId: activeId.value, renewal, action })
+  const plan = buildRenewalReviewPlan({ activeId: activeId.value, renewal, action, permissionSet: authStore.permissionSet })
   if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '续租申请不可审核'))
     return
   }
 
@@ -843,8 +1212,9 @@ async function handleIncident(
   status: 'processing' | 'resolved' | 'rejected',
   createTask: boolean
 ) {
-  const plan = buildIncidentStatusPlan({ activeId: activeId.value, incident, status })
+  const plan = buildIncidentStatusPlan({ activeId: activeId.value, incident, status, permissionSet: authStore.permissionSet })
   if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '异常单状态不可更新'))
     return
   }
 
@@ -854,7 +1224,7 @@ async function handleIncident(
       incidentId: plan.incidentId,
       status: plan.nextStatus,
       createTask,
-      remark: createTask ? 'PC admin dispatched incident follow-up' : undefined
+      remark: createTask ? '已派发异常跟进任务' : undefined
     })
     ElMessage.success('异常单状态已更新')
     await loadAll()
@@ -888,17 +1258,22 @@ function getDefaultVehicleStatus(taskType: string) {
 }
 
 function openIncidentWorkOrder(incident: AdminIncidentRecord, taskType: string) {
+  if (!canRunAftersaleAction('orders.aftersale.work_orders.create')) {
+    ElMessage.warning('缺少售后工单创建权限')
+    return
+  }
+
   selectedIncident.value = incident
   incidentWorkOrderForm.value = {
     status: 'processing',
     taskType,
     vehicleStatus: getDefaultVehicleStatus(taskType),
     dueAt: '',
-    remark: `${taskType} work order from ${incident.reportNo}`,
+    remark: `${incident.reportNo} 售后工单`,
     attachmentText: Array.isArray(incident.imageUrls) ? incident.imageUrls.filter((item) => typeof item === 'string').join('\n') : '',
     operationRecord: {
       recordType: getDefaultRecordType(taskType),
-      title: `${incident.reportNo} ${taskType} follow-up`,
+      title: `${incident.reportNo} 售后跟进`,
       status: 'pending',
       cost: 0,
       mileage: undefined,
@@ -924,11 +1299,12 @@ async function submitIncidentWorkOrder() {
         ...incidentWorkOrderForm.value.operationRecord,
         attachments
       }
-    }
+    },
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning(plan.status === 'invalid' ? plan.message : '工单信息不完整')
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '工单信息不完整'))
     return
   }
 
@@ -946,6 +1322,11 @@ async function submitIncidentWorkOrder() {
 }
 
 function openResolutionDrawer(incident: AdminIncidentRecord) {
+  if (!canRunAftersaleAction('orders.aftersale.resolutions.manage')) {
+    ElMessage.warning('缺少理赔赔付处理权限')
+    return
+  }
+
   selectedResolutionIncident.value = incident
   resolutionForm.value = {
     responsibility: 'unknown',
@@ -974,11 +1355,12 @@ async function submitResolution() {
     form: {
       ...resolutionForm.value,
       attachments
-    }
+    },
+    permissionSet: authStore.permissionSet
   })
 
   if (plan.status !== 'ready') {
-    ElMessage.warning(plan.status === 'invalid' ? plan.message : '处理方案信息不完整')
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '处理方案信息不完整'))
     return
   }
 
@@ -999,6 +1381,28 @@ function isResolutionClosed(resolution: AdminIncidentResolutionRecord) {
   return resolution.status === 'settled' || resolution.status === 'cancelled'
 }
 
+function openResolutionClaimCallbackDrawer(resolution: AdminIncidentResolutionRecord) {
+  if (!canRunAftersaleAction('orders.aftersale.claim_callbacks.submit')) {
+    ElMessage.warning('缺少理赔回调登记权限')
+    return
+  }
+
+  selectedResolutionClaimCallback.value = resolution
+  resolutionClaimCallbackForm.value = {
+    channel: 'insurance_channel',
+    channelTransactionNo: `CLAIM-${resolution.resolutionNo || resolution.id}`,
+    providerClaimNo: resolution.resolutionNo ? `INS-${resolution.resolutionNo}` : '',
+    claimStatus: resolution.claimStatus === 'settled' ? 'settled' : 'approved',
+    approvedClaimAmount: resolution.approvedClaimAmount || resolution.claimAmount,
+    remark: '保险理赔回调通过',
+    timestamp: new Date().toISOString(),
+    nonce: `nonce-${resolution.resolutionNo || resolution.id}`,
+    signature: '',
+    callbackPayloadText: JSON.stringify({ source: 'pc-admin', resolutionNo: resolution.resolutionNo }, null, 2)
+  }
+  resolutionClaimCallbackDrawerVisible.value = true
+}
+
 async function handleResolutionStatus(
   resolution: AdminIncidentResolutionRecord,
   status: 'confirmed' | 'settled' | 'cancelled'
@@ -1007,9 +1411,11 @@ async function handleResolutionStatus(
     activeId: activeId.value,
     resolution,
     status,
-    remark: `PC admin marked resolution ${status}`
+    remark: `理赔赔付状态更新为 ${status}`,
+    permissionSet: authStore.permissionSet
   })
   if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '理赔赔付状态不可更新'))
     return
   }
 
@@ -1020,6 +1426,43 @@ async function handleResolutionStatus(
     await loadAll()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '理赔/赔付台账状态更新失败'
+  } finally {
+    activeId.value = ''
+  }
+}
+
+async function submitResolutionClaimCallback() {
+  const plan = buildIncidentResolutionClaimCallbackPlan({
+    activeId: activeId.value,
+    resolution: selectedResolutionClaimCallback.value,
+    form: {
+      channel: resolutionClaimCallbackForm.value.channel,
+      channelTransactionNo: resolutionClaimCallbackForm.value.channelTransactionNo,
+      providerClaimNo: resolutionClaimCallbackForm.value.providerClaimNo,
+      claimStatus: resolutionClaimCallbackForm.value.claimStatus,
+      approvedClaimAmount: resolutionClaimCallbackForm.value.approvedClaimAmount,
+      remark: resolutionClaimCallbackForm.value.remark,
+      timestamp: resolutionClaimCallbackForm.value.timestamp,
+      nonce: resolutionClaimCallbackForm.value.nonce,
+      signature: resolutionClaimCallbackForm.value.signature,
+      callbackPayload: parseCallbackPayload(resolutionClaimCallbackForm.value.callbackPayloadText)
+    },
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, 'message' in plan ? plan.message : '理赔回调信息不完整'))
+    return
+  }
+
+  activeId.value = plan.resolutionId
+  try {
+    await submitAdminIncidentResolutionClaimCallback(plan.payload)
+    ElMessage.success('保险理赔回调已登记')
+    resolutionClaimCallbackDrawerVisible.value = false
+    await loadAll()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '保险理赔回调登记失败'
   } finally {
     activeId.value = ''
   }
@@ -1060,5 +1503,15 @@ onMounted(loadAll)
   display: flex;
   justify-content: flex-end;
   gap: 12px;
+}
+
+.channel-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: rgba(22, 33, 47, 0.68);
+  font-size: 12px;
+  line-height: 1.5;
 }
 </style>

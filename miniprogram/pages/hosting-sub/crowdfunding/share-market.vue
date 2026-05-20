@@ -95,7 +95,8 @@
     <!-- 空状态 -->
     <view v-if="!loading && shares.length === 0" class="empty-state">
       <image class="empty-icon" src="/static/images/empty-vehicle.png" mode="aspectFit"></image>
-      <text class="empty-text">暂无可交易份额</text>
+      <text class="empty-text">{{ loadError || '暂无可交易份额' }}</text>
+      <button v-if="loadError" class="retry-btn" @click="retryLoad">重试</button>
     </view>
 
     <!-- 排序弹窗 -->
@@ -149,6 +150,7 @@ import { ref, computed } from 'vue'
 import { onLoad, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app'
 import { getShareMarket } from '@/api/crowdfunding'
 import type { ShareTransaction } from '@/types/crowdfunding'
+import { getCrowdfundingErrorMessage, normalizeShareTransaction } from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
 // 数据定义
@@ -156,6 +158,7 @@ const shares = ref<ShareTransaction[]>([])
 const loading = ref(false)
 const currentPage = ref(1)
 const hasMore = ref(true)
+const loadError = ref('')
 const showSortPopup = ref(false)
 const showPricePopup = ref(false)
 const currentSort = ref('time')
@@ -205,6 +208,7 @@ const loadShares = async (refresh = false) => {
   if (loading.value) return
 
   loading.value = true
+  loadError.value = ''
   try {
     const res = await getShareMarket({
       sortBy: currentSort.value as any,
@@ -214,23 +218,34 @@ const loadShares = async (refresh = false) => {
     })
 
     if (res.code === 0 && res.data) {
+      const list = Array.isArray(res.data.list) ? res.data.list : []
       if (refresh) {
-        shares.value = res.data.list || []
+        shares.value = list.map((item) => normalizeShareTransaction(item as Record<string, unknown>))
       } else {
-        shares.value = [...shares.value, ...(res.data.list || [])]
+        shares.value = [
+          ...shares.value,
+          ...list.map((item) => normalizeShareTransaction(item as Record<string, unknown>))
+        ]
       }
       hasMore.value = res.data.hasMore ?? false
     }
   } catch (error) {
     logger.error('加载份额列表失败', error)
+    loadError.value = getCrowdfundingErrorMessage(error, '加载份额市场失败，请重试')
     uni.showToast({
-      title: '加载失败',
+      title: loadError.value,
       icon: 'none'
     })
   } finally {
     loading.value = false
     uni.stopPullDownRefresh()
   }
+}
+
+const retryLoad = () => {
+  currentPage.value = 1
+  hasMore.value = true
+  loadShares(true)
 }
 
 // 选择排序
@@ -539,7 +554,20 @@ const goToDetail = (id: string) => {
   .empty-text {
     font-size: 28rpx;
     color: #86909C;
+    margin-bottom: 24rpx;
+    text-align: center;
+    padding: 0 48rpx;
   }
+}
+
+.retry-btn {
+  height: 64rpx;
+  line-height: 64rpx;
+  padding: 0 40rpx;
+  background: #2979FF;
+  color: #FFFFFF;
+  border-radius: 32rpx;
+  font-size: 26rpx;
 }
 
 // 弹窗

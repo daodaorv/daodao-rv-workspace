@@ -5,10 +5,12 @@ import { success } from '../lib/response.js'
 import { buildPagination, centsToYuan, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 
-const rewardStatuses = ['pending', 'granted', 'rejected', 'frozen'] as const
+const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] as const
 const rewardStatusFilters = ['all', ...rewardStatuses] as const
 const inviteRewardTriggerEvents = ['register', 'first_order_completed'] as const
 const inviteRewardTypes = ['cash', 'coupon'] as const
+const paidOrderStatuses = ['paid', 'confirmed', 'ready', 'in_progress', 'completed']
+const completedOrderStatuses = ['completed']
 
 function normalizeOptionalQueryString(value: unknown) {
   if (typeof value !== 'string') {
@@ -35,6 +37,12 @@ const listInviteRewardsQuerySchema = paginationSchema.extend({
   keyword: z.string().trim().optional()
 })
 
+const listOperationLogsQuerySchema = paginationSchema.extend({
+  action: z.preprocess(normalizeOptionalQueryString, z.string().trim().optional()),
+  targetType: z.preprocess(normalizeOptionalQueryString, z.string().trim().optional()),
+  targetId: z.preprocess(normalizeOptionalQueryString, z.string().trim().optional())
+})
+
 const updateInviteRewardStatusSchema = z.object({
   status: z.enum(rewardStatuses),
   reason: z.string().trim().min(1).max(200)
@@ -48,6 +56,10 @@ const createInviteRewardRuleSchema = z
     rewardType: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTypes)),
     rewardAmount: z.coerce.number().min(0),
     couponId: z.string().trim().optional(),
+    startsAt: z.preprocess(normalizeOptionalQueryString, z.coerce.date().optional()),
+    endsAt: z.preprocess(normalizeOptionalQueryString, z.coerce.date().optional()),
+    audienceType: z.preprocess(normalizeOptionalQueryString, z.string().trim().min(1).max(40).default('all')),
+    channelParams: z.record(z.unknown()).default({}),
     active: z.boolean().default(true),
     limitPerInviter: z.coerce.number().int().min(1).max(100000).optional(),
     sort: z.coerce.number().int().min(0).max(100000).default(0),
@@ -65,6 +77,10 @@ const updateInviteRewardRuleSchema = z
     rewardType: z.preprocess(normalizeOptionalQueryString, z.enum(inviteRewardTypes).optional()),
     rewardAmount: z.coerce.number().min(0).optional(),
     couponId: z.string().trim().nullable().optional(),
+    startsAt: z.preprocess(normalizeOptionalQueryString, z.coerce.date().nullable().optional()),
+    endsAt: z.preprocess(normalizeOptionalQueryString, z.coerce.date().nullable().optional()),
+    audienceType: z.preprocess(normalizeOptionalQueryString, z.string().trim().min(1).max(40).optional()),
+    channelParams: z.record(z.unknown()).optional(),
     active: z.boolean().optional(),
     limitPerInviter: z.coerce.number().int().min(1).max(100000).nullable().optional(),
     sort: z.coerce.number().int().min(0).max(100000).optional(),
@@ -133,6 +149,30 @@ function toShareRecordPayload(record: {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function getRewardReviewStatus(status: string) {
+  if (status === 'revoked') return 'revoked'
+  if (status === 'approved' || status === 'granted') return 'approved'
+  if (status === 'frozen') return 'risk_hold'
+  return 'pending'
+}
+
+function getCampaignStatus(rule: { active: boolean; startsAt?: Date | null; endsAt?: Date | null }) {
+  if (!rule.active) return 'inactive'
+  const now = Date.now()
+  if (rule.startsAt && rule.startsAt.getTime() > now) return 'scheduled'
+  if (rule.endsAt && rule.endsAt.getTime() < now) return 'ended'
+  return 'active'
+}
+
+function divideRate(numerator: number, denominator: number) {
+  if (denominator <= 0) return 0
+  return Number((numerator / denominator).toFixed(4))
+}
+
 function toInviteRewardPayload(
   ledger: {
     id: string
@@ -151,8 +191,10 @@ function toInviteRewardPayload(
     createdAt: Date
     updatedAt: Date
   },
-  accountMap: Map<string, AccountSummary>
+  accountMap: Map<string, AccountSummary>,
+  lifecycleMap = new Map<string, string>()
 ) {
+  const riskStatus = ledger.riskStatus ?? 'clear'
   return {
     id: ledger.id,
     inviterAccountId: ledger.inviterAccountId,
@@ -166,7 +208,10 @@ function toInviteRewardPayload(
     orderId: ledger.orderId ?? null,
     orderNo: ledger.orderNo ?? null,
     settledAt: toIsoString(ledger.settledAt ?? null),
-    riskStatus: ledger.riskStatus ?? 'clear',
+    reviewStatus: getRewardReviewStatus(ledger.rewardStatus),
+    lifecycleStatus: lifecycleMap.get(ledger.invitedAccountId) ?? 'registered',
+    riskStatus,
+    riskReasons: riskStatus === 'clear' ? [] : riskStatus.split(',').map((item) => item.trim()).filter(Boolean),
     createdAt: ledger.createdAt.toISOString(),
     updatedAt: ledger.updatedAt.toISOString(),
     inviter: toAccountPayload(accountMap.get(ledger.inviterAccountId)),
@@ -203,6 +248,10 @@ function toInviteRewardRulePayload(rule: {
   rewardType: string
   rewardAmount: number
   couponId?: string | null
+  startsAt?: Date | null
+  endsAt?: Date | null
+  audienceType?: string | null
+  channelParams?: Prisma.JsonValue | null
   active: boolean
   limitPerInviter?: number | null
   sort: number
@@ -216,6 +265,11 @@ function toInviteRewardRulePayload(rule: {
     rewardType: rule.rewardType,
     rewardAmount: centsToYuan(rule.rewardAmount),
     couponId: rule.couponId ?? '',
+    startsAt: toIsoString(rule.startsAt ?? null),
+    endsAt: toIsoString(rule.endsAt ?? null),
+    audienceType: rule.audienceType ?? 'all',
+    channelParams: isRecord(rule.channelParams) ? rule.channelParams : {},
+    campaignStatus: getCampaignStatus(rule),
     active: rule.active,
     limitPerInviter: rule.limitPerInviter ?? null,
     sort: rule.sort,
@@ -224,14 +278,50 @@ function toInviteRewardRulePayload(rule: {
   }
 }
 
-function buildInviteRewardRuleCreateData(body: z.infer<typeof createInviteRewardRuleSchema>) {
+function toOperationLogPayload(log: {
+  id: string
+  module: string
+  action: string
+  actorId?: string | null
+  actorPhone?: string | null
+  actorName?: string | null
+  targetType: string
+  targetId?: string | null
+  reason?: string | null
+  before?: Prisma.JsonValue | null
+  after?: Prisma.JsonValue | null
+  metadata?: Prisma.JsonValue | null
+  createdAt: Date
+}) {
+  return {
+    id: log.id,
+    module: log.module,
+    action: log.action,
+    actorId: log.actorId ?? '',
+    actorPhone: log.actorPhone ?? '',
+    actorName: log.actorName ?? '',
+    targetType: log.targetType,
+    targetId: log.targetId ?? '',
+    reason: log.reason ?? '',
+    before: log.before ?? null,
+    after: log.after ?? null,
+    metadata: log.metadata ?? null,
+    createdAt: log.createdAt.toISOString()
+  }
+}
+
+function buildInviteRewardRuleCreateData(body: z.infer<typeof createInviteRewardRuleSchema>): Prisma.InviteRewardRuleCreateInput {
   return {
     id: body.id,
     name: body.name,
     triggerEvent: body.triggerEvent,
     rewardType: body.rewardType,
     rewardAmount: Math.round(body.rewardAmount * 100),
-    couponId: body.couponId || null,
+    ...(body.couponId ? { coupon: { connect: { id: body.couponId } } } : {}),
+    startsAt: body.startsAt ?? null,
+    endsAt: body.endsAt ?? null,
+    audienceType: body.audienceType,
+    channelParams: body.channelParams as Prisma.InputJsonValue,
     active: body.active,
     limitPerInviter: body.limitPerInviter ?? null,
     sort: body.sort
@@ -239,13 +329,19 @@ function buildInviteRewardRuleCreateData(body: z.infer<typeof createInviteReward
 }
 
 function buildInviteRewardRuleUpdateData(body: z.infer<typeof updateInviteRewardRuleSchema>) {
-  const data: Prisma.InviteRewardRuleUncheckedUpdateInput = {}
+  const data: Prisma.InviteRewardRuleUpdateInput = {}
 
   if (typeof body.name === 'string') data.name = body.name
   if (typeof body.triggerEvent === 'string') data.triggerEvent = body.triggerEvent
   if (typeof body.rewardType === 'string') data.rewardType = body.rewardType
   if (typeof body.rewardAmount === 'number') data.rewardAmount = Math.round(body.rewardAmount * 100)
-  if (body.couponId !== undefined) data.couponId = body.couponId || null
+  if (body.couponId !== undefined) {
+    data.coupon = body.couponId ? { connect: { id: body.couponId } } : { disconnect: true }
+  }
+  if (body.startsAt !== undefined) data.startsAt = body.startsAt
+  if (body.endsAt !== undefined) data.endsAt = body.endsAt
+  if (typeof body.audienceType === 'string') data.audienceType = body.audienceType
+  if (body.channelParams !== undefined) data.channelParams = body.channelParams as Prisma.InputJsonValue
   if (typeof body.active === 'boolean') data.active = body.active
   if (body.limitPerInviter !== undefined) data.limitPerInviter = body.limitPerInviter
   if (typeof body.sort === 'number') data.sort = body.sort
@@ -342,6 +438,36 @@ async function getAccountMap(app: FastifyInstance, accountIds: string[]) {
   return new Map(accounts.map((account) => [account.id, account]))
 }
 
+async function getInviteLifecycleMap(app: FastifyInstance, accountIds: string[]) {
+  const uniqueAccountIds = Array.from(new Set(accountIds.filter(Boolean)))
+  if (uniqueAccountIds.length === 0) {
+    return new Map<string, string>()
+  }
+
+  const orders = await app.prisma.order.findMany({
+    where: {
+      accountId: { in: uniqueAccountIds }
+    },
+    select: {
+      accountId: true,
+      status: true
+    }
+  })
+  const lifecycleMap = new Map<string, string>()
+  for (const order of orders) {
+    const current = lifecycleMap.get(order.accountId)
+    if (completedOrderStatuses.includes(order.status)) {
+      lifecycleMap.set(order.accountId, 'completed')
+    } else if (paidOrderStatuses.includes(order.status) && current !== 'completed') {
+      lifecycleMap.set(order.accountId, 'paid')
+    } else if (!current) {
+      lifecycleMap.set(order.accountId, 'ordered')
+    }
+  }
+
+  return lifecycleMap
+}
+
 function createNotFoundPayload(message: string) {
   return {
     code: 404,
@@ -354,13 +480,26 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
   app.get('/v1/marketing/share-invite/summary', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
 
+    const activeInvitedWhere: Prisma.AccountWhereInput = {
+      referredById: { not: null },
+      inviteRelationStatus: 'active'
+    }
+
     const [
       shareCount,
       shareAggregate,
+      registeredInvitedAccounts,
+      orderAccountGroups,
+      paidOrderAccountGroups,
+      completedOrderAccountGroups,
       inviteRewardCount,
       pendingRewardCount,
+      approvedRewardCount,
       grantedRewardCount,
+      revokedRewardCount,
+      frozenRewardCount,
       pendingRewardAggregate,
+      approvedRewardAggregate,
       grantedRewardAggregate
     ] = await Promise.all([
       app.prisma.shareRecord.count(),
@@ -370,11 +509,42 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
           conversionCount: true
         }
       }),
+      app.prisma.account.findMany({
+        where: activeInvitedWhere,
+        select: { id: true }
+      }),
+      app.prisma.order.groupBy({
+        by: ['accountId'],
+        where: {
+          account: activeInvitedWhere
+        }
+      }),
+      app.prisma.order.groupBy({
+        by: ['accountId'],
+        where: {
+          status: { in: paidOrderStatuses },
+          account: activeInvitedWhere
+        }
+      }),
+      app.prisma.order.groupBy({
+        by: ['accountId'],
+        where: {
+          status: { in: completedOrderStatuses },
+          account: activeInvitedWhere
+        }
+      }),
       app.prisma.inviteRewardLedger.count(),
       app.prisma.inviteRewardLedger.count({ where: { rewardStatus: 'pending' } }),
+      app.prisma.inviteRewardLedger.count({ where: { rewardStatus: 'approved' } }),
       app.prisma.inviteRewardLedger.count({ where: { rewardStatus: 'granted' } }),
+      app.prisma.inviteRewardLedger.count({ where: { rewardStatus: 'revoked' } }),
+      app.prisma.inviteRewardLedger.count({ where: { rewardStatus: 'frozen' } }),
       app.prisma.inviteRewardLedger.aggregate({
         where: { rewardStatus: 'pending' },
+        _sum: { rewardAmount: true }
+      }),
+      app.prisma.inviteRewardLedger.aggregate({
+        where: { rewardStatus: 'approved' },
         _sum: { rewardAmount: true }
       }),
       app.prisma.inviteRewardLedger.aggregate({
@@ -382,15 +552,33 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
         _sum: { rewardAmount: true }
       })
     ])
+    const totalViews = shareAggregate._sum.viewCount ?? 0
+    const totalConversions = shareAggregate._sum.conversionCount ?? 0
+    const totalRegistrations = registeredInvitedAccounts.length
+    const totalOrders = orderAccountGroups.length
+    const totalPaidOrders = paidOrderAccountGroups.length
+    const totalCompletedOrders = completedOrderAccountGroups.length
 
     return success({
       totalShares: shareCount,
-      totalViews: shareAggregate._sum.viewCount ?? 0,
-      totalConversions: shareAggregate._sum.conversionCount ?? 0,
+      totalViews,
+      totalConversions,
+      totalRegistrations,
+      totalOrders,
+      totalPaidOrders,
+      totalCompletedOrders,
+      clickConversionRate: divideRate(totalConversions, totalViews),
+      registrationConversionRate: divideRate(totalRegistrations, totalViews),
+      paidOrderConversionRate: divideRate(totalPaidOrders, totalViews),
+      completedOrderConversionRate: divideRate(totalCompletedOrders, totalViews),
       inviteRewardCount,
       pendingRewardCount,
+      approvedRewardCount,
       grantedRewardCount,
+      revokedRewardCount,
+      frozenRewardCount,
       pendingRewardAmount: centsToYuan(pendingRewardAggregate._sum.rewardAmount ?? 0),
+      approvedRewardAmount: centsToYuan(approvedRewardAggregate._sum.rewardAmount ?? 0),
       grantedRewardAmount: centsToYuan(grantedRewardAggregate._sum.rewardAmount ?? 0)
     })
   })
@@ -451,9 +639,41 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
       app,
       rewards.flatMap((reward) => [reward.inviterAccountId, reward.invitedAccountId])
     )
+    const lifecycleMap = await getInviteLifecycleMap(app, rewards.map((reward) => reward.invitedAccountId))
 
     return success({
-      rewards: rewards.map((reward) => toInviteRewardPayload(reward, accountMap)),
+      rewards: rewards.map((reward) => toInviteRewardPayload(reward, accountMap, lifecycleMap)),
+      pagination: buildPagination({
+        page: query.page,
+        pageSize: query.pageSize,
+        total
+      })
+    })
+  })
+
+  app.get('/v1/marketing/share-invite/operation-logs', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = listOperationLogsQuerySchema.parse(request.query)
+    const skip = (query.page - 1) * query.pageSize
+    const where: Prisma.AdminAuditLogWhereInput = {
+      module: 'marketing',
+      ...(query.action ? { action: query.action } : {}),
+      ...(query.targetType ? { targetType: query.targetType } : {}),
+      ...(query.targetId ? { targetId: query.targetId } : {})
+    }
+
+    const [total, logs] = await Promise.all([
+      app.prisma.adminAuditLog.count({ where }),
+      app.prisma.adminAuditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+
+    return success({
+      logs: logs.map(toOperationLogPayload),
       pagination: buildPagination({
         page: query.page,
         pageSize: query.pageSize,
@@ -479,8 +699,9 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
       }
     })
     const accountMap = await getAccountMap(app, [updated.inviterAccountId, updated.invitedAccountId])
+    const lifecycleMap = await getInviteLifecycleMap(app, [updated.invitedAccountId])
     const payload = {
-      ...toInviteRewardPayload(updated, accountMap),
+      ...toInviteRewardPayload(updated, accountMap, lifecycleMap),
       previousStatus: existing.rewardStatus
     }
 
@@ -495,12 +716,14 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
       reason: body.reason,
       before: {
         rewardStatus: existing.rewardStatus,
+        reviewStatus: getRewardReviewStatus(existing.rewardStatus),
         rewardAmount: centsToYuan(existing.rewardAmount),
         rewardSource: existing.rewardSource,
         updatedAt: toIsoString(existing.updatedAt)
       },
       after: {
         rewardStatus: updated.rewardStatus,
+        reviewStatus: getRewardReviewStatus(updated.rewardStatus),
         rewardAmount: centsToYuan(updated.rewardAmount),
         rewardSource: updated.rewardSource,
         updatedAt: toIsoString(updated.updatedAt)
@@ -531,8 +754,8 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
     const body = createInviteRewardRuleSchema.parse(request.body)
     const data = buildInviteRewardRuleCreateData(body)
 
-    if (data.couponId) {
-      const coupon = await app.prisma.coupon.findUnique({ where: { id: data.couponId } })
+    if (body.couponId) {
+      const coupon = await app.prisma.coupon.findUnique({ where: { id: body.couponId } })
       if (!coupon) {
         return reply.status(404).send(createNotFoundPayload('coupon not found'))
       }

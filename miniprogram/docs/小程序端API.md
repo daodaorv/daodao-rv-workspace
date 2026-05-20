@@ -1,11 +1,64 @@
-﻿## 2026-04-17 P1 现行契约覆盖说明
+## 2026-05-08 DDR-21 后端契约收口说明
 
-本文保留了较多历史 Mock / 规划段落。若与当前实现冲突，请优先以本节为准。
+本节为当前评价上传、特惠套餐优惠券和地图逆地理编码代理的事实源；若文档与当前实现冲突，以本节和当前代码为准。
 
-### 首页内容位
+### 评价图片上传
+- `POST /api/v1/ratings/upload-image`
+- 请求方式：`multipart/form-data`，字段名 `file`，必须携带 `Authorization: Bearer <token>`。
+- 后端实现：`backend/src/routes/v1/ratings.ts`，复用 `persistMultipartUpload(..., 'ratings')`。
+- 响应：`{ code: 0, message: "success", data: { url, thumbnail } }`，资源路径位于 `/uploads/ratings/`。
+
+### 特惠套餐优惠券抵扣
+- `POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均支持 `couponCode`。
+- `couponCode` 当前按后端 `Coupon.id` 处理，仅允许用户已领取、未使用、未过期且 `applicableProducts` 包含 `special-offer` 的优惠券。
+- 金额边界：数据库仍保存“分”；小程序接口仍返回“元”。`orders` 落库时 `totalAmount` 为优惠前金额，`actualAmount` 为优惠后应付金额，`couponId` 记录实际使用券。
+- 金额响应新增 `originalAmount`，并在使用优惠券时返回 `coupon: { id, name, amount }`。
+
+### 地图逆地理编码代理
+- `GET /api/v1/location/reverse-geocode?latitude=<number>&longitude=<number>`
+- `GET /api/v1/location/geocode?address=<string>&city=<string?>`
+- 小程序默认通过 `VITE_MAP_REVERSE_GEOCODE_PROXY_URL=/v1/location/reverse-geocode` 访问后端代理，不再把腾讯 WebService Key 暴露给客户端。
+- PC 管理端新增门店时通过 `location/geocode` 按门店地址生成经纬度；前端只接收后端代理返回的 `result.location.lat/lng`。
+- 后端生产环境需配置 `TENCENT_MAP_WEBSERVICE_KEY`；未配置时返回 `503`。
+
+## 2026-05-18 DDR-22 页面装修统一配置说明
+
+本节为小程序页面装修的当前事实源；若与较早章节冲突，以本节为准。
+
+### 当前统一读取接口
+- `GET /api/v1/content/pages/{pageKey}`
+- 当前有效 `pageKey`：`home`、`coupon_mall`、`membership`、`community`、`hosting`、`promotion_center`
+- 当前页面装修 block 类型：`banner`、`notice`、`visual_hero`、`feature_card`、`empty_state`、`poster_template`
+
+### 页面锚点与读取关系
+- `pages/index/index.vue`：读取 `home` 的 `banner` / `notice`
+- `pages/business/coupon-mall/index.vue`：读取 `coupon_mall` 的 `banner`
+- `pages/business/membership/index.vue`：读取 `membership` 的 `visual_hero`
+- `pages/community/index.vue`：读取 `community` 的 `feature_card`
+- `pages/hosting/index.vue`：读取 `hosting` 的 `notice` / `empty_state`
+- `pages/profile-sub/promotion-center.vue`：读取 `promotion_center` 的 `poster_template`
+
+### 兼容与兜底
+- 小程序页面装修当前统一以 `content/pages` 为主读取口径。
+- 旧 `GET /api/v1/miniprogram/banners` 与 `GET /api/v1/miniprogram/notices` 仍可保留兼容，但不再作为新增页面装修能力的事实源。
+- 小程序仍保留本地静态兜底资源，避免后台未发布、配置不完整或图片为空时页面留白。
+
+### 当前真实联调状态
+- 首页 Banner/公告、优惠券商城轮播、会员视觉图、社区业务入口卡、托管公告与空状态、推广海报模板已切到真实 backend 页面装修配置。
+- 自动化证据：
+  - `miniprogram/tests/unit/content.test.ts`
+  - `miniprogram/tests/unit/source-hygiene.test.ts`
+  - `admin-console/tests/content.api.spec.ts`
+  - `backend/tests/admin-content-operations.contract.test.ts`
+## 2026-04-17 P1 现行契约覆盖说明
+
+若与当前实现冲突，请优先以本节为准。
+
+### 首页内容位（兼容说明）
+- 当前首页页面装修主读取接口为 `GET /api/v1/content/pages/home`
 - `GET /api/v1/miniprogram/banners`
 - `GET /api/v1/miniprogram/notices`
-- 小程序首页已改为真实接口读取轮播和公告。
+- 小程序首页当前通过 `@/api/content` 统一读取轮播和公告；旧 `miniprogram` 路由仅保留兼容。
 
 ### 社区主链路
 - `GET /api/v1/community/posts`
@@ -42,7 +95,7 @@
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`。
 
 ### 当前真实联调状态
-- 首页轮播、公告、社区精选：已接真实 backend
+- 首页轮播、公告、社区精选，以及页面装修相关资源位：已接真实 backend
 - 社区详情、评论、点赞、收藏、发布、用户主页、关注：已接真实 backend
 - P1 合同测试：`miniprogram/tests/contract/p1-community-contract.test.mjs` 已覆盖并通过
 - 租车须知、联系人、门店详情：已接真实 backend
@@ -143,7 +196,7 @@
   - `miniprogram/scripts/real-api-smoke.mjs`
 ## 2026-04-20 P2 众筹现行契约覆盖说明
 
-本文保留了较多历史 Mock / 二期规划段落。若与当前实现冲突，请优先以本节为准。
+若与当前实现冲突，请优先以本节为准。
 
 ### 当前最小闭环接口
 - `GET /api/v1/crowdfunding/models?page&pageSize`
@@ -155,6 +208,15 @@
 - `GET /api/v1/crowdfunding/my-projects`
 - `GET /api/v1/crowdfunding/my-shares`
 - `GET /api/v1/crowdfunding/statistics`
+- `GET /api/v1/crowdfunding/shares/{id}`
+- `POST /api/v1/crowdfunding/shares/sell`
+- `GET /api/v1/crowdfunding/share-market?page&pageSize&projectId?`
+- `POST /api/v1/crowdfunding/shares/{id}/buy`
+- `POST /api/v1/crowdfunding/shares/{id}/cancel`
+- `GET /api/v1/crowdfunding/income-records?projectId?&page&pageSize`
+- `POST /api/v1/crowdfunding/withdraw`
+- `GET /api/v1/crowdfunding/self-use/available-dates?projectId?&shareId?`
+- `POST /api/v1/crowdfunding/self-use/book`
 - `GET /api/admin/v1/crowdfunding/projects?status&page&pageSize`
 - `POST /api/admin/v1/crowdfunding/projects/{id}/review`
 
@@ -162,6 +224,9 @@
 - 金额字段继续返回“元”：`purchasePrice`、`suggestedPricePerShare`、`estimatedMonthlyIncome`、`pricePerShare`、`targetAmount`、`myInvestment`、`amount`、`totalInvestment`。
 - 众筹项目状态现行使用 `pending` / `funding` / `success` / `rejected`。
 - 列表排序字段现行使用 `time` / `progress` / `return`。
+- 份额交易挂单对象返回 `listing` / `completed` / `cancelled` 及中文 `statusText`；购买仅支持 `paymentMethod=wallet`，非 wallet、余额不足、购买自己挂单、重复购买等仍由 backend 返回 400 中文失败态。
+- 收益记录返回 `amount`、`availableAmount`、`withdrawnAmount`、`pendingWithdrawalAmount`；提现成功创建 `pending` 状态的 `CrowdfundingIncomeWithdrawal` 并冻结可用收益，超额或重复提现返回 400。
+- 自用预约成功返回 `bookingNo`、`status=pending`、`days`、`quota`；无份额、日期重叠、月度额度不足或门店无效返回 400。
 - 小程序众筹页现行锚点：
   - `pages/hosting-sub/crowdfunding/index.vue`
   - `pages/hosting-sub/crowdfunding/models.vue`
@@ -174,18 +239,18 @@
 
 ### 历史冲突收口
 - 统计接口现行路径是 `GET /api/v1/crowdfunding/statistics`，旧路径 `GET /api/v1/crowdfunding/stats` 作废。
-- 当前不提供 `GET /api/v1/crowdfunding/shares/{id}`、`POST /api/v1/crowdfunding/shares/sell`、`GET /api/v1/crowdfunding/share-market`、`POST /api/v1/crowdfunding/shares/buy/{transactionId}`、`POST /api/v1/crowdfunding/shares/cancel/{transactionId}`、`GET /api/v1/crowdfunding/income`、`POST /api/v1/crowdfunding/withdraw`、`GET /api/v1/users/crowdfunding/assets` 等二期接口。
+- **2026-05-08 DDR-19/DDR-20 更新**：小程序份额市场、份额详情、出售、购买、取消、收益/提现、自用预约页统一消费真实 `/api/v1/crowdfunding/*` 接口；backend DDR-19 已提供真实挂牌/成交/取消、钱包余额约束、并发重复购买保护、收益提现额度冻结和自用预约月度额度校验。旧描述“当前不提供”或“前端 mock”不再准确。
 - `mobile-admin` 不承接众筹页面与流程，保持角色边界。
 
 ### 当前真实联调状态
-- 众筹车型列表/详情、项目创建、项目列表/详情、认购、我的项目、我的份额、统计：已接真实 backend。
+- 众筹车型列表/详情、项目创建、项目列表/详情、认购、我的项目、我的份额、统计、份额详情、份额市场、份额出售/购买/取消、收益记录/提现、自用可用日期/预约：已接真实 backend 成功态、失败态和空态边界。
 - PC 管理端 `/crowdfunding/projects` 已支持项目审核。
-- `backend/tests/crowdfunding.contract.test.ts`、`miniprogram/tests/contract/p2-crowdfunding-contract.test.mjs`、`miniprogram/tests/unit/crowdfunding.test.ts`、`admin-console/tests/crowdfunding.api.spec.ts`、`admin-console/tests/e2e/crowdfunding-project-review.spec.ts` 已覆盖并通过。
+- `backend/tests/crowdfunding.contract.test.ts`、`miniprogram/tests/contract/p2-crowdfunding-contract.test.mjs`、`miniprogram/tests/unit/crowdfunding.test.ts`、`admin-console/tests/crowdfunding.api.spec.ts`、`admin-console/tests/e2e/crowdfunding-project-review.spec.ts` 覆盖项目/认购/份额/统计，以及 DDR-19/DDR-20 份额交易、自用预约、收益提现的真实成功态、空态和失败态边界。
 
 ---
 ## 2026-04-20 P2 营地现行契约覆盖说明
 
-本文保留了较多历史 Mock / 二期规划段落。若与当前实现冲突，请优先以本节为准。
+若与当前实现冲突，请优先以本节为准。
 
 ### 当前最小闭环接口
 - `GET /api/v1/campsites?page&pageSize&distance?&price?&type?&keyword?`
@@ -221,6 +286,8 @@
 - `miniprogram/scripts/run-contract-tests.mjs` 现会在执行真实合同测试前自动触发 `backend` 的 `npm run prisma:seed`，用于恢复钱包余额等种子状态，保证营地与 P0 支付链路回归可重复。
 
 ---
+> **历史快照提示**：以下旧版 API 清单包含早期“使用 Mock / 待后端开发”等过程描述。当前实现状态以本文顶部覆盖说明、`docs/contract-sync.md`、小程序真实页面和通过验证的代码为准。
+
 # 鍙ㄥ彣鎴胯溅灏忕▼搴忕API闇€姹傛枃妗?
 > **鏂囦欢鐗堟湰**: v1.0
 > **鍒涘缓鏃堕棿**: 2025-11-26
@@ -933,32 +1000,27 @@
 }
 ```
 
-### 3.8 鏇存柊璁㈠崟鐘舵€?
-**鎺ュ彛**: `PUT /api/v1/orders/{orderNo}/status`
+### 3.8 订单状态直改接口（已废弃）
+**接口**: `PUT /api/v1/orders/{orderNo}/status`
 
-**寮€鍙戠姸鎬?*: 馃煛 宸插紑鍙戯紙鍓嶇Mock瀹屾垚锛?
-**鍓嶇API浣嶇疆**: `miniprogram/api/order.ts`
+**当前状态**: 已废弃，仅保留兼容保护。
+**前端 API 位置**: 小程序端不再封装该接口。
+**后端实现位置**: `backend/src/routes/v1/orders.ts`
+**联调结果**: 已验证固定返回 410。
 
-**鍚庣瀹炵幇浣嶇疆**: 寰呭紑鍙?
-**鑱旇皟缁撴灉**: 寰呮祴璇?
-**璇锋眰澶?*: `Authorization: Bearer <token>`
+普通租赁订单状态必须由以下链路产生，不允许小程序、PC 管理端或移动管理端直接改订单状态：
 
-**璇锋眰鍙傛暟**:
+1. 支付成功或支付审核通过后，订单停留在 `paid`。
+2. PC 管理端通过 `/api/admin/v1/orders/{orderNo}/decision` 确认或拒绝订单。
+3. 确认订单后由后端创建或复用取车履约任务。
+4. 移动管理端或 PC 管理端通过履约任务推进取车、还车、整备等现场流程。
+
+**废弃接口响应**:
 ```json
 {
-  "status": "CONFIRMED"
-}
-```
-
-**鍝嶅簲鏍煎紡**:
-```json
-{
-  "code": 0,
-  "message": "鐘舵€佹洿鏂版垚鍔?,
-  "data": {
-    "orderNo": "DD202512010001",
-    "status": "CONFIRMED"
-  }
+  "code": 410,
+  "message": "order status must be changed through order decision or fulfillment task flow",
+  "data": null
 }
 ```
 
@@ -5007,89 +5069,162 @@
 
 ---
 
-## 21. 鍒嗕韩鎺ㄥ箍妯″潡 (share)
+## 21. 分享推广模块 (share / invite / logs)
 
-### 21.1 鑾峰彇閭€璇疯褰曞垪琛?
-**鎺ュ彛**: `GET /api/v1/share/invite-records`
+### 21.1 分享记录、访问与统计
 
-**寮€鍙戠姸鎬?*: 馃煛 宸插紑鍙戯紙浣跨敤Mock锛?
-**鍓嶇Mock浣嶇疆**: `miniprogram/api/share.ts`
+**接口**:
 
-**鍚庣瀹炵幇浣嶇疆**: 寰呭紑鍙?
-**鑱旇皟缁撴灉**: 寰呮祴璇?
-**璇锋眰鍙傛暟**:
+- `POST /api/v1/share/record`
+- `POST /api/v1/share/view`
+- `GET /api/v1/share/stats`
+- `GET /api/v1/share/history?page=1&pageSize=10&scene=vehicle`
 
-- page: number (鍙€? - 椤电爜锛岄粯璁?
-- pageSize: number (鍙€? - 姣忛〉鏁伴噺锛岄粯璁?0
-- status: string (鍙€? - 鐘舵€佺瓫閫夛細pending/completed
+**开发状态**: ✅ 已联调真实 backend；小程序 `miniprogram/api/share.ts` 只做请求封装与字段归一化，不保留 Mock 成功态。
 
-**鍝嶅簲鏍煎紡**:
+**核心字段**:
+
+- `scene`: `vehicle` / `special_offer` / `community` / `campsite` / `tour` / `hosting` / `invite`
+- `method`: `mini_program` / `poster` / `moments`
+- `businessId`: 业务对象 ID
+- `shareFrom`: 分享者账号 ID，用于访问记录
+
+### 21.2 邀请码、邀请统计与邀请记录
+
+**接口**:
+
+- `POST /api/v1/invite/generate-code`
+- `POST /api/v1/invite/bind`
+- `GET /api/v1/invite/stats`
+- `GET /api/v1/invite/records?page=1&pageSize=10`
+
+**响应示例**:
+
 ```json
 {
   "code": 0,
   "message": "success",
   "data": {
-    "records": [
+    "inviteCode": "DDTEST01",
+    "inviteUrl": "http://127.0.0.1:3001/invite/DDTEST01"
+  }
+}
+```
+
+**边界**: 小程序邀请码生成失败时提示失败，不再回退本地算法生成假邀请码。
+
+### 21.3 分享成就与排行榜
+
+**接口**:
+
+- `GET /api/v1/share/achievements`
+- `GET /api/v1/share/rankings?page=1&pageSize=20`
+
+**排行榜响应示例**:
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "list": [
       {
-        "id": "string",
-        "inviteeNickname": "鐢ㄦ埛***",
-        "inviteeAvatar": "string",
-        "registerTime": "2025-12-27T10:00:00Z",
-        "firstOrderStatus": "completed",
-        "rewardStatus": "paid",
-        "rewardAmount": 50
+        "rank": 1,
+        "userId": "account_001",
+        "username": "分享用户",
+        "avatar": "https://example.com/avatar.png",
+        "shareCount": 12,
+        "viewCount": 88,
+        "conversionCount": 6
       }
     ],
-    "total": 100,
+    "myRank": 1,
+    "total": 1,
     "page": 1,
-    "pageSize": 20
+    "pageSize": 20,
+    "hasMore": false
   }
 }
 ```
 
-**涓氬姟璇存槑**:
+**边界**: `useShareRanking` 失败时清空榜单并提示“加载失败”，不写入 Mock 用户、固定排名或图片占位。
 
-- 鐢ㄤ簬"鎺ㄥ箍涓績"椤甸潰灞曠ず閭€璇疯褰?- 琚個璇蜂汉鏄电О闇€瑕佽劚鏁忓鐞?- 鏄剧ず娉ㄥ唽鏃堕棿銆侀鍗曠姸鎬併€佸鍔辩姸鎬?
----
+### 21.4 小程序码与分享海报
 
-### 21.2 鑾峰彇鍒嗕韩鎴愬氨鏁版嵁
+**接口**:
 
-**鎺ュ彛**: `GET /api/v1/share/achievements`
+- `POST /api/v1/share/mini-program-code`
+- `POST /api/v1/share/poster`
 
-**寮€鍙戠姸鎬?*: 馃煛 宸插紑鍙戯紙浣跨敤Mock锛?
-**鍓嶇Mock浣嶇疆**: `miniprogram/api/share.ts`
+**分享海报请求示例**:
 
-**鍚庣瀹炵幇浣嶇疆**: 寰呭紑鍙?
-**鑱旇皟缁撴灉**: 寰呮祴璇?
-**鍝嶅簲鏍煎紡**:
+```json
+{
+  "scene": "vehicle",
+  "businessId": "vehicle_001",
+  "page": "/pages/vehicle/detail",
+  "title": "大通旅行家 V90",
+  "subtitle": "适合 4 人出行",
+  "imageUrl": "https://assets.example.com/vehicle.jpg",
+  "price": "¥680/天",
+  "width": 750
+}
+```
+
+**响应示例**:
+
 ```json
 {
   "code": 0,
   "message": "success",
   "data": {
-    "totalInvites": 50,
-    "successfulRegistrations": 45,
-    "completedFirstOrders": 30,
-    "totalRewards": 1500,
-    "badges": [
-      {
-        "id": "promoter",
-        "name": "鎺ㄥ箍杈句汉",
-        "description": "閭€璇?0浜烘敞鍐?,
-        "icon": "string",
-        "unlocked": true,
-        "unlockedAt": "2025-12-20T10:00:00Z"
-      }
-    ]
+    "url": "http://127.0.0.1:3001/uploads/generated/share-poster-vehicle-vehicle_001.png",
+    "posterUrl": "http://127.0.0.1:3001/uploads/generated/share-poster-vehicle-vehicle_001.png",
+    "miniProgramCodeUrl": "http://127.0.0.1:3001/uploads/generated/mini-program-code-vehicle-vehicle_001.png",
+    "scene": "vehicle",
+    "businessId": "vehicle_001",
+    "page": "/pages/vehicle/detail",
+    "title": "大通旅行家 V90"
   }
 }
 ```
 
-**涓氬姟璇存槑**:
+**边界**: `useShare`、`ShareButton` 和 `pages/profile-sub/promotion-center.vue` 必须消费后端 `posterUrl/url`；后端未返回图片 URL 时提示“海报生成失败”，不再使用业务主图、`/static/logo.png`、`picsum.photos` 或本地 Canvas 假成功作为海报。
 
-- 鐢ㄤ簬"鍒嗕韩鎴愬氨"椤甸潰灞曠ず
-- 鍖呭惈閭€璇风粺璁℃暟鎹拰鎴愬氨寰界珷
-- 寰界珷鍖呭惈锛氭帹骞胯揪浜?10浜?銆侀噾鐗屾帹骞垮憳(50浜?銆佹帹骞垮ぇ浣?100浜?
+### 21.5 小程序错误上报
+
+**接口**: `POST /api/v1/logs/error`
+
+**请求示例**:
+
+```json
+{
+  "level": "ERROR",
+  "message": "页面渲染失败",
+  "data": { "name": "Error", "message": "boom" },
+  "timestamp": "2026-05-08T10:00:00.000Z",
+  "stack": "Error: boom",
+  "pagePath": "/pages/vehicle/detail",
+  "routeParams": { "id": "vehicle_001" }
+}
+```
+
+**响应示例**:
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "received": true,
+    "level": "ERROR",
+    "message": "页面渲染失败",
+    "accountId": "account_001"
+  }
+}
+```
+
+**边界**: `logger` 通过统一请求/session 边界补 Authorization 与 JSON Header，并清理 `undefined` 字段；上报失败只写 `console.error`，避免递归触发 logger。
 
 ---
 
@@ -5339,7 +5474,7 @@
 - 后端：负责把 admin-only 售后台账和移动端任务进展投影成用户可见的只读脱敏时间线。
 ## 2026-04-23 P2 托管 owner-car 现场核验任务现行契约覆盖说明
 
-本文保留了较多历史 Mock / 二期规划段落。若与当前实现冲突，请优先以本节为准。
+若与当前实现冲突，请优先以本节为准。
 
 ### 当前最小闭环接口
 - `GET /api/v1/hosting/stores?cityId=...`
@@ -5374,3 +5509,43 @@
 - `mobile-admin/tests/unit/hosting-logic.test.mjs`、`mobile-admin/tests/unit/hosting-page-logic.test.mjs`、`mobile-admin/scripts/real-api-smoke.mjs` 已覆盖 `hosting_verify` 可见、展示和完成回传。
 
 ---
+
+## DDR-19 众筹份额交易 / 收益提现 / 自用预约真实契约补充（2026-05-08）
+
+以下接口已从占位或 Mock 口径改为真实后端业务，均保持 `/api/v1` 用户端边界：
+
+- `GET /api/v1/crowdfunding/share-market?page&pageSize&projectId`：返回挂牌中份额，响应为 `{ list,total,page,pageSize,hasMore }`，列表项包含 `id/listingNo/projectId/shareId/seller/shares/pricePerShare/referencePrice/priceChange/status/listedAt`。
+- `POST /api/v1/crowdfunding/shares/sell`：请求 `{ shareId, projectId?, shares|quantity, pricePerShare }`，校验当前登录用户持仓、项目状态、已挂牌冻结量；成功返回 `status: "listing"` 的挂单。
+- `POST /api/v1/crowdfunding/shares/{listingId}/buy`：请求 `{ paymentMethod: "wallet" }`，校验挂单仍为 `listing`、不能自买、买家钱包可用余额充足；成交后写买家持仓、卖家钱包流水和卖家可提现收益，同一挂单重复/并发购买只能成功一次。
+- `POST /api/v1/crowdfunding/shares/{listingId}/cancel`：仅卖家可取消 `listing` 状态挂单；重复取消返回 400。
+- `GET /api/v1/crowdfunding/income-records?page&pageSize&projectId`：返回当前用户众筹收益记录，列表项包含 `amount/availableAmount/withdrawnAmount/pendingWithdrawalAmount/type/status/statusText/createdAt`。
+- `POST /api/v1/crowdfunding/withdraw`：请求 `{ amount, method, account, projectId? }`，按可用众筹收益额度冻结提现金额，成功返回 `withdrawalNo/status: "pending"/availableIncome`；超过可用收益或重复占用额度返回 400。
+- `GET /api/v1/crowdfunding/self-use/available-dates?projectId&shareId`：返回 `{ dates, maxDaysPerMonth, quota, stores }`，`quota.total` 当前为 3 天/月。
+- `POST /api/v1/crowdfunding/self-use/book`：请求 `{ projectId, shareId?, startDate, endDate, storeId?, purpose? }`，校验份额持有人、有效门店、日期不重叠、月度 3 天额度；成功返回 `bookingNo/status: "pending"/days/quota`。
+
+后端契约覆盖：`backend/tests/crowdfunding.contract.test.ts` 覆盖出售、购买、取消、余额不足、并发重复购买、收益提现额度冻结、重复提现和自用预约额度/重复提交。
+
+## 2026-05-10 DDR-39 帮助反馈补充契约
+
+- 新增用户侧反馈提交：`POST /api/v1/help/feedback`，需要登录。
+- 请求体：`category`、`title`、`content` 必填；`contactPhone` 可选；`images` 可选且最多 9 张，后端响应始终归一化为字符串数组。
+- 响应：`id`、`accountId`、`source=miniprogram`、`category`、`title`、`content`、`contactPhone`、`images`、`status=pending`、`priority=normal`、`createdAt`、`updatedAt`。
+- 既有帮助分类、文章列表、文章详情、热门、搜索和“有帮助”接口不变。
+## 2026-05-10 DDR-41 会员运营管理端台账说明
+
+- 小程序会员接口 `/api/v1/membership/packages`、`POST /api/v1/membership/purchase`、`POST /api/v1/membership/renew` 响应结构保持兼容；本轮未新增小程序侧退款、成长值调整或权益核销入口。
+- 会员订单、会员退款审核、成长值明细/调整、权益核销/冻结/撤销均为 PC 管理端 `/api/admin/v1/membership/*` 契约；小程序端只展示用户会员状态和已发放权益，不承担管理审核动作。
+- 后端在用户购买/续费成功后同步写入会员订单台账，便于管理端查询和退款审核；小程序无需额外传递管理端字段。
+## DDR-50 内容装修公开读取接口
+
+- `GET /api/v1/content/pages/{key}`：读取当前已发布的内容装修页面。当前 PC 管理端默认维护 `key=home` 的小程序首页装修页。
+- 响应字段：`pageKey`、`title`、`channel`、`description`、`status=published`、`versionNo`、`publishedAt`、`blocks`。
+- `blocks[]` 字段：`id`、`type`、`title`、`sort`、`enabled`、`config`。当前支持 `banner`、`vehicle_recommendation`、`activity_entry`、`campsite_recommendation`、`article_list`、`customer_service`。
+- 下线或归档后的页面不向小程序端返回草稿内容，接口返回 404。
+- 管理端写操作边界：页面装修的草稿、预览、发布、回滚、下线均在 `/api/admin/v1/content/pages/*`，不得从小程序端 `/api/v1` 发起管理写操作。
+
+## 2026-05-10 DDR-51 客服反馈进入后台闭环补充
+
+- 小程序端继续使用 `POST /api/v1/help/feedback` 提交咨询/反馈，不暴露后台分派、状态流转或关闭接口。
+- 反馈提交成功后由 PC 管理端 `/api/admin/v1/help/feedback*` 接管客服处理：支持分派客服、状态流转、标签、关联订单/车辆/售后记录、快捷回复、处理记录和基础 SLA。
+- 小程序端可依赖反馈创建响应中的 `id/status/priority/createdAt` 作为提交成功凭证；后续客服管理动作属于 PC 管理端权限 `content.customer_service.manage`。

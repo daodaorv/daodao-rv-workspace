@@ -1,0 +1,59 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { z } from 'zod'
+import { success } from '../../lib/response.js'
+
+const logLevelSchema = z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR'])
+
+const clientErrorLogSchema = z.object({
+  level: logLevelSchema,
+  message: z.string().trim().min(1).max(300),
+  data: z.unknown().optional(),
+  timestamp: z.string().datetime(),
+  stack: z.string().max(4000).optional(),
+  pagePath: z.string().trim().max(200).optional(),
+  routeParams: z.record(z.unknown()).optional()
+})
+
+async function getOptionalAccountId(request: FastifyRequest) {
+  if (!request.headers.authorization) {
+    return undefined
+  }
+
+  try {
+    await request.jwtVerify()
+    return request.user.sub
+  } catch {
+    return undefined
+  }
+}
+
+export async function registerLogRoutes(app: FastifyInstance) {
+  app.post('/v1/logs/error', async (request) => {
+    const body = clientErrorLogSchema.parse(request.body)
+    const accountId = await getOptionalAccountId(request)
+    const payload = {
+      source: 'miniprogram',
+      accountId,
+      level: body.level,
+      message: body.message,
+      data: body.data,
+      timestamp: body.timestamp,
+      stack: body.stack,
+      pagePath: body.pagePath,
+      routeParams: body.routeParams
+    }
+
+    if (body.level === 'ERROR') {
+      app.log.error(payload, 'miniprogram client error report')
+    } else {
+      app.log.warn(payload, 'miniprogram client log report')
+    }
+
+    return success({
+      received: true,
+      level: body.level,
+      message: body.message,
+      accountId
+    })
+  })
+}

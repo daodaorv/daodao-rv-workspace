@@ -1,3 +1,5 @@
+import { resolveAvatarUrl, resolveImageUrl } from './image-url.ts'
+
 type LooseRecord = Record<string, unknown>
 
 function asRecord(input: unknown): LooseRecord {
@@ -19,7 +21,7 @@ export function normalizeCommunityComment(input: unknown) {
     postId: typeof record.postId === 'string' ? record.postId : '',
     userId: typeof record.userId === 'string' ? record.userId : '',
     userName: typeof record.userName === 'string' ? record.userName : '',
-    userAvatar: typeof record.userAvatar === 'string' ? record.userAvatar : '',
+    userAvatar: resolveAvatarUrl(typeof record.userAvatar === 'string' ? record.userAvatar : ''),
     content: typeof record.content === 'string' ? record.content : '',
     replyToId: typeof record.replyToId === 'string' ? record.replyToId : undefined,
     replyToUserId: typeof record.replyToUserId === 'string' ? record.replyToUserId : undefined,
@@ -38,11 +40,11 @@ export function normalizeCommunityPostPayload(input: unknown, defaults: { type: 
     id: typeof record.id === 'string' ? record.id : '',
     userId: typeof record.userId === 'string' ? record.userId : '',
     userName: typeof record.userName === 'string' ? record.userName : '',
-    userAvatar: typeof record.userAvatar === 'string' ? record.userAvatar : '',
+    userAvatar: resolveAvatarUrl(typeof record.userAvatar === 'string' ? record.userAvatar : ''),
     type: typeof record.type === 'string' && record.type ? record.type : defaults.type,
     title: typeof record.title === 'string' ? record.title : '',
     content: typeof record.content === 'string' ? record.content : '',
-    images: normalizeStringArray(record.images),
+    images: normalizeStringArray(record.images).map((image) => resolveImageUrl(image, '/static/场景推荐2.jpg')),
     tags: normalizeStringArray(record.tags),
     location: typeof record.location === 'string' ? record.location : '',
     viewCount: typeof record.viewCount === 'number' ? record.viewCount : 0,
@@ -61,7 +63,7 @@ export function normalizeCommunityUserProfile(input: unknown, defaults: { type: 
   return {
     id: typeof record.id === 'string' ? record.id : '',
     userName: typeof record.userName === 'string' ? record.userName : '',
-    avatar: typeof record.avatar === 'string' ? record.avatar : '',
+    avatar: resolveAvatarUrl(typeof record.avatar === 'string' ? record.avatar : ''),
     bio: typeof record.bio === 'string' ? record.bio : '',
     postCount: typeof record.postCount === 'number' ? record.postCount : 0,
     followerCount: typeof record.followerCount === 'number' ? record.followerCount : 0,

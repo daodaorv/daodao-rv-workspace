@@ -8,5 +8,11 @@ export default defineConfig({
     testTimeout: 30000,
     // Contract tests share one seeded database, so test files must not run in parallel.
     fileParallelism: false,
+    pool: 'forks',
+    poolOptions: {
+      forks: {
+        singleFork: true
+      }
+    },
   },
 })

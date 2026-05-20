@@ -146,7 +146,7 @@ test('normalizeHostingModelSummary falls back to image arrays and safe defaults'
       id: 'hosting-model-3',
       name: '大通旅行家',
       brand: '上汽大通',
-      images: ['https://example.com/model.jpg'],
+      images: ['https://assets.daodao.test/model.jpg'],
       price: 32.8,
       seats: 4,
       beds: 2,
@@ -158,7 +158,7 @@ test('normalizeHostingModelSummary falls back to image arrays and safe defaults'
       id: 'hosting-model-3',
       name: '大通旅行家',
       brand: '上汽大通',
-      image: 'https://example.com/model.jpg',
+      image: 'https://assets.daodao.test/model.jpg',
       price: 32.8,
       seats: 4,
       beds: 2,
@@ -169,13 +169,39 @@ test('normalizeHostingModelSummary falls back to image arrays and safe defaults'
   )
 })
 
+test('hosting image normalizers rewrite placeholder urls to local vehicle fallbacks', () => {
+  assert.equal(
+    normalizeHostingModelSummary({
+      id: 'hosting-model-placeholder',
+      images: ['https://example.com/hosting/model-v90-cover.jpg']
+    }).image,
+    '/static/default-vehicle.png'
+  )
+
+  assert.equal(
+    normalizeHostingVehicleSummary({
+      id: 'hosting-binding-placeholder',
+      images: ['https://example.com/vehicle/2-cover.jpg']
+    }).thumbnail,
+    '/static/default-vehicle.png'
+  )
+
+  assert.equal(
+    normalizeHostingVehicleDetail({
+      id: 'hosting-vehicle-placeholder',
+      images: ['https://example.com/vehicle/2-gallery.jpg']
+    }).image,
+    '/static/default-vehicle.png'
+  )
+})
+
 test('normalizeHostingModelDetail keeps backend structure and fills missing nested fields', () => {
   assert.deepEqual(
     normalizeHostingModelDetail({
       id: 'hosting-model-4',
       name: '览众自由炮',
       brand: '览众',
-      image: 'https://example.com/detail.jpg',
+      image: 'https://assets.daodao.test/detail.jpg',
       price: 35.6,
       description: '支持托管',
       specs: {
@@ -191,8 +217,8 @@ test('normalizeHostingModelDetail keeps backend structure and fills missing nest
       id: 'hosting-model-4',
       name: '览众自由炮',
       brand: '览众',
-      image: 'https://example.com/detail.jpg',
-      images: ['https://example.com/detail.jpg'],
+      image: 'https://assets.daodao.test/detail.jpg',
+      images: ['https://assets.daodao.test/detail.jpg'],
       price: 35.6,
       description: '支持托管',
       specs: {
@@ -321,14 +347,14 @@ test('normalizeHostingVehicleSummary returns safe homepage defaults for partial 
       id: 'binding-001',
       brand: 'Maxus',
       model: 'V90',
-      images: ['https://example.com/vehicle-summary.jpg'],
+      images: ['https://assets.daodao.test/vehicle-summary.jpg'],
       status: 'operating'
     }),
     {
       id: 'binding-001',
       name: 'Maxus V90',
       plateNumber: '',
-      thumbnail: 'https://example.com/vehicle-summary.jpg',
+      thumbnail: 'https://assets.daodao.test/vehicle-summary.jpg',
       status: 'renting',
       statusText: '\u8fd0\u8425\u4e2d',
       todayIncome: 0,
@@ -347,7 +373,7 @@ test('normalizeHostingVehicleDetail flattens nested backend fields for the vehic
       brand: 'Lance',
       model: 'Freedom',
       plateNumber: '浙A00001',
-      images: ['https://example.com/vehicle-detail.jpg'],
+      images: ['https://assets.daodao.test/vehicle-detail.jpg'],
       status: 'maintenance',
       todayIncome: 128.5,
       monthIncome: 3200,
@@ -367,7 +393,7 @@ test('normalizeHostingVehicleDetail flattens nested backend fields for the vehic
       id: 'binding-002',
       name: 'Lance Freedom',
       plate: '浙A00001',
-      image: 'https://example.com/vehicle-detail.jpg',
+      image: 'https://assets.daodao.test/vehicle-detail.jpg',
       status: 'maintenance',
       statusText: '\u7ef4\u62a4\u4e2d',
       todayIncome: 128.5,

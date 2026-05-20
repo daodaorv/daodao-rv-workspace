@@ -3,7 +3,9 @@ import {
   buildIncidentExpenseCreatePlan,
   buildIncidentExpenseReviewPlan,
   buildIncidentExpenseTaxValidationPlan,
+  buildIncidentResolutionClaimCallbackPlan,
   buildIncidentVendorSettlementCreatePlan,
+  buildIncidentVendorSettlementPaymentCallbackPlan,
   buildIncidentVendorSettlementPaymentProofPlan,
   buildIncidentVendorSettlementStatusPlan,
   buildIncidentReconciliationExportPlan,
@@ -22,6 +24,180 @@ import {
 } from '@/modules/aftersale/aftersale-page-logic'
 
 describe('admin aftersale page flow', () => {
+  it('blocks aftersale button actions when the operator only has page view permission', () => {
+    const permissionSet = new Set(['orders.aftersale.view'])
+    const renewal = normalizeRenewalListPayload(
+      {
+        renewals: [
+          {
+            id: ' renewal-1 ',
+            extensionNo: ' RN1 ',
+            orderId: ' order-1 ',
+            orderNo: ' DD1 ',
+            requestedDays: 2,
+            totalAmount: 2400,
+            status: ' pending_payment ',
+            customer: {},
+            vehicle: {},
+            createdAt: '2026-05-04T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).renewals[0]
+    const incident = normalizeIncidentListPayload(
+      {
+        incidents: [
+          {
+            id: ' incident-1 ',
+            reportNo: ' IR1 ',
+            orderId: ' order-1 ',
+            orderNo: ' DD1 ',
+            reportType: ' breakdown ',
+            description: ' failure ',
+            imageUrls: [],
+            contactPhone: '13800000000',
+            status: ' reported ',
+            customer: {},
+            vehicle: {},
+            createdAt: '2026-05-04T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).incidents[0]
+    const resolution = normalizeIncidentResolutionListPayload(
+      {
+        resolutions: [
+          {
+            id: ' resolution-1 ',
+            resolutionNo: ' RL1 ',
+            incidentId: ' incident-1 ',
+            reportNo: ' IR1 ',
+            orderId: ' order-1 ',
+            orderNo: ' DD1 ',
+            claimStatus: ' submitted ',
+            claimAmount: 1200,
+            compensationType: ' wallet_credit ',
+            compensationAmount: 300,
+            resolution: '待处理',
+            status: ' confirmed ',
+            createdAt: '2026-05-09T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).resolutions[0]
+    const expense = normalizeIncidentExpenseListPayload(
+      {
+        expenses: [
+          {
+            id: ' expense-1 ',
+            expenseNo: ' EX1 ',
+            incidentId: ' incident-1 ',
+            reportNo: ' IR1 ',
+            orderId: ' order-1 ',
+            orderNo: ' DD1 ',
+            expenseType: ' repair_invoice ',
+            vendorName: '维修供应商',
+            invoiceNo: 'INV-1',
+            amount: 1280,
+            status: ' approved ',
+            createdAt: '2026-05-06T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).expenses[0]
+    const settlement = normalizeIncidentVendorSettlementListPayload(
+      {
+        settlements: [
+          {
+            id: ' settlement-1 ',
+            settlementNo: ' VS1 ',
+            expenseId: ' expense-1 ',
+            expenseNo: ' EX1 ',
+            incidentId: ' incident-1 ',
+            reportNo: ' IR1 ',
+            orderId: ' order-1 ',
+            orderNo: ' DD1 ',
+            vendorName: '维修供应商',
+            payableAmount: 1280,
+            status: ' confirmed ',
+            createdAt: '2026-05-09T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).settlements[0]
+
+    expect(buildRenewalReviewPlan({ activeId: '', renewal, action: 'approve', permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.renewals.review',
+      message: '缺少续租审核权限'
+    })
+    expect(buildIncidentStatusPlan({ activeId: '', incident, status: 'processing', permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.incidents.handle',
+      message: '缺少异常单处理权限'
+    })
+    expect(buildIncidentWorkOrderPlan({ activeId: '', incident, form: { taskType: 'repair' }, permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.work_orders.create',
+      message: '缺少售后工单创建权限'
+    })
+    expect(buildIncidentResolutionStatusPlan({ activeId: '', resolution, status: 'settled', permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.resolutions.manage',
+      message: '缺少理赔赔付处理权限'
+    })
+    expect(buildIncidentResolutionClaimCallbackPlan({ activeId: '', resolution, form: {}, permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.claim_callbacks.submit',
+      message: '缺少理赔回调登记权限'
+    })
+    expect(buildIncidentExpenseCreatePlan({ activeId: '', incident, form: {}, permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.expenses.create',
+      message: '缺少费用凭证创建权限'
+    })
+    expect(buildIncidentExpenseReviewPlan({ activeId: '', expense, action: 'approve', permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.expenses.review',
+      message: '缺少费用凭证审核权限'
+    })
+    expect(buildIncidentExpenseTaxValidationPlan({ activeId: '', expense, status: 'valid', permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.tax_invoices.validate',
+      message: '缺少税票校验权限'
+    })
+    expect(buildIncidentVendorSettlementCreatePlan({ activeId: '', expense, form: {}, permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.vendor_settlements.create',
+      message: '缺少供应商结算创建权限'
+    })
+    expect(buildIncidentVendorSettlementStatusPlan({ activeId: '', settlement, status: 'cancelled', permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.vendor_settlements.manage',
+      message: '缺少供应商结算处理权限'
+    })
+    expect(buildIncidentVendorSettlementPaymentProofPlan({ activeId: '', settlement, form: {}, permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.vendor_payments.proof',
+      message: '缺少供应商付款登记权限'
+    })
+    expect(buildIncidentVendorSettlementPaymentCallbackPlan({ activeId: '', settlement, form: {}, permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.vendor_payments.callback',
+      message: '缺少供应商付款回调权限'
+    })
+    expect(buildIncidentReconciliationExportPlan({ loading: false, from: '2026-05-01', permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.reconciliation.export',
+      message: '缺少售后对账导出权限'
+    })
+  })
+
   it('guards duplicate loads', () => {
     expect(evaluateAftersaleLoad({ loading: true })).toEqual({ status: 'busy' })
     expect(evaluateAftersaleLoad({ loading: false })).toEqual({ status: 'ready' })
@@ -220,6 +396,18 @@ describe('admin aftersale page flow', () => {
             resolution: ' customer covers repair gap ',
             negotiationSummary: ' phone confirmed ',
             attachments: [' https://example.com/claim.jpg ', '', 12 as any],
+            channelCallback: {
+              jobId: ' cb-job-1 ',
+              processingStatus: ' retry_scheduled ',
+              signatureStatus: ' verified ',
+              retryCount: 1,
+              maxRetryCount: 3,
+              nextRetryAt: ' 2026-05-09T12:30:00.000Z ',
+              errorMessage: ' waiting insurer retry ',
+              channel: ' insurance_channel ',
+              channelTransactionNo: ' CLAIM-CB-1 ',
+              idempotentReplay: false
+            },
             status: ' confirmed ',
             createdAt: '2026-05-06T00:00:00.000Z'
           }
@@ -237,6 +425,18 @@ describe('admin aftersale page flow', () => {
       compensationAmount: 300,
       deductGuaranteeAmount: 200,
       attachments: ['https://example.com/claim.jpg'],
+      channelCallback: {
+        jobId: 'cb-job-1',
+        processingStatus: 'retry_scheduled',
+        signatureStatus: 'verified',
+        retryCount: 1,
+        maxRetryCount: 3,
+        nextRetryAt: '2026-05-09T12:30:00.000Z',
+        errorMessage: 'waiting insurer retry',
+        channel: 'insurance_channel',
+        channelTransactionNo: 'CLAIM-CB-1',
+        idempotentReplay: false
+      },
       status: 'confirmed'
     })
     expect(
@@ -808,6 +1008,270 @@ describe('admin aftersale page flow', () => {
     })
   })
 
+  it('builds guarded insurance claim callback plans', () => {
+    const resolution = normalizeIncidentResolutionListPayload(
+      {
+        resolutions: [
+          {
+            id: ' resolution-callback-1 ',
+            resolutionNo: ' RL-CB-1 ',
+            incidentId: ' incident-callback-1 ',
+            reportNo: ' IR-CB-1 ',
+            orderId: ' order-callback-1 ',
+            orderNo: ' DD-CB-1 ',
+            accountId: ' account-callback-1 ',
+            responsibility: ' third_party ',
+            claimStatus: ' submitted ',
+            claimAmount: 1200,
+            approvedClaimAmount: 0,
+            compensationType: ' wallet_credit ',
+            compensationAmount: 300,
+            deductGuaranteeAmount: 0,
+            resolution: ' insurer claim pending ',
+            attachments: [],
+            status: ' confirmed ',
+            createdAt: '2026-05-09T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).resolutions[0]
+
+    expect(
+      buildIncidentResolutionClaimCallbackPlan({
+        activeId: '',
+        resolution,
+        form: {
+          channel: ' mock_insurer ',
+          channelTransactionNo: ' CLAIM-CB-1 ',
+          providerClaimNo: ' INS-1 ',
+          claimStatus: ' approved ',
+          approvedClaimAmount: 860,
+          remark: ' insurer approved ',
+          timestamp: ' 2026-05-09T12:00:00+08:00 ',
+          nonce: ' nonce-claim-1 ',
+          signature: ' signature-claim-1 ',
+          callbackPayload: { event: 'claim_approved' }
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      resolutionId: 'resolution-callback-1',
+      payload: {
+        resolutionId: 'resolution-callback-1',
+        channel: 'mock_insurer',
+        channelTransactionNo: 'CLAIM-CB-1',
+        providerClaimNo: 'INS-1',
+        claimStatus: 'approved',
+        approvedClaimAmount: 860,
+        remark: 'insurer approved',
+        timestamp: '2026-05-09T12:00:00+08:00',
+        nonce: 'nonce-claim-1',
+        signature: 'signature-claim-1',
+        callbackPayload: { event: 'claim_approved' }
+      }
+    })
+    expect(buildIncidentResolutionClaimCallbackPlan({ activeId: 'busy', resolution, form: {} })).toEqual({ status: 'busy' })
+    expect(buildIncidentResolutionClaimCallbackPlan({ activeId: '', resolution: undefined, form: {} })).toEqual({
+      status: 'invalid',
+      message: 'missing resolution id'
+    })
+    expect(
+      buildIncidentResolutionClaimCallbackPlan({
+        activeId: '',
+        resolution: { ...resolution!, claimStatus: 'not_required', claimAmount: 0 },
+        form: {
+          channel: 'mock_insurer',
+          channelTransactionNo: 'CLAIM-CB-2',
+          claimStatus: 'approved',
+          approvedClaimAmount: 0
+        }
+      })
+    ).toEqual({ status: 'not_claimable', message: 'resolution does not require insurance claim' })
+    expect(
+      buildIncidentResolutionClaimCallbackPlan({
+        activeId: '',
+        resolution: { ...resolution!, status: 'cancelled' },
+        form: {
+          channel: 'mock_insurer',
+          channelTransactionNo: 'CLAIM-CB-3',
+          claimStatus: 'approved',
+          approvedClaimAmount: 100
+        }
+      })
+    ).toEqual({ status: 'closed', message: 'resolution is closed' })
+    expect(
+      buildIncidentResolutionClaimCallbackPlan({
+        activeId: '',
+        resolution,
+        form: {
+          channel: 'mock_insurer',
+          channelTransactionNo: 'CLAIM-CB-4',
+          claimStatus: 'approved',
+          approvedClaimAmount: 1200.01
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'approved claim amount cannot exceed claim amount' })
+    expect(
+      buildIncidentResolutionClaimCallbackPlan({
+        activeId: '',
+        resolution,
+        form: {
+          channel: ' ',
+          channelTransactionNo: 'CLAIM-CB-5',
+          claimStatus: 'approved',
+          approvedClaimAmount: 100
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'callback channel is required' })
+    expect(
+      buildIncidentResolutionClaimCallbackPlan({
+        activeId: '',
+        resolution,
+        form: {
+          channel: 'mock_insurer',
+          channelTransactionNo: ' ',
+          claimStatus: 'approved',
+          approvedClaimAmount: 100
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'callback transaction no is required' })
+  })
+
+  it('builds guarded vendor payment callback plans', () => {
+    const settlement = normalizeIncidentVendorSettlementListPayload(
+      {
+        settlements: [
+          {
+            id: ' settlement-callback-1 ',
+            settlementNo: ' VS-CB-1 ',
+            expenseId: ' expense-callback-1 ',
+            expenseNo: ' EX-CB-1 ',
+            incidentId: ' incident-callback-1 ',
+            reportNo: ' IR-CB-1 ',
+            orderId: ' order-callback-1 ',
+            orderNo: ' DD-CB-1 ',
+            accountId: ' account-callback-1 ',
+            expenseType: ' repair_invoice ',
+            vendorName: ' Callback vendor ',
+            payableAmount: 1280,
+            taxAmount: 76.8,
+            status: ' confirmed ',
+            createdAt: '2026-05-09T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).settlements[0]
+
+    expect(
+      buildIncidentVendorSettlementPaymentCallbackPlan({
+        activeId: '',
+        settlement,
+        form: {
+          paidAmount: 1280,
+          paymentMethod: ' bank_transfer ',
+          paymentReferenceNo: ' PAY-CB-1 ',
+          paymentProofAttachments: [' https://example.com/payment-callback.jpg ', '', 42 as any],
+          paymentRemark: ' bank callback paid ',
+          channel: ' mock_bank ',
+          channelTransactionNo: ' BANK-CB-1 ',
+          timestamp: ' 2026-05-09T12:05:00+08:00 ',
+          nonce: ' nonce-bank-1 ',
+          signature: ' signature-bank-1 ',
+          callbackPayload: { event: 'payment_success' }
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      settlementId: 'settlement-callback-1',
+      payload: {
+        settlementId: 'settlement-callback-1',
+        paidAmount: 1280,
+        paymentMethod: 'bank_transfer',
+        paymentReferenceNo: 'PAY-CB-1',
+        paymentProofAttachments: ['https://example.com/payment-callback.jpg'],
+        paymentRemark: 'bank callback paid',
+        channel: 'mock_bank',
+        channelTransactionNo: 'BANK-CB-1',
+        timestamp: '2026-05-09T12:05:00+08:00',
+        nonce: 'nonce-bank-1',
+        signature: 'signature-bank-1',
+        callbackPayload: { event: 'payment_success' }
+      }
+    })
+    expect(buildIncidentVendorSettlementPaymentCallbackPlan({ activeId: 'busy', settlement, form: {} })).toEqual({ status: 'busy' })
+    expect(buildIncidentVendorSettlementPaymentCallbackPlan({ activeId: '', settlement: undefined, form: {} })).toEqual({
+      status: 'invalid',
+      message: 'missing settlement id'
+    })
+    expect(
+      buildIncidentVendorSettlementPaymentCallbackPlan({
+        activeId: '',
+        settlement: { ...settlement!, status: 'pending' },
+        form: {
+          paidAmount: 1280,
+          paymentMethod: 'bank_transfer',
+          paymentReferenceNo: 'PAY-CB-2',
+          channel: 'mock_bank',
+          channelTransactionNo: 'BANK-CB-2'
+        }
+      })
+    ).toEqual({ status: 'not_payable', message: 'vendor settlement is not confirmed' })
+    expect(
+      buildIncidentVendorSettlementPaymentCallbackPlan({
+        activeId: '',
+        settlement: { ...settlement!, status: 'paid' },
+        form: {
+          paidAmount: 1280,
+          paymentMethod: 'bank_transfer',
+          paymentReferenceNo: 'PAY-CB-3',
+          channel: 'mock_bank',
+          channelTransactionNo: 'BANK-CB-3'
+        }
+      })
+    ).toEqual({ status: 'closed', message: 'vendor settlement is closed' })
+    expect(
+      buildIncidentVendorSettlementPaymentCallbackPlan({
+        activeId: '',
+        settlement,
+        form: {
+          paidAmount: 1280.01,
+          paymentMethod: 'bank_transfer',
+          paymentReferenceNo: 'PAY-CB-4',
+          channel: 'mock_bank',
+          channelTransactionNo: 'BANK-CB-4'
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'paid amount cannot exceed payable amount' })
+    expect(
+      buildIncidentVendorSettlementPaymentCallbackPlan({
+        activeId: '',
+        settlement,
+        form: {
+          paidAmount: 1280,
+          paymentMethod: 'bank_transfer',
+          paymentReferenceNo: 'PAY-CB-5',
+          channel: ' ',
+          channelTransactionNo: 'BANK-CB-5'
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'callback channel is required' })
+    expect(
+      buildIncidentVendorSettlementPaymentCallbackPlan({
+        activeId: '',
+        settlement,
+        form: {
+          paidAmount: 1280,
+          paymentMethod: 'bank_transfer',
+          paymentReferenceNo: 'PAY-CB-6',
+          channel: 'mock_bank',
+          channelTransactionNo: ' '
+        }
+      })
+    ).toEqual({ status: 'invalid', message: 'callback transaction no is required' })
+  })
+
   it('normalizes incident reconciliation exports and builds export queries', () => {
     const payload = normalizeIncidentReconciliationExportPayload({
       exportBatchNo: ' ASX202605060001 ',
@@ -835,6 +1299,12 @@ describe('admin aftersale page flow', () => {
           amount: 1330,
           payableAmount: 'bad',
           taxAmount: 79.8,
+          channel: ' insurance_channel ',
+          signatureStatus: ' verified ',
+          processingStatus: ' processed ',
+          retryCount: 0,
+          debitAccountCode: ' 6602 ',
+          creditAccountCode: ' 2202 ',
           occurredAt: ' 2026-05-06T00:00:00.000Z ',
           description: ' invoice export '
         },
@@ -877,6 +1347,12 @@ describe('admin aftersale page flow', () => {
           amount: 1330,
           payableAmount: 0,
           taxAmount: 79.8,
+          channel: 'insurance_channel',
+          signatureStatus: 'verified',
+          processingStatus: 'processed',
+          retryCount: 0,
+          debitAccountCode: '6602',
+          creditAccountCode: '2202',
           occurredAt: '2026-05-06T00:00:00.000Z',
           description: 'invoice export'
         }

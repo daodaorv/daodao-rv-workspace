@@ -15,6 +15,8 @@ import type {
   CreateAdminIncidentResolutionParams,
   CreateAdminIncidentVendorSettlementParams,
   ReviewAdminIncidentExpenseParams,
+  SubmitAdminIncidentResolutionClaimCallbackParams,
+  SubmitAdminIncidentVendorSettlementPaymentCallbackParams,
   UpdateAdminIncidentExpenseTaxValidationParams,
   UpdateAdminIncidentResolutionStatusParams,
   UpdateAdminIncidentVendorSettlementPaymentProofParams,
@@ -27,6 +29,19 @@ import type {
 } from '@/api/types'
 
 type UnsafeRecord = Record<string, unknown>
+type PermissionSet = ReadonlySet<string>
+
+function buildForbiddenAction(actionCode: string, message: string) {
+  return {
+    status: 'forbidden',
+    actionCode,
+    message
+  } as const
+}
+
+function checkActionPermission(permissionSet: PermissionSet | undefined, actionCode: string, message: string) {
+  return permissionSet && !permissionSet.has(actionCode) ? buildForbiddenAction(actionCode, message) : null
+}
 
 function isRecord(value: unknown): value is UnsafeRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -56,6 +71,36 @@ function normalizePositiveInteger(value: unknown, fallback: number) {
 
 function normalizeNonNegativeInteger(value: unknown, fallback: number) {
   return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback
+}
+
+function normalizeBoolean(value: unknown) {
+  return value === true
+}
+
+function normalizeChannelCallbackStatus(value: unknown) {
+  if (!isRecord(value)) {
+    return null
+  }
+
+  const jobId = normalizeString(value.jobId)
+  const processingStatus = normalizeString(value.processingStatus)
+  const signatureStatus = normalizeString(value.signatureStatus)
+  if (!jobId && !processingStatus && !signatureStatus) {
+    return null
+  }
+
+  return {
+    jobId,
+    processingStatus,
+    signatureStatus,
+    retryCount: normalizeNonNegativeInteger(value.retryCount, 0),
+    maxRetryCount: normalizeNonNegativeInteger(value.maxRetryCount, 0),
+    nextRetryAt: normalizeString(value.nextRetryAt) || null,
+    errorMessage: normalizeString(value.errorMessage) || null,
+    channel: normalizeString(value.channel) || null,
+    channelTransactionNo: normalizeString(value.channelTransactionNo) || null,
+    idempotentReplay: normalizeBoolean(value.idempotentReplay)
+  }
 }
 
 export function evaluateAftersaleLoad(state: { loading: boolean }) {
@@ -151,6 +196,7 @@ function normalizeResolutionPayload(value: unknown): AdminIncidentResolutionReco
     resolution: normalizeString(source.resolution),
     negotiationSummary: normalizeString(source.negotiationSummary) || null,
     attachments: normalizeStringArray(source.attachments),
+    channelCallback: normalizeChannelCallbackStatus(source.channelCallback),
     status: normalizeString(source.status),
     settledAt: normalizeString(source.settledAt) || null,
     operatedAt: normalizeString(source.operatedAt) || null,
@@ -240,6 +286,7 @@ function normalizeVendorSettlementPayload(value: unknown): AdminIncidentVendorSe
     paymentRemark: normalizeString(source.paymentRemark) || null,
     paidAt: normalizeString(source.paidAt) || null,
     paidById: normalizeString(source.paidById) || null,
+    channelCallback: normalizeChannelCallbackStatus(source.channelCallback),
     status: normalizeString(source.status),
     settledAt: normalizeString(source.settledAt) || null,
     operatedAt: normalizeString(source.operatedAt) || null,
@@ -414,6 +461,12 @@ function normalizeReconciliationRowPayload(value: unknown): AdminIncidentReconci
     amount: normalizeNumber(source.amount),
     payableAmount: normalizeNumber(source.payableAmount),
     taxAmount: normalizeNumber(source.taxAmount),
+    channel: normalizeString(source.channel),
+    signatureStatus: normalizeString(source.signatureStatus),
+    processingStatus: normalizeString(source.processingStatus),
+    retryCount: normalizeNonNegativeInteger(source.retryCount, 0),
+    debitAccountCode: normalizeString(source.debitAccountCode),
+    creditAccountCode: normalizeString(source.creditAccountCode),
     occurredAt: normalizeString(source.occurredAt),
     description: normalizeString(source.description)
   }
@@ -452,9 +505,19 @@ export function buildRenewalReviewPlan(options: {
   activeId: string
   renewal: AdminRenewalRecord | undefined
   action: 'approve' | 'reject'
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.renewals.review',
+    '缺少续租审核权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const renewalId = options.renewal?.id.trim() ?? ''
@@ -477,9 +540,19 @@ export function buildIncidentStatusPlan(options: {
   activeId: string
   incident: AdminIncidentRecord | undefined
   status: 'reported' | 'processing' | 'resolved' | 'closed' | 'rejected'
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.incidents.handle',
+    '缺少异常单处理权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const incidentId = options.incident?.id.trim() ?? ''
@@ -504,6 +577,7 @@ const VEHICLE_STATUSES = new Set(['available', 'locked', 'maintenance', 'offline
 const OPERATION_RECORD_TYPES = new Set(['maintenance', 'cleaning', 'accident', 'inspection'])
 const RESOLUTION_RESPONSIBILITIES = new Set(['customer', 'platform', 'vehicle_owner', 'third_party', 'shared', 'unknown'])
 const RESOLUTION_CLAIM_STATUSES = new Set(['not_required', 'pending', 'submitted', 'approved', 'rejected', 'settled'])
+const CALLBACK_CLAIM_STATUSES = new Set(['submitted', 'approved', 'rejected', 'settled'])
 const RESOLUTION_COMPENSATION_TYPES = new Set(['none', 'refund', 'coupon', 'wallet_credit', 'offline'])
 const RESOLUTION_STATUSES = new Set(['draft', 'confirmed', 'settled', 'cancelled'])
 const CLOSED_RESOLUTION_STATUSES = new Set(['settled', 'cancelled'])
@@ -585,9 +659,19 @@ export function buildIncidentWorkOrderPlan(options: {
     remark?: string
     operationRecord?: Partial<AdminIncidentOperationRecord>
   }
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.work_orders.create',
+    '缺少售后工单创建权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const incidentId = options.incident?.id.trim() ?? ''
@@ -627,9 +711,19 @@ export function buildIncidentResolutionCreatePlan(options: {
   activeId: string
   incident: AdminIncidentRecord | undefined
   form: Partial<CreateAdminIncidentResolutionParams>
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.resolutions.manage',
+    '缺少理赔赔付处理权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const incidentId = options.incident?.id.trim() ?? ''
@@ -673,9 +767,19 @@ export function buildIncidentResolutionStatusPlan(options: {
   resolution: AdminIncidentResolutionRecord | undefined
   status: 'confirmed' | 'settled' | 'cancelled'
   remark?: string
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.resolutions.manage',
+    '缺少理赔赔付处理权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const resolutionId = options.resolution?.id.trim() ?? ''
@@ -705,13 +809,106 @@ export function buildIncidentResolutionStatusPlan(options: {
   } as const
 }
 
+export function buildIncidentResolutionClaimCallbackPlan(options: {
+  activeId: string
+  resolution: AdminIncidentResolutionRecord | undefined
+  form: Partial<SubmitAdminIncidentResolutionClaimCallbackParams>
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.claim_callbacks.submit',
+    '缺少理赔回调登记权限'
+  )
+  if (forbidden) {
+    return forbidden
+  }
+
+  const resolutionId = options.resolution?.id.trim() ?? ''
+  if (!resolutionId) {
+    return { status: 'invalid', message: 'missing resolution id' } as const
+  }
+
+  const resolution = options.resolution
+  if (!resolution) {
+    return { status: 'invalid', message: 'missing resolution id' } as const
+  }
+
+  if (CLOSED_RESOLUTION_STATUSES.has(resolution.status ?? '')) {
+    return { status: 'closed', message: 'resolution is closed' } as const
+  }
+
+  if (resolution.claimStatus === 'not_required' || resolution.claimAmount <= 0) {
+    return { status: 'not_claimable', message: 'resolution does not require insurance claim' } as const
+  }
+
+  if (
+    typeof options.form.approvedClaimAmount !== 'number' ||
+    !Number.isFinite(options.form.approvedClaimAmount) ||
+    options.form.approvedClaimAmount < 0
+  ) {
+    return { status: 'invalid', message: 'approved claim amount must be non-negative' } as const
+  }
+
+  if (options.form.approvedClaimAmount > resolution.claimAmount) {
+    return { status: 'invalid', message: 'approved claim amount cannot exceed claim amount' } as const
+  }
+
+  const channel = normalizeString(options.form.channel)
+  if (!channel) {
+    return { status: 'invalid', message: 'callback channel is required' } as const
+  }
+
+  const channelTransactionNo = normalizeString(options.form.channelTransactionNo)
+  if (!channelTransactionNo) {
+    return { status: 'invalid', message: 'callback transaction no is required' } as const
+  }
+
+  const payload: SubmitAdminIncidentResolutionClaimCallbackParams = {
+    resolutionId,
+    channel,
+    channelTransactionNo,
+    claimStatus: pickSupported(options.form.claimStatus, CALLBACK_CLAIM_STATUSES, 'approved'),
+    approvedClaimAmount: options.form.approvedClaimAmount
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'providerClaimNo', options.form.providerClaimNo)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'remark', options.form.remark)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'timestamp', options.form.timestamp)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'nonce', options.form.nonce)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'signature', options.form.signature)
+  if (options.form.callbackPayload && typeof options.form.callbackPayload === 'object' && !Array.isArray(options.form.callbackPayload)) {
+    payload.callbackPayload = options.form.callbackPayload
+  }
+
+  return {
+    status: 'ready',
+    resolutionId,
+    payload
+  } as const
+}
+
 export function buildIncidentExpenseCreatePlan(options: {
   activeId: string
   incident: AdminIncidentRecord | undefined
   form: Partial<CreateAdminIncidentExpenseParams>
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.expenses.create',
+    '缺少费用凭证创建权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const incidentId = options.incident?.id.trim() ?? ''
@@ -756,9 +953,19 @@ export function buildIncidentExpenseReviewPlan(options: {
   expense: AdminIncidentExpenseRecord | undefined
   action: 'approve' | 'reject'
   remark?: string
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.expenses.review',
+    '缺少费用凭证审核权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const expenseId = options.expense?.id.trim() ?? ''
@@ -790,9 +997,19 @@ export function buildIncidentExpenseTaxValidationPlan(options: {
   status: 'unchecked' | 'valid' | 'invalid' | 'not_applicable' | string
   remark?: string
   attachments?: unknown
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.tax_invoices.validate',
+    '缺少税票校验权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const expenseId = options.expense?.id.trim() ?? ''
@@ -831,9 +1048,19 @@ export function buildIncidentVendorSettlementCreatePlan(options: {
   activeId: string
   expense: AdminIncidentExpenseRecord | undefined
   form: Partial<CreateAdminIncidentVendorSettlementParams>
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.vendor_settlements.create',
+    '缺少供应商结算创建权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const expenseId = options.expense?.id.trim() ?? ''
@@ -878,9 +1105,19 @@ export function buildIncidentVendorSettlementStatusPlan(options: {
   settlement: AdminIncidentVendorSettlementRecord | undefined
   status: 'confirmed' | 'paid' | 'cancelled'
   remark?: string
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.vendor_settlements.manage',
+    '缺少供应商结算处理权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const settlementId = options.settlement?.id.trim() ?? ''
@@ -914,9 +1151,19 @@ export function buildIncidentVendorSettlementPaymentProofPlan(options: {
   activeId: string
   settlement: AdminIncidentVendorSettlementRecord | undefined
   form: Partial<UpdateAdminIncidentVendorSettlementPaymentProofParams>
+  permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.vendor_payments.proof',
+    '缺少供应商付款登记权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const settlementId = options.settlement?.id.trim() ?? ''
@@ -970,6 +1217,56 @@ export function buildIncidentVendorSettlementPaymentProofPlan(options: {
   } as const
 }
 
+export function buildIncidentVendorSettlementPaymentCallbackPlan(options: {
+  activeId: string
+  settlement: AdminIncidentVendorSettlementRecord | undefined
+  form: Partial<SubmitAdminIncidentVendorSettlementPaymentCallbackParams>
+  permissionSet?: PermissionSet
+}) {
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.vendor_payments.callback',
+    '缺少供应商付款回调权限'
+  )
+  if (forbidden) {
+    return forbidden
+  }
+
+  const proofPlan = buildIncidentVendorSettlementPaymentProofPlan({ ...options, permissionSet: undefined })
+  if (proofPlan.status !== 'ready') {
+    return proofPlan
+  }
+
+  const channel = normalizeString(options.form.channel)
+  if (!channel) {
+    return { status: 'invalid', message: 'callback channel is required' } as const
+  }
+
+  const channelTransactionNo = normalizeString(options.form.channelTransactionNo)
+  if (!channelTransactionNo) {
+    return { status: 'invalid', message: 'callback transaction no is required' } as const
+  }
+
+  const payload: SubmitAdminIncidentVendorSettlementPaymentCallbackParams = {
+    ...proofPlan.payload,
+    channel,
+    channelTransactionNo
+  }
+
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'timestamp', options.form.timestamp)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'nonce', options.form.nonce)
+  appendOptionalString(payload as unknown as Record<string, unknown>, 'signature', options.form.signature)
+  if (options.form.callbackPayload && typeof options.form.callbackPayload === 'object' && !Array.isArray(options.form.callbackPayload)) {
+    payload.callbackPayload = options.form.callbackPayload
+  }
+
+  return {
+    status: 'ready',
+    settlementId: proofPlan.settlementId,
+    payload
+  } as const
+}
+
 export function buildIncidentReconciliationExportPlan(input: {
   loading: boolean
   from?: unknown
@@ -978,9 +1275,19 @@ export function buildIncidentReconciliationExportPlan(input: {
   expenseType?: unknown
   orderNo?: unknown
   vendorName?: unknown
+  permissionSet?: PermissionSet
 }) {
   if (input.loading) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    input.permissionSet,
+    'orders.aftersale.reconciliation.export',
+    '缺少售后对账导出权限'
+  )
+  if (forbidden) {
+    return forbidden
   }
 
   const query: AdminIncidentReconciliationExportQuery = {}

@@ -42,6 +42,15 @@ const updateAccountRiskSchema = z.object({
   reason: z.string().trim().min(1).max(200)
 })
 
+const inviteRelationActions = ['freeze', 'clear', 'restore', 'rebind'] as const
+
+const updateInviteRelationSchema = z.object({
+  action: z.enum(inviteRelationActions),
+  referrerAccountId: z.string().trim().optional(),
+  inviteCode: z.string().trim().optional(),
+  reason: z.string().trim().min(1).max(300)
+})
+
 const createWalletFreezeSchema = z.object({
   amount: z.coerce.number().positive(),
   freezeType: z.string().trim().min(1).max(60),
@@ -237,6 +246,7 @@ async function getUserAssetAggregation(app: FastifyInstance, user: UserWithRelat
       createdAt: transaction.createdAt.toISOString()
     })),
     invite: {
+      relation: toInviteRelationPayload(user),
       referrer: referrer
         ? {
             id: referrer.id,
@@ -251,6 +261,10 @@ async function getUserAssetAggregation(app: FastifyInstance, user: UserWithRelat
         nickname: account.nickname,
         status: account.status,
         referredAt: toIsoString(account.referredAt),
+        inviteRelationStatus: account.inviteRelationStatus || 'active',
+        inviteRelationRemark: account.inviteRelationRemark ?? null,
+        inviteRelationUpdatedAt: toIsoString(account.inviteRelationUpdatedAt),
+        inviteRelationUpdatedById: account.inviteRelationUpdatedById ?? null,
         createdAt: account.createdAt.toISOString()
       }))
     },
@@ -341,6 +355,18 @@ function toUserRiskPayload(user: Pick<UserWithRelations, 'riskLevel' | 'riskTags
   }
 }
 
+function toInviteRelationPayload(user: Pick<UserWithRelations, 'id' | 'referredById' | 'referredAt' | 'inviteRelationStatus' | 'inviteRelationRemark' | 'inviteRelationUpdatedAt' | 'inviteRelationUpdatedById'>) {
+  return {
+    accountId: user.id,
+    status: user.inviteRelationStatus || 'active',
+    referredById: user.referredById ?? null,
+    referredAt: toIsoString(user.referredAt),
+    remark: user.inviteRelationRemark ?? null,
+    updatedAt: toIsoString(user.inviteRelationUpdatedAt),
+    updatedById: user.inviteRelationUpdatedById ?? null
+  }
+}
+
 function toWalletFreezeLedgerPayload(ledger: WalletFreezeLedgerWithOperator) {
   return {
     id: ledger.id,
@@ -391,6 +417,11 @@ async function toUserListItem(app: FastifyInstance, user: UserWithRelations) {
     inviteCode: user.inviteCode,
     referredById: user.referredById,
     referredAt: toIsoString(user.referredAt),
+    inviteRelation: toInviteRelationPayload(user),
+    inviteRelationStatus: user.inviteRelationStatus || 'active',
+    inviteRelationRemark: user.inviteRelationRemark ?? null,
+    inviteRelationUpdatedAt: toIsoString(user.inviteRelationUpdatedAt),
+    inviteRelationUpdatedById: user.inviteRelationUpdatedById ?? null,
     driverLicense: toDriverLicensePayload(user.driverLicense),
     summary: await getUserSummary(app, user.id),
     createdAt: user.createdAt.toISOString(),
@@ -689,6 +720,99 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
         amount: centsToYuan(subscription.amount),
         createdAt: subscription.createdAt.toISOString()
       }))
+    })
+  })
+
+  app.patch('/v1/users/:id/invite-relation', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = request.params as { id: string }
+    const body = updateInviteRelationSchema.parse(request.body)
+    const referrerAccountId = body.referrerAccountId?.trim() || null
+    const inviteCode = body.inviteCode?.trim() || null
+
+    const updated = await app.prisma.$transaction(async (tx) => {
+      const user = await tx.account.findUnique({
+        where: { id }
+      })
+
+      if (!user) {
+        throw createHttpError(404, 'user not found')
+      }
+
+      const before = toInviteRelationPayload(user)
+      const now = new Date()
+      let data: Prisma.AccountUncheckedUpdateInput
+
+      if (body.action === 'rebind') {
+        if (!referrerAccountId && !inviteCode) {
+          throw createHttpError(400, 'rebind requires referrerAccountId or inviteCode')
+        }
+
+        const referrer = referrerAccountId
+          ? await tx.account.findUnique({ where: { id: referrerAccountId } })
+          : await tx.account.findFirst({ where: { inviteCode } })
+
+        if (!referrer) {
+          throw createHttpError(404, 'referrer account not found')
+        }
+        if (referrer.id === id) {
+          throw createHttpError(400, 'cannot bind self invite relation')
+        }
+
+        data = {
+          referredById: referrer.id,
+          referredAt: now,
+          inviteRelationStatus: 'active',
+          inviteRelationRemark: body.reason,
+          inviteRelationUpdatedAt: now,
+          inviteRelationUpdatedById: request.user.sub
+        }
+      } else {
+        if (!user.referredById) {
+          throw createHttpError(409, 'invite relation has no referrer')
+        }
+
+        data = {
+          inviteRelationStatus: body.action === 'restore' ? 'active' : body.action === 'freeze' ? 'frozen' : 'cleared',
+          inviteRelationRemark: body.reason,
+          inviteRelationUpdatedAt: now,
+          inviteRelationUpdatedById: request.user.sub
+        }
+      }
+
+      const account = await tx.account.update({
+        where: { id },
+        data
+      })
+      const after = toInviteRelationPayload(account)
+
+      await tx.adminAuditLog.create({
+        data: {
+          module: 'users',
+          action: 'users.invite_relation.update',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          actorName: request.user.phone,
+          targetType: 'account',
+          targetId: id,
+          reason: body.reason,
+          before: before as Prisma.InputJsonValue,
+          after: after as Prisma.InputJsonValue,
+          metadata: {
+            action: body.action,
+            referrerAccountId,
+            inviteCode
+          } as Prisma.InputJsonValue
+        }
+      })
+
+      return account
+    })
+
+    return success({
+      ...toInviteRelationPayload(updated),
+      reason: body.reason,
+      updatedAt: updated.updatedAt.toISOString()
     })
   })
 

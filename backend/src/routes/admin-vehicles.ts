@@ -3,7 +3,17 @@ import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
+import {
+  applyAdminStoreScopeToWhere,
+  buildPagination,
+  centsToYuan,
+  createHttpError,
+  ensureAdminStoreScope,
+  ensurePcAdminUser,
+  getAdminDataScope,
+  toIsoString
+} from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 
 const listVehiclesQuerySchema = z.object({
@@ -28,6 +38,8 @@ const updateVehicleStatusSchema = z.object({
 })
 
 const optionalText = z.string().trim().max(500).nullable().optional()
+const optionalLongText = z.string().trim().max(20000).nullable().optional()
+const vehicleSourceTypeSchema = z.enum(['self_operated', 'hosting', 'agency', 'partner'])
 
 const updateVehicleProfileSchema = z.object({
   storeId: optionalText,
@@ -40,14 +52,14 @@ const updateVehicleProfileSchema = z.object({
   beds: z.coerce.number().int().min(0).optional(),
   transmission: optionalText,
   fuelType: optionalText,
-  description: optionalText,
+  description: optionalLongText,
   image: optionalText,
   images: z.array(z.string().trim()).optional(),
   features: z.array(z.string().trim()).optional(),
   tags: z.array(z.string().trim()).optional(),
   licensePlate: optionalText,
   vin: optionalText,
-  sourceType: optionalText,
+  sourceType: vehicleSourceTypeSchema.optional(),
   operationCertificateNo: optionalText,
   insuranceStatus: optionalText,
   insuranceExpireAt: optionalText,
@@ -107,7 +119,7 @@ const vehicleModelMutationSchema = z.object({
   beds: z.coerce.number().int().min(0).optional(),
   transmission: optionalText,
   fuelType: optionalText,
-  description: optionalText,
+  description: optionalLongText,
   image: optionalText,
   images: z.array(z.string().trim()).optional(),
   features: z.array(z.string().trim()).optional(),
@@ -127,6 +139,23 @@ const createVehicleSchema = updateVehicleProfileSchema.extend({
 })
 
 const vehicleIdGenerator = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
+const vehicleModelCodeGenerator = customAlphabet('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 8)
+
+async function generateVehicleModelCode(app: FastifyInstance) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const code = `VM-${vehicleModelCodeGenerator()}`
+    const existing = await app.prisma.vehicleModelCatalog.findUnique({
+      where: { code },
+      select: { id: true }
+    })
+
+    if (!existing) {
+      return code
+    }
+  }
+
+  throw createHttpError(500, 'failed to generate vehicle model code')
+}
 
 const vehicleInclude = {
   modelCatalog: true,
@@ -527,12 +556,14 @@ async function createVehicleAuditLog(
 async function ensureStoreExists(app: FastifyInstance, storeId: string) {
   const store = await app.prisma.store.findUnique({
     where: { id: storeId },
-    select: { id: true }
+    select: { id: true, cityId: true }
   })
 
   if (!store) {
     throw createHttpError(404, 'store not found')
   }
+
+  return store
 }
 
 async function ensureNoActiveLockOverlap(
@@ -620,7 +651,9 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
 function buildVehicleModelMutationData(body: z.infer<typeof vehicleModelMutationSchema>, options: { create: boolean }) {
   const data: Prisma.VehicleModelCatalogUncheckedCreateInput | Prisma.VehicleModelCatalogUncheckedUpdateInput = {}
 
-  assignStringField(data, 'code', body.code, { nullable: false })
+  if (!options.create) {
+    assignStringField(data, 'code', body.code, { nullable: false })
+  }
   assignStringField(data, 'name', body.name, { nullable: false })
   assignStringField(data, 'brand', body.brand, { nullable: false })
   assignStringField(data, 'model', body.model, { nullable: false })
@@ -659,7 +692,7 @@ function buildVehicleModelMutationData(body: z.infer<typeof vehicleModelMutation
   }
 
   if (options.create) {
-    const missingRequired = ['code', 'name', 'brand', 'model', 'defaultDailyPrice'].filter((field) => data[field as keyof typeof data] === undefined)
+    const missingRequired = ['name', 'brand', 'model', 'defaultDailyPrice'].filter((field) => data[field as keyof typeof data] === undefined)
     if (missingRequired.length > 0) {
       throw createHttpError(400, `vehicle model missing required fields: ${missingRequired.join(', ')}`)
     }
@@ -707,7 +740,7 @@ function buildVehicleCreateData(
     tags: (profileData.tags ?? normalizeJsonArray(model.tags)) as Prisma.InputJsonValue,
     licensePlate: body.licensePlate,
     vin: body.vin,
-    sourceType: body.sourceType || 'self_operated',
+  sourceType: body.sourceType || 'self_operated',
     operationCertificateNo: body.operationCertificateNo || null,
     insuranceStatus: body.insuranceStatus || null,
     insuranceExpireAt: parseDateOrThrow(body.insuranceExpireAt, 'insuranceExpireAt'),
@@ -719,6 +752,16 @@ function buildVehicleCreateData(
 }
 
 export async function registerAdminVehicleRoutes(app: FastifyInstance) {
+  app.post('/v1/vehicles/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const uploaded = await persistMultipartUpload(app, request, 'vehicle-models')
+
+    return success({
+      url: uploaded.url,
+      publicPath: uploaded.publicPath
+    })
+  })
+
   app.get('/v1/vehicles/models', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listVehicleModelsQuerySchema.parse(request.query)
@@ -749,6 +792,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const body = vehicleModelMutationSchema.parse(request.body)
     const data = buildVehicleModelMutationData(body, { create: true }) as Prisma.VehicleModelCatalogUncheckedCreateInput
+    data.code = await generateVehicleModelCode(app)
 
     const model = await app.prisma.vehicleModelCatalog.create({
       data
@@ -804,7 +848,8 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
   app.get('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listVehiclesQuerySchema.parse(request.query)
-    const where = buildVehicleWhere(query)
+    const scope = await getAdminDataScope(app, request)
+    const where = applyAdminStoreScopeToWhere(buildVehicleWhere(query), scope)
     const skip = (query.page - 1) * query.pageSize
 
     const [total, vehicles] = await Promise.all([
@@ -831,7 +876,15 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
   app.post('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = createVehicleSchema.parse(request.body)
-    await ensureStoreExists(app, body.storeId)
+    const scope = await getAdminDataScope(app, request)
+    const store = await ensureStoreExists(app, body.storeId)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'vehicles.manage',
+      targetType: 'store',
+      targetId: body.storeId,
+      storeId: store.id,
+      organizationId: store.cityId
+    })
 
     const model = await app.prisma.vehicleModelCatalog.findUnique({
       where: { id: body.modelCatalogId }
@@ -861,6 +914,14 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const vehicle = await findVehicleOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'vehicles.manage',
+      targetType: 'vehicle',
+      targetId: id,
+      storeId: vehicle.storeId,
+      organizationId: vehicle.store.cityId
+    })
 
     const [payload, lockCalendar, recentOrders, operationRecords, transferRecords] = await Promise.all([
       toVehicleListItem(app, vehicle),
@@ -950,10 +1011,25 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const body = updateVehicleProfileSchema.parse(request.body)
     const beforeVehicle = await findVehicleOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'vehicles.manage',
+      targetType: 'vehicle',
+      targetId: id,
+      storeId: beforeVehicle.storeId,
+      organizationId: beforeVehicle.store.cityId
+    })
     const data = buildVehicleProfileUpdateData(body)
 
     if (body.storeId) {
-      await ensureStoreExists(app, body.storeId)
+      const targetStore = await ensureStoreExists(app, body.storeId)
+      await ensureAdminStoreScope(app, request, scope, {
+        actionCode: 'vehicles.manage',
+        targetType: 'store',
+        targetId: body.storeId,
+        storeId: targetStore.id,
+        organizationId: targetStore.cityId
+      })
     }
 
     if (Object.keys(data).length === 0) {
@@ -1210,6 +1286,14 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string }
     const body = updateVehicleStatusSchema.parse(request.body)
     const beforeVehicle = await findVehicleOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'vehicles.manage',
+      targetType: 'vehicle',
+      targetId: id,
+      storeId: beforeVehicle.storeId,
+      organizationId: beforeVehicle.store.cityId
+    })
 
     const updated = await app.prisma.vehicle.update({
       where: { id },

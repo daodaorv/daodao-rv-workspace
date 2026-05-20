@@ -1,9 +1,9 @@
-import { API_BASE_URL } from '@/config/api'
-import { convertKeysToCamel } from '@/utils/case-converter'
-import { isRequestNetworkFailure } from './network-error'
-import { omitUndefinedFields } from './request-data'
-import { logger } from './logger'
-import { emitAuthExpired } from './auth-session'
+import { API_BASE_URL } from '../config/api.ts'
+import { convertKeysToCamel } from './case-converter.ts'
+import { isRequestNetworkFailure } from './network-error.ts'
+import { omitUndefinedFields } from './request-data.ts'
+import { logger } from './logger.ts'
+import { emitAuthExpired } from './auth-session.ts'
 
 export type RequestData = Record<string, unknown> | unknown[] | string | number | boolean | null
 

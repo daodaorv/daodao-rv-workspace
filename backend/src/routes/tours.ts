@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify'
+import { customAlphabet } from 'nanoid'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import {
@@ -6,6 +7,7 @@ import {
   toAdminTourDetailPayload,
   toAdminTourPayload
 } from '../services/tour-service.js'
+import { createAdminAuditLog } from './admin-system.js'
 
 const listAdminToursQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -25,7 +27,15 @@ const cancellationPolicySchema = z.object({
   result: z.string().trim().min(1).max(120)
 })
 
+const supplierTypeSchema = z.enum(['direct', 'agency', 'partner', 'other'])
+
 const updateTourSchema = z.object({
+  supplierType: supplierTypeSchema.optional(),
+  supplierName: z.string().trim().max(120).nullable().optional(),
+  supplierContactName: z.string().trim().max(80).nullable().optional(),
+  supplierContactPhone: z.string().trim().max(40).nullable().optional(),
+  supplierProductName: z.string().trim().max(120).nullable().optional(),
+  supplierProductCode: z.string().trim().max(80).nullable().optional(),
   pricePerPerson: z.coerce.number().min(0).optional(),
   childPrice: z.coerce.number().min(0).optional(),
   minPeople: z.coerce.number().int().min(1).optional(),
@@ -46,8 +56,126 @@ const updateTourBatchSchema = z.object({
   maxPeople: z.coerce.number().int().min(1).optional()
 })
 
+const imageSchema = z.object({
+  url: z.string().trim().url().max(300),
+  sort: z.coerce.number().int().min(0).optional()
+})
+
+const imageOrderSchema = z.object({
+  images: z.array(z.string().trim().url().max(300)).min(1).max(20)
+})
+
+const deleteImageSchema = z.object({
+  url: z.string().trim().url().max(300)
+})
+
+const tourCalendarItemSchema = z.object({
+  date: z.string().trim().min(1),
+  adultPrice: z.coerce.number().min(0),
+  childPrice: z.coerce.number().min(0),
+  stock: z.coerce.number().int().min(0),
+  status: z.enum(['available', 'closed']).default('available'),
+  remark: z.string().trim().max(200).optional()
+})
+
+const updateTourCalendarSchema = z.object({
+  items: z.array(tourCalendarItemSchema).min(1).max(90)
+})
+
+const createRefundSchema = z.object({
+  amount: z.coerce.number().positive(),
+  reason: z.string().trim().min(1).max(300)
+})
+
+const reviewRefundSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  remark: z.string().trim().max(300).optional()
+})
+
+const updateTourBookingStatusSchema = z.object({
+  status: z.enum(['confirmed', 'departed', 'completed']),
+  remark: z.string().trim().max(300).optional()
+})
+
+const tourRefundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+
+function generateTourRefundNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `TR${y}${m}${d}${tourRefundNoAlphabet()}`
+}
+
 function yuanToCents(value: number) {
   return Math.round(value * 100)
+}
+
+function centsToYuan(value: number) {
+  return Number((value / 100).toFixed(2))
+}
+
+function getActor(request: FastifyRequest) {
+  return {
+    actorId: request.user.sub,
+    actorPhone: request.user.phone,
+    actorName: request.user.phone
+  }
+}
+
+function parseDateOnly(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function toDateOnlyString(value: Date) {
+  return value.toISOString().slice(0, 10)
+}
+
+function pickImages(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function insertImage(images: string[], image: string, sort?: number) {
+  const nextImages = images.filter((item) => item !== image)
+  const position = Math.max(0, Math.min(sort ?? nextImages.length, nextImages.length))
+  nextImages.splice(position, 0, image)
+  return nextImages
+}
+
+function toTourCalendarPayload(item: { date: Date; adultPrice: number; childPrice: number; stock: number; status: string; remark: string | null }) {
+  return {
+    date: toDateOnlyString(item.date),
+    adultPrice: centsToYuan(item.adultPrice),
+    childPrice: centsToYuan(item.childPrice),
+    stock: item.stock,
+    status: item.status,
+    remark: item.remark ?? undefined
+  }
+}
+
+function toTourRefundPayload(refund: {
+  refundNo: string
+  orderNo: string
+  paymentNo: string
+  amount: number
+  reason: string
+  status: string
+  reviewRemark: string | null
+  reviewedAt: Date | null
+  createdAt: Date
+}) {
+  return {
+    refundNo: refund.refundNo,
+    orderNo: refund.orderNo,
+    paymentNo: refund.paymentNo,
+    amount: centsToYuan(refund.amount),
+    reason: refund.reason,
+    status: refund.status,
+    reviewRemark: refund.reviewRemark ?? null,
+    reviewedAt: refund.reviewedAt?.toISOString() ?? null,
+    createdAt: refund.createdAt.toISOString()
+  }
 }
 
 function parseDepartureDate(value: string) {
@@ -193,6 +321,12 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     const updated = await app.prisma.tour.update({
       where: { id },
       data: {
+        ...(body.supplierType !== undefined ? { supplierType: body.supplierType } : {}),
+        ...(body.supplierName !== undefined ? { supplierName: body.supplierName || null } : {}),
+        ...(body.supplierContactName !== undefined ? { supplierContactName: body.supplierContactName || null } : {}),
+        ...(body.supplierContactPhone !== undefined ? { supplierContactPhone: body.supplierContactPhone || null } : {}),
+        ...(body.supplierProductName !== undefined ? { supplierProductName: body.supplierProductName || null } : {}),
+        ...(body.supplierProductCode !== undefined ? { supplierProductCode: body.supplierProductCode || null } : {}),
         ...(body.pricePerPerson !== undefined ? { pricePerPerson: yuanToCents(body.pricePerPerson) } : {}),
         ...(body.childPrice !== undefined ? { childPrice: yuanToCents(body.childPrice) } : {}),
         ...(body.minPeople !== undefined ? { minPeople: body.minPeople } : {}),
@@ -278,5 +412,350 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     })
 
     return success(tour ? toAdminTourDetailPayload(tour) : null)
+  })
+  app.post('/v1/tours/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { id } = request.params as { id: string }
+    const body = imageSchema.parse(request.body)
+    const tour = await app.prisma.tour.findUnique({ where: { id } })
+    if (!tour) {
+      return reply.status(404).send({ code: 404, message: '旅游线路不存在', data: null })
+    }
+
+    const beforeImages = pickImages(tour.images)
+    const nextImages = insertImage(beforeImages, body.url, body.sort)
+    const updated = await app.prisma.tour.update({
+      where: { id },
+      data: { images: nextImages },
+      include: {
+        batches: { orderBy: { departureDate: 'asc' } },
+        _count: { select: { bookings: true } }
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'tour',
+      action: 'tour.images.add',
+      targetType: 'tour',
+      targetId: id,
+      reason: body.url,
+      before: { images: beforeImages },
+      after: { images: nextImages },
+      metadata: { sort: body.sort ?? null }
+    })
+
+    return success(toAdminTourDetailPayload(updated))
+  })
+
+  app.patch('/v1/tours/:id/images/order', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { id } = request.params as { id: string }
+    const body = imageOrderSchema.parse(request.body)
+    const tour = await app.prisma.tour.findUnique({ where: { id } })
+    if (!tour) {
+      return reply.status(404).send({ code: 404, message: '旅游线路不存在', data: null })
+    }
+
+    const existingImages = pickImages(tour.images)
+    const unknownImage = body.images.find((item) => !existingImages.includes(item))
+    if (unknownImage) {
+      return reply.status(400).send({ code: 400, message: '图片排序包含不存在的图片', data: null })
+    }
+
+    const updated = await app.prisma.tour.update({
+      where: { id },
+      data: { images: body.images },
+      include: {
+        batches: { orderBy: { departureDate: 'asc' } },
+        _count: { select: { bookings: true } }
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'tour',
+      action: 'tour.images.order',
+      targetType: 'tour',
+      targetId: id,
+      before: { images: existingImages },
+      after: { images: body.images }
+    })
+
+    return success(toAdminTourDetailPayload(updated))
+  })
+
+  app.delete('/v1/tours/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { id } = request.params as { id: string }
+    const body = deleteImageSchema.parse(request.body)
+    const tour = await app.prisma.tour.findUnique({ where: { id } })
+    if (!tour) {
+      return reply.status(404).send({ code: 404, message: '旅游线路不存在', data: null })
+    }
+
+    if (body.url === tour.coverImage) {
+      return reply.status(409).send({ code: 409, message: '封面图不能直接删除，请先更换封面图', data: null })
+    }
+
+    const beforeImages = pickImages(tour.images)
+    const nextImages = beforeImages.filter((item) => item !== body.url)
+    const updated = await app.prisma.tour.update({
+      where: { id },
+      data: { images: nextImages },
+      include: {
+        batches: { orderBy: { departureDate: 'asc' } },
+        _count: { select: { bookings: true } }
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'tour',
+      action: 'tour.images.delete',
+      targetType: 'tour',
+      targetId: id,
+      reason: body.url,
+      before: { images: beforeImages },
+      after: { images: nextImages }
+    })
+
+    return success(toAdminTourDetailPayload(updated))
+  })
+
+  app.put('/v1/tours/batches/:batchId/calendar', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { batchId } = request.params as { batchId: string }
+    const body = updateTourCalendarSchema.parse(request.body)
+    const batch = await app.prisma.tourBatch.findUnique({ where: { id: batchId }, select: { id: true, currentPeople: true } })
+    if (!batch) {
+      return reply.status(404).send({ code: 404, message: '旅游团期不存在', data: null })
+    }
+
+    const invalidStock = body.items.find((item) => item.stock < batch.currentPeople)
+    if (invalidStock) {
+      return reply.status(400).send({ code: 400, message: '库存不能低于当前已报名人数', data: null })
+    }
+
+    for (const item of body.items) {
+      const date = parseDateOnly(item.date)
+      if (!date) {
+        return reply.status(400).send({ code: 400, message: '日历日期无效', data: null })
+      }
+
+      await app.prisma.tourBatchCalendar.upsert({
+        where: { batchId_date: { batchId, date } },
+        update: {
+          adultPrice: yuanToCents(item.adultPrice),
+          childPrice: yuanToCents(item.childPrice),
+          stock: item.stock,
+          status: item.status,
+          remark: item.remark ?? null
+        },
+        create: {
+          batchId,
+          date,
+          adultPrice: yuanToCents(item.adultPrice),
+          childPrice: yuanToCents(item.childPrice),
+          stock: item.stock,
+          status: item.status,
+          remark: item.remark ?? null
+        }
+      })
+    }
+
+    const items = await app.prisma.tourBatchCalendar.findMany({
+      where: { batchId },
+      orderBy: { date: 'asc' }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'tour',
+      action: 'tour.calendar.update',
+      targetType: 'tour_batch',
+      targetId: batchId,
+      after: { items: body.items.map((item) => ({ ...item })) },
+      metadata: { itemCount: body.items.length, currentPeople: batch.currentPeople }
+    })
+
+    return success({ batchId, currentPeople: batch.currentPeople, items: items.map(toTourCalendarPayload) })
+  })
+
+  app.post('/v1/tours/bookings/:orderNo/refunds', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { orderNo } = request.params as { orderNo: string }
+    const body = createRefundSchema.parse(request.body)
+    const booking = await app.prisma.tourBooking.findUnique({
+      where: { orderNo },
+      include: { payments: { orderBy: { createdAt: 'desc' } } }
+    })
+
+    if (!booking) {
+      return reply.status(404).send({ code: 404, message: '旅游报名不存在', data: null })
+    }
+
+    if (booking.status !== 'paid') {
+      return reply.status(409).send({ code: 409, message: '仅已支付旅游订单可发起退款', data: null })
+    }
+
+    const payment = booking.payments.find((item) => item.status === 'success')
+    if (!payment) {
+      return reply.status(409).send({ code: 409, message: '旅游订单缺少成功支付单', data: null })
+    }
+
+    const amount = yuanToCents(body.amount)
+    if (amount > payment.amount) {
+      return reply.status(400).send({ code: 400, message: '退款金额不能超过已支付金额', data: null })
+    }
+
+    const refundNo = generateTourRefundNo()
+    const refund = await app.prisma.tourBookingRefund.create({
+      data: {
+        refundNo,
+        bookingId: booking.id,
+        orderNo: booking.orderNo,
+        paymentId: payment.id,
+        paymentNo: payment.paymentNo,
+        accountId: booking.accountId,
+        amount,
+        reason: body.reason,
+        status: 'pending'
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'tour',
+      action: 'tour.refund.create',
+      targetType: 'tour_refund',
+      targetId: refund.refundNo,
+      reason: body.reason,
+      after: { orderNo: booking.orderNo, paymentNo: payment.paymentNo, amount: body.amount, status: refund.status }
+    })
+
+    return success(toTourRefundPayload(refund))
+  })
+
+  app.patch('/v1/tours/bookings/:orderNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { orderNo } = request.params as { orderNo: string }
+    const body = updateTourBookingStatusSchema.parse(request.body)
+    const booking = await app.prisma.tourBooking.findUnique({
+      where: { orderNo },
+      include: {
+        batch: true
+      }
+    })
+
+    if (!booking) {
+      return reply.status(404).send({ code: 404, message: '旅游报名不存在', data: null })
+    }
+
+    const statusFlow: Record<string, string[]> = {
+      confirmed: ['paid'],
+      departed: ['confirmed'],
+      completed: ['departed']
+    }
+    const requiredBatchStatus: Record<string, string> = {
+      confirmed: 'confirmed',
+      departed: 'departed',
+      completed: 'completed'
+    }
+
+    if (!statusFlow[body.status]?.includes(booking.status)) {
+      return reply.status(409).send({ code: 409, message: '旅游订单状态流转不合法', data: null })
+    }
+
+    if (booking.batch.status !== requiredBatchStatus[body.status]) {
+      return reply.status(409).send({
+        code: 409,
+        message: `团期状态需先更新为 ${requiredBatchStatus[body.status]} 后才能推进订单`,
+        data: null
+      })
+    }
+
+    const updated = await app.prisma.tourBooking.update({
+      where: { id: booking.id },
+      data: {
+        status: body.status
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'tour',
+      action: 'tour.booking.status.update',
+      targetType: 'tour_booking',
+      targetId: booking.id,
+      reason: body.remark ?? null,
+      before: { orderNo: booking.orderNo, status: booking.status, batchStatus: booking.batch.status },
+      after: { orderNo: updated.orderNo, status: updated.status, batchStatus: booking.batch.status }
+    })
+
+    return success({
+      orderNo: updated.orderNo,
+      status: updated.status,
+      batchStatus: booking.batch.status,
+      remark: body.remark ?? null
+    })
+  })
+
+  app.patch('/v1/tours/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { refundNo } = request.params as { refundNo: string }
+    const body = reviewRefundSchema.parse(request.body)
+    const refund = await app.prisma.tourBookingRefund.findUnique({ where: { refundNo } })
+    if (!refund) {
+      return reply.status(404).send({ code: 404, message: '退款申请不存在', data: null })
+    }
+
+    if (refund.status !== 'pending') {
+      return reply.status(409).send({ code: 409, message: '退款申请已审核，不能重复处理', data: null })
+    }
+
+    const updated = await app.prisma.tourBookingRefund.update({
+      where: { id: refund.id },
+      data: {
+        status: body.action === 'approve' ? 'succeeded' : 'rejected',
+        reviewRemark: body.remark ?? null,
+        reviewedAt: new Date(),
+        reviewedById: request.user.sub
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'tour',
+      action: 'tour.refund.review',
+      targetType: 'tour_refund',
+      targetId: refundNo,
+      reason: body.remark ?? null,
+      before: { status: refund.status },
+      after: { status: updated.status, action: body.action, reviewRemark: updated.reviewRemark }
+    })
+
+    return success(toTourRefundPayload(updated))
   })
 }

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
 import {
@@ -47,6 +47,21 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
     message,
     data: null
   })
+}
+
+function parseCouponQuery<TSchema extends z.ZodTypeAny>(
+  schema: TSchema,
+  value: unknown,
+  reply: FastifyReply,
+  message = 'invalid coupon query'
+): z.output<TSchema> | null {
+  const parsed = schema.safeParse(value)
+  if (!parsed.success) {
+    sendError(reply, 400, message)
+    return null
+  }
+
+  return parsed.data
 }
 
 function isKnownCouponId(id: string) {
@@ -192,8 +207,12 @@ export async function registerCouponRoutes(app: FastifyInstance) {
     return success(payload)
   })
 
-  app.get('/v1/coupons/my', { preHandler: [app.authenticate] }, async (request) => {
-    const query = myCouponQuerySchema.parse(request.query)
+  app.get('/v1/coupons/my', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const query = parseCouponQuery(myCouponQuerySchema, request.query, reply)
+    if (!query) {
+      return
+    }
+
     const coupons = await app.prisma.userCoupon.findMany({
       where: {
         accountId: request.user.sub
@@ -237,8 +256,11 @@ export async function registerCouponRoutes(app: FastifyInstance) {
     return success(toCouponPayload(coupon as CouponRecord, { claimed: false }))
   })
 
-  app.get('/v1/coupons', async (request) => {
-    const query = couponListQuerySchema.parse(request.query)
+  app.get('/v1/coupons', async (request, reply) => {
+    const query = parseCouponQuery(couponListQuerySchema, request.query, reply)
+    if (!query) {
+      return
+    }
 
     return success(
       await listCouponMall(app, {

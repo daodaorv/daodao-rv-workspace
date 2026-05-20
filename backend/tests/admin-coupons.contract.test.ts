@@ -25,6 +25,13 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function cleanupCouponFixture() {
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      targetType: 'coupon',
+      targetId: COUPON_ID
+    }
+  })
+
   await prisma.userCoupon.deleteMany({
     where: {
       OR: [{ couponId: COUPON_ID }, { accountId: customerId }]
@@ -36,6 +43,30 @@ async function cleanupCouponFixture() {
   })
 }
 
+async function ensurePcAdminCouponPermissions() {
+  const existing = await prisma.adminRolePermission.findUnique({
+    where: { roleCode: 'pc_admin' }
+  })
+  const current = Array.isArray(existing?.permissions)
+    ? existing.permissions.filter((item): item is string => typeof item === 'string')
+    : []
+  const permissions = Array.from(new Set([...current, 'coupon.templates.view', 'coupon.templates.manage']))
+
+  await prisma.adminRolePermission.upsert({
+    where: { roleCode: 'pc_admin' },
+    update: {
+      roleName: 'PC管理员',
+      roleType: 'admin',
+      permissions
+    },
+    create: {
+      roleCode: 'pc_admin',
+      roleName: 'PC管理员',
+      roleType: 'admin',
+      permissions
+    }
+  })
+}
 async function createCouponFixture() {
   await cleanupCouponFixture()
 
@@ -87,6 +118,7 @@ beforeAll(async () => {
   }
 
   customerId = customer.id
+  await ensurePcAdminCouponPermissions()
   app = await createApp()
   await app.ready()
   adminToken = await login('13900000000')
@@ -177,5 +209,167 @@ describe('admin coupon contract', () => {
         previousStatus: 'active'
       }
     })
+  })
+  it('exposes operation summary, preview and audited lifecycle actions', async () => {
+    const summaryResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/coupons/${COUPON_ID}/operations`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(summaryResponse.statusCode).toBe(200)
+    expect(summaryResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        couponId: COUPON_ID,
+        lifecycle: {
+          status: 'active',
+          statusText: '已发布',
+          nextActions: expect.arrayContaining(['pause', 'archive', 'void'])
+        },
+        stockSummary: {
+          stock: 50,
+          claimedCount: 1,
+          availableStock: 49,
+          claimRate: 2
+        },
+        claimStats: {
+          total: 1,
+          available: 1,
+          used: 0,
+          expired: 0
+        },
+        riskHints: expect.arrayContaining(['每人限领 1 张', '不可与其他满减券叠加使用'])
+      }
+    })
+
+    const previewResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/coupons/${COUPON_ID}/preview?accountId=${customerId}&orderAmount=350&productType=vehicle`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(previewResponse.statusCode).toBe(200)
+    expect(previewResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        couponId: COUPON_ID,
+        available: true,
+        discountAmount: 30,
+        payableAmount: 320,
+        explanations: expect.arrayContaining(['订单金额 350 元满足最低使用门槛 300 元'])
+      }
+    })
+
+    const lifecycleResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/coupons/${COUPON_ID}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'paused',
+        reason: '节假日预算暂停'
+      }
+    })
+
+    expect(lifecycleResponse.statusCode).toBe(200)
+    expect(lifecycleResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        id: COUPON_ID,
+        status: 'paused',
+        statusText: '已暂停',
+        previousStatus: 'active',
+        operationSummary: {
+          lifecycle: {
+            status: 'paused',
+            nextActions: expect.arrayContaining(['publish', 'archive', 'void'])
+          }
+        }
+      }
+    })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'coupon',
+        action: 'coupon.lifecycle.update',
+        targetType: 'coupon',
+        targetId: COUPON_ID
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorPhone: '13900000000',
+      reason: '节假日预算暂停'
+    })
+    expect(auditLog?.before).toMatchObject({ status: 'active' })
+    expect(auditLog?.after).toMatchObject({ status: 'paused' })
+  })
+
+  it('copies a coupon as draft and records an audit log', async () => {
+    const copyResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/coupons/${COUPON_ID}/copy`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        reason: '复用端午活动规则'
+      }
+    })
+
+    expect(copyResponse.statusCode).toBe(200)
+    const payload = copyResponse.json()
+    expect(payload).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        name: '房车租赁满300减30（副本）',
+        status: 'draft',
+        statusText: '草稿',
+        claimedCount: 0,
+        availableStock: 50,
+        limitPerUser: 1,
+        applicableProducts: ['vehicle'],
+        lifecycleActions: expect.arrayContaining(['submit', 'publish', 'archive'])
+      }
+    })
+    expect(payload.data.id).not.toBe(COUPON_ID)
+
+    const copiedCoupon = await prisma.coupon.findUnique({
+      where: { id: payload.data.id }
+    })
+    expect(copiedCoupon).toMatchObject({
+      id: payload.data.id,
+      name: '房车租赁满300减30（副本）',
+      status: 'draft',
+      claimedCount: 0,
+      stock: 50
+    })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'coupon',
+        action: 'coupon.template.copy',
+        targetType: 'coupon',
+        targetId: payload.data.id
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      actorPhone: '13900000000',
+      reason: '复用端午活动规则'
+    })
+    expect(auditLog?.metadata).toMatchObject({ sourceCouponId: COUPON_ID })
   })
 })

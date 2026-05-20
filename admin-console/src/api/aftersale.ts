@@ -31,6 +31,10 @@ import type {
   CreateAdminIncidentVendorSettlementParams,
   ReviewAdminIncidentExpenseParams,
   ReviewAdminRenewalParams,
+  SubmitAdminIncidentProductionResolutionClaimCallbackParams,
+  SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams,
+  SubmitAdminIncidentResolutionClaimCallbackParams,
+  SubmitAdminIncidentVendorSettlementPaymentCallbackParams,
   UpdateAdminIncidentExpenseTaxValidationParams,
   UpdateAdminIncidentResolutionStatusParams,
   UpdateAdminIncidentVendorSettlementPaymentProofParams,
@@ -170,6 +174,12 @@ function appendOptionalBodyStringArray(body: Record<string, unknown>, key: strin
   }
 }
 
+function appendOptionalBodyRecord(body: Record<string, unknown>, key: string, value: unknown) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    body[key] = value
+  }
+}
+
 function buildIncidentOperationRecordBody(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
@@ -282,6 +292,47 @@ function buildIncidentVendorSettlementPaymentProofBody(value: unknown) {
   body.paymentReferenceNo = normalizeRequiredStringParam(input.paymentReferenceNo, 'paymentReferenceNo')
   appendOptionalBodyStringArray(body, 'paymentProofAttachments', input.paymentProofAttachments)
   appendOptionalBodyString(body, 'paymentRemark', input.paymentRemark)
+
+  return body
+}
+
+function buildIncidentClaimCallbackBody(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('claim callback payload is required')
+  }
+
+  const input = value as Record<string, unknown>
+  const body: Record<string, unknown> = {
+    channel: normalizeRequiredStringParam(input.channel, 'channel'),
+    channelTransactionNo: normalizeRequiredStringParam(input.channelTransactionNo, 'channelTransactionNo')
+  }
+
+  appendOptionalBodyString(body, 'providerClaimNo', input.providerClaimNo)
+  body.claimStatus = normalizeRequiredStringParam(input.claimStatus, 'claimStatus')
+  appendOptionalNonNegativeNumber(body, 'approvedClaimAmount', input.approvedClaimAmount)
+  if (typeof body.approvedClaimAmount !== 'number') {
+    throw new TypeError('approvedClaimAmount is required')
+  }
+
+  appendOptionalBodyString(body, 'remark', input.remark)
+  appendOptionalBodyString(body, 'timestamp', input.timestamp)
+  appendOptionalBodyString(body, 'nonce', input.nonce)
+  appendOptionalBodyString(body, 'signature', input.signature)
+  appendOptionalBodyRecord(body, 'callbackPayload', input.callbackPayload)
+
+  return body
+}
+
+function buildIncidentVendorSettlementPaymentCallbackBody(value: unknown) {
+  const body = buildIncidentVendorSettlementPaymentProofBody(value)
+  const input = value as Record<string, unknown>
+
+  body.channel = normalizeRequiredStringParam(input.channel, 'channel')
+  body.channelTransactionNo = normalizeRequiredStringParam(input.channelTransactionNo, 'channelTransactionNo')
+  appendOptionalBodyString(body, 'timestamp', input.timestamp)
+  appendOptionalBodyString(body, 'nonce', input.nonce)
+  appendOptionalBodyString(body, 'signature', input.signature)
+  appendOptionalBodyRecord(body, 'callbackPayload', input.callbackPayload)
 
   return body
 }
@@ -407,6 +458,30 @@ export function updateAdminIncidentResolutionStatus(data: UpdateAdminIncidentRes
   )
 }
 
+export function submitAdminIncidentResolutionClaimCallback(data: SubmitAdminIncidentResolutionClaimCallbackParams) {
+  const input = data as Partial<SubmitAdminIncidentResolutionClaimCallbackParams> | null | undefined
+  return request<AdminIncidentResolutionRecord>(
+    `/admin/v1/orders/incidents/resolutions/${encodeRequiredPathParam(input?.resolutionId, 'resolutionId')}/claim-callback`,
+    {
+      method: 'POST',
+      body: JSON.stringify(buildIncidentClaimCallbackBody(input))
+    }
+  )
+}
+
+export function submitAdminIncidentProductionResolutionClaimCallback(
+  data: SubmitAdminIncidentProductionResolutionClaimCallbackParams
+) {
+  const input = data as Partial<SubmitAdminIncidentProductionResolutionClaimCallbackParams> | null | undefined
+  return request<AdminIncidentResolutionRecord>(
+    `/admin/v1/orders/incidents/resolutions/${encodeRequiredPathParam(input?.resolutionId, 'resolutionId')}/production-claim-callback`,
+    {
+      method: 'POST',
+      body: JSON.stringify(buildIncidentClaimCallbackBody(input))
+    }
+  )
+}
+
 export function fetchAdminIncidentExpenseReviews(params?: AdminIncidentExpenseListQuery) {
   return request<AdminIncidentExpenseListPayload>(`/admin/v1/orders/incidents/expenses${buildIncidentExpenseQuery(params)}`)
 }
@@ -493,6 +568,41 @@ export function updateAdminIncidentVendorSettlementPaymentProof(data: UpdateAdmi
     {
       method: 'PATCH',
       body: JSON.stringify(buildIncidentVendorSettlementPaymentProofBody(input))
+    }
+  )
+}
+
+export function submitAdminIncidentVendorSettlementPaymentCallback(
+  data: SubmitAdminIncidentVendorSettlementPaymentCallbackParams
+) {
+  const input = data as Partial<SubmitAdminIncidentVendorSettlementPaymentCallbackParams> | null | undefined
+  return request<AdminIncidentVendorSettlementRecord>(
+    `/admin/v1/orders/incidents/vendor-settlements/${encodeRequiredPathParam(input?.settlementId, 'settlementId')}/payment-callback`,
+    {
+      method: 'POST',
+      body: JSON.stringify(buildIncidentVendorSettlementPaymentCallbackBody(input))
+    }
+  )
+}
+
+export function submitAdminIncidentProductionVendorSettlementPaymentCallback(
+  data: SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams
+) {
+  const input = data as Partial<SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams> | null | undefined
+  return request<AdminIncidentVendorSettlementRecord>(
+    `/admin/v1/orders/incidents/vendor-settlements/${encodeRequiredPathParam(input?.settlementId, 'settlementId')}/production-payment-callback`,
+    {
+      method: 'POST',
+      body: JSON.stringify(buildIncidentVendorSettlementPaymentCallbackBody(input))
+    }
+  )
+}
+
+export function retryAdminIncidentVendorPaymentCallback(jobId: string) {
+  return request<AdminIncidentVendorSettlementRecord>(
+    `/admin/v1/finance/channel-callback-jobs/${encodeRequiredPathParam(jobId, 'channelCallbackJobId')}/retry`,
+    {
+      method: 'POST'
     }
   )
 }

@@ -41,6 +41,7 @@ const bindingBodySchema = z.object({
   contractStartDate: z.string().trim().min(1).optional(),
   contractEndDate: z.string().trim().min(1).optional(),
   contractFileUrl: z.string().trim().url().optional(),
+  signatureAssetUrl: z.string().trim().url().optional(),
   revenueSharePercent: z.coerce.number().int().min(0).max(100).optional(),
   reason: z.string().trim().max(200).optional()
 })
@@ -252,6 +253,7 @@ function toBindingPayload(
     contractStartDate: binding.contractStartDate?.toISOString() ?? null,
     contractEndDate: binding.contractEndDate?.toISOString() ?? null,
     contractFileUrl: binding.contractFileUrl,
+    signatureAssetUrl: binding.signatureAssetUrl,
     revenueSharePercent: binding.revenueSharePercent,
     createdAt: binding.createdAt.toISOString(),
     updatedAt: binding.updatedAt.toISOString(),
@@ -472,7 +474,7 @@ async function validateBindingRefs(app: FastifyInstance, input: { accountId: str
 function buildBindingData(body: z.infer<typeof bindingBodySchema>) {
   const data: Record<string, unknown> = {}
 
-  for (const key of ['accountId', 'vehicleId', 'status', 'sourceType', 'plateNumber', 'location', 'insuranceStatus', 'contractNo', 'contractStatus', 'contractFileUrl', 'revenueSharePercent'] as const) {
+  for (const key of ['accountId', 'vehicleId', 'status', 'sourceType', 'plateNumber', 'location', 'insuranceStatus', 'contractNo', 'contractStatus', 'contractFileUrl', 'signatureAssetUrl', 'revenueSharePercent'] as const) {
     if (body[key] !== undefined) {
       data[key] = body[key]
     }

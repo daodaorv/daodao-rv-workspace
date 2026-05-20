@@ -1,0 +1,712 @@
+import bcrypt from 'bcryptjs'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+const LIMITED_PHONE = '13955550999'
+const LIMITED_ROLE_CODE = 'contract_limited_admin'
+const RBAC_ORDER_NO = 'ADMIN_RBAC_ORDER'
+const LIMITED_ROLE = {
+  id: 901,
+  code: LIMITED_ROLE_CODE,
+  name: '受限后台测试角色',
+  type: 'admin'
+}
+
+let app: Awaited<ReturnType<typeof createApp>>
+let limitedToken = ''
+let customerToken = ''
+let seededCustomerId = ''
+let seededOrderId = ''
+
+async function login(phone: string, password = 'Passw0rd!') {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: {
+      phone,
+      password
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  const payload = response.json()
+  expect(payload.code).toBe(0)
+  return payload.data.token as string
+}
+
+async function setLimitedPermissions(permissions: string[]) {
+  await prisma.adminRolePermission.upsert({
+    where: { roleCode: LIMITED_ROLE_CODE },
+    update: {
+      roleName: LIMITED_ROLE.name,
+      roleType: LIMITED_ROLE.type,
+      permissions
+    },
+    create: {
+      roleCode: LIMITED_ROLE_CODE,
+      roleName: LIMITED_ROLE.name,
+      roleType: LIMITED_ROLE.type,
+      permissions
+    }
+  })
+}
+
+async function ensureLimitedAdminAccount() {
+  const passwordHash = await bcrypt.hash('Passw0rd!', 10)
+
+  await prisma.account.upsert({
+    where: { phone: LIMITED_PHONE },
+    update: {
+      passwordHash,
+      nickname: '受限后台测试账号',
+      userType: 'pc_admin',
+      status: 'active',
+      roles: [LIMITED_ROLE]
+    },
+    create: {
+      phone: LIMITED_PHONE,
+      passwordHash,
+      nickname: '受限后台测试账号',
+      avatar: 'https://example.com/avatar/default.png',
+      userType: 'pc_admin',
+      status: 'active',
+      roles: [LIMITED_ROLE]
+    }
+  })
+}
+
+async function cleanupLimitedAdminAccount() {
+  const account = await prisma.account.findUnique({
+    where: { phone: LIMITED_PHONE },
+    select: { id: true }
+  })
+
+  if (account) {
+    await prisma.session.deleteMany({
+      where: { accountId: account.id }
+    })
+    await prisma.account.delete({
+      where: { id: account.id }
+    })
+  }
+
+  await prisma.adminRolePermission.deleteMany({
+    where: { roleCode: LIMITED_ROLE_CODE }
+  })
+}
+
+async function cleanupRbacOrderFixture() {
+  const order = await prisma.order.findUnique({
+    where: { orderNo: RBAC_ORDER_NO },
+    select: { id: true }
+  })
+
+  if (!order) {
+    return
+  }
+
+  await prisma.transferProof.deleteMany({
+    where: { orderNo: RBAC_ORDER_NO }
+  })
+  await prisma.payment.deleteMany({
+    where: { orderId: order.id }
+  })
+  await prisma.orderStatusLog.deleteMany({
+    where: { orderId: order.id }
+  })
+  await prisma.vehicleLock.deleteMany({
+    where: { orderNo: RBAC_ORDER_NO }
+  })
+  await prisma.order.delete({
+    where: { id: order.id }
+  })
+}
+
+async function createRbacOrderFixture(accountId: string) {
+  await cleanupRbacOrderFixture()
+
+  const order = await prisma.order.create({
+      data: {
+        orderNo: RBAC_ORDER_NO,
+        accountId,
+        vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2026-05-25T10:00:00.000Z'),
+      returnTime: new Date('2026-05-27T10:00:00.000Z'),
+      status: 'pending_payment',
+      totalAmount: 240000,
+      actualAmount: 240000,
+      insuranceType: 'basic',
+      remarks: 'admin rbac shared order fixture',
+      contactName: 'Admin RBAC User',
+      contactPhone: '13800000000',
+      contactIdCard: '330102199001011234',
+      contactDriverLicense: 'DL-ADMIN-RBAC'
+    }
+  })
+
+  await prisma.orderStatusLog.create({
+    data: {
+      orderId: order.id,
+      status: order.status,
+      message: 'admin rbac shared order fixture'
+    }
+  })
+
+  return order
+}
+
+function expectActionForbidden(response: { statusCode: number; json: () => { message?: string } }) {
+  expect(response.statusCode).toBe(403)
+  expect(response.json().message).toBe('admin action permission required')
+}
+
+beforeAll(async () => {
+  app = await createApp()
+  await app.ready()
+  await cleanupLimitedAdminAccount()
+  await setLimitedPermissions(['dashboard.view'])
+  await ensureLimitedAdminAccount()
+  limitedToken = await login(LIMITED_PHONE)
+
+  const seededCustomer = await prisma.account.findUnique({
+    where: { phone: '13800000000' },
+    select: { id: true }
+  })
+  if (!seededCustomer) {
+    throw new Error('seeded customer missing')
+  }
+  seededCustomerId = seededCustomer.id
+  customerToken = await login('13800000000')
+
+  const seededOrder = await createRbacOrderFixture(seededCustomerId)
+  seededOrderId = seededOrder.id
+})
+
+beforeEach(async () => {
+  await setLimitedPermissions(['dashboard.view'])
+})
+
+afterAll(async () => {
+  await cleanupRbacOrderFixture()
+  await cleanupLimitedAdminAccount()
+  await app.close()
+})
+
+describe('admin rbac backend action enforcement contract', () => {
+  it('rejects direct admin api calls when the pc admin role lacks the route action', async () => {
+    const usersResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/users?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(usersResponse)
+
+    const rolesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/roles',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(rolesResponse)
+
+    const paymentReviewResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/payments/review',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        orderNo: 'MISSING_ORDER_FOR_PERMISSION_TEST',
+        action: 'approve',
+        remark: 'should be blocked before business validation'
+      }
+    })
+    expectActionForbidden(paymentReviewResponse)
+  })
+
+  it('allows newly granted admin actions without issuing a new token', async () => {
+    await setLimitedPermissions(['dashboard.view', 'users.manage'])
+
+    const usersResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/users/${encodeURIComponent(seededCustomerId)}`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(usersResponse.statusCode).toBe(200)
+    expect(usersResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: seededCustomerId,
+        phone: '13800000000'
+      }
+    })
+
+    const financeForbiddenResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/payments?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(financeForbiddenResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'users.manage', 'finance.view'])
+
+    const financeResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/payments?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(financeResponse.statusCode).toBe(200)
+    expect(financeResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        payments: expect.any(Array)
+      }
+    })
+  })
+
+  it('splits finance page view from high-risk finance button actions', async () => {
+    await setLimitedPermissions(['dashboard.view', 'finance.view'])
+
+    const paymentsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/payments?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(paymentsResponse.statusCode).toBe(200)
+
+    const refundCreateResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/refunds',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        paymentNo: 'MISSING_PAYMENT_FOR_PERMISSION_TEST',
+        amount: 1,
+        reason: '权限测试退款'
+      }
+    })
+    expectActionForbidden(refundCreateResponse)
+
+    const guaranteeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/guarantees',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        orderNo: 'MISSING_ORDER_FOR_PERMISSION_TEST',
+        guaranteeType: 'rental_deposit',
+        amount: 1,
+        reason: '权限测试保证金'
+      }
+    })
+    expectActionForbidden(guaranteeResponse)
+
+    const reconciliationResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/reconciliation/export',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(reconciliationResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'finance.view', 'finance.refunds.create'])
+
+    const businessValidationResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/refunds',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        paymentNo: 'MISSING_PAYMENT_FOR_PERMISSION_TEST',
+        amount: 1,
+        reason: '权限测试退款'
+      }
+    })
+    expect(businessValidationResponse.statusCode).toBe(404)
+    expect(businessValidationResponse.json().message).not.toBe('admin action permission required')
+  })
+
+  it('keeps order amount adjustment behind a dedicated high-risk action', async () => {
+    await setLimitedPermissions(['dashboard.view', 'orders.view'])
+
+    const deniedResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/${seededOrderId}/amount`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        actualAmount: 1,
+        reason: '权限测试订单金额调整'
+      }
+    })
+    expectActionForbidden(deniedResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'orders.view', 'orders.amount.adjust'])
+
+    const businessValidationResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/orders/${seededOrderId}/amount`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        actualAmount: 1,
+        reason: '权限测试订单金额调整'
+      }
+    })
+    expect(businessValidationResponse.statusCode).toBe(200)
+    expect(businessValidationResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: seededOrderId,
+        actualAmount: 1,
+        reason: '权限测试订单金额调整'
+      }
+    })
+  })
+
+  it('splits aftersale page view from aftersale mutation and export actions', async () => {
+    await setLimitedPermissions(['dashboard.view', 'orders.aftersale.view'])
+
+    const renewalsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/orders/renewals?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(renewalsResponse.statusCode).toBe(200)
+
+    const renewalReviewResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/orders/renewals/missing-renewal/review',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+    expectActionForbidden(renewalReviewResponse)
+
+    const incidentStatusResponse = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/v1/orders/incidents/missing-incident/status',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        status: 'processing'
+      }
+    })
+    expectActionForbidden(incidentStatusResponse)
+
+    const aftersaleExportResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/orders/incidents/reconciliation/export',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(aftersaleExportResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'orders.aftersale.view', 'orders.aftersale.renewals.review'])
+
+    const businessValidationResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/orders/renewals/missing-renewal/review',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+    expect(businessValidationResponse.statusCode).toBe(404)
+    expect(businessValidationResponse.json().message).not.toBe('admin action permission required')
+  })
+
+  it('splits withdrawal list view from withdrawal review actions', async () => {
+    await setLimitedPermissions(['dashboard.view', 'wallet.withdrawals.view'])
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/wallet/withdrawals?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(listResponse.statusCode).toBe(200)
+
+    const reviewResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/wallet/withdrawals/missing-withdrawal/review',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+    expectActionForbidden(reviewResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'wallet.withdrawals.view', 'wallet.withdrawals.review'])
+
+    const businessValidationResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/wallet/withdrawals/missing-withdrawal/review',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        action: 'approve'
+      }
+    })
+    expect(businessValidationResponse.statusCode).toBe(404)
+    expect(businessValidationResponse.json().message).not.toBe('admin action permission required')
+  })
+
+  it('separates system account and role permissions at the backend boundary', async () => {
+    await setLimitedPermissions(['dashboard.view', 'system.roles.manage'])
+
+    const rolesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/roles',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(rolesResponse.statusCode).toBe(200)
+
+    const accountsForbiddenResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/accounts?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(accountsForbiddenResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'system.accounts.manage', 'system.settings.manage'])
+
+    const accountsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/accounts?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(accountsResponse.statusCode).toBe(200)
+
+    const rolesForbiddenResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/roles',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(rolesForbiddenResponse)
+
+    const settingsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/settings',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(settingsResponse.statusCode).toBe(200)
+  })
+
+  it('guards payment review before business validation', async () => {
+    await setLimitedPermissions(['dashboard.view', 'payment.review'])
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/payments/review',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        orderNo: 'MISSING_ORDER_FOR_PERMISSION_TEST',
+        action: 'approve'
+      }
+    })
+
+    expect(response.statusCode).toBe(404)
+    expect(response.json().message).toMatch(/order not found|订单不存在/)
+  })
+
+  it('guards shared content admin mutations with content action permissions', async () => {
+    const readResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/miniprogram/banners'
+    })
+    expect(readResponse.statusCode).toBe(200)
+    const originalBanners = readResponse.json().data
+
+    const forbiddenResponse = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/miniprogram/banners',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: [
+        {
+          id: 'rbac-content-banner',
+          title: '权限测试 Banner',
+          image: 'https://example.com/rbac-content-banner.jpg',
+          link: '/pages/index/index',
+          sort: 1,
+          active: true
+        }
+      ]
+    })
+    expectActionForbidden(forbiddenResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'content.home'])
+
+    try {
+      const saveResponse = await app.inject({
+        method: 'PUT',
+        url: '/api/v1/miniprogram/banners',
+        headers: {
+          authorization: `Bearer ${limitedToken}`
+        },
+        payload: [
+          {
+            id: 'rbac-content-banner',
+            title: '权限测试 Banner',
+            image: 'https://example.com/rbac-content-banner.jpg',
+            link: '/pages/index/index',
+            sort: 1,
+            active: true
+          }
+        ]
+      })
+      expect(saveResponse.statusCode).toBe(200)
+      expect(saveResponse.json().data).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'rbac-content-banner',
+            title: '权限测试 Banner'
+          })
+        ])
+      )
+    } finally {
+      await app.inject({
+        method: 'PUT',
+        url: '/api/v1/miniprogram/banners',
+        headers: {
+          authorization: `Bearer ${limitedToken}`
+        },
+        payload: originalBanners
+      })
+    }
+  })
+
+  it('guards content decoration pages with dedicated page decoration permission', async () => {
+    await setLimitedPermissions(['dashboard.view', 'content.home'])
+    const forbiddenResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/content/pages?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(forbiddenResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'content.page_decoration.manage'])
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/content/pages?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    expect(listResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        pages: expect.any(Array),
+        pagination: expect.objectContaining({ current: 1, pageSize: 10 })
+      }
+    })
+  })
+
+  it('guards shared order reads only for pc admin callers', async () => {
+    const customerListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+    expect(customerListResponse.statusCode).toBe(200)
+
+    const forbiddenListResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(forbiddenListResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'orders.view'])
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/orders?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(listResponse.statusCode).toBe(200)
+
+    const forbiddenDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${encodeURIComponent(seededOrderId)}`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(forbiddenDetailResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'orders.view', 'orders.detail'])
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${encodeURIComponent(seededOrderId)}`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: seededOrderId
+      }
+    })
+  })
+})

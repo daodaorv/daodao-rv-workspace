@@ -3,14 +3,35 @@ import type {
   AdminCampsiteDetailPayload,
   AdminCampsiteFacility,
   AdminCampsiteRecord,
+  AdminCampsiteSiteCalendarItem,
   AdminCampsiteSiteTypeRecord,
+  AddAdminCampsiteImageParams,
+  DeleteAdminCampsiteImageParams,
+  ReorderAdminCampsiteImagesParams,
+  UpdateAdminCampsiteSiteCalendarParams,
   UpdateAdminCampsiteProfileParams,
   UpdateAdminCampsiteSiteTypeParams
 } from '@/api/types'
 
 type UnsafeRecord = Record<string, unknown>
+type PermissionSet = ReadonlySet<string>
+
+const CAMPSITE_RESOURCE_ACTION_CODE = 'campsite.resources.manage'
+
+export const RESOURCE_SUPPLIER_TYPE_OPTIONS = [
+  { value: 'direct', label: '直营供应' },
+  { value: 'agency', label: '代理供应' },
+  { value: 'partner', label: '合作供应' },
+  { value: 'other', label: '其他供应商' }
+] as const
 
 export type CampsiteResourceForm = {
+  supplierType: string
+  supplierName: string
+  supplierContactName: string
+  supplierContactPhone: string
+  supplierProductName: string
+  supplierProductCode: string
   minPrice: number
   isHot: boolean
   status: 'active' | 'inactive'
@@ -28,6 +49,29 @@ export type CampsiteSiteTypeForm = {
   status: 'active' | 'inactive'
 }
 
+export type CampsiteImageForm = {
+  url: string
+  sort: number
+}
+
+export type CampsiteCalendarEditorForm = {
+  startDate: string
+  endDate: string
+  rowsText: string
+}
+
+function buildForbiddenAction(actionCode: string, message: string) {
+  return {
+    status: 'forbidden',
+    actionCode,
+    message
+  } as const
+}
+
+function checkActionPermission(permissionSet: PermissionSet | undefined, actionCode: string, message: string) {
+  return permissionSet && !permissionSet.has(actionCode) ? buildForbiddenAction(actionCode, message) : null
+}
+
 export function evaluateCampsiteResourcesLoad(state: { loading: boolean }) {
   return {
     status: state.loading ? 'busy' : 'ready'
@@ -42,8 +86,25 @@ function normalizeString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+export function normalizeSupplierType(value: unknown) {
+  const normalized = normalizeString(value)
+  return ['agency', 'partner', 'other'].includes(normalized) ? normalized : 'direct'
+}
+
+export function getSupplierSummaryLabel(value: unknown, name: unknown, productName: unknown) {
+  const supplierName = normalizeString(name)
+  const supplierProductName = normalizeString(productName)
+  const typeLabel = RESOURCE_SUPPLIER_TYPE_OPTIONS.find((item) => item.value === normalizeSupplierType(value))?.label ?? '直营供应'
+  return [typeLabel, supplierName, supplierProductName].filter(Boolean).join(' / ') || '--'
+}
+
 function normalizeNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function parseNumber(value: unknown) {
+  const parsed = typeof value === 'number' ? value : Number(normalizeString(value))
+  return Number.isFinite(parsed) ? parsed : Number.NaN
 }
 
 function normalizeBoolean(value: unknown) {
@@ -68,6 +129,10 @@ function splitTextList(value: unknown) {
 
 function normalizeStatus(value: unknown): 'active' | 'inactive' {
   return normalizeString(value) === 'inactive' ? 'inactive' : 'active'
+}
+
+function normalizeCalendarStatus(value: unknown): AdminCampsiteSiteCalendarItem['status'] {
+  return normalizeString(value) === 'closed' ? 'closed' : 'available'
 }
 
 function normalizeFacilities(value: unknown): AdminCampsiteFacility[] {
@@ -130,6 +195,12 @@ export function normalizeCampsiteResourcePayload(value: unknown): AdminCampsiteR
     id: normalizeString(source.id),
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
+    supplierType: normalizeSupplierType(source.supplierType),
+    supplierName: normalizeString(source.supplierName),
+    supplierContactName: normalizeString(source.supplierContactName),
+    supplierContactPhone: normalizeString(source.supplierContactPhone),
+    supplierProductName: normalizeString(source.supplierProductName),
+    supplierProductCode: normalizeString(source.supplierProductCode),
     name: normalizeString(source.name),
     type: normalizeString(source.type),
     minPrice: normalizeNumber(source.minPrice),
@@ -197,6 +268,12 @@ export function createCampsiteResourceForm(campsite: AdminCampsiteDetailPayload 
   const detail = campsite ? normalizeCampsiteDetailPayload(campsite) : null
 
   return {
+    supplierType: normalizeSupplierType(detail?.supplierType),
+    supplierName: detail?.supplierName ?? '',
+    supplierContactName: detail?.supplierContactName ?? '',
+    supplierContactPhone: detail?.supplierContactPhone ?? '',
+    supplierProductName: detail?.supplierProductName ?? '',
+    supplierProductCode: detail?.supplierProductCode ?? '',
     minPrice: detail?.minPrice ?? 0,
     isHot: detail?.isHot ?? false,
     status: normalizeStatus(detail?.status),
@@ -219,13 +296,85 @@ export function createCampsiteSiteTypeForm(siteType: AdminCampsiteSiteTypeRecord
   }
 }
 
+export function createCampsiteImageForm(): CampsiteImageForm {
+  return {
+    url: '',
+    sort: 0
+  }
+}
+
+export function normalizeCampsiteCalendarItemPayload(value: unknown): AdminCampsiteSiteCalendarItem {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    date: normalizeString(source.date),
+    price: normalizeNumber(source.price),
+    stock: Math.max(0, Math.floor(normalizeNumber(source.stock))),
+    status: normalizeCalendarStatus(source.status),
+    remark: normalizeString(source.remark) || undefined
+  }
+}
+
+export function normalizeCampsiteCalendarItemsPayload(value: unknown) {
+  return Array.isArray(value)
+    ? value.map(normalizeCampsiteCalendarItemPayload).filter((item) => Boolean(item.date))
+    : []
+}
+
+export function createCampsiteCalendarEditorForm(items: unknown, fallback?: Partial<CampsiteCalendarEditorForm>): CampsiteCalendarEditorForm {
+  const normalizedItems = normalizeCampsiteCalendarItemsPayload(items)
+
+  return {
+    startDate: normalizeString(fallback?.startDate),
+    endDate: normalizeString(fallback?.endDate),
+    rowsText: normalizedItems
+      .map((item) => [item.date, item.price, item.stock, item.status, item.remark ?? ''].join('|'))
+      .join('\n')
+  }
+}
+
+function parseCalendarRowsText(value: unknown) {
+  return normalizeString(value)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [date, price, stock, status, remark] = line.split('|').map((item) => item.trim())
+      const parsedPrice = parseNumber(price)
+      const parsedStock = parseNumber(stock)
+
+      if (!date || !Number.isFinite(parsedPrice) || !Number.isFinite(parsedStock) || parsedStock < 0) {
+        return null
+      }
+
+      return {
+        date,
+        price: Math.max(0, parsedPrice),
+        stock: Math.max(0, Math.floor(parsedStock)),
+        status: normalizeCalendarStatus(status),
+        ...(remark ? { remark } : {})
+      }
+    })
+    .filter((item): item is AdminCampsiteSiteCalendarItem => Boolean(item))
+}
+
+function normalizeImageList(value: unknown) {
+  return Array.isArray(value) ? value.map((item) => normalizeString(item)).filter(Boolean) : []
+}
+
 export function buildCampsiteProfileUpdatePlan(options: {
   activeCampsiteId: string
   campsiteId: unknown
   form: CampsiteResourceForm
+  permissionSet?: PermissionSet
 }) {
   if (options.activeCampsiteId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_RESOURCE_ACTION_CODE, '暂无营地资源管理权限')
+  if (forbidden) {
+    return forbidden
   }
 
   const campsiteId = normalizeString(options.campsiteId)
@@ -235,6 +384,12 @@ export function buildCampsiteProfileUpdatePlan(options: {
 
   const payload: UpdateAdminCampsiteProfileParams = {
     campsiteId,
+    supplierType: normalizeSupplierType(options.form.supplierType),
+    supplierName: normalizeString(options.form.supplierName) || null,
+    supplierContactName: normalizeString(options.form.supplierContactName) || null,
+    supplierContactPhone: normalizeString(options.form.supplierContactPhone) || null,
+    supplierProductName: normalizeString(options.form.supplierProductName) || null,
+    supplierProductCode: normalizeString(options.form.supplierProductCode) || null,
     minPrice: normalizeNumber(options.form.minPrice),
     isHot: Boolean(options.form.isHot),
     status: normalizeStatus(options.form.status),
@@ -257,9 +412,15 @@ export function buildCampsiteSiteTypeUpdatePlan(options: {
   activeSiteTypeId: string
   siteTypeId: unknown
   form: CampsiteSiteTypeForm
+  permissionSet?: PermissionSet
 }) {
   if (options.activeSiteTypeId) {
     return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_RESOURCE_ACTION_CODE, '暂无营地资源管理权限')
+  if (forbidden) {
+    return forbidden
   }
 
   const siteTypeId = normalizeString(options.siteTypeId)
@@ -279,4 +440,156 @@ export function buildCampsiteSiteTypeUpdatePlan(options: {
     siteTypeId,
     payload
   } as const
+}
+
+export function buildCampsiteImageAddPlan(options: {
+  activeImageKey: string
+  campsiteId: unknown
+  form: CampsiteImageForm
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeImageKey) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_RESOURCE_ACTION_CODE, '暂无营地图片管理权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const campsiteId = normalizeString(options.campsiteId)
+  const url = normalizeString(options.form.url)
+  if (!campsiteId) {
+    return { status: 'invalid', message: 'missing campsite id' } as const
+  }
+  if (!url) {
+    return { status: 'invalid', message: '请输入图片地址' } as const
+  }
+
+  const payload: AddAdminCampsiteImageParams = {
+    campsiteId,
+    url,
+    sort: Math.max(0, Math.floor(normalizeNumber(options.form.sort)))
+  }
+
+  return { status: 'ready', campsiteId, payload } as const
+}
+
+export function buildCampsiteImageOrderPlan(options: {
+  activeImageKey: string
+  campsiteId: unknown
+  images: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeImageKey) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_RESOURCE_ACTION_CODE, '暂无营地图片排序权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const campsiteId = normalizeString(options.campsiteId)
+  const images = normalizeImageList(options.images)
+  if (!campsiteId) {
+    return { status: 'invalid', message: 'missing campsite id' } as const
+  }
+  if (images.length === 0) {
+    return { status: 'invalid', message: '图片列表不能为空' } as const
+  }
+
+  const payload: ReorderAdminCampsiteImagesParams = { campsiteId, images }
+  return { status: 'ready', campsiteId, payload } as const
+}
+
+export function buildCampsiteImageDeletePlan(options: {
+  activeImageKey: string
+  campsiteId: unknown
+  imageUrl: unknown
+  coverImage?: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeImageKey) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_RESOURCE_ACTION_CODE, '暂无营地图片删除权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const campsiteId = normalizeString(options.campsiteId)
+  const url = normalizeString(options.imageUrl)
+  if (!campsiteId) {
+    return { status: 'invalid', message: 'missing campsite id' } as const
+  }
+  if (!url) {
+    return { status: 'invalid', message: '请选择要删除的图片' } as const
+  }
+  if (url === normalizeString(options.coverImage)) {
+    return { status: 'invalid', message: '封面图不能直接删除，请先更换封面图' } as const
+  }
+
+  const payload: DeleteAdminCampsiteImageParams = { campsiteId, url }
+  return { status: 'ready', campsiteId, imageUrl: url, payload } as const
+}
+
+export function buildCampsiteCalendarLoadPlan(options: {
+  activeCalendarSiteTypeId: string
+  siteTypeId: unknown
+  form: Pick<CampsiteCalendarEditorForm, 'startDate' | 'endDate'>
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeCalendarSiteTypeId) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_RESOURCE_ACTION_CODE, '暂无营地日历价查看权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const siteTypeId = normalizeString(options.siteTypeId)
+  if (!siteTypeId) {
+    return { status: 'invalid', message: 'missing site type id' } as const
+  }
+
+  return {
+    status: 'ready',
+    siteTypeId,
+    payload: {
+      siteTypeId,
+      startDate: normalizeString(options.form.startDate) || undefined,
+      endDate: normalizeString(options.form.endDate) || undefined
+    }
+  } as const
+}
+
+export function buildCampsiteCalendarSavePlan(options: {
+  activeCalendarSiteTypeId: string
+  siteTypeId: unknown
+  form: CampsiteCalendarEditorForm
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeCalendarSiteTypeId) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_RESOURCE_ACTION_CODE, '暂无营地日历价库存维护权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const siteTypeId = normalizeString(options.siteTypeId)
+  const items = parseCalendarRowsText(options.form.rowsText)
+  if (!siteTypeId) {
+    return { status: 'invalid', message: 'missing site type id' } as const
+  }
+  if (items.length === 0) {
+    return { status: 'invalid', message: '请填写日历价库存行' } as const
+  }
+
+  const payload: UpdateAdminCampsiteSiteCalendarParams = { siteTypeId, items }
+  return { status: 'ready', siteTypeId, payload } as const
 }

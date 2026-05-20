@@ -89,6 +89,10 @@ async function cleanupRuleSettlementFixture() {
       data: {
         referredById: null,
         referredAt: null,
+        inviteRelationStatus: 'active',
+        inviteRelationRemark: null,
+        inviteRelationUpdatedAt: null,
+        inviteRelationUpdatedById: null,
         balance: 500_000
       }
     })
@@ -102,6 +106,10 @@ async function resetRuleSettlementFixture() {
     data: {
       referredById: inviterAccountId,
       referredAt: new Date('2026-05-05T09:00:00.000Z'),
+      inviteRelationStatus: 'active',
+      inviteRelationRemark: null,
+      inviteRelationUpdatedAt: null,
+      inviteRelationUpdatedById: null,
       balance: 500_000
     }
   })
@@ -251,6 +259,8 @@ describe('admin invite reward rule settlement contract', () => {
   })
 
   it('creates and updates invite reward rules with audit logs', async () => {
+    const futureStart = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+    const futureEnd = new Date(Date.now() + 31 * 24 * 60 * 60 * 1000).toISOString()
     const createResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/marketing/invite-reward-rules',
@@ -263,6 +273,10 @@ describe('admin invite reward rule settlement contract', () => {
         triggerEvent: ' first_order_completed ',
         rewardType: ' cash ',
         rewardAmount: '15',
+        startsAt: futureStart,
+        endsAt: futureEnd,
+        audienceType: 'new_user',
+        channelParams: { scene: 'invite', campaign: 'spring' },
         active: true,
         limitPerInviter: '20',
         sort: '5',
@@ -277,6 +291,11 @@ describe('admin invite reward rule settlement contract', () => {
         id: 'invite-rule-contract-created',
         name: 'First order cash',
         rewardAmount: 15,
+        startsAt: futureStart,
+        endsAt: futureEnd,
+        audienceType: 'new_user',
+        channelParams: { scene: 'invite', campaign: 'spring' },
+        campaignStatus: 'scheduled',
         limitPerInviter: 20
       }
     })
@@ -289,6 +308,9 @@ describe('admin invite reward rule settlement contract', () => {
       },
       payload: {
         rewardAmount: 18,
+        startsAt: null,
+        audienceType: 'all',
+        channelParams: { channel: 'pc-admin' },
         active: false,
         reason: ' pause campaign '
       }
@@ -300,6 +322,10 @@ describe('admin invite reward rule settlement contract', () => {
       data: {
         id: 'invite-rule-contract-created',
         rewardAmount: 18,
+        startsAt: null,
+        audienceType: 'all',
+        channelParams: { channel: 'pc-admin' },
+        campaignStatus: 'inactive',
         active: false
       }
     })
@@ -355,6 +381,31 @@ describe('admin invite reward rule settlement contract', () => {
       }
     })
     expect(ledgerCount).toBe(1)
+  })
+
+  it('skips first-order invite reward for frozen invite relations', async () => {
+    await seedFirstOrderRule()
+    await prisma.account.update({
+      where: { id: invitedAccountId },
+      data: {
+        inviteRelationStatus: 'frozen',
+        inviteRelationRemark: 'admin abnormal invitation review',
+        inviteRelationUpdatedAt: new Date('2026-05-06T09:00:00.000Z')
+      }
+    })
+
+    const order = await createPendingOrderForInvited()
+    const payment = await payOrderWithBalance(order)
+    expect(payment.status).toBe('success')
+
+    const ledgerCount = await prisma.inviteRewardLedger.count({
+      where: {
+        inviterAccountId,
+        invitedAccountId,
+        rewardSource: 'first_order_completed'
+      }
+    })
+    expect(ledgerCount).toBe(0)
   })
 
   it('issues inviter coupon for coupon-type first-order rule', async () => {

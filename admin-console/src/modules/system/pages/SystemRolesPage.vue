@@ -28,6 +28,11 @@
     <el-drawer v-model="permissionDrawerVisible" size="520px" title="权限配置">
       <div class="drawer-form">
         <strong>{{ selectedRole?.name }}</strong>
+        <section v-if="permissionCatalog.length" class="permission-catalog">
+          <el-tag v-for="item in permissionCatalog" :key="item.actionCode" size="small" :type="item.riskLevel === 'high' ? 'danger' : 'info'">
+            {{ item.actionCode }} · {{ item.label }}{{ item.requiresSecondConfirm ? ' · 二次确认' : '' }}
+          </el-tag>
+        </section>
         <el-input v-model="permissionText" type="textarea" :rows="12" placeholder="每行一个 actionCode" />
         <el-input v-model="permissionReason" type="textarea" :rows="3" placeholder="变更原因" />
         <el-button type="primary" :loading="activeRoleCode === selectedRole?.code" @click="savePermissions">
@@ -40,15 +45,16 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElTable, ElTableColumn } from 'element-plus'
+import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { fetchSystemRoles, updateSystemRolePermissions } from '@/api/system'
-import type { SystemRoleRecord } from '@/api/types'
+import type { SystemPermissionCatalogItem, SystemRoleRecord } from '@/api/types'
 import {
   buildSystemRolePermissionUpdatePlan,
   normalizeSystemRoleListPayload
 } from '../system-roles-page-logic'
 
 const roles = ref<SystemRoleRecord[]>([])
+const permissionCatalog = ref<SystemPermissionCatalogItem[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 const activeRoleCode = ref('')
@@ -61,7 +67,9 @@ async function loadRoles() {
   loading.value = true
   errorMessage.value = ''
   try {
-    roles.value = normalizeSystemRoleListPayload(await fetchSystemRoles())
+    const normalized = normalizeSystemRoleListPayload(await fetchSystemRoles())
+    roles.value = normalized.roles
+    permissionCatalog.value = normalized.permissionCatalog
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '角色权限加载失败'
   } finally {
@@ -108,7 +116,8 @@ onMounted(loadRoles)
 <style scoped>
 .page,
 .toolbar,
-.drawer-form {
+.drawer-form,
+.permission-catalog {
   display: grid;
   gap: 16px;
 }
@@ -126,5 +135,10 @@ onMounted(loadRoles)
 
 .toolbar h2 {
   margin: 0;
+}
+
+.permission-catalog {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
 }
 </style>

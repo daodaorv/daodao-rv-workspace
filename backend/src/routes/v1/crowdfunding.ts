@@ -5,11 +5,20 @@ import { centsToYuan } from '../../services/wallet-service.js'
 import {
   buildCrowdfundingSharePayload,
   buildCrowdfundingStatistics,
+  buyCrowdfundingShareListing,
+  cancelCrowdfundingShareListing,
+  createCrowdfundingIncomeWithdrawal,
   createCrowdfundingProject,
+  createCrowdfundingSelfUseBooking,
+  createCrowdfundingShareListing,
   createCrowdfundingSubscription,
+  getCrowdfundingSelfUseAvailability,
+  listCrowdfundingIncomeRecords,
+  listCrowdfundingShareMarket,
   toCrowdfundingModelDetailPayload,
   toCrowdfundingModelSummaryPayload,
   toCrowdfundingProjectPayload,
+  toCrowdfundingShareListingPayload,
   toCrowdfundingSubscriptionPayload
 } from '../../services/crowdfunding-service.js'
 
@@ -44,6 +53,51 @@ const participateSchema = z.object({
   contactName: z.string().trim().min(1).max(30),
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
   remark: z.string().trim().max(200).optional()
+})
+
+const listShareMarketQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  projectId: z.string().trim().min(1).optional()
+})
+
+const sellShareSchema = z.object({
+  shareId: z.string().trim().min(1),
+  projectId: z.string().trim().min(1).optional(),
+  shares: z.coerce.number().int().min(1).optional(),
+  quantity: z.coerce.number().int().min(1).optional(),
+  pricePerShare: z.coerce.number().positive()
+})
+
+const buyShareSchema = z.object({
+  paymentMethod: z.string().trim().default('wallet')
+})
+
+const listIncomeQuerySchema = z.object({
+  projectId: z.string().trim().min(1).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20)
+})
+
+const withdrawSchema = z.object({
+  amount: z.coerce.number().positive(),
+  method: z.string().trim().min(1).max(30),
+  account: z.string().trim().min(1).max(100),
+  projectId: z.string().trim().min(1).optional()
+})
+
+const selfUseAvailabilityQuerySchema = z.object({
+  projectId: z.string().trim().min(1).optional(),
+  shareId: z.string().trim().min(1).optional()
+})
+
+const selfUseBookSchema = z.object({
+  projectId: z.string().trim().min(1),
+  shareId: z.string().trim().min(1).optional(),
+  startDate: z.string().trim().min(1),
+  endDate: z.string().trim().min(1),
+  storeId: z.string().trim().min(1).optional(),
+  purpose: z.string().trim().max(200).optional()
 })
 
 function buildProjectOrderBy(sortBy: 'time' | 'progress' | 'return') {
@@ -412,57 +466,149 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/crowdfunding/share-market', async (request) => {
-    const query = request.query as { page?: string; pageSize?: string; projectId?: string }
-    const page = Number(query.page ?? 1)
-    const pageSize = Number(query.pageSize ?? 20)
-
-    return success({
-      list: [],
-      total: 0,
-      page,
-      pageSize,
-      hasMore: false
-    })
+    const query = listShareMarketQuerySchema.parse(request.query)
+    return success(
+      await listCrowdfundingShareMarket({
+        page: query.page,
+        pageSize: query.pageSize,
+        projectId: query.projectId
+      })
+    )
   })
 
   app.post('/v1/crowdfunding/shares/sell', { preHandler: [app.authenticate] }, async (request, reply) => {
-    return reply.status(400).send({ code: 400, message: '份额出售功能即将上线', data: null })
+    try {
+      const body = sellShareSchema.parse(request.body)
+      const listing = await app.prisma.$transaction((tx) =>
+        createCrowdfundingShareListing(tx, {
+          accountId: request.user.sub,
+          shareId: body.shareId,
+          projectId: body.projectId,
+          shares: body.shares ?? body.quantity ?? 1,
+          pricePerShare: body.pricePerShare
+        })
+      )
+
+      return success(toCrowdfundingShareListingPayload(listing))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to list crowdfunding share'
+      return reply.status(400).send({ code: 400, message, data: null })
+    }
   })
 
   app.post('/v1/crowdfunding/shares/:id/buy', { preHandler: [app.authenticate] }, async (request, reply) => {
-    return reply.status(400).send({ code: 400, message: '份额购买功能即将上线', data: null })
+    try {
+      const params = request.params as { id: string }
+      const body = buyShareSchema.parse(request.body ?? {})
+      const listing = await app.prisma.$transaction((tx) =>
+        buyCrowdfundingShareListing(tx, {
+          buyerId: request.user.sub,
+          listingId: params.id,
+          paymentMethod: body.paymentMethod
+        })
+      )
+
+      return success(toCrowdfundingShareListingPayload(listing))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to buy crowdfunding share'
+      return reply.status(400).send({ code: 400, message, data: null })
+    }
   })
 
   app.post('/v1/crowdfunding/shares/:id/cancel', { preHandler: [app.authenticate] }, async (request, reply) => {
-    return reply.status(400).send({ code: 400, message: '取消挂单功能即将上线', data: null })
+    try {
+      const params = request.params as { id: string }
+      const listing = await app.prisma.$transaction((tx) =>
+        cancelCrowdfundingShareListing(tx, {
+          accountId: request.user.sub,
+          listingId: params.id
+        })
+      )
+
+      return success(toCrowdfundingShareListingPayload(listing))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to cancel crowdfunding share listing'
+      return reply.status(400).send({ code: 400, message, data: null })
+    }
   })
 
   app.get('/v1/crowdfunding/income-records', { preHandler: [app.authenticate] }, async (request) => {
-    const query = request.query as { projectId?: string; page?: string; pageSize?: string }
-    const page = Number(query.page ?? 1)
-    const pageSize = Number(query.pageSize ?? 20)
-
-    return success({
-      list: [],
-      total: 0,
-      page,
-      pageSize,
-      hasMore: false
-    })
+    const query = listIncomeQuerySchema.parse(request.query)
+    return success(
+      await listCrowdfundingIncomeRecords({
+        accountId: request.user.sub,
+        projectId: query.projectId,
+        page: query.page,
+        pageSize: query.pageSize
+      })
+    )
   })
 
   app.post('/v1/crowdfunding/withdraw', { preHandler: [app.authenticate] }, async (request, reply) => {
-    return reply.status(400).send({ code: 400, message: '众筹收益提现功能即将上线', data: null })
+    try {
+      const body = withdrawSchema.parse(request.body)
+      const result = await app.prisma.$transaction((tx) =>
+        createCrowdfundingIncomeWithdrawal(tx, {
+          accountId: request.user.sub,
+          amount: body.amount,
+          method: body.method,
+          account: body.account,
+          projectId: body.projectId
+        })
+      )
+
+      return success({
+        id: result.withdrawal.id,
+        withdrawalNo: result.withdrawal.withdrawalNo,
+        amount: centsToYuan(result.withdrawal.amount),
+        method: result.withdrawal.method,
+        account: result.withdrawal.accountInfo,
+        status: result.withdrawal.status,
+        availableIncome: result.availableIncome,
+        createdAt: result.withdrawal.createdAt.toISOString()
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to withdraw crowdfunding income'
+      return reply.status(400).send({ code: 400, message, data: null })
+    }
   })
 
   app.post('/v1/crowdfunding/self-use/book', { preHandler: [app.authenticate] }, async (request, reply) => {
-    return reply.status(400).send({ code: 400, message: '自用预约功能即将上线', data: null })
+    try {
+      const body = selfUseBookSchema.parse(request.body)
+      const startDate = new Date(body.startDate)
+      const endDate = new Date(body.endDate)
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+        return reply.status(400).send({ code: 400, message: 'invalid self-use date', data: null })
+      }
+
+      const booking = await app.prisma.$transaction((tx) =>
+        createCrowdfundingSelfUseBooking(tx, {
+          accountId: request.user.sub,
+          projectId: body.projectId,
+          shareId: body.shareId,
+          startDate,
+          endDate,
+          storeId: body.storeId,
+          purpose: body.purpose
+        })
+      )
+
+      return success(booking)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'failed to book crowdfunding self-use'
+      return reply.status(400).send({ code: 400, message, data: null })
+    }
   })
 
   app.get('/v1/crowdfunding/self-use/available-dates', { preHandler: [app.authenticate] }, async (request) => {
-    return success({
-      dates: [],
-      maxDaysPerMonth: 3
-    })
+    const query = selfUseAvailabilityQuerySchema.parse(request.query)
+    return success(
+      await getCrowdfundingSelfUseAvailability({
+        accountId: request.user.sub,
+        projectId: query.projectId,
+        shareId: query.shareId
+      })
+    )
   })
 }

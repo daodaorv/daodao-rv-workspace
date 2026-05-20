@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+// @ts-ignore shared workspace test helper is authored in plain ESM .mjs
+import { cleanupOwnerCarTestArtifacts } from '../../../scripts/hosting-owner-car-test-cleanup.mjs'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
 const ADMIN_PHONE = '13900000000'
@@ -133,7 +135,12 @@ async function fetchOpsTaskById(mobileAdminToken: string, taskId: string) {
   return payload.tasks.find((item) => item.id === taskId) ?? null
 }
 
-async function updateOpsTaskStatus(mobileAdminToken: string, taskId: string, note: string) {
+async function updateOpsTaskStatus(
+  mobileAdminToken: string,
+  taskId: string,
+  note: string,
+  completionPayload: Record<string, unknown> = {}
+) {
   return requestJson<{
     id: string
     taskType: string
@@ -148,7 +155,8 @@ async function updateOpsTaskStatus(mobileAdminToken: string, taskId: string, not
     },
     body: JSON.stringify({
       status: 'completed',
-      note
+      note,
+      ...completionPayload
     })
   })
 }
@@ -253,6 +261,13 @@ async function cleanupPendingOwnerCarApplications(adminToken: string) {
   }
 }
 
+async function cleanupOwnerCarE2eArtifacts(adminToken: string) {
+  await cleanupPendingOwnerCarApplications(adminToken)
+  await cleanupOwnerCarTestArtifacts({
+    customerPhone: CUSTOMER_PHONE
+  }).catch(() => null)
+}
+
 async function seedAdminSession(page: Page, adminSession: LoginPayload) {
   await page.addInitScript(
     ({ session, storageKey }) => {
@@ -283,7 +298,7 @@ test('owner-car review approval creates a verification task and keeps verified t
   const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
   const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
 
-  await cleanupPendingOwnerCarApplications(adminSession.token)
+  await cleanupOwnerCarE2eArtifacts(adminSession.token)
   const application = await createOwnerCarApplication(customerSession.token)
   await seedAdminSession(page, adminSession)
 
@@ -322,21 +337,16 @@ test('owner-car review approval creates a verification task and keeps verified t
       throw new Error('owner-car review response missing fulfillment task handoff identifiers')
     }
 
-    await page.waitForURL((url) => {
-      return (
-        url.pathname === '/fulfillment/tasks' &&
-        url.searchParams.get('taskId') === taskId &&
-        url.searchParams.get('taskNo') === taskNo &&
-        url.searchParams.get('taskType') === 'hosting_verify' &&
-        url.searchParams.get('autoAssign') === '1'
-      )
-    })
+    await expect(page).toHaveURL(/\/hosting\/owner-car-applications/)
+    await expect(page.locator('.el-message').last()).toContainText('请在托管中心继续指派现场核验人')
 
-    await expect(page.locator('.el-alert .el-alert__title').first()).toHaveText(
-      `已定位现场核验任务 ${taskNo}，请先选择执行人完成指派`
-    )
+    const verifyPendingRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(verifyPendingRow).toContainText(taskNo)
+    await expect(verifyPendingRow).toContainText('待现场核验')
+    const assignDialog = page.getByRole('dialog', { name: '指派现场核验人' })
+    await expect(assignDialog).toBeVisible()
 
-    const assigneeField = page.locator('.dispatch-form .el-form-item').nth(2)
+    const assigneeField = assignDialog.locator('.el-form-item').nth(0)
     const assigneeInput = assigneeField.locator('input').first()
     await expect(assigneeInput).toHaveValue('')
 
@@ -357,7 +367,7 @@ test('owner-car review approval creates a verification task and keeps verified t
     expect(assignPayload?.data?.assigneeId).toBe(mobileAdminAssignee.id)
     expect(assignPayload?.data?.taskType).toBe('hosting_verify')
 
-    const assignedTaskRow = page.locator('tr').filter({ hasText: taskNo }).first()
+    const assignedTaskRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
     await expect(assignedTaskRow).toContainText(mobileAdminAssignee.nickname)
     await expect(assignedTaskRow).toContainText(MOBILE_ADMIN_PHONE)
 
@@ -405,12 +415,12 @@ test('owner-car review approval creates a verification task and keeps verified t
     await page.goto('/hosting/owner-car-applications')
     await switchStatusFilter(page, '待现场核验')
 
-    const verifyPendingRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
-    await expect(verifyPendingRow).toBeVisible()
-    await expect(verifyPendingRow).toContainText(taskNo)
-    await expect(verifyPendingRow).toContainText('待现场核验')
-    await expect(verifyPendingRow).toContainText('待指派')
-    await expect(verifyPendingRow).toContainText('已处理')
+    const verifyPendingStatusRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
+    await expect(verifyPendingStatusRow).toBeVisible()
+    await expect(verifyPendingStatusRow).toContainText(taskNo)
+    await expect(verifyPendingStatusRow).toContainText('待现场核验')
+    await expect(verifyPendingStatusRow).toContainText(mobileAdminAssignee.nickname)
+    await expect(verifyPendingStatusRow).toContainText('已处理')
 
     await page.reload()
     await switchStatusFilter(page, '待现场核验')
@@ -419,11 +429,55 @@ test('owner-car review approval creates a verification task and keeps verified t
     await expect(reloadedVerifyPendingRow).toBeVisible()
     await expect(reloadedVerifyPendingRow).toContainText(taskNo)
     await expect(reloadedVerifyPendingRow).toContainText('待现场核验')
-    await expect(reloadedVerifyPendingRow).toContainText('待指派')
+    await expect(reloadedVerifyPendingRow).toContainText(mobileAdminAssignee.nickname)
     await expect(reloadedVerifyPendingRow).toContainText('已处理')
 
     const completionNote = 'playwright owner-car verification completed'
-    const completePayload = await updateOpsTaskStatus(mobileAdminSession.token, taskId, completionNote)
+    const assetId = application.applicationNo.replace(/[^a-z0-9]/gi, '').toUpperCase()
+    const assetUrlPrefix = `https://example.com/playwright/${encodeURIComponent(application.applicationNo)}`
+    const completePayload = await updateOpsTaskStatus(mobileAdminSession.token, taskId, completionNote, {
+      assetIntake: {
+        vin: `PW${assetId}`,
+        licensePlate: `PW-${application.applicationNo}`,
+        vehicleName: `Playwright Owner RV ${application.applicationNo}`,
+        brand: 'Playwright',
+        model: 'OwnerCar',
+        dailyPriceCents: 68000,
+        seats: 4,
+        beds: 2,
+        transmission: 'automatic',
+        fuelType: 'diesel',
+        image: `${assetUrlPrefix}/cover.jpg`,
+        photos: [`${assetUrlPrefix}/cover.jpg`],
+        signatureAssetUrl: `${assetUrlPrefix}/signature.txt`,
+        contractNo: `PW-CONTRACT-${application.applicationNo}`,
+        contractFileUrl: `${assetUrlPrefix}/contract.pdf`,
+        contractSignedAt: '2026-05-10T10:00:00.000Z',
+        contractStartDate: '2026-05-11',
+        contractEndDate: '2029-05-10',
+        revenueSharePercent: 65,
+        insuranceStatus: 'valid',
+        operationCertificateNo: `PW-OP-${application.applicationNo}`
+      },
+      completionResult: {
+        resultType: 'normal',
+        summary: 'owner-car verification passed with asset intake',
+        mileage: 12600,
+        checklist: [
+          {
+            code: 'exterior',
+            passed: true,
+            attachments: [`${assetUrlPrefix}/cover.jpg`]
+          },
+          {
+            code: 'vin_signature',
+            passed: true,
+            remark: 'VIN and signature captured'
+          }
+        ],
+        attachments: [`${assetUrlPrefix}/cover.jpg`]
+      }
+    })
     expect(completePayload.id).toBe(taskId)
     expect(completePayload.taskType).toBe('hosting_verify')
     expect(completePayload.status.code).toBe('completed')
@@ -476,7 +530,7 @@ test('owner-car review approval creates a verification task and keeps verified t
     await expect(reloadedVerifiedRow).toContainText('已完成')
     await expect(reloadedVerifiedRow).toContainText('已处理')
   } finally {
-    await cleanupPendingOwnerCarApplications(adminSession.token)
+    await cleanupOwnerCarE2eArtifacts(adminSession.token)
   }
 })
 
@@ -486,7 +540,7 @@ test('owner-car review rejection keeps the remark in rejected list', async ({ pa
   const adminSession = await login(ADMIN_PHONE)
   const customerSession = await login(CUSTOMER_PHONE)
 
-  await cleanupPendingOwnerCarApplications(adminSession.token)
+  await cleanupOwnerCarE2eArtifacts(adminSession.token)
   const application = await createOwnerCarApplication(customerSession.token)
   await seedAdminSession(page, adminSession)
 
@@ -524,6 +578,6 @@ test('owner-car review rejection keeps the remark in rejected list', async ({ pa
     await expect(rejectedRow).toContainText('已驳回')
     await expect(rejectedRow).toContainText('已处理')
   } finally {
-    await cleanupPendingOwnerCarApplications(adminSession.token)
+    await cleanupOwnerCarE2eArtifacts(adminSession.token)
   }
 })

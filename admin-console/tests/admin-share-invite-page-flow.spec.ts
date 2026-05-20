@@ -9,6 +9,7 @@ import {
   normalizeAdminInviteRewardPayload,
   normalizeAdminInviteRewardRuleListPayload,
   normalizeAdminInviteRewardRulePayload,
+  normalizeAdminMarketingShareInviteOperationLogListPayload,
   normalizeAdminShareAchievementListPayload,
   normalizeAdminShareAchievementPayload,
   normalizeAdminShareInviteFilter,
@@ -31,20 +32,44 @@ describe('admin share invite page flow', () => {
         totalShares: 4,
         totalViews: 12,
         totalConversions: 3,
+        totalRegistrations: 2,
+        totalOrders: 2,
+        totalPaidOrders: 1,
+        totalCompletedOrders: 1,
+        clickConversionRate: 0.25,
+        registrationConversionRate: 0.5,
+        paidOrderConversionRate: 0.25,
+        completedOrderConversionRate: 0.25,
         inviteRewardCount: 2,
         pendingRewardCount: 1,
+        approvedRewardCount: 0,
         grantedRewardCount: 1,
+        revokedRewardCount: 0,
+        frozenRewardCount: 0,
         pendingRewardAmount: 5,
+        approvedRewardAmount: 0,
         grantedRewardAmount: 10
       })
     ).toEqual({
       totalShares: 4,
       totalViews: 12,
       totalConversions: 3,
+      totalRegistrations: 2,
+      totalOrders: 2,
+      totalPaidOrders: 1,
+      totalCompletedOrders: 1,
+      clickConversionRate: 0.25,
+      registrationConversionRate: 0.5,
+      paidOrderConversionRate: 0.25,
+      completedOrderConversionRate: 0.25,
       inviteRewardCount: 2,
       pendingRewardCount: 1,
+      approvedRewardCount: 0,
       grantedRewardCount: 1,
+      revokedRewardCount: 0,
+      frozenRewardCount: 0,
       pendingRewardAmount: 5,
+      approvedRewardAmount: 0,
       grantedRewardAmount: 10
     })
 
@@ -117,6 +142,9 @@ describe('admin share invite page flow', () => {
               rewardAmount: 5,
               rewardStatus: ' pending ',
               rewardSource: ' register ',
+              reviewStatus: ' pending ',
+              lifecycleStatus: ' registered ',
+              riskReasons: [' same_device '],
               createdAt: ' 2026-05-05T08:00:00.000Z ',
               inviter: { id: ' account-1 ', phone: ' 13800000000 ' },
               invited: { id: ' account-2 ', phone: ' 13600000000 ' }
@@ -140,6 +168,16 @@ describe('admin share invite page flow', () => {
         rewardAmount: 5,
         rewardStatus: 'pending',
         rewardSource: 'register',
+        rewardType: 'cash',
+        ruleId: null,
+        couponId: null,
+        orderId: null,
+        orderNo: null,
+        settledAt: null,
+        reviewStatus: 'pending',
+        lifecycleStatus: 'registered',
+        riskStatus: 'clear',
+        riskReasons: ['same_device'],
         createdAt: '2026-05-05T08:00:00.000Z',
         updatedAt: '',
         inviter: {
@@ -212,7 +250,54 @@ describe('admin share invite page flow', () => {
       id: '',
       rewardAmount: 0,
       rewardType: 'cash',
-      triggerEvent: 'register'
+      triggerEvent: 'register',
+      campaignStatus: 'active',
+      audienceType: 'all'
+    })
+  })
+
+  it('normalizes marketing operation logs', () => {
+    expect(
+      normalizeAdminMarketingShareInviteOperationLogListPayload(
+        {
+          logs: [
+            {
+              id: ' log-1 ',
+              action: ' marketing.invite_reward.status.update ',
+              actorPhone: ' 13900000000 ',
+              targetType: ' invite_reward_ledger ',
+              targetId: ' reward-1 ',
+              reason: ' approve reward ',
+              before: { rewardStatus: 'pending' },
+              after: { rewardStatus: 'approved' },
+              metadata: { reviewStatus: 'approved' },
+              createdAt: ' 2026-05-05T09:00:00.000Z '
+            },
+            { id: '   ' }
+          ],
+          pagination: { current: 1, pageSize: 20, total: 1, pages: 1 }
+        },
+        { current: 1, pageSize: 20, total: 0, pages: 0 }
+      )
+    ).toEqual({
+      logs: [
+        {
+          id: 'log-1',
+          module: 'marketing',
+          action: 'marketing.invite_reward.status.update',
+          actorId: '',
+          actorPhone: '13900000000',
+          actorName: '',
+          targetType: 'invite_reward_ledger',
+          targetId: 'reward-1',
+          reason: 'approve reward',
+          before: { rewardStatus: 'pending' },
+          after: { rewardStatus: 'approved' },
+          metadata: { reviewStatus: 'approved' },
+          createdAt: '2026-05-05T09:00:00.000Z'
+        }
+      ],
+      pagination: { current: 1, pageSize: 20, total: 1, pages: 1 }
     })
   })
 
@@ -220,7 +305,7 @@ describe('admin share invite page flow', () => {
     const readyOptions = {
       activeRewardId: '',
       rewardId: ' reward-1 ',
-      status: ' granted ',
+      status: ' approved ',
       reason: ' verified reward '
     }
 
@@ -241,7 +326,7 @@ describe('admin share invite page flow', () => {
       status: 'ready',
       rewardId: 'reward-1',
       payload: {
-        status: 'granted',
+        status: 'approved',
         reason: 'verified reward'
       }
     })
@@ -303,6 +388,11 @@ describe('admin share invite page flow', () => {
             rewardType: ' cash ',
             rewardAmount: 5,
             couponId: ' coupon-1 ',
+            startsAt: ' 2026-05-10T00:00:00.000Z ',
+            endsAt: ' 2026-06-10T00:00:00.000Z ',
+            audienceType: ' new_user ',
+            channelParams: { scene: 'invite' },
+            campaignStatus: ' scheduled ',
             active: true,
             limitPerInviter: 20,
             sort: 2,
@@ -321,6 +411,11 @@ describe('admin share invite page flow', () => {
           rewardType: 'cash',
           rewardAmount: 5,
           couponId: 'coupon-1',
+          startsAt: '2026-05-10T00:00:00.000Z',
+          endsAt: '2026-06-10T00:00:00.000Z',
+          audienceType: 'new_user',
+          channelParams: { scene: 'invite' },
+          campaignStatus: 'scheduled',
           active: true,
           limitPerInviter: 20,
           sort: 2,
@@ -338,6 +433,10 @@ describe('admin share invite page flow', () => {
       rewardType: ' cash ',
       rewardAmount: '15',
       couponId: '',
+      startsAt: ' 2026-05-10T00:00:00.000Z ',
+      endsAt: ' 2026-06-10T00:00:00.000Z ',
+      audienceType: ' new_user ',
+      channelParams: { scene: 'invite' },
       active: true,
       limitPerInviter: '20',
       sort: '5',
@@ -365,6 +464,10 @@ describe('admin share invite page flow', () => {
         triggerEvent: 'first_order_completed',
         rewardType: 'cash',
         rewardAmount: 15,
+        startsAt: '2026-05-10T00:00:00.000Z',
+        endsAt: '2026-06-10T00:00:00.000Z',
+        audienceType: 'new_user',
+        channelParams: { scene: 'invite' },
         active: true,
         limitPerInviter: 20,
         sort: 5,
@@ -383,11 +486,25 @@ describe('admin share invite page flow', () => {
       status: 'invalid',
       message: 'reward amount must be non-negative'
     })
-    expect(buildAdminInviteRewardRuleUpdatePlan({ activeRuleId: '', ruleId: 'rule-1', rewardAmount: 18, active: false, reason: ' pause ' })).toEqual({
+    expect(
+      buildAdminInviteRewardRuleUpdatePlan({
+        activeRuleId: '',
+        ruleId: 'rule-1',
+        rewardAmount: 18,
+        startsAt: '',
+        audienceType: 'all',
+        channelParams: { channel: 'pc-admin' },
+        active: false,
+        reason: ' pause '
+      })
+    ).toEqual({
       status: 'ready',
       ruleId: 'rule-1',
       payload: {
         rewardAmount: 18,
+        startsAt: null,
+        audienceType: 'all',
+        channelParams: { channel: 'pc-admin' },
         active: false,
         reason: 'pause'
       }

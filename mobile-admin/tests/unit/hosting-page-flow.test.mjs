@@ -22,8 +22,21 @@ function createState() {
     refreshing: ref(false),
     errorText: ref(''),
     lastUpdatedAt: ref(''),
-    activeTaskId: ref('')
+    activeTaskId: ref(''),
+    assetIntakeDrafts: ref({})
   }
+}
+
+const validHostingAssetIntakeInput = {
+  vin: 'LFV3A24G9P3000001',
+  licensePlate: 'ZJ-HOC-09',
+  signerName: '王师傅',
+  signatureImage: '/signatures/hoc-1.png',
+  contractConfirmed: true,
+  contractArchiveNo: 'HT-20260509-001',
+  contractFileUrl: '/contracts/hoc-1.pdf',
+  vehicleEntryConfirmed: true,
+  inventoryLocation: '上海中心仓'
 }
 
 test('hosting page flow redirects and stops pull-down refresh when token is missing', async () => {
@@ -152,6 +165,44 @@ test('hosting page flow loads and summarizes hosting-only tasks', async () => {
   assert.equal(state.lastUpdatedAt.value, '2023-11-14 22:13')
 })
 
+test('hosting page flow always writes an iterable hosting task list when backend returns null', async () => {
+  const state = createState()
+  const flow = createHostingPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    clearSession: () => {
+      throw new Error('clearSession should not run')
+    },
+    fetchOpsTasks: async () => ({
+      tasks: null,
+      pagination: null
+    }),
+    updateFulfillmentTaskStatus: async () => {},
+    confirmAction: async () => true,
+    showToast: () => {
+      throw new Error('showToast should not run')
+    },
+    reLaunch: () => {
+      throw new Error('reLaunch should not run')
+    },
+    stopPullDownRefresh: () => {},
+    switchTab: () => {},
+    now: () => 1700000000000
+  })
+
+  const result = await flow.loadPage()
+
+  assert.equal(result.kind, 'success')
+  assert.deepEqual(state.allHostingTasks.value, [])
+  assert.deepEqual([...state.allHostingTasks.value], [])
+  assert.deepEqual(state.summary.value, {
+    total: 0,
+    open: 0,
+    inProgress: 0,
+    completed: 0
+  })
+})
+
 test('hosting page flow clears session once and redirects when loading is unauthorized', async () => {
   const calls = []
   const state = createState()
@@ -268,11 +319,89 @@ test('hosting page flow completes owner-car verification and reloads', async () 
         }
       }
     },
-    updateFulfillmentTaskStatus: async (taskId, status, note) => {
-      calls.push(['updateFulfillmentTaskStatus', taskId, status, note])
+    updateFulfillmentTaskStatus: async (taskId, status, note, completionResult, assetIntake) => {
+      calls.push(['updateFulfillmentTaskStatus', taskId, status, note, completionResult, assetIntake])
     },
     confirmAction: async (title, content) => {
       calls.push(['confirmAction', title, content])
+      return true
+    },
+    showToast: (options) => calls.push(['showToast', options]),
+    reLaunch: () => {},
+    stopPullDownRefresh: () => {},
+    switchTab: () => {},
+    now: () => 1700000000000
+  })
+
+  const result = await flow.handleCompleteVerification(
+    {
+      id: 'task-1',
+      taskNo: 'TK1',
+      taskType: 'hosting_verify',
+      status: 'in_progress',
+      applicationNo: 'HOC001'
+    },
+    {
+      vin: 'LFV3A24G9P3000001',
+      licensePlate: 'ZJ-HOC-09',
+      signerName: '王师傅',
+      signatureImage: '/signatures/hoc-1.png',
+      contractConfirmed: true,
+      contractArchiveNo: 'HT-20260509-001',
+      contractFileUrl: '/contracts/hoc-1.pdf',
+      vehicleEntryConfirmed: true,
+      inventoryLocation: '上海中心仓'
+    }
+  )
+
+  assert.equal(result.kind, 'success')
+  assert.equal(state.activeTaskId.value, '')
+  assert.deepEqual(calls[0], [
+    'confirmAction',
+    '确认完成核验',
+    '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'
+  ])
+  assert.deepEqual(calls[1].slice(0, 4), [
+    'updateFulfillmentTaskStatus',
+    'task-1',
+    'completed',
+    '移动管理端已完成自有车现场核验：HOC001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库'
+  ])
+  assert.deepEqual(calls[1][4], {
+    resultType: 'normal',
+    summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库'
+  })
+  assert.deepEqual(calls[1][5], {
+    vin: 'LFV3A24G9P3000001',
+    licensePlate: 'ZJ-HOC-09',
+    signatureAssetUrl: '/signatures/hoc-1.png',
+    contractNo: 'HT-20260509-001',
+    contractFileUrl: '/contracts/hoc-1.pdf',
+    contractSignedAt: '2023-11-14T22:13:20.000Z',
+    photos: ['/signatures/hoc-1.png']
+  })
+  assert.deepEqual(calls.slice(2), [
+    ['fetchOpsTasks', { domain: 'hosting', page: 1, pageSize: 50 }],
+    ['showToast', { title: '核验已完成', icon: 'success' }]
+  ])
+})
+
+test('hosting page flow blocks formal verification completion when intake fields are missing', async () => {
+  const calls = []
+  const state = createState()
+  const flow = createHostingPageFlow({
+    state,
+    getSession: () => ({ token: 'ops-token' }),
+    clearSession: () => {},
+    fetchOpsTasks: async () => {
+      calls.push(['fetchOpsTasks'])
+      return { tasks: [], pagination: { pages: 0 } }
+    },
+    updateFulfillmentTaskStatus: async () => {
+      calls.push(['updateFulfillmentTaskStatus'])
+    },
+    confirmAction: async () => {
+      calls.push(['confirmAction'])
       return true
     },
     showToast: (options) => calls.push(['showToast', options]),
@@ -288,16 +417,26 @@ test('hosting page flow completes owner-car verification and reloads', async () 
     taskType: 'hosting_verify',
     status: 'in_progress',
     applicationNo: 'HOC001'
+  }, {
+    vin: '   ',
+    licensePlate: 'ZJ-HOC-09',
+    signerName: '王师傅',
+    signatureImage: '/signatures/hoc-1.png',
+    contractConfirmed: false,
+    contractArchiveNo: 'HT-20260509-001',
+    contractFileUrl: '/contracts/hoc-1.pdf',
+    vehicleEntryConfirmed: true,
+    inventoryLocation: '上海中心仓'
   })
 
-  assert.equal(result.kind, 'success')
+  assert.deepEqual(result, {
+    kind: 'invalid',
+    reason: 'missing_asset_intake',
+    message: '请补全 VIN 和合同确认后再完成核验',
+    missingFields: ['vin', 'contractConfirmed']
+  })
   assert.equal(state.activeTaskId.value, '')
-  assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认完成自有车现场核验 TK1？'],
-    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001'],
-    ['fetchOpsTasks', { page: 1, pageSize: 50 }],
-    ['showToast', { title: '核验已完成', icon: 'success' }]
-  ])
+  assert.deepEqual(calls, [['showToast', { title: '请补全 VIN 和合同确认后再完成核验', icon: 'none' }]])
 })
 
 test('hosting page flow refreshes summary and keeps the active view after verification succeeds', async () => {
@@ -348,7 +487,7 @@ test('hosting page flow refreshes summary and keeps the active view after verifi
     taskType: 'hosting_verify',
     status: 'in_progress',
     applicationNo: 'HOC001'
-  })
+  }, validHostingAssetIntakeInput)
 
   assert.equal(result.kind, 'success')
   assert.equal(state.activeView.value, 'open')
@@ -366,9 +505,9 @@ test('hosting page flow refreshes summary and keeps the active view after verifi
   assert.deepEqual(filterHostingTasksByView(state.allHostingTasks.value, state.activeView.value), [])
   assert.equal(state.activeTaskId.value, '')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认完成自有车现场核验 TK1？'],
-    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001'],
-    ['fetchOpsTasks', { page: 1, pageSize: 50 }],
+    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库'],
+    ['fetchOpsTasks', { domain: 'hosting', page: 1, pageSize: 50 }],
     ['showToast', { title: '核验已完成', icon: 'success' }]
   ])
 })
@@ -415,7 +554,7 @@ test('hosting page flow keeps existing page data when verification reload fails 
     taskType: 'hosting_verify',
     status: 'in_progress',
     applicationNo: 'HOC001'
-  })
+  }, validHostingAssetIntakeInput)
 
   assert.deepEqual(result, { kind: 'error', message: 'reload failed' })
   assert.equal(state.activeView.value, 'open')
@@ -432,8 +571,8 @@ test('hosting page flow keeps existing page data when verification reload fails 
   })
   assert.equal(state.activeTaskId.value, '')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认完成自有车现场核验 TK1？'],
-    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001'],
+    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库'],
     ['showToast', { title: 'reload failed', icon: 'none' }]
   ])
 })
@@ -474,7 +613,7 @@ test('hosting page flow ignores duplicate verification completion while the task
     taskType: 'hosting_verify',
     status: 'in_progress',
     applicationNo: 'HOC001'
-  })
+  }, validHostingAssetIntakeInput)
 
   assert.deepEqual(result, { kind: 'busy' })
   assert.equal(state.activeTaskId.value, 'task-1')
@@ -596,13 +735,13 @@ test('hosting page flow returns unauthorized when verification action loses sess
     taskType: 'hosting_verify',
     status: 'in_progress',
     applicationNo: 'HOC001'
-  })
+  }, validHostingAssetIntakeInput)
 
   assert.deepEqual(result, { kind: 'unauthorized', message: 'session expired' })
   assert.equal(state.activeTaskId.value, '')
   assert.equal(state.errorText.value, 'session expired')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认完成自有车现场核验 TK1？'],
+    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
     'clearSession',
     ['showToast', { title: 'session expired', icon: 'none' }],
     ['reLaunch', { url: '/pages/login/index' }]
@@ -646,13 +785,13 @@ test('hosting page flow returns error message when verification action fails ord
     taskType: 'hosting_verify',
     status: 'in_progress',
     applicationNo: 'HOC001'
-  })
+  }, validHostingAssetIntakeInput)
 
   assert.deepEqual(result, { kind: 'error', message: 'service unavailable' })
   assert.equal(state.activeTaskId.value, '')
   assert.equal(state.errorText.value, 'service unavailable')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认完成自有车现场核验 TK1？'],
+    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
     ['showToast', { title: 'service unavailable', icon: 'none' }]
   ])
 })

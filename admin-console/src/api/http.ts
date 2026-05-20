@@ -20,7 +20,8 @@ function getAuthToken() {
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers || {})
-  if (typeof init?.body !== 'undefined') {
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData
+  if (typeof init?.body !== 'undefined' && !isFormData) {
     headers.set('content-type', 'application/json')
   }
 
@@ -40,6 +41,25 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   return payload.data
+}
+
+export async function requestText(path: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers || {})
+  const token = getAuthToken()
+  if (token) {
+    headers.set('authorization', `Bearer ${token}`)
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers
+  })
+
+  if (!response.ok) {
+    throw new Error(`request failed: ${response.status}`)
+  }
+
+  return response
 }
 
 export { API_BASE_URL }

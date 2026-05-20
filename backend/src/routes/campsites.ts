@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify'
+import { customAlphabet } from 'nanoid'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import {
@@ -6,6 +7,7 @@ import {
   toAdminCampsiteDetailPayload,
   toAdminCampsitePayload
 } from '../services/campsite-service.js'
+import { createAdminAuditLog } from './admin-system.js'
 
 const listAdminCampsitesQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -29,7 +31,15 @@ const cancellationPolicySchema = z.object({
   result: z.string().trim().min(1).max(120)
 })
 
+const supplierTypeSchema = z.enum(['direct', 'agency', 'partner', 'other'])
+
 const updateCampsiteSchema = z.object({
+  supplierType: supplierTypeSchema.optional(),
+  supplierName: z.string().trim().max(120).nullable().optional(),
+  supplierContactName: z.string().trim().max(80).nullable().optional(),
+  supplierContactPhone: z.string().trim().max(40).nullable().optional(),
+  supplierProductName: z.string().trim().max(120).nullable().optional(),
+  supplierProductCode: z.string().trim().max(80).nullable().optional(),
   name: z.string().trim().min(1).max(80).optional(),
   type: z.string().trim().min(1).max(40).optional(),
   address: z.string().trim().min(1).max(200).optional(),
@@ -59,8 +69,129 @@ const updateSiteTypeSchema = z.object({
   status: z.enum(['active', 'inactive']).optional()
 })
 
+const imageSchema = z.object({
+  url: z.string().trim().url().max(300),
+  sort: z.coerce.number().int().min(0).optional()
+})
+
+const imageOrderSchema = z.object({
+  images: z.array(z.string().trim().url().max(300)).min(1).max(20)
+})
+
+const deleteImageSchema = z.object({
+  url: z.string().trim().url().max(300)
+})
+
+const calendarQuerySchema = z.object({
+  startDate: z.string().trim().optional(),
+  endDate: z.string().trim().optional()
+})
+
+const calendarItemSchema = z.object({
+  date: z.string().trim().min(1),
+  price: z.coerce.number().min(0),
+  stock: z.coerce.number().int().min(0),
+  status: z.enum(['available', 'closed']).default('available'),
+  remark: z.string().trim().max(200).optional()
+})
+
+const updateCalendarSchema = z.object({
+  items: z.array(calendarItemSchema).min(1).max(90)
+})
+
+const createRefundSchema = z.object({
+  amount: z.coerce.number().positive(),
+  reason: z.string().trim().min(1).max(300)
+})
+
+const reviewRefundSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  remark: z.string().trim().max(300).optional()
+})
+
+const updateBookingStatusSchema = z.object({
+  status: z.enum(['confirmed', 'checked_in', 'checked_out', 'completed']),
+  remark: z.string().trim().max(300).optional()
+})
+
+const campsiteRefundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+
+function generateCampsiteRefundNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `CR${y}${m}${d}${campsiteRefundNoAlphabet()}`
+}
+
 function yuanToCents(value: number) {
   return Math.round(value * 100)
+}
+
+function centsToYuan(value: number) {
+  return Number((value / 100).toFixed(2))
+}
+
+function getActor(request: FastifyRequest) {
+  return {
+    actorId: request.user.sub,
+    actorPhone: request.user.phone,
+    actorName: request.user.phone
+  }
+}
+
+function parseDateOnly(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function toDateOnlyString(value: Date) {
+  return value.toISOString().slice(0, 10)
+}
+
+function pickImages(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function insertImage(images: string[], image: string, sort?: number) {
+  const nextImages = images.filter((item) => item !== image)
+  const position = Math.max(0, Math.min(sort ?? nextImages.length, nextImages.length))
+  nextImages.splice(position, 0, image)
+  return nextImages
+}
+
+function toCampsiteCalendarPayload(item: { date: Date; price: number; stock: number; status: string; remark: string | null }) {
+  return {
+    date: toDateOnlyString(item.date),
+    price: centsToYuan(item.price),
+    stock: item.stock,
+    status: item.status,
+    remark: item.remark ?? undefined
+  }
+}
+
+function toCampsiteRefundPayload(refund: {
+  refundNo: string
+  orderNo: string
+  paymentNo: string
+  amount: number
+  reason: string
+  status: string
+  reviewRemark: string | null
+  reviewedAt: Date | null
+  createdAt: Date
+}) {
+  return {
+    refundNo: refund.refundNo,
+    orderNo: refund.orderNo,
+    paymentNo: refund.paymentNo,
+    amount: centsToYuan(refund.amount),
+    reason: refund.reason,
+    status: refund.status,
+    reviewRemark: refund.reviewRemark ?? null,
+    reviewedAt: refund.reviewedAt?.toISOString() ?? null,
+    createdAt: refund.createdAt.toISOString()
+  }
 }
 
 export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
@@ -203,6 +334,12 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
     const updated = await app.prisma.campsite.update({
       where: { id },
       data: {
+        ...(body.supplierType !== undefined ? { supplierType: body.supplierType } : {}),
+        ...(body.supplierName !== undefined ? { supplierName: body.supplierName || null } : {}),
+        ...(body.supplierContactName !== undefined ? { supplierContactName: body.supplierContactName || null } : {}),
+        ...(body.supplierContactPhone !== undefined ? { supplierContactPhone: body.supplierContactPhone || null } : {}),
+        ...(body.supplierProductName !== undefined ? { supplierProductName: body.supplierProductName || null } : {}),
+        ...(body.supplierProductCode !== undefined ? { supplierProductCode: body.supplierProductCode || null } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.type !== undefined ? { type: body.type } : {}),
         ...(body.address !== undefined ? { address: body.address } : {}),
@@ -296,5 +433,358 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
     })
 
     return success(campsite ? toAdminCampsiteDetailPayload(campsite) : null)
+  })
+  app.post('/v1/campsites/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { id } = request.params as { id: string }
+    const body = imageSchema.parse(request.body)
+    const campsite = await app.prisma.campsite.findUnique({ where: { id } })
+    if (!campsite) {
+      return reply.status(404).send({ code: 404, message: '营地不存在', data: null })
+    }
+
+    const beforeImages = pickImages(campsite.images)
+    const nextImages = insertImage(beforeImages, body.url, body.sort)
+    const updated = await app.prisma.campsite.update({
+      where: { id },
+      data: {
+        images: nextImages
+      },
+      include: {
+        city: { select: { id: true, name: true } },
+        siteTypes: { orderBy: { sort: 'asc' } },
+        _count: { select: { bookings: true } }
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'campsite',
+      action: 'campsite.images.add',
+      targetType: 'campsite',
+      targetId: id,
+      reason: body.url,
+      before: { images: beforeImages },
+      after: { images: nextImages },
+      metadata: { sort: body.sort ?? null }
+    })
+
+    return success(toAdminCampsiteDetailPayload(updated))
+  })
+
+  app.patch('/v1/campsites/:id/images/order', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { id } = request.params as { id: string }
+    const body = imageOrderSchema.parse(request.body)
+    const campsite = await app.prisma.campsite.findUnique({ where: { id } })
+    if (!campsite) {
+      return reply.status(404).send({ code: 404, message: '营地不存在', data: null })
+    }
+
+    const existingImages = pickImages(campsite.images)
+    const unknownImage = body.images.find((item) => !existingImages.includes(item))
+    if (unknownImage) {
+      return reply.status(400).send({ code: 400, message: '图片排序包含不存在的图片', data: null })
+    }
+
+    const updated = await app.prisma.campsite.update({
+      where: { id },
+      data: { images: body.images },
+      include: {
+        city: { select: { id: true, name: true } },
+        siteTypes: { orderBy: { sort: 'asc' } },
+        _count: { select: { bookings: true } }
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'campsite',
+      action: 'campsite.images.order',
+      targetType: 'campsite',
+      targetId: id,
+      before: { images: existingImages },
+      after: { images: body.images }
+    })
+
+    return success(toAdminCampsiteDetailPayload(updated))
+  })
+
+  app.delete('/v1/campsites/:id/images', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { id } = request.params as { id: string }
+    const body = deleteImageSchema.parse(request.body)
+    const campsite = await app.prisma.campsite.findUnique({ where: { id } })
+    if (!campsite) {
+      return reply.status(404).send({ code: 404, message: '营地不存在', data: null })
+    }
+
+    if (body.url === campsite.coverImage) {
+      return reply.status(409).send({ code: 409, message: '封面图不能直接删除，请先更换封面图', data: null })
+    }
+
+    const beforeImages = pickImages(campsite.images)
+    const nextImages = beforeImages.filter((item) => item !== body.url)
+    const updated = await app.prisma.campsite.update({
+      where: { id },
+      data: { images: nextImages },
+      include: {
+        city: { select: { id: true, name: true } },
+        siteTypes: { orderBy: { sort: 'asc' } },
+        _count: { select: { bookings: true } }
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'campsite',
+      action: 'campsite.images.delete',
+      targetType: 'campsite',
+      targetId: id,
+      reason: body.url,
+      before: { images: beforeImages },
+      after: { images: nextImages }
+    })
+
+    return success(toAdminCampsiteDetailPayload(updated))
+  })
+
+  app.get('/v1/campsites/site-types/:siteTypeId/calendar', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { siteTypeId } = request.params as { siteTypeId: string }
+    const query = calendarQuerySchema.parse(request.query)
+    const siteType = await app.prisma.campsiteSiteType.findUnique({ where: { id: siteTypeId }, select: { id: true } })
+    if (!siteType) {
+      return reply.status(404).send({ code: 404, message: '营位类型不存在', data: null })
+    }
+
+    const startDate = query.startDate ? parseDateOnly(query.startDate) : null
+    const endDate = query.endDate ? parseDateOnly(query.endDate) : null
+    const items = await app.prisma.campsiteSiteCalendar.findMany({
+      where: {
+        siteTypeId,
+        ...(startDate ? { date: { gte: startDate } } : {}),
+        ...(endDate ? { date: { ...(startDate ? { gte: startDate } : {}), lte: endDate } } : {})
+      },
+      orderBy: { date: 'asc' }
+    })
+
+    return success({ siteTypeId, items: items.map(toCampsiteCalendarPayload) })
+  })
+
+  app.put('/v1/campsites/site-types/:siteTypeId/calendar', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { siteTypeId } = request.params as { siteTypeId: string }
+    const body = updateCalendarSchema.parse(request.body)
+    const siteType = await app.prisma.campsiteSiteType.findUnique({ where: { id: siteTypeId }, select: { id: true } })
+    if (!siteType) {
+      return reply.status(404).send({ code: 404, message: '营位类型不存在', data: null })
+    }
+
+    for (const item of body.items) {
+      const date = parseDateOnly(item.date)
+      if (!date) {
+        return reply.status(400).send({ code: 400, message: '日历日期无效', data: null })
+      }
+
+      await app.prisma.campsiteSiteCalendar.upsert({
+        where: { siteTypeId_date: { siteTypeId, date } },
+        update: {
+          price: yuanToCents(item.price),
+          stock: item.stock,
+          status: item.status,
+          remark: item.remark ?? null
+        },
+        create: {
+          siteTypeId,
+          date,
+          price: yuanToCents(item.price),
+          stock: item.stock,
+          status: item.status,
+          remark: item.remark ?? null
+        }
+      })
+    }
+
+    const items = await app.prisma.campsiteSiteCalendar.findMany({
+      where: { siteTypeId },
+      orderBy: { date: 'asc' }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'campsite',
+      action: 'campsite.calendar.update',
+      targetType: 'campsite_site_type',
+      targetId: siteTypeId,
+      after: { items: body.items.map((item) => ({ ...item })) },
+      metadata: { itemCount: body.items.length }
+    })
+
+    return success({ siteTypeId, items: items.map(toCampsiteCalendarPayload) })
+  })
+
+  app.post('/v1/campsites/bookings/:orderNo/refunds', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { orderNo } = request.params as { orderNo: string }
+    const body = createRefundSchema.parse(request.body)
+    const booking = await app.prisma.campsiteBooking.findUnique({
+      where: { orderNo },
+      include: { payments: { orderBy: { createdAt: 'desc' } } }
+    })
+
+    if (!booking) {
+      return reply.status(404).send({ code: 404, message: '营地预订不存在', data: null })
+    }
+
+    if (booking.status !== 'paid') {
+      return reply.status(409).send({ code: 409, message: '仅已支付营地订单可发起退款', data: null })
+    }
+
+    const payment = booking.payments.find((item) => item.status === 'success')
+    if (!payment) {
+      return reply.status(409).send({ code: 409, message: '营地订单缺少成功支付单', data: null })
+    }
+
+    const amount = yuanToCents(body.amount)
+    if (amount > payment.amount) {
+      return reply.status(400).send({ code: 400, message: '退款金额不能超过已支付金额', data: null })
+    }
+
+    const refundNo = generateCampsiteRefundNo()
+    const refund = await app.prisma.campsiteBookingRefund.create({
+      data: {
+        refundNo,
+        bookingId: booking.id,
+        orderNo: booking.orderNo,
+        paymentId: payment.id,
+        paymentNo: payment.paymentNo,
+        accountId: booking.accountId,
+        amount,
+        reason: body.reason,
+        status: 'pending'
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'campsite',
+      action: 'campsite.refund.create',
+      targetType: 'campsite_refund',
+      targetId: refund.refundNo,
+      reason: body.reason,
+      after: { orderNo: booking.orderNo, paymentNo: payment.paymentNo, amount: body.amount, status: refund.status }
+    })
+
+    return success(toCampsiteRefundPayload(refund))
+  })
+
+  app.patch('/v1/campsites/bookings/:orderNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { orderNo } = request.params as { orderNo: string }
+    const body = updateBookingStatusSchema.parse(request.body)
+    const booking = await app.prisma.campsiteBooking.findUnique({
+      where: { orderNo }
+    })
+
+    if (!booking) {
+      return reply.status(404).send({ code: 404, message: '营地预订不存在', data: null })
+    }
+
+    const statusFlow: Record<string, string[]> = {
+      confirmed: ['paid'],
+      checked_in: ['confirmed'],
+      checked_out: ['checked_in'],
+      completed: ['checked_out']
+    }
+
+    if (!statusFlow[body.status]?.includes(booking.status)) {
+      return reply.status(409).send({ code: 409, message: '营地订单状态流转不合法', data: null })
+    }
+
+    const updated = await app.prisma.campsiteBooking.update({
+      where: { id: booking.id },
+      data: {
+        status: body.status
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'campsite',
+      action: 'campsite.booking.status.update',
+      targetType: 'campsite_booking',
+      targetId: booking.id,
+      reason: body.remark ?? null,
+      before: { orderNo: booking.orderNo, status: booking.status },
+      after: { orderNo: updated.orderNo, status: updated.status }
+    })
+
+    return success({
+      orderNo: updated.orderNo,
+      status: updated.status,
+      remark: body.remark ?? null
+    })
+  })
+
+  app.patch('/v1/campsites/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+
+    const { refundNo } = request.params as { refundNo: string }
+    const body = reviewRefundSchema.parse(request.body)
+    const refund = await app.prisma.campsiteBookingRefund.findUnique({ where: { refundNo } })
+    if (!refund) {
+      return reply.status(404).send({ code: 404, message: '退款申请不存在', data: null })
+    }
+
+    if (refund.status !== 'pending') {
+      return reply.status(409).send({ code: 409, message: '退款申请已审核，不能重复处理', data: null })
+    }
+
+    const updated = await app.prisma.campsiteBookingRefund.update({
+      where: { id: refund.id },
+      data: {
+        status: body.action === 'approve' ? 'succeeded' : 'rejected',
+        reviewRemark: body.remark ?? null,
+        reviewedAt: new Date(),
+        reviewedById: request.user.sub
+      }
+    })
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'campsite',
+      action: 'campsite.refund.review',
+      targetType: 'campsite_refund',
+      targetId: refundNo,
+      reason: body.remark ?? null,
+      before: { status: refund.status },
+      after: { status: updated.status, action: body.action, reviewRemark: updated.reviewRemark }
+    })
+
+    return success(toCampsiteRefundPayload(updated))
   })
 }

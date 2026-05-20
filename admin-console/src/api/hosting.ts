@@ -103,7 +103,8 @@ function buildHostingVehicleBindingBody(data: Partial<SubmitHostingVehicleBindin
     'contractSignedAt',
     'contractStartDate',
     'contractEndDate',
-    'contractFileUrl'
+    'contractFileUrl',
+    'signatureAssetUrl'
   ] as const
 
   for (const field of stringFields) {

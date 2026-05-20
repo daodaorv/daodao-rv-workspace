@@ -9,13 +9,16 @@
     "start": "node dist/src/index.js",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run prisma:seed",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:contract": "vitest run tests/contracts.spec.ts tests/campsite.contract.test.ts tests/tour.contract.test.ts",
+    "pretest:contract": "npm run prisma:seed",
+    "test:contract": "vitest run tests/contracts.spec.ts tests/admin-community.contract.test.ts tests/admin-community-reports.contract.test.ts tests/admin-content-operations.contract.test.ts tests/admin-help.contract.test.ts tests/admin-notifications.contract.test.ts tests/admin-membership.contract.test.ts tests/admin-membership-entitlements.contract.test.ts tests/campsite.contract.test.ts tests/tour.contract.test.ts tests/admin-campsites.contract.test.ts tests/admin-tours.contract.test.ts tests/crowdfunding.contract.test.ts tests/admin-data-scope.contract.test.ts tests/ratings.contract.test.ts tests/special-offers.contract.test.ts tests/location.contract.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
-    "prisma:seed": "tsx prisma/seed.ts"
+    "prisma:seed": "tsx prisma/seed.ts",
+    "prisma:seed:manual": "tsx prisma/manual-verification-seed.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

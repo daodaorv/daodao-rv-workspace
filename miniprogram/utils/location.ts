@@ -519,9 +519,13 @@ function toRad(degrees: number): number {
  * 按距离排序门店
  */
 export function sortStoresByDistance(
-	stores: Store[],
-	userLocation: { lat: number; lng: number }
+	stores: Store[] | null | undefined,
+	userLocation: { lat: number; lng: number } | null | undefined
 ): Store[] {
+	if (!Array.isArray(stores) || stores.length === 0 || !userLocation) {
+		return [];
+	}
+
 	return stores
 		.map(store => {
 			const storeCoord = STORE_COORDINATES[store.id];
@@ -543,6 +547,10 @@ export function sortStoresByDistance(
  * 按名称排序门店
  */
 export function sortStoresByName(stores: Store[]): Store[] {
+	if (!Array.isArray(stores) || stores.length === 0) {
+		return [];
+	}
+
 	return [...stores].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
 }
 
@@ -550,8 +558,8 @@ export function sortStoresByName(stores: Store[]): Store[] {
  * 查找最近的门店
  */
 export function findNearestStore(
-	stores: Store[],
-	userLocation: { lat: number; lng: number }
+	stores: Store[] | null | undefined,
+	userLocation: { lat: number; lng: number } | null | undefined
 ): Store | null {
 	const sorted = sortStoresByDistance(stores, userLocation);
 	return sorted.length > 0 ? sorted[0] : null;

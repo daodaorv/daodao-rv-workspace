@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { shareApi } from '../../api/share.ts'
-import { useShareAchievement } from '../../composables/useShareAchievement.ts'
 
 const originalUni = globalThis.uni
 
@@ -168,7 +167,111 @@ test('shareApi.getInviteRecords and getInviteStats normalize mixed backend paylo
   })
 })
 
-test('useShareAchievement refresh keeps safe stats and achievements from real-world payloads', async () => {
+test('shareApi.generatePoster returns backend poster url instead of local placeholder images', async () => {
+  installUniRequestMock((options) => {
+    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/share/poster')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(options.data, {
+      scene: 'vehicle',
+      businessId: 'vehicle-001',
+      page: '/pages/vehicle/detail',
+      title: '大通旅行家 V90',
+      subtitle: '适合 4 人出行',
+      imageUrl: 'https://assets.example.com/vehicle.jpg',
+      price: '¥680/天',
+      width: 750
+    })
+    options.success?.({
+      statusCode: 200,
+      header: {},
+      data: {
+        code: 0,
+        message: 'success',
+        data: {
+          poster_url: 'http://127.0.0.1:3001/uploads/generated/share-poster-vehicle-001.png',
+          mini_program_code_url: 'http://127.0.0.1:3001/uploads/generated/mini-program-code-vehicle-001.png'
+        }
+      }
+    })
+  })
+
+  const response = await shareApi.generatePoster({
+    scene: 'vehicle',
+    businessId: 'vehicle-001',
+    page: '/pages/vehicle/detail',
+    title: '大通旅行家 V90',
+    subtitle: '适合 4 人出行',
+    imageUrl: 'https://assets.example.com/vehicle.jpg',
+    price: '¥680/天',
+    width: 750
+  })
+
+  assert.deepEqual(response.data, {
+    url: 'http://127.0.0.1:3001/uploads/generated/share-poster-vehicle-001.png',
+    miniProgramCodeUrl: 'http://127.0.0.1:3001/uploads/generated/mini-program-code-vehicle-001.png'
+  })
+})
+
+test('shareApi.getShareRankings normalizes ranking payload and current user rank', async () => {
+  installUniRequestMock((options) => {
+    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/share/rankings')
+    assert.equal(options.method, 'GET')
+    assert.deepEqual(options.data, { page: 1, pageSize: 10 })
+    options.success?.({
+      statusCode: 200,
+      header: {},
+      data: {
+        code: 0,
+        message: 'success',
+        data: {
+          list: [
+            {
+              rank: 1,
+              user_id: 'user-001',
+              username: '张三',
+              avatar: 'https://assets.example.com/a.png',
+              share_count: 12,
+              view_count: 88,
+              conversion_count: 6
+            },
+            {
+              rank: 0,
+              username: 'invalid'
+            }
+          ],
+          my_rank: 3,
+          total: 1,
+          page: 1,
+          page_size: 10,
+          has_more: false
+        }
+      }
+    })
+  })
+
+  const response = await shareApi.getShareRankings({ page: 1, pageSize: 10 })
+
+  assert.deepEqual(response.data, {
+    list: [
+      {
+        rank: 1,
+        userId: 'user-001',
+        username: '张三',
+        avatar: 'https://assets.example.com/a.png',
+        shareCount: 12,
+        viewCount: 88,
+        conversionCount: 6
+      }
+    ],
+    myRank: 3,
+    total: 1,
+    page: 1,
+    pageSize: 10,
+    hasMore: false
+  })
+})
+
+test('shareApi.getShareStats and getShareAchievements normalize real-world payloads', async () => {
   installUniRequestMock((options) => {
     if (options.url.endsWith('/v1/share/stats')) {
       options.success?.({
@@ -224,14 +327,24 @@ test('useShareAchievement refresh keeps safe stats and achievements from real-wo
     throw new Error(`unexpected request: ${options.url}`)
   })
 
-  const achievementState = useShareAchievement()
-  await achievementState.refresh()
+  const [statsResponse, achievementsResponse] = await Promise.all([
+    shareApi.getShareStats(),
+    shareApi.getShareAchievements()
+  ])
 
-  assert.equal(achievementState.totalShares.value, 21)
-  assert.equal(achievementState.totalViews.value, 70)
-  assert.equal(achievementState.totalConversions.value, 7)
-  assert.equal(achievementState.conversionRate.value, 10)
-  assert.deepEqual(achievementState.achievements.value, [
+  assert.deepEqual(statsResponse.data, {
+    totalShares: 21,
+    totalViews: 70,
+    totalConversions: 7,
+    byScene: {
+      vehicle: {
+        shares: 10,
+        views: 40,
+        conversions: 4
+      }
+    }
+  })
+  assert.deepEqual(achievementsResponse.data, [
     {
       id: 'achievement-001',
       name: '分享达人',

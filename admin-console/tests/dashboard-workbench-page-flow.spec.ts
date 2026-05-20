@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createAdminWorkbenchQuickActions,
+  createAdminWorkbenchRiskItems,
   createAdminWorkbenchTaskDisplay,
+  createAdminWorkbenchTodoItems,
   evaluateAdminWorkbenchLoad,
   normalizeAdminWorkbenchPayload
 } from '@/modules/dashboard/workbench-page-logic'
@@ -46,7 +49,9 @@ describe('dashboard workbench page flow guards', () => {
         accepted: 1,
         inProgress: 0,
         completed: 1,
-        unassigned: 1
+        unassigned: 1,
+        pendingPaymentReviews: 2,
+        pendingWalletWithdrawals: 1
       },
       recentTasks: [task]
     })
@@ -57,7 +62,9 @@ describe('dashboard workbench page flow guards', () => {
       accepted: 1,
       inProgress: 0,
       completed: 1,
-      unassigned: 1
+      unassigned: 1,
+      pendingPaymentReviews: 2,
+      pendingWalletWithdrawals: 1
     })
     expect(normalized.recentTasks[0]).toMatchObject(task)
   })
@@ -65,10 +72,10 @@ describe('dashboard workbench page flow guards', () => {
   it('defaults missing summary numbers to zero before writing page state', () => {
     expect(
       normalizeAdminWorkbenchPayload({
-        summary: {
-          total: 2,
-          pending: 1
-        },
+      summary: {
+        total: 2,
+        pending: 1
+      },
         recentTasks: []
       })
     ).toEqual({
@@ -78,7 +85,9 @@ describe('dashboard workbench page flow guards', () => {
         accepted: 0,
         inProgress: 0,
         completed: 0,
-        unassigned: 0
+        unassigned: 0,
+        pendingPaymentReviews: 0,
+        pendingWalletWithdrawals: 0
       },
       recentTasks: []
     })
@@ -104,7 +113,9 @@ describe('dashboard workbench page flow guards', () => {
         accepted: 0,
         inProgress: 0,
         completed: 0,
-        unassigned: 1
+        unassigned: 1,
+        pendingPaymentReviews: 0,
+        pendingWalletWithdrawals: 0
       },
       recentTasks: []
     })
@@ -205,5 +216,87 @@ describe('dashboard workbench page flow guards', () => {
       assigneeName: '待分配',
       statusName: '已完成'
     })
+  })
+
+  it('builds quick actions around fulfillment and finance follow-up lanes', () => {
+    expect(createAdminWorkbenchQuickActions()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'fulfillment', to: '/fulfillment/tasks' }),
+        expect.objectContaining({ key: 'order-review', to: '/orders/review' }),
+        expect.objectContaining({ key: 'withdrawals', to: '/wallet/withdrawals' })
+      ])
+    )
+  })
+
+  it('builds todo items from workbench summary counts', () => {
+    expect(
+      createAdminWorkbenchTodoItems({
+        total: 10,
+        pending: 4,
+        accepted: 2,
+        inProgress: 1,
+        completed: 3,
+        unassigned: 2,
+        pendingPaymentReviews: 5,
+        pendingWalletWithdrawals: 1
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'payment-review',
+          value: '5',
+          emphasis: 'warning'
+        }),
+        expect.objectContaining({
+          key: 'wallet-withdrawals',
+          value: '1',
+          emphasis: 'warning'
+        }),
+        expect.objectContaining({
+          key: 'unassigned',
+          value: '2',
+          emphasis: 'warning'
+        }),
+        expect.objectContaining({
+          key: 'inflight',
+          value: '3',
+          emphasis: 'success'
+        })
+      ])
+    )
+  })
+
+  it('builds warning risks when unassigned or in-flight tasks are present', () => {
+    expect(
+      createAdminWorkbenchRiskItems({
+        total: 6,
+        pending: 2,
+        accepted: 1,
+        inProgress: 1,
+        completed: 2,
+        unassigned: 1,
+        pendingPaymentReviews: 3,
+        pendingWalletWithdrawals: 2
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'payment-review-risk',
+          level: 'warning'
+        }),
+        expect.objectContaining({
+          key: 'wallet-withdrawal-risk',
+          level: 'info'
+        }),
+        expect.objectContaining({
+          key: 'unassigned-risk',
+          level: 'warning'
+        }),
+        expect.objectContaining({
+          key: 'inflight-risk',
+          level: 'info'
+        })
+      ])
+    )
   })
 })

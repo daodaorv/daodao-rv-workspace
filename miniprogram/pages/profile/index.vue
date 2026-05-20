@@ -178,6 +178,7 @@ const gridMenu = ref([
 
 const listMenu = ref([
 	{ name: '推广中心', icon: 'share-fill', path: '/pages/profile-sub/promotion-center' },
+	{ name: '员工账号申请', icon: 'account-fill', path: '/pages/profile-sub/staff-application' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
 	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
 	{ name: '联系客服', icon: 'server-man', path: '/pages/business/help/index' },

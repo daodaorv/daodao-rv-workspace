@@ -25,7 +25,10 @@ async function login(phone: string, password = 'Passw0rd!') {
 async function resetVehicleState() {
   await prisma.vehicle.update({
     where: { id: 'vehicle_001' },
-    data: { status: 'available' }
+    data: {
+      status: 'available',
+      sourceType: 'self_operated'
+    }
   })
 
   await prisma.vehicleLock.deleteMany({
@@ -79,7 +82,7 @@ describe('admin vehicles contract', () => {
   it('lists the vehicle resource ledger with store, lock, order and hosting summaries', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: '/api/admin/v1/vehicles?storeId=store_hz_001&page=1&pageSize=10',
+      url: '/api/admin/v1/vehicles?keyword=vehicle_001&page=1&pageSize=10',
       headers: {
         authorization: `Bearer ${adminToken}`
       }
@@ -94,6 +97,7 @@ describe('admin vehicles contract', () => {
           expect.objectContaining({
             id: 'vehicle_001',
             storeId: 'store_hz_001',
+            sourceType: 'self_operated',
             status: 'available',
             dailyPrice: expect.any(Number),
             store: expect.objectContaining({
@@ -131,6 +135,7 @@ describe('admin vehicles contract', () => {
       code: 0,
       data: {
         id: 'vehicle_001',
+        sourceType: 'self_operated',
         store: expect.objectContaining({
           id: 'store_hz_001'
         }),

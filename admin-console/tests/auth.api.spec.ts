@@ -67,13 +67,14 @@ describe('auth api', () => {
           id: 'user-1',
           nickname: 'admin',
           phone: '13900000000',
-          avatar: ''
+          avatar: '',
+          permissions: [' dashboard.view ', 'system.roles.manage', '', 'dashboard.view']
         },
         isNewUser: false
       })
     )
 
-    await loginWithPassword({
+    const payload = await loginWithPassword({
       phone: ' 13900000000 ',
       password: ' Passw0rd! '
     })
@@ -84,6 +85,7 @@ describe('auth api', () => {
       phone: '13900000000',
       password: 'Passw0rd!'
     })
+    expect(payload.user.permissions).toEqual(['dashboard.view', 'system.roles.manage'])
   })
 
   it('rejects malformed login credentials before request', async () => {

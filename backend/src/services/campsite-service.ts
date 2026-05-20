@@ -18,6 +18,13 @@ const CAMPSITE_BOOKING_STATUS_TEXT: Record<string, string> = {
   cancelled: '已取消'
 }
 
+Object.assign(CAMPSITE_BOOKING_STATUS_TEXT, {
+  confirmed: '已确认',
+  checked_in: '已入住',
+  checked_out: '已离营',
+  completed: '已完成'
+})
+
 const INSURANCE_PLAN_MAP: Record<
   string,
   {
@@ -335,6 +342,12 @@ export function toAdminCampsitePayload(
     id: campsite.id,
     cityId: campsite.cityId,
     cityName: campsite.city?.name ?? '',
+    supplierType: campsite.supplierType,
+    supplierName: campsite.supplierName ?? '',
+    supplierContactName: campsite.supplierContactName ?? '',
+    supplierContactPhone: campsite.supplierContactPhone ?? '',
+    supplierProductName: campsite.supplierProductName ?? '',
+    supplierProductCode: campsite.supplierProductCode ?? '',
     name: campsite.name,
     type: campsite.type,
     minPrice: centsToYuan(campsite.minPrice),
@@ -442,7 +455,7 @@ export async function getAvailableSiteCount(
     where: {
       siteTypeId: input.siteTypeId,
       status: {
-        in: ['pending_payment', 'paid']
+        in: ['pending_payment', 'paid', 'confirmed', 'checked_in']
       },
       ...(input.excludeBookingId
         ? {

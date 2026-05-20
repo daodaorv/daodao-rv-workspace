@@ -1,8 +1,10 @@
 import type {
   AdminUserDetailPayload,
+  AdminInviteRelationAction,
   AdminUserListPayload,
   AdminUserRecord,
   AdminUserRiskLevel,
+  UpdateAdminUserInviteRelationParams,
   AdminUserWalletFreezeActionParams,
   AdminUserWalletFreezeLedgerRecord,
   AdminUserSummary,
@@ -180,6 +182,17 @@ function normalizeWalletFreezeLedger(value: unknown): AdminUserWalletFreezeLedge
 
 function normalizeInvitePayload(value: unknown) {
   const source = isRecord(value) ? value : {}
+  const relation = isRecord(source.relation)
+    ? {
+        accountId: normalizeString(source.relation.accountId),
+        status: normalizeString(source.relation.status),
+        referredById: normalizeString(source.relation.referredById) || null,
+        referredAt: normalizeString(source.relation.referredAt) || null,
+        remark: normalizeString(source.relation.remark) || null,
+        updatedAt: normalizeString(source.relation.updatedAt) || null,
+        updatedById: normalizeString(source.relation.updatedById) || null
+      }
+    : null
   const referrer = isRecord(source.referrer)
     ? {
         id: normalizeString(source.referrer.id),
@@ -190,6 +203,7 @@ function normalizeInvitePayload(value: unknown) {
     : null
 
   return {
+    relation,
     referrer,
     invitedAccounts: normalizeRecordArray(source.invitedAccounts)
   }
@@ -225,6 +239,9 @@ export function normalizeAdminUserPayload(value: unknown): AdminUserRecord {
     balance: normalizeNumber(source.balance),
     member: isRecord(source.member) ? source.member as AdminUserRecord['member'] : undefined,
     inviteCode: normalizeString(source.inviteCode),
+    inviteRelationStatus: normalizeString(source.inviteRelationStatus),
+    referredById: normalizeString(source.referredById) || null,
+    referredAt: normalizeString(source.referredAt) || null,
     driverLicense,
     summary: normalizeSummary(source.summary),
     createdAt: normalizeString(source.createdAt),
@@ -300,6 +317,9 @@ export function buildUserDetailSections(detail: ReturnType<typeof normalizeAdmin
       key: 'invite',
       title: '邀请关系',
       rows: [
+        detail.invite.relation
+          ? `关系状态 ${detail.invite.relation.status || 'unknown'}`
+          : '关系状态 unknown',
         detail.invite.referrer ? `上级 ${detail.invite.referrer.nickname || detail.invite.referrer.phone}` : '无上级邀请人',
         `邀请用户 ${detail.invite.invitedAccounts.length}`,
         ...detail.inviteRewardLedgers
@@ -346,6 +366,10 @@ export function normalizeAdminUserListPayload(
 
 function isRiskLevel(value: string): value is AdminUserRiskLevel {
   return ['normal', 'watch', 'restricted', 'blocked'].includes(value)
+}
+
+function isInviteRelationAction(value: string): value is AdminInviteRelationAction {
+  return ['freeze', 'clear', 'restore', 'rebind'].includes(value)
 }
 
 export function buildDriverLicenseReviewPlan(options: {
@@ -439,6 +463,60 @@ export function buildAdminUserStatusPlan(options: {
     status: 'ready',
     accountId,
     nextStatus: options.status
+  } as const
+}
+
+export function buildAdminUserInviteRelationPlan(options: {
+  activeUserId: string
+  detail: ReturnType<typeof normalizeAdminUserDetailPayload> | undefined
+  form: {
+    action: unknown
+    reason?: unknown
+    referrerAccountId?: unknown
+    inviteCode?: unknown
+  }
+}) {
+  if (options.activeUserId) {
+    return { status: 'busy' } as const
+  }
+
+  const accountId = options.detail?.id.trim() ?? ''
+  if (!accountId) {
+    return { status: 'invalid', reason: 'missing_user_id' } as const
+  }
+
+  const action = normalizeString(options.form.action)
+  if (!isInviteRelationAction(action)) {
+    return { status: 'invalid', reason: 'invalid_action' } as const
+  }
+
+  const reason = normalizeString(options.form.reason)
+  if (!reason) {
+    return { status: 'invalid', reason: 'missing_reason' } as const
+  }
+
+  const referrerAccountId = normalizeString(options.form.referrerAccountId)
+  const inviteCode = normalizeString(options.form.inviteCode)
+  if (action === 'rebind' && !referrerAccountId && !inviteCode) {
+    return { status: 'invalid', reason: 'missing_referrer' } as const
+  }
+
+  const payload: UpdateAdminUserInviteRelationParams = {
+    accountId,
+    action,
+    reason
+  }
+
+  if (referrerAccountId) {
+    payload.referrerAccountId = referrerAccountId
+  }
+  if (inviteCode) {
+    payload.inviteCode = inviteCode
+  }
+
+  return {
+    status: 'ready',
+    payload
   } as const
 }
 

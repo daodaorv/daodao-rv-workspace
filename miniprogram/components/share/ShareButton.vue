@@ -22,14 +22,22 @@
       :description="shareDescription"
       @select="handleShareSelect"
     />
+
+    <PosterPreview
+      v-model:show="showPosterPopup"
+      :poster-image="posterImage"
+      @save="handleSavePoster"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import ShareSheet from './ShareSheet.vue'
-import { logger } from '@/utils/logger'
-import { shareApi } from '@/api/share'
+import PosterPreview from './PosterPreview.vue'
+import { logger } from '../../utils/logger.ts'
+import { shareApi } from '../../api/share.ts'
+import { savePosterToAlbum } from '../../utils/poster.ts'
 
 /**
  * 一键分享按钮组件
@@ -62,6 +70,8 @@ const props = withDefaults(defineProps<Props>(), {
 
 const loading = ref(false)
 const showShareSheet = ref(false)
+const showPosterPopup = ref(false)
+const posterImage = ref('')
 const commissionPreview = ref<CommissionPreview | null>(null)
 const commissionPreviewAvailable = ref(true)
 
@@ -127,15 +137,53 @@ const handleShareSelect = (index: number) => {
   }
 }
 
-const handleGeneratePoster = () => {
-  uni.showToast({
-    title: '正在生成海报...',
-    icon: 'loading',
-    duration: 2000
-  })
+const getSharePage = () => {
+  const pageMap: Record<Props['productType'], string> = {
+    vehicle: '/pages/vehicle/detail',
+    tour: '/pages/business/tour/detail',
+    campsite: '/pages/business/campsite/detail',
+    plus_member: '/pages/business/membership/index'
+  }
+  return pageMap[props.productType]
+}
 
-  // TODO: 实现海报生成逻辑
-  // 需要调用海报生成API，传入产品信息和用户ID
+const handleGeneratePoster = async () => {
+  loading.value = true
+
+  try {
+    const response = await shareApi.generatePoster({
+      scene: props.productType === 'plus_member' ? 'special_offer' : props.productType,
+      businessId: String(props.productId),
+      page: getSharePage(),
+      title: shareDescription.value,
+      subtitle: '叨叨房车精选推荐',
+      price: props.estimatedPrice > 0 ? `¥${props.estimatedPrice}` : undefined,
+      width: 750
+    })
+    const url = response.data.url.trim()
+    if (!url) {
+      throw new Error('后端未返回海报图片')
+    }
+    posterImage.value = url
+    showPosterPopup.value = true
+  } catch (error) {
+    logger.error('生成分享海报失败', error)
+    uni.showToast({
+      title: '海报生成失败',
+      icon: 'none'
+    })
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleSavePoster = async () => {
+  try {
+    await savePosterToAlbum(posterImage.value)
+    showPosterPopup.value = false
+  } catch (error) {
+    logger.error('保存分享海报失败', error)
+  }
 }
 
 const handleCopyLink = () => {
