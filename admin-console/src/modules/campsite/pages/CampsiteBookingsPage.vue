@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">营地预订</p>
         <h2>营地预订工作台</h2>
-        <p class="hero-copy">直连真实后端营地预订接口，先把 PC 端最小监控页打通，支撑 P2 营地闭环联调。</p>
+        <p class="hero-copy">直连真实后端营地预订接口，按支付、确认预订、办理入住、办理离营和完成归档等业务节点衔接。</p>
       </div>
 
       <div class="page__filters">
@@ -84,7 +84,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态推进" fixed="right" min-width="170">
+      <el-table-column label="业务节点" fixed="right" min-width="170">
         <template #default="{ row }">
           <el-button
             v-if="getNextCampsiteBookingStatus(row)"
@@ -95,9 +95,9 @@
             :loading="activeStatusOrderNo === row.orderNo"
             @click="handleAdvanceBooking(row)"
           >
-            推进到{{ getCampsiteBookingProgressLabel(getNextCampsiteBookingStatus(row)) }}
+            {{ getCampsiteBookingProgressLabel(getNextCampsiteBookingStatus(row)) }}
           </el-button>
-          <span v-else class="cell-muted">无可推进状态</span>
+          <span v-else class="cell-muted">暂无待处理节点</span>
         </template>
       </el-table-column>
       <el-table-column label="创建时间" min-width="180">
@@ -279,12 +279,12 @@ async function handleAdvanceBooking(booking: AdminCampsiteBookingRecord) {
 
   let cancelled = false
   const remark = await ElMessageBox.prompt(
-    `请输入${booking.campsiteName || '营地'}预订推进备注（可留空）`,
-    '推进状态',
+    `请输入${booking.campsiteName || '营地'}预订业务备注（可留空）`,
+    getCampsiteBookingProgressLabel(getNextCampsiteBookingStatus(booking)),
     {
       inputPlaceholder: '可记录现场原因、交接说明或异常处理',
       inputValidator: () => true,
-      confirmButtonText: '确认推进',
+      confirmButtonText: '确认处理',
       cancelButtonText: '取消'
     }
   )
@@ -316,10 +316,10 @@ async function handleAdvanceBooking(booking: AdminCampsiteBookingRecord) {
   errorMessage.value = ''
   try {
     const payload = await updateAdminCampsiteBookingStatus(plan.payload)
-    ElMessage.success(`营地预订已推进到${getCampsiteBookingProgressLabel(payload.status)}`)
+    ElMessage.success(`营地预订已完成：${getCampsiteBookingProgressLabel(payload.status)}`)
     await loadPage()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '营地预订状态更新失败'
+    errorMessage.value = error instanceof Error ? error.message : '营地预订业务节点处理失败'
   } finally {
     activeStatusOrderNo.value = ''
   }

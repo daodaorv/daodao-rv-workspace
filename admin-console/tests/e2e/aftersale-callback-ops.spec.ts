@@ -117,6 +117,17 @@ async function createOrder(customerToken: string) {
 }
 
 async function payOrder(customerToken: string, order: { id: string; orderNo: string; actualAmount: number }) {
+  await requestJson(`${API_BASE_URL}/v1/wallet/recharge`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${customerToken}`
+    },
+    body: JSON.stringify({
+      paymentMethod: 'wechat',
+      amount: Math.ceil(order.actualAmount + 100)
+    })
+  })
+
   await requestJson(`${API_BASE_URL}/v1/payments`, {
     method: 'POST',
     headers: {

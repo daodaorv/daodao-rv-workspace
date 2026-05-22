@@ -4245,7 +4245,7 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       couponDiscount: 0,
       totalAmount: 948_00,
       actualAmount: 948_00,
-      status: 'success',
+      status: 'paid',
       paymentDeadline: date('2026-06-07T23:59:59.000Z'),
       cancelledAt: null
     },
@@ -4277,6 +4277,122 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       status: 'pending_payment',
       paymentDeadline: date('2026-06-20T23:59:59.000Z'),
       cancelledAt: null
+    },
+    {
+      id: 'test_campsite_booking_confirmed',
+      orderNo: 'TEST-CAMP-ORDER-003',
+      campsiteId: 'campsite_001',
+      siteTypeId: 'campsite_site_002',
+      accountId: accounts.communityUserId,
+      checkInDate: date('2026-06-24T00:00:00.000Z'),
+      checkOutDate: date('2026-06-26T00:00:00.000Z'),
+      guests: 3,
+      contactName: `${TEST_MARK} Campsite Confirmed`,
+      contactPhone: '13800010003',
+      remark: `${TEST_MARK} confirmed campsite booking sample`,
+      couponId: null,
+      contactId: null,
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: json([]),
+      nights: 2,
+      siteFee: 840_00,
+      cleaningFee: 80_00,
+      insuranceFee: 0,
+      servicesFee: 0,
+      couponDiscount: 0,
+      totalAmount: 920_00,
+      actualAmount: 920_00,
+      status: 'confirmed',
+      paymentDeadline: date('2026-06-23T23:59:59.000Z'),
+      cancelledAt: null
+    },
+    {
+      id: 'test_campsite_booking_checked_in',
+      orderNo: 'TEST-CAMP-ORDER-004',
+      campsiteId: 'campsite_002',
+      siteTypeId: 'campsite_site_003',
+      accountId: accounts.rentalUserAId,
+      checkInDate: date('2026-06-27T00:00:00.000Z'),
+      checkOutDate: date('2026-06-29T00:00:00.000Z'),
+      guests: 2,
+      contactName: `${TEST_MARK} Campsite Checked In`,
+      contactPhone: '13800010004',
+      remark: `${TEST_MARK} checked-in campsite booking sample`,
+      couponId: null,
+      contactId: null,
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: json([{ code: 'firewood', price: 30_00 }]),
+      nights: 2,
+      siteFee: 640_00,
+      cleaningFee: 60_00,
+      insuranceFee: 0,
+      servicesFee: 30_00,
+      couponDiscount: 0,
+      totalAmount: 730_00,
+      actualAmount: 730_00,
+      status: 'checked_in',
+      paymentDeadline: date('2026-06-26T23:59:59.000Z'),
+      cancelledAt: null
+    },
+    {
+      id: 'test_campsite_booking_checked_out',
+      orderNo: 'TEST-CAMP-ORDER-005',
+      campsiteId: 'campsite_001',
+      siteTypeId: 'campsite_site_001',
+      accountId: accounts.rentalUserBId,
+      checkInDate: date('2026-07-01T00:00:00.000Z'),
+      checkOutDate: date('2026-07-03T00:00:00.000Z'),
+      guests: 4,
+      contactName: `${TEST_MARK} Campsite Checked Out`,
+      contactPhone: '13800010005',
+      remark: `${TEST_MARK} checked-out campsite booking sample`,
+      couponId: null,
+      contactId: null,
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: json([{ code: 'bbq', price: 50_00 }]),
+      nights: 2,
+      siteFee: 798_00,
+      cleaningFee: 80_00,
+      insuranceFee: 20_00,
+      servicesFee: 50_00,
+      couponDiscount: 0,
+      totalAmount: 948_00,
+      actualAmount: 948_00,
+      status: 'checked_out',
+      paymentDeadline: date('2026-06-30T23:59:59.000Z'),
+      cancelledAt: null
+    },
+    {
+      id: 'test_campsite_booking_completed',
+      orderNo: 'TEST-CAMP-ORDER-006',
+      campsiteId: 'campsite_002',
+      siteTypeId: 'campsite_site_003',
+      accountId: accounts.communityUserId,
+      checkInDate: date('2026-07-05T00:00:00.000Z'),
+      checkOutDate: date('2026-07-07T00:00:00.000Z'),
+      guests: 2,
+      contactName: `${TEST_MARK} Campsite Completed`,
+      contactPhone: '13800010006',
+      remark: `${TEST_MARK} completed campsite booking sample`,
+      couponId: null,
+      contactId: null,
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: json([]),
+      nights: 2,
+      siteFee: 640_00,
+      cleaningFee: 60_00,
+      insuranceFee: 0,
+      servicesFee: 0,
+      couponDiscount: 0,
+      totalAmount: 700_00,
+      actualAmount: 700_00,
+      status: 'completed',
+      paymentDeadline: date('2026-07-04T23:59:59.000Z'),
+      cancelledAt: null
     }
   ] as const
 
@@ -4288,19 +4404,8 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
     })
   }
 
-  await prisma.campsiteBookingPayment.upsert({
-    where: { id: 'test_campsite_payment_paid' },
-    update: {
-      paymentNo: 'TEST-CAMP-PAY-001',
-      bookingId: 'test_campsite_booking_paid',
-      orderNo: 'TEST-CAMP-ORDER-001',
-      paymentMethod: 'wechat',
-      amount: 948_00,
-      status: 'success',
-      paymentParams: json({ channelTradeNo: 'WXCAMP0001' }),
-      paidAt: date('2026-06-07T20:00:00.000Z')
-    },
-    create: {
+  const campsitePayments = [
+    {
       id: 'test_campsite_payment_paid',
       paymentNo: 'TEST-CAMP-PAY-001',
       bookingId: 'test_campsite_booking_paid',
@@ -4310,8 +4415,61 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       status: 'success',
       paymentParams: json({ channelTradeNo: 'WXCAMP0001' }),
       paidAt: date('2026-06-07T20:00:00.000Z')
+    },
+    {
+      id: 'test_campsite_payment_confirmed',
+      paymentNo: 'TEST-CAMP-PAY-003',
+      bookingId: 'test_campsite_booking_confirmed',
+      orderNo: 'TEST-CAMP-ORDER-003',
+      paymentMethod: 'wechat',
+      amount: 920_00,
+      status: 'success',
+      paymentParams: json({ channelTradeNo: 'WXCAMP0003' }),
+      paidAt: date('2026-06-23T20:00:00.000Z')
+    },
+    {
+      id: 'test_campsite_payment_checked_in',
+      paymentNo: 'TEST-CAMP-PAY-004',
+      bookingId: 'test_campsite_booking_checked_in',
+      orderNo: 'TEST-CAMP-ORDER-004',
+      paymentMethod: 'wechat',
+      amount: 730_00,
+      status: 'success',
+      paymentParams: json({ channelTradeNo: 'WXCAMP0004' }),
+      paidAt: date('2026-06-26T20:00:00.000Z')
+    },
+    {
+      id: 'test_campsite_payment_checked_out',
+      paymentNo: 'TEST-CAMP-PAY-005',
+      bookingId: 'test_campsite_booking_checked_out',
+      orderNo: 'TEST-CAMP-ORDER-005',
+      paymentMethod: 'wechat',
+      amount: 948_00,
+      status: 'success',
+      paymentParams: json({ channelTradeNo: 'WXCAMP0005' }),
+      paidAt: date('2026-06-30T20:00:00.000Z')
+    },
+    {
+      id: 'test_campsite_payment_completed',
+      paymentNo: 'TEST-CAMP-PAY-006',
+      bookingId: 'test_campsite_booking_completed',
+      orderNo: 'TEST-CAMP-ORDER-006',
+      paymentMethod: 'wechat',
+      amount: 700_00,
+      status: 'success',
+      paymentParams: json({ channelTradeNo: 'WXCAMP0006' }),
+      paidAt: date('2026-07-04T20:00:00.000Z')
     }
-  })
+  ] as const
+
+  for (const payment of campsitePayments) {
+    const { id, ...paymentData } = payment
+    await prisma.campsiteBookingPayment.upsert({
+      where: { id },
+      update: paymentData,
+      create: payment
+    })
+  }
 
   await prisma.campsiteBookingRefund.upsert({
     where: { id: 'test_campsite_refund_pending' },
@@ -4346,6 +4504,42 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
     }
   })
 
+  const tourBatches = [
+    {
+      id: 'test_tour_batch_confirmed',
+      tourId: 'tour_001',
+      departureDate: date('2026-07-16T09:00:00.000Z'),
+      status: 'confirmed',
+      currentPeople: 8,
+      maxPeople: 12
+    },
+    {
+      id: 'test_tour_batch_departed',
+      tourId: 'tour_002',
+      departureDate: date('2026-07-20T09:00:00.000Z'),
+      status: 'departed',
+      currentPeople: 9,
+      maxPeople: 10
+    },
+    {
+      id: 'test_tour_batch_completed',
+      tourId: 'tour_001',
+      departureDate: date('2026-07-24T09:00:00.000Z'),
+      status: 'completed',
+      currentPeople: 10,
+      maxPeople: 12
+    }
+  ] as const
+
+  for (const batch of tourBatches) {
+    const { id, ...batchData } = batch
+    await prisma.tourBatch.upsert({
+      where: { id },
+      update: batchData,
+      create: batch
+    })
+  }
+
   const tourBookings = [
     {
       id: 'test_tour_booking_paid',
@@ -4374,7 +4568,7 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       couponDiscount: 0,
       totalAmount: 10160_00,
       actualAmount: 10160_00,
-      status: 'success',
+      status: 'paid',
       paymentDeadline: date('2026-06-15T23:59:59.000Z'),
       cancelledAt: null
     },
@@ -4439,6 +4633,99 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       status: 'cancelled',
       paymentDeadline: date('2026-06-30T23:59:59.000Z'),
       cancelledAt: date('2026-06-01T10:00:00.000Z')
+    },
+    {
+      id: 'test_tour_booking_confirmed',
+      orderNo: 'TEST-TOUR-ORDER-004',
+      tourId: 'tour_001',
+      batchId: 'test_tour_batch_confirmed',
+      accountId: accounts.rentalUserAId,
+      adults: 2,
+      children: 0,
+      guests: 2,
+      contactName: `${TEST_MARK} Tour Confirmed`,
+      contactPhone: '13800010004',
+      idCard: 'TESTIDTOUR00000004',
+      emergencyContact: `${TEST_MARK} Tour Emergency D`,
+      emergencyPhone: '13900020004',
+      remark: `${TEST_MARK} confirmed tour booking sample`,
+      couponId: null,
+      contactId: null,
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: json([]),
+      adultFee: 9960_00,
+      childFee: 0,
+      insuranceFee: 80_00,
+      servicesFee: 0,
+      couponDiscount: 0,
+      totalAmount: 10040_00,
+      actualAmount: 10040_00,
+      status: 'confirmed',
+      paymentDeadline: date('2026-07-15T23:59:59.000Z'),
+      cancelledAt: null
+    },
+    {
+      id: 'test_tour_booking_departed',
+      orderNo: 'TEST-TOUR-ORDER-005',
+      tourId: 'tour_002',
+      batchId: 'test_tour_batch_departed',
+      accountId: accounts.rentalUserBId,
+      adults: 2,
+      children: 1,
+      guests: 3,
+      contactName: `${TEST_MARK} Tour Departed`,
+      contactPhone: '13800010005',
+      idCard: 'TESTIDTOUR00000005',
+      emergencyContact: `${TEST_MARK} Tour Emergency E`,
+      emergencyPhone: '13900020005',
+      remark: `${TEST_MARK} departed tour booking sample`,
+      couponId: null,
+      contactId: null,
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: json([{ code: 'airport_pickup', price: 120_00 }]),
+      adultFee: 8560_00,
+      childFee: 2180_00,
+      insuranceFee: 0,
+      servicesFee: 120_00,
+      couponDiscount: 0,
+      totalAmount: 10860_00,
+      actualAmount: 10860_00,
+      status: 'departed',
+      paymentDeadline: date('2026-07-19T23:59:59.000Z'),
+      cancelledAt: null
+    },
+    {
+      id: 'test_tour_booking_completed',
+      orderNo: 'TEST-TOUR-ORDER-006',
+      tourId: 'tour_001',
+      batchId: 'test_tour_batch_completed',
+      accountId: accounts.communityUserId,
+      adults: 1,
+      children: 1,
+      guests: 2,
+      contactName: `${TEST_MARK} Tour Completed`,
+      contactPhone: '13800010006',
+      idCard: 'TESTIDTOUR00000006',
+      emergencyContact: `${TEST_MARK} Tour Emergency F`,
+      emergencyPhone: '13900020006',
+      remark: `${TEST_MARK} completed tour booking sample`,
+      couponId: null,
+      contactId: null,
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: json([]),
+      adultFee: 4980_00,
+      childFee: 2490_00,
+      insuranceFee: 80_00,
+      servicesFee: 0,
+      couponDiscount: 0,
+      totalAmount: 7550_00,
+      actualAmount: 7550_00,
+      status: 'completed',
+      paymentDeadline: date('2026-07-23T23:59:59.000Z'),
+      cancelledAt: null
     }
   ] as const
 
@@ -4450,19 +4737,8 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
     })
   }
 
-  await prisma.tourBookingPayment.upsert({
-    where: { id: 'test_tour_payment_paid' },
-    update: {
-      paymentNo: 'TEST-TOUR-PAY-001',
-      bookingId: 'test_tour_booking_paid',
-      orderNo: 'TEST-TOUR-ORDER-001',
-      paymentMethod: 'wechat',
-      amount: 10160_00,
-      status: 'success',
-      paymentParams: json({ channelTradeNo: 'WXTOUR0001' }),
-      paidAt: date('2026-06-14T18:00:00.000Z')
-    },
-    create: {
+  const tourPayments = [
+    {
       id: 'test_tour_payment_paid',
       paymentNo: 'TEST-TOUR-PAY-001',
       bookingId: 'test_tour_booking_paid',
@@ -4472,8 +4748,50 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       status: 'success',
       paymentParams: json({ channelTradeNo: 'WXTOUR0001' }),
       paidAt: date('2026-06-14T18:00:00.000Z')
+    },
+    {
+      id: 'test_tour_payment_confirmed',
+      paymentNo: 'TEST-TOUR-PAY-004',
+      bookingId: 'test_tour_booking_confirmed',
+      orderNo: 'TEST-TOUR-ORDER-004',
+      paymentMethod: 'wechat',
+      amount: 10040_00,
+      status: 'success',
+      paymentParams: json({ channelTradeNo: 'WXTOUR0004' }),
+      paidAt: date('2026-07-15T18:00:00.000Z')
+    },
+    {
+      id: 'test_tour_payment_departed',
+      paymentNo: 'TEST-TOUR-PAY-005',
+      bookingId: 'test_tour_booking_departed',
+      orderNo: 'TEST-TOUR-ORDER-005',
+      paymentMethod: 'wechat',
+      amount: 10860_00,
+      status: 'success',
+      paymentParams: json({ channelTradeNo: 'WXTOUR0005' }),
+      paidAt: date('2026-07-19T18:00:00.000Z')
+    },
+    {
+      id: 'test_tour_payment_completed',
+      paymentNo: 'TEST-TOUR-PAY-006',
+      bookingId: 'test_tour_booking_completed',
+      orderNo: 'TEST-TOUR-ORDER-006',
+      paymentMethod: 'wechat',
+      amount: 7550_00,
+      status: 'success',
+      paymentParams: json({ channelTradeNo: 'WXTOUR0006' }),
+      paidAt: date('2026-07-23T18:00:00.000Z')
     }
-  })
+  ] as const
+
+  for (const payment of tourPayments) {
+    const { id, ...paymentData } = payment
+    await prisma.tourBookingPayment.upsert({
+      where: { id },
+      update: paymentData,
+      create: payment
+    })
+  }
 
   await prisma.tourBookingRefund.upsert({
     where: { id: 'test_tour_refund_pending' },

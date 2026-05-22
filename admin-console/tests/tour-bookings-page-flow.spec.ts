@@ -331,7 +331,7 @@ describe('tour bookings page flow guards', () => {
     expect(getNextTourBookingStatus({ ...booking, status: 'completed' })).toBe('')
     expect(buildTourBookingStatusUpdatePlan({ booking: { ...booking, status: 'completed' }, permissionSet: allowed })).toEqual({
       status: 'invalid',
-      message: '当前订单没有可推进的下一状态'
+      message: '当前旅游订单没有待处理业务节点'
     })
     expect(
       buildTourBookingStatusUpdatePlan({

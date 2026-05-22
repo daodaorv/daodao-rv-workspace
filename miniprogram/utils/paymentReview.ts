@@ -130,7 +130,7 @@ export function getPaymentReviewBanner(order: PaymentReviewOrderLike | null | un
       stage,
       tone: 'info',
       title: '转账凭证待审核',
-      description: '已收到你的转账凭证，审核通过后订单会自动进入待取车。',
+      description: '已收到你的转账凭证，审核通过后订单会进入已支付待确认。',
       remark: '',
       actionText: ''
     }
@@ -141,7 +141,7 @@ export function getPaymentReviewBanner(order: PaymentReviewOrderLike | null | un
       stage,
       tone: 'success',
       title: '转账凭证审核已通过',
-      description: '订单已完成支付审核，请按预约时间到店办理取车。',
+      description: '订单已完成支付审核，等待平台确认订单后再衔接取车。',
       remark,
       actionText: ''
     }

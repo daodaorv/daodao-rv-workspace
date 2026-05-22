@@ -7,7 +7,7 @@ function createTask(overrides: Partial<FulfillmentTaskRecord> = {}): Fulfillment
     id: 'task-pickup-1',
     taskNo: 'TK202604180001',
     taskType: 'pickup',
-    taskTypeName: '取车任务',
+    taskTypeName: '取车交付记录',
     status: {
       code: 'pending',
       name: '待接单'
@@ -50,7 +50,7 @@ describe('fulfillment task focus', () => {
 
     expect(buildTaskFocusNotice(focus, createTask())).toEqual({
       type: 'success',
-      message: '已定位取车任务 TK202604180001，请先选择执行人完成指派',
+      message: '已定位取车交付记录 TK202604180001，请先选择执行人完成补录',
       shouldStartAssign: true
     })
   })
@@ -73,7 +73,7 @@ describe('fulfillment task focus', () => {
       )
     ).toEqual({
       type: 'success',
-      message: '已定位取车任务 TK202604180001，当前执行人可继续改派',
+      message: '已定位取车交付记录 TK202604180001，当前执行人可继续调整',
       shouldStartAssign: true
     })
   })
@@ -107,7 +107,7 @@ describe('fulfillment task focus', () => {
       )
     ).toEqual({
       type: 'warning',
-      message: `取车任务 TK202604180001当前已${name}，无需再指派`,
+      message: `取车交付记录 TK202604180001当前已${name}，无需再补录人员`,
       shouldStartAssign: false
     })
   })
@@ -122,7 +122,7 @@ describe('fulfillment task focus', () => {
 
     expect(buildTaskFocusNotice(focus, null)).toEqual({
       type: 'warning',
-      message: '当前列表未定位到取车任务 TK202604180001，请刷新后重试',
+      message: '当前列表未定位到取车交付记录 TK202604180001，请刷新后重试',
       shouldStartAssign: false
     })
   })
@@ -152,7 +152,7 @@ describe('fulfillment task focus', () => {
       )
     ).toEqual({
       type: 'success',
-      message: '已定位现场核验任务 TK202604180099，请先选择执行人完成指派',
+      message: '已定位现场核验记录 TK202604180099，请先选择执行人完成补录',
       shouldStartAssign: true
     })
   })

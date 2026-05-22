@@ -3,12 +3,12 @@
     <section class="page__hero">
       <div>
         <p class="eyebrow">租赁运营</p>
-        <h2>租赁履约调度台</h2>
-        <p class="hero-copy">这里只处理普通租赁订单与售后整备任务，托管核验与托管自用任务统一留在托管中心闭环。</p>
+        <h2>现场执行记录</h2>
+        <p class="hero-copy">这里回看系统随订单节点自动生成的取还车记录，并处理售后整备、人员补录和异常兜底；托管核验与托管自用统一留在托管中心闭环。</p>
       </div>
 
       <div class="page__filters">
-        <el-select v-model="selectedStatus" clearable placeholder="任务状态" @change="loadTasks">
+        <el-select v-model="selectedStatus" clearable placeholder="记录状态" @change="loadTasks">
           <el-option label="全部状态" value="" />
           <el-option
             v-for="status in taskStatuses"
@@ -17,15 +17,15 @@
             :value="status.value"
           />
         </el-select>
-        <el-select v-model="selectedTaskType" clearable placeholder="任务类型" @change="loadTasks">
+        <el-select v-model="selectedTaskType" clearable placeholder="记录类型" @change="loadTasks">
           <el-option label="全部类型" value="" />
-          <el-option label="取车任务" value="pickup" />
-          <el-option label="还车任务" value="return" />
-          <el-option label="异常跟进任务" value="incident_followup" />
-          <el-option label="维修任务" value="repair" />
+          <el-option label="取车交付记录" value="pickup" />
+          <el-option label="还车回收记录" value="return" />
+          <el-option label="异常跟进记录" value="incident_followup" />
+          <el-option label="维修处理记录" value="repair" />
           <el-option label="整备清洁" value="cleaning" />
           <el-option label="维修保养" value="maintenance" />
-          <el-option label="巡检任务" value="inspection" />
+          <el-option label="巡检记录" value="inspection" />
         </el-select>
         <el-button :loading="loading" @click="loadPage">刷新</el-button>
       </div>
@@ -44,8 +44,8 @@
       <article class="dispatch-card">
         <div class="dispatch-card__header">
           <div>
-            <p class="eyebrow">{{ editingTaskId ? '指派任务' : '创建任务' }}</p>
-            <h3>{{ editingTaskId ? '指派履约任务' : '新建履约任务' }}</h3>
+            <p class="eyebrow">{{ editingTaskId ? '调整现场人员' : '异常补录' }}</p>
+            <h3>{{ editingTaskId ? '补录或改派执行人' : '补录现场执行记录' }}</h3>
           </div>
         </div>
 
@@ -57,15 +57,15 @@
               placeholder="请输入订单号"
             />
           </el-form-item>
-          <el-form-item label="任务类型">
-            <el-select v-model="draftTask.taskType" :disabled="Boolean(editingTaskId)" placeholder="选择任务类型">
-              <el-option label="取车任务" value="pickup" />
-              <el-option label="还车任务" value="return" />
-              <el-option label="异常跟进任务" value="incident_followup" />
-              <el-option label="维修任务" value="repair" />
+          <el-form-item label="记录类型">
+            <el-select v-model="draftTask.taskType" :disabled="Boolean(editingTaskId)" placeholder="选择记录类型">
+              <el-option label="取车交付记录" value="pickup" />
+              <el-option label="还车回收记录" value="return" />
+              <el-option label="异常跟进记录" value="incident_followup" />
+              <el-option label="维修处理记录" value="repair" />
               <el-option label="整备清洁" value="cleaning" />
               <el-option label="维修保养" value="maintenance" />
-              <el-option label="巡检任务" value="inspection" />
+              <el-option label="巡检记录" value="inspection" />
             </el-select>
           </el-form-item>
           <el-form-item label="执行人">
@@ -90,7 +90,7 @@
 
         <div class="dispatch-card__actions">
           <el-button type="primary" :loading="creating" @click="handleSubmitTask">
-            {{ editingTaskId ? '保存指派' : '创建并派发' }}
+            {{ editingTaskId ? '保存调整' : '补录记录' }}
           </el-button>
           <el-button v-if="editingTaskId" @click="resetDraftTask">取消</el-button>
         </div>
@@ -100,20 +100,20 @@
         <p class="eyebrow">处理原则</p>
         <h3>PC 与移动端协同规则</h3>
         <ul class="guide-list">
-          <li>普通租赁订单由订单详情发起执行，调度台负责跨订单兜底和批量调度。</li>
-          <li>移动管理端仍是现场执行主入口，PC 端负责创建、改派、回看进度与关键状态兜底推进。</li>
+          <li>普通租赁订单由支付、订单确认、取车交付和还车回收等业务节点自动衔接。</li>
+          <li>移动管理端仍是现场动作主入口，PC 端负责回看记录、补录人员与关键异常兜底。</li>
           <li>托管核验和托管自用任务不在此处处理，统一回托管中心闭环。</li>
         </ul>
       </article>
     </section>
 
-    <el-table v-loading="loading" :data="taskRows" row-key="display.rowKey" border empty-text="暂无履约任务数据">
-      <el-table-column label="任务号" min-width="180">
+    <el-table v-loading="loading" :data="taskRows" row-key="display.rowKey" border empty-text="暂无现场执行记录数据">
+      <el-table-column label="记录号" min-width="180">
         <template #default="{ row }">
           {{ row.task.taskNo || '--' }}
         </template>
       </el-table-column>
-      <el-table-column label="任务信息" min-width="250">
+      <el-table-column label="记录信息" min-width="250">
         <template #default="{ row }">
           <div class="cell-stack">
             <strong>{{ row.display.title }}</strong>
@@ -130,7 +130,7 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="任务状态" min-width="120">
+      <el-table-column label="记录状态" min-width="120">
         <template #default="{ row }">
           <el-tag>{{ row.display.statusName }}</el-tag>
         </template>
@@ -148,7 +148,7 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="任务处理" min-width="330">
+      <el-table-column label="节点处理" min-width="330">
         <template #default="{ row }">
           <div class="action-stack">
             <div class="action-stack__buttons">
@@ -158,7 +158,7 @@
                 type="primary"
                 @click="startAssignTask(row.task)"
               >
-                {{ row.task.assigneeId ? '改派' : '指派' }}
+                {{ row.task.assigneeId ? '调整人员' : '补录人员' }}
               </el-button>
               <el-button
                 v-if="row.display.canAdvance && row.display.nextStatus"
@@ -406,7 +406,7 @@ async function loadTasks() {
     applyTaskFocus()
     return 'loaded'
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '履约任务加载失败'
+    errorMessage.value = error instanceof Error ? error.message : '现场执行记录加载失败'
     return 'error'
   } finally {
     loading.value = false
@@ -446,7 +446,7 @@ async function loadPage() {
     }
     return 'loaded'
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '履约任务加载失败'
+    errorMessage.value = error instanceof Error ? error.message : '现场执行记录加载失败'
     return 'error'
   } finally {
     loading.value = false
@@ -475,17 +475,17 @@ async function handleSubmitTask() {
   try {
     if (submitPlan.status === 'assign') {
       await assignFulfillmentTask(submitPlan.taskId, submitPlan.payload)
-      ElMessage.success('履约任务已完成指派')
+      ElMessage.success('现场执行记录已完成调整')
     } else {
       await createFulfillmentTask(submitPlan.payload)
-      ElMessage.success('履约任务已创建')
+      ElMessage.success('现场执行记录已补录')
     }
 
     resetDraftTask()
     await loadTasks()
     return 'saved'
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '履约任务保存失败'
+    errorMessage.value = error instanceof Error ? error.message : '现场执行记录保存失败'
     return 'error'
   } finally {
     creating.value = false
@@ -524,7 +524,7 @@ async function runTaskAction(task: FulfillmentTaskRecord, nextStatus: Exclude<Fu
     await loadTasks()
     return 'saved'
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '任务状态更新失败'
+    errorMessage.value = error instanceof Error ? error.message : '现场执行记录状态更新失败'
     return 'error'
   } finally {
     actingTaskId.value = ''

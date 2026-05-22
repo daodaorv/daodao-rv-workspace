@@ -124,7 +124,7 @@
       <view class="section-title">提交流程</view>
       <text class="tip-item">1. 先上传最新凭证图片，再提交审核。</text>
       <text class="tip-item">2. 提交后可在订单详情页查看审核状态与审核意见。</text>
-      <text class="tip-item">3. 审核通过后订单会自动进入待取车流程。</text>
+      <text class="tip-item">3. 审核通过只确认资金，订单会进入已支付待平台确认。</text>
     </view>
 
     <view class="bottom-bar">

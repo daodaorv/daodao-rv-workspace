@@ -96,7 +96,7 @@
         <template #default="{ row }">
           <div class="summary">
             <strong>订单：{{ getOrderNo(row) }}</strong>
-            <span>任务：{{ getFulfillmentTaskNo(row) }}</span>
+            <span>记录：{{ getFulfillmentTaskNo(row) }}</span>
           </div>
         </template>
       </el-table-column>
@@ -227,7 +227,7 @@ function getFulfillmentTaskNo(row: HostingSelfUseRequestRecord) {
 
 function getRecentApprovedDescription(result: ReviewHostingSelfUseRequestResult) {
   const orderPart = result.orderNo ? `订单号 ${result.orderNo}` : '订单号待返回'
-  const taskPart = result.fulfillmentTaskNo ? `履约任务号 ${result.fulfillmentTaskNo}` : '履约任务号待返回'
+  const taskPart = result.fulfillmentTaskNo ? `现场记录号 ${result.fulfillmentTaskNo}` : '现场记录号待返回'
   return `申请单 ${result.applicationNo} 已审核通过，${orderPart}，${taskPart}。`
 }
 

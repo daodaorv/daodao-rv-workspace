@@ -101,7 +101,7 @@
           </view>
           <view class="payment-copy">
             <text class="payment-name">线下转账</text>
-            <text class="payment-desc">转账后上传凭证，审核通过后自动进入待取车</text>
+            <text class="payment-desc">转账后上传凭证，审核通过后进入已支付待确认</text>
           </view>
         </view>
         <u-icon

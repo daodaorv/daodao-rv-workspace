@@ -84,10 +84,10 @@ export function buildTaskQueryParams(activeStatus) {
 
 export function createTaskEmptyStateText(activeStatus, activeStatusName) {
   if (activeStatus === 'all') {
-    return '当前暂无订单执行现场任务，下拉刷新可同步后端最新派发。'
+    return '当前暂无订单现场执行记录，下拉刷新可同步后端最新节点。'
   }
 
-  return `当前没有${activeStatusName}订单执行现场任务。`
+  return `当前没有${activeStatusName}订单现场执行记录。`
 }
 
 export function getNextTaskStatusCode(input) {
@@ -96,7 +96,7 @@ export function getNextTaskStatusCode(input) {
 
 export function getTaskAdvanceLabel(input) {
   const nextStatus = getNextTaskStatusCode(input)
-  return nextStatus ? `推进到${getTaskStatusName(nextStatus)}` : '推进任务'
+  return nextStatus ? `记录为${getTaskStatusName(nextStatus)}` : '处理记录'
 }
 
 export function canCompleteTask(input) {
@@ -397,8 +397,8 @@ export function createTaskPageFlow({
           icon: 'success'
         })
       } else if (result.kind === 'error') {
-        showError(result.error, '任务推进失败')
-        return createFlowErrorResult(result.error, '任务推进失败')
+        showError(result.error, '现场记录处理失败')
+        return createFlowErrorResult(result.error, '现场记录处理失败')
       }
 
       return result
@@ -421,7 +421,7 @@ export function createTaskPageFlow({
     }
 
     if (canCollectStructuredCompletionResult(task) && !normalizeCompletionSummary(completionInput)) {
-      const message = '请填写现场完成结果后再完成任务'
+      const message = '请填写现场完成结果后再完成记录'
       showToast({
         title: message,
         icon: 'none'
@@ -455,8 +455,8 @@ export function createTaskPageFlow({
           icon: 'success'
         })
       } else if (result.kind === 'error') {
-        showError(result.error, '任务完成失败')
-        return createFlowErrorResult(result.error, '任务完成失败')
+        showError(result.error, '现场记录完成失败')
+        return createFlowErrorResult(result.error, '现场记录完成失败')
       }
 
       return result

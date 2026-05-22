@@ -981,7 +981,7 @@ describe('admin system rbac audit contract', () => {
         identityDocumentNo: '330102199001011234',
         identityDocumentFront: 'https://example.com/id-front.jpg',
         identityDocumentBack: 'https://example.com/id-back.jpg',
-        reason: '申请处理现场履约任务'
+        reason: '申请处理现场执行记录'
       }
     })
 

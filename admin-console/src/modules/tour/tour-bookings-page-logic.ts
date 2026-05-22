@@ -243,7 +243,7 @@ const TOUR_BOOKING_PROGRESS_FLOW = {
 const TOUR_BOOKING_PROGRESS_LABELS: Record<string, string> = {
   confirmed: '确认成团订单',
   departed: '标记出发',
-  completed: '标记完成'
+  completed: '完成行程'
 }
 
 export function getNextTourBookingStatus(booking: AdminTourBookingRecord | null | undefined) {
@@ -269,7 +269,7 @@ export function buildTourBookingStatusUpdatePlan(options: {
     return { status: 'busy' } as const
   }
 
-  const forbidden = checkActionPermission(options.permissionSet, TOUR_BOOKING_ACTION_CODE, '暂无旅游订单状态推进权限')
+  const forbidden = checkActionPermission(options.permissionSet, TOUR_BOOKING_ACTION_CODE, '暂无旅游订单业务节点处理权限')
   if (forbidden) {
     return forbidden
   }
@@ -281,7 +281,7 @@ export function buildTourBookingStatusUpdatePlan(options: {
   if (!orderNo || !nextStatus) {
     return {
       status: 'invalid',
-      message: '当前订单没有可推进的下一状态'
+      message: '当前旅游订单没有待处理业务节点'
     } as const
   }
 

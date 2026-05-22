@@ -162,8 +162,8 @@ export function createEmptyAdminWorkbenchSummary() {
 }
 
 const TASK_TYPE_LABELS: Record<string, string> = {
-  pickup: '取车任务',
-  return: '还车任务',
+  pickup: '取车交付记录',
+  return: '还车回收记录',
   hosting_verify: '自有车现场核验'
 }
 
@@ -201,8 +201,8 @@ export function createAdminWorkbenchQuickActions(): AdminWorkbenchQuickAction[] 
   return [
     {
       key: 'fulfillment',
-      title: '跨订单调度',
-      helper: '处理批量调度、任务池和跨订单兜底',
+      title: '现场执行记录',
+      helper: '回看自动生成记录，处理异常兜底',
       to: '/fulfillment/tasks'
     },
     {
@@ -219,8 +219,8 @@ export function createAdminWorkbenchQuickActions(): AdminWorkbenchQuickAction[] 
     },
     {
       key: 'orders',
-      title: '订单执行台',
-      helper: '回到订单主链路处理详情、指派与履约推进',
+      title: '租赁订单流转',
+      helper: '回到订单主链路处理支付、确认、取还车节点',
       to: '/orders'
     }
   ]
@@ -246,25 +246,25 @@ export function createAdminWorkbenchTodoItems(summary: AdminWorkbenchSummary): A
     },
     {
       key: 'unassigned',
-      title: '待分配履约任务',
+      title: '待补执行人记录',
       value: String(summary.unassigned),
-      helper: '还没有执行人的开放任务',
+      helper: '自动生成后仍缺少执行人的现场记录',
       to: '/fulfillment/tasks?status=pending',
       emphasis: summary.unassigned > 0 ? 'warning' : 'neutral'
     },
     {
       key: 'pending',
-      title: '待接单任务',
+      title: '待接收现场记录',
       value: String(summary.pending),
-      helper: '已创建但尚未开始处理',
+      helper: '已生成但尚未开始处理的现场节点',
       to: '/fulfillment/tasks?status=pending',
       emphasis: summary.pending > 0 ? 'warning' : 'neutral'
     },
     {
       key: 'inflight',
-      title: '执行中任务',
+      title: '执行中现场记录',
       value: String(summary.accepted + summary.inProgress),
-      helper: '已接单或处理中，需关注进展',
+      helper: '已接单或处理中，需关注现场进展',
       to: '/fulfillment/tasks?status=accepted',
       emphasis: summary.accepted + summary.inProgress > 0 ? 'success' : 'neutral'
     }
@@ -297,8 +297,8 @@ export function createAdminWorkbenchRiskItems(summary: AdminWorkbenchSummary): A
   if (summary.unassigned > 0) {
     items.push({
       key: 'unassigned-risk',
-      title: '存在未分配履约任务',
-      description: `当前还有 ${summary.unassigned} 个任务没有执行人，建议尽快分派避免漏单。`,
+      title: '存在未补执行人的现场记录',
+      description: `当前还有 ${summary.unassigned} 个现场记录没有执行人，建议检查门店默认执行配置或补录人员，避免漏单。`,
       to: '/fulfillment/tasks?status=pending',
       level: 'warning'
     })
@@ -307,8 +307,8 @@ export function createAdminWorkbenchRiskItems(summary: AdminWorkbenchSummary): A
   if (summary.accepted + summary.inProgress > 0) {
     items.push({
       key: 'inflight-risk',
-      title: '执行中任务需要回看进度',
-      description: `当前有 ${summary.accepted + summary.inProgress} 个任务处于进行中，PC 端可直接跟进推进。`,
+      title: '执行中现场记录需要回看进度',
+      description: `当前有 ${summary.accepted + summary.inProgress} 个现场记录处于进行中，PC 端可回看节点进展并处理异常兜底。`,
       to: '/fulfillment/tasks?status=accepted',
       level: 'info'
     })

@@ -62,16 +62,16 @@ test('formatTaskPageTime returns display text for ISO timestamps and fallback fo
 test('createTaskEmptyStateText distinguishes all-status and filtered empty states', () => {
   assert.equal(
     createTaskEmptyStateText('all', 'All'),
-    '当前暂无订单执行现场任务，下拉刷新可同步后端最新派发。'
+    '当前暂无订单现场执行记录，下拉刷新可同步后端最新节点。'
   )
-  assert.equal(createTaskEmptyStateText('accepted', '已接单'), '当前没有已接单订单执行现场任务。')
+  assert.equal(createTaskEmptyStateText('accepted', '已接单'), '当前没有已接单订单现场执行记录。')
 })
 
 test('task status helpers preserve the pending -> accepted -> in_progress flow', () => {
   assert.equal(getNextTaskStatusCode('pending'), 'accepted')
   assert.equal(getNextTaskStatusCode({ status: ' accepted ' }), 'in_progress')
   assert.equal(getNextTaskStatusCode('in_progress'), '')
-  assert.equal(getTaskAdvanceLabel({ status: 'pending' }), '推进到已接单')
+  assert.equal(getTaskAdvanceLabel({ status: 'pending' }), '记录为已接单')
 })
 
 test('canCompleteTask only allows in-flight task states', () => {

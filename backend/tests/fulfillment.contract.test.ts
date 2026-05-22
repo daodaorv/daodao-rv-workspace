@@ -926,7 +926,7 @@ describe('fulfillment contract', () => {
       id: repairTask.id,
       taskNo: repairTask.taskNo,
       taskType: 'repair',
-      taskTypeName: '维修任务',
+      taskTypeName: '维修处理记录',
       orderNo,
       sourceType: 'order_incident_task',
       sourceId: orderId,

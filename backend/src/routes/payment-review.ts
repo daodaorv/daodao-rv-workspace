@@ -125,7 +125,7 @@ export async function registerAdminPaymentReviewRoutes(app: FastifyInstance) {
           message:
             body.action === 'approve'
               ? '转账凭证审核通过，资金已确认，待运营确认订单'
-              : `transfer proof rejected${body.remark ? `: ${body.remark}` : ''}${cancelledPickupTasks.count > 0 ? ', open pickup tasks cancelled' : ''}`
+              : `transfer proof rejected${body.remark ? `: ${body.remark}` : ''}${cancelledPickupTasks.count > 0 ? ', open pickup records cancelled' : ''}`
         }
       })
 

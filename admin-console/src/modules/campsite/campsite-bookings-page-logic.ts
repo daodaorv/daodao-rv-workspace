@@ -267,7 +267,7 @@ export function buildCampsiteBookingStatusUpdatePlan(options: {
     return { status: 'busy' } as const
   }
 
-  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_BOOKING_ACTION_CODE, '暂无营地订单状态推进权限')
+  const forbidden = checkActionPermission(options.permissionSet, CAMPSITE_BOOKING_ACTION_CODE, '暂无营地预订业务节点处理权限')
   if (forbidden) {
     return forbidden
   }
@@ -279,7 +279,7 @@ export function buildCampsiteBookingStatusUpdatePlan(options: {
   if (!orderNo || !nextStatus) {
     return {
       status: 'invalid',
-      message: '当前订单没有可推进的下一状态'
+      message: '当前预订没有待处理业务节点'
     } as const
   }
 

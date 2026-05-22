@@ -998,7 +998,7 @@ describe('orders contract', () => {
       }),
       expect.objectContaining({
         category: 'fulfillment_task',
-        title: '维修任务已完成',
+        title: '维修处理记录已完成',
         status: 'completed',
         occurredAt: taskLoggedAt.toISOString(),
         meta: expect.objectContaining({

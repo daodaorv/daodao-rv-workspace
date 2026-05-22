@@ -14,7 +14,7 @@ function createTask(overrides: Partial<FulfillmentTaskRecord> = {}): Fulfillment
     id: 'task-dashboard-1',
     taskNo: 'TK202604260001',
     taskType: 'pickup',
-    taskTypeName: '取车任务',
+    taskTypeName: '取车交付记录',
     status: {
       code: 'pending',
       name: '待接单'
@@ -133,7 +133,7 @@ describe('dashboard workbench page flow guards', () => {
           id: ' task-dashboard-2 ',
           taskNo: ' TK202604260002 ',
           taskType: ' pickup ',
-          taskTypeName: ' 取车任务 ',
+          taskTypeName: ' 取车交付记录 ',
           status: {
             code: ' pending ',
             name: ' 待接单 '
@@ -163,7 +163,7 @@ describe('dashboard workbench page flow guards', () => {
       id: 'task-dashboard-2',
       taskNo: 'TK202604260002',
       taskType: 'pickup',
-      taskTypeName: '取车任务',
+      taskTypeName: '取车交付记录',
       status: {
         code: 'pending',
         name: '待接单'
@@ -210,7 +210,7 @@ describe('dashboard workbench page flow guards', () => {
       )
     ).toEqual({
       rowKey: 'task-dashboard-3',
-      title: '还车任务',
+      title: '还车回收记录',
       subtitle: 'DD202604260003 / 房车 B',
       storeName: '福田店',
       assigneeName: '待分配',

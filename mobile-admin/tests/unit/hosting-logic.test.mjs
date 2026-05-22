@@ -161,12 +161,12 @@ test('createHostingSummary and cards report totals for hosting-only tasks', () =
     {
       label: '托管任务',
       value: 3,
-      tip: '当前现场人员可见的托管履约任务。'
+      tip: '当前现场人员可见的托管现场记录。'
     },
     {
       label: '待处理',
       value: 2,
-      tip: '待接单、已接单和处理中任务仍需现场动作。'
+      tip: '待接单、已接单和处理中记录仍需现场动作。'
     },
     {
       label: '已完成',
@@ -184,7 +184,7 @@ test('formatHostingTime, task scope labels, and empty states stay stable', () =>
   assert.equal(getHostingTaskScopeLabel(hostingVerifyTask), '自有车现场核验')
   assert.equal(
     createHostingEmptyStateText('all', 'All'),
-    '当前暂无托管现场任务，PC 管理端派发托管自用或自有车核验任务后会显示在这里。'
+    '当前暂无托管现场任务，托管自用或自有车核验任务生成后会显示在这里。'
   )
   assert.equal(createHostingEmptyStateText('open', '待处理'), '当前没有待处理托管任务。')
 })

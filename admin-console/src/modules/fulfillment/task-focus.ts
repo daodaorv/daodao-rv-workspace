@@ -15,9 +15,9 @@ export interface TaskFocusNotice {
 }
 
 const TASK_TYPE_LABELS: Record<string, string> = {
-  pickup: '取车任务',
-  return: '还车任务',
-  hosting_verify: '现场核验任务'
+  pickup: '取车交付记录',
+  return: '还车回收记录',
+  hosting_verify: '现场核验记录'
 }
 
 function readQueryString(value: LocationQueryValue | LocationQueryValue[] | undefined) {
@@ -45,13 +45,13 @@ export function parseTaskFocusQuery(query: LocationQuery): TaskFocusQuery | null
 
 function resolveTaskLabel(focus: TaskFocusQuery, task: FulfillmentTaskRecord | null) {
   const taskType = task?.taskType ?? focus.taskType
-  const taskName = (taskType && TASK_TYPE_LABELS[taskType]) || '任务'
+  const taskName = (taskType && TASK_TYPE_LABELS[taskType]) || '现场记录'
 
   if (focus.taskNo) {
     return `${taskName} ${focus.taskNo}`
   }
 
-  return taskType ? `该${taskName}` : '该任务'
+  return taskType ? `该${taskName}` : '该现场记录'
 }
 
 export function buildTaskFocusNotice(
@@ -75,7 +75,7 @@ export function buildTaskFocusNotice(
   if (task.status.code === 'completed' || task.status.code === 'cancelled') {
     return {
       type: 'warning',
-      message: `${taskLabel}当前已${task.status.name}，无需再指派`,
+      message: `${taskLabel}当前已${task.status.name}，无需再补录人员`,
       shouldStartAssign: false
     }
   }
@@ -83,14 +83,14 @@ export function buildTaskFocusNotice(
   if (task.assigneeId) {
     return {
       type: 'success',
-      message: `已定位${taskLabel}，当前执行人可继续改派`,
+      message: `已定位${taskLabel}，当前执行人可继续调整`,
       shouldStartAssign: focus.autoAssign
     }
   }
 
   return {
     type: 'success',
-    message: `已定位${taskLabel}，请先选择执行人完成指派`,
+    message: `已定位${taskLabel}，请先选择执行人完成补录`,
     shouldStartAssign: focus.autoAssign
   }
 }

@@ -10,14 +10,14 @@ const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const assetIdAlphabet = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
 
 const TASK_TYPE_DEFINITIONS = [
-  { code: 'pickup', name: '取车任务' },
-  { code: 'return', name: '还车任务' },
+  { code: 'pickup', name: '取车交付记录' },
+  { code: 'return', name: '还车回收记录' },
   { code: 'hosting_verify', name: '自有车现场核验' },
-  { code: 'incident_followup', name: '异常跟进任务' },
-  { code: 'repair', name: '维修任务' },
+  { code: 'incident_followup', name: '异常跟进记录' },
+  { code: 'repair', name: '维修处理记录' },
   { code: 'cleaning', name: '整备清洁' },
   { code: 'maintenance', name: '维修保养' },
-  { code: 'inspection', name: '巡检任务' }
+  { code: 'inspection', name: '巡检记录' }
 ] as const
 
 const INCIDENT_TASK_TYPES = new Set(['incident_followup', 'repair', 'cleaning', 'maintenance', 'inspection'])
@@ -577,11 +577,11 @@ function assertTaskTypeMatchesOrder(
   taskType: 'pickup' | 'return' | 'incident_followup' | 'repair' | 'cleaning' | 'maintenance' | 'inspection'
 ) {
   if (taskType === 'pickup' && !['confirmed', 'ready'].includes(orderStatus)) {
-    throw createHttpError(409, 'pickup task can only be created for confirmed or ready orders')
+    throw createHttpError(409, 'pickup handoff record can only be created for confirmed or ready orders')
   }
 
   if (taskType === 'return' && orderStatus !== 'in_use') {
-    throw createHttpError(409, 'return task can only be created for in-use orders')
+    throw createHttpError(409, 'return handoff record can only be created for in-use orders')
   }
 
   if (
@@ -850,7 +850,7 @@ async function syncOrderAfterTaskCompletion(
       }
     })
 
-    await createOrderStatusLog(tx, orderTask.order.id, 'in_use', note || 'pickup task completed')
+    await createOrderStatusLog(tx, orderTask.order.id, 'in_use', note || 'pickup handoff record completed')
     return
   }
 
@@ -862,7 +862,7 @@ async function syncOrderAfterTaskCompletion(
       }
     })
 
-    await createOrderStatusLog(tx, orderTask.order.id, 'completed', note || 'return task completed')
+    await createOrderStatusLog(tx, orderTask.order.id, 'completed', note || 'return handoff record completed')
     await tx.vehicleLock.updateMany({
       where: {
         orderNo: orderTask.order.orderNo,
@@ -899,7 +899,7 @@ async function syncOrderAfterTaskProgress(
       tx,
       orderTask.order.id,
       'ready',
-      note || (nextStatus === 'accepted' ? '取车任务已接单，待现场交付' : '取车任务开始执行，待现场交付')
+      note || (nextStatus === 'accepted' ? '取车交付记录已接单，待现场交付' : '取车交付记录开始执行，待现场交付')
     )
   }
 }
@@ -1079,7 +1079,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
     ])
 
     if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
-      throw createHttpError(409, 'task can only be assigned while open')
+      throw createHttpError(409, 'onsite record can only be assigned while open')
     }
 
     const updatedTask = await prisma.$transaction(async (tx) => {

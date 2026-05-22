@@ -21,14 +21,14 @@
 
     <view class="panel">
       <view class="panel__header">
-        <text class="section-title">最近任务</text>
+        <text class="section-title">最近记录</text>
         <button class="ghost-btn" size="mini" :disabled="loading" @click="loadPage">
           {{ loading ? '刷新中...' : '刷新' }}
         </button>
       </view>
 
       <view v-if="recentTaskList.length === 0" class="empty-state">
-        <text class="notice-copy">当前暂无履约任务，PC 管理端派发后会显示在这里。</text>
+        <text class="notice-copy">当前暂无现场执行记录，订单节点生成后会显示在这里。</text>
       </view>
 
       <view v-for="item in recentTaskCards" :key="item.display.taskId || item.display.taskNo" class="task-item">

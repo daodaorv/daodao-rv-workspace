@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">旅游订单</p>
         <h2>旅游订单工作台</h2>
-        <p class="hero-copy">直连真实后端旅游订单接口，供 PC 管理端查看团期报名、联系人和支付状态。</p>
+        <p class="hero-copy">直连真实后端旅游订单接口，按支付、确认成团、登记出发和完成行程等业务节点衔接。</p>
       </div>
 
       <div class="page__filters">
@@ -78,7 +78,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态推进" fixed="right" min-width="170">
+      <el-table-column label="业务节点" fixed="right" min-width="170">
         <template #default="{ row }">
           <el-button
             v-if="getNextTourBookingStatus(row)"
@@ -89,9 +89,9 @@
             :loading="activeStatusOrderNo === row.orderNo"
             @click="handleAdvanceBooking(row)"
           >
-            推进到{{ getTourBookingProgressLabel(getNextTourBookingStatus(row)) }}
+            {{ getTourBookingProgressLabel(getNextTourBookingStatus(row)) }}
           </el-button>
-          <span v-else class="cell-muted">无可推进状态</span>
+          <span v-else class="cell-muted">暂无待处理节点</span>
         </template>
       </el-table-column>
       <el-table-column label="创建时间" min-width="180">
@@ -273,12 +273,12 @@ async function handleAdvanceBooking(booking: AdminTourBookingRecord) {
 
   let cancelled = false
   const remark = await ElMessageBox.prompt(
-    `请输入${booking.tourTitle || '旅游线路'}订单推进备注（可留空）`,
-    '推进状态',
+    `请输入${booking.tourTitle || '旅游线路'}订单业务备注（可留空）`,
+    getTourBookingProgressLabel(getNextTourBookingStatus(booking)),
     {
       inputPlaceholder: '可记录团期确认、出发交接或完成说明',
       inputValidator: () => true,
-      confirmButtonText: '确认推进',
+      confirmButtonText: '确认处理',
       cancelButtonText: '取消'
     }
   )
@@ -310,10 +310,10 @@ async function handleAdvanceBooking(booking: AdminTourBookingRecord) {
   errorMessage.value = ''
   try {
     const payload = await updateAdminTourBookingStatus(plan.payload)
-    ElMessage.success(`旅游订单已推进到${getTourBookingProgressLabel(payload.status)}`)
+    ElMessage.success(`旅游订单已完成：${getTourBookingProgressLabel(payload.status)}`)
     await loadPage()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '旅游订单状态更新失败'
+    errorMessage.value = error instanceof Error ? error.message : '旅游订单业务节点处理失败'
   } finally {
     activeStatusOrderNo.value = ''
   }

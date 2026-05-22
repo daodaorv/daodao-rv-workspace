@@ -62,7 +62,7 @@ test('pending transfer proof exposes waiting copy without retry action', () => {
   assert.equal(summary.kind, 'pending')
   assert.equal(summary.title, '转账凭证待审核')
   assert.equal(summary.actionText, null)
-  assert.equal(summary.description, '已收到你的转账凭证，审核通过后订单会自动进入待取车。')
+  assert.equal(summary.description, '已收到你的转账凭证，审核通过后订单会进入已支付待确认。')
 })
 
 test('approved transfer proof keeps canonical approval summary', () => {
@@ -86,7 +86,7 @@ test('approved transfer proof keeps canonical approval summary', () => {
   assert.ok(summary)
   assert.equal(summary.kind, 'approved')
   assert.equal(summary.title, '转账凭证审核已通过')
-  assert.equal(summary.description, '订单已完成支付审核，请按预约时间到店办理取车。')
+  assert.equal(summary.description, '订单已完成支付审核，等待平台确认订单后再衔接取车。')
   assert.equal(summary.remark, '到账确认')
   assert.equal(summary.actionText, null)
 })

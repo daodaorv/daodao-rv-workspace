@@ -3,7 +3,7 @@
     <view class="panel">
       <text class="kicker">移动管理端</text>
       <text class="title">运营登录</text>
-      <text class="subtitle">登录后进入现场履约工作台，查看并处理后端派发的任务。</text>
+      <text class="subtitle">登录后进入现场履约工作台，处理订单节点自动衔接的现场记录。</text>
 
       <view class="field">
         <text>手机号</text>

@@ -96,6 +96,25 @@ const _sfc_main = {
   assert.match(result.source, /onShow\(\) \{\s*\}/)
 })
 
+test('patchRuntimeSocketSource disables optional HBuilderX runtime log socket startup', () => {
+  const source = `
+function initRuntimeSocketService() {
+  return Promise.resolve().then(() => initRuntimeSocket(hosts, port, id));
+}
+initRuntimeSocketService();
+const _export_sfc = (sfc, props) => {
+  const target = sfc.__vccOpts || sfc;
+  return target;
+};
+`
+
+  const result = patchRuntimeSocketSource(source)
+
+  assert.equal(result.changed, true)
+  assert.doesNotMatch(result.source, /initRuntimeSocketService\(\);/)
+  assert.match(result.source, /\/\/ mobile-admin: HBuilderX runtime log socket disabled/)
+})
+
 test('patchRuntimeSocketFile patches generated vendor.js in place', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobile-admin-runtime-socket-'))
   const vendorPath = path.join(tempDir, 'vendor.js')

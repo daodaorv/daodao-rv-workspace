@@ -131,7 +131,7 @@ describe('fulfillment page flow guards', () => {
     ).toEqual({
       status: 'invalid',
       reason: 'missing_summary',
-      message: '完成任务前请填写处理摘要'
+      message: '完成现场记录前请填写处理摘要'
     })
   })
 
@@ -161,7 +161,7 @@ describe('fulfillment page flow guards', () => {
           summary: '已完成交车并核对证件'
         }
       },
-      successMessage: '任务已完成并同步状态'
+      successMessage: '现场执行记录已完成并同步订单节点'
     })
   })
 })

@@ -93,13 +93,13 @@
       <article class="panel panel--wide">
         <div class="panel__header">
           <div>
-            <p class="eyebrow">最近任务</p>
-            <h3>最近更新的履约任务</h3>
+            <p class="eyebrow">最近记录</p>
+            <h3>最近更新的现场执行记录</h3>
           </div>
         </div>
 
         <div v-if="recentTasks.length === 0" class="empty-state">
-          当前没有待协同任务，创建新的取车或还车任务后会直接出现在这里。
+          当前没有待协同现场记录，订单节点生成新的取车或还车记录后会直接出现在这里。
         </div>
 
         <div v-for="task in recentTaskDisplays" :key="task.rowKey" class="task-row">

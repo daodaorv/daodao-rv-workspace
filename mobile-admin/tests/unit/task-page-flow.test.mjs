@@ -1,4 +1,4 @@
-import test from 'node:test'
+﻿import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { createTaskPageFlow } from '../../utils/task-page-logic.mjs'
@@ -669,10 +669,10 @@ test('task page flow completes a task, reloads the list, and clears busy state',
   assert.equal(state.busyTaskId.value, '')
   assert.deepEqual(state.tasks.value, [{ id: 'task-1', taskNo: 'TK1', taskType: 'custom_pickup', status: 'completed' }])
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成任务', '确认完成custom_pickup TK1？'],
+    ['confirmAction', '确认完成记录', '确认完成custom_pickup TK1？'],
     ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成custom_pickup'],
     ['fetchOpsTasks', { domain: 'rental', page: 1, pageSize: 20 }],
-    ['showToast', { title: '任务已完成', icon: 'success' }]
+    ['showToast', { title: '现场记录已完成', icon: 'success' }]
   ])
 })
 
@@ -724,7 +724,7 @@ test('task page flow submits structured completion result for cleaning repair an
     'updateFulfillmentTaskStatus',
     'task-1',
     'completed',
-    '移动管理端已完成维修任务：更换水泵并完成试车',
+    '移动管理端已完成维修处理记录：更换水泵并完成试车',
     {
       resultType: 'onsite_task_completion',
       summary: '更换水泵并完成试车',
@@ -769,10 +769,10 @@ test('task page flow blocks field task completion when structured result is miss
   assert.deepEqual(result, {
     kind: 'invalid',
     reason: 'missing_completion_result',
-    message: '请填写现场完成结果后再完成任务'
+    message: '请填写现场完成结果后再完成记录'
   })
   assert.equal(state.busyTaskId.value, '')
-  assert.deepEqual(calls, [['showToast', { title: '请填写现场完成结果后再完成任务', icon: 'none' }]])
+  assert.deepEqual(calls, [['showToast', { title: '请填写现场完成结果后再完成记录', icon: 'none' }]])
 })
 
 test('task page flow clears stale error chrome and refreshes filtered state after advance succeeds', async () => {
@@ -1023,7 +1023,7 @@ test('task page flow returns unauthorized when advance action loses session', as
   assert.equal(state.busyTaskId.value, '')
   assert.equal(state.errorText.value, 'session expired')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认推进任务', '确认将任务 TK1 推进到已接单？'],
+    ['confirmAction', '确认处理记录', '确认将现场记录 TK1 记录为已接单？'],
     'clearSession',
     ['showToast', { title: 'session expired', icon: 'none' }],
     ['reLaunch', { url: '/pages/login/index' }]
@@ -1070,7 +1070,7 @@ test('task page flow returns error message when advance action fails ordinarily'
   assert.equal(state.busyTaskId.value, '')
   assert.equal(state.errorText.value, 'service unavailable')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认推进任务', '确认将任务 TK1 推进到已接单？'],
+    ['confirmAction', '确认处理记录', '确认将现场记录 TK1 记录为已接单？'],
     ['showToast', { title: 'service unavailable', icon: 'none' }]
   ])
 })
@@ -1190,7 +1190,7 @@ test('task page flow returns unauthorized when completion action loses session',
   assert.equal(state.busyTaskId.value, '')
   assert.equal(state.errorText.value, 'session expired')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成任务', '确认完成custom_pickup TK1？'],
+    ['confirmAction', '确认完成记录', '确认完成custom_pickup TK1？'],
     'clearSession',
     ['showToast', { title: 'session expired', icon: 'none' }],
     ['reLaunch', { url: '/pages/login/index' }]
@@ -1310,7 +1310,7 @@ test('task page flow returns error message when completion action fails ordinari
   assert.equal(state.busyTaskId.value, '')
   assert.equal(state.errorText.value, 'service unavailable')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成任务', '确认完成custom_pickup TK1？'],
+    ['confirmAction', '确认完成记录', '确认完成custom_pickup TK1？'],
     ['showToast', { title: 'service unavailable', icon: 'none' }]
   ])
 })

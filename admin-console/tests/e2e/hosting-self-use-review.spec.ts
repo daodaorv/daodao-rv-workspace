@@ -330,7 +330,7 @@ test('hosting self-use review page approves a pending request and refreshes the 
     const approvedRow = page.locator('tr').filter({ hasText: application.applicationNo }).first()
     await expect(approvedRow).toBeVisible()
     await expect(approvedRow).toContainText(`订单：${reviewPayload.data.orderNo}`)
-    await expect(approvedRow).toContainText(`任务：${reviewPayload.data.fulfillmentTaskNo}`)
+    await expect(approvedRow).toContainText(`记录：${reviewPayload.data.fulfillmentTaskNo}`)
 
     await page.reload()
 
@@ -340,7 +340,7 @@ test('hosting self-use review page approves a pending request and refreshes the 
     const approvedRowAfterReload = page.locator('tr').filter({ hasText: application.applicationNo }).first()
     await expect(approvedRowAfterReload).toBeVisible()
     await expect(approvedRowAfterReload).toContainText(`订单：${reviewPayload.data.orderNo}`)
-    await expect(approvedRowAfterReload).toContainText(`任务：${reviewPayload.data.fulfillmentTaskNo}`)
+    await expect(approvedRowAfterReload).toContainText(`记录：${reviewPayload.data.fulfillmentTaskNo}`)
 
     const orderDetail = await requestJson<{
       id: string
@@ -438,7 +438,7 @@ test('hosting self-use review page rejects a pending request without creating or
     await expect(rejectedRow).toBeVisible()
     await expect(rejectedRow).toContainText(rejectRemark)
     await expect(rejectedRow).toContainText('订单：--')
-    await expect(rejectedRow).toContainText('任务：--')
+    await expect(rejectedRow).toContainText('记录：--')
   } finally {
     await cleanupPendingSelfUseRequests(adminSession.token)
   }

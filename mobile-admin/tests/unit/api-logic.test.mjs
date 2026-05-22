@@ -30,17 +30,17 @@ test('order and task helpers map canonical status objects and fallback labels', 
   assert.equal(getTaskStatusCode({ status: { code: 'pending', name: '待接单' } }), 'pending')
   assert.equal(getTaskStatusName({ status: 'in_progress' }), '处理中')
   assert.equal(getTaskStatusName({ status: { code: 'accepted', name: '已接单' } }), '已接单')
-  assert.equal(getTaskTypeName({ taskType: 'pickup' }), '取车任务')
-  assert.equal(getTaskTypeName('return'), '还车任务')
+  assert.equal(getTaskTypeName({ taskType: 'pickup' }), '取车交付记录')
+  assert.equal(getTaskTypeName('return'), '还车回收记录')
   assert.equal(getTaskTypeName('hosting_verify'), '自有车现场核验')
 })
 
 test('task type helpers map incident work-order task labels', () => {
-  assert.equal(getTaskTypeName('incident_followup'), '异常跟进任务')
-  assert.equal(getTaskTypeName('repair'), '维修任务')
+  assert.equal(getTaskTypeName('incident_followup'), '异常跟进记录')
+  assert.equal(getTaskTypeName('repair'), '维修处理记录')
   assert.equal(getTaskTypeName('cleaning'), '整备清洁')
   assert.equal(getTaskTypeName('maintenance'), '维修保养')
-  assert.equal(getTaskTypeName('inspection'), '巡检任务')
+  assert.equal(getTaskTypeName('inspection'), '巡检记录')
 })
 
 test('task status and type helpers normalize padded or malformed backend codes', () => {

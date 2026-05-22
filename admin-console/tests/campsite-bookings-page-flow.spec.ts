@@ -315,7 +315,7 @@ describe('campsite bookings page flow guards', () => {
     expect(getNextCampsiteBookingStatus({ ...booking, status: 'completed' })).toBe('')
     expect(buildCampsiteBookingStatusUpdatePlan({ booking: { ...booking, status: 'completed' }, permissionSet: allowed })).toEqual({
       status: 'invalid',
-      message: '当前订单没有可推进的下一状态'
+      message: '当前预订没有待处理业务节点'
     })
     expect(
       buildCampsiteBookingStatusUpdatePlan({

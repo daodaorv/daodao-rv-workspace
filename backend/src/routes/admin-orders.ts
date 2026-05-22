@@ -121,20 +121,18 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'reject reason is required')
     }
 
-    if (body.action === 'approve') {
-      const successfulPayment = await app.prisma.payment.findFirst({
-        where: {
-          orderId: order.id,
-          status: 'success'
-        },
-        orderBy: {
-          updatedAt: 'desc'
-        }
-      })
-
-      if (!successfulPayment) {
-        throw createHttpError(409, 'order payment must be confirmed before order approval')
+    const successfulPayment = await app.prisma.payment.findFirst({
+      where: {
+        orderId: order.id,
+        status: 'success'
+      },
+      orderBy: {
+        updatedAt: 'desc'
       }
+    })
+
+    if (!successfulPayment) {
+      throw createHttpError(409, '订单支付尚未完成财务资金确认，请先到财务资金的支付审核确认款项，再进行订单确认或拒单')
     }
 
     const nextStatus = body.action === 'approve' ? 'confirmed' : 'cancelled'
@@ -152,7 +150,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
           status: nextStatus,
           message:
             body.action === 'approve'
-              ? '订单已确认，待安排车辆与交付任务'
+              ? '订单已确认，系统已生成或衔接取车交付记录'
               : `订单已拒绝${body.reason ? `：${body.reason}` : ''}`
         }
       })
@@ -166,7 +164,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
           orderId: order.id,
           pickupTime: order.pickupTime,
           operatorId: request.user.sub,
-          note: 'pickup task created after order confirmation'
+          note: 'pickup handoff record auto-created after order confirmation'
         })
         pickupTask = {
           id: pickupTaskResult.task.id,

@@ -1,4 +1,4 @@
-import test from 'node:test'
+﻿import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
@@ -23,9 +23,9 @@ test('buildAdvanceTaskAction maps the next status and success copy for a pending
     ),
     {
       nextStatus: 'accepted',
-      title: '确认推进任务',
-      content: '确认将任务 TK202604230001 推进到Accepted？',
-      successMessage: '已推进到Accepted'
+      title: '确认处理记录',
+      content: '确认将现场记录 TK202604230001 记录为Accepted？',
+      successMessage: '已记录为Accepted'
     }
   )
 })
@@ -61,9 +61,9 @@ test('buildCompleteTaskAction builds the completion note from the task type', ()
     {
       nextStatus: 'completed',
       note: '移动管理端已完成Pickup',
-      title: '确认完成任务',
+      title: '确认完成记录',
       content: '确认完成Pickup TK202604230001？',
-      successMessage: '任务已完成'
+      successMessage: '现场记录已完成'
     }
   )
 })
@@ -92,7 +92,7 @@ test('buildCompleteTaskAction attaches structured onsite completion result for f
     {
       nextStatus: 'completed',
       note: '移动管理端已完成清洁任务：车厢清洁完成',
-      title: '确认完成任务',
+      title: '确认完成记录',
       content: '确认完成清洁任务 TK202605090001？',
       completionResult: {
         resultType: 'onsite_task_completion',
@@ -102,7 +102,7 @@ test('buildCompleteTaskAction attaches structured onsite completion result for f
           { code: 'interior', passed: true, remark: '已清洁' }
         ]
       },
-      successMessage: '任务已完成'
+      successMessage: '现场记录已完成'
     }
   )
 
@@ -118,7 +118,7 @@ test('performTaskAction stops when the user cancels the confirmation', async () 
     },
     action: {
       nextStatus: 'accepted',
-      title: '确认推进任务',
+      title: '确认处理记录',
       content: 'Advance task',
       successMessage: 'Updated'
     },
@@ -135,7 +135,7 @@ test('performTaskAction stops when the user cancels the confirmation', async () 
   })
 
   assert.deepEqual(result, { kind: 'cancelled' })
-  assert.deepEqual(calls, [['confirmAction', '确认推进任务', 'Advance task']])
+  assert.deepEqual(calls, [['confirmAction', '确认处理记录', 'Advance task']])
 })
 
 test('performTaskAction returns cancelled when action is null', async () => {
@@ -172,7 +172,7 @@ test('performTaskAction returns invalid before confirmation when task id is miss
     },
     action: {
       nextStatus: 'accepted',
-      title: '确认推进任务',
+      title: '确认处理记录',
       content: 'Advance task',
       successMessage: 'Updated'
     },
@@ -203,7 +203,7 @@ test('performTaskAction treats blank task id as missing', async () => {
     },
     action: {
       nextStatus: 'completed',
-      title: '确认完成任务',
+      title: '确认完成记录',
       content: 'Complete task',
       successMessage: 'Completed'
     },
@@ -233,7 +233,7 @@ test('performTaskAction returns invalid before confirmation when next status is 
       taskNo: 'TK202604230001'
     },
     action: {
-      title: '确认推进任务',
+      title: '确认处理记录',
       content: 'Advance task',
       successMessage: 'Updated'
     },
@@ -264,7 +264,7 @@ test('performTaskAction treats blank next status as missing', async () => {
     },
     action: {
       nextStatus: '   ',
-      title: '确认推进任务',
+      title: '确认处理记录',
       content: 'Advance task',
       successMessage: 'Updated'
     },
@@ -299,9 +299,9 @@ test('performTaskAction updates the task and reloads the list on success', async
         resultType: 'onsite_task_completion',
         summary: '巡检完成'
       },
-      title: '确认完成任务',
+      title: '确认完成记录',
       content: 'Complete task',
-      successMessage: '任务已完成'
+      successMessage: '现场记录已完成'
     },
     confirmAction: async () => {
       calls.push(['confirmAction'])
@@ -318,7 +318,7 @@ test('performTaskAction updates the task and reloads the list on success', async
 
   assert.deepEqual(result, {
     kind: 'success',
-    successMessage: '任务已完成',
+    successMessage: '现场记录已完成',
     tasks: [{ id: 'task-1', status: 'completed' }]
   })
   assert.deepEqual(calls, [
@@ -340,7 +340,7 @@ test('performTaskAction trims next status before updating the task', async () =>
     },
     action: {
       nextStatus: '  accepted  ',
-      title: '确认推进任务',
+      title: '确认处理记录',
       content: 'Advance task',
       successMessage: 'Updated'
     },
@@ -379,7 +379,7 @@ test('performTaskAction returns the backend error without swallowing it', async 
     },
     action: {
       nextStatus: 'accepted',
-      title: '确认推进任务',
+      title: '确认处理记录',
       content: 'Advance task',
       successMessage: 'Updated'
     },

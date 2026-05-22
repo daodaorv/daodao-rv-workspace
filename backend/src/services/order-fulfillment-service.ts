@@ -55,7 +55,7 @@ export async function createOrReusePickupTaskForOrder(
       taskId: task.id,
       action: 'created',
       status: 'pending',
-      note: input.note ?? 'pickup task created after order confirmation',
+      note: input.note ?? 'pickup handoff record auto-created after order confirmation',
       operatorId: input.operatorId
     }
   })
@@ -111,7 +111,7 @@ export async function cancelOpenPickupTasksForOrder(
         taskId: task.id,
         action: 'status_changed',
         status: 'cancelled',
-        note: input.note ?? 'pickup task cancelled',
+        note: input.note ?? 'pickup handoff record cancelled',
         operatorId: input.operatorId
       }
     })

@@ -106,16 +106,19 @@
         <section class="detail-section">
           <div class="section-header">
             <div>
-              <h3>订单执行</h3>
+              <h3>订单流转</h3>
               <p class="section-copy">
-                普通租赁订单在此完成指派、推进和回看；托管自用订单继续回托管中心处理，避免与日常租赁混淆。
+                普通租赁订单由支付确认、订单确认、取车交付、还车回收等业务节点自动推进；现场记录用于执行回看、人员补录和异常兜底。
               </p>
               <p v-if="detail && canReviewOrderDecision(detail)" class="section-copy section-copy--warning">
-                当前订单已付款，需先完成订单确认或拒单，再进入车辆指派与现场执行。
+                当前订单已付款，需先完成订单确认或拒单；确认后系统会自动生成或衔接取车交付记录。
+              </p>
+              <p v-else-if="detail && needsPaymentConfirmationBeforeDecision(detail)" class="section-copy section-copy--warning">
+                {{ ORDER_PAYMENT_UNCONFIRMED_MESSAGE }}
               </p>
             </div>
             <div v-if="fulfillmentQueryPlan.status === 'ready'" class="section-actions">
-              <el-button size="small" :loading="fulfillmentLoading" @click="loadFulfillmentPanel">刷新执行区</el-button>
+              <el-button size="small" :loading="fulfillmentLoading" @click="loadFulfillmentPanel">刷新流转记录</el-button>
             </div>
           </div>
 
@@ -140,8 +143,8 @@
               <article class="fulfillment-form-card">
                 <div class="fulfillment-form-card__header">
                   <div>
-                    <p class="eyebrow">{{ fulfillmentEditingTaskId ? '改派任务' : '创建任务' }}</p>
-                    <h4>{{ fulfillmentEditingTaskId ? '调整执行人' : '创建订单执行任务' }}</h4>
+                    <p class="eyebrow">{{ fulfillmentEditingTaskId ? '调整现场人员' : '异常补录' }}</p>
+                    <h4>{{ fulfillmentEditingTaskId ? '补录或改派执行人' : '补录现场执行记录' }}</h4>
                   </div>
                 </div>
 
@@ -153,19 +156,19 @@
                       placeholder="订单号"
                     />
                   </el-form-item>
-                  <el-form-item label="任务类型">
+                  <el-form-item label="记录类型">
                     <el-select
                       v-model="fulfillmentDraftTask.taskType"
                       :disabled="Boolean(fulfillmentEditingTaskId)"
-                      placeholder="选择任务类型"
+                      placeholder="选择记录类型"
                     >
-                      <el-option label="取车任务" value="pickup" />
-                      <el-option label="还车任务" value="return" />
-                      <el-option label="异常跟进任务" value="incident_followup" />
-                      <el-option label="维修任务" value="repair" />
+                      <el-option label="取车交付记录" value="pickup" />
+                      <el-option label="还车回收记录" value="return" />
+                      <el-option label="异常跟进记录" value="incident_followup" />
+                      <el-option label="维修处理记录" value="repair" />
                       <el-option label="整备清洁" value="cleaning" />
                       <el-option label="维修保养" value="maintenance" />
-                      <el-option label="巡检任务" value="inspection" />
+                      <el-option label="巡检记录" value="inspection" />
                     </el-select>
                   </el-form-item>
                   <el-form-item label="执行人">
@@ -190,7 +193,7 @@
 
                 <div class="fulfillment-form-actions">
                   <el-button type="primary" :loading="fulfillmentSaving" @click="handleSubmitFulfillmentTask">
-                    {{ fulfillmentEditingTaskId ? '保存指派' : '创建并派发' }}
+                    {{ fulfillmentEditingTaskId ? '保存调整' : '补录记录' }}
                   </el-button>
                   <el-button v-if="fulfillmentEditingTaskId" @click="resetFulfillmentDraft">取消</el-button>
                 </div>
@@ -228,7 +231,7 @@
                         type="primary"
                         @click="startFulfillmentAssignTask(row.task)"
                       >
-                        {{ row.task.assigneeId ? '改派' : '指派' }}
+                        {{ row.task.assigneeId ? '调整人员' : '补录人员' }}
                       </el-button>
                       <el-button
                         v-if="row.display.canAdvance && row.display.nextStatus"
@@ -275,7 +278,7 @@
                     </div>
                   </section>
                 </div>
-                <el-empty v-else description="当前订单还没有执行任务，运营确认订单后会从这里继续指派。" />
+                <el-empty v-else description="当前订单还没有现场执行记录；订单确认后系统应自动生成取车交付记录，未出现时请检查门店默认执行配置或使用异常补录。" />
               </article>
             </div>
           </template>
@@ -429,8 +432,10 @@ import {
   buildOrderDetailRouteChangePlan,
   canReviewOrderDecision,
   evaluateOrderDetailLoad,
+  needsPaymentConfirmationBeforeDecision,
   normalizeOrderDetailPayload,
-  normalizeOrderDetailTarget
+  normalizeOrderDetailTarget,
+  ORDER_PAYMENT_UNCONFIRMED_MESSAGE
 } from '../order-detail-page-logic'
 import {
   canCancelOrder,
@@ -669,7 +674,7 @@ function applyFulfillmentTaskFocus() {
   if (!focus) {
     fulfillmentFocusedTaskId.value = ''
     if (String(route.query.tab || '') === 'fulfillment') {
-      fulfillmentMessage.value = '已切换到订单执行区，可直接继续指派和推进。'
+      fulfillmentMessage.value = '已切换到订单流转记录，可回看现场节点或补录异常处理。'
       fulfillmentMessageType.value = 'success'
     } else {
       fulfillmentMessage.value = ''
@@ -732,7 +737,7 @@ async function loadFulfillmentPanel() {
   } catch (error) {
     fulfillmentTasks.value = []
     fulfillmentFocusedTaskId.value = ''
-    fulfillmentMessage.value = error instanceof Error ? error.message : '订单执行区加载失败'
+    fulfillmentMessage.value = error instanceof Error ? error.message : '订单流转记录加载失败'
     fulfillmentMessageType.value = 'warning'
     return 'error'
   } finally {
@@ -763,17 +768,17 @@ async function handleSubmitFulfillmentTask() {
   try {
     if (submitPlan.status === 'assign') {
       await assignFulfillmentTask(submitPlan.taskId, submitPlan.payload)
-      ElMessage.success('订单执行任务已完成指派')
+      ElMessage.success('现场执行记录已完成调整')
     } else {
       await createFulfillmentTask(submitPlan.payload)
-      ElMessage.success('订单执行任务已创建')
+      ElMessage.success('现场执行记录已补录')
     }
 
     await loadFulfillmentPanel()
     resetFulfillmentDraft()
     return 'saved'
   } catch (error) {
-    fulfillmentMessage.value = error instanceof Error ? error.message : '订单执行任务保存失败'
+    fulfillmentMessage.value = error instanceof Error ? error.message : '现场执行记录保存失败'
     fulfillmentMessageType.value = 'warning'
     return 'error'
   } finally {
@@ -818,7 +823,7 @@ async function runFulfillmentTaskAction(
     await loadFulfillmentPanel()
     return 'saved'
   } catch (error) {
-    fulfillmentMessage.value = error instanceof Error ? error.message : '订单执行任务状态更新失败'
+    fulfillmentMessage.value = error instanceof Error ? error.message : '现场执行记录状态更新失败'
     fulfillmentMessageType.value = 'warning'
     return 'error'
   } finally {
@@ -859,15 +864,15 @@ function buildOrderDecisionFollowUp(result: ReviewAdminOrderDecisionResult) {
 
   if (!result.fulfillmentTaskId) {
     return {
-      message: '订单已确认，请继续安排执行任务。',
+      message: '订单已确认，等待系统生成取车交付记录。',
       route: null
     } as const
   }
 
   return {
     message: result.fulfillmentTaskCreated
-      ? '订单已确认，已生成取车任务，请继续安排执行。'
-      : '订单已确认，已衔接现有取车任务，请继续安排执行。',
+      ? '订单已确认，系统已生成取车交付记录。'
+      : '订单已确认，系统已衔接现有取车交付记录。',
     route: {
       name: 'order-detail',
       params: {

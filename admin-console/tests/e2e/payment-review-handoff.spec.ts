@@ -349,7 +349,7 @@ async function expectAndAssignFocusedTask(
 
   await assigneeField.locator('.el-select').click()
   await page.locator('.el-select-dropdown__item').filter({ hasText: input.mobileAdminAssignee.phone }).first().click()
-  await page.getByRole('button', { name: '保存指派' }).click()
+  await page.getByRole('button', { name: '保存调整' }).click()
 
   const assignResponse = await assignRequest
   const assignPayload = await assignResponse.json()

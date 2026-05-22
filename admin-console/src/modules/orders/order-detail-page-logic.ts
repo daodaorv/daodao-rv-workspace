@@ -5,6 +5,8 @@ import { getOrderListRowId, normalizeOrderRecord } from './order-list-page-logic
 export type OrderDetailAction = 'cancel' | 'delete'
 export type OrderRouteTarget = string | string[] | null | undefined
 export type OrderDecisionAction = 'approve' | 'reject'
+export const ORDER_PAYMENT_UNCONFIRMED_MESSAGE =
+  '订单支付尚未完成财务资金确认，请先到财务资金的支付审核确认款项，再进行订单确认或拒单'
 
 export function evaluateOrderDetailLoad(state: { loading: boolean }) {
   return {
@@ -146,9 +148,27 @@ export function buildOrderDetailActionPlan(options: {
 }
 
 export function canReviewOrderDecision(detail: OrderRecord | null | undefined) {
-  return Boolean(detail && getOrderListRowId(detail) && detail.orderNo?.trim() && detail && detail.status && (
-    typeof detail.status === 'string' ? detail.status.trim() === 'paid' : detail.status?.code === 'paid'
-  ))
+  return Boolean(
+    detail &&
+      getOrderListRowId(detail) &&
+      detail.orderNo?.trim() &&
+      (typeof detail.status === 'string' ? detail.status.trim() === 'paid' : detail.status?.code === 'paid') &&
+      isOrderPaymentConfirmedForDecision(detail)
+  )
+}
+
+export function isOrderPaymentConfirmedForDecision(detail: OrderRecord | null | undefined) {
+  const paymentStatus = detail?.paymentSummary?.paymentStatus?.trim()
+  return paymentStatus === 'success'
+}
+
+export function needsPaymentConfirmationBeforeDecision(detail: OrderRecord | null | undefined) {
+  if (!detail) {
+    return false
+  }
+
+  const statusCode = typeof detail.status === 'string' ? detail.status.trim() : detail.status?.code
+  return statusCode === 'paid' && !isOrderPaymentConfirmedForDecision(detail)
 }
 
 export function buildOrderDecisionPlan(options: {
@@ -167,6 +187,13 @@ export function buildOrderDecisionPlan(options: {
     return {
       status: 'invalid',
       message: '缺少订单详情'
+    } as const
+  }
+
+  if (needsPaymentConfirmationBeforeDecision(options.detail)) {
+    return {
+      status: 'payment_unconfirmed',
+      message: ORDER_PAYMENT_UNCONFIRMED_MESSAGE
     } as const
   }
 

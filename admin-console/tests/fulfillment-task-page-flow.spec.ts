@@ -14,7 +14,7 @@ function createTask(overrides: Partial<Record<keyof FulfillmentTaskRecord, unkno
     id: 'task-1',
     taskNo: 'TK202604260001',
     taskType: 'pickup',
-    taskTypeName: '取车任务',
+    taskTypeName: '取车交付记录',
     status: {
       code: 'pending',
       name: '待接单'
@@ -52,7 +52,7 @@ describe('fulfillment task page flow guards', () => {
           id: ' task-2 ',
           taskNo: ' TK202604260002 ',
           taskType: ' pickup ',
-          taskTypeName: ' 取车任务 ',
+          taskTypeName: ' 取车交付记录 ',
           status: {
             code: ' pending ',
             name: ' 待接单 '
@@ -81,7 +81,7 @@ describe('fulfillment task page flow guards', () => {
       id: 'task-2',
       taskNo: 'TK202604260002',
       taskType: 'pickup',
-      taskTypeName: '取车任务',
+      taskTypeName: '取车交付记录',
       status: {
         code: 'pending',
         name: '待接单'
@@ -115,7 +115,7 @@ describe('fulfillment task page flow guards', () => {
       )
     ).toEqual({
       rowKey: 'task-3',
-      title: '还车任务',
+      title: '还车回收记录',
       orderReference: 'DD202604260003',
       vehicleStoreSummary: '房车 C / 福田店',
       assigneeName: '待分配',
@@ -145,7 +145,7 @@ describe('fulfillment task page flow guards', () => {
       canAdvance: true,
       canComplete: true,
       nextStatus: 'accepted',
-      nextActionLabel: '推进到已接单',
+      nextActionLabel: '记录为已接单',
       requiresCompletionSummary: true
     })
   })
@@ -162,7 +162,7 @@ describe('fulfillment task page flow guards', () => {
     expect(createFulfillmentTaskCardDisplay(task)).toMatchObject({
       canAdvance: true,
       nextStatus: 'in_progress',
-      nextActionLabel: '推进到处理中'
+      nextActionLabel: '记录为处理中'
     })
   })
 

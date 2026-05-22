@@ -4,6 +4,8 @@ import {
   buildOrderDetailActionPlan,
   buildOrderDetailFulfillmentQuery,
   buildOrderDetailRouteChangePlan,
+  buildOrderDecisionPlan,
+  canReviewOrderDecision,
   evaluateOrderDetailLoad,
   normalizeOrderDetailPayload,
   normalizeOrderDetailTarget,
@@ -387,6 +389,70 @@ describe('order detail page flow guards', () => {
       action: 'delete',
       orderId: 'order-delete',
       orderNo: 'DD202604270201'
+    })
+  })
+
+  it('blocks order approval until finance has confirmed the payment', () => {
+    const pendingTransferOrder = createOrder({
+      status: {
+        code: 'paid',
+        name: '已支付'
+      },
+      paymentSummary: {
+        paymentNo: 'TEST-PAY-012',
+        paymentMethod: 'bank_transfer',
+        paymentStatus: 'pending',
+        amount: 1980,
+        proofCount: 1,
+        reviewStatus: 'pending'
+      },
+      transferProofSubmitted: true,
+      latestTransferProofReviewStatus: 'pending'
+    })
+
+    expect(canReviewOrderDecision(pendingTransferOrder)).toBe(false)
+    expect(
+      buildOrderDecisionPlan({
+        busy: false,
+        detail: pendingTransferOrder,
+        action: 'approve'
+      })
+    ).toEqual({
+      status: 'payment_unconfirmed',
+      message: '订单支付尚未完成财务资金确认，请先到财务资金的支付审核确认款项，再进行订单确认或拒单'
+    })
+  })
+
+  it('allows order approval after finance has confirmed the payment', () => {
+    const confirmedPaymentOrder = createOrder({
+      status: {
+        code: 'paid',
+        name: '已支付'
+      },
+      paymentSummary: {
+        paymentNo: 'TEST-PAY-003',
+        paymentMethod: 'bank_transfer',
+        paymentStatus: 'success',
+        amount: 1280,
+        proofCount: 1,
+        reviewStatus: 'approved'
+      },
+      transferProofSubmitted: true,
+      latestTransferProofReviewStatus: 'approved'
+    })
+
+    expect(canReviewOrderDecision(confirmedPaymentOrder)).toBe(true)
+    expect(
+      buildOrderDecisionPlan({
+        busy: false,
+        detail: confirmedPaymentOrder,
+        action: 'approve'
+      })
+    ).toMatchObject({
+      status: 'ready',
+      orderIdOrOrderNo: 'order-1',
+      orderNo: 'DD202604270201',
+      action: 'approve'
     })
   })
 })

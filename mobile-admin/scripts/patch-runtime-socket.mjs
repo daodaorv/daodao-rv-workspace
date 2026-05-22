@@ -16,6 +16,7 @@ const consoleForwardingArgsPattern = /const \[type, filename, \.\.\.rest\] = arg
 const consoleForwardingMessagePattern = /formatMessage\(type, \[\.\.\.rest, filename\]\)/g
 const consoleFormatArgsPattern = /return args\.map\(\(arg\) => formatArg\(arg\)\);/g
 const appLifecycleLogPattern = /\s+common_vendor\.index\.__f__\("log", "at App\.vue:(?:4|7)", "Daodao RV mobile-admin (?:launched|visible)"\);/g
+const runtimeSocketStartupPattern = /\binitRuntimeSocketService\(\);/g
 
 export function patchRuntimeSocketSource(source) {
   if (typeof source !== 'string') {
@@ -49,6 +50,7 @@ export function patchRuntimeSocketSource(source) {
       'return (Array.isArray(args) ? args : EMPTY_ARR).map((arg) => formatArg(arg));'
     )
     .replace(appLifecycleLogPattern, '')
+    .replace(runtimeSocketStartupPattern, '// mobile-admin: HBuilderX runtime log socket disabled')
 
   return {
     changed: nextSource !== source,

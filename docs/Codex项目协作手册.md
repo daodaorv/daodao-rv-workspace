@@ -101,11 +101,12 @@ npm --prefix miniprogram run postinstall
 
 微信开发者工具里若出现 `closeSocket:fail ... code must be either 1000, or between 3000 and 4999. 1006 is neither`，先区分它和业务接口错误。`ws://*:8090/mp-weixin__*` 属于 HBuilderX/uni-app 开发日志通道，不是 `/api/ops/v1` 业务接口。
 
-当前移动管理端通过以下脚本修补 HBuilderX 生成产物中的三类已知开发期问题：
+当前移动管理端通过以下脚本修补并关闭 HBuilderX 生成产物中的开发期日志通道问题：
 
 1. 把开发日志通道超时关闭码从微信不允许的 `1006` 改为允许的 `1000`。
 2. 给 `mp-weixin/common/vendor.js` 中的 `instance.propsOptions` 访问增加空值防御，避免工具链生成运行时在渲染层对 `null` 做数组解构后抛出 `object null is not iterable`。
 3. 给 `mp-weixin/common/vendor.js` 中的开发日志转发参数增加数组防御，并清理 `mp-weixin/app.js` 里由旧 `App.vue` 生命周期日志生成的转发调用，避免日志通道失败时从 `app.js` 启动栈触发渲染层异常。
+4. 禁用 `mp-weixin/common/vendor.js` 里可选的 `initRuntimeSocketService()` 启动调用。移动管理端业务链路不依赖这个 8090 开发日志 socket，禁用后微信开发者工具不应再出现 `开发模式下日志通道建立 socket 连接失败` 这组日志，也不会再由该通道引发渲染层 `object null is not iterable`。
 
 ```powershell
 npm --prefix mobile-admin run dev

@@ -2,8 +2,8 @@
   <view class="page">
     <view class="hero-card">
       <view>
-        <text class="hero-kicker">任务履约</text>
-        <text class="hero-title">订单执行现场任务</text>
+        <text class="hero-kicker">现场执行</text>
+        <text class="hero-title">订单现场记录</text>
         <text class="hero-subtitle">{{ heroSubtitle }}</text>
       </view>
       <button class="refresh-btn" size="mini" :disabled="loading || refreshing" @click="handleRefresh">
@@ -29,7 +29,7 @@
     </view>
 
     <view v-if="!loading && taskList.length === 0" class="notice-card">
-      <text class="notice-title">暂无任务</text>
+      <text class="notice-title">暂无现场记录</text>
       <text class="notice-copy">{{ emptyStateText }}</text>
     </view>
 
@@ -154,7 +154,7 @@ const activeStatusName = computed(() => {
   return statusChips.value.find((item) => item.code === activeStatus.value)?.name || '全部'
 })
 const heroSubtitle = computed(() => {
-  const baseText = `${activeStatusName.value} / 订单执行共 ${totalCount.value} 项`
+  const baseText = `${activeStatusName.value} / 现场记录共 ${totalCount.value} 项`
   return lastUpdatedAt.value ? `${baseText} / 更新于 ${lastUpdatedAt.value}` : baseText
 })
 

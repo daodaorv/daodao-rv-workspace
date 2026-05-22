@@ -254,14 +254,14 @@ function getIncidentTimelineTitle(reportType: string, status: string) {
 
 function getFulfillmentTimelineTitle(taskType: string, status: string) {
   const taskTypeText: Record<string, string> = {
-    pickup: '取车任务',
-    return: '还车任务',
-    repair: '维修任务',
+    pickup: '取车交付记录',
+    return: '还车回收记录',
+    repair: '维修处理记录',
     cleaning: '整备清洁',
     maintenance: '维修保养',
-    inspection: '巡检任务',
-    incident_followup: '异常跟进任务',
-    hosting_verify: '现场核验任务'
+    inspection: '巡检记录',
+    incident_followup: '异常跟进记录',
+    hosting_verify: '现场核验记录'
   }
   const statusText = status === 'completed'
     ? '已完成'

@@ -18,14 +18,14 @@ export const TASK_STATUS_LABELS = {
 }
 
 export const TASK_TYPE_LABELS = {
-  pickup: '取车任务',
-  return: '还车任务',
+  pickup: '取车交付记录',
+  return: '还车回收记录',
   hosting_verify: '自有车现场核验',
-  incident_followup: '异常跟进任务',
-  repair: '维修任务',
+  incident_followup: '异常跟进记录',
+  repair: '维修处理记录',
   cleaning: '整备清洁',
   maintenance: '维修保养',
-  inspection: '巡检任务'
+  inspection: '巡检记录'
 }
 
 export function normalizeRequiredPathParam(value, fieldName) {

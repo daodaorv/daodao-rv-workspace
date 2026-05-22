@@ -3,8 +3,8 @@
     <section class="page__hero">
       <div>
         <p class="eyebrow">订单管理</p>
-        <h2>订单执行台</h2>
-        <p class="hero-copy">普通租赁订单从这里进入详情、指派和执行链路；托管自用订单回托管中心闭环处理。</p>
+        <h2>租赁订单流转</h2>
+        <p class="hero-copy">普通租赁订单按支付确认、订单确认、取车交付、还车回收等业务节点自动衔接；托管自用订单回托管中心闭环处理。</p>
       </div>
 
       <div class="page__filters">
@@ -60,7 +60,7 @@
         <template #default="{ row }">
           <div class="actions">
             <el-button link type="primary" @click="openFulfillment(row)">
-              {{ row.hostingSelfUseRequest ? '前往托管中心' : '进入执行' }}
+              {{ row.hostingSelfUseRequest ? '前往托管中心' : '查看流转' }}
             </el-button>
             <el-button link @click="openDetail(row)">
               查看详情

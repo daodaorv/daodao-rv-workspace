@@ -144,7 +144,7 @@ test('normalizeWorkbenchTaskPayload keeps valid recent task payload usable', () 
     id: 'task-1',
     taskNo: 'TK202605010001',
     taskType: 'pickup',
-    taskTypeName: '取车任务',
+    taskTypeName: '取车交付记录',
     status: {
       code: 'pending',
       name: '待接单'

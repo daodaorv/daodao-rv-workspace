@@ -16,7 +16,7 @@ export function normalizeHostingViewCode(activeView = 'all') {
 
 export const HOSTING_SCOPE_ITEMS = [
   '当前托管范围覆盖托管自用取车、托管自用还车和自有车现场核验。',
-  '自有车托管申请仍由 PC 管理端审核，本页只处理审核后派发的现场任务。',
+  '自有车托管申请仍由 PC 管理端审核，本页只处理审核后生成的托管现场任务。',
   '现场核验完成时必须采集 VIN、电子签字、合同归档和车辆入库结果。'
 ]
 
@@ -233,12 +233,12 @@ export function createHostingCards(summary) {
     {
       label: '托管任务',
       value: summary.total,
-      tip: '当前现场人员可见的托管履约任务。'
+      tip: '当前现场人员可见的托管现场记录。'
     },
     {
       label: '待处理',
       value: summary.open,
-      tip: '待接单、已接单和处理中任务仍需现场动作。'
+      tip: '待接单、已接单和处理中记录仍需现场动作。'
     },
     {
       label: '已完成',
@@ -250,7 +250,7 @@ export function createHostingCards(summary) {
 
 export function createHostingEmptyStateText(activeView, activeViewName) {
   if (activeView === 'all') {
-    return '当前暂无托管现场任务，PC 管理端派发托管自用或自有车核验任务后会显示在这里。'
+    return '当前暂无托管现场任务，托管自用或自有车核验任务生成后会显示在这里。'
   }
 
   return `当前没有${activeViewName}托管任务。`

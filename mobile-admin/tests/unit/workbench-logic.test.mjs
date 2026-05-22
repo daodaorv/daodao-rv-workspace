@@ -6,19 +6,19 @@ import { createWorkbenchCards, createWorkbenchGreeting } from '../../utils/workb
 test('createWorkbenchGreeting prioritizes realName, nickname, phone, then fallback', () => {
   assert.equal(
     createWorkbenchGreeting({ realName: 'Operator A', nickname: 'nick', phone: '13700000000' }),
-    'Operator A 已登录，正在读取后端实时履约任务。'
+    'Operator A 已登录，正在读取后端实时现场记录。'
   )
   assert.equal(
     createWorkbenchGreeting({ nickname: 'nick', phone: '13700000000' }),
-    'nick 已登录，正在读取后端实时履约任务。'
+    'nick 已登录，正在读取后端实时现场记录。'
   )
   assert.equal(
     createWorkbenchGreeting({ phone: '13700000000' }),
-    '13700000000 已登录，正在读取后端实时履约任务。'
+    '13700000000 已登录，正在读取后端实时现场记录。'
   )
   assert.equal(
     createWorkbenchGreeting(null),
-    '现场执行员 已登录，正在读取后端实时履约任务。'
+    '现场执行员 已登录，正在读取后端实时现场记录。'
   )
 })
 
@@ -43,12 +43,12 @@ test('createWorkbenchCards maps current account, pending count, and active task 
         tip: '来源：/v1/users/profile'
       },
       {
-        label: '待接任务',
+        label: '待接记录',
         value: '2',
         tip: '总计 9'
       },
       {
-        label: '进行中任务',
+        label: '进行中记录',
         value: '4',
         tip: '已完成 4'
       }

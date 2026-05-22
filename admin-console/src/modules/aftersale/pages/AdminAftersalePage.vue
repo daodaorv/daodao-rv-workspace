@@ -1224,7 +1224,7 @@ async function handleIncident(
       incidentId: plan.incidentId,
       status: plan.nextStatus,
       createTask,
-      remark: createTask ? '已派发异常跟进任务' : undefined
+      remark: createTask ? '已生成异常跟进记录' : undefined
     })
     ElMessage.success('异常单状态已更新')
     await loadAll()

@@ -24,11 +24,11 @@ export const menuGroups: AppShellMenuGroup[] = [
   {
     key: 'leasing',
     label: '租赁运营',
-    helper: '订单主链路、售后与跨订单调度',
+    helper: '订单流转、售后与异常兜底',
     items: [
-      { to: '/orders', label: '订单执行台', helper: '订单详情、指派与履约推进', actionCode: 'orders.view' },
+      { to: '/orders', label: '租赁订单', helper: '支付确认、取还车节点与订单流转', actionCode: 'orders.view' },
       { to: '/orders/aftersale', label: '订单售后', helper: '续租与异常单', actionCode: 'orders.aftersale.view' },
-      { to: '/fulfillment/tasks', label: '跨订单调度', helper: '批量调度与任务池兜底', actionCode: 'fulfillment.dispatch' }
+      { to: '/fulfillment/tasks', label: '现场执行记录', helper: '自动生成记录回看与异常兜底', actionCode: 'fulfillment.dispatch' }
     ]
   },
   {
@@ -88,11 +88,11 @@ export const menuGroups: AppShellMenuGroup[] = [
   {
     key: 'travel-campsite',
     label: '营地与旅游',
-    helper: '营地预订、旅游订单与资源',
+    helper: '营地预订、旅游报名与业务节点',
     items: [
-      { to: '/campsite/bookings', label: '营地预订', helper: 'P2 营地监控台', actionCode: 'campsite.bookings.view' },
+      { to: '/campsite/bookings', label: '营地预订', helper: '确认预订、入住离营与退款', actionCode: 'campsite.bookings.view' },
       { to: '/campsite/resources', label: '营地资源', helper: '营地与营位配置', actionCode: 'campsite.resources.manage' },
-      { to: '/tour/bookings', label: '旅游订单', helper: 'P2 旅游监控台', actionCode: 'tour.bookings.view' },
+      { to: '/tour/bookings', label: '旅游订单', helper: '成团确认、出发完成与退款', actionCode: 'tour.bookings.view' },
       { to: '/tour/resources', label: '旅游资源', helper: '路线与团期配置', actionCode: 'tour.resources.manage' }
     ]
   },

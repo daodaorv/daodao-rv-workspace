@@ -73,9 +73,9 @@ export function buildAdvanceTaskAction(task, { getNextTaskStatusCode, getTaskSta
 
   return {
     nextStatus,
-    title: '确认推进任务',
-    content: `确认将任务 ${task.taskNo} 推进到${nextStatusName}？`,
-    successMessage: `已推进到${nextStatusName}`
+    title: '确认处理记录',
+    content: `确认将现场记录 ${task.taskNo} 记录为${nextStatusName}？`,
+    successMessage: `已记录为${nextStatusName}`
   }
 }
 
@@ -87,10 +87,10 @@ export function buildCompleteTaskAction(task, { getTaskTypeName }, completionInp
   return {
     nextStatus: 'completed',
     note: summary ? `移动管理端已完成${taskTypeName}：${summary}` : `移动管理端已完成${taskTypeName}`,
-    title: '确认完成任务',
+    title: '确认完成记录',
     content: `确认完成${taskTypeName} ${task.taskNo}？`,
     ...(completionResult ? { completionResult } : {}),
-    successMessage: '任务已完成'
+    successMessage: '现场记录已完成'
   }
 }
 

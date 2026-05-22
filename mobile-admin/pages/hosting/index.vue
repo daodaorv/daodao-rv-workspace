@@ -2,10 +2,10 @@
   <view class="page">
     <view class="hero-card">
       <view class="hero-copy">
-        <text class="hero-kicker">托管履约</text>
-        <text class="hero-title">托管现场任务</text>
+        <text class="hero-kicker">托管现场</text>
+        <text class="hero-title">托管现场记录</text>
         <text class="hero-subtitle">
-          当前处理托管自用取还车任务，以及自有车托管现场核验任务。
+          当前处理托管自用取还车记录，以及自有车托管现场核验记录。
         </text>
         <text v-if="lastUpdatedAt" class="hero-subtitle">更新于 {{ lastUpdatedAt }}</text>
       </view>

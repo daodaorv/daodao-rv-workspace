@@ -58,14 +58,14 @@ export type FulfillmentTaskCardDisplay = {
 }
 
 const TASK_TYPE_LABELS: Record<string, string> = {
-  pickup: '取车任务',
-  return: '还车任务',
+  pickup: '取车交付记录',
+  return: '还车回收记录',
   hosting_verify: '自有车现场核验',
-  incident_followup: '异常跟进任务',
-  repair: '维修任务',
+  incident_followup: '异常跟进记录',
+  repair: '维修处理记录',
   cleaning: '整备清洁',
   maintenance: '维修保养',
-  inspection: '巡检任务'
+  inspection: '巡检记录'
 }
 
 const TASK_STATUS_LABELS: Record<string, string> = {
@@ -281,7 +281,7 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
     canAdvance: Boolean(nextStatus),
     canComplete: canCompleteFulfillmentTask(normalizedTask),
     nextStatus,
-    nextActionLabel: nextStatus ? `推进到${TASK_STATUS_LABELS[nextStatus]}` : undefined,
+    nextActionLabel: nextStatus ? `记录为${TASK_STATUS_LABELS[nextStatus]}` : undefined,
     requiresCompletionSummary: requiresCompletionSummary(normalizedTask)
   }
 }
@@ -330,7 +330,7 @@ export function buildFulfillmentTaskSubmitPlan(state: FulfillmentTaskSubmitState
     return {
       status: 'invalid',
       reason: 'missing_task_type',
-      message: '请选择任务类型'
+      message: '请选择记录类型'
     }
   }
 
@@ -382,7 +382,7 @@ export function buildFulfillmentTaskActionPlan(options: {
     return {
       status: 'invalid',
       reason: 'missing_summary',
-      message: '完成任务前请填写处理摘要'
+      message: '完成现场记录前请填写处理摘要'
     }
   }
 
@@ -406,8 +406,8 @@ export function buildFulfillmentTaskActionPlan(options: {
   }
 
   const successMessage = nextStatus === 'completed'
-    ? '任务已完成并同步状态'
-    : `任务已推进到${TASK_STATUS_LABELS[nextStatus] || nextStatus}`
+    ? '现场执行记录已完成并同步订单节点'
+    : `现场执行记录已记录为${TASK_STATUS_LABELS[nextStatus] || nextStatus}`
 
   return {
     status: 'ready',
