@@ -4,6 +4,7 @@ import {
   loadWorkspaceDockerEnv,
   resolveBackendDockerSettings
 } from './docker-backend.lib.mjs'
+import { verifyManualTestOrderData } from './test-order-data-verification.mjs'
 
 const workspaceRoot = process.cwd()
 const backendRoot = path.join(workspaceRoot, 'backend')
@@ -61,13 +62,17 @@ async function main() {
   run('docker', ['compose', '-f', composeFile, 'restart', 'backend'])
 
   const readyUrl = await waitForReady(backendPort, 45000)
+  const verification = await verifyManualTestOrderData({
+    apiBaseUrl: `http://127.0.0.1:${backendPort}/api`
+  })
   console.log(
     JSON.stringify(
       {
         status: 'ready',
         readyUrl,
         backendPort,
-        seeds: ['prisma:seed', 'prisma:seed:manual']
+        seeds: ['prisma:seed', 'prisma:seed:manual'],
+        verification
       },
       null,
       2

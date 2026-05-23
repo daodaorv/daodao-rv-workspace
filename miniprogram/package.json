@@ -5,7 +5,8 @@
   "main": "main.js",
   "scripts": {
     "test": "npm run test:ui && npm run test:contract",
-    "test:ui": "node --no-warnings --experimental-strip-types --test tests/ui/payment-review.test.ts tests/ui/aftersale-summary.test.ts tests/unit/payment-review.test.ts tests/unit/wallet.test.ts tests/unit/hosting.test.ts tests/unit/crowdfunding.test.ts tests/unit/campsite.test.ts tests/unit/tour.test.ts tests/unit/request-data.test.ts tests/unit/network-error.test.ts tests/unit/real-api-smoke-cleanup.test.ts tests/unit/coupon.test.ts tests/unit/special-offer.test.ts tests/unit/share.test.ts tests/unit/content.test.ts tests/unit/logger.test.ts tests/unit/source-hygiene.test.ts tests/unit/socket-close.test.ts tests/unit/image-url.test.ts tests/unit/community-normalize.test.ts tests/unit/staff-application.test.ts",
+    "patch:mp-weixin": "node scripts/patch-mp-weixin-runtime.mjs",
+    "test:ui": "node --no-warnings --experimental-strip-types --test tests/ui/payment-review.test.ts tests/ui/aftersale-summary.test.ts tests/unit/payment-review.test.ts tests/unit/wallet.test.ts tests/unit/hosting.test.ts tests/unit/crowdfunding.test.ts tests/unit/campsite.test.ts tests/unit/tour.test.ts tests/unit/request-data.test.ts tests/unit/network-error.test.ts tests/unit/real-api-smoke-cleanup.test.ts tests/unit/coupon.test.ts tests/unit/special-offer.test.ts tests/unit/share.test.ts tests/unit/content.test.ts tests/unit/logger.test.ts tests/unit/source-hygiene.test.ts tests/unit/socket-close.test.ts tests/unit/patch-mp-weixin-runtime.test.mjs tests/unit/image-url.test.ts tests/unit/community-normalize.test.ts tests/unit/staff-application.test.ts",
     "test:contract": "node scripts/run-contract-tests.mjs",
     "test:smoke": "node scripts/real-api-smoke.mjs",
     "postinstall": "node scripts/fix-uview-font.js && node scripts/sync-uview-plus.js",

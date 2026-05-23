@@ -83,6 +83,15 @@ npm run db:reset:test-data
 - `mobile-admin`：使用 HBuilderX 打开 `E:\daodaorv\mobile-admin`
 - `miniprogram`：使用 HBuilderX 打开 `E:\daodaorv\miniprogram`
 
+如果 HBuilderX 重新生成或覆盖了小程序端 `unpackage/dist/dev/mp-weixin`，在导入微信开发者工具前执行一次：
+
+```powershell
+cd E:\daodaorv
+npm --prefix miniprogram run patch:mp-weixin
+```
+
+该脚本只修补开发期生成产物：关闭 8090 HBuilderX 日志 socket 噪声、修正微信不允许的 `1006` close code，并把旧产物里页面装修 `example.com` 占位图透传恢复成本地静态图兜底。业务接口仍以 `/api/v1/*` 和当前源码为准。
+
 ## 推荐验证命令
 
 ### 仓库级总闸门

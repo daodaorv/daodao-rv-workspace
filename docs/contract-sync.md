@@ -16,9 +16,10 @@
 6. `docs/四端用户培训FAQ.md`
 7. `跨端共享业务定义.md`
 8. `miniprogram/docs/小程序端API.md`
-9. 本文件
+9. `docs/GitNexus代码图谱使用指南.md`
+10. 本文件
 
-若这些文档之间出现冲突，以小程序真实页面、`跨端共享业务定义.md`、`miniprogram/docs/小程序端API.md` 和当前通过验证的代码实现为准。
+若这些文档之间出现冲突，以小程序真实页面、`跨端共享业务定义.md`、`miniprogram/docs/小程序端API.md` 和当前通过验证的代码实现为准。`docs/GitNexus代码图谱使用指南.md` 只用于修改范围和关系图谱维护，不替代业务契约事实源。
 
 ## 2. 当前跨端规则
 
@@ -226,6 +227,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 社区、众筹、营地、旅游、门店等列表/详情数据在进入页面渲染前统一把 `null` 或非数组列表归一化为空数组，避免 `object null is not iterable` 从 `v-for`、列表追加或展开语法处冒出。
 - 优惠券用户侧列表遵守后端分页上限，`/api/v1/coupons/my` 的 `pageSize` 最大为 50；小程序“我的优惠券”不再发送 `pageSize=100`，旧客户端超限请求由后端返回 400 而不是 500。
 - `closeSocket:fail ... code must be 1000 or between 3000 and 4999` 属于开发模式日志通道 WebSocket 连接失败噪声；业务处理优先关注真实 `/api/v1/*` 接口错误、空值归一化和本地后端状态。
+- HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，需执行 `npm --prefix miniprogram run patch:mp-weixin`。该脚本会禁用 8090 开发日志 socket、修正旧产物里的 `1006` close code，并把旧 `api/content.js` 中的 `example.com` 装修图片透传恢复为本地静态图兜底；当前自动化覆盖在 `miniprogram/tests/unit/patch-mp-weixin-runtime.test.mjs`。
 
 ## 5. 当前已知边界
 

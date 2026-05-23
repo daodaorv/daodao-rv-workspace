@@ -1,6 +1,6 @@
 # Codex 项目协作手册
 
-更新日期：2026-05-19
+更新日期：2026-05-22
 
 本手册给 Codex、Claude 和其它 AI 编码工具使用。`AGENTS.md` 负责短规则，本文件负责把长期开发线程中已经验证过的项目经验沉淀成可执行口径。
 
@@ -9,6 +9,7 @@
 - `E:\daodaorv` 是主项目，不是示例仓库。
 - CRMEB 和其它开源项目只能作为参考，不是迁移目标，也不能替换叨叨房车现有架构。
 - 当前项目已经进入“结果文档沉淀 + 真实环境验证”阶段，不再以堆叠过程性计划文档为主要产出。
+- GitNexus 图谱用于辅助确认修改范围和跨端相关性；使用方法见 `docs/GitNexus代码图谱使用指南.md`。
 - 四端职责固定：
   - `miniprogram`：用户侧真实业务锚点。
   - `backend`：统一状态机、接口、上传、seed、合同测试。
@@ -49,6 +50,9 @@
 - 不新增依赖，除非用户明确要求或现有工具无法合理完成任务。
 - 不写明文 seed 密码、真实密钥、真实第三方凭据到文档或测试。
 - 可见界面文案必须中文化，代码标识、接口名、枚举 code 和第三方专名可以保留英文。
+- 修改代码、接口、路由、共享类型或测试前，先用 GitNexus `status` 确认图谱新鲜，再用 `query`、`context`、`impact --include-tests` 明确影响面；若图谱 stale，先重建。
+- GitNexus 结果必须用真实代码和测试复核；关键词搜索可能混入相邻业务域，不允许只凭搜索摘要决定改动范围。
+- 修改后若影响业务代码、API、路由、共享类型、测试或长期文档，交付前重新 `analyze` 并用 `detect-changes` / `status` 确认图谱已更新。
 
 ## 5. 常见坑与固定处理口径
 
@@ -97,16 +101,29 @@ npm --prefix miniprogram run postinstall
 
 脚本会执行 `miniprogram/scripts/fix-uview-font.js` 并同步 `uni_modules/uview-plus`。
 
-### 5.8 移动管理端开发日志 WebSocket
+### 5.8 HBuilderX 开发日志 WebSocket
 
-微信开发者工具里若出现 `closeSocket:fail ... code must be either 1000, or between 3000 and 4999. 1006 is neither`，先区分它和业务接口错误。`ws://*:8090/mp-weixin__*` 属于 HBuilderX/uni-app 开发日志通道，不是 `/api/ops/v1` 业务接口。
+微信开发者工具里若出现 `closeSocket:fail ... code must be either 1000, or between 3000 and 4999. 1006 is neither`，先区分它和业务接口错误。`ws://*:8090/mp-weixin__*` 属于 HBuilderX/uni-app 开发日志通道，不是 `/api/v1`、`/api/admin/v1` 或 `/api/ops/v1` 业务接口。
+
+小程序端当前通过以下脚本修补 HBuilderX 生成到 `miniprogram/unpackage/dist/dev/mp-weixin` 的开发期产物：
+
+1. 把 `common/vendor.js` 里开发日志通道超时关闭码从微信不允许的 `1006` 改为允许的 `1000`。
+2. 禁用 `common/vendor.js` 里可选的 `initRuntimeSocketService()` 启动调用，避免 8090 开发日志 socket 失败继续污染微信开发者工具。
+3. 修补旧生成产物 `api/content.js` 中页面装修图片直接透传的问题，确保 `example.com` 占位图仍被归一化为本地静态图，并保留 `hosting` 装修 404 时的空装修兜底。
+
+```powershell
+npm --prefix miniprogram run patch:mp-weixin
+```
+
+如果在 HBuilderX GUI 中重新运行并覆盖了 `miniprogram/unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本。源码侧仍以 `miniprogram/api/content.ts`、`miniprogram/utils/image-url.ts` 和 `miniprogram/utils/socket-close.ts` 为准；脚本只负责把已生成但未刷新到最新源码逻辑的开发产物补齐。
 
 当前移动管理端通过以下脚本修补并关闭 HBuilderX 生成产物中的开发期日志通道问题：
 
 1. 把开发日志通道超时关闭码从微信不允许的 `1006` 改为允许的 `1000`。
-2. 给 `mp-weixin/common/vendor.js` 中的 `instance.propsOptions` 访问增加空值防御，避免工具链生成运行时在渲染层对 `null` 做数组解构后抛出 `object null is not iterable`。
+2. 给 `mp-weixin/common/vendor.js` 中的 `instance.propsOptions` 访问、`normalizePropsOptions(...)` 递归返回值解构增加空值防御，避免工具链生成运行时在渲染层对 `null` 做数组解构后抛出 `object null is not iterable`。
 3. 给 `mp-weixin/common/vendor.js` 中的开发日志转发参数增加数组防御，并清理 `mp-weixin/app.js` 里由旧 `App.vue` 生命周期日志生成的转发调用，避免日志通道失败时从 `app.js` 启动栈触发渲染层异常。
 4. 禁用 `mp-weixin/common/vendor.js` 里可选的 `initRuntimeSocketService()` 启动调用。移动管理端业务链路不依赖这个 8090 开发日志 socket，禁用后微信开发者工具不应再出现 `开发模式下日志通道建立 socket 连接失败` 这组日志，也不会再由该通道引发渲染层 `object null is not iterable`。
+5. 给生成运行时 `_export_sfc` 的 `props` 遍历增加数组与条目防御，避免 HBuilderX/插件传入 `null` 或异常 props 条目时在渲染层继续抛同一类可迭代错误。
 
 ```powershell
 npm --prefix mobile-admin run dev

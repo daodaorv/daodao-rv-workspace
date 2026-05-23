@@ -53,6 +53,27 @@ function setFullProps(instance) {
   assert.match(result.source, /const options3 = instance\.propsOptions && instance\.propsOptions\[0\];/)
 })
 
+test('patchRuntimeSocketSource guards generated recursive props option destructuring against null returns', () => {
+  const source = `
+function normalizePropsOptions(comp, appContext, asMixin = false) {
+  const extendProps = (raw2) => {
+    const [props, keys] = normalizePropsOptions(raw2, appContext, true);
+    extend(normalized, props);
+    if (keys)
+      needCastKeys.push(...keys);
+  };
+}
+`
+
+  const result = patchRuntimeSocketSource(source)
+
+  assert.equal(result.changed, true)
+  assert.match(
+    result.source,
+    /const \[props, keys\] = normalizePropsOptions\(raw2, appContext, true\) \|\| EMPTY_ARR;/
+  )
+})
+
 test('patchRuntimeSocketSource guards generated console forwarding during socket startup', () => {
   const source = `
 function rewriteConsole() {
@@ -113,6 +134,23 @@ const _export_sfc = (sfc, props) => {
   assert.equal(result.changed, true)
   assert.doesNotMatch(result.source, /initRuntimeSocketService\(\);/)
   assert.match(result.source, /\/\/ mobile-admin: HBuilderX runtime log socket disabled/)
+})
+
+test('patchRuntimeSocketSource guards generated _export_sfc props against null entries', () => {
+  const source = `
+const _export_sfc = (sfc, props) => {
+  const target = sfc.__vccOpts || sfc;
+  for (const [key, val] of props) {
+    target[key] = val;
+  }
+  return target;
+};
+`
+
+  const result = patchRuntimeSocketSource(source)
+
+  assert.equal(result.changed, true)
+  assert.match(result.source, /for \(const \[key, val\] of \(Array\.isArray\(props\) \? props\.filter\(Array\.isArray\) : EMPTY_ARR\)\)/)
 })
 
 test('patchRuntimeSocketFile patches generated vendor.js in place', () => {

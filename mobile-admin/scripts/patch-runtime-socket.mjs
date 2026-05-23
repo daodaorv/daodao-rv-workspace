@@ -12,11 +12,13 @@ const invalidCloseCodePattern = /socket\.close\(\{\s*code:\s*1006,\s*reason:\s*(
 const propsOptionsDestructurePattern = /const (\[[^\]]+\]) = instance\.propsOptions;/g
 const propsOptionsForInPattern = /for \(const key in instance\.propsOptions\[0\]\) \{/g
 const propsOptionsIndexPattern = /const ([A-Za-z_$][\w$]*) = instance\.propsOptions\[0\];/g
+const normalizePropsOptionsReturnDestructurePattern = /const (\[[^\]]+\]) = (normalizePropsOptions\([^;]+\));/g
 const consoleForwardingArgsPattern = /const \[type, filename, \.\.\.rest\] = args;/g
 const consoleForwardingMessagePattern = /formatMessage\(type, \[\.\.\.rest, filename\]\)/g
 const consoleFormatArgsPattern = /return args\.map\(\(arg\) => formatArg\(arg\)\);/g
 const appLifecycleLogPattern = /\s+common_vendor\.index\.__f__\("log", "at App\.vue:(?:4|7)", "Daodao RV mobile-admin (?:launched|visible)"\);/g
 const runtimeSocketStartupPattern = /\binitRuntimeSocketService\(\);/g
+const exportSfcPropsPattern = /for \(const \[key, val\] of props\) \{/g
 
 export function patchRuntimeSocketSource(source) {
   if (typeof source !== 'string') {
@@ -38,6 +40,10 @@ export function patchRuntimeSocketSource(source) {
       'const $1 = instance.propsOptions && instance.propsOptions[0];'
     )
     .replace(
+      normalizePropsOptionsReturnDestructurePattern,
+      'const $1 = $2 || EMPTY_ARR;'
+    )
+    .replace(
       consoleForwardingArgsPattern,
       'const [type, filename, ...rest] = (Array.isArray(args) ? args : EMPTY_ARR);'
     )
@@ -51,6 +57,10 @@ export function patchRuntimeSocketSource(source) {
     )
     .replace(appLifecycleLogPattern, '')
     .replace(runtimeSocketStartupPattern, '// mobile-admin: HBuilderX runtime log socket disabled')
+    .replace(
+      exportSfcPropsPattern,
+      'for (const [key, val] of (Array.isArray(props) ? props.filter(Array.isArray) : EMPTY_ARR)) {'
+    )
 
   return {
     changed: nextSource !== source,
