@@ -336,6 +336,34 @@ describe('admin system api', () => {
     )
   })
 
+  it('runs system test data seed and clear actions with sanitized reasons', async () => {
+    const { clearSystemTestData, seedSystemTestData } = await import('@/api/system')
+
+    fetchMock
+      .mockResolvedValueOnce(
+        createSuccessPayload({
+          status: 'seeded',
+          summary: { orders: 12, payments: 4, fulfillmentTasks: 3, accounts: 10 }
+        })
+      )
+      .mockResolvedValueOnce(
+        createSuccessPayload({
+          status: 'cleared',
+          summary: { totalDeleted: 88, modelCounts: { Order: 12 } }
+        })
+      )
+
+    await seedSystemTestData({ reason: ' add test data ' })
+    await clearSystemTestData({ reason: ' clear test data ' })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/test-data/seed')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ reason: 'add test data' }))
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/test-data/clear')
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ reason: 'clear test data' }))
+  })
+
   it('rejects malformed system action params before request', async () => {
     const { reviewSystemAccountApplication, updateSystemAccountStatus, updateSystemRolePermissions } = await import('@/api/system')
 

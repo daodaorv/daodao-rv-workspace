@@ -29,6 +29,10 @@ import {
   redactSystemSettingConfig,
   upsertSystemSetting
 } from '../services/system-settings-service.js'
+import {
+  clearManualVerificationData,
+  seedManualVerificationTestData
+} from '../services/test-data-service.js'
 
 const auditExportAlphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const AUDIT_EXPORT_LIMIT = 1000
@@ -235,6 +239,10 @@ const exportAuditLogsQuerySchema = listAuditLogsQuerySchema.extend({
 
 const updateSystemSettingSchema = z.object({
   config: z.record(z.unknown()),
+  reason: z.string().trim().min(1).max(200)
+})
+
+const testDataActionSchema = z.object({
   reason: z.string().trim().min(1).max(200)
 })
 
@@ -1864,6 +1872,54 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
 
     return success({
       settings: await listSystemSettingPayloads(app.prisma)
+    })
+  })
+
+  app.post('/v1/system/test-data/seed', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = testDataActionSchema.parse(request.body)
+    const summary = await seedManualVerificationTestData(app.prisma)
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.test_data.seed',
+      targetType: 'manual_verification_test_data',
+      targetId: 'manual_verification_seed',
+      reason: body.reason,
+      after: summary as unknown as Prisma.InputJsonValue,
+      metadata: {
+        source: 'pc_admin_system_management'
+      }
+    })
+
+    return success({
+      status: 'seeded',
+      summary
+    })
+  })
+
+  app.post('/v1/system/test-data/clear', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = testDataActionSchema.parse(request.body)
+    const summary = await clearManualVerificationData(app.prisma)
+
+    await createAdminAuditLog(app, {
+      ...getActor(request),
+      module: 'system',
+      action: 'system.test_data.clear',
+      targetType: 'manual_verification_test_data',
+      targetId: 'manual_verification_seed',
+      reason: body.reason,
+      after: summary as unknown as Prisma.InputJsonValue,
+      metadata: {
+        source: 'pc_admin_system_management'
+      }
+    })
+
+    return success({
+      status: 'cleared',
+      summary
     })
   })
 

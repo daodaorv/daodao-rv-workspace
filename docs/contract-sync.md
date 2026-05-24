@@ -146,6 +146,10 @@ npm test
   1. `backend/prisma/seed.ts` 保持自动化测试所需基线
   2. `backend/prisma/manual-verification-seed.ts` 只负责四端手工验收数据
 - 所有人工验收数据统一使用 `[TEST]`、`TEST-`、`test_` 标记，避免与正式业务概念混淆
+- PC 管理端系统配置页新增测试数据管理入口：
+  - `POST /api/admin/v1/system/test-data/seed` 一键补齐人工验收测试数据
+  - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
+  - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
 
 ### 4.5 小程序页面装修统一收口
 

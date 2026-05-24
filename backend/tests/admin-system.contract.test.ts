@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { clearManualVerificationData } from '../src/services/test-data-service.js'
 import { roleDefinitions } from '../src/services/system-role-service.js'
 import { systemSettingsCategories } from '../src/services/system-settings-service.js'
 
@@ -796,6 +797,102 @@ describe('admin system rbac audit contract', () => {
     })
 
     expect(forbiddenResponse.statusCode).toBe(403)
+  })
+
+  it('adds and clears marked manual verification test data with audit traceability', async () => {
+    await clearManualVerificationData(prisma)
+
+    const emptyOrderCount = await prisma.order.count({
+      where: {
+        orderNo: {
+          startsWith: 'TEST-ORDER-'
+        }
+      }
+    })
+    expect(emptyOrderCount).toBe(0)
+
+    const seedResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/system/test-data/seed',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        reason: 'contract test add manual verification data'
+      }
+    })
+
+    expect(seedResponse.statusCode).toBe(200)
+    expect(seedResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        status: 'seeded',
+        summary: {
+          orders: expect.any(Number),
+          payments: expect.any(Number),
+          fulfillmentTasks: expect.any(Number),
+          accounts: expect.any(Number)
+        }
+      }
+    })
+    expect(seedResponse.json().data.summary.orders).toBeGreaterThanOrEqual(10)
+    expect(seedResponse.json().data.summary.accounts).toBeGreaterThanOrEqual(5)
+
+    const manualOrderCount = await prisma.order.count({
+      where: {
+        orderNo: {
+          startsWith: 'TEST-ORDER-'
+        }
+      }
+    })
+    expect(manualOrderCount).toBeGreaterThan(0)
+
+    const seedAuditCount = await prisma.adminAuditLog.count({
+      where: {
+        module: 'system',
+        action: 'system.test_data.seed',
+        reason: 'contract test add manual verification data'
+      }
+    })
+    expect(seedAuditCount).toBe(1)
+
+    const clearResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/system/test-data/clear',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        reason: 'contract test clear manual verification data'
+      }
+    })
+
+    expect(clearResponse.statusCode).toBe(200)
+    expect(clearResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        status: 'cleared',
+        summary: {
+          totalDeleted: expect.any(Number),
+          modelCounts: expect.any(Object)
+        }
+      }
+    })
+    expect(clearResponse.json().data.summary.totalDeleted).toBeGreaterThan(manualOrderCount)
+    expect(clearResponse.json().data.summary.modelCounts.Order).toBeGreaterThanOrEqual(manualOrderCount)
+
+    await expect(prisma.order.count({ where: { orderNo: { startsWith: 'TEST-ORDER-' } } })).resolves.toBe(0)
+    await expect(prisma.payment.count({ where: { paymentNo: { startsWith: 'TEST-PAY-' } } })).resolves.toBe(0)
+    await expect(prisma.account.count({ where: { nickname: { startsWith: '[TEST]' } } })).resolves.toBe(0)
+
+    const clearAuditCount = await prisma.adminAuditLog.count({
+      where: {
+        module: 'system',
+        action: 'system.test_data.clear',
+        reason: 'contract test clear manual verification data'
+      }
+    })
+    expect(clearAuditCount).toBe(1)
   })
 
   it('exports filtered audit logs and records the export audit trace', async () => {

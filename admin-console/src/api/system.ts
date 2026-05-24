@@ -37,6 +37,9 @@ import type {
   SystemSettingRecord,
   SystemSettingsCategory,
   SystemSettingsPayload,
+  SystemTestDataActionParams,
+  SystemTestDataClearResult,
+  SystemTestDataSeedResult,
   SystemRoleListPayload,
   UpdateSystemSettingParams,
   UpdateSystemApprovalFlowParams,
@@ -448,6 +451,28 @@ export function updateSystemSetting(data: UpdateSystemSettingParams) {
       })
     }
   )
+}
+
+export function seedSystemTestData(data: SystemTestDataActionParams) {
+  const input = data as Partial<SystemTestDataActionParams> | null | undefined
+
+  return request<SystemTestDataSeedResult>('/admin/v1/system/test-data/seed', {
+    method: 'POST',
+    body: JSON.stringify({
+      reason: normalizeRequiredStringParam(input?.reason, 'reason')
+    })
+  })
+}
+
+export function clearSystemTestData(data: SystemTestDataActionParams) {
+  const input = data as Partial<SystemTestDataActionParams> | null | undefined
+
+  return request<SystemTestDataClearResult>('/admin/v1/system/test-data/clear', {
+    method: 'POST',
+    body: JSON.stringify({
+      reason: normalizeRequiredStringParam(input?.reason, 'reason')
+    })
+  })
 }
 
 export function updateSystemRolePermissions(data: UpdateSystemRolePermissionsParams) {

@@ -8,6 +8,7 @@ import type {
   SystemSettingRecord,
   SystemSettingsCategory,
   SystemSettingsPayload,
+  SystemTestDataActionParams,
   SystemStoreFeeSettings,
   SystemWechatSettings,
   UpdateSystemSettingParams
@@ -27,6 +28,13 @@ export type SystemSettingsSavePlan =
   | { status: 'invalid'; reason: 'missing_category' | 'missing_reason' }
   | { status: 'ready'; payload: UpdateSystemSettingParams }
 
+export type SystemTestDataAction = 'seed' | 'clear'
+
+export type SystemTestDataActionPlan =
+  | { status: 'busy' }
+  | { status: 'invalid'; reason: 'missing_reason' | 'invalid_action' }
+  | { status: 'ready'; action: SystemTestDataAction; payload: SystemTestDataActionParams }
+
 function text(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -38,6 +46,11 @@ function booleanValue(value: unknown, fallback = false) {
 function numberValue(value: unknown, fallback = 0) {
   const parsed = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function positiveCount(value: unknown) {
+  const parsed = numberValue(value, 0)
+  return parsed > 0 ? parsed : 0
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -301,5 +314,55 @@ export function buildSystemSettingsSavePlan(input: {
       config: normalizeConfig(category, input.config),
       reason
     }
+  }
+}
+
+export function buildSystemTestDataActionPlan(input: {
+  runningAction: string
+  action: unknown
+  reason: unknown
+}): SystemTestDataActionPlan {
+  if (text(input.runningAction)) {
+    return { status: 'busy' }
+  }
+
+  const action = text(input.action)
+  if (action !== 'seed' && action !== 'clear') {
+    return { status: 'invalid', reason: 'invalid_action' }
+  }
+
+  const reason = text(input.reason)
+  if (!reason) {
+    return { status: 'invalid', reason: 'missing_reason' }
+  }
+
+  return {
+    status: 'ready',
+    action,
+    payload: {
+      reason
+    }
+  }
+}
+
+export function normalizeSystemTestDataActionResult(payload: unknown) {
+  const input = isRecord(payload) ? payload : {}
+  const status = text(input.status)
+  const summary = isRecord(input.summary) ? input.summary : {}
+
+  if (status === 'cleared') {
+    const totalDeleted = positiveCount(summary.totalDeleted)
+    const modelCounts = isRecord(summary.modelCounts) ? summary.modelCounts : {}
+    const affectedModelCount = Object.values(modelCounts).filter((value) => positiveCount(value) > 0).length
+
+    return {
+      status,
+      summaryText: `已清除测试数据：共 ${totalDeleted} 条，涉及 ${affectedModelCount} 个数据表`
+    }
+  }
+
+  return {
+    status: status || 'seeded',
+    summaryText: `已补齐测试数据：订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个`
   }
 }

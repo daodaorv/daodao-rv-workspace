@@ -4878,6 +4878,28 @@ export interface UpdateSystemSettingParams<C extends SystemSettingsCategory = Sy
   reason: string
 }
 
+export interface SystemTestDataActionParams {
+  reason: string
+}
+
+export interface SystemTestDataSeedResult {
+  status: 'seeded' | (string & {})
+  summary: {
+    orders: number
+    payments: number
+    fulfillmentTasks: number
+    accounts: number
+  }
+}
+
+export interface SystemTestDataClearResult {
+  status: 'cleared' | (string & {})
+  summary: {
+    totalDeleted: number
+    modelCounts: Record<string, number>
+  }
+}
+
 export interface SystemRoleRecord extends UserRole {
   description?: string
   permissions: string[]

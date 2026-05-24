@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildSystemSettingsSavePlan,
+  buildSystemTestDataActionPlan,
+  normalizeSystemSettingsPayload,
+  normalizeSystemTestDataActionResult
+} from '@/modules/system/system-settings-page-logic'
+
+describe('system settings page flow', () => {
+  it('builds guarded system test data action plans', () => {
+    expect(buildSystemTestDataActionPlan({ runningAction: 'seed', action: 'clear', reason: 'x' })).toEqual({
+      status: 'busy'
+    })
+    expect(buildSystemTestDataActionPlan({ runningAction: '', action: 'seed', reason: ' ' })).toEqual({
+      status: 'invalid',
+      reason: 'missing_reason'
+    })
+    expect(buildSystemTestDataActionPlan({ runningAction: '', action: 'seed', reason: ' 前期四端验收补齐数据 ' })).toEqual({
+      status: 'ready',
+      action: 'seed',
+      payload: {
+        reason: '前期四端验收补齐数据'
+      }
+    })
+    expect(buildSystemTestDataActionPlan({ runningAction: '', action: 'clear', reason: ' 清除本轮验收数据 ' })).toEqual({
+      status: 'ready',
+      action: 'clear',
+      payload: {
+        reason: '清除本轮验收数据'
+      }
+    })
+  })
+
+  it('normalizes system test data action result summaries', () => {
+    expect(
+      normalizeSystemTestDataActionResult({
+        status: ' seeded ',
+        summary: {
+          orders: '12',
+          payments: 4,
+          fulfillmentTasks: '3',
+          accounts: 10
+        }
+      })
+    ).toEqual({
+      status: 'seeded',
+      summaryText: '已补齐测试数据：订单 12 条、支付 4 条、履约记录 3 条、测试账号 10 个'
+    })
+
+    expect(
+      normalizeSystemTestDataActionResult({
+        status: 'cleared',
+        summary: {
+          totalDeleted: '88',
+          modelCounts: {
+            Order: 12,
+            Payment: '4'
+          }
+        }
+      })
+    ).toEqual({
+      status: 'cleared',
+      summaryText: '已清除测试数据：共 88 条，涉及 2 个数据表'
+    })
+  })
+
+  it('keeps existing settings save normalization intact', () => {
+    const normalized = normalizeSystemSettingsPayload({
+      settings: [
+        {
+          category: 'map',
+          label: '地图服务',
+          description: '地址解析',
+          sensitiveFields: ['webServiceKey'],
+          config: {
+            provider: 'tencent',
+            geocodeEnabled: true,
+            webServiceKey: 'key',
+            securityJsCode: '',
+            regionHint: '杭州'
+          }
+        }
+      ]
+    })
+
+    expect(normalized.map.config).toMatchObject({
+      provider: 'tencent',
+      geocodeEnabled: true,
+      regionHint: '杭州'
+    })
+    expect(
+      buildSystemSettingsSavePlan({
+        savingCategory: '',
+        category: 'map',
+        config: normalized.map.config,
+        reason: ' 更新地图配置 '
+      })
+    ).toMatchObject({
+      status: 'ready',
+      payload: {
+        category: 'map',
+        reason: '更新地图配置'
+      }
+    })
+  })
+})

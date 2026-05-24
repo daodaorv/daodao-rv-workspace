@@ -68,6 +68,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/system\/account-invitations(?:\/.*)?$/, actionCode: 'system.accounts.manage' },
   { pattern: /^\/v1\/system\/account-applications(?:\/.*)?$/, actionCode: 'system.accounts.manage' },
   { pattern: /^\/v1\/system\/approval-flows(?:\/.*)?$/, actionCode: 'system.accounts.manage' },
+  { pattern: /^\/v1\/system\/test-data(?:\/.*)?$/, actionCode: 'system.settings.manage' },
   { pattern: /^\/v1\/system\/settings(?:\/.*)?$/, actionCode: 'system.settings.manage' },
   { pattern: /^\/v1\/system\/roles(?:\/.*)?$/, actionCode: 'system.roles.manage' },
   { pattern: /^\/v1\/system\/audit-logs(?:\/.*)?$/, actionCode: 'system.audit.view' }

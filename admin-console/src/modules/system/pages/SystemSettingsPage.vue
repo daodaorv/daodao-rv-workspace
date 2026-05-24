@@ -10,6 +10,53 @@
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
+    <section class="settings-card test-data-panel">
+      <header class="settings-card__header">
+        <div>
+          <h3>测试数据管理</h3>
+          <p>为四端功能验收补齐带测试标记的数据，并按标记清除本轮测试数据。</p>
+        </div>
+        <small>系统配置权限</small>
+      </header>
+
+      <div class="test-data-panel__body">
+        <el-input
+          v-model="testDataReason"
+          type="textarea"
+          :rows="2"
+          placeholder="请填写操作原因，例如：前期四端功能验收补齐测试数据"
+        />
+        <div class="test-data-panel__actions">
+          <el-button
+            type="primary"
+            :loading="runningTestDataAction === 'seed'"
+            :disabled="Boolean(runningTestDataAction)"
+            @click="runTestDataAction('seed')"
+          >
+            一键添加测试数据
+          </el-button>
+          <el-popconfirm
+            title="只清除带测试标记的数据，确认继续？"
+            confirm-button-text="确认清除"
+            cancel-button-text="取消"
+            @confirm="runTestDataAction('clear')"
+          >
+            <template #reference>
+              <el-button
+                type="danger"
+                plain
+                :loading="runningTestDataAction === 'clear'"
+                :disabled="Boolean(runningTestDataAction)"
+              >
+                一键清除测试数据
+              </el-button>
+            </template>
+          </el-popconfirm>
+        </div>
+      </div>
+      <p v-if="testDataResultMessage" class="test-data-panel__result">{{ testDataResultMessage }}</p>
+    </section>
+
     <el-tabs v-model="activeTab" class="settings-tabs">
       <el-tab-pane label="地图服务" name="map">
         <section class="settings-card">
@@ -348,12 +395,13 @@ import {
   ElInputNumber,
   ElMessage,
   ElOption,
+  ElPopconfirm,
   ElSelect,
   ElSwitch,
   ElTabPane,
   ElTabs
 } from 'element-plus'
-import { fetchSystemSettings, updateSystemSetting } from '@/api/system'
+import { clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
 import type {
   AdminStoreServiceFeeRule,
   SystemAlipaySettings,
@@ -364,12 +412,21 @@ import type {
   SystemStoreFeeSettings,
   SystemWechatSettings
 } from '@/api/types'
-import { buildSystemSettingsSavePlan, normalizeSystemSettingsPayload } from '../system-settings-page-logic'
+import {
+  buildSystemSettingsSavePlan,
+  buildSystemTestDataActionPlan,
+  normalizeSystemSettingsPayload,
+  normalizeSystemTestDataActionResult,
+  type SystemTestDataAction
+} from '../system-settings-page-logic'
 
 const loading = ref(false)
 const errorMessage = ref('')
 const activeTab = ref<SystemSettingsCategory>('map')
 const savingCategory = ref('')
+const runningTestDataAction = ref('')
+const testDataReason = ref('')
+const testDataResultMessage = ref('')
 
 const mapSetting = ref(normalizeSystemSettingsPayload({}).map)
 const paymentSetting = ref(normalizeSystemSettingsPayload({}).payment)
@@ -494,6 +551,36 @@ async function saveCategory(category: SystemSettingsCategory, config: unknown) {
   }
 }
 
+async function runTestDataAction(action: SystemTestDataAction) {
+  const plan = buildSystemTestDataActionPlan({
+    runningAction: runningTestDataAction.value,
+    action,
+    reason: testDataReason.value
+  })
+
+  if (plan.status !== 'ready') {
+    errorMessage.value = plan.status === 'busy' ? '测试数据操作正在执行中' : '请先补充本次测试数据操作原因'
+    return
+  }
+
+  runningTestDataAction.value = plan.action
+  errorMessage.value = ''
+
+  try {
+    const payload = plan.action === 'seed'
+      ? await seedSystemTestData(plan.payload)
+      : await clearSystemTestData(plan.payload)
+    const result = normalizeSystemTestDataActionResult(payload)
+    testDataResultMessage.value = result.summaryText
+    testDataReason.value = ''
+    ElMessage.success(result.summaryText)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '测试数据操作失败'
+  } finally {
+    runningTestDataAction.value = ''
+  }
+}
+
 onMounted(loadSettings)
 </script>
 
@@ -563,6 +650,25 @@ onMounted(loadSettings)
   align-items: end;
 }
 
+.test-data-panel__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: end;
+}
+
+.test-data-panel__actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.test-data-panel__result {
+  margin: 0;
+  color: #14532d;
+  font-size: 13px;
+}
+
 .sub-section {
   display: grid;
   gap: 12px;
@@ -593,8 +699,13 @@ onMounted(loadSettings)
 @media (max-width: 920px) {
   .toolbar,
   .settings-card__footer,
+  .test-data-panel__body,
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .test-data-panel__actions {
+    flex-wrap: wrap;
   }
 }
 </style>
