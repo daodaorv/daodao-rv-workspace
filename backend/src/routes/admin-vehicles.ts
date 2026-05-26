@@ -25,6 +25,13 @@ const listVehiclesQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
+const inventoryCalendarQuerySchema = z.object({
+  startDate: z.string().trim().min(1),
+  endDate: z.string().trim().min(1),
+  storeId: z.string().trim().optional(),
+  cityId: z.string().trim().optional()
+})
+
 const listVehicleModelsQuerySchema = z.object({
   keyword: z.string().trim().optional(),
   status: z.string().trim().optional(),
@@ -179,6 +186,39 @@ const vehicleInclude = {
 
 type VehicleWithRelations = Prisma.VehicleGetPayload<{
   include: typeof vehicleInclude
+}>
+
+type InventoryCalendarVehicle = Prisma.VehicleGetPayload<{
+  include: {
+    store: {
+      include: {
+        city: true
+      }
+    }
+  }
+}>
+
+type InventoryCalendarOrder = Prisma.OrderGetPayload<{
+  select: {
+    id: true
+    orderNo: true
+    vehicleId: true
+    status: true
+    pickupTime: true
+    returnTime: true
+  }
+}>
+
+type InventoryCalendarLock = Prisma.VehicleLockGetPayload<{
+  select: {
+    id: true
+    vehicleId: true
+    orderNo: true
+    startDate: true
+    endDate: true
+    lockType: true
+    reason: true
+  }
 }>
 
 type VehicleModelCatalogRecord = Prisma.VehicleModelCatalogGetPayload<object>
@@ -595,6 +635,307 @@ async function ensureNoActiveLockOverlap(
   }
 }
 
+function parseDateOnlyOrThrow(value: string, fieldName: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw createHttpError(400, `${fieldName} must use YYYY-MM-DD`)
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`)
+  if (Number.isNaN(date.getTime())) {
+    throw createHttpError(400, `${fieldName} is invalid`)
+  }
+
+  return date
+}
+
+function addUtcDays(date: Date, days: number) {
+  const next = new Date(date)
+  next.setUTCDate(next.getUTCDate() + days)
+  return next
+}
+
+function toUtcDateKey(date: Date) {
+  return date.toISOString().slice(0, 10)
+}
+
+function buildInventoryDateRange(startDate: string, endDate: string) {
+  const start = parseDateOnlyOrThrow(startDate, 'startDate')
+  const end = parseDateOnlyOrThrow(endDate, 'endDate')
+
+  if (end < start) {
+    throw createHttpError(400, 'endDate must be greater than or equal to startDate')
+  }
+
+  const dates: Array<{ key: string; start: Date; endExclusive: Date }> = []
+  for (let cursor = new Date(start); cursor <= end; cursor = addUtcDays(cursor, 1)) {
+    dates.push({
+      key: toUtcDateKey(cursor),
+      start: new Date(cursor),
+      endExclusive: addUtcDays(cursor, 1)
+    })
+  }
+
+  if (dates.length > 62) {
+    throw createHttpError(400, 'inventory calendar range cannot exceed 62 days')
+  }
+
+  return {
+    start,
+    end,
+    endExclusive: addUtcDays(end, 1),
+    dates
+  }
+}
+
+function overlapsDay(start: Date, end: Date, day: { start: Date; endExclusive: Date }) {
+  return start < day.endExclusive && end > day.start
+}
+
+function groupByVehicleId<T extends { vehicleId: string }>(records: T[]) {
+  return records.reduce<Record<string, T[]>>((acc, record) => {
+    acc[record.vehicleId] = acc[record.vehicleId] ?? []
+    acc[record.vehicleId].push(record)
+    return acc
+  }, {})
+}
+
+function getVehicleBaseCalendarStatus(status: string) {
+  if (status === 'offline' || status === 'retired') {
+    return 'offline'
+  }
+
+  if (status === 'maintenance' || status === 'cleaning') {
+    return 'maintenance'
+  }
+
+  if (status === 'in_use') {
+    return 'in_use'
+  }
+
+  if (status === 'locked') {
+    return 'locked'
+  }
+
+  return 'available'
+}
+
+function getLockCalendarStatus(locks: InventoryCalendarLock[]) {
+  if (locks.some((lock) => lock.lockType === 'maintenance')) {
+    return 'maintenance'
+  }
+
+  if (locks.length > 0) {
+    return 'locked'
+  }
+
+  return ''
+}
+
+function incrementInventoryCounters(target: {
+  available: number
+  occupied: number
+  maintenance: number
+  locked: number
+  offline: number
+  inUse: number
+}, status: string) {
+  if (status === 'available') {
+    target.available += 1
+  } else if (status === 'occupied') {
+    target.occupied += 1
+  } else if (status === 'maintenance') {
+    target.maintenance += 1
+  } else if (status === 'locked') {
+    target.locked += 1
+  } else if (status === 'offline') {
+    target.offline += 1
+  } else if (status === 'in_use') {
+    target.inUse += 1
+  }
+}
+
+function roundPercent(value: number) {
+  return Math.round(value * 100) / 100
+}
+
+async function buildVehicleInventoryCalendarPayload(
+  app: FastifyInstance,
+  query: z.infer<typeof inventoryCalendarQuerySchema>,
+  scope: Awaited<ReturnType<typeof getAdminDataScope>>
+) {
+  const range = buildInventoryDateRange(query.startDate, query.endDate)
+  const baseWhere: Prisma.VehicleWhereInput = {}
+
+  if (query.storeId) {
+    baseWhere.storeId = query.storeId
+  }
+
+  if (query.cityId) {
+    baseWhere.store = {
+      cityId: query.cityId
+    }
+  }
+
+  const where = applyAdminStoreScopeToWhere(baseWhere, scope)
+  const vehicles = await app.prisma.vehicle.findMany({
+    where,
+    include: {
+      store: {
+        include: {
+          city: true
+        }
+      }
+    },
+    orderBy: [{ storeId: 'asc' }, { id: 'asc' }]
+  })
+  const vehicleIds = vehicles.map((vehicle) => vehicle.id)
+
+  const [orders, locks] = vehicleIds.length > 0
+    ? await Promise.all([
+        app.prisma.order.findMany({
+          where: {
+            vehicleId: { in: vehicleIds },
+            status: { notIn: ['cancelled', 'refunded'] },
+            pickupTime: { lt: range.endExclusive },
+            returnTime: { gt: range.start }
+          },
+          select: {
+            id: true,
+            orderNo: true,
+            vehicleId: true,
+            status: true,
+            pickupTime: true,
+            returnTime: true
+          },
+          orderBy: [{ pickupTime: 'asc' }, { orderNo: 'asc' }]
+        }),
+        app.prisma.vehicleLock.findMany({
+          where: {
+            vehicleId: { in: vehicleIds },
+            releasedAt: null,
+            startDate: { lt: range.endExclusive },
+            endDate: { gt: range.start }
+          },
+          select: {
+            id: true,
+            vehicleId: true,
+            orderNo: true,
+            startDate: true,
+            endDate: true,
+            lockType: true,
+            reason: true
+          },
+          orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }]
+        })
+      ])
+    : [[], []] as [InventoryCalendarOrder[], InventoryCalendarLock[]]
+
+  const ordersByVehicle = groupByVehicleId(orders)
+  const locksByVehicle = groupByVehicleId(locks)
+  const dayCounters = Object.fromEntries(
+    range.dates.map((day) => [
+      day.key,
+      {
+        date: day.key,
+        total: vehicles.length,
+        available: 0,
+        occupied: 0,
+        maintenance: 0,
+        locked: 0,
+        offline: 0,
+        inUse: 0
+      }
+    ])
+  ) as Record<string, {
+    date: string
+    total: number
+    available: number
+    occupied: number
+    maintenance: number
+    locked: number
+    offline: number
+    inUse: number
+  }>
+
+  const summary = {
+    vehicleCount: vehicles.length,
+    dayCount: range.dates.length,
+    totalVehicleDays: vehicles.length * range.dates.length,
+    availableDays: 0,
+    occupiedDays: 0,
+    maintenanceDays: 0,
+    lockedDays: 0,
+    offlineDays: 0,
+    inUseDays: 0,
+    utilizationRate: 0
+  }
+
+  const vehicleRows = vehicles.map((vehicle: InventoryCalendarVehicle) => {
+    const vehicleOrders = ordersByVehicle[vehicle.id] ?? []
+    const vehicleLocks = locksByVehicle[vehicle.id] ?? []
+    const days = range.dates.map((day) => {
+      const dayOrders = vehicleOrders.filter((order) => overlapsDay(order.pickupTime, order.returnTime, day))
+      const dayLocks = vehicleLocks.filter((lock) => overlapsDay(lock.startDate, lock.endDate, day))
+      const lockStatus = getLockCalendarStatus(dayLocks)
+      const baseStatus = getVehicleBaseCalendarStatus(vehicle.status)
+      const status = dayOrders.length > 0 ? 'occupied' : (lockStatus || baseStatus)
+      const source = dayOrders.length > 0 ? 'order' : (lockStatus ? 'lock' : 'vehicle')
+
+      incrementInventoryCounters(dayCounters[day.key], status)
+      if (status === 'available') {
+        summary.availableDays += 1
+      } else if (status === 'occupied') {
+        summary.occupiedDays += 1
+      } else if (status === 'maintenance') {
+        summary.maintenanceDays += 1
+      } else if (status === 'locked') {
+        summary.lockedDays += 1
+      } else if (status === 'offline') {
+        summary.offlineDays += 1
+      } else if (status === 'in_use') {
+        summary.inUseDays += 1
+      }
+
+      return {
+        date: day.key,
+        status,
+        source,
+        orderNos: dayOrders.map((order) => order.orderNo),
+        orderStatuses: dayOrders.map((order) => order.status),
+        lockIds: dayLocks.map((lock) => lock.id),
+        lockTypes: [...new Set(dayLocks.map((lock) => lock.lockType))],
+        reasons: [...new Set(dayLocks.map((lock) => lock.reason).filter(Boolean))]
+      }
+    })
+
+    return {
+      id: vehicle.id,
+      name: vehicle.name,
+      licensePlate: vehicle.licensePlate,
+      status: vehicle.status,
+      sourceType: vehicle.sourceType,
+      storeId: vehicle.storeId,
+      storeName: vehicle.store.name,
+      cityId: vehicle.store.cityId,
+      cityName: vehicle.store.city.name,
+      dailyPrice: centsToYuan(vehicle.dailyPrice),
+      days
+    }
+  })
+
+  summary.utilizationRate = summary.totalVehicleDays > 0
+    ? roundPercent((summary.occupiedDays / summary.totalVehicleDays) * 100)
+    : 0
+
+  return {
+    startDate: toUtcDateKey(range.start),
+    endDate: toUtcDateKey(range.end),
+    summary,
+    days: range.dates.map((day) => dayCounters[day.key]),
+    vehicles: vehicleRows
+  }
+}
+
 function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfileSchema>) {
   const data: Prisma.VehicleUncheckedUpdateInput = {}
 
@@ -908,6 +1249,14 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     })
 
     return success(await toVehicleListItem(app, vehicle))
+  })
+
+  app.get('/v1/vehicles/inventory-calendar', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = inventoryCalendarQuerySchema.parse(request.query)
+    const scope = await getAdminDataScope(app, request)
+
+    return success(await buildVehicleInventoryCalendarPayload(app, query, scope))
   })
 
   app.get('/v1/vehicles/:id', { preHandler: [app.authenticate] }, async (request) => {

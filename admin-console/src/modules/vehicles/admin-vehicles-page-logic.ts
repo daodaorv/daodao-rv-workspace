@@ -1,5 +1,11 @@
 import type {
   AdminVehicleListPayload,
+  AdminVehicleInventoryCalendarDay,
+  AdminVehicleInventoryCalendarPayload,
+  AdminVehicleInventoryCalendarQuery,
+  AdminVehicleInventoryCalendarSummary,
+  AdminVehicleInventoryCalendarVehicle,
+  AdminVehicleInventoryCalendarVehicleDay,
   AdminVehicleLockRecord,
   AdminVehicleModelListPayload,
   AdminVehicleModelRecord,
@@ -299,6 +305,88 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
   }
 }
 
+function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVehicleInventoryCalendarSummary {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    dayCount: normalizeNumber(source.dayCount),
+    totalVehicleDays: normalizeNumber(source.totalVehicleDays),
+    availableDays: normalizeNumber(source.availableDays),
+    occupiedDays: normalizeNumber(source.occupiedDays),
+    maintenanceDays: normalizeNumber(source.maintenanceDays),
+    lockedDays: normalizeNumber(source.lockedDays),
+    offlineDays: normalizeNumber(source.offlineDays),
+    inUseDays: normalizeNumber(source.inUseDays),
+    utilizationRate: normalizeNumber(source.utilizationRate)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarDay(value: unknown): AdminVehicleInventoryCalendarDay {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    date: normalizeString(source.date),
+    total: normalizeNumber(source.total),
+    available: normalizeNumber(source.available),
+    occupied: normalizeNumber(source.occupied),
+    maintenance: normalizeNumber(source.maintenance),
+    locked: normalizeNumber(source.locked),
+    offline: normalizeNumber(source.offline),
+    inUse: normalizeNumber(source.inUse)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarVehicleDay(
+  value: unknown
+): AdminVehicleInventoryCalendarVehicleDay {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    date: normalizeString(source.date),
+    status: normalizeString(source.status) || 'available',
+    source: normalizeString(source.source) || 'vehicle',
+    orderNos: normalizeStringArray(source.orderNos),
+    orderStatuses: normalizeStringArray(source.orderStatuses),
+    lockIds: normalizeStringArray(source.lockIds),
+    lockTypes: normalizeStringArray(source.lockTypes),
+    reasons: normalizeStringArray(source.reasons)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarVehicle(value: unknown): AdminVehicleInventoryCalendarVehicle {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    name: normalizeString(source.name),
+    licensePlate: normalizeString(source.licensePlate) || null,
+    status: normalizeString(source.status),
+    sourceType: normalizeString(source.sourceType) || null,
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    dailyPrice: normalizeNumber(source.dailyPrice),
+    days: normalizeRecordArray(source.days, normalizeAdminVehicleInventoryCalendarVehicleDay)
+  }
+}
+
+export function normalizeAdminVehicleInventoryCalendarPayload(
+  payload: Partial<AdminVehicleInventoryCalendarPayload> | unknown
+): AdminVehicleInventoryCalendarPayload {
+  const source = isRecord(payload) ? payload : {}
+
+  return {
+    startDate: normalizeString(source.startDate),
+    endDate: normalizeString(source.endDate),
+    summary: normalizeAdminVehicleInventoryCalendarSummary(source.summary),
+    days: normalizeRecordArray(source.days, normalizeAdminVehicleInventoryCalendarDay),
+    vehicles: normalizeRecordArray(source.vehicles, normalizeAdminVehicleInventoryCalendarVehicle)
+      .filter((vehicle) => Boolean(vehicle.id))
+  }
+}
+
 export function normalizeAdminVehicleModelListPayload(
   payload: Partial<AdminVehicleModelListPayload> | unknown,
   fallbackPagination: PaginationPayload
@@ -414,6 +502,13 @@ export interface AdminVehicleCreateForm {
   reason: string
 }
 
+export interface AdminVehicleInventoryCalendarFilterForm {
+  startDate: string
+  endDate: string
+  cityId?: string
+  storeId?: string
+}
+
 function linesToStrings(value: unknown) {
   return normalizeString(value)
     .split(/\r?\n/)
@@ -430,6 +525,47 @@ function buildDayRange(date: Date) {
     dayKey: isoDate,
     startDate: `${isoDate}T00:00:00.000Z`,
     endDate: `${isoDate}T23:59:59.000Z`
+  }
+}
+
+export function buildAdminVehicleInventoryCalendarQuery(form: AdminVehicleInventoryCalendarFilterForm): {
+  status: 'ready'
+  query: AdminVehicleInventoryCalendarQuery
+} | {
+  status: 'invalid'
+  message: string
+} {
+  const startDate = normalizeDateInput(form.startDate)
+  const endDate = normalizeDateInput(form.endDate)
+  const cityId = normalizeString(form.cityId)
+  const storeId = normalizeString(form.storeId)
+
+  if (!startDate || !endDate) {
+    return { status: 'invalid', message: '请选择库存日历日期范围' }
+  }
+
+  const startTime = parseComparableTime(startDate)
+  const endTime = parseComparableTime(endDate)
+  if (startTime === null || endTime === null || endTime < startTime) {
+    return { status: 'invalid', message: '库存日历结束日期不能早于开始日期' }
+  }
+
+  const query: AdminVehicleInventoryCalendarQuery = {
+    startDate,
+    endDate
+  }
+
+  if (cityId && cityId !== 'all') {
+    query.cityId = cityId
+  }
+
+  if (storeId && storeId !== 'all') {
+    query.storeId = storeId
+  }
+
+  return {
+    status: 'ready',
+    query
   }
 }
 

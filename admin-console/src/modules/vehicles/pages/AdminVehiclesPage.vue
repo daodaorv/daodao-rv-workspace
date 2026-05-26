@@ -57,6 +57,84 @@
       </el-table>
     </section>
 
+    <section class="inventory-panel">
+      <div class="inventory-panel__header">
+        <div>
+          <h3>车辆库存日历</h3>
+          <p class="muted">按门店和日期汇总订单占用、维修预留、运营锁定与可出租天数。</p>
+        </div>
+        <div class="inventory-panel__filters">
+          <el-date-picker
+            v-model="inventoryDateRange"
+            type="daterange"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            value-format="YYYY-MM-DD"
+          />
+          <el-cascader
+            v-model="inventoryStoreSelection"
+            :options="storeTreeOptions"
+            :props="storeCascaderProps"
+            clearable
+            placeholder="全部门店"
+            @change="handleInventoryStoreChange"
+          />
+          <el-button type="primary" :loading="inventoryLoading" @click="loadInventoryCalendar">刷新日历</el-button>
+        </div>
+      </div>
+
+      <div class="inventory-summary">
+        <div>
+          <span>车辆数</span>
+          <strong>{{ inventoryCalendar.summary.vehicleCount }}</strong>
+        </div>
+        <div>
+          <span>可租车日</span>
+          <strong>{{ inventoryCalendar.summary.availableDays }}</strong>
+        </div>
+        <div>
+          <span>订单占用</span>
+          <strong>{{ inventoryCalendar.summary.occupiedDays }}</strong>
+        </div>
+        <div>
+          <span>维修整备</span>
+          <strong>{{ inventoryCalendar.summary.maintenanceDays }}</strong>
+        </div>
+        <div>
+          <span>运营锁定</span>
+          <strong>{{ inventoryCalendar.summary.lockedDays }}</strong>
+        </div>
+        <div>
+          <span>利用率</span>
+          <strong>{{ inventoryCalendar.summary.utilizationRate }}%</strong>
+        </div>
+      </div>
+
+      <el-table
+        v-loading="inventoryLoading"
+        :data="inventoryCalendar.vehicles"
+        row-key="id"
+        border
+        empty-text="暂无库存日历数据"
+      >
+        <el-table-column label="车辆" min-width="220" fixed>
+          <template #default="{ row }">
+            <strong>{{ row.name }}</strong>
+            <small class="muted">{{ row.licensePlate || '-' }} / {{ row.storeName }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column v-for="day in inventoryCalendar.days" :key="day.date" :label="day.date" min-width="130">
+          <template #default="{ row }">
+            <el-tag size="small" :type="getInventoryDayTagType(getInventoryDay(row, day.date)?.status)">
+              {{ getInventoryDayStatusLabel(getInventoryDay(row, day.date)?.status) }}
+            </el-tag>
+            <small class="muted">{{ getInventoryDayHint(getInventoryDay(row, day.date)) }}</small>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
     <el-table v-loading="loading" :data="vehicles" row-key="id" border empty-text="暂无车辆数据">
       <el-table-column label="车辆" min-width="240">
         <template #default="{ row }">
@@ -900,6 +978,7 @@ import {
   createAdminVehicleModel,
   createAdminVehicleLock,
   createAdminVehicleOperationRecord,
+  fetchAdminVehicleInventoryCalendar,
   fetchAdminVehicleModels,
   fetchAdminVehicleDetail,
   fetchAdminVehicles,
@@ -911,8 +990,16 @@ import {
   updateAdminVehicleProfile,
   updateAdminVehicleStatus
 } from '@/api/vehicles'
-import type { AdminVehicleModelRecord, AdminVehicleRecord, CityItem, StoreItem } from '@/api/types'
+import type {
+  AdminVehicleInventoryCalendarPayload,
+  AdminVehicleInventoryCalendarVehicleDay,
+  AdminVehicleModelRecord,
+  AdminVehicleRecord,
+  CityItem,
+  StoreItem
+} from '@/api/types'
 import {
+  buildAdminVehicleInventoryCalendarQuery,
   buildVehicleCreatePlan,
   buildVehicleLockBatchesFromDates,
   buildVehicleManualLockPlan,
@@ -928,12 +1015,14 @@ import {
   getVehicleSourceTypeLabel,
   getVehicleTypeLabel,
   VEHICLE_TYPE_OPTIONS,
+  normalizeAdminVehicleInventoryCalendarPayload,
   normalizeAdminVehicleListPayload,
   normalizeAdminVehicleModelListPayload,
   normalizeAdminVehicleStatusFilter,
   normalizeRichTextHtml,
   VEHICLE_SOURCE_TYPE_OPTIONS,
   type AdminVehicleCreateForm,
+  type AdminVehicleInventoryCalendarFilterForm,
   type AdminVehicleManualLockForm,
   type AdminVehicleModelForm,
   type AdminVehicleOperationRecordForm,
@@ -986,13 +1075,35 @@ function toOptionLines(preset: string[], custom: string[]) {
   return uniqueItems([...preset, ...custom]).join('\n')
 }
 
+function formatDateInputFromDate(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function addDaysForDateInput(date: Date, days: number) {
+  const next = new Date(date)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
+const defaultInventoryStartDate = formatDateInputFromDate(new Date())
+const defaultInventoryEndDate = formatDateInputFromDate(addDaysForDateInput(new Date(), 13))
+
 const vehicles = ref<AdminVehicleRecord[]>([])
 const vehicleModels = ref<AdminVehicleModelRecord[]>([])
+const inventoryCalendar = ref<AdminVehicleInventoryCalendarPayload>(normalizeAdminVehicleInventoryCalendarPayload({}))
+const inventoryDateRange = ref<string[]>([defaultInventoryStartDate, defaultInventoryEndDate])
+const inventoryStoreSelection = ref<string[]>([])
+const inventoryCityId = ref('')
+const inventoryStoreId = ref('')
 const keyword = ref('')
 const modelKeyword = ref('')
 const statusFilter = ref('all')
 const modelStatusFilter = ref('all')
 const loading = ref(false)
+const inventoryLoading = ref(false)
 const errorMessage = ref('')
 const activeVehicleId = ref('')
 const detailVisible = ref(false)
@@ -1531,6 +1642,59 @@ function formatTimeRange(start: string | null | undefined, end: string | null | 
   return `${startDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} - ${endDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
 }
 
+function getInventoryDay(row: { days?: AdminVehicleInventoryCalendarVehicleDay[] }, date: string) {
+  return row.days?.find((day) => day.date === date)
+}
+
+function getInventoryDayStatusLabel(status: string | undefined) {
+  const labels: Record<string, string> = {
+    available: '可出租',
+    occupied: '订单占用',
+    maintenance: '维修整备',
+    locked: '运营锁定',
+    offline: '不可用',
+    in_use: '使用中'
+  }
+
+  return labels[status || ''] ?? '未知'
+}
+
+function getInventoryDayTagType(status: string | undefined) {
+  if (status === 'available') {
+    return 'success'
+  }
+
+  if (status === 'occupied' || status === 'in_use') {
+    return 'warning'
+  }
+
+  if (status === 'maintenance') {
+    return 'danger'
+  }
+
+  if (status === 'locked') {
+    return 'info'
+  }
+
+  return undefined
+}
+
+function getInventoryDayHint(day: AdminVehicleInventoryCalendarVehicleDay | undefined) {
+  if (!day) {
+    return ''
+  }
+
+  if (day.orderNos.length > 0) {
+    return day.orderNos.join(' / ')
+  }
+
+  if (day.lockTypes.length > 0) {
+    return day.reasons[0] || day.lockTypes.join(' / ')
+  }
+
+  return day.source === 'vehicle' ? '' : day.source
+}
+
 function getLockTypeLabel(lockType: string) {
   const labels: Record<string, string> = {
     manual_unavailable: '手动不可售',
@@ -1627,6 +1791,12 @@ function handleVehicleCreateStoreChange(value: unknown) {
   vehicleCreateForm.value.storeId = path[path.length - 1] ?? ''
 }
 
+function handleInventoryStoreChange(value: unknown) {
+  const path = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  inventoryCityId.value = path[0] ?? ''
+  inventoryStoreId.value = path[path.length - 1] ?? ''
+}
+
 async function loadVehicles() {
   if (evaluateAdminVehicleLoad({ loading: loading.value }).status === 'busy') {
     return
@@ -1648,6 +1818,36 @@ async function loadVehicles() {
     errorMessage.value = error instanceof Error ? error.message : '车辆台账加载失败'
   } finally {
     loading.value = false
+  }
+}
+
+async function loadInventoryCalendar() {
+  if (inventoryLoading.value) {
+    return
+  }
+
+  const [startDate = '', endDate = ''] = inventoryDateRange.value
+  const plan = buildAdminVehicleInventoryCalendarQuery({
+    startDate,
+    endDate,
+    cityId: inventoryCityId.value,
+    storeId: inventoryStoreId.value
+  } satisfies AdminVehicleInventoryCalendarFilterForm)
+
+  if (plan.status !== 'ready') {
+    errorMessage.value = plan.message
+    return
+  }
+
+  inventoryLoading.value = true
+  errorMessage.value = ''
+  try {
+    const payload = await fetchAdminVehicleInventoryCalendar(plan.query)
+    inventoryCalendar.value = normalizeAdminVehicleInventoryCalendarPayload(payload)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '库存日历加载失败'
+  } finally {
+    inventoryLoading.value = false
   }
 }
 
@@ -2571,12 +2771,14 @@ watch(stores, () => {
   profileStoreSelection.value = buildStoreSelection(profileForm.value.storeId)
   vehicleCreateStoreSelection.value = buildStoreSelection(vehicleCreateForm.value.storeId)
   transferStoreSelection.value = transferForm.value.toStoreId ? buildStoreSelection(transferForm.value.toStoreId) : []
+  inventoryStoreSelection.value = inventoryStoreId.value ? buildStoreSelection(inventoryStoreId.value) : []
 })
 
 onMounted(() => {
   void loadStoreOptions()
   void loadVehicles()
   void loadVehicleModels()
+  void loadInventoryCalendar()
 })
 </script>
 
@@ -2600,12 +2802,15 @@ onMounted(() => {
 }
 
 .model-panel,
-.model-panel__header {
+.model-panel__header,
+.inventory-panel,
+.inventory-panel__header {
   display: grid;
   gap: 12px;
 }
 
-.model-panel__header {
+.model-panel__header,
+.inventory-panel__header {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
@@ -2614,6 +2819,37 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 220px 120px auto;
   gap: 10px;
+}
+
+.inventory-panel__filters {
+  display: grid;
+  grid-template-columns: 280px 220px auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.inventory-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inventory-summary > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.inventory-summary span {
+  color: rgba(22, 33, 47, 0.56);
+  font-size: 12px;
+}
+
+.inventory-summary strong {
+  font-size: 20px;
 }
 
 .eyebrow {

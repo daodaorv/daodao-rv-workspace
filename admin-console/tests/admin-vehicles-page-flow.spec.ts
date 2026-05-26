@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildVehicleCreatePlan,
+  buildAdminVehicleInventoryCalendarQuery,
   buildVehicleLockBatchesFromDates,
   buildVehicleManualLockPlan,
   buildVehicleModelForm,
@@ -15,6 +16,7 @@ import {
   getVehicleSourceTypeLabel,
   getVehicleTypeLabel,
   normalizeAdminVehicleListPayload,
+  normalizeAdminVehicleInventoryCalendarPayload,
   normalizeAdminVehicleModelListPayload,
   normalizeRichTextHtml,
   normalizeVehicleSourceType,
@@ -92,6 +94,97 @@ describe('admin vehicles page flow', () => {
     })
     expect(buildVehicleStatusPlan({ activeVehicleId: '', vehicle: payload.vehicles[0], status: 'maintenance', reason: ' ' }))
       .toMatchObject({ status: 'invalid' })
+  })
+
+  it('normalizes vehicle inventory calendar payloads and builds calendar query params', () => {
+    expect(buildAdminVehicleInventoryCalendarQuery({
+      startDate: ' 2026-09-10 ',
+      endDate: ' 2026-09-12 ',
+      cityId: ' all ',
+      storeId: ' store_hz_001 '
+    })).toEqual({
+      status: 'ready',
+      query: {
+        startDate: '2026-09-10',
+        endDate: '2026-09-12',
+        storeId: 'store_hz_001'
+      }
+    })
+
+    expect(buildAdminVehicleInventoryCalendarQuery({
+      startDate: '2026-09-12',
+      endDate: '2026-09-10'
+    })).toMatchObject({ status: 'invalid' })
+
+    const calendar = normalizeAdminVehicleInventoryCalendarPayload({
+      startDate: ' 2026-09-10 ',
+      endDate: ' 2026-09-12 ',
+      summary: {
+        vehicleCount: 2,
+        dayCount: 3,
+        totalVehicleDays: 6,
+        availableDays: 2,
+        occupiedDays: 2,
+        maintenanceDays: 1,
+        lockedDays: 1,
+        offlineDays: 0,
+        utilizationRate: 33.33
+      },
+      days: [
+        {
+          date: ' 2026-09-10 ',
+          total: 2,
+          available: 1,
+          occupied: 1
+        }
+      ],
+      vehicles: [
+        {
+          id: ' vehicle-1 ',
+          name: ' RV A ',
+          licensePlate: ' INV-A ',
+          storeId: ' store_hz_001 ',
+          storeName: ' Hangzhou ',
+          days: [
+            {
+              date: ' 2026-09-10 ',
+              status: ' occupied ',
+              source: ' order ',
+              orderNos: [' ADMIN_INV_CAL_ORDER ', ''],
+              lockTypes: []
+            }
+          ]
+        }
+      ]
+    })
+
+    expect(calendar).toMatchObject({
+      startDate: '2026-09-10',
+      endDate: '2026-09-12',
+      summary: {
+        vehicleCount: 2,
+        utilizationRate: 33.33
+      },
+      days: [
+        expect.objectContaining({
+          date: '2026-09-10',
+          occupied: 1
+        })
+      ],
+      vehicles: [
+        expect.objectContaining({
+          id: 'vehicle-1',
+          licensePlate: 'INV-A',
+          days: [
+            expect.objectContaining({
+              status: 'occupied',
+              source: 'order',
+              orderNos: ['ADMIN_INV_CAL_ORDER']
+            })
+          ]
+        })
+      ]
+    })
   })
 
   it('builds vehicle profile, manual lock and operation record plans', () => {

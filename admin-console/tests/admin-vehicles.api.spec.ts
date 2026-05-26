@@ -66,6 +66,41 @@ describe('admin vehicles api', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'maintenance', reason: 'inspection' }))
   })
 
+  it('requests the admin vehicle inventory calendar with sanitized query params', async () => {
+    const { fetchAdminVehicleInventoryCalendar } = await import('@/api/vehicles')
+
+    fetchMock.mockResolvedValueOnce(
+      createSuccessPayload({
+        startDate: '2026-09-10',
+        endDate: '2026-09-12',
+        summary: {
+          vehicleCount: 0,
+          dayCount: 3,
+          totalVehicleDays: 0,
+          availableDays: 0,
+          occupiedDays: 0,
+          maintenanceDays: 0,
+          lockedDays: 0,
+          offlineDays: 0,
+          utilizationRate: 0
+        },
+        days: [],
+        vehicles: []
+      })
+    )
+
+    await fetchAdminVehicleInventoryCalendar({
+      startDate: ' 2026-09-10 ',
+      endDate: ' 2026-09-12 ',
+      cityId: ' all ',
+      storeId: ' store_hz_001 '
+    } as any)
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/vehicles/inventory-calendar?startDate=2026-09-10&endDate=2026-09-12&storeId=store_hz_001'
+    )
+  })
+
   it('requests profile, manual lock and operation record mutations', async () => {
     const {
       createAdminVehicleLock,

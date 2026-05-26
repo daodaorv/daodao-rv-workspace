@@ -10,6 +10,8 @@ import {
 import type {
   AdminVehicleListPayload,
   AdminVehicleListQuery,
+  AdminVehicleInventoryCalendarPayload,
+  AdminVehicleInventoryCalendarQuery,
   AdminUploadAssetPayload,
   AdminVehicleModelListPayload,
   AdminVehicleModelListQuery,
@@ -61,8 +63,28 @@ function buildVehicleModelQuery(params?: AdminVehicleModelListQuery) {
   return buildQueryString(query)
 }
 
+function buildVehicleInventoryCalendarQuery(params: AdminVehicleInventoryCalendarQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'startDate', input.startDate)
+    appendOptionalStringParam(query, 'endDate', input.endDate)
+    appendOptionalStringParam(query, 'cityId', input.cityId, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'storeId', input.storeId, { omitValues: ['all'] })
+  }
+
+  return buildQueryString(query)
+}
+
 export function fetchAdminVehicles(params?: AdminVehicleListQuery) {
   return request<AdminVehicleListPayload>(`/admin/v1/vehicles${buildVehicleQuery(params)}`)
+}
+
+export function fetchAdminVehicleInventoryCalendar(params: AdminVehicleInventoryCalendarQuery) {
+  return request<AdminVehicleInventoryCalendarPayload>(
+    `/admin/v1/vehicles/inventory-calendar${buildVehicleInventoryCalendarQuery(params)}`
+  )
 }
 
 export function fetchAdminVehicleModels(params?: AdminVehicleModelListQuery) {

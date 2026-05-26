@@ -894,6 +894,70 @@ export interface AdminVehicleListPayload {
   pagination: PaginationPayload
 }
 
+export interface AdminVehicleInventoryCalendarQuery {
+  startDate: string
+  endDate: string
+  cityId?: string
+  storeId?: string
+}
+
+export interface AdminVehicleInventoryCalendarSummary {
+  vehicleCount: number
+  dayCount: number
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays?: number
+  utilizationRate: number
+}
+
+export interface AdminVehicleInventoryCalendarDay {
+  date: string
+  total: number
+  available: number
+  occupied: number
+  maintenance: number
+  locked: number
+  offline: number
+  inUse?: number
+}
+
+export interface AdminVehicleInventoryCalendarVehicleDay {
+  date: string
+  status: string
+  source: string
+  orderNos: string[]
+  orderStatuses: string[]
+  lockIds: string[]
+  lockTypes: string[]
+  reasons: string[]
+}
+
+export interface AdminVehicleInventoryCalendarVehicle {
+  id: string
+  name: string
+  licensePlate?: string | null
+  status: string
+  sourceType?: string | null
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName?: string
+  dailyPrice: number
+  days: AdminVehicleInventoryCalendarVehicleDay[]
+}
+
+export interface AdminVehicleInventoryCalendarPayload {
+  startDate: string
+  endDate: string
+  summary: AdminVehicleInventoryCalendarSummary
+  days: AdminVehicleInventoryCalendarDay[]
+  vehicles: AdminVehicleInventoryCalendarVehicle[]
+}
+
 export interface AdminVehicleModelRecord {
   id: string
   code: string
