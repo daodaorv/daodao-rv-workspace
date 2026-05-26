@@ -308,12 +308,23 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm run typecheck`
   - `npm test`
 
+### 4.12 2026-05-26 支付真实联调 readiness 体检
+
+本轮将“真实支付联调计划落地”先收口为仓库内可自动验证的 readiness 体检入口，避免把缺商户参数的开发环境误判为已完成真实渠道联调：
+
+- 新增 `scripts/payment-integration-readiness.lib.mjs` 和 `scripts/payment-integration-readiness.mjs`，并在根 `package.json` 暴露 `npm run payment:readiness`。
+- readiness 覆盖线下转账与财务审核、微信支付商户参数、支付宝应用签名、回调签名与重放、退款审核与资金流水、押金/预授权、支付/退款/钱包对账。
+- 工具将结果分为 `ready`、`manual`、`blocked`：代码与合同已覆盖的退款/对账可以 ready，押金/预授权因需要真实第三方环境标为 manual，缺微信/支付宝商户参数或 HTTPS notifyUrl 时标为 blocked。
+- 当前开发环境执行 `npm run payment:readiness` 会因真实商户参数缺失返回 blocked，这是预期体检结果；预发/生产联调时应传入真实系统配置和环境变量后再以该脚本作为入口复核。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
-2. 真实支付、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调
+2. 真实支付、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本，但不替代真实商户渠道验证
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 
 ## 6. 当前建议
@@ -321,6 +332,6 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 如果继续推进，优先顺序建议为：
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
-2. 第三方渠道真实联调
+2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、HTTPS 回调和对账样例，再推进短信、电子合同、地图
 3. 运营规则与报表数据治理
 4. 履约服务继续按复杂度拆分更细领域服务

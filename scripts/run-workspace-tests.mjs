@@ -10,6 +10,7 @@ const miniprogramDir = `${workspaceRoot}\\miniprogram`
 const rootNodeTests = [
   `${workspaceRoot}\\scripts\\run-workspace-tests.test.mjs`,
   `${workspaceRoot}\\scripts\\docker-backend.lib.test.mjs`,
+  `${workspaceRoot}\\scripts\\payment-integration-readiness.test.mjs`,
   `${workspaceRoot}\\scripts\\test-order-data-verification.test.mjs`
 ]
 
