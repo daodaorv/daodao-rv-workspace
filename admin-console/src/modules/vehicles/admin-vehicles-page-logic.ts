@@ -314,6 +314,7 @@ function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVeh
     totalVehicleDays: normalizeNumber(source.totalVehicleDays),
     availableDays: normalizeNumber(source.availableDays),
     occupiedDays: normalizeNumber(source.occupiedDays),
+    inTransitDays: normalizeNumber(source.inTransitDays),
     maintenanceDays: normalizeNumber(source.maintenanceDays),
     lockedDays: normalizeNumber(source.lockedDays),
     offlineDays: normalizeNumber(source.offlineDays),
@@ -330,6 +331,7 @@ function normalizeAdminVehicleInventoryCalendarDay(value: unknown): AdminVehicle
     total: normalizeNumber(source.total),
     available: normalizeNumber(source.available),
     occupied: normalizeNumber(source.occupied),
+    inTransit: normalizeNumber(source.inTransit),
     maintenance: normalizeNumber(source.maintenance),
     locked: normalizeNumber(source.locked),
     offline: normalizeNumber(source.offline),
@@ -350,6 +352,8 @@ function normalizeAdminVehicleInventoryCalendarVehicleDay(
     orderStatuses: normalizeStringArray(source.orderStatuses),
     lockIds: normalizeStringArray(source.lockIds),
     lockTypes: normalizeStringArray(source.lockTypes),
+    transferIds: normalizeStringArray(source.transferIds),
+    transferRouteLabels: normalizeStringArray(source.transferRouteLabels),
     reasons: normalizeStringArray(source.reasons)
   }
 }

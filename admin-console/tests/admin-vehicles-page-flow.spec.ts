@@ -125,6 +125,7 @@ describe('admin vehicles page flow', () => {
         totalVehicleDays: 6,
         availableDays: 2,
         occupiedDays: 2,
+        inTransitDays: 1,
         maintenanceDays: 1,
         lockedDays: 1,
         offlineDays: 0,
@@ -135,7 +136,8 @@ describe('admin vehicles page flow', () => {
           date: ' 2026-09-10 ',
           total: 2,
           available: 1,
-          occupied: 1
+          occupied: 1,
+          inTransit: 1
         }
       ],
       vehicles: [
@@ -152,6 +154,14 @@ describe('admin vehicles page flow', () => {
               source: ' order ',
               orderNos: [' ADMIN_INV_CAL_ORDER ', ''],
               lockTypes: []
+            },
+            {
+              date: ' 2026-09-11 ',
+              status: ' in_transit ',
+              source: ' transfer ',
+              transferIds: [' transfer-1 ', ''],
+              transferRouteLabels: [' Hangzhou -> Shanghai ', ''],
+              reasons: [' scheduled cross-store transfer ']
             }
           ]
         }
@@ -163,12 +173,14 @@ describe('admin vehicles page flow', () => {
       endDate: '2026-09-12',
       summary: {
         vehicleCount: 2,
+        inTransitDays: 1,
         utilizationRate: 33.33
       },
       days: [
         expect.objectContaining({
           date: '2026-09-10',
-          occupied: 1
+          occupied: 1,
+          inTransit: 1
         })
       ],
       vehicles: [
@@ -180,6 +192,13 @@ describe('admin vehicles page flow', () => {
               status: 'occupied',
               source: 'order',
               orderNos: ['ADMIN_INV_CAL_ORDER']
+            }),
+            expect.objectContaining({
+              status: 'in_transit',
+              source: 'transfer',
+              transferIds: ['transfer-1'],
+              transferRouteLabels: ['Hangzhou -> Shanghai'],
+              reasons: ['scheduled cross-store transfer']
             })
           ]
         })

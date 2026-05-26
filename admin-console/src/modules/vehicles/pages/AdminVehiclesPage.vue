@@ -98,6 +98,10 @@
           <strong>{{ inventoryCalendar.summary.occupiedDays }}</strong>
         </div>
         <div>
+          <span>调拨在途</span>
+          <strong>{{ inventoryCalendar.summary.inTransitDays }}</strong>
+        </div>
+        <div>
           <span>维修整备</span>
           <strong>{{ inventoryCalendar.summary.maintenanceDays }}</strong>
         </div>
@@ -1650,6 +1654,7 @@ function getInventoryDayStatusLabel(status: string | undefined) {
   const labels: Record<string, string> = {
     available: '可出租',
     occupied: '订单占用',
+    in_transit: '调拨在途',
     maintenance: '维修整备',
     locked: '运营锁定',
     offline: '不可用',
@@ -1664,7 +1669,7 @@ function getInventoryDayTagType(status: string | undefined) {
     return 'success'
   }
 
-  if (status === 'occupied' || status === 'in_use') {
+  if (status === 'occupied' || status === 'in_use' || status === 'in_transit') {
     return 'warning'
   }
 
@@ -1686,6 +1691,10 @@ function getInventoryDayHint(day: AdminVehicleInventoryCalendarVehicleDay | unde
 
   if (day.orderNos.length > 0) {
     return day.orderNos.join(' / ')
+  }
+
+  if (day.transferRouteLabels.length > 0) {
+    return day.reasons[0] || day.transferRouteLabels.join(' / ')
   }
 
   if (day.lockTypes.length > 0) {
@@ -2830,7 +2839,7 @@ onMounted(() => {
 
 .inventory-summary {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 10px;
 }
 

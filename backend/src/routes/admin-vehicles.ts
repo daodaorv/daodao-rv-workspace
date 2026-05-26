@@ -221,6 +221,29 @@ type InventoryCalendarLock = Prisma.VehicleLockGetPayload<{
   }
 }>
 
+type InventoryCalendarTransfer = Prisma.VehicleTransferRecordGetPayload<{
+  select: {
+    id: true
+    vehicleId: true
+    fromStoreId: true
+    toStoreId: true
+    statusAfterTransfer: true
+    reason: true
+    scheduledAt: true
+    transferredAt: true
+    fromStore: {
+      select: {
+        name: true
+      }
+    }
+    toStore: {
+      select: {
+        name: true
+      }
+    }
+  }
+}>
+
 type VehicleModelCatalogRecord = Prisma.VehicleModelCatalogGetPayload<object>
 
 function buildVehicleWhere(query: z.infer<typeof listVehiclesQuerySchema>) {
@@ -731,9 +754,27 @@ function getLockCalendarStatus(locks: InventoryCalendarLock[]) {
   return ''
 }
 
+function getTransferCalendarWindow(transfer: InventoryCalendarTransfer) {
+  const points = [transfer.scheduledAt, transfer.transferredAt]
+    .filter((value): value is Date => Boolean(value))
+    .sort((a, b) => a.getTime() - b.getTime())
+  const start = points[0] ?? transfer.transferredAt
+  const rawEnd = points[points.length - 1] ?? transfer.transferredAt
+
+  return {
+    start,
+    end: rawEnd > start ? rawEnd : addUtcDays(start, 1)
+  }
+}
+
+function getTransferRouteLabel(transfer: InventoryCalendarTransfer) {
+  return `${transfer.fromStore.name} -> ${transfer.toStore.name}`
+}
+
 function incrementInventoryCounters(target: {
   available: number
   occupied: number
+  inTransit: number
   maintenance: number
   locked: number
   offline: number
@@ -743,6 +784,8 @@ function incrementInventoryCounters(target: {
     target.available += 1
   } else if (status === 'occupied') {
     target.occupied += 1
+  } else if (status === 'in_transit') {
+    target.inTransit += 1
   } else if (status === 'maintenance') {
     target.maintenance += 1
   } else if (status === 'locked') {
@@ -790,7 +833,7 @@ async function buildVehicleInventoryCalendarPayload(
   })
   const vehicleIds = vehicles.map((vehicle) => vehicle.id)
 
-  const [orders, locks] = vehicleIds.length > 0
+  const [orders, locks, transfers] = vehicleIds.length > 0
     ? await Promise.all([
         app.prisma.order.findMany({
           where: {
@@ -826,12 +869,51 @@ async function buildVehicleInventoryCalendarPayload(
             reason: true
           },
           orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }]
+        }),
+        app.prisma.vehicleTransferRecord.findMany({
+          where: {
+            vehicleId: { in: vehicleIds },
+            OR: [
+              {
+                scheduledAt: { lt: range.endExclusive },
+                transferredAt: { gt: range.start }
+              },
+              {
+                scheduledAt: { gte: range.start, lt: range.endExclusive }
+              },
+              {
+                transferredAt: { gte: range.start, lt: range.endExclusive }
+              }
+            ]
+          },
+          select: {
+            id: true,
+            vehicleId: true,
+            fromStoreId: true,
+            toStoreId: true,
+            statusAfterTransfer: true,
+            reason: true,
+            scheduledAt: true,
+            transferredAt: true,
+            fromStore: {
+              select: {
+                name: true
+              }
+            },
+            toStore: {
+              select: {
+                name: true
+              }
+            }
+          },
+          orderBy: [{ scheduledAt: 'asc' }, { transferredAt: 'asc' }, { createdAt: 'asc' }]
         })
       ])
-    : [[], []] as [InventoryCalendarOrder[], InventoryCalendarLock[]]
+    : [[], [], []] as [InventoryCalendarOrder[], InventoryCalendarLock[], InventoryCalendarTransfer[]]
 
   const ordersByVehicle = groupByVehicleId(orders)
   const locksByVehicle = groupByVehicleId(locks)
+  const transfersByVehicle = groupByVehicleId(transfers)
   const dayCounters = Object.fromEntries(
     range.dates.map((day) => [
       day.key,
@@ -840,6 +922,7 @@ async function buildVehicleInventoryCalendarPayload(
         total: vehicles.length,
         available: 0,
         occupied: 0,
+        inTransit: 0,
         maintenance: 0,
         locked: 0,
         offline: 0,
@@ -851,6 +934,7 @@ async function buildVehicleInventoryCalendarPayload(
     total: number
     available: number
     occupied: number
+    inTransit: number
     maintenance: number
     locked: number
     offline: number
@@ -863,6 +947,7 @@ async function buildVehicleInventoryCalendarPayload(
     totalVehicleDays: vehicles.length * range.dates.length,
     availableDays: 0,
     occupiedDays: 0,
+    inTransitDays: 0,
     maintenanceDays: 0,
     lockedDays: 0,
     offlineDays: 0,
@@ -873,19 +958,27 @@ async function buildVehicleInventoryCalendarPayload(
   const vehicleRows = vehicles.map((vehicle: InventoryCalendarVehicle) => {
     const vehicleOrders = ordersByVehicle[vehicle.id] ?? []
     const vehicleLocks = locksByVehicle[vehicle.id] ?? []
+    const vehicleTransfers = transfersByVehicle[vehicle.id] ?? []
     const days = range.dates.map((day) => {
       const dayOrders = vehicleOrders.filter((order) => overlapsDay(order.pickupTime, order.returnTime, day))
       const dayLocks = vehicleLocks.filter((lock) => overlapsDay(lock.startDate, lock.endDate, day))
+      const dayTransfers = vehicleTransfers.filter((transfer) => {
+        const window = getTransferCalendarWindow(transfer)
+        return overlapsDay(window.start, window.end, day)
+      })
       const lockStatus = getLockCalendarStatus(dayLocks)
       const baseStatus = getVehicleBaseCalendarStatus(vehicle.status)
-      const status = dayOrders.length > 0 ? 'occupied' : (lockStatus || baseStatus)
-      const source = dayOrders.length > 0 ? 'order' : (lockStatus ? 'lock' : 'vehicle')
+      const transferStatus = dayTransfers.length > 0 ? 'in_transit' : ''
+      const status = dayOrders.length > 0 ? 'occupied' : (transferStatus || lockStatus || baseStatus)
+      const source = dayOrders.length > 0 ? 'order' : (transferStatus ? 'transfer' : (lockStatus ? 'lock' : 'vehicle'))
 
       incrementInventoryCounters(dayCounters[day.key], status)
       if (status === 'available') {
         summary.availableDays += 1
       } else if (status === 'occupied') {
         summary.occupiedDays += 1
+      } else if (status === 'in_transit') {
+        summary.inTransitDays += 1
       } else if (status === 'maintenance') {
         summary.maintenanceDays += 1
       } else if (status === 'locked') {
@@ -904,7 +997,12 @@ async function buildVehicleInventoryCalendarPayload(
         orderStatuses: dayOrders.map((order) => order.status),
         lockIds: dayLocks.map((lock) => lock.id),
         lockTypes: [...new Set(dayLocks.map((lock) => lock.lockType))],
-        reasons: [...new Set(dayLocks.map((lock) => lock.reason).filter(Boolean))]
+        transferIds: dayTransfers.map((transfer) => transfer.id),
+        transferRouteLabels: [...new Set(dayTransfers.map(getTransferRouteLabel))],
+        reasons: [...new Set([
+          ...dayLocks.map((lock) => lock.reason),
+          ...dayTransfers.map((transfer) => transfer.reason)
+        ].filter(Boolean))]
       }
     })
 

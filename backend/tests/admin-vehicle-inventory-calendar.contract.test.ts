@@ -4,8 +4,10 @@ import { prisma } from '../src/lib/prisma.js'
 
 const TEST_VEHICLE_IDS = ['vehicle_inventory_calendar_a', 'vehicle_inventory_calendar_b']
 const TEST_STORE_ID = 'store_inventory_calendar'
+const TEST_TRANSFER_TO_STORE_ID = 'store_inventory_calendar_transfer_to'
 const TEST_ORDER_NO = 'ADMIN_INV_CAL_ORDER'
 const TEST_LOCK_ORDER_NOS = ['ADMIN_INV_CAL_LOCKED', 'ADMIN_INV_CAL_MAINT']
+const TEST_TRANSFER_ID = 'vehicle_inventory_calendar_transfer_b'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -28,6 +30,17 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function cleanupInventoryCalendarFixtures() {
+  await prisma.vehicleTransferRecord.deleteMany({
+    where: {
+      OR: [
+        { id: TEST_TRANSFER_ID },
+        { vehicleId: { in: TEST_VEHICLE_IDS } },
+        { fromStoreId: { in: [TEST_STORE_ID, TEST_TRANSFER_TO_STORE_ID] } },
+        { toStoreId: { in: [TEST_STORE_ID, TEST_TRANSFER_TO_STORE_ID] } }
+      ]
+    }
+  })
+
   await prisma.vehicleLock.deleteMany({
     where: {
       OR: [
@@ -56,13 +69,13 @@ async function cleanupInventoryCalendarFixtures() {
 
   await prisma.storeOperationLog.deleteMany({
     where: {
-      storeId: TEST_STORE_ID
+      storeId: { in: [TEST_STORE_ID, TEST_TRANSFER_TO_STORE_ID] }
     }
   })
 
   await prisma.store.deleteMany({
     where: {
-      id: TEST_STORE_ID
+      id: { in: [TEST_STORE_ID, TEST_TRANSFER_TO_STORE_ID] }
     }
   })
 }
@@ -87,6 +100,22 @@ async function seedInventoryCalendarFixtures() {
       phone: '0571-00000000',
       latitude: 30.25,
       longitude: 120.16,
+      businessHours: '09:00-18:00',
+      images: [],
+      facilities: [],
+      services: []
+    }
+  })
+
+  await prisma.store.create({
+    data: {
+      id: TEST_TRANSFER_TO_STORE_ID,
+      cityId: '330100',
+      name: 'Inventory Calendar Transfer Store',
+      address: 'Inventory calendar transfer address',
+      phone: '0571-00000001',
+      latitude: 30.26,
+      longitude: 120.17,
       businessHours: '09:00-18:00',
       images: [],
       facilities: [],
@@ -188,6 +217,20 @@ async function seedInventoryCalendarFixtures() {
       }
     ]
   })
+
+  await prisma.vehicleTransferRecord.create({
+    data: {
+      id: TEST_TRANSFER_ID,
+      vehicleId: TEST_VEHICLE_IDS[1],
+      fromStoreId: TEST_STORE_ID,
+      toStoreId: TEST_TRANSFER_TO_STORE_ID,
+      statusAfterTransfer: 'available',
+      scheduledAt: new Date('2026-09-11T00:00:00.000Z'),
+      transferredAt: new Date('2026-09-11T23:59:59.000Z'),
+      reason: 'scheduled cross-store transfer',
+      createdById: customerId
+    }
+  })
 }
 
 beforeAll(async () => {
@@ -238,8 +281,9 @@ describe('admin vehicle inventory calendar contract', () => {
         vehicleCount: 2,
         dayCount: 3,
         totalVehicleDays: 6,
-        availableDays: 2,
+        availableDays: 1,
         occupiedDays: 2,
+        inTransitDays: 1,
         maintenanceDays: 1,
         lockedDays: 1,
         offlineDays: 0,
@@ -251,6 +295,11 @@ describe('admin vehicle inventory calendar contract', () => {
         date: '2026-09-10',
         occupied: 1,
         available: 1
+      }),
+      expect.objectContaining({
+        date: '2026-09-11',
+        occupied: 1,
+        inTransit: 1
       }),
       expect.objectContaining({
         date: '2026-09-12',
@@ -291,6 +340,13 @@ describe('admin vehicle inventory calendar contract', () => {
         date: '2026-09-10',
         status: 'available',
         source: 'vehicle'
+      }),
+      expect.objectContaining({
+        date: '2026-09-11',
+        status: 'in_transit',
+        source: 'transfer',
+        transferIds: [TEST_TRANSFER_ID],
+        transferRouteLabels: ['Inventory Calendar Store -> Inventory Calendar Transfer Store']
       }),
       expect.objectContaining({
         date: '2026-09-12',

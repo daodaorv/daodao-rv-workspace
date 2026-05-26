@@ -319,15 +319,15 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 当前已通过验证：
   - `node --test scripts\payment-integration-readiness.test.mjs`
 
-### 4.13 2026-05-26 车辆库存日历与利用率第一版
+### 4.13 2026-05-26 车辆库存日历与利用率第一版/调拨在途增强
 
 本轮继续推进第二阶段“车辆库存日历上线”，先完成 PC 管理端可用、后端合同可验证的库存日历闭环：
 
 - 新增 PC 管理端接口 `GET /api/admin/v1/vehicles/inventory-calendar`，仍属于 `/api/admin/v1/*` 边界，并复用 PC 管理端数据权限。
 - 查询参数为 `startDate`、`endDate`、`cityId?`、`storeId?`；日期范围按自然日返回，单次最多 62 天。
-- 后端逐车逐日计算库存状态：真实订单占用优先，其次车辆锁定记录；`maintenance` 锁定计入维修整备，`manual_unavailable/reserved` 计入运营锁定，最后再回落到车辆当前运营状态。
-- 响应包含 `summary`、`days` 和 `vehicles`：可统计车辆数、车日数、可租车日、订单占用、维修整备、运营锁定、不可用、使用中和利用率。
-- PC 管理端车辆中心新增“车辆库存日历”区域，展示门店/日期筛选、汇总指标和逐车日历格；前端 API 与页面逻辑已补归一化测试。
+- 后端逐车逐日计算库存状态：真实订单占用优先，其次按 `VehicleTransferRecord.scheduledAt`/`transferredAt` 计入 `in_transit` 调拨在途，再按车辆锁定记录计入维修整备或运营锁定，最后回落到车辆当前运营状态。
+- 响应包含 `summary`、`days` 和 `vehicles`：可统计车辆数、车日数、可租车日、订单占用、调拨在途、维修整备、运营锁定、不可用、使用中和利用率；车日明细返回 `transferIds`、`transferRouteLabels` 和调拨原因，便于 PC 端定位跨店调拨。
+- PC 管理端车辆中心新增“车辆库存日历”区域，展示门店/日期筛选、汇总指标和逐车日历格；当前摘要已显示“调拨在途”，前端 API 与页面逻辑已补归一化测试。
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
   - `npm --prefix admin-console test -- admin-vehicles.api.spec.ts admin-vehicles-page-flow.spec.ts`
@@ -362,5 +362,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、HTTPS 回调和对账样例，再推进短信、电子合同、地图
-3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，后续继续接入调拨在途、渠道账期、正式分账付款和税务口径
+3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，后续继续接入渠道账期、正式分账付款、税务口径和更细粒度利用率分析
 4. 履约服务继续按复杂度拆分更细领域服务

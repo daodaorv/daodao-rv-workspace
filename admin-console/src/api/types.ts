@@ -907,6 +907,7 @@ export interface AdminVehicleInventoryCalendarSummary {
   totalVehicleDays: number
   availableDays: number
   occupiedDays: number
+  inTransitDays?: number
   maintenanceDays: number
   lockedDays: number
   offlineDays: number
@@ -919,6 +920,7 @@ export interface AdminVehicleInventoryCalendarDay {
   total: number
   available: number
   occupied: number
+  inTransit?: number
   maintenance: number
   locked: number
   offline: number
@@ -933,6 +935,8 @@ export interface AdminVehicleInventoryCalendarVehicleDay {
   orderStatuses: string[]
   lockIds: string[]
   lockTypes: string[]
+  transferIds: string[]
+  transferRouteLabels: string[]
   reasons: string[]
 }
 
