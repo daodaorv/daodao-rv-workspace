@@ -192,6 +192,93 @@
         </el-table>
       </el-tab-pane>
 
+      <el-tab-pane label="经营报表">
+        <section class="export-panel">
+          <el-date-picker v-model="operatingReportFilters.from" value-format="YYYY-MM-DD" type="date" placeholder="开始日期" />
+          <el-date-picker v-model="operatingReportFilters.to" value-format="YYYY-MM-DD" type="date" placeholder="结束日期" />
+          <el-input v-model="operatingReportFilters.storeId" clearable placeholder="门店 ID" />
+          <el-input v-model="operatingReportFilters.cityId" clearable placeholder="城市 ID" />
+          <el-button type="primary" :loading="loading" @click="refreshOperatingReport">查询</el-button>
+        </section>
+
+        <section class="summary-grid">
+          <div>
+            <span>支付收入</span>
+            <strong>{{ formatAmount(operatingReport.summary.grossRevenue) }}</strong>
+          </div>
+          <div>
+            <span>退款金额</span>
+            <strong>{{ formatAmount(operatingReport.summary.refundAmount) }}</strong>
+          </div>
+          <div>
+            <span>净收入</span>
+            <strong>{{ formatAmount(operatingReport.summary.netRevenue) }}</strong>
+          </div>
+          <div>
+            <span>车主收益</span>
+            <strong>{{ formatAmount(operatingReport.summary.ownerIncome) }}</strong>
+          </div>
+          <div>
+            <span>平台毛利</span>
+            <strong>{{ formatAmount(operatingReport.summary.platformGrossMargin) }}</strong>
+          </div>
+          <div>
+            <span>毛利率</span>
+            <strong>{{ formatPercent(operatingReport.summary.grossMarginRate) }}</strong>
+          </div>
+        </section>
+
+        <el-table v-loading="loading" :data="operatingReport.stores" row-key="storeId" border empty-text="暂无门店账期数据">
+          <el-table-column prop="storeName" label="门店" min-width="160" />
+          <el-table-column prop="cityName" label="城市" min-width="110" />
+          <el-table-column prop="orderCount" label="订单数" min-width="90" />
+          <el-table-column label="支付收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.grossRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="退款" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.refundAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="净收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="车主收益" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.ownerIncome) }}</template>
+          </el-table-column>
+          <el-table-column label="平台毛利" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.platformGrossMargin) }}</template>
+          </el-table-column>
+          <el-table-column label="毛利率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.grossMarginRate) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <el-table
+          v-if="operatingReport.ownerIncomeRecords.length"
+          :data="operatingReport.ownerIncomeRecords"
+          row-key="id"
+          border
+          empty-text="暂无车主收益明细"
+          class="reconciliation-table"
+        >
+          <el-table-column prop="orderNo" label="订单" min-width="150" />
+          <el-table-column prop="vehicleName" label="车辆" min-width="150" />
+          <el-table-column prop="ownerPhone" label="车主" min-width="140" />
+          <el-table-column label="分成比例" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.revenueSharePercent) }}</template>
+          </el-table-column>
+          <el-table-column label="净收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="车主收益" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.ownerIncome) }}</template>
+          </el-table-column>
+          <el-table-column label="平台收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.platformIncome) }}</template>
+          </el-table-column>
+          <el-table-column prop="settleDate" label="结算日" min-width="120" />
+        </el-table>
+      </el-tab-pane>
+
       <el-tab-pane label="对账导出">
         <section class="export-panel">
           <el-date-picker v-model="exportFilters.from" value-format="YYYY-MM-DD" type="date" placeholder="开始日期" />
@@ -411,6 +498,7 @@ import {
   createAdminFinanceRefund,
   downloadAdminFinanceReconciliationFile,
   exportAdminFinanceReconciliation,
+  fetchAdminFinanceOperatingReport,
   fetchAdminFinanceGuarantees,
   fetchAdminFinanceInviteRewards,
   fetchAdminFinancePaymentDetail,
@@ -424,6 +512,7 @@ import type {
   AdminFinanceGuaranteeAction,
   AdminFinanceGuaranteeRecord,
   AdminFinanceGuaranteeType,
+  AdminFinanceOperatingReportPayload,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentRecord,
   AdminFinanceReconciliationExportPayload,
@@ -437,12 +526,14 @@ import {
   buildFinanceGuaranteeActionPlan,
   buildFinanceGuaranteeCreatePlan,
   buildFinanceInviteRewardSettlementPlan,
+  buildFinanceOperatingReportQueryPlan,
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
   normalizeFinanceInviteRewardListPayload,
+  normalizeFinanceOperatingReportPayload,
   normalizeFinancePaymentDetailPayload,
   normalizeFinancePaymentListPayload,
   normalizeFinanceReconciliationExportPayload,
@@ -476,6 +567,31 @@ const refundPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const guaranteePagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const inviteRewardPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const transactionPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
+  period: {
+    from: '',
+    to: ''
+  },
+  filters: {
+    cityId: null,
+    storeId: null
+  },
+  summary: {
+    storeCount: 0,
+    orderCount: 0,
+    paymentCount: 0,
+    refundCount: 0,
+    grossRevenue: 0,
+    refundAmount: 0,
+    netRevenue: 0,
+    ownerIncome: 0,
+    platformGrossMargin: 0,
+    grossMarginRate: 0
+  },
+  stores: [],
+  ownerIncomeRecords: []
+}
+const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
 const refundForm = ref({ paymentNo: '', amount: 0, reason: '' })
 const guaranteeForm = ref<{
   orderNo: string
@@ -503,6 +619,7 @@ const guaranteeActionForm = ref<{
   remark: ''
 })
 const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all' })
+const operatingReportFilters = ref(createDefaultOperatingReportFilters())
 
 const guaranteeActionTitle = computed(() =>
   guaranteeActionForm.value.action === 'deduct' ? '扣减保证金' : '释放保证金'
@@ -516,6 +633,21 @@ function getFinancePlanWarning(plan: { status: string; message?: string }, fallb
   return plan.status === 'forbidden' && plan.message ? plan.message : fallback
 }
 
+function createDefaultOperatingReportFilters() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = now.getMonth()
+  const from = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
+  const to = new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10)
+
+  return {
+    from,
+    to,
+    cityId: 'all',
+    storeId: 'all'
+  }
+}
+
 async function loadAll() {
   if (evaluateFinanceLoad({ loading: loading.value }).status === 'busy') {
     return
@@ -524,12 +656,18 @@ async function loadAll() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [paymentPayload, refundPayload, guaranteePayload, inviteRewardPayload, transactionPayload] = await Promise.all([
+    const operatingPlan = buildFinanceOperatingReportQueryPlan(operatingReportFilters.value)
+    const operatingReportPromise =
+      operatingPlan.status === 'ready'
+        ? fetchAdminFinanceOperatingReport(operatingPlan.query)
+        : Promise.resolve(emptyOperatingReport)
+    const [paymentPayload, refundPayload, guaranteePayload, inviteRewardPayload, transactionPayload, operatingPayload] = await Promise.all([
       fetchAdminFinancePayments({ page: 1, pageSize: 20 }),
       fetchAdminFinanceRefunds({ page: 1, pageSize: 20 }),
       fetchAdminFinanceGuarantees({ page: 1, pageSize: 20 }),
       fetchAdminFinanceInviteRewards({ page: 1, pageSize: 20 }),
-      fetchAdminWalletTransactions({ page: 1, pageSize: 20 })
+      fetchAdminWalletTransactions({ page: 1, pageSize: 20 }),
+      operatingReportPromise
     ])
     const normalizedPayments = normalizeFinancePaymentListPayload(paymentPayload, paymentPagination.value)
     const normalizedRefunds = normalizeFinanceRefundListPayload(refundPayload, refundPagination.value)
@@ -541,6 +679,7 @@ async function loadAll() {
     guarantees.value = normalizedGuarantees.guarantees
     inviteRewards.value = normalizedInviteRewards.rewards
     transactions.value = normalizedTransactions.transactions
+    operatingReport.value = normalizeFinanceOperatingReportPayload(operatingPayload)
     paymentPagination.value = normalizedPayments.pagination
     refundPagination.value = normalizedRefunds.pagination
     guaranteePagination.value = normalizedGuarantees.pagination
@@ -548,6 +687,24 @@ async function loadAll() {
     transactionPagination.value = normalizedTransactions.pagination
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '财务数据加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function refreshOperatingReport() {
+  const plan = buildFinanceOperatingReportQueryPlan(operatingReportFilters.value)
+  if (plan.status !== 'ready') {
+    ElMessage.warning('请选择经营报表账期')
+    return
+  }
+
+  loading.value = true
+  try {
+    const payload = await fetchAdminFinanceOperatingReport(plan.query)
+    operatingReport.value = normalizeFinanceOperatingReportPayload(payload)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '经营报表加载失败')
   } finally {
     loading.value = false
   }
@@ -823,6 +980,10 @@ async function downloadReconciliationFile() {
 
 function formatAmount(value: number) {
   return `¥${Number.isFinite(value) ? value.toFixed(2) : '0.00'}`
+}
+
+function formatPercent(value: number) {
+  return `${Number.isFinite(value) ? value.toFixed(2) : '0.00'}%`
 }
 
 function formatFileSize(value: number) {

@@ -104,6 +104,13 @@ const reconciliationExportQuerySchema = z.object({
   accountId: z.string().trim().optional()
 })
 
+const operatingReportQuerySchema = z.object({
+  from: z.string().trim().min(1),
+  to: z.string().trim().min(1),
+  cityId: z.string().trim().optional(),
+  storeId: z.string().trim().optional()
+})
+
 const channelCallbackJobParamsSchema = z.object({
   id: z.string().trim().min(1)
 })
@@ -254,6 +261,18 @@ type InviteRewardAccountSummary = Prisma.AccountGetPayload<{
 
 type InviteRewardWithWalletTrace = Prisma.InviteRewardLedgerGetPayload<{}> & {
   walletTransaction?: WalletTransactionWithAccount | null
+}
+
+type OperatingReportStoreStats = {
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName: string
+  paymentCount: number
+  refundCount: number
+  grossRevenueCents: number
+  refundAmountCents: number
+  ownerIncomeCents: number
 }
 
 function generateRefundNo() {
@@ -642,6 +661,90 @@ function buildCreatedAtRange(from: Date | null, to: Date | null) {
   return Object.keys(range).length > 0 ? range : undefined
 }
 
+function formatDate(value: Date) {
+  return value.toISOString().slice(0, 10)
+}
+
+function roundRate(numerator: number, denominator: number) {
+  if (denominator <= 0) {
+    return 0
+  }
+
+  return Math.round((numerator / denominator) * 10000) / 100
+}
+
+function buildOperatingReportOrderWhere(query: z.infer<typeof operatingReportQuerySchema>) {
+  const where: Prisma.OrderWhereInput = {}
+
+  if (query.storeId && query.storeId !== 'all') {
+    where.pickupStoreId = query.storeId
+  }
+  if (query.cityId && query.cityId !== 'all') {
+    where.pickupStore = {
+      cityId: query.cityId
+    }
+  }
+
+  return where
+}
+
+function getOperatingStoreStats(
+  map: Map<string, OperatingReportStoreStats>,
+  order: {
+    pickupStore: {
+      id: string
+      name: string
+      cityId: string
+      city: {
+        name: string
+      }
+    }
+  }
+) {
+  const existing = map.get(order.pickupStore.id)
+  if (existing) {
+    return existing
+  }
+
+  const next: OperatingReportStoreStats = {
+    storeId: order.pickupStore.id,
+    storeName: order.pickupStore.name,
+    cityId: order.pickupStore.cityId,
+    cityName: order.pickupStore.city.name,
+    paymentCount: 0,
+    refundCount: 0,
+    grossRevenueCents: 0,
+    refundAmountCents: 0,
+    ownerIncomeCents: 0
+  }
+  map.set(next.storeId, next)
+  return next
+}
+
+function toOperatingStorePayload(
+  store: OperatingReportStoreStats,
+  orderCount: number
+) {
+  const netRevenueCents = store.grossRevenueCents - store.refundAmountCents
+  const platformGrossMarginCents = netRevenueCents - store.ownerIncomeCents
+
+  return {
+    storeId: store.storeId,
+    storeName: store.storeName,
+    cityId: store.cityId,
+    cityName: store.cityName,
+    orderCount,
+    paymentCount: store.paymentCount,
+    refundCount: store.refundCount,
+    grossRevenue: centsToYuan(store.grossRevenueCents),
+    refundAmount: centsToYuan(store.refundAmountCents),
+    netRevenue: centsToYuan(netRevenueCents),
+    ownerIncome: centsToYuan(store.ownerIncomeCents),
+    platformGrossMargin: centsToYuan(platformGrossMarginCents),
+    grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents)
+  }
+}
+
 function csvEscape(value: unknown) {
   const text = String(value ?? '')
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
@@ -813,6 +916,238 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
 }
 
 export async function registerAdminFinanceRoutes(app: FastifyInstance) {
+  app.get('/v1/finance/operating-report', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const query = operatingReportQuerySchema.parse(request.query)
+      const from = parseDateBoundary(query.from, false)
+      const to = parseDateBoundary(query.to, true)
+
+      if (!from || !to || from.getTime() > to.getTime()) {
+        throw createHttpError(400, 'invalid operating report date range')
+      }
+
+      const orderWhere = buildOperatingReportOrderWhere(query)
+      const periodFilter = {
+        gte: from,
+        lte: to
+      }
+      const [payments, refunds] = await Promise.all([
+        app.prisma.payment.findMany({
+          where: {
+            status: 'success',
+            OR: [
+              {
+                paidAt: periodFilter
+              },
+              {
+                paidAt: null,
+                createdAt: periodFilter
+              }
+            ],
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                },
+                vehicle: {
+                  select: {
+                    id: true,
+                    name: true,
+                    licensePlate: true,
+                    sourceType: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.paymentRefund.findMany({
+          where: {
+            status: 'succeeded',
+            OR: [
+              {
+                reviewedAt: periodFilter
+              },
+              {
+                reviewedAt: null,
+                createdAt: periodFilter
+              }
+            ],
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                },
+                vehicle: {
+                  select: {
+                    id: true,
+                    name: true,
+                    licensePlate: true,
+                    sourceType: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ reviewedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
+        })
+      ])
+
+      const storeMap = new Map<string, OperatingReportStoreStats>()
+      const storeOrderIds = new Map<string, Set<string>>()
+      const paidOrderMap = new Map<
+        string,
+        {
+          order: (typeof payments)[number]['order']
+          grossRevenueCents: number
+        }
+      >()
+      const refundByOrderId = new Map<string, number>()
+
+      for (const payment of payments) {
+        const store = getOperatingStoreStats(storeMap, payment.order)
+        store.paymentCount += 1
+        store.grossRevenueCents += payment.amount
+
+        if (!storeOrderIds.has(store.storeId)) {
+          storeOrderIds.set(store.storeId, new Set())
+        }
+        storeOrderIds.get(store.storeId)?.add(payment.orderId)
+
+        const current = paidOrderMap.get(payment.orderId)
+        if (current) {
+          current.grossRevenueCents += payment.amount
+        } else {
+          paidOrderMap.set(payment.orderId, {
+            order: payment.order,
+            grossRevenueCents: payment.amount
+          })
+        }
+      }
+
+      for (const refund of refunds) {
+        const store = getOperatingStoreStats(storeMap, refund.order)
+        store.refundCount += 1
+        store.refundAmountCents += refund.amount
+        refundByOrderId.set(refund.orderId, (refundByOrderId.get(refund.orderId) ?? 0) + refund.amount)
+      }
+
+      const hostingBindings = await app.prisma.hostingVehicleBinding.findMany({
+        where: {
+          status: 'active',
+          vehicleId: {
+            in: Array.from(new Set(Array.from(paidOrderMap.values()).map((item) => item.order.vehicleId)))
+          }
+        },
+        include: {
+          account: {
+            select: accountSelect
+          }
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+      })
+      const bindingByVehicleId = new Map<string, (typeof hostingBindings)[number]>()
+      for (const binding of hostingBindings) {
+        if (!bindingByVehicleId.has(binding.vehicleId)) {
+          bindingByVehicleId.set(binding.vehicleId, binding)
+        }
+      }
+
+      const ownerIncomeRecords = Array.from(paidOrderMap.values())
+        .map((item) => {
+          const binding = bindingByVehicleId.get(item.order.vehicleId)
+          if (!binding) {
+            return null
+          }
+
+          const revenueSharePercent = binding.revenueSharePercent ?? 0
+          if (revenueSharePercent <= 0) {
+            return null
+          }
+
+          const refundAmountCents = refundByOrderId.get(item.order.id) ?? 0
+          const netAmountCents = Math.max(0, item.grossRevenueCents - refundAmountCents)
+          const ownerIncomeCents = Math.round((netAmountCents * revenueSharePercent) / 100)
+          const platformIncomeCents = netAmountCents - ownerIncomeCents
+          const store = getOperatingStoreStats(storeMap, item.order)
+          store.ownerIncomeCents += ownerIncomeCents
+
+          return {
+            id: `${item.order.id}:${binding.id}`,
+            orderId: item.order.id,
+            orderNo: item.order.orderNo,
+            vehicleId: item.order.vehicleId,
+            vehicleName: item.order.vehicle.name,
+            licensePlate: item.order.vehicle.licensePlate ?? '',
+            storeId: item.order.pickupStoreId,
+            storeName: item.order.pickupStore.name,
+            ownerAccountId: binding.accountId,
+            ownerPhone: binding.account.phone,
+            ownerNickname: binding.account.nickname,
+            bindingId: binding.id,
+            revenueSharePercent,
+            orderAmount: centsToYuan(item.grossRevenueCents),
+            refundAmount: centsToYuan(refundAmountCents),
+            netAmount: centsToYuan(netAmountCents),
+            ownerIncome: centsToYuan(ownerIncomeCents),
+            platformIncome: centsToYuan(platformIncomeCents),
+            orderStatus: item.order.status,
+            settleDate: formatDate(item.order.returnTime)
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .sort((left, right) => left.settleDate.localeCompare(right.settleDate) || left.orderNo.localeCompare(right.orderNo))
+
+      const grossRevenueCents = payments.reduce((sum, payment) => sum + payment.amount, 0)
+      const refundAmountCents = refunds.reduce((sum, refund) => sum + refund.amount, 0)
+      const netRevenueCents = grossRevenueCents - refundAmountCents
+      const ownerIncomeCents = ownerIncomeRecords.reduce((sum, item) => sum + Math.round(item.ownerIncome * 100), 0)
+      const platformGrossMarginCents = netRevenueCents - ownerIncomeCents
+      const stores = Array.from(storeMap.values())
+        .map((store) => toOperatingStorePayload(store, storeOrderIds.get(store.storeId)?.size ?? 0))
+        .sort((left, right) => right.netRevenue - left.netRevenue || left.storeName.localeCompare(right.storeName))
+
+      return success({
+        period: {
+          from: query.from,
+          to: query.to
+        },
+        filters: {
+          cityId: query.cityId && query.cityId !== 'all' ? query.cityId : null,
+          storeId: query.storeId && query.storeId !== 'all' ? query.storeId : null
+        },
+        summary: {
+          storeCount: stores.length,
+          orderCount: paidOrderMap.size,
+          paymentCount: payments.length,
+          refundCount: refunds.length,
+          grossRevenue: centsToYuan(grossRevenueCents),
+          refundAmount: centsToYuan(refundAmountCents),
+          netRevenue: centsToYuan(netRevenueCents),
+          ownerIncome: centsToYuan(ownerIncomeCents),
+          platformGrossMargin: centsToYuan(platformGrossMarginCents),
+          grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents)
+        },
+        stores,
+        ownerIncomeRecords
+      })
+    } catch (error) {
+      return sendError(reply, error, 'load operating report failed')
+    }
+  })
+
   app.get('/v1/finance/payments', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listPaymentsQuerySchema.parse(request.query)

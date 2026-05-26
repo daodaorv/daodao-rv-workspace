@@ -2,6 +2,9 @@ import type {
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeRecord,
   AdminFinanceInviteRewardListPayload,
+  AdminFinanceOperatingReportOwnerIncomeRecord,
+  AdminFinanceOperatingReportPayload,
+  AdminFinanceOperatingReportStore,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentListPayload,
   AdminFinancePaymentRecord,
@@ -279,6 +282,62 @@ function normalizeReconciliationFilePayload(value: unknown) {
   }
 }
 
+function normalizeFinanceOperatingSummary(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    storeCount: normalizeNumber(source.storeCount),
+    orderCount: normalizeNumber(source.orderCount),
+    paymentCount: normalizeNumber(source.paymentCount),
+    refundCount: normalizeNumber(source.refundCount),
+    grossRevenue: normalizeNumber(source.grossRevenue),
+    refundAmount: normalizeNumber(source.refundAmount),
+    netRevenue: normalizeNumber(source.netRevenue),
+    ownerIncome: normalizeNumber(source.ownerIncome),
+    platformGrossMargin: normalizeNumber(source.platformGrossMargin),
+    grossMarginRate: normalizeNumber(source.grossMarginRate)
+  }
+}
+
+function normalizeOperatingStorePayload(value: unknown): AdminFinanceOperatingReportStore {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    ...normalizeFinanceOperatingSummary(source),
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName)
+  }
+}
+
+function normalizeOwnerIncomeRecordPayload(value: unknown): AdminFinanceOperatingReportOwnerIncomeRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    orderId: normalizeString(source.orderId) || undefined,
+    orderNo: normalizeString(source.orderNo),
+    vehicleId: normalizeString(source.vehicleId),
+    vehicleName: normalizeString(source.vehicleName),
+    licensePlate: normalizeString(source.licensePlate),
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    ownerAccountId: normalizeString(source.ownerAccountId),
+    ownerPhone: normalizeString(source.ownerPhone),
+    ownerNickname: normalizeString(source.ownerNickname) || null,
+    bindingId: normalizeString(source.bindingId),
+    revenueSharePercent: normalizeNumber(source.revenueSharePercent),
+    orderAmount: normalizeNumber(source.orderAmount),
+    refundAmount: normalizeNumber(source.refundAmount),
+    netAmount: normalizeNumber(source.netAmount),
+    ownerIncome: normalizeNumber(source.ownerIncome),
+    platformIncome: normalizeNumber(source.platformIncome),
+    orderStatus: normalizeString(source.orderStatus),
+    settleDate: normalizeString(source.settleDate)
+  }
+}
+
 export function normalizeFinancePaymentListPayload(
   payload: Partial<AdminFinancePaymentListPayload> | unknown,
   fallbackPagination: PaginationPayload
@@ -369,6 +428,34 @@ export function normalizeFinancePaymentDetailPayload(
     walletTransactions: Array.isArray(source.walletTransactions)
       ? source.walletTransactions.map(normalizeWalletTransactionPayload).filter((item) => Boolean(item.id))
       : []
+  }
+}
+
+export function normalizeFinanceOperatingReportPayload(
+  payload: Partial<AdminFinanceOperatingReportPayload> | unknown
+): AdminFinanceOperatingReportPayload {
+  const source = isRecord(payload) ? payload : {}
+  const period = normalizeRecord(source.period)
+  const filters = normalizeRecord(source.filters)
+  const stores = Array.isArray(source.stores)
+    ? source.stores.map(normalizeOperatingStorePayload).filter((item) => Boolean(item.storeId))
+    : []
+  const ownerIncomeRecords = Array.isArray(source.ownerIncomeRecords)
+    ? source.ownerIncomeRecords.map(normalizeOwnerIncomeRecordPayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    period: {
+      from: normalizeString(period.from),
+      to: normalizeString(period.to)
+    },
+    filters: {
+      cityId: normalizeString(filters.cityId) || null,
+      storeId: normalizeString(filters.storeId) || null
+    },
+    summary: normalizeFinanceOperatingSummary(source.summary),
+    stores,
+    ownerIncomeRecords
   }
 }
 
@@ -657,6 +744,34 @@ export function buildReconciliationExportPlan(input: {
         : { paymentMethod: normalizeOptionalString(input.paymentMethod) }),
       ...(normalizeOptionalString(input.orderNo) ? { orderNo: normalizeOptionalString(input.orderNo) } : {}),
       ...(normalizeOptionalString(input.accountId) ? { accountId: normalizeOptionalString(input.accountId) } : {})
+    }
+  } as const
+}
+
+export function buildFinanceOperatingReportQueryPlan(input: {
+  from?: unknown
+  to?: unknown
+  cityId?: unknown
+  storeId?: unknown
+}) {
+  const from = normalizeOptionalString(input.from)
+  const to = normalizeOptionalString(input.to)
+
+  if (!from || !to) {
+    return { status: 'invalid', reason: 'missing_period' } as const
+  }
+
+  return {
+    status: 'ready',
+    query: {
+      from,
+      to,
+      ...(normalizeOptionalString(input.cityId)?.toLowerCase() === 'all' || !normalizeOptionalString(input.cityId)
+        ? {}
+        : { cityId: normalizeOptionalString(input.cityId) }),
+      ...(normalizeOptionalString(input.storeId)?.toLowerCase() === 'all' || !normalizeOptionalString(input.storeId)
+        ? {}
+        : { storeId: normalizeOptionalString(input.storeId) })
     }
   } as const
 }

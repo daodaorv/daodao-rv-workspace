@@ -1769,6 +1769,79 @@ export interface AdminFinancePaymentDetailPayload {
   walletTransactions: AdminWalletTransactionRecord[]
 }
 
+export interface AdminFinanceOperatingReportQuery {
+  from?: string
+  to?: string
+  cityId?: string
+  storeId?: string
+}
+
+export interface AdminFinanceOperatingReportSummary {
+  storeCount: number
+  orderCount: number
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  ownerIncome: number
+  platformGrossMargin: number
+  grossMarginRate: number
+}
+
+export interface AdminFinanceOperatingReportStore {
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName: string
+  orderCount: number
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  ownerIncome: number
+  platformGrossMargin: number
+  grossMarginRate: number
+}
+
+export interface AdminFinanceOperatingReportOwnerIncomeRecord {
+  id: string
+  orderId?: string
+  orderNo: string
+  vehicleId: string
+  vehicleName: string
+  licensePlate?: string
+  storeId: string
+  storeName: string
+  ownerAccountId: string
+  ownerPhone: string
+  ownerNickname?: string | null
+  bindingId?: string
+  revenueSharePercent: number
+  orderAmount: number
+  refundAmount: number
+  netAmount: number
+  ownerIncome: number
+  platformIncome: number
+  orderStatus: string
+  settleDate: string
+}
+
+export interface AdminFinanceOperatingReportPayload {
+  period: {
+    from: string
+    to: string
+  }
+  filters?: {
+    cityId?: string | null
+    storeId?: string | null
+  }
+  summary: AdminFinanceOperatingReportSummary
+  stores: AdminFinanceOperatingReportStore[]
+  ownerIncomeRecords: AdminFinanceOperatingReportOwnerIncomeRecord[]
+}
+
 export interface AdminFinanceReconciliationSummary {
   paymentCount: number
   refundCount: number

@@ -5,10 +5,12 @@ import {
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
   buildFinanceInviteRewardSettlementPlan,
+  buildFinanceOperatingReportQueryPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
   normalizeFinanceInviteRewardListPayload,
+  normalizeFinanceOperatingReportPayload,
   normalizeFinancePaymentDetailPayload,
   normalizeFinancePaymentListPayload,
   normalizeFinanceRefundListPayload,
@@ -361,6 +363,117 @@ describe('admin finance page flow', () => {
         to: '2026-12-31',
         paymentMethod: 'balance'
       }
+    })
+  })
+
+  it('builds operating report query and normalizes store margin payloads', () => {
+    expect(
+      buildFinanceOperatingReportQueryPlan({
+        from: ' 2026-06-01 ',
+        to: ' 2026-06-30 ',
+        cityId: ' all ',
+        storeId: ' store_hz_001 '
+      })
+    ).toEqual({
+      status: 'ready',
+      query: {
+        from: '2026-06-01',
+        to: '2026-06-30',
+        storeId: 'store_hz_001'
+      }
+    })
+
+    expect(
+      buildFinanceOperatingReportQueryPlan({
+        from: '',
+        to: '2026-06-30'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'missing_period' })
+
+    expect(
+      normalizeFinanceOperatingReportPayload({
+        period: {
+          from: ' 2026-06-01 ',
+          to: ' 2026-06-30 '
+        },
+        summary: {
+          storeCount: 1,
+          orderCount: 2,
+          paymentCount: 2,
+          refundCount: 1,
+          grossRevenue: 2200,
+          refundAmount: 100,
+          netRevenue: 2100,
+          ownerIncome: 360,
+          platformGrossMargin: 1740,
+          grossMarginRate: 82.86
+        },
+        stores: [
+          {
+            storeId: ' store_hz_001 ',
+            storeName: ' 杭州西湖店 ',
+            cityId: ' city_hz ',
+            cityName: ' 杭州 ',
+            orderCount: 2,
+            paymentCount: 2,
+            refundCount: 1,
+            grossRevenue: 2200,
+            refundAmount: 100,
+            netRevenue: 2100,
+            ownerIncome: 360,
+            platformGrossMargin: 1740,
+            grossMarginRate: 82.86
+          },
+          {
+            storeName: 'missing id'
+          }
+        ],
+        ownerIncomeRecords: [
+          {
+            id: ' owner-income-1 ',
+            orderNo: ' DD1 ',
+            vehicleId: ' vehicle-1 ',
+            vehicleName: ' 托管车 ',
+            ownerAccountId: ' owner-1 ',
+            ownerPhone: ' 13800000000 ',
+            revenueSharePercent: 40,
+            orderAmount: 1000,
+            refundAmount: 100,
+            netAmount: 900,
+            ownerIncome: 360,
+            platformIncome: 540,
+            settleDate: ' 2026-06-16 '
+          }
+        ]
+      })
+    ).toMatchObject({
+      period: {
+        from: '2026-06-01',
+        to: '2026-06-30'
+      },
+      summary: {
+        netRevenue: 2100,
+        ownerIncome: 360,
+        platformGrossMargin: 1740,
+        grossMarginRate: 82.86
+      },
+      stores: [
+        {
+          storeId: 'store_hz_001',
+          storeName: '杭州西湖店',
+          grossRevenue: 2200,
+          ownerIncome: 360
+        }
+      ],
+      ownerIncomeRecords: [
+        {
+          id: 'owner-income-1',
+          orderNo: 'DD1',
+          ownerPhone: '13800000000',
+          ownerIncome: 360,
+          platformIncome: 540
+        }
+      ]
     })
   })
 

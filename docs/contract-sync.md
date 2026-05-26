@@ -334,6 +334,20 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.14 2026-05-26 财务经营报表第一版
+
+本轮继续推进第二阶段“生产财务与风险闭环”，先完成 PC 财务中心可用、后端合同可验证的经营报表闭环：
+
+- 新增 PC 管理端接口 `GET /api/admin/v1/finance/operating-report`，仍属于 `/api/admin/v1/*` 边界。
+- 查询参数为 `from`、`to`、`cityId?`、`storeId?`；账期按支付成功时间和退款审核时间归集。
+- 后端基于真实 `Payment`、`PaymentRefund`、`Order`、`Store` 与 `HostingVehicleBinding.revenueSharePercent` 聚合，不新增假账期或模拟分账数据。
+- 响应包含 `summary`、`stores` 和 `ownerIncomeRecords`：可统计门店数、订单数、支付收入、退款金额、净收入、车主收益估算、平台毛利和毛利率。
+- 车主收益第一版按托管车辆绑定的分成比例，对账期内支付收入扣除同账期退款后的净额估算；正式分账付款、渠道账期和税务口径仍留给后续增强。
+- PC 财务中心新增“经营报表”页签，展示账期筛选、汇总指标、门店账期表和车主收益明细；前端 API 与页面逻辑已补归一化测试。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts -t "store accounting"`
+  - `npm --prefix admin-console test -- admin-finance.api.spec.ts admin-finance-page-flow.spec.ts`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -348,5 +362,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、HTTPS 回调和对账样例，再推进短信、电子合同、地图
-3. 运营规则与报表数据治理：库存日历第一版已上线，后续继续接入调拨在途、门店账期、车主收益和平台毛利
+3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，后续继续接入调拨在途、渠道账期、正式分账付款和税务口径
 4. 履约服务继续按复杂度拆分更细领域服务

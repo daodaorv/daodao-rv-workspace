@@ -10,6 +10,12 @@ let orderId = ''
 
 const ORDER_NO = 'ADMIN_FINANCE_ORDER'
 const INVITE_REWARD_SOURCE = 'finance_settlement_fixture'
+const REPORT_SELF_ORDER_NO = 'ADMIN_FINANCE_REPORT_SELF'
+const REPORT_HOSTING_ORDER_NO = 'ADMIN_FINANCE_REPORT_HOSTING'
+const REPORT_SELF_VEHICLE_ID = 'vehicle_finance_report_self'
+const REPORT_HOSTING_VEHICLE_ID = 'vehicle_finance_report_hosting'
+const REPORT_ORDER_NOS = [REPORT_SELF_ORDER_NO, REPORT_HOSTING_ORDER_NO]
+const REPORT_VEHICLE_IDS = [REPORT_SELF_VEHICLE_ID, REPORT_HOSTING_VEHICLE_ID]
 
 type FinancialPostingRow = {
   postingType: string
@@ -50,6 +56,17 @@ async function cleanupFinanceFixture() {
     where: { orderNo: ORDER_NO },
     select: { id: true }
   })
+  const reportOrders = await prisma.order.findMany({
+    where: {
+      orderNo: {
+        in: REPORT_ORDER_NOS
+      }
+    },
+    select: {
+      id: true
+    }
+  })
+  const reportOrderIds = reportOrders.map((item) => item.id)
   const guaranteeIds = await prisma.orderGuaranteeLedger.findMany({
     where: { orderNo: ORDER_NO },
     select: { id: true }
@@ -96,14 +113,63 @@ async function cleanupFinanceFixture() {
     )
     .catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM "PaymentRefund" WHERE "orderNo" = '${ORDER_NO}'`).catch(() => undefined)
+  await prisma.paymentRefund.deleteMany({
+    where: {
+      orderNo: {
+        in: REPORT_ORDER_NOS
+      }
+    }
+  }).catch(() => undefined)
 
   await prisma.walletTransaction.deleteMany({
     where: {
       relatedId: {
-        in: [ORDER_NO, order?.id ?? '']
+        in: [ORDER_NO, order?.id ?? '', ...REPORT_ORDER_NOS, ...reportOrderIds]
       }
     }
   })
+  await prisma.payment.deleteMany({
+    where: {
+      orderNo: {
+        in: REPORT_ORDER_NOS
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.orderStatusLog.deleteMany({
+    where: {
+      orderId: {
+        in: reportOrderIds
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.order.deleteMany({
+    where: {
+      orderNo: {
+        in: REPORT_ORDER_NOS
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.hostingVehicleBinding.deleteMany({
+    where: {
+      vehicleId: {
+        in: REPORT_VEHICLE_IDS
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.vehicleLock.deleteMany({
+    where: {
+      vehicleId: {
+        in: REPORT_VEHICLE_IDS
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.vehicle.deleteMany({
+    where: {
+      id: {
+        in: REPORT_VEHICLE_IDS
+      }
+    }
+  }).catch(() => undefined)
 
   if (!order) {
     return
@@ -194,6 +260,154 @@ async function createFinanceFixture() {
   orderId = order.id
 }
 
+async function createOperatingReportFixture() {
+  await prisma.vehicle.createMany({
+    data: [
+      {
+        id: REPORT_SELF_VEHICLE_ID,
+        storeId: 'store_hz_001',
+        name: '财务报表自营车',
+        brand: '叨叨',
+        model: 'Finance-S',
+        type: 'rv',
+        status: 'available',
+        dailyPrice: 60000,
+        seats: 4,
+        beds: 2,
+        transmission: 'automatic',
+        fuelType: 'diesel',
+        description: 'finance operating report fixture',
+        image: '/static/report-self.jpg',
+        images: ['/static/report-self.jpg'],
+        features: [],
+        tags: [],
+        licensePlate: 'FIN-SELF-1',
+        sourceType: 'self_operated'
+      },
+      {
+        id: REPORT_HOSTING_VEHICLE_ID,
+        storeId: 'store_hz_001',
+        name: '财务报表托管车',
+        brand: '叨叨',
+        model: 'Finance-H',
+        type: 'rv',
+        status: 'available',
+        dailyPrice: 50000,
+        seats: 4,
+        beds: 2,
+        transmission: 'automatic',
+        fuelType: 'diesel',
+        description: 'finance operating report hosting fixture',
+        image: '/static/report-hosting.jpg',
+        images: ['/static/report-hosting.jpg'],
+        features: [],
+        tags: [],
+        licensePlate: 'FIN-HOST-1',
+        sourceType: 'hosting'
+      }
+    ]
+  })
+
+  await prisma.hostingVehicleBinding.create({
+    data: {
+      accountId: customerId,
+      vehicleId: REPORT_HOSTING_VEHICLE_ID,
+      status: 'active',
+      sourceType: 'hosting',
+      plateNumber: 'FIN-HOST-1',
+      location: '杭州西湖门店',
+      contractNo: 'CONTRACT-FINANCE-REPORT',
+      revenueSharePercent: 40
+    }
+  })
+
+  const selfOrder = await prisma.order.create({
+    data: {
+      orderNo: REPORT_SELF_ORDER_NO,
+      accountId: customerId,
+      vehicleId: REPORT_SELF_VEHICLE_ID,
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2026-06-10T10:00:00.000Z'),
+      returnTime: new Date('2026-06-12T10:00:00.000Z'),
+      status: 'completed',
+      totalAmount: 120000,
+      actualAmount: 120000,
+      insuranceType: 'basic',
+      remarks: 'finance operating report self order',
+      contactName: '财务报表用户',
+      contactPhone: '13800000000',
+      contactIdCard: '330102199001011234',
+      contactDriverLicense: 'DL-FINANCE-REPORT'
+    }
+  })
+  const hostingOrder = await prisma.order.create({
+    data: {
+      orderNo: REPORT_HOSTING_ORDER_NO,
+      accountId: customerId,
+      vehicleId: REPORT_HOSTING_VEHICLE_ID,
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2026-06-14T10:00:00.000Z'),
+      returnTime: new Date('2026-06-16T10:00:00.000Z'),
+      status: 'completed',
+      totalAmount: 100000,
+      actualAmount: 100000,
+      insuranceType: 'basic',
+      remarks: 'finance operating report hosting order',
+      contactName: '财务报表用户',
+      contactPhone: '13800000000',
+      contactIdCard: '330102199001011234',
+      contactDriverLicense: 'DL-FINANCE-REPORT'
+    }
+  })
+
+  await prisma.payment.createMany({
+    data: [
+      {
+        paymentNo: 'PMREPORTSELF001',
+        orderId: selfOrder.id,
+        orderNo: selfOrder.orderNo,
+        paymentMethod: 'balance',
+        amount: 120000,
+        status: 'success',
+        paidAt: new Date('2026-06-10T10:05:00.000Z')
+      },
+      {
+        paymentNo: 'PMREPORTHOST001',
+        orderId: hostingOrder.id,
+        orderNo: hostingOrder.orderNo,
+        paymentMethod: 'wechat',
+        amount: 100000,
+        status: 'success',
+        paidAt: new Date('2026-06-14T10:05:00.000Z')
+      }
+    ]
+  })
+  const hostingPayment = await prisma.payment.findUniqueOrThrow({
+    where: {
+      paymentNo: 'PMREPORTHOST001'
+    }
+  })
+
+  await prisma.paymentRefund.create({
+    data: {
+      refundNo: 'RFREPORTHOST001',
+      paymentId: hostingPayment.id,
+      paymentNo: hostingPayment.paymentNo,
+      orderId: hostingOrder.id,
+      orderNo: hostingOrder.orderNo,
+      accountId: customerId,
+      amount: 10000,
+      reason: '财务经营报表退款',
+      status: 'succeeded',
+      reviewRemark: '经营报表测试退款',
+      reviewedAt: new Date('2026-06-15T09:00:00.000Z'),
+      reviewedById: customerId
+    }
+  })
+}
+
 async function createInviteRewardFixture(input?: {
   source?: string
   rewardStatus?: string
@@ -272,6 +486,70 @@ afterAll(async () => {
 })
 
 describe('admin finance contract', () => {
+  it('returns store accounting, owner income, and platform gross margin report', async () => {
+    await createOperatingReportFixture()
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/operating-report?from=2026-06-01&to=2026-06-30&storeId=store_hz_001',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        period: {
+          from: '2026-06-01',
+          to: '2026-06-30'
+        },
+        summary: {
+          storeCount: 1,
+          orderCount: 2,
+          paymentCount: 2,
+          refundCount: 1,
+          grossRevenue: 2200,
+          refundAmount: 100,
+          netRevenue: 2100,
+          ownerIncome: 360,
+          platformGrossMargin: 1740,
+          grossMarginRate: 82.86
+        },
+        stores: [
+          expect.objectContaining({
+            storeId: 'store_hz_001',
+            storeName: expect.any(String),
+            orderCount: 2,
+            paymentCount: 2,
+            refundCount: 1,
+            grossRevenue: 2200,
+            refundAmount: 100,
+            netRevenue: 2100,
+            ownerIncome: 360,
+            platformGrossMargin: 1740,
+            grossMarginRate: 82.86
+          })
+        ],
+        ownerIncomeRecords: [
+          expect.objectContaining({
+            orderNo: REPORT_HOSTING_ORDER_NO,
+            vehicleId: REPORT_HOSTING_VEHICLE_ID,
+            ownerAccountId: customerId,
+            revenueSharePercent: 40,
+            orderAmount: 1000,
+            refundAmount: 100,
+            netAmount: 900,
+            ownerIncome: 360,
+            platformIncome: 540,
+            settleDate: '2026-06-16'
+          })
+        ]
+      }
+    })
+  })
+
   it('settles pending cash invite rewards into inviter wallet ledgers', async () => {
     const reward = await createInviteRewardFixture()
     const accountBefore = await prisma.account.findUniqueOrThrow({

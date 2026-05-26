@@ -14,6 +14,8 @@ import type {
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeListQuery,
   AdminFinanceGuaranteeRecord,
+  AdminFinanceOperatingReportPayload,
+  AdminFinanceOperatingReportQuery,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentListPayload,
   AdminFinancePaymentListQuery,
@@ -122,6 +124,20 @@ function buildReconciliationQuery(params?: AdminFinanceReconciliationExportQuery
     appendOptionalStringParam(query, 'paymentMethod', input.paymentMethod, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'orderNo', input.orderNo)
     appendOptionalStringParam(query, 'accountId', input.accountId)
+  }
+
+  return buildQueryString(query)
+}
+
+function buildOperatingReportQuery(params?: AdminFinanceOperatingReportQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'from', input.from)
+    appendOptionalStringParam(query, 'to', input.to)
+    appendOptionalStringParam(query, 'cityId', input.cityId, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'storeId', input.storeId, { omitValues: ['all'] })
   }
 
   return buildQueryString(query)
@@ -269,6 +285,12 @@ export function fetchAdminWalletTransactions(params?: AdminWalletTransactionList
 export function exportAdminFinanceReconciliation(params?: AdminFinanceReconciliationExportQuery) {
   return request<AdminFinanceReconciliationExportPayload>(
     `/admin/v1/finance/reconciliation/export${buildReconciliationQuery(params)}`
+  )
+}
+
+export function fetchAdminFinanceOperatingReport(params?: AdminFinanceOperatingReportQuery) {
+  return request<AdminFinanceOperatingReportPayload>(
+    `/admin/v1/finance/operating-report${buildOperatingReportQuery(params)}`
   )
 }
 

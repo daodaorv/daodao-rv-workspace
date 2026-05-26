@@ -63,6 +63,7 @@ describe('admin finance api', () => {
     const {
       downloadAdminFinanceReconciliationFile,
       exportAdminFinanceReconciliation,
+      fetchAdminFinanceOperatingReport,
       fetchAdminFinancePaymentDetail,
       fetchAdminFinanceRefunds,
       fetchAdminFinanceGuarantees
@@ -73,6 +74,7 @@ describe('admin finance api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ refunds: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
       .mockResolvedValueOnce(createSuccessPayload({ summary: {}, rows: [], csvText: '' }))
       .mockResolvedValueOnce(createSuccessPayload({ guarantees: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ summary: {}, stores: [], ownerIncomeRecords: [] }))
       .mockResolvedValueOnce(createTextPayload('category,paymentNo\nfinancial_posting,FP1', {
         'content-type': 'text/csv; charset=utf-8',
         'content-disposition': 'attachment; filename="finance-reconciliation-2026-05-09.csv"'
@@ -101,6 +103,12 @@ describe('admin finance api', () => {
       page: 1,
       pageSize: 20
     } as any)
+    await fetchAdminFinanceOperatingReport({
+      from: ' 2026-06-01 ',
+      to: ' 2026-06-30 ',
+      cityId: ' all ',
+      storeId: ' store_hz_001 '
+    } as any)
     const file = await downloadAdminFinanceReconciliationFile(' file/1 ')
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/payments/PM%2F1')
@@ -114,9 +122,12 @@ describe('admin finance api', () => {
       'http://127.0.0.1:3001/api/admin/v1/finance/guarantees?guaranteeType=rental_deposit&status=frozen&orderNo=DD1&accountId=account-1&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/operating-report?from=2026-06-01&to=2026-06-30&storeId=store_hz_001'
+    )
+    expect(fetchMock.mock.calls[5]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/files/file%2F1/download'
     )
-    expect(new Headers(fetchMock.mock.calls[4]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
+    expect(new Headers(fetchMock.mock.calls[5]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
     expect(file).toEqual({
       csvText: 'category,paymentNo\nfinancial_posting,FP1',
       contentType: 'text/csv; charset=utf-8',
