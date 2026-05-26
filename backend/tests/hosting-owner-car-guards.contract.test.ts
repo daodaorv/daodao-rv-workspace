@@ -280,4 +280,59 @@ describe('owner-car hosting guard regressions', () => {
     expect(task.assigneeId).not.toBe(otherMobileAdminId)
     expect(task.status).toBe('pending')
   })
+
+  it('rejects mobile admin users from the PC fulfillment status endpoint even when assigned', async () => {
+    const application = await createOwnerCarApplication()
+    const approved = await approveOwnerCarApplication(application.id)
+
+    const assignResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/fulfillment/tasks/${approved.fulfillmentTaskId}/assign`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        assigneeId: primaryMobileAdminId
+      }
+    })
+
+    expect(assignResponse.statusCode).toBe(200)
+
+    const mobileAdminResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/fulfillment/tasks/${approved.fulfillmentTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'mobile admin should use the ops fulfillment endpoint'
+      }
+    })
+
+    expect(mobileAdminResponse.statusCode).toBe(403)
+    expect(mobileAdminResponse.json()).toMatchObject({
+      code: 403,
+      message: 'pc admin permission required',
+      data: null
+    })
+
+    const [task, guardedApplication] = await Promise.all([
+      prisma.fulfillmentTask.findUniqueOrThrow({
+        where: {
+          id: approved.fulfillmentTaskId
+        }
+      }),
+      prisma.hostingOwnerCarApplication.findUniqueOrThrow({
+        where: {
+          id: application.id
+        }
+      })
+    ])
+
+    expect(task.assigneeId).toBe(primaryMobileAdminId)
+    expect(task.status).toBe('pending')
+    expect(guardedApplication.status).toBe('verify_pending')
+    expect(guardedApplication.assetStatus).toBe('pending')
+  })
 })

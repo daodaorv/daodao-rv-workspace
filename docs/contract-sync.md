@@ -1,6 +1,6 @@
 # 跨端契约现状
 
-更新日期：2026-05-20
+更新日期：2026-05-26
 
 本文件不再保留滚动过程记录，只保留当前仍然生效的跨端事实、验证基线和已知边界。
 
@@ -26,8 +26,8 @@
 ### 2.1 业务锚点
 
 - 小程序端是当前真实业务锚点
-- PC 管理端负责审核、配置、调度、财务和运营
-- 移动管理端负责现场执行
+- PC 管理端负责审核、配置、调度、财务、运营，也必须具备取车、还车、自有车托管核验等履约节点的桌面兜底执行能力
+- 移动管理端负责现场移动执行，发挥拍照、扫码、定位、签名和现场快速提交优势，但不是唯一履约执行入口
 - 后端负责统一状态机、接口、上传、seed 和合同测试
 
 ### 2.2 接口边界
@@ -35,6 +35,7 @@
 - `/api/v1/*`：用户侧和小程序端
 - `/api/admin/v1/*`：PC 管理端
 - `/api/ops/v1/*`：移动管理端
+- PC 与移动管理端推进同一履约任务时必须复用同一后端状态机；PC 正式入口优先使用 `/api/admin/v1/fulfillment/*`，移动端入口使用 `/api/ops/v1/*`
 
 ### 2.3 共享状态口径
 
@@ -200,8 +201,12 @@ npm test
   - `departed` 登记出发完成
   - `completed` 完成行程归档；退款走退款单审核
 - 托管自用订单在 PC 管理端统一回到托管中心审核与处理，不再与日常租赁混排
-- 自有车托管审核通过后，PC 管理端留在托管中心页面内完成“生成核验任务 -> 指派现场核验人”，不跳普通租赁现场执行记录页
+- 自有车托管审核通过后，PC 管理端留在托管中心页面内完成“生成核验任务 -> 指派现场核验人 -> 必要时 PC 录入核验结果并入库”，不跳普通租赁现场执行记录页
 - 托管中心列表已回写核验任务执行人字段 `fulfillmentAssigneeId`、`fulfillmentAssigneeName`、`fulfillmentAssigneePhone`
+- 2026-05-25 起，PC 管理端可通过 `PUT /api/admin/v1/fulfillment/tasks/:id/status` 完成自有车托管核验，提交 `assetIntake` 后仍由后端统一完成车辆资产、托管绑定和申请状态回写；移动端继续使用 `/api/ops/v1/tasks/:id/status` 处理现场核验。
+- 2026-05-26 起，PC 自有车托管核验的浏览器 E2E 已覆盖真实页面点击“PC 录入核验”、提交关键 assetIntake 字段、完成入库回写；移动端账号访问 `/api/admin/v1/fulfillment/tasks/:id/status` 会被 403 拦截，后端合同测试同步固定该权限边界。
+- 2026-05-25 起，PC 管理端现场执行记录可提交结构化取车/还车 `completionResult`：取车支持里程、油/电/水、设备、照片/签收 URL、费用和异常说明；还车额外支持损伤、超时和清洁状态。后端仍通过同一履约任务状态入口落库 `metrics`、`checklist`、`attachments` 和 `issueReports`，并保持订单状态联动。
+- 2026-05-25 起，PC 管理端和移动管理端推进同一履约任务时，状态流转审计统一写入 `FulfillmentTaskLog.operatorSource`、`previousStatus`、`nextStatus`、`completionSummary`、`attachmentCount`、`sensitiveOverride` 和 `metadata`；状态校验与审计构造集中在 `backend/src/services/fulfillment-service.ts`。
 
 ### 4.7 2026-05-20 针对性验证
 
@@ -233,6 +238,76 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - `closeSocket:fail ... code must be 1000 or between 3000 and 4999` 属于开发模式日志通道 WebSocket 连接失败噪声；业务处理优先关注真实 `/api/v1/*` 接口错误、空值归一化和本地后端状态。
 - HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，需执行 `npm --prefix miniprogram run patch:mp-weixin`。该脚本会禁用 8090 开发日志 socket、修正旧产物里的 `1006` close code，并把旧 `api/content.js` 中的 `example.com` 装修图片透传恢复为本地静态图兜底；当前自动化覆盖在 `miniprogram/tests/unit/patch-mp-weixin-runtime.test.mjs`。
 
+### 4.9 2026-05-25 PC 履约结构化执行验证
+
+本轮围绕调研报告修正后的“PC 管理端也必须完整执行履约与托管核验”完成第一批代码和验证：
+
+- PC 管理端现场执行记录补齐取车/还车结构化完成表单，并通过 `PUT /api/admin/v1/fulfillment/tasks/:id/status` 提交。
+- 后端履约合同覆盖 PC 取车结构化 `completionResult` 的 `metrics`、`checklist`、`attachments` 和 `issueReports` 回显，订单状态仍由后端统一联动。
+- 后端新增履约服务 helper，admin/ops 两端状态推进共享同一状态流转校验和审计日志构造；合同断言覆盖移动端 `mobile_admin` 与 PC 端 `admin_console` 的审计来源、前后状态、完成摘要和附件计数。
+- PC 管理端真实 API smoke 已覆盖自有车托管从申请审核、核验任务生成到 PC 直接完成核验，验证 `assetIntake` 入库、托管绑定、申请状态回写为 `verified/onboarded`，并复用 `scripts/hosting-owner-car-test-cleanup.mjs` 清理验证资产。
+- PC 管理端 Playwright E2E 已从真实页面完成“通过并生成核验任务 -> 指派核验人 -> PC 录入核验 -> verified/onboarded 回写”链路，并断言移动端账号不能绕过 `/api/admin/v1/*` 权限边界。
+- 2026-05-26 起，`backend/src/services/fulfillment-service.ts` 继续承接 `completionResult` 写入、托管 `assetIntake` 入库、订单状态联动和还车车辆锁释放；`backend/src/routes/fulfillment.ts` 保留鉴权、请求解析、事务入口和响应转换。
+- 当前已通过验证：
+  - `npm --prefix admin-console test -- fulfillment-page-flow.spec.ts fulfillment-task-page-flow.spec.ts fulfillment.api.spec.ts`
+  - `npm --prefix admin-console run typecheck`
+  - `npm run docker:up`
+  - `npm --prefix admin-console run test:smoke`
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix backend test -- fulfillment-service.test.ts`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts hosting.contract.test.ts`
+  - `npm --prefix admin-console run typecheck`
+  - `npm --prefix admin-console test -- hosting-owner-car-page-flow.spec.ts hosting.api.spec.ts fulfillment.api.spec.ts`
+  - `npm --prefix admin-console run test:e2e -- tests/e2e/hosting-owner-car-review.spec.ts --grep "approval creates"`
+  - `npm --prefix backend test -- hosting-owner-car-guards.contract.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.10 2026-05-26 移动端验车证据链第一版
+
+本轮继续围绕移动管理端现场执行职责收口，先补齐可自动验证的证据结构和后端合同边界：
+
+- 移动端取车、还车和托管核验任务在完成时统一构造 `mobile_onsite_inspection` 类型 `completionResult`，将照片、签名、定位、扫码、离线草稿和现场异常上报归入同一 payload。
+- `mobile-admin/utils/task-action-logic.mjs` 负责从页面输入归一化 `attachments`、`metrics.signature`、`metrics.location`、`metrics.scan`、`metrics.offlineDraft` 和 `issueReports`，并对照片 URL 做去重。
+- `mobile-admin/utils/api-logic.mjs` 在提交 `/api/ops/v1/tasks/:id/status` 前保留并清洗 `metrics` 与 `issueReports`，避免端侧证据在 API 边界被丢弃。
+- `mobile-admin/pages/tasks/index.vue` 已补现场完成表单字段，可录入签收人、签名图、定位、扫码来源、离线草稿和异常照片 URL；后续真机阶段再接入原生拍照水印、扫码、定位和离线队列能力。
+- 后端合同测试已固定移动端账号通过 `/api/ops/v1/tasks/:id/status` 完成取车时，`metrics`、`attachments`、`issueReports` 会写入 `FulfillmentTaskCompletionResult`，并在 `FulfillmentTaskLog` 中记录 `operatorSource=mobile_admin`、完成摘要和附件计数。
+- 当前已通过验证：
+  - `node --test mobile-admin\tests\unit\task-action-logic.test.mjs mobile-admin\tests\unit\api-logic.test.mjs`
+  - `npm --prefix mobile-admin run test:unit`
+  - `npm --prefix mobile-admin run lint`
+  - `npm --prefix mobile-admin run typecheck`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts -t "persists mobile onsite inspection evidence"`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.11 2026-05-26 移动端真机工具链代码侧准备
+
+本轮在 4.10 的结构化验车结果基础上，补齐移动端调用真机能力前必须具备的真实后端和端侧工具边界：
+
+- 后端新增 `POST /api/ops/v1/tasks/:id/evidence/upload`，现场执行员只能为自己可访问且仍处于开放状态的履约任务上传证据文件；文件通过既有 `persistMultipartUpload` 落入 `FileAsset`，kind 为 `fulfillment-evidence`，返回后端 URL。
+- 移动端新增 `mobile-admin/utils/onsite-tooling.mjs`，封装 `uni.chooseImage`、`uni.uploadFile`、`uni.scanCode`、`uni.getLocation` 和本地离线草稿存取，确保照片先上传成后端 URL，再写入 `completionResult.attachments`。
+- 移动端任务页已接入“拍照上传、扫码填入、读取定位、保存草稿、读取草稿”动作，仍复用 `/api/ops/v1/tasks/:id/status` 完成任务。
+- 照片水印当前先以 `metrics.photoWatermark.text` 保存水印文案元数据，便于审计追溯；把水印真正写入图片像素需要在 HBuilderX/真机环境下继续实现和验证。
+- 当前已通过验证：
+  - `node --test mobile-admin\tests\unit\onsite-tooling.test.mjs mobile-admin\tests\unit\task-action-logic.test.mjs mobile-admin\tests\unit\api-logic.test.mjs`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts -t "lets assigned mobile admin upload onsite evidence"`
+  - `npm --prefix mobile-admin run test:unit`
+  - `npm --prefix mobile-admin run lint`
+  - `npm --prefix mobile-admin run typecheck`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -245,6 +320,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 如果继续推进，优先顺序建议为：
 
-1. 真机与工具链复核
+1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调
 3. 运营规则与报表数据治理
+4. 履约服务继续按复杂度拆分更细领域服务

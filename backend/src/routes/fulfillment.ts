@@ -3,11 +3,20 @@ import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { success } from '../lib/response.js'
+import {
+  assertFulfillmentTaskStatusTransition,
+  buildFulfillmentTaskStatusLogCreateInput,
+  resolveFulfillmentOperatorSource,
+  syncFulfillmentOrderAfterTaskCompletion,
+  syncFulfillmentOrderAfterTaskProgress,
+  syncHostingAssetIntake,
+  writeFulfillmentTaskCompletionResult
+} from '../services/fulfillment-service.js'
 import { WALLET_WITHDRAWAL_PENDING_STATUSES } from '../services/wallet-service.js'
 
 const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
-const assetIdAlphabet = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
 
 const TASK_TYPE_DEFINITIONS = [
   { code: 'pickup', name: '取车交付记录' },
@@ -154,9 +163,6 @@ const assetIntakeSchema = z.object({
   nextMaintenanceAt: z.string().trim().min(1).optional()
 })
 
-type CompletionResultInput = z.infer<typeof completionResultSchema>
-type AssetIntakeInput = z.infer<typeof assetIntakeSchema>
-
 const updateTaskStatusSchema = z.object({
   status: z.enum(['accepted', 'in_progress', 'completed', 'cancelled']),
   note: z.string().trim().max(200).optional(),
@@ -246,14 +252,6 @@ function buildTaskStatusPayload(status: string) {
   }
 }
 
-function generateHostedVehicleId() {
-  return `vehicle_hosted_${assetIdAlphabet()}`
-}
-
-function toStringArray(value: Prisma.JsonValue | null | undefined) {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-}
-
 function toJsonArray(value: Prisma.JsonValue | null | undefined) {
   return Array.isArray(value) ? value : []
 }
@@ -274,19 +272,6 @@ function parseDateTime(value?: string | null) {
   const normalized = value.replace(' ', 'T')
   const parsed = new Date(normalized)
   return Number.isNaN(parsed.getTime()) ? null : parsed
-}
-
-function parseAssetDate(value: string | undefined, fieldName: string) {
-  if (!value) {
-    return null
-  }
-
-  const parsed = parseDateTime(value)
-  if (!parsed) {
-    throw createHttpError(400, `${fieldName} is invalid`)
-  }
-
-  return parsed
 }
 
 function normalizeTaskStatus(status?: string) {
@@ -605,303 +590,98 @@ async function findTaskOrThrow(taskId: string) {
   return task
 }
 
-async function createOrderStatusLog(
-  tx: Prisma.TransactionClient,
-  orderId: string,
-  status: string,
-  message: string
-) {
-  await tx.orderStatusLog.create({
-    data: {
-      orderId,
-      status,
-      message
-    }
-  })
-}
-
-function buildCompletionMetrics(completionResult?: CompletionResultInput) {
-  return {
-    ...(completionResult?.metrics ?? {}),
-    ...(completionResult?.mileage !== undefined ? { mileage: completionResult.mileage } : {})
+function assertTaskAccessibleForActor(task: TaskWithRelations, actor: { sub: string; userType: string }) {
+  if (task.assigneeId !== actor.sub && actor.userType !== 'pc_admin') {
+    throw createHttpError(404, 'task not found')
   }
 }
 
-async function writeTaskCompletionResult(
-  tx: Prisma.TransactionClient,
-  task: TaskWithRelations,
-  input: {
-    completionResult?: CompletionResultInput
-    assetIntake?: Prisma.InputJsonValue
-    operatorId: string
-  }
+async function updateTaskStatusForActor(
+  request: { user: { sub: string; userType: string }; body: unknown },
+  taskId: string
 ) {
-  if (!input.completionResult && !input.assetIntake) {
-    return
-  }
+  const body = updateTaskStatusSchema.parse(request.body)
+  const task = await findTaskOrThrow(taskId)
 
-  const completionResult = input.completionResult
-  const data: Prisma.FulfillmentTaskCompletionResultUncheckedUpdateInput = {
-    taskType: task.taskType,
-    resultType: completionResult?.resultType ?? 'normal',
-    status: task.status,
-    summary: completionResult?.summary ?? null,
-    costCents: completionResult?.costCents ?? 0,
-    checklist: (completionResult?.checklist ?? []) as Prisma.InputJsonValue,
-    metrics: buildCompletionMetrics(completionResult) as Prisma.InputJsonValue,
-    attachments: (completionResult?.attachments ?? []) as Prisma.InputJsonValue,
-    issueReports: (completionResult?.issueReports ?? []) as Prisma.InputJsonValue,
-    createdById: input.operatorId,
-    ...(input.assetIntake ? { assetIntake: input.assetIntake } : {})
-  }
+  assertTaskAccessibleForActor(task, request.user)
 
-  await tx.fulfillmentTaskCompletionResult.upsert({
-    where: {
-      taskId: task.id
-    },
-    create: {
-      taskId: task.id,
-      ...data
-    } as Prisma.FulfillmentTaskCompletionResultUncheckedCreateInput,
-    update: data
-  })
-}
+  assertFulfillmentTaskStatusTransition(task.status, body.status)
 
-async function syncHostingAssetIntake(
-  tx: Prisma.TransactionClient,
-  task: TaskWithRelations,
-  assetIntake: AssetIntakeInput
-) {
-  if (!isOwnerCarVerificationTask(task)) {
-    throw createHttpError(409, 'hosting asset intake can only be submitted for hosting verification tasks')
-  }
+  const operatorSource = resolveFulfillmentOperatorSource(request.user.userType)
+  const now = new Date()
 
-  const application = task.hostingOwnerCarApplication
-  const applicationPhotos = toStringArray(application.photos)
-  const vehicleImages = assetIntake.photos.length > 0
-    ? assetIntake.photos
-    : applicationPhotos.length > 0
-      ? applicationPhotos
-      : [assetIntake.image ?? application.licenseImage]
-  const vehicleImage = assetIntake.image ?? vehicleImages[0] ?? application.licenseImage
-  const contractSignedAt = parseAssetDate(assetIntake.contractSignedAt, 'contractSignedAt') ?? new Date()
-  const contractStartDate = parseAssetDate(assetIntake.contractStartDate, 'contractStartDate')
-  const contractEndDate = parseAssetDate(assetIntake.contractEndDate, 'contractEndDate')
-  const insuranceExpireAt = parseAssetDate(assetIntake.insuranceExpireAt, 'insuranceExpireAt')
-  const inspectionExpireAt = parseAssetDate(assetIntake.inspectionExpireAt, 'inspectionExpireAt')
-  const nextMaintenanceAt = parseAssetDate(assetIntake.nextMaintenanceAt, 'nextMaintenanceAt')
-
-  if (contractStartDate && contractEndDate && contractEndDate <= contractStartDate) {
-    throw createHttpError(400, 'contractEndDate must be after contractStartDate')
-  }
-
-  const vehicleData = {
-    storeId: application.storeId,
-    name: assetIntake.vehicleName ?? `${assetIntake.brand ?? 'Owner'} ${assetIntake.model ?? assetIntake.vin}`,
-    brand: assetIntake.brand ?? 'owner_hosted',
-    model: assetIntake.model ?? 'owner_car',
-    type: 'motorhome',
-    status: assetIntake.vehicleStatus,
-    dailyPrice: assetIntake.dailyPriceCents ?? 0,
-    seats: assetIntake.seats ?? 0,
-    beds: assetIntake.beds ?? 0,
-    transmission: assetIntake.transmission ?? 'unknown',
-    fuelType: assetIntake.fuelType ?? 'unknown',
-    description: `owner-car hosting application ${application.applicationNo}`,
-    image: vehicleImage,
-    images: vehicleImages as Prisma.InputJsonValue,
-    features: [] as Prisma.InputJsonValue,
-    tags: ['owner_hosted', 'hosting'] as Prisma.InputJsonValue,
-    licensePlate: assetIntake.licensePlate,
-    vin: assetIntake.vin,
-    sourceType: 'owner_hosted',
-    operationCertificateNo: assetIntake.operationCertificateNo ?? null,
-    insuranceStatus: assetIntake.insuranceStatus ?? null,
-    insuranceExpireAt,
-    inspectionExpireAt,
-    nextMaintenanceAt,
-    assetOwner: application.ownerName
-  }
-
-  const existingVehicle = await tx.vehicle.findUnique({
-    where: {
-      vin: assetIntake.vin
-    }
-  })
-  const vehicle = existingVehicle
-    ? await tx.vehicle.update({
-        where: {
-          id: existingVehicle.id
-        },
-        data: vehicleData
-      })
-    : await tx.vehicle.create({
-        data: {
-          id: generateHostedVehicleId(),
-          ...vehicleData
-        }
-      })
-
-  const binding = await tx.hostingVehicleBinding.upsert({
-    where: {
-      accountId_vehicleId: {
-        accountId: application.accountId,
-        vehicleId: vehicle.id
-      }
-    },
-    create: {
-      accountId: application.accountId,
-      vehicleId: vehicle.id,
-      status: 'active',
-      sourceType: 'owner_car_application',
-      plateNumber: assetIntake.licensePlate,
-      location: application.store.name,
-      insuranceStatus: assetIntake.insuranceStatus ?? null,
-      nextMaintenanceAt,
-      contractNo: assetIntake.contractNo,
-      contractStatus: 'active',
-      contractSignedAt,
-      contractStartDate,
-      contractEndDate,
-      contractFileUrl: assetIntake.contractFileUrl,
-      signatureAssetUrl: assetIntake.signatureAssetUrl,
-      revenueSharePercent: assetIntake.revenueSharePercent ?? null
-    },
-    update: {
-      status: 'active',
-      sourceType: 'owner_car_application',
-      plateNumber: assetIntake.licensePlate,
-      location: application.store.name,
-      insuranceStatus: assetIntake.insuranceStatus ?? null,
-      nextMaintenanceAt,
-      contractNo: assetIntake.contractNo,
-      contractStatus: 'active',
-      contractSignedAt,
-      contractStartDate,
-      contractEndDate,
-      contractFileUrl: assetIntake.contractFileUrl,
-      signatureAssetUrl: assetIntake.signatureAssetUrl,
-      revenueSharePercent: assetIntake.revenueSharePercent ?? null
-    }
-  })
-
-  const snapshot = {
-    assetStatus: 'onboarded',
-    vin: assetIntake.vin,
-    vehicleId: vehicle.id,
-    bindingId: binding.id,
-    licensePlate: assetIntake.licensePlate,
-    contractNo: assetIntake.contractNo,
-    contractFileUrl: assetIntake.contractFileUrl,
-    signatureAssetUrl: assetIntake.signatureAssetUrl,
-    contractSignedAt: contractSignedAt.toISOString(),
-    contractStartDate: contractStartDate?.toISOString() ?? null,
-    contractEndDate: contractEndDate?.toISOString() ?? null,
-    revenueSharePercent: assetIntake.revenueSharePercent ?? null,
-    onboardedAt: new Date().toISOString()
-  }
-
-  await tx.hostingOwnerCarApplication.update({
-    where: {
-      id: application.id
-    },
-    data: {
-      status: 'verified',
-      assetStatus: 'onboarded',
-      vin: assetIntake.vin,
-      vehicleId: vehicle.id,
-      bindingId: binding.id,
-      contractNo: assetIntake.contractNo,
-      contractFileUrl: assetIntake.contractFileUrl,
-      signatureAssetUrl: assetIntake.signatureAssetUrl,
-      onboardedAt: new Date(snapshot.onboardedAt),
-      assetSnapshot: snapshot as Prisma.InputJsonValue
-    }
-  })
-
-  return snapshot as Prisma.InputJsonValue
-}
-
-async function syncOrderAfterTaskCompletion(
-  tx: Prisma.TransactionClient,
-  task: TaskWithRelations,
-  note?: string
-) {
-  if (task.taskType === 'hosting_verify') {
-    if (task.hostingOwnerCarApplicationId) {
-      await tx.hostingOwnerCarApplication.update({
-        where: { id: task.hostingOwnerCarApplicationId },
-        data: {
-          status: 'verified'
-        }
-      })
-    }
-
-    return
-  }
-
-  const orderTask = requireOrderBackedTask(task)
-
-  if (orderTask.taskType === 'pickup' && orderTask.order.status !== 'in_use') {
-    await tx.order.update({
-      where: { id: orderTask.order.id },
+  const updatedTask = await prisma.$transaction(async (tx) => {
+    const nextTask = await tx.fulfillmentTask.update({
+      where: { id: task.id },
       data: {
-        status: 'in_use'
-      }
-    })
-
-    await createOrderStatusLog(tx, orderTask.order.id, 'in_use', note || 'pickup handoff record completed')
-    return
-  }
-
-  if (orderTask.taskType === 'return' && orderTask.order.status !== 'completed') {
-    await tx.order.update({
-      where: { id: orderTask.order.id },
-      data: {
-        status: 'completed'
-      }
-    })
-
-    await createOrderStatusLog(tx, orderTask.order.id, 'completed', note || 'return handoff record completed')
-    await tx.vehicleLock.updateMany({
-      where: {
-        orderNo: orderTask.order.orderNo,
-        releasedAt: null
+        status: body.status,
+        lastNote: body.note ?? task.lastNote,
+        acceptedAt: body.status === 'accepted' || body.status === 'in_progress' || body.status === 'completed'
+          ? task.acceptedAt ?? now
+          : task.acceptedAt,
+        startedAt: body.status === 'in_progress' || body.status === 'completed'
+          ? task.startedAt ?? now
+          : task.startedAt,
+        completedAt: body.status === 'completed' ? now : task.completedAt,
+        cancelledAt: body.status === 'cancelled' ? now : task.cancelledAt
       },
-      data: {
-        releasedAt: new Date()
-      }
-    })
-  }
-}
-
-async function syncOrderAfterTaskProgress(
-  tx: Prisma.TransactionClient,
-  task: TaskWithRelations,
-  nextStatus: 'accepted' | 'in_progress',
-  note?: string
-) {
-  if (task.taskType === 'hosting_verify') {
-    return
-  }
-
-  const orderTask = requireOrderBackedTask(task)
-
-  if (orderTask.taskType === 'pickup' && orderTask.order.status === 'confirmed') {
-    await tx.order.update({
-      where: { id: orderTask.order.id },
-      data: {
-        status: 'ready'
-      }
+      include: taskInclude
     })
 
-    await createOrderStatusLog(
-      tx,
-      orderTask.order.id,
-      'ready',
-      note || (nextStatus === 'accepted' ? '取车交付记录已接单，待现场交付' : '取车交付记录开始执行，待现场交付')
-    )
-  }
+    await tx.fulfillmentTaskLog.create({
+      data: buildFulfillmentTaskStatusLogCreateInput({
+        taskId: nextTask.id,
+        operatorId: request.user.sub,
+        operatorSource,
+        previousStatus: task.status,
+        nextStatus: body.status,
+        note: body.note,
+        completionResult: body.completionResult,
+        assetIntake: body.assetIntake
+      })
+    })
+
+    if (body.status === 'accepted' || body.status === 'in_progress') {
+      await syncFulfillmentOrderAfterTaskProgress(tx, nextTask, body.status, body.note)
+    }
+
+    if (body.status === 'completed') {
+      let assetIntakeSnapshot: Prisma.InputJsonValue | undefined
+
+      if (nextTask.taskType === 'hosting_verify') {
+        if (!body.assetIntake) {
+          throw createHttpError(400, 'hosting asset intake is required when completing hosting verification')
+        }
+
+        assetIntakeSnapshot = await syncHostingAssetIntake(tx, nextTask, body.assetIntake)
+      }
+
+      await writeFulfillmentTaskCompletionResult(tx, {
+        taskId: nextTask.id,
+        taskType: nextTask.taskType,
+        taskStatus: nextTask.status,
+        completionResult: body.completionResult,
+        assetIntake: assetIntakeSnapshot,
+        operatorId: request.user.sub
+      })
+      await syncFulfillmentOrderAfterTaskCompletion(tx, nextTask, body.note)
+    }
+
+    const reloadedTask = await tx.fulfillmentTask.findUnique({
+      where: {
+        id: nextTask.id
+      },
+      include: taskInclude
+    })
+
+    if (!reloadedTask) {
+      throw createHttpError(404, 'task not found')
+    }
+
+    return reloadedTask
+  })
+
+  return toTaskPayload(updatedTask)
 }
 
 export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
@@ -1107,6 +887,13 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
 
     return success(toTaskPayload(updatedTask))
   })
+
+  app.put('/v1/fulfillment/tasks/:id/status', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+
+    const { id } = request.params as { id: string }
+    return success(await updateTaskStatusForActor(request, id))
+  })
 }
 
 export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
@@ -1174,95 +961,24 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
     })
   })
 
+  app.post('/v1/tasks/:id/evidence/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensureOpsUser(request)
+
+    const { id } = request.params as { id: string }
+    const task = await findTaskOrThrow(id)
+    assertTaskAccessibleForActor(task, request.user)
+
+    if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
+      throw createHttpError(409, 'onsite evidence can only be uploaded while task is open')
+    }
+
+    return success(await persistMultipartUpload(app, request, 'fulfillment-evidence'))
+  })
+
   app.put('/v1/tasks/:id/status', { preHandler: [app.authenticate] }, async (request) => {
     ensureOpsUser(request)
 
     const { id } = request.params as { id: string }
-    const body = updateTaskStatusSchema.parse(request.body)
-    const task = await findTaskOrThrow(id)
-
-    if (task.assigneeId !== request.user.sub && request.user.userType !== 'pc_admin') {
-      throw createHttpError(404, 'task not found')
-    }
-
-    const allowedPreviousStatuses: Record<z.infer<typeof updateTaskStatusSchema>['status'], string[]> = {
-      accepted: ['pending', 'accepted'],
-      in_progress: ['pending', 'accepted', 'in_progress'],
-      completed: ['pending', 'accepted', 'in_progress'],
-      cancelled: ['pending', 'accepted', 'in_progress']
-    }
-
-    if (!allowedPreviousStatuses[body.status].includes(task.status)) {
-      throw createHttpError(409, 'task status transition is invalid')
-    }
-
-    const now = new Date()
-
-    const updatedTask = await prisma.$transaction(async (tx) => {
-      const nextTask = await tx.fulfillmentTask.update({
-        where: { id: task.id },
-        data: {
-          status: body.status,
-          lastNote: body.note ?? task.lastNote,
-          acceptedAt: body.status === 'accepted' || body.status === 'in_progress' || body.status === 'completed'
-            ? task.acceptedAt ?? now
-            : task.acceptedAt,
-          startedAt: body.status === 'in_progress' || body.status === 'completed'
-            ? task.startedAt ?? now
-            : task.startedAt,
-          completedAt: body.status === 'completed' ? now : task.completedAt,
-          cancelledAt: body.status === 'cancelled' ? now : task.cancelledAt
-        },
-        include: taskInclude
-      })
-
-      await tx.fulfillmentTaskLog.create({
-        data: {
-          taskId: nextTask.id,
-          action: 'status_changed',
-          status: body.status,
-          note: body.note ?? null,
-          operatorId: request.user.sub
-        }
-      })
-
-      if (body.status === 'accepted' || body.status === 'in_progress') {
-        await syncOrderAfterTaskProgress(tx, nextTask, body.status, body.note)
-      }
-
-      if (body.status === 'completed') {
-        let assetIntakeSnapshot: Prisma.InputJsonValue | undefined
-
-        if (nextTask.taskType === 'hosting_verify') {
-          if (!body.assetIntake) {
-            throw createHttpError(400, 'hosting asset intake is required when completing hosting verification')
-          }
-
-          assetIntakeSnapshot = await syncHostingAssetIntake(tx, nextTask, body.assetIntake)
-        }
-
-        await writeTaskCompletionResult(tx, nextTask, {
-          completionResult: body.completionResult,
-          assetIntake: assetIntakeSnapshot,
-          operatorId: request.user.sub
-        })
-        await syncOrderAfterTaskCompletion(tx, nextTask, body.note)
-      }
-
-      const reloadedTask = await tx.fulfillmentTask.findUnique({
-        where: {
-          id: nextTask.id
-        },
-        include: taskInclude
-      })
-
-      if (!reloadedTask) {
-        throw createHttpError(404, 'task not found')
-      }
-
-      return reloadedTask
-    })
-
-    return success(toTaskPayload(updatedTask))
+    return success(await updateTaskStatusForActor(request, id))
   })
 }

@@ -164,6 +164,94 @@ test('api query and body builders trim optional string parameters before request
   })
 })
 
+test('fulfillment status payload preserves mobile onsite evidence metrics and issues', () => {
+  assert.deepEqual(
+    buildFulfillmentTaskStatusPayload(
+      ' completed ',
+      ' mobile inspection done ',
+      {
+        resultType: ' mobile_onsite_inspection ',
+        taskType: ' pickup ',
+        summary: ' 取车验车完成 ',
+        metrics: {
+          signature: {
+            signerName: ' 张三 ',
+            imageUrl: ' https://assets.example/pickup/signature.png '
+          },
+          location: {
+            address: ' 杭州西湖门店 ',
+            latitude: '30.2501',
+            longitude: '120.1551'
+          },
+          scan: {
+            code: ' VIN-LFV3A24G9P3000001 ',
+            source: ' vehicle_vin '
+          },
+          offlineDraft: {
+            id: ' pickup-draft-1 ',
+            savedAt: '2026-05-26T09:00:00.000Z'
+          },
+          photoWatermark: {
+            text: ' 叨叨房车现场验车 / 任务 TK1 / 时间 2026-05-26T09:00:00.000Z '
+          }
+        },
+        issueReports: [
+          {
+            code: ' onsite_exception ',
+            severity: ' normal ',
+            resolved: false,
+            remark: ' 遮阳棚轻微划痕 ',
+            attachments: [' https://assets.example/pickup/scratch.jpg ', '']
+          },
+          { code: ' ', remark: 'bad issue' }
+        ],
+        attachments: [' https://assets.example/pickup/front.jpg ']
+      }
+    ),
+    {
+      status: 'completed',
+      note: 'mobile inspection done',
+      completionResult: {
+        resultType: 'mobile_onsite_inspection',
+        taskType: 'pickup',
+        summary: '取车验车完成',
+        metrics: {
+          signature: {
+            signerName: '张三',
+            imageUrl: 'https://assets.example/pickup/signature.png'
+          },
+          location: {
+            address: '杭州西湖门店',
+            latitude: 30.2501,
+            longitude: 120.1551
+          },
+          scan: {
+            code: 'VIN-LFV3A24G9P3000001',
+            source: 'vehicle_vin'
+          },
+          offlineDraft: {
+            id: 'pickup-draft-1',
+            savedAt: '2026-05-26T09:00:00.000Z'
+          },
+          photoWatermark: {
+            text: '叨叨房车现场验车 / 任务 TK1 / 时间 2026-05-26T09:00:00.000Z'
+          }
+        },
+        issueReports: [
+          {
+            code: 'onsite_exception',
+            severity: 'normal',
+            resolved: false,
+            remark: '遮阳棚轻微划痕',
+            attachments: ['https://assets.example/pickup/scratch.jpg']
+          }
+        ],
+        attachments: ['https://assets.example/pickup/front.jpg']
+      }
+    }
+  )
+})
+
 test('api body builders require normalized status before request', () => {
   assert.deepEqual(buildFulfillmentTaskStatusPayload('  accepted  '), { status: 'accepted' })
 

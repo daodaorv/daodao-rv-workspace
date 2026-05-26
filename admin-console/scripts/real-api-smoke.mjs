@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { cleanupOwnerCarTestArtifacts } from '../../scripts/hosting-owner-car-test-cleanup.mjs'
 
 function parseEnvFile(filePath) {
   const env = {}
@@ -874,6 +875,7 @@ const adminHeaders = { Authorization: `Bearer ${adminToken}` }
 const mobileAdminHeaders = { Authorization: `Bearer ${mobileAdminToken}` }
 
 await cleanupCustomerOrders(normalizedBaseUrl, customerHeaders)
+await cleanupOwnerCarTestArtifacts()
 await cleanupPendingWithdrawals(normalizedBaseUrl, adminHeaders)
 await cleanupPendingHostingApplications(normalizedBaseUrl, adminHeaders)
 await cleanupPendingOwnerCarApplications(normalizedBaseUrl, adminHeaders)
@@ -1086,6 +1088,91 @@ if (
   verifyPendingOwnerCarApplication.fulfillmentTaskStatus !== 'pending'
 ) {
   throw new Error('admin owner-car verify-pending list missing reviewed application task linkage')
+}
+
+const ownerCarVerificationTaskId = reviewedOwnerCarApplicationPayload.data.fulfillmentTaskId
+const ownerCarAssetId = ownerCarApplicationPayload.data.applicationNo.replace(/[^a-z0-9]/gi, '').toUpperCase()
+const ownerCarAssetPrefix = `https://example.com/admin-console-smoke/${encodeURIComponent(
+  ownerCarApplicationPayload.data.applicationNo
+)}`
+const completedOwnerCarVerificationPayload = await requestJson(
+  `${normalizedBaseUrl}/admin/v1/fulfillment/tasks/${ownerCarVerificationTaskId}/status`,
+  {
+    method: 'PUT',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      status: 'completed',
+      note: 'admin-console smoke owner-car verification completed',
+      assetIntake: {
+        vin: `ADMIN${ownerCarAssetId}`,
+        licensePlate: `AC-${ownerCarApplicationPayload.data.applicationNo}`,
+        vehicleName: `Admin Console Owner RV ${ownerCarApplicationPayload.data.applicationNo}`,
+        brand: 'AdminConsole',
+        model: 'OwnerCar',
+        dailyPriceCents: 68000,
+        seats: 4,
+        beds: 2,
+        transmission: 'automatic',
+        fuelType: 'diesel',
+        image: `${ownerCarAssetPrefix}/cover.jpg`,
+        photos: [`${ownerCarAssetPrefix}/cover.jpg`],
+        signatureAssetUrl: `${ownerCarAssetPrefix}/signature.txt`,
+        contractNo: `ADMIN-SMOKE-${ownerCarApplicationPayload.data.applicationNo}`,
+        contractFileUrl: `${ownerCarAssetPrefix}/contract.pdf`,
+        contractSignedAt: '2026-05-25T10:00:00.000Z',
+        contractStartDate: '2026-05-25',
+        contractEndDate: '2029-05-24',
+        revenueSharePercent: 65,
+        insuranceStatus: 'valid',
+        operationCertificateNo: `AC-OP-${ownerCarApplicationPayload.data.applicationNo}`
+      },
+      completionResult: {
+        resultType: 'pc_admin_owner_car_verification',
+        summary: 'admin-console smoke owner-car verification completed',
+        mileage: 12600,
+        checklist: [
+          {
+            code: 'exterior',
+            passed: true,
+            attachments: [`${ownerCarAssetPrefix}/cover.jpg`]
+          },
+          {
+            code: 'vin_signature',
+            passed: true,
+            remark: 'VIN and signature captured by PC admin smoke'
+          }
+        ],
+        attachments: [`${ownerCarAssetPrefix}/cover.jpg`]
+      }
+    })
+  }
+)
+
+if (
+  completedOwnerCarVerificationPayload?.data?.id !== ownerCarVerificationTaskId ||
+  completedOwnerCarVerificationPayload?.data?.status?.code !== 'completed' ||
+  completedOwnerCarVerificationPayload?.data?.completionResult?.assetIntake?.assetStatus !== 'onboarded'
+) {
+  throw new Error('admin owner-car verification completion response invalid')
+}
+
+const verifiedOwnerCarApplications = await fetchOwnerCarApplicationsByStatus(
+  normalizedBaseUrl,
+  adminHeaders,
+  'verified'
+)
+const verifiedOwnerCarApplication = verifiedOwnerCarApplications.find(
+  (item) => item.id === ownerCarApplicationPayload.data.id
+)
+
+if (
+  !verifiedOwnerCarApplication ||
+  verifiedOwnerCarApplication.fulfillmentTaskId !== ownerCarVerificationTaskId ||
+  verifiedOwnerCarApplication.fulfillmentTaskStatus !== 'completed' ||
+  verifiedOwnerCarApplication.assetStatus !== 'onboarded' ||
+  verifiedOwnerCarApplication.contractNo !== `ADMIN-SMOKE-${ownerCarApplicationPayload.data.applicationNo}`
+) {
+  throw new Error('admin owner-car verified list missing onboarded PC completion result')
 }
 
 const rejectedOwnerCarApplicationPayload = await createHostingOwnerCarApplication(normalizedBaseUrl, customerHeaders)
@@ -1918,6 +2005,7 @@ await cleanupCustomerOrders(normalizedBaseUrl, customerHeaders)
 await cleanupPendingWithdrawals(normalizedBaseUrl, adminHeaders)
 await cleanupPendingHostingApplications(normalizedBaseUrl, adminHeaders)
 await cleanupPendingOwnerCarApplications(normalizedBaseUrl, adminHeaders)
+await cleanupOwnerCarTestArtifacts()
 await cleanupPendingSelfUseRequests(normalizedBaseUrl, adminHeaders)
 await cleanupPendingCrowdfundingProjects(normalizedBaseUrl, adminHeaders)
 await cleanupPendingCampsiteBookings(normalizedBaseUrl, adminHeaders)
@@ -1937,6 +2025,8 @@ console.log(
       ownerCarApplicationNo: ownerCarApplicationPayload.data.applicationNo,
       ownerCarReviewStatus: reviewedOwnerCarApplicationPayload.data.status,
       ownerCarVerifyTaskNo: reviewedOwnerCarApplicationPayload.data.fulfillmentTaskNo,
+      ownerCarVerifiedStatus: verifiedOwnerCarApplication.status,
+      ownerCarVerifiedAssetStatus: verifiedOwnerCarApplication.assetStatus,
       rejectedOwnerCarApplicationNo: rejectedOwnerCarApplicationPayload.data.applicationNo,
       rejectedOwnerCarReviewStatus: reviewedRejectedOwnerCarApplicationPayload.data.status,
       ownerCarSeedPendingNo: OWNER_CAR_SEED_CASES.pending.applicationNo,

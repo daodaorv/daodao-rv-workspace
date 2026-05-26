@@ -78,8 +78,18 @@ export async function cleanupOwnerCarTestArtifacts(options = {}) {
             ownerName: 'mobile admin smoke owner'
           },
           {
+            ownerName: {
+              startsWith: 'admin-console owner car '
+            }
+          },
+          {
             contractNo: {
               startsWith: 'PW-CONTRACT-'
+            }
+          },
+          {
+            contractNo: {
+              startsWith: 'ADMIN-SMOKE-'
             }
           },
           {
@@ -117,10 +127,25 @@ export async function cleanupOwnerCarTestArtifacts(options = {}) {
             }
           },
           {
+            name: {
+              startsWith: 'Admin Console Owner RV '
+            }
+          },
+          {
             vin: 'LFV3A24G9P3000001'
           },
           {
+            vin: {
+              startsWith: 'ADMINHOC'
+            }
+          },
+          {
             licensePlate: 'ZJ-SMOKE-001'
+          },
+          {
+            licensePlate: {
+              startsWith: 'AC-HOC'
+            }
           },
           {
             sourceType: 'owner_hosted',

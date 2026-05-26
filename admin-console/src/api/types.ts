@@ -4420,12 +4420,51 @@ export interface FulfillmentTaskCompletionChecklistItem {
   attachments?: string[]
 }
 
+export interface FulfillmentTaskCompletionIssueReport {
+  code: string
+  severity?: string
+  resolved?: boolean
+  remark?: string
+  attachments?: string[]
+}
+
 export interface FulfillmentTaskCompletionResultInput {
   resultType: string
   summary?: string
+  mileage?: number
   costCents?: number
   attachments?: string[]
   checklist?: FulfillmentTaskCompletionChecklistItem[]
+  metrics?: Record<string, unknown>
+  issueReports?: FulfillmentTaskCompletionIssueReport[]
+}
+
+export interface FulfillmentTaskAssetIntakeInput {
+  vin: string
+  licensePlate: string
+  vehicleName?: string
+  brand?: string
+  model?: string
+  vehicleStatus?: 'available' | 'maintenance' | 'inactive'
+  dailyPriceCents?: number
+  seats?: number
+  beds?: number
+  transmission?: string
+  fuelType?: string
+  image?: string
+  photos?: string[]
+  signatureAssetUrl: string
+  contractNo: string
+  contractFileUrl: string
+  contractSignedAt?: string
+  contractStartDate?: string
+  contractEndDate?: string
+  revenueSharePercent?: number
+  operationCertificateNo?: string
+  insuranceStatus?: string
+  insuranceExpireAt?: string
+  inspectionExpireAt?: string
+  nextMaintenanceAt?: string
 }
 
 export interface FulfillmentTaskCompletionResult extends FulfillmentTaskCompletionResultInput {
@@ -4434,7 +4473,7 @@ export interface FulfillmentTaskCompletionResult extends FulfillmentTaskCompleti
   taskType?: string
   status?: string
   metrics?: Record<string, unknown>
-  issueReports?: unknown[]
+  issueReports?: FulfillmentTaskCompletionIssueReport[]
   assetIntake?: unknown
   createdById?: string
   createdAt?: string
@@ -4445,6 +4484,7 @@ export interface UpdateFulfillmentTaskStatusParams {
   status: Exclude<FulfillmentTaskStatus, 'pending'>
   note?: string
   completionResult?: FulfillmentTaskCompletionResultInput
+  assetIntake?: FulfillmentTaskAssetIntakeInput
 }
 
 export interface AdminWorkbenchPayload {

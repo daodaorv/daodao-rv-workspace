@@ -192,6 +192,69 @@
                 :rows="3"
                 placeholder="请输入处理摘要，例如完成交车、确认还车、异常处理结果"
               />
+              <div v-if="isStructuredFulfillmentCompletionTask(row.task)" class="structured-action-form">
+                <label class="structured-action-form__item">
+                  <span>{{ row.task.taskType === 'return' ? '还车里程' : '交付里程' }}</span>
+                  <el-input v-model="actionDrafts[row.task.id].mileage" placeholder="公里数" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>油量</span>
+                  <el-input v-model="actionDrafts[row.task.id].fuelLevel" placeholder="例如 80%" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>电量</span>
+                  <el-input v-model="actionDrafts[row.task.id].batteryLevel" placeholder="例如 90%" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>水量</span>
+                  <el-input v-model="actionDrafts[row.task.id].waterLevel" placeholder="例如 满水" />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>随车设备</span>
+                  <el-input v-model="actionDrafts[row.task.id].equipmentStatus" placeholder="设备核对结果" />
+                </label>
+                <label
+                  v-if="row.task.taskType === 'return'"
+                  class="structured-action-form__item structured-action-form__item--wide"
+                >
+                  <span>损伤摘要</span>
+                  <el-input v-model="actionDrafts[row.task.id].damageSummary" placeholder="无损伤或填写损伤情况" />
+                </label>
+                <label v-if="row.task.taskType === 'return'" class="structured-action-form__item">
+                  <span>超时分钟</span>
+                  <el-input v-model="actionDrafts[row.task.id].overtimeMinutes" placeholder="选填" />
+                </label>
+                <label v-if="row.task.taskType === 'return'" class="structured-action-form__item">
+                  <span>清洁状态</span>
+                  <el-input v-model="actionDrafts[row.task.id].cleaningStatus" placeholder="例如 已清洁" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>费用金额</span>
+                  <el-input v-model="actionDrafts[row.task.id].costYuan" placeholder="元，选填" />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>签收凭证 URL</span>
+                  <el-input v-model="actionDrafts[row.task.id].signatureUrl" placeholder="签名或签收图片 URL" />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>照片 / 附件 URL</span>
+                  <el-input
+                    v-model="actionDrafts[row.task.id].photoUrls"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="每行一个 URL"
+                  />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>异常说明</span>
+                  <el-input
+                    v-model="actionDrafts[row.task.id].issueSummary"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="无异常可留空"
+                  />
+                </label>
+              </div>
               <div class="action-editor__footer">
                 <el-button
                   type="success"
@@ -245,6 +308,7 @@ import {
   buildFulfillmentTaskSubmitPlan,
   createFulfillmentTaskCardDisplay,
   evaluateFulfillmentTaskLoad,
+  isStructuredFulfillmentCompletionTask,
   normalizeFulfillmentTaskListPayload,
   type FulfillmentTaskActionDraft,
   type FulfillmentTaskDraft
@@ -290,6 +354,25 @@ const taskRows = computed(() =>
   }))
 )
 
+function createActionDraft(): FulfillmentTaskActionDraft {
+  return {
+    note: '',
+    summary: '',
+    mileage: '',
+    fuelLevel: '',
+    batteryLevel: '',
+    waterLevel: '',
+    equipmentStatus: '',
+    photoUrls: '',
+    signatureUrl: '',
+    costYuan: '',
+    issueSummary: '',
+    damageSummary: '',
+    overtimeMinutes: '',
+    cleaningStatus: ''
+  }
+}
+
 function formatDateTime(value?: string | null) {
   if (!value) {
     return '--'
@@ -300,10 +383,7 @@ function formatDateTime(value?: string | null) {
 
 function ensureActionDraft(taskId: string) {
   if (!actionDrafts[taskId]) {
-    actionDrafts[taskId] = {
-      note: '',
-      summary: ''
-    }
+    actionDrafts[taskId] = createActionDraft()
   }
 
   return actionDrafts[taskId]
@@ -623,6 +703,23 @@ onMounted(() => {
 .action-editor {
   display: grid;
   gap: 8px;
+}
+
+.structured-action-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.structured-action-form__item {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(22, 33, 47, 0.66);
+}
+
+.structured-action-form__item--wide {
+  grid-column: 1 / -1;
 }
 
 .cell-stack span {

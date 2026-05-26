@@ -106,7 +106,96 @@ test('buildCompleteTaskAction attaches structured onsite completion result for f
     }
   )
 
-  assert.equal(buildStructuredCompletionResult({ taskType: 'pickup' }, { summary: '完成取车' }), null)
+  assert.deepEqual(buildStructuredCompletionResult({ taskType: 'pickup' }, { summary: '完成取车' }), {
+    resultType: 'mobile_onsite_inspection',
+    taskType: 'pickup',
+    summary: '完成取车'
+  })
+})
+
+test('buildCompleteTaskAction attaches mobile inspection evidence for rental handoff tasks', () => {
+  assert.deepEqual(
+    buildCompleteTaskAction(
+      {
+        id: 'task-pickup-1',
+        taskNo: 'TK202605260001',
+        taskType: 'pickup'
+      },
+      {
+        getTaskTypeName: () => '取车交付记录'
+      },
+      {
+        summary: ' 取车验车完成 ',
+        photos: [
+          ' https://assets.example/pickup/front.jpg ',
+          'https://assets.example/pickup/front.jpg',
+          'https://assets.example/pickup/mileage.jpg'
+        ],
+        signatureSigner: ' 张三 ',
+        signatureImage: ' https://assets.example/pickup/signature.png ',
+        locationAddress: ' 杭州西湖门店 ',
+        latitude: '30.2501',
+        longitude: '120.1551',
+        scanCode: ' VIN-LFV3A24G9P3000001 ',
+        scanSource: ' vehicle_vin ',
+        offlineDraftId: ' pickup-draft-1 ',
+        offlineSavedAt: '2026-05-26T09:00:00.000Z',
+        photoWatermarkText: '叨叨房车现场验车 / 任务 TK1 / 时间 2026-05-26T09:00:00.000Z',
+        exceptionDescription: ' 遮阳棚轻微划痕 ',
+        exceptionSeverity: ' normal ',
+        exceptionPhotos: 'https://assets.example/pickup/scratch.jpg'
+      }
+    ),
+    {
+      nextStatus: 'completed',
+      note: '移动管理端已完成取车交付记录：取车验车完成',
+      title: '确认完成记录',
+      content: '确认完成取车交付记录 TK202605260001？',
+      completionResult: {
+        resultType: 'mobile_onsite_inspection',
+        taskType: 'pickup',
+        summary: '取车验车完成',
+        attachments: [
+          'https://assets.example/pickup/front.jpg',
+          'https://assets.example/pickup/mileage.jpg',
+          'https://assets.example/pickup/signature.png',
+          'https://assets.example/pickup/scratch.jpg'
+        ],
+        metrics: {
+          signature: {
+            signerName: '张三',
+            imageUrl: 'https://assets.example/pickup/signature.png'
+          },
+          location: {
+            address: '杭州西湖门店',
+            latitude: 30.2501,
+            longitude: 120.1551
+          },
+          scan: {
+            code: 'VIN-LFV3A24G9P3000001',
+            source: 'vehicle_vin'
+          },
+          offlineDraft: {
+            id: 'pickup-draft-1',
+            savedAt: '2026-05-26T09:00:00.000Z'
+          },
+          photoWatermark: {
+            text: '叨叨房车现场验车 / 任务 TK1 / 时间 2026-05-26T09:00:00.000Z'
+          }
+        },
+        issueReports: [
+          {
+            code: 'onsite_exception',
+            severity: 'normal',
+            resolved: false,
+            remark: '遮阳棚轻微划痕',
+            attachments: ['https://assets.example/pickup/scratch.jpg']
+          }
+        ]
+      },
+      successMessage: '现场记录已完成'
+    }
+  )
 })
 
 test('performTaskAction stops when the user cancels the confirmation', async () => {

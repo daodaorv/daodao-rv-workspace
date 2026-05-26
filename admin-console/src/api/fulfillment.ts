@@ -105,8 +105,12 @@ export function updateFulfillmentTaskStatus(taskId: string, payload: UpdateFulfi
     body.completionResult = input.completionResult
   }
 
+  if (input?.assetIntake && typeof input.assetIntake === 'object') {
+    body.assetIntake = input.assetIntake
+  }
+
   return request<FulfillmentTaskRecord>(
-    `/ops/v1/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/status`,
+    `/admin/v1/fulfillment/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/status`,
     {
       method: 'PUT',
       body: JSON.stringify(body)

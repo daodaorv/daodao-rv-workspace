@@ -218,7 +218,7 @@ describe('fulfillment api', () => {
     )
   })
 
-  it('updates fulfillment task status through the shared ops endpoint for pc fallback handling', async () => {
+  it('updates fulfillment task status through the admin endpoint for pc fallback handling', async () => {
     const { updateFulfillmentTaskStatus } = await import('@/api/fulfillment')
 
     fetchMock.mockResolvedValueOnce(
@@ -238,11 +238,18 @@ describe('fulfillment api', () => {
       completionResult: {
         resultType: 'pc_admin_task_completion',
         summary: ' 已完成交车 '
+      },
+      assetIntake: {
+        vin: 'LDDPCVERIFY000001',
+        licensePlate: '浙A12345',
+        signatureAssetUrl: 'http://127.0.0.1:3001/uploads/signature.png',
+        contractNo: 'HT-PC-001',
+        contractFileUrl: 'http://127.0.0.1:3001/uploads/contract.pdf'
       }
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/ops/v1/tasks/task-9/status')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks/task-9/status')
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       method: 'PUT',
       body: JSON.stringify({
@@ -251,6 +258,13 @@ describe('fulfillment api', () => {
         completionResult: {
           resultType: 'pc_admin_task_completion',
           summary: ' 已完成交车 '
+        },
+        assetIntake: {
+          vin: 'LDDPCVERIFY000001',
+          licensePlate: '浙A12345',
+          signatureAssetUrl: 'http://127.0.0.1:3001/uploads/signature.png',
+          contractNo: 'HT-PC-001',
+          contractFileUrl: 'http://127.0.0.1:3001/uploads/contract.pdf'
         }
       })
     })

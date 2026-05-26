@@ -219,6 +219,16 @@ function normalizeOptionalNumber(value) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
 }
 
+function normalizeOptionalFiniteNumber(value) {
+  const normalized = typeof value === 'string' ? value.trim() : value
+  if (normalized === '' || normalized === null || normalized === undefined) {
+    return undefined
+  }
+
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
 function normalizeAssetIntakePayload(value) {
   if (!isPlainPayloadRecord(value)) {
     return undefined
@@ -288,6 +298,78 @@ function normalizeCompletionNestedRecord(record, normalizers) {
   return Object.keys(normalized).length > 0 ? normalized : undefined
 }
 
+function normalizeCompletionMetricsPayload(value) {
+  if (!isPlainPayloadRecord(value)) {
+    return undefined
+  }
+
+  const normalized = {}
+  const signature = normalizeCompletionNestedRecord(value.signature, {
+    signerName: normalizePayloadString,
+    imageUrl: normalizePayloadString
+  })
+  if (signature) {
+    normalized.signature = signature
+  }
+
+  const location = normalizeCompletionNestedRecord(value.location, {
+    address: normalizePayloadString,
+    latitude: normalizeOptionalFiniteNumber,
+    longitude: normalizeOptionalFiniteNumber
+  })
+  if (location) {
+    normalized.location = location
+  }
+
+  const scan = normalizeCompletionNestedRecord(value.scan, {
+    code: normalizePayloadString,
+    source: normalizePayloadString
+  })
+  if (scan) {
+    normalized.scan = scan
+  }
+
+  const offlineDraft = normalizeCompletionNestedRecord(value.offlineDraft, {
+    id: normalizePayloadString,
+    savedAt: normalizePayloadString
+  })
+  if (offlineDraft) {
+    normalized.offlineDraft = offlineDraft
+  }
+
+  const photoWatermark = normalizeCompletionNestedRecord(value.photoWatermark, {
+    text: normalizePayloadString
+  })
+  if (photoWatermark) {
+    normalized.photoWatermark = photoWatermark
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined
+}
+
+function normalizeCompletionIssueReport(item) {
+  if (!isPlainPayloadRecord(item)) {
+    return null
+  }
+
+  const code = normalizePayloadString(item.code)
+  if (!code) {
+    return null
+  }
+
+  const severity = normalizePayloadString(item.severity)
+  const remark = normalizePayloadString(item.remark)
+  const attachments = normalizeCompletionPhotoPayload(item.attachments)
+
+  return {
+    code,
+    ...(severity ? { severity } : {}),
+    ...(typeof item.resolved === 'boolean' ? { resolved: item.resolved } : {}),
+    ...(remark ? { remark } : {}),
+    ...(attachments.length > 0 ? { attachments } : {})
+  }
+}
+
 function normalizeCompletionResultPayload(value) {
   if (!isPlainPayloadRecord(value)) {
     return undefined
@@ -345,6 +427,11 @@ function normalizeCompletionResultPayload(value) {
     normalized.attachments = allAttachments
   }
 
+  const metrics = normalizeCompletionMetricsPayload(value.metrics)
+  if (metrics) {
+    normalized.metrics = metrics
+  }
+
   const checklistResults = Array.isArray(value.checklistResults)
     ? value.checklistResults.map((item) => normalizeChecklistResultItem(item)).filter(Boolean)
     : []
@@ -362,7 +449,10 @@ function normalizeCompletionResultPayload(value) {
   }
 
   if (Array.isArray(value.issueReports)) {
-    normalized.issueReports = value.issueReports.filter(isPlainPayloadRecord)
+    const issueReports = value.issueReports.map((item) => normalizeCompletionIssueReport(item)).filter(Boolean)
+    if (issueReports.length > 0) {
+      normalized.issueReports = issueReports
+    }
   }
 
   const assetIntake = normalizeAssetIntakePayload(value.assetIntake)

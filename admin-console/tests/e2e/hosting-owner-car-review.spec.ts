@@ -289,10 +289,22 @@ async function switchStatusFilter(page: Page, label: string) {
   await page.locator('.el-select-dropdown:visible .el-select-dropdown__item').filter({ hasText: label }).click()
 }
 
+async function fillFieldByTestId(page: Page, testId: string, value: string) {
+  const field = page.getByTestId(testId)
+  await expect(field).toBeVisible()
+  const nestedInput = field.locator('input, textarea').first()
+  if ((await nestedInput.count()) > 0) {
+    await nestedInput.fill(value)
+    return
+  }
+
+  await field.fill(value)
+}
+
 test('owner-car review approval creates a verification task and keeps verified traceability after reload', async ({
   page
 }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(90_000)
   const adminSession = await login(ADMIN_PHONE)
   const customerSession = await login(CUSTOMER_PHONE)
   const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
@@ -432,62 +444,70 @@ test('owner-car review approval creates a verification task and keeps verified t
     await expect(reloadedVerifyPendingRow).toContainText(mobileAdminAssignee.nickname)
     await expect(reloadedVerifyPendingRow).toContainText('已处理')
 
-    const completionNote = 'playwright owner-car verification completed'
+    const mobileAdminCompletionResponse = await fetch(`${API_BASE_URL}/admin/v1/fulfillment/tasks/${taskId}/status`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${mobileAdminSession.token}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        status: 'completed',
+        note: 'mobile admin should not use pc admin fulfillment endpoint'
+      })
+    })
+    const mobileAdminCompletionPayload = await mobileAdminCompletionResponse.json()
+    expect(mobileAdminCompletionResponse.status).toBe(403)
+    expect(mobileAdminCompletionPayload).toMatchObject({
+      code: 403,
+      message: 'pc admin permission required',
+      data: null
+    })
+
+    const completionNote = 'playwright owner-car verification completed through pc console'
     const assetId = application.applicationNo.replace(/[^a-z0-9]/gi, '').toUpperCase()
     const assetUrlPrefix = `https://example.com/playwright/${encodeURIComponent(application.applicationNo)}`
-    const completePayload = await updateOpsTaskStatus(mobileAdminSession.token, taskId, completionNote, {
-      assetIntake: {
-        vin: `PW${assetId}`,
-        licensePlate: `PW-${application.applicationNo}`,
-        vehicleName: `Playwright Owner RV ${application.applicationNo}`,
-        brand: 'Playwright',
-        model: 'OwnerCar',
-        dailyPriceCents: 68000,
-        seats: 4,
-        beds: 2,
-        transmission: 'automatic',
-        fuelType: 'diesel',
-        image: `${assetUrlPrefix}/cover.jpg`,
-        photos: [`${assetUrlPrefix}/cover.jpg`],
-        signatureAssetUrl: `${assetUrlPrefix}/signature.txt`,
-        contractNo: `PW-CONTRACT-${application.applicationNo}`,
-        contractFileUrl: `${assetUrlPrefix}/contract.pdf`,
-        contractSignedAt: '2026-05-10T10:00:00.000Z',
-        contractStartDate: '2026-05-11',
-        contractEndDate: '2029-05-10',
-        revenueSharePercent: 65,
-        insuranceStatus: 'valid',
-        operationCertificateNo: `PW-OP-${application.applicationNo}`
-      },
-      completionResult: {
-        resultType: 'normal',
-        summary: 'owner-car verification passed with asset intake',
-        mileage: 12600,
-        checklist: [
-          {
-            code: 'exterior',
-            passed: true,
-            attachments: [`${assetUrlPrefix}/cover.jpg`]
-          },
-          {
-            code: 'vin_signature',
-            passed: true,
-            remark: 'VIN and signature captured'
-          }
-        ],
-        attachments: [`${assetUrlPrefix}/cover.jpg`]
-      }
+    const pcVerificationButton = reloadedVerifyPendingRow.getByTestId('owner-car-pc-verification-button')
+    await expect(pcVerificationButton).toBeVisible()
+    await pcVerificationButton.click()
+    await expect(page.getByTestId('owner-car-pc-verification-dialog')).toBeVisible()
+    await fillFieldByTestId(page, 'owner-car-verification-vin', `PW${assetId}`)
+    await fillFieldByTestId(page, 'owner-car-verification-license-plate', `PW-${application.applicationNo}`)
+    await fillFieldByTestId(page, 'owner-car-verification-vehicle-name', `Playwright Owner RV ${application.applicationNo}`)
+    await fillFieldByTestId(page, 'owner-car-verification-photo-urls', `${assetUrlPrefix}/cover.jpg`)
+    await fillFieldByTestId(page, 'owner-car-verification-signature-url', `${assetUrlPrefix}/signature.txt`)
+    await fillFieldByTestId(page, 'owner-car-verification-contract-no', `PW-CONTRACT-${application.applicationNo}`)
+    await fillFieldByTestId(page, 'owner-car-verification-contract-file-url', `${assetUrlPrefix}/contract.pdf`)
+    await fillFieldByTestId(page, 'owner-car-verification-summary', completionNote)
+    const pcCompletionRequest = page.waitForResponse((response) => {
+      return (
+        response.url().endsWith(`/api/admin/v1/fulfillment/tasks/${taskId}/status`) &&
+        response.request().method() === 'PUT'
+      )
     })
+    await page.getByTestId('owner-car-pc-verification-submit').click()
+    const pcCompletionResponse = await pcCompletionRequest
+    const completePayload = (await pcCompletionResponse.json()).data
+    expect(pcCompletionResponse.status()).toBe(200)
     expect(completePayload.id).toBe(taskId)
     expect(completePayload.taskType).toBe('hosting_verify')
     expect(completePayload.status.code).toBe('completed')
     expect(completePayload.note).toBe(completionNote)
+    expect(completePayload.completionResult).toMatchObject({
+      resultType: 'pc_admin_hosting_verification',
+      summary: completionNote,
+      attachments: [`${assetUrlPrefix}/cover.jpg`]
+    })
 
     const verifiedList = await requestJson<{
       applications: Array<{
         id: string
         applicationNo: string
         status: string
+        assetStatus?: string | null
+        vin?: string | null
+        vehicleId?: string | null
+        bindingId?: string | null
+        contractNo?: string | null
         fulfillmentTaskId?: string | null
         fulfillmentTaskNo?: string | null
         fulfillmentTaskStatus?: string | null
@@ -504,6 +524,13 @@ test('owner-car review approval creates a verification task and keeps verified t
           item.id === application.id &&
           item.applicationNo === application.applicationNo &&
           item.status === 'verified' &&
+          item.assetStatus === 'onboarded' &&
+          item.vin === `PW${assetId}` &&
+          typeof item.vehicleId === 'string' &&
+          item.vehicleId.length > 0 &&
+          typeof item.bindingId === 'string' &&
+          item.bindingId.length > 0 &&
+          item.contractNo === `PW-CONTRACT-${application.applicationNo}` &&
           item.fulfillmentTaskId === taskId &&
           item.fulfillmentTaskNo === taskNo &&
           item.fulfillmentTaskStatus === 'completed'

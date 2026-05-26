@@ -25,11 +25,27 @@ export type FulfillmentTaskSubmitState = {
 export type FulfillmentTaskActionDraft = {
   note?: string
   summary?: string
+  mileage?: string
+  fuelLevel?: string
+  batteryLevel?: string
+  waterLevel?: string
+  equipmentStatus?: string
+  photoUrls?: string
+  signatureUrl?: string
+  costYuan?: string
+  issueSummary?: string
+  damageSummary?: string
+  overtimeMinutes?: string
+  cleaningStatus?: string
 }
 
 export type FulfillmentTaskActionPlan =
   | { status: 'busy' }
-  | { status: 'invalid'; reason: 'missing_task_id' | 'missing_status' | 'missing_summary'; message: string }
+  | {
+      status: 'invalid'
+      reason: 'missing_task_id' | 'missing_status' | 'missing_summary' | 'invalid_mileage' | 'invalid_cost' | 'invalid_overtime'
+      message: string
+    }
   | { status: 'ready'; taskId: string; payload: UpdateFulfillmentTaskStatusParams; successMessage: string }
 
 export type FulfillmentTaskSubmitPlan =
@@ -122,6 +138,45 @@ function normalizeNullableString(value: unknown) {
   }
 
   return typeof value === 'string' ? value.trim() : null
+}
+
+function normalizeUrlListText(value: unknown) {
+  if (typeof value !== 'string') {
+    return []
+  }
+
+  return value
+    .split(/\r?\n|,/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function normalizeOptionalIntegerText(value: unknown) {
+  if (typeof value !== 'string') {
+    return undefined
+  }
+
+  const normalized = value.trim()
+  if (!normalized) {
+    return undefined
+  }
+
+  const parsed = Number(normalized)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : NaN
+}
+
+function normalizeOptionalMoneyToCents(value: unknown) {
+  if (typeof value !== 'string') {
+    return undefined
+  }
+
+  const normalized = value.trim()
+  if (!normalized) {
+    return undefined
+  }
+
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : NaN
 }
 
 function normalizeStatus(value: unknown): FulfillmentTaskRecord['status'] {
@@ -250,6 +305,10 @@ export function canCompleteFulfillmentTask(task: Pick<FulfillmentTaskRecord, 'st
 
 export function requiresCompletionSummary(task: Pick<FulfillmentTaskRecord, 'taskType'> | null | undefined) {
   return SUMMARY_REQUIRED_TASK_TYPES.has(normalizeString(task?.taskType))
+}
+
+export function isStructuredFulfillmentCompletionTask(task: Pick<FulfillmentTaskRecord, 'taskType'> | null | undefined) {
+  return ['pickup', 'return'].includes(normalizeString(task?.taskType))
 }
 
 export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): FulfillmentTaskCardDisplay {
@@ -386,6 +445,33 @@ export function buildFulfillmentTaskActionPlan(options: {
     }
   }
 
+  const mileage = normalizeOptionalIntegerText(options.draft?.mileage)
+  if (Number.isNaN(mileage)) {
+    return {
+      status: 'invalid',
+      reason: 'invalid_mileage',
+      message: '里程必须是大于等于 0 的整数'
+    }
+  }
+
+  const costCents = normalizeOptionalMoneyToCents(options.draft?.costYuan)
+  if (Number.isNaN(costCents)) {
+    return {
+      status: 'invalid',
+      reason: 'invalid_cost',
+      message: '费用金额必须是大于等于 0 的数字'
+    }
+  }
+
+  const overtimeMinutes = normalizeOptionalIntegerText(options.draft?.overtimeMinutes)
+  if (Number.isNaN(overtimeMinutes)) {
+    return {
+      status: 'invalid',
+      reason: 'invalid_overtime',
+      message: '超时分钟数必须是大于等于 0 的整数'
+    }
+  }
+
   const payload: UpdateFulfillmentTaskStatusParams = {
     status: nextStatus
   }
@@ -395,9 +481,129 @@ export function buildFulfillmentTaskActionPlan(options: {
   }
 
   if (summary) {
+    const taskType = normalizeString(options.task.taskType)
+    const attachments = [
+      ...normalizeUrlListText(options.draft?.photoUrls),
+      ...normalizeUrlListText(options.draft?.signatureUrl)
+    ]
+    const issueSummary = normalizeString(options.draft?.issueSummary)
+    const damageSummary = normalizeString(options.draft?.damageSummary)
+    const fuelLevel = normalizeString(options.draft?.fuelLevel)
+    const batteryLevel = normalizeString(options.draft?.batteryLevel)
+    const waterLevel = normalizeString(options.draft?.waterLevel)
+    const equipmentStatus = normalizeString(options.draft?.equipmentStatus)
+    const signatureUrl = normalizeString(options.draft?.signatureUrl)
+    const cleaningStatus = normalizeString(options.draft?.cleaningStatus)
+    const metrics: Record<string, unknown> = {
+      source: 'admin_console',
+      fulfillmentTaskType: taskType
+    }
+
+    if (mileage !== undefined) {
+      metrics.mileage = mileage
+    }
+    if (fuelLevel) {
+      metrics.fuelLevel = fuelLevel
+    }
+    if (batteryLevel) {
+      metrics.batteryLevel = batteryLevel
+    }
+    if (waterLevel) {
+      metrics.waterLevel = waterLevel
+    }
+    if (equipmentStatus) {
+      metrics.equipmentStatus = equipmentStatus
+    }
+    if (signatureUrl) {
+      metrics.signatureUrl = signatureUrl
+    }
+    if (damageSummary) {
+      metrics.damageSummary = damageSummary
+    }
+    if (overtimeMinutes !== undefined) {
+      metrics.overtimeMinutes = overtimeMinutes
+    }
+    if (cleaningStatus) {
+      metrics.cleaningStatus = cleaningStatus
+    }
+
+    const checklist: NonNullable<FulfillmentTaskCompletionResultInput['checklist']> = []
+    if (mileage !== undefined) {
+      checklist.push({
+        code: `${taskType || 'task'}_mileage`,
+        label: taskType === 'return' ? '还车里程' : '交付里程',
+        passed: true,
+        result: String(mileage)
+      })
+    }
+    if (fuelLevel || batteryLevel || waterLevel) {
+      checklist.push({
+        code: `${taskType || 'task'}_energy_water`,
+        label: '油电水状态',
+        passed: true,
+        remark: [fuelLevel && `油量 ${fuelLevel}`, batteryLevel && `电量 ${batteryLevel}`, waterLevel && `水量 ${waterLevel}`]
+          .filter(Boolean)
+          .join('；')
+      })
+    }
+    if (equipmentStatus) {
+      checklist.push({
+        code: `${taskType || 'task'}_equipment`,
+        label: '随车设备',
+        passed: true,
+        remark: equipmentStatus
+      })
+    }
+    if (signatureUrl) {
+      checklist.push({
+        code: `${taskType || 'task'}_signature`,
+        label: '签收凭证',
+        passed: true,
+        attachments: normalizeUrlListText(signatureUrl)
+      })
+    }
+    if (taskType === 'return' && cleaningStatus) {
+      checklist.push({
+        code: 'return_cleaning',
+        label: '清洁状态',
+        passed: true,
+        result: cleaningStatus
+      })
+    }
+
+    const issueReports: NonNullable<FulfillmentTaskCompletionResultInput['issueReports']> = []
+    if (issueSummary) {
+      issueReports.push({
+        code: `${taskType || 'task'}_exception`,
+        severity: 'normal',
+        resolved: false,
+        remark: issueSummary,
+        attachments
+      })
+    }
+    if (taskType === 'return' && damageSummary) {
+      issueReports.push({
+        code: 'return_damage',
+        severity: 'high',
+        resolved: false,
+        remark: damageSummary,
+        attachments
+      })
+    }
+
     payload.completionResult = {
-      resultType: 'pc_admin_task_completion',
-      summary
+      resultType: taskType === 'pickup'
+        ? 'pc_admin_pickup_completion'
+        : taskType === 'return'
+          ? 'pc_admin_return_completion'
+          : 'pc_admin_task_completion',
+      summary,
+      ...(mileage !== undefined ? { mileage } : {}),
+      ...(costCents !== undefined ? { costCents } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(checklist.length > 0 ? { checklist } : {}),
+      ...(Object.keys(metrics).length > 2 ? { metrics } : {}),
+      ...(issueReports.length > 0 ? { issueReports } : {})
     }
 
     if (!payload.note) {

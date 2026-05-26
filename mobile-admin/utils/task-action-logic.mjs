@@ -1,4 +1,6 @@
-const STRUCTURED_COMPLETION_TASK_TYPES = new Set(['cleaning', 'repair', 'maintenance', 'inspection'])
+const FIELD_COMPLETION_TASK_TYPES = new Set(['cleaning', 'repair', 'maintenance', 'inspection'])
+const MOBILE_INSPECTION_TASK_TYPES = new Set(['pickup', 'return', 'hosting_verify'])
+const STRUCTURED_COMPLETION_TASK_TYPES = new Set([...FIELD_COMPLETION_TASK_TYPES, ...MOBILE_INSPECTION_TASK_TYPES])
 
 function normalizeString(value) {
   return typeof value === 'string' ? value.trim() : ''
@@ -10,10 +12,24 @@ function normalizePhotoList(value) {
   }
 
   if (typeof value === 'string') {
-    return value.split(',').map((item) => item.trim()).filter(Boolean)
+    return value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean)
   }
 
   return []
+}
+
+function uniqueStrings(values) {
+  return [...new Set(values.filter(Boolean))]
+}
+
+function normalizeOptionalNumber(value) {
+  const normalized = typeof value === 'string' ? value.trim() : value
+  if (normalized === '' || normalized === null || normalized === undefined) {
+    return undefined
+  }
+
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 function normalizeChecklistResult(item) {
@@ -44,22 +60,88 @@ export function buildStructuredCompletionResult(task, input = {}) {
     return null
   }
 
+  const isMobileInspection = MOBILE_INSPECTION_TASK_TYPES.has(taskType)
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
   const summary = normalizeString(source.summary)
   const note = normalizeString(source.note)
   const photos = normalizePhotoList(source.photos)
+  const signatureImage = normalizeString(source.signatureImage)
+  const signatureSigner = normalizeString(source.signatureSigner || source.signerName)
+  const locationAddress = normalizeString(source.locationAddress || source.locationName)
+  const latitude = normalizeOptionalNumber(source.latitude)
+  const longitude = normalizeOptionalNumber(source.longitude)
+  const scanCode = normalizeString(source.scanCode)
+  const scanSource = normalizeString(source.scanSource)
+  const offlineDraftId = normalizeString(source.offlineDraftId)
+  const offlineSavedAt = normalizeString(source.offlineSavedAt)
+  const photoWatermarkText = normalizeString(source.photoWatermarkText)
+  const exceptionDescription = normalizeString(source.exceptionDescription)
+  const exceptionSeverity = normalizeString(source.exceptionSeverity) || 'normal'
+  const exceptionPhotos = normalizePhotoList(source.exceptionPhotos)
   const checklistResults = Array.isArray(source.checklistResults)
     ? source.checklistResults.map((item) => normalizeChecklistResult(item)).filter(Boolean)
     : []
   const vin = normalizeString(source.vin).toUpperCase()
+  const attachments = uniqueStrings([...photos, signatureImage, ...exceptionPhotos])
+  const metrics = {}
+
+  if (signatureImage || signatureSigner) {
+    metrics.signature = {
+      ...(signatureSigner ? { signerName: signatureSigner } : {}),
+      ...(signatureImage ? { imageUrl: signatureImage } : {})
+    }
+  }
+
+  if (locationAddress || latitude !== undefined || longitude !== undefined) {
+    metrics.location = {
+      ...(locationAddress ? { address: locationAddress } : {}),
+      ...(latitude !== undefined ? { latitude } : {}),
+      ...(longitude !== undefined ? { longitude } : {})
+    }
+  }
+
+  if (scanCode || scanSource) {
+    metrics.scan = {
+      ...(scanCode ? { code: scanCode } : {}),
+      ...(scanSource ? { source: scanSource } : {})
+    }
+  }
+
+  if (offlineDraftId || offlineSavedAt) {
+    metrics.offlineDraft = {
+      ...(offlineDraftId ? { id: offlineDraftId } : {}),
+      ...(offlineSavedAt ? { savedAt: offlineSavedAt } : {})
+    }
+  }
+
+  if (photoWatermarkText) {
+    metrics.photoWatermark = {
+      text: photoWatermarkText
+    }
+  }
+
+  const issueReports = exceptionDescription
+    ? [
+        {
+          code: normalizeString(source.exceptionCode) || 'onsite_exception',
+          severity: exceptionSeverity,
+          resolved: source.exceptionResolved === true,
+          remark: exceptionDescription,
+          ...(exceptionPhotos.length > 0 ? { attachments: exceptionPhotos } : {})
+        }
+      ]
+    : []
 
   return {
-    resultType: 'onsite_task_completion',
+    resultType: isMobileInspection ? 'mobile_onsite_inspection' : 'onsite_task_completion',
+    ...(isMobileInspection ? { taskType } : {}),
     ...(summary ? { summary } : {}),
     ...(note ? { note } : {}),
     ...(vin ? { vin } : {}),
-    ...(photos.length > 0 ? { attachments: photos } : {}),
-    ...(checklistResults.length > 0 ? { checklist: checklistResults } : {})
+    ...(attachments.length > 0 ? { attachments } : {}),
+    ...(checklistResults.length > 0 ? { checklist: checklistResults } : {}),
+    ...(Object.keys(metrics).length > 0 ? { metrics } : {}),
+    ...(issueReports.length > 0 ? { issueReports } : {})
   }
 }
 
