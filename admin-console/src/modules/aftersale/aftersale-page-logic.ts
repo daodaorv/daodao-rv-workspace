@@ -3,6 +3,7 @@ import type {
   AdminIncidentRecord,
   AdminIncidentExpenseListPayload,
   AdminIncidentExpenseRecord,
+  AdminIncidentHandlingTemplate,
   AdminIncidentReconciliationExportPayload,
   AdminIncidentReconciliationExportQuery,
   AdminIncidentReconciliationRow,
@@ -12,6 +13,7 @@ import type {
   AdminIncidentResolutionListPayload,
   AdminIncidentResolutionRecord,
   CreateAdminIncidentExpenseParams,
+  CreateAdminIncidentReportParams,
   CreateAdminIncidentResolutionParams,
   CreateAdminIncidentVendorSettlementParams,
   ReviewAdminIncidentExpenseParams,
@@ -103,6 +105,62 @@ function normalizeChannelCallbackStatus(value: unknown) {
   }
 }
 
+function normalizeCountMap(value: unknown) {
+  const source = isRecord(value) ? value : {}
+  return Object.entries(source).reduce<Record<string, number>>((counts, [key, count]) => {
+    const normalizedKey = normalizeString(key)
+    if (!normalizedKey || typeof count !== 'number' || !Number.isFinite(count) || count < 0) {
+      return counts
+    }
+    counts[normalizedKey] = Math.trunc(count)
+    return counts
+  }, {})
+}
+
+function normalizeIncidentResolutionSummary(value: unknown) {
+  if (!isRecord(value)) {
+    return undefined
+  }
+
+  return {
+    total: normalizeNonNegativeInteger(value.total, 0),
+    statusCounts: normalizeCountMap(value.statusCounts),
+    claimStatusCounts: normalizeCountMap(value.claimStatusCounts),
+    claimAmount: normalizeNumber(value.claimAmount),
+    approvedClaimAmount: normalizeNumber(value.approvedClaimAmount),
+    compensationAmount: normalizeNumber(value.compensationAmount),
+    deductGuaranteeAmount: normalizeNumber(value.deductGuaranteeAmount)
+  }
+}
+
+function normalizeIncidentExpenseSummary(value: unknown) {
+  if (!isRecord(value)) {
+    return undefined
+  }
+
+  return {
+    total: normalizeNonNegativeInteger(value.total, 0),
+    statusCounts: normalizeCountMap(value.statusCounts),
+    amount: normalizeNumber(value.amount),
+    approvedAmount: normalizeNumber(value.approvedAmount),
+    taxAmount: normalizeNumber(value.taxAmount)
+  }
+}
+
+function normalizeIncidentVendorSettlementSummary(value: unknown) {
+  if (!isRecord(value)) {
+    return undefined
+  }
+
+  return {
+    total: normalizeNonNegativeInteger(value.total, 0),
+    statusCounts: normalizeCountMap(value.statusCounts),
+    payableAmount: normalizeNumber(value.payableAmount),
+    paidAmount: normalizeNumber(value.paidAmount),
+    taxAmount: normalizeNumber(value.taxAmount)
+  }
+}
+
 export function evaluateAftersaleLoad(state: { loading: boolean }) {
   return {
     status: state.loading ? 'busy' : 'ready'
@@ -173,6 +231,48 @@ function normalizeOperationRecordPayload(value: unknown): AdminIncidentOperation
   }
 
   return record
+}
+
+function normalizeIncidentHandlingTemplate(value: unknown): AdminIncidentHandlingTemplate | null {
+  const source = isRecord(value) ? value : null
+  if (!source) {
+    return null
+  }
+
+  const code = normalizeString(source.code)
+  const label = normalizeString(source.label)
+  if (!code || !label) {
+    return null
+  }
+
+  const template: AdminIncidentHandlingTemplate = {
+    code,
+    label,
+    taskType: normalizeString(source.taskType) || 'incident_followup'
+  }
+
+  const vehicleStatus = normalizeString(source.vehicleStatus)
+  if (vehicleStatus) {
+    template.vehicleStatus = vehicleStatus
+  }
+
+  const remark = normalizeString(source.remark)
+  if (remark) {
+    template.remark = remark
+  }
+
+  const operationRecord = normalizeOperationRecordPayload(source.operationRecord)
+  if (operationRecord) {
+    template.operationRecord = operationRecord
+  }
+
+  return template
+}
+
+function normalizeIncidentHandlingTemplates(value: unknown) {
+  return Array.isArray(value)
+    ? value.map(normalizeIncidentHandlingTemplate).filter((item): item is AdminIncidentHandlingTemplate => Boolean(item))
+    : []
 }
 
 function normalizeResolutionPayload(value: unknown): AdminIncidentResolutionRecord {
@@ -361,6 +461,10 @@ export function normalizeIncidentPayload(value: unknown): AdminIncidentRecord {
     order: normalizeAftersaleOrderSummary(source.order),
     followUpTask: isRecord(source.followUpTask) ? source.followUpTask : null,
     operationRecord: normalizeOperationRecordPayload(source.operationRecord),
+    handlingTemplates: normalizeIncidentHandlingTemplates(source.handlingTemplates),
+    resolutionSummary: normalizeIncidentResolutionSummary(source.resolutionSummary),
+    expenseSummary: normalizeIncidentExpenseSummary(source.expenseSummary),
+    vendorSettlementSummary: normalizeIncidentVendorSettlementSummary(source.vendorSettlementSummary),
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeString(source.updatedAt)
   }
@@ -394,6 +498,95 @@ export function normalizeIncidentListPayload(
     incidents,
     pagination: normalizePagination(source.pagination, fallbackPagination, incidents.length)
   }
+}
+
+const RESOLUTION_SUMMARY_STATUS_PRIORITY = ['settled', 'confirmed', 'draft', 'cancelled']
+const EXPENSE_SUMMARY_STATUS_PRIORITY = ['approved', 'pending', 'rejected']
+const VENDOR_SETTLEMENT_SUMMARY_STATUS_PRIORITY = ['paid', 'confirmed', 'pending', 'cancelled']
+const RESOLUTION_SUMMARY_STATUS_TEXT: Record<string, string> = {
+  draft: '草稿',
+  confirmed: '已确认',
+  settled: '已结清',
+  cancelled: '已取消'
+}
+const EXPENSE_SUMMARY_STATUS_TEXT: Record<string, string> = {
+  pending: '待审核',
+  approved: '已通过',
+  rejected: '已驳回'
+}
+const VENDOR_SETTLEMENT_SUMMARY_STATUS_TEXT: Record<string, string> = {
+  pending: '待确认',
+  confirmed: '已确认',
+  paid: '已付款',
+  cancelled: '已取消'
+}
+
+function formatYuanAmount(value: number) {
+  const amount = Math.round(normalizeNumber(value) * 100) / 100
+  if (Number.isInteger(amount)) {
+    return `¥${amount}`
+  }
+
+  return `¥${amount.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}`
+}
+
+function getSummaryStatusText(
+  counts: Record<string, number> | undefined,
+  priority: string[],
+  labels: Record<string, string>
+) {
+  const source = counts ?? {}
+  const key = priority.find((status) => (source[status] ?? 0) > 0) ?? Object.keys(source).find((status) => source[status] > 0)
+  if (!key) {
+    return ''
+  }
+
+  return `${labels[key] ?? key} ${source[key]} 笔`
+}
+
+export function getIncidentCollaborationSummaryText(incident: AdminIncidentRecord | undefined) {
+  const resolution = incident?.resolutionSummary
+  const expense = incident?.expenseSummary
+  const settlement = incident?.vendorSettlementSummary
+  const resolutionParts = [`理赔 ${resolution?.total ?? 0} 笔`]
+  const expenseParts = [`费用 ${expense?.total ?? 0} 笔`]
+  const settlementParts = [`供应商 ${settlement?.total ?? 0} 笔`]
+  const resolutionStatus = getSummaryStatusText(
+    resolution?.statusCounts,
+    RESOLUTION_SUMMARY_STATUS_PRIORITY,
+    RESOLUTION_SUMMARY_STATUS_TEXT
+  )
+  const expenseStatus = getSummaryStatusText(
+    expense?.statusCounts,
+    EXPENSE_SUMMARY_STATUS_PRIORITY,
+    EXPENSE_SUMMARY_STATUS_TEXT
+  )
+  const settlementStatus = getSummaryStatusText(
+    settlement?.statusCounts,
+    VENDOR_SETTLEMENT_SUMMARY_STATUS_PRIORITY,
+    VENDOR_SETTLEMENT_SUMMARY_STATUS_TEXT
+  )
+
+  if (resolutionStatus) {
+    resolutionParts.push(resolutionStatus)
+  }
+  if ((resolution?.approvedClaimAmount ?? 0) > 0) {
+    resolutionParts.push(`核赔 ${formatYuanAmount(resolution?.approvedClaimAmount ?? 0)}`)
+  }
+  if (expenseStatus) {
+    expenseParts.push(expenseStatus)
+  }
+  if ((expense?.approvedAmount ?? 0) > 0) {
+    expenseParts.push(`通过 ${formatYuanAmount(expense?.approvedAmount ?? 0)}`)
+  }
+  if (settlementStatus) {
+    settlementParts.push(settlementStatus)
+  }
+  if ((settlement?.payableAmount ?? 0) > 0) {
+    settlementParts.push(`应付 ${formatYuanAmount(settlement?.payableAmount ?? 0)}`)
+  }
+
+  return [resolutionParts.join('/'), expenseParts.join('/'), settlementParts.join('/')].join('；')
 }
 
 export function normalizeIncidentResolutionListPayload(
@@ -573,6 +766,8 @@ export function buildIncidentStatusPlan(options: {
 
 const INCIDENT_TASK_TYPES = new Set(['incident_followup', 'repair', 'cleaning', 'maintenance', 'inspection'])
 const INCIDENT_STATUSES = new Set(['reported', 'processing', 'resolved', 'closed', 'rejected'])
+const INCIDENT_REPORT_TYPES = new Set(['accident', 'breakdown', 'rescue', 'violation', 'dispute'])
+const INCIDENT_CREATE_STATUSES = new Set(['reported', 'processing'])
 const VEHICLE_STATUSES = new Set(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning'])
 const OPERATION_RECORD_TYPES = new Set(['maintenance', 'cleaning', 'accident', 'inspection'])
 const RESOLUTION_RESPONSIBILITIES = new Set(['customer', 'platform', 'vehicle_owner', 'third_party', 'shared', 'unknown'])
@@ -612,6 +807,190 @@ function appendOptionalQueryString(
   const normalized = normalizeString(value)
   if (normalized && normalized.toLowerCase() !== 'all') {
     query[key] = normalized
+  }
+}
+
+function normalizeTextArray(value: unknown) {
+  if (typeof value === 'string') {
+    return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)
+  }
+
+  return normalizeStringArray(value)
+}
+
+export function buildIncidentCreatePlan(options: {
+  activeId: string
+  form: {
+    orderIdOrOrderNo?: unknown
+    reportType?: unknown
+    description?: unknown
+    images?: unknown
+    imageText?: unknown
+    contactPhone?: unknown
+    location?: unknown
+    locationAddress?: unknown
+    latitude?: unknown
+    longitude?: unknown
+    status?: unknown
+  }
+  permissionSet?: PermissionSet
+}) {
+  if (options.activeId) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(
+    options.permissionSet,
+    'orders.aftersale.incidents.handle',
+    '缺少异常单处理权限'
+  )
+  if (forbidden) {
+    return forbidden
+  }
+
+  const source = options.form
+  const orderIdOrOrderNo = normalizeString(source.orderIdOrOrderNo)
+  if (!orderIdOrOrderNo) {
+    return { status: 'invalid', message: '请填写订单号或订单 ID' } as const
+  }
+
+  const description = normalizeString(source.description)
+  if (!description) {
+    return { status: 'invalid', message: '请填写异常描述' } as const
+  }
+
+  const locationSource = isRecord(source.location) ? source.location : {}
+  const location: NonNullable<CreateAdminIncidentReportParams['location']> = {}
+  const address = normalizeString(source.locationAddress) || normalizeString(locationSource.address)
+  if (address) {
+    location.address = address
+  }
+
+  const latitude = normalizeOptionalNumber(source.latitude) ?? normalizeOptionalNumber(locationSource.latitude)
+  const longitude = normalizeOptionalNumber(source.longitude) ?? normalizeOptionalNumber(locationSource.longitude)
+  if (latitude !== undefined) {
+    location.latitude = latitude
+  }
+  if (longitude !== undefined) {
+    location.longitude = longitude
+  }
+
+  const payload: CreateAdminIncidentReportParams = {
+    orderIdOrOrderNo,
+    reportType: pickSupported(source.reportType, INCIDENT_REPORT_TYPES, 'rescue'),
+    description
+  }
+
+  const images = normalizeStringArray(source.images)
+  const imageText = normalizeTextArray(source.imageText)
+  const imageUrls = images.length > 0 ? images : imageText
+  if (imageUrls.length > 0) {
+    payload.images = imageUrls
+  }
+
+  const contactPhone = normalizeString(source.contactPhone)
+  if (contactPhone) {
+    payload.contactPhone = contactPhone
+  }
+  if (Object.keys(location).length > 0) {
+    payload.location = location
+  }
+
+  const status = pickSupported(source.status, INCIDENT_CREATE_STATUSES, '')
+  if (status) {
+    payload.status = status
+  }
+
+  return {
+    status: 'ready',
+    orderIdOrOrderNo,
+    payload
+  } as const
+}
+
+export type AdminIncidentWorkOrderDraft = {
+  status: string
+  taskType: string
+  vehicleStatus: string
+  dueAt: string
+  remark: string
+  attachmentText: string
+  operationRecord: {
+    recordType: string
+    title: string
+    status: string
+    cost: number
+    mileage: number | undefined
+    handlerName: string
+    description: string
+    attachments: string[]
+  }
+}
+
+function getDefaultIncidentRecordType(taskType: string) {
+  if (taskType === 'cleaning') {
+    return 'cleaning'
+  }
+  if (taskType === 'inspection' || taskType === 'incident_followup') {
+    return 'inspection'
+  }
+
+  return 'maintenance'
+}
+
+function getDefaultIncidentVehicleStatus(taskType: string) {
+  if (taskType === 'cleaning') {
+    return 'cleaning'
+  }
+  if (taskType === 'inspection' || taskType === 'incident_followup') {
+    return 'locked'
+  }
+
+  return 'maintenance'
+}
+
+function pickIncidentHandlingTemplate(
+  incident: AdminIncidentRecord | undefined,
+  taskType: string
+): AdminIncidentHandlingTemplate | undefined {
+  return incident?.handlingTemplates?.find(
+    (template) => pickSupported(template.taskType, INCIDENT_TASK_TYPES, '') === taskType
+  )
+}
+
+export function buildIncidentWorkOrderDraft(
+  incident: AdminIncidentRecord | undefined,
+  requestedTaskType: string
+): AdminIncidentWorkOrderDraft {
+  const taskType = pickSupported(requestedTaskType, INCIDENT_TASK_TYPES, 'incident_followup')
+  const template = pickIncidentHandlingTemplate(incident, taskType)
+  const templateRecord = template?.operationRecord
+  const reportNo = normalizeString(incident?.reportNo)
+  const defaultTitle = reportNo ? `${reportNo} 售后跟进` : '售后跟进'
+  const defaultRemark = reportNo ? `${reportNo} 售后工单` : '售后工单'
+  const defaultRecordType = getDefaultIncidentRecordType(taskType)
+
+  return {
+    status: 'processing',
+    taskType,
+    vehicleStatus: pickSupported(
+      template?.vehicleStatus,
+      VEHICLE_STATUSES,
+      getDefaultIncidentVehicleStatus(taskType)
+    ),
+    dueAt: '',
+    remark: normalizeString(template?.remark) || defaultRemark,
+    attachmentText: normalizeStringArray(incident?.imageUrls).join('\n'),
+    operationRecord: {
+      recordType: pickSupported(templateRecord?.recordType, OPERATION_RECORD_TYPES, defaultRecordType),
+      title: normalizeString(templateRecord?.title) || defaultTitle,
+      status: normalizeString(templateRecord?.status) || 'pending',
+      cost: normalizeNumber(templateRecord?.cost),
+      mileage: normalizeOptionalNumber(templateRecord?.mileage),
+      handlerName: normalizeString(templateRecord?.handlerName),
+      description: normalizeString(templateRecord?.description) || normalizeString(incident?.description),
+      attachments: normalizeStringArray(templateRecord?.attachments)
+    }
   }
 }
 

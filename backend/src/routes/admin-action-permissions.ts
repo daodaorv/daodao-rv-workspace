@@ -15,6 +15,7 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['PATCH'], pattern: /^\/v1\/orders\/[^/]+\/amount$/, actionCode: 'orders.amount.adjust' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/decision$/, actionCode: 'orders.decision.review' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/renewals\/[^/]+\/review$/, actionCode: 'orders.aftersale.renewals.review' },
+  { methods: ['POST'], pattern: /^\/v1\/orders\/incidents$/, actionCode: 'orders.aftersale.incidents.handle' },
   { methods: ['PATCH'], pattern: /^\/v1\/orders\/incidents\/[^/]+\/status$/, actionCode: 'orders.aftersale.incidents.handle' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/incidents\/[^/]+\/resolution$/, actionCode: 'orders.aftersale.resolutions.manage' },
   { methods: ['PATCH'], pattern: /^\/v1\/orders\/incidents\/resolutions\/[^/]+\/status$/, actionCode: 'orders.aftersale.resolutions.manage' },

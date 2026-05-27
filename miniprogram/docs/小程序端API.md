@@ -5439,6 +5439,29 @@
 - 移动管理端：只执行现场节点和现场记录，不处理财务、理赔或供应商付款。
 - 后端：负责把 admin-only 售后台账投影成用户可见的只读脱敏摘要。
 
+## 2026-05-27 用户侧异常申报类型扩展
+
+### 接口
+
+- `POST /api/v1/orders/{orderId}/incidents`
+
+### 当前实现
+
+- 小程序订单异常申报页通过 `miniprogram/api/order.ts#createIncidentReport` 提交真实后端接口，不使用 mock 或假成功态。
+- `reportType` 当前支持：
+  - `accident`：事故申报
+  - `breakdown`：故障申报
+  - `rescue`：救援协助
+  - `violation`：违章核查
+  - `dispute`：费用或责任争议
+- 页面入口展示“交通事故、车辆故障、道路救援、违章处理、费用争议”五类，仍要求描述、现场照片、联系电话和当前位置。
+- 后端订单详情 `aftersaleSummary.incidents.latest.reportType` 与 `aftersaleTimeline[].title` 会按五类返回用户可读标签；小程序展示 helper 会把新类型渲染为“救援处理中、违章处理中、争议处理中”等真实文案。
+
+### 验证
+
+- `npm --prefix backend test -- orders.contract.test.ts -t "expanded incident"`
+- `node --no-warnings --experimental-strip-types --test miniprogram/tests/ui/aftersale-summary.test.ts`
+
 ## 2026-05-06 订单详情售后时间线
 
 ### 接口

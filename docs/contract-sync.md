@@ -313,7 +313,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 本轮将“真实支付联调计划落地”先收口为仓库内可自动验证的 readiness 体检入口，避免把缺商户参数的开发环境误判为已完成真实渠道联调：
 
 - 新增 `scripts/payment-integration-readiness.lib.mjs` 和 `scripts/payment-integration-readiness.mjs`，并在根 `package.json` 暴露 `npm run payment:readiness`。
-- readiness 覆盖线下转账与财务审核、微信支付商户参数、支付宝应用签名、回调签名与重放、退款审核与资金流水、押金/预授权、支付/退款/钱包对账。
+- readiness 覆盖线下转账与财务审核、微信支付商户参数、支付宝应用签名、供应商付款通道、回调签名与重放、退款审核与资金流水、押金/预授权、支付/退款/钱包对账。
 - 工具将结果分为 `ready`、`manual`、`blocked`：代码与合同已覆盖的退款/对账可以 ready，押金/预授权因需要真实第三方环境标为 manual，缺微信/支付宝商户参数或 HTTPS notifyUrl 时标为 blocked。
 - 当前开发环境执行 `npm run payment:readiness` 会因真实商户参数缺失返回 blocked，这是预期体检结果；预发/生产联调时应传入真实系统配置和环境变量后再以该脚本作为入口复核。
 - 当前已通过验证：
@@ -342,18 +342,186 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 查询参数为 `from`、`to`、`cityId?`、`storeId?`；账期按支付成功时间和退款审核时间归集。
 - 后端基于真实 `Payment`、`PaymentRefund`、`Order`、`Store` 与 `HostingVehicleBinding.revenueSharePercent` 聚合，不新增假账期或模拟分账数据。
 - 响应包含 `summary`、`stores` 和 `ownerIncomeRecords`：可统计门店数、订单数、支付收入、退款金额、净收入、车主收益估算、平台毛利和毛利率。
-- 车主收益第一版按托管车辆绑定的分成比例，对账期内支付收入扣除同账期退款后的净额估算；正式分账付款、渠道账期和税务口径仍留给后续增强。
+- 车主收益第一版按托管车辆绑定的分成比例，对账期内支付收入扣除同账期退款后的净额估算；渠道账期摘要第一版见 4.21，正式分账付款、真实渠道账单核验和税务口径仍留给后续增强。
 - PC 财务中心新增“经营报表”页签，展示账期筛选、汇总指标、门店账期表和车主收益明细；前端 API 与页面逻辑已补归一化测试。
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-finance.contract.test.ts -t "store accounting"`
   - `npm --prefix admin-console test -- admin-finance.api.spec.ts admin-finance-page-flow.spec.ts`
+
+### 4.15 2026-05-27 异常工单现场任务来源回链第一版
+
+本轮继续推进“异常单、事故、维修、清洁闭环”，先补齐从现场执行记录回到结构化售后异常处理的真实来源边界：
+
+- PC 售后异常单通过 `PATCH /api/admin/v1/orders/incidents/:id/status` 创建 `incident_followup`、`repair`、`cleaning`、`maintenance`、`inspection` 现场任务后，`GET /api/admin/v1/fulfillment/tasks` 与 `GET /api/ops/v1/tasks` 返回的任务 payload 会保留 `sourceType=order_incident_task`。
+- 对已绑定 `OrderIncidentReport.followUpTaskId` 的现场任务，`sourceId` 现在指向异常单 ID，而不是订单 ID；同时返回 `incidentReportId`、`incidentReportNo`、`incidentStatus` 和 `incidentOperationRecordId`，便于 PC/移动端从履约节点回到售后异常上下文。
+- PC 管理端现场执行记录页对异常来源任务新增“异常处理”入口，跳转 `/orders/aftersale?incidentId=...`；售后异常列表支持 `incidentId` 查询参数，相关理赔、费用和供应商结算列表也沿用同一 `incidentId` 聚焦。
+- 当前已通过验证：
+  - `npm --prefix backend test -- fulfillment.contract.test.ts -t "lists incident repair tasks"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "lists incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale.api.spec.ts fulfillment-task-page-flow.spec.ts`
+
+### 4.16 2026-05-27 异常处置模板第一版
+
+本轮继续补齐事故、故障、救援、违章和争议异常单的细分处置模板，使 PC 售后处理可以直接生成带有推荐任务类型、车辆状态和车辆操作记录的真实工单：
+
+- PC 管理端 `GET /api/admin/v1/orders/incidents` 返回的异常单新增 `handlingTemplates`，按 `reportType` 提供处置建议：
+  - `accident`：事故勘察、事故维修
+  - `breakdown`/`fault`：故障维修
+  - `rescue`：救援跟进
+  - `violation`：违章核查
+  - `dispute`：争议协商
+- 每个模板包含 `code`、`label`、`taskType`、`vehicleStatus`、`remark` 和 `operationRecord` 预填信息；仍通过既有 `PATCH /api/admin/v1/orders/incidents/:id/status` 创建真实现场任务和车辆操作记录，不新增 mock 或占位接口。
+- PC 售后异常页打开“维修工单/清洁工单/整备工单”等抽屉时，优先使用后端模板预填任务类型、车辆状态、备注、操作记录标题、记录类型和处理描述；没有匹配模板时回落到原有安全默认值。
+- 该阶段落地时小程序用户侧仍只开放 `accident`、`breakdown`；后续 4.17 已把 `rescue`、`violation`、`dispute` 补成用户侧真实入口。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "lists incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts -t "handling templates"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts admin-aftersale.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.17 2026-05-27 用户侧异常申报类型扩展第一版
+
+本轮把上一阶段已进入 PC 售后模板的 `rescue`、`violation`、`dispute` 提升为小程序用户侧真实申报入口，并保持 `/api/v1/*` 用户端边界：
+
+- 后端 `POST /api/v1/orders/:id/incidents` 的 `reportType` 支持 `accident`、`breakdown`、`rescue`、`violation`、`dispute`，订单状态日志和用户侧售后时间线按事故、故障、救援、违章、争议返回中文标题。
+- 小程序 `miniprogram/api/order.ts` 的 `OrderIncidentReportType` 与提交 payload 已同步五类类型；`pages/order/report.vue` 展示“交通事故、车辆故障、道路救援、违章处理、费用争议”五个真实入口，不新增 mock 或假成功态。
+- 小程序售后进展摘要 `pages/order/aftersale-summary.ts` 对新类型展示“救援处理中、违章处理中、争议处理中”等用户可读文案，不再回落为泛化“异常”。
+- PC 管理端主动发起五类异常单的第一版已在 4.18 落地；移动管理端仍只承接现场任务和证据回传，更完整理赔/供应商协同继续留给后续增强。
+- 当前已通过验证：
+  - `npm --prefix backend test -- orders.contract.test.ts -t "expanded incident"`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/ui/aftersale-summary.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.18 2026-05-27 PC 管理端主动新建异常单第一版
+
+本轮把运营侧主动发起异常单补成真实 PC 管理端入口，并保持 `/api/admin/v1/*` 管理端边界：
+
+- 后端新增 `POST /api/admin/v1/orders/incidents`，请求体包含 `orderIdOrOrderNo`、`reportType`、`description`、`images?`、`contactPhone?`、`location?` 和 `status?`，可为 `paid`、`confirmed`、`ready`、`in_use`、`completed` 订单创建五类异常单。
+- 新建接口真实写入 `OrderIncidentReport`，同时写入订单状态日志“运营新建{类型}异常单”和 `AdminAuditLog`，动作权限归属 `orders.aftersale.incidents.handle`。
+- PC 管理端 `/orders/aftersale` 新增“新建异常单”抽屉，支持事故、故障、救援、违章和争议五类类型；前端 API 会清洗订单号、描述、联系电话、位置和附件 URL 后提交。
+- 新建后的异常单继续复用 `GET /api/admin/v1/orders/incidents` 的 `handlingTemplates`、既有工单派发、理赔/赔付、费用凭证和供应商结算链路，不新增 mock、页面壳或假成功态。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "pc admin create"`
+  - `npm --prefix admin-console test -- admin-aftersale.api.spec.ts -t "creates admin incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts -t "admin incident create"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-aftersale.api.spec.ts admin-aftersale-page-flow.spec.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.19 2026-05-27 异常单理赔/供应商协同摘要第一版
+
+本轮继续补齐“更完整理赔/供应商协同”的列表侧总览能力，并保持 `/api/admin/v1/*` 管理端边界：
+
+- 后端 `GET /api/admin/v1/orders/incidents` 现在会按当前页异常单 ID 聚合真实 `OrderIncidentResolutionLedger`、`OrderIncidentExpenseReview` 和 `OrderIncidentVendorSettlementLedger`，避免 PC 操作员必须切换三个台账页才能判断协同进度。
+- 异常单 payload 新增：
+  - `resolutionSummary`：理赔/赔付台账总数、状态计数、理赔状态计数、理赔金额、核赔金额、赔付金额和保证金扣减金额。
+  - `expenseSummary`：费用凭证总数、状态计数、费用金额、已审核金额和税额。
+  - `vendorSettlementSummary`：供应商结算总数、状态计数、应付金额、实付金额和税额。
+- 所有金额继续以元为单位返回；状态仍沿用既有台账状态，不新增跨端订单状态。
+- PC 管理端 `/orders/aftersale` 的异常单列表新增“理赔/供应商”列，显示理赔、费用凭证和供应商结算摘要；明细创建、审核、回调和付款仍走既有真实台账接口。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "lists incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts -t "normalizes incident collaboration summaries"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.20 2026-05-27 供应商付款联调 readiness 增强第一版
+
+本轮继续推进“真实供应商付款联调和生产财务口径”，先把不可本地伪造的供应商付款环境要求固化进 readiness 体检：
+
+- `scripts/payment-integration-readiness.lib.mjs` 新增 `supplier_payout_runtime` 检查项，读取 `settings.supplierPayout` 与环境变量。
+- `supplierPayout` 当前要求：`enabled`、`provider`、`merchantId`、`apiEndpoint(https)`、`notifyUrl(https)`、`reconciliationStatementSamplePath`。
+- 环境变量当前要求：`SUPPLIER_PAYOUT_PRIVATE_KEY_PATH` 或 `SUPPLIER_PAYOUT_PRIVATE_KEY`，并且 `CHANNEL_CALLBACK_SECRETS.{provider}` 必须存在且不能是占位值。
+- `.env.example` 与 `backend/.env.example` 已补充供应商付款和回调签名相关变量；真实私钥、商户号和对账样例仍必须由预发/生产环境提供，不能写入仓库。
+- 该节点不新增假付款接口；供应商付款的真实成功仍必须通过既有 `OrderIncidentVendorSettlementLedger`、生产回调签名、幂等处理和对账文件在真实通道中验证。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.21 2026-05-27 经营报表渠道账期摘要第一版
+
+本轮继续推进“生产财务与风险闭环”，把经营报表从门店账期扩展到支付渠道维度摘要：
+
+- `GET /api/admin/v1/finance/operating-report` 继续使用 `/api/admin/v1/*` 边界，基于真实 `Payment` 与 `PaymentRefund` 数据按 `paymentMethod` 聚合。
+- 响应新增 `summary.channelCount`、顶层 `channelSettlementRecords` 和门店级 `stores[].channelSettlementRecords`。
+- 渠道摘要字段包含 `channel`、`paymentCount`、`refundCount`、`grossRevenue`、`refundAmount` 和 `netRevenue`，金额继续以元为单位返回。
+- PC 财务中心“经营报表”页签新增渠道账期表，展示渠道、支付笔数、退款笔数、支付收入、退款金额和渠道净额。
+- 当前节点不伪造第三方渠道账单下载、正式分账付款或税务口径，只固定仓库内真实支付/退款数据的渠道聚合口径。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts -t "store accounting"`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts -t "operating report"`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.22 2026-05-27 真实渠道账单样例 readiness 第一版
+
+本轮继续推进“真实渠道账单核验”，先把微信/支付宝账单样例文件纳入 `payment:readiness` 自动检查，避免只填路径或占位值就误判为可联调：
+
+- `scripts/payment-integration-readiness.lib.mjs` 的 `reconciliation_export` 检查项仍确认 PC 财务 reconciliation 导出覆盖 payment、refund、wallet_transaction 行。
+- 当 `settings.wechat.enabled=true` 时，必须提供 `wechat.reconciliationStatementSamplePath`；当 `settings.alipay.enabled=true` 时，必须提供 `alipay.reconciliationStatementSamplePath`。
+- 账单样例文件必须非占位、可读取、非空，扩展名限定为 `.csv`、`.txt`、`.xls` 或 `.xlsx`。
+- 当前节点不伪造微信/支付宝账单下载，不生成差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+
+### 4.23 2026-05-27 真实渠道账单样例字段 readiness 第一版
+
+本轮继续把“真实渠道账单核验”向可对账材料推进一层：样例文件不只要求存在，还要具备对账必需字段，避免空壳表头或非账单文件被误判为可联调。
+
+- `scripts/payment-integration-readiness.lib.mjs` 对 `.csv` / `.txt` 账单样例读取首个非空表头。
+- 微信/支付宝启用时，表头至少覆盖交易号、金额和状态三类字段；当前支持 `trade_no`、`transaction_id`、`channel_transaction_no`、`amount`、`total_amount`、`order_amount`、`status`、`trade_state`、`trade_status` 等常见别名。
+- `.xls` / `.xlsx` 当前仍只做非占位、可读取、非空和扩展名校验，后续若引入表格解析再纳入字段级检查。
+- 当前节点不伪造微信/支付宝账单下载，不生成差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+
+### 4.24 2026-05-27 渠道账单差异识别工具第一版
+
+本轮在已有 PC 财务 reconciliation 导出和渠道账单样例字段检查基础上，新增本地差异识别入口，用于预发/生产拿到真实账单后先做可重复的离线对比：
+
+- 新增 `scripts/channel-reconciliation-diff.lib.mjs` 和 `scripts/channel-reconciliation-diff.mjs`，根脚本为 `npm run payment:reconciliation-diff`。
+- 使用方式：`npm run payment:reconciliation-diff -- --internal <finance.csv> --channel-statement <statement.csv> --provider wechat`。
+- 内部侧读取 `/api/admin/v1/finance/reconciliation/export` 导出的 CSV，当前只对 `payment` / `refund` 行做渠道对比，避免把钱包流水和总账分录误判为渠道流水。
+- 渠道侧支持 CSV/TXT 表头别名，按交易号和金额识别已匹配、金额不一致、内部缺失、渠道缺失和渠道交易号重复。
+- 当前节点不伪造微信/支付宝账单下载，不写入差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
+- 当前已通过验证：
+  - `node --test scripts\channel-reconciliation-diff.test.mjs scripts\run-workspace-tests.test.mjs`
+
+### 4.25 2026-05-27 渠道账单差异处理建议第一版
+
+本轮在差异识别工具基础上补齐人工复核动作提示，先把差异类型和处理口径稳定到脚本输出，不提前伪造真实渠道下载或差异台账：
+
+- `scripts/channel-reconciliation-diff.lib.mjs` 为每条 `differences[]` 增加 `reviewAction`。
+- 当前四类处理建议：
+  - `duplicate_channel_transaction`：检查渠道账单是否重复导出或存在重复行。
+  - `amount_mismatch`：核对渠道实收/实退金额、手续费和退款拆分。
+  - `internal_missing`：检查支付回调、退款回调或财务入账是否漏入库。
+  - `channel_missing`：检查渠道账单下载范围、交易状态或内部交易是否未成功。
+- `scripts/channel-reconciliation-diff.mjs` 的普通文本输出会随差异打印中文处理建议；`--json` 输出保留结构化字段，便于后续差异台账或人工工单消费。
+- 当前节点仍不下载真实渠道账单，不写入数据库，也不自动改动支付、退款或财务记录。
+- 当前已通过验证：
+  - `node --test scripts\channel-reconciliation-diff.test.mjs`
 
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
-2. 真实支付、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本，但不替代真实商户渠道验证
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查和本地差异识别工具，但不替代真实商户渠道验证、渠道账单下载或差异处理闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 
 ## 6. 当前建议
@@ -361,6 +529,6 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 如果继续推进，优先顺序建议为：
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
-2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、HTTPS 回调和对账样例，再推进短信、电子合同、地图
-3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，后续继续接入渠道账期、正式分账付款、税务口径和更细粒度利用率分析
+2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例，再推进短信、电子合同、地图
+3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，渠道账期摘要、渠道账单样例字段 readiness 和本地差异识别工具已接入，后续继续接入真实渠道账单下载、差异入库、正式分账付款、税务口径和更细粒度利用率分析
 4. 履约服务继续按复杂度拆分更细领域服务

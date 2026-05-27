@@ -103,12 +103,14 @@ export interface RenewalCreateResult extends RenewalCalculateResult {
   status: string
 }
 
+export type OrderIncidentReportType = 'accident' | 'breakdown' | 'rescue' | 'violation' | 'dispute'
+
 export interface IncidentReportCreateResult {
   reportId: string
   reportNo: string
   orderId: string
   orderNo: string
-  reportType: 'accident' | 'breakdown'
+  reportType: OrderIncidentReportType
   status: string
   contactPhone: string
   location: {
@@ -130,7 +132,7 @@ export function createRenewal(orderId: string, days: number) {
 }
 
 export function createIncidentReport(orderId: string, data: {
-  reportType: 'accident' | 'breakdown'
+  reportType: OrderIncidentReportType
   description: string
   images: string[]
   contactPhone: string

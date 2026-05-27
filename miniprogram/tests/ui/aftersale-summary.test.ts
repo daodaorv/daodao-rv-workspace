@@ -95,6 +95,35 @@ test('empty aftersale summary does not render a card', () => {
   assert.equal(buildAftersaleSummaryCard({ hasAftersale: false } as any), null)
 })
 
+test('builds customer-visible labels for expanded incident types', () => {
+  const cases = [
+    { reportType: 'rescue', expected: '救援处理中' },
+    { reportType: 'violation', expected: '违章处理中' },
+    { reportType: 'dispute', expected: '争议处理中' }
+  ]
+
+  for (const item of cases) {
+    const card = buildAftersaleSummaryCard({
+      hasAftersale: true,
+      incidents: {
+        total: 1,
+        statusCounts: { processing: 1 },
+        latest: {
+          reportNo: 'IRORDERDETAIL02',
+          reportType: item.reportType,
+          status: 'processing',
+          createdAt: '2026-05-06T08:10:00.000Z'
+        }
+      }
+    } as any)
+
+    assert.ok(card)
+    assert.deepEqual(card.rows, [
+      { label: '异常申报', value: item.expected }
+    ])
+  }
+})
+
 test('builds sanitized aftersale timeline card', () => {
   const card = buildAftersaleTimelineCard([
     {

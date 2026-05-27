@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FulfillmentTaskRecord } from '@/api/types'
 import {
+  buildIncidentHandlingRoute,
   canAdvanceFulfillmentTask,
   canCompleteFulfillmentTask,
   createFulfillmentTaskCardDisplay,
@@ -117,6 +118,8 @@ describe('fulfillment task page flow guards', () => {
       rowKey: 'task-3',
       title: '还车回收记录',
       orderReference: 'DD202604260003',
+      incidentReference: '',
+      incidentStatus: '',
       vehicleStoreSummary: '房车 C / 福田店',
       assigneeName: '待分配',
       assigneePhone: '--',
@@ -127,7 +130,38 @@ describe('fulfillment task page flow guards', () => {
       canComplete: false,
       nextStatus: undefined,
       nextActionLabel: undefined,
-      requiresCompletionSummary: true
+      requiresCompletionSummary: true,
+      canOpenIncidentHandling: false,
+      incidentHandlingRoute: undefined
+    })
+  })
+
+  it('builds a focused aftersale route for incident-backed field tasks', () => {
+    const task = createTask({
+      taskType: 'repair',
+      sourceType: ' order_incident_task ',
+      sourceId: ' incident-1 ',
+      incidentReportId: ' incident-1 ',
+      incidentReportNo: ' IR202605270001 ',
+      incidentStatus: ' processing '
+    })
+
+    expect(buildIncidentHandlingRoute(task)).toEqual({
+      path: '/orders/aftersale',
+      query: {
+        incidentId: 'incident-1'
+      }
+    })
+    expect(createFulfillmentTaskCardDisplay(task)).toMatchObject({
+      incidentReference: 'IR202605270001',
+      incidentStatus: 'processing',
+      canOpenIncidentHandling: true,
+      incidentHandlingRoute: {
+        path: '/orders/aftersale',
+        query: {
+          incidentId: 'incident-1'
+        }
+      }
     })
   })
 

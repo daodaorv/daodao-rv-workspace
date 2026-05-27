@@ -273,6 +273,15 @@ type OperatingReportStoreStats = {
   grossRevenueCents: number
   refundAmountCents: number
   ownerIncomeCents: number
+  channelStats: Map<string, OperatingReportChannelStats>
+}
+
+type OperatingReportChannelStats = {
+  channel: string
+  paymentCount: number
+  refundCount: number
+  grossRevenueCents: number
+  refundAmountCents: number
 }
 
 function generateRefundNo() {
@@ -715,10 +724,48 @@ function getOperatingStoreStats(
     refundCount: 0,
     grossRevenueCents: 0,
     refundAmountCents: 0,
-    ownerIncomeCents: 0
+    ownerIncomeCents: 0,
+    channelStats: new Map()
   }
   map.set(next.storeId, next)
   return next
+}
+
+function getOperatingChannelStats(map: Map<string, OperatingReportChannelStats>, channel: string) {
+  const key = channel || 'unknown'
+  const existing = map.get(key)
+  if (existing) {
+    return existing
+  }
+
+  const next: OperatingReportChannelStats = {
+    channel: key,
+    paymentCount: 0,
+    refundCount: 0,
+    grossRevenueCents: 0,
+    refundAmountCents: 0
+  }
+  map.set(key, next)
+  return next
+}
+
+function toOperatingChannelPayload(channel: OperatingReportChannelStats) {
+  const netRevenueCents = channel.grossRevenueCents - channel.refundAmountCents
+
+  return {
+    channel: channel.channel,
+    paymentCount: channel.paymentCount,
+    refundCount: channel.refundCount,
+    grossRevenue: centsToYuan(channel.grossRevenueCents),
+    refundAmount: centsToYuan(channel.refundAmountCents),
+    netRevenue: centsToYuan(netRevenueCents)
+  }
+}
+
+function toSortedOperatingChannelPayloads(map: Map<string, OperatingReportChannelStats>) {
+  return Array.from(map.values())
+    .map(toOperatingChannelPayload)
+    .sort((left, right) => right.netRevenue - left.netRevenue || left.channel.localeCompare(right.channel))
 }
 
 function toOperatingStorePayload(
@@ -741,7 +788,8 @@ function toOperatingStorePayload(
     netRevenue: centsToYuan(netRevenueCents),
     ownerIncome: centsToYuan(store.ownerIncomeCents),
     platformGrossMargin: centsToYuan(platformGrossMarginCents),
-    grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents)
+    grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
+    channelSettlementRecords: toSortedOperatingChannelPayloads(store.channelStats)
   }
 }
 
@@ -983,6 +1031,11 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             order: orderWhere
           },
           include: {
+            payment: {
+              select: {
+                paymentMethod: true
+              }
+            },
             order: {
               include: {
                 pickupStore: {
@@ -1006,6 +1059,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       ])
 
       const storeMap = new Map<string, OperatingReportStoreStats>()
+      const channelStats = new Map<string, OperatingReportChannelStats>()
       const storeOrderIds = new Map<string, Set<string>>()
       const paidOrderMap = new Map<
         string,
@@ -1018,8 +1072,15 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
 
       for (const payment of payments) {
         const store = getOperatingStoreStats(storeMap, payment.order)
+        const channel = payment.paymentMethod || 'unknown'
+        const channelSummary = getOperatingChannelStats(channelStats, channel)
+        const storeChannelSummary = getOperatingChannelStats(store.channelStats, channel)
         store.paymentCount += 1
         store.grossRevenueCents += payment.amount
+        channelSummary.paymentCount += 1
+        channelSummary.grossRevenueCents += payment.amount
+        storeChannelSummary.paymentCount += 1
+        storeChannelSummary.grossRevenueCents += payment.amount
 
         if (!storeOrderIds.has(store.storeId)) {
           storeOrderIds.set(store.storeId, new Set())
@@ -1039,8 +1100,15 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
 
       for (const refund of refunds) {
         const store = getOperatingStoreStats(storeMap, refund.order)
+        const channel = refund.payment?.paymentMethod || 'unknown'
+        const channelSummary = getOperatingChannelStats(channelStats, channel)
+        const storeChannelSummary = getOperatingChannelStats(store.channelStats, channel)
         store.refundCount += 1
         store.refundAmountCents += refund.amount
+        channelSummary.refundCount += 1
+        channelSummary.refundAmountCents += refund.amount
+        storeChannelSummary.refundCount += 1
+        storeChannelSummary.refundAmountCents += refund.amount
         refundByOrderId.set(refund.orderId, (refundByOrderId.get(refund.orderId) ?? 0) + refund.amount)
       }
 
@@ -1118,6 +1186,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       const stores = Array.from(storeMap.values())
         .map((store) => toOperatingStorePayload(store, storeOrderIds.get(store.storeId)?.size ?? 0))
         .sort((left, right) => right.netRevenue - left.netRevenue || left.storeName.localeCompare(right.storeName))
+      const channelSettlementRecords = toSortedOperatingChannelPayloads(channelStats)
 
       return success({
         period: {
@@ -1138,9 +1207,11 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           netRevenue: centsToYuan(netRevenueCents),
           ownerIncome: centsToYuan(ownerIncomeCents),
           platformGrossMargin: centsToYuan(platformGrossMarginCents),
-          grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents)
+          grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
+          channelCount: channelSettlementRecords.length
         },
         stores,
+        channelSettlementRecords,
         ownerIncomeRecords
       })
     } catch (error) {

@@ -185,6 +185,7 @@ const taskInclude = {
     }
   },
   assignee: true,
+  incidentReport: true,
   completionResult: true
 } satisfies Prisma.FulfillmentTaskInclude
 
@@ -322,15 +323,25 @@ function getTaskStore(task: OrderBackedTask) {
 
 function getOrderBackedTaskSource(task: OrderBackedTask) {
   if (INCIDENT_TASK_TYPES.has(task.taskType)) {
+    const incident = task.incidentReport
+
     return {
       sourceType: 'order_incident_task',
-      sourceId: task.orderId
+      sourceId: incident?.id ?? task.orderId,
+      incidentReportId: incident?.id ?? null,
+      incidentReportNo: incident?.reportNo ?? null,
+      incidentStatus: incident?.status ?? null,
+      incidentOperationRecordId: incident?.operationRecordId ?? null
     }
   }
 
   return {
     sourceType: 'order',
-    sourceId: task.orderId
+    sourceId: task.orderId,
+    incidentReportId: null,
+    incidentReportNo: null,
+    incidentStatus: null,
+    incidentOperationRecordId: null
   }
 }
 
@@ -440,6 +451,10 @@ function toTaskPayload(task: TaskWithRelations) {
     applicationType: null,
     sourceType: source.sourceType,
     sourceId: source.sourceId,
+    incidentReportId: source.incidentReportId,
+    incidentReportNo: source.incidentReportNo,
+    incidentStatus: source.incidentStatus,
+    incidentOperationRecordId: source.incidentOperationRecordId,
     contactName: orderTask.order.contactName,
     contactPhone: orderTask.order.contactPhone,
     remarks: orderTask.order.remarks,

@@ -35,7 +35,10 @@ const renewalStatusText: Record<string, string> = {
 
 const incidentTypeText: Record<string, string> = {
   accident: '事故',
-  breakdown: '故障'
+  breakdown: '故障',
+  rescue: '救援',
+  violation: '违章',
+  dispute: '争议'
 }
 
 const incidentStatusText: Record<string, string> = {

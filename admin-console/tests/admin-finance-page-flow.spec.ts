@@ -406,7 +406,8 @@ describe('admin finance page flow', () => {
           netRevenue: 2100,
           ownerIncome: 360,
           platformGrossMargin: 1740,
-          grossMarginRate: 82.86
+          grossMarginRate: 82.86,
+          channelCount: 2
         },
         stores: [
           {
@@ -422,10 +423,38 @@ describe('admin finance page flow', () => {
             netRevenue: 2100,
             ownerIncome: 360,
             platformGrossMargin: 1740,
-            grossMarginRate: 82.86
+            grossMarginRate: 82.86,
+            channelSettlementRecords: [
+              {
+                channel: ' wechat ',
+                paymentCount: 1,
+                refundCount: 1,
+                grossRevenue: 1000,
+                refundAmount: 100,
+                netRevenue: 900
+              }
+            ]
           },
           {
             storeName: 'missing id'
+          }
+        ],
+        channelSettlementRecords: [
+          {
+            channel: ' balance ',
+            paymentCount: 1,
+            refundCount: 0,
+            grossRevenue: 1200,
+            refundAmount: 0,
+            netRevenue: 1200
+          },
+          {
+            channel: ' wechat ',
+            paymentCount: 1,
+            refundCount: 1,
+            grossRevenue: 1000,
+            refundAmount: 100,
+            netRevenue: 900
           }
         ],
         ownerIncomeRecords: [
@@ -455,14 +484,31 @@ describe('admin finance page flow', () => {
         netRevenue: 2100,
         ownerIncome: 360,
         platformGrossMargin: 1740,
-        grossMarginRate: 82.86
+        grossMarginRate: 82.86,
+        channelCount: 2
       },
       stores: [
         {
           storeId: 'store_hz_001',
           storeName: '杭州西湖店',
           grossRevenue: 2200,
-          ownerIncome: 360
+          ownerIncome: 360,
+          channelSettlementRecords: [
+            {
+              channel: 'wechat',
+              netRevenue: 900
+            }
+          ]
+        }
+      ],
+      channelSettlementRecords: [
+        {
+          channel: 'balance',
+          netRevenue: 1200
+        },
+        {
+          channel: 'wechat',
+          netRevenue: 900
         }
       ],
       ownerIncomeRecords: [

@@ -910,6 +910,20 @@ describe('fulfillment contract', () => {
       }
     })
 
+    const incident = await prisma.orderIncidentReport.create({
+      data: {
+        orderId,
+        reportNo: `IRFULFILL${Date.now()}`,
+        reportType: 'breakdown',
+        description: 'repair task source incident',
+        imageUrls: [],
+        contactPhone: '13800000000',
+        address: 'onsite repair address',
+        status: 'processing',
+        followUpTaskId: repairTask.id
+      }
+    })
+
     const adminListResponse = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/fulfillment/tasks?taskType=repair&page=1&pageSize=10',
@@ -929,7 +943,10 @@ describe('fulfillment contract', () => {
       taskTypeName: '维修处理记录',
       orderNo,
       sourceType: 'order_incident_task',
-      sourceId: orderId,
+      sourceId: incident.id,
+      incidentReportId: incident.id,
+      incidentReportNo: incident.reportNo,
+      incidentStatus: 'processing',
       assigneeId: mobileAdminId,
       status: {
         code: 'pending'
@@ -953,7 +970,10 @@ describe('fulfillment contract', () => {
       taskType: 'repair',
       orderNo,
       sourceType: 'order_incident_task',
-      sourceId: orderId,
+      sourceId: incident.id,
+      incidentReportId: incident.id,
+      incidentReportNo: incident.reportNo,
+      incidentStatus: 'processing',
       assigneeId: mobileAdminId
     })
 

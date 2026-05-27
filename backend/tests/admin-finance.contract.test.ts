@@ -515,7 +515,8 @@ describe('admin finance contract', () => {
           netRevenue: 2100,
           ownerIncome: 360,
           platformGrossMargin: 1740,
-          grossMarginRate: 82.86
+          grossMarginRate: 82.86,
+          channelCount: 2
         },
         stores: [
           expect.objectContaining({
@@ -529,9 +530,45 @@ describe('admin finance contract', () => {
             netRevenue: 2100,
             ownerIncome: 360,
             platformGrossMargin: 1740,
-            grossMarginRate: 82.86
+            grossMarginRate: 82.86,
+            channelSettlementRecords: expect.arrayContaining([
+              expect.objectContaining({
+                channel: 'balance',
+                paymentCount: 1,
+                refundCount: 0,
+                grossRevenue: 1200,
+                refundAmount: 0,
+                netRevenue: 1200
+              }),
+              expect.objectContaining({
+                channel: 'wechat',
+                paymentCount: 1,
+                refundCount: 1,
+                grossRevenue: 1000,
+                refundAmount: 100,
+                netRevenue: 900
+              })
+            ])
           })
         ],
+        channelSettlementRecords: expect.arrayContaining([
+          expect.objectContaining({
+            channel: 'balance',
+            paymentCount: 1,
+            refundCount: 0,
+            grossRevenue: 1200,
+            refundAmount: 0,
+            netRevenue: 1200
+          }),
+          expect.objectContaining({
+            channel: 'wechat',
+            paymentCount: 1,
+            refundCount: 1,
+            grossRevenue: 1000,
+            refundAmount: 100,
+            netRevenue: 900
+          })
+        ]),
         ownerIncomeRecords: [
           expect.objectContaining({
             orderNo: REPORT_HOSTING_ORDER_NO,

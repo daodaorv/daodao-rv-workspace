@@ -226,6 +226,10 @@
             <span>毛利率</span>
             <strong>{{ formatPercent(operatingReport.summary.grossMarginRate) }}</strong>
           </div>
+          <div>
+            <span>渠道数</span>
+            <strong>{{ operatingReport.summary.channelCount || 0 }}</strong>
+          </div>
         </section>
 
         <el-table v-loading="loading" :data="operatingReport.stores" row-key="storeId" border empty-text="暂无门店账期数据">
@@ -249,6 +253,30 @@
           </el-table-column>
           <el-table-column label="毛利率" min-width="100">
             <template #default="{ row }">{{ formatPercent(row.grossMarginRate) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <el-table
+          v-if="operatingReport.channelSettlementRecords.length"
+          :data="operatingReport.channelSettlementRecords"
+          row-key="channel"
+          border
+          empty-text="暂无渠道账期数据"
+          class="reconciliation-table"
+        >
+          <el-table-column label="渠道" min-width="130">
+            <template #default="{ row }">{{ formatPaymentChannel(row.channel) }}</template>
+          </el-table-column>
+          <el-table-column prop="paymentCount" label="支付笔数" min-width="100" />
+          <el-table-column prop="refundCount" label="退款笔数" min-width="100" />
+          <el-table-column label="支付收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.grossRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="退款金额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.refundAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="渠道净额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netRevenue) }}</template>
           </el-table-column>
         </el-table>
 
@@ -586,9 +614,11 @@ const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
     netRevenue: 0,
     ownerIncome: 0,
     platformGrossMargin: 0,
-    grossMarginRate: 0
+    grossMarginRate: 0,
+    channelCount: 0
   },
   stores: [],
+  channelSettlementRecords: [],
   ownerIncomeRecords: []
 }
 const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
@@ -984,6 +1014,18 @@ function formatAmount(value: number) {
 
 function formatPercent(value: number) {
   return `${Number.isFinite(value) ? value.toFixed(2) : '0.00'}%`
+}
+
+function formatPaymentChannel(channel: string) {
+  const labels: Record<string, string> = {
+    balance: '余额',
+    wechat: '微信',
+    alipay: '支付宝',
+    bank_transfer: '线下转账',
+    manual_review: '人工审核',
+    supplier_payout: '供应商付款'
+  }
+  return labels[channel] ?? (channel || '--')
 }
 
 function formatFileSize(value: number) {

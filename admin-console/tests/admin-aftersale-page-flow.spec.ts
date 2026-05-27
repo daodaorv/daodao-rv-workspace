@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildIncidentCreatePlan,
   buildIncidentExpenseCreatePlan,
   buildIncidentExpenseReviewPlan,
   buildIncidentExpenseTaxValidationPlan,
@@ -8,9 +9,11 @@ import {
   buildIncidentVendorSettlementPaymentCallbackPlan,
   buildIncidentVendorSettlementPaymentProofPlan,
   buildIncidentVendorSettlementStatusPlan,
+  getIncidentCollaborationSummaryText,
   buildIncidentReconciliationExportPlan,
   buildIncidentResolutionCreatePlan,
   buildIncidentResolutionStatusPlan,
+  buildIncidentWorkOrderDraft,
   buildIncidentWorkOrderPlan,
   buildIncidentStatusPlan,
   buildRenewalReviewPlan,
@@ -141,6 +144,11 @@ describe('admin aftersale page flow', () => {
       actionCode: 'orders.aftersale.incidents.handle',
       message: '缺少异常单处理权限'
     })
+    expect(buildIncidentCreatePlan({ activeId: '', form: {}, permissionSet } as any)).toEqual({
+      status: 'forbidden',
+      actionCode: 'orders.aftersale.incidents.handle',
+      message: '缺少异常单处理权限'
+    })
     expect(buildIncidentWorkOrderPlan({ activeId: '', incident, form: { taskType: 'repair' }, permissionSet } as any)).toEqual({
       status: 'forbidden',
       actionCode: 'orders.aftersale.work_orders.create',
@@ -262,6 +270,72 @@ describe('admin aftersale page flow', () => {
     })
   })
 
+  it('builds admin incident create plans with trimmed payloads', () => {
+    const permissionSet = new Set(['orders.aftersale.incidents.handle'])
+
+    expect(
+      buildIncidentCreatePlan({
+        activeId: '',
+        permissionSet,
+        form: {
+          orderIdOrOrderNo: ' DD202605270001 ',
+          reportType: ' rescue ',
+          description: ' 协助客户道路救援 ',
+          images: [' https://example.com/admin/rescue-1.jpg ', '', 42],
+          contactPhone: ' 13800000000 ',
+          locationAddress: ' 杭州市滨江区江南大道 200 号 ',
+          latitude: 30.2085,
+          longitude: 120.2122,
+          status: ' reported '
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      orderIdOrOrderNo: 'DD202605270001',
+      payload: {
+        orderIdOrOrderNo: 'DD202605270001',
+        reportType: 'rescue',
+        description: '协助客户道路救援',
+        images: ['https://example.com/admin/rescue-1.jpg'],
+        contactPhone: '13800000000',
+        location: {
+          address: '杭州市滨江区江南大道 200 号',
+          latitude: 30.2085,
+          longitude: 120.2122
+        },
+        status: 'reported'
+      }
+    })
+
+    expect(buildIncidentCreatePlan({ activeId: 'busy', permissionSet, form: {} })).toEqual({ status: 'busy' })
+    expect(
+      buildIncidentCreatePlan({
+        activeId: '',
+        permissionSet,
+        form: {
+          orderIdOrOrderNo: ' ',
+          description: '需要救援'
+        }
+      })
+    ).toEqual({
+      status: 'invalid',
+      message: '请填写订单号或订单 ID'
+    })
+    expect(
+      buildIncidentCreatePlan({
+        activeId: '',
+        permissionSet,
+        form: {
+          orderIdOrOrderNo: 'DD202605270001',
+          description: ' '
+        }
+      })
+    ).toEqual({
+      status: 'invalid',
+      message: '请填写异常描述'
+    })
+  })
+
   it('builds typed incident work-order plans with guarded operation records', () => {
     const incident = normalizeIncidentListPayload(
       {
@@ -350,6 +424,151 @@ describe('admin aftersale page flow', () => {
       status: 'invalid',
       message: 'operation record title is required'
     })
+  })
+
+  it('uses backend incident handling templates to prefill work-order drafts', () => {
+    const incident = normalizeIncidentListPayload(
+      {
+        incidents: [
+          {
+            id: ' incident-violation-1 ',
+            reportNo: ' IRV1 ',
+            orderId: ' order-violation-1 ',
+            orderNo: ' DDV1 ',
+            reportType: ' violation ',
+            description: ' traffic violation notice ',
+            imageUrls: [' https://example.com/violation.jpg ', 42],
+            contactPhone: '13800000000',
+            status: ' reported ',
+            handlingTemplates: [
+              {
+                code: ' violation_followup ',
+                label: ' 违章核查处理 ',
+                taskType: ' incident_followup ',
+                vehicleStatus: ' locked ',
+                remark: ' IRV1 违章核查处理 ',
+                operationRecord: {
+                  recordType: ' inspection ',
+                  title: ' IRV1 违章核查处理 ',
+                  status: ' pending ',
+                  description: ' 核对违章时间、地点、驾驶人和处理材料 '
+                }
+              }
+            ],
+            customer: {},
+            vehicle: {},
+            createdAt: '2026-05-04T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).incidents[0]
+
+    expect(incident.handlingTemplates?.[0]).toMatchObject({
+      code: 'violation_followup',
+      label: '违章核查处理'
+    })
+    expect(buildIncidentWorkOrderDraft(incident, 'incident_followup')).toEqual({
+      status: 'processing',
+      taskType: 'incident_followup',
+      vehicleStatus: 'locked',
+      dueAt: '',
+      remark: 'IRV1 违章核查处理',
+      attachmentText: 'https://example.com/violation.jpg',
+      operationRecord: {
+        recordType: 'inspection',
+        title: 'IRV1 违章核查处理',
+        status: 'pending',
+        cost: 0,
+        mileage: undefined,
+        handlerName: '',
+        description: '核对违章时间、地点、驾驶人和处理材料',
+        attachments: []
+      }
+    })
+  })
+
+  it('normalizes incident collaboration summaries for list scanning', () => {
+    const incident = normalizeIncidentListPayload(
+      {
+        incidents: [
+          {
+            id: ' incident-summary-1 ',
+            reportNo: ' IRS1 ',
+            orderId: ' order-summary-1 ',
+            orderNo: ' DDS1 ',
+            reportType: ' accident ',
+            description: ' supplier repair and claim progress ',
+            imageUrls: [],
+            contactPhone: '13800000000',
+            status: ' processing ',
+            resolutionSummary: {
+              total: 1,
+              statusCounts: {
+                confirmed: 1
+              },
+              claimStatusCounts: {
+                approved: 1
+              },
+              claimAmount: 1500,
+              approvedClaimAmount: 1200,
+              compensationAmount: 300,
+              deductGuaranteeAmount: 50
+            },
+            expenseSummary: {
+              total: 1,
+              statusCounts: {
+                approved: 1
+              },
+              amount: 1280,
+              approvedAmount: 1280,
+              taxAmount: 76.8
+            },
+            vendorSettlementSummary: {
+              total: 1,
+              statusCounts: {
+                confirmed: 1
+              },
+              payableAmount: 1280,
+              paidAmount: 0,
+              taxAmount: 76.8
+            },
+            customer: {},
+            vehicle: {},
+            createdAt: '2026-05-04T00:00:00.000Z'
+          }
+        ]
+      },
+      { current: 1, pageSize: 20, total: 0, pages: 0 }
+    ).incidents[0]
+
+    expect(incident.resolutionSummary).toMatchObject({
+      total: 1,
+      statusCounts: {
+        confirmed: 1
+      },
+      claimStatusCounts: {
+        approved: 1
+      },
+      approvedClaimAmount: 1200
+    })
+    expect(incident.expenseSummary).toMatchObject({
+      total: 1,
+      statusCounts: {
+        approved: 1
+      },
+      approvedAmount: 1280
+    })
+    expect(incident.vendorSettlementSummary).toMatchObject({
+      total: 1,
+      statusCounts: {
+        confirmed: 1
+      },
+      payableAmount: 1280
+    })
+    expect(getIncidentCollaborationSummaryText(incident)).toBe(
+      '理赔 1 笔/已确认 1 笔/核赔 ¥1200；费用 1 笔/已通过 1 笔/通过 ¥1280；供应商 1 笔/已确认 1 笔/应付 ¥1280'
+    )
   })
 
   it('normalizes incident resolution ledgers and builds guarded resolution plans', () => {

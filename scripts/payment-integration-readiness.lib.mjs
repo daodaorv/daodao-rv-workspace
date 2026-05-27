@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
 const PLACEHOLDER_PATTERNS = [
   /^$/,
   /replace/i,
@@ -6,6 +9,13 @@ const PLACEHOLDER_PATTERNS = [
   /example/i,
   /test-secret/i
 ]
+const SUPPORTED_STATEMENT_EXTENSIONS = new Set(['.csv', '.txt', '.xls', '.xlsx'])
+const PARSEABLE_STATEMENT_EXTENSIONS = new Set(['.csv', '.txt'])
+const STATEMENT_COLUMN_ALIASES = {
+  transaction: ['transaction_id', 'transaction_no', 'trade_no', 'out_trade_no', 'channel_transaction_no'],
+  amount: ['amount', 'total_amount', 'order_amount', 'settlement_amount', 'refund_amount'],
+  status: ['status', 'trade_state', 'trade_status', 'transaction_status', 'payment_status', 'refund_status']
+}
 
 function normalizeString(value) {
   return typeof value === 'string' ? value.trim() : ''
@@ -32,6 +42,86 @@ function requireFields(source, fields, prefix = '') {
   return fields
     .filter((field) => !hasRealValue(source?.[field]))
     .map((field) => `${prefix}${field}`)
+}
+
+function normalizeStatementColumn(value) {
+  return normalizeString(value)
+    .replace(/^\uFEFF/, '')
+    .replace(/^"(.*)"$/, '$1')
+    .toLowerCase()
+}
+
+function parseStatementHeaderColumns(filePath) {
+  const content = fs.readFileSync(filePath, 'utf8')
+  const headerLine = content.split(/\r?\n/).find((line) => normalizeString(line))
+
+  if (!headerLine) {
+    return []
+  }
+
+  const delimiter = headerLine.includes('\t') ? '\t' : ','
+  return headerLine
+    .split(delimiter)
+    .map((column) => normalizeStatementColumn(column))
+    .filter(Boolean)
+}
+
+function findMissingStatementColumns(columns) {
+  const columnSet = new Set(columns)
+
+  return Object.entries(STATEMENT_COLUMN_ALIASES)
+    .filter(([, aliases]) => !aliases.some((alias) => columnSet.has(alias)))
+    .map(([columnType]) => columnType)
+}
+
+function validateStatementSamplePath(value, fieldName) {
+  const normalized = normalizeString(value)
+
+  if (!hasRealValue(normalized)) {
+    return fieldName
+  }
+
+  const extension = path.extname(normalized).toLowerCase()
+  if (!SUPPORTED_STATEMENT_EXTENSIONS.has(extension)) {
+    return `${fieldName}(csv/txt/xls/xlsx)`
+  }
+
+  const resolvedPath = path.resolve(process.cwd(), normalized)
+  try {
+    const stat = fs.statSync(resolvedPath)
+    if (!stat.isFile()) {
+      return `${fieldName}(readable file)`
+    }
+    if (stat.size <= 0) {
+      return `${fieldName}(non-empty file)`
+    }
+  } catch {
+    return `${fieldName}(readable file)`
+  }
+
+  if (PARSEABLE_STATEMENT_EXTENSIONS.has(extension)) {
+    let missingColumns = []
+    try {
+      missingColumns = findMissingStatementColumns(parseStatementHeaderColumns(resolvedPath))
+    } catch {
+      return `${fieldName}(readable file)`
+    }
+    if (missingColumns.length > 0) {
+      return `${fieldName}(columns: ${missingColumns.join(', ')})`
+    }
+  }
+
+  return ''
+}
+
+function requireEnabledChannelStatementSample(settings, channelKey) {
+  if (!settings[channelKey]?.enabled) {
+    return []
+  }
+
+  const fieldName = `${channelKey}.reconciliationStatementSamplePath`
+  const missing = validateStatementSamplePath(settings[channelKey].reconciliationStatementSamplePath, fieldName)
+  return missing ? [missing] : []
 }
 
 function createItem({ id, title, status, missing = [], evidence = [], next = '' }) {
@@ -132,6 +222,39 @@ function checkAlipay(settings) {
   })
 }
 
+function checkSupplierPayout(settings, env) {
+  const supplierPayout = settings.supplierPayout ?? {}
+  const provider = normalizeString(supplierPayout.provider)
+  const secrets = parseChannelCallbackSecrets(env.CHANNEL_CALLBACK_SECRETS)
+  const missing = [
+    ...(!supplierPayout.enabled ? ['supplierPayout.enabled'] : []),
+    ...requireFields(supplierPayout, [
+      'provider',
+      'merchantId',
+      'reconciliationStatementSamplePath'
+    ], 'supplierPayout.'),
+    ...(!isHttpsUrl(supplierPayout.apiEndpoint) ? ['supplierPayout.apiEndpoint(https)'] : []),
+    ...(!isHttpsUrl(supplierPayout.notifyUrl) ? ['supplierPayout.notifyUrl(https)'] : []),
+    ...(!hasRealValue(env.SUPPLIER_PAYOUT_PRIVATE_KEY_PATH || env.SUPPLIER_PAYOUT_PRIVATE_KEY) ? ['SUPPLIER_PAYOUT_PRIVATE_KEY_PATH 或 SUPPLIER_PAYOUT_PRIVATE_KEY'] : [])
+  ]
+
+  if (provider && !hasRealValue(secrets[provider])) {
+    missing.push(`CHANNEL_CALLBACK_SECRETS.${provider}`)
+  }
+
+  return createItem({
+    id: 'supplier_payout_runtime',
+    title: '供应商付款通道与对账样例',
+    status: resolveStatus(missing),
+    missing,
+    evidence: [
+      '售后供应商结算台账、付款凭证、生产回调签名和幂等合同测试已覆盖',
+      'PC 售后异常页已通过供应商结算台账处理真实应付、实付和回调状态'
+    ],
+    next: '预发/生产联调前需补齐真实供应商付款通道、私钥、HTTPS 回调、签名密钥和银行/通道对账样例'
+  })
+}
+
 function checkCallbackReplay(settings, env) {
   const secrets = parseChannelCallbackSecrets(env.CHANNEL_CALLBACK_SECRETS)
   const missing = [
@@ -194,7 +317,9 @@ function checkGuaranteeWorkflow() {
 
 function checkReconciliation(settings) {
   const missing = [
-    ...(!settings.payment?.enabled ? ['payment.enabled'] : [])
+    ...(!settings.payment?.enabled ? ['payment.enabled'] : []),
+    ...requireEnabledChannelStatementSample(settings, 'wechat'),
+    ...requireEnabledChannelStatementSample(settings, 'alipay')
   ]
 
   return createItem({
@@ -203,9 +328,10 @@ function checkReconciliation(settings) {
     status: resolveStatus(missing),
     missing,
     evidence: [
-      'PC 财务 reconciliation 导出已覆盖 payment、refund、wallet_transaction 行'
+      'PC 财务 reconciliation 导出已覆盖 payment、refund、wallet_transaction 行',
+      '启用微信/支付宝真实渠道时会校验本地可读取的渠道账单样例文件'
     ],
-    next: '真实渠道对账需补微信/支付宝账单下载文件样例和差异处理规则'
+    next: '真实渠道对账需继续补渠道账单下载自动化、账单差异入库和人工处理规则'
   })
 }
 
@@ -216,6 +342,7 @@ export function buildPaymentIntegrationReadinessReport({ env = {}, settings = {}
     checkBankTransfer(normalizedSettings),
     checkWechat(normalizedSettings, normalizedEnv),
     checkAlipay(normalizedSettings),
+    checkSupplierPayout(normalizedSettings, normalizedEnv),
     checkCallbackReplay(normalizedSettings, normalizedEnv),
     checkRefundWorkflow(normalizedSettings),
     checkGuaranteeWorkflow(normalizedSettings),

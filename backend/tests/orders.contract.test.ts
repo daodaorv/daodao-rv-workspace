@@ -683,6 +683,127 @@ describe('orders contract', () => {
     expect(report?.reportType).toBe('accident')
   })
 
+  it('creates expanded incident report types for an active order', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const incidentTypes = [
+      { reportType: 'rescue', label: '救援', description: '车辆无法继续行驶，需要平台协助安排救援。' },
+      { reportType: 'violation', label: '违章', description: '收到违章提示，需要平台协助核查处理。' },
+      { reportType: 'dispute', label: '争议', description: '费用结算存在争议，需要客服介入协商。' }
+    ]
+
+    for (const incidentType of incidentTypes) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${pendingOrder.id}/incidents`,
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        },
+        payload: {
+          reportType: incidentType.reportType,
+          description: incidentType.description,
+          images: [
+            'https://example.com/report/new-type-1.jpg',
+            'https://example.com/report/new-type-2.jpg',
+            'https://example.com/report/new-type-3.jpg',
+            'https://example.com/report/new-type-4.jpg',
+            'https://example.com/report/new-type-5.jpg',
+            'https://example.com/report/new-type-6.jpg'
+          ],
+          contactPhone: '13800000000',
+          location: {
+            address: '杭州市滨江区江南大道 200 号',
+            latitude: 30.2085,
+            longitude: 120.2122
+          }
+        }
+      })
+
+      expect(response.statusCode).toBe(200)
+      const payload = response.json()
+      expect(payload).toMatchObject({
+        code: 0,
+        data: {
+          orderId: pendingOrder.id,
+          orderNo: pendingOrder.orderNo,
+          reportType: incidentType.reportType,
+          status: 'reported'
+        }
+      })
+
+      const report = await prisma.orderIncidentReport.findUnique({
+        where: { reportNo: payload.data.reportNo }
+      })
+      expect(report?.reportType).toBe(incidentType.reportType)
+
+      const statusLog = await prisma.orderStatusLog.findFirst({
+        where: {
+          orderId: pendingOrder.id,
+          message: { contains: `${incidentType.label}申报` }
+        }
+      })
+      expect(statusLog).not.toBeNull()
+    }
+  })
+
+  it('exposes expanded incident type labels on order detail timeline', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const reportedAt = new Date('2026-05-06T08:15:00.000Z')
+    await prisma.orderIncidentReport.create({
+      data: {
+        orderId: pendingOrder.id,
+        reportNo: 'IRORDERDETAIL02',
+        reportType: 'violation',
+        description: '用户收到违章提醒，等待平台核查。',
+        imageUrls: [
+          'https://example.com/customer/violation-1.jpg',
+          'https://example.com/customer/violation-2.jpg',
+          'https://example.com/customer/violation-3.jpg'
+        ],
+        contactPhone: '13800000000',
+        address: '杭州市滨江区江南大道 200 号',
+        status: 'processing',
+        createdAt: reportedAt
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${pendingOrder.id}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    const detailPayload = detailResponse.json()
+    expect(detailPayload.data.aftersaleSummary.incidents.latest).toMatchObject({
+      reportNo: 'IRORDERDETAIL02',
+      reportType: 'violation',
+      status: 'processing'
+    })
+    expect(detailPayload.data.aftersaleTimeline).toContainEqual(expect.objectContaining({
+      category: 'incident_reported',
+      title: '违章申报已提交',
+      status: 'processing',
+      occurredAt: reportedAt.toISOString(),
+      meta: expect.objectContaining({
+        reportNo: 'IRORDERDETAIL02'
+      })
+    }))
+  })
+
   it('exposes a sanitized aftersale summary on order detail', async () => {
     const pendingOrder = await createPendingOrder()
 

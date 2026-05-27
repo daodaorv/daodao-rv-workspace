@@ -2,6 +2,7 @@ import type {
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeRecord,
   AdminFinanceInviteRewardListPayload,
+  AdminFinanceOperatingReportChannelSettlementRecord,
   AdminFinanceOperatingReportOwnerIncomeRecord,
   AdminFinanceOperatingReportPayload,
   AdminFinanceOperatingReportStore,
@@ -295,19 +296,39 @@ function normalizeFinanceOperatingSummary(value: unknown) {
     netRevenue: normalizeNumber(source.netRevenue),
     ownerIncome: normalizeNumber(source.ownerIncome),
     platformGrossMargin: normalizeNumber(source.platformGrossMargin),
-    grossMarginRate: normalizeNumber(source.grossMarginRate)
+    grossMarginRate: normalizeNumber(source.grossMarginRate),
+    channelCount: normalizeNumber(source.channelCount)
+  }
+}
+
+function normalizeOperatingChannelSettlementPayload(value: unknown): AdminFinanceOperatingReportChannelSettlementRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    channel: normalizeString(source.channel),
+    paymentCount: normalizeNumber(source.paymentCount),
+    refundCount: normalizeNumber(source.refundCount),
+    grossRevenue: normalizeNumber(source.grossRevenue),
+    refundAmount: normalizeNumber(source.refundAmount),
+    netRevenue: normalizeNumber(source.netRevenue)
   }
 }
 
 function normalizeOperatingStorePayload(value: unknown): AdminFinanceOperatingReportStore {
   const source = isRecord(value) ? value : {}
+  const channelSettlementRecords = Array.isArray(source.channelSettlementRecords)
+    ? source.channelSettlementRecords
+        .map(normalizeOperatingChannelSettlementPayload)
+        .filter((item) => Boolean(item.channel))
+    : []
 
   return {
     ...normalizeFinanceOperatingSummary(source),
     storeId: normalizeString(source.storeId),
     storeName: normalizeString(source.storeName),
     cityId: normalizeString(source.cityId),
-    cityName: normalizeString(source.cityName)
+    cityName: normalizeString(source.cityName),
+    channelSettlementRecords
   }
 }
 
@@ -443,6 +464,11 @@ export function normalizeFinanceOperatingReportPayload(
   const ownerIncomeRecords = Array.isArray(source.ownerIncomeRecords)
     ? source.ownerIncomeRecords.map(normalizeOwnerIncomeRecordPayload).filter((item) => Boolean(item.id))
     : []
+  const channelSettlementRecords = Array.isArray(source.channelSettlementRecords)
+    ? source.channelSettlementRecords
+        .map(normalizeOperatingChannelSettlementPayload)
+        .filter((item) => Boolean(item.channel))
+    : []
 
   return {
     period: {
@@ -455,6 +481,7 @@ export function normalizeFinanceOperatingReportPayload(
     },
     summary: normalizeFinanceOperatingSummary(source.summary),
     stores,
+    channelSettlementRecords,
     ownerIncomeRecords
   }
 }

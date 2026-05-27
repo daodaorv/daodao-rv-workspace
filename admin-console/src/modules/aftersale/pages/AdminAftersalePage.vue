@@ -7,6 +7,7 @@
       </div>
       <div class="toolbar-actions">
         <el-button :loading="exporting" :disabled="!canRunAftersaleAction('orders.aftersale.reconciliation.export')" @click="handleReconciliationExport">导出对账</el-button>
+        <el-button type="primary" plain :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" @click="openIncidentCreateDrawer">新建异常单</el-button>
         <el-button type="primary" @click="loadAll">刷新</el-button>
       </div>
     </section>
@@ -30,13 +31,18 @@
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="事故/故障">
+      <el-tab-pane label="异常单处理">
         <el-table v-loading="loading" :data="incidents" row-key="id" border empty-text="暂无异常单">
           <el-table-column prop="reportNo" label="异常单" min-width="140" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
           <el-table-column prop="reportType" label="类型" min-width="100" />
           <el-table-column prop="status" label="状态" min-width="120" />
           <el-table-column prop="description" label="描述" min-width="220" />
+          <el-table-column label="理赔/供应商" min-width="280">
+            <template #default="{ row }">
+              <span class="collaboration-summary">{{ getIncidentCollaborationSummaryText(row) }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="操作" min-width="240">
             <template #default="{ row }">
               <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'processing', true)">派发跟进</el-button>
@@ -153,6 +159,39 @@
         </el-table>
       </el-tab-pane>
     </el-tabs>
+
+    <el-drawer v-model="incidentCreateDrawerVisible" title="新建异常单" size="420px">
+      <el-form label-position="top">
+        <el-form-item label="订单号或订单 ID">
+          <el-input v-model="incidentCreateForm.orderIdOrOrderNo" placeholder="输入订单号或订单 ID" />
+        </el-form-item>
+        <el-form-item label="异常类型">
+          <el-select v-model="incidentCreateForm.reportType">
+            <el-option label="事故" value="accident" />
+            <el-option label="故障" value="breakdown" />
+            <el-option label="救援" value="rescue" />
+            <el-option label="违章" value="violation" />
+            <el-option label="争议" value="dispute" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="情况描述">
+          <el-input v-model="incidentCreateForm.description" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="联系电话">
+          <el-input v-model="incidentCreateForm.contactPhone" />
+        </el-form-item>
+        <el-form-item label="发生位置">
+          <el-input v-model="incidentCreateForm.locationAddress" />
+        </el-form-item>
+        <el-form-item label="附件 URL">
+          <el-input v-model="incidentCreateForm.imageText" type="textarea" :rows="3" />
+        </el-form-item>
+        <div class="drawer-actions">
+          <el-button @click="incidentCreateDrawerVisible = false">取消</el-button>
+          <el-button type="primary" :loading="Boolean(activeId)" @click="submitIncidentCreate">提交异常单</el-button>
+        </div>
+      </el-form>
+    </el-drawer>
 
     <el-drawer v-model="workOrderDrawerVisible" title="异常工单处理" size="420px">
       <el-form label-position="top">
@@ -485,6 +524,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -504,6 +544,7 @@ import {
   ElTag
 } from 'element-plus'
 import {
+  createAdminIncidentReport,
   createAdminIncidentExpenseReview,
   createAdminIncidentResolutionLedger,
   createAdminIncidentVendorSettlement,
@@ -534,6 +575,7 @@ import type {
 } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import {
+  buildIncidentCreatePlan,
   buildIncidentExpenseCreatePlan,
   buildIncidentExpenseReviewPlan,
   buildIncidentExpenseTaxValidationPlan,
@@ -545,10 +587,12 @@ import {
   buildIncidentVendorSettlementPaymentCallbackPlan,
   buildIncidentVendorSettlementPaymentProofPlan,
   buildIncidentVendorSettlementStatusPlan,
+  buildIncidentWorkOrderDraft,
   buildIncidentWorkOrderPlan,
   buildIncidentStatusPlan,
   buildRenewalReviewPlan,
   evaluateAftersaleLoad,
+  getIncidentCollaborationSummaryText,
   normalizeIncidentExpenseListPayload,
   normalizeIncidentListPayload,
   normalizeIncidentReconciliationExportPayload,
@@ -558,6 +602,7 @@ import {
 } from '../aftersale-page-logic'
 
 const renewals = ref<AdminRenewalRecord[]>([])
+const route = useRoute()
 const authStore = useAuthStore()
 const incidents = ref<AdminIncidentRecord[]>([])
 const resolutions = ref<AdminIncidentResolutionRecord[]>([])
@@ -572,6 +617,7 @@ const incidentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const resolutionPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const expensePagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const vendorSettlementPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const incidentCreateDrawerVisible = ref(false)
 const workOrderDrawerVisible = ref(false)
 const resolutionDrawerVisible = ref(false)
 const expenseDrawerVisible = ref(false)
@@ -586,6 +632,14 @@ const selectedExpenseIncident = ref<AdminIncidentRecord>()
 const selectedVendorSettlementExpense = ref<AdminIncidentExpenseRecord>()
 const selectedVendorPaymentSettlement = ref<AdminIncidentVendorSettlementRecord>()
 const selectedVendorPaymentCallbackSettlement = ref<AdminIncidentVendorSettlementRecord>()
+const incidentCreateForm = ref({
+  orderIdOrOrderNo: '',
+  reportType: 'rescue',
+  description: '',
+  contactPhone: '',
+  locationAddress: '',
+  imageText: ''
+})
 const incidentWorkOrderForm = ref({
   status: 'processing',
   taskType: 'repair',
@@ -710,6 +764,58 @@ function downloadCsv(csvText: string, filename: string) {
   URL.revokeObjectURL(url)
 }
 
+function getFocusedIncidentId() {
+  const value = route.query.incidentId
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function resetIncidentCreateForm() {
+  incidentCreateForm.value = {
+    orderIdOrOrderNo: '',
+    reportType: 'rescue',
+    description: '',
+    contactPhone: '',
+    locationAddress: '',
+    imageText: ''
+  }
+}
+
+function openIncidentCreateDrawer() {
+  if (!canRunAftersaleAction('orders.aftersale.incidents.handle')) {
+    ElMessage.warning('缺少异常单处理权限')
+    return
+  }
+
+  resetIncidentCreateForm()
+  incidentCreateDrawerVisible.value = true
+}
+
+async function submitIncidentCreate() {
+  const plan = buildIncidentCreatePlan({
+    activeId: activeId.value,
+    form: incidentCreateForm.value,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, '异常单信息不完整'))
+    return
+  }
+
+  activeId.value = `create-incident:${plan.orderIdOrOrderNo}`
+  errorMessage.value = ''
+  try {
+    await createAdminIncidentReport(plan.payload)
+    ElMessage.success('异常单已创建')
+    incidentCreateDrawerVisible.value = false
+    await loadAll()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '异常单创建失败'
+  } finally {
+    activeId.value = ''
+  }
+}
+
 async function handleReconciliationExport() {
   const plan = buildIncidentReconciliationExportPlan({
     loading: exporting.value,
@@ -746,12 +852,13 @@ async function loadAll() {
   loading.value = true
   errorMessage.value = ''
   try {
+    const focusedIncidentId = getFocusedIncidentId()
     const [renewalPayload, incidentPayload, resolutionPayload, expensePayload, vendorSettlementPayload] = await Promise.all([
       fetchAdminRenewalRequests({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentReports({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentResolutionLedgers({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentExpenseReviews({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentVendorSettlements({ page: 1, pageSize: 20 })
+      fetchAdminIncidentReports({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
+      fetchAdminIncidentResolutionLedgers({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
+      fetchAdminIncidentExpenseReviews({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
+      fetchAdminIncidentVendorSettlements({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 })
     ])
     const normalizedRenewals = normalizeRenewalListPayload(renewalPayload, renewalPagination.value)
     const normalizedIncidents = normalizeIncidentListPayload(incidentPayload, incidentPagination.value)
@@ -1235,28 +1342,6 @@ async function handleIncident(
   }
 }
 
-function getDefaultRecordType(taskType: string) {
-  if (taskType === 'cleaning') {
-    return 'cleaning'
-  }
-  if (taskType === 'inspection') {
-    return 'inspection'
-  }
-
-  return 'maintenance'
-}
-
-function getDefaultVehicleStatus(taskType: string) {
-  if (taskType === 'cleaning') {
-    return 'cleaning'
-  }
-  if (taskType === 'inspection') {
-    return 'locked'
-  }
-
-  return 'maintenance'
-}
-
 function openIncidentWorkOrder(incident: AdminIncidentRecord, taskType: string) {
   if (!canRunAftersaleAction('orders.aftersale.work_orders.create')) {
     ElMessage.warning('缺少售后工单创建权限')
@@ -1264,24 +1349,7 @@ function openIncidentWorkOrder(incident: AdminIncidentRecord, taskType: string) 
   }
 
   selectedIncident.value = incident
-  incidentWorkOrderForm.value = {
-    status: 'processing',
-    taskType,
-    vehicleStatus: getDefaultVehicleStatus(taskType),
-    dueAt: '',
-    remark: `${incident.reportNo} 售后工单`,
-    attachmentText: Array.isArray(incident.imageUrls) ? incident.imageUrls.filter((item) => typeof item === 'string').join('\n') : '',
-    operationRecord: {
-      recordType: getDefaultRecordType(taskType),
-      title: `${incident.reportNo} 售后跟进`,
-      status: 'pending',
-      cost: 0,
-      mileage: undefined,
-      handlerName: '',
-      description: incident.description,
-      attachments: []
-    }
-  }
+  incidentWorkOrderForm.value = buildIncidentWorkOrderDraft(incident, taskType)
   workOrderDrawerVisible.value = true
 }
 
@@ -1513,5 +1581,12 @@ onMounted(loadAll)
   color: rgba(22, 33, 47, 0.68);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.collaboration-summary {
+  color: rgba(22, 33, 47, 0.72);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
 }
 </style>

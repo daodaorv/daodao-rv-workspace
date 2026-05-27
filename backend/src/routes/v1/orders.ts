@@ -109,8 +109,23 @@ const createRenewalSchema = z.object({
   days: z.coerce.number().int().min(1).max(30)
 })
 
+const incidentReportTypes = ['accident', 'breakdown', 'rescue', 'violation', 'dispute'] as const
+type IncidentReportType = typeof incidentReportTypes[number]
+
+const incidentReportTypeText: Record<IncidentReportType, string> = {
+  accident: '事故',
+  breakdown: '故障',
+  rescue: '救援',
+  violation: '违章',
+  dispute: '争议'
+}
+
+function getIncidentReportTypeText(reportType: string) {
+  return incidentReportTypeText[reportType as IncidentReportType] ?? '异常'
+}
+
 const createIncidentReportSchema = z.object({
-  reportType: z.enum(['accident', 'breakdown']),
+  reportType: z.enum(incidentReportTypes),
   description: z.string().trim().min(1).max(200),
   images: z.array(z.string().url()).min(3).max(9),
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
@@ -245,7 +260,7 @@ function getRenewalTimelineTitle(status: string) {
 }
 
 function getIncidentTimelineTitle(reportType: string, status: string) {
-  const typeText = reportType === 'accident' ? '事故' : reportType === 'breakdown' ? '故障' : '异常'
+  const typeText = getIncidentReportTypeText(reportType)
   if (['resolved', 'closed'].includes(status)) {
     return `${typeText}申报已处理`
   }
@@ -1872,7 +1887,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         data: {
           orderId: result.order.id,
           status: result.order.status,
-          message: `提交${body.reportType === 'accident' ? '事故' : '故障'}申报 ${created.reportNo}`
+          message: `提交${getIncidentReportTypeText(body.reportType)}申报 ${created.reportNo}`
         }
       })
 

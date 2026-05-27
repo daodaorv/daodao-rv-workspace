@@ -118,6 +118,7 @@
           <div class="cell-stack">
             <strong>{{ row.display.title }}</strong>
             <span>{{ row.display.orderReference }}</span>
+            <span v-if="row.display.incidentReference">异常单：{{ row.display.incidentReference }}</span>
             <span>{{ row.display.vehicleStoreSummary }}</span>
           </div>
         </template>
@@ -159,6 +160,14 @@
                 @click="startAssignTask(row.task)"
               >
                 {{ row.task.assigneeId ? '调整人员' : '补录人员' }}
+              </el-button>
+              <el-button
+                v-if="row.display.canOpenIncidentHandling && row.display.incidentHandlingRoute"
+                link
+                type="primary"
+                @click="openIncidentHandling(row.display.incidentHandlingRoute)"
+              >
+                异常处理
               </el-button>
               <el-button
                 v-if="row.display.canAdvance && row.display.nextStatus"
@@ -289,7 +298,7 @@ import {
   ElTag
 } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   assignFulfillmentTask,
   createFulfillmentTask,
@@ -310,11 +319,13 @@ import {
   evaluateFulfillmentTaskLoad,
   isStructuredFulfillmentCompletionTask,
   normalizeFulfillmentTaskListPayload,
+  type FulfillmentTaskIncidentRoute,
   type FulfillmentTaskActionDraft,
   type FulfillmentTaskDraft
 } from '../task-page-logic'
 
 const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const creating = ref(false)
 const actingTaskId = ref('')
@@ -431,6 +442,10 @@ function startAssignTask(task: FulfillmentTaskRecord) {
     assigneeId: task.assigneeId ?? '',
     dueAt: task.dueAt ? task.dueAt.replace('T', ' ').replace('Z', '').slice(0, 19) : ''
   }
+}
+
+function openIncidentHandling(targetRoute: FulfillmentTaskIncidentRoute) {
+  return router.push(targetRoute)
 }
 
 function applyTaskFocus() {

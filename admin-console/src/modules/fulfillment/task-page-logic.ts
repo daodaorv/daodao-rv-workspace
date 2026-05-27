@@ -60,6 +60,8 @@ export type FulfillmentTaskCardDisplay = {
   rowKey: string
   title: string
   orderReference: string
+  incidentReference: string
+  incidentStatus: string
   vehicleStoreSummary: string
   assigneeName: string
   assigneePhone: string
@@ -71,6 +73,15 @@ export type FulfillmentTaskCardDisplay = {
   nextStatus?: Exclude<FulfillmentTaskStatus, 'pending' | 'completed' | 'cancelled'>
   nextActionLabel?: string
   requiresCompletionSummary: boolean
+  canOpenIncidentHandling: boolean
+  incidentHandlingRoute?: FulfillmentTaskIncidentRoute
+}
+
+export type FulfillmentTaskIncidentRoute = {
+  path: '/orders/aftersale'
+  query: {
+    incidentId: string
+  }
 }
 
 const TASK_TYPE_LABELS: Record<string, string> = {
@@ -260,6 +271,12 @@ function normalizeFulfillmentTask(value: unknown): FulfillmentTaskRecord | null 
     applicationId: normalizeNullableString(value.applicationId),
     applicationNo: normalizeNullableString(value.applicationNo),
     applicationType: normalizeNullableString(value.applicationType),
+    sourceType: normalizeNullableString(value.sourceType),
+    sourceId: normalizeNullableString(value.sourceId),
+    incidentReportId: normalizeNullableString(value.incidentReportId),
+    incidentReportNo: normalizeNullableString(value.incidentReportNo),
+    incidentStatus: normalizeNullableString(value.incidentStatus),
+    incidentOperationRecordId: normalizeNullableString(value.incidentOperationRecordId),
     contactName: normalizeString(value.contactName),
     contactPhone: normalizeString(value.contactPhone),
     remarks: normalizeNullableString(value.remarks),
@@ -311,12 +328,35 @@ export function isStructuredFulfillmentCompletionTask(task: Pick<FulfillmentTask
   return ['pickup', 'return'].includes(normalizeString(task?.taskType))
 }
 
+export function buildIncidentHandlingRoute(
+  task: Pick<FulfillmentTaskRecord, 'sourceType' | 'sourceId' | 'incidentReportId'> | null | undefined
+): FulfillmentTaskIncidentRoute | undefined {
+  if (normalizeString(task?.sourceType) !== 'order_incident_task') {
+    return undefined
+  }
+
+  const incidentId = normalizeString(task?.incidentReportId) || normalizeString(task?.sourceId)
+  if (!incidentId) {
+    return undefined
+  }
+
+  return {
+    path: '/orders/aftersale',
+    query: {
+      incidentId
+    }
+  }
+}
+
 export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): FulfillmentTaskCardDisplay {
   const normalizedTask = normalizeFulfillmentTask(task)
   const rowKey = normalizedTask?.id || normalizedTask?.taskNo || 'unknown-task'
   const taskType = normalizedTask?.taskType || ''
   const title = TASK_TYPE_LABELS[taskType] || normalizedTask?.taskTypeName || taskType || '--'
-  const orderReference = normalizedTask?.orderNo || normalizedTask?.applicationNo || '--'
+  const incidentReference = normalizedTask?.incidentReportNo || ''
+  const orderReference = incidentReference
+    ? `${incidentReference} / ${normalizedTask?.orderNo || '--'}`
+    : normalizedTask?.orderNo || normalizedTask?.applicationNo || '--'
   const vehicleName = normalizedTask?.vehicleName || '--'
   const storeName = normalizedTask?.storeName || '--'
   const assigneeName = normalizedTask?.assigneeName || '待分配'
@@ -326,11 +366,14 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
   const orderStatusCode = normalizedTask?.orderStatus?.code || ''
   const orderStatusName = ORDER_STATUS_LABELS[orderStatusCode] || normalizedTask?.orderStatus?.name || orderStatusCode || '--'
   const nextStatus = getFulfillmentTaskNextStatus(normalizedTask)
+  const incidentHandlingRoute = buildIncidentHandlingRoute(normalizedTask)
 
   return {
     rowKey,
     title,
     orderReference,
+    incidentReference,
+    incidentStatus: normalizedTask?.incidentStatus || '',
     vehicleStoreSummary: `${vehicleName} / ${storeName}`,
     assigneeName,
     assigneePhone,
@@ -341,7 +384,9 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
     canComplete: canCompleteFulfillmentTask(normalizedTask),
     nextStatus,
     nextActionLabel: nextStatus ? `记录为${TASK_STATUS_LABELS[nextStatus]}` : undefined,
-    requiresCompletionSummary: requiresCompletionSummary(normalizedTask)
+    requiresCompletionSummary: requiresCompletionSummary(normalizedTask),
+    canOpenIncidentHandling: Boolean(incidentHandlingRoute),
+    incidentHandlingRoute
   }
 }
 

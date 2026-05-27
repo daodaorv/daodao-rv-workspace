@@ -1169,6 +1169,41 @@ export interface ReviewAdminRenewalParams {
   remark?: string
 }
 
+export interface AdminIncidentHandlingTemplate {
+  code: string
+  label: string
+  taskType: string
+  vehicleStatus?: string | null
+  remark?: string | null
+  operationRecord?: Partial<AdminIncidentOperationRecord> | null
+}
+
+export interface AdminIncidentResolutionSummary {
+  total: number
+  statusCounts: Record<string, number>
+  claimStatusCounts: Record<string, number>
+  claimAmount: number
+  approvedClaimAmount: number
+  compensationAmount: number
+  deductGuaranteeAmount: number
+}
+
+export interface AdminIncidentExpenseSummary {
+  total: number
+  statusCounts: Record<string, number>
+  amount: number
+  approvedAmount: number
+  taxAmount: number
+}
+
+export interface AdminIncidentVendorSettlementSummary {
+  total: number
+  statusCounts: Record<string, number>
+  payableAmount: number
+  paidAmount: number
+  taxAmount: number
+}
+
 export interface AdminIncidentRecord {
   id: string
   reportNo: string
@@ -1191,8 +1226,34 @@ export interface AdminIncidentRecord {
   order?: AdminAftersaleOrderSummary
   followUpTask?: Record<string, unknown> | null
   operationRecord?: AdminIncidentOperationRecord | null
+  handlingTemplates?: AdminIncidentHandlingTemplate[]
+  resolutionSummary?: AdminIncidentResolutionSummary
+  expenseSummary?: AdminIncidentExpenseSummary
+  vendorSettlementSummary?: AdminIncidentVendorSettlementSummary
   createdAt: string
   updatedAt?: string
+}
+
+export type AdminIncidentReportType =
+  | 'accident'
+  | 'breakdown'
+  | 'rescue'
+  | 'violation'
+  | 'dispute'
+  | (string & {})
+
+export interface CreateAdminIncidentReportParams {
+  orderIdOrOrderNo: string
+  reportType: AdminIncidentReportType | string
+  description: string
+  images?: string[]
+  contactPhone?: string
+  location?: {
+    address?: string
+    latitude?: number
+    longitude?: number
+  }
+  status?: 'reported' | 'processing' | string
 }
 
 export type AdminIncidentResolutionResponsibility =
@@ -1591,8 +1652,10 @@ export interface AdminIncidentListPayload {
 }
 
 export interface AdminIncidentListQuery {
+  incidentId?: string
   status?: string
   reportType?: string
+  reportNo?: string
   page?: number
   pageSize?: number
 }
@@ -1791,6 +1854,16 @@ export interface AdminFinanceOperatingReportSummary {
   ownerIncome: number
   platformGrossMargin: number
   grossMarginRate: number
+  channelCount?: number
+}
+
+export interface AdminFinanceOperatingReportChannelSettlementRecord {
+  channel: string
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
 }
 
 export interface AdminFinanceOperatingReportStore {
@@ -1807,6 +1880,7 @@ export interface AdminFinanceOperatingReportStore {
   ownerIncome: number
   platformGrossMargin: number
   grossMarginRate: number
+  channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
 }
 
 export interface AdminFinanceOperatingReportOwnerIncomeRecord {
@@ -1843,6 +1917,7 @@ export interface AdminFinanceOperatingReportPayload {
   }
   summary: AdminFinanceOperatingReportSummary
   stores: AdminFinanceOperatingReportStore[]
+  channelSettlementRecords: AdminFinanceOperatingReportChannelSettlementRecord[]
   ownerIncomeRecords: AdminFinanceOperatingReportOwnerIncomeRecord[]
 }
 
@@ -4508,6 +4583,12 @@ export interface FulfillmentTaskRecord {
   applicationId?: string | null
   applicationNo?: string | null
   applicationType?: string | null
+  sourceType?: string | null
+  sourceId?: string | null
+  incidentReportId?: string | null
+  incidentReportNo?: string | null
+  incidentStatus?: string | null
+  incidentOperationRecordId?: string | null
   contactName?: string
   contactPhone?: string
   remarks?: string | null
