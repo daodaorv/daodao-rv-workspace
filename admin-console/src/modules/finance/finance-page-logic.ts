@@ -2,6 +2,8 @@ import type {
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeRecord,
   AdminFinanceInviteRewardListPayload,
+  AdminFinanceChannelReconciliationDiffPayload,
+  AdminFinanceChannelReconciliationDifference,
   AdminFinanceOperatingReportChannelSettlementRecord,
   AdminFinanceOperatingReportOwnerIncomeRecord,
   AdminFinanceOperatingReportPayload,
@@ -283,6 +285,54 @@ function normalizeReconciliationFilePayload(value: unknown) {
   }
 }
 
+function normalizeChannelReconciliationDiffBatchPayload(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    batchNo: normalizeString(source.batchNo),
+    provider: normalizeString(source.provider),
+    status: normalizeString(source.status),
+    internalFileId: normalizeString(source.internalFileId) || null,
+    internalFileName: normalizeString(source.internalFileName) || null,
+    channelStatementFileName: normalizeString(source.channelStatementFileName),
+    differenceCount: normalizeNonNegativeInteger(source.differenceCount, 0),
+    createdAt: normalizeString(source.createdAt)
+  }
+}
+
+function normalizeChannelReconciliationDifferencePayload(value: unknown): AdminFinanceChannelReconciliationDifference {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    type: normalizeString(source.type),
+    transactionId: normalizeString(source.transactionId),
+    internalAmount: source.internalAmount === null ? null : normalizeNumber(source.internalAmount),
+    channelAmount: source.channelAmount === null ? null : normalizeNumber(source.channelAmount),
+    internalStatus: normalizeString(source.internalStatus) || null,
+    channelStatus: normalizeString(source.channelStatus) || null,
+    channelRowCount: source.channelRowCount === null ? null : normalizeNonNegativeInteger(source.channelRowCount, 0),
+    reviewAction: normalizeString(source.reviewAction),
+    status: normalizeString(source.status)
+  }
+}
+
+function normalizeChannelReconciliationDiffSummary(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    internalCount: normalizeNumber(source.internalCount),
+    channelCount: normalizeNumber(source.channelCount),
+    matchedCount: normalizeNumber(source.matchedCount),
+    amountMismatchCount: normalizeNumber(source.amountMismatchCount),
+    internalMissingCount: normalizeNumber(source.internalMissingCount),
+    channelMissingCount: normalizeNumber(source.channelMissingCount),
+    duplicateChannelTransactionCount: normalizeNumber(source.duplicateChannelTransactionCount),
+    totalDifferenceCount: normalizeNumber(source.totalDifferenceCount)
+  }
+}
+
 function normalizeFinanceOperatingSummary(value: unknown) {
   const source = isRecord(value) ? value : {}
 
@@ -516,6 +566,21 @@ export function normalizeFinanceReconciliationExportPayload(
     rows,
     csvText: normalizeString(source.csvText),
     file: normalizeReconciliationFilePayload(source.file)
+  }
+}
+
+export function normalizeFinanceChannelReconciliationDiffPayload(
+  payload: Partial<AdminFinanceChannelReconciliationDiffPayload> | unknown
+): AdminFinanceChannelReconciliationDiffPayload {
+  const source = isRecord(payload) ? payload : {}
+  const differences = Array.isArray(source.differences)
+    ? source.differences.map(normalizeChannelReconciliationDifferencePayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    batch: normalizeChannelReconciliationDiffBatchPayload(source.batch),
+    summary: normalizeChannelReconciliationDiffSummary(source.summary),
+    differences
   }
 }
 
@@ -771,6 +836,55 @@ export function buildReconciliationExportPlan(input: {
         : { paymentMethod: normalizeOptionalString(input.paymentMethod) }),
       ...(normalizeOptionalString(input.orderNo) ? { orderNo: normalizeOptionalString(input.orderNo) } : {}),
       ...(normalizeOptionalString(input.accountId) ? { accountId: normalizeOptionalString(input.accountId) } : {})
+    }
+  } as const
+}
+
+export function buildChannelReconciliationDiffCreatePlan(input: {
+  loading: boolean
+  provider?: unknown
+  internalFileId?: unknown
+  internalCsv?: unknown
+  internalFileName?: unknown
+  channelStatementCsv?: unknown
+  channelStatementFileName?: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.export', '缺少财务对账导出权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const provider = normalizeString(input.provider)
+  const internalFileId = normalizeOptionalString(input.internalFileId)
+  const internalCsv = normalizeOptionalString(input.internalCsv)
+  const internalFileName = normalizeOptionalString(input.internalFileName)
+  const channelStatementCsv = normalizeString(input.channelStatementCsv)
+  const channelStatementFileName = normalizeOptionalString(input.channelStatementFileName)
+
+  if (!provider) {
+    return { status: 'invalid', reason: 'missing_provider' } as const
+  }
+  if (!internalFileId && !internalCsv) {
+    return { status: 'invalid', reason: 'missing_internal_source' } as const
+  }
+  if (!channelStatementCsv) {
+    return { status: 'invalid', reason: 'missing_channel_statement' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      provider,
+      ...(internalFileId ? { internalFileId } : {}),
+      ...(internalCsv ? { internalCsv } : {}),
+      ...(internalFileName ? { internalFileName } : {}),
+      channelStatementCsv,
+      ...(channelStatementFileName ? { channelStatementFileName } : {})
     }
   } as const
 }

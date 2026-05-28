@@ -4,12 +4,15 @@ import {
   appendOptionalStringParam,
   buildQueryString,
   encodeRequiredPathParam,
+  normalizeOptionalStringParam,
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
 import type {
   ActionAdminFinanceGuaranteeParams,
+  CreateAdminFinanceChannelReconciliationDiffParams,
   AdminFinanceInviteRewardListPayload,
+  AdminFinanceChannelReconciliationDiffPayload,
   AdminFinanceInviteRewardListQuery,
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeListQuery,
@@ -286,6 +289,42 @@ export function exportAdminFinanceReconciliation(params?: AdminFinanceReconcilia
   return request<AdminFinanceReconciliationExportPayload>(
     `/admin/v1/finance/reconciliation/export${buildReconciliationQuery(params)}`
   )
+}
+
+export async function createAdminFinanceChannelReconciliationDiff(
+  data: CreateAdminFinanceChannelReconciliationDiffParams
+) {
+  const input = data as Partial<CreateAdminFinanceChannelReconciliationDiffParams> | null | undefined
+  const channelStatementFileName = normalizeOptionalStringParam(input?.channelStatementFileName)
+  const internalCsv = normalizeOptionalStringParam(input?.internalCsv)
+  const internalFileId = normalizeOptionalStringParam(input?.internalFileId)
+  const internalFileName = normalizeOptionalStringParam(input?.internalFileName)
+  const payload: CreateAdminFinanceChannelReconciliationDiffParams = {
+    provider: normalizeRequiredStringParam(input?.provider, 'provider'),
+    channelStatementCsv: normalizeRequiredStringParam(input?.channelStatementCsv, 'channelStatementCsv')
+  }
+
+  if (internalFileId) {
+    payload.internalFileId = internalFileId
+  }
+  if (internalCsv) {
+    payload.internalCsv = internalCsv
+  }
+  if (internalFileName) {
+    payload.internalFileName = internalFileName
+  }
+  if (channelStatementFileName) {
+    payload.channelStatementFileName = channelStatementFileName
+  }
+
+  if (!payload.internalFileId && !payload.internalCsv) {
+    throw new TypeError('internalFileId or internalCsv is required')
+  }
+
+  return request<AdminFinanceChannelReconciliationDiffPayload>('/admin/v1/finance/reconciliation/channel-diffs', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
 }
 
 export function fetchAdminFinanceOperatingReport(params?: AdminFinanceOperatingReportQuery) {

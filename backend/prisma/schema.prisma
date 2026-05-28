@@ -344,6 +344,47 @@ model ReconciliationFile {
 
   @@index([scope, createdAt])
 }
+
+model ChannelReconciliationBatch {
+  id                       String                            @id @default(cuid())
+  batchNo                  String                            @unique
+  provider                 String
+  status                   String                            @default("pending_review")
+  internalFileId           String?
+  internalFileName         String?
+  channelStatementFileName String
+  summary                  Json
+  createdById              String?
+  createdAt                DateTime                          @default(now())
+  updatedAt                DateTime                          @updatedAt
+  differences              ChannelReconciliationDifference[]
+
+  @@index([provider, createdAt])
+  @@index([status, createdAt])
+  @@index([internalFileId])
+}
+
+model ChannelReconciliationDifference {
+  id              String                     @id @default(cuid())
+  batchId         String
+  differenceType  String
+  transactionId   String
+  internalAmount  Int?
+  channelAmount   Int?
+  internalStatus  String?
+  channelStatus   String?
+  channelRowCount Int?
+  reviewAction    String
+  status          String                     @default("pending_review")
+  metadata        Json?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+  batch           ChannelReconciliationBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId, differenceType])
+  @@index([transactionId])
+  @@index([status, createdAt])
+}
 model StaffAccountApplication {
   id                    String    @id @default(cuid())
   applicationNo         String    @unique

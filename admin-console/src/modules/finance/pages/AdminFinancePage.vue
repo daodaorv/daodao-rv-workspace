@@ -327,6 +327,30 @@
           <el-button type="primary" :loading="exporting" :disabled="!canRunFinanceAction('finance.reconciliation.export')" @click="exportReconciliation">生成</el-button>
         </section>
 
+        <section class="diff-panel">
+          <div class="diff-controls">
+            <el-select v-model="channelDiffForm.provider" placeholder="渠道">
+              <el-option label="余额" value="balance" />
+              <el-option label="微信" value="wechat" />
+              <el-option label="支付宝" value="alipay" />
+              <el-option label="线下转账" value="bank_transfer" />
+            </el-select>
+            <el-input v-model="channelDiffForm.channelStatementFileName" clearable placeholder="渠道账单文件名" />
+            <el-button
+              type="warning"
+              :loading="channelDiffSubmitting"
+              :disabled="!canRunFinanceAction('finance.reconciliation.export') || !reconciliationExport?.file"
+              @click="submitChannelDiff"
+            >差异入库</el-button>
+          </div>
+          <el-input
+            v-model="channelDiffForm.channelStatementCsv"
+            type="textarea"
+            :rows="5"
+            placeholder="粘贴渠道账单 CSV，需包含交易号与金额列"
+          />
+        </section>
+
         <section v-if="reconciliationExport" class="summary-grid">
           <div>
             <span>支付金额</span>
@@ -370,6 +394,44 @@
             @click="downloadReconciliationFile"
           >下载对账文件</el-button>
         </section>
+
+        <section v-if="channelDiffResult" class="summary-grid">
+          <div>
+            <span>内部记录</span>
+            <strong>{{ channelDiffResult.summary.internalCount }}</strong>
+          </div>
+          <div>
+            <span>渠道记录</span>
+            <strong>{{ channelDiffResult.summary.channelCount }}</strong>
+          </div>
+          <div>
+            <span>匹配记录</span>
+            <strong>{{ channelDiffResult.summary.matchedCount }}</strong>
+          </div>
+          <div>
+            <span>差异总数</span>
+            <strong>{{ channelDiffResult.summary.totalDifferenceCount }}</strong>
+          </div>
+        </section>
+
+        <el-table
+          v-if="channelDiffResult"
+          :data="channelDiffResult.differences"
+          row-key="id"
+          border
+          empty-text="暂无渠道账单差异"
+          class="reconciliation-table"
+        >
+          <el-table-column prop="type" label="差异类型" min-width="170" />
+          <el-table-column prop="transactionId" label="交易号" min-width="170" />
+          <el-table-column label="内部金额" min-width="110">
+            <template #default="{ row }">{{ row.internalAmount === null ? '--' : formatAmount(row.internalAmount || 0) }}</template>
+          </el-table-column>
+          <el-table-column label="渠道金额" min-width="110">
+            <template #default="{ row }">{{ row.channelAmount === null ? '--' : formatAmount(row.channelAmount || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="reviewAction" label="处理建议" min-width="260" />
+        </el-table>
 
         <el-table
           v-if="reconciliationExport"
@@ -522,6 +584,7 @@ import {
 } from 'element-plus'
 import {
   actionAdminFinanceGuarantee,
+  createAdminFinanceChannelReconciliationDiff,
   createAdminFinanceGuarantee,
   createAdminFinanceRefund,
   downloadAdminFinanceReconciliationFile,
@@ -540,6 +603,7 @@ import type {
   AdminFinanceGuaranteeAction,
   AdminFinanceGuaranteeRecord,
   AdminFinanceGuaranteeType,
+  AdminFinanceChannelReconciliationDiffPayload,
   AdminFinanceOperatingReportPayload,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentRecord,
@@ -557,6 +621,7 @@ import {
   buildFinanceOperatingReportQueryPlan,
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
+  buildChannelReconciliationDiffCreatePlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -564,6 +629,7 @@ import {
   normalizeFinanceOperatingReportPayload,
   normalizeFinancePaymentDetailPayload,
   normalizeFinancePaymentListPayload,
+  normalizeFinanceChannelReconciliationDiffPayload,
   normalizeFinanceReconciliationExportPayload,
   normalizeFinanceRefundListPayload,
   normalizeWalletTransactionListPayload
@@ -577,6 +643,7 @@ const inviteRewards = ref<AdminInviteRewardRecord[]>([])
 const transactions = ref<AdminWalletTransactionRecord[]>([])
 const paymentDetail = ref<AdminFinancePaymentDetailPayload | null>(null)
 const reconciliationExport = ref<AdminFinanceReconciliationExportPayload | null>(null)
+const channelDiffResult = ref<AdminFinanceChannelReconciliationDiffPayload | null>(null)
 const loading = ref(false)
 const detailDrawerVisible = ref(false)
 const refundDialogVisible = ref(false)
@@ -588,6 +655,7 @@ const guaranteeSubmitting = ref(false)
 const guaranteeActionSubmitting = ref(false)
 const inviteRewardSubmitting = ref(false)
 const exporting = ref(false)
+const channelDiffSubmitting = ref(false)
 const reconciliationDownloadId = ref('')
 const errorMessage = ref('')
 const paymentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
@@ -649,6 +717,11 @@ const guaranteeActionForm = ref<{
   remark: ''
 })
 const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all' })
+const channelDiffForm = ref({
+  provider: 'balance',
+  channelStatementFileName: 'channel-statement.csv',
+  channelStatementCsv: ''
+})
 const operatingReportFilters = ref(createDefaultOperatingReportFilters())
 
 const guaranteeActionTitle = computed(() =>
@@ -961,10 +1034,40 @@ async function exportReconciliation() {
   try {
     const payload = await exportAdminFinanceReconciliation(plan.query)
     reconciliationExport.value = normalizeFinanceReconciliationExportPayload(payload)
+    channelDiffResult.value = null
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '对账导出失败')
   } finally {
     exporting.value = false
+  }
+}
+
+async function submitChannelDiff() {
+  const plan = buildChannelReconciliationDiffCreatePlan({
+    loading: channelDiffSubmitting.value,
+    provider: channelDiffForm.value.provider,
+    internalFileId: reconciliationExport.value?.file?.id,
+    internalCsv: reconciliationExport.value?.file?.id ? undefined : reconciliationExport.value?.csvText,
+    internalFileName: reconciliationExport.value?.file?.fileName,
+    channelStatementCsv: channelDiffForm.value.channelStatementCsv,
+    channelStatementFileName: channelDiffForm.value.channelStatementFileName,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(plan, '请先生成内部对账文件并粘贴渠道账单'))
+    return
+  }
+
+  channelDiffSubmitting.value = true
+  try {
+    const payload = await createAdminFinanceChannelReconciliationDiff(plan.payload)
+    channelDiffResult.value = normalizeFinanceChannelReconciliationDiffPayload(payload)
+    ElMessage.success(`渠道差异已入库：${channelDiffResult.value.batch.batchNo}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '渠道差异入库失败')
+  } finally {
+    channelDiffSubmitting.value = false
   }
 }
 
@@ -1129,6 +1232,19 @@ onMounted(loadAll)
   margin-bottom: 16px;
 }
 
+.diff-panel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.diff-controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(180px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(120px, 1fr));
@@ -1152,6 +1268,7 @@ onMounted(loadAll)
 
 @media (max-width: 960px) {
   .export-panel,
+  .diff-controls,
   .summary-grid {
     grid-template-columns: 1fr;
   }

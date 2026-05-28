@@ -6,6 +6,7 @@ import {
   buildFinanceRefundReviewPlan,
   buildFinanceInviteRewardSettlementPlan,
   buildFinanceOperatingReportQueryPlan,
+  buildChannelReconciliationDiffCreatePlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -14,6 +15,7 @@ import {
   normalizeFinancePaymentDetailPayload,
   normalizeFinancePaymentListPayload,
   normalizeFinanceRefundListPayload,
+  normalizeFinanceChannelReconciliationDiffPayload,
   normalizeFinanceReconciliationExportPayload,
   normalizeWalletTransactionListPayload
 } from '@/modules/finance/finance-page-logic'
@@ -105,6 +107,19 @@ describe('admin finance page flow', () => {
       buildReconciliationExportPlan({
         from: '2026-05-01',
         to: '2026-05-31',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.reconciliation.export',
+      message: '缺少财务对账导出权限'
+    })
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: false,
+        provider: 'wechat',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00',
         permissionSet
       } as any)
     ).toEqual({
@@ -363,6 +378,106 @@ describe('admin finance page flow', () => {
         to: '2026-12-31',
         paymentMethod: 'balance'
       }
+    })
+  })
+
+  it('builds and normalizes channel reconciliation diff import payloads', () => {
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: true,
+        provider: 'wechat',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00'
+      })
+    ).toEqual({ status: 'busy' })
+
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: false,
+        provider: '',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'missing_provider' })
+
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: false,
+        provider: ' wechat ',
+        internalFileId: ' file-1 ',
+        channelStatementCsv: ' trade_no,amount\nPM1,1.00 ',
+        channelStatementFileName: ' statement.csv '
+      })
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        provider: 'wechat',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00',
+        channelStatementFileName: 'statement.csv'
+      }
+    })
+
+    expect(
+      normalizeFinanceChannelReconciliationDiffPayload({
+        batch: {
+          id: ' batch-1 ',
+          batchNo: ' FRD202605280001 ',
+          provider: ' wechat ',
+          status: ' pending_review ',
+          internalFileId: ' file-1 ',
+          internalFileName: ' finance-reconciliation.csv ',
+          channelStatementFileName: ' statement.csv ',
+          differenceCount: 2,
+          createdAt: ' 2026-05-28T12:00:00.000Z '
+        },
+        summary: {
+          internalCount: 1,
+          channelCount: 2,
+          matchedCount: 0,
+          amountMismatchCount: 1,
+          internalMissingCount: 1,
+          channelMissingCount: 0,
+          duplicateChannelTransactionCount: 0,
+          totalDifferenceCount: 2
+        },
+        differences: [
+          {
+            id: ' diff-1 ',
+            type: ' amount_mismatch ',
+            transactionId: ' PM1 ',
+            internalAmount: 2400,
+            channelAmount: 2399,
+            internalStatus: ' success ',
+            channelStatus: ' SUCCESS ',
+            reviewAction: ' 核对渠道实收/实退金额、手续费和退款拆分 '
+          },
+          {
+            type: 'missing id'
+          }
+        ]
+      })
+    ).toMatchObject({
+      batch: {
+        id: 'batch-1',
+        provider: 'wechat',
+        differenceCount: 2
+      },
+      summary: {
+        amountMismatchCount: 1,
+        internalMissingCount: 1,
+        totalDifferenceCount: 2
+      },
+      differences: [
+        {
+          id: 'diff-1',
+          type: 'amount_mismatch',
+          transactionId: 'PM1',
+          internalAmount: 2400,
+          channelAmount: 2399,
+          reviewAction: '核对渠道实收/实退金额、手续费和退款拆分'
+        }
+      ]
     })
   })
 

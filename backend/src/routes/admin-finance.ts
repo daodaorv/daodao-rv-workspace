@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createFinancialPosting } from '../services/financial-posting-service.js'
 import { retryChannelCallbackJob } from '../services/channel-callback-job-service.js'
+import { buildChannelReconciliationDiff } from '../services/channel-reconciliation-diff-service.js'
 import {
   applyWalletInviteRewardSettlement,
   applyWalletPaymentRefund,
@@ -18,6 +19,7 @@ import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIso
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const guaranteeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const reconciliationFileNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const reconciliationDiffNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
 const CLOSED_GUARANTEE_STATUSES = ['released', 'deducted', 'cancelled'] as const
 
@@ -102,6 +104,18 @@ const reconciliationExportQuerySchema = z.object({
   paymentMethod: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   accountId: z.string().trim().optional()
+})
+
+const channelReconciliationDiffSchema = z.object({
+  provider: z.string().trim().min(1).max(50),
+  internalFileId: z.string().trim().min(1).optional(),
+  internalCsv: z.string().trim().min(1).optional(),
+  internalFileName: z.string().trim().max(160).optional(),
+  channelStatementCsv: z.string().trim().min(1),
+  channelStatementFileName: z.string().trim().min(1).max(160).default('channel-statement.csv')
+}).refine((value) => Boolean(value.internalFileId || value.internalCsv), {
+  message: 'internalFileId or internalCsv is required',
+  path: ['internalFileId']
 })
 
 const operatingReportQuerySchema = z.object({
@@ -901,6 +915,14 @@ function generateReconciliationFileNo() {
   return `FRC${y}${m}${d}${reconciliationFileNoAlphabet()}`
 }
 
+function generateReconciliationDiffBatchNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `FRD${y}${m}${d}${reconciliationDiffNoAlphabet()}`
+}
+
 function toReconciliationFilePayload(file: {
   id: string
   fileNo: string
@@ -919,6 +941,59 @@ function toReconciliationFilePayload(file: {
     rowCount: file.rowCount,
     downloadUrl: `/api/admin/v1/finance/reconciliation/files/${file.id}/download`,
     createdAt: file.createdAt.toISOString()
+  }
+}
+
+function toChannelReconciliationBatchPayload(batch: {
+  id: string
+  batchNo: string
+  provider: string
+  status: string
+  internalFileId: string | null
+  internalFileName: string | null
+  channelStatementFileName: string
+  createdAt: Date
+  differences?: unknown[]
+  _count?: {
+    differences: number
+  }
+}) {
+  return {
+    id: batch.id,
+    batchNo: batch.batchNo,
+    provider: batch.provider,
+    status: batch.status,
+    internalFileId: batch.internalFileId,
+    internalFileName: batch.internalFileName ?? '',
+    channelStatementFileName: batch.channelStatementFileName,
+    differenceCount: batch._count?.differences ?? batch.differences?.length ?? 0,
+    createdAt: batch.createdAt.toISOString()
+  }
+}
+
+function toChannelReconciliationDifferencePayload(difference: {
+  id: string
+  differenceType: string
+  transactionId: string
+  internalAmount: number | null
+  channelAmount: number | null
+  internalStatus: string | null
+  channelStatus: string | null
+  channelRowCount: number | null
+  reviewAction: string
+  status: string
+}) {
+  return {
+    id: difference.id,
+    type: difference.differenceType,
+    transactionId: difference.transactionId,
+    internalAmount: difference.internalAmount === null ? null : centsToYuan(difference.internalAmount),
+    channelAmount: difference.channelAmount === null ? null : centsToYuan(difference.channelAmount),
+    internalStatus: difference.internalStatus ?? '',
+    channelStatus: difference.channelStatus ?? '',
+    channelRowCount: difference.channelRowCount ?? 0,
+    reviewAction: difference.reviewAction,
+    status: difference.status
   }
 }
 
@@ -2160,6 +2235,119 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       rows,
       csvText,
       file: toReconciliationFilePayload(file)
+    })
+  })
+
+  app.post('/v1/finance/reconciliation/channel-diffs', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = channelReconciliationDiffSchema.parse(request.body)
+    let internalCsv = body.internalCsv ?? ''
+    let internalFileName = body.internalFileName ?? ''
+    let internalFileId = body.internalFileId ?? null
+
+    if (body.internalFileId) {
+      const internalFile = await app.prisma.reconciliationFile.findUnique({
+        where: {
+          id: body.internalFileId
+        }
+      })
+
+      if (!internalFile || internalFile.scope !== 'finance') {
+        throw createHttpError(404, 'internal reconciliation file not found')
+      }
+
+      internalCsv = internalFile.csvText
+      internalFileName = internalFile.fileName
+      internalFileId = internalFile.id
+    }
+
+    const diff = buildChannelReconciliationDiff({
+      internalCsv,
+      channelCsv: body.channelStatementCsv,
+      channel: body.provider
+    })
+
+    const stored = await app.prisma.$transaction(async (tx) => {
+      const batch = await tx.channelReconciliationBatch.create({
+        data: {
+          batchNo: generateReconciliationDiffBatchNo(),
+          provider: body.provider,
+          status: diff.summary.totalDifferenceCount > 0 ? 'pending_review' : 'matched',
+          internalFileId,
+          internalFileName,
+          channelStatementFileName: body.channelStatementFileName,
+          summary: diff.summary as Prisma.InputJsonValue,
+          createdById: request.user.sub
+        }
+      })
+
+      if (diff.differences.length > 0) {
+        await tx.channelReconciliationDifference.createMany({
+          data: diff.differences.map((difference) => ({
+            batchId: batch.id,
+            differenceType: difference.type,
+            transactionId: difference.transactionId,
+            internalAmount: typeof difference.internalAmountCents === 'number' ? difference.internalAmountCents : null,
+            channelAmount: typeof difference.channelAmountCents === 'number' ? difference.channelAmountCents : null,
+            internalStatus: difference.internalStatus ?? null,
+            channelStatus: difference.channelStatus ?? null,
+            channelRowCount: difference.channelRowCount ?? null,
+            reviewAction: difference.reviewAction,
+            status: 'pending_review',
+            metadata: {
+              internalAmount: difference.internalAmount ?? null,
+              channelAmount: difference.channelAmount ?? null
+            }
+          }))
+        })
+      }
+
+      const differences = await tx.channelReconciliationDifference.findMany({
+        where: {
+          batchId: batch.id
+        },
+        orderBy: [
+          {
+            createdAt: 'asc'
+          },
+          {
+            id: 'asc'
+          }
+        ]
+      })
+
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.reconciliation.channel_diff.import',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        targetType: 'channel_reconciliation_batch',
+        targetId: batch.id,
+        after: {
+          batchNo: batch.batchNo,
+          provider: batch.provider,
+          summary: diff.summary,
+          differenceCount: differences.length
+        },
+        metadata: {
+          internalFileId,
+          internalFileName,
+          channelStatementFileName: body.channelStatementFileName
+        }
+      })
+
+      return {
+        batch: {
+          ...batch,
+          differences
+        },
+        differences
+      }
+    })
+
+    return success({
+      batch: toChannelReconciliationBatchPayload(stored.batch),
+      summary: diff.summary,
+      differences: stored.differences.map(toChannelReconciliationDifferencePayload)
     })
   })
 

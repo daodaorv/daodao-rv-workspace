@@ -1994,6 +1994,57 @@ export interface AdminFinanceReconciliationExportQuery {
   accountId?: string
 }
 
+export interface CreateAdminFinanceChannelReconciliationDiffParams {
+  provider: string
+  internalFileId?: string
+  internalCsv?: string
+  internalFileName?: string
+  channelStatementCsv: string
+  channelStatementFileName?: string
+}
+
+export interface AdminFinanceChannelReconciliationDiffBatch {
+  id: string
+  batchNo: string
+  provider: string
+  status: string
+  internalFileId?: string | null
+  internalFileName?: string | null
+  channelStatementFileName: string
+  differenceCount: number
+  createdAt: string
+}
+
+export interface AdminFinanceChannelReconciliationDiffSummary {
+  internalCount: number
+  channelCount: number
+  matchedCount: number
+  amountMismatchCount: number
+  internalMissingCount: number
+  channelMissingCount: number
+  duplicateChannelTransactionCount: number
+  totalDifferenceCount: number
+}
+
+export interface AdminFinanceChannelReconciliationDifference {
+  id: string
+  type: string
+  transactionId: string
+  internalAmount?: number | null
+  channelAmount?: number | null
+  internalStatus?: string | null
+  channelStatus?: string | null
+  channelRowCount?: number | null
+  reviewAction: string
+  status: string
+}
+
+export interface AdminFinanceChannelReconciliationDiffPayload {
+  batch: AdminFinanceChannelReconciliationDiffBatch
+  summary: AdminFinanceChannelReconciliationDiffSummary
+  differences: AdminFinanceChannelReconciliationDifference[]
+}
+
 export interface AdminWalletTransactionRecord {
   id: string
   accountId: string

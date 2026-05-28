@@ -1,6 +1,6 @@
 # 跨端契约现状
 
-更新日期：2026-05-26
+更新日期：2026-05-28
 
 本文件不再保留滚动过程记录，只保留当前仍然生效的跨端事实、验证基线和已知边界。
 
@@ -516,12 +516,27 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 当前已通过验证：
   - `node --test scripts\channel-reconciliation-diff.test.mjs`
 
+### 4.26 2026-05-28 渠道账单差异入库第一版
+
+本轮把离线差异识别推进到 PC 财务中心和后端持久化，但仍不伪造第三方渠道自动下载：
+
+- 后端新增 `ChannelReconciliationBatch` 与 `ChannelReconciliationDifference`，保存渠道对账批次、差异类型、交易号、内部/渠道金额、状态和中文复核建议。
+- PC 管理端新增 `POST /api/admin/v1/finance/reconciliation/channel-diffs`，可使用已生成的内部 `ReconciliationFile` 或直接传入内部 CSV，再提交渠道账单 CSV 生成差异批次。
+- 差异计算沿用同一口径：内部侧只对 `payment` / `refund` 行做渠道对比，渠道侧按交易号、金额、状态表头别名识别金额不一致、内部缺失、渠道缺失和重复交易号。
+- PC 财务中心“对账导出”页签可在生成内部对账文件后粘贴渠道账单 CSV 并触发“差异入库”，页面展示差异总数、匹配数和差异明细。
+- 当前节点不下载真实微信/支付宝账单，不自动改动支付、退款或财务记录；差异状态先固定为 `pending_review`，后续再接审核处理流、渠道自动下载和差异关闭口径。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
-2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查和本地差异识别工具，但不替代真实商户渠道验证、渠道账单下载或差异处理闭环
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具和 PC 差异入库第一版，但不替代真实商户渠道验证、渠道账单自动下载或差异处理闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 
 ## 6. 当前建议
@@ -530,5 +545,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例，再推进短信、电子合同、地图
-3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，渠道账期摘要、渠道账单样例字段 readiness 和本地差异识别工具已接入，后续继续接入真实渠道账单下载、差异入库、正式分账付款、税务口径和更细粒度利用率分析
+3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具和 PC 差异入库第一版已接入，后续继续接入真实渠道账单自动下载、差异处理审核流、正式分账付款、税务口径和更细粒度利用率分析
 4. 履约服务继续按复杂度拆分更细领域服务

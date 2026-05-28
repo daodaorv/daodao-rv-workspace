@@ -73,6 +73,8 @@ async function cleanupFinanceFixture() {
   }).catch(() => [])
 
   await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "orderNo" = $1', ORDER_NO).catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "ChannelReconciliationDifference"').catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "ChannelReconciliationBatch"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "ReconciliationFile" WHERE "scope" = $1', 'finance').catch(() => undefined)
   await prisma.walletFreezeLedger.deleteMany({
     where: {
@@ -805,6 +807,122 @@ describe('admin finance contract', () => {
         ])
       }
     })
+  })
+
+  it('imports channel reconciliation differences from a stored internal file and persists review rows', async () => {
+    const exportResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/reconciliation/export?from=2026-05-01&to=2026-05-31&paymentMethod=balance',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(exportResponse.statusCode).toBe(200)
+    const exportPayload = exportResponse.json()
+    const internalFileId = exportPayload.data.file.id as string
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/reconciliation/channel-diffs',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        provider: 'balance',
+        internalFileId,
+        channelStatementFileName: 'balance-statement-2026-05.csv',
+        channelStatementCsv: [
+          'trade_no,amount,status',
+          'PMADMIN001,2399.00,SUCCESS',
+          'PM_CHANNEL_ONLY,55.00,SUCCESS'
+        ].join('\n')
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const payload = response.json()
+    expect(payload).toMatchObject({
+      code: 0,
+      data: {
+        batch: {
+          id: expect.any(String),
+          batchNo: expect.stringMatching(/^FRD/),
+          provider: 'balance',
+          status: 'pending_review',
+          internalFileId,
+          internalFileName: expect.stringMatching(/^finance-reconciliation-/),
+          channelStatementFileName: 'balance-statement-2026-05.csv',
+          differenceCount: 2
+        },
+        summary: {
+          internalCount: 1,
+          channelCount: 2,
+          matchedCount: 0,
+          amountMismatchCount: 1,
+          internalMissingCount: 1,
+          channelMissingCount: 0,
+          duplicateChannelTransactionCount: 0,
+          totalDifferenceCount: 2
+        },
+        differences: expect.arrayContaining([
+          expect.objectContaining({
+            type: 'amount_mismatch',
+            transactionId: 'PMADMIN001',
+            internalAmount: 2400,
+            channelAmount: 2399,
+            reviewAction: '核对渠道实收/实退金额、手续费和退款拆分'
+          }),
+          expect.objectContaining({
+            type: 'internal_missing',
+            transactionId: 'PM_CHANNEL_ONLY',
+            channelAmount: 55,
+            reviewAction: '检查支付回调、退款回调或财务入账是否漏入库'
+          })
+        ])
+      }
+    })
+
+    const storedBatches = await prisma.$queryRawUnsafe<Array<{
+      id: string
+      batchNo: string
+      provider: string
+      status: string
+      internalFileId: string | null
+    }>>(
+      'SELECT "id", "batchNo", "provider", "status", "internalFileId" FROM "ChannelReconciliationBatch" WHERE "id" = $1',
+      payload.data.batch.id
+    )
+    expect(storedBatches).toHaveLength(1)
+    expect(storedBatches[0]).toMatchObject({
+      batchNo: payload.data.batch.batchNo,
+      provider: 'balance',
+      status: 'pending_review',
+      internalFileId
+    })
+
+    const storedDifferences = await prisma.$queryRawUnsafe<Array<{
+      differenceType: string
+      transactionId: string
+      internalAmount: number | null
+      channelAmount: number | null
+    }>>(
+      'SELECT "differenceType", "transactionId", "internalAmount", "channelAmount" FROM "ChannelReconciliationDifference" WHERE "batchId" = $1 ORDER BY "differenceType" ASC',
+      payload.data.batch.id
+    )
+    expect(storedDifferences).toEqual([
+      {
+        differenceType: 'amount_mismatch',
+        transactionId: 'PMADMIN001',
+        internalAmount: 240000,
+        channelAmount: 239900
+      },
+      {
+        differenceType: 'internal_missing',
+        transactionId: 'PM_CHANNEL_ONLY',
+        internalAmount: null,
+        channelAmount: 5500
+      }
+    ])
   })
 
   it('rejects invite rewards that are not finance-settleable', async () => {
