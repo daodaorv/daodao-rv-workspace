@@ -118,6 +118,15 @@ const channelReconciliationDiffSchema = z.object({
   path: ['internalFileId']
 })
 
+const channelReconciliationDifferenceParamsSchema = z.object({
+  id: z.string().trim().min(1)
+})
+
+const reviewChannelReconciliationDifferenceSchema = z.object({
+  action: z.enum(['resolve', 'ignore']),
+  remark: z.string().trim().min(1).max(300)
+})
+
 const operatingReportQuerySchema = z.object({
   from: z.string().trim().min(1),
   to: z.string().trim().min(1),
@@ -957,7 +966,10 @@ function toChannelReconciliationBatchPayload(batch: {
   _count?: {
     differences: number
   }
+  pendingDifferenceCount?: number
 }) {
+  const differenceCount = batch._count?.differences ?? batch.differences?.length ?? 0
+
   return {
     id: batch.id,
     batchNo: batch.batchNo,
@@ -966,7 +978,8 @@ function toChannelReconciliationBatchPayload(batch: {
     internalFileId: batch.internalFileId,
     internalFileName: batch.internalFileName ?? '',
     channelStatementFileName: batch.channelStatementFileName,
-    differenceCount: batch._count?.differences ?? batch.differences?.length ?? 0,
+    differenceCount,
+    pendingDifferenceCount: batch.pendingDifferenceCount ?? (batch.status === 'pending_review' ? differenceCount : 0),
     createdAt: batch.createdAt.toISOString()
   }
 }
@@ -981,6 +994,9 @@ function toChannelReconciliationDifferencePayload(difference: {
   channelStatus: string | null
   channelRowCount: number | null
   reviewAction: string
+  reviewRemark: string | null
+  reviewedById: string | null
+  reviewedAt: Date | null
   status: string
 }) {
   return {
@@ -993,6 +1009,9 @@ function toChannelReconciliationDifferencePayload(difference: {
     channelStatus: difference.channelStatus ?? '',
     channelRowCount: difference.channelRowCount ?? 0,
     reviewAction: difference.reviewAction,
+    reviewRemark: difference.reviewRemark ?? '',
+    reviewedById: difference.reviewedById ?? '',
+    reviewedAt: difference.reviewedAt?.toISOString() ?? '',
     status: difference.status
   }
 }
@@ -2348,6 +2367,109 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       batch: toChannelReconciliationBatchPayload(stored.batch),
       summary: diff.summary,
       differences: stored.differences.map(toChannelReconciliationDifferencePayload)
+    })
+  })
+
+  app.patch('/v1/finance/reconciliation/channel-differences/:id/review', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = channelReconciliationDifferenceParamsSchema.parse(request.params)
+    const body = reviewChannelReconciliationDifferenceSchema.parse(request.body)
+    const nextStatus = body.action === 'resolve' ? 'resolved' : 'ignored'
+
+    const stored = await app.prisma.$transaction(async (tx) => {
+      const existing = await tx.channelReconciliationDifference.findUnique({
+        where: {
+          id
+        },
+        include: {
+          batch: true
+        }
+      })
+
+      if (!existing) {
+        throw createHttpError(404, 'channel reconciliation difference not found')
+      }
+      if (existing.status !== 'pending_review') {
+        throw createHttpError(409, 'channel reconciliation difference already reviewed')
+      }
+
+      const reviewedAt = new Date()
+      const difference = await tx.channelReconciliationDifference.update({
+        where: {
+          id
+        },
+        data: {
+          status: nextStatus,
+          reviewRemark: body.remark,
+          reviewedById: request.user.sub,
+          reviewedAt
+        }
+      })
+
+      const pendingDifferenceCount = await tx.channelReconciliationDifference.count({
+        where: {
+          batchId: existing.batchId,
+          status: 'pending_review'
+        }
+      })
+      const batchStatus = pendingDifferenceCount === 0 ? 'resolved' : 'partially_resolved'
+      const batch = await tx.channelReconciliationBatch.update({
+        where: {
+          id: existing.batchId
+        },
+        data: {
+          status: batchStatus
+        },
+        include: {
+          _count: {
+            select: {
+              differences: true
+            }
+          }
+        }
+      })
+
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.reconciliation.channel_diff.review',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        targetType: 'channel_reconciliation_difference',
+        targetId: difference.id,
+        reason: body.remark,
+        before: {
+          status: existing.status,
+          reviewRemark: existing.reviewRemark,
+          reviewedById: existing.reviewedById,
+          reviewedAt: existing.reviewedAt?.toISOString() ?? null
+        },
+        after: {
+          status: difference.status,
+          reviewRemark: difference.reviewRemark,
+          reviewedById: difference.reviewedById,
+          reviewedAt: difference.reviewedAt?.toISOString() ?? null,
+          batchStatus
+        },
+        metadata: {
+          batchId: batch.id,
+          batchNo: batch.batchNo,
+          provider: batch.provider,
+          action: body.action,
+          pendingDifferenceCount
+        }
+      })
+
+      return {
+        batch: {
+          ...batch,
+          pendingDifferenceCount
+        },
+        difference
+      }
+    })
+
+    return success({
+      batch: toChannelReconciliationBatchPayload(stored.batch),
+      difference: toChannelReconciliationDifferencePayload(stored.difference)
     })
   })
 

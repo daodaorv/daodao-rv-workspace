@@ -375,6 +375,9 @@ model ChannelReconciliationDifference {
   channelStatus   String?
   channelRowCount Int?
   reviewAction    String
+  reviewRemark    String?
+  reviewedById    String?
+  reviewedAt      DateTime?
   status          String                     @default("pending_review")
   metadata        Json?
   createdAt       DateTime                   @default(now())

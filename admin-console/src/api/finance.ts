@@ -28,6 +28,8 @@ import type {
   AdminFinanceRefundRecord,
   AdminFinanceRefundListPayload,
   AdminFinanceRefundListQuery,
+  ReviewAdminFinanceChannelReconciliationDifferenceParams,
+  AdminFinanceChannelReconciliationDifferenceReviewPayload,
   AdminWalletTransactionListPayload,
   AdminWalletTransactionListQuery,
   AdminInviteRewardRecord,
@@ -166,6 +168,14 @@ function normalizeGuaranteeActionParam(value: unknown) {
   const normalized = normalizeRequiredStringParam(value, 'action')
   if (normalized !== 'release' && normalized !== 'deduct') {
     throw new TypeError('action must be release or deduct')
+  }
+  return normalized
+}
+
+function normalizeChannelReconciliationReviewActionParam(value: unknown) {
+  const normalized = normalizeRequiredStringParam(value, 'action')
+  if (normalized !== 'resolve' && normalized !== 'ignore') {
+    throw new TypeError('action must be resolve or ignore')
   }
   return normalized
 }
@@ -325,6 +335,24 @@ export async function createAdminFinanceChannelReconciliationDiff(
     method: 'POST',
     body: JSON.stringify(payload)
   })
+}
+
+export async function reviewAdminFinanceChannelReconciliationDifference(
+  data: ReviewAdminFinanceChannelReconciliationDifferenceParams
+) {
+  const input = data as Partial<ReviewAdminFinanceChannelReconciliationDifferenceParams> | null | undefined
+  const payload = {
+    action: normalizeChannelReconciliationReviewActionParam(input?.action),
+    remark: normalizeRequiredStringParam(input?.remark, 'remark')
+  }
+
+  return request<AdminFinanceChannelReconciliationDifferenceReviewPayload>(
+    `/admin/v1/finance/reconciliation/channel-differences/${encodeRequiredPathParam(input?.id, 'differenceId')}/review`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }
+  )
 }
 
 export function fetchAdminFinanceOperatingReport(params?: AdminFinanceOperatingReportQuery) {

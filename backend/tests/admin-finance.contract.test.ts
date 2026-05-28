@@ -852,7 +852,8 @@ describe('admin finance contract', () => {
           internalFileId,
           internalFileName: expect.stringMatching(/^finance-reconciliation-/),
           channelStatementFileName: 'balance-statement-2026-05.csv',
-          differenceCount: 2
+          differenceCount: 2,
+          pendingDifferenceCount: 2
         },
         summary: {
           internalCount: 1,
@@ -923,6 +924,134 @@ describe('admin finance contract', () => {
         channelAmount: 5500
       }
     ])
+  })
+
+  it('reviews channel reconciliation differences and closes the batch when all rows are handled', async () => {
+    const exportResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/reconciliation/export?from=2026-05-01&to=2026-05-31&paymentMethod=balance',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(exportResponse.statusCode).toBe(200)
+
+    const importResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/reconciliation/channel-diffs',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        provider: 'balance',
+        internalFileId: exportResponse.json().data.file.id,
+        channelStatementFileName: 'balance-statement-review.csv',
+        channelStatementCsv: [
+          'trade_no,amount,status',
+          'PMADMIN001,2399.00,SUCCESS',
+          'PM_CHANNEL_ONLY_REVIEW,55.00,SUCCESS'
+        ].join('\n')
+      }
+    })
+    expect(importResponse.statusCode).toBe(200)
+    const importPayload = importResponse.json()
+    const [amountMismatch, internalMissing] = importPayload.data.differences as Array<{ id: string; type: string }>
+    expect(amountMismatch?.type).toBe('amount_mismatch')
+    expect(internalMissing?.type).toBe('internal_missing')
+
+    const resolveResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/finance/reconciliation/channel-differences/${amountMismatch.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'resolve',
+        remark: '已核对渠道手续费差异，转入财务调整'
+      }
+    })
+    expect(resolveResponse.statusCode).toBe(200)
+    expect(resolveResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        batch: {
+          id: importPayload.data.batch.id,
+          status: 'partially_resolved',
+          differenceCount: 2,
+          pendingDifferenceCount: 1
+        },
+        difference: {
+          id: amountMismatch.id,
+          status: 'resolved',
+          reviewRemark: '已核对渠道手续费差异，转入财务调整',
+          reviewedById: expect.any(String),
+          reviewedAt: expect.any(String)
+        }
+      }
+    })
+
+    const ignoreResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/finance/reconciliation/channel-differences/${internalMissing.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'ignore',
+        remark: '渠道测试交易，确认无需调整'
+      }
+    })
+    expect(ignoreResponse.statusCode).toBe(200)
+    expect(ignoreResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        batch: {
+          id: importPayload.data.batch.id,
+          status: 'resolved',
+          pendingDifferenceCount: 0
+        },
+        difference: {
+          id: internalMissing.id,
+          status: 'ignored',
+          reviewRemark: '渠道测试交易，确认无需调整',
+          reviewedById: expect.any(String),
+          reviewedAt: expect.any(String)
+        }
+      }
+    })
+
+    const storedRows = await prisma.$queryRawUnsafe<Array<{
+      status: string
+      reviewRemark: string | null
+      reviewedById: string | null
+      reviewedAt: Date | null
+    }>>(
+      'SELECT "status", "reviewRemark", "reviewedById", "reviewedAt" FROM "ChannelReconciliationDifference" WHERE "batchId" = $1 ORDER BY "differenceType" ASC',
+      importPayload.data.batch.id
+    )
+    expect(storedRows).toEqual([
+      expect.objectContaining({
+        status: 'resolved',
+        reviewRemark: '已核对渠道手续费差异，转入财务调整',
+        reviewedById: expect.any(String),
+        reviewedAt: expect.any(Date)
+      }),
+      expect.objectContaining({
+        status: 'ignored',
+        reviewRemark: '渠道测试交易，确认无需调整',
+        reviewedById: expect.any(String),
+        reviewedAt: expect.any(Date)
+      })
+    ])
+
+    const auditCount = await prisma.adminAuditLog.count({
+      where: {
+        module: 'finance',
+        action: 'finance.reconciliation.channel_diff.review',
+        targetType: 'channel_reconciliation_difference'
+      }
+    })
+    expect(auditCount).toBe(2)
   })
 
   it('rejects invite rewards that are not finance-settleable', async () => {

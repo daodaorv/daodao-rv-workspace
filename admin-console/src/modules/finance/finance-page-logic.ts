@@ -297,6 +297,7 @@ function normalizeChannelReconciliationDiffBatchPayload(value: unknown) {
     internalFileName: normalizeString(source.internalFileName) || null,
     channelStatementFileName: normalizeString(source.channelStatementFileName),
     differenceCount: normalizeNonNegativeInteger(source.differenceCount, 0),
+    pendingDifferenceCount: normalizeNonNegativeInteger(source.pendingDifferenceCount, 0),
     createdAt: normalizeString(source.createdAt)
   }
 }
@@ -314,6 +315,9 @@ function normalizeChannelReconciliationDifferencePayload(value: unknown): AdminF
     channelStatus: normalizeString(source.channelStatus) || null,
     channelRowCount: source.channelRowCount === null ? null : normalizeNonNegativeInteger(source.channelRowCount, 0),
     reviewAction: normalizeString(source.reviewAction),
+    reviewRemark: normalizeString(source.reviewRemark) || null,
+    reviewedById: normalizeString(source.reviewedById) || null,
+    reviewedAt: normalizeString(source.reviewedAt) || null,
     status: normalizeString(source.status)
   }
 }
@@ -885,6 +889,54 @@ export function buildChannelReconciliationDiffCreatePlan(input: {
       ...(internalFileName ? { internalFileName } : {}),
       channelStatementCsv,
       ...(channelStatementFileName ? { channelStatementFileName } : {})
+    }
+  } as const
+}
+
+function normalizeChannelDifferenceReviewAction(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized === 'resolve' || normalized === 'ignore' ? normalized : ''
+}
+
+export function buildChannelReconciliationDifferenceReviewPlan(input: {
+  loading: boolean
+  difference: Partial<AdminFinanceChannelReconciliationDifference> | null | undefined
+  action?: unknown
+  remark?: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.export', '缺少财务对账导出权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const difference = normalizeChannelReconciliationDifferencePayload(input.difference)
+  const action = normalizeChannelDifferenceReviewAction(input.action)
+  const remark = normalizeString(input.remark)
+
+  if (!difference.id) {
+    return { status: 'invalid', reason: 'missing_difference_id' } as const
+  }
+  if (difference.status !== 'pending_review') {
+    return { status: 'not_reviewable', reason: 'difference_not_pending' } as const
+  }
+  if (!action) {
+    return { status: 'invalid', reason: 'invalid_action' } as const
+  }
+  if (!remark) {
+    return { status: 'invalid', reason: 'missing_remark' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      id: difference.id,
+      action,
+      remark
     }
   } as const
 }

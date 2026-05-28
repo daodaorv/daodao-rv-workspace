@@ -531,12 +531,28 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend test -- admin-finance.contract.test.ts`
   - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
 
+### 4.27 2026-05-28 渠道账单差异处理审核流第一版
+
+本轮在差异入库基础上补齐逐条人工处理闭环，避免差异只能入库不能收口：
+
+- `ChannelReconciliationDifference` 新增 `reviewRemark`、`reviewedById` 和 `reviewedAt`，保存处理备注、处理人和处理时间。
+- PC 管理端新增 `PATCH /api/admin/v1/finance/reconciliation/channel-differences/:id/review`，支持 `resolve`（确认处理）与 `ignore`（确认无需调整）。
+- 后端会在事务内更新差异行状态，并按剩余 `pending_review` 差异数量把批次状态更新为 `partially_resolved` 或 `resolved`。
+- 每次处理写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.review`，目标类型为 `channel_reconciliation_difference`。
+- PC 财务中心渠道差异表新增处理状态和“确认处理 / 忽略”按钮，仍沿用 `finance.reconciliation.export` 权限。
+- 当前节点不自动改动支付、退款、钱包或总账记录；差异处理只是财务人工复核闭环，正式账务调整仍需后续独立凭证和审批口径。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
-2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具和 PC 差异入库第一版，但不替代真实商户渠道验证、渠道账单自动下载或差异处理闭环
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库和差异处理审核流第一版，但不替代真实商户渠道验证、渠道账单自动下载或正式账务调整闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 
 ## 6. 当前建议
@@ -545,5 +561,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例，再推进短信、电子合同、地图
-3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具和 PC 差异入库第一版已接入，后续继续接入真实渠道账单自动下载、差异处理审核流、正式分账付款、税务口径和更细粒度利用率分析
+3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径和更细粒度利用率分析
 4. 履约服务继续按复杂度拆分更细领域服务

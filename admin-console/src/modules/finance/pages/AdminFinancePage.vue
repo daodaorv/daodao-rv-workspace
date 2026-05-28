@@ -430,7 +430,25 @@
           <el-table-column label="渠道金额" min-width="110">
             <template #default="{ row }">{{ row.channelAmount === null ? '--' : formatAmount(row.channelAmount || 0) }}</template>
           </el-table-column>
+          <el-table-column prop="status" label="处理状态" min-width="120" />
           <el-table-column prop="reviewAction" label="处理建议" min-width="260" />
+          <el-table-column label="操作" fixed="right" min-width="180">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                type="success"
+                :loading="channelDiffReviewingId === row.id"
+                :disabled="row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                @click="reviewChannelDifference(row, 'resolve')"
+              >确认处理</el-button>
+              <el-button
+                size="small"
+                :loading="channelDiffReviewingId === row.id"
+                :disabled="row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                @click="reviewChannelDifference(row, 'ignore')"
+              >忽略</el-button>
+            </template>
+          </el-table-column>
         </el-table>
 
         <el-table
@@ -596,6 +614,7 @@ import {
   fetchAdminFinancePayments,
   fetchAdminFinanceRefunds,
   fetchAdminWalletTransactions,
+  reviewAdminFinanceChannelReconciliationDifference,
   reviewAdminFinanceRefund,
   settleAdminFinanceInviteReward
 } from '@/api/finance'
@@ -604,6 +623,7 @@ import type {
   AdminFinanceGuaranteeRecord,
   AdminFinanceGuaranteeType,
   AdminFinanceChannelReconciliationDiffPayload,
+  AdminFinanceChannelReconciliationDifference,
   AdminFinanceOperatingReportPayload,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentRecord,
@@ -622,6 +642,7 @@ import {
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
   buildChannelReconciliationDiffCreatePlan,
+  buildChannelReconciliationDifferenceReviewPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -656,6 +677,7 @@ const guaranteeActionSubmitting = ref(false)
 const inviteRewardSubmitting = ref(false)
 const exporting = ref(false)
 const channelDiffSubmitting = ref(false)
+const channelDiffReviewingId = ref('')
 const reconciliationDownloadId = ref('')
 const errorMessage = ref('')
 const paymentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
@@ -1068,6 +1090,43 @@ async function submitChannelDiff() {
     ElMessage.error(error instanceof Error ? error.message : '渠道差异入库失败')
   } finally {
     channelDiffSubmitting.value = false
+  }
+}
+
+async function reviewChannelDifference(
+  difference: AdminFinanceChannelReconciliationDifference,
+  action: 'resolve' | 'ignore'
+) {
+  const plan = buildChannelReconciliationDifferenceReviewPlan({
+    loading: Boolean(channelDiffReviewingId.value),
+    difference,
+    action,
+    remark: action === 'resolve' ? '财务已确认并处理该渠道差异' : '财务确认无需调整，忽略该渠道差异',
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(plan, '当前渠道差异不可处理'))
+    return
+  }
+
+  channelDiffReviewingId.value = plan.payload.id
+  try {
+    const payload = await reviewAdminFinanceChannelReconciliationDifference(plan.payload)
+    if (channelDiffResult.value) {
+      channelDiffResult.value = {
+        ...channelDiffResult.value,
+        batch: payload.batch,
+        differences: channelDiffResult.value.differences.map((item) =>
+          item.id === payload.difference.id ? payload.difference : item
+        )
+      }
+    }
+    ElMessage.success(action === 'resolve' ? '渠道差异已确认处理' : '渠道差异已忽略')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '渠道差异处理失败')
+  } finally {
+    channelDiffReviewingId.value = ''
   }
 }
 

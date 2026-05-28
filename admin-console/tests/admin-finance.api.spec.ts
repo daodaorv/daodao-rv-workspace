@@ -63,6 +63,7 @@ describe('admin finance api', () => {
     const {
       downloadAdminFinanceReconciliationFile,
       createAdminFinanceChannelReconciliationDiff,
+      reviewAdminFinanceChannelReconciliationDifference,
       exportAdminFinanceReconciliation,
       fetchAdminFinanceOperatingReport,
       fetchAdminFinancePaymentDetail,
@@ -77,6 +78,7 @@ describe('admin finance api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ guarantees: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
       .mockResolvedValueOnce(createSuccessPayload({ summary: {}, stores: [], ownerIncomeRecords: [] }))
       .mockResolvedValueOnce(createSuccessPayload({ batch: { id: 'batch-1' }, summary: {}, differences: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ batch: { id: 'batch-1' }, difference: { id: 'diff-1', status: 'resolved' } }))
       .mockResolvedValueOnce(createTextPayload('category,paymentNo\nfinancial_posting,FP1', {
         'content-type': 'text/csv; charset=utf-8',
         'content-disposition': 'attachment; filename="finance-reconciliation-2026-05-09.csv"'
@@ -117,6 +119,11 @@ describe('admin finance api', () => {
       channelStatementFileName: ' statement.csv ',
       channelStatementCsv: ' trade_no,amount\nPM1,1.00 '
     } as any)
+    await reviewAdminFinanceChannelReconciliationDifference({
+      id: ' diff/1 ',
+      action: ' resolve ',
+      remark: ' 已核对手续费差异 '
+    } as any)
     const file = await downloadAdminFinanceReconciliationFile(' file/1 ')
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/payments/PM%2F1')
@@ -143,9 +150,17 @@ describe('admin finance api', () => {
       channelStatementCsv: 'trade_no,amount\nPM1,1.00'
     })
     expect(fetchMock.mock.calls[6]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/channel-differences/diff%2F1/review'
+    )
+    expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
+    expect(JSON.parse(fetchMock.mock.calls[6]?.[1]?.body as string)).toEqual({
+      action: 'resolve',
+      remark: '已核对手续费差异'
+    })
+    expect(fetchMock.mock.calls[7]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/files/file%2F1/download'
     )
-    expect(new Headers(fetchMock.mock.calls[6]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
+    expect(new Headers(fetchMock.mock.calls[7]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
     expect(file).toEqual({
       csvText: 'category,paymentNo\nfinancial_posting,FP1',
       contentType: 'text/csv; charset=utf-8',
@@ -200,7 +215,10 @@ describe('admin finance api', () => {
   })
 
   it('rejects malformed channel reconciliation diff params before sending a request', async () => {
-    const { createAdminFinanceChannelReconciliationDiff } = await import('@/api/finance')
+    const {
+      createAdminFinanceChannelReconciliationDiff,
+      reviewAdminFinanceChannelReconciliationDifference
+    } = await import('@/api/finance')
 
     await expect(
       createAdminFinanceChannelReconciliationDiff({
@@ -220,6 +238,20 @@ describe('admin finance api', () => {
         provider: 'wechat',
         internalFileId: 'file-1',
         channelStatementCsv: ''
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      reviewAdminFinanceChannelReconciliationDifference({
+        id: '',
+        action: 'resolve',
+        remark: 'ok'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      reviewAdminFinanceChannelReconciliationDifference({
+        id: 'diff-1',
+        action: 'hold',
+        remark: 'ok'
       } as any)
     ).rejects.toThrow()
 

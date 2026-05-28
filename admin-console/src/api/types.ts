@@ -2012,6 +2012,7 @@ export interface AdminFinanceChannelReconciliationDiffBatch {
   internalFileName?: string | null
   channelStatementFileName: string
   differenceCount: number
+  pendingDifferenceCount?: number
   createdAt: string
 }
 
@@ -2036,6 +2037,9 @@ export interface AdminFinanceChannelReconciliationDifference {
   channelStatus?: string | null
   channelRowCount?: number | null
   reviewAction: string
+  reviewRemark?: string | null
+  reviewedById?: string | null
+  reviewedAt?: string | null
   status: string
 }
 
@@ -2043,6 +2047,17 @@ export interface AdminFinanceChannelReconciliationDiffPayload {
   batch: AdminFinanceChannelReconciliationDiffBatch
   summary: AdminFinanceChannelReconciliationDiffSummary
   differences: AdminFinanceChannelReconciliationDifference[]
+}
+
+export interface ReviewAdminFinanceChannelReconciliationDifferenceParams {
+  id: string
+  action: 'resolve' | 'ignore'
+  remark: string
+}
+
+export interface AdminFinanceChannelReconciliationDifferenceReviewPayload {
+  batch: AdminFinanceChannelReconciliationDiffBatch
+  difference: AdminFinanceChannelReconciliationDifference
 }
 
 export interface AdminWalletTransactionRecord {

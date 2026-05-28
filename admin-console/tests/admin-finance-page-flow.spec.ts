@@ -7,6 +7,7 @@ import {
   buildFinanceInviteRewardSettlementPlan,
   buildFinanceOperatingReportQueryPlan,
   buildChannelReconciliationDiffCreatePlan,
+  buildChannelReconciliationDifferenceReviewPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -120,6 +121,22 @@ describe('admin finance page flow', () => {
         provider: 'wechat',
         internalFileId: 'file-1',
         channelStatementCsv: 'trade_no,amount\nPM1,1.00',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.reconciliation.export',
+      message: '缺少财务对账导出权限'
+    })
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'pending_review'
+        },
+        action: 'resolve',
+        remark: '已处理',
         permissionSet
       } as any)
     ).toEqual({
@@ -450,7 +467,11 @@ describe('admin finance page flow', () => {
             channelAmount: 2399,
             internalStatus: ' success ',
             channelStatus: ' SUCCESS ',
-            reviewAction: ' 核对渠道实收/实退金额、手续费和退款拆分 '
+            reviewAction: ' 核对渠道实收/实退金额、手续费和退款拆分 ',
+            status: ' pending_review ',
+            reviewRemark: ' 已转财务调整 ',
+            reviewedById: ' admin-1 ',
+            reviewedAt: ' 2026-05-28T12:30:00.000Z '
           },
           {
             type: 'missing id'
@@ -475,9 +496,67 @@ describe('admin finance page flow', () => {
           transactionId: 'PM1',
           internalAmount: 2400,
           channelAmount: 2399,
-          reviewAction: '核对渠道实收/实退金额、手续费和退款拆分'
+          reviewAction: '核对渠道实收/实退金额、手续费和退款拆分',
+          status: 'pending_review',
+          reviewRemark: '已转财务调整',
+          reviewedById: 'admin-1',
+          reviewedAt: '2026-05-28T12:30:00.000Z'
         }
       ]
+    })
+  })
+
+  it('builds guarded channel reconciliation difference review plans', () => {
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: true,
+        difference: {
+          id: 'diff-1',
+          status: 'pending_review'
+        },
+        action: 'resolve',
+        remark: '已核对'
+      } as any)
+    ).toEqual({ status: 'busy' })
+
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: null,
+        action: 'resolve',
+        remark: '已核对'
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'missing_difference_id' })
+
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        action: 'resolve',
+        remark: '已核对'
+      } as any)
+    ).toMatchObject({ status: 'not_reviewable', reason: 'difference_not_pending' })
+
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: {
+          id: ' diff-1 ',
+          status: ' pending_review '
+        },
+        action: ' ignore ',
+        remark: ' 已确认无需调整 '
+      } as any)
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        id: 'diff-1',
+        action: 'ignore',
+        remark: '已确认无需调整'
+      }
     })
   })
 
