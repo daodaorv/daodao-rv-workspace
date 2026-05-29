@@ -128,7 +128,8 @@ describe('admin finance api', () => {
     } as any)
     await createAdminFinanceChannelReconciliationAdjustment({
       id: ' diff/1 ',
-      remark: ' 生成调整凭证 '
+      remark: ' 生成调整凭证 ',
+      secondConfirmText: ' 确认生成渠道对账调整凭证 '
     } as any)
     const file = await downloadAdminFinanceReconciliationFile(' file/1 ')
 
@@ -168,7 +169,8 @@ describe('admin finance api', () => {
     )
     expect(fetchMock.mock.calls[7]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[7]?.[1]?.body as string)).toEqual({
-      remark: '生成调整凭证'
+      remark: '生成调整凭证',
+      secondConfirmText: '确认生成渠道对账调整凭证'
     })
     expect(fetchMock.mock.calls[8]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/files/file%2F1/download'
@@ -271,13 +273,22 @@ describe('admin finance api', () => {
     await expect(
       createAdminFinanceChannelReconciliationAdjustment({
         id: '',
-        remark: '生成调整凭证'
+        remark: '生成调整凭证',
+        secondConfirmText: '确认生成渠道对账调整凭证'
       } as any)
     ).rejects.toThrow()
     await expect(
       createAdminFinanceChannelReconciliationAdjustment({
         id: 'diff-1',
-        remark: ''
+        remark: '',
+        secondConfirmText: '确认生成渠道对账调整凭证'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceChannelReconciliationAdjustment({
+        id: 'diff-1',
+        remark: '生成调整凭证',
+        secondConfirmText: ''
       } as any)
     ).rejects.toThrow()
 

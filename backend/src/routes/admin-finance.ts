@@ -22,6 +22,7 @@ const reconciliationFileNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQ
 const reconciliationDiffNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
 const CLOSED_GUARANTEE_STATUSES = ['released', 'deducted', 'cancelled'] as const
+const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
 
 const listPaymentsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -128,7 +129,8 @@ const reviewChannelReconciliationDifferenceSchema = z.object({
 })
 
 const channelReconciliationAdjustmentSchema = z.object({
-  remark: z.string().trim().min(1).max(300)
+  remark: z.string().trim().min(1).max(300),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const operatingReportQuerySchema = z.object({
@@ -2548,6 +2550,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = channelReconciliationDifferenceParamsSchema.parse(request.params)
     const body = channelReconciliationAdjustmentSchema.parse(request.body)
+    if (body.secondConfirmText !== CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT) {
+      throw createHttpError(400, 'channel reconciliation adjustment second confirmation mismatch')
+    }
 
     const stored = await app.prisma.$transaction(async (tx) => {
       const existing = await tx.channelReconciliationDifference.findUnique({
@@ -2657,7 +2662,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           provider: existing.batch.provider,
           differenceType: existing.differenceType,
           transactionId: existing.transactionId,
-          idempotencyKey: `channel_reconciliation_difference:${existing.id}:adjustment`
+          idempotencyKey: `channel_reconciliation_difference:${existing.id}:adjustment`,
+          highRiskSecondConfirm: true,
+          secondConfirmText: body.secondConfirmText
         }
       })
 

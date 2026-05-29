@@ -605,6 +605,7 @@ import {
   ElInput,
   ElInputNumber,
   ElMessage,
+  ElMessageBox,
   ElOption,
   ElSelect,
   ElTabPane,
@@ -658,6 +659,7 @@ import {
   buildChannelReconciliationAdjustmentPlan,
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationDifferenceReviewPlan,
+  CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -1147,10 +1149,27 @@ async function reviewChannelDifference(
 }
 
 async function createChannelDifferenceAdjustment(difference: AdminFinanceChannelReconciliationDifference) {
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会生成正式财务调整凭证。请确认已完成复核：${difference.transactionId || difference.id}`,
+      '生成渠道对账调整凭证',
+      {
+        type: 'warning',
+        confirmButtonText: '确认生成',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildChannelReconciliationAdjustmentPlan({
     loading: Boolean(channelDiffAdjustingId.value),
     difference,
     remark: '财务已按渠道对账差异生成调整凭证',
+    secondConfirmText: confirmed ? CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT : '',
     permissionSet: authStore.permissionSet
   })
 

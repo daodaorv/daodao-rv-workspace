@@ -362,7 +362,8 @@ export async function createAdminFinanceChannelReconciliationAdjustment(
 ) {
   const input = data as Partial<CreateAdminFinanceChannelReconciliationAdjustmentParams> | null | undefined
   const payload = {
-    remark: normalizeRequiredStringParam(input?.remark, 'remark')
+    remark: normalizeRequiredStringParam(input?.remark, 'remark'),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   return request<AdminFinanceChannelReconciliationAdjustmentPayload>(

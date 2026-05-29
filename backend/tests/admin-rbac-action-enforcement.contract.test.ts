@@ -394,7 +394,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        remark: '权限测试渠道差异调整'
+        remark: '权限测试渠道差异调整',
+        secondConfirmText: '确认生成渠道对账调整凭证'
       }
     })
     expectActionForbidden(deniedResponse)
@@ -413,7 +414,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        remark: '权限测试渠道差异调整'
+        remark: '权限测试渠道差异调整',
+        secondConfirmText: '确认生成渠道对账调整凭证'
       }
     })
     expect(businessValidationResponse.statusCode).toBe(404)

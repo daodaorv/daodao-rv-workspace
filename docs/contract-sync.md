@@ -557,6 +557,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 调整凭证默认科目为借记 `6602.04 渠道对账调整损益`、贷记 `1122.02 渠道对账应收调整`，并保留批次号、渠道、差异类型、交易号和复核备注等元数据。
 - 新增独立高风险动作权限 `finance.reconciliation.adjust`，PC 财务中心只有具备该权限时才显示可用的“生成调整凭证”动作；财务管理员默认具备该权限。
 - 每次成功生成凭证写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.adjustment`，目标类型为 `channel_reconciliation_difference`。
+- 2026-05-29 起，生成调整凭证必须完成二次确认：PC 页面先弹出确认框，请求体必须包含固定 `secondConfirmText=确认生成渠道对账调整凭证`；后端不接受缺失或不匹配的确认语，并把 `highRiskSecondConfirm` 与确认语写入审计 metadata。
 - 当前节点仍不下载真实微信/支付宝账单，不修改原始支付、退款、钱包流水；真实渠道账单自动下载、更完整审批流和生产税务口径继续后续增强。
 - 当前已通过验证：
   - `npm --prefix backend run prisma:generate`

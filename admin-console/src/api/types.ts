@@ -2068,6 +2068,7 @@ export interface AdminFinanceChannelReconciliationDifferenceReviewPayload {
 export interface CreateAdminFinanceChannelReconciliationAdjustmentParams {
   id: string
   remark: string
+  secondConfirmText: string
 }
 
 export interface AdminFinanceFinancialPostingRecord {

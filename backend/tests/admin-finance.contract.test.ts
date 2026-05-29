@@ -1093,7 +1093,8 @@ describe('admin finance contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        remark: '未复核前禁止调整'
+        remark: '未复核前禁止调整',
+        secondConfirmText: '确认生成渠道对账调整凭证'
       }
     })
     expect(pendingAdjustmentResponse.statusCode).toBe(409)
@@ -1111,6 +1112,20 @@ describe('admin finance contract', () => {
     })
     expect(reviewResponse.statusCode).toBe(200)
 
+    const mismatchSecondConfirmResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/finance/reconciliation/channel-differences/${difference.id}/adjustment`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        remark: '渠道实收少 1 元，记入对账调整',
+        secondConfirmText: '确认生成'
+      }
+    })
+    expect(mismatchSecondConfirmResponse.statusCode).toBe(400)
+    expect(mismatchSecondConfirmResponse.json().message).toBe('channel reconciliation adjustment second confirmation mismatch')
+
     const adjustmentResponse = await app.inject({
       method: 'POST',
       url: `/api/admin/v1/finance/reconciliation/channel-differences/${difference.id}/adjustment`,
@@ -1118,7 +1133,8 @@ describe('admin finance contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        remark: '渠道实收少 1 元，记入对账调整'
+        remark: '渠道实收少 1 元，记入对账调整',
+        secondConfirmText: '确认生成渠道对账调整凭证'
       }
     })
     expect(adjustmentResponse.statusCode).toBe(200)
@@ -1176,20 +1192,28 @@ describe('admin finance contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        remark: '重复生成调整凭证'
+        remark: '重复生成调整凭证',
+        secondConfirmText: '确认生成渠道对账调整凭证'
       }
     })
     expect(duplicateResponse.statusCode).toBe(409)
 
-    const auditCount = await prisma.adminAuditLog.count({
+    const auditRows = await prisma.adminAuditLog.findMany({
       where: {
         module: 'finance',
         action: 'finance.reconciliation.channel_diff.adjustment',
         targetType: 'channel_reconciliation_difference',
         targetId: difference.id
+      },
+      select: {
+        metadata: true
       }
     })
-    expect(auditCount).toBe(1)
+    expect(auditRows).toHaveLength(1)
+    expect(auditRows[0]?.metadata).toMatchObject({
+      highRiskSecondConfirm: true,
+      secondConfirmText: '确认生成渠道对账调整凭证'
+    })
   })
 
   it('rejects invite rewards that are not finance-settleable', async () => {

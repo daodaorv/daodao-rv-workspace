@@ -25,6 +25,8 @@ import type {
 type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>
 
+export const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
+
 function buildForbiddenAction(actionCode: string, message: string) {
   return {
     status: 'forbidden',
@@ -950,6 +952,7 @@ export function buildChannelReconciliationAdjustmentPlan(input: {
   loading: boolean
   difference: Partial<AdminFinanceChannelReconciliationDifference> | null | undefined
   remark?: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -963,6 +966,7 @@ export function buildChannelReconciliationAdjustmentPlan(input: {
 
   const difference = normalizeChannelReconciliationDifferencePayload(input.difference)
   const remark = normalizeString(input.remark)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!difference.id) {
     return { status: 'invalid', reason: 'missing_difference_id' } as const
@@ -976,12 +980,16 @@ export function buildChannelReconciliationAdjustmentPlan(input: {
   if (!remark) {
     return { status: 'invalid', reason: 'missing_remark' } as const
   }
+  if (secondConfirmText !== CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
     payload: {
       id: difference.id,
-      remark
+      remark,
+      secondConfirmText
     }
   } as const
 }

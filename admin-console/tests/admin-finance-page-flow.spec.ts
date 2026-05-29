@@ -8,6 +8,7 @@ import {
   buildFinanceOperatingReportQueryPlan,
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationAdjustmentPlan,
+  CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
   buildChannelReconciliationDifferenceReviewPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
@@ -153,6 +154,7 @@ describe('admin finance page flow', () => {
           status: 'resolved'
         },
         remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toEqual({
@@ -594,7 +596,8 @@ describe('admin finance page flow', () => {
           id: 'diff-1',
           status: 'resolved'
         },
-        remark: '生成调整凭证'
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
       } as any)
     ).toEqual({ status: 'busy' })
 
@@ -602,7 +605,8 @@ describe('admin finance page flow', () => {
       buildChannelReconciliationAdjustmentPlan({
         loading: false,
         difference: null,
-        remark: '生成调整凭证'
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
       } as any)
     ).toMatchObject({ status: 'invalid', reason: 'missing_difference_id' })
 
@@ -613,7 +617,8 @@ describe('admin finance page flow', () => {
           id: 'diff-1',
           status: 'pending_review'
         },
-        remark: '生成调整凭证'
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
       } as any)
     ).toMatchObject({ status: 'not_adjustable', reason: 'difference_not_resolved' })
 
@@ -625,9 +630,22 @@ describe('admin finance page flow', () => {
           status: 'resolved',
           adjustmentPostingNo: 'FP202605290001'
         },
-        remark: '生成调整凭证'
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
       } as any)
     ).toMatchObject({ status: 'not_adjustable', reason: 'difference_already_adjusted' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        remark: '生成调整凭证',
+        secondConfirmText: '确认生成'
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
 
     expect(
       buildChannelReconciliationAdjustmentPlan({
@@ -636,13 +654,15 @@ describe('admin finance page flow', () => {
           id: ' diff-1 ',
           status: ' resolved '
         },
-        remark: ' 生成调整凭证 '
+        remark: ' 生成调整凭证 ',
+        secondConfirmText: ` ${CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT} `
       } as any)
     ).toEqual({
       status: 'ready',
       payload: {
         id: 'diff-1',
-        remark: '生成调整凭证'
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
       }
     })
   })
