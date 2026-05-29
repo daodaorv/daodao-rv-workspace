@@ -2040,6 +2040,11 @@ export interface AdminFinanceChannelReconciliationDifference {
   reviewRemark?: string | null
   reviewedById?: string | null
   reviewedAt?: string | null
+  adjustmentPostingId?: string | null
+  adjustmentPostingNo?: string | null
+  adjustmentRemark?: string | null
+  adjustedById?: string | null
+  adjustedAt?: string | null
   status: string
 }
 
@@ -2058,6 +2063,35 @@ export interface ReviewAdminFinanceChannelReconciliationDifferenceParams {
 export interface AdminFinanceChannelReconciliationDifferenceReviewPayload {
   batch: AdminFinanceChannelReconciliationDiffBatch
   difference: AdminFinanceChannelReconciliationDifference
+}
+
+export interface CreateAdminFinanceChannelReconciliationAdjustmentParams {
+  id: string
+  remark: string
+}
+
+export interface AdminFinanceFinancialPostingRecord {
+  id: string
+  postingNo: string
+  postingType: string
+  direction: string
+  status: string
+  amount: number
+  relatedType: string
+  relatedId: string
+  channel?: string | null
+  channelTransactionNo?: string | null
+  debitAccountCode?: string | null
+  debitAccountName?: string | null
+  creditAccountCode?: string | null
+  creditAccountName?: string | null
+  description: string
+  postedAt: string
+}
+
+export interface AdminFinanceChannelReconciliationAdjustmentPayload {
+  difference: AdminFinanceChannelReconciliationDifference
+  posting: AdminFinanceFinancialPostingRecord
 }
 
 export interface AdminWalletTransactionRecord {

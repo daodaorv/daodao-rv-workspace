@@ -432,21 +432,34 @@
           </el-table-column>
           <el-table-column prop="status" label="处理状态" min-width="120" />
           <el-table-column prop="reviewAction" label="处理建议" min-width="260" />
-          <el-table-column label="操作" fixed="right" min-width="180">
+          <el-table-column label="调整凭证" min-width="190">
+            <template #default="{ row }">
+              <span v-if="row.adjustmentPostingNo">{{ row.adjustmentPostingNo }}</span>
+              <span v-else>--</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" fixed="right" min-width="300">
             <template #default="{ row }">
               <el-button
                 size="small"
                 type="success"
                 :loading="channelDiffReviewingId === row.id"
-                :disabled="row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
                 @click="reviewChannelDifference(row, 'resolve')"
               >确认处理</el-button>
               <el-button
                 size="small"
                 :loading="channelDiffReviewingId === row.id"
-                :disabled="row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
                 @click="reviewChannelDifference(row, 'ignore')"
               >忽略</el-button>
+              <el-button
+                size="small"
+                type="warning"
+                :loading="channelDiffAdjustingId === row.id"
+                :disabled="Boolean(channelDiffReviewingId) || row.status !== 'resolved' || Boolean(row.adjustmentPostingNo) || !canRunFinanceAction('finance.reconciliation.adjust')"
+                @click="createChannelDifferenceAdjustment(row)"
+              >生成调整凭证</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -602,6 +615,7 @@ import {
 } from 'element-plus'
 import {
   actionAdminFinanceGuarantee,
+  createAdminFinanceChannelReconciliationAdjustment,
   createAdminFinanceChannelReconciliationDiff,
   createAdminFinanceGuarantee,
   createAdminFinanceRefund,
@@ -641,6 +655,7 @@ import {
   buildFinanceOperatingReportQueryPlan,
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
+  buildChannelReconciliationAdjustmentPlan,
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationDifferenceReviewPlan,
   buildReconciliationExportPlan,
@@ -678,6 +693,7 @@ const inviteRewardSubmitting = ref(false)
 const exporting = ref(false)
 const channelDiffSubmitting = ref(false)
 const channelDiffReviewingId = ref('')
+const channelDiffAdjustingId = ref('')
 const reconciliationDownloadId = ref('')
 const errorMessage = ref('')
 const paymentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
@@ -1127,6 +1143,38 @@ async function reviewChannelDifference(
     ElMessage.error(error instanceof Error ? error.message : '渠道差异处理失败')
   } finally {
     channelDiffReviewingId.value = ''
+  }
+}
+
+async function createChannelDifferenceAdjustment(difference: AdminFinanceChannelReconciliationDifference) {
+  const plan = buildChannelReconciliationAdjustmentPlan({
+    loading: Boolean(channelDiffAdjustingId.value),
+    difference,
+    remark: '财务已按渠道对账差异生成调整凭证',
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(plan, '当前渠道差异不可生成调整凭证'))
+    return
+  }
+
+  channelDiffAdjustingId.value = plan.payload.id
+  try {
+    const payload = await createAdminFinanceChannelReconciliationAdjustment(plan.payload)
+    if (channelDiffResult.value) {
+      channelDiffResult.value = {
+        ...channelDiffResult.value,
+        differences: channelDiffResult.value.differences.map((item) =>
+          item.id === payload.difference.id ? payload.difference : item
+        )
+      }
+    }
+    ElMessage.success(`调整凭证已生成：${payload.posting.postingNo}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '调整凭证生成失败')
+  } finally {
+    channelDiffAdjustingId.value = ''
   }
 }
 

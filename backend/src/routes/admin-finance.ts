@@ -127,6 +127,10 @@ const reviewChannelReconciliationDifferenceSchema = z.object({
   remark: z.string().trim().min(1).max(300)
 })
 
+const channelReconciliationAdjustmentSchema = z.object({
+  remark: z.string().trim().min(1).max(300)
+})
+
 const operatingReportQuerySchema = z.object({
   from: z.string().trim().min(1),
   to: z.string().trim().min(1),
@@ -997,6 +1001,11 @@ function toChannelReconciliationDifferencePayload(difference: {
   reviewRemark: string | null
   reviewedById: string | null
   reviewedAt: Date | null
+  adjustmentPostingId?: string | null
+  adjustmentPostingNo?: string | null
+  adjustmentRemark?: string | null
+  adjustedById?: string | null
+  adjustedAt?: Date | null
   status: string
 }) {
   return {
@@ -1012,7 +1021,69 @@ function toChannelReconciliationDifferencePayload(difference: {
     reviewRemark: difference.reviewRemark ?? '',
     reviewedById: difference.reviewedById ?? '',
     reviewedAt: difference.reviewedAt?.toISOString() ?? '',
+    adjustmentPostingId: difference.adjustmentPostingId ?? '',
+    adjustmentPostingNo: difference.adjustmentPostingNo ?? '',
+    adjustmentRemark: difference.adjustmentRemark ?? '',
+    adjustedById: difference.adjustedById ?? '',
+    adjustedAt: difference.adjustedAt?.toISOString() ?? '',
     status: difference.status
+  }
+}
+
+function resolveChannelDifferenceAdjustmentAmount(difference: {
+  internalAmount: number | null
+  channelAmount: number | null
+}) {
+  if (typeof difference.internalAmount === 'number' && typeof difference.channelAmount === 'number') {
+    return Math.abs(difference.channelAmount - difference.internalAmount)
+  }
+
+  if (typeof difference.channelAmount === 'number') {
+    return Math.abs(difference.channelAmount)
+  }
+
+  if (typeof difference.internalAmount === 'number') {
+    return Math.abs(difference.internalAmount)
+  }
+
+  return 0
+}
+
+function toFinancialPostingPayload(posting: {
+  id: string
+  postingNo: string
+  postingType: string
+  direction: string
+  status: string
+  amount: number
+  relatedType: string
+  relatedId: string
+  channel: string | null
+  channelTransactionNo: string | null
+  debitAccountCode: string | null
+  debitAccountName: string | null
+  creditAccountCode: string | null
+  creditAccountName: string | null
+  description: string
+  postedAt: Date
+}) {
+  return {
+    id: posting.id,
+    postingNo: posting.postingNo,
+    postingType: posting.postingType,
+    direction: posting.direction,
+    status: posting.status,
+    amount: centsToYuan(posting.amount),
+    relatedType: posting.relatedType,
+    relatedId: posting.relatedId,
+    channel: posting.channel ?? '',
+    channelTransactionNo: posting.channelTransactionNo ?? '',
+    debitAccountCode: posting.debitAccountCode ?? '',
+    debitAccountName: posting.debitAccountName ?? '',
+    creditAccountCode: posting.creditAccountCode ?? '',
+    creditAccountName: posting.creditAccountName ?? '',
+    description: posting.description,
+    postedAt: posting.postedAt.toISOString()
   }
 }
 
@@ -2470,6 +2541,135 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
     return success({
       batch: toChannelReconciliationBatchPayload(stored.batch),
       difference: toChannelReconciliationDifferencePayload(stored.difference)
+    })
+  })
+
+  app.post('/v1/finance/reconciliation/channel-differences/:id/adjustment', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = channelReconciliationDifferenceParamsSchema.parse(request.params)
+    const body = channelReconciliationAdjustmentSchema.parse(request.body)
+
+    const stored = await app.prisma.$transaction(async (tx) => {
+      const existing = await tx.channelReconciliationDifference.findUnique({
+        where: {
+          id
+        },
+        include: {
+          batch: true
+        }
+      })
+
+      if (!existing) {
+        throw createHttpError(404, 'channel reconciliation difference not found')
+      }
+      if (existing.status !== 'resolved') {
+        throw createHttpError(409, 'channel reconciliation difference must be resolved before adjustment')
+      }
+      if (existing.adjustmentPostingId || existing.adjustmentPostingNo) {
+        throw createHttpError(409, 'channel reconciliation difference already adjusted')
+      }
+
+      const amount = resolveChannelDifferenceAdjustmentAmount(existing)
+      if (amount <= 0) {
+        throw createHttpError(409, 'channel reconciliation adjustment amount must be positive')
+      }
+
+      const posting = await createFinancialPosting(tx, {
+        postingType: 'channel_reconciliation_adjustment',
+        direction: 'adjustment',
+        amount,
+        relatedType: 'channel_reconciliation_difference',
+        relatedId: existing.id,
+        channel: existing.batch.provider,
+        channelTransactionNo: existing.transactionId,
+        idempotencyKey: `channel_reconciliation_difference:${existing.id}:adjustment`,
+        description: `渠道对账差异调整 ${existing.transactionId}`,
+        metadata: {
+          batchId: existing.batchId,
+          batchNo: existing.batch.batchNo,
+          provider: existing.batch.provider,
+          differenceType: existing.differenceType,
+          transactionId: existing.transactionId,
+          internalAmount: existing.internalAmount,
+          channelAmount: existing.channelAmount,
+          reviewRemark: existing.reviewRemark,
+          adjustmentRemark: body.remark
+        }
+      })
+
+      if (!posting) {
+        throw createHttpError(409, 'channel reconciliation adjustment posting failed')
+      }
+
+      const adjustedAt = new Date()
+      const difference = await tx.channelReconciliationDifference.update({
+        where: {
+          id: existing.id
+        },
+        data: {
+          adjustmentPostingId: posting.id,
+          adjustmentPostingNo: posting.postingNo,
+          adjustmentRemark: body.remark,
+          adjustedById: request.user.sub,
+          adjustedAt
+        }
+      })
+
+      const postingRows = await tx.financialPostingLedger.findMany({
+        where: {
+          id: posting.id
+        },
+        take: 1
+      })
+      const postingRecord = postingRows[0]
+      if (!postingRecord) {
+        throw createHttpError(409, 'channel reconciliation adjustment posting not found')
+      }
+
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.reconciliation.channel_diff.adjustment',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        targetType: 'channel_reconciliation_difference',
+        targetId: difference.id,
+        reason: body.remark,
+        before: {
+          status: existing.status,
+          adjustmentPostingId: existing.adjustmentPostingId,
+          adjustmentPostingNo: existing.adjustmentPostingNo,
+          adjustmentRemark: existing.adjustmentRemark,
+          adjustedById: existing.adjustedById,
+          adjustedAt: existing.adjustedAt?.toISOString() ?? null
+        },
+        after: {
+          status: difference.status,
+          adjustmentPostingId: difference.adjustmentPostingId,
+          adjustmentPostingNo: difference.adjustmentPostingNo,
+          adjustmentRemark: difference.adjustmentRemark,
+          adjustedById: difference.adjustedById,
+          adjustedAt: difference.adjustedAt?.toISOString() ?? null,
+          postingType: postingRecord.postingType,
+          amount: postingRecord.amount
+        },
+        metadata: {
+          batchId: existing.batchId,
+          batchNo: existing.batch.batchNo,
+          provider: existing.batch.provider,
+          differenceType: existing.differenceType,
+          transactionId: existing.transactionId,
+          idempotencyKey: `channel_reconciliation_difference:${existing.id}:adjustment`
+        }
+      })
+
+      return {
+        difference,
+        posting: postingRecord
+      }
+    })
+
+    return success({
+      difference: toChannelReconciliationDifferencePayload(stored.difference),
+      posting: toFinancialPostingPayload(stored.posting)
     })
   })
 

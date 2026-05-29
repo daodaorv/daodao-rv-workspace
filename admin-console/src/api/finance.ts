@@ -10,8 +10,10 @@ import {
 } from './params'
 import type {
   ActionAdminFinanceGuaranteeParams,
+  CreateAdminFinanceChannelReconciliationAdjustmentParams,
   CreateAdminFinanceChannelReconciliationDiffParams,
   AdminFinanceInviteRewardListPayload,
+  AdminFinanceChannelReconciliationAdjustmentPayload,
   AdminFinanceChannelReconciliationDiffPayload,
   AdminFinanceInviteRewardListQuery,
   AdminFinanceGuaranteeListPayload,
@@ -350,6 +352,23 @@ export async function reviewAdminFinanceChannelReconciliationDifference(
     `/admin/v1/finance/reconciliation/channel-differences/${encodeRequiredPathParam(input?.id, 'differenceId')}/review`,
     {
       method: 'PATCH',
+      body: JSON.stringify(payload)
+    }
+  )
+}
+
+export async function createAdminFinanceChannelReconciliationAdjustment(
+  data: CreateAdminFinanceChannelReconciliationAdjustmentParams
+) {
+  const input = data as Partial<CreateAdminFinanceChannelReconciliationAdjustmentParams> | null | undefined
+  const payload = {
+    remark: normalizeRequiredStringParam(input?.remark, 'remark')
+  }
+
+  return request<AdminFinanceChannelReconciliationAdjustmentPayload>(
+    `/admin/v1/finance/reconciliation/channel-differences/${encodeRequiredPathParam(input?.id, 'differenceId')}/adjustment`,
+    {
+      method: 'POST',
       body: JSON.stringify(payload)
     }
   )

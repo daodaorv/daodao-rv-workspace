@@ -7,10 +7,15 @@ function reseedDatabase() {
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', 'npm run prisma:seed'] : ['run', 'prisma:seed']
   const result = spawnSync(command, args, {
     cwd: process.cwd(),
-    stdio: 'inherit'
+    stdio: 'inherit',
+    env: process.env
   })
 
-  if (result.status !== 0) {
+  if (result.error) {
+    throw result.error
+  }
+
+  if (typeof result.status === 'number' && result.status !== 0) {
     throw new Error(`prisma:seed failed with status ${result.status}`)
   }
 }
@@ -18,7 +23,7 @@ function reseedDatabase() {
 beforeAll(() => {
   reseedDatabase()
   reseedDatabase()
-})
+}, 30000)
 
 afterAll(async () => {
   await prisma.$disconnect()

@@ -106,6 +106,14 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'finance.invite_rewards.settle', moduleCode: 'finance', label: '邀请奖励结算', dataScopeType: 'platform' },
   { actionCode: 'finance.channel_callbacks.retry', moduleCode: 'finance', label: '生产渠道回调重试', dataScopeType: 'platform' },
   { actionCode: 'finance.reconciliation.export', moduleCode: 'finance', label: '财务对账导出', dataScopeType: 'platform' },
+  {
+    actionCode: 'finance.reconciliation.adjust',
+    moduleCode: 'finance',
+    label: '渠道对账调整凭证',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
   { actionCode: 'wallet.withdrawals.view', moduleCode: 'wallet', label: '提现列表查看', dataScopeType: 'platform' },
   { actionCode: 'wallet.withdrawals.review', moduleCode: 'wallet', label: '提现审核', dataScopeType: 'platform' },
   { actionCode: 'coupon.templates.view', moduleCode: 'coupon', label: '优惠券模板查看', dataScopeType: 'platform' },
@@ -193,6 +201,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
       'finance.guarantees.manage',
       'finance.invite_rewards.settle',
       'finance.reconciliation.export',
+      'finance.reconciliation.adjust',
       'wallet.withdrawals.view',
       'wallet.withdrawals.review'
     ]

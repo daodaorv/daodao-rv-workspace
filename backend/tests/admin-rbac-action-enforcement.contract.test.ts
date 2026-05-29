@@ -384,6 +384,42 @@ describe('admin rbac backend action enforcement contract', () => {
     })
   })
 
+  it('keeps channel reconciliation adjustment behind a dedicated high-risk action', async () => {
+    await setLimitedPermissions(['dashboard.view', 'finance.view', 'finance.reconciliation.export'])
+
+    const deniedResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/reconciliation/channel-differences/missing-difference/adjustment',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        remark: '权限测试渠道差异调整'
+      }
+    })
+    expectActionForbidden(deniedResponse)
+
+    await setLimitedPermissions([
+      'dashboard.view',
+      'finance.view',
+      'finance.reconciliation.export',
+      'finance.reconciliation.adjust'
+    ])
+
+    const businessValidationResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/reconciliation/channel-differences/missing-difference/adjustment',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        remark: '权限测试渠道差异调整'
+      }
+    })
+    expect(businessValidationResponse.statusCode).toBe(404)
+    expect(businessValidationResponse.json().message).not.toBe('admin action permission required')
+  })
+
   it('splits aftersale page view from aftersale mutation and export actions', async () => {
     await setLimitedPermissions(['dashboard.view', 'orders.aftersale.view'])
 

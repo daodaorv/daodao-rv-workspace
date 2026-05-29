@@ -1,6 +1,6 @@
 # 跨端契约现状
 
-更新日期：2026-05-28
+更新日期：2026-05-29
 
 本文件不再保留滚动过程记录，只保留当前仍然生效的跨端事实、验证基线和已知边界。
 
@@ -540,11 +540,29 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 后端会在事务内更新差异行状态，并按剩余 `pending_review` 差异数量把批次状态更新为 `partially_resolved` 或 `resolved`。
 - 每次处理写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.review`，目标类型为 `channel_reconciliation_difference`。
 - PC 财务中心渠道差异表新增处理状态和“确认处理 / 忽略”按钮，仍沿用 `finance.reconciliation.export` 权限。
-- 当前节点不自动改动支付、退款、钱包或总账记录；差异处理只是财务人工复核闭环，正式账务调整仍需后续独立凭证和审批口径。
+- 当前节点不自动改动支付、退款、钱包或总账记录；差异处理只是财务人工复核闭环，正式账务调整凭证见 4.28，审批口径仍需后续增强。
 - 当前已通过验证：
   - `npm --prefix backend run prisma:generate`
   - `npm --prefix backend run prisma:deploy`
   - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
+### 4.28 2026-05-29 渠道账单差异调整凭证第一版
+
+本轮在差异审核流之后补齐第一版正式账务调整凭证，但不反写原始支付、退款或钱包记录：
+
+- `ChannelReconciliationDifference` 新增 `adjustmentPostingId`、`adjustmentPostingNo`、`adjustmentRemark`、`adjustedById` 和 `adjustedAt`，保存差异行对应调整凭证和操作痕迹。
+- PC 管理端新增 `POST /api/admin/v1/finance/reconciliation/channel-differences/:id/adjustment`，仅允许 `resolved` 差异生成调整凭证；`pending_review`、`ignored` 和已生成凭证的差异会被拒绝。
+- 后端通过既有 `FinancialPostingLedger` 写入 `channel_reconciliation_adjustment`，方向为 `adjustment`，金额按内部金额与渠道金额差额或单侧缺失金额计算，幂等键为 `channel_reconciliation_difference:{id}:adjustment`。
+- 调整凭证默认科目为借记 `6602.04 渠道对账调整损益`、贷记 `1122.02 渠道对账应收调整`，并保留批次号、渠道、差异类型、交易号和复核备注等元数据。
+- 新增独立高风险动作权限 `finance.reconciliation.adjust`，PC 财务中心只有具备该权限时才显示可用的“生成调整凭证”动作；财务管理员默认具备该权限。
+- 每次成功生成凭证写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.adjustment`，目标类型为 `channel_reconciliation_difference`。
+- 当前节点仍不下载真实微信/支付宝账单，不修改原始支付、退款、钱包流水；真实渠道账单自动下载、更完整审批流和生产税务口径继续后续增强。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
   - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
 
 ## 5. 当前已知边界
@@ -552,7 +570,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
-2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库和差异处理审核流第一版，但不替代真实商户渠道验证、渠道账单自动下载或正式账务调整闭环
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版，但不替代真实商户渠道验证、渠道账单自动下载或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 
 ## 6. 当前建议

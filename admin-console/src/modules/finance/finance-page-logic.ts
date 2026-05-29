@@ -318,6 +318,11 @@ function normalizeChannelReconciliationDifferencePayload(value: unknown): AdminF
     reviewRemark: normalizeString(source.reviewRemark) || null,
     reviewedById: normalizeString(source.reviewedById) || null,
     reviewedAt: normalizeString(source.reviewedAt) || null,
+    adjustmentPostingId: normalizeString(source.adjustmentPostingId) || null,
+    adjustmentPostingNo: normalizeString(source.adjustmentPostingNo) || null,
+    adjustmentRemark: normalizeString(source.adjustmentRemark) || null,
+    adjustedById: normalizeString(source.adjustedById) || null,
+    adjustedAt: normalizeString(source.adjustedAt) || null,
     status: normalizeString(source.status)
   }
 }
@@ -936,6 +941,46 @@ export function buildChannelReconciliationDifferenceReviewPlan(input: {
     payload: {
       id: difference.id,
       action,
+      remark
+    }
+  } as const
+}
+
+export function buildChannelReconciliationAdjustmentPlan(input: {
+  loading: boolean
+  difference: Partial<AdminFinanceChannelReconciliationDifference> | null | undefined
+  remark?: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.adjust', '缺少渠道对账调整权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const difference = normalizeChannelReconciliationDifferencePayload(input.difference)
+  const remark = normalizeString(input.remark)
+
+  if (!difference.id) {
+    return { status: 'invalid', reason: 'missing_difference_id' } as const
+  }
+  if (difference.status !== 'resolved') {
+    return { status: 'not_adjustable', reason: 'difference_not_resolved' } as const
+  }
+  if (difference.adjustmentPostingNo || difference.adjustmentPostingId) {
+    return { status: 'not_adjustable', reason: 'difference_already_adjusted' } as const
+  }
+  if (!remark) {
+    return { status: 'invalid', reason: 'missing_remark' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      id: difference.id,
       remark
     }
   } as const

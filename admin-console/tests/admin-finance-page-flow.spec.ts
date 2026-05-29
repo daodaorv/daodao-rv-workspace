@@ -7,6 +7,7 @@ import {
   buildFinanceInviteRewardSettlementPlan,
   buildFinanceOperatingReportQueryPlan,
   buildChannelReconciliationDiffCreatePlan,
+  buildChannelReconciliationAdjustmentPlan,
   buildChannelReconciliationDifferenceReviewPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
@@ -143,6 +144,21 @@ describe('admin finance page flow', () => {
       status: 'forbidden',
       actionCode: 'finance.reconciliation.export',
       message: '缺少财务对账导出权限'
+    })
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        remark: '生成调整凭证',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.reconciliation.adjust',
+      message: '缺少渠道对账调整权限'
     })
   })
 
@@ -471,7 +487,12 @@ describe('admin finance page flow', () => {
             status: ' pending_review ',
             reviewRemark: ' 已转财务调整 ',
             reviewedById: ' admin-1 ',
-            reviewedAt: ' 2026-05-28T12:30:00.000Z '
+            reviewedAt: ' 2026-05-28T12:30:00.000Z ',
+            adjustmentPostingId: ' posting-1 ',
+            adjustmentPostingNo: ' FP202605290001 ',
+            adjustmentRemark: ' 生成调整凭证 ',
+            adjustedById: ' finance-1 ',
+            adjustedAt: ' 2026-05-29T09:30:00.000Z '
           },
           {
             type: 'missing id'
@@ -500,7 +521,12 @@ describe('admin finance page flow', () => {
           status: 'pending_review',
           reviewRemark: '已转财务调整',
           reviewedById: 'admin-1',
-          reviewedAt: '2026-05-28T12:30:00.000Z'
+          reviewedAt: '2026-05-28T12:30:00.000Z',
+          adjustmentPostingId: 'posting-1',
+          adjustmentPostingNo: 'FP202605290001',
+          adjustmentRemark: '生成调整凭证',
+          adjustedById: 'finance-1',
+          adjustedAt: '2026-05-29T09:30:00.000Z'
         }
       ]
     })
@@ -556,6 +582,67 @@ describe('admin finance page flow', () => {
         id: 'diff-1',
         action: 'ignore',
         remark: '已确认无需调整'
+      }
+    })
+  })
+
+  it('builds guarded channel reconciliation adjustment plans', () => {
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: true,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        remark: '生成调整凭证'
+      } as any)
+    ).toEqual({ status: 'busy' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: null,
+        remark: '生成调整凭证'
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'missing_difference_id' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'pending_review'
+        },
+        remark: '生成调整凭证'
+      } as any)
+    ).toMatchObject({ status: 'not_adjustable', reason: 'difference_not_resolved' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved',
+          adjustmentPostingNo: 'FP202605290001'
+        },
+        remark: '生成调整凭证'
+      } as any)
+    ).toMatchObject({ status: 'not_adjustable', reason: 'difference_already_adjusted' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: ' diff-1 ',
+          status: ' resolved '
+        },
+        remark: ' 生成调整凭证 '
+      } as any)
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        id: 'diff-1',
+        remark: '生成调整凭证'
       }
     })
   })

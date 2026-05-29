@@ -378,6 +378,11 @@ model ChannelReconciliationDifference {
   reviewRemark    String?
   reviewedById    String?
   reviewedAt      DateTime?
+  adjustmentPostingId String?
+  adjustmentPostingNo String?
+  adjustmentRemark    String?
+  adjustedById        String?
+  adjustedAt          DateTime?
   status          String                     @default("pending_review")
   metadata        Json?
   createdAt       DateTime                   @default(now())
@@ -387,6 +392,9 @@ model ChannelReconciliationDifference {
   @@index([batchId, differenceType])
   @@index([transactionId])
   @@index([status, createdAt])
+  @@index([reviewedById, reviewedAt])
+  @@index([adjustmentPostingId])
+  @@index([adjustedById, adjustedAt])
 }
 model StaffAccountApplication {
   id                    String    @id @default(cuid())

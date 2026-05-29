@@ -73,6 +73,7 @@ async function cleanupFinanceFixture() {
   }).catch(() => [])
 
   await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "orderNo" = $1', ORDER_NO).catch(() => undefined)
+  await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "relatedType" = $1', 'channel_reconciliation_difference').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "ChannelReconciliationDifference"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "ChannelReconciliationBatch"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "ReconciliationFile" WHERE "scope" = $1', 'finance').catch(() => undefined)
@@ -88,7 +89,7 @@ async function cleanupFinanceFixture() {
   await prisma.adminAuditLog.deleteMany({
     where: {
       targetType: {
-        in: ['order_guarantee_ledger', 'invite_reward_ledger']
+        in: ['order_guarantee_ledger', 'invite_reward_ledger', 'channel_reconciliation_difference', 'channel_reconciliation_batch']
       }
     }
   }).catch(() => undefined)
@@ -1052,6 +1053,143 @@ describe('admin finance contract', () => {
       }
     })
     expect(auditCount).toBe(2)
+  })
+
+  it('creates a financial adjustment posting for a resolved channel reconciliation difference', async () => {
+    const exportResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/reconciliation/export?from=2026-05-01&to=2026-05-31&paymentMethod=balance',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+    expect(exportResponse.statusCode).toBe(200)
+
+    const importResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/reconciliation/channel-diffs',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        provider: 'balance',
+        internalFileId: exportResponse.json().data.file.id,
+        channelStatementFileName: 'balance-statement-adjustment.csv',
+        channelStatementCsv: [
+          'trade_no,amount,status',
+          'PMADMIN001,2399.00,SUCCESS'
+        ].join('\n')
+      }
+    })
+    expect(importResponse.statusCode).toBe(200)
+    const importPayload = importResponse.json()
+    const [difference] = importPayload.data.differences as Array<{ id: string; type: string }>
+    expect(difference?.type).toBe('amount_mismatch')
+
+    const pendingAdjustmentResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/finance/reconciliation/channel-differences/${difference.id}/adjustment`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        remark: '未复核前禁止调整'
+      }
+    })
+    expect(pendingAdjustmentResponse.statusCode).toBe(409)
+
+    const reviewResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/finance/reconciliation/channel-differences/${difference.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'resolve',
+        remark: '已核对渠道手续费差异，生成调整凭证'
+      }
+    })
+    expect(reviewResponse.statusCode).toBe(200)
+
+    const adjustmentResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/finance/reconciliation/channel-differences/${difference.id}/adjustment`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        remark: '渠道实收少 1 元，记入对账调整'
+      }
+    })
+    expect(adjustmentResponse.statusCode).toBe(200)
+    expect(adjustmentResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        difference: {
+          id: difference.id,
+          status: 'resolved',
+          adjustmentPostingId: expect.any(String),
+          adjustmentPostingNo: expect.any(String),
+          adjustmentRemark: '渠道实收少 1 元，记入对账调整',
+          adjustedById: expect.any(String),
+          adjustedAt: expect.any(String)
+        },
+        posting: {
+          postingType: 'channel_reconciliation_adjustment',
+          direction: 'adjustment',
+          status: 'posted',
+          amount: 1,
+          relatedType: 'channel_reconciliation_difference',
+          relatedId: difference.id,
+          channel: 'balance',
+          channelTransactionNo: 'PMADMIN001',
+          debitAccountCode: '6602.04',
+          debitAccountName: '渠道对账调整损益',
+          creditAccountCode: '1122.02',
+          creditAccountName: '渠道对账应收调整'
+        }
+      }
+    })
+
+    const postings = await getFinancialPostings('channel_reconciliation_difference', difference.id)
+    expect(postings).toHaveLength(1)
+    expect(postings[0]).toMatchObject({
+      postingType: 'channel_reconciliation_adjustment',
+      direction: 'adjustment',
+      status: 'posted',
+      amount: 100,
+      relatedType: 'channel_reconciliation_difference',
+      relatedId: difference.id,
+      channel: 'balance',
+      channelTransactionNo: 'PMADMIN001',
+      idempotencyKey: `channel_reconciliation_difference:${difference.id}:adjustment`,
+      debitAccountCode: '6602.04',
+      debitAccountName: '渠道对账调整损益',
+      creditAccountCode: '1122.02',
+      creditAccountName: '渠道对账应收调整'
+    })
+
+    const duplicateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/finance/reconciliation/channel-differences/${difference.id}/adjustment`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        remark: '重复生成调整凭证'
+      }
+    })
+    expect(duplicateResponse.statusCode).toBe(409)
+
+    const auditCount = await prisma.adminAuditLog.count({
+      where: {
+        module: 'finance',
+        action: 'finance.reconciliation.channel_diff.adjustment',
+        targetType: 'channel_reconciliation_difference',
+        targetId: difference.id
+      }
+    })
+    expect(auditCount).toBe(1)
   })
 
   it('rejects invite rewards that are not finance-settleable', async () => {
