@@ -105,6 +105,7 @@
 | 现场执行记录、移动端接单/完成、订单联动 | 已闭环 |
 | 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
 | 托管购车、自有车托管、车主自用 | 已闭环 |
+| PC 托管资产运营摘要 | 已闭环，基于真实托管绑定、合同字段、车辆档案和收益订单返回只读运营摘要与合同/保险/维保提示 |
 | 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环 |
 | 营地与旅游预订工作台 | 已闭环 |
 | 页面装修（首页、优惠券商城、会员、社区、托管、推广中心）、租车须知、社区、帮助、评价、分享推广 | 已闭环 |
@@ -761,6 +762,22 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.40 2026-05-30 托管资产运营摘要
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的托管运营部分：
+
+- `GET /api/admin/v1/hosting/vehicle-bindings` 响应新增 `assetOperationSummary`。
+- `assetOperationSummary` 包含托管绑定总数、运营中/暂停/终止/待完善数量、有效合同数、30 天内合同临期数、合同归档缺失数、资产就绪数、资产风险数、累计收益、今日待结、本月预估和运营中单车均收。
+- `assetRiskRecords[]` 基于合同编号、合同文件、签名资产、合同到期日、保险状态/保险到期日和下次维保时间生成只读提示；提示不改变车辆、订单、托管绑定、合同或履约状态。
+- 收益字段继续复用托管收益台账的真实订单口径，排除待支付、取消、删除和 `hosting-self-use:` 自用备注订单，金额对外仍为元。
+- PC 管理端“托管运营台账”页顶部展示资产运营摘要和风险提示条，并继续保留车辆绑定、合同、收益、维保和运营状态操作。
+- 当前节点不新增资产估值、真实资产评级模型、IoT 设备事件、外部维保系统或生产运营策略结论。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-hosting-operations.contract.test.ts`
+  - `npm --prefix admin-console test -- hosting-operations-page-flow.spec.ts hosting.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -771,6 +788,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
 6. 经营报表经营质量与城市经营摘要只统计当前仓库真实订单、支付、退款、托管绑定和异常单，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
+7. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
 
 ## 6. 当前建议
 

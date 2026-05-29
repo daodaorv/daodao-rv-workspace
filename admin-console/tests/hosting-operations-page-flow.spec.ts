@@ -3,6 +3,7 @@ import {
   buildHostingBindingOperationStatusPlan,
   buildHostingBindingSubmitPlan,
   evaluateHostingOperationsLoad,
+  normalizeHostingAssetOperationSummary,
   normalizeHostingBindingListPayload,
   normalizeHostingIncomeLedgerPayload
 } from '@/modules/hosting/hosting-operations-page-logic'
@@ -54,6 +55,34 @@ describe('hosting operations page flow guards', () => {
             pageSize: 10,
             total: 1,
             pages: 1
+          },
+          assetOperationSummary: {
+            totalBindingCount: '3',
+            activeBindingCount: 2,
+            pausedBindingCount: '1',
+            terminatedBindingCount: 0,
+            pendingBindingCount: 0,
+            contractActiveCount: 2,
+            contractExpiringSoonCount: 1,
+            contractMissingCount: 1,
+            assetReadyCount: 1,
+            assetRiskCount: 2,
+            totalIncome: '3600.5',
+            todayPending: 800,
+            monthEstimate: 1800,
+            averageIncomePerActiveVehicle: '1800.25',
+            assetRiskRecords: [
+              {
+                bindingId: ' binding-1 ',
+                vehicleId: ' vehicle_002 ',
+                vehicleName: ' V90 ',
+                plateNumber: ' 沪A-HOST2 ',
+                riskType: ' contract_missing ',
+                riskLevel: ' danger ',
+                message: ' 合同文件缺失 ',
+                dueAt: ' 2026-06-01T00:00:00.000Z '
+              }
+            ]
           }
         },
         fallbackPagination
@@ -77,12 +106,104 @@ describe('hosting operations page flow guards', () => {
           }
         })
       ],
+      assetOperationSummary: {
+        totalBindingCount: 3,
+        activeBindingCount: 2,
+        pausedBindingCount: 1,
+        terminatedBindingCount: 0,
+        pendingBindingCount: 0,
+        contractActiveCount: 2,
+        contractExpiringSoonCount: 1,
+        contractMissingCount: 1,
+        assetReadyCount: 1,
+        assetRiskCount: 2,
+        totalIncome: 3600.5,
+        todayPending: 800,
+        monthEstimate: 1800,
+        averageIncomePerActiveVehicle: 1800.25,
+        assetRiskRecords: [
+          {
+            bindingId: 'binding-1',
+            vehicleId: 'vehicle_002',
+            vehicleName: 'V90',
+            plateNumber: '沪A-HOST2',
+            riskType: 'contract_missing',
+            riskLevel: 'danger',
+            message: '合同文件缺失',
+            dueAt: '2026-06-01T00:00:00.000Z'
+          }
+        ]
+      },
       pagination: {
         current: 2,
         pageSize: 10,
         total: 1,
         pages: 1
       }
+    })
+  })
+
+  it('normalizes hosting asset operation summary without trusting malformed records', () => {
+    expect(
+      normalizeHostingAssetOperationSummary({
+        totalBindingCount: '4',
+        activeBindingCount: 2,
+        pausedBindingCount: '1',
+        terminatedBindingCount: 1,
+        pendingBindingCount: 0,
+        contractActiveCount: 2,
+        contractExpiringSoonCount: '1',
+        contractMissingCount: '2',
+        assetReadyCount: 1,
+        assetRiskCount: 2,
+        totalIncome: '5000',
+        todayPending: '600',
+        monthEstimate: 3000,
+        averageIncomePerActiveVehicle: '2500',
+        assetRiskRecords: [
+          {
+            bindingId: ' binding-1 ',
+            vehicleId: ' vehicle_002 ',
+            vehicleName: ' 大通 V90 ',
+            plateNumber: ' 沪A-HOST2 ',
+            riskType: ' maintenance_due_soon ',
+            riskLevel: ' warning ',
+            message: ' 即将维保 ',
+            dueAt: ' 2026-06-15T00:00:00.000Z '
+          },
+          {
+            bindingId: ' ',
+            message: ' 跳过缺少绑定的记录 '
+          }
+        ]
+      })
+    ).toEqual({
+      totalBindingCount: 4,
+      activeBindingCount: 2,
+      pausedBindingCount: 1,
+      terminatedBindingCount: 1,
+      pendingBindingCount: 0,
+      contractActiveCount: 2,
+      contractExpiringSoonCount: 1,
+      contractMissingCount: 2,
+      assetReadyCount: 1,
+      assetRiskCount: 2,
+      totalIncome: 5000,
+      todayPending: 600,
+      monthEstimate: 3000,
+      averageIncomePerActiveVehicle: 2500,
+      assetRiskRecords: [
+        {
+          bindingId: 'binding-1',
+          vehicleId: 'vehicle_002',
+          vehicleName: '大通 V90',
+          plateNumber: '沪A-HOST2',
+          riskType: 'maintenance_due_soon',
+          riskLevel: 'warning',
+          message: '即将维保',
+          dueAt: '2026-06-15T00:00:00.000Z'
+        }
+      ]
     })
   })
 

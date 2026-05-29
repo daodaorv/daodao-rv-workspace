@@ -3875,6 +3875,37 @@ export interface HostingIncomeSummary {
   monthEstimate: number
 }
 
+export type HostingAssetRiskLevel = 'warning' | 'danger' | (string & {})
+
+export interface HostingAssetRiskRecord {
+  bindingId: string
+  vehicleId: string
+  vehicleName: string
+  plateNumber: string
+  riskType: string
+  riskLevel: HostingAssetRiskLevel
+  message: string
+  dueAt?: string | null
+}
+
+export interface HostingAssetOperationSummary {
+  totalBindingCount: number
+  activeBindingCount: number
+  pausedBindingCount: number
+  terminatedBindingCount: number
+  pendingBindingCount: number
+  contractActiveCount: number
+  contractExpiringSoonCount: number
+  contractMissingCount: number
+  assetReadyCount: number
+  assetRiskCount: number
+  totalIncome: number
+  todayPending: number
+  monthEstimate: number
+  averageIncomePerActiveVehicle: number
+  assetRiskRecords: HostingAssetRiskRecord[]
+}
+
 export interface HostingVehicleBindingRecord {
   id: string
   accountId: string
@@ -3909,6 +3940,7 @@ export interface HostingVehicleBindingListQuery {
 
 export interface HostingVehicleBindingListPayload {
   bindings: HostingVehicleBindingRecord[]
+  assetOperationSummary: HostingAssetOperationSummary
   pagination: {
     current: number
     pageSize: number

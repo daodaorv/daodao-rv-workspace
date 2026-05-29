@@ -6,6 +6,8 @@ import { centsToYuan } from '../services/hosting-service.js'
 
 const EXCLUDED_HOSTING_INCOME_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 const OPEN_HOSTING_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
+const HOSTING_ASSET_RISK_LOOKAHEAD_DAYS = 30
+const HOSTING_ASSET_RISK_RECORD_LIMIT = 8
 
 const listBindingsQuerySchema = z.object({
   status: z.string().trim().min(1).optional(),
@@ -98,6 +100,19 @@ type HostingIncomeOrderRecord = Prisma.OrderGetPayload<{
   }
 }>
 
+type HostingAssetRiskLevel = 'warning' | 'danger'
+
+type HostingAssetRiskRecord = {
+  bindingId: string
+  vehicleId: string
+  vehicleName: string
+  plateNumber: string
+  riskType: string
+  riskLevel: HostingAssetRiskLevel
+  message: string
+  dueAt: string | null
+}
+
 function ensurePcAdminUser(request: { user: { userType: string } }) {
   if (request.user.userType !== 'pc_admin') {
     throw new Error('pc admin permission required')
@@ -148,6 +163,10 @@ function parseDateBoundary(value: string | undefined, boundary: 'start' | 'end')
 
 function formatDate(value: Date | null | undefined) {
   return value ? value.toISOString().slice(0, 10) : ''
+}
+
+function formatDateTime(value: Date | null | undefined) {
+  return value ? value.toISOString() : null
 }
 
 function formatDateRange(start: Date, end: Date) {
@@ -230,6 +249,189 @@ function toIncomeSummary(input?: { totalIncome: number; todayPending: number; mo
     totalIncome: centsToYuan(input?.totalIncome ?? 0),
     todayPending: centsToYuan(input?.todayPending ?? 0),
     monthEstimate: centsToYuan(input?.monthEstimate ?? 0)
+  }
+}
+
+function isMissingText(value: string | null | undefined) {
+  return !value || value.trim().length === 0
+}
+
+function addDays(value: Date, days: number) {
+  const next = new Date(value)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
+function getRiskSortWeight(level: HostingAssetRiskLevel) {
+  return level === 'danger' ? 0 : 1
+}
+
+function addAssetRiskRecord(records: HostingAssetRiskRecord[], binding: HostingBindingRecord, input: {
+  riskType: string
+  riskLevel: HostingAssetRiskLevel
+  message: string
+  dueAt?: Date | null
+}) {
+  records.push({
+    bindingId: binding.id,
+    vehicleId: binding.vehicleId,
+    vehicleName: binding.vehicle.name,
+    plateNumber: binding.plateNumber || binding.vehicle.licensePlate || '',
+    riskType: input.riskType,
+    riskLevel: input.riskLevel,
+    message: input.message,
+    dueAt: formatDateTime(input.dueAt)
+  })
+}
+
+function collectAssetRiskRecords(binding: HostingBindingRecord, now: Date, soonBoundary: Date) {
+  const records: HostingAssetRiskRecord[] = []
+
+  if (binding.status === 'terminated') {
+    return records
+  }
+
+  if (
+    isMissingText(binding.contractNo)
+    || isMissingText(binding.contractFileUrl)
+    || isMissingText(binding.signatureAssetUrl)
+  ) {
+    addAssetRiskRecord(records, binding, {
+      riskType: 'contract_missing',
+      riskLevel: 'warning',
+      message: '合同编号、合同文件或签名资产未完整归档'
+    })
+  }
+
+  if (binding.contractEndDate) {
+    if (binding.contractEndDate < now) {
+      addAssetRiskRecord(records, binding, {
+        riskType: 'contract_expired',
+        riskLevel: 'danger',
+        message: '托管合同已到期，需先续签或终止',
+        dueAt: binding.contractEndDate
+      })
+    } else if (binding.contractEndDate <= soonBoundary) {
+      addAssetRiskRecord(records, binding, {
+        riskType: 'contract_expiring_soon',
+        riskLevel: 'warning',
+        message: `托管合同将在 ${HOSTING_ASSET_RISK_LOOKAHEAD_DAYS} 天内到期`,
+        dueAt: binding.contractEndDate
+      })
+    }
+  }
+
+  const maintenanceAt = binding.nextMaintenanceAt ?? binding.vehicle.nextMaintenanceAt
+  if (maintenanceAt) {
+    if (maintenanceAt < now) {
+      addAssetRiskRecord(records, binding, {
+        riskType: 'maintenance_overdue',
+        riskLevel: 'danger',
+        message: '车辆维保日期已过期，需补充整备记录',
+        dueAt: maintenanceAt
+      })
+    } else if (maintenanceAt <= soonBoundary) {
+      addAssetRiskRecord(records, binding, {
+        riskType: 'maintenance_due_soon',
+        riskLevel: 'warning',
+        message: `车辆将在 ${HOSTING_ASSET_RISK_LOOKAHEAD_DAYS} 天内到达维保日期`,
+        dueAt: maintenanceAt
+      })
+    }
+  }
+
+  if (isMissingText(binding.insuranceStatus) && !binding.vehicle.insuranceExpireAt) {
+    addAssetRiskRecord(records, binding, {
+      riskType: 'insurance_missing',
+      riskLevel: 'warning',
+      message: '保险状态或到期日未归档'
+    })
+  }
+
+  if (binding.vehicle.insuranceExpireAt) {
+    if (binding.vehicle.insuranceExpireAt < now) {
+      addAssetRiskRecord(records, binding, {
+        riskType: 'insurance_expired',
+        riskLevel: 'danger',
+        message: '车辆保险已到期，需更新后再运营',
+        dueAt: binding.vehicle.insuranceExpireAt
+      })
+    } else if (binding.vehicle.insuranceExpireAt <= soonBoundary) {
+      addAssetRiskRecord(records, binding, {
+        riskType: 'insurance_expiring_soon',
+        riskLevel: 'warning',
+        message: `车辆保险将在 ${HOSTING_ASSET_RISK_LOOKAHEAD_DAYS} 天内到期`,
+        dueAt: binding.vehicle.insuranceExpireAt
+      })
+    }
+  }
+
+  return records
+}
+
+function buildAssetOperationSummary(
+  bindings: HostingBindingRecord[],
+  incomeMetrics: { totalIncome: number; todayPending: number; monthEstimate: number }
+) {
+  const now = new Date()
+  const soonBoundary = addDays(now, HOSTING_ASSET_RISK_LOOKAHEAD_DAYS)
+  const statusCounts = new Map<string, number>()
+  const riskRecords = bindings
+    .flatMap((binding) => collectAssetRiskRecords(binding, now, soonBoundary))
+    .sort((left, right) => {
+      const levelDiff = getRiskSortWeight(left.riskLevel) - getRiskSortWeight(right.riskLevel)
+      if (levelDiff !== 0) {
+        return levelDiff
+      }
+
+      const leftTime = left.dueAt ? new Date(left.dueAt).getTime() : Number.MAX_SAFE_INTEGER
+      const rightTime = right.dueAt ? new Date(right.dueAt).getTime() : Number.MAX_SAFE_INTEGER
+      return leftTime - rightTime
+    })
+
+  for (const binding of bindings) {
+    statusCounts.set(binding.status, (statusCounts.get(binding.status) ?? 0) + 1)
+  }
+
+  const activeBindingCount = statusCounts.get('active') ?? 0
+  const contractActiveCount = bindings.filter((binding) => (
+    binding.contractStatus === 'active'
+    && (!binding.contractEndDate || binding.contractEndDate >= now)
+  )).length
+  const contractExpiringSoonCount = bindings.filter((binding) => (
+    binding.status !== 'terminated'
+    && binding.contractEndDate
+    && binding.contractEndDate >= now
+    && binding.contractEndDate <= soonBoundary
+  )).length
+  const contractMissingCount = bindings.filter((binding) => (
+    binding.status !== 'terminated'
+    && (
+      isMissingText(binding.contractNo)
+      || isMissingText(binding.contractFileUrl)
+      || isMissingText(binding.signatureAssetUrl)
+    )
+  )).length
+  const riskBindingIds = new Set(riskRecords.map((record) => record.bindingId))
+
+  return {
+    totalBindingCount: bindings.length,
+    activeBindingCount,
+    pausedBindingCount: statusCounts.get('paused') ?? 0,
+    terminatedBindingCount: statusCounts.get('terminated') ?? 0,
+    pendingBindingCount: statusCounts.get('pending') ?? 0,
+    contractActiveCount,
+    contractExpiringSoonCount,
+    contractMissingCount,
+    assetReadyCount: bindings.filter((binding) => binding.status === 'active' && !riskBindingIds.has(binding.id)).length,
+    assetRiskCount: riskBindingIds.size,
+    totalIncome: centsToYuan(incomeMetrics.totalIncome),
+    todayPending: centsToYuan(incomeMetrics.todayPending),
+    monthEstimate: centsToYuan(incomeMetrics.monthEstimate),
+    averageIncomePerActiveVehicle: activeBindingCount > 0
+      ? centsToYuan(incomeMetrics.totalIncome / activeBindingCount)
+      : 0,
+    assetRiskRecords: riskRecords.slice(0, HOSTING_ASSET_RISK_RECORD_LIMIT)
   }
 }
 
@@ -545,8 +747,12 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       const query = listBindingsQuerySchema.parse(request.query)
       const skip = (query.page - 1) * query.pageSize
       const where = buildBindingWhere(query)
+      const summaryWhere = buildBindingWhere({
+        ...query,
+        status: 'all'
+      })
 
-      const [total, bindings] = await Promise.all([
+      const [total, bindings, summaryBindings] = await Promise.all([
         app.prisma.hostingVehicleBinding.count({ where }),
         app.prisma.hostingVehicleBinding.findMany({
           where,
@@ -572,12 +778,43 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
           orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
           skip,
           take: query.pageSize
+        }),
+        app.prisma.hostingVehicleBinding.findMany({
+          where: summaryWhere,
+          include: {
+            account: {
+              select: {
+                id: true,
+                nickname: true,
+                phone: true,
+                avatar: true
+              }
+            },
+            vehicle: {
+              include: {
+                store: {
+                  include: {
+                    city: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
         })
       ])
-      const incomeMap = await getIncomeMap(app, bindings.map((binding) => binding.vehicleId))
+      const summaryVehicleIds = Array.from(new Set(summaryBindings.map((binding) => binding.vehicleId)))
+      const [incomeMap, summaryOrders] = await Promise.all([
+        getIncomeMap(app, bindings.map((binding) => binding.vehicleId)),
+        listIncomeOrders(app, {
+          vehicleIds: summaryVehicleIds
+        })
+      ])
+      const summaryIncomeMetrics = buildIncomeMetrics(summaryOrders)
 
       return success({
         bindings: bindings.map((binding) => toBindingPayload(binding, incomeMap.get(binding.vehicleId))),
+        assetOperationSummary: buildAssetOperationSummary(summaryBindings, summaryIncomeMetrics),
         pagination: {
           current: query.page,
           pageSize: query.pageSize,
