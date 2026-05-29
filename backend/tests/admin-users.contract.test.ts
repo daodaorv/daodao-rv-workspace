@@ -149,8 +149,11 @@ describe('admin users contract', () => {
             riskRemark: null,
             balance: expect.any(Number),
             driverLicense: expect.objectContaining({
-              licenseNo: 'DL-ADMIN-USER-001',
-              status: 'pending'
+              licenseNo: 'DL-**********-001',
+              frontImage: '已隐藏',
+              backImage: '已隐藏',
+              status: 'pending',
+              sensitiveMasked: true
             }),
             summary: expect.objectContaining({
               orderCount: expect.any(Number),
@@ -168,6 +171,8 @@ describe('admin users contract', () => {
         }
       }
     })
+    expect(JSON.stringify(response.json().data)).not.toContain('DL-ADMIN-USER-001')
+    expect(JSON.stringify(response.json().data)).not.toContain('admin-user-license-front.jpg')
   })
 
   it('returns user detail and reviews the driver license', async () => {
@@ -219,7 +224,8 @@ describe('admin users contract', () => {
     })
 
     expect(detailResponse.statusCode).toBe(200)
-    expect(detailResponse.json()).toMatchObject({
+    const detailPayload = detailResponse.json()
+    expect(detailPayload).toMatchObject({
       code: 0,
       data: {
         id: customerId,
@@ -227,7 +233,11 @@ describe('admin users contract', () => {
         riskLevel: 'normal',
         riskTags: [],
         driverLicense: expect.objectContaining({
-          status: 'pending'
+          licenseNo: 'DL-**********-001',
+          frontImage: '已隐藏',
+          backImage: '已隐藏',
+          status: 'pending',
+          sensitiveMasked: true
         }),
         assetOverview: expect.objectContaining({
           walletTransactionCount: expect.any(Number),
@@ -276,6 +286,22 @@ describe('admin users contract', () => {
         })
       }
     })
+    expect(detailPayload.data.contacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          idCard: '330102********1234',
+          driverLicenseNo: 'DL-****-001',
+          driverLicenseFront: '已隐藏',
+          driverLicenseBack: '已隐藏',
+          sensitiveMasked: true
+        })
+      ])
+    )
+    expect(JSON.stringify(detailPayload.data)).not.toContain('DL-ADMIN-USER-001')
+    expect(JSON.stringify(detailPayload.data)).not.toContain('330102199001011234')
+    expect(JSON.stringify(detailPayload.data)).not.toContain('DL-SEED-001')
+    expect(JSON.stringify(detailPayload.data)).not.toContain('admin-user-license-front.jpg')
+    expect(JSON.stringify(detailPayload.data)).not.toContain('contact-license-front.jpg')
 
     const reviewResponse = await app.inject({
       method: 'POST',
@@ -869,6 +895,8 @@ describe('admin users contract', () => {
     expect(JSON.stringify(response.json().data)).not.toContain('driverLicenseFront')
     expect(JSON.stringify(response.json().data)).not.toContain('idCard')
     expect(JSON.stringify(response.json().data)).not.toContain('bankAccount')
+    expect(JSON.stringify(response.json().data)).not.toContain('DL-ADMIN-USER-001')
+    expect(JSON.stringify(response.json().data)).not.toContain('admin-user-license-front.jpg')
 
     const auditLog = await prisma.adminAuditLog.findFirst({
       where: {

@@ -523,6 +523,7 @@ export interface AdminDriverLicenseRecord {
   frontImage?: string | null
   backImage?: string | null
   status: string
+  sensitiveMasked?: boolean
   createdAt?: string
   updatedAt?: string
 }

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { Prisma } from '@prisma/client'
+import type { Contact, Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
@@ -71,6 +71,10 @@ type UserWithRelations = Prisma.AccountGetPayload<{
   include: typeof userInclude
 }>
 
+type SensitivePayloadOptions = {
+  revealSensitive?: boolean
+}
+
 const walletFreezeLedgerInclude = {
   operator: {
     select: {
@@ -84,6 +88,32 @@ const walletFreezeLedgerInclude = {
 type WalletFreezeLedgerWithOperator = Prisma.WalletFreezeLedgerGetPayload<{
   include: typeof walletFreezeLedgerInclude
 }>
+
+const SENSITIVE_HIDDEN_TEXT = '已隐藏'
+
+function maskIdentifier(value: string | null | undefined, visibleStart = 3, visibleEnd = 4) {
+  const text = value?.trim() ?? ''
+  if (!text) {
+    return ''
+  }
+
+  if (text.length <= visibleStart + visibleEnd) {
+    if (text.length <= 2) {
+      return '*'.repeat(text.length)
+    }
+    return `${text.slice(0, 1)}${'*'.repeat(Math.max(1, text.length - 2))}${text.slice(-1)}`
+  }
+
+  return `${text.slice(0, visibleStart)}${'*'.repeat(text.length - visibleStart - visibleEnd)}${text.slice(-visibleEnd)}`
+}
+
+function maskIdCard(value: string | null | undefined) {
+  return maskIdentifier(value, 6, 4)
+}
+
+function maskSensitiveUrl(value: string | null | undefined) {
+  return value?.trim() ? SENSITIVE_HIDDEN_TEXT : ''
+}
 
 function buildUserWhere(query: z.infer<typeof listUsersQuerySchema>) {
   const where: Prisma.AccountWhereInput = {}
@@ -305,19 +335,37 @@ async function getUserAssetAggregation(app: FastifyInstance, user: UserWithRelat
   }
 }
 
-function toDriverLicensePayload(driverLicense: UserWithRelations['driverLicense']) {
+function toDriverLicensePayload(driverLicense: UserWithRelations['driverLicense'], options: SensitivePayloadOptions = {}) {
   if (!driverLicense) {
     return null
   }
 
+  const revealSensitive = options.revealSensitive === true
+
   return {
     id: driverLicense.id,
-    licenseNo: driverLicense.licenseNo,
-    frontImage: driverLicense.frontImage,
-    backImage: driverLicense.backImage,
+    licenseNo: revealSensitive ? driverLicense.licenseNo : maskIdentifier(driverLicense.licenseNo),
+    frontImage: revealSensitive ? driverLicense.frontImage : maskSensitiveUrl(driverLicense.frontImage),
+    backImage: revealSensitive ? driverLicense.backImage : maskSensitiveUrl(driverLicense.backImage),
     status: driverLicense.status,
+    sensitiveMasked: !revealSensitive,
     createdAt: driverLicense.createdAt.toISOString(),
     updatedAt: driverLicense.updatedAt.toISOString()
+  }
+}
+
+function toContactPrivacyPayload(contact: Contact) {
+  return {
+    id: contact.id,
+    name: contact.name,
+    phone: contact.phone,
+    idCard: maskIdCard(contact.idCard),
+    driverLicenseNo: maskIdentifier(contact.driverLicenseNo),
+    driverLicenseFront: maskSensitiveUrl(contact.driverLicenseFront),
+    driverLicenseBack: maskSensitiveUrl(contact.driverLicenseBack),
+    sensitiveMasked: true,
+    isDefault: contact.isDefault,
+    status: contact.status
   }
 }
 
@@ -658,17 +706,7 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
 
     return success({
       ...(await toUserListItem(app, user)),
-      contacts: contacts.map((contact) => ({
-        id: contact.id,
-        name: contact.name,
-        phone: contact.phone,
-        idCard: contact.idCard,
-        driverLicenseNo: contact.driverLicenseNo,
-        driverLicenseFront: contact.driverLicenseFront,
-        driverLicenseBack: contact.driverLicenseBack,
-        isDefault: contact.isDefault,
-        status: contact.status
-      })),
+      contacts: contacts.map(toContactPrivacyPayload),
       recentOrders: recentOrders.map((order) => ({
         id: order.id,
         orderNo: order.orderNo,

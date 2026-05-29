@@ -97,7 +97,7 @@
 
 | 业务域 | 当前结论 |
 | --- | --- |
-| 认证与用户资料 | 已闭环 |
+| 认证与用户资料 | 已闭环，PC 用户中心列表/详情默认对驾驶证号、驾驶证图片 URL、联系人身份证和联系人驾驶证资料脱敏 |
 | 城市、门店、地址解析 | 已闭环 |
 | 车辆列表、详情、收藏、库存锁 | 已闭环 |
 | 订单创建、详情、取消、删除、状态回流 | 已闭环，`blocked` 风险账号创建普通租赁、特惠套餐、营地预订和旅游报名会被后端 403 拦截且不产生落库、锁车或用券副作用 |
@@ -656,6 +656,19 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend test -- orders.contract.test.ts`
   - `npm --prefix backend test -- special-offers.contract.test.ts`
   - `npm --prefix backend run typecheck`
+
+### 4.34 2026-05-29 PC 用户中心隐私脱敏第一版
+
+本轮继续推进“驾驶资格、黑名单、隐私脱敏、敏感操作二次确认和数据权限”生产加固，把 PC 用户中心默认响应中的证件类敏感字段收口为脱敏摘要：
+
+- `GET /api/admin/v1/users` 返回的 `driverLicense` 只保留状态与脱敏后的驾驶证号，驾驶证正反面图片 URL 统一返回 `已隐藏`。
+- `GET /api/admin/v1/users/:id` 中的驾驶证资料同样默认脱敏；联系人 `idCard`、`driverLicenseNo` 返回掩码，联系人驾驶证正反面图片 URL 返回 `已隐藏`。
+- 用户导出继续只输出 `driverLicenseStatus` 等运营汇总字段，不输出身份证、驾驶证号、驾驶证图片或银行卡等敏感原文。
+- PC 前端类型与用户中心页面逻辑兼容 `sensitiveMasked` 标记，页面当前仍按状态驱动审核动作。
+- 当前不新增“查看原始证件图片/原始证件号”的绕过接口；如后续确需查看原文，应单独设计高风险权限、二次确认和审计留痕。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-users.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-users-page-flow.spec.ts`
 
 ## 5. 当前已知边界
 

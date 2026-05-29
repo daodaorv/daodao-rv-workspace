@@ -218,6 +218,7 @@ export function normalizeAdminUserPayload(value: unknown): AdminUserRecord {
         frontImage: normalizeString(source.driverLicense.frontImage),
         backImage: normalizeString(source.driverLicense.backImage),
         status: normalizeString(source.driverLicense.status),
+        sensitiveMasked: Boolean(source.driverLicense.sensitiveMasked),
         createdAt: normalizeString(source.driverLicense.createdAt),
         updatedAt: normalizeString(source.driverLicense.updatedAt)
       }
