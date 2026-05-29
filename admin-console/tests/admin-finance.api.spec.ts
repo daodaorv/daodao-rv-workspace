@@ -193,13 +193,15 @@ describe('admin finance api', () => {
     await createAdminFinanceRefund({
       paymentNo: ' PM1 ',
       amount: 88,
-      reason: ' customer refund '
+      reason: ' customer refund ',
+      secondConfirmText: ' 确认创建退款单 '
     } as any)
 
     await reviewAdminFinanceRefund({
       id: ' refund/1 ',
       action: ' approve ',
-      remark: ' finance ok '
+      remark: ' finance ok ',
+      secondConfirmText: ' 确认通过退款审核 '
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/refunds')
@@ -207,7 +209,8 @@ describe('admin finance api', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       paymentNo: 'PM1',
       amount: 88,
-      reason: 'customer refund'
+      reason: 'customer refund',
+      secondConfirmText: '确认创建退款单'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/refunds/refund%2F1/review'
@@ -215,16 +218,46 @@ describe('admin finance api', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
       action: 'approve',
-      remark: 'finance ok'
+      remark: 'finance ok',
+      secondConfirmText: '确认通过退款审核'
     })
   })
 
   it('rejects malformed refund params before sending a request', async () => {
     const { createAdminFinanceRefund, reviewAdminFinanceRefund } = await import('@/api/finance')
 
-    await expect(createAdminFinanceRefund({ paymentNo: '', amount: 10, reason: 'x' } as any)).rejects.toThrow()
-    await expect(createAdminFinanceRefund({ paymentNo: 'PM1', amount: 0, reason: 'x' } as any)).rejects.toThrow()
+    await expect(
+      createAdminFinanceRefund({
+        paymentNo: '',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: '确认创建退款单'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceRefund({
+        paymentNo: 'PM1',
+        amount: 0,
+        reason: 'x',
+        secondConfirmText: '确认创建退款单'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceRefund({
+        paymentNo: 'PM1',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: ''
+      } as any)
+    ).rejects.toThrow()
     await expect(reviewAdminFinanceRefund({ id: 'refund-1', action: 'hold' } as any)).rejects.toThrow()
+    await expect(
+      reviewAdminFinanceRefund({
+        id: 'refund-1',
+        action: 'approve',
+        secondConfirmText: ''
+      } as any)
+    ).rejects.toThrow()
 
     expect(fetchMock).not.toHaveBeenCalled()
   })

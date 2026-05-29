@@ -297,7 +297,8 @@ describe('admin rbac backend action enforcement contract', () => {
       payload: {
         paymentNo: 'MISSING_PAYMENT_FOR_PERMISSION_TEST',
         amount: 1,
-        reason: '权限测试退款'
+        reason: '权限测试退款',
+        secondConfirmText: '确认创建退款单'
       }
     })
     expectActionForbidden(refundCreateResponse)
@@ -337,7 +338,8 @@ describe('admin rbac backend action enforcement contract', () => {
       payload: {
         paymentNo: 'MISSING_PAYMENT_FOR_PERMISSION_TEST',
         amount: 1,
-        reason: '权限测试退款'
+        reason: '权限测试退款',
+        secondConfirmText: '确认创建退款单'
       }
     })
     expect(businessValidationResponse.statusCode).toBe(404)

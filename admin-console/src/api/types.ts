@@ -1764,12 +1764,14 @@ export interface CreateAdminFinanceRefundParams {
   paymentNo: string
   amount: number
   reason: string
+  secondConfirmText: string
 }
 
 export interface ReviewAdminFinanceRefundParams {
   id: string
   action: 'approve' | 'reject'
   remark?: string
+  secondConfirmText: string
 }
 
 export type AdminFinanceGuaranteeType = 'rental_deposit' | 'violation_deposit'

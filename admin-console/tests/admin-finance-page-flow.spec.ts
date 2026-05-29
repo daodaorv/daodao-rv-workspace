@@ -9,6 +9,9 @@ import {
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationAdjustmentPlan,
   CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT,
   FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
   FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
   FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
@@ -52,6 +55,7 @@ describe('admin finance page flow', () => {
         paymentNo: 'PM1',
         amount: 10,
         reason: '退款原因',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toEqual({
@@ -64,6 +68,7 @@ describe('admin finance page flow', () => {
         loading: false,
         refund: pendingRefund,
         action: 'approve',
+        secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toEqual({
@@ -348,7 +353,8 @@ describe('admin finance page flow', () => {
         loading: true,
         paymentNo: 'PM1',
         amount: 10,
-        reason: 'x'
+        reason: 'x',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toEqual({ status: 'busy' })
 
@@ -357,25 +363,50 @@ describe('admin finance page flow', () => {
         loading: false,
         paymentNo: '',
         amount: 10,
-        reason: 'x'
+        reason: 'x',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toMatchObject({ status: 'invalid', reason: 'missing_payment_no' })
 
     expect(
       buildFinanceRefundCreatePlan({
         loading: false,
+        paymentNo: 'PM1',
+        amount: 88,
+        reason: 'customer refund',
+        secondConfirmText: '确认退款'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
+
+    expect(
+      buildFinanceRefundCreatePlan({
+        loading: false,
         paymentNo: ' PM1 ',
         amount: 88,
-        reason: ' customer refund '
+        reason: ' customer refund ',
+        secondConfirmText: ` ${FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
       payload: {
         paymentNo: 'PM1',
         amount: 88,
-        reason: 'customer refund'
+        reason: 'customer refund',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT
       }
     })
+
+    expect(
+      buildFinanceRefundReviewPlan({
+        loading: false,
+        refund: {
+          id: ' refund-1 ',
+          status: ' pending '
+        },
+        action: ' reject ',
+        secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
 
     expect(
       buildFinanceRefundReviewPlan({
@@ -391,14 +422,37 @@ describe('admin finance page flow', () => {
           createdAt: ''
         },
         action: ' approve ',
-        remark: ' ok '
+        remark: ' ok ',
+        secondConfirmText: ` ${FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
       payload: {
         id: 'refund-1',
         action: 'approve',
-        remark: 'ok'
+        remark: 'ok',
+        secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+      }
+    })
+
+    expect(
+      buildFinanceRefundReviewPlan({
+        loading: false,
+        refund: {
+          id: ' refund-2 ',
+          status: ' pending '
+        },
+        action: ' reject ',
+        remark: ' 不予退款 ',
+        secondConfirmText: ` ${FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT} `
+      } as any)
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        id: 'refund-2',
+        action: 'reject',
+        remark: '不予退款',
+        secondConfirmText: FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
       }
     })
   })

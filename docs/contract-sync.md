@@ -582,6 +582,23 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.30 2026-05-29 退款高风险二次确认
+
+本轮继续推进“生产财务与风险闭环”，把 `finance.refunds.create` 和 `finance.refunds.review` 对应的退款创建、通过审核和驳回审核补齐为后端强约束的高风险操作：
+
+- `POST /api/admin/v1/finance/refunds` 请求体新增必填 `secondConfirmText`，值必须为 `确认创建退款单`。
+- `PATCH /api/admin/v1/finance/refunds/:id/review` 请求体新增必填 `secondConfirmText`；`action=approve` 时必须为 `确认通过退款审核`，`action=reject` 时必须为 `确认驳回退款审核`。
+- 后端在查询支付单、校验可退余额、创建退款单、写入钱包退款、更新订单状态和生成 `FinancialPostingLedger` 前校验确认语；缺失或不匹配返回 400，不产生任何资金侧突变。
+- PC 财务中心在创建退款单、通过退款和驳回退款前弹出中文二次确认框，确认后由前端 API 把固定确认语写入请求体。
+- 成功创建和审核会把 `highRiskSecondConfirm` 与确认语写入 `AdminAuditLog.metadata`；通过退款生成的退款财务凭证 metadata 也保留确认痕迹。
+- 当前节点不改变退款金额口径、退款状态或接口边界，仍使用 `/api/admin/v1/*`，金额对外为元、数据库内部为分。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：

@@ -211,7 +211,8 @@ export async function createAdminFinanceRefund(data: CreateAdminFinanceRefundPar
   const payload = {
     paymentNo: normalizeRequiredStringParam(input?.paymentNo, 'paymentNo'),
     amount: normalizePositiveAmount(input?.amount),
-    reason: normalizeRequiredStringParam(input?.reason, 'reason')
+    reason: normalizeRequiredStringParam(input?.reason, 'reason'),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   return request<AdminFinanceRefundRecord>('/admin/v1/finance/refunds', {
@@ -239,8 +240,9 @@ export async function createAdminFinanceGuarantee(data: CreateAdminFinanceGuaran
 export async function reviewAdminFinanceRefund(data: ReviewAdminFinanceRefundParams) {
   const input = data as Partial<ReviewAdminFinanceRefundParams> | null | undefined
   const remark = typeof input?.remark === 'string' ? input.remark.trim() : ''
-  const payload: { action: 'approve' | 'reject'; remark?: string } = {
-    action: normalizeReviewActionParam(input?.action) as 'approve' | 'reject'
+  const payload: { action: 'approve' | 'reject'; remark?: string; secondConfirmText: string } = {
+    action: normalizeReviewActionParam(input?.action) as 'approve' | 'reject',
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   if (remark) {

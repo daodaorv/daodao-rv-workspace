@@ -26,6 +26,9 @@ type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>
 
 export const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
+export const FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
+export const FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
+export const FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
 export const FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
 export const FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
 export const FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
@@ -603,6 +606,7 @@ export function buildFinanceRefundCreatePlan(input: {
   paymentNo: unknown
   amount: unknown
   reason: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -617,6 +621,7 @@ export function buildFinanceRefundCreatePlan(input: {
   const paymentNo = normalizeString(input.paymentNo)
   const amount = normalizeNumber(input.amount)
   const reason = normalizeString(input.reason)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!paymentNo) {
     return { status: 'invalid', reason: 'missing_payment_no' } as const
@@ -627,13 +632,17 @@ export function buildFinanceRefundCreatePlan(input: {
   if (!reason) {
     return { status: 'invalid', reason: 'missing_reason' } as const
   }
+  if (secondConfirmText !== FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
     payload: {
       paymentNo,
       amount,
-      reason
+      reason,
+      secondConfirmText
     }
   } as const
 }
@@ -643,6 +652,7 @@ export function buildFinanceRefundReviewPlan(input: {
   refund: Partial<AdminFinanceRefundRecord> | null | undefined
   action: unknown
   remark?: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -657,6 +667,7 @@ export function buildFinanceRefundReviewPlan(input: {
   const refund = normalizeFinanceRefundPayload(input.refund)
   const action = normalizeAction(input.action)
   const remark = normalizeOptionalString(input.remark)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!refund.id) {
     return { status: 'invalid', reason: 'missing_refund_id' } as const
@@ -667,13 +678,20 @@ export function buildFinanceRefundReviewPlan(input: {
   if (!action) {
     return { status: 'invalid', reason: 'invalid_action' } as const
   }
+  if (
+    secondConfirmText !==
+    (action === 'approve' ? FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT : FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT)
+  ) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
     payload: {
       id: refund.id,
       action,
-      ...(remark ? { remark } : {})
+      ...(remark ? { remark } : {}),
+      secondConfirmText
     }
   } as const
 }

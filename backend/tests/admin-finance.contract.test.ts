@@ -16,6 +16,9 @@ const REPORT_SELF_VEHICLE_ID = 'vehicle_finance_report_self'
 const REPORT_HOSTING_VEHICLE_ID = 'vehicle_finance_report_hosting'
 const REPORT_ORDER_NOS = [REPORT_SELF_ORDER_NO, REPORT_HOSTING_ORDER_NO]
 const REPORT_VEHICLE_IDS = [REPORT_SELF_VEHICLE_ID, REPORT_HOSTING_VEHICLE_ID]
+const REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
+const REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
+const REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
 const GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
 const GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
 const GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
@@ -36,6 +39,7 @@ type FinancialPostingRow = {
   debitAccountName: string | null
   creditAccountCode: string | null
   creditAccountName: string | null
+  metadata: unknown
 }
 
 async function login(phone: string, password = 'Passw0rd!') {
@@ -92,7 +96,13 @@ async function cleanupFinanceFixture() {
   await prisma.adminAuditLog.deleteMany({
     where: {
       targetType: {
-        in: ['order_guarantee_ledger', 'invite_reward_ledger', 'channel_reconciliation_difference', 'channel_reconciliation_batch']
+        in: [
+          'payment_refund',
+          'order_guarantee_ledger',
+          'invite_reward_ledger',
+          'channel_reconciliation_difference',
+          'channel_reconciliation_batch'
+        ]
       }
     }
   }).catch(() => undefined)
@@ -202,7 +212,7 @@ async function cleanupFinanceFixture() {
 
 async function getFinancialPostings(relatedType: string, relatedId: string) {
   return prisma.$queryRawUnsafe<FinancialPostingRow[]>(
-    'SELECT "postingType", "direction", "status", "amount", "accountId", "orderNo", "relatedType", "relatedId", "channel", "channelTransactionNo", "idempotencyKey", "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName" FROM "FinancialPostingLedger" WHERE "relatedType" = $1 AND "relatedId" = $2 ORDER BY "createdAt" ASC',
+    'SELECT "postingType", "direction", "status", "amount", "accountId", "orderNo", "relatedType", "relatedId", "channel", "channelTransactionNo", "idempotencyKey", "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName", "metadata" FROM "FinancialPostingLedger" WHERE "relatedType" = $1 AND "relatedId" = $2 ORDER BY "createdAt" ASC',
     relatedType,
     relatedId
   )
@@ -1331,7 +1341,8 @@ describe('admin finance contract', () => {
       payload: {
         paymentNo: 'PMADMIN001',
         amount: 100,
-        reason: 'customer negotiated refund'
+        reason: 'customer negotiated refund',
+        secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1379,7 +1390,8 @@ describe('admin finance contract', () => {
       },
       payload: {
         action: 'approve',
-        remark: 'finance approved'
+        remark: 'finance approved',
+        secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1441,7 +1453,153 @@ describe('admin finance contract', () => {
         orderNo: ORDER_NO,
         channel: 'wallet',
         channelTransactionNo: approveResponse.json().data.walletTransaction.id,
-        idempotencyKey: `payment_refund:${refundId}:posted`
+        idempotencyKey: `payment_refund:${refundId}:posted`,
+        metadata: expect.objectContaining({
+          highRiskSecondConfirm: true,
+          secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT
+        })
+      })
+    ])
+
+    const auditRows = await prisma.adminAuditLog.findMany({
+      where: {
+        module: 'finance',
+        targetType: 'payment_refund',
+        targetId: refundId,
+        action: {
+          in: ['finance.refund.create', 'finance.refund.approve']
+        }
+      },
+      orderBy: {
+        createdAt: 'asc'
+      },
+      select: {
+        action: true,
+        metadata: true
+      }
+    })
+    expect(auditRows).toHaveLength(2)
+    expect(auditRows).toEqual([
+      expect.objectContaining({
+        action: 'finance.refund.create',
+        metadata: expect.objectContaining({
+          highRiskSecondConfirm: true,
+          secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
+        })
+      }),
+      expect.objectContaining({
+        action: 'finance.refund.approve',
+        metadata: expect.objectContaining({
+          highRiskSecondConfirm: true,
+          secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT
+        })
+      })
+    ])
+  })
+
+  it('requires fixed second confirmation text before refund create and review actions', async () => {
+    const mismatchCreateResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/refunds',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        paymentNo: 'PMADMIN001',
+        amount: 100,
+        reason: 'customer negotiated refund',
+        secondConfirmText: '确认退款'
+      }
+    })
+    expect(mismatchCreateResponse.statusCode).toBe(400)
+    expect(mismatchCreateResponse.json().message).toBe('finance refund second confirmation mismatch')
+
+    const createRefundResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/refunds',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        paymentNo: 'PMADMIN001',
+        amount: 100,
+        reason: 'customer negotiated refund',
+        secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
+      }
+    })
+    expect(createRefundResponse.statusCode).toBe(200)
+    const refundId = createRefundResponse.json().data.id as string
+
+    const mismatchApproveResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/finance/refunds/${refundId}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'finance approved',
+        secondConfirmText: REFUND_REJECT_SECOND_CONFIRM_TEXT
+      }
+    })
+    expect(mismatchApproveResponse.statusCode).toBe(400)
+    expect(mismatchApproveResponse.json().message).toBe('finance refund second confirmation mismatch')
+
+    const rejectResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/finance/refunds/${refundId}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'reject',
+        remark: 'finance rejected',
+        secondConfirmText: REFUND_REJECT_SECOND_CONFIRM_TEXT
+      }
+    })
+    expect(rejectResponse.statusCode).toBe(200)
+    expect(rejectResponse.json()).toMatchObject({
+      code: 0,
+      data: expect.objectContaining({
+        id: refundId,
+        action: 'reject',
+        status: 'rejected',
+        reviewRemark: 'finance rejected'
+      })
+    })
+
+    const auditRows = await prisma.adminAuditLog.findMany({
+      where: {
+        module: 'finance',
+        targetType: 'payment_refund',
+        targetId: refundId,
+        action: {
+          in: ['finance.refund.create', 'finance.refund.reject']
+        }
+      },
+      orderBy: {
+        createdAt: 'asc'
+      },
+      select: {
+        action: true,
+        metadata: true
+      }
+    })
+    expect(auditRows).toHaveLength(2)
+    expect(auditRows).toEqual([
+      expect.objectContaining({
+        action: 'finance.refund.create',
+        metadata: expect.objectContaining({
+          highRiskSecondConfirm: true,
+          secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
+        })
+      }),
+      expect.objectContaining({
+        action: 'finance.refund.reject',
+        metadata: expect.objectContaining({
+          highRiskSecondConfirm: true,
+          secondConfirmText: REFUND_REJECT_SECOND_CONFIRM_TEXT
+        })
       })
     ])
   })
@@ -1456,7 +1614,8 @@ describe('admin finance contract', () => {
       payload: {
         paymentNo: 'PMADMIN001',
         amount: 2500,
-        reason: 'too much'
+        reason: 'too much',
+        secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1477,7 +1636,8 @@ describe('admin finance contract', () => {
       payload: {
         paymentNo: 'PMADMIN001',
         amount: 88,
-        reason: 'export fixture'
+        reason: 'export fixture',
+        secondConfirmText: REFUND_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1492,7 +1652,8 @@ describe('admin finance contract', () => {
       },
       payload: {
         action: 'approve',
-        remark: 'include in export'
+        remark: 'include in export',
+        secondConfirmText: REFUND_APPROVE_SECOND_CONFIRM_TEXT
       }
     })
 

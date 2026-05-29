@@ -660,6 +660,9 @@ import {
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationDifferenceReviewPlan,
   CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT,
   FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
   FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
   FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
@@ -896,9 +899,38 @@ function openGuaranteeDialog(orderNo = '') {
 }
 
 async function submitRefund() {
+  const basePlan = buildFinanceRefundCreatePlan({
+    loading: refundSubmitting.value,
+    ...refundForm.value,
+    secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '请填写完整退款信息'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会创建退款单 ${refundForm.value.amount || 0} 元。请确认支付单 ${refundForm.value.paymentNo || '-'} 的退款依据已核对。`,
+      '创建退款单二次确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认创建',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceRefundCreatePlan({
     loading: refundSubmitting.value,
     ...refundForm.value,
+    secondConfirmText: confirmed ? FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT : '',
     permissionSet: authStore.permissionSet
   })
 
@@ -975,11 +1007,46 @@ async function submitGuarantee() {
 }
 
 async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | 'reject') {
+  const isApprove = action === 'approve'
+  const expectedSecondConfirmText = isApprove
+    ? FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+    : FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
+  const basePlan = buildFinanceRefundReviewPlan({
+    loading: refundSubmitting.value,
+    refund: row,
+    action,
+    remark: isApprove ? '财务审核通过' : '财务审核驳回',
+    secondConfirmText: expectedSecondConfirmText,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '当前退款单不可审核'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会${isApprove ? '通过' : '驳回'}退款单 ${row.refundNo || row.id || '-'}，金额 ${row.amount || 0} 元。请确认退款审核材料已复核。`,
+      `${isApprove ? '通过' : '驳回'}退款审核二次确认`,
+      {
+        type: 'warning',
+        confirmButtonText: isApprove ? '确认通过' : '确认驳回',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceRefundReviewPlan({
     loading: refundSubmitting.value,
     refund: row,
     action,
-    remark: action === 'approve' ? '财务审核通过' : '财务审核驳回',
+    remark: isApprove ? '财务审核通过' : '财务审核驳回',
+    secondConfirmText: confirmed ? expectedSecondConfirmText : '',
     permissionSet: authStore.permissionSet
   })
 
@@ -991,7 +1058,7 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   refundSubmitting.value = true
   try {
     await reviewAdminFinanceRefund(plan.payload)
-    ElMessage.success(action === 'approve' ? '退款已通过' : '退款已驳回')
+    ElMessage.success(isApprove ? '退款已通过' : '退款已驳回')
     await loadAll()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '退款审核失败')

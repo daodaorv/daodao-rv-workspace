@@ -23,6 +23,9 @@ const reconciliationDiffNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQ
 const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
 const CLOSED_GUARANTEE_STATUSES = ['released', 'deducted', 'cancelled'] as const
 const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
+const FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
+const FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
+const FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
 const FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
 const FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
 const FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
@@ -49,12 +52,14 @@ const listRefundsQuerySchema = z.object({
 const createRefundSchema = z.object({
   paymentNo: z.string().trim().min(1),
   amount: z.number().positive(),
-  reason: z.string().trim().min(1).max(300)
+  reason: z.string().trim().min(1).max(300),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const reviewRefundSchema = z.object({
   action: z.enum(['approve', 'reject']),
-  remark: z.string().trim().max(300).optional()
+  remark: z.string().trim().max(300).optional(),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const listGuaranteesQuerySchema = z.object({
@@ -1588,6 +1593,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
     try {
       ensurePcAdminUser(request)
       const body = createRefundSchema.parse(request.body)
+      if (body.secondConfirmText !== FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT) {
+        throw createHttpError(400, 'finance refund second confirmation mismatch')
+      }
       const amount = yuanToCents(body.amount)
       const payment = await app.prisma.payment.findUnique({
         where: { paymentNo: body.paymentNo },
@@ -1612,19 +1620,40 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         throw createHttpError(409, 'refund amount exceeds remaining refundable amount')
       }
 
-      const refund = await app.prisma.paymentRefund.create({
-        data: {
-          refundNo: generateRefundNo(),
-          paymentId: payment.id,
-          paymentNo: payment.paymentNo,
-          orderId: payment.orderId,
-          orderNo: payment.orderNo,
-          accountId: payment.order.accountId,
-          amount,
+      const refund = await app.prisma.$transaction(async (tx) => {
+        const created = await tx.paymentRefund.create({
+          data: {
+            refundNo: generateRefundNo(),
+            paymentId: payment.id,
+            paymentNo: payment.paymentNo,
+            orderId: payment.orderId,
+            orderNo: payment.orderNo,
+            accountId: payment.order.accountId,
+            amount,
+            reason: body.reason,
+            status: 'pending'
+          },
+          include: refundInclude
+        })
+
+        await writeFinanceAuditLog(tx, {
+          action: 'finance.refund.create',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          targetType: 'payment_refund',
+          targetId: created.id,
           reason: body.reason,
-          status: 'pending'
-        },
-        include: refundInclude
+          after: toRefundPayload(created) as Prisma.InputJsonValue,
+          metadata: {
+            refundNo: created.refundNo,
+            paymentNo: payment.paymentNo,
+            orderNo: payment.orderNo,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
+          } as Prisma.InputJsonValue
+        })
+
+        return created
       })
 
       return success(toRefundPayload(refund))
@@ -1876,6 +1905,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = reviewRefundSchema.parse(request.body)
+      const expectedSecondConfirmText =
+        body.action === 'approve'
+          ? FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+          : FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
+      if (body.secondConfirmText !== expectedSecondConfirmText) {
+        throw createHttpError(400, 'finance refund second confirmation mismatch')
+      }
       const reviewedAt = new Date()
 
       const refund = await app.prisma.paymentRefund.findUnique({
@@ -1907,7 +1943,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         }
 
         if (body.action === 'reject') {
-          return tx.paymentRefund.update({
+          const rejected = await tx.paymentRefund.update({
             where: { id },
             data: {
               status: 'rejected',
@@ -1917,6 +1953,26 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             },
             include: refundInclude
           })
+
+          await writeFinanceAuditLog(tx, {
+            action: 'finance.refund.reject',
+            actorId: request.user.sub,
+            actorPhone: request.user.phone,
+            targetType: 'payment_refund',
+            targetId: lockedRefund.id,
+            reason: body.remark,
+            before: toRefundPayload(refund) as Prisma.InputJsonValue,
+            after: toRefundPayload(rejected) as Prisma.InputJsonValue,
+            metadata: {
+              refundNo: lockedRefund.refundNo,
+              paymentNo: lockedRefund.paymentNo,
+              orderNo: lockedRefund.orderNo,
+              highRiskSecondConfirm: true,
+              secondConfirmText: body.secondConfirmText
+            } as Prisma.InputJsonValue
+          })
+
+          return rejected
         }
 
         const walletResult = await applyWalletPaymentRefund(tx, {
@@ -1956,11 +2012,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           metadata: {
             refundNo: lockedRefund.refundNo,
             paymentNo: lockedRefund.paymentNo,
-            walletTransactionId: walletResult.transaction.id
+            walletTransactionId: walletResult.transaction.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
-        return tx.paymentRefund.update({
+        const approved = await tx.paymentRefund.update({
           where: { id },
           data: {
             status: 'succeeded',
@@ -1971,6 +2029,27 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           },
           include: refundInclude
         })
+
+        await writeFinanceAuditLog(tx, {
+          action: 'finance.refund.approve',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          targetType: 'payment_refund',
+          targetId: lockedRefund.id,
+          reason: body.remark,
+          before: toRefundPayload(refund) as Prisma.InputJsonValue,
+          after: toRefundPayload(approved) as Prisma.InputJsonValue,
+          metadata: {
+            refundNo: lockedRefund.refundNo,
+            paymentNo: lockedRefund.paymentNo,
+            orderNo: lockedRefund.orderNo,
+            walletTransactionId: walletResult.transaction.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
+          } as Prisma.InputJsonValue
+        })
+
+        return approved
       })
 
       return success({
