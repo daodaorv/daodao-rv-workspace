@@ -303,6 +303,17 @@ describe('admin share invite contract', () => {
           rewardPoolRoi: expect.any(Number),
           rewardPoolCostRate: expect.any(Number)
         }),
+        conversionQualitySummary: expect.objectContaining({
+          viewToRegistrationRate: expect.any(Number),
+          registrationToPaidRate: expect.any(Number),
+          paidToCompletedRate: expect.any(Number),
+          rewardCostPerRegistration: expect.any(Number),
+          rewardCostPerPaidAccount: expect.any(Number),
+          rewardCostPerCompletedAccount: expect.any(Number),
+          netRevenuePerRegistration: expect.any(Number),
+          netRevenuePerPaidAccount: expect.any(Number),
+          netRevenuePerCompletedAccount: expect.any(Number)
+        }),
         shareSceneFunnels: expect.arrayContaining([
           expect.objectContaining({
             scene: 'invite',
@@ -346,6 +357,17 @@ describe('admin share invite contract', () => {
         rewardPoolAmount: 5,
         rewardPoolRoi: 30,
         rewardPoolCostRate: 0.0333
+      },
+      conversionQualitySummary: {
+        viewToRegistrationRate: 0.3333,
+        registrationToPaidRate: 1,
+        paidToCompletedRate: 1,
+        rewardCostPerRegistration: 5,
+        rewardCostPerPaidAccount: 5,
+        rewardCostPerCompletedAccount: 5,
+        netRevenuePerRegistration: 150,
+        netRevenuePerPaidAccount: 150,
+        netRevenuePerCompletedAccount: 150
       }
     })
     expect(summaryResponse.json().data.shareSceneFunnels).toEqual(

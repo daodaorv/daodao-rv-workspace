@@ -3138,6 +3138,7 @@ export interface AdminShareInviteSummaryPayload {
   approvedRewardAmount?: number
   grantedRewardAmount: number
   attributionSummary?: AdminShareInviteAttributionSummary
+  conversionQualitySummary?: AdminShareInviteConversionQualitySummary
   shareSceneFunnels?: AdminShareSceneFunnelRecord[]
   topInviters?: AdminShareInviteTopInviterRecord[]
 }
@@ -3149,6 +3150,18 @@ export interface AdminShareInviteAttributionSummary {
   rewardPoolAmount: number
   rewardPoolRoi: number
   rewardPoolCostRate: number
+}
+
+export interface AdminShareInviteConversionQualitySummary {
+  viewToRegistrationRate: number
+  registrationToPaidRate: number
+  paidToCompletedRate: number
+  rewardCostPerRegistration: number
+  rewardCostPerPaidAccount: number
+  rewardCostPerCompletedAccount: number
+  netRevenuePerRegistration: number
+  netRevenuePerPaidAccount: number
+  netRevenuePerCompletedAccount: number
 }
 
 export interface AdminShareInviteAccount {

@@ -7,6 +7,7 @@ import type {
   AdminShareAchievementRecord,
   AdminShareInviteAttributionSummary,
   AdminShareInviteAccount,
+  AdminShareInviteConversionQualitySummary,
   AdminShareInviteTopInviterRecord,
   AdminShareSceneFunnelRecord,
   AdminShareRecord,
@@ -67,6 +68,22 @@ function normalizeAttributionSummaryPayload(value: unknown): AdminShareInviteAtt
     rewardPoolAmount: normalizeNumber(source.rewardPoolAmount),
     rewardPoolRoi: normalizeNumber(source.rewardPoolRoi),
     rewardPoolCostRate: normalizeNumber(source.rewardPoolCostRate)
+  }
+}
+
+function normalizeConversionQualitySummaryPayload(value: unknown): AdminShareInviteConversionQualitySummary {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    viewToRegistrationRate: normalizeNumber(source.viewToRegistrationRate),
+    registrationToPaidRate: normalizeNumber(source.registrationToPaidRate),
+    paidToCompletedRate: normalizeNumber(source.paidToCompletedRate),
+    rewardCostPerRegistration: normalizeNumber(source.rewardCostPerRegistration),
+    rewardCostPerPaidAccount: normalizeNumber(source.rewardCostPerPaidAccount),
+    rewardCostPerCompletedAccount: normalizeNumber(source.rewardCostPerCompletedAccount),
+    netRevenuePerRegistration: normalizeNumber(source.netRevenuePerRegistration),
+    netRevenuePerPaidAccount: normalizeNumber(source.netRevenuePerPaidAccount),
+    netRevenuePerCompletedAccount: normalizeNumber(source.netRevenuePerCompletedAccount)
   }
 }
 
@@ -194,6 +211,7 @@ export function normalizeAdminShareInviteSummaryPayload(value: unknown) {
     approvedRewardAmount: normalizeNumber(source.approvedRewardAmount),
     grantedRewardAmount: normalizeNumber(source.grantedRewardAmount),
     attributionSummary: normalizeAttributionSummaryPayload(source.attributionSummary),
+    conversionQualitySummary: normalizeConversionQualitySummaryPayload(source.conversionQualitySummary),
     shareSceneFunnels: Array.isArray(source.shareSceneFunnels)
       ? source.shareSceneFunnels.map(normalizeShareSceneFunnelPayload).filter((item) => Boolean(item.scene))
       : [],

@@ -178,6 +178,11 @@ function divideMultiplier(numerator: number, denominator: number) {
   return Number((numerator / denominator).toFixed(4))
 }
 
+function divideCentsAmount(numerator: number, denominator: number) {
+  if (denominator <= 0) return 0
+  return centsToYuan(numerator / denominator)
+}
+
 function toInviteRewardPayload(
   ledger: {
     id: string
@@ -752,6 +757,17 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
     const attributedRefundAmountCents = attributedRefunds.reduce((sum, refund) => sum + refund.amount, 0)
     const attributedNetRevenueCents = attributedGrossRevenueCents - attributedRefundAmountCents
     const rewardPoolAmountCents = inviteRewardLedgers.reduce((sum, ledger) => sum + ledger.rewardAmount, 0)
+    const conversionQualitySummary = {
+      viewToRegistrationRate: divideRate(totalRegistrations, totalViews),
+      registrationToPaidRate: divideRate(totalPaidOrders, totalRegistrations),
+      paidToCompletedRate: divideRate(totalCompletedOrders, totalPaidOrders),
+      rewardCostPerRegistration: divideCentsAmount(rewardPoolAmountCents, totalRegistrations),
+      rewardCostPerPaidAccount: divideCentsAmount(rewardPoolAmountCents, totalPaidOrders),
+      rewardCostPerCompletedAccount: divideCentsAmount(rewardPoolAmountCents, totalCompletedOrders),
+      netRevenuePerRegistration: divideCentsAmount(attributedNetRevenueCents, totalRegistrations),
+      netRevenuePerPaidAccount: divideCentsAmount(attributedNetRevenueCents, totalPaidOrders),
+      netRevenuePerCompletedAccount: divideCentsAmount(attributedNetRevenueCents, totalCompletedOrders)
+    }
 
     return success({
       totalShares: shareCount,
@@ -782,6 +798,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
         rewardPoolRoi: divideMultiplier(attributedNetRevenueCents, rewardPoolAmountCents),
         rewardPoolCostRate: divideRate(rewardPoolAmountCents, attributedNetRevenueCents)
       },
+      conversionQualitySummary,
       shareSceneFunnels,
       topInviters
     })

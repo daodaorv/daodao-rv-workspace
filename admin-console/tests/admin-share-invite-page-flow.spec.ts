@@ -57,6 +57,17 @@ describe('admin share invite page flow', () => {
           rewardPoolRoi: 30,
           rewardPoolCostRate: 0.0333
         },
+        conversionQualitySummary: {
+          viewToRegistrationRate: 0.5,
+          registrationToPaidRate: 0.5,
+          paidToCompletedRate: 1,
+          rewardCostPerRegistration: 2.5,
+          rewardCostPerPaidAccount: 5,
+          rewardCostPerCompletedAccount: 5,
+          netRevenuePerRegistration: 75,
+          netRevenuePerPaidAccount: 150,
+          netRevenuePerCompletedAccount: 150
+        },
         shareSceneFunnels: [
           {
             scene: ' invite ',
@@ -117,6 +128,17 @@ describe('admin share invite page flow', () => {
         rewardPoolAmount: 5,
         rewardPoolRoi: 30,
         rewardPoolCostRate: 0.0333
+      },
+      conversionQualitySummary: {
+        viewToRegistrationRate: 0.5,
+        registrationToPaidRate: 0.5,
+        paidToCompletedRate: 1,
+        rewardCostPerRegistration: 2.5,
+        rewardCostPerPaidAccount: 5,
+        rewardCostPerCompletedAccount: 5,
+        netRevenuePerRegistration: 75,
+        netRevenuePerPaidAccount: 150,
+        netRevenuePerCompletedAccount: 150
       },
       shareSceneFunnels: [
         {

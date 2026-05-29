@@ -746,6 +746,21 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.39 2026-05-30 分享邀请站内转化质量摘要
+
+本轮继续推进“渠道归因、达人分销、经营驾驶舱”中可由仓库已有事实源真实闭环的站内转化质量部分：
+
+- `GET /api/admin/v1/marketing/share-invite/summary` 响应新增 `conversionQualitySummary`。
+- `conversionQualitySummary` 包含 `viewToRegistrationRate`、`registrationToPaidRate`、`paidToCompletedRate`、`rewardCostPerRegistration`、`rewardCostPerPaidAccount`、`rewardCostPerCompletedAccount`、`netRevenuePerRegistration`、`netRevenuePerPaidAccount` 和 `netRevenuePerCompletedAccount`。
+- 转化率基于同一接口已有真实分享浏览、邀请注册和被邀请账号订单状态计算；金额字段以真实成功支付、成功退款和待确认/可发放/已发放奖励台账计算，接口仍统一返回元。
+- PC 管理端“分享推广与邀请奖励”页新增站内转化质量摘要，展示浏览转注册、注册转支付、支付转完成、单注册奖励成本、单支付奖励成本和单完成归因净收入。
+- 当前节点只覆盖站内分享邀请链路质量摘要，不伪造外部广告平台归因、达人渠道码、第三方投放 ROI 或生产增长策略结论。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-share-invite.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-share-invite-page-flow.spec.ts admin-share-invite.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -754,7 +769,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版，但不替代真实商户渠道验证、渠道账单自动下载或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
-5. 站内分享邀请归因摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
+5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
 6. 经营报表经营质量与城市经营摘要只统计当前仓库真实订单、支付、退款、托管绑定和异常单，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
 
 ## 6. 当前建议
