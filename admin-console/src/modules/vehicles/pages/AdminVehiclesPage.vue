@@ -115,6 +115,23 @@
         </div>
       </div>
 
+      <div class="inventory-breakdown" v-if="inventoryCalendar.summary.utilizationBreakdown.length > 0">
+        <div
+          v-for="item in inventoryCalendar.summary.utilizationBreakdown"
+          :key="item.status"
+          class="inventory-breakdown__item"
+        >
+          <div class="inventory-breakdown__top">
+            <span>{{ item.label }}</span>
+            <strong>{{ item.percentage }}%</strong>
+          </div>
+          <div class="inventory-breakdown__bar">
+            <span :style="{ width: `${Math.min(Math.max(item.percentage, 0), 100)}%` }" />
+          </div>
+          <small class="muted">{{ item.days }} 个车日</small>
+        </div>
+      </div>
+
       <el-table
         v-loading="inventoryLoading"
         :data="inventoryCalendar.vehicles"
@@ -2859,6 +2876,42 @@ onMounted(() => {
 
 .inventory-summary strong {
   font-size: 20px;
+}
+
+.inventory-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.inventory-breakdown__item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.inventory-breakdown__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.inventory-breakdown__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(22, 33, 47, 0.08);
+}
+
+.inventory-breakdown__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #409eff;
 }
 
 .eyebrow {

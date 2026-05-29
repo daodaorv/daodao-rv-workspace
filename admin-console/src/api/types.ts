@@ -916,6 +916,14 @@ export interface AdminVehicleInventoryCalendarSummary {
   offlineDays: number
   inUseDays?: number
   utilizationRate: number
+  utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
+}
+
+export interface AdminVehicleInventoryCalendarBreakdownItem {
+  status: string
+  label: string
+  days: number
+  percentage: number
 }
 
 export interface AdminVehicleInventoryCalendarDay {

@@ -319,7 +319,20 @@ function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVeh
     lockedDays: normalizeNumber(source.lockedDays),
     offlineDays: normalizeNumber(source.offlineDays),
     inUseDays: normalizeNumber(source.inUseDays),
-    utilizationRate: normalizeNumber(source.utilizationRate)
+    utilizationRate: normalizeNumber(source.utilizationRate),
+    utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
+      .filter((item) => Boolean(item.status))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarBreakdownItem(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    status: normalizeString(source.status),
+    label: normalizeString(source.label),
+    days: normalizeNumber(source.days),
+    percentage: normalizeNumber(source.percentage)
   }
 }
 

@@ -801,6 +801,34 @@ function roundPercent(value: number) {
   return Math.round(value * 100) / 100
 }
 
+function buildInventoryUtilizationBreakdown(summary: {
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays: number
+}) {
+  const items = [
+    { status: 'available', label: '可租车日', days: summary.availableDays },
+    { status: 'occupied', label: '订单占用', days: summary.occupiedDays },
+    { status: 'in_transit', label: '调拨在途', days: summary.inTransitDays },
+    { status: 'maintenance', label: '维修整备', days: summary.maintenanceDays },
+    { status: 'locked', label: '运营锁定', days: summary.lockedDays },
+    { status: 'offline', label: '不可用', days: summary.offlineDays },
+    { status: 'in_use', label: '使用中', days: summary.inUseDays }
+  ]
+
+  return items.map((item) => ({
+    ...item,
+    percentage: summary.totalVehicleDays > 0
+      ? roundPercent((item.days / summary.totalVehicleDays) * 100)
+      : 0
+  }))
+}
+
 async function buildVehicleInventoryCalendarPayload(
   app: FastifyInstance,
   query: z.infer<typeof inventoryCalendarQuerySchema>,
@@ -1024,11 +1052,15 @@ async function buildVehicleInventoryCalendarPayload(
   summary.utilizationRate = summary.totalVehicleDays > 0
     ? roundPercent((summary.occupiedDays / summary.totalVehicleDays) * 100)
     : 0
+  const utilizationBreakdown = buildInventoryUtilizationBreakdown(summary)
 
   return {
     startDate: toUtcDateKey(range.start),
     endDate: toUtcDateKey(range.end),
-    summary,
+    summary: {
+      ...summary,
+      utilizationBreakdown
+    },
     days: range.dates.map((day) => dayCounters[day.key]),
     vehicles: vehicleRows
   }

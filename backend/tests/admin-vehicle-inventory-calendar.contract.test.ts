@@ -287,7 +287,16 @@ describe('admin vehicle inventory calendar contract', () => {
         maintenanceDays: 1,
         lockedDays: 1,
         offlineDays: 0,
-        utilizationRate: 33.33
+        utilizationRate: 33.33,
+        utilizationBreakdown: [
+          { status: 'available', label: '可租车日', days: 1, percentage: 16.67 },
+          { status: 'occupied', label: '订单占用', days: 2, percentage: 33.33 },
+          { status: 'in_transit', label: '调拨在途', days: 1, percentage: 16.67 },
+          { status: 'maintenance', label: '维修整备', days: 1, percentage: 16.67 },
+          { status: 'locked', label: '运营锁定', days: 1, percentage: 16.67 },
+          { status: 'offline', label: '不可用', days: 0, percentage: 0 },
+          { status: 'in_use', label: '使用中', days: 0, percentage: 0 }
+        ]
       }
     })
     expect(payload.data.days).toEqual(expect.arrayContaining([
