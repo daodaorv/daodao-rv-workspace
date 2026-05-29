@@ -335,6 +335,25 @@ type OperatingReportIncidentTypeStats = {
   orderIds: Set<string>
 }
 
+type OperatingReportCityStats = {
+  cityId: string
+  cityName: string
+  storeIds: Set<string>
+  orderIds: Set<string>
+  totalOrderCount: number
+  cancelledOrderCount: number
+  incidentCount: number
+  incidentOrderIds: Set<string>
+  accidentIncidentCount: number
+  accidentOrderIds: Set<string>
+  paymentCount: number
+  refundCount: number
+  grossRevenueCents: number
+  refundAmountCents: number
+  ownerIncomeCents: number
+  channelStats: Map<string, OperatingReportChannelStats>
+}
+
 function generateRefundNo() {
   const now = new Date()
   const y = now.getFullYear()
@@ -884,6 +903,98 @@ function toOperatingIncidentTypePayload(record: OperatingReportIncidentTypeStats
     incidentCount: record.incidentCount,
     incidentOrderCount: record.orderIds.size
   }
+}
+
+function buildOperatingCityRecords(
+  stores: OperatingReportStoreStats[],
+  storeOrderIds: Map<string, Set<string>>
+) {
+  const cityMap = new Map<string, OperatingReportCityStats>()
+
+  for (const store of stores) {
+    let city = cityMap.get(store.cityId)
+    if (!city) {
+      city = {
+        cityId: store.cityId,
+        cityName: store.cityName,
+        storeIds: new Set(),
+        orderIds: new Set(),
+        totalOrderCount: 0,
+        cancelledOrderCount: 0,
+        incidentCount: 0,
+        incidentOrderIds: new Set(),
+        accidentIncidentCount: 0,
+        accidentOrderIds: new Set(),
+        paymentCount: 0,
+        refundCount: 0,
+        grossRevenueCents: 0,
+        refundAmountCents: 0,
+        ownerIncomeCents: 0,
+        channelStats: new Map()
+      }
+      cityMap.set(store.cityId, city)
+    }
+
+    city.storeIds.add(store.storeId)
+    for (const orderId of storeOrderIds.get(store.storeId) ?? []) {
+      city.orderIds.add(orderId)
+    }
+    for (const orderId of store.incidentOrderIds) {
+      city.incidentOrderIds.add(orderId)
+    }
+    for (const orderId of store.accidentOrderIds) {
+      city.accidentOrderIds.add(orderId)
+    }
+    for (const channel of store.channelStats.values()) {
+      const cityChannel = getOperatingChannelStats(city.channelStats, channel.channel)
+      cityChannel.paymentCount += channel.paymentCount
+      cityChannel.refundCount += channel.refundCount
+      cityChannel.grossRevenueCents += channel.grossRevenueCents
+      cityChannel.refundAmountCents += channel.refundAmountCents
+    }
+
+    city.totalOrderCount += store.totalOrderCount
+    city.cancelledOrderCount += store.cancelledOrderCount
+    city.incidentCount += store.incidentCount
+    city.accidentIncidentCount += store.accidentIncidentCount
+    city.paymentCount += store.paymentCount
+    city.refundCount += store.refundCount
+    city.grossRevenueCents += store.grossRevenueCents
+    city.refundAmountCents += store.refundAmountCents
+    city.ownerIncomeCents += store.ownerIncomeCents
+  }
+
+  return Array.from(cityMap.values())
+    .map((city) => {
+      const netRevenueCents = city.grossRevenueCents - city.refundAmountCents
+      const platformGrossMarginCents = netRevenueCents - city.ownerIncomeCents
+
+      return {
+        cityId: city.cityId,
+        cityName: city.cityName,
+        storeCount: city.storeIds.size,
+        orderCount: city.orderIds.size,
+        paymentCount: city.paymentCount,
+        refundCount: city.refundCount,
+        grossRevenue: centsToYuan(city.grossRevenueCents),
+        refundAmount: centsToYuan(city.refundAmountCents),
+        netRevenue: centsToYuan(netRevenueCents),
+        ownerIncome: centsToYuan(city.ownerIncomeCents),
+        platformGrossMargin: centsToYuan(platformGrossMarginCents),
+        grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
+        totalOrderCount: city.totalOrderCount,
+        cancelledOrderCount: city.cancelledOrderCount,
+        cancellationRate: roundRate(city.cancelledOrderCount, city.totalOrderCount),
+        incidentCount: city.incidentCount,
+        incidentOrderCount: city.incidentOrderIds.size,
+        incidentRate: roundRate(city.incidentOrderIds.size, city.totalOrderCount),
+        accidentIncidentCount: city.accidentIncidentCount,
+        accidentOrderCount: city.accidentOrderIds.size,
+        accidentRate: roundRate(city.accidentOrderIds.size, city.totalOrderCount),
+        channelSettlementRecords: toSortedOperatingChannelPayloads(city.channelStats)
+      }
+    })
+    .sort((left, right) => right.netRevenue - left.netRevenue || left.cityName.localeCompare(right.cityName))
 }
 
 function csvEscape(value: unknown) {
@@ -1483,6 +1594,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       const incidentTypeRecords = Array.from(incidentTypeStats.values())
         .map(toOperatingIncidentTypePayload)
         .sort((left, right) => right.incidentCount - left.incidentCount || left.reportType.localeCompare(right.reportType))
+      const cityRecords = buildOperatingCityRecords(Array.from(storeMap.values()), storeOrderIds)
 
       return success({
         period: {
@@ -1515,6 +1627,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           accidentOrderCount: accidentOrderIds.size,
           accidentRate: roundRate(accidentOrderIds.size, totalOrderCount)
         },
+        cityRecords,
         stores,
         channelSettlementRecords,
         incidentTypeRecords,

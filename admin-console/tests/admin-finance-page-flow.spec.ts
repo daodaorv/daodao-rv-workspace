@@ -778,6 +778,44 @@ describe('admin finance page flow', () => {
           accidentOrderCount: 1,
           accidentRate: 33.33
         },
+        cityRecords: [
+          {
+            cityId: ' city_hz ',
+            cityName: ' 杭州 ',
+            storeCount: 1,
+            orderCount: 2,
+            paymentCount: 2,
+            refundCount: 1,
+            grossRevenue: 2200,
+            refundAmount: 100,
+            netRevenue: 2100,
+            ownerIncome: 360,
+            platformGrossMargin: 1740,
+            grossMarginRate: 82.86,
+            totalOrderCount: 3,
+            cancelledOrderCount: 1,
+            cancellationRate: 33.33,
+            incidentCount: 1,
+            incidentOrderCount: 1,
+            incidentRate: 33.33,
+            accidentIncidentCount: 1,
+            accidentOrderCount: 1,
+            accidentRate: 33.33,
+            channelSettlementRecords: [
+              {
+                channel: ' balance ',
+                paymentCount: 1,
+                refundCount: 0,
+                grossRevenue: 1200,
+                refundAmount: 0,
+                netRevenue: 1200
+              }
+            ]
+          },
+          {
+            cityName: 'missing id'
+          }
+        ],
         stores: [
           {
             storeId: ' store_hz_001 ',
@@ -884,6 +922,27 @@ describe('admin finance page flow', () => {
         accidentOrderCount: 1,
         accidentRate: 33.33
       },
+      cityRecords: [
+        {
+          cityId: 'city_hz',
+          cityName: '杭州',
+          storeCount: 1,
+          orderCount: 2,
+          netRevenue: 2100,
+          cancelledOrderCount: 1,
+          cancellationRate: 33.33,
+          incidentOrderCount: 1,
+          incidentRate: 33.33,
+          accidentOrderCount: 1,
+          accidentRate: 33.33,
+          channelSettlementRecords: [
+            {
+              channel: 'balance',
+              netRevenue: 1200
+            }
+          ]
+        }
+      ],
       stores: [
         {
           storeId: 'store_hz_001',

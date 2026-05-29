@@ -1961,6 +1961,31 @@ export interface AdminFinanceOperatingReportStore {
   channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
 }
 
+export interface AdminFinanceOperatingReportCityRecord {
+  cityId: string
+  cityName: string
+  storeCount: number
+  orderCount: number
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  ownerIncome: number
+  platformGrossMargin: number
+  grossMarginRate: number
+  totalOrderCount?: number
+  cancelledOrderCount?: number
+  cancellationRate?: number
+  incidentCount?: number
+  incidentOrderCount?: number
+  incidentRate?: number
+  accidentIncidentCount?: number
+  accidentOrderCount?: number
+  accidentRate?: number
+  channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
+}
+
 export interface AdminFinanceOperatingReportIncidentTypeRecord {
   reportType: string
   incidentCount: number
@@ -2000,6 +2025,7 @@ export interface AdminFinanceOperatingReportPayload {
     storeId?: string | null
   }
   summary: AdminFinanceOperatingReportSummary
+  cityRecords: AdminFinanceOperatingReportCityRecord[]
   stores: AdminFinanceOperatingReportStore[]
   channelSettlementRecords: AdminFinanceOperatingReportChannelSettlementRecord[]
   incidentTypeRecords: AdminFinanceOperatingReportIncidentTypeRecord[]

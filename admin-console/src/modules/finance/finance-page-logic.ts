@@ -5,6 +5,7 @@ import type {
   AdminFinanceChannelReconciliationDiffPayload,
   AdminFinanceChannelReconciliationDifference,
   AdminFinanceOperatingReportChannelSettlementRecord,
+  AdminFinanceOperatingReportCityRecord,
   AdminFinanceOperatingReportIncidentTypeRecord,
   AdminFinanceOperatingReportOwnerIncomeRecord,
   AdminFinanceOperatingReportPayload,
@@ -418,6 +419,22 @@ function normalizeOperatingStorePayload(value: unknown): AdminFinanceOperatingRe
   }
 }
 
+function normalizeOperatingCityPayload(value: unknown): AdminFinanceOperatingReportCityRecord {
+  const source = isRecord(value) ? value : {}
+  const channelSettlementRecords = Array.isArray(source.channelSettlementRecords)
+    ? source.channelSettlementRecords
+        .map(normalizeOperatingChannelSettlementPayload)
+        .filter((item) => Boolean(item.channel))
+    : []
+
+  return {
+    ...normalizeFinanceOperatingSummary(source),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    channelSettlementRecords
+  }
+}
+
 function normalizeOwnerIncomeRecordPayload(value: unknown): AdminFinanceOperatingReportOwnerIncomeRecord {
   const source = isRecord(value) ? value : {}
 
@@ -547,6 +564,9 @@ export function normalizeFinanceOperatingReportPayload(
   const stores = Array.isArray(source.stores)
     ? source.stores.map(normalizeOperatingStorePayload).filter((item) => Boolean(item.storeId))
     : []
+  const cityRecords = Array.isArray(source.cityRecords)
+    ? source.cityRecords.map(normalizeOperatingCityPayload).filter((item) => Boolean(item.cityId))
+    : []
   const ownerIncomeRecords = Array.isArray(source.ownerIncomeRecords)
     ? source.ownerIncomeRecords.map(normalizeOwnerIncomeRecordPayload).filter((item) => Boolean(item.id))
     : []
@@ -571,6 +591,7 @@ export function normalizeFinanceOperatingReportPayload(
       storeId: normalizeString(filters.storeId) || null
     },
     summary: normalizeFinanceOperatingSummary(source.summary),
+    cityRecords,
     stores,
     channelSettlementRecords,
     incidentTypeRecords,

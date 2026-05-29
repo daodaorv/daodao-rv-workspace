@@ -256,6 +256,41 @@
           </div>
         </section>
 
+        <el-table
+          v-if="operatingReport.cityRecords.length"
+          v-loading="loading"
+          :data="operatingReport.cityRecords"
+          row-key="cityId"
+          border
+          empty-text="暂无城市经营数据"
+          class="reconciliation-table"
+        >
+          <el-table-column prop="cityName" label="城市" min-width="120" />
+          <el-table-column prop="storeCount" label="门店数" min-width="90" />
+          <el-table-column prop="orderCount" label="支付订单" min-width="100" />
+          <el-table-column label="净收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="平台毛利" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.platformGrossMargin) }}</template>
+          </el-table-column>
+          <el-table-column label="毛利率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.grossMarginRate) }}</template>
+          </el-table-column>
+          <el-table-column prop="cancelledOrderCount" label="取消订单" min-width="100" />
+          <el-table-column label="取消率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.cancellationRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="incidentOrderCount" label="异常订单" min-width="100" />
+          <el-table-column label="异常率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.incidentRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="accidentOrderCount" label="事故订单" min-width="100" />
+          <el-table-column label="事故率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.accidentRate || 0) }}</template>
+          </el-table-column>
+        </el-table>
+
         <el-table v-loading="loading" :data="operatingReport.stores" row-key="storeId" border empty-text="暂无门店账期数据">
           <el-table-column prop="storeName" label="门店" min-width="160" />
           <el-table-column prop="cityName" label="城市" min-width="110" />
@@ -791,6 +826,7 @@ const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
     accidentOrderCount: 0,
     accidentRate: 0
   },
+  cityRecords: [],
   stores: [],
   channelSettlementRecords: [],
   incidentTypeRecords: [],

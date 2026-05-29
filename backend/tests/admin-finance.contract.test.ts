@@ -13,10 +13,12 @@ const INVITE_REWARD_SOURCE = 'finance_settlement_fixture'
 const REPORT_SELF_ORDER_NO = 'ADMIN_FINANCE_REPORT_SELF'
 const REPORT_HOSTING_ORDER_NO = 'ADMIN_FINANCE_REPORT_HOSTING'
 const REPORT_CANCELLED_ORDER_NO = 'ADMIN_FINANCE_REPORT_CANCELLED'
+const REPORT_SH_ORDER_NO = 'ADMIN_FINANCE_REPORT_SH'
 const REPORT_SELF_VEHICLE_ID = 'vehicle_finance_report_self'
 const REPORT_HOSTING_VEHICLE_ID = 'vehicle_finance_report_hosting'
-const REPORT_ORDER_NOS = [REPORT_SELF_ORDER_NO, REPORT_HOSTING_ORDER_NO, REPORT_CANCELLED_ORDER_NO]
-const REPORT_VEHICLE_IDS = [REPORT_SELF_VEHICLE_ID, REPORT_HOSTING_VEHICLE_ID]
+const REPORT_SH_VEHICLE_ID = 'vehicle_finance_report_sh'
+const REPORT_ORDER_NOS = [REPORT_SELF_ORDER_NO, REPORT_HOSTING_ORDER_NO, REPORT_CANCELLED_ORDER_NO, REPORT_SH_ORDER_NO]
+const REPORT_VEHICLE_IDS = [REPORT_SELF_VEHICLE_ID, REPORT_HOSTING_VEHICLE_ID, REPORT_SH_VEHICLE_ID]
 const REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
 const REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
 const REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
@@ -328,6 +330,27 @@ async function createOperatingReportFixture() {
         tags: [],
         licensePlate: 'FIN-HOST-1',
         sourceType: 'hosting'
+      },
+      {
+        id: REPORT_SH_VEHICLE_ID,
+        storeId: 'store_sh_001',
+        name: '财务报表上海车',
+        brand: '叨叨',
+        model: 'Finance-SH',
+        type: 'rv',
+        status: 'available',
+        dailyPrice: 80000,
+        seats: 4,
+        beds: 2,
+        transmission: 'automatic',
+        fuelType: 'diesel',
+        description: 'finance operating report shanghai fixture',
+        image: '/static/report-sh.jpg',
+        images: ['/static/report-sh.jpg'],
+        features: [],
+        tags: [],
+        licensePlate: 'FIN-SH-1',
+        sourceType: 'self_operated'
       }
     ]
   })
@@ -408,6 +431,27 @@ async function createOperatingReportFixture() {
       createdAt: new Date('2026-06-18T09:00:00.000Z')
     }
   })
+  const shOrder = await prisma.order.create({
+    data: {
+      orderNo: REPORT_SH_ORDER_NO,
+      accountId: customerId,
+      vehicleId: REPORT_SH_VEHICLE_ID,
+      pickupStoreId: 'store_sh_001',
+      returnStoreId: 'store_sh_001',
+      pickupTime: new Date('2026-06-20T10:00:00.000Z'),
+      returnTime: new Date('2026-06-22T10:00:00.000Z'),
+      status: 'completed',
+      totalAmount: 80000,
+      actualAmount: 80000,
+      insuranceType: 'basic',
+      remarks: 'finance operating report shanghai order',
+      contactName: '财务报表上海用户',
+      contactPhone: '13800000000',
+      contactIdCard: '330102199001011234',
+      contactDriverLicense: 'DL-FINANCE-REPORT',
+      createdAt: new Date('2026-06-20T09:00:00.000Z')
+    }
+  })
 
   await prisma.payment.createMany({
     data: [
@@ -428,6 +472,15 @@ async function createOperatingReportFixture() {
         amount: 100000,
         status: 'success',
         paidAt: new Date('2026-06-14T10:05:00.000Z')
+      },
+      {
+        paymentNo: 'PMREPORTSH001',
+        orderId: shOrder.id,
+        orderNo: shOrder.orderNo,
+        paymentMethod: 'alipay',
+        amount: 80000,
+        status: 'success',
+        paidAt: new Date('2026-06-20T10:05:00.000Z')
       }
     ]
   })
@@ -588,6 +641,41 @@ describe('admin finance contract', () => {
           accidentOrderCount: 1,
           accidentRate: 33.33
         },
+        cityRecords: [
+          expect.objectContaining({
+            cityId: '330100',
+            cityName: expect.any(String),
+            storeCount: 1,
+            orderCount: 2,
+            paymentCount: 2,
+            refundCount: 1,
+            grossRevenue: 2200,
+            refundAmount: 100,
+            netRevenue: 2100,
+            ownerIncome: 360,
+            platformGrossMargin: 1740,
+            grossMarginRate: 82.86,
+            totalOrderCount: 3,
+            cancelledOrderCount: 1,
+            cancellationRate: 33.33,
+            incidentCount: 1,
+            incidentOrderCount: 1,
+            incidentRate: 33.33,
+            accidentIncidentCount: 1,
+            accidentOrderCount: 1,
+            accidentRate: 33.33,
+            channelSettlementRecords: expect.arrayContaining([
+              expect.objectContaining({
+                channel: 'balance',
+                netRevenue: 1200
+              }),
+              expect.objectContaining({
+                channel: 'wechat',
+                netRevenue: 900
+              })
+            ])
+          })
+        ],
         stores: [
           expect.objectContaining({
             storeId: 'store_hz_001',
@@ -671,6 +759,88 @@ describe('admin finance contract', () => {
         ]
       }
     })
+  })
+
+  it('returns city operating records across stores and cities', async () => {
+    await createOperatingReportFixture()
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/finance/operating-report?from=2026-06-01&to=2026-06-30',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const data = response.json().data
+    expect(data.summary).toMatchObject({
+      storeCount: 2,
+      orderCount: 3,
+      paymentCount: 3,
+      grossRevenue: 3000,
+      refundAmount: 100,
+      netRevenue: 2900,
+      ownerIncome: 360,
+      platformGrossMargin: 2540,
+      totalOrderCount: 4,
+      cancelledOrderCount: 1,
+      cancellationRate: 25,
+      incidentOrderCount: 1,
+      incidentRate: 25,
+      accidentOrderCount: 1,
+      accidentRate: 25
+    })
+    expect(data.cityRecords).toEqual([
+      expect.objectContaining({
+        cityId: '330100',
+        cityName: expect.any(String),
+        storeCount: 1,
+        orderCount: 2,
+        paymentCount: 2,
+        refundCount: 1,
+        grossRevenue: 2200,
+        refundAmount: 100,
+        netRevenue: 2100,
+        ownerIncome: 360,
+        platformGrossMargin: 1740,
+        grossMarginRate: 82.86,
+        totalOrderCount: 3,
+        cancelledOrderCount: 1,
+        cancellationRate: 33.33,
+        incidentOrderCount: 1,
+        incidentRate: 33.33,
+        accidentOrderCount: 1,
+        accidentRate: 33.33
+      }),
+      expect.objectContaining({
+        cityId: '310000',
+        cityName: expect.any(String),
+        storeCount: 1,
+        orderCount: 1,
+        paymentCount: 1,
+        refundCount: 0,
+        grossRevenue: 800,
+        refundAmount: 0,
+        netRevenue: 800,
+        ownerIncome: 0,
+        platformGrossMargin: 800,
+        grossMarginRate: 100,
+        totalOrderCount: 1,
+        cancelledOrderCount: 0,
+        cancellationRate: 0,
+        incidentOrderCount: 0,
+        incidentRate: 0,
+        accidentOrderCount: 0,
+        accidentRate: 0,
+        channelSettlementRecords: [
+          expect.objectContaining({
+            channel: 'alipay',
+            netRevenue: 800
+          })
+        ]
+      })
+    ])
   })
 
   it('settles pending cash invite rewards into inviter wallet ledgers', async () => {

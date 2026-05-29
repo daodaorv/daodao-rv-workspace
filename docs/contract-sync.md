@@ -730,6 +730,22 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.38 2026-05-30 经营报表城市经营摘要
+
+本轮继续推进“城市经营”中可在仓库内真实闭环的部分，不新增并行接口，继续扩展 PC 财务中心经营报表：
+
+- `GET /api/admin/v1/finance/operating-report` 响应顶层新增 `cityRecords[]`。
+- `cityRecords[]` 每项包含 `cityId`、`cityName`、`storeCount`、`orderCount`、`paymentCount`、`refundCount`、`grossRevenue`、`refundAmount`、`netRevenue`、`ownerIncome`、`platformGrossMargin`、`grossMarginRate`、经营质量字段和城市级 `channelSettlementRecords[]`。
+- 城市记录由同一批符合 `from/to`、`cityId`、`storeId` 筛选的订单、支付、退款、托管车辆绑定和异常单聚合而来；金额口径仍为元，数据库内部仍为分。
+- `storeId` 筛选存在时，`cityRecords[]` 只统计被筛选门店所在城市内的该门店数据，不把同城其它门店混入结果。
+- PC 财务中心“经营报表”页签新增城市经营表，展示城市、门店数、支付订单、净收入、平台毛利、毛利率、取消率、异常率和事故率。
+- 当前节点不新增外部广告归因、预测模型、真实渠道账单自动下载或生产运营策略结论，只做仓库已有事实源的城市维度只读摘要。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -739,7 +755,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
-6. 经营报表经营质量摘要只统计当前仓库真实订单和异常单，不替代预测模型、车联网事故识别、外部渠道归因或生产运营人工复核
+6. 经营报表经营质量与城市经营摘要只统计当前仓库真实订单、支付、退款、托管绑定和异常单，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
 
 ## 6. 当前建议
 
