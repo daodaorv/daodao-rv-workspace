@@ -161,6 +161,23 @@ describe('admin vehicles page flow', () => {
             storeName: ' 空门店 ',
             utilizationRate: 99
           }
+        ],
+        storeRiskAlerts: [
+          {
+            storeId: ' store_hz_001 ',
+            storeName: ' 杭州西湖门店 ',
+            level: ' warning ',
+            code: ' low_available_days ',
+            message: ' 可租车日不足 ',
+            metric: ' availableRate ',
+            value: 16.67,
+            threshold: 20
+          },
+          {
+            storeId: ' ',
+            code: ' empty ',
+            message: ' 应过滤 '
+          }
         ]
       },
       days: [
@@ -226,6 +243,18 @@ describe('admin vehicles page flow', () => {
               { status: 'occupied', label: '订单占用', days: 2, percentage: 33.33 }
             ]
           })
+        ],
+        storeRiskAlerts: [
+          {
+            storeId: 'store_hz_001',
+            storeName: '杭州西湖门店',
+            level: 'warning',
+            code: 'low_available_days',
+            message: '可租车日不足',
+            metric: 'availableRate',
+            value: 16.67,
+            threshold: 20
+          }
         ]
       },
       days: [

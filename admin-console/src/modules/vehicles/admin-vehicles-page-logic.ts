@@ -5,6 +5,7 @@ import type {
   AdminVehicleInventoryCalendarQuery,
   AdminVehicleInventoryCalendarSummary,
   AdminVehicleInventoryCalendarStoreBreakdownItem,
+  AdminVehicleInventoryCalendarStoreRiskAlert,
   AdminVehicleInventoryCalendarVehicle,
   AdminVehicleInventoryCalendarVehicleDay,
   AdminVehicleLockRecord,
@@ -324,7 +325,9 @@ function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVeh
     utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
       .filter((item) => Boolean(item.status)),
     storeBreakdown: normalizeRecordArray(source.storeBreakdown, normalizeAdminVehicleInventoryCalendarStoreBreakdownItem)
-      .filter((item) => Boolean(item.storeId))
+      .filter((item) => Boolean(item.storeId)),
+    storeRiskAlerts: normalizeRecordArray(source.storeRiskAlerts, normalizeAdminVehicleInventoryCalendarStoreRiskAlert)
+      .filter((item) => Boolean(item.storeId && item.code))
   }
 }
 
@@ -362,6 +365,23 @@ function normalizeAdminVehicleInventoryCalendarStoreBreakdownItem(
     utilizationRate: normalizeNumber(source.utilizationRate),
     utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
       .filter((item) => Boolean(item.status))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarStoreRiskAlert(
+  value: unknown
+): AdminVehicleInventoryCalendarStoreRiskAlert {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    level: normalizeString(source.level) || 'info',
+    code: normalizeString(source.code),
+    message: normalizeString(source.message),
+    metric: normalizeString(source.metric),
+    value: normalizeNumber(source.value),
+    threshold: normalizeNumber(source.threshold)
   }
 }
 

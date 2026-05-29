@@ -918,6 +918,7 @@ export interface AdminVehicleInventoryCalendarSummary {
   utilizationRate: number
   utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
   storeBreakdown: AdminVehicleInventoryCalendarStoreBreakdownItem[]
+  storeRiskAlerts: AdminVehicleInventoryCalendarStoreRiskAlert[]
 }
 
 export interface AdminVehicleInventoryCalendarBreakdownItem {
@@ -944,6 +945,17 @@ export interface AdminVehicleInventoryCalendarStoreBreakdownItem {
   inUseDays?: number
   utilizationRate: number
   utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
+}
+
+export interface AdminVehicleInventoryCalendarStoreRiskAlert {
+  storeId: string
+  storeName: string
+  level: string
+  code: string
+  message: string
+  metric: string
+  value: number
+  threshold: number
 }
 
 export interface AdminVehicleInventoryCalendarDay {

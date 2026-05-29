@@ -356,9 +356,33 @@ describe('admin vehicle inventory calendar contract', () => {
             inUseDays: 0,
             utilizationRate: 33.33
           }
+        ],
+        storeRiskAlerts: [
+          {
+            storeId: TEST_STORE_ID,
+            storeName: 'Inventory Calendar Store',
+            level: 'warning',
+            code: 'low_available_days',
+            metric: 'availableRate',
+            value: 16.67,
+            threshold: 20
+          },
+          {
+            storeId: TEST_STORE_ID,
+            storeName: 'Inventory Calendar Store',
+            level: 'warning',
+            code: 'high_non_order_blocked_days',
+            metric: 'nonOrderBlockedRate',
+            value: 50,
+            threshold: 50
+          }
         ]
       }
     })
+    expect(payload.data.summary.storeRiskAlerts.map((alert: { message: string }) => alert.message)).toEqual([
+      'Inventory Calendar Store 可租车日不足，请优先检查调拨、整备或运营锁定安排',
+      'Inventory Calendar Store 非订单占用车日偏高，请复核调拨在途、维修整备和运营锁定原因'
+    ])
     expect(payload.data.days).toEqual(expect.arrayContaining([
       expect.objectContaining({
         date: '2026-09-10',
@@ -475,6 +499,26 @@ describe('admin vehicle inventory calendar contract', () => {
     ]))
     expect(payload.data.summary.storeBreakdown[1].utilizationBreakdown).toEqual(expect.arrayContaining([
       expect.objectContaining({ status: 'available', days: 3, percentage: 100 })
+    ]))
+    expect(payload.data.summary.storeRiskAlerts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        storeId: TEST_STORE_ID,
+        code: 'low_available_days',
+        level: 'warning'
+      }),
+      expect.objectContaining({
+        storeId: TEST_STORE_ID,
+        code: 'high_non_order_blocked_days',
+        level: 'warning'
+      }),
+      expect.objectContaining({
+        storeId: TEST_TRANSFER_TO_STORE_ID,
+        code: 'zero_occupied_days',
+        level: 'info',
+        metric: 'occupancyRate',
+        value: 0,
+        threshold: 0
+      })
     ]))
   })
 })

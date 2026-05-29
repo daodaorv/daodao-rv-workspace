@@ -132,6 +132,21 @@
         </div>
       </div>
 
+      <div class="inventory-alerts" v-if="inventoryCalendar.summary.storeRiskAlerts.length > 0">
+        <el-alert
+          v-for="alert in inventoryCalendar.summary.storeRiskAlerts"
+          :key="`${alert.storeId}-${alert.code}`"
+          :type="alert.level === 'warning' ? 'warning' : 'info'"
+          :closable="false"
+          :title="alert.message"
+          show-icon
+        >
+          <template #default>
+            <span>{{ alert.storeName || alert.storeId }}：{{ alert.value }}% / 阈值 {{ alert.threshold }}%</span>
+          </template>
+        </el-alert>
+      </div>
+
       <el-table
         v-if="inventoryCalendar.summary.storeBreakdown.length > 0"
         :data="inventoryCalendar.summary.storeBreakdown"
@@ -2942,6 +2957,11 @@ onMounted(() => {
   height: 100%;
   border-radius: inherit;
   background: #409eff;
+}
+
+.inventory-alerts {
+  display: grid;
+  gap: 8px;
 }
 
 .eyebrow {

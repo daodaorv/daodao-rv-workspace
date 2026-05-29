@@ -84,7 +84,8 @@ describe('admin vehicles api', () => {
           offlineDays: 0,
           utilizationRate: 0,
           utilizationBreakdown: [],
-          storeBreakdown: []
+          storeBreakdown: [],
+          storeRiskAlerts: []
         },
         days: [],
         vehicles: []

@@ -855,6 +855,79 @@ function incrementInventorySummaryCounts(target: {
   }
 }
 
+function buildInventoryStoreRiskAlerts(stores: Array<{
+  storeId: string
+  storeName: string
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+}>) {
+  return stores.flatMap((store) => {
+    if (store.totalVehicleDays <= 0) {
+      return []
+    }
+
+    const alerts: Array<{
+      storeId: string
+      storeName: string
+      level: 'warning' | 'info'
+      code: string
+      message: string
+      metric: string
+      value: number
+      threshold: number
+    }> = []
+    const availableRate = roundPercent((store.availableDays / store.totalVehicleDays) * 100)
+    const nonOrderBlockedDays = store.inTransitDays + store.maintenanceDays + store.lockedDays
+    const nonOrderBlockedRate = roundPercent((nonOrderBlockedDays / store.totalVehicleDays) * 100)
+    const occupancyRate = roundPercent((store.occupiedDays / store.totalVehicleDays) * 100)
+
+    if (availableRate < 20 && store.availableDays <= 1) {
+      alerts.push({
+        storeId: store.storeId,
+        storeName: store.storeName,
+        level: 'warning',
+        code: 'low_available_days',
+        message: `${store.storeName} 可租车日不足，请优先检查调拨、整备或运营锁定安排`,
+        metric: 'availableRate',
+        value: availableRate,
+        threshold: 20
+      })
+    }
+
+    if (nonOrderBlockedRate >= 50 && nonOrderBlockedDays > 0) {
+      alerts.push({
+        storeId: store.storeId,
+        storeName: store.storeName,
+        level: 'warning',
+        code: 'high_non_order_blocked_days',
+        message: `${store.storeName} 非订单占用车日偏高，请复核调拨在途、维修整备和运营锁定原因`,
+        metric: 'nonOrderBlockedRate',
+        value: nonOrderBlockedRate,
+        threshold: 50
+      })
+    }
+
+    if (occupancyRate === 0 && store.availableDays > 0) {
+      alerts.push({
+        storeId: store.storeId,
+        storeName: store.storeName,
+        level: 'info',
+        code: 'zero_occupied_days',
+        message: `${store.storeName} 当前周期暂无订单占用，可结合门店经营计划评估促销或调拨`,
+        metric: 'occupancyRate',
+        value: occupancyRate,
+        threshold: 0
+      })
+    }
+
+    return alerts
+  })
+}
+
 async function buildVehicleInventoryCalendarPayload(
   app: FastifyInstance,
   query: z.infer<typeof inventoryCalendarQuerySchema>,
@@ -1130,6 +1203,7 @@ async function buildVehicleInventoryCalendarPayload(
       left.storeName.localeCompare(right.storeName, 'zh-CN') ||
       left.storeId.localeCompare(right.storeId)
     )
+  const storeRiskAlerts = buildInventoryStoreRiskAlerts(storeBreakdown)
 
   return {
     startDate: toUtcDateKey(range.start),
@@ -1137,7 +1211,8 @@ async function buildVehicleInventoryCalendarPayload(
     summary: {
       ...summary,
       utilizationBreakdown,
-      storeBreakdown
+      storeBreakdown,
+      storeRiskAlerts
     },
     days: range.dates.map((day) => dayCounters[day.key]),
     vehicles: vehicleRows

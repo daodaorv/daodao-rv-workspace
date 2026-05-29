@@ -326,8 +326,8 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 新增 PC 管理端接口 `GET /api/admin/v1/vehicles/inventory-calendar`，仍属于 `/api/admin/v1/*` 边界，并复用 PC 管理端数据权限。
 - 查询参数为 `startDate`、`endDate`、`cityId?`、`storeId?`；日期范围按自然日返回，单次最多 62 天。
 - 后端逐车逐日计算库存状态：真实订单占用优先，其次按 `VehicleTransferRecord.scheduledAt`/`transferredAt` 计入 `in_transit` 调拨在途，再按车辆锁定记录计入维修整备或运营锁定，最后回落到车辆当前运营状态。
-- 响应包含 `summary`、`days` 和 `vehicles`：可统计车辆数、车日数、可租车日、订单占用、调拨在途、维修整备、运营锁定、不可用、使用中和利用率；`summary.utilizationBreakdown` 进一步按上述状态返回车日数和占比，`summary.storeBreakdown` 按门店返回车辆数、总车日、各状态车日、门店利用率和门店内部车日构成；利用率本身仍按订单占用车日 / 总车日计算；车日明细返回 `transferIds`、`transferRouteLabels` 和调拨原因，便于 PC 端定位跨店调拨。
-- PC 管理端车辆中心新增“车辆库存日历”区域，展示门店/日期筛选、汇总指标、车日构成占比、门店利用率表和逐车日历格；当前摘要已显示“调拨在途”，前端 API 与页面逻辑已补归一化测试。
+- 响应包含 `summary`、`days` 和 `vehicles`：可统计车辆数、车日数、可租车日、订单占用、调拨在途、维修整备、运营锁定、不可用、使用中和利用率；`summary.utilizationBreakdown` 进一步按上述状态返回车日数和占比，`summary.storeBreakdown` 按门店返回车辆数、总车日、各状态车日、门店利用率和门店内部车日构成，`summary.storeRiskAlerts` 基于低可租车日、非订单占用过高和暂无订单占用生成只读运营提示；利用率本身仍按订单占用车日 / 总车日计算；车日明细返回 `transferIds`、`transferRouteLabels` 和调拨原因，便于 PC 端定位跨店调拨。
+- PC 管理端车辆中心新增“车辆库存日历”区域，展示门店/日期筛选、汇总指标、车日构成占比、门店库存提示、门店利用率表和逐车日历格；当前摘要已显示“调拨在途”，前端 API 与页面逻辑已补归一化测试。
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
   - `npm --prefix admin-console test -- admin-vehicles.api.spec.ts admin-vehicles-page-flow.spec.ts`
