@@ -58,7 +58,8 @@ describe('admin vehicles page flow', () => {
             summary: {
               activeLockCount: 1,
               orderCount: 2,
-              hostingBindingCount: 3
+              hostingBindingCount: 3,
+              riskAlerts: []
             },
             createdAt: '2026-05-04T00:00:00.000Z'
           }
@@ -77,6 +78,12 @@ describe('admin vehicles page flow', () => {
       id: 'vehicle-1',
       status: 'available',
       sourceType: 'partner',
+      summary: expect.objectContaining({
+        latestMileage: null,
+        latestMileageAt: null,
+        latestOperationAt: null,
+        riskAlerts: []
+      }),
       store: {
         id: 'store-1'
       }
@@ -129,6 +136,9 @@ describe('admin vehicles page flow', () => {
         maintenanceDays: 1,
         lockedDays: 1,
         offlineDays: 0,
+        latestMileage: 12880,
+        latestMileageAt: '2026-05-20T09:00:00.000Z',
+        latestOperationAt: '2026-05-21T09:00:00.000Z',
         utilizationRate: 33.33,
         utilizationBreakdown: [
           { status: ' occupied ', label: ' 订单占用 ', days: 2, percentage: 33.33 },
@@ -322,7 +332,20 @@ describe('admin vehicles page flow', () => {
             summary: {
               activeLockCount: 1,
               orderCount: 2,
-              hostingBindingCount: 3
+              hostingBindingCount: 3,
+              latestMileage: 12880,
+              latestMileageAt: '2026-05-20T09:00:00.000Z',
+              latestOperationAt: '2026-05-21T09:00:00.000Z',
+              riskAlerts: [
+                {
+                  level: 'warning',
+                  code: 'operation_certificate_missing',
+                  message: '未录入运营证号',
+                  metric: 'operationCertificateNo',
+                  value: null,
+                  threshold: null
+                }
+              ]
             },
             lockCalendar: [
               {
@@ -355,6 +378,16 @@ describe('admin vehicles page flow', () => {
       licensePlate: '浙A-RV001',
       vin: 'LDDRV001',
       sourceType: 'self_operated',
+      summary: expect.objectContaining({
+        latestMileage: 12880,
+        latestMileageAt: '2026-05-20T09:00:00.000Z',
+        latestOperationAt: '2026-05-21T09:00:00.000Z',
+        riskAlerts: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'operation_certificate_missing'
+          })
+        ])
+      }),
       lockCalendar: [
         expect.objectContaining({
           id: 'lock-1',
@@ -626,7 +659,8 @@ describe('admin vehicles page flow', () => {
             summary: {
               activeLockCount: 0,
               orderCount: 0,
-              hostingBindingCount: 0
+              hostingBindingCount: 0,
+              riskAlerts: []
             },
             transferRecords: [
               {

@@ -12,6 +12,7 @@ import type {
   AdminVehicleModelListPayload,
   AdminVehicleModelRecord,
   AdminVehicleOperationRecord,
+  AdminVehicleProfileRiskAlert,
   AdminVehicleRecord,
   AdminVehicleTransferRecord,
   CreateAdminVehicleParams,
@@ -217,6 +218,21 @@ export function normalizeAdminVehicleTransferPayload(value: unknown): AdminVehic
   }
 }
 
+export function normalizeAdminVehicleProfileRiskAlert(value: unknown): AdminVehicleProfileRiskAlert {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    level: normalizeString(source.level) || 'info',
+    code: normalizeString(source.code),
+    message: normalizeString(source.message),
+    metric: normalizeString(source.metric),
+    value: typeof source.value === 'string' ? source.value.trim() : normalizeOptionalNumber(source.value) ?? null,
+    threshold: typeof source.threshold === 'string'
+      ? source.threshold.trim()
+      : normalizeOptionalNumber(source.threshold) ?? null
+  }
+}
+
 export function normalizeAdminVehicleModelPayload(value: unknown): AdminVehicleModelRecord {
   const source = isRecord(value) ? value : {}
 
@@ -292,7 +308,12 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     summary: {
       activeLockCount: normalizeNumber(summary.activeLockCount),
       orderCount: normalizeNumber(summary.orderCount),
-      hostingBindingCount: normalizeNumber(summary.hostingBindingCount)
+      hostingBindingCount: normalizeNumber(summary.hostingBindingCount),
+      latestMileage: normalizeOptionalNumber(summary.latestMileage) ?? null,
+      latestMileageAt: normalizeString(summary.latestMileageAt) || null,
+      latestOperationAt: normalizeString(summary.latestOperationAt) || null,
+      riskAlerts: normalizeRecordArray(summary.riskAlerts, normalizeAdminVehicleProfileRiskAlert)
+        .filter((alert) => Boolean(alert.code && alert.message))
     },
     hostingBindings: Array.isArray(source.hostingBindings) ? source.hostingBindings as Array<Record<string, unknown>> : [],
     lockCalendar: normalizeRecordArray(source.lockCalendar, normalizeAdminVehicleLockPayload)

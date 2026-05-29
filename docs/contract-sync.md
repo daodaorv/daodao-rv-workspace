@@ -334,6 +334,21 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.13.1 2026-05-29 车辆档案健康提示第一版
+
+本轮在车辆库存分析之后继续推进车辆运营健康度，但只基于仓库内已有真实车辆档案和运营记录，不伪造 IoT 设备接入：
+
+- PC 管理端车辆列表和详情仍使用既有 `GET /api/admin/v1/vehicles` 与 `GET /api/admin/v1/vehicles/:id`。
+- 车辆 `summary` 新增 `latestMileage`、`latestMileageAt`、`latestOperationAt` 和 `riskAlerts`。
+- `riskAlerts` 基于运营证号缺失、保险到期/缺失、年检到期/缺失、计划保养到期/缺失和运营记录里程缺失生成中文只读提示。
+- 提示只用于运营复核，不自动改变车辆状态、库存日历、订单、锁定、调拨或履约状态。
+- 当前节点不新增 GPS、围栏、轨迹、电量、碰撞、拖车或异常移动告警接口；真实设备事件模型仍需后续独立接入。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-vehicles.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ### 4.14 2026-05-26 财务经营报表第一版
 
 本轮继续推进第二阶段“生产财务与风险闭环”，先完成 PC 财务中心可用、后端合同可验证的经营报表闭环：
@@ -692,6 +707,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
 2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版，但不替代真实商户渠道验证、渠道账单自动下载或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
+4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 
 ## 6. 当前建议
 

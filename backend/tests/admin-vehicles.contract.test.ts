@@ -23,6 +23,12 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function resetVehicleState() {
+  await prisma.vehicleOperationRecord.deleteMany({
+    where: {
+      vehicleId: 'vehicle_001'
+    }
+  })
+
   await prisma.vehicle.update({
     where: { id: 'vehicle_001' },
     data: {
@@ -122,6 +128,29 @@ describe('admin vehicles contract', () => {
   })
 
   it('returns vehicle detail with lock calendar and recent orders', async () => {
+    await prisma.vehicle.update({
+      where: { id: 'vehicle_001' },
+      data: {
+        operationCertificateNo: null,
+        insuranceExpireAt: new Date('2020-01-01T00:00:00.000Z'),
+        inspectionExpireAt: new Date('2020-01-01T00:00:00.000Z'),
+        nextMaintenanceAt: new Date('2020-01-01T00:00:00.000Z')
+      }
+    })
+
+    await prisma.vehicleOperationRecord.create({
+      data: {
+        vehicleId: 'vehicle_001',
+        recordType: 'maintenance',
+        title: '里程回填',
+        status: 'completed',
+        occurredAt: new Date('2026-05-20T09:00:00.000Z'),
+        costCents: 0,
+        mileage: 12880,
+        attachments: []
+      }
+    })
+
     const response = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/vehicles/vehicle_001',
@@ -144,6 +173,25 @@ describe('admin vehicles contract', () => {
             orderNo: 'ADMIN_VEHICLE_LOCK'
           })
         ]),
+        summary: expect.objectContaining({
+          latestMileage: 12880,
+          latestMileageAt: '2026-05-20T09:00:00.000Z',
+          latestOperationAt: '2026-05-20T09:00:00.000Z',
+          riskAlerts: expect.arrayContaining([
+            expect.objectContaining({
+              code: 'operation_certificate_missing'
+            }),
+            expect.objectContaining({
+              code: 'insurance_expired'
+            }),
+            expect.objectContaining({
+              code: 'inspection_expired'
+            }),
+            expect.objectContaining({
+              code: 'maintenance_overdue'
+            })
+          ])
+        }),
         recentOrders: expect.any(Array),
         hostingBindings: expect.any(Array)
       }

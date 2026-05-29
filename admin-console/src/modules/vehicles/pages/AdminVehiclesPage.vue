@@ -231,7 +231,11 @@
       </el-table-column>
       <el-table-column label="摘要" min-width="210">
         <template #default="{ row }">
-          锁定 {{ row.summary.activeLockCount }} / 订单 {{ row.summary.orderCount }} / 托管 {{ row.summary.hostingBindingCount }}
+          <div>锁定 {{ row.summary.activeLockCount }} / 订单 {{ row.summary.orderCount }} / 托管 {{ row.summary.hostingBindingCount }}</div>
+          <small class="muted">
+            里程 {{ row.summary.latestMileage === null ? '暂无' : `${row.summary.latestMileage} 公里` }}
+            <template v-if="row.summary.riskAlerts.length"> / 提示 {{ row.summary.riskAlerts.length }}</template>
+          </small>
         </template>
       </el-table-column>
       <el-table-column label="操作" min-width="220" fixed="right">
@@ -249,6 +253,21 @@
           <h3>{{ selectedVehicle.name }}</h3>
           <p class="muted">{{ selectedVehicle.licensePlate || '-' }} / {{ selectedVehicle.vin || '-' }}</p>
           <p class="muted">{{ selectedVehicle.store.cityName }} / {{ selectedVehicle.store.name }}</p>
+        </section>
+        <section v-if="selectedVehicle.summary.riskAlerts.length > 0" class="vehicle-profile-alerts">
+          <h4>档案健康提示</h4>
+          <el-alert
+            v-for="alert in selectedVehicle.summary.riskAlerts"
+            :key="alert.code"
+            :type="getVehicleRiskAlertType(alert.level)"
+            show-icon
+            :closable="false"
+            :title="alert.message"
+          >
+            <template #default>
+              <span>{{ alert.metric }}：{{ alert.value === null || alert.value === '' ? '待补录' : alert.value }}</span>
+            </template>
+          </el-alert>
         </section>
         <section>
           <div class="section-heading">
@@ -374,6 +393,14 @@
             <div>
               <span class="vehicle-overview__label">配置</span>
               <strong>{{ selectedVehicle.seats }} 座 / {{ selectedVehicle.beds }} 床 / {{ selectedVehicle.transmission }}</strong>
+            </div>
+            <div>
+              <span class="vehicle-overview__label">最新里程</span>
+              <strong>{{ selectedVehicle.summary.latestMileage === null ? '暂无' : `${selectedVehicle.summary.latestMileage} 公里` }}</strong>
+            </div>
+            <div>
+              <span class="vehicle-overview__label">最近记录</span>
+              <strong>{{ formatDateTime(selectedVehicle.summary.latestOperationAt) }}</strong>
             </div>
           </div>
         </section>
@@ -1746,6 +1773,14 @@ function getInventoryDayTagType(status: string | undefined) {
   return undefined
 }
 
+function getVehicleRiskAlertType(level: string | undefined) {
+  if (level === 'warning') {
+    return 'warning'
+  }
+
+  return 'info'
+}
+
 function getInventoryDayHint(day: AdminVehicleInventoryCalendarVehicleDay | undefined) {
   if (!day) {
     return ''
@@ -2960,6 +2995,11 @@ onMounted(() => {
 }
 
 .inventory-alerts {
+  display: grid;
+  gap: 8px;
+}
+
+.vehicle-profile-alerts {
   display: grid;
   gap: 8px;
 }

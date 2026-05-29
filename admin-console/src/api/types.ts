@@ -820,6 +820,10 @@ export interface AdminVehicleRecord {
     activeLockCount: number
     orderCount: number
     hostingBindingCount: number
+    latestMileage?: number | null
+    latestMileageAt?: string | null
+    latestOperationAt?: string | null
+    riskAlerts: AdminVehicleProfileRiskAlert[]
   }
   hostingBindings?: Array<Record<string, unknown>>
   lockCalendar?: AdminVehicleLockRecord[]
@@ -895,6 +899,15 @@ export interface AdminVehicleListQuery {
 export interface AdminVehicleListPayload {
   vehicles: AdminVehicleRecord[]
   pagination: PaginationPayload
+}
+
+export interface AdminVehicleProfileRiskAlert {
+  level: 'warning' | 'info' | (string & {})
+  code: string
+  message: string
+  metric: string
+  value?: number | string | null
+  threshold?: number | string | null
 }
 
 export interface AdminVehicleInventoryCalendarQuery {

@@ -347,26 +347,201 @@ function assignDateField<T extends Record<string, unknown>>(data: T, field: keyo
   data[field] = parseDateOrThrow(value, String(field)) as T[keyof T]
 }
 
-async function getVehicleSummary(app: FastifyInstance, vehicleId: string) {
-  const [activeLockCount, orderCount, hostingBindingCount] = await Promise.all([
+async function getVehicleSummary(
+  app: FastifyInstance,
+  vehicle: {
+    id: string
+    name: string
+    operationCertificateNo: string | null
+    insuranceExpireAt: Date | null
+    inspectionExpireAt: Date | null
+    nextMaintenanceAt: Date | null
+  }
+) {
+  const [activeLockCount, orderCount, hostingBindingCount, latestOperationRecord, latestMileageRecord] = await Promise.all([
     app.prisma.vehicleLock.count({
       where: {
-        vehicleId,
+        vehicleId: vehicle.id,
         releasedAt: null,
         expiresAt: {
           gt: new Date()
         }
       }
     }),
-    app.prisma.order.count({ where: { vehicleId } }),
-    app.prisma.hostingVehicleBinding.count({ where: { vehicleId } })
+    app.prisma.order.count({ where: { vehicleId: vehicle.id } }),
+    app.prisma.hostingVehicleBinding.count({ where: { vehicleId: vehicle.id } }),
+    app.prisma.vehicleOperationRecord.findFirst({
+      where: { vehicleId: vehicle.id },
+      orderBy: { occurredAt: 'desc' },
+      select: { occurredAt: true }
+    }),
+    app.prisma.vehicleOperationRecord.findFirst({
+      where: {
+        vehicleId: vehicle.id,
+        mileage: {
+          not: null
+        }
+      },
+      orderBy: { occurredAt: 'desc' },
+      select: {
+        mileage: true,
+        occurredAt: true
+      }
+    })
   ])
 
   return {
     activeLockCount,
     orderCount,
-    hostingBindingCount
+    hostingBindingCount,
+    latestMileage: latestMileageRecord?.mileage ?? null,
+    latestMileageAt: toIsoString(latestMileageRecord?.occurredAt),
+    latestOperationAt: toIsoString(latestOperationRecord?.occurredAt),
+    riskAlerts: buildVehicleProfileRiskAlerts(vehicle, latestMileageRecord)
   }
+}
+
+function daysUntilDate(date: Date, now = new Date()) {
+  const startOfToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  const target = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  return Math.floor((target - startOfToday) / 86_400_000)
+}
+
+function buildDateRiskAlert(input: {
+  date: Date | null
+  missingCode: string
+  expiredCode: string
+  expiringCode: string
+  missingMessage: string
+  expiredMessage: string
+  expiringMessage: (days: number) => string
+  metric: string
+  thresholdDays: number
+}) {
+  if (!input.date) {
+    return {
+      level: 'info',
+      code: input.missingCode,
+      message: input.missingMessage,
+      metric: input.metric,
+      value: null,
+      threshold: input.thresholdDays
+    }
+  }
+
+  const days = daysUntilDate(input.date)
+  if (days < 0) {
+    return {
+      level: 'warning',
+      code: input.expiredCode,
+      message: input.expiredMessage,
+      metric: input.metric,
+      value: days,
+      threshold: 0
+    }
+  }
+
+  if (days <= input.thresholdDays) {
+    return {
+      level: 'warning',
+      code: input.expiringCode,
+      message: input.expiringMessage(days),
+      metric: input.metric,
+      value: days,
+      threshold: input.thresholdDays
+    }
+  }
+
+  return null
+}
+
+function buildVehicleProfileRiskAlerts(
+  vehicle: {
+    name: string
+    operationCertificateNo: string | null
+    insuranceExpireAt: Date | null
+    inspectionExpireAt: Date | null
+    nextMaintenanceAt: Date | null
+  },
+  latestMileageRecord: { mileage: number | null; occurredAt: Date } | null
+) {
+  const alerts: Array<{
+    level: string
+    code: string
+    message: string
+    metric: string
+    value: number | string | null
+    threshold: number | null
+  }> = []
+
+  if (!vehicle.operationCertificateNo) {
+    alerts.push({
+      level: 'warning',
+      code: 'operation_certificate_missing',
+      message: `${vehicle.name} 未录入运营证号，请补齐车辆运营资质资料`,
+      metric: 'operationCertificateNo',
+      value: null,
+      threshold: null
+    })
+  }
+
+  const insuranceAlert = buildDateRiskAlert({
+    date: vehicle.insuranceExpireAt,
+    missingCode: 'insurance_expire_missing',
+    expiredCode: 'insurance_expired',
+    expiringCode: 'insurance_expiring',
+    missingMessage: `${vehicle.name} 未录入保险到期日`,
+    expiredMessage: `${vehicle.name} 保险已过期，请先补齐续保资料`,
+    expiringMessage: (days) => `${vehicle.name} 保险将在 ${days} 天内到期`,
+    metric: 'insuranceExpireAt',
+    thresholdDays: 30
+  })
+  if (insuranceAlert) {
+    alerts.push(insuranceAlert)
+  }
+
+  const inspectionAlert = buildDateRiskAlert({
+    date: vehicle.inspectionExpireAt,
+    missingCode: 'inspection_expire_missing',
+    expiredCode: 'inspection_expired',
+    expiringCode: 'inspection_expiring',
+    missingMessage: `${vehicle.name} 未录入年检到期日`,
+    expiredMessage: `${vehicle.name} 年检已过期，请先安排复检`,
+    expiringMessage: (days) => `${vehicle.name} 年检将在 ${days} 天内到期`,
+    metric: 'inspectionExpireAt',
+    thresholdDays: 30
+  })
+  if (inspectionAlert) {
+    alerts.push(inspectionAlert)
+  }
+
+  const maintenanceAlert = buildDateRiskAlert({
+    date: vehicle.nextMaintenanceAt,
+    missingCode: 'maintenance_due_missing',
+    expiredCode: 'maintenance_overdue',
+    expiringCode: 'maintenance_due',
+    missingMessage: `${vehicle.name} 未录入下次保养时间`,
+    expiredMessage: `${vehicle.name} 已超过计划保养时间`,
+    expiringMessage: (days) => `${vehicle.name} 将在 ${days} 天内到达计划保养时间`,
+    metric: 'nextMaintenanceAt',
+    thresholdDays: 14
+  })
+  if (maintenanceAlert) {
+    alerts.push(maintenanceAlert)
+  }
+
+  if (latestMileageRecord?.mileage === undefined || latestMileageRecord.mileage === null) {
+    alerts.push({
+      level: 'info',
+      code: 'mileage_missing',
+      message: `${vehicle.name} 暂无运营记录里程，请在取还车或维保记录中补录`,
+      metric: 'latestMileage',
+      value: null,
+      threshold: null
+    })
+  }
+
+  return alerts
 }
 
 function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
@@ -571,7 +746,7 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
       insuranceStatus: binding.insuranceStatus,
       nextMaintenanceAt: toIsoString(binding.nextMaintenanceAt)
     })),
-    summary: await getVehicleSummary(app, vehicle.id),
+    summary: await getVehicleSummary(app, vehicle),
     createdAt: vehicle.createdAt.toISOString(),
     updatedAt: vehicle.updatedAt.toISOString()
   }
