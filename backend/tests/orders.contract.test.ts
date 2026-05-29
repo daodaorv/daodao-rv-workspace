@@ -133,6 +133,18 @@ async function cleanupOrdersForAccount(accountId: string) {
     }
   })
 
+  await prisma.account.update({
+    where: { id: accountId },
+    data: {
+      status: 'active',
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null
+    }
+  })
+
   await prisma.vehicleLock.deleteMany({
     where: { accountId }
   })
@@ -333,6 +345,79 @@ describe('orders contract', () => {
       orderNo
     })
   })
+
+  it('blocks order creation for accounts marked as blocked risk without consuming coupon or locking vehicle', async () => {
+    await prisma.account.update({
+      where: { id: customerAccountId },
+      data: {
+        riskLevel: 'blocked',
+        riskTags: ['blacklist', 'chargeback'],
+        riskRemark: '订单风控黑名单',
+        riskUpdatedAt: new Date(),
+        riskUpdatedById: customerAccountId
+      }
+    })
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/orders',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        vehicleId: 'vehicle_001',
+        pickupStoreId: 'store_hz_001',
+        returnStoreId: 'store_hz_001',
+        pickupTime: '2026-04-20 10:00:00',
+        returnTime: '2026-04-22 10:00:00',
+        insuranceType: 'basic',
+        couponId: 'coupon_vehicle_discount_50',
+        remarks: '租车人：张三，电话：13800000000',
+        contactInfo: {
+          name: '张三',
+          phone: '13800000000',
+          idCard: '330102199001011234',
+          driverLicense: 'DL-2026-0001'
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(403)
+    expect(response.json()).toMatchObject({
+      code: 403,
+      message: '账号已被限制下单，请联系客服处理',
+      data: null
+    })
+
+    await expect(
+      prisma.order.count({
+        where: { accountId: customerAccountId }
+      })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.vehicleLock.count({
+        where: { accountId: customerAccountId }
+      })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.userCoupon.findUnique({
+        where: {
+          accountId_couponId: {
+            accountId: customerAccountId,
+            couponId: 'coupon_vehicle_discount_50'
+          }
+        },
+        select: {
+          status: true,
+          orderNo: true
+        }
+      })
+    ).resolves.toEqual({
+      status: 'available',
+      orderNo: null
+    })
+  })
+
   it('creates an order, creates a vehicle lock, and returns list/detail/status dictionaries', async () => {
     const createdOrder = await createPendingOrder()
 

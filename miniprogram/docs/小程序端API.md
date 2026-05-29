@@ -50,6 +50,31 @@
   - `miniprogram/tests/unit/source-hygiene.test.ts`
   - `admin-console/tests/content.api.spec.ts`
   - `backend/tests/admin-content-operations.contract.test.ts`
+
+## 2026-05-29 用户风险下单闸门说明
+
+本节为用户侧创建订单/预订的风险拦截事实源；若与较早章节冲突，以本节和当前代码为准。
+
+### 当前拦截范围
+- `POST /api/v1/orders`
+- `POST /api/v1/special-offers/orders`
+- `POST /api/v1/campsites/bookings`
+- `POST /api/v1/tours/bookings`
+
+### 当前规则
+- PC 管理端用户风险等级为 `blocked` 时，后端在创建订单/预订前返回 403。
+- 返回文案：`账号已被限制下单，请联系客服处理`。
+- 拦截必须发生在订单/预订落库、车辆锁创建、优惠券消耗和名额占用之前。
+- `watch`、`restricted` 当前只作为运营观察/限制标记，不自动改变订单状态。
+
+### 拦截响应
+```json
+{
+  "code": 403,
+  "message": "账号已被限制下单，请联系客服处理",
+  "data": null
+}
+```
 ## 2026-04-17 P1 现行契约覆盖说明
 
 若与当前实现冲突，请优先以本节为准。

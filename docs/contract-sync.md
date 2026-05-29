@@ -100,7 +100,7 @@
 | 认证与用户资料 | 已闭环 |
 | 城市、门店、地址解析 | 已闭环 |
 | 车辆列表、详情、收藏、库存锁 | 已闭环 |
-| 订单创建、详情、取消、删除、状态回流 | 已闭环 |
+| 订单创建、详情、取消、删除、状态回流 | 已闭环，`blocked` 风险账号创建普通租赁、特惠套餐、营地预订和旅游报名会被后端 403 拦截且不产生落库、锁车或用券副作用 |
 | 余额/渠道支付、线下转账凭证上传与审核 | 已闭环 |
 | 现场执行记录、移动端接单/完成、订单联动 | 已闭环 |
 | 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
@@ -619,6 +619,26 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm test`
   - `npm run lint`
   - `npm run typecheck`
+
+### 4.32 2026-05-29 用户风险下单闸门第一版
+
+本轮继续推进“生产财务与风险闭环”，把 PC 管理端已有用户风险等级接入用户侧创建订单/预订入口：
+
+- 后端新增 `evaluateAccountOrderCreationRisk`，统一读取 `Account.status`、`riskLevel` 和 `riskTags`。
+- `riskLevel=blocked` 是用户侧创建入口硬拦截，返回 403：`账号已被限制下单，请联系客服处理`。
+- 当前接入入口：
+  - `POST /api/v1/orders`
+  - `POST /api/v1/special-offers/orders`
+  - `POST /api/v1/campsites/bookings`
+  - `POST /api/v1/tours/bookings`
+- 拦截发生在订单/预订创建、车辆锁创建、优惠券消耗和名额占用之前；后端合同测试固定无副作用。
+- `watch`、`restricted` 当前保持为运营观察/限制标记，不在本轮自动改写订单状态或伪造人工审核通过。
+- 当前已通过验证：
+  - `npm --prefix backend test -- orders.contract.test.ts`
+  - `npm --prefix backend test -- special-offers.contract.test.ts`
+  - `npm --prefix backend test -- campsite.contract.test.ts`
+  - `npm --prefix backend test -- tour.contract.test.ts`
+  - `npm --prefix backend run typecheck`
 
 ## 5. 当前已知边界
 

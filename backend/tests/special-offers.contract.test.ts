@@ -114,6 +114,20 @@ async function resetSpecialOfferCoupon(accountId: string) {
   })
 }
 
+async function resetCustomerRisk(accountId: string) {
+  await prisma.account.update({
+    where: { id: accountId },
+    data: {
+      status: 'active',
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null
+    }
+  })
+}
+
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
@@ -133,10 +147,12 @@ beforeAll(async () => {
 beforeEach(async () => {
   await cleanupSpecialOfferOrders(customerAccountId)
   await resetSpecialOfferCoupon(customerAccountId)
+  await resetCustomerRisk(customerAccountId)
 })
 
 afterAll(async () => {
   await cleanupSpecialOfferOrders(customerAccountId)
+  await resetCustomerRisk(customerAccountId)
   await prisma.userCoupon.deleteMany({ where: { couponId: SPECIAL_OFFER_COUPON_ID } })
   await prisma.coupon.deleteMany({ where: { id: SPECIAL_OFFER_COUPON_ID } })
   await app.close()
@@ -335,6 +351,81 @@ describe('special offers contract', () => {
     expect(createdLock).toMatchObject({
       vehicleId: 'vehicle_001',
       orderNo: createdOrderNo
+    })
+  })
+
+  it('blocks special-offer order creation for blocked risk accounts before coupon or vehicle lock side effects', async () => {
+    await prisma.account.update({
+      where: { id: customerAccountId },
+      data: {
+        riskLevel: 'blocked',
+        riskTags: ['blacklist'],
+        riskRemark: '特惠订单风控拦截',
+        riskUpdatedAt: new Date(),
+        riskUpdatedById: customerAccountId
+      }
+    })
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/special-offers/orders',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        offerId: 'offer_hz_qdh_3d',
+        pickupDate: '2026-05-21',
+        pickupTime: '09:00',
+        insuranceType: 'standard',
+        selectedServices: [],
+        couponCode: SPECIAL_OFFER_COUPON_ID,
+        contactInfo: {
+          name: '张三',
+          phone: '13800000000',
+          idCard: '330102199001011234',
+          driverLicense: 'DL-SPECIAL-0001'
+        }
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(403)
+    expect(createResponse.json()).toMatchObject({
+      code: 403,
+      message: '账号已被限制下单，请联系客服处理',
+      data: null
+    })
+
+    await expect(
+      prisma.order.count({
+        where: {
+          accountId: customerAccountId,
+          remarks: {
+            contains: '[special-offer]'
+          }
+        }
+      })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.vehicleLock.count({
+        where: { accountId: customerAccountId }
+      })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.userCoupon.findUnique({
+        where: {
+          accountId_couponId: {
+            accountId: customerAccountId,
+            couponId: SPECIAL_OFFER_COUPON_ID
+          }
+        },
+        select: {
+          status: true,
+          orderNo: true
+        }
+      })
+    ).resolves.toEqual({
+      status: 'available',
+      orderNo: null
     })
   })
 

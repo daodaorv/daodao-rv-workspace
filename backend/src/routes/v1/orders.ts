@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
@@ -1430,6 +1431,15 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     if (!pickupTime || !returnTime || returnTime <= pickupTime) {
       return reply.status(400).send({ code: 400, message: '订单时间范围无效', data: null })
+    }
+
+    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub)
+    if (!riskGate.allowed) {
+      return reply.status(riskGate.statusCode).send({
+        code: riskGate.statusCode,
+        message: riskGate.message,
+        data: null
+      })
     }
 
     const [vehicle, pickupStore, returnStore] = await Promise.all([

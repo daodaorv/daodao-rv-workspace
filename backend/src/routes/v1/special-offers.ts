@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
+import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import {
   addDays,
@@ -207,6 +208,15 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
   app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createSpecialOfferOrderSchema.parse(request.body)
+    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub)
+    if (!riskGate.allowed) {
+      return reply.status(riskGate.statusCode).send({
+        code: riskGate.statusCode,
+        message: riskGate.message,
+        data: null
+      })
+    }
+
     const offer = await findPublicSpecialOfferById(prisma, body.offerId)
 
     if (!offer) {
