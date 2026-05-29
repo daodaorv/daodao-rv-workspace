@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import type { Prisma, WalletWithdrawal } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import {
@@ -8,6 +9,9 @@ import {
   WALLET_WITHDRAWAL_PENDING_STATUSES
 } from '../services/wallet-service.js'
 
+export const WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
+export const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+
 const listWalletWithdrawalsQuerySchema = z.object({
   status: z.enum(['pending', 'approved', 'rejected']).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -16,12 +20,28 @@ const listWalletWithdrawalsQuerySchema = z.object({
 
 const reviewWalletWithdrawalSchema = z.object({
   action: z.enum(['approve', 'reject']),
-  remark: z.string().trim().max(200).optional()
+  remark: z.string().trim().max(200).optional(),
+  secondConfirmText: z.coerce.string().trim().max(80).optional()
 })
 
 function ensurePcAdminUser(request: { user: { userType: string } }) {
   if (request.user.userType !== 'pc_admin') {
     throw new Error('pc admin permission required')
+  }
+}
+
+function toWalletWithdrawalAuditSnapshot(withdrawal: WalletWithdrawal) {
+  return {
+    id: withdrawal.id,
+    withdrawalNo: withdrawal.withdrawalNo,
+    accountId: withdrawal.accountId,
+    amount: Number((withdrawal.amount / 100).toFixed(2)),
+    accountType: withdrawal.accountType,
+    status: withdrawal.status,
+    reviewRemark: withdrawal.reviewRemark,
+    reviewedAt: withdrawal.reviewedAt?.toISOString() ?? null,
+    reviewedById: withdrawal.reviewedById,
+    createdAt: withdrawal.createdAt.toISOString()
   }
 }
 
@@ -82,21 +102,63 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance) 
 
     const { id } = request.params as { id: string }
     const body = reviewWalletWithdrawalSchema.parse(request.body)
+    const expectedSecondConfirmText =
+      body.action === 'approve'
+        ? WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
+        : WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
+    if (body.secondConfirmText !== expectedSecondConfirmText) {
+      return reply.status(400).send({
+        code: 400,
+        message: 'wallet withdrawal second confirmation mismatch',
+        data: null
+      })
+    }
 
     try {
-      const withdrawal = await app.prisma.$transaction((tx) =>
-        body.action === 'approve'
-          ? approveWalletWithdrawal(tx, {
+      const withdrawal = await app.prisma.$transaction(async (tx) => {
+        const beforeWithdrawal = await tx.walletWithdrawal.findUnique({
+          where: { id }
+        })
+        const reviewedWithdrawal =
+          body.action === 'approve'
+            ? await approveWalletWithdrawal(tx, {
               withdrawalId: id,
               reviewerId: request.user.sub,
               reviewRemark: body.remark
             })
-          : rejectWalletWithdrawal(tx, {
+            : await rejectWalletWithdrawal(tx, {
               withdrawalId: id,
               reviewerId: request.user.sub,
               reviewRemark: body.remark
             })
-      )
+
+        await tx.adminAuditLog.create({
+          data: {
+            module: 'wallet',
+            action: body.action === 'approve' ? 'wallet.withdrawal.approve' : 'wallet.withdrawal.reject',
+            actorId: request.user.sub,
+            actorPhone: request.user.phone ?? undefined,
+            actorName: request.user.phone ?? undefined,
+            targetType: 'wallet_withdrawal',
+            targetId: reviewedWithdrawal.id,
+            reason: body.remark ?? undefined,
+            before: beforeWithdrawal
+              ? (toWalletWithdrawalAuditSnapshot(beforeWithdrawal) as Prisma.InputJsonValue)
+              : undefined,
+            after: toWalletWithdrawalAuditSnapshot(reviewedWithdrawal) as Prisma.InputJsonValue,
+            metadata: {
+              withdrawalNo: reviewedWithdrawal.withdrawalNo,
+              action: body.action,
+              accountId: reviewedWithdrawal.accountId,
+              amount: Number((reviewedWithdrawal.amount / 100).toFixed(2)),
+              highRiskSecondConfirm: true,
+              secondConfirmText: body.secondConfirmText
+            } as Prisma.InputJsonValue
+          }
+        })
+
+        return reviewedWithdrawal
+      })
 
       return success({
         id: withdrawal.id,

@@ -443,7 +443,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expectActionForbidden(renewalReviewResponse)
@@ -478,7 +479,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expect(businessValidationResponse.statusCode).toBe(404)
@@ -504,7 +506,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expectActionForbidden(reviewResponse)
@@ -518,7 +521,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expect(businessValidationResponse.statusCode).toBe(404)

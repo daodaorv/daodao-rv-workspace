@@ -103,7 +103,7 @@
 | 订单创建、详情、取消、删除、状态回流 | 已闭环 |
 | 余额/渠道支付、线下转账凭证上传与审核 | 已闭环 |
 | 现场执行记录、移动端接单/完成、订单联动 | 已闭环 |
-| 钱包与提现审核 | 已闭环 |
+| 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
 | 托管购车、自有车托管、车主自用 | 已闭环 |
 | 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环 |
 | 营地与旅游预订工作台 | 已闭环 |
@@ -598,6 +598,27 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
+
+### 4.31 2026-05-29 钱包提现审核高风险二次确认
+
+本轮继续推进“生产财务与风险闭环”，把 `wallet.withdrawals.review` 对应的提现审核通过和驳回补齐为后端强约束的高风险操作：
+
+- `POST /api/admin/v1/wallet/withdrawals/:id/review` 请求体新增必填 `secondConfirmText`。
+- `action=approve` 时固定确认语为 `确认通过提现审核`，`action=reject` 时固定确认语为 `确认驳回提现审核`。
+- 后端在更新提现单、钱包提现流水状态和驳回退回余额前校验确认语；缺失或不匹配返回 400，不产生任何资金侧突变。
+- PC 钱包提现审核页在通过前弹出中文确认框，驳回前要求填写驳回原因，确认后由前端 API 把固定确认语写入请求体。
+- 成功审核会把 `highRiskSecondConfirm` 与确认语写入 `AdminAuditLog.metadata`；系统权限目录同步把 `wallet.withdrawals.review` 标记为 `riskLevel=high` 且 `requiresSecondConfirm=true`。
+- 小程序 P0 合同、真实 API smoke、PC 管理端真实 API smoke 和钱包审核 E2E 清理入口也必须发送固定确认语，避免残留 pending 提现或跨端验收使用旧 payload。
+- 当前节点不改变提现金额口径、提现状态或接口边界，仍使用 `/api/admin/v1/*`，金额对外为元、数据库内部为分。
+- 当前已通过验证：
+  - `npm --prefix backend test -- wallet.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- wallet.api.spec.ts wallet-withdrawal-page-flow.spec.ts`
+  - `npm --prefix miniprogram run test:contract`
+  - `npm --prefix admin-console run test:smoke`
+  - `npm test`
+  - `npm run lint`
+  - `npm run typecheck`
 
 ## 5. 当前已知边界
 

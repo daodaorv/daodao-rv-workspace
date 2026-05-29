@@ -6,7 +6,9 @@ import {
   normalizeWalletWithdrawalListPayload,
   normalizeWalletWithdrawalPagination,
   normalizeWalletWithdrawalPayload,
-  normalizeWalletWithdrawalStatusFilter
+  normalizeWalletWithdrawalStatusFilter,
+  WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT,
+  WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
 } from '@/modules/wallet/withdrawal-review-page-logic'
 
 const fallbackPagination = {
@@ -193,7 +195,8 @@ describe('wallet withdrawal page flow guards', () => {
         activeWithdrawalId: 'withdrawal-active',
         activeAction: 'approve',
         withdrawal: createWithdrawal(),
-        action: 'reject'
+        action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
       })
     ).toEqual({
       status: 'busy'
@@ -207,6 +210,7 @@ describe('wallet withdrawal page flow guards', () => {
         activeAction: '',
         withdrawal: createWithdrawal(),
         action: 'approve',
+        secondConfirmText: WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT,
         permissionSet: new Set(['wallet.withdrawals.view'])
       } as any)
     ).toEqual({
@@ -224,7 +228,8 @@ describe('wallet withdrawal page flow guards', () => {
         withdrawal: createWithdrawal({
           id: '   '
         }),
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
       })
     ).toEqual({
       status: 'invalid',
@@ -241,7 +246,8 @@ describe('wallet withdrawal page flow guards', () => {
         withdrawal: createWithdrawal({
           status: 'approved'
         }),
-        action: 'reject'
+        action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
       })
     ).toEqual({
       status: 'not_reviewable',
@@ -258,13 +264,47 @@ describe('wallet withdrawal page flow guards', () => {
           id: ' withdrawal-1 ',
           withdrawalNo: ' WD202604300001 '
         }),
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
       })
     ).toEqual({
       status: 'ready',
       withdrawalId: 'withdrawal-1',
       withdrawalNo: 'WD202604300001',
-      action: 'approve'
+      action: 'approve',
+      secondConfirmText: WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
+    })
+  })
+
+  it('requires the fixed second confirmation text for withdrawal review actions', () => {
+    expect(
+      buildWalletWithdrawalReviewPlan({
+        activeWithdrawalId: '',
+        activeAction: '',
+        withdrawal: createWithdrawal(),
+        action: 'approve',
+        secondConfirmText: '确认提现'
+      })
+    ).toEqual({
+      status: 'invalid',
+      reason: 'second_confirm_mismatch',
+      message: '提现审核二次确认未完成'
+    })
+
+    expect(
+      buildWalletWithdrawalReviewPlan({
+        activeWithdrawalId: '',
+        activeAction: '',
+        withdrawal: createWithdrawal(),
+        action: 'reject',
+        secondConfirmText: ` ${WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT} `
+      })
+    ).toEqual({
+      status: 'ready',
+      withdrawalId: 'withdrawal-1',
+      withdrawalNo: 'WD202604300001',
+      action: 'reject',
+      secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
     })
   })
 })

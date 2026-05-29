@@ -92,6 +92,7 @@ function getOrderStatusCode(order) {
 }
 
 const MINIPROGRAM_TOUR_CONTACT_PREFIX = 'miniprogram-tour-smoke'
+const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
 
 async function cleanupOrders(baseUrl, headers) {
   const ordersPayload = await requestJson(`${baseUrl}/v1/orders`, {
@@ -137,6 +138,7 @@ async function cleanupPendingWithdrawals(baseUrl, adminHeaders) {
       headers: adminHeaders,
       body: JSON.stringify({
         action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
         remark: 'miniprogram smoke cleanup reject'
       })
     }).catch(() => null)
@@ -833,6 +835,7 @@ const rejectedHostingWithdrawPayload = await requestJson(
     headers: adminHeaders,
     body: JSON.stringify({
       action: 'reject',
+      secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
       remark: 'miniprogram smoke reject hosting withdraw'
     })
   }
@@ -1322,6 +1325,7 @@ const rejectedWithdrawalPayload = await requestJson(
     headers: adminHeaders,
     body: JSON.stringify({
       action: 'reject',
+      secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
       remark: 'miniprogram smoke reject wallet withdrawal'
     })
   }

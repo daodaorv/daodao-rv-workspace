@@ -497,6 +497,7 @@ export interface ReviewWalletWithdrawalParams {
   id: string
   action: 'approve' | 'reject'
   remark?: string
+  secondConfirmText: string
 }
 
 export interface ReviewWalletWithdrawalResult {

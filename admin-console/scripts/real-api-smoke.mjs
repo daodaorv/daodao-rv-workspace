@@ -2,6 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cleanupOwnerCarTestArtifacts } from '../../scripts/hosting-owner-car-test-cleanup.mjs'
 
+const WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
+const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+
 function parseEnvFile(filePath) {
   const env = {}
   const source = fs.readFileSync(filePath, 'utf8')
@@ -281,6 +284,7 @@ async function cleanupPendingWithdrawals(baseUrl, adminHeaders) {
       headers: adminHeaders,
       body: JSON.stringify({
         action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
         remark: 'admin-console smoke cleanup reject'
       })
     }).catch(() => null)
@@ -1627,6 +1631,7 @@ if (
       headers: adminHeaders,
       body: JSON.stringify({
         action: 'approve',
+        secondConfirmText: WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT,
         remark: 'admin-console smoke approve wallet withdrawal'
       })
     }
@@ -1697,6 +1702,7 @@ if (
       headers: adminHeaders,
       body: JSON.stringify({
         action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
         remark: 'admin-console smoke reject wallet withdrawal'
       })
     }

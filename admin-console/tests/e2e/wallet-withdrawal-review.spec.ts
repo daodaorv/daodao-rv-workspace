@@ -5,6 +5,7 @@ const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
+const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
 
 interface LoginPayload {
   token: string
@@ -80,6 +81,7 @@ async function cleanupPendingWithdrawals(adminToken: string) {
       },
       body: JSON.stringify({
         action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
         remark: 'playwright cleanup reject'
       })
     }).catch(() => null)

@@ -5,6 +5,7 @@ import {
   buildQueryString,
   encodeRequiredPathParam,
   normalizeOptionalStringParam,
+  normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
 import type {
@@ -34,8 +35,9 @@ export function fetchWalletWithdrawals(params?: WalletWithdrawalListQuery) {
 export function reviewWalletWithdrawal(data: ReviewWalletWithdrawalParams) {
   const input = data as Partial<ReviewWalletWithdrawalParams> | null | undefined
   const remark = normalizeOptionalStringParam(input?.remark)
-  const body: { action: string; remark?: string } = {
-    action: normalizeReviewActionParam(input?.action)
+  const body: { action: string; remark?: string; secondConfirmText: string } = {
+    action: normalizeReviewActionParam(input?.action),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   if (remark) {

@@ -177,6 +177,10 @@
   - `account`
   - `accountName`
 - `POST /api/v1/hosting/withdraw` 返回字段：`id`、`withdrawalNo`、`amount`、`accountType`、`accountInfo`、`status`、`createdAt`
+- `POST /api/admin/v1/wallet/withdrawals/{id}/review` 请求字段：
+  - `action`：`approve` / `reject`
+  - `secondConfirmText`：通过时固定为 `确认通过提现审核`，驳回时固定为 `确认驳回提现审核`
+  - `remark`：可选审核备注
 - 金额字段继续统一返回“元”。
 
 ### 当前链路职责划分

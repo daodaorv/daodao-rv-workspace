@@ -5,6 +5,8 @@ const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
 
 assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
+const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+
 function getOrderStatusCode(order) {
   if (typeof order?.status === 'string') {
     return order.status
@@ -166,6 +168,7 @@ async function cleanupPendingWithdrawals(adminHeaders) {
       headers: adminHeaders,
       body: JSON.stringify({
         action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
         remark: 'contract cleanup reject'
       })
     }).catch(() => null)
@@ -536,6 +539,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
           headers: adminHeaders,
           body: JSON.stringify({
             action: 'reject',
+            secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
             remark: 'contract reject wallet withdrawal'
           })
         }

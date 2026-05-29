@@ -117,7 +117,9 @@ import {
   buildWalletWithdrawalReviewPlan,
   evaluateWalletWithdrawalLoad,
   normalizeWalletWithdrawalListPayload,
-  normalizeWalletWithdrawalStatusFilter
+  normalizeWalletWithdrawalStatusFilter,
+  WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT,
+  WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
 } from '../withdrawal-review-page-logic'
 
 const withdrawals = ref<WalletWithdrawalRecord[]>([])
@@ -230,11 +232,16 @@ function handlePageChange(page: number) {
 }
 
 async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve' | 'reject') {
+  const expectedSecondConfirmText =
+    action === 'approve'
+      ? WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
+      : WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
   const actionPlan = buildWalletWithdrawalReviewPlan({
     activeWithdrawalId: activeWithdrawalId.value,
     activeAction: activeAction.value,
     withdrawal,
     action,
+    secondConfirmText: expectedSecondConfirmText,
     permissionSet: authStore.permissionSet
   })
 
@@ -251,17 +258,21 @@ async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve
   }
 
   let remark = ''
+  let confirmed = false
 
   if (actionPlan.action === 'approve') {
-    const confirmed = await ElMessageBox.confirm(
-      `确认已完成提现 ${actionPlan.withdrawalNo} 打款，并通过审核吗？`,
-      '提现审核通过',
-      {
-        type: 'warning'
-      }
-    ).catch(() => false)
-
-    if (!confirmed) {
+    try {
+      await ElMessageBox.confirm(
+        `确认已完成提现 ${actionPlan.withdrawalNo} 打款，并通过审核吗？`,
+        '提现审核通过',
+        {
+          type: 'warning',
+          confirmButtonText: '确认通过',
+          cancelButtonText: '取消'
+        }
+      )
+      confirmed = true
+    } catch {
       return 'cancelled'
     }
   } else {
@@ -271,7 +282,9 @@ async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve
       {
         inputPlaceholder: '例如：收款账号不匹配',
         inputPattern: /\S+/,
-        inputErrorMessage: '请填写驳回原因'
+        inputErrorMessage: '请填写驳回原因',
+        confirmButtonText: '确认驳回',
+        cancelButtonText: '取消'
       }
     ).catch(() => null)
 
@@ -280,21 +293,37 @@ async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve
     }
 
     remark = promptResult.value.trim()
+    confirmed = true
   }
 
-  activeWithdrawalId.value = actionPlan.withdrawalId
-  activeAction.value = actionPlan.action
+  const finalPlan = buildWalletWithdrawalReviewPlan({
+    activeWithdrawalId: activeWithdrawalId.value,
+    activeAction: activeAction.value,
+    withdrawal,
+    action,
+    secondConfirmText: confirmed ? expectedSecondConfirmText : '',
+    permissionSet: authStore.permissionSet
+  })
+
+  if (finalPlan.status !== 'ready') {
+    errorMessage.value = finalPlan.status === 'invalid' ? finalPlan.message : '提现审核二次确认未完成'
+    return finalPlan.status
+  }
+
+  activeWithdrawalId.value = finalPlan.withdrawalId
+  activeAction.value = finalPlan.action
   errorMessage.value = ''
 
   try {
     const payload = await reviewWalletWithdrawal({
-      id: actionPlan.withdrawalId,
-      action: actionPlan.action,
-      remark: remark || undefined
+      id: finalPlan.withdrawalId,
+      action: finalPlan.action,
+      remark: remark || undefined,
+      secondConfirmText: finalPlan.secondConfirmText
     })
 
     ElMessage.success(
-      actionPlan.action === 'approve'
+      finalPlan.action === 'approve'
         ? `提现 ${payload.withdrawalNo} 已审核通过`
         : `提现 ${payload.withdrawalNo} 已驳回${payload.restoredAmount ? `，退回 ¥${payload.restoredAmount.toFixed(2)}` : ''}`
     )

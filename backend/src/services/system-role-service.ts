@@ -115,7 +115,14 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     requiresSecondConfirm: true
   },
   { actionCode: 'wallet.withdrawals.view', moduleCode: 'wallet', label: '提现列表查看', dataScopeType: 'platform' },
-  { actionCode: 'wallet.withdrawals.review', moduleCode: 'wallet', label: '提现审核', dataScopeType: 'platform' },
+  {
+    actionCode: 'wallet.withdrawals.review',
+    moduleCode: 'wallet',
+    label: '提现审核',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
   { actionCode: 'coupon.templates.view', moduleCode: 'coupon', label: '优惠券模板查看', dataScopeType: 'platform' },
   {
     actionCode: 'coupon.templates.manage',

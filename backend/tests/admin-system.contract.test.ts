@@ -643,6 +643,11 @@ describe('admin system rbac audit contract', () => {
             requiresSecondConfirm: true
           }),
           expect.objectContaining({
+            actionCode: 'wallet.withdrawals.review',
+            riskLevel: 'high',
+            requiresSecondConfirm: true
+          }),
+          expect.objectContaining({
             actionCode: 'coupon.templates.manage',
             riskLevel: 'high'
           })

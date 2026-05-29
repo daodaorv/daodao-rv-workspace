@@ -9,6 +9,9 @@ import type {
 export type WalletWithdrawalReviewAction = 'approve' | 'reject'
 type PermissionSet = ReadonlySet<string>
 
+export const WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
+export const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+
 export type WalletWithdrawalPaginationState = {
   current: number
   pageSize: number
@@ -130,6 +133,7 @@ export function buildWalletWithdrawalReviewPlan(options: {
   activeAction: WalletWithdrawalReviewAction | ''
   withdrawal: WalletWithdrawalRecord
   action: WalletWithdrawalReviewAction
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (options.activeWithdrawalId || options.activeAction) {
@@ -163,10 +167,25 @@ export function buildWalletWithdrawalReviewPlan(options: {
     } as const
   }
 
+  const secondConfirmText = normalizeString(options.secondConfirmText).trim()
+  const expectedSecondConfirmText =
+    options.action === 'approve'
+      ? WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
+      : WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
+
+  if (secondConfirmText !== expectedSecondConfirmText) {
+    return {
+      status: 'invalid',
+      reason: 'second_confirm_mismatch',
+      message: '提现审核二次确认未完成'
+    } as const
+  }
+
   return {
     status: 'ready',
     withdrawalId,
     withdrawalNo: options.withdrawal.withdrawalNo.trim() || withdrawalId,
-    action: options.action
+    action: options.action,
+    secondConfirmText
   } as const
 }
