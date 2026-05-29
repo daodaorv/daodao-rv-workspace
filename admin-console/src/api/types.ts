@@ -917,6 +917,7 @@ export interface AdminVehicleInventoryCalendarSummary {
   inUseDays?: number
   utilizationRate: number
   utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
+  storeBreakdown: AdminVehicleInventoryCalendarStoreBreakdownItem[]
 }
 
 export interface AdminVehicleInventoryCalendarBreakdownItem {
@@ -924,6 +925,25 @@ export interface AdminVehicleInventoryCalendarBreakdownItem {
   label: string
   days: number
   percentage: number
+}
+
+export interface AdminVehicleInventoryCalendarStoreBreakdownItem {
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName?: string
+  vehicleCount: number
+  dayCount: number
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays?: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays?: number
+  utilizationRate: number
+  utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
 }
 
 export interface AdminVehicleInventoryCalendarDay {

@@ -134,6 +134,33 @@ describe('admin vehicles page flow', () => {
           { status: ' occupied ', label: ' 订单占用 ', days: 2, percentage: 33.33 },
           { status: ' in_transit ', label: ' 调拨在途 ', days: 1, percentage: 16.67 },
           { status: ' ', label: ' 空项 ', days: 99, percentage: 99 }
+        ],
+        storeBreakdown: [
+          {
+            storeId: ' store_hz_001 ',
+            storeName: ' 杭州西湖门店 ',
+            cityId: ' 330100 ',
+            cityName: ' 杭州 ',
+            vehicleCount: 2,
+            dayCount: 3,
+            totalVehicleDays: 6,
+            availableDays: 1,
+            occupiedDays: 2,
+            inTransitDays: 1,
+            maintenanceDays: 1,
+            lockedDays: 1,
+            offlineDays: 0,
+            inUseDays: 0,
+            utilizationRate: 33.33,
+            utilizationBreakdown: [
+              { status: ' occupied ', label: ' 订单占用 ', days: 2, percentage: 33.33 }
+            ]
+          },
+          {
+            storeId: ' ',
+            storeName: ' 空门店 ',
+            utilizationRate: 99
+          }
         ]
       },
       days: [
@@ -183,6 +210,22 @@ describe('admin vehicles page flow', () => {
         utilizationBreakdown: [
           { status: 'occupied', label: '订单占用', days: 2, percentage: 33.33 },
           { status: 'in_transit', label: '调拨在途', days: 1, percentage: 16.67 }
+        ],
+        storeBreakdown: [
+          expect.objectContaining({
+            storeId: 'store_hz_001',
+            storeName: '杭州西湖门店',
+            cityId: '330100',
+            cityName: '杭州',
+            vehicleCount: 2,
+            totalVehicleDays: 6,
+            occupiedDays: 2,
+            inTransitDays: 1,
+            utilizationRate: 33.33,
+            utilizationBreakdown: [
+              { status: 'occupied', label: '订单占用', days: 2, percentage: 33.33 }
+            ]
+          })
         ]
       },
       days: [

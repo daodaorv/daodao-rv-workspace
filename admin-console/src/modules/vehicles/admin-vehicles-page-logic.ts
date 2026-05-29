@@ -4,6 +4,7 @@ import type {
   AdminVehicleInventoryCalendarPayload,
   AdminVehicleInventoryCalendarQuery,
   AdminVehicleInventoryCalendarSummary,
+  AdminVehicleInventoryCalendarStoreBreakdownItem,
   AdminVehicleInventoryCalendarVehicle,
   AdminVehicleInventoryCalendarVehicleDay,
   AdminVehicleLockRecord,
@@ -321,7 +322,9 @@ function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVeh
     inUseDays: normalizeNumber(source.inUseDays),
     utilizationRate: normalizeNumber(source.utilizationRate),
     utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
-      .filter((item) => Boolean(item.status))
+      .filter((item) => Boolean(item.status)),
+    storeBreakdown: normalizeRecordArray(source.storeBreakdown, normalizeAdminVehicleInventoryCalendarStoreBreakdownItem)
+      .filter((item) => Boolean(item.storeId))
   }
 }
 
@@ -333,6 +336,32 @@ function normalizeAdminVehicleInventoryCalendarBreakdownItem(value: unknown) {
     label: normalizeString(source.label),
     days: normalizeNumber(source.days),
     percentage: normalizeNumber(source.percentage)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarStoreBreakdownItem(
+  value: unknown
+): AdminVehicleInventoryCalendarStoreBreakdownItem {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    dayCount: normalizeNumber(source.dayCount),
+    totalVehicleDays: normalizeNumber(source.totalVehicleDays),
+    availableDays: normalizeNumber(source.availableDays),
+    occupiedDays: normalizeNumber(source.occupiedDays),
+    inTransitDays: normalizeNumber(source.inTransitDays),
+    maintenanceDays: normalizeNumber(source.maintenanceDays),
+    lockedDays: normalizeNumber(source.lockedDays),
+    offlineDays: normalizeNumber(source.offlineDays),
+    inUseDays: normalizeNumber(source.inUseDays),
+    utilizationRate: normalizeNumber(source.utilizationRate),
+    utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
+      .filter((item) => Boolean(item.status))
   }
 }
 

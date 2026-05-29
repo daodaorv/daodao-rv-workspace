@@ -2,7 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
-const TEST_VEHICLE_IDS = ['vehicle_inventory_calendar_a', 'vehicle_inventory_calendar_b']
+const TEST_VEHICLE_IDS = [
+  'vehicle_inventory_calendar_a',
+  'vehicle_inventory_calendar_b',
+  'vehicle_inventory_calendar_c'
+]
+const TEST_CITY_ID = 'city_inventory_calendar'
 const TEST_STORE_ID = 'store_inventory_calendar'
 const TEST_TRANSFER_TO_STORE_ID = 'store_inventory_calendar_transfer_to'
 const TEST_ORDER_NO = 'ADMIN_INV_CAL_ORDER'
@@ -78,6 +83,12 @@ async function cleanupInventoryCalendarFixtures() {
       id: { in: [TEST_STORE_ID, TEST_TRANSFER_TO_STORE_ID] }
     }
   })
+
+  await prisma.city.deleteMany({
+    where: {
+      id: TEST_CITY_ID
+    }
+  })
 }
 
 async function seedInventoryCalendarFixtures() {
@@ -91,10 +102,17 @@ async function seedInventoryCalendarFixtures() {
     throw new Error('seeded vehicle model missing')
   }
 
+  await prisma.city.create({
+    data: {
+      id: TEST_CITY_ID,
+      name: '库存日历测试城市'
+    }
+  })
+
   await prisma.store.create({
     data: {
       id: TEST_STORE_ID,
-      cityId: '330100',
+      cityId: TEST_CITY_ID,
       name: 'Inventory Calendar Store',
       address: 'Inventory calendar contract address',
       phone: '0571-00000000',
@@ -110,7 +128,7 @@ async function seedInventoryCalendarFixtures() {
   await prisma.store.create({
     data: {
       id: TEST_TRANSFER_TO_STORE_ID,
-      cityId: '330100',
+      cityId: TEST_CITY_ID,
       name: 'Inventory Calendar Transfer Store',
       address: 'Inventory calendar transfer address',
       phone: '0571-00000001',
@@ -169,6 +187,29 @@ async function seedInventoryCalendarFixtures() {
         tags: ['contract-test'],
         licensePlate: 'INV-CAL-B',
         vin: 'INV-CALENDAR-B-2026',
+        sourceType: 'self_operated'
+      },
+      {
+        id: TEST_VEHICLE_IDS[2],
+        modelCatalogId: model.id,
+        storeId: TEST_TRANSFER_TO_STORE_ID,
+        name: 'Inventory Calendar C',
+        brand: 'Daodao',
+        model: 'Calendar C',
+        type: 'motorhome',
+        status: 'available',
+        dailyPrice: 80000,
+        seats: 4,
+        beds: 2,
+        transmission: 'automatic',
+        fuelType: 'diesel',
+        description: 'Inventory calendar contract vehicle C',
+        image: 'https://example.com/inventory-c.jpg',
+        images: ['https://example.com/inventory-c.jpg'],
+        features: ['inventory-calendar'],
+        tags: ['contract-test'],
+        licensePlate: 'INV-CAL-C',
+        vin: 'INV-CALENDAR-C-2026',
         sourceType: 'self_operated'
       }
     ]
@@ -296,6 +337,25 @@ describe('admin vehicle inventory calendar contract', () => {
           { status: 'locked', label: '运营锁定', days: 1, percentage: 16.67 },
           { status: 'offline', label: '不可用', days: 0, percentage: 0 },
           { status: 'in_use', label: '使用中', days: 0, percentage: 0 }
+        ],
+        storeBreakdown: [
+          {
+            storeId: TEST_STORE_ID,
+            storeName: 'Inventory Calendar Store',
+            cityId: TEST_CITY_ID,
+            cityName: '库存日历测试城市',
+            vehicleCount: 2,
+            dayCount: 3,
+            totalVehicleDays: 6,
+            availableDays: 1,
+            occupiedDays: 2,
+            inTransitDays: 1,
+            maintenanceDays: 1,
+            lockedDays: 1,
+            offlineDays: 0,
+            inUseDays: 0,
+            utilizationRate: 33.33
+          }
         ]
       }
     })
@@ -363,6 +423,58 @@ describe('admin vehicle inventory calendar contract', () => {
         source: 'lock',
         lockTypes: ['maintenance']
       })
+    ]))
+  })
+
+  it('returns store-level utilization ranking for city inventory views', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/vehicles/inventory-calendar?cityId=${TEST_CITY_ID}&startDate=2026-09-10&endDate=2026-09-12`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const payload = response.json()
+    expect(payload.data.summary).toMatchObject({
+      vehicleCount: 3,
+      dayCount: 3,
+      totalVehicleDays: 9,
+      availableDays: 4,
+      occupiedDays: 2,
+      inTransitDays: 1,
+      maintenanceDays: 1,
+      lockedDays: 1,
+      utilizationRate: 22.22,
+      storeBreakdown: [
+        expect.objectContaining({
+          storeId: TEST_STORE_ID,
+          vehicleCount: 2,
+          totalVehicleDays: 6,
+          availableDays: 1,
+          occupiedDays: 2,
+          inTransitDays: 1,
+          maintenanceDays: 1,
+          lockedDays: 1,
+          utilizationRate: 33.33
+        }),
+        expect.objectContaining({
+          storeId: TEST_TRANSFER_TO_STORE_ID,
+          vehicleCount: 1,
+          totalVehicleDays: 3,
+          availableDays: 3,
+          occupiedDays: 0,
+          utilizationRate: 0
+        })
+      ]
+    })
+    expect(payload.data.summary.storeBreakdown[0].utilizationBreakdown).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'occupied', days: 2, percentage: 33.33 }),
+      expect.objectContaining({ status: 'in_transit', days: 1, percentage: 16.67 })
+    ]))
+    expect(payload.data.summary.storeBreakdown[1].utilizationBreakdown).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'available', days: 3, percentage: 100 })
     ]))
   })
 })

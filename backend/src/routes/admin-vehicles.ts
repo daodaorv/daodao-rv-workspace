@@ -829,6 +829,32 @@ function buildInventoryUtilizationBreakdown(summary: {
   }))
 }
 
+function incrementInventorySummaryCounts(target: {
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays: number
+}, status: string) {
+  if (status === 'available') {
+    target.availableDays += 1
+  } else if (status === 'occupied') {
+    target.occupiedDays += 1
+  } else if (status === 'in_transit') {
+    target.inTransitDays += 1
+  } else if (status === 'maintenance') {
+    target.maintenanceDays += 1
+  } else if (status === 'locked') {
+    target.lockedDays += 1
+  } else if (status === 'offline') {
+    target.offlineDays += 1
+  } else if (status === 'in_use') {
+    target.inUseDays += 1
+  }
+}
+
 async function buildVehicleInventoryCalendarPayload(
   app: FastifyInstance,
   query: z.infer<typeof inventoryCalendarQuerySchema>,
@@ -983,10 +1009,54 @@ async function buildVehicleInventoryCalendarPayload(
     utilizationRate: 0
   }
 
+  const storeCounters = new Map<string, {
+    storeId: string
+    storeName: string
+    cityId: string
+    cityName: string
+    vehicleCount: number
+    dayCount: number
+    totalVehicleDays: number
+    availableDays: number
+    occupiedDays: number
+    inTransitDays: number
+    maintenanceDays: number
+    lockedDays: number
+    offlineDays: number
+    inUseDays: number
+  }>()
+
+  for (const vehicle of vehicles) {
+    const existing = storeCounters.get(vehicle.storeId)
+    if (existing) {
+      existing.vehicleCount += 1
+      existing.totalVehicleDays += range.dates.length
+      continue
+    }
+
+    storeCounters.set(vehicle.storeId, {
+      storeId: vehicle.storeId,
+      storeName: vehicle.store.name,
+      cityId: vehicle.store.cityId,
+      cityName: vehicle.store.city.name,
+      vehicleCount: 1,
+      dayCount: range.dates.length,
+      totalVehicleDays: range.dates.length,
+      availableDays: 0,
+      occupiedDays: 0,
+      inTransitDays: 0,
+      maintenanceDays: 0,
+      lockedDays: 0,
+      offlineDays: 0,
+      inUseDays: 0
+    })
+  }
+
   const vehicleRows = vehicles.map((vehicle: InventoryCalendarVehicle) => {
     const vehicleOrders = ordersByVehicle[vehicle.id] ?? []
     const vehicleLocks = locksByVehicle[vehicle.id] ?? []
     const vehicleTransfers = transfersByVehicle[vehicle.id] ?? []
+    const storeCounter = storeCounters.get(vehicle.storeId)
     const days = range.dates.map((day) => {
       const dayOrders = vehicleOrders.filter((order) => overlapsDay(order.pickupTime, order.returnTime, day))
       const dayLocks = vehicleLocks.filter((lock) => overlapsDay(lock.startDate, lock.endDate, day))
@@ -1001,20 +1071,9 @@ async function buildVehicleInventoryCalendarPayload(
       const source = dayOrders.length > 0 ? 'order' : (transferStatus ? 'transfer' : (lockStatus ? 'lock' : 'vehicle'))
 
       incrementInventoryCounters(dayCounters[day.key], status)
-      if (status === 'available') {
-        summary.availableDays += 1
-      } else if (status === 'occupied') {
-        summary.occupiedDays += 1
-      } else if (status === 'in_transit') {
-        summary.inTransitDays += 1
-      } else if (status === 'maintenance') {
-        summary.maintenanceDays += 1
-      } else if (status === 'locked') {
-        summary.lockedDays += 1
-      } else if (status === 'offline') {
-        summary.offlineDays += 1
-      } else if (status === 'in_use') {
-        summary.inUseDays += 1
+      incrementInventorySummaryCounts(summary, status)
+      if (storeCounter) {
+        incrementInventorySummaryCounts(storeCounter, status)
       }
 
       return {
@@ -1053,13 +1112,32 @@ async function buildVehicleInventoryCalendarPayload(
     ? roundPercent((summary.occupiedDays / summary.totalVehicleDays) * 100)
     : 0
   const utilizationBreakdown = buildInventoryUtilizationBreakdown(summary)
+  const storeBreakdown = Array.from(storeCounters.values())
+    .map((store) => {
+      const utilizationRate = store.totalVehicleDays > 0
+        ? roundPercent((store.occupiedDays / store.totalVehicleDays) * 100)
+        : 0
+
+      return {
+        ...store,
+        utilizationRate,
+        utilizationBreakdown: buildInventoryUtilizationBreakdown(store)
+      }
+    })
+    .sort((left, right) =>
+      right.utilizationRate - left.utilizationRate ||
+      right.occupiedDays - left.occupiedDays ||
+      left.storeName.localeCompare(right.storeName, 'zh-CN') ||
+      left.storeId.localeCompare(right.storeId)
+    )
 
   return {
     startDate: toUtcDateKey(range.start),
     endDate: toUtcDateKey(range.end),
     summary: {
       ...summary,
-      utilizationBreakdown
+      utilizationBreakdown,
+      storeBreakdown
     },
     days: range.dates.map((day) => dayCounters[day.key]),
     vehicles: vehicleRows

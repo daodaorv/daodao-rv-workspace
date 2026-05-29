@@ -133,6 +133,36 @@
       </div>
 
       <el-table
+        v-if="inventoryCalendar.summary.storeBreakdown.length > 0"
+        :data="inventoryCalendar.summary.storeBreakdown"
+        row-key="storeId"
+        border
+        size="small"
+        empty-text="暂无门店利用率数据"
+      >
+        <el-table-column label="门店" min-width="180">
+          <template #default="{ row }">
+            <strong>{{ row.storeName || row.storeId }}</strong>
+            <small class="muted">{{ row.cityName || row.cityId }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="车辆数" prop="vehicleCount" min-width="80" />
+        <el-table-column label="总车日" prop="totalVehicleDays" min-width="80" />
+        <el-table-column label="订单占用" prop="occupiedDays" min-width="90" />
+        <el-table-column label="可租车日" prop="availableDays" min-width="90" />
+        <el-table-column label="调拨/整备/锁定" min-width="130">
+          <template #default="{ row }">
+            {{ row.inTransitDays || 0 }} / {{ row.maintenanceDays }} / {{ row.lockedDays }}
+          </template>
+        </el-table-column>
+        <el-table-column label="利用率" min-width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.utilizationRate > 0 ? 'warning' : 'info'">{{ row.utilizationRate }}%</el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table
         v-loading="inventoryLoading"
         :data="inventoryCalendar.vehicles"
         row-key="id"
