@@ -660,6 +660,9 @@ import {
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationDifferenceReviewPlan,
   CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
@@ -918,9 +921,38 @@ async function submitRefund() {
 }
 
 async function submitGuarantee() {
+  const basePlan = buildFinanceGuaranteeCreatePlan({
+    loading: guaranteeSubmitting.value,
+    ...guaranteeForm.value,
+    secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '请填写完整保证金信息'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会冻结用户钱包余额 ${guaranteeForm.value.amount || 0} 元。请确认订单 ${guaranteeForm.value.orderNo || '-'} 的保证金冻结依据已核对。`,
+      '冻结保证金二次确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认冻结',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceGuaranteeCreatePlan({
     loading: guaranteeSubmitting.value,
     ...guaranteeForm.value,
+    secondConfirmText: confirmed ? FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT : '',
     permissionSet: authStore.permissionSet
   })
 
@@ -1035,10 +1067,45 @@ async function submitInviteRewardSettlement() {
 }
 
 async function submitGuaranteeAction() {
+  const action = guaranteeActionForm.value.action
+  const isDeduct = action === 'deduct'
+  const expectedSecondConfirmText = isDeduct
+    ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
+    : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+  const basePlan = buildFinanceGuaranteeActionPlan({
+    loading: guaranteeActionSubmitting.value,
+    guarantee: selectedGuarantee.value,
+    ...guaranteeActionForm.value,
+    secondConfirmText: expectedSecondConfirmText,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '当前保证金台账不可操作'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会${isDeduct ? '扣减' : '释放'}保证金 ${guaranteeActionForm.value.amount || 0} 元。请确认台账 ${selectedGuarantee.value?.guaranteeNo || selectedGuarantee.value?.id || '-'} 已完成复核。`,
+      `${isDeduct ? '扣减' : '释放'}保证金二次确认`,
+      {
+        type: 'warning',
+        confirmButtonText: isDeduct ? '确认扣减' : '确认释放',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceGuaranteeActionPlan({
     loading: guaranteeActionSubmitting.value,
     guarantee: selectedGuarantee.value,
     ...guaranteeActionForm.value,
+    secondConfirmText: confirmed ? expectedSecondConfirmText : '',
     permissionSet: authStore.permissionSet
   })
 

@@ -9,6 +9,9 @@ import {
   buildChannelReconciliationDiffCreatePlan,
   buildChannelReconciliationAdjustmentPlan,
   CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
   buildChannelReconciliationDifferenceReviewPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
@@ -75,6 +78,7 @@ describe('admin finance page flow', () => {
         guaranteeType: 'rental_deposit',
         amount: 3000,
         reason: '冻结保证金',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toEqual({
@@ -88,6 +92,7 @@ describe('admin finance page flow', () => {
         guarantee: frozenGuarantee,
         action: 'release',
         amount: 100,
+        secondConfirmText: FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toMatchObject({
@@ -886,7 +891,8 @@ describe('admin finance page flow', () => {
         orderNo: 'DD1',
         guaranteeType: 'rental_deposit',
         amount: 3000,
-        reason: 'deposit'
+        reason: 'deposit',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toEqual({ status: 'busy' })
 
@@ -896,9 +902,21 @@ describe('admin finance page flow', () => {
         orderNo: '',
         guaranteeType: 'rental_deposit',
         amount: 3000,
-        reason: 'deposit'
+        reason: 'deposit',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toMatchObject({ status: 'invalid', reason: 'missing_order_no' })
+
+    expect(
+      buildFinanceGuaranteeCreatePlan({
+        loading: false,
+        orderNo: 'DD1',
+        guaranteeType: 'rental_deposit',
+        amount: 3000,
+        reason: 'deposit freeze',
+        secondConfirmText: '确认冻结'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
 
     expect(
       buildFinanceGuaranteeCreatePlan({
@@ -906,7 +924,8 @@ describe('admin finance page flow', () => {
         orderNo: ' DD1 ',
         guaranteeType: ' rental_deposit ',
         amount: 3000,
-        reason: ' deposit freeze '
+        reason: ' deposit freeze ',
+        secondConfirmText: ` ${FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
@@ -914,7 +933,8 @@ describe('admin finance page flow', () => {
         orderNo: 'DD1',
         guaranteeType: 'rental_deposit',
         amount: 3000,
-        reason: 'deposit freeze'
+        reason: 'deposit freeze',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -928,7 +948,8 @@ describe('admin finance page flow', () => {
         },
         action: 'release',
         amount: 10,
-        remark: 'x'
+        remark: 'x',
+        secondConfirmText: FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
       })
     ).toMatchObject({ status: 'not_actionable', reason: 'guarantee_closed' })
 
@@ -942,7 +963,23 @@ describe('admin finance page flow', () => {
         },
         action: ' deduct ',
         amount: 100,
-        remark: ' ticket '
+        remark: ' ticket ',
+        secondConfirmText: FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
+
+    expect(
+      buildFinanceGuaranteeActionPlan({
+        loading: false,
+        guarantee: {
+          id: ' guarantee-1 ',
+          status: ' frozen ',
+          frozenAmount: 3000
+        },
+        action: ' deduct ',
+        amount: 100,
+        remark: ' ticket ',
+        secondConfirmText: ` ${FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
@@ -950,7 +987,8 @@ describe('admin finance page flow', () => {
         id: 'guarantee-1',
         action: 'deduct',
         amount: 100,
-        remark: 'ticket'
+        remark: 'ticket',
+        secondConfirmText: FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
       }
     })
   })

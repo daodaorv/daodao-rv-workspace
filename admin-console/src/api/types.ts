@@ -1817,6 +1817,7 @@ export interface CreateAdminFinanceGuaranteeParams {
   guaranteeType: AdminFinanceGuaranteeType
   amount: number
   reason: string
+  secondConfirmText: string
 }
 
 export interface ActionAdminFinanceGuaranteeParams {
@@ -1824,6 +1825,7 @@ export interface ActionAdminFinanceGuaranteeParams {
   action: AdminFinanceGuaranteeAction
   amount: number
   remark?: string
+  secondConfirmText: string
 }
 
 export interface AdminFinancePaymentDetailPayload {

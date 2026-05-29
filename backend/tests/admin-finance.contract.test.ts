@@ -16,6 +16,9 @@ const REPORT_SELF_VEHICLE_ID = 'vehicle_finance_report_self'
 const REPORT_HOSTING_VEHICLE_ID = 'vehicle_finance_report_hosting'
 const REPORT_ORDER_NOS = [REPORT_SELF_ORDER_NO, REPORT_HOSTING_ORDER_NO]
 const REPORT_VEHICLE_IDS = [REPORT_SELF_VEHICLE_ID, REPORT_HOSTING_VEHICLE_ID]
+const GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
+const GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
+const GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
 
 type FinancialPostingRow = {
   postingType: string
@@ -769,7 +772,8 @@ describe('admin finance contract', () => {
         orderId,
         guaranteeType: 'rental_deposit',
         amount: 1200,
-        reason: 'collect rental deposit for GL mapping'
+        reason: 'collect rental deposit for GL mapping',
+        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       }
     })
     expect(guaranteeResponse.statusCode).toBe(200)
@@ -1641,6 +1645,23 @@ describe('admin finance contract', () => {
   })
 
   it('creates and lists rental and violation guarantee ledgers with audit trace', async () => {
+    const mismatchResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/guarantees',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderNo: ORDER_NO,
+        guaranteeType: 'rental_deposit',
+        amount: 3000,
+        reason: 'rental deposit freeze',
+        secondConfirmText: '确认冻结'
+      }
+    })
+    expect(mismatchResponse.statusCode).toBe(400)
+    expect(mismatchResponse.json().message).toBe('finance guarantee second confirmation mismatch')
+
     const rentalResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/finance/guarantees',
@@ -1651,7 +1672,8 @@ describe('admin finance contract', () => {
         orderNo: ORDER_NO,
         guaranteeType: 'rental_deposit',
         amount: 3000,
-        reason: 'rental deposit freeze'
+        reason: 'rental deposit freeze',
+        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1714,7 +1736,8 @@ describe('admin finance contract', () => {
         orderNo: ORDER_NO,
         guaranteeType: 'violation_deposit',
         amount: 1200,
-        reason: 'traffic violation guarantee'
+        reason: 'traffic violation guarantee',
+        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1750,16 +1773,23 @@ describe('admin finance contract', () => {
       }
     })
 
-    const auditCount = await prisma.adminAuditLog.count({
+    const auditRows = await prisma.adminAuditLog.findMany({
       where: {
         module: 'finance',
         action: 'finance.guarantee.create',
         targetType: 'order_guarantee_ledger',
         targetId: rentalResponse.json().data.id
+      },
+      select: {
+        metadata: true
       }
     })
 
-    expect(auditCount).toBe(1)
+    expect(auditRows).toHaveLength(1)
+    expect(auditRows[0]?.metadata).toMatchObject({
+      highRiskSecondConfirm: true,
+      secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
+    })
   })
 
   it('releases and deducts guarantee balances with audit trace', async () => {
@@ -1773,7 +1803,8 @@ describe('admin finance contract', () => {
         orderNo: ORDER_NO,
         guaranteeType: 'violation_deposit',
         amount: 2000,
-        reason: 'violation deposit freeze'
+        reason: 'violation deposit freeze',
+        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1784,6 +1815,22 @@ describe('admin finance contract', () => {
       select: { balance: true }
     })
 
+    const mismatchDeductResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'deduct',
+        amount: 300,
+        remark: 'traffic ticket',
+        secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+      }
+    })
+    expect(mismatchDeductResponse.statusCode).toBe(400)
+    expect(mismatchDeductResponse.json().message).toBe('finance guarantee second confirmation mismatch')
+
     const deductResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/finance/guarantees/${guaranteeId}/action`,
@@ -1793,7 +1840,8 @@ describe('admin finance contract', () => {
       payload: {
         action: 'deduct',
         amount: 300,
-        remark: 'traffic ticket'
+        remark: 'traffic ticket',
+        secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1842,7 +1890,8 @@ describe('admin finance contract', () => {
       payload: {
         action: 'release',
         amount: 1700,
-        remark: 'remaining guarantee released'
+        remark: 'remaining guarantee released',
+        secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1902,7 +1951,7 @@ describe('admin finance contract', () => {
       })
     ])
 
-    const auditCount = await prisma.adminAuditLog.count({
+    const auditRows = await prisma.adminAuditLog.findMany({
       where: {
         module: 'finance',
         action: {
@@ -1910,10 +1959,33 @@ describe('admin finance contract', () => {
         },
         targetType: 'order_guarantee_ledger',
         targetId: guaranteeId
+      },
+      orderBy: {
+        createdAt: 'asc'
+      },
+      select: {
+        action: true,
+        metadata: true
       }
     })
 
-    expect(auditCount).toBe(2)
+    expect(auditRows).toHaveLength(2)
+    expect(auditRows).toEqual([
+      expect.objectContaining({
+        action: 'finance.guarantee.deduct',
+        metadata: expect.objectContaining({
+          highRiskSecondConfirm: true,
+          secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
+        })
+      }),
+      expect.objectContaining({
+        action: 'finance.guarantee.release',
+        metadata: expect.objectContaining({
+          highRiskSecondConfirm: true,
+          secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+        })
+      })
+    ])
   })
 
   it('rejects guarantee actions above frozen balance and on closed ledgers', async () => {
@@ -1927,7 +1999,8 @@ describe('admin finance contract', () => {
         orderNo: ORDER_NO,
         guaranteeType: 'rental_deposit',
         amount: 500,
-        reason: 'small rental deposit'
+        reason: 'small rental deposit',
+        secondConfirmText: GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1943,7 +2016,8 @@ describe('admin finance contract', () => {
       payload: {
         action: 'deduct',
         amount: 501,
-        remark: 'too much'
+        remark: 'too much',
+        secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1962,7 +2036,8 @@ describe('admin finance contract', () => {
       payload: {
         action: 'release',
         amount: 500,
-        remark: 'release all'
+        remark: 'release all',
+        secondConfirmText: GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -1978,7 +2053,8 @@ describe('admin finance contract', () => {
       payload: {
         action: 'deduct',
         amount: 1,
-        remark: 'closed'
+        remark: 'closed',
+        secondConfirmText: GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
       }
     })
 

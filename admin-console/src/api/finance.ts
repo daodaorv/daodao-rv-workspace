@@ -226,7 +226,8 @@ export async function createAdminFinanceGuarantee(data: CreateAdminFinanceGuaran
     orderNo: normalizeRequiredStringParam(input?.orderNo, 'orderNo'),
     guaranteeType: normalizeGuaranteeTypeParam(input?.guaranteeType),
     amount: normalizePositiveAmount(input?.amount),
-    reason: normalizeRequiredStringParam(input?.reason, 'reason')
+    reason: normalizeRequiredStringParam(input?.reason, 'reason'),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   return request<AdminFinanceGuaranteeRecord>('/admin/v1/finance/guarantees', {
@@ -258,9 +259,10 @@ export async function reviewAdminFinanceRefund(data: ReviewAdminFinanceRefundPar
 export async function actionAdminFinanceGuarantee(data: ActionAdminFinanceGuaranteeParams) {
   const input = data as Partial<ActionAdminFinanceGuaranteeParams> | null | undefined
   const remark = typeof input?.remark === 'string' ? input.remark.trim() : ''
-  const payload: { action: 'release' | 'deduct'; amount: number; remark?: string } = {
+  const payload: { action: 'release' | 'deduct'; amount: number; remark?: string; secondConfirmText: string } = {
     action: normalizeGuaranteeActionParam(input?.action),
-    amount: normalizePositiveAmount(input?.amount)
+    amount: normalizePositiveAmount(input?.amount),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   if (remark) {

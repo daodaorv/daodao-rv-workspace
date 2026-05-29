@@ -26,6 +26,9 @@ type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>
 
 export const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
+export const FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
+export const FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
+export const FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
 
 function buildForbiddenAction(actionCode: string, message: string) {
   return {
@@ -681,6 +684,7 @@ export function buildFinanceGuaranteeCreatePlan(input: {
   guaranteeType: unknown
   amount: unknown
   reason: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -696,6 +700,7 @@ export function buildFinanceGuaranteeCreatePlan(input: {
   const guaranteeType = normalizeGuaranteeType(input.guaranteeType)
   const amount = normalizeNumber(input.amount)
   const reason = normalizeString(input.reason)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!orderNo) {
     return { status: 'invalid', reason: 'missing_order_no' } as const
@@ -709,6 +714,9 @@ export function buildFinanceGuaranteeCreatePlan(input: {
   if (!reason) {
     return { status: 'invalid', reason: 'missing_reason' } as const
   }
+  if (secondConfirmText !== FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
@@ -716,7 +724,8 @@ export function buildFinanceGuaranteeCreatePlan(input: {
       orderNo,
       guaranteeType,
       amount,
-      reason
+      reason,
+      secondConfirmText
     }
   } as const
 }
@@ -727,6 +736,7 @@ export function buildFinanceGuaranteeActionPlan(input: {
   action: unknown
   amount: unknown
   remark?: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -742,6 +752,7 @@ export function buildFinanceGuaranteeActionPlan(input: {
   const action = normalizeGuaranteeAction(input.action)
   const amount = normalizeNumber(input.amount)
   const remark = normalizeOptionalString(input.remark)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!guarantee.id) {
     return { status: 'invalid', reason: 'missing_guarantee_id' } as const
@@ -758,6 +769,12 @@ export function buildFinanceGuaranteeActionPlan(input: {
   if (amount > guarantee.frozenAmount) {
     return { status: 'invalid', reason: 'amount_exceeds_frozen' } as const
   }
+  if (
+    secondConfirmText !==
+    (action === 'deduct' ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT)
+  ) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
@@ -765,7 +782,8 @@ export function buildFinanceGuaranteeActionPlan(input: {
       id: guarantee.id,
       action,
       amount,
-      ...(remark ? { remark } : {})
+      ...(remark ? { remark } : {}),
+      secondConfirmText
     }
   } as const
 }

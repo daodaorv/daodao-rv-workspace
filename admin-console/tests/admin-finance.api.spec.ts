@@ -306,14 +306,16 @@ describe('admin finance api', () => {
       orderNo: ' DD1 ',
       guaranteeType: ' rental_deposit ',
       amount: 3000,
-      reason: ' deposit freeze '
+      reason: ' deposit freeze ',
+      secondConfirmText: ' 确认冻结保证金 '
     } as any)
 
     await actionAdminFinanceGuarantee({
       id: ' guarantee/1 ',
       action: ' release ',
       amount: 1000,
-      remark: ' release part '
+      remark: ' release part ',
+      secondConfirmText: ' 确认释放保证金 '
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/guarantees')
@@ -322,7 +324,8 @@ describe('admin finance api', () => {
       orderNo: 'DD1',
       guaranteeType: 'rental_deposit',
       amount: 3000,
-      reason: 'deposit freeze'
+      reason: 'deposit freeze',
+      secondConfirmText: '确认冻结保证金'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/guarantees/guarantee%2F1/action'
@@ -331,7 +334,8 @@ describe('admin finance api', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
       action: 'release',
       amount: 1000,
-      remark: 'release part'
+      remark: 'release part',
+      secondConfirmText: '确认释放保证金'
     })
   })
 
@@ -339,19 +343,64 @@ describe('admin finance api', () => {
     const { actionAdminFinanceGuarantee, createAdminFinanceGuarantee } = await import('@/api/finance')
 
     await expect(
-      createAdminFinanceGuarantee({ orderNo: '', guaranteeType: 'rental_deposit', amount: 10, reason: 'x' } as any)
+      createAdminFinanceGuarantee({
+        orderNo: '',
+        guaranteeType: 'rental_deposit',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: '确认冻结保证金'
+      } as any)
     ).rejects.toThrow()
     await expect(
-      createAdminFinanceGuarantee({ orderNo: 'DD1', guaranteeType: 'unknown', amount: 10, reason: 'x' } as any)
+      createAdminFinanceGuarantee({
+        orderNo: 'DD1',
+        guaranteeType: 'unknown',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: '确认冻结保证金'
+      } as any)
     ).rejects.toThrow()
     await expect(
-      createAdminFinanceGuarantee({ orderNo: 'DD1', guaranteeType: 'rental_deposit', amount: 0, reason: 'x' } as any)
+      createAdminFinanceGuarantee({
+        orderNo: 'DD1',
+        guaranteeType: 'rental_deposit',
+        amount: 0,
+        reason: 'x',
+        secondConfirmText: '确认冻结保证金'
+      } as any)
     ).rejects.toThrow()
     await expect(
-      actionAdminFinanceGuarantee({ id: 'guarantee-1', action: 'hold', amount: 10 } as any)
+      createAdminFinanceGuarantee({
+        orderNo: 'DD1',
+        guaranteeType: 'rental_deposit',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: ''
+      } as any)
     ).rejects.toThrow()
     await expect(
-      actionAdminFinanceGuarantee({ id: 'guarantee-1', action: 'release', amount: 0 } as any)
+      actionAdminFinanceGuarantee({
+        id: 'guarantee-1',
+        action: 'hold',
+        amount: 10,
+        secondConfirmText: '确认扣减保证金'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      actionAdminFinanceGuarantee({
+        id: 'guarantee-1',
+        action: 'release',
+        amount: 0,
+        secondConfirmText: '确认释放保证金'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      actionAdminFinanceGuarantee({
+        id: 'guarantee-1',
+        action: 'release',
+        amount: 10,
+        secondConfirmText: ''
+      } as any)
     ).rejects.toThrow()
 
     expect(fetchMock).not.toHaveBeenCalled()

@@ -23,6 +23,9 @@ const reconciliationDiffNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQ
 const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
 const CLOSED_GUARANTEE_STATUSES = ['released', 'deducted', 'cancelled'] as const
 const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
+const FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
+const FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
+const FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
 
 const listPaymentsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -68,13 +71,15 @@ const createGuaranteeSchema = z.object({
   orderId: z.string().trim().min(1).optional(),
   guaranteeType: z.enum(['rental_deposit', 'violation_deposit']),
   amount: z.number().positive(),
-  reason: z.string().trim().min(1).max(300)
+  reason: z.string().trim().min(1).max(300),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const actionGuaranteeSchema = z.object({
   action: z.enum(['release', 'deduct']),
   amount: z.number().positive(),
-  remark: z.string().trim().max(300).optional()
+  remark: z.string().trim().max(300).optional(),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const listWalletTransactionsQuerySchema = z.object({
@@ -1635,6 +1640,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       if (!body.orderNo && !body.orderId) {
         throw createHttpError(400, 'orderNo or orderId is required')
       }
+      if (body.secondConfirmText !== FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT) {
+        throw createHttpError(400, 'finance guarantee second confirmation mismatch')
+      }
       const amount = yuanToCents(body.amount)
       const order = await app.prisma.order.findUnique({
         where: body.orderId ? { id: body.orderId } : { orderNo: body.orderNo },
@@ -1711,7 +1719,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           metadata: {
             guaranteeNo: created.guaranteeNo,
             guaranteeType: body.guaranteeType,
-            walletFreezeLedgerId: walletFreeze.id
+            walletFreezeLedgerId: walletFreeze.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
@@ -1725,7 +1735,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           metadata: {
             guaranteeType: body.guaranteeType,
             orderNo: order.orderNo,
-            walletFreezeLedgerId: walletFreeze.id
+            walletFreezeLedgerId: walletFreeze.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
@@ -1976,6 +1988,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = actionGuaranteeSchema.parse(request.body)
+      const expectedSecondConfirmText =
+        body.action === 'deduct'
+          ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
+          : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+      if (body.secondConfirmText !== expectedSecondConfirmText) {
+        throw createHttpError(400, 'finance guarantee second confirmation mismatch')
+      }
       const amount = yuanToCents(body.amount)
 
       const updatedGuarantee = await app.prisma.$transaction(async (tx) => {
@@ -2102,7 +2121,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             guaranteeNo: existing.guaranteeNo,
             action: body.action,
             walletFreezeLedgerId: updatedWalletFreeze.id,
-            walletTransactionId: walletTransaction?.id ?? null
+            walletTransactionId: walletTransaction?.id ?? null,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
@@ -2118,7 +2139,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             action: body.action,
             actionAmount: body.amount,
             walletFreezeLedgerId: updatedWalletFreeze.id,
-            walletTransactionId: walletTransaction?.id ?? null
+            walletTransactionId: walletTransaction?.id ?? null,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 

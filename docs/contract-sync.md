@@ -566,6 +566,22 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
   - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
 
+### 4.29 2026-05-29 保证金高风险二次确认
+
+本轮继续推进“生产财务与风险闭环”，把 `finance.guarantees.manage` 对应的保证金冻结、扣减和释放补齐为后端强约束的高风险操作：
+
+- `POST /api/admin/v1/finance/guarantees` 请求体新增必填 `secondConfirmText`，值必须为 `确认冻结保证金`。
+- `PATCH /api/admin/v1/finance/guarantees/:id/action` 请求体新增必填 `secondConfirmText`；`action=deduct` 时必须为 `确认扣减保证金`，`action=release` 时必须为 `确认释放保证金`。
+- 后端在查询订单、检查钱包余额、写入 `OrderGuaranteeLedger`、`WalletFreezeLedger`、`WalletTransaction` 和 `FinancialPostingLedger` 前校验确认语；缺失或不匹配返回 400，不产生任何资金侧突变。
+- PC 财务中心在新增保证金、扣减保证金和释放保证金前弹出中文二次确认框，确认后由前端 API 把固定确认语写入请求体。
+- 成功操作会把 `highRiskSecondConfirm` 与确认语写入 `AdminAuditLog.metadata`；对应保证金冻结、扣减和释放财务凭证 metadata 也保留确认痕迹。
+- 当前节点不改变保证金金额口径、台账状态或接口边界，仍使用 `/api/admin/v1/*`，金额对外为元、数据库内部为分。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
