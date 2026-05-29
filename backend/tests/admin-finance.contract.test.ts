@@ -12,9 +12,10 @@ const ORDER_NO = 'ADMIN_FINANCE_ORDER'
 const INVITE_REWARD_SOURCE = 'finance_settlement_fixture'
 const REPORT_SELF_ORDER_NO = 'ADMIN_FINANCE_REPORT_SELF'
 const REPORT_HOSTING_ORDER_NO = 'ADMIN_FINANCE_REPORT_HOSTING'
+const REPORT_CANCELLED_ORDER_NO = 'ADMIN_FINANCE_REPORT_CANCELLED'
 const REPORT_SELF_VEHICLE_ID = 'vehicle_finance_report_self'
 const REPORT_HOSTING_VEHICLE_ID = 'vehicle_finance_report_hosting'
-const REPORT_ORDER_NOS = [REPORT_SELF_ORDER_NO, REPORT_HOSTING_ORDER_NO]
+const REPORT_ORDER_NOS = [REPORT_SELF_ORDER_NO, REPORT_HOSTING_ORDER_NO, REPORT_CANCELLED_ORDER_NO]
 const REPORT_VEHICLE_IDS = [REPORT_SELF_VEHICLE_ID, REPORT_HOSTING_VEHICLE_ID]
 const REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
 const REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
@@ -152,6 +153,13 @@ async function cleanupFinanceFixture() {
     }
   }).catch(() => undefined)
   await prisma.orderStatusLog.deleteMany({
+    where: {
+      orderId: {
+        in: reportOrderIds
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.orderIncidentReport.deleteMany({
     where: {
       orderId: {
         in: reportOrderIds
@@ -354,7 +362,8 @@ async function createOperatingReportFixture() {
       contactName: '财务报表用户',
       contactPhone: '13800000000',
       contactIdCard: '330102199001011234',
-      contactDriverLicense: 'DL-FINANCE-REPORT'
+      contactDriverLicense: 'DL-FINANCE-REPORT',
+      createdAt: new Date('2026-06-10T09:00:00.000Z')
     }
   })
   const hostingOrder = await prisma.order.create({
@@ -374,7 +383,29 @@ async function createOperatingReportFixture() {
       contactName: '财务报表用户',
       contactPhone: '13800000000',
       contactIdCard: '330102199001011234',
-      contactDriverLicense: 'DL-FINANCE-REPORT'
+      contactDriverLicense: 'DL-FINANCE-REPORT',
+      createdAt: new Date('2026-06-14T09:00:00.000Z')
+    }
+  })
+  const cancelledOrder = await prisma.order.create({
+    data: {
+      orderNo: REPORT_CANCELLED_ORDER_NO,
+      accountId: customerId,
+      vehicleId: REPORT_SELF_VEHICLE_ID,
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2026-06-18T10:00:00.000Z'),
+      returnTime: new Date('2026-06-20T10:00:00.000Z'),
+      status: 'cancelled',
+      totalAmount: 90000,
+      actualAmount: 90000,
+      insuranceType: 'basic',
+      remarks: 'finance operating report cancelled order',
+      contactName: '财务报表取消用户',
+      contactPhone: '13800000000',
+      contactIdCard: '330102199001011234',
+      contactDriverLicense: 'DL-FINANCE-REPORT',
+      createdAt: new Date('2026-06-18T09:00:00.000Z')
     }
   })
 
@@ -420,6 +451,20 @@ async function createOperatingReportFixture() {
       reviewRemark: '经营报表测试退款',
       reviewedAt: new Date('2026-06-15T09:00:00.000Z'),
       reviewedById: customerId
+    }
+  })
+
+  await prisma.orderIncidentReport.create({
+    data: {
+      orderId: hostingOrder.id,
+      reportNo: 'IRFINANCEREPORT001',
+      reportType: 'accident',
+      description: '经营质量报表事故单',
+      imageUrls: ['https://example.com/finance-incident.jpg'],
+      contactPhone: '13800000000',
+      address: '杭州西湖门店',
+      status: 'reported',
+      createdAt: new Date('2026-06-15T12:00:00.000Z')
     }
   })
 }
@@ -532,7 +577,16 @@ describe('admin finance contract', () => {
           ownerIncome: 360,
           platformGrossMargin: 1740,
           grossMarginRate: 82.86,
-          channelCount: 2
+          channelCount: 2,
+          totalOrderCount: 3,
+          cancelledOrderCount: 1,
+          cancellationRate: 33.33,
+          incidentCount: 1,
+          incidentOrderCount: 1,
+          incidentRate: 33.33,
+          accidentIncidentCount: 1,
+          accidentOrderCount: 1,
+          accidentRate: 33.33
         },
         stores: [
           expect.objectContaining({
@@ -547,6 +601,15 @@ describe('admin finance contract', () => {
             ownerIncome: 360,
             platformGrossMargin: 1740,
             grossMarginRate: 82.86,
+            totalOrderCount: 3,
+            cancelledOrderCount: 1,
+            cancellationRate: 33.33,
+            incidentCount: 1,
+            incidentOrderCount: 1,
+            incidentRate: 33.33,
+            accidentIncidentCount: 1,
+            accidentOrderCount: 1,
+            accidentRate: 33.33,
             channelSettlementRecords: expect.arrayContaining([
               expect.objectContaining({
                 channel: 'balance',
@@ -585,6 +648,13 @@ describe('admin finance contract', () => {
             netRevenue: 900
           })
         ]),
+        incidentTypeRecords: [
+          expect.objectContaining({
+            reportType: 'accident',
+            incidentCount: 1,
+            incidentOrderCount: 1
+          })
+        ],
         ownerIncomeRecords: [
           expect.objectContaining({
             orderNo: REPORT_HOSTING_ORDER_NO,

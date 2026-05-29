@@ -1915,6 +1915,15 @@ export interface AdminFinanceOperatingReportSummary {
   platformGrossMargin: number
   grossMarginRate: number
   channelCount?: number
+  totalOrderCount?: number
+  cancelledOrderCount?: number
+  cancellationRate?: number
+  incidentCount?: number
+  incidentOrderCount?: number
+  incidentRate?: number
+  accidentIncidentCount?: number
+  accidentOrderCount?: number
+  accidentRate?: number
 }
 
 export interface AdminFinanceOperatingReportChannelSettlementRecord {
@@ -1940,7 +1949,22 @@ export interface AdminFinanceOperatingReportStore {
   ownerIncome: number
   platformGrossMargin: number
   grossMarginRate: number
+  totalOrderCount?: number
+  cancelledOrderCount?: number
+  cancellationRate?: number
+  incidentCount?: number
+  incidentOrderCount?: number
+  incidentRate?: number
+  accidentIncidentCount?: number
+  accidentOrderCount?: number
+  accidentRate?: number
   channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
+}
+
+export interface AdminFinanceOperatingReportIncidentTypeRecord {
+  reportType: string
+  incidentCount: number
+  incidentOrderCount: number
 }
 
 export interface AdminFinanceOperatingReportOwnerIncomeRecord {
@@ -1978,6 +2002,7 @@ export interface AdminFinanceOperatingReportPayload {
   summary: AdminFinanceOperatingReportSummary
   stores: AdminFinanceOperatingReportStore[]
   channelSettlementRecords: AdminFinanceOperatingReportChannelSettlementRecord[]
+  incidentTypeRecords: AdminFinanceOperatingReportIncidentTypeRecord[]
   ownerIncomeRecords: AdminFinanceOperatingReportOwnerIncomeRecord[]
 }
 

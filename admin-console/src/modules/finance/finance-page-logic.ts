@@ -5,6 +5,7 @@ import type {
   AdminFinanceChannelReconciliationDiffPayload,
   AdminFinanceChannelReconciliationDifference,
   AdminFinanceOperatingReportChannelSettlementRecord,
+  AdminFinanceOperatingReportIncidentTypeRecord,
   AdminFinanceOperatingReportOwnerIncomeRecord,
   AdminFinanceOperatingReportPayload,
   AdminFinanceOperatingReportStore,
@@ -364,7 +365,16 @@ function normalizeFinanceOperatingSummary(value: unknown) {
     ownerIncome: normalizeNumber(source.ownerIncome),
     platformGrossMargin: normalizeNumber(source.platformGrossMargin),
     grossMarginRate: normalizeNumber(source.grossMarginRate),
-    channelCount: normalizeNumber(source.channelCount)
+    channelCount: normalizeNumber(source.channelCount),
+    totalOrderCount: normalizeNumber(source.totalOrderCount),
+    cancelledOrderCount: normalizeNumber(source.cancelledOrderCount),
+    cancellationRate: normalizeNumber(source.cancellationRate),
+    incidentCount: normalizeNumber(source.incidentCount),
+    incidentOrderCount: normalizeNumber(source.incidentOrderCount),
+    incidentRate: normalizeNumber(source.incidentRate),
+    accidentIncidentCount: normalizeNumber(source.accidentIncidentCount),
+    accidentOrderCount: normalizeNumber(source.accidentOrderCount),
+    accidentRate: normalizeNumber(source.accidentRate)
   }
 }
 
@@ -381,6 +391,16 @@ function normalizeOperatingChannelSettlementPayload(value: unknown): AdminFinanc
   }
 }
 
+function normalizeOperatingIncidentTypePayload(value: unknown): AdminFinanceOperatingReportIncidentTypeRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    reportType: normalizeString(source.reportType),
+    incidentCount: normalizeNumber(source.incidentCount),
+    incidentOrderCount: normalizeNumber(source.incidentOrderCount)
+  }
+}
+
 function normalizeOperatingStorePayload(value: unknown): AdminFinanceOperatingReportStore {
   const source = isRecord(value) ? value : {}
   const channelSettlementRecords = Array.isArray(source.channelSettlementRecords)
@@ -388,7 +408,6 @@ function normalizeOperatingStorePayload(value: unknown): AdminFinanceOperatingRe
         .map(normalizeOperatingChannelSettlementPayload)
         .filter((item) => Boolean(item.channel))
     : []
-
   return {
     ...normalizeFinanceOperatingSummary(source),
     storeId: normalizeString(source.storeId),
@@ -536,6 +555,11 @@ export function normalizeFinanceOperatingReportPayload(
         .map(normalizeOperatingChannelSettlementPayload)
         .filter((item) => Boolean(item.channel))
     : []
+  const incidentTypeRecords = Array.isArray(source.incidentTypeRecords)
+    ? source.incidentTypeRecords
+        .map(normalizeOperatingIncidentTypePayload)
+        .filter((item) => Boolean(item.reportType))
+    : []
 
   return {
     period: {
@@ -549,6 +573,7 @@ export function normalizeFinanceOperatingReportPayload(
     summary: normalizeFinanceOperatingSummary(source.summary),
     stores,
     channelSettlementRecords,
+    incidentTypeRecords,
     ownerIncomeRecords
   }
 }

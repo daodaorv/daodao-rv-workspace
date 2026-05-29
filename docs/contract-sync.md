@@ -1,6 +1,6 @@
 # 跨端契约现状
 
-更新日期：2026-05-29
+更新日期：2026-05-30
 
 本文件不再保留滚动过程记录，只保留当前仍然生效的跨端事实、验证基线和已知边界。
 
@@ -714,6 +714,22 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend test -- admin-share-invite.contract.test.ts`
   - `npm --prefix admin-console test -- admin-share-invite-page-flow.spec.ts admin-share-invite.api.spec.ts`
 
+### 4.37 2026-05-30 经营报表经营质量摘要
+
+本轮继续推进“经营效率与资产运营”中可在仓库内真实闭环的经营质量部分，扩展 PC 财务中心经营报表：
+
+- `GET /api/admin/v1/finance/operating-report` 响应的 `summary` 和 `stores[]` 新增 `totalOrderCount`、`cancelledOrderCount`、`cancellationRate`、`incidentCount`、`incidentOrderCount`、`incidentRate`、`accidentIncidentCount`、`accidentOrderCount` 和 `accidentRate`。
+- 响应顶层新增 `incidentTypeRecords[]`，每项包含 `reportType`、`incidentCount` 和 `incidentOrderCount`，用于按异常类型展示事故、故障、救援、违章、争议等分布。
+- 经营质量账期以符合城市/门店筛选的 `Order.createdAt` 落入 `from/to` 为准；异常统计只读取这些订单关联的真实 `OrderIncidentReport`。
+- 异常率和事故率按去重订单数 / 账期订单数计算，异常单数和事故单数仍保留原始单据数量，避免一笔订单多张异常单被误读为多笔订单风险。
+- PC 财务中心“经营报表”页签已展示取消订单、取消率、异常订单、异常率、事故订单、事故率和异常类型表。
+- 当前节点不新增预测模型、车联网事故自动识别、外部投放归因或第三方渠道数据，只基于仓库已有订单和异常单事实源。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -723,6 +739,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
+6. 经营报表经营质量摘要只统计当前仓库真实订单和异常单，不替代预测模型、车联网事故识别、外部渠道归因或生产运营人工复核
 
 ## 6. 当前建议
 

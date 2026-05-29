@@ -307,6 +307,12 @@ type OperatingReportStoreStats = {
   storeName: string
   cityId: string
   cityName: string
+  totalOrderCount: number
+  cancelledOrderCount: number
+  incidentCount: number
+  incidentOrderIds: Set<string>
+  accidentIncidentCount: number
+  accidentOrderIds: Set<string>
   paymentCount: number
   refundCount: number
   grossRevenueCents: number
@@ -321,6 +327,12 @@ type OperatingReportChannelStats = {
   refundCount: number
   grossRevenueCents: number
   refundAmountCents: number
+}
+
+type OperatingReportIncidentTypeStats = {
+  reportType: string
+  incidentCount: number
+  orderIds: Set<string>
 }
 
 function generateRefundNo() {
@@ -759,6 +771,12 @@ function getOperatingStoreStats(
     storeName: order.pickupStore.name,
     cityId: order.pickupStore.cityId,
     cityName: order.pickupStore.city.name,
+    totalOrderCount: 0,
+    cancelledOrderCount: 0,
+    incidentCount: 0,
+    incidentOrderIds: new Set(),
+    accidentIncidentCount: 0,
+    accidentOrderIds: new Set(),
     paymentCount: 0,
     refundCount: 0,
     grossRevenueCents: 0,
@@ -783,6 +801,25 @@ function getOperatingChannelStats(map: Map<string, OperatingReportChannelStats>,
     refundCount: 0,
     grossRevenueCents: 0,
     refundAmountCents: 0
+  }
+  map.set(key, next)
+  return next
+}
+
+function getOperatingIncidentTypeStats(
+  map: Map<string, OperatingReportIncidentTypeStats>,
+  reportType: string
+) {
+  const key = reportType || 'unknown'
+  const existing = map.get(key)
+  if (existing) {
+    return existing
+  }
+
+  const next: OperatingReportIncidentTypeStats = {
+    reportType: key,
+    incidentCount: 0,
+    orderIds: new Set()
   }
   map.set(key, next)
   return next
@@ -828,7 +865,24 @@ function toOperatingStorePayload(
     ownerIncome: centsToYuan(store.ownerIncomeCents),
     platformGrossMargin: centsToYuan(platformGrossMarginCents),
     grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
+    totalOrderCount: store.totalOrderCount,
+    cancelledOrderCount: store.cancelledOrderCount,
+    cancellationRate: roundRate(store.cancelledOrderCount, store.totalOrderCount),
+    incidentCount: store.incidentCount,
+    incidentOrderCount: store.incidentOrderIds.size,
+    incidentRate: roundRate(store.incidentOrderIds.size, store.totalOrderCount),
+    accidentIncidentCount: store.accidentIncidentCount,
+    accidentOrderCount: store.accidentOrderIds.size,
+    accidentRate: roundRate(store.accidentOrderIds.size, store.totalOrderCount),
     channelSettlementRecords: toSortedOperatingChannelPayloads(store.channelStats)
+  }
+}
+
+function toOperatingIncidentTypePayload(record: OperatingReportIncidentTypeStats) {
+  return {
+    reportType: record.reportType,
+    incidentCount: record.incidentCount,
+    incidentOrderCount: record.orderIds.size
   }
 }
 
@@ -1157,7 +1211,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         gte: from,
         lte: to
       }
-      const [payments, refunds] = await Promise.all([
+      const [payments, refunds, operatingOrders, incidentReports] = await Promise.all([
         app.prisma.payment.findMany({
           where: {
             status: 'success',
@@ -1232,12 +1286,49 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             }
           },
           orderBy: [{ reviewedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.order.findMany({
+          where: {
+            ...orderWhere,
+            createdAt: periodFilter
+          },
+          include: {
+            pickupStore: {
+              include: {
+                city: true
+              }
+            }
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.orderIncidentReport.findMany({
+          where: {
+            order: {
+              ...orderWhere,
+              createdAt: periodFilter
+            }
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ reportType: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
         })
       ])
 
       const storeMap = new Map<string, OperatingReportStoreStats>()
       const channelStats = new Map<string, OperatingReportChannelStats>()
+      const incidentTypeStats = new Map<string, OperatingReportIncidentTypeStats>()
       const storeOrderIds = new Map<string, Set<string>>()
+      const incidentOrderIds = new Set<string>()
+      const accidentOrderIds = new Set<string>()
       const paidOrderMap = new Map<
         string,
         {
@@ -1246,6 +1337,29 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         }
       >()
       const refundByOrderId = new Map<string, number>()
+
+      for (const order of operatingOrders) {
+        const store = getOperatingStoreStats(storeMap, order)
+        store.totalOrderCount += 1
+        if (order.status === 'cancelled') {
+          store.cancelledOrderCount += 1
+        }
+      }
+
+      for (const incident of incidentReports) {
+        const store = getOperatingStoreStats(storeMap, incident.order)
+        const typeStats = getOperatingIncidentTypeStats(incidentTypeStats, incident.reportType)
+        store.incidentCount += 1
+        store.incidentOrderIds.add(incident.orderId)
+        incidentOrderIds.add(incident.orderId)
+        typeStats.incidentCount += 1
+        typeStats.orderIds.add(incident.orderId)
+        if (incident.reportType === 'accident') {
+          store.accidentIncidentCount += 1
+          store.accidentOrderIds.add(incident.orderId)
+          accidentOrderIds.add(incident.orderId)
+        }
+      }
 
       for (const payment of payments) {
         const store = getOperatingStoreStats(storeMap, payment.order)
@@ -1364,6 +1478,11 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         .map((store) => toOperatingStorePayload(store, storeOrderIds.get(store.storeId)?.size ?? 0))
         .sort((left, right) => right.netRevenue - left.netRevenue || left.storeName.localeCompare(right.storeName))
       const channelSettlementRecords = toSortedOperatingChannelPayloads(channelStats)
+      const totalOrderCount = operatingOrders.length
+      const cancelledOrderCount = operatingOrders.filter((order) => order.status === 'cancelled').length
+      const incidentTypeRecords = Array.from(incidentTypeStats.values())
+        .map(toOperatingIncidentTypePayload)
+        .sort((left, right) => right.incidentCount - left.incidentCount || left.reportType.localeCompare(right.reportType))
 
       return success({
         period: {
@@ -1385,10 +1504,20 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           ownerIncome: centsToYuan(ownerIncomeCents),
           platformGrossMargin: centsToYuan(platformGrossMarginCents),
           grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
-          channelCount: channelSettlementRecords.length
+          channelCount: channelSettlementRecords.length,
+          totalOrderCount,
+          cancelledOrderCount,
+          cancellationRate: roundRate(cancelledOrderCount, totalOrderCount),
+          incidentCount: incidentReports.length,
+          incidentOrderCount: incidentOrderIds.size,
+          incidentRate: roundRate(incidentOrderIds.size, totalOrderCount),
+          accidentIncidentCount: incidentReports.filter((incident) => incident.reportType === 'accident').length,
+          accidentOrderCount: accidentOrderIds.size,
+          accidentRate: roundRate(accidentOrderIds.size, totalOrderCount)
         },
         stores,
         channelSettlementRecords,
+        incidentTypeRecords,
         ownerIncomeRecords
       })
     } catch (error) {

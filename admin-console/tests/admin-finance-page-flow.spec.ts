@@ -767,7 +767,16 @@ describe('admin finance page flow', () => {
           ownerIncome: 360,
           platformGrossMargin: 1740,
           grossMarginRate: 82.86,
-          channelCount: 2
+          channelCount: 2,
+          totalOrderCount: 3,
+          cancelledOrderCount: 1,
+          cancellationRate: 33.33,
+          incidentCount: 1,
+          incidentOrderCount: 1,
+          incidentRate: 33.33,
+          accidentIncidentCount: 1,
+          accidentOrderCount: 1,
+          accidentRate: 33.33
         },
         stores: [
           {
@@ -784,6 +793,15 @@ describe('admin finance page flow', () => {
             ownerIncome: 360,
             platformGrossMargin: 1740,
             grossMarginRate: 82.86,
+            totalOrderCount: 3,
+            cancelledOrderCount: 1,
+            cancellationRate: 33.33,
+            incidentCount: 1,
+            incidentOrderCount: 1,
+            incidentRate: 33.33,
+            accidentIncidentCount: 1,
+            accidentOrderCount: 1,
+            accidentRate: 33.33,
             channelSettlementRecords: [
               {
                 channel: ' wechat ',
@@ -817,6 +835,16 @@ describe('admin finance page flow', () => {
             netRevenue: 900
           }
         ],
+        incidentTypeRecords: [
+          {
+            reportType: ' accident ',
+            incidentCount: 1,
+            incidentOrderCount: 1
+          },
+          {
+            incidentCount: 0
+          }
+        ],
         ownerIncomeRecords: [
           {
             id: ' owner-income-1 ',
@@ -845,7 +873,16 @@ describe('admin finance page flow', () => {
         ownerIncome: 360,
         platformGrossMargin: 1740,
         grossMarginRate: 82.86,
-        channelCount: 2
+        channelCount: 2,
+        totalOrderCount: 3,
+        cancelledOrderCount: 1,
+        cancellationRate: 33.33,
+        incidentCount: 1,
+        incidentOrderCount: 1,
+        incidentRate: 33.33,
+        accidentIncidentCount: 1,
+        accidentOrderCount: 1,
+        accidentRate: 33.33
       },
       stores: [
         {
@@ -853,6 +890,12 @@ describe('admin finance page flow', () => {
           storeName: '杭州西湖店',
           grossRevenue: 2200,
           ownerIncome: 360,
+          cancelledOrderCount: 1,
+          cancellationRate: 33.33,
+          incidentOrderCount: 1,
+          incidentRate: 33.33,
+          accidentOrderCount: 1,
+          accidentRate: 33.33,
           channelSettlementRecords: [
             {
               channel: 'wechat',
@@ -869,6 +912,13 @@ describe('admin finance page flow', () => {
         {
           channel: 'wechat',
           netRevenue: 900
+        }
+      ],
+      incidentTypeRecords: [
+        {
+          reportType: 'accident',
+          incidentCount: 1,
+          incidentOrderCount: 1
         }
       ],
       ownerIncomeRecords: [

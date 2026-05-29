@@ -230,6 +230,30 @@
             <span>渠道数</span>
             <strong>{{ operatingReport.summary.channelCount || 0 }}</strong>
           </div>
+          <div>
+            <span>取消订单</span>
+            <strong>{{ operatingReport.summary.cancelledOrderCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>取消率</span>
+            <strong>{{ formatPercent(operatingReport.summary.cancellationRate || 0) }}</strong>
+          </div>
+          <div>
+            <span>异常订单</span>
+            <strong>{{ operatingReport.summary.incidentOrderCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>异常率</span>
+            <strong>{{ formatPercent(operatingReport.summary.incidentRate || 0) }}</strong>
+          </div>
+          <div>
+            <span>事故订单</span>
+            <strong>{{ operatingReport.summary.accidentOrderCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>事故率</span>
+            <strong>{{ formatPercent(operatingReport.summary.accidentRate || 0) }}</strong>
+          </div>
         </section>
 
         <el-table v-loading="loading" :data="operatingReport.stores" row-key="storeId" border empty-text="暂无门店账期数据">
@@ -254,6 +278,33 @@
           <el-table-column label="毛利率" min-width="100">
             <template #default="{ row }">{{ formatPercent(row.grossMarginRate) }}</template>
           </el-table-column>
+          <el-table-column prop="cancelledOrderCount" label="取消订单" min-width="100" />
+          <el-table-column label="取消率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.cancellationRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="incidentOrderCount" label="异常订单" min-width="100" />
+          <el-table-column label="异常率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.incidentRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="accidentOrderCount" label="事故订单" min-width="100" />
+          <el-table-column label="事故率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.accidentRate || 0) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <el-table
+          v-if="operatingReport.incidentTypeRecords.length"
+          :data="operatingReport.incidentTypeRecords"
+          row-key="reportType"
+          border
+          empty-text="暂无异常类型数据"
+          class="reconciliation-table"
+        >
+          <el-table-column label="异常类型" min-width="120">
+            <template #default="{ row }">{{ formatIncidentReportType(row.reportType) }}</template>
+          </el-table-column>
+          <el-table-column prop="incidentCount" label="异常单数" min-width="110" />
+          <el-table-column prop="incidentOrderCount" label="涉及订单" min-width="110" />
         </el-table>
 
         <el-table
@@ -729,10 +780,20 @@ const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
     ownerIncome: 0,
     platformGrossMargin: 0,
     grossMarginRate: 0,
-    channelCount: 0
+    channelCount: 0,
+    totalOrderCount: 0,
+    cancelledOrderCount: 0,
+    cancellationRate: 0,
+    incidentCount: 0,
+    incidentOrderCount: 0,
+    incidentRate: 0,
+    accidentIncidentCount: 0,
+    accidentOrderCount: 0,
+    accidentRate: 0
   },
   stores: [],
   channelSettlementRecords: [],
+  incidentTypeRecords: [],
   ownerIncomeRecords: []
 }
 const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
@@ -1389,6 +1450,18 @@ function formatPaymentChannel(channel: string) {
     supplier_payout: '供应商付款'
   }
   return labels[channel] ?? (channel || '--')
+}
+
+function formatIncidentReportType(reportType: string) {
+  const labels: Record<string, string> = {
+    accident: '事故',
+    breakdown: '故障',
+    rescue: '救援',
+    violation: '违章',
+    dispute: '争议',
+    unknown: '未分类'
+  }
+  return labels[reportType] ?? (reportType || '--')
 }
 
 function formatFileSize(value: number) {
