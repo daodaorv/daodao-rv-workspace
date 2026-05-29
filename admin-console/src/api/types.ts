@@ -684,6 +684,7 @@ export interface UpdateAdminUserRiskParams {
   riskTags?: string[]
   riskRemark?: string | null
   reason: string
+  secondConfirmText?: string
 }
 
 export interface UpdateAdminUserRiskResult {

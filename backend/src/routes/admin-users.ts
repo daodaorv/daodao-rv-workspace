@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { Contact, Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
+import { buildPagination, centsToYuan, createHttpError, ensureAdminActionPermission, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import {
   createWalletTransaction,
@@ -39,7 +39,8 @@ const updateAccountRiskSchema = z.object({
   riskLevel: z.enum(['normal', 'watch', 'restricted', 'blocked']),
   riskTags: z.array(z.string().trim()).max(30).optional().default([]),
   riskRemark: z.string().trim().max(300).nullable().optional(),
-  reason: z.string().trim().min(1).max(200)
+  reason: z.string().trim().min(1).max(200),
+  secondConfirmText: z.string().trim().max(80).optional()
 })
 
 const inviteRelationActions = ['freeze', 'clear', 'restore', 'rebind'] as const
@@ -90,6 +91,7 @@ type WalletFreezeLedgerWithOperator = Prisma.WalletFreezeLedgerGetPayload<{
 }>
 
 const SENSITIVE_HIDDEN_TEXT = '已隐藏'
+const USER_RISK_BLOCK_SECOND_CONFIRM_TEXT = '确认阻断用户下单'
 
 function maskIdentifier(value: string | null | undefined, visibleStart = 3, visibleEnd = 4) {
   const text = value?.trim() ?? ''
@@ -1168,6 +1170,14 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
     const before = toUserRiskPayload(user)
     const riskTags = normalizeRiskTags(body.riskTags)
     const riskRemark = body.riskRemark?.trim() || null
+    const isBlockingOrderCreation = body.riskLevel === 'blocked' && before.riskLevel !== 'blocked'
+
+    if (isBlockingOrderCreation) {
+      await ensureAdminActionPermission(app, request, 'users.risk.block')
+      if (body.secondConfirmText !== USER_RISK_BLOCK_SECOND_CONFIRM_TEXT) {
+        throw createHttpError(400, 'user risk block second confirmation mismatch')
+      }
+    }
 
     const updated = await app.prisma.account.update({
       where: { id },
@@ -1193,7 +1203,11 @@ export async function registerAdminUserRoutes(app: FastifyInstance) {
       reason: body.reason,
       before: before as Prisma.InputJsonValue,
       after: after as Prisma.InputJsonValue,
-      metadata: { userType: updated.userType } as Prisma.InputJsonValue
+      metadata: {
+        userType: updated.userType,
+        highRiskSecondConfirm: isBlockingOrderCreation,
+        secondConfirmText: isBlockingOrderCreation ? body.secondConfirmText : undefined
+      } as Prisma.InputJsonValue
     })
 
     return success({

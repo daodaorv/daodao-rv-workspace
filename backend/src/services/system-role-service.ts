@@ -71,6 +71,14 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'payment.review', moduleCode: 'orders', label: '线下支付审核', dataScopeType: 'store_or_above' },
   { actionCode: 'users.manage', moduleCode: 'users', label: '用户中心管理', dataScopeType: 'platform' },
   {
+    actionCode: 'users.risk.block',
+    moduleCode: 'users',
+    label: '阻断用户下单',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
+  {
     actionCode: 'vehicles.manage',
     moduleCode: 'vehicles',
     label: '车辆台账管理 / 上下架',

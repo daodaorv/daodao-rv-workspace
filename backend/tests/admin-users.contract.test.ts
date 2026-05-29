@@ -502,6 +502,84 @@ describe('admin users contract', () => {
     })
   })
 
+  it('requires second confirmation before blocking user order creation by risk', async () => {
+    const wrongConfirmResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/risk`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        riskLevel: 'blocked',
+        riskTags: ['fraud_risk'],
+        riskRemark: 'Order creation should be blocked',
+        reason: 'manual block review',
+        secondConfirmText: '确认拉黑用户'
+      }
+    })
+
+    expect(wrongConfirmResponse.statusCode).toBe(400)
+    expect(wrongConfirmResponse.json()).toMatchObject({
+      code: 400,
+      message: 'user risk block second confirmation mismatch'
+    })
+
+    const unchangedAccount = await prisma.account.findUniqueOrThrow({
+      where: { id: customerId }
+    })
+    expect(unchangedAccount).toMatchObject({
+      riskLevel: 'normal',
+      riskRemark: null
+    })
+    expect(unchangedAccount.riskTags).toEqual([])
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(customerId)}/risk`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        riskLevel: 'blocked',
+        riskTags: ['fraud_risk'],
+        riskRemark: 'Order creation should be blocked',
+        reason: 'manual block review',
+        secondConfirmText: '确认阻断用户下单'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: customerId,
+        riskLevel: 'blocked',
+        riskTags: ['fraud_risk'],
+        riskRemark: 'Order creation should be blocked',
+        reason: 'manual block review'
+      }
+    })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'users',
+        action: 'users.risk.update',
+        targetType: 'account',
+        targetId: customerId
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+
+    expect(auditLog).toMatchObject({
+      reason: 'manual block review'
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      userType: 'customer',
+      highRiskSecondConfirm: true,
+      secondConfirmText: '确认阻断用户下单'
+    })
+  })
+
   it('governs invite relations with freeze, clear, restore and rebind audit logs', async () => {
     await prisma.account.update({
       where: { id: customerId },

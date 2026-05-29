@@ -267,7 +267,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, reviewAdminUserDriverLicense, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
 import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types'
 import {
@@ -283,7 +283,8 @@ import {
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
   normalizeAdminUserListPayload,
-  normalizeAdminUserStatusFilter
+  normalizeAdminUserStatusFilter,
+  USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
 } from '../admin-users-page-logic'
 
 const users = ref<AdminUserRecord[]>([])
@@ -315,7 +316,8 @@ const riskForm = ref({
   riskLevel: 'normal' as AdminUserRiskLevel,
   riskTags: '',
   riskRemark: '',
-  reason: ''
+  reason: '',
+  secondConfirmText: ''
 })
 const inviteRelationVisible = ref(false)
 const inviteRelationForm = ref({
@@ -607,7 +609,8 @@ function openRiskDialog(user: AdminUserRecord) {
     riskLevel: user.riskLevel || 'normal',
     riskTags: user.riskTags?.join(', ') ?? '',
     riskRemark: user.riskRemark ?? '',
-    reason: ''
+    reason: '',
+    secondConfirmText: ''
   }
   riskVisible.value = true
 }
@@ -656,6 +659,21 @@ async function submitInviteRelationUpdate() {
 }
 
 async function submitRiskUpdate() {
+  if (riskForm.value.riskLevel === 'blocked' && riskUser.value?.riskLevel !== 'blocked') {
+    const confirmed = await ElMessageBox.confirm(
+      '阻断后用户将无法创建普通租赁、特惠套餐、营地和旅游订单/预订。请确认是否继续。',
+      '高风险操作确认',
+      {
+        confirmButtonText: '确认阻断',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    ).then(() => true).catch(() => false)
+    riskForm.value.secondConfirmText = confirmed ? USER_RISK_BLOCK_SECOND_CONFIRM_TEXT : ''
+  } else {
+    riskForm.value.secondConfirmText = ''
+  }
+
   const plan = buildAdminUserRiskUpdatePlan({
     activeUserId: activeUserId.value,
     user: riskUser.value,
@@ -663,7 +681,12 @@ async function submitRiskUpdate() {
   })
 
   if (plan.status !== 'ready') {
-    errorMessage.value = plan.status === 'busy' ? '当前已有用户操作执行中' : '请补全风险等级和调整原因'
+    errorMessage.value =
+      plan.status === 'busy'
+        ? '当前已有用户操作执行中'
+        : plan.reason === 'missing_second_confirm'
+          ? '阻断用户下单二次确认未完成'
+          : '请补全风险等级和调整原因'
     return
   }
 

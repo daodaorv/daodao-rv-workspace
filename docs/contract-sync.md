@@ -100,7 +100,7 @@
 | 认证与用户资料 | 已闭环，PC 用户中心列表/详情默认对驾驶证号、驾驶证图片 URL、联系人身份证和联系人驾驶证资料脱敏 |
 | 城市、门店、地址解析 | 已闭环 |
 | 车辆列表、详情、收藏、库存锁 | 已闭环 |
-| 订单创建、详情、取消、删除、状态回流 | 已闭环，`blocked` 风险账号创建普通租赁、特惠套餐、营地预订和旅游报名会被后端 403 拦截且不产生落库、锁车或用券副作用 |
+| 订单创建、详情、取消、删除、状态回流 | 已闭环，`blocked` 风险账号创建普通租赁、特惠套餐、营地预订和旅游报名会被后端 403 拦截且不产生落库、锁车或用券副作用；PC 管理端从非 `blocked` 设为 `blocked` 需高风险权限和二次确认 |
 | 余额/渠道支付、线下转账凭证上传与审核 | 已闭环 |
 | 现场执行记录、移动端接单/完成、订单联动 | 已闭环 |
 | 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
@@ -669,6 +669,21 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-users.contract.test.ts`
   - `npm --prefix admin-console test -- admin-users-page-flow.spec.ts`
+
+### 4.35 2026-05-29 用户风险阻断高风险二次确认
+
+本轮继续推进“驾驶资格、黑名单、隐私脱敏、敏感操作二次确认和数据权限”生产加固，把会触发用户侧下单硬拦截的 `blocked` 风险更新从普通用户中心管理动作拆成高风险操作：
+
+- 新增独立高风险动作权限 `users.risk.block`，系统权限目录标记为 `high` 且 `requiresSecondConfirm=true`。
+- PC 管理端将用户风险等级从非 `blocked` 调整为 `blocked` 时，后端先校验 `users.risk.block`，再校验固定确认语 `确认阻断用户下单`。
+- 缺失或错误确认语返回 400：`user risk block second confirmation mismatch`，且不改变账号风险等级、风险标签或备注。
+- PC 用户中心选择“阻断”时弹出中文高风险确认框，确认后请求体携带固定 `secondConfirmText`。
+- 成功阻断会在 `AdminAuditLog.metadata` 中记录 `highRiskSecondConfirm=true` 和确认语；`watch`、`restricted` 仍保持普通风险标记流程。
+- RBAC 合同测试固定只有 `users.manage` 时可访问用户中心但不能阻断用户；补齐 `users.risk.block` 后才允许进入业务更新。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-users.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-users-page-flow.spec.ts admin-users.api.spec.ts`
 
 ## 5. 当前已知边界
 

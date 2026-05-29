@@ -13,6 +13,8 @@ import type {
   PaginationPayload
 } from '@/api/types'
 
+export const USER_RISK_BLOCK_SECOND_CONFIRM_TEXT = '确认阻断用户下单'
+
 type UnsafeRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is UnsafeRecord {
@@ -406,6 +408,7 @@ export function buildAdminUserRiskUpdatePlan(options: {
     riskTags?: unknown
     riskRemark?: unknown
     reason?: unknown
+    secondConfirmText?: unknown
   }
 }) {
   if (options.activeUserId) {
@@ -428,12 +431,22 @@ export function buildAdminUserRiskUpdatePlan(options: {
   }
 
   const riskRemark = normalizeString(options.form.riskRemark)
+  const secondConfirmText = normalizeString(options.form.secondConfirmText)
+  const currentRiskLevel = options.user?.riskLevel ?? 'normal'
+  const isBlockingOrderCreation = riskLevel === 'blocked' && currentRiskLevel !== 'blocked'
+  if (isBlockingOrderCreation && secondConfirmText !== USER_RISK_BLOCK_SECOND_CONFIRM_TEXT) {
+    return { status: 'invalid', reason: 'missing_second_confirm' } as const
+  }
+
   const payload: UpdateAdminUserRiskParams = {
     accountId,
     riskLevel,
     riskTags: normalizeStringArray(options.form.riskTags),
     riskRemark,
     reason
+  }
+  if (isBlockingOrderCreation) {
+    payload.secondConfirmText = secondConfirmText
   }
 
   return {

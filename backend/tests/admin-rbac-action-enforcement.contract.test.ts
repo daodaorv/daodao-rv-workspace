@@ -171,10 +171,10 @@ beforeAll(async () => {
   await ensureLimitedAdminAccount()
   limitedToken = await login(LIMITED_PHONE)
 
-  const seededCustomer = await prisma.account.findUnique({
-    where: { phone: '13800000000' },
-    select: { id: true }
-  })
+    const seededCustomer = await prisma.account.findUnique({
+      where: { phone: '13800000000' },
+      select: { id: true, riskLevel: true, riskTags: true, riskRemark: true }
+    })
   if (!seededCustomer) {
     throw new Error('seeded customer missing')
   }
@@ -187,6 +187,16 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await setLimitedPermissions(['dashboard.view'])
+  await prisma.account.update({
+    where: { id: seededCustomerId },
+    data: {
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null
+    }
+  })
 })
 
 afterAll(async () => {
@@ -272,6 +282,57 @@ describe('admin rbac backend action enforcement contract', () => {
       code: 0,
       data: {
         payments: expect.any(Array)
+      }
+    })
+  })
+
+  it('splits user center view from high-risk risk blocking action', async () => {
+    await setLimitedPermissions(['dashboard.view', 'users.manage'])
+
+    const riskBlockForbiddenResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(seededCustomerId)}/risk`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        riskLevel: 'blocked',
+        riskTags: ['rbac_block_test'],
+        riskRemark: 'should be blocked by rbac',
+        reason: 'rbac block test',
+        secondConfirmText: '确认阻断用户下单'
+      }
+    })
+    expectActionForbidden(riskBlockForbiddenResponse)
+
+    const unchangedAccount = await prisma.account.findUniqueOrThrow({
+      where: { id: seededCustomerId }
+    })
+    expect(unchangedAccount.riskLevel).not.toBe('blocked')
+
+    await setLimitedPermissions(['dashboard.view', 'users.manage', 'users.risk.block'])
+
+    const riskBlockAllowedResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(seededCustomerId)}/risk`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        riskLevel: 'blocked',
+        riskTags: ['rbac_block_test'],
+        riskRemark: 'blocked by authorized risk review',
+        reason: 'rbac block authorized',
+        secondConfirmText: '确认阻断用户下单'
+      }
+    })
+    expect(riskBlockAllowedResponse.statusCode).toBe(200)
+    expect(riskBlockAllowedResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        riskLevel: 'blocked',
+        riskTags: ['rbac_block_test'],
+        reason: 'rbac block authorized'
       }
     })
   })

@@ -157,6 +157,7 @@ export function updateAdminUserRisk(data: UpdateAdminUserRiskParams) {
     riskTags: string[]
     riskRemark?: string
     reason?: string
+    secondConfirmText?: string
   } = {
     riskLevel: normalizeRiskLevelParam(input?.riskLevel),
     riskTags: normalizeStringArrayParam(input?.riskTags)
@@ -166,6 +167,10 @@ export function updateAdminUserRisk(data: UpdateAdminUserRiskParams) {
     body.riskRemark = riskRemark
   }
   body.reason = normalizeRequiredStringParam(input?.reason, 'reason')
+  const secondConfirmText = normalizeOptionalStringParam(input?.secondConfirmText)
+  if (secondConfirmText) {
+    body.secondConfirmText = secondConfirmText
+  }
 
   return request<UpdateAdminUserRiskResult>(
     `/admin/v1/users/${encodeRequiredPathParam(input?.accountId, 'accountId')}/risk`,
