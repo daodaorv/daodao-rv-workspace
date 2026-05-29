@@ -43,9 +43,38 @@
       </view>
     </view>
 
-    <view class="section agreement-row" @click="agree = !agree">
-      <checkbox :checked="agree" />
-      <text>我已知悉认购后会进入真实份额记录，当前不支持二级市场退出。</text>
+    <view v-if="project.riskDisclosure.version" class="section risk-card">
+      <view class="risk-header">
+        <text class="risk-title">{{ project.riskDisclosure.title || '众筹风险揭示' }}</text>
+        <text class="risk-version">{{ project.riskDisclosure.version }}</text>
+      </view>
+      <text class="risk-summary">{{ project.riskDisclosure.summary }}</text>
+      <view class="risk-list">
+        <view v-for="item in project.riskDisclosure.items" :key="item" class="risk-item">
+          <text class="risk-dot"></text>
+          <text>{{ item }}</text>
+        </view>
+      </view>
+      <view class="suitability-list">
+        <view
+          v-for="question in project.riskDisclosure.suitabilityQuestions"
+          :key="question.id"
+          class="agreement-row"
+          @click="toggleSuitability(question.id)"
+        >
+          <checkbox :checked="Boolean(suitabilityAnswers[question.id])" />
+          <text>{{ question.question }}</text>
+        </view>
+      </view>
+      <view class="agreement-row final-confirm" @click="riskConfirmed = !riskConfirmed">
+        <checkbox :checked="riskConfirmed" />
+        <text>{{ project.riskDisclosure.requiredConfirmText || '我已阅读并理解众筹风险揭示' }}</text>
+      </view>
+    </view>
+
+    <view v-else class="section risk-card">
+      <text class="risk-title">众筹风险揭示</text>
+      <text class="risk-summary">风险揭示材料暂未加载，请刷新项目后再认购。</text>
     </view>
 
     <view class="bottom-bar">
@@ -72,7 +101,8 @@ import type { CrowdfundingProject } from '@/types/crowdfunding'
 
 const projectId = ref('')
 const submitting = ref(false)
-const agree = ref(false)
+const riskConfirmed = ref(false)
+const suitabilityAnswers = ref<Record<string, boolean>>({})
 const project = ref<CrowdfundingProject>(createEmptyCrowdfundingProject())
 const form = ref({
   shareCount: '1',
@@ -117,6 +147,10 @@ async function loadProject() {
   try {
     const payload = await getCrowdfundingProjectDetail(projectId.value)
     project.value = normalizeCrowdfundingProject(payload.data as Record<string, unknown>)
+    suitabilityAnswers.value = {}
+    for (const question of project.value.riskDisclosure.suitabilityQuestions) {
+      suitabilityAnswers.value[question.id] = false
+    }
   } catch (error) {
     logger.error('加载众筹项目失败', error)
     uni.showToast({
@@ -128,6 +162,13 @@ async function loadProject() {
 
 function formatAmount(value: number) {
   return Number(value || 0).toLocaleString()
+}
+
+function toggleSuitability(questionId: string) {
+  suitabilityAnswers.value = {
+    ...suitabilityAnswers.value,
+    [questionId]: !suitabilityAnswers.value[questionId]
+  }
 }
 
 async function submitParticipation() {
@@ -153,8 +194,21 @@ async function submitParticipation() {
     return
   }
 
-  if (!agree.value) {
-    uni.showToast({ title: '请先勾选提示', icon: 'none' })
+  if (!project.value.riskDisclosure.version) {
+    uni.showToast({ title: '风险揭示材料未加载', icon: 'none' })
+    return
+  }
+
+  const unfinishedQuestion = project.value.riskDisclosure.suitabilityQuestions.find(
+    (question) => suitabilityAnswers.value[question.id] !== question.requiredAnswer
+  )
+  if (unfinishedQuestion) {
+    uni.showToast({ title: '请完成适当性确认', icon: 'none' })
+    return
+  }
+
+  if (!riskConfirmed.value) {
+    uni.showToast({ title: '请确认风险揭示', icon: 'none' })
     return
   }
 
@@ -165,7 +219,14 @@ async function submitParticipation() {
       shareCount,
       contactName: form.value.contactName,
       contactPhone: form.value.contactPhone,
-      remark: form.value.remark
+      remark: form.value.remark,
+      riskDisclosureVersion: project.value.riskDisclosure.version,
+      riskConfirmed: true,
+      riskConfirmText: project.value.riskDisclosure.requiredConfirmText,
+      suitabilityAnswers: project.value.riskDisclosure.suitabilityQuestions.map((question) => ({
+        questionId: question.id,
+        answer: suitabilityAnswers.value[question.id] === true
+      }))
     })
 
     await participateCrowdfunding(payload)
@@ -276,6 +337,58 @@ async function submitParticipation() {
   font-weight: 700;
 }
 
+.risk-card {
+  display: grid;
+  gap: 18rpx;
+}
+
+.risk-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16rpx;
+  align-items: center;
+}
+
+.risk-title {
+  color: #1d2129;
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.risk-version {
+  color: #86909c;
+  font-size: 22rpx;
+}
+
+.risk-summary {
+  color: #5f6472;
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
+.risk-list,
+.suitability-list {
+  display: grid;
+  gap: 14rpx;
+}
+
+.risk-item {
+  display: flex;
+  gap: 12rpx;
+  color: #4e5969;
+  font-size: 24rpx;
+  line-height: 1.55;
+}
+
+.risk-dot {
+  flex: 0 0 10rpx;
+  width: 10rpx;
+  height: 10rpx;
+  margin-top: 14rpx;
+  border-radius: 50%;
+  background: #ff7d00;
+}
+
 .agreement-row {
   display: flex;
   gap: 18rpx;
@@ -283,6 +396,13 @@ async function submitParticipation() {
   color: #5f6472;
   font-size: 24rpx;
   line-height: 1.6;
+}
+
+.final-confirm {
+  padding-top: 12rpx;
+  border-top: 1rpx solid #edf0f5;
+  color: #1d2129;
+  font-weight: 600;
 }
 
 .bottom-bar {

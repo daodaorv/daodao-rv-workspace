@@ -109,6 +109,25 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
   const projectDetailPayload = await requestJson(`/v1/crowdfunding/projects/${createPayload.data.id}`)
   assert.equal(projectDetailPayload.data.id, createPayload.data.id)
   assert.equal(projectDetailPayload.data.status, 'funding')
+  assert.equal(projectDetailPayload.data.riskDisclosure.version, 'crowdfunding-risk-v1')
+  assert.equal(projectDetailPayload.data.riskDisclosure.requiredConfirmText, '我已阅读并理解众筹风险揭示')
+  assert.ok(Array.isArray(projectDetailPayload.data.riskDisclosure.suitabilityQuestions))
+  assert.ok(projectDetailPayload.data.riskDisclosure.suitabilityQuestions.length > 0)
+
+  const missingRiskPayload = await requestRawJson('/v1/crowdfunding/participate', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      projectId: createPayload.data.id,
+      shareCount: 1,
+      contactName: '众筹认购人',
+      contactPhone: '13800000000',
+      remark: 'missing risk'
+    })
+  })
+  assert.equal(missingRiskPayload.status, 400)
 
   const participatePayload = await requestJson('/v1/crowdfunding/participate', {
     method: 'POST',
@@ -120,13 +139,22 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
       shareCount: 2,
       contactName: '众筹认购人',
       contactPhone: '13800000000',
-      remark: 'contract subscribe'
+      remark: 'contract subscribe',
+      riskDisclosureVersion: projectDetailPayload.data.riskDisclosure.version,
+      riskConfirmed: true,
+      riskConfirmText: projectDetailPayload.data.riskDisclosure.requiredConfirmText,
+      suitabilityAnswers: projectDetailPayload.data.riskDisclosure.suitabilityQuestions.map((question) => ({
+        questionId: question.id,
+        answer: question.requiredAnswer
+      }))
     })
   })
 
   assert.equal(participatePayload.data.projectId, createPayload.data.id)
   assert.equal(participatePayload.data.shareCount, 2)
   assert.equal(participatePayload.data.amount, 5)
+  assert.equal(participatePayload.data.riskDisclosureVersion, 'crowdfunding-risk-v1')
+  assert.equal(typeof participatePayload.data.riskConfirmedAt, 'string')
 
   const myProjectsPayload = await requestJson('/v1/crowdfunding/my-projects', {
     headers: {

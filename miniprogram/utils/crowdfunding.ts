@@ -3,6 +3,7 @@ import type {
   CrowdfundingProject,
   CrowdfundingProjectInitiator,
   CrowdfundingProjectModel,
+  CrowdfundingRiskDisclosure,
   CrowdfundingShare,
   CrowdfundingSelfUseAvailability,
   CrowdfundingSelfUseBookingParams,
@@ -32,6 +33,26 @@ const emptyProjectModel: CrowdfundingProjectModel = {
   name: '',
   brand: '',
   thumbnail: ''
+}
+
+const emptyRiskDisclosure: CrowdfundingRiskDisclosure = {
+  version: '',
+  title: '',
+  summary: '',
+  projectSnapshot: {
+    projectId: '',
+    projectNo: '',
+    title: '',
+    totalShares: 0,
+    pricePerShare: 0,
+    targetAmount: 0,
+    estimatedMonthlyIncome: 0,
+    estimatedAnnualReturn: 0,
+    durationDays: 0
+  },
+  items: [],
+  suitabilityQuestions: [],
+  requiredConfirmText: ''
 }
 
 const emptySelfUseQuota: CrowdfundingSelfUseQuota = {
@@ -71,7 +92,8 @@ const emptyProject: CrowdfundingProject = {
   myShares: 0,
   myInvestment: 0,
   myIncome: 0,
-  isParticipated: false
+  isParticipated: false,
+  riskDisclosure: { ...emptyRiskDisclosure }
 }
 
 function trimString(value: unknown) {
@@ -184,6 +206,40 @@ function normalizeProjectModel(input: LooseRecord): CrowdfundingProjectModel {
   }
 }
 
+function normalizeRiskDisclosure(input: LooseRecord): CrowdfundingRiskDisclosure {
+  const snapshot = pickObject(input.projectSnapshot)
+  const questions = Array.isArray(input.suitabilityQuestions) ? input.suitabilityQuestions : []
+
+  return {
+    version: trimString(input.version),
+    title: trimString(input.title),
+    summary: trimString(input.summary),
+    projectSnapshot: {
+      projectId: trimString(snapshot.projectId),
+      projectNo: trimString(snapshot.projectNo),
+      title: trimString(snapshot.title),
+      totalShares: pickNumber(snapshot.totalShares),
+      pricePerShare: pickNumber(snapshot.pricePerShare),
+      targetAmount: pickNumber(snapshot.targetAmount),
+      estimatedMonthlyIncome: pickNumber(snapshot.estimatedMonthlyIncome),
+      estimatedAnnualReturn: pickNumber(snapshot.estimatedAnnualReturn),
+      durationDays: pickNumber(snapshot.durationDays)
+    },
+    items: pickStringArray(input.items),
+    suitabilityQuestions: questions
+      .map((item) => {
+        const question = pickObject(item)
+        return {
+          id: trimString(question.id),
+          question: trimString(question.question),
+          requiredAnswer: Boolean(question.requiredAnswer)
+        }
+      })
+      .filter((item) => item.id && item.question),
+    requiredConfirmText: trimString(input.requiredConfirmText)
+  }
+}
+
 function normalizeSeller(input: LooseRecord) {
   return {
     id: trimString(input.id),
@@ -225,7 +281,16 @@ export function buildCrowdfundingParticipationPayload(
     projectId: trimString(input.projectId),
     shareCount: input.shareCount,
     contactName: trimString(input.contactName),
-    contactPhone: trimString(input.contactPhone)
+    contactPhone: trimString(input.contactPhone),
+    riskDisclosureVersion: trimString(input.riskDisclosureVersion),
+    riskConfirmed: true,
+    riskConfirmText: trimString(input.riskConfirmText),
+    suitabilityAnswers: Array.isArray(input.suitabilityAnswers)
+      ? input.suitabilityAnswers.map((item) => ({
+          questionId: trimString(item.questionId),
+          answer: Boolean(item.answer)
+        }))
+      : []
   }
 
   const remark = trimOptionalString(input.remark)
@@ -360,8 +425,10 @@ export function normalizeCrowdfundingProject(input: LooseRecord): CrowdfundingPr
 
   const model = pickObject(input.model)
   const initiator = pickObject(input.initiator)
+  const riskDisclosure = pickObject(input.riskDisclosure)
 
   project.model = normalizeProjectModel(model)
+  project.riskDisclosure = normalizeRiskDisclosure(riskDisclosure)
 
   project.initiator = {
     id: trimString(initiator.id),
@@ -574,6 +641,12 @@ export function createEmptyCrowdfundingProject() {
   return {
     ...emptyProject,
     initiator: { ...emptyInitiator },
-    model: { ...emptyProjectModel }
+    model: { ...emptyProjectModel },
+    riskDisclosure: {
+      ...emptyRiskDisclosure,
+      projectSnapshot: { ...emptyRiskDisclosure.projectSnapshot },
+      items: [...emptyRiskDisclosure.items],
+      suitabilityQuestions: [...emptyRiskDisclosure.suitabilityQuestions]
+    }
   }
 }

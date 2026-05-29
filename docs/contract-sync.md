@@ -778,6 +778,23 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.41 2026-05-30 众筹风险揭示与适当性确认
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的众筹合规前置材料：
+
+- `GET /api/v1/crowdfunding/projects` 和 `GET /api/v1/crowdfunding/projects/:id` 响应新增 `riskDisclosure`。
+- `riskDisclosure` 包含 `version=crowdfunding-risk-v1`、`title`、`summary`、`projectSnapshot`、`items`、`suitabilityQuestions` 和 `requiredConfirmText=我已阅读并理解众筹风险揭示`。
+- `POST /api/v1/crowdfunding/participate` 请求体新增强制字段：`riskDisclosureVersion`、`riskConfirmed=true`、`riskConfirmText`、`suitabilityAnswers[]`。缺失、版本不匹配、固定确认语不匹配或任一必答问题未确认时，后端返回 400，且不创建订阅、不增加项目已售份额或参与人数。
+- `CrowdfundingSubscription` 新增结构化留痕字段 `riskDisclosureVersion`、`riskConfirmedAt`、`riskConfirmText` 和 `suitabilityAnswers`。
+- 小程序 `pages/hosting-sub/crowdfunding/participate.vue` 展示风险揭示、适当性问题和最终确认；`miniprogram/api/crowdfunding.ts` 统一通过 payload builder 提交新契约。
+- 当前节点不新增监管备案、电子签章、真实法务审查或收益保证；退出规则细化和完整合规审查仍需要后续业务/法务材料。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- crowdfunding.contract.test.ts`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
+  - `npm --prefix backend run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -788,6 +805,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
 6. 经营报表经营质量与城市经营摘要只统计当前仓库真实订单、支付、退款、托管绑定和异常单，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
+7. 众筹风险揭示与投资者适当性确认只完成仓库内认购前材料、后端闸门和结构化留痕，不替代监管备案、电子签章、法务审查或线下适当性尽调
 7. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
 
 ## 6. 当前建议

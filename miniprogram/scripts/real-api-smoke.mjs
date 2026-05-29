@@ -921,6 +921,18 @@ if (approveCrowdfundingProjectPayload?.data?.status !== 'funding') {
   throw new Error('admin crowdfunding review response invalid')
 }
 
+const crowdfundingProjectDetailPayload = await requestJson(
+  `${normalizedBaseUrl}/v1/crowdfunding/projects/${crowdfundingProjectPayload.data.id}`
+)
+const crowdfundingRiskDisclosure = crowdfundingProjectDetailPayload?.data?.riskDisclosure
+
+if (
+  crowdfundingRiskDisclosure?.version !== 'crowdfunding-risk-v1' ||
+  !Array.isArray(crowdfundingRiskDisclosure?.suitabilityQuestions)
+) {
+  throw new Error('crowdfunding project risk disclosure response invalid')
+}
+
 const crowdfundingParticipationPayload = await requestJson(`${normalizedBaseUrl}/v1/crowdfunding/participate`, {
   method: 'POST',
   headers: authHeaders,
@@ -929,13 +941,21 @@ const crowdfundingParticipationPayload = await requestJson(`${normalizedBaseUrl}
     shareCount: 2,
     contactName: '小程序众筹认购人',
     contactPhone: '13800000000',
-    remark: 'miniprogram smoke subscribe'
+    remark: 'miniprogram smoke subscribe',
+    riskDisclosureVersion: crowdfundingRiskDisclosure.version,
+    riskConfirmed: true,
+    riskConfirmText: crowdfundingRiskDisclosure.requiredConfirmText,
+    suitabilityAnswers: crowdfundingRiskDisclosure.suitabilityQuestions.map((question) => ({
+      questionId: question.id,
+      answer: question.requiredAnswer
+    }))
   })
 })
 
 if (
   crowdfundingParticipationPayload?.data?.projectId !== crowdfundingProjectPayload.data.id ||
-  crowdfundingParticipationPayload?.data?.shareCount !== 2
+  crowdfundingParticipationPayload?.data?.shareCount !== 2 ||
+  crowdfundingParticipationPayload?.data?.riskDisclosureVersion !== 'crowdfunding-risk-v1'
 ) {
   throw new Error('crowdfunding participation response invalid')
 }

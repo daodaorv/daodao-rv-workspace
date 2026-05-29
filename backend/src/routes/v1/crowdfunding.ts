@@ -52,7 +52,18 @@ const participateSchema = z.object({
   shareCount: z.coerce.number().int().min(1).max(100),
   contactName: z.string().trim().min(1).max(30),
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
-  remark: z.string().trim().max(200).optional()
+  remark: z.string().trim().max(200).optional(),
+  riskDisclosureVersion: z.string().trim().min(1).max(80),
+  riskConfirmed: z.literal(true),
+  riskConfirmText: z.string().trim().min(1).max(80),
+  suitabilityAnswers: z
+    .array(
+      z.object({
+        questionId: z.string().trim().min(1).max(80),
+        answer: z.boolean()
+      })
+    )
+    .min(1)
 })
 
 const listShareMarketQuerySchema = z.object({
@@ -313,7 +324,11 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           shareCount: body.shareCount,
           contactName: body.contactName,
           contactPhone: body.contactPhone,
-          remark: body.remark
+          remark: body.remark,
+          riskDisclosureVersion: body.riskDisclosureVersion,
+          riskConfirmed: body.riskConfirmed,
+          riskConfirmText: body.riskConfirmText,
+          suitabilityAnswers: body.suitabilityAnswers
         })
       )
 

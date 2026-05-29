@@ -58,14 +58,28 @@ test('buildCrowdfundingParticipationPayload trims strings and preserves optional
       shareCount: 2,
       contactName: ' 李四 ',
       contactPhone: ' 13800000001 ',
-      remark: ' 先认购两份 '
+      remark: ' 先认购两份 ',
+      riskDisclosureVersion: ' crowdfunding-risk-v1 ',
+      riskConfirmed: true,
+      riskConfirmText: ' 我已阅读并理解众筹风险揭示 ',
+      suitabilityAnswers: [
+        { questionId: ' riskTolerance ', answer: true },
+        { questionId: ' liquidity ', answer: true }
+      ]
     }),
     {
       projectId: 'crowd-project-1',
       shareCount: 2,
       contactName: '李四',
       contactPhone: '13800000001',
-      remark: '先认购两份'
+      remark: '先认购两份',
+      riskDisclosureVersion: 'crowdfunding-risk-v1',
+      riskConfirmed: true,
+      riskConfirmText: '我已阅读并理解众筹风险揭示',
+      suitabilityAnswers: [
+        { questionId: 'riskTolerance', answer: true },
+        { questionId: 'liquidity', answer: true }
+      ]
     }
   )
 })
@@ -183,6 +197,28 @@ test('normalizeCrowdfundingProject fills nested objects and participation defaul
         id: 'account-1',
         name: '发起人',
         avatar: '/static/default-avatar.png'
+      },
+      riskDisclosure: {
+        version: 'crowdfunding-risk-v1',
+        title: '众筹风险揭示',
+        summary: '不构成收益承诺',
+        projectSnapshot: {
+          projectId: 'crowd-project-2',
+          projectNo: 'CFP202604200001',
+          title: '环杭州房车众筹',
+          totalShares: '10',
+          pricePerShare: '2.5',
+          targetAmount: '25',
+          estimatedMonthlyIncome: '6800',
+          estimatedAnnualReturn: '12.8',
+          durationDays: '30'
+        },
+        items: [' 收益不承诺 ', '', '退出需撮合'],
+        suitabilityQuestions: [
+          { id: ' riskTolerance ', question: '我理解收益波动', requiredAnswer: true },
+          { id: '', question: '无效问题', requiredAnswer: true }
+        ],
+        requiredConfirmText: ' 我已阅读并理解众筹风险揭示 '
       }
     }),
     {
@@ -224,7 +260,32 @@ test('normalizeCrowdfundingProject fills nested objects and participation defaul
       myShares: 0,
       myInvestment: 0,
       myIncome: 0,
-      isParticipated: false
+      isParticipated: false,
+      riskDisclosure: {
+        version: 'crowdfunding-risk-v1',
+        title: '众筹风险揭示',
+        summary: '不构成收益承诺',
+        projectSnapshot: {
+          projectId: 'crowd-project-2',
+          projectNo: 'CFP202604200001',
+          title: '环杭州房车众筹',
+          totalShares: 10,
+          pricePerShare: 2.5,
+          targetAmount: 25,
+          estimatedMonthlyIncome: 6800,
+          estimatedAnnualReturn: 12.8,
+          durationDays: 30
+        },
+        items: ['收益不承诺', '退出需撮合'],
+        suitabilityQuestions: [
+          {
+            id: 'riskTolerance',
+            question: '我理解收益波动',
+            requiredAnswer: true
+          }
+        ],
+        requiredConfirmText: '我已阅读并理解众筹风险揭示'
+      }
     }
   )
 })

@@ -45,6 +45,37 @@ export interface CrowdfundingProjectInitiator {
   avatar: string
 }
 
+export interface CrowdfundingSuitabilityQuestion {
+  id: string
+  question: string
+  requiredAnswer: boolean
+}
+
+export interface CrowdfundingSuitabilityAnswer {
+  questionId: string
+  answer: boolean
+}
+
+export interface CrowdfundingRiskDisclosure {
+  version: string
+  title: string
+  summary: string
+  projectSnapshot: {
+    projectId: string
+    projectNo: string
+    title: string
+    totalShares: number
+    pricePerShare: number
+    targetAmount: number
+    estimatedMonthlyIncome: number
+    estimatedAnnualReturn: number
+    durationDays: number
+  }
+  items: string[]
+  suitabilityQuestions: CrowdfundingSuitabilityQuestion[]
+  requiredConfirmText: string
+}
+
 export interface CrowdfundingProject {
   id: string
   projectNo: string
@@ -76,6 +107,7 @@ export interface CrowdfundingProject {
   myInvestment: number
   myIncome: number
   isParticipated: boolean
+  riskDisclosure: CrowdfundingRiskDisclosure
 }
 
 export interface CrowdfundingShareProject {
@@ -128,6 +160,10 @@ export interface ParticipateCrowdfundingParams {
   contactName: string
   contactPhone: string
   remark?: string
+  riskDisclosureVersion: string
+  riskConfirmed: true
+  riskConfirmText: string
+  suitabilityAnswers: CrowdfundingSuitabilityAnswer[]
 }
 
 export interface CrowdfundingModelQuery {

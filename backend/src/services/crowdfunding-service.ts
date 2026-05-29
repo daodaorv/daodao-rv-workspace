@@ -17,6 +17,25 @@ const incomeWithdrawalNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRS
 const selfUseBookingNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH = 3
 const ACTIVE_SELF_USE_BOOKING_STATUSES = ['pending', 'approved', 'confirmed'] as const
+export const CROWDFUNDING_RISK_DISCLOSURE_VERSION = 'crowdfunding-risk-v1'
+export const CROWDFUNDING_RISK_CONFIRM_TEXT = '我已阅读并理解众筹风险揭示'
+export const CROWDFUNDING_SUITABILITY_QUESTIONS = [
+  {
+    id: 'riskTolerance',
+    question: '我理解众筹项目可能出现收益低于预估、车辆维修、事故或提前终止等风险。',
+    requiredAnswer: true
+  },
+  {
+    id: 'liquidity',
+    question: '我理解众筹份额退出依赖后续转让撮合或项目规则，不能保证随时退出。',
+    requiredAnswer: true
+  },
+  {
+    id: 'incomeVolatility',
+    question: '我确认用于认购的资金为可承受风险的自有资金，并能接受收益波动。',
+    requiredAnswer: true
+  }
+] as const
 
 const projectStatusTextMap: Record<string, string> = {
   pending: '待审核',
@@ -90,6 +109,11 @@ type CrowdfundingShareListingRecord = Prisma.CrowdfundingShareListingGetPayload<
 type CrowdfundingIncomeRecordPayload = Prisma.CrowdfundingIncomeRecordGetPayload<Record<string, never>>
 
 type CrowdfundingSelfUseBookingRecord = Prisma.CrowdfundingSelfUseBookingGetPayload<Record<string, never>>
+
+type CrowdfundingSuitabilityAnswerInput = {
+  questionId: string
+  answer: boolean
+}
 
 function roundNumber(value: number, digits = 2) {
   const factor = 10 ** digits
@@ -166,6 +190,74 @@ function calculateProgress(soldShares: number, totalShares: number) {
 
 function calculateRemainingShares(soldShares: number, totalShares: number) {
   return Math.max(0, totalShares - soldShares)
+}
+
+function buildCrowdfundingRiskDisclosure(project: CrowdfundingProjectRecord | CrowdfundingProject) {
+  const pricePerShare = centsToYuan(project.pricePerShare)
+  const targetAmount = centsToYuan(project.targetAmount)
+  const estimatedMonthlyIncome = centsToYuan(project.estimatedMonthlyIncome)
+
+  return {
+    version: CROWDFUNDING_RISK_DISCLOSURE_VERSION,
+    title: '众筹风险揭示',
+    summary: '本材料用于认购前风险揭示和适当性确认，不构成收益承诺或保本承诺。',
+    projectSnapshot: {
+      projectId: project.id,
+      projectNo: project.projectNo,
+      title: project.title,
+      totalShares: project.totalShares,
+      pricePerShare,
+      targetAmount,
+      estimatedMonthlyIncome,
+      estimatedAnnualReturn: roundNumber(project.estimatedAnnualReturn),
+      durationDays: project.durationDays
+    },
+    items: [
+      `项目目标募集金额为 ¥${targetAmount}，单份金额为 ¥${pricePerShare}，最终收益以车辆真实运营、订单、维修和费用结算为准。`,
+      '预估月收益和年化收益率仅为测算结果，不代表平台、发起人或车辆经营方承诺固定收益。',
+      '车辆可能发生空置、维修、事故、保险理赔、政策限制、门店调度变化等情况，可能影响收益和自用权益。',
+      '份额退出依赖项目规则、二级转让撮合和买方支付结果，平台不承诺随时退出、原价退出或固定回购。',
+      '项目审核、募集成功、收益结算、自用预约和争议处理以平台当前合同、订单、财务和履约记录为准。'
+    ],
+    suitabilityQuestions: CROWDFUNDING_SUITABILITY_QUESTIONS.map((item) => ({
+      ...item
+    })),
+    requiredConfirmText: CROWDFUNDING_RISK_CONFIRM_TEXT
+  }
+}
+
+function validateCrowdfundingRiskConfirmation(input: {
+  riskDisclosureVersion?: string
+  riskConfirmed?: boolean
+  riskConfirmText?: string
+  suitabilityAnswers?: CrowdfundingSuitabilityAnswerInput[]
+}) {
+  if (input.riskDisclosureVersion !== CROWDFUNDING_RISK_DISCLOSURE_VERSION) {
+    throw new Error('请阅读最新众筹风险揭示后再认购')
+  }
+
+  if (input.riskConfirmed !== true || input.riskConfirmText !== CROWDFUNDING_RISK_CONFIRM_TEXT) {
+    throw new Error('请确认众筹风险揭示')
+  }
+
+  const answerMap = new Map(
+    Array.isArray(input.suitabilityAnswers)
+      ? input.suitabilityAnswers.map((item) => [item.questionId, item.answer])
+      : []
+  )
+  const missingQuestion = CROWDFUNDING_SUITABILITY_QUESTIONS.find(
+    (question) => answerMap.get(question.id) !== question.requiredAnswer
+  )
+
+  if (missingQuestion) {
+    throw new Error('请完成投资者适当性确认')
+  }
+
+  return CROWDFUNDING_SUITABILITY_QUESTIONS.map((question) => ({
+    questionId: question.id,
+    question: question.question,
+    answer: question.requiredAnswer
+  }))
 }
 
 function calculateDays(start: Date, end: Date) {
@@ -296,7 +388,8 @@ export function toCrowdfundingProjectPayload(
     myShares,
     myInvestment: centsToYuan(mySubscriptions.reduce((sum, item) => sum + item.amount, 0)),
     myIncome: 0,
-    isParticipated: myShares > 0
+    isParticipated: myShares > 0,
+    riskDisclosure: buildCrowdfundingRiskDisclosure(project)
   }
 }
 
@@ -310,6 +403,10 @@ export function toCrowdfundingSubscriptionPayload(subscription: CrowdfundingSubs
     contactName: subscription.contactName,
     contactPhone: subscription.contactPhone,
     remark: subscription.remark,
+    riskDisclosureVersion: subscription.riskDisclosureVersion,
+    riskConfirmedAt: subscription.riskConfirmedAt?.toISOString() ?? null,
+    riskConfirmText: subscription.riskConfirmText,
+    suitabilityAnswers: subscription.suitabilityAnswers ?? [],
     createdAt: subscription.createdAt.toISOString()
   }
 }
@@ -781,6 +878,10 @@ export async function createCrowdfundingSubscription(
     contactName: string
     contactPhone: string
     remark?: string
+    riskDisclosureVersion: string
+    riskConfirmed: boolean
+    riskConfirmText: string
+    suitabilityAnswers: CrowdfundingSuitabilityAnswerInput[]
   }
 ) {
   const [account, project, existingCount] = await Promise.all([
@@ -811,6 +912,7 @@ export async function createCrowdfundingSubscription(
     throw new Error('当前项目暂不可认购')
   }
 
+  const confirmedAnswers = validateCrowdfundingRiskConfirmation(input)
   const remainingShares = calculateRemainingShares(project.soldShares, project.totalShares)
 
   if (input.shareCount > remainingShares) {
@@ -831,7 +933,11 @@ export async function createCrowdfundingSubscription(
       amount,
       contactName: input.contactName,
       contactPhone: input.contactPhone,
-      remark: input.remark ?? null
+      remark: input.remark ?? null,
+      riskDisclosureVersion: CROWDFUNDING_RISK_DISCLOSURE_VERSION,
+      riskConfirmedAt: new Date(),
+      riskConfirmText: CROWDFUNDING_RISK_CONFIRM_TEXT,
+      suitabilityAnswers: confirmedAnswers as Prisma.InputJsonValue
     }
   })
 

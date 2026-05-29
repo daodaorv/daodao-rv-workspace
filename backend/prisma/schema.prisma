@@ -1391,6 +1391,10 @@ model CrowdfundingSubscription {
   contactName    String
   contactPhone   String
   remark         String?
+  riskDisclosureVersion String?
+  riskConfirmedAt DateTime?
+  riskConfirmText String?
+  suitabilityAnswers Json?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   project        CrowdfundingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -1401,6 +1405,7 @@ model CrowdfundingSubscription {
   @@index([accountId, createdAt])
   @@index([projectId, createdAt])
   @@index([projectId, accountId])
+  @@index([riskDisclosureVersion, riskConfirmedAt])
 }
 
 model CrowdfundingShareListing {

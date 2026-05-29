@@ -270,6 +270,8 @@
 - 金额字段继续返回“元”：`purchasePrice`、`suggestedPricePerShare`、`estimatedMonthlyIncome`、`pricePerShare`、`targetAmount`、`myInvestment`、`amount`、`totalInvestment`。
 - 众筹项目状态现行使用 `pending` / `funding` / `success` / `rejected`。
 - 列表排序字段现行使用 `time` / `progress` / `return`。
+- 项目列表和详情返回 `riskDisclosure`：包含 `version=crowdfunding-risk-v1`、`title`、`summary`、`projectSnapshot`、`items`、`suitabilityQuestions` 和 `requiredConfirmText`。小程序认购页必须展示该材料，完成全部适当性问题确认后再提交。
+- `POST /api/v1/crowdfunding/participate` 除 `projectId`、`shareCount`、联系人和可选备注外，必须提交 `riskDisclosureVersion`、`riskConfirmed=true`、`riskConfirmText=我已阅读并理解众筹风险揭示`、`suitabilityAnswers[]`；缺失、版本不匹配、确认语不匹配或任一必答问题未确认时，后端 400 拒绝且不创建订阅、不增加已售份额。
 - 份额交易挂单对象返回 `listing` / `completed` / `cancelled` 及中文 `statusText`；购买仅支持 `paymentMethod=wallet`，非 wallet、余额不足、购买自己挂单、重复购买等仍由 backend 返回 400 中文失败态。
 - 收益记录返回 `amount`、`availableAmount`、`withdrawnAmount`、`pendingWithdrawalAmount`；提现成功创建 `pending` 状态的 `CrowdfundingIncomeWithdrawal` 并冻结可用收益，超额或重复提现返回 400。
 - 自用预约成功返回 `bookingNo`、`status=pending`、`days`、`quota`；无份额、日期重叠、月度额度不足或门店无效返回 400。
