@@ -51,21 +51,28 @@
   - `admin-console/tests/content.api.spec.ts`
   - `backend/tests/admin-content-operations.contract.test.ts`
 
-## 2026-05-29 用户风险下单闸门说明
+## 2026-05-29 用户风险与驾驶资格下单闸门说明
 
 本节为用户侧创建订单/预订的风险拦截事实源；若与较早章节冲突，以本节和当前代码为准。
 
-### 当前拦截范围
+### 用户风险拦截范围
 - `POST /api/v1/orders`
 - `POST /api/v1/special-offers/orders`
 - `POST /api/v1/campsites/bookings`
 - `POST /api/v1/tours/bookings`
 
+### 驾驶证驳回拦截范围
+- `POST /api/v1/orders`
+- `POST /api/v1/special-offers/orders`
+
 ### 当前规则
 - PC 管理端用户风险等级为 `blocked` 时，后端在创建订单/预订前返回 403。
-- 返回文案：`账号已被限制下单，请联系客服处理`。
+- PC 管理端通过 `/api/admin/v1/users/:id/driver-license/review` 驳回驾驶证后，后端在普通租赁和特惠套餐订单创建前返回 403。
+- 用户风险返回文案：`账号已被限制下单，请联系客服处理`。
+- 驾驶证驳回返回文案：`驾驶证审核未通过，请更新驾驶证资料后再下单`。
 - 拦截必须发生在订单/预订落库、车辆锁创建、优惠券消耗和名额占用之前。
 - `watch`、`restricted` 当前只作为运营观察/限制标记，不自动改变订单状态。
+- 驾驶证 `pending`、`missing` 暂保持现有流程；后续如需强制准入，需先补齐运营规则、真机资料采集和验收口径。
 
 ### 拦截响应
 ```json

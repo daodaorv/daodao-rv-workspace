@@ -1433,7 +1433,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '订单时间范围无效', data: null })
     }
 
-    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub)
+    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub, {
+      blockRejectedDriverLicense: true
+    })
     if (!riskGate.allowed) {
       return reply.status(riskGate.statusCode).send({
         code: riskGate.statusCode,

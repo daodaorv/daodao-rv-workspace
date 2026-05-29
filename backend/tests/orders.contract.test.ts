@@ -5,6 +5,7 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let accessToken = ''
+let adminToken = ''
 const ORDER_NO_PATTERN = /^DD\d{8}[A-Z0-9]{6}$/
 
 async function login(phone = '13800000000') {
@@ -150,6 +151,55 @@ async function cleanupOrdersForAccount(accountId: string) {
   })
 }
 
+async function cleanupTestAccountByPhone(phone: string) {
+  const account = await prisma.account.findUnique({
+    where: { phone },
+    select: { id: true }
+  })
+
+  if (!account) {
+    return
+  }
+
+  await cleanupOrdersForAccount(account.id)
+  await prisma.session.deleteMany({ where: { accountId: account.id } })
+  await prisma.driverLicense.deleteMany({ where: { accountId: account.id } })
+  await prisma.userCoupon.deleteMany({ where: { accountId: account.id } })
+  await prisma.account.delete({ where: { id: account.id } })
+}
+
+async function registerTestCustomer(phone: string) {
+  await cleanupTestAccountByPhone(phone)
+
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: {
+      phone,
+      password: 'Passw0rd!',
+      nickname: `测试用户${phone.slice(-4)}`
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toMatchObject({
+    code: 0,
+    data: {
+      token: expect.any(String)
+    }
+  })
+
+  const account = await prisma.account.findUniqueOrThrow({
+    where: { phone },
+    select: { id: true }
+  })
+
+  return {
+    accountId: account.id,
+    token: response.json().data.token as string
+  }
+}
+
 async function createPendingOrder() {
   const response = await app.inject({
     method: 'POST',
@@ -222,6 +272,7 @@ beforeAll(async () => {
 
   customerAccountId = account.id
   accessToken = await login()
+  adminToken = await login('13900000000')
 })
 
 beforeEach(async () => {
@@ -416,6 +467,81 @@ describe('orders contract', () => {
       status: 'available',
       orderNo: null
     })
+  })
+
+  it('blocks rental order creation after pc admin rejects the account driver license', async () => {
+    const phone = '13877000001'
+    const { accountId, token } = await registerTestCustomer(phone)
+
+    try {
+      await prisma.driverLicense.create({
+        data: {
+          accountId,
+          licenseNo: 'DL-REJECTED-ORDER',
+          frontImage: 'https://example.com/uploads/rejected-license-front.jpg',
+          backImage: 'https://example.com/uploads/rejected-license-back.jpg',
+          status: 'pending'
+        }
+      })
+
+      const reviewResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/users/${encodeURIComponent(accountId)}/driver-license/review`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          action: 'reject',
+          remark: '证件照片不清晰'
+        }
+      })
+
+      expect(reviewResponse.statusCode).toBe(200)
+      expect(reviewResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          action: 'reject',
+          driverLicense: {
+            status: 'rejected'
+          }
+        }
+      })
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/orders',
+        headers: {
+          authorization: `Bearer ${token}`
+        },
+        payload: {
+          vehicleId: 'vehicle_001',
+          pickupStoreId: 'store_hz_001',
+          returnStoreId: 'store_hz_001',
+          pickupTime: '2026-04-20 10:00:00',
+          returnTime: '2026-04-22 10:00:00',
+          insuranceType: 'basic',
+          couponId: '',
+          remarks: '驾驶证驳回后尝试下单',
+          contactInfo: {
+            name: '张三',
+            phone,
+            idCard: '330102199001011234',
+            driverLicense: 'DL-REJECTED-ORDER'
+          }
+        }
+      })
+
+      expect(response.statusCode).toBe(403)
+      expect(response.json()).toMatchObject({
+        code: 403,
+        message: '驾驶证审核未通过，请更新驾驶证资料后再下单',
+        data: null
+      })
+      await expect(prisma.order.count({ where: { accountId } })).resolves.toBe(0)
+      await expect(prisma.vehicleLock.count({ where: { accountId } })).resolves.toBe(0)
+    } finally {
+      await cleanupTestAccountByPhone(phone)
+    }
   })
 
   it('creates an order, creates a vehicle lock, and returns list/detail/status dictionaries', async () => {

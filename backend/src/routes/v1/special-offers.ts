@@ -208,7 +208,9 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
   app.post('/v1/special-offers/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createSpecialOfferOrderSchema.parse(request.body)
-    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub)
+    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub, {
+      blockRejectedDriverLicense: true
+    })
     if (!riskGate.allowed) {
       return reply.status(riskGate.statusCode).send({
         code: riskGate.statusCode,
