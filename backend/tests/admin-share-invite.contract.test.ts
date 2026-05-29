@@ -12,6 +12,10 @@ const TEST_SHARE_RECORD_ID = 'admin_share_invite_record'
 const TEST_ACHIEVEMENT_ID = 'admin_share_invite_achievement'
 const TEST_ORDER_ID = 'admin_share_invite_order'
 const TEST_ORDER_NO = 'DDADMINSHAREINVITE001'
+const TEST_PAYMENT_ID = 'admin_share_invite_payment'
+const TEST_PAYMENT_NO = 'PMSHAREINVITE001'
+const TEST_REFUND_ID = 'admin_share_invite_refund'
+const TEST_REFUND_NO = 'RFSHAREINVITE001'
 
 async function login(phone: string) {
   const response = await app.inject({
@@ -40,6 +44,8 @@ async function cleanupMarketingFixture() {
   await prisma.shareViewLog.deleteMany({ where: { shareRecordId: TEST_SHARE_RECORD_ID } })
   await prisma.shareRecord.deleteMany({ where: { id: TEST_SHARE_RECORD_ID } })
   await prisma.inviteRewardLedger.deleteMany({ where: { invitedAccountId } })
+  await prisma.paymentRefund.deleteMany({ where: { id: TEST_REFUND_ID } })
+  await prisma.payment.deleteMany({ where: { id: TEST_PAYMENT_ID } })
   await prisma.orderStatusLog.deleteMany({ where: { orderId: TEST_ORDER_ID } })
   await prisma.order.deleteMany({ where: { id: TEST_ORDER_ID } })
   await prisma.shareAchievementDefinition.deleteMany({ where: { id: TEST_ACHIEVEMENT_ID } })
@@ -141,6 +147,35 @@ async function resetMarketingFixture() {
         createdAt: new Date('2026-05-12T09:00:00.000Z')
       }
     ]
+  })
+
+  await prisma.payment.create({
+    data: {
+      id: TEST_PAYMENT_ID,
+      paymentNo: TEST_PAYMENT_NO,
+      orderId: TEST_ORDER_ID,
+      orderNo: TEST_ORDER_NO,
+      paymentMethod: 'wechat',
+      amount: 18000,
+      status: 'success',
+      paidAt: new Date('2026-05-10T09:05:00.000Z')
+    }
+  })
+
+  await prisma.paymentRefund.create({
+    data: {
+      id: TEST_REFUND_ID,
+      refundNo: TEST_REFUND_NO,
+      paymentId: TEST_PAYMENT_ID,
+      paymentNo: TEST_PAYMENT_NO,
+      orderId: TEST_ORDER_ID,
+      orderNo: TEST_ORDER_NO,
+      accountId: invitedAccountId,
+      amount: 3000,
+      reason: 'partial invite attribution refund',
+      status: 'succeeded',
+      reviewedAt: new Date('2026-05-11T09:00:00.000Z')
+    }
   })
 
   await prisma.shareAchievementDefinition.create({
@@ -259,7 +294,39 @@ describe('admin share invite contract', () => {
         grantedRewardCount: expect.any(Number),
         revokedRewardCount: expect.any(Number),
         frozenRewardCount: expect.any(Number),
-        pendingRewardAmount: expect.any(Number)
+        pendingRewardAmount: expect.any(Number),
+        attributionSummary: expect.objectContaining({
+          attributedGrossRevenue: expect.any(Number),
+          attributedRefundAmount: expect.any(Number),
+          attributedNetRevenue: expect.any(Number),
+          rewardPoolAmount: expect.any(Number),
+          rewardPoolRoi: expect.any(Number),
+          rewardPoolCostRate: expect.any(Number)
+        }),
+        shareSceneFunnels: expect.arrayContaining([
+          expect.objectContaining({
+            scene: 'invite',
+            shareCount: expect.any(Number),
+            viewCount: expect.any(Number),
+            conversionCount: expect.any(Number),
+            clickConversionRate: expect.any(Number),
+            shareConversionRate: expect.any(Number)
+          })
+        ]),
+        topInviters: expect.arrayContaining([
+          expect.objectContaining({
+            accountId: customerAccountId,
+            registrationCount: expect.any(Number),
+            paidOrderCount: expect.any(Number),
+            completedOrderCount: expect.any(Number),
+            grossRevenue: expect.any(Number),
+            refundAmount: expect.any(Number),
+            netRevenue: expect.any(Number),
+            rewardPoolAmount: expect.any(Number),
+            rewardPoolRoi: expect.any(Number),
+            rewardPoolCostRate: expect.any(Number)
+          })
+        ])
       }
     })
     expect(summaryResponse.json().data).toMatchObject({
@@ -271,8 +338,46 @@ describe('admin share invite contract', () => {
       paidOrderConversionRate: 0.3333,
       completedOrderConversionRate: 0.3333,
       pendingRewardCount: 1,
-      frozenRewardCount: 0
+      frozenRewardCount: 0,
+      attributionSummary: {
+        attributedGrossRevenue: 180,
+        attributedRefundAmount: 30,
+        attributedNetRevenue: 150,
+        rewardPoolAmount: 5,
+        rewardPoolRoi: 30,
+        rewardPoolCostRate: 0.0333
+      }
     })
+    expect(summaryResponse.json().data.shareSceneFunnels).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          scene: 'invite',
+          shareCount: 1,
+          viewCount: 3,
+          conversionCount: 1,
+          clickConversionRate: 0.3333,
+          shareConversionRate: 1
+        })
+      ])
+    )
+    expect(summaryResponse.json().data.topInviters).toEqual([
+      expect.objectContaining({
+        accountId: customerAccountId,
+        registrationCount: 1,
+        paidOrderCount: 1,
+        completedOrderCount: 1,
+        grossRevenue: 180,
+        refundAmount: 30,
+        netRevenue: 150,
+        rewardPoolAmount: 5,
+        rewardPoolRoi: 30,
+        rewardPoolCostRate: 0.0333,
+        account: expect.objectContaining({
+          id: customerAccountId,
+          phone: '13800000000'
+        })
+      })
+    ])
 
     expect(recordsResponse.statusCode).toBe(200)
     expect(recordsResponse.json()).toMatchObject({

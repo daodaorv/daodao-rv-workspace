@@ -48,7 +48,46 @@ describe('admin share invite page flow', () => {
         frozenRewardCount: 0,
         pendingRewardAmount: 5,
         approvedRewardAmount: 0,
-        grantedRewardAmount: 10
+        grantedRewardAmount: 10,
+        attributionSummary: {
+          attributedGrossRevenue: 180,
+          attributedRefundAmount: 30,
+          attributedNetRevenue: 150,
+          rewardPoolAmount: 5,
+          rewardPoolRoi: 30,
+          rewardPoolCostRate: 0.0333
+        },
+        shareSceneFunnels: [
+          {
+            scene: ' invite ',
+            shareCount: 4,
+            viewCount: 12,
+            conversionCount: 3,
+            clickConversionRate: 0.25,
+            shareConversionRate: 0.75
+          },
+          { scene: '   ' }
+        ],
+        topInviters: [
+          {
+            accountId: ' account-1 ',
+            registrationCount: 2,
+            paidOrderCount: 1,
+            completedOrderCount: 1,
+            grossRevenue: 180,
+            refundAmount: 30,
+            netRevenue: 150,
+            rewardPoolAmount: 5,
+            rewardPoolRoi: 30,
+            rewardPoolCostRate: 0.0333,
+            account: {
+              id: ' account-1 ',
+              phone: ' 13800000000 ',
+              nickname: ' User A '
+            }
+          },
+          { accountId: '   ' }
+        ]
       })
     ).toEqual({
       totalShares: 4,
@@ -70,7 +109,46 @@ describe('admin share invite page flow', () => {
       frozenRewardCount: 0,
       pendingRewardAmount: 5,
       approvedRewardAmount: 0,
-      grantedRewardAmount: 10
+      grantedRewardAmount: 10,
+      attributionSummary: {
+        attributedGrossRevenue: 180,
+        attributedRefundAmount: 30,
+        attributedNetRevenue: 150,
+        rewardPoolAmount: 5,
+        rewardPoolRoi: 30,
+        rewardPoolCostRate: 0.0333
+      },
+      shareSceneFunnels: [
+        {
+          scene: 'invite',
+          shareCount: 4,
+          viewCount: 12,
+          conversionCount: 3,
+          clickConversionRate: 0.25,
+          shareConversionRate: 0.75
+        }
+      ],
+      topInviters: [
+        {
+          accountId: 'account-1',
+          registrationCount: 2,
+          paidOrderCount: 1,
+          completedOrderCount: 1,
+          grossRevenue: 180,
+          refundAmount: 30,
+          netRevenue: 150,
+          rewardPoolAmount: 5,
+          rewardPoolRoi: 30,
+          rewardPoolCostRate: 0.0333,
+          account: {
+            id: 'account-1',
+            phone: '13800000000',
+            nickname: 'User A',
+            avatar: '',
+            inviteCode: ''
+          }
+        }
+      ]
     })
 
     expect(

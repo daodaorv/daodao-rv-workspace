@@ -9,7 +9,7 @@ const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] a
 const rewardStatusFilters = ['all', ...rewardStatuses] as const
 const inviteRewardTriggerEvents = ['register', 'first_order_completed'] as const
 const inviteRewardTypes = ['cash', 'coupon'] as const
-const paidOrderStatuses = ['paid', 'confirmed', 'ready', 'in_progress', 'completed']
+const paidOrderStatuses = ['paid', 'confirmed', 'ready', 'in_progress', 'in_use', 'completed']
 const completedOrderStatuses = ['completed']
 
 function normalizeOptionalQueryString(value: unknown) {
@@ -173,6 +173,11 @@ function divideRate(numerator: number, denominator: number) {
   return Number((numerator / denominator).toFixed(4))
 }
 
+function divideMultiplier(numerator: number, denominator: number) {
+  if (denominator <= 0) return 0
+  return Number((numerator / denominator).toFixed(4))
+}
+
 function toInviteRewardPayload(
   ledger: {
     id: string
@@ -307,6 +312,53 @@ function toOperationLogPayload(log: {
     after: log.after ?? null,
     metadata: log.metadata ?? null,
     createdAt: log.createdAt.toISOString()
+  }
+}
+
+type InviterAttributionStats = {
+  accountId: string
+  registrationCount: number
+  paidAccountIds: Set<string>
+  completedAccountIds: Set<string>
+  grossRevenueCents: number
+  refundAmountCents: number
+  rewardPoolCents: number
+}
+
+function getInviterAttributionStats(map: Map<string, InviterAttributionStats>, accountId: string) {
+  const existing = map.get(accountId)
+  if (existing) {
+    return existing
+  }
+
+  const next: InviterAttributionStats = {
+    accountId,
+    registrationCount: 0,
+    paidAccountIds: new Set(),
+    completedAccountIds: new Set(),
+    grossRevenueCents: 0,
+    refundAmountCents: 0,
+    rewardPoolCents: 0
+  }
+  map.set(accountId, next)
+  return next
+}
+
+function toInviterAttributionPayload(stats: InviterAttributionStats, account?: AccountSummary | null) {
+  const netRevenueCents = stats.grossRevenueCents - stats.refundAmountCents
+
+  return {
+    accountId: stats.accountId,
+    account: toAccountPayload(account),
+    registrationCount: stats.registrationCount,
+    paidOrderCount: stats.paidAccountIds.size,
+    completedOrderCount: stats.completedAccountIds.size,
+    grossRevenue: centsToYuan(stats.grossRevenueCents),
+    refundAmount: centsToYuan(stats.refundAmountCents),
+    netRevenue: centsToYuan(netRevenueCents),
+    rewardPoolAmount: centsToYuan(stats.rewardPoolCents),
+    rewardPoolRoi: divideMultiplier(netRevenueCents, stats.rewardPoolCents),
+    rewardPoolCostRate: divideRate(stats.rewardPoolCents, netRevenueCents)
   }
 }
 
@@ -488,10 +540,11 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
     const [
       shareCount,
       shareAggregate,
+      shareSceneGroups,
       registeredInvitedAccounts,
-      orderAccountGroups,
-      paidOrderAccountGroups,
-      completedOrderAccountGroups,
+      invitedOrders,
+      attributedPayments,
+      attributedRefunds,
       inviteRewardCount,
       pendingRewardCount,
       approvedRewardCount,
@@ -500,7 +553,8 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
       frozenRewardCount,
       pendingRewardAggregate,
       approvedRewardAggregate,
-      grantedRewardAggregate
+      grantedRewardAggregate,
+      inviteRewardLedgers
     ] = await Promise.all([
       app.prisma.shareRecord.count(),
       app.prisma.shareRecord.aggregate({
@@ -509,28 +563,70 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
           conversionCount: true
         }
       }),
+      app.prisma.shareRecord.groupBy({
+        by: ['scene'],
+        _count: { _all: true },
+        _sum: {
+          viewCount: true,
+          conversionCount: true
+        }
+      }),
       app.prisma.account.findMany({
         where: activeInvitedWhere,
-        select: { id: true }
-      }),
-      app.prisma.order.groupBy({
-        by: ['accountId'],
-        where: {
-          account: activeInvitedWhere
+        select: {
+          id: true,
+          referredById: true
         }
       }),
-      app.prisma.order.groupBy({
-        by: ['accountId'],
+      app.prisma.order.findMany({
         where: {
-          status: { in: paidOrderStatuses },
           account: activeInvitedWhere
+        },
+        select: {
+          accountId: true,
+          status: true
         }
       }),
-      app.prisma.order.groupBy({
-        by: ['accountId'],
+      app.prisma.payment.findMany({
         where: {
-          status: { in: completedOrderStatuses },
-          account: activeInvitedWhere
+          status: 'success',
+          order: {
+            account: activeInvitedWhere
+          }
+        },
+        select: {
+          amount: true,
+          order: {
+            select: {
+              accountId: true,
+              account: {
+                select: {
+                  referredById: true
+                }
+              }
+            }
+          }
+        }
+      }),
+      app.prisma.paymentRefund.findMany({
+        where: {
+          status: 'succeeded',
+          order: {
+            account: activeInvitedWhere
+          }
+        },
+        select: {
+          amount: true,
+          order: {
+            select: {
+              accountId: true,
+              account: {
+                select: {
+                  referredById: true
+                }
+              }
+            }
+          }
         }
       }),
       app.prisma.inviteRewardLedger.count(),
@@ -550,14 +646,112 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
       app.prisma.inviteRewardLedger.aggregate({
         where: { rewardStatus: 'granted' },
         _sum: { rewardAmount: true }
+      }),
+      app.prisma.inviteRewardLedger.findMany({
+        where: {
+          rewardStatus: {
+            in: ['pending', 'approved', 'granted']
+          }
+        },
+        select: {
+          inviterAccountId: true,
+          rewardAmount: true,
+          rewardStatus: true
+        }
       })
     ])
     const totalViews = shareAggregate._sum.viewCount ?? 0
     const totalConversions = shareAggregate._sum.conversionCount ?? 0
     const totalRegistrations = registeredInvitedAccounts.length
-    const totalOrders = orderAccountGroups.length
-    const totalPaidOrders = paidOrderAccountGroups.length
-    const totalCompletedOrders = completedOrderAccountGroups.length
+    const orderAccountIds = new Set(invitedOrders.map((order) => order.accountId))
+    const paidOrderAccountIds = new Set(
+      invitedOrders.filter((order) => paidOrderStatuses.includes(order.status)).map((order) => order.accountId)
+    )
+    const completedOrderAccountIds = new Set(
+      invitedOrders.filter((order) => completedOrderStatuses.includes(order.status)).map((order) => order.accountId)
+    )
+    const totalOrders = orderAccountIds.size
+    const totalPaidOrders = paidOrderAccountIds.size
+    const totalCompletedOrders = completedOrderAccountIds.size
+    const inviterStatsMap = new Map<string, InviterAttributionStats>()
+    const accountInviterMap = new Map(
+      registeredInvitedAccounts
+        .filter((account): account is typeof account & { referredById: string } => Boolean(account.referredById))
+        .map((account) => [account.id, account.referredById])
+    )
+
+    for (const account of registeredInvitedAccounts) {
+      if (account.referredById) {
+        getInviterAttributionStats(inviterStatsMap, account.referredById).registrationCount += 1
+      }
+    }
+
+    for (const order of invitedOrders) {
+      const inviterId = accountInviterMap.get(order.accountId)
+      if (!inviterId) {
+        continue
+      }
+      const stats = getInviterAttributionStats(inviterStatsMap, inviterId)
+      if (paidOrderStatuses.includes(order.status)) {
+        stats.paidAccountIds.add(order.accountId)
+      }
+      if (completedOrderStatuses.includes(order.status)) {
+        stats.completedAccountIds.add(order.accountId)
+      }
+    }
+
+    for (const payment of attributedPayments) {
+      const inviterId = payment.order.account.referredById
+      if (inviterId) {
+        getInviterAttributionStats(inviterStatsMap, inviterId).grossRevenueCents += payment.amount
+      }
+    }
+
+    for (const refund of attributedRefunds) {
+      const inviterId = refund.order.account.referredById
+      if (inviterId) {
+        getInviterAttributionStats(inviterStatsMap, inviterId).refundAmountCents += refund.amount
+      }
+    }
+
+    for (const ledger of inviteRewardLedgers) {
+      getInviterAttributionStats(inviterStatsMap, ledger.inviterAccountId).rewardPoolCents += ledger.rewardAmount
+    }
+
+    const inviterAccountMap = await getAccountMap(app, Array.from(inviterStatsMap.keys()))
+    const shareSceneFunnels = shareSceneGroups
+      .map((scene) => {
+        const shareCountByScene = scene._count._all
+        const viewCount = scene._sum.viewCount ?? 0
+        const conversionCount = scene._sum.conversionCount ?? 0
+        return {
+          scene: scene.scene,
+          shareCount: shareCountByScene,
+          viewCount,
+          conversionCount,
+          clickConversionRate: divideRate(conversionCount, viewCount),
+          shareConversionRate: divideRate(conversionCount, shareCountByScene)
+        }
+      })
+      .sort((left, right) =>
+        right.conversionCount - left.conversionCount ||
+        right.viewCount - left.viewCount ||
+        right.shareCount - left.shareCount ||
+        left.scene.localeCompare(right.scene)
+      )
+    const topInviters = Array.from(inviterStatsMap.values())
+      .map((stats) => toInviterAttributionPayload(stats, inviterAccountMap.get(stats.accountId)))
+      .sort((left, right) =>
+        right.netRevenue - left.netRevenue ||
+        right.completedOrderCount - left.completedOrderCount ||
+        right.registrationCount - left.registrationCount ||
+        left.accountId.localeCompare(right.accountId)
+      )
+      .slice(0, 10)
+    const attributedGrossRevenueCents = attributedPayments.reduce((sum, payment) => sum + payment.amount, 0)
+    const attributedRefundAmountCents = attributedRefunds.reduce((sum, refund) => sum + refund.amount, 0)
+    const attributedNetRevenueCents = attributedGrossRevenueCents - attributedRefundAmountCents
+    const rewardPoolAmountCents = inviteRewardLedgers.reduce((sum, ledger) => sum + ledger.rewardAmount, 0)
 
     return success({
       totalShares: shareCount,
@@ -579,7 +773,17 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
       frozenRewardCount,
       pendingRewardAmount: centsToYuan(pendingRewardAggregate._sum.rewardAmount ?? 0),
       approvedRewardAmount: centsToYuan(approvedRewardAggregate._sum.rewardAmount ?? 0),
-      grantedRewardAmount: centsToYuan(grantedRewardAggregate._sum.rewardAmount ?? 0)
+      grantedRewardAmount: centsToYuan(grantedRewardAggregate._sum.rewardAmount ?? 0),
+      attributionSummary: {
+        attributedGrossRevenue: centsToYuan(attributedGrossRevenueCents),
+        attributedRefundAmount: centsToYuan(attributedRefundAmountCents),
+        attributedNetRevenue: centsToYuan(attributedNetRevenueCents),
+        rewardPoolAmount: centsToYuan(rewardPoolAmountCents),
+        rewardPoolRoi: divideMultiplier(attributedNetRevenueCents, rewardPoolAmountCents),
+        rewardPoolCostRate: divideRate(rewardPoolAmountCents, attributedNetRevenueCents)
+      },
+      shareSceneFunnels,
+      topInviters
     })
   })
 

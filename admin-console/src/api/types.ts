@@ -3086,6 +3086,18 @@ export interface AdminShareInviteSummaryPayload {
   pendingRewardAmount: number
   approvedRewardAmount?: number
   grantedRewardAmount: number
+  attributionSummary?: AdminShareInviteAttributionSummary
+  shareSceneFunnels?: AdminShareSceneFunnelRecord[]
+  topInviters?: AdminShareInviteTopInviterRecord[]
+}
+
+export interface AdminShareInviteAttributionSummary {
+  attributedGrossRevenue: number
+  attributedRefundAmount: number
+  attributedNetRevenue: number
+  rewardPoolAmount: number
+  rewardPoolRoi: number
+  rewardPoolCostRate: number
 }
 
 export interface AdminShareInviteAccount {
@@ -3106,6 +3118,29 @@ export interface AdminShareRecord {
   viewCount: number
   conversionCount: number
   account?: AdminShareInviteAccount | null
+}
+
+export interface AdminShareSceneFunnelRecord {
+  scene: string
+  shareCount: number
+  viewCount: number
+  conversionCount: number
+  clickConversionRate: number
+  shareConversionRate: number
+}
+
+export interface AdminShareInviteTopInviterRecord {
+  accountId: string
+  account?: AdminShareInviteAccount | null
+  registrationCount: number
+  paidOrderCount: number
+  completedOrderCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  rewardPoolAmount: number
+  rewardPoolRoi: number
+  rewardPoolCostRate: number
 }
 
 export interface AdminShareRecordListQuery {

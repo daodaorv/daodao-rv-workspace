@@ -700,6 +700,20 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
   - `npm --prefix admin-console test -- admin-users-page-flow.spec.ts admin-users.api.spec.ts`
 
+### 4.36 2026-05-29 分享邀请增长归因摘要
+
+本轮继续推进“渠道归因、达人分销、经营驾驶舱”中可在仓库内真实闭环的站内分享邀请部分：
+
+- `GET /api/admin/v1/marketing/share-invite/summary` 响应新增 `attributionSummary`、`shareSceneFunnels` 和 `topInviters`。
+- `attributionSummary` 基于被邀请账号的成功支付与成功退款返回归因支付收入、归因退款、归因净收入、奖励池金额、奖励池 ROI 和奖励池成本率。
+- `shareSceneFunnels` 基于真实分享记录按 `scene` 聚合分享次数、浏览次数、转化次数、点击转化率和分享转化率。
+- `topInviters` 基于真实邀请关系、订单状态、支付、退款和奖励台账返回邀请人注册数、支付账号数、完成账号数、净收入、奖励池金额、ROI 和成本率。
+- PC 管理端“分享推广与邀请奖励”页新增场景漏斗、归因净收入、奖励池 ROI 和邀请人 ROI 排名展示。
+- 当前节点只覆盖站内分享邀请链路，不伪造外部广告平台归因、真实渠道码投放、达人结算或第三方投放 ROI。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-share-invite.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-share-invite-page-flow.spec.ts admin-share-invite.api.spec.ts`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -708,6 +722,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版，但不替代真实商户渠道验证、渠道账单自动下载或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
+5. 站内分享邀请归因摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
 
 ## 6. 当前建议
 
@@ -715,5 +730,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例，再推进短信、电子合同、地图
-3. 运营规则与报表数据治理：库存日历和经营报表第一版已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径和更细粒度利用率分析
+3. 运营规则与报表数据治理：库存日历、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和更细粒度利用率分析
 4. 履约服务继续按复杂度拆分更细领域服务

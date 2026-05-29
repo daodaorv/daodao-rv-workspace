@@ -5,7 +5,10 @@ import type {
   AdminInviteRewardRuleTriggerEvent,
   AdminMarketingShareInviteOperationLogRecord,
   AdminShareAchievementRecord,
+  AdminShareInviteAttributionSummary,
   AdminShareInviteAccount,
+  AdminShareInviteTopInviterRecord,
+  AdminShareSceneFunnelRecord,
   AdminShareRecord,
   CreateAdminInviteRewardRuleParams,
   PaginationPayload,
@@ -52,6 +55,50 @@ function normalizeStringArray(value: unknown) {
   }
 
   return value.map(normalizeString).filter(Boolean)
+}
+
+function normalizeAttributionSummaryPayload(value: unknown): AdminShareInviteAttributionSummary {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    attributedGrossRevenue: normalizeNumber(source.attributedGrossRevenue),
+    attributedRefundAmount: normalizeNumber(source.attributedRefundAmount),
+    attributedNetRevenue: normalizeNumber(source.attributedNetRevenue),
+    rewardPoolAmount: normalizeNumber(source.rewardPoolAmount),
+    rewardPoolRoi: normalizeNumber(source.rewardPoolRoi),
+    rewardPoolCostRate: normalizeNumber(source.rewardPoolCostRate)
+  }
+}
+
+function normalizeShareSceneFunnelPayload(value: unknown): AdminShareSceneFunnelRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    scene: normalizeString(source.scene),
+    shareCount: normalizeNumber(source.shareCount),
+    viewCount: normalizeNumber(source.viewCount),
+    conversionCount: normalizeNumber(source.conversionCount),
+    clickConversionRate: normalizeNumber(source.clickConversionRate),
+    shareConversionRate: normalizeNumber(source.shareConversionRate)
+  }
+}
+
+function normalizeTopInviterPayload(value: unknown): AdminShareInviteTopInviterRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    accountId: normalizeString(source.accountId),
+    account: normalizeAccount(source.account),
+    registrationCount: normalizeNumber(source.registrationCount),
+    paidOrderCount: normalizeNumber(source.paidOrderCount),
+    completedOrderCount: normalizeNumber(source.completedOrderCount),
+    grossRevenue: normalizeNumber(source.grossRevenue),
+    refundAmount: normalizeNumber(source.refundAmount),
+    netRevenue: normalizeNumber(source.netRevenue),
+    rewardPoolAmount: normalizeNumber(source.rewardPoolAmount),
+    rewardPoolRoi: normalizeNumber(source.rewardPoolRoi),
+    rewardPoolCostRate: normalizeNumber(source.rewardPoolCostRate)
+  }
 }
 
 function normalizePositiveInteger(value: unknown, fallback: number) {
@@ -145,7 +192,14 @@ export function normalizeAdminShareInviteSummaryPayload(value: unknown) {
     frozenRewardCount: normalizeNumber(source.frozenRewardCount),
     pendingRewardAmount: normalizeNumber(source.pendingRewardAmount),
     approvedRewardAmount: normalizeNumber(source.approvedRewardAmount),
-    grantedRewardAmount: normalizeNumber(source.grantedRewardAmount)
+    grantedRewardAmount: normalizeNumber(source.grantedRewardAmount),
+    attributionSummary: normalizeAttributionSummaryPayload(source.attributionSummary),
+    shareSceneFunnels: Array.isArray(source.shareSceneFunnels)
+      ? source.shareSceneFunnels.map(normalizeShareSceneFunnelPayload).filter((item) => Boolean(item.scene))
+      : [],
+    topInviters: Array.isArray(source.topInviters)
+      ? source.topInviters.map(normalizeTopInviterPayload).filter((item) => Boolean(item.accountId))
+      : []
   }
 }
 
