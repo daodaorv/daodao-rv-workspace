@@ -286,8 +286,31 @@ async function cleanupTestOrders() {
 
   const orderIds = targetOrders.map((order: { id: string }) => order.id)
   const orderNos = targetOrders.map((order: { orderNo: string }) => order.orderNo)
+  const fulfillmentTaskIds = await prisma.fulfillmentTask.findMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    },
+    select: {
+      id: true
+    }
+  })
+  const taskIds = fulfillmentTaskIds.map((task) => task.id)
 
   await prisma.$transaction(async (tx) => {
+    if (taskIds.length > 0) {
+      await tx.adminAuditLog.deleteMany({
+        where: {
+          module: 'fulfillment',
+          targetType: 'fulfillment_task',
+          targetId: {
+            in: taskIds
+          }
+        }
+      })
+    }
+
     await tx.fulfillmentTaskCompletionResult.deleteMany({
       where: {
         task: {
@@ -1387,6 +1410,16 @@ describe('fulfillment contract', () => {
       attachmentCount: 3,
       sensitiveOverride: false
     })
+
+    await expect(
+      prisma.adminAuditLog.count({
+        where: {
+          module: 'fulfillment',
+          targetType: 'fulfillment_task',
+          targetId: pickupTaskId
+        }
+      })
+    ).resolves.toBe(0)
   })
 
   it('lets assigned mobile admin upload onsite evidence for an open fulfillment task', async () => {
@@ -1531,6 +1564,39 @@ describe('fulfillment contract', () => {
       completionSummary: 'pc admin completed pickup handoff',
       attachmentCount: 2,
       sensitiveOverride: false
+    })
+
+    const adminAuditLog = await prisma.adminAuditLog.findFirstOrThrow({
+      where: {
+        module: 'fulfillment',
+        action: 'fulfillment.task.status.update',
+        targetType: 'fulfillment_task',
+        targetId: pickupTaskId
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+    expect(adminAuditLog).toMatchObject({
+      actorPhone: '13900000000',
+      reason: 'pc admin completed pickup handoff'
+    })
+    expect(adminAuditLog.before).toMatchObject({
+      status: 'pending',
+      assigneeId: mobileAdminId
+    })
+    expect(adminAuditLog.after).toMatchObject({
+      status: 'completed',
+      assigneeId: mobileAdminId
+    })
+    expect(adminAuditLog.metadata).toMatchObject({
+      taskType: 'pickup',
+      orderNo,
+      operatorSource: 'admin_console',
+      statusFlow: 'pending->completed',
+      completionResultType: 'pc_admin_pickup_completion',
+      attachmentCount: 2,
+      hasAssetIntake: false
     })
 
     const inUseOrderDetailResponse = await app.inject({

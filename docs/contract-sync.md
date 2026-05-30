@@ -214,6 +214,7 @@ npm test
 - 2026-05-26 起，PC 自有车托管核验的浏览器 E2E 已覆盖真实页面点击“PC 录入核验”、提交关键 assetIntake 字段、完成入库回写；移动端账号访问 `/api/admin/v1/fulfillment/tasks/:id/status` 会被 403 拦截，后端合同测试同步固定该权限边界。
 - 2026-05-25 起，PC 管理端现场执行记录可提交结构化取车/还车 `completionResult`：取车支持里程、油/电/水、设备、照片/签收 URL、费用和异常说明；还车额外支持损伤、超时和清洁状态。后端仍通过同一履约任务状态入口落库 `metrics`、`checklist`、`attachments` 和 `issueReports`，并保持订单状态联动。
 - 2026-05-25 起，PC 管理端和移动管理端推进同一履约任务时，状态流转审计统一写入 `FulfillmentTaskLog.operatorSource`、`previousStatus`、`nextStatus`、`completionSummary`、`attachmentCount`、`sensitiveOverride` 和 `metadata`；状态校验与审计构造集中在 `backend/src/services/fulfillment-service.ts`。
+- 2026-05-31 起，PC 管理端通过 `/api/admin/v1/fulfillment/tasks/:id/status` 推进履约状态时，还会在同一事务写入 `AdminAuditLog(module=fulfillment, action=fulfillment.task.status.update)`，记录状态前后快照、状态流、订单号、托管申请号、完成结果类型、附件计数和 assetIntake 标记；移动管理端 `/api/ops/v1/tasks/:id/status` 仍只写 `FulfillmentTaskLog`，不写 PC 全局审计。
 
 ### 4.7 2026-05-20 针对性验证
 
@@ -965,6 +966,21 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
   - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.51 2026-05-31 PC 履约状态推进全局审计
+
+本轮继续补齐履约生产化中的审计追踪，不把移动现场执行和 PC 后台敏感操作混成同一审计层：
+
+- PC 管理端 `PUT /api/admin/v1/fulfillment/tasks/:id/status` 推进现场执行记录状态时，后端在同一事务写入 `AdminAuditLog`。
+- 全局审计固定使用 `module=fulfillment`、`action=fulfillment.task.status.update`、`targetType=fulfillment_task`，`targetId` 为对应履约任务 ID。
+- `before` / `after` 保存任务状态、备注、接单/开始/完成/取消时间和执行人快照；`metadata` 保存任务号、任务类型、订单 ID/订单号、自有车托管申请 ID/申请号、操作来源、状态流、完成结果类型、附件计数和 assetIntake 标记。
+- 移动管理端 `PUT /api/ops/v1/tasks/:id/status` 继续写入 `FulfillmentTaskLog(operatorSource=mobile_admin)` 和任务完成结果，不写 PC 全局 `AdminAuditLog`。
+- PC 系统审计页新增模块筛选，支持“全部模块”“系统权限”“履约协同”“订单售后”“财务资金”“托管运营”“车辆库存”“内容运营”“营销增长”；查询和导出都会保留所选模块参数。
+- 当前已通过验证：
+  - `npm --prefix backend test -- fulfillment.contract.test.ts`
+  - `npm --prefix admin-console test -- system-audit-logs-page-flow.spec.ts system.api.spec.ts`
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 

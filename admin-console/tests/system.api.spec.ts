@@ -131,18 +131,18 @@ describe('admin system api', () => {
       reason: ' update permissions '
     })
     await fetchSystemAuditLogs({
-      module: ' system ',
-      action: ' system.account.status.update ',
+      module: ' fulfillment ',
+      action: ' fulfillment.task.status.update ',
       actorId: ' actor/1 ',
-      targetType: ' account ',
+      targetType: ' fulfillment_task ',
       page: 1,
       pageSize: '20'
     } as any)
     await exportSystemAuditLogs({
-      module: ' system ',
-      action: ' system.account.status.update ',
+      module: ' fulfillment ',
+      action: ' fulfillment.task.status.update ',
       targetType: ' all ',
-      targetId: ' account/1 ',
+      targetId: ' task/1 ',
       from: ' 2026-05-01 ',
       to: ' 2026-05-06 ',
       page: 2,
@@ -160,10 +160,10 @@ describe('admin system api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs?module=system&action=system.account.status.update&actorId=actor%2F1&targetType=account&page=1&pageSize=20'
+      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs?module=fulfillment&action=fulfillment.task.status.update&actorId=actor%2F1&targetType=fulfillment_task&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs/export?module=system&action=system.account.status.update&targetId=account%2F1&from=2026-05-01&to=2026-05-06&page=2&pageSize=100'
+      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs/export?module=fulfillment&action=fulfillment.task.status.update&targetId=task%2F1&from=2026-05-01&to=2026-05-06&page=2&pageSize=100'
     )
   })
 

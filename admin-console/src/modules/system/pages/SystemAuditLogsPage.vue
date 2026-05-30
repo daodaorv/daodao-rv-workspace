@@ -6,6 +6,14 @@
         <h2>后台敏感操作追踪</h2>
       </div>
       <div class="toolbar__actions">
+        <el-select v-model="moduleFilter" placeholder="审计模块" @change="loadLogs">
+          <el-option
+            v-for="item in SYSTEM_AUDIT_MODULE_OPTIONS"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
         <el-input v-model="actionFilter" clearable placeholder="actionCode" @keyup.enter="loadLogs" />
         <el-input v-model="targetIdFilter" clearable placeholder="目标 ID" @keyup.enter="loadLogs" />
         <el-select v-model="targetTypeFilter" placeholder="目标类型" @change="loadLogs">
@@ -47,6 +55,7 @@ import { ElAlert, ElButton, ElDrawer, ElInput, ElOption, ElSelect, ElTable, ElTa
 import { exportSystemAuditLogs, fetchSystemAuditLogs } from '@/api/system'
 import type { SystemAuditLogRecord } from '@/api/types'
 import {
+  SYSTEM_AUDIT_MODULE_OPTIONS,
   buildSystemAuditLogExportPlan,
   evaluateSystemAuditLogLoad,
   normalizeSystemAuditLogListPayload
@@ -56,6 +65,7 @@ const logs = ref<SystemAuditLogRecord[]>([])
 const loading = ref(false)
 const exporting = ref(false)
 const errorMessage = ref('')
+const moduleFilter = ref('all')
 const actionFilter = ref('')
 const targetIdFilter = ref('')
 const targetTypeFilter = ref('all')
@@ -77,7 +87,7 @@ async function loadLogs() {
   errorMessage.value = ''
   try {
     const payload = await fetchSystemAuditLogs({
-      module: 'system',
+      module: cleanFilter(moduleFilter.value),
       action: cleanFilter(actionFilter.value),
       targetType: cleanFilter(targetTypeFilter.value),
       targetId: cleanFilter(targetIdFilter.value),
@@ -113,7 +123,7 @@ async function exportLogs() {
   const plan = buildSystemAuditLogExportPlan({
     exporting: exporting.value,
     filters: {
-      module: 'system',
+      module: moduleFilter.value,
       action: actionFilter.value,
       targetType: targetTypeFilter.value,
       targetId: targetIdFilter.value,
@@ -153,7 +163,7 @@ onMounted(loadLogs)
 
 .toolbar__actions {
   display: grid;
-  grid-template-columns: 220px 180px 120px auto auto;
+  grid-template-columns: 140px 220px 180px 120px auto auto;
   gap: 10px;
 }
 

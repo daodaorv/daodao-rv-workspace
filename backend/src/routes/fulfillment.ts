@@ -611,8 +611,43 @@ function assertTaskAccessibleForActor(task: TaskWithRelations, actor: { sub: str
   }
 }
 
+function toTaskAuditSnapshot(task: TaskWithRelations) {
+  return {
+    status: task.status,
+    lastNote: task.lastNote,
+    acceptedAt: task.acceptedAt?.toISOString() ?? null,
+    startedAt: task.startedAt?.toISOString() ?? null,
+    completedAt: task.completedAt?.toISOString() ?? null,
+    cancelledAt: task.cancelledAt?.toISOString() ?? null,
+    assigneeId: task.assigneeId
+  } satisfies Prisma.InputJsonObject
+}
+
+function buildTaskAuditMetadata(task: TaskWithRelations, input: {
+  operatorSource: string
+  previousStatus: string
+  nextStatus: string
+  completionResultType?: string | null
+  attachmentCount?: number
+  hasAssetIntake?: boolean
+}) {
+  return {
+    taskNo: task.taskNo,
+    taskType: task.taskType,
+    orderId: task.orderId ?? null,
+    orderNo: task.order?.orderNo ?? null,
+    hostingOwnerCarApplicationId: task.hostingOwnerCarApplicationId ?? null,
+    hostingOwnerCarApplicationNo: task.hostingOwnerCarApplication?.applicationNo ?? null,
+    operatorSource: input.operatorSource,
+    statusFlow: `${input.previousStatus}->${input.nextStatus}`,
+    completionResultType: input.completionResultType ?? null,
+    attachmentCount: input.attachmentCount ?? 0,
+    hasAssetIntake: input.hasAssetIntake ?? false
+  } satisfies Prisma.InputJsonObject
+}
+
 async function updateTaskStatusForActor(
-  request: { user: { sub: string; userType: string }; body: unknown },
+  request: { user: { sub: string; userType: string; phone?: string }; body: unknown },
   taskId: string
 ) {
   const body = updateTaskStatusSchema.parse(request.body)
@@ -643,17 +678,19 @@ async function updateTaskStatusForActor(
       include: taskInclude
     })
 
+    const statusLogCreateInput = buildFulfillmentTaskStatusLogCreateInput({
+      taskId: nextTask.id,
+      operatorId: request.user.sub,
+      operatorSource,
+      previousStatus: task.status,
+      nextStatus: body.status,
+      note: body.note,
+      completionResult: body.completionResult,
+      assetIntake: body.assetIntake
+    })
+
     await tx.fulfillmentTaskLog.create({
-      data: buildFulfillmentTaskStatusLogCreateInput({
-        taskId: nextTask.id,
-        operatorId: request.user.sub,
-        operatorSource,
-        previousStatus: task.status,
-        nextStatus: body.status,
-        note: body.note,
-        completionResult: body.completionResult,
-        assetIntake: body.assetIntake
-      })
+      data: statusLogCreateInput
     })
 
     if (body.status === 'accepted' || body.status === 'in_progress') {
@@ -680,6 +717,31 @@ async function updateTaskStatusForActor(
         operatorId: request.user.sub
       })
       await syncFulfillmentOrderAfterTaskCompletion(tx, nextTask, body.note)
+    }
+
+    if (operatorSource === 'admin_console') {
+      await tx.adminAuditLog.create({
+        data: {
+          module: 'fulfillment',
+          action: 'fulfillment.task.status.update',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          actorName: request.user.phone,
+          targetType: 'fulfillment_task',
+          targetId: nextTask.id,
+          reason: body.note ?? undefined,
+          before: toTaskAuditSnapshot(task),
+          after: toTaskAuditSnapshot(nextTask),
+          metadata: buildTaskAuditMetadata(nextTask, {
+            operatorSource,
+            previousStatus: task.status,
+            nextStatus: body.status,
+            completionResultType: body.completionResult?.resultType ?? null,
+            attachmentCount: statusLogCreateInput.attachmentCount,
+            hasAssetIntake: Boolean(body.assetIntake)
+          })
+        }
+      })
     }
 
     const reloadedTask = await tx.fulfillmentTask.findUnique({
