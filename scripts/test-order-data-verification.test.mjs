@@ -68,7 +68,12 @@ test('manual acceptance readiness set covers current cross-domain fixture groups
     walletFreezes: 3,
     walletTransactions: 11,
     financialPostings: 7,
-    channelCallbackJobs: 4
+    channelCallbackJobs: 4,
+    taxReadyExpenses: 2,
+    taxInvalidExpenses: 1,
+    taxNotApplicableExpenses: 1,
+    vendorTaxSettlements: 3,
+    pendingVendorTaxSettlements: 2
   })
   assert.deepEqual(EXPECTED_MANUAL_TEST_DATA_READINESS.telematics.minimum, {
     telematicsSettings: 1,
@@ -228,6 +233,26 @@ function makeApiCoveragePayloads(overrides = {}) {
     financePaymentsPayload: { data: { payments: [{ paymentNo: 'TEST-PAY-001' }, { paymentNo: 'TEST-PAY-011' }] } },
     financeRefundsPayload: { data: { refunds: [{ refundNo: 'TEST-REFUND-001' }] } },
     financeGuaranteesPayload: { data: { guarantees: [{ guaranteeNo: 'TEST-GUARANTEE-001' }] } },
+    financeOperatingReportPayload: {
+      data: {
+        taxReadiness: {
+          expenseCount: 5,
+          approvedExpenseCount: 3,
+          expenseTaxAmount: 67.2,
+          validTaxExpenseCount: 1,
+          invalidTaxExpenseCount: 1,
+          uncheckedTaxExpenseCount: 0,
+          notApplicableTaxExpenseCount: 1,
+          invoiceMissingCount: 0,
+          vendorSettlementCount: 3,
+          pendingVendorSettlementCount: 2,
+          vendorSettlementTaxAmount: 67.2,
+          readyExpenseCount: 2,
+          ready: false,
+          missingItems: ['税票异常费用 1 条', '待供应商结算 2 条']
+        }
+      }
+    },
     walletWithdrawalsPayload: { data: { withdrawals: [{ withdrawalNo: 'TEST-WALLET-WD-001' }] } },
     incidentsPayload: { data: { incidents: [{ reportNo: 'TEST-INC-001' }] } },
     incidentExpensesPayload: { data: { expenses: [{ expenseNo: 'TEST-EXP-001' }] } },
@@ -315,6 +340,13 @@ test('manual API coverage verifier requires displayable rental, campsite and tou
     total: 2,
     matched: 2
   })
+  assert.deepEqual(checks.find((item) => item.label === 'finance-tax-readiness-api'), {
+    label: 'finance-tax-readiness-api',
+    total: 8,
+    matched: 8,
+    ready: false,
+    missingItems: ['税票异常费用 1 条', '待供应商结算 2 条']
+  })
   assert.deepEqual(checks.find((item) => item.label === 'vehicle-telematics-api'), {
     label: 'vehicle-telematics-api',
     total: 1,
@@ -354,6 +386,35 @@ test('manual API coverage verifier fails when mobile ops task data is missing', 
         })
       ),
     /mobile ops tasks manual test API data missing taskNo/
+  )
+})
+
+test('manual API coverage verifier fails when finance tax readiness is incomplete', () => {
+  assert.throws(
+    () =>
+      assertApiCoverage(
+        makeApiCoveragePayloads({
+          financeOperatingReportPayload: {
+            data: {
+              taxReadiness: {
+                expenseCount: 5,
+                approvedExpenseCount: 3,
+                expenseTaxAmount: 67.2,
+                validTaxExpenseCount: 1,
+                invalidTaxExpenseCount: 1,
+                notApplicableTaxExpenseCount: 1,
+                invoiceMissingCount: 1,
+                vendorSettlementCount: 3,
+                pendingVendorSettlementCount: 2,
+                vendorSettlementTaxAmount: 67.2,
+                readyExpenseCount: 2,
+                missingItems: ['缺少发票号费用 1 条', '税票异常费用 1 条', '待供应商结算 2 条']
+              }
+            }
+          }
+        })
+      ),
+    /finance tax readiness manual test API data invoiceMissingCount expected 0/
   )
 })
 

@@ -606,6 +606,32 @@ async function createOperatingReportFixture() {
     }
   })
 
+  await prisma.orderIncidentExpenseReview.create({
+    data: {
+      expenseNo: 'EXFINANCETAX004',
+      incidentId: incident.id,
+      reportNo: incident.reportNo,
+      orderId: hostingOrder.id,
+      orderNo: hostingOrder.orderNo,
+      accountId: customerId,
+      expenseType: 'rescue_service',
+      vendorName: '财务报表道路救援供应商',
+      amount: 8000,
+      taxAmount: 0,
+      description: '经营报表税票不适用费用',
+      attachments: ['https://example.com/finance-tax-expense-4.jpg'],
+      status: 'approved',
+      reviewRemark: '救援服务无税票场景已确认',
+      reviewedAt: new Date('2026-06-17T11:00:00.000Z'),
+      reviewedById: customerId,
+      taxValidationStatus: 'not_applicable',
+      taxValidationRemark: '道路救援服务不适用税票',
+      taxValidatedAt: new Date('2026-06-17T11:30:00.000Z'),
+      taxValidatedById: customerId,
+      createdAt: new Date('2026-06-17T11:00:00.000Z')
+    }
+  })
+
   await prisma.orderIncidentVendorSettlementLedger.create({
     data: {
       settlementNo: 'VSFINANCETAX001',
@@ -752,19 +778,20 @@ describe('admin finance contract', () => {
           accidentOrderCount: 1,
           accidentRate: 33.33,
           taxReadiness: expect.objectContaining({
-            expenseCount: 3,
-            approvedExpenseCount: 2,
-            expenseAmount: 470,
+            expenseCount: 4,
+            approvedExpenseCount: 3,
+            expenseAmount: 550,
             expenseTaxAmount: 27,
             validTaxExpenseCount: 1,
             uncheckedTaxExpenseCount: 1,
+            notApplicableTaxExpenseCount: 1,
             invoiceMissingCount: 1,
             vendorSettlementCount: 1,
             pendingVendorSettlementCount: 1,
             vendorSettlementPayableAmount: 240,
             vendorSettlementTaxAmount: 12,
             requiredTaxExpenseCount: 2,
-            readyExpenseCount: 1,
+            readyExpenseCount: 2,
             missingTaxValidationCount: 1,
             ready: false,
             missingItems: expect.arrayContaining([
@@ -798,10 +825,11 @@ describe('admin finance contract', () => {
             accidentOrderCount: 1,
             accidentRate: 33.33,
             taxReadiness: expect.objectContaining({
-              expenseCount: 3,
-              approvedExpenseCount: 2,
-              expenseAmount: 470,
+              expenseCount: 4,
+              approvedExpenseCount: 3,
+              expenseAmount: 550,
               expenseTaxAmount: 27,
+              notApplicableTaxExpenseCount: 1,
               vendorSettlementPayableAmount: 240,
               vendorSettlementTaxAmount: 12,
               ready: false
@@ -841,10 +869,11 @@ describe('admin finance contract', () => {
             accidentOrderCount: 1,
             accidentRate: 33.33,
             taxReadiness: expect.objectContaining({
-              expenseCount: 3,
-              approvedExpenseCount: 2,
-              expenseAmount: 470,
+              expenseCount: 4,
+              approvedExpenseCount: 3,
+              expenseAmount: 550,
               expenseTaxAmount: 27,
+              notApplicableTaxExpenseCount: 1,
               invoiceMissingCount: 1,
               vendorSettlementCount: 1,
               pendingVendorSettlementCount: 1,
@@ -890,19 +919,20 @@ describe('admin finance contract', () => {
           })
         ]),
         taxReadiness: expect.objectContaining({
-          expenseCount: 3,
-          approvedExpenseCount: 2,
-          expenseAmount: 470,
+          expenseCount: 4,
+          approvedExpenseCount: 3,
+          expenseAmount: 550,
           expenseTaxAmount: 27,
           validTaxExpenseCount: 1,
           uncheckedTaxExpenseCount: 1,
+          notApplicableTaxExpenseCount: 1,
           invoiceMissingCount: 1,
           vendorSettlementCount: 1,
           pendingVendorSettlementCount: 1,
           vendorSettlementPayableAmount: 240,
           vendorSettlementTaxAmount: 12,
           requiredTaxExpenseCount: 2,
-          readyExpenseCount: 1,
+          readyExpenseCount: 2,
           missingTaxValidationCount: 1,
           ready: false
         }),

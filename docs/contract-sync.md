@@ -155,7 +155,7 @@ npm test
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
 - 2026-05-31 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、车联网准备度、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、审批权限与审计。
-- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、车联网测试设备绑定、财务、售后、内容、通知、系统账号和移动管理端现场任务代表性样例，并通过数据库计数检查 15 个业务域达到人工验收 seed 的最低覆盖数量；同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务，且移动管理员账号可从 `/api/ops/v1/workbench` 与 `/api/ops/v1/tasks` 看到 `TEST-TASK-001`、`TEST-TASK-014`；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、车联网测试设备绑定、财务、经营报表税务准备度、售后、内容、通知、系统账号和移动管理端现场任务代表性样例，并通过数据库计数检查 15 个业务域达到人工验收 seed 的最低覆盖数量；同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务，且移动管理员账号可从 `/api/ops/v1/workbench` 与 `/api/ops/v1/tasks` 看到 `TEST-TASK-001`、`TEST-TASK-014`；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
 - PC 管理端一键添加测试数据响应的 `domains[]` 当前包含 `checks`、`required` 和 `missing`，系统配置页会展示逐业务域“就绪 / 待补”状态；清除测试数据仍不删除 `SystemConfig`。
 - 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
@@ -1005,6 +1005,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 - `GET /api/admin/v1/finance/operating-report` 响应新增 `taxReadiness`，并同步出现在顶层、`summary`、`stores[]` 和 `cityRecords[]`。
 - `taxReadiness` 基于真实 `OrderIncidentExpenseReview` 和 `OrderIncidentVendorSettlementLedger` 聚合：费用数量、已审核费用、费用金额、费用税额、税票有效/异常/待校验/不适用数量、缺少发票号数量、供应商结算数量、待供应商结算数量、供应商应付金额和供应商税额。
+- 发票号缺口只统计已审核通过且税务状态不是 `not_applicable` 的费用；道路救援等税票不适用样例允许 `invoiceNo=null`，不应触发 `invoiceMissingCount`。
 - `requiredTaxExpenseCount`、`readyExpenseCount`、`missingTaxValidationCount`、`ready` 与 `missingItems[]` 用于表达账期内准备度；税票缺口只对已审核通过费用形成要求，未审核费用只进入费用总额，不把报表误判为税务待补。
 - 查询账期仍使用 `from/to` 和城市/门店筛选；税务准备度读取账期内已录入的费用与供应商结算，金额口径继续为数据库保存“分”、接口返回“元”。
 - PC 财务中心“经营报表”页签新增“税务准备度”只读面板，展示就绪/待补、费用税额、供应商税额、供应商应付和待补标签。

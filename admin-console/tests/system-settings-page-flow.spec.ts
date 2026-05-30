@@ -56,10 +56,10 @@ describe('system settings page flow', () => {
             {
               key: 'finance',
               label: '财务资金',
-              total: 28,
+              total: 35,
               ready: true,
-              checks: { payments: 11 },
-              required: { payments: 11 },
+              checks: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
+              required: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
               missing: {}
             }
           ]
@@ -81,10 +81,10 @@ describe('system settings page flow', () => {
         {
           key: 'finance',
           label: '财务资金',
-          total: 28,
+          total: 35,
           ready: true,
-          checks: { payments: 11 },
-          required: { payments: 11 },
+          checks: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
+          required: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
           missing: {}
         }
       ]

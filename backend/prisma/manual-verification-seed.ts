@@ -3199,7 +3199,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'pending',
       reviewRemark: null,
       reviewedAt: null,
-      reviewedById: null
+      reviewedById: null,
+      createdAt: date('2026-05-19T11:30:00.000Z')
     },
     {
       id: 'test_incident_expense_valid',
@@ -3225,7 +3226,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'approved',
       reviewRemark: `${TEST_MARK} approved for settlement`,
       reviewedAt: date('2026-05-12T10:30:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-12T10:00:00.000Z')
     },
     {
       id: 'test_incident_expense_not_applicable',
@@ -3251,7 +3253,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'approved',
       reviewRemark: `${TEST_MARK} emergency support approved`,
       reviewedAt: date('2026-05-19T12:50:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-19T12:40:00.000Z')
     },
     {
       id: 'test_incident_expense_invalid',
@@ -3277,7 +3280,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'approved',
       reviewRemark: `${TEST_MARK} approved with manual archive requirement`,
       reviewedAt: date('2026-05-12T12:00:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-12T11:40:00.000Z')
     },
     {
       id: 'test_incident_expense_rejected',
@@ -3303,7 +3307,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'rejected',
       reviewRemark: `${TEST_MARK} duplicate quote and unsupported scenario`,
       reviewedAt: date('2026-05-18T09:20:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-18T09:00:00.000Z')
     }
   ] as const
 
@@ -3348,7 +3353,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'pending',
       settledAt: null,
       operatedAt: date('2026-05-13T09:30:00.000Z'),
-      operatedById: accounts.financeAdminId
+      operatedById: accounts.financeAdminId,
+      createdAt: date('2026-05-13T09:30:00.000Z')
     },
     {
       id: 'test_incident_vendor_settlement_confirmed',
@@ -3382,7 +3388,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'confirmed',
       settledAt: null,
       operatedAt: date('2026-05-20T10:00:00.000Z'),
-      operatedById: accounts.financeAdminId
+      operatedById: accounts.financeAdminId,
+      createdAt: date('2026-05-20T10:00:00.000Z')
     },
     {
       id: 'test_incident_vendor_settlement_paid',
@@ -3416,7 +3423,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'paid',
       settledAt: date('2026-05-13T14:20:00.000Z'),
       operatedAt: date('2026-05-13T14:20:00.000Z'),
-      operatedById: accounts.financeAdminId
+      operatedById: accounts.financeAdminId,
+      createdAt: date('2026-05-13T14:00:00.000Z')
     }
   ] as const
 

@@ -87,7 +87,12 @@ export const EXPECTED_MANUAL_TEST_DATA_READINESS = Object.freeze({
       walletFreezes: 3,
       walletTransactions: 11,
       financialPostings: 7,
-      channelCallbackJobs: 4
+      channelCallbackJobs: 4,
+      taxReadyExpenses: 2,
+      taxInvalidExpenses: 1,
+      taxNotApplicableExpenses: 1,
+      vendorTaxSettlements: 3,
+      pendingVendorTaxSettlements: 2
     })
   }),
   fulfillment: Object.freeze({
@@ -364,6 +369,7 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     financePaymentsPayload,
     financeRefundsPayload,
     financeGuaranteesPayload,
+    financeOperatingReportPayload,
     walletWithdrawalsPayload,
     incidentsPayload,
     incidentExpensesPayload,
@@ -390,6 +396,7 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     requestJson(`${apiBaseUrl}/admin/v1/finance/payments?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/finance/refunds?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/finance/guarantees?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/finance/operating-report?from=2026-05-01&to=2026-05-31`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/wallet/withdrawals?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/orders/incidents?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/expenses?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers: adminHeaders }),
@@ -418,6 +425,7 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     financePaymentsPayload,
     financeRefundsPayload,
     financeGuaranteesPayload,
+    financeOperatingReportPayload,
     walletWithdrawalsPayload,
     incidentsPayload,
     incidentExpensesPayload,
@@ -495,6 +503,50 @@ function assertOpsWorkbenchCoverage(workbenchPayload, expectedTotal) {
   }
 }
 
+function assertTaxReadinessMinimum(taxReadiness, key, expected) {
+  const actual = Number(taxReadiness?.[key] ?? 0)
+  if (!Number.isFinite(actual) || actual < expected) {
+    throw new Error(`finance tax readiness manual test API data ${key} expected >=${expected}, got ${actual || 0}`)
+  }
+}
+
+function assertFinanceTaxReadinessCoverage(taxReadiness) {
+  if (!taxReadiness || typeof taxReadiness !== 'object') {
+    throw new Error('finance tax readiness manual test API data missing taxReadiness')
+  }
+
+  assertTaxReadinessMinimum(taxReadiness, 'expenseCount', 5)
+  assertTaxReadinessMinimum(taxReadiness, 'approvedExpenseCount', 3)
+  assertTaxReadinessMinimum(taxReadiness, 'validTaxExpenseCount', 1)
+  assertTaxReadinessMinimum(taxReadiness, 'invalidTaxExpenseCount', 1)
+  assertTaxReadinessMinimum(taxReadiness, 'notApplicableTaxExpenseCount', 1)
+  assertTaxReadinessMinimum(taxReadiness, 'readyExpenseCount', 2)
+  assertTaxReadinessMinimum(taxReadiness, 'vendorSettlementCount', 3)
+  assertTaxReadinessMinimum(taxReadiness, 'pendingVendorSettlementCount', 2)
+  assertTaxReadinessMinimum(taxReadiness, 'expenseTaxAmount', 67)
+  assertTaxReadinessMinimum(taxReadiness, 'vendorSettlementTaxAmount', 67)
+
+  if (Number(taxReadiness.invoiceMissingCount ?? 0) !== 0) {
+    throw new Error(`finance tax readiness manual test API data invoiceMissingCount expected 0, got ${taxReadiness.invoiceMissingCount}`)
+  }
+
+  const missingItems = Array.isArray(taxReadiness.missingItems) ? taxReadiness.missingItems : []
+  if (!missingItems.some((item) => String(item).includes('税票异常费用'))) {
+    throw new Error('finance tax readiness manual test API data missing invalid invoice warning')
+  }
+  if (!missingItems.some((item) => String(item).includes('待供应商结算'))) {
+    throw new Error('finance tax readiness manual test API data missing pending vendor settlement warning')
+  }
+
+  return {
+    label: 'finance-tax-readiness-api',
+    total: Number(taxReadiness.expenseCount ?? 0) + Number(taxReadiness.vendorSettlementCount ?? 0),
+    matched: 8,
+    ready: Boolean(taxReadiness.ready),
+    missingItems
+  }
+}
+
 export function assertApiCoverage(payloads) {
   const rentalOrders = getCollection(payloads.rentalPayload, 'orders')
   const campsiteBookings = getCollection(payloads.campsitePayload, 'bookings')
@@ -509,6 +561,8 @@ export function assertApiCoverage(payloads) {
   const financePayments = getCollection(payloads.financePaymentsPayload, 'payments')
   const financeRefunds = getCollection(payloads.financeRefundsPayload, 'refunds')
   const financeGuarantees = getCollection(payloads.financeGuaranteesPayload, 'guarantees')
+  const financeOperatingReport = payloads.financeOperatingReportPayload?.data ?? payloads.financeOperatingReportPayload
+  const financeTaxReadiness = financeOperatingReport?.taxReadiness
   const walletWithdrawals = getCollection(payloads.walletWithdrawalsPayload, 'withdrawals')
   const incidents = getCollection(payloads.incidentsPayload, 'incidents')
   const incidentExpenses = getCollection(payloads.incidentExpensesPayload, 'expenses')
@@ -532,6 +586,7 @@ export function assertApiCoverage(payloads) {
   assertContainsField(financePayments, 'paymentNo', ['TEST-PAY-001', 'TEST-PAY-011'], 'finance payments')
   assertContainsField(financeRefunds, 'refundNo', ['TEST-REFUND-001'], 'finance refunds')
   assertContainsField(financeGuarantees, 'guaranteeNo', ['TEST-GUARANTEE-001'], 'finance guarantees')
+  const financeTaxReadinessCoverage = assertFinanceTaxReadinessCoverage(financeTaxReadiness)
   assertContainsField(walletWithdrawals, 'withdrawalNo', ['TEST-WALLET-WD-001'], 'wallet withdrawals')
   assertContainsField(incidents, 'reportNo', ['TEST-INC-001'], 'incidents')
   assertContainsField(incidentExpenses, 'expenseNo', ['TEST-EXP-001'], 'incident expenses')
@@ -581,7 +636,12 @@ export function assertApiCoverage(payloads) {
     { label: 'mobile-ops-tasks-api', total: opsTasks.length, matched: 2 },
     { label: 'hosting-api', total: hostingPurchaseApplications.length + hostingOwnerCarApplications.length + hostingSelfUseApplications.length, matched: 3 },
     { label: 'crowdfunding-api', total: crowdfundingProjects.length + crowdfundingSubscriptions.length + crowdfundingShares.length, matched: 4 },
-    { label: 'finance-aftersale-api', total: financePayments.length + financeRefunds.length + financeGuarantees.length + walletWithdrawals.length + incidents.length + incidentExpenses.length + incidentSettlements.length, matched: 7 },
+    {
+      label: 'finance-aftersale-api',
+      total: financePayments.length + financeRefunds.length + financeGuarantees.length + walletWithdrawals.length + incidents.length + incidentExpenses.length + incidentSettlements.length,
+      matched: 7
+    },
+    financeTaxReadinessCoverage,
     { label: 'enterprise-bookings-api', total: enterpriseBookings.length, matched: 3 },
     { label: 'vehicle-telematics-api', total: vehicles.length, matched: 1 },
     { label: 'content-system-api', total: contentPages.length + notificationMessages.length + systemAccounts.length + staffApplications.length, matched: 8 }
@@ -628,6 +688,11 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       walletTransactions,
       financialPostings,
       channelCallbackJobs,
+      taxReadyExpenses,
+      taxInvalidExpenses,
+      taxNotApplicableExpenses,
+      vendorTaxSettlements,
+      pendingVendorTaxSettlements,
       fulfillmentTasks,
       fulfillmentLogs,
       fulfillmentCompletionResults,
@@ -719,6 +784,34 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       prisma.walletTransaction.count({ where: { id: { startsWith: 'test_wallet_tx_' } } }),
       prisma.financialPostingLedger.count({ where: { postingNo: { startsWith: 'TEST-POSTING-' } } }),
       prisma.channelCallbackJob.count({ where: { jobNo: { startsWith: 'TEST-CALLBACK-JOB-' } } }),
+      prisma.orderIncidentExpenseReview.count({
+        where: {
+          expenseNo: { startsWith: 'TEST-EXP-' },
+          status: 'approved',
+          taxValidationStatus: { in: ['valid', 'not_applicable'] }
+        }
+      }),
+      prisma.orderIncidentExpenseReview.count({
+        where: {
+          expenseNo: { startsWith: 'TEST-EXP-' },
+          status: 'approved',
+          taxValidationStatus: 'invalid'
+        }
+      }),
+      prisma.orderIncidentExpenseReview.count({
+        where: {
+          expenseNo: { startsWith: 'TEST-EXP-' },
+          status: 'approved',
+          taxValidationStatus: 'not_applicable'
+        }
+      }),
+      prisma.orderIncidentVendorSettlementLedger.count({ where: { settlementNo: { startsWith: 'TEST-VS-' } } }),
+      prisma.orderIncidentVendorSettlementLedger.count({
+        where: {
+          settlementNo: { startsWith: 'TEST-VS-' },
+          status: { notIn: ['paid', 'cancelled'] }
+        }
+      }),
       prisma.fulfillmentTask.count({ where: { taskNo: { startsWith: 'TEST-TASK-' } } }),
       prisma.fulfillmentTaskLog.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
       prisma.fulfillmentTaskCompletionResult.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
@@ -798,7 +891,12 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
         walletFreezes,
         walletTransactions,
         financialPostings,
-        channelCallbackJobs
+        channelCallbackJobs,
+        taxReadyExpenses,
+        taxInvalidExpenses,
+        taxNotApplicableExpenses,
+        vendorTaxSettlements,
+        pendingVendorTaxSettlements
       },
       fulfillment: { fulfillmentTasks, fulfillmentLogs, fulfillmentCompletionResults },
       aftersale: { extensionRequests, incidentReports, incidentResolutions, incidentExpenses, incidentVendorSettlements },

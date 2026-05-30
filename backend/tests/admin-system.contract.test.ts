@@ -1034,16 +1034,30 @@ describe('admin system rbac audit contract', () => {
       ready: true,
       required: expect.objectContaining({
         payments: 11,
-        transferProofs: 4
+        transferProofs: 4,
+        taxReadyExpenses: 2,
+        taxInvalidExpenses: 1,
+        taxNotApplicableExpenses: 1,
+        vendorTaxSettlements: 3,
+        pendingVendorTaxSettlements: 2
       }),
       missing: {},
       checks: expect.objectContaining({
         payments: expect.any(Number),
         transferProofs: expect.any(Number),
-        guarantees: expect.any(Number)
+        guarantees: expect.any(Number),
+        taxReadyExpenses: expect.any(Number),
+        taxInvalidExpenses: expect.any(Number),
+        taxNotApplicableExpenses: expect.any(Number),
+        vendorTaxSettlements: expect.any(Number),
+        pendingVendorTaxSettlements: expect.any(Number)
       })
     })
     expect(domainByKey.get('finance')?.checks.payments).toBeGreaterThanOrEqual(11)
+    expect(domainByKey.get('finance')?.checks.taxReadyExpenses).toBeGreaterThanOrEqual(2)
+    expect(domainByKey.get('finance')?.checks.taxInvalidExpenses).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('finance')?.checks.taxNotApplicableExpenses).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('finance')?.checks.pendingVendorTaxSettlements).toBeGreaterThanOrEqual(2)
     expect(domainByKey.get('hosting')).toMatchObject({
       label: '托管业务',
       ready: true,

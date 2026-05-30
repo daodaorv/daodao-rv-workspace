@@ -75,7 +75,12 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
       walletFreezes: 3,
       walletTransactions: 11,
       financialPostings: 7,
-      channelCallbackJobs: 4
+      channelCallbackJobs: 4,
+      taxReadyExpenses: 2,
+      taxInvalidExpenses: 1,
+      taxNotApplicableExpenses: 1,
+      vendorTaxSettlements: 3,
+      pendingVendorTaxSettlements: 2
     }
   },
   {
@@ -233,6 +238,11 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     walletTransactions,
     financialPostings,
     channelCallbackJobs,
+    taxReadyExpenses,
+    taxInvalidExpenses,
+    taxNotApplicableExpenses,
+    vendorTaxSettlements,
+    pendingVendorTaxSettlements,
     fulfillmentTasks,
     fulfillmentLogs,
     fulfillmentCompletionResults,
@@ -324,6 +334,34 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     prisma.walletTransaction.count({ where: { id: { startsWith: 'test_wallet_tx_' } } }),
     prisma.financialPostingLedger.count({ where: { postingNo: { startsWith: 'TEST-POSTING-' } } }),
     prisma.channelCallbackJob.count({ where: { jobNo: { startsWith: 'TEST-CALLBACK-JOB-' } } }),
+    prisma.orderIncidentExpenseReview.count({
+      where: {
+        expenseNo: { startsWith: 'TEST-EXP-' },
+        status: 'approved',
+        taxValidationStatus: { in: ['valid', 'not_applicable'] }
+      }
+    }),
+    prisma.orderIncidentExpenseReview.count({
+      where: {
+        expenseNo: { startsWith: 'TEST-EXP-' },
+        status: 'approved',
+        taxValidationStatus: 'invalid'
+      }
+    }),
+    prisma.orderIncidentExpenseReview.count({
+      where: {
+        expenseNo: { startsWith: 'TEST-EXP-' },
+        status: 'approved',
+        taxValidationStatus: 'not_applicable'
+      }
+    }),
+    prisma.orderIncidentVendorSettlementLedger.count({ where: { settlementNo: { startsWith: 'TEST-VS-' } } }),
+    prisma.orderIncidentVendorSettlementLedger.count({
+      where: {
+        settlementNo: { startsWith: 'TEST-VS-' },
+        status: { notIn: ['paid', 'cancelled'] }
+      }
+    }),
     prisma.fulfillmentTask.count({ where: { taskNo: { startsWith: 'TEST-TASK-' } } }),
     prisma.fulfillmentTaskLog.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
     prisma.fulfillmentTaskCompletionResult.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
@@ -416,7 +454,12 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       walletFreezes,
       walletTransactions,
       financialPostings,
-      channelCallbackJobs
+      channelCallbackJobs,
+      taxReadyExpenses,
+      taxInvalidExpenses,
+      taxNotApplicableExpenses,
+      vendorTaxSettlements,
+      pendingVendorTaxSettlements
     }),
     createDomainSummary(getDomainRequirement('fulfillment'), {
       fulfillmentTasks,

@@ -1617,7 +1617,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         taxStats.expenseTaxAmountCents += expense.taxAmount
         if (expense.status === 'approved') {
           taxStats.approvedExpenseCount += 1
-          if (!expense.invoiceNo?.trim()) {
+          if (expense.taxValidationStatus !== 'not_applicable' && !expense.invoiceNo?.trim()) {
             taxStats.invoiceMissingCount += 1
           }
           if (expense.taxValidationStatus === 'valid') {
