@@ -4378,6 +4378,21 @@ export type AdminCampsitePaymentStatus = 'pending' | 'success' | 'unpaid' | (str
 export type AdminCampsiteCalendarStatus = 'available' | 'closed' | (string & {})
 export type AdminCampsiteRefundStatus = 'pending' | 'succeeded' | 'rejected' | (string & {})
 
+export interface AdminBookingInsurancePlan {
+  id: string
+  name: string
+  fee: number
+}
+
+export interface AdminBookingAdditionalService {
+  id: string
+  name: string
+  quantity: number
+  perPerson: boolean
+  price: number
+  totalPrice: number
+}
+
 export interface AdminCampsiteRecord {
   id: string
   cityId: string
@@ -4551,6 +4566,15 @@ export interface AdminCampsiteBookingRecord {
   guests: number
   contactName: string
   contactPhone: string
+  insurancePlan?: AdminBookingInsurancePlan | null
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  additionalServices?: AdminBookingAdditionalService[]
+  siteFee?: number
+  cleaningFee?: number
+  insuranceFee?: number
+  servicesFee?: number
+  couponDiscount?: number
   totalAmount: number
   actualAmount: number
   paymentStatus: AdminCampsitePaymentStatus
@@ -4777,6 +4801,15 @@ export interface AdminTourBookingRecord {
   guests: number
   contactName: string
   contactPhone: string
+  insurancePlan?: AdminBookingInsurancePlan | null
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  additionalServices?: AdminBookingAdditionalService[]
+  adultFee?: number
+  childFee?: number
+  insuranceFee?: number
+  servicesFee?: number
+  couponDiscount?: number
   totalAmount: number
   actualAmount: number
   paymentStatus: AdminTourPaymentStatus

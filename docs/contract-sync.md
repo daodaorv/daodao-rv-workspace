@@ -108,7 +108,7 @@
 | PC 托管资产运营摘要 | 已闭环，基于真实托管绑定、合同字段、车辆档案和收益订单返回只读运营摘要与合同/保险/维保提示 |
 | 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环，用户侧收益摘要已基于真实 `CrowdfundingIncomeRecord` 聚合回显 |
 | 企业团建需求 | 已闭环为 readiness 台账，用户侧可提交和查询企业租车、团建活动、活动保障、长期用车需求，PC 管理端可创建、筛选、审核并维护合同、发票、授信和对公结算准备度 |
-| 营地与旅游预订工作台 | 已闭环 |
+| 营地与旅游预订工作台 | 已闭环，保险方案、附加服务、保险费和服务费已在用户侧详情、PC 管理端列表和人工验收数据中可追溯 |
 | 页面装修（首页、优惠券商城、会员、社区、托管、推广中心）、租车须知、社区、帮助、评价、分享推广 | 已闭环 |
 | 会员、优惠券、特惠、通知模板、系统账号/角色/设置 | 已闭环 |
 | 第三方渠道 readiness | 已闭环为准备度闸门，`npm run third-party:readiness` 可检查地图、短信、微信订阅消息、客服通知和电子合同配置；真实发送、签署、回调和配额仍需外部环境 |
@@ -155,7 +155,7 @@ npm test
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
 - 2026-05-30 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、审批权限与审计。
-- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、财务、售后、内容、通知和系统账号代表性样例，并通过数据库计数检查 14 个业务域达到人工验收 seed 的最低覆盖数量；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、财务、售后、内容、通知和系统账号代表性样例，并通过数据库计数检查 14 个业务域达到人工验收 seed 的最低覆盖数量；2026-05-30 起同步校验 `TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
 - 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
 ### 4.5 小程序页面装修统一收口
@@ -884,6 +884,29 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
   - `npm run test-data:verify`
+
+### 4.47 2026-05-30 营地/旅游保险与附加服务可追溯
+
+本轮继续推进“营地、旅游、租车一体化套餐，支持附加购、保险、装备、司机、清洁包”中可由仓库真实闭环的订单费用和运营可视化部分，不把外部承保或供应商履约伪装为已完成：
+
+- 旅游报名 `POST /api/v1/tours/calculate-price` 已支持 `insurancePlanId`、`insurancePlanName` 和 `additionalServices[]`，响应返回 `insuranceFee`、`servicesFee`、`totalPrice` 与包含保险/附加服务的费用明细。
+- 旅游报名创建、用户侧订单详情和 PC 管理端旅游订单列表会保留并回显 `insurancePlan`、`insurancePlanId`、`insurancePlanName`、`additionalServices`、`insuranceFee`、`servicesFee`。
+- 营地预订详情和 PC 管理端营地预订列表同样回显保险方案、附加服务、保险费和服务费；营地当前只做已入库订单字段追溯，不新增用户侧试算接口承诺。
+- 人工验收 seed 中 `TEST-CAMP-ORDER-001` 使用 `test-campsite-basic / 测试营地基础险` 与 `bbq / 营地BBQ套餐`，`TEST-TOUR-ORDER-001` 使用 `test-tour-basic / 测试旅游基础险` 与 `equipment_pack / 随车装备包`。
+- `npm run test-data:verify` 的 API 覆盖检查新增 `campsite-tour-extras-api`，要求真实管理端接口返回可展示保险与附加服务，避免测试数据退回只有旧 `code/price` 的不可读结构。
+- 当前节点只完成订单费用、详情回显、PC 列表展示和人工验收数据准备；不代表真实保险承保、装备配送、司机服务、清洁服务或第三方供应商结算已完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- campsite.contract.test.ts tour.contract.test.ts`
+  - `npm --prefix admin-console test -- campsite-bookings-page-flow.spec.ts tour-bookings-page-flow.spec.ts campsite.api.spec.ts tour.api.spec.ts`
+  - `npm --prefix miniprogram run test:contract`
+  - `npm --prefix miniprogram run test:ui`
+  - `node --test scripts/test-order-data-verification.test.mjs`
+  - `npm --prefix backend test -- manual-verification-seed.contract.test.ts`
+  - `npm --prefix backend run prisma:seed:manual`
+  - `npm run test-data:verify`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
 
 ## 5. 当前已知边界
 

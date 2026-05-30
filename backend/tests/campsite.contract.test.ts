@@ -308,6 +308,28 @@ describe('campsite contract', () => {
         siteType: {
           id: siteTypeId
         },
+        insurancePlan: {
+          id: INSURANCE_PLAN_ID,
+          name: INSURANCE_PLAN_NAME,
+          fee: 40
+        },
+        insurancePlanId: INSURANCE_PLAN_ID,
+        insurancePlanName: INSURANCE_PLAN_NAME,
+        additionalServices: [
+          {
+            id: ADDITIONAL_SERVICE_ID,
+            name: ADDITIONAL_SERVICE_NAME,
+            quantity: 1,
+            perPerson: false,
+            price: 188,
+            totalPrice: 188
+          }
+        ],
+        campsiteFeeDetails: {
+          insuranceFee: 40,
+          servicesFee: 188,
+          couponDiscount: 0
+        },
         totalPrice,
         actualPrice: totalPrice
       }
@@ -408,6 +430,28 @@ describe('campsite contract', () => {
       paymentStatus: 'success',
       paymentMethod: 'balance',
       contactName: PAID_CONTACT_NAME
+    })
+    expect(paidBooking).toMatchObject({
+      insurancePlan: {
+        id: INSURANCE_PLAN_ID,
+        name: INSURANCE_PLAN_NAME,
+        fee: 40
+      },
+      insurancePlanId: INSURANCE_PLAN_ID,
+      insurancePlanName: INSURANCE_PLAN_NAME,
+      additionalServices: [
+        {
+          id: ADDITIONAL_SERVICE_ID,
+          name: ADDITIONAL_SERVICE_NAME,
+          quantity: 1,
+          perPerson: false,
+          price: 188,
+          totalPrice: 188
+        }
+      ],
+      insuranceFee: 40,
+      servicesFee: 188,
+      couponDiscount: 0
     })
   })
 

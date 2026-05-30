@@ -52,6 +52,15 @@ const INSURANCE_PLAN_MAP: Record<
   }
 }
 
+type AdditionalServicePayload = {
+  id: string
+  name: string
+  quantity: number
+  perPerson: boolean
+  price: number
+  totalPrice: number
+}
+
 type TourRecord = Tour & {
   batches?: TourBatch[]
   _count?: {
@@ -152,6 +161,34 @@ function normalizeAdditionalServices(value: unknown) {
       price: typeof item.price === 'number' ? item.price : Number(item.price ?? 0)
     }))
     .filter((item) => item.id && item.name && item.quantity > 0)
+}
+
+function toAdditionalServicesPayload(value: unknown): AdditionalServicePayload[] {
+  return normalizeAdditionalServices(value).map((item) => {
+    const price = Number(item.price ?? 0)
+    const quantity = Math.max(0, Number(item.quantity ?? 0))
+
+    return {
+      id: item.id,
+      name: item.name,
+      quantity,
+      perPerson: Boolean(item.perPerson),
+      price,
+      totalPrice: Number((price * quantity).toFixed(2))
+    }
+  })
+}
+
+function toInsurancePlanPayload(booking: Pick<TourBooking, 'insurancePlanId' | 'insurancePlanName' | 'insuranceFee'>) {
+  if (!booking.insurancePlanId && !booking.insurancePlanName && booking.insuranceFee <= 0) {
+    return null
+  }
+
+  return {
+    id: booking.insurancePlanId ?? '',
+    name: booking.insurancePlanName ?? '',
+    fee: centsToYuan(booking.insuranceFee)
+  }
 }
 
 function toItineraryPayload(value: unknown) {
@@ -285,6 +322,8 @@ export function toTourBookingPayload(booking: TourBookingRecord) {
     : undefined
   const startDate = buildStartDate(booking.batch.departureDate)
   const endDate = buildEndDate(booking.batch.departureDate, booking.tour.days)
+  const insurancePlan = toInsurancePlanPayload(booking)
+  const additionalServices = toAdditionalServicesPayload(booking.additionalServices)
 
   return {
     id: booking.id,
@@ -300,7 +339,7 @@ export function toTourBookingPayload(booking: TourBookingRecord) {
     vehicle: {
       id: booking.tour.id,
       name: booking.tour.title,
-      model: `${booking.tour.days}澶?${Math.max(booking.tour.days - 1, 0)}鏅?`,
+      model: `${booking.tour.days}天${Math.max(booking.tour.days - 1, 0)}晚`,
       images: pickStringArray(booking.tour.images)
     },
     storeName: booking.tour.destination,
@@ -333,6 +372,10 @@ export function toTourBookingPayload(booking: TourBookingRecord) {
     emergencyContact: booking.emergencyContact,
     emergencyPhone: booking.emergencyPhone,
     remark: booking.remark ?? '',
+    insurancePlan,
+    insurancePlanId: booking.insurancePlanId ?? null,
+    insurancePlanName: booking.insurancePlanName ?? null,
+    additionalServices,
     createdAt: booking.createdAt.toISOString(),
     updatedAt: booking.updatedAt.toISOString(),
     paymentDeadline: booking.paymentDeadline.toISOString(),
@@ -414,6 +457,8 @@ export function toAdminTourBookingPayload(booking: TourBookingRecord) {
   const latestPayment = Array.isArray(booking.payments)
     ? [...booking.payments].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0]
     : undefined
+  const insurancePlan = toInsurancePlanPayload(booking)
+  const additionalServices = toAdditionalServicesPayload(booking.additionalServices)
 
   return {
     id: booking.id,
@@ -432,6 +477,15 @@ export function toAdminTourBookingPayload(booking: TourBookingRecord) {
     guests: booking.guests,
     contactName: booking.contactName,
     contactPhone: booking.contactPhone,
+    insurancePlan,
+    insurancePlanId: booking.insurancePlanId ?? null,
+    insurancePlanName: booking.insurancePlanName ?? null,
+    additionalServices,
+    adultFee: centsToYuan(booking.adultFee),
+    childFee: centsToYuan(booking.childFee),
+    insuranceFee: centsToYuan(booking.insuranceFee),
+    servicesFee: centsToYuan(booking.servicesFee),
+    couponDiscount: centsToYuan(booking.couponDiscount),
     totalAmount: centsToYuan(booking.totalAmount),
     actualAmount: centsToYuan(booking.actualAmount),
     paymentStatus: latestPayment?.status ?? 'unpaid',

@@ -423,11 +423,44 @@ function assertContainsField(collection, fieldName, expected, label) {
   }
 }
 
+function findByOrderNo(collection, orderNo, label) {
+  const record = collection.find((item) => normalizeRecordOrderNo(item) === orderNo)
+  if (!record) {
+    throw new Error(`${label} manual test API data missing orderNo: ${orderNo}`)
+  }
+  return record
+}
+
+function assertBookingExtras(record, expectation, label) {
+  const insurancePlan = record?.insurancePlan
+  if (!insurancePlan || insurancePlan.id !== expectation.insurancePlanId || insurancePlan.name !== expectation.insurancePlanName) {
+    throw new Error(`${label} manual test API data missing displayable insurance plan`)
+  }
+
+  if (!Array.isArray(record?.additionalServices)) {
+    throw new Error(`${label} manual test API data additionalServices is not an array`)
+  }
+
+  const service = record.additionalServices.find((item) => item?.id === expectation.serviceId)
+  if (!service || service.name !== expectation.serviceName || Number(service.quantity) < 1 || Number(service.totalPrice) <= 0) {
+    throw new Error(`${label} manual test API data missing displayable additional service`)
+  }
+
+  return {
+    label,
+    orderNo: normalizeRecordOrderNo(record),
+    insurancePlanId: insurancePlan.id,
+    serviceId: service.id
+  }
+}
+
 function getCollection(payload, collectionKey) {
   return unwrapCollection(payload, collectionKey)
 }
 
-function assertApiCoverage(payloads) {
+export function assertApiCoverage(payloads) {
+  const campsiteBookings = getCollection(payloads.campsitePayload, 'bookings')
+  const tourBookings = getCollection(payloads.tourPayload, 'bookings')
   const fulfillmentTasks = getCollection(payloads.fulfillmentPayload, 'tasks')
   const hostingPurchaseApplications = getCollection(payloads.hostingPurchasePayload, 'applications')
   const hostingOwnerCarApplications = getCollection(payloads.hostingOwnerCarPayload, 'applications')
@@ -467,8 +500,29 @@ function assertApiCoverage(payloads) {
   assertContainsField(enterpriseBookings, 'requestNo', ['TEST-ENT-001', 'TEST-ENT-002', 'TEST-ENT-003'], 'enterprise bookings')
   assertContainsField(systemAccounts, 'phone', ['13800010001', '13900010001'], 'system accounts')
   assertContainsField(staffApplications, 'applicationNo', ['TEST-STAFF-001'], 'staff applications')
+  const campsiteExtras = assertBookingExtras(
+    findByOrderNo(campsiteBookings, 'TEST-CAMP-ORDER-001', 'campsite'),
+    {
+      insurancePlanId: 'test-campsite-basic',
+      insurancePlanName: '测试营地基础险',
+      serviceId: 'bbq',
+      serviceName: '营地BBQ套餐'
+    },
+    'campsite extras'
+  )
+  const tourExtras = assertBookingExtras(
+    findByOrderNo(tourBookings, 'TEST-TOUR-ORDER-001', 'tour'),
+    {
+      insurancePlanId: 'test-tour-basic',
+      insurancePlanName: '测试旅游基础险',
+      serviceId: 'equipment_pack',
+      serviceName: '随车装备包'
+    },
+    'tour extras'
+  )
 
   return [
+    { label: 'campsite-tour-extras-api', total: campsiteBookings.length + tourBookings.length, matched: 2, extras: [campsiteExtras, tourExtras] },
     { label: 'fulfillment-api', total: fulfillmentTasks.length, matched: 2 },
     { label: 'hosting-api', total: hostingPurchaseApplications.length + hostingOwnerCarApplications.length + hostingSelfUseApplications.length, matched: 3 },
     { label: 'crowdfunding-api', total: crowdfundingProjects.length + crowdfundingSubscriptions.length + crowdfundingShares.length, matched: 4 },

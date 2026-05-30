@@ -8,10 +8,21 @@ const repoRoot = resolve(currentDir, '..', '..')
 const seedSource = readFileSync(resolve(repoRoot, 'backend/prisma/manual-verification-seed.ts'), 'utf8')
 const acceptanceDoc = readFileSync(resolve(repoRoot, 'docs/测试数据初始化与验收清单.md'), 'utf8')
 
+function extractSection(source: string, sectionStart: string, sectionEnd: string) {
+  const startIndex = source.indexOf(sectionStart)
+  const endIndex = source.indexOf(sectionEnd, startIndex)
+  expect(startIndex, `${sectionStart} should exist`).toBeGreaterThanOrEqual(0)
+  expect(endIndex, `${sectionEnd} should exist`).toBeGreaterThan(startIndex)
+  return source.slice(startIndex, endIndex)
+}
+
+const campsiteBookingSection = extractSection(seedSource, 'const campsiteBookings = [', 'const campsitePayments = [')
+const tourBookingSection = extractSection(seedSource, 'const tourBookings = [', 'const tourPayments = [')
+
 function extractStatusForOrderNo(source: string, orderNo: string) {
   const orderIndex = source.indexOf(`orderNo: '${orderNo}'`)
   expect(orderIndex, `${orderNo} should exist`).toBeGreaterThanOrEqual(0)
-  const block = source.slice(orderIndex, orderIndex + 900)
+  const block = source.slice(orderIndex, source.indexOf('\n    },', orderIndex))
   const statusMatch = block.match(/status:\s*'([^']+)'/)
   expect(statusMatch?.[1], `${orderNo} should have an inline status`).toBeTruthy()
   return statusMatch?.[1] ?? ''
@@ -29,7 +40,7 @@ describe('manual verification seed contract', () => {
     ])
 
     for (const [orderNo, status] of expected) {
-      expect(extractStatusForOrderNo(seedSource, orderNo)).toBe(status)
+      expect(extractStatusForOrderNo(campsiteBookingSection, orderNo)).toBe(status)
       expect(acceptanceDoc).toContain(`| \`${orderNo}\` | 营地订单 | \`${status}\` |`)
     }
 
@@ -47,10 +58,23 @@ describe('manual verification seed contract', () => {
     ])
 
     for (const [orderNo, status] of expected) {
-      expect(extractStatusForOrderNo(seedSource, orderNo)).toBe(status)
+      expect(extractStatusForOrderNo(tourBookingSection, orderNo)).toBe(status)
       expect(acceptanceDoc).toContain(`| \`${orderNo}\` | 旅游订单 | \`${status}\` |`)
     }
 
     expect(acceptanceDoc).not.toContain('| `TEST-TOUR-ORDER-001` | 旅游订单 | `success` |')
+  })
+
+  it('keeps campsite and tour acceptance extras displayable for admin verification', () => {
+    expect(seedSource).toContain("insurancePlanId: 'test-campsite-basic'")
+    expect(seedSource).toContain("insurancePlanName: '测试营地基础险'")
+    expect(seedSource).toContain("id: 'bbq', name: '营地BBQ套餐'")
+    expect(seedSource).toContain("insurancePlanId: 'test-tour-basic'")
+    expect(seedSource).toContain("insurancePlanName: '测试旅游基础险'")
+    expect(seedSource).toContain("id: 'equipment_pack', name: '随车装备包'")
+
+    expect(seedSource).not.toContain("code: 'bbq'")
+    expect(seedSource).not.toContain("code: 'airport_pickup'")
+    expect(seedSource).not.toContain("id: 'airport_pickup'")
   })
 })

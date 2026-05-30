@@ -53,6 +53,28 @@ describe('campsite api', () => {
               siteTypeName: '湖景营位',
               contactName: '营地用户',
               contactPhone: '13800000000',
+              insurancePlan: {
+                id: 'basic',
+                name: '基础意外险',
+                fee: 40
+              },
+              insurancePlanId: 'basic',
+              insurancePlanName: '基础意外险',
+              additionalServices: [
+                {
+                  id: 'bbq',
+                  name: '营地BBQ套餐',
+                  quantity: 1,
+                  perPerson: false,
+                  price: 188,
+                  totalPrice: 188
+                }
+              ],
+              siteFee: 310,
+              cleaningFee: 50,
+              insuranceFee: 40,
+              servicesFee: 188,
+              couponDiscount: 0,
               totalAmount: 588,
               actualAmount: 588,
               createdAt: '2026-04-20T08:00:00.000Z'
@@ -77,6 +99,23 @@ describe('campsite api', () => {
 
     expect(campsites[0]?.id).toBe('campsite_001')
     expect(bookingPayload.bookings[0]?.orderNo).toBe('CS202604200001')
+    expect(bookingPayload.bookings[0]).toMatchObject({
+      insurancePlan: {
+        id: 'basic',
+        name: '基础意外险',
+        fee: 40
+      },
+      insurancePlanId: 'basic',
+      additionalServices: [
+        {
+          id: 'bbq',
+          name: '营地BBQ套餐',
+          totalPrice: 188
+        }
+      ],
+      insuranceFee: 40,
+      servicesFee: 188
+    })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
@@ -107,6 +146,28 @@ describe('campsite api', () => {
             guests: 2,
             contactName: 'pw-camp paid',
             contactPhone: '13800000000',
+            insurancePlan: {
+              id: 'plus',
+              name: '露营升级险',
+              fee: 60
+            },
+            insurancePlanId: 'plus',
+            insurancePlanName: '露营升级险',
+            additionalServices: [
+              {
+                id: 'firewood',
+                name: '营火木柴',
+                quantity: 2,
+                perPerson: false,
+                price: 30,
+                totalPrice: 60
+              }
+            ],
+            siteFee: 478,
+            cleaningFee: 50,
+            insuranceFee: 60,
+            servicesFee: 60,
+            couponDiscount: 0,
             totalAmount: 588,
             actualAmount: 588,
             paymentStatus: 'success',
@@ -133,6 +194,24 @@ describe('campsite api', () => {
     expect(payload.bookings[0]?.statusText).toBe('已支付')
     expect(payload.bookings[0]?.paymentStatus).toBe('success')
     expect(payload.bookings[0]?.paymentMethod).toBe('balance')
+    expect(payload.bookings[0]).toMatchObject({
+      insurancePlan: {
+        id: 'plus',
+        name: '露营升级险',
+        fee: 60
+      },
+      insurancePlanId: 'plus',
+      additionalServices: [
+        {
+          id: 'firewood',
+          name: '营火木柴',
+          quantity: 2,
+          totalPrice: 60
+        }
+      ],
+      insuranceFee: 60,
+      servicesFee: 60
+    })
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(

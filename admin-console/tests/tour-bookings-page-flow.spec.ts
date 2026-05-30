@@ -4,6 +4,7 @@ import {
   buildTourRefundCreatePlan,
   buildTourRefundReviewPlan,
   evaluateTourBookingsLoad,
+  formatTourBookingExtras,
   getNextTourBookingStatus,
   normalizeTourBookingFilter,
   normalizeTourBookingPagination,
@@ -79,6 +80,26 @@ describe('tour bookings page flow guards', () => {
               guests: 3,
               contactName: '旅游用户',
               contactPhone: '13800000000',
+              insurancePlan: {
+                id: 'standard',
+                name: '高原安心险',
+                fee: 360
+              },
+              additionalServices: [
+                {
+                  id: 'equipment_pack',
+                  name: '随车装备包',
+                  quantity: 1,
+                  perPerson: false,
+                  price: 168,
+                  totalPrice: 168
+                }
+              ],
+              adultFee: 9960,
+              childFee: 2490,
+              insuranceFee: 360,
+              servicesFee: 168,
+              couponDiscount: 0,
               totalAmount: 12840,
               actualAmount: 12840,
               paymentStatus: 'success',
@@ -133,6 +154,28 @@ describe('tour bookings page flow guards', () => {
           guests: 3,
           contactName: '旅游用户',
           contactPhone: '13800000000',
+          insurancePlan: {
+            id: 'standard',
+            name: '高原安心险',
+            fee: 360
+          },
+          insurancePlanId: null,
+          insurancePlanName: null,
+          additionalServices: [
+            {
+              id: 'equipment_pack',
+              name: '随车装备包',
+              quantity: 1,
+              perPerson: false,
+              price: 168,
+              totalPrice: 168
+            }
+          ],
+          adultFee: 9960,
+          childFee: 2490,
+          insuranceFee: 360,
+          servicesFee: 168,
+          couponDiscount: 0,
           totalAmount: 12840,
           actualAmount: 12840,
           paymentStatus: 'success',
@@ -221,6 +264,29 @@ describe('tour bookings page flow guards', () => {
         guests: Number.NaN,
         contactName: '用户',
         contactPhone: 138,
+        insurancePlan: { id: 123, name: ' 高原险 ', fee: 360 },
+        insurancePlanId: 456,
+        insurancePlanName: null,
+        additionalServices: [
+          {
+            id: ' equipment_pack ',
+            name: ' 装备包 ',
+            quantity: 1,
+            perPerson: false,
+            price: 168,
+            totalPrice: 168
+          },
+          {
+            id: '',
+            name: '无效服务',
+            quantity: 1
+          }
+        ],
+        adultFee: 9960,
+        childFee: 2490,
+        insuranceFee: 360,
+        servicesFee: 168,
+        couponDiscount: 0,
         totalAmount: Infinity,
         actualAmount: 12840,
         paymentStatus: null,
@@ -244,11 +310,66 @@ describe('tour bookings page flow guards', () => {
       guests: 0,
       contactName: '用户',
       contactPhone: '',
+      insurancePlan: {
+        id: '',
+        name: '高原险',
+        fee: 360
+      },
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: [
+        {
+          id: 'equipment_pack',
+          name: '装备包',
+          quantity: 1,
+          perPerson: false,
+          price: 168,
+          totalPrice: 168
+        }
+      ],
+      adultFee: 9960,
+      childFee: 2490,
+      insuranceFee: 360,
+      servicesFee: 168,
+      couponDiscount: 0,
       totalAmount: 0,
       actualAmount: 12840,
       paymentStatus: '',
       paymentMethod: undefined,
       createdAt: ''
+    })
+  })
+
+  it('formats tour booking insurance and additional service summaries', () => {
+    expect(
+      formatTourBookingExtras({
+        id: 'tour_booking_001',
+        orderNo: 'TR202604300001',
+        status: 'paid',
+        batchStatus: 'recruiting',
+        tourId: 'tour_001',
+        tourTitle: '川西环线',
+        destination: '稻城亚丁',
+        batchId: 'batch_001',
+        batchDate: '2026-06-18',
+        adults: 2,
+        children: 1,
+        guests: 3,
+        contactName: '旅游用户',
+        contactPhone: '13800000000',
+        insurancePlan: { id: 'standard', name: '高原安心险', fee: 360 },
+        additionalServices: [
+          { id: 'equipment_pack', name: '随车装备包', quantity: 1, perPerson: false, price: 168, totalPrice: 168 }
+        ],
+        totalAmount: 12978,
+        actualAmount: 12978,
+        paymentStatus: 'success',
+        createdAt: '2026-04-30T08:00:00.000Z'
+      })
+    ).toEqual({
+      insuranceLabel: '高原安心险 ¥360.00',
+      servicesLabel: '随车装备包 x1',
+      servicesCount: 1
     })
   })
 

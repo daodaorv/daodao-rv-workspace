@@ -67,6 +67,14 @@
           </div>
         </template>
       </el-table-column>
+      <el-table-column label="保险 / 附加服务" min-width="240">
+        <template #default="{ row }">
+          <div class="cell-stack">
+            <strong>{{ formatCampsiteBookingExtras(row).insuranceLabel }}</strong>
+            <span>{{ formatCampsiteBookingExtras(row).servicesLabel }}</span>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="支付" min-width="140">
         <template #default="{ row }">
           <div class="cell-stack">
@@ -216,6 +224,7 @@ import {
   buildCampsiteRefundCreatePlan,
   buildCampsiteRefundReviewPlan,
   evaluateCampsiteBookingsLoad,
+  formatCampsiteBookingExtras,
   getCampsiteBookingProgressLabel,
   getNextCampsiteBookingStatus,
   normalizeCampsiteBookingFilter,

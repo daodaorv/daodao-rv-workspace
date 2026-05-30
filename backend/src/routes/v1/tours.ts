@@ -29,7 +29,21 @@ const calculatePriceSchema = z.object({
   tourId: z.string().trim().min(1),
   batchId: z.string().trim().min(1),
   adults: z.coerce.number().int().min(1).max(20),
-  children: z.coerce.number().int().min(0).max(20)
+  children: z.coerce.number().int().min(0).max(20),
+  insurancePlanId: z.string().trim().optional(),
+  insurancePlanName: z.string().trim().max(30).optional(),
+  additionalServices: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1),
+        name: z.string().trim().min(1),
+        quantity: z.coerce.number().int().min(1).max(20),
+        perPerson: z.boolean().optional(),
+        price: z.coerce.number().min(0).optional()
+      })
+    )
+    .max(10)
+    .optional()
 })
 
 const checkAvailabilitySchema = z.object({
@@ -350,14 +364,17 @@ export async function registerTourRoutes(app: FastifyInstance) {
       childPrice: batch.tour.childPrice,
       adults: body.adults,
       children: body.children,
-      insurancePlanId: 'basic'
+      insurancePlanId: body.insurancePlanId ?? 'basic',
+      additionalServices: body.additionalServices
     })
+    const insurancePlanName = body.insurancePlanName || '基础出行险'
 
     return success({
       adultFee: centsToYuan(amounts.adultFee),
       childFee: centsToYuan(amounts.childFee),
       insuranceFee: centsToYuan(amounts.insuranceFee),
-      totalPrice: centsToYuan(amounts.adultFee + amounts.childFee + amounts.insuranceFee),
+      servicesFee: centsToYuan(amounts.servicesFee),
+      totalPrice: centsToYuan(amounts.totalAmount),
       breakdown: [
         {
           name: '成人费用',
@@ -370,10 +387,18 @@ export async function registerTourRoutes(app: FastifyInstance) {
           description: `¥${centsToYuan(batch.tour.childPrice)} x ${body.children}人`
         },
         {
-          name: '保险费用',
+          name: `保险费用${insurancePlanName ? ` - ${insurancePlanName}` : ''}`,
           amount: centsToYuan(amounts.insuranceFee),
-          description: `¥${centsToYuan(50_00)} x ${body.adults + body.children}人`
-        }
+          description: `${body.insurancePlanId ?? 'basic'}，共 ${body.adults + body.children} 人`
+        },
+        ...((body.additionalServices ?? []).map((service) => {
+          const quantity = Number(service.quantity ?? 0)
+          return {
+            name: `附加服务 - ${service.name}`,
+            amount: Number(((Number(service.price ?? 0) || 0) * quantity).toFixed(2)),
+            description: `${service.perPerson ? '按人' : '按单'}，数量 ${quantity}`
+          }
+        }))
       ]
     })
   })

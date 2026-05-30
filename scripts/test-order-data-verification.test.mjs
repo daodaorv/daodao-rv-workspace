@@ -4,7 +4,8 @@ import {
   EXPECTED_MANUAL_TEST_DATA_READINESS,
   EXPECTED_MANUAL_TEST_ORDER_DATA,
   assertManualTestDataReadinessCounts,
-  assertExpectedRecordsInApiPayload
+  assertExpectedRecordsInApiPayload,
+  assertApiCoverage
 } from './test-order-data-verification.mjs'
 
 test('manual acceptance order set covers rental, campsite, and tour flows', () => {
@@ -170,4 +171,104 @@ test('manual order API verifier accepts complete payloads with expected statuses
       'TEST-TOUR-ORDER-006'
     ]
   })
+})
+
+function makeApiCoveragePayloads(overrides = {}) {
+  return {
+    campsitePayload: {
+      data: {
+        bookings: [
+          {
+            orderNo: 'TEST-CAMP-ORDER-001',
+            status: 'paid',
+            insurancePlan: { id: 'test-campsite-basic', name: '测试营地基础险' },
+            additionalServices: [{ id: 'bbq', name: '营地BBQ套餐', quantity: 1, totalPrice: 50 }]
+          }
+        ]
+      }
+    },
+    tourPayload: {
+      data: {
+        bookings: [
+          {
+            orderNo: 'TEST-TOUR-ORDER-001',
+            status: 'paid',
+            insurancePlan: { id: 'test-tour-basic', name: '测试旅游基础险' },
+            additionalServices: [{ id: 'equipment_pack', name: '随车装备包', quantity: 1, totalPrice: 120 }]
+          }
+        ]
+      }
+    },
+    fulfillmentPayload: { data: { tasks: [{ taskNo: 'TEST-TASK-001' }, { taskNo: 'TEST-TASK-014' }] } },
+    hostingPurchasePayload: { data: { applications: [{ applicationNo: 'TEST-HPA-001' }] } },
+    hostingOwnerCarPayload: { data: { applications: [{ applicationNo: 'TEST-HOC-002' }] } },
+    hostingSelfUsePayload: { data: { applications: [{ applicationNo: 'TEST-HSU-001' }] } },
+    crowdfundingProjectsPayload: { data: { projects: [{ projectNo: 'TEST-CF-003' }] } },
+    crowdfundingSubscriptionsPayload: { data: { subscriptions: [{ subscriptionNo: 'TEST-CFS-001' }] } },
+    crowdfundingSharesPayload: { data: { ledgers: [{ projectNo: 'TEST-CF-003' }, { projectNo: 'TEST-CF-004' }] } },
+    financePaymentsPayload: { data: { payments: [{ paymentNo: 'TEST-PAY-001' }, { paymentNo: 'TEST-PAY-011' }] } },
+    financeRefundsPayload: { data: { refunds: [{ refundNo: 'TEST-REFUND-001' }] } },
+    financeGuaranteesPayload: { data: { guarantees: [{ guaranteeNo: 'TEST-GUARANTEE-001' }] } },
+    walletWithdrawalsPayload: { data: { withdrawals: [{ withdrawalNo: 'TEST-WALLET-WD-001' }] } },
+    incidentsPayload: { data: { incidents: [{ reportNo: 'TEST-INC-001' }] } },
+    incidentExpensesPayload: { data: { expenses: [{ expenseNo: 'TEST-EXP-001' }] } },
+    incidentSettlementsPayload: { data: { settlements: [{ settlementNo: 'TEST-VS-001' }] } },
+    contentPagesPayload: { data: { pages: [{ key: 'home' }, { key: 'membership' }] } },
+    notificationMessagesPayload: { data: { messages: [{ id: 'test_notification_unread' }, { id: 'test_notification_failed' }] } },
+    enterpriseBookingsPayload: {
+      data: {
+        requests: [{ requestNo: 'TEST-ENT-001' }, { requestNo: 'TEST-ENT-002' }, { requestNo: 'TEST-ENT-003' }]
+      }
+    },
+    systemAccountsPayload: { data: { accounts: [{ phone: '13800010001' }, { phone: '13900010001' }] } },
+    staffApplicationsPayload: { data: { applications: [{ applicationNo: 'TEST-STAFF-001' }] } },
+    ...overrides
+  }
+}
+
+test('manual API coverage verifier requires displayable campsite and tour extras', () => {
+  const checks = assertApiCoverage(makeApiCoveragePayloads())
+
+  assert.deepEqual(checks[0], {
+    label: 'campsite-tour-extras-api',
+    total: 2,
+    matched: 2,
+    extras: [
+      {
+        label: 'campsite extras',
+        orderNo: 'TEST-CAMP-ORDER-001',
+        insurancePlanId: 'test-campsite-basic',
+        serviceId: 'bbq'
+      },
+      {
+        label: 'tour extras',
+        orderNo: 'TEST-TOUR-ORDER-001',
+        insurancePlanId: 'test-tour-basic',
+        serviceId: 'equipment_pack'
+      }
+    ]
+  })
+})
+
+test('manual API coverage verifier fails when campsite or tour extras are not displayable', () => {
+  assert.throws(
+    () =>
+      assertApiCoverage(
+        makeApiCoveragePayloads({
+          tourPayload: {
+            data: {
+              bookings: [
+                {
+                  orderNo: 'TEST-TOUR-ORDER-001',
+                  status: 'paid',
+                  insurancePlan: { id: 'test-tour-basic', name: '测试旅游基础险' },
+                  additionalServices: [{ code: 'equipment_pack', price: 12000 }]
+                }
+              ]
+            }
+          }
+        })
+      ),
+    /tour extras manual test API data missing displayable additional service/
+  )
 })

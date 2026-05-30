@@ -380,7 +380,7 @@
 - 营地预订详情继续复用订单页既有共享字段：`orderNo`、`status`、`statusText`、`vehicleName`、`pickupStoreName`、`returnStoreName`、`paymentSummary`、`totalAmount`、`actualAmount`。
 - 订单页通过 `orderType=campsite` 区分营地链路，不新增第二套支付页或订单详情页。
 - 营地支付方式当前固定为 `balance` / `wechat` / `alipay`，与 `miniprogram/utils/campsite.ts` 保持一致。
-- 管理端营地预订列表共享字段为：`orderNo`、`status`、`statusText`、`campsiteId`、`campsiteName`、`siteTypeId`、`siteTypeName`、`checkInDate`、`checkOutDate`、`guests`、`contactName`、`contactPhone`、`totalAmount`、`actualAmount`、`paymentStatus`、`paymentMethod`、`createdAt`。
+- 管理端营地预订列表共享字段为：`orderNo`、`status`、`statusText`、`campsiteId`、`campsiteName`、`siteTypeId`、`siteTypeName`、`checkInDate`、`checkOutDate`、`guests`、`contactName`、`contactPhone`、`totalAmount`、`actualAmount`、`paymentStatus`、`paymentMethod`、`insurancePlan`、`additionalServices`、`insuranceFee`、`servicesFee`、`createdAt`。
 
 ### 当前范围收口
 - 当前只落地“列表 -> 详情 -> 预订 -> 支付页跳转 -> 订单详情 -> PC 预订工作台”的 MVP。
@@ -5489,8 +5489,8 @@
 
 #### `POST /api/v1/tours/calculate-price`
 - 用途：旅游报名页实时试算
-- 请求字段：`tourId`、`batchId`、`adults`、`children`
-- 返回字段：`adultFee`、`childFee`、`insuranceFee`、`totalPrice`、`breakdown`
+- 请求字段：`tourId`、`batchId`、`adults`、`children`、`insurancePlanId`、`insurancePlanName`、`additionalServices[]`
+- 返回字段：`adultFee`、`childFee`、`insuranceFee`、`servicesFee`、`totalPrice`、`breakdown`
 
 #### `POST /api/v1/tours/check-availability`
 - 用途：旅游报名页校验余位
@@ -5499,12 +5499,12 @@
 
 #### `POST /api/v1/tours/bookings`
 - 用途：创建真实旅游订单
-- 请求字段：`tourId`、`batchId`、`adults`、`children`、`contactName`、`contactPhone`、`idCard`、`emergencyContact`、`emergencyPhone`
-- 当前 MVP 固定使用 `basic` 基础出行险
+- 请求字段：`tourId`、`batchId`、`adults`、`children`、`contactName`、`contactPhone`、`idCard`、`emergencyContact`、`emergencyPhone`、`insurancePlanId`、`insurancePlanName`、`additionalServices[]`
+- 保险与附加服务当前用于订单费用、详情回显和 PC 运营核对，不代表真实外部承保、装备配送、司机服务或清洁服务已经完成
 
 #### `GET /api/v1/tours/bookings/{orderNo}`
 - 用途：旅游订单详情页与支付页读取订单摘要
-- 关键字段：`orderType=tour`、`status`、`batchStatus`、`tour`、`batch`、`paymentSummary`、`tourFeeDetails`
+- 关键字段：`orderType=tour`、`status`、`batchStatus`、`tour`、`batch`、`paymentSummary`、`insurancePlan`、`additionalServices`、`tourFeeDetails`
 
 #### `POST /api/v1/tours/bookings/{orderNo}/cancel`
 - 用途：取消未支付旅游订单

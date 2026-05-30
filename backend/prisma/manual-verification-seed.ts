@@ -4253,9 +4253,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} paid campsite booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'bbq', price: 50_00 }]),
+      insurancePlanId: 'test-campsite-basic',
+      insurancePlanName: '测试营地基础险',
+      additionalServices: json([
+        { id: 'bbq', name: '营地BBQ套餐', quantity: 1, perPerson: false, price: 50 }
+      ]),
       nights: 2,
       siteFee: 798_00,
       cleaningFee: 80_00,
@@ -4342,7 +4344,9 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       contactId: null,
       insurancePlanId: null,
       insurancePlanName: null,
-      additionalServices: json([{ code: 'firewood', price: 30_00 }]),
+      additionalServices: json([
+        { id: 'firewood_bundle', name: '营地木柴补给', quantity: 1, perPerson: false, price: 30 }
+      ]),
       nights: 2,
       siteFee: 640_00,
       cleaningFee: 60_00,
@@ -4369,9 +4373,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} checked-out campsite booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'bbq', price: 50_00 }]),
+      insurancePlanId: 'test-campsite-basic',
+      insurancePlanName: '测试营地基础险',
+      additionalServices: json([
+        { id: 'bbq', name: '营地BBQ套餐', quantity: 1, perPerson: false, price: 50 }
+      ]),
       nights: 2,
       siteFee: 798_00,
       cleaningFee: 80_00,
@@ -4577,9 +4583,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} paid tour booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'airport_pickup', price: 120_00 }]),
+      insurancePlanId: 'test-tour-basic',
+      insurancePlanName: '测试旅游基础险',
+      additionalServices: json([
+        { id: 'equipment_pack', name: '随车装备包', quantity: 1, perPerson: false, price: 120 }
+      ]),
       adultFee: 9960_00,
       childFee: 0,
       insuranceFee: 80_00,
@@ -4701,9 +4709,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} departed tour booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'airport_pickup', price: 120_00 }]),
+      insurancePlanId: 'test-tour-basic',
+      insurancePlanName: '测试旅游基础险',
+      additionalServices: json([
+        { id: 'equipment_pack', name: '随车装备包', quantity: 1, perPerson: false, price: 120 }
+      ]),
       adultFee: 8560_00,
       childFee: 2180_00,
       insuranceFee: 0,

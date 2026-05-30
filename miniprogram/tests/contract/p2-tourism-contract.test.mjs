@@ -61,6 +61,17 @@ test('miniprogram P2 tourism contract stays aligned with backend', async () => {
   assert.ok(detailPayload.data.batches.length > 0)
 
   const batch = detailPayload.data.batches[0]
+  const insurancePlan = {
+    id: 'standard',
+    name: '高原安心险'
+  }
+  const additionalService = {
+    id: 'equipment_pack',
+    name: '随车装备包',
+    quantity: 1,
+    perPerson: false,
+    price: 168
+  }
 
   const availabilityPayload = await requestJson('/v1/tours/check-availability', {
     method: 'POST',
@@ -80,12 +91,17 @@ test('miniprogram P2 tourism contract stays aligned with backend', async () => {
       tourId: tour.id,
       batchId: batch.id,
       adults: 1,
-      children: 0
+      children: 0,
+      insurancePlanId: insurancePlan.id,
+      insurancePlanName: insurancePlan.name,
+      additionalServices: [additionalService]
     })
   })
 
   assert.equal(typeof pricePayload.data.totalPrice, 'number')
+  assert.equal(pricePayload.data.servicesFee, 168)
   assert.ok(Array.isArray(pricePayload.data.breakdown))
+  assert.ok(pricePayload.data.breakdown.some((item) => item.name === `附加服务 - ${additionalService.name}`))
 
   const createBookingPayload = await requestJson('/v1/tours/bookings', {
     method: 'POST',
@@ -102,8 +118,9 @@ test('miniprogram P2 tourism contract stays aligned with backend', async () => {
       idCard: '330102199001011234',
       emergencyContact: '紧急联系人',
       emergencyPhone: '13800000000',
-      insurancePlanId: 'basic',
-      insurancePlanName: '基础出行险'
+      insurancePlanId: insurancePlan.id,
+      insurancePlanName: insurancePlan.name,
+      additionalServices: [additionalService]
     })
   })
 
@@ -124,6 +141,17 @@ test('miniprogram P2 tourism contract stays aligned with backend', async () => {
   assert.equal(bookingDetailPayload.data.orderNo, orderNo)
   assert.equal(bookingDetailPayload.data.batch.id, batch.id)
   assert.equal(bookingDetailPayload.data.guests, 1)
+  assert.equal(bookingDetailPayload.data.insurancePlan.id, insurancePlan.id)
+  assert.equal(bookingDetailPayload.data.insurancePlan.name, insurancePlan.name)
+  assert.equal(bookingDetailPayload.data.insurancePlan.fee, 120)
+  assert.equal(bookingDetailPayload.data.insurancePlanId, insurancePlan.id)
+  assert.ok(Array.isArray(bookingDetailPayload.data.additionalServices))
+  assert.deepEqual(bookingDetailPayload.data.additionalServices[0], {
+    ...additionalService,
+    totalPrice: 168
+  })
+  assert.equal(bookingDetailPayload.data.tourFeeDetails.insuranceFee, 120)
+  assert.equal(bookingDetailPayload.data.tourFeeDetails.servicesFee, 168)
 
   const createPaymentPayload = await requestJson(`/v1/tours/bookings/${orderNo}/payments`, {
     method: 'POST',
@@ -190,4 +218,13 @@ test('miniprogram P2 tourism contract stays aligned with backend', async () => {
 
   assert.ok(Array.isArray(adminBookingsPayload.data.bookings))
   assert.ok(adminBookingsPayload.data.bookings.some((item) => item.orderNo === orderNo))
+  const adminBooking = adminBookingsPayload.data.bookings.find((item) => item.orderNo === orderNo)
+  assert.equal(adminBooking.insurancePlan.id, insurancePlan.id)
+  assert.equal(adminBooking.insurancePlan.name, insurancePlan.name)
+  assert.equal(adminBooking.insuranceFee, 120)
+  assert.equal(adminBooking.servicesFee, 168)
+  assert.deepEqual(adminBooking.additionalServices[0], {
+    ...additionalService,
+    totalPrice: 168
+  })
 })

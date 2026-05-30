@@ -175,3 +175,15 @@ test('location store helpers guard nullish collections before sorting', () => {
   assert.match(source, /sortStoresByName[\s\S]*!Array\.isArray\(stores\) \|\| stores\.length === 0/)
   assert.match(source, /findNearestStore[\s\S]*sortStoresByDistance\(stores, userLocation\)/)
 })
+
+test('tour booking page exposes real insurance and add-on choices', () => {
+  const source = readSource('pages/business/tour/booking.vue')
+
+  assert.equal(source.includes('旅游 MVP 当前统一使用基础出行险'), false)
+  assert.match(source, /insurancePlans/)
+  assert.match(source, /equipment_pack/)
+  assert.match(source, /driver_service/)
+  assert.match(source, /cleaning_pack/)
+  assert.match(source, /保险与附加服务只表达订单费用和运营准备/)
+  assert.match(source, /additionalServices:\s*selectedAdditionalServices\.value/)
+})

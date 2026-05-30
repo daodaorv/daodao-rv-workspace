@@ -4,6 +4,7 @@ import {
   buildCampsiteRefundCreatePlan,
   buildCampsiteRefundReviewPlan,
   evaluateCampsiteBookingsLoad,
+  formatCampsiteBookingExtras,
   getNextCampsiteBookingStatus,
   normalizeCampsiteBookingFilter,
   normalizeCampsiteBookingPagination,
@@ -76,6 +77,26 @@ describe('campsite bookings page flow guards', () => {
               guests: 2,
               contactName: '营地用户',
               contactPhone: '13800000000',
+              insurancePlan: {
+                id: 'basic',
+                name: '基础意外险',
+                fee: 40
+              },
+              additionalServices: [
+                {
+                  id: 'bbq',
+                  name: '营地BBQ套餐',
+                  quantity: 1,
+                  perPerson: false,
+                  price: 188,
+                  totalPrice: 188
+                }
+              ],
+              siteFee: 368,
+              cleaningFee: 50,
+              insuranceFee: 40,
+              servicesFee: 188,
+              couponDiscount: 0,
               totalAmount: 588,
               actualAmount: 588,
               paymentStatus: 'success',
@@ -125,6 +146,28 @@ describe('campsite bookings page flow guards', () => {
           guests: 2,
           contactName: '营地用户',
           contactPhone: '13800000000',
+          insurancePlan: {
+            id: 'basic',
+            name: '基础意外险',
+            fee: 40
+          },
+          insurancePlanId: null,
+          insurancePlanName: null,
+          additionalServices: [
+            {
+              id: 'bbq',
+              name: '营地BBQ套餐',
+              quantity: 1,
+              perPerson: false,
+              price: 188,
+              totalPrice: 188
+            }
+          ],
+          siteFee: 368,
+          cleaningFee: 50,
+          insuranceFee: 40,
+          servicesFee: 188,
+          couponDiscount: 0,
           totalAmount: 588,
           actualAmount: 588,
           paymentStatus: 'success',
@@ -208,6 +251,29 @@ describe('campsite bookings page flow guards', () => {
         guests: '2',
         contactName: '用户',
         contactPhone: 138,
+        insurancePlan: { id: 123, name: ' 基础险 ', fee: 40 },
+        insurancePlanId: 456,
+        insurancePlanName: null,
+        additionalServices: [
+          {
+            id: ' bbq ',
+            name: ' BBQ ',
+            quantity: 1,
+            perPerson: true,
+            price: 188,
+            totalPrice: 188
+          },
+          {
+            id: '',
+            name: '无效服务',
+            quantity: 1
+          }
+        ],
+        siteFee: 280,
+        cleaningFee: 50,
+        insuranceFee: 40,
+        servicesFee: 188,
+        couponDiscount: 0,
         totalAmount: Number.NaN,
         actualAmount: 588,
         paymentStatus: null,
@@ -228,11 +294,64 @@ describe('campsite bookings page flow guards', () => {
       guests: 0,
       contactName: '用户',
       contactPhone: '',
+      insurancePlan: {
+        id: '',
+        name: '基础险',
+        fee: 40
+      },
+      insurancePlanId: null,
+      insurancePlanName: null,
+      additionalServices: [
+        {
+          id: 'bbq',
+          name: 'BBQ',
+          quantity: 1,
+          perPerson: true,
+          price: 188,
+          totalPrice: 188
+        }
+      ],
+      siteFee: 280,
+      cleaningFee: 50,
+      insuranceFee: 40,
+      servicesFee: 188,
+      couponDiscount: 0,
       totalAmount: 0,
       actualAmount: 588,
       paymentStatus: '',
       paymentMethod: undefined,
       createdAt: ''
+    })
+  })
+
+  it('formats campsite booking insurance and additional service summaries', () => {
+    expect(
+      formatCampsiteBookingExtras({
+        id: 'booking_001',
+        orderNo: 'CS202604300001',
+        status: 'paid',
+        campsiteId: 'campsite_001',
+        campsiteName: '千岛湖房车营地',
+        siteTypeId: 'site_001',
+        siteTypeName: '湖景营位',
+        checkInDate: '2026-05-01T14:00:00.000Z',
+        checkOutDate: '2026-05-02T12:00:00.000Z',
+        guests: 2,
+        contactName: '营地用户',
+        contactPhone: '13800000000',
+        insurancePlan: { id: 'basic', name: '基础意外险', fee: 40 },
+        additionalServices: [
+          { id: 'bbq', name: '营地BBQ套餐', quantity: 1, perPerson: false, price: 188, totalPrice: 188 }
+        ],
+        totalAmount: 558,
+        actualAmount: 558,
+        paymentStatus: 'success',
+        createdAt: '2026-04-30T08:00:00.000Z'
+      })
+    ).toEqual({
+      insuranceLabel: '基础意外险 ¥40.00',
+      servicesLabel: '营地BBQ套餐 x1',
+      servicesCount: 1
     })
   })
 
