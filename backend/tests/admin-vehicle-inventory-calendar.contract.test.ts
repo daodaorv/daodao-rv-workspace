@@ -338,6 +338,38 @@ describe('admin vehicle inventory calendar contract', () => {
           { status: 'offline', label: '不可用', days: 0, percentage: 0 },
           { status: 'in_use', label: '使用中', days: 0, percentage: 0 }
         ],
+        transferFlowSummary: {
+          transferCount: 1,
+          vehicleCount: 1,
+          routeCount: 1,
+          inTransitVehicleDays: 1,
+          plannedTransferCount: 1,
+          missingScheduleCount: 0,
+          sameDayCompletedCount: 1,
+          earlyCompletedCount: 0,
+          extendedTransferCount: 0,
+          statusBreakdown: [
+            { status: 'same_day_completed', label: '当日完成调拨', count: 1, percentage: 100 }
+          ],
+          routeRecords: [
+            expect.objectContaining({
+              routeKey: `${TEST_STORE_ID}->${TEST_TRANSFER_TO_STORE_ID}`,
+              routeLabel: 'Inventory Calendar Store -> Inventory Calendar Transfer Store',
+              transferCount: 1,
+              vehicleCount: 1,
+              inTransitVehicleDays: 1,
+              plannedTransferCount: 1,
+              sameDayCompletedCount: 1,
+              statusAfterTransferCounts: {
+                available: 1
+              },
+              reasons: ['scheduled cross-store transfer'],
+              statusBreakdown: [
+                { status: 'same_day_completed', label: '当日完成调拨', count: 1, percentage: 100 }
+              ]
+            })
+          ]
+        },
         storeBreakdown: [
           {
             storeId: TEST_STORE_ID,
@@ -534,6 +566,19 @@ describe('admin vehicle inventory calendar contract', () => {
     expect(payload.data.summary.storeBreakdown[1].utilizationBreakdown).toEqual(expect.arrayContaining([
       expect.objectContaining({ status: 'available', days: 3, percentage: 100 })
     ]))
+    expect(payload.data.summary.transferFlowSummary).toMatchObject({
+      transferCount: 1,
+      routeCount: 1,
+      inTransitVehicleDays: 1,
+      routeRecords: [
+        expect.objectContaining({
+          fromStoreId: TEST_STORE_ID,
+          toStoreId: TEST_TRANSFER_TO_STORE_ID,
+          latestScheduledAt: '2026-09-11T00:00:00.000Z',
+          latestTransferredAt: '2026-09-11T23:59:59.000Z'
+        })
+      ]
+    })
     expect(payload.data.summary.vehicleUtilization).toEqual([
       expect.objectContaining({
         vehicleId: TEST_VEHICLE_IDS[1],

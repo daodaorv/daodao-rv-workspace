@@ -6,6 +6,9 @@ import type {
   AdminVehicleInventoryCalendarSummary,
   AdminVehicleInventoryCalendarStoreBreakdownItem,
   AdminVehicleInventoryCalendarStoreRiskAlert,
+  AdminVehicleInventoryCalendarTransferFlowRouteRecord,
+  AdminVehicleInventoryCalendarTransferFlowSummary,
+  AdminVehicleInventoryCalendarTransferFlowStatusItem,
   AdminVehicleInventoryCalendarVehicle,
   AdminVehicleInventoryCalendarVehicleDay,
   AdminVehicleInventoryCalendarVehicleUtilizationItem,
@@ -374,12 +377,95 @@ function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVeh
     utilizationRate: normalizeNumber(source.utilizationRate),
     utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
       .filter((item) => Boolean(item.status)),
+    transferFlowSummary: normalizeAdminVehicleInventoryCalendarTransferFlowSummary(source.transferFlowSummary),
     storeBreakdown: normalizeRecordArray(source.storeBreakdown, normalizeAdminVehicleInventoryCalendarStoreBreakdownItem)
       .filter((item) => Boolean(item.storeId)),
     storeRiskAlerts: normalizeRecordArray(source.storeRiskAlerts, normalizeAdminVehicleInventoryCalendarStoreRiskAlert)
       .filter((item) => Boolean(item.storeId && item.code)),
     vehicleUtilization: normalizeRecordArray(source.vehicleUtilization, normalizeAdminVehicleInventoryCalendarVehicleUtilizationItem)
       .filter((item) => Boolean(item.vehicleId))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarTransferFlowStatusItem(
+  value: unknown
+): AdminVehicleInventoryCalendarTransferFlowStatusItem {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    status: normalizeString(source.status),
+    label: normalizeString(source.label),
+    count: normalizeNumber(source.count),
+    percentage: normalizeNumber(source.percentage)
+  }
+}
+
+function normalizeNumberRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([key, entry]) => [normalizeString(key), normalizeNumber(entry)] as const)
+      .filter(([key]) => Boolean(key))
+  )
+}
+
+function normalizeAdminVehicleInventoryCalendarTransferFlowRouteRecord(
+  value: unknown
+): AdminVehicleInventoryCalendarTransferFlowRouteRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    routeKey: normalizeString(source.routeKey),
+    fromStoreId: normalizeString(source.fromStoreId),
+    fromStoreName: normalizeString(source.fromStoreName),
+    toStoreId: normalizeString(source.toStoreId),
+    toStoreName: normalizeString(source.toStoreName),
+    routeLabel: normalizeString(source.routeLabel),
+    transferCount: normalizeNumber(source.transferCount),
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    inTransitVehicleDays: normalizeNumber(source.inTransitVehicleDays),
+    plannedTransferCount: normalizeNumber(source.plannedTransferCount),
+    missingScheduleCount: normalizeNumber(source.missingScheduleCount),
+    sameDayCompletedCount: normalizeNumber(source.sameDayCompletedCount),
+    earlyCompletedCount: normalizeNumber(source.earlyCompletedCount),
+    extendedTransferCount: normalizeNumber(source.extendedTransferCount),
+    latestScheduledAt: normalizeString(source.latestScheduledAt) || null,
+    latestTransferredAt: normalizeString(source.latestTransferredAt) || null,
+    statusAfterTransferCounts: normalizeNumberRecord(source.statusAfterTransferCounts),
+    reasons: normalizeStringArray(source.reasons),
+    statusBreakdown: normalizeRecordArray(
+      source.statusBreakdown,
+      normalizeAdminVehicleInventoryCalendarTransferFlowStatusItem
+    ).filter((item) => Boolean(item.status))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarTransferFlowSummary(
+  value: unknown
+): AdminVehicleInventoryCalendarTransferFlowSummary {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    transferCount: normalizeNumber(source.transferCount),
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    routeCount: normalizeNumber(source.routeCount),
+    inTransitVehicleDays: normalizeNumber(source.inTransitVehicleDays),
+    plannedTransferCount: normalizeNumber(source.plannedTransferCount),
+    missingScheduleCount: normalizeNumber(source.missingScheduleCount),
+    sameDayCompletedCount: normalizeNumber(source.sameDayCompletedCount),
+    earlyCompletedCount: normalizeNumber(source.earlyCompletedCount),
+    extendedTransferCount: normalizeNumber(source.extendedTransferCount),
+    statusBreakdown: normalizeRecordArray(
+      source.statusBreakdown,
+      normalizeAdminVehicleInventoryCalendarTransferFlowStatusItem
+    ).filter((item) => Boolean(item.status)),
+    routeRecords: normalizeRecordArray(
+      source.routeRecords,
+      normalizeAdminVehicleInventoryCalendarTransferFlowRouteRecord
+    ).filter((item) => Boolean(item.routeKey))
   }
 }
 

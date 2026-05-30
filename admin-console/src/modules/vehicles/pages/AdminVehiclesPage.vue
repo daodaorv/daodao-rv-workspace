@@ -147,6 +147,74 @@
         </el-alert>
       </div>
 
+      <section
+        v-if="inventoryCalendar.summary.transferFlowSummary.transferCount > 0"
+        class="transfer-flow-panel"
+      >
+        <div class="section-heading section-heading--stacked">
+          <div>
+            <h4>调拨流程状态</h4>
+            <p class="muted">基于当前日历范围内真实调拨记录统计，不自动改变车辆或门店状态。</p>
+          </div>
+          <div class="transfer-flow-kpis">
+            <span>调拨 {{ inventoryCalendar.summary.transferFlowSummary.transferCount }}</span>
+            <span>车辆 {{ inventoryCalendar.summary.transferFlowSummary.vehicleCount }}</span>
+            <span>路线 {{ inventoryCalendar.summary.transferFlowSummary.routeCount }}</span>
+            <span>在途车日 {{ inventoryCalendar.summary.transferFlowSummary.inTransitVehicleDays }}</span>
+          </div>
+        </div>
+        <div
+          v-if="inventoryCalendar.summary.transferFlowSummary.statusBreakdown.length > 0"
+          class="transfer-flow-status"
+        >
+          <el-tag
+            v-for="item in inventoryCalendar.summary.transferFlowSummary.statusBreakdown"
+            :key="item.status"
+            :type="getTransferFlowStatusTagType(item.status)"
+          >
+            {{ item.label }} {{ item.count }} 次 / {{ item.percentage }}%
+          </el-tag>
+        </div>
+        <el-table
+          v-if="inventoryCalendar.summary.transferFlowSummary.routeRecords.length > 0"
+          :data="inventoryCalendar.summary.transferFlowSummary.routeRecords"
+          row-key="routeKey"
+          border
+          size="small"
+          empty-text="暂无调拨路线数据"
+        >
+          <el-table-column label="调拨路线" min-width="220">
+            <template #default="{ row }">
+              <strong>{{ row.routeLabel }}</strong>
+              <small class="muted">最近计划 {{ formatDateTime(row.latestScheduledAt) }} / 完成 {{ formatDateTime(row.latestTransferredAt) }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="调拨 / 车辆 / 在途车日" min-width="150">
+            <template #default="{ row }">{{ row.transferCount }} / {{ row.vehicleCount }} / {{ row.inTransitVehicleDays }}</template>
+          </el-table-column>
+          <el-table-column label="流程状态" min-width="220">
+            <template #default="{ row }">
+              <div class="transfer-flow-status compact">
+                <el-tag
+                  v-for="item in row.statusBreakdown"
+                  :key="`${row.routeKey}-${item.status}`"
+                  size="small"
+                  :type="getTransferFlowStatusTagType(item.status)"
+                >
+                  {{ item.label }} {{ item.count }}
+                </el-tag>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="调拨后状态" min-width="160">
+            <template #default="{ row }">{{ formatStatusCountRecord(row.statusAfterTransferCounts) }}</template>
+          </el-table-column>
+          <el-table-column label="原因" min-width="180">
+            <template #default="{ row }">{{ row.reasons.join('、') || '-' }}</template>
+          </el-table-column>
+        </el-table>
+      </section>
+
       <el-table
         v-if="inventoryCalendar.summary.storeBreakdown.length > 0"
         :data="inventoryCalendar.summary.storeBreakdown"
@@ -1886,6 +1954,46 @@ function getVehicleUtilizationTagType(rate: number) {
   return 'success'
 }
 
+function getTransferFlowStatusTagType(status: string | undefined) {
+  if (status === 'extended_in_transit' || status === 'missing_schedule') {
+    return 'warning'
+  }
+
+  if (status === 'early_completed') {
+    return 'success'
+  }
+
+  return 'info'
+}
+
+function getStatusAfterTransferLabel(status: string) {
+  const labels: Record<string, string> = {
+    available: '可租',
+    locked: '锁定',
+    maintenance: '维修',
+    offline: '下线',
+    in_use: '使用中',
+    cleaning: '清洁',
+    not_specified: '未指定'
+  }
+
+  return labels[status] ?? status
+}
+
+function formatStatusCountRecord(value: Record<string, number>) {
+  const entries = Object.entries(value)
+    .filter(([, count]) => count > 0)
+    .sort(([left], [right]) => left.localeCompare(right, 'zh-CN'))
+
+  if (entries.length === 0) {
+    return '-'
+  }
+
+  return entries
+    .map(([status, count]) => `${getStatusAfterTransferLabel(status)} ${count}`)
+    .join('、')
+}
+
 function getVehicleRiskAlertType(level: string | undefined) {
   if (level === 'warning') {
     return 'warning'
@@ -3115,6 +3223,38 @@ onMounted(() => {
 .inventory-alerts {
   display: grid;
   gap: 8px;
+}
+
+.transfer-flow-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.transfer-flow-kpis,
+.transfer-flow-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transfer-flow-kpis {
+  justify-content: flex-end;
+}
+
+.transfer-flow-kpis span {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #fff;
+  color: rgba(22, 33, 47, 0.72);
+  font-size: 12px;
+}
+
+.transfer-flow-status.compact {
+  gap: 6px;
 }
 
 .vehicle-profile-alerts {

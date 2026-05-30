@@ -1094,6 +1094,7 @@ export interface AdminVehicleInventoryCalendarSummary {
   inUseDays?: number
   utilizationRate: number
   utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
+  transferFlowSummary: AdminVehicleInventoryCalendarTransferFlowSummary
   storeBreakdown: AdminVehicleInventoryCalendarStoreBreakdownItem[]
   storeRiskAlerts: AdminVehicleInventoryCalendarStoreRiskAlert[]
   vehicleUtilization: AdminVehicleInventoryCalendarVehicleUtilizationItem[]
@@ -1104,6 +1105,49 @@ export interface AdminVehicleInventoryCalendarBreakdownItem {
   label: string
   days: number
   percentage: number
+}
+
+export interface AdminVehicleInventoryCalendarTransferFlowStatusItem {
+  status: string
+  label: string
+  count: number
+  percentage: number
+}
+
+export interface AdminVehicleInventoryCalendarTransferFlowRouteRecord {
+  routeKey: string
+  fromStoreId: string
+  fromStoreName: string
+  toStoreId: string
+  toStoreName: string
+  routeLabel: string
+  transferCount: number
+  vehicleCount: number
+  inTransitVehicleDays: number
+  plannedTransferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+  latestScheduledAt?: string | null
+  latestTransferredAt?: string | null
+  statusAfterTransferCounts: Record<string, number>
+  reasons: string[]
+  statusBreakdown: AdminVehicleInventoryCalendarTransferFlowStatusItem[]
+}
+
+export interface AdminVehicleInventoryCalendarTransferFlowSummary {
+  transferCount: number
+  vehicleCount: number
+  routeCount: number
+  inTransitVehicleDays: number
+  plannedTransferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+  statusBreakdown: AdminVehicleInventoryCalendarTransferFlowStatusItem[]
+  routeRecords: AdminVehicleInventoryCalendarTransferFlowRouteRecord[]
 }
 
 export interface AdminVehicleInventoryCalendarStoreBreakdownItem {

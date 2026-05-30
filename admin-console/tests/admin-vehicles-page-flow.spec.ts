@@ -145,6 +145,53 @@ describe('admin vehicles page flow', () => {
           { status: ' in_transit ', label: ' 调拨在途 ', days: 1, percentage: 16.67 },
           { status: ' ', label: ' 空项 ', days: 99, percentage: 99 }
         ],
+        transferFlowSummary: {
+          transferCount: 1,
+          vehicleCount: 1,
+          routeCount: 1,
+          inTransitVehicleDays: 1,
+          plannedTransferCount: 1,
+          missingScheduleCount: 0,
+          sameDayCompletedCount: 1,
+          earlyCompletedCount: 0,
+          extendedTransferCount: 0,
+          statusBreakdown: [
+            { status: ' same_day_completed ', label: ' 当日完成调拨 ', count: 1, percentage: 100 },
+            { status: ' ', label: ' 空项 ', count: 99, percentage: 99 }
+          ],
+          routeRecords: [
+            {
+              routeKey: ' store_hz_001->store_hz_002 ',
+              fromStoreId: ' store_hz_001 ',
+              fromStoreName: ' 杭州西湖门店 ',
+              toStoreId: ' store_hz_002 ',
+              toStoreName: ' 杭州东站门店 ',
+              routeLabel: ' 杭州西湖门店 -> 杭州东站门店 ',
+              transferCount: 1,
+              vehicleCount: 1,
+              inTransitVehicleDays: 1,
+              plannedTransferCount: 1,
+              missingScheduleCount: 0,
+              sameDayCompletedCount: 1,
+              earlyCompletedCount: 0,
+              extendedTransferCount: 0,
+              latestScheduledAt: ' 2026-09-11T00:00:00.000Z ',
+              latestTransferredAt: ' 2026-09-11T23:59:59.000Z ',
+              statusAfterTransferCounts: {
+                available: 1
+              },
+              reasons: [' scheduled cross-store transfer ', ''],
+              statusBreakdown: [
+                { status: ' same_day_completed ', label: ' 当日完成调拨 ', count: 1, percentage: 100 }
+              ]
+            },
+            {
+              routeKey: ' ',
+              routeLabel: ' 空路线 ',
+              transferCount: 9
+            }
+          ]
+        },
         storeBreakdown: [
           {
             storeId: ' store_hz_001 ',
@@ -267,6 +314,34 @@ describe('admin vehicles page flow', () => {
           { status: 'occupied', label: '订单占用', days: 2, percentage: 33.33 },
           { status: 'in_transit', label: '调拨在途', days: 1, percentage: 16.67 }
         ],
+        transferFlowSummary: expect.objectContaining({
+          transferCount: 1,
+          vehicleCount: 1,
+          routeCount: 1,
+          inTransitVehicleDays: 1,
+          sameDayCompletedCount: 1,
+          statusBreakdown: [
+            { status: 'same_day_completed', label: '当日完成调拨', count: 1, percentage: 100 }
+          ],
+          routeRecords: [
+            expect.objectContaining({
+              routeKey: 'store_hz_001->store_hz_002',
+              routeLabel: '杭州西湖门店 -> 杭州东站门店',
+              transferCount: 1,
+              vehicleCount: 1,
+              inTransitVehicleDays: 1,
+              latestScheduledAt: '2026-09-11T00:00:00.000Z',
+              latestTransferredAt: '2026-09-11T23:59:59.000Z',
+              statusAfterTransferCounts: {
+                available: 1
+              },
+              reasons: ['scheduled cross-store transfer'],
+              statusBreakdown: [
+                { status: 'same_day_completed', label: '当日完成调拨', count: 1, percentage: 100 }
+              ]
+            })
+          ]
+        }),
         storeBreakdown: [
           expect.objectContaining({
             storeId: 'store_hz_001',

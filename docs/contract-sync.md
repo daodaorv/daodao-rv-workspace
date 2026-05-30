@@ -947,6 +947,26 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.50 2026-05-31 调拨流程状态摘要
+
+本轮继续补齐车辆库存日历中可由仓库真实调拨记录闭环的调拨分析，不把自动调度、预测模型或生产运营策略伪装为已完成：
+
+- `GET /api/admin/v1/vehicles/inventory-calendar` 响应的 `summary` 新增 `transferFlowSummary`。
+- `transferFlowSummary` 顶层返回调拨次数、涉及车辆数、路线数、在途车日、计划调拨数、缺计划时间数、当日完成数、提前完成数、跨日调拨数、状态构成和路线明细。
+- 路线明细 `routeRecords[]` 按 `fromStoreId -> toStoreId` 聚合，返回起止门店、调拨次数、车辆数、在途车日、最近计划时间、最近完成时间、调拨后车辆状态计数、调拨原因和该路线的流程状态构成。
+- 后端流程状态仅由已有 `VehicleTransferRecord.scheduledAt`、`transferredAt`、`statusAfterTransfer` 和 `reason` 计算；同一次库存日历循环统计在途车日，不新增平行状态或写入副作用。
+- PC 管理端“车辆库存日历”新增“调拨流程状态”只读面板，展示调拨 KPI、状态标签和路线表，帮助运营识别跨日调拨、缺计划时间和高频路线。
+- 当前节点不自动改变车辆、订单、锁定或调拨状态，也不代表生产预测模型、自动调拨、真实渠道需求调度或正式运营策略已经完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
 
 ## 5. 当前已知边界
 
@@ -957,7 +977,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
-6. 经营报表经营质量、城市经营摘要和车辆级利用率明细只统计当前仓库真实订单、支付、退款、托管绑定、异常单、车辆锁定和车辆调拨，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
+6. 经营报表经营质量、城市经营摘要、车辆级利用率明细和调拨流程状态摘要只统计当前仓库真实订单、支付、退款、托管绑定、异常单、车辆锁定和车辆调拨，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载、自动调拨或生产运营人工复核
 7. 众筹风险揭示、投资者适当性确认、份额转让规则和收益摘要真实回显只完成仓库内材料、后端闸门、结构化留痕和已有收入明细聚合，不替代监管备案、电子签章、法务审查、线下适当性尽调或监管结算
 8. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
 9. 企业团建需求只完成用户提交、PC 台账、准备度审核、权限边界和审计留痕，不替代真实合同签署、发票开具、授信审批、银行到账或生产对公结算
@@ -968,5 +988,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 清掉本机工具链和生成产物补丁问题，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
-3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和生产级运营策略校准
+3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和生产级运营策略校准
 4. 履约服务继续按复杂度拆分更细领域服务

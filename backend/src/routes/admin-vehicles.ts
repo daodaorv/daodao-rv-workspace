@@ -1019,6 +1019,203 @@ function getTransferRouteLabel(transfer: InventoryCalendarTransfer) {
   return `${transfer.fromStore.name} -> ${transfer.toStore.name}`
 }
 
+function getTransferRouteKey(transfer: InventoryCalendarTransfer) {
+  return `${transfer.fromStoreId}->${transfer.toStoreId}`
+}
+
+function getTransferFlowStatus(transfer: InventoryCalendarTransfer) {
+  if (!transfer.scheduledAt) {
+    return {
+      status: 'missing_schedule',
+      label: '未填计划时间'
+    }
+  }
+
+  if (transfer.transferredAt < transfer.scheduledAt) {
+    return {
+      status: 'early_completed',
+      label: '提前完成调拨'
+    }
+  }
+
+  if (toUtcDateKey(transfer.scheduledAt) === toUtcDateKey(transfer.transferredAt)) {
+    return {
+      status: 'same_day_completed',
+      label: '当日完成调拨'
+    }
+  }
+
+  return {
+    status: 'extended_in_transit',
+    label: '跨日调拨在途'
+  }
+}
+
+function incrementTransferFlowCounter(target: {
+  plannedTransferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+}, flowStatus: string) {
+  if (flowStatus === 'missing_schedule') {
+    target.missingScheduleCount += 1
+    return
+  }
+
+  target.plannedTransferCount += 1
+
+  if (flowStatus === 'same_day_completed') {
+    target.sameDayCompletedCount += 1
+  } else if (flowStatus === 'early_completed') {
+    target.earlyCompletedCount += 1
+  } else if (flowStatus === 'extended_in_transit') {
+    target.extendedTransferCount += 1
+  }
+}
+
+function buildInventoryTransferFlowBreakdown(input: {
+  transferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+}) {
+  const items = [
+    { status: 'same_day_completed', label: '当日完成调拨', count: input.sameDayCompletedCount },
+    { status: 'early_completed', label: '提前完成调拨', count: input.earlyCompletedCount },
+    { status: 'extended_in_transit', label: '跨日调拨在途', count: input.extendedTransferCount },
+    { status: 'missing_schedule', label: '未填计划时间', count: input.missingScheduleCount }
+  ]
+
+  return items
+    .filter((item) => item.count > 0)
+    .map((item) => ({
+      ...item,
+      percentage: input.transferCount > 0
+        ? roundPercent((item.count / input.transferCount) * 100)
+        : 0
+    }))
+}
+
+function buildInventoryTransferFlowSummary(
+  transfers: InventoryCalendarTransfer[],
+  transferInTransitDayCounts: Map<string, number>
+) {
+  const summary = {
+    transferCount: transfers.length,
+    vehicleCount: new Set(transfers.map((transfer) => transfer.vehicleId)).size,
+    routeCount: new Set(transfers.map(getTransferRouteKey)).size,
+    inTransitVehicleDays: Array.from(transferInTransitDayCounts.values())
+      .reduce((total, days) => total + days, 0),
+    plannedTransferCount: 0,
+    missingScheduleCount: 0,
+    sameDayCompletedCount: 0,
+    earlyCompletedCount: 0,
+    extendedTransferCount: 0
+  }
+  const routeCounters = new Map<string, {
+    routeKey: string
+    fromStoreId: string
+    fromStoreName: string
+    toStoreId: string
+    toStoreName: string
+    transferCount: number
+    vehicleIds: Set<string>
+    inTransitVehicleDays: number
+    plannedTransferCount: number
+    missingScheduleCount: number
+    sameDayCompletedCount: number
+    earlyCompletedCount: number
+    extendedTransferCount: number
+    latestScheduledAt: Date | null
+    latestTransferredAt: Date | null
+    statusAfterTransferCounts: Record<string, number>
+    reasons: Set<string>
+  }>()
+
+  for (const transfer of transfers) {
+    const { status } = getTransferFlowStatus(transfer)
+    incrementTransferFlowCounter(summary, status)
+
+    const routeKey = getTransferRouteKey(transfer)
+    const route = routeCounters.get(routeKey) ?? {
+      routeKey,
+      fromStoreId: transfer.fromStoreId,
+      fromStoreName: transfer.fromStore.name,
+      toStoreId: transfer.toStoreId,
+      toStoreName: transfer.toStore.name,
+      transferCount: 0,
+      vehicleIds: new Set<string>(),
+      inTransitVehicleDays: 0,
+      plannedTransferCount: 0,
+      missingScheduleCount: 0,
+      sameDayCompletedCount: 0,
+      earlyCompletedCount: 0,
+      extendedTransferCount: 0,
+      latestScheduledAt: null,
+      latestTransferredAt: null,
+      statusAfterTransferCounts: {},
+      reasons: new Set<string>()
+    }
+
+    route.transferCount += 1
+    route.vehicleIds.add(transfer.vehicleId)
+    route.inTransitVehicleDays += transferInTransitDayCounts.get(transfer.id) ?? 0
+    incrementTransferFlowCounter(route, status)
+
+    if (transfer.scheduledAt && (!route.latestScheduledAt || transfer.scheduledAt > route.latestScheduledAt)) {
+      route.latestScheduledAt = transfer.scheduledAt
+    }
+    if (!route.latestTransferredAt || transfer.transferredAt > route.latestTransferredAt) {
+      route.latestTransferredAt = transfer.transferredAt
+    }
+
+    const nextStatus = transfer.statusAfterTransfer || 'not_specified'
+    route.statusAfterTransferCounts[nextStatus] = (route.statusAfterTransferCounts[nextStatus] ?? 0) + 1
+    if (transfer.reason) {
+      route.reasons.add(transfer.reason)
+    }
+    routeCounters.set(routeKey, route)
+  }
+
+  const statusBreakdown = buildInventoryTransferFlowBreakdown(summary)
+  const routeRecords = Array.from(routeCounters.values())
+    .map((route) => ({
+      routeKey: route.routeKey,
+      fromStoreId: route.fromStoreId,
+      fromStoreName: route.fromStoreName,
+      toStoreId: route.toStoreId,
+      toStoreName: route.toStoreName,
+      routeLabel: `${route.fromStoreName} -> ${route.toStoreName}`,
+      transferCount: route.transferCount,
+      vehicleCount: route.vehicleIds.size,
+      inTransitVehicleDays: route.inTransitVehicleDays,
+      plannedTransferCount: route.plannedTransferCount,
+      missingScheduleCount: route.missingScheduleCount,
+      sameDayCompletedCount: route.sameDayCompletedCount,
+      earlyCompletedCount: route.earlyCompletedCount,
+      extendedTransferCount: route.extendedTransferCount,
+      latestScheduledAt: toIsoString(route.latestScheduledAt),
+      latestTransferredAt: toIsoString(route.latestTransferredAt),
+      statusAfterTransferCounts: route.statusAfterTransferCounts,
+      reasons: Array.from(route.reasons),
+      statusBreakdown: buildInventoryTransferFlowBreakdown(route)
+    }))
+    .sort((left, right) =>
+      right.inTransitVehicleDays - left.inTransitVehicleDays ||
+      right.transferCount - left.transferCount ||
+      left.routeLabel.localeCompare(right.routeLabel, 'zh-CN') ||
+      left.routeKey.localeCompare(right.routeKey)
+    )
+
+  return {
+    ...summary,
+    statusBreakdown,
+    routeRecords
+  }
+}
+
 function incrementInventoryCounters(target: {
   available: number
   occupied: number
@@ -1417,6 +1614,7 @@ async function buildVehicleInventoryCalendarPayload(
   }
 
   const vehicleUtilization: ReturnType<typeof buildInventoryVehicleUtilization>[] = []
+  const transferInTransitDayCounts = new Map<string, number>()
   const vehicleRows = vehicles.map((vehicle: InventoryCalendarVehicle) => {
     const vehicleOrders = ordersByVehicle[vehicle.id] ?? []
     const vehicleLocks = locksByVehicle[vehicle.id] ?? []
@@ -1439,6 +1637,9 @@ async function buildVehicleInventoryCalendarPayload(
         const window = getTransferCalendarWindow(transfer)
         return overlapsDay(window.start, window.end, day)
       })
+      for (const transfer of dayTransfers) {
+        transferInTransitDayCounts.set(transfer.id, (transferInTransitDayCounts.get(transfer.id) ?? 0) + 1)
+      }
       const lockStatus = getLockCalendarStatus(dayLocks)
       const baseStatus = getVehicleBaseCalendarStatus(vehicle.status)
       const transferStatus = dayTransfers.length > 0 ? 'in_transit' : ''
@@ -1493,6 +1694,7 @@ async function buildVehicleInventoryCalendarPayload(
     ? roundPercent((summary.occupiedDays / summary.totalVehicleDays) * 100)
     : 0
   const utilizationBreakdown = buildInventoryUtilizationBreakdown(summary)
+  const transferFlowSummary = buildInventoryTransferFlowSummary(transfers, transferInTransitDayCounts)
   const storeBreakdown = Array.from(storeCounters.values())
     .map((store) => {
       const utilizationRate = store.totalVehicleDays > 0
@@ -1526,6 +1728,7 @@ async function buildVehicleInventoryCalendarPayload(
     summary: {
       ...summary,
       utilizationBreakdown,
+      transferFlowSummary,
       storeBreakdown,
       storeRiskAlerts,
       vehicleUtilization
