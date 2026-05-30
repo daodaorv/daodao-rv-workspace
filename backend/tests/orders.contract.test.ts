@@ -7,6 +7,14 @@ let customerAccountId = ''
 let accessToken = ''
 let adminToken = ''
 const ORDER_NO_PATTERN = /^DD\d{8}[A-Z0-9]{6}$/
+const RENTAL_INSURANCE_PLAN_NAME = '测试租赁基础险'
+const RENTAL_ADDITIONAL_SERVICE = {
+  id: 'gps_navigation',
+  name: 'GPS导航',
+  quantity: 1,
+  perDay: true,
+  price: 20
+}
 
 async function login(phone = '13800000000') {
   const response = await app.inject({
@@ -214,6 +222,8 @@ async function createPendingOrder() {
       pickupTime: '2026-04-20 10:00:00',
       returnTime: '2026-04-22 10:00:00',
       insuranceType: 'basic',
+      insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+      additionalServices: [RENTAL_ADDITIONAL_SERVICE],
       couponId: '',
       remarks: '租车人：张三，电话：13800000000',
       contactInfo: {
@@ -247,6 +257,23 @@ async function createPendingOrder() {
         id: 'store_hz_001'
       },
       couponId: null,
+      insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+      insurancePlan: {
+        id: 'basic',
+        name: RENTAL_INSURANCE_PLAN_NAME,
+        fee: 100
+      },
+      additionalServices: [
+        {
+          id: 'gps_navigation',
+          name: 'GPS导航',
+          quantity: 1,
+          perDay: true,
+          price: 20,
+          totalPrice: 40
+        }
+      ],
+      serviceFee: 40,
       actualAmount: expect.any(Number)
     }
   })
@@ -294,9 +321,11 @@ describe('orders contract', () => {
       },
       payload: {
         vehicleId: 'vehicle_001',
-        pickupDate: '2026-04-20',
-        returnDate: '2026-04-22',
-        insuranceType: 'basic'
+        pickupTime: '2026-04-20 10:00:00',
+        returnTime: '2026-04-22 10:00:00',
+        insuranceType: 'basic',
+        insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+        additionalServices: [RENTAL_ADDITIONAL_SERVICE]
       }
     })
 
@@ -306,8 +335,23 @@ describe('orders contract', () => {
       message: 'success',
       data: {
         rentalFee: expect.any(Number),
-        insuranceFee: expect.any(Number),
-        serviceFee: expect.any(Number),
+        insuranceFee: 100,
+        serviceFee: 40,
+        insurancePlan: {
+          id: 'basic',
+          name: RENTAL_INSURANCE_PLAN_NAME,
+          fee: 100
+        },
+        additionalServices: [
+          {
+            id: 'gps_navigation',
+            name: 'GPS导航',
+            quantity: 1,
+            perDay: true,
+            price: 20,
+            totalPrice: 40
+          }
+        ],
         depositAmount: expect.any(Number),
         totalAmount: expect.any(Number),
         actualAmount: expect.any(Number)
@@ -591,6 +635,23 @@ describe('orders contract', () => {
             returnStore: {
               id: 'store_hz_001'
             },
+            insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+            insurancePlan: {
+              id: 'basic',
+              name: RENTAL_INSURANCE_PLAN_NAME,
+              fee: 100
+            },
+            additionalServices: [
+              {
+                id: 'gps_navigation',
+                name: 'GPS导航',
+                quantity: 1,
+                perDay: true,
+                price: 20,
+                totalPrice: 40
+              }
+            ],
+            serviceFee: 40,
             totalAmount: expect.any(Number),
             actualAmount: expect.any(Number)
           }
@@ -632,6 +693,23 @@ describe('orders contract', () => {
         returnStore: {
           id: 'store_hz_001'
         },
+        insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+        insurancePlan: {
+          id: 'basic',
+          name: RENTAL_INSURANCE_PLAN_NAME,
+          fee: 100
+        },
+        additionalServices: [
+          {
+            id: 'gps_navigation',
+            name: 'GPS导航',
+            quantity: 1,
+            perDay: true,
+            price: 20,
+            totalPrice: 40
+          }
+        ],
+        serviceFee: 40,
         pickupTime: expect.any(String),
         returnTime: expect.any(String),
         createdAt: expect.any(String)

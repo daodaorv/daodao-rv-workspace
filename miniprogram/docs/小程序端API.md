@@ -93,6 +93,57 @@
 - 小程序端继续通过自身用户资料、联系人和订单接口提交真实业务资料；不消费 PC 管理端的脱敏字段，也不能通过小程序端读取管理端原始证件资料。
 - 后续如确需在管理端查看原始证件图片或原始证件号，应单独设计高风险权限、二次确认和审计留痕，不从小程序 API 边界绕开。
 
+## 2026-05-30 普通租赁保险与附加服务契约说明
+
+本节为普通租赁订单保险与附加服务当前事实源；若与历史章节冲突，以本节和当前代码为准。
+
+### 当前最小闭环接口
+
+- `POST /api/v1/orders/calculate-price`
+- `POST /api/v1/orders`
+- `GET /api/v1/orders?page&pageSize&status`
+- `GET /api/v1/orders/{orderIdOrOrderNo}`
+
+### 请求字段
+
+`POST /api/v1/orders/calculate-price` 与 `POST /api/v1/orders` 在既有 `vehicleId`、`pickupStoreId`、`returnStoreId`、`pickupTime`、`returnTime`、`insuranceType`、`couponId` 等字段外，支持：
+
+- `insurancePlanName`：保险方案展示名称，可选
+- `additionalServices[]`：附加服务明细，可选，最多 10 条
+- `additionalServices[].id`：附加服务 ID，必填
+- `additionalServices[].name`：附加服务名称，必填
+- `additionalServices[].quantity`：数量，默认 1
+- `additionalServices[].perDay`：是否按租赁天数计费
+- `additionalServices[].unit`：端侧单位，可选；`天` 会被后端按按天计费处理
+- `additionalServices[].price`：单价，单位元
+
+### 响应字段
+
+普通租赁试算、创建、列表和详情会返回：
+
+- `insuranceType`、`insurancePlanId`、`insurancePlanName`
+- `insurancePlan`：至少包含 `id`、`name`、`fee`
+- `additionalServices[]`：至少包含 `id`、`name`、`quantity`、`perDay`、`price`、`totalPrice`
+- `insuranceFee`：保险费，单位元
+- `serviceFee`：附加服务费，单位元
+
+金额继续使用数据库保存“分”、小程序接口返回“元”的口径。普通租赁字段为 `serviceFee`；营地/旅游字段为 `servicesFee`，两者不要混用。
+
+### 当前范围收口
+
+- 小程序订单确认页会随下单提交当前选择的保险方案名称和附加服务。
+- 小程序订单详情页展示普通租赁保险费、服务费和附加服务名称。
+- PC 管理端订单列表/详情会展示同一保险和附加服务字段，便于运营核对费用组成。
+- 当前只表达订单费用和运营核对字段，不代表真实保险承保、GPS 设备配送、儿童座椅、车载 WiFi、异地还车供应商服务或第三方结算已经完成。
+
+### 当前验证
+
+- `backend/tests/orders.contract.test.ts`
+- `miniprogram/tests/contract/p0-api-contract.test.mjs`
+- `admin-console/tests/order-list-page-flow.spec.ts`
+- `admin-console/tests/order-detail-page-flow.spec.ts`
+- `scripts/test-order-data-verification.test.mjs`
+
 ## 2026-05-30 企业团建需求 readiness 契约说明
 
 本节为小程序企业团建需求当前事实源；若与历史章节冲突，以本节和当前代码为准。

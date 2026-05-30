@@ -160,6 +160,36 @@ function normalizeTransferProofs(value: unknown) {
   return value.map(normalizeTransferProof).filter((proof): proof is TransferProofRecord => Boolean(proof))
 }
 
+function normalizeOrderInsurancePlan(value: unknown): OrderRecord['insurancePlan'] {
+  if (!isPlainRecord(value)) {
+    return null
+  }
+
+  return {
+    id: normalizeString(value.id),
+    name: normalizeString(value.name),
+    fee: normalizeNumber(value.fee)
+  }
+}
+
+function normalizeOrderAdditionalServices(value: unknown): NonNullable<OrderRecord['additionalServices']> {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter(isPlainRecord)
+    .map((item) => ({
+      id: normalizeString(item.id),
+      name: normalizeString(item.name),
+      quantity: normalizeNumber(item.quantity),
+      perDay: normalizeBoolean(item.perDay),
+      price: normalizeNumber(item.price),
+      totalPrice: normalizeNumber(item.totalPrice)
+    }))
+    .filter((item) => Boolean(item.id && item.name && item.quantity > 0))
+}
+
 function normalizeHostingSelfUseRequestSummary(value: unknown) {
   if (!isPlainRecord(value)) {
     return undefined
@@ -322,6 +352,10 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     pickupTime: normalizeString(value.pickupTime),
     returnTime: normalizeString(value.returnTime),
     insuranceType: normalizeString(value.insuranceType),
+    insurancePlanId: normalizeNullableString(value.insurancePlanId),
+    insurancePlanName: normalizeNullableString(value.insurancePlanName),
+    insurancePlan: normalizeOrderInsurancePlan(value.insurancePlan),
+    additionalServices: normalizeOrderAdditionalServices(value.additionalServices),
     couponId: normalizeString(value.couponId),
     remarks: normalizeString(value.remarks),
     rentalFee: normalizeNumber(value.rentalFee),
@@ -356,6 +390,31 @@ export function normalizeOrderListPayload(payload: UnsafeOrderListPayload | Orde
   }
 
   return orders.map(normalizeOrderRecord).filter((order): order is OrderRecord => Boolean(order))
+}
+
+export function formatOrderBookingExtras(order: OrderRecord | null | undefined) {
+  if (!order) {
+    return {
+      insuranceLabel: '未选择保险',
+      servicesLabel: '未选择附加服务',
+      servicesCount: 0
+    }
+  }
+
+  const insuranceName = normalizeString(order.insurancePlan?.name) || normalizeString(order.insurancePlanName)
+  const insuranceFee = normalizeNumber(order.insurancePlan?.fee ?? order.insuranceFee)
+  const additionalServices = Array.isArray(order.additionalServices) ? order.additionalServices : []
+  const servicesLabel = additionalServices.length > 0
+    ? additionalServices
+        .map((item) => `${item.name} x${item.quantity}`)
+        .join('、')
+    : '未选择附加服务'
+
+  return {
+    insuranceLabel: insuranceName ? `${insuranceName} ${insuranceFee > 0 ? `¥${insuranceFee.toFixed(2)}` : ''}`.trim() : '未选择保险',
+    servicesLabel,
+    servicesCount: additionalServices.length
+  }
 }
 
 export function getOrderListRowId(order: Pick<OrderRecord, 'id'>) {

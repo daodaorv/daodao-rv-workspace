@@ -18,6 +18,7 @@ function extractSection(source: string, sectionStart: string, sectionEnd: string
 
 const campsiteBookingSection = extractSection(seedSource, 'const campsiteBookings = [', 'const campsitePayments = [')
 const tourBookingSection = extractSection(seedSource, 'const tourBookings = [', 'const tourPayments = [')
+const rentalOrderSection = extractSection(seedSource, 'const orderRecords = [', 'for (const record of orderRecords)')
 
 function extractStatusForOrderNo(source: string, orderNo: string) {
   const orderIndex = source.indexOf(`orderNo: '${orderNo}'`)
@@ -76,5 +77,18 @@ describe('manual verification seed contract', () => {
     expect(seedSource).not.toContain("code: 'bbq'")
     expect(seedSource).not.toContain("code: 'airport_pickup'")
     expect(seedSource).not.toContain("id: 'airport_pickup'")
+  })
+
+  it('keeps rental acceptance extras displayable for order verification', () => {
+    expect(rentalOrderSection).toContain("orderNo: 'TEST-ORDER-001'")
+    expect(rentalOrderSection).toContain("insuranceType: 'basic'")
+    expect(rentalOrderSection).toContain("insurancePlanName: '测试租赁基础险'")
+    expect(rentalOrderSection).toContain("id: 'gps_navigation'")
+    expect(rentalOrderSection).toContain("name: 'GPS导航'")
+    expect(rentalOrderSection).toContain('serviceFee: 6_000')
+
+    expect(acceptanceDoc).toContain(
+      '`TEST-ORDER-001` 带 `basic / 测试租赁基础险` 和 `gps_navigation / GPS导航`'
+    )
   })
 })

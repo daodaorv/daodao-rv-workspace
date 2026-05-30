@@ -292,6 +292,21 @@ export interface PaymentSummary {
   reviewRemark?: string | null
 }
 
+export interface OrderInsurancePlan {
+  id: string
+  name: string
+  fee: number
+}
+
+export interface OrderAdditionalService {
+  id: string
+  name: string
+  quantity: number
+  perDay?: boolean
+  price: number
+  totalPrice: number
+}
+
 export interface HostingSelfUseOrderSummary {
   applicationNo: string
   serviceFee: number
@@ -330,6 +345,10 @@ export interface OrderRecord {
   pickupTime?: string
   returnTime?: string
   insuranceType?: string
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  insurancePlan?: OrderInsurancePlan | null
+  additionalServices?: OrderAdditionalService[]
   couponId?: string
   remarks?: string
   rentalFee?: number

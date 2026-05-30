@@ -459,6 +459,7 @@ function getCollection(payload, collectionKey) {
 }
 
 export function assertApiCoverage(payloads) {
+  const rentalOrders = getCollection(payloads.rentalPayload, 'orders')
   const campsiteBookings = getCollection(payloads.campsitePayload, 'bookings')
   const tourBookings = getCollection(payloads.tourPayload, 'bookings')
   const fulfillmentTasks = getCollection(payloads.fulfillmentPayload, 'tasks')
@@ -500,6 +501,16 @@ export function assertApiCoverage(payloads) {
   assertContainsField(enterpriseBookings, 'requestNo', ['TEST-ENT-001', 'TEST-ENT-002', 'TEST-ENT-003'], 'enterprise bookings')
   assertContainsField(systemAccounts, 'phone', ['13800010001', '13900010001'], 'system accounts')
   assertContainsField(staffApplications, 'applicationNo', ['TEST-STAFF-001'], 'staff applications')
+  const rentalExtras = assertBookingExtras(
+    findByOrderNo(rentalOrders, 'TEST-ORDER-001', 'rental'),
+    {
+      insurancePlanId: 'basic',
+      insurancePlanName: '测试租赁基础险',
+      serviceId: 'gps_navigation',
+      serviceName: 'GPS导航'
+    },
+    'rental extras'
+  )
   const campsiteExtras = assertBookingExtras(
     findByOrderNo(campsiteBookings, 'TEST-CAMP-ORDER-001', 'campsite'),
     {
@@ -522,6 +533,7 @@ export function assertApiCoverage(payloads) {
   )
 
   return [
+    { label: 'rental-extras-api', total: rentalOrders.length, matched: 1, extras: [rentalExtras] },
     { label: 'campsite-tour-extras-api', total: campsiteBookings.length + tourBookings.length, matched: 2, extras: [campsiteExtras, tourExtras] },
     { label: 'fulfillment-api', total: fulfillmentTasks.length, matched: 2 },
     { label: 'hosting-api', total: hostingPurchaseApplications.length + hostingOwnerCarApplications.length + hostingSelfUseApplications.length, matched: 3 },

@@ -1603,6 +1603,9 @@ model Order {
   totalAmount           Int
   actualAmount          Int
   insuranceType         String?
+  insurancePlanName     String?
+  additionalServices    Json                    @default("[]")
+  serviceFee            Int                     @default(0)
   couponId              String?
   remarks               String?
   contactName           String

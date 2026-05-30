@@ -208,6 +208,22 @@ describe('order detail page flow guards', () => {
         returnStore: 'not-a-store',
         pickupTime: ' 2026-05-02T10:00:00.000Z ',
         returnTime: 42,
+        insurancePlan: {
+          id: ' basic ',
+          name: ' 测试租赁基础险 ',
+          fee: 100
+        },
+        insurancePlanName: ' 基础险 ',
+        additionalServices: [
+          {
+            id: ' gps_navigation ',
+            name: ' GPS导航 ',
+            quantity: 1,
+            perDay: true,
+            price: 20,
+            totalPrice: 40
+          }
+        ],
         rentalFee: Number.NaN,
         totalAmount: 'not-a-number',
         actualAmount: Number.POSITIVE_INFINITY,
@@ -257,6 +273,22 @@ describe('order detail page flow guards', () => {
       returnStore: null,
       pickupTime: '2026-05-02T10:00:00.000Z',
       returnTime: '',
+      insurancePlan: {
+        id: 'basic',
+        name: '测试租赁基础险',
+        fee: 100
+      },
+      insurancePlanName: '基础险',
+      additionalServices: [
+        {
+          id: 'gps_navigation',
+          name: 'GPS导航',
+          quantity: 1,
+          perDay: true,
+          price: 20,
+          totalPrice: 40
+        }
+      ],
       rentalFee: 0,
       totalAmount: 0,
       actualAmount: 0,

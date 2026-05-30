@@ -49,6 +49,14 @@
           </div>
         </template>
       </el-table-column>
+      <el-table-column label="保险 / 附加服务" min-width="240">
+        <template #default="{ row }">
+          <div class="cell-stack">
+            <strong>{{ formatOrderBookingExtras(row).insuranceLabel }}</strong>
+            <span>{{ formatOrderBookingExtras(row).servicesLabel }}</span>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="状态" min-width="120">
         <template #default="{ row }">
           <el-tag :type="getOrderStatusTagType(row)">
@@ -117,6 +125,7 @@ import {
   buildOrderFulfillmentNavigationPlan,
   buildOrderListActionPlan,
   evaluateOrderListLoad,
+  formatOrderBookingExtras,
   isOrderListActionBusy,
   normalizeOrderListPayload
 } from '../order-list-page-logic'

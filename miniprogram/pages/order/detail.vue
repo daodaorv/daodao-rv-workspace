@@ -173,8 +173,12 @@
 								<text class="fee-name">车辆租金 ({{ duration }}天)</text>
 								<text class="fee-amount">¥{{ order.rentalFee || 0 }}</text>
 							</view>
-							<view class="fee-item">
-								<text class="fee-name">基础服务费</text>
+							<view class="fee-item" v-if="order.insuranceFee > 0">
+								<text class="fee-name">保险费用{{ insurancePlanLabel ? ' - ' + insurancePlanLabel : '' }}</text>
+								<text class="fee-amount">¥{{ order.insuranceFee || 0 }}</text>
+							</view>
+							<view class="fee-item" v-if="order.serviceFee > 0">
+								<text class="fee-name">附加服务费{{ additionalServicesLabel ? ' - ' + additionalServicesLabel : '' }}</text>
 								<text class="fee-amount">¥{{ order.serviceFee || 0 }}</text>
 							</view>
 						</template>
@@ -270,7 +274,11 @@ const order = ref<any>({
 	pickupStoreName: '深圳宝安店',
 	returnStoreName: '深圳宝安店',
 	rentalFee: 1200,
+	insuranceFee: 0,
 	serviceFee: 160,
+	insurancePlan: null,
+	insurancePlanName: '',
+	additionalServices: [],
 	discountAmount: 0,
 	totalAmount: 1360,
 	createdAt: '2024-12-06 14:30:20',
@@ -283,6 +291,24 @@ const order = ref<any>({
 	aftersaleSummary: null,
 	aftersaleTimeline: []
 });
+
+const normalizeAdditionalServices = (value: any) => {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+
+	return value
+		.filter((item) => item && typeof item === 'object')
+		.map((item) => ({
+			id: typeof item.id === 'string' ? item.id.trim() : '',
+			name: typeof item.name === 'string' ? item.name.trim() : '',
+			quantity: Number.isFinite(Number(item.quantity)) ? Number(item.quantity) : 1,
+			perDay: Boolean(item.perDay),
+			price: Number.isFinite(Number(item.price)) ? Number(item.price) : 0,
+			totalPrice: Number.isFinite(Number(item.totalPrice)) ? Number(item.totalPrice) : 0
+		}))
+		.filter((item) => item.id && item.name && item.quantity > 0);
+};
 
 const applyOrderPayload = (orderData: any) => {
 	const isCampsiteOrder = orderData.orderType === 'campsite';
@@ -309,6 +335,7 @@ const applyOrderPayload = (orderData: any) => {
 		const discountAmount = (orderData.totalAmount || 0) - (orderData.actualAmount || 0);
 		feeDetails = {
 			rentalFee: Number(orderData.rentalFee ?? ((orderData.totalAmount || 0) - serviceFee)),
+			insuranceFee: Number(orderData.insuranceFee || 0),
 			serviceFee,
 			discountAmount
 		};
@@ -335,6 +362,9 @@ const applyOrderPayload = (orderData: any) => {
 		contactPhone: orderData.contactPhone || orderData.pickupContactPhone || '未知',
 		vehicleId: orderData.vehicle?.id || '',
 		paymentSummary: orderData.paymentSummary ?? null,
+		insurancePlan: orderData.insurancePlan ?? null,
+		insurancePlanName: orderData.insurancePlanName || orderData.insurancePlan?.name || '',
+		additionalServices: normalizeAdditionalServices(orderData.additionalServices),
 		transferProofSubmitted: Boolean(orderData.transferProofSubmitted),
 		latestTransferProofReviewStatus: orderData.latestTransferProofReviewStatus ?? null,
 		latestTransferProofReviewRemark: orderData.latestTransferProofReviewRemark ?? null,
@@ -455,6 +485,14 @@ const paymentReviewStatusText = computed(() => {
 	}
 });
 const paymentActionText = computed(() => paymentReviewSummary.value?.actionText ?? '去支付');
+const insurancePlanLabel = computed(() => {
+	const planName = order.value.insurancePlan?.name || order.value.insurancePlanName || '';
+	return typeof planName === 'string' ? planName.trim() : '';
+});
+const additionalServicesLabel = computed(() => {
+	const services = normalizeAdditionalServices(order.value.additionalServices);
+	return services.map((service) => `${service.name}x${service.quantity}`).join('、');
+});
 const aftersaleSummaryCard = computed(() => buildAftersaleSummaryCard(order.value.aftersaleSummary));
 const aftersaleTimelineCard = computed(() => buildAftersaleTimelineCard(order.value.aftersaleTimeline));
 

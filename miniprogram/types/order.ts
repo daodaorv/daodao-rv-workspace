@@ -206,6 +206,14 @@ export interface OrderRecord {
   pickupTime?: string
   returnTime?: string
   insuranceType?: string
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  insurancePlan?: {
+    id: string
+    name: string
+    fee: number
+  } | null
+  additionalServices?: OrderAdditionalService[]
   couponId?: string
   remarks?: string
   rentalFee?: number
@@ -235,6 +243,15 @@ export interface OrderRecord {
   aftersaleTimeline?: OrderAftersaleTimelineItem[]
 }
 
+export interface OrderAdditionalService {
+  id: string
+  name: string
+  quantity: number
+  perDay?: boolean
+  price: number
+  totalPrice: number
+}
+
 export interface CalculatePriceParams extends Record<string, unknown> {
   vehicleId: string
   pickupDate?: string
@@ -242,13 +259,20 @@ export interface CalculatePriceParams extends Record<string, unknown> {
   pickupTime?: string
   returnTime?: string
   insuranceType?: string
-  extraServices?: string[]
+  insurancePlanName?: string
+  additionalServices?: OrderAdditionalService[]
 }
 
 export interface PriceDetail {
   rentalFee: number
   insuranceFee: number
   serviceFee: number
+  insurancePlan?: {
+    id: string
+    name: string
+    fee: number
+  } | null
+  additionalServices?: OrderAdditionalService[]
   depositAmount: number
   totalAmount: number
 }
@@ -267,6 +291,8 @@ export interface CreateOrderParams extends Record<string, unknown> {
   pickupTime: string
   returnTime: string
   insuranceType?: string
+  insurancePlanName?: string
+  additionalServices?: OrderAdditionalService[]
   couponId?: string
   remarks?: string
   contactInfo?: ContactInfo

@@ -100,7 +100,7 @@
 | 认证与用户资料 | 已闭环，PC 用户中心列表/详情默认对驾驶证号、驾驶证图片 URL、联系人身份证和联系人驾驶证资料脱敏 |
 | 城市、门店、地址解析 | 已闭环 |
 | 车辆列表、详情、收藏、库存锁 | 已闭环 |
-| 订单创建、详情、取消、删除、状态回流 | 已闭环，`blocked` 风险账号创建普通租赁、特惠套餐、营地预订和旅游报名会被后端 403 拦截且不产生落库、锁车或用券副作用；PC 管理端从非 `blocked` 设为 `blocked` 需高风险权限和二次确认 |
+| 订单创建、详情、取消、删除、状态回流 | 已闭环，普通租赁保险方案、附加服务、保险费和服务费已在试算、下单、用户侧详情、PC 订单列表/详情和人工验收数据中可追溯；`blocked` 风险账号创建普通租赁、特惠套餐、营地预订和旅游报名会被后端 403 拦截且不产生落库、锁车或用券副作用；PC 管理端从非 `blocked` 设为 `blocked` 需高风险权限和二次确认 |
 | 余额/渠道支付、线下转账凭证上传与审核 | 已闭环 |
 | 现场执行记录、移动端接单/完成、订单联动 | 已闭环 |
 | 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
@@ -155,7 +155,7 @@ npm test
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
 - 2026-05-30 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、审批权限与审计。
-- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、财务、售后、内容、通知和系统账号代表性样例，并通过数据库计数检查 14 个业务域达到人工验收 seed 的最低覆盖数量；2026-05-30 起同步校验 `TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、财务、售后、内容、通知和系统账号代表性样例，并通过数据库计数检查 14 个业务域达到人工验收 seed 的最低覆盖数量；2026-05-30 起同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
 - 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
 ### 4.5 小程序页面装修统一收口
@@ -907,6 +907,24 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm run lint`
   - `npm run typecheck`
   - `npm test`
+
+### 4.48 2026-05-30 普通租赁保险与附加服务可追溯
+
+本轮继续推进“营地、旅游、租车一体化套餐，支持附加购、保险、装备、司机、清洁包”中的普通租赁订单费用追溯部分，仍不把外部承保、设备配送或供应商服务伪装为已完成：
+
+- 普通租赁 `POST /api/v1/orders/calculate-price` 和 `POST /api/v1/orders` 支持 `insurancePlanName` 与 `additionalServices[]`；保险类型继续使用 `insuranceType`，`comprehensive` 会归一为 `full`，兼容旧 `premium`。
+- 后端 `Order` 已持久化 `insurancePlanName`、`additionalServices` 和 `serviceFee`；对外金额仍为元，数据库内部仍为分。
+- 用户侧订单列表/详情返回 `insurancePlanId`、`insurancePlanName`、`insurancePlan`、`additionalServices`、`insuranceFee` 和 `serviceFee`；普通租赁使用 `serviceFee`，区别于营地/旅游的 `servicesFee`。
+- 小程序订单确认页会随下单提交保险方案名称和附加服务明细；订单详情页展示保险费用、服务费用和服务名称。
+- PC 管理端订单列表新增“保险 / 附加服务”列，订单详情展示保险方案和附加服务明细。
+- 人工验收 seed 中 `TEST-ORDER-001` 使用 `basic / 测试租赁基础险` 与 `gps_navigation / GPS导航`；`npm run test-data:verify` 的 API 覆盖检查新增 `rental-extras-api`，要求真实 `/api/v1/orders` 返回可展示保险与附加服务。
+- 当前节点只完成订单费用、详情回显、PC 运营核对和人工验收数据准备；不代表真实保险承保、GPS 设备配送、儿童座椅、车载 WiFi、异地还车供应商服务或第三方结算已完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- orders.contract.test.ts`
+  - `npm --prefix admin-console test -- order-list-page-flow.spec.ts order-detail-page-flow.spec.ts`
+  - `npm --prefix miniprogram run test:contract`
+  - `node --test scripts/test-order-data-verification.test.mjs`
+  - `npm --prefix backend test -- manual-verification-seed.contract.test.ts`
 
 ## 5. 当前已知边界
 

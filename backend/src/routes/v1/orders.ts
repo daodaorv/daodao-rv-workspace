@@ -43,11 +43,39 @@ const ORDER_STATUS_ALIASES: Record<string, (typeof ORDER_STATUS_DEFINITIONS)[num
 const INSURANCE_FEE_CENTS_PER_DAY: Record<string, number> = {
   basic: 5000,
   standard: 8000,
-  comprehensive: 12000
+  full: 12000,
+  comprehensive: 12000,
+  premium: 12000
 }
 
 const DEFAULT_DEPOSIT_CENTS = 200000
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+
+const INSURANCE_PLAN_NAMES: Record<string, string> = {
+  basic: '基础险',
+  standard: '标准险',
+  full: '全险',
+  comprehensive: '全险',
+  premium: '高级险'
+}
+
+type RentalAdditionalService = {
+  id: string
+  name: string
+  quantity: number
+  perDay: boolean
+  price: number
+  totalPrice: number
+}
+
+const rentalAdditionalServiceSchema = z.object({
+  id: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(80),
+  quantity: z.coerce.number().int().min(1).max(99).optional(),
+  perDay: z.boolean().optional(),
+  unit: z.string().trim().optional(),
+  price: z.coerce.number().min(0).optional()
+})
 
 type PublicAftersaleTimelineItem = {
   id: string
@@ -67,6 +95,8 @@ const calculatePriceSchema = z.object({
   pickupTime: z.string().optional(),
   returnTime: z.string().optional(),
   insuranceType: z.string().optional(),
+  insurancePlanName: z.string().trim().optional(),
+  additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
   couponId: z.string().optional()
 })
 
@@ -77,6 +107,8 @@ const createOrderSchema = z.object({
   pickupTime: z.string().min(1),
   returnTime: z.string().min(1),
   insuranceType: z.string().optional(),
+  insurancePlanName: z.string().trim().optional(),
+  additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
   couponId: z.string().optional(),
   remarks: z.string().optional(),
   contactName: z.string().optional(),
@@ -163,6 +195,101 @@ type OrderWithRelations = Prisma.OrderGetPayload<{
 
 function centsToYuan(value: number) {
   return Number((value / 100).toFixed(2))
+}
+
+function yuanToCents(value: number) {
+  return Math.max(0, Math.round(value * 100))
+}
+
+function normalizeInsuranceType(value?: string | null) {
+  const normalized = typeof value === 'string' ? value.trim() : ''
+  if (normalized === 'comprehensive') {
+    return 'full'
+  }
+  if (['basic', 'standard', 'full', 'premium'].includes(normalized)) {
+    return normalized
+  }
+  return ''
+}
+
+function getInsurancePlanName(insuranceType?: string | null, fallbackName?: string | null) {
+  const normalizedName = typeof fallbackName === 'string' ? fallbackName.trim() : ''
+  if (normalizedName) {
+    return normalizedName
+  }
+
+  const normalizedType = normalizeInsuranceType(insuranceType)
+  return normalizedType ? INSURANCE_PLAN_NAMES[normalizedType] ?? normalizedType : ''
+}
+
+function normalizeRentalAdditionalServices(value: unknown, rentalDays: number): RentalAdditionalService[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const id = typeof item.id === 'string' ? item.id.trim() : ''
+      const name = typeof item.name === 'string' ? item.name.trim() : ''
+      const quantity = Math.max(1, Math.floor(Number(item.quantity ?? 1) || 1))
+      const unit = typeof item.unit === 'string' ? item.unit.trim() : ''
+      const perDay = typeof item.perDay === 'boolean' ? item.perDay : unit === '天'
+      const price = Math.max(0, Number(item.price ?? 0) || 0)
+      const billableQuantity = perDay ? quantity * rentalDays : quantity
+
+      return {
+        id,
+        name,
+        quantity,
+        perDay,
+        price,
+        totalPrice: Number((price * billableQuantity).toFixed(2))
+      }
+    })
+    .filter((item) => item.id && item.name && item.price > 0 && item.quantity > 0)
+}
+
+function calculateRentalAdditionalServicesFee(additionalServices: RentalAdditionalService[]) {
+  return additionalServices.reduce((sum, item) => sum + yuanToCents(item.totalPrice), 0)
+}
+
+function normalizeStoredRentalAdditionalServices(value: unknown): RentalAdditionalService[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const id = typeof item.id === 'string' ? item.id.trim() : ''
+      const name = typeof item.name === 'string' ? item.name.trim() : ''
+      const quantity = Math.max(1, Math.floor(Number(item.quantity ?? 1) || 1))
+      const perDay = Boolean(item.perDay)
+      const price = Math.max(0, Number(item.price ?? 0) || 0)
+      const totalPrice = Math.max(0, Number(item.totalPrice ?? 0) || 0)
+
+      return {
+        id,
+        name,
+        quantity,
+        perDay,
+        price,
+        totalPrice
+      }
+    })
+    .filter((item) => item.id && item.name && item.quantity > 0)
+}
+
+function toRentalAdditionalServicesJson(additionalServices: RentalAdditionalService[]): Prisma.InputJsonValue {
+  return additionalServices.map((item) => ({
+    id: item.id,
+    name: item.name,
+    quantity: item.quantity,
+    perDay: item.perDay,
+    price: item.price,
+    totalPrice: item.totalPrice
+  }))
 }
 
 function createEmptyAftersaleSummary() {
@@ -450,6 +577,9 @@ function toStorePayload(store: OrderWithRelations['pickupStore']) {
 
 function toOrderPayload(order: OrderWithRelations) {
   const status = buildStatusPayload(order.status)
+  const storedAdditionalServices = normalizeStoredRentalAdditionalServices(order.additionalServices)
+  const rentalInsuranceType = normalizeInsuranceType(order.insuranceType)
+  const insurancePlanName = getInsurancePlanName(order.insuranceType, order.insurancePlanName)
   const price = order.hostingSelfUseRequest
     ? {
         rentalFee: 0,
@@ -463,8 +593,23 @@ function toOrderPayload(order: OrderWithRelations) {
         vehicleDailyPrice: order.vehicle.dailyPrice,
         pickupTime: order.pickupTime,
         returnTime: order.returnTime,
-        insuranceType: order.insuranceType ?? undefined
+        insuranceType: rentalInsuranceType || undefined,
+        additionalServices: storedAdditionalServices
       })
+  const rentalServiceFee = order.hostingSelfUseRequest
+    ? price.serviceFee
+    : (order.serviceFee > 0 ? order.serviceFee : calculateRentalAdditionalServicesFee(storedAdditionalServices))
+  const rentalFee = order.hostingSelfUseRequest
+    ? price.rentalFee
+    : Math.max(0, order.totalAmount - price.insuranceFee - rentalServiceFee)
+  const insurancePlanId = rentalInsuranceType || order.insuranceType || null
+  const insurancePlan = insurancePlanId || insurancePlanName || price.insuranceFee > 0
+    ? {
+        id: insurancePlanId ?? insurancePlanName ?? '',
+        name: insurancePlanName,
+        fee: centsToYuan(price.insuranceFee)
+      }
+    : null
 
   return {
     id: order.id,
@@ -484,11 +629,15 @@ function toOrderPayload(order: OrderWithRelations) {
     pickupTime: order.pickupTime.toISOString(),
     returnTime: order.returnTime.toISOString(),
     insuranceType: order.insuranceType,
+    insurancePlanId,
+    insurancePlanName: insurancePlanName || null,
+    insurancePlan,
+    additionalServices: storedAdditionalServices,
     couponId: order.couponId,
     remarks: order.remarks,
-    rentalFee: centsToYuan(price.rentalFee),
+    rentalFee: centsToYuan(rentalFee),
     insuranceFee: centsToYuan(price.insuranceFee),
-    serviceFee: centsToYuan(price.serviceFee),
+    serviceFee: centsToYuan(rentalServiceFee),
     depositAmount: centsToYuan(price.depositAmount),
     totalAmount: centsToYuan(order.totalAmount),
     actualAmount: centsToYuan(order.actualAmount),
@@ -1287,12 +1436,14 @@ function calculateOrderPrice(input: {
   pickupTime: Date
   returnTime: Date
   insuranceType?: string
+  additionalServices?: RentalAdditionalService[]
   couponDiscountCents?: number
 }) {
   const rentalDays = getRentalDays(input.pickupTime, input.returnTime)
   const rentalFee = input.vehicleDailyPrice * rentalDays
-  const insuranceFee = (input.insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[input.insuranceType] ?? 0) : 0) * rentalDays
-  const serviceFee = 0
+  const insuranceType = normalizeInsuranceType(input.insuranceType)
+  const insuranceFee = (insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
+  const serviceFee = calculateRentalAdditionalServicesFee(input.additionalServices ?? [])
   const totalAmount = rentalFee + insuranceFee + serviceFee
   const couponDiscount = Math.max(0, input.couponDiscountCents ?? 0)
   const actualAmount = Math.max(0, totalAmount - couponDiscount)
@@ -1382,11 +1533,15 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     }
 
     let couponDiscountCents = 0
+    const rentalDays = getRentalDays(pickupTime, returnTime)
+    const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
+
     const basePrice = calculateOrderPrice({
       vehicleDailyPrice: vehicle.dailyPrice,
       pickupTime,
       returnTime,
-      insuranceType: body.insuranceType
+      insuranceType: body.insuranceType,
+      additionalServices
     })
 
     if (body.couponId) {
@@ -1410,6 +1565,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
+      additionalServices,
       couponDiscountCents
     })
 
@@ -1417,6 +1573,12 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       rentalFee: centsToYuan(price.rentalFee),
       insuranceFee: centsToYuan(price.insuranceFee),
       serviceFee: centsToYuan(price.serviceFee),
+      insurancePlan: {
+        id: normalizeInsuranceType(body.insuranceType) || body.insuranceType || '',
+        name: getInsurancePlanName(body.insuranceType, body.insurancePlanName),
+        fee: centsToYuan(price.insuranceFee)
+      },
+      additionalServices,
       couponDiscount: centsToYuan(price.couponDiscount),
       depositAmount: centsToYuan(price.depositAmount),
       totalAmount: centsToYuan(price.totalAmount),
@@ -1488,11 +1650,15 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const contactName = contact.name
     const contactPhone = contact.phone
 
+    const rentalDays = getRentalDays(pickupTime, returnTime)
+    const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
+
     const basePrice = calculateOrderPrice({
       vehicleDailyPrice: vehicle.dailyPrice,
       pickupTime,
       returnTime,
-      insuranceType: body.insuranceType
+      insuranceType: body.insuranceType,
+      additionalServices
     })
 
     let couponDiscountCents = 0
@@ -1517,8 +1683,11 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
+      additionalServices,
       couponDiscountCents
     })
+    const insuranceType = normalizeInsuranceType(body.insuranceType) || body.insuranceType?.trim() || ''
+    const insurancePlanName = getInsurancePlanName(insuranceType, body.insurancePlanName)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const orderNo = generateOrderNo()
@@ -1534,7 +1703,10 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           status: 'pending',
           totalAmount: price.totalAmount,
           actualAmount: price.actualAmount,
-          insuranceType: body.insuranceType || null,
+          insuranceType: insuranceType || null,
+          insurancePlanName: insurancePlanName || null,
+          additionalServices: toRentalAdditionalServicesJson(additionalServices),
+          serviceFee: price.serviceFee,
           couponId: body.couponId || null,
           remarks: body.remarks || null,
           contactName,

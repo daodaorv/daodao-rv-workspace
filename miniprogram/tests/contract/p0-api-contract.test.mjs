@@ -6,6 +6,14 @@ const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
 assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
 const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+const RENTAL_INSURANCE_PLAN_NAME = '测试租赁基础险'
+const RENTAL_ADDITIONAL_SERVICE = {
+  id: 'gps_navigation',
+  name: 'GPS导航',
+  quantity: 1,
+  perDay: true,
+  price: 20
+}
 
 function getOrderStatusCode(order) {
   if (typeof order?.status === 'string') {
@@ -186,6 +194,8 @@ async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-C
       pickupTime: formatDate(offsetDays, '10'),
       returnTime: formatDate(offsetDays + 2, '10'),
       insuranceType: 'basic',
+      insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+      additionalServices: [RENTAL_ADDITIONAL_SERVICE],
       remarks: remark,
       contactInfo: {
         name: '张三',
@@ -199,6 +209,15 @@ async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-C
   assert.equal(typeof payload.data.id, 'string')
   assert.equal(typeof payload.data.orderNo, 'string')
   assert.equal(getOrderStatusCode(payload.data), 'pending')
+  assert.equal(payload.data.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+  assert.deepEqual(payload.data.additionalServices[0], {
+    id: 'gps_navigation',
+    name: 'GPS导航',
+    quantity: 1,
+    perDay: true,
+    price: 20,
+    totalPrice: 40
+  })
 
   return payload.data
 }
@@ -395,13 +414,26 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         headers,
         body: JSON.stringify({
           vehicleId: 'vehicle_001',
-          pickupDate: '2026-04-20',
-          returnDate: '2026-04-22',
-          insuranceType: 'basic'
+          pickupTime: '2026-04-20 10:00:00',
+          returnTime: '2026-04-22 10:00:00',
+          insuranceType: 'basic',
+          insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+          additionalServices: [RENTAL_ADDITIONAL_SERVICE]
         })
       })
       assert.equal(typeof pricePayload.data.totalAmount, 'number')
       assert.equal(typeof pricePayload.data.depositAmount, 'number')
+      assert.equal(pricePayload.data.insuranceFee, 100)
+      assert.equal(pricePayload.data.serviceFee, 40)
+      assert.equal(pricePayload.data.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+      assert.deepEqual(pricePayload.data.additionalServices[0], {
+        id: 'gps_navigation',
+        name: 'GPS导航',
+        quantity: 1,
+        perDay: true,
+        price: 20,
+        totalPrice: 40
+      })
 
       const createdOrder = await createOrder(headers, 5, 'miniprogram contract order')
 
@@ -410,6 +442,9 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       })
       assert.ok(Array.isArray(ordersPayload.data.orders))
       assert.ok(ordersPayload.data.orders.some((item) => item.orderNo === createdOrder.orderNo))
+      const listedOrder = ordersPayload.data.orders.find((item) => item.orderNo === createdOrder.orderNo)
+      assert.equal(listedOrder.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+      assert.equal(listedOrder.additionalServices[0].name, 'GPS导航')
       assert.equal(typeof ordersPayload.data.pagination.total, 'number')
 
       const detailPayload = await requestJson(`/v1/orders/${createdOrder.orderNo}`, {
@@ -423,6 +458,16 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(detailPayload.data.returnStore.id, 'store_hz_001')
       assert.equal(typeof detailPayload.data.actualAmount, 'number')
       assert.equal(typeof detailPayload.data.totalAmount, 'number')
+      assert.equal(detailPayload.data.insurancePlan.id, 'basic')
+      assert.equal(detailPayload.data.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+      assert.deepEqual(detailPayload.data.additionalServices[0], {
+        id: 'gps_navigation',
+        name: 'GPS导航',
+        quantity: 1,
+        perDay: true,
+        price: 20,
+        totalPrice: 40
+      })
 
       const statusesPayload = await requestJson('/v1/orders/statuses', {
         headers

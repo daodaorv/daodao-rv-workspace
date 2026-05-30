@@ -1594,6 +1594,18 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
       totalAmount: 222_000,
       actualAmount: 222_000,
       insuranceType: 'basic',
+      insurancePlanName: '测试租赁基础险',
+      additionalServices: json([
+        {
+          id: 'gps_navigation',
+          name: 'GPS导航',
+          quantity: 1,
+          perDay: true,
+          price: 20,
+          totalPrice: 60
+        }
+      ]),
+      serviceFee: 6_000,
       remarks: `${TEST_MARK} unpaid order without transfer proof`,
       contactName: `${TEST_MARK} Pending Customer`,
       contactPhone: '13800010001',

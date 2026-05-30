@@ -175,6 +175,18 @@ test('manual order API verifier accepts complete payloads with expected statuses
 
 function makeApiCoveragePayloads(overrides = {}) {
   return {
+    rentalPayload: {
+      data: {
+        orders: [
+          {
+            orderNo: 'TEST-ORDER-001',
+            status: 'pending',
+            insurancePlan: { id: 'basic', name: '测试租赁基础险' },
+            additionalServices: [{ id: 'gps_navigation', name: 'GPS导航', quantity: 1, totalPrice: 60 }]
+          }
+        ]
+      }
+    },
     campsitePayload: {
       data: {
         bookings: [
@@ -226,10 +238,24 @@ function makeApiCoveragePayloads(overrides = {}) {
   }
 }
 
-test('manual API coverage verifier requires displayable campsite and tour extras', () => {
+test('manual API coverage verifier requires displayable rental, campsite and tour extras', () => {
   const checks = assertApiCoverage(makeApiCoveragePayloads())
 
   assert.deepEqual(checks[0], {
+    label: 'rental-extras-api',
+    total: 1,
+    matched: 1,
+    extras: [
+      {
+        label: 'rental extras',
+        orderNo: 'TEST-ORDER-001',
+        insurancePlanId: 'basic',
+        serviceId: 'gps_navigation'
+      }
+    ]
+  })
+
+  assert.deepEqual(checks[1], {
     label: 'campsite-tour-extras-api',
     total: 2,
     matched: 2,
@@ -248,6 +274,29 @@ test('manual API coverage verifier requires displayable campsite and tour extras
       }
     ]
   })
+})
+
+test('manual API coverage verifier fails when rental extras are not displayable', () => {
+  assert.throws(
+    () =>
+      assertApiCoverage(
+        makeApiCoveragePayloads({
+          rentalPayload: {
+            data: {
+              orders: [
+                {
+                  orderNo: 'TEST-ORDER-001',
+                  status: 'pending',
+                  insurancePlan: { id: 'basic', name: '测试租赁基础险' },
+                  additionalServices: [{ code: 'gps_navigation', price: 6000 }]
+                }
+              ]
+            }
+          }
+        })
+      ),
+    /rental extras manual test API data missing displayable additional service/
+  )
 })
 
 test('manual API coverage verifier fails when campsite or tour extras are not displayable', () => {

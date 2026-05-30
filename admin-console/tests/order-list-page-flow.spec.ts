@@ -5,6 +5,7 @@ import {
   buildOrderFulfillmentNavigationPlan,
   buildOrderListActionPlan,
   evaluateOrderListLoad,
+  formatOrderBookingExtras,
   getOrderListRowId,
   isOrderListActionBusy,
   normalizeOrderListPayload
@@ -119,6 +120,10 @@ describe('order list page flow guards', () => {
         pickupTime: '2026-05-01T10:00:00.000Z',
         returnTime: '',
         insuranceType: '',
+        insurancePlanId: null,
+        insurancePlanName: null,
+        insurancePlan: null,
+        additionalServices: [],
         couponId: '',
         remarks: '',
         rentalFee: 0,
@@ -141,6 +146,102 @@ describe('order list page flow guards', () => {
         transferProofs: []
       }
     ])
+  })
+
+  it('normalizes rental insurance and additional service traceability fields', () => {
+    expect(
+      normalizeOrderListPayload({
+        orders: [
+          {
+            id: ' order-extra ',
+            orderNo: ' DD202605300001 ',
+            status: 'pending',
+            insuranceType: ' basic ',
+            insurancePlanId: ' basic ',
+            insurancePlanName: ' 基础险 ',
+            insurancePlan: {
+              id: ' basic ',
+              name: ' 测试租赁基础险 ',
+              fee: 100
+            },
+            additionalServices: [
+              null,
+              {
+                id: ' gps_navigation ',
+                name: ' GPS导航 ',
+                quantity: 1,
+                perDay: true,
+                price: 20,
+                totalPrice: 40
+              },
+              {
+                id: '',
+                name: '缺少 ID',
+                quantity: 1
+              }
+            ],
+            insuranceFee: 100,
+            serviceFee: 40,
+            totalAmount: 1140,
+            actualAmount: 1140,
+            createdAt: '2026-05-30T12:00:00.000Z'
+          }
+        ]
+      })
+    ).toMatchObject([
+      {
+        id: 'order-extra',
+        orderNo: 'DD202605300001',
+        insuranceType: 'basic',
+        insurancePlanId: 'basic',
+        insurancePlanName: '基础险',
+        insurancePlan: {
+          id: 'basic',
+          name: '测试租赁基础险',
+          fee: 100
+        },
+        additionalServices: [
+          {
+            id: 'gps_navigation',
+            name: 'GPS导航',
+            quantity: 1,
+            perDay: true,
+            price: 20,
+            totalPrice: 40
+          }
+        ],
+        insuranceFee: 100,
+        serviceFee: 40
+      }
+    ])
+  })
+
+  it('formats rental insurance and additional service labels for list and detail pages', () => {
+    expect(
+      formatOrderBookingExtras(
+        createOrder({
+          insurancePlan: {
+            id: 'basic',
+            name: '测试租赁基础险',
+            fee: 100
+          },
+          additionalServices: [
+            {
+              id: 'gps_navigation',
+              name: 'GPS导航',
+              quantity: 1,
+              perDay: true,
+              price: 20,
+              totalPrice: 40
+            }
+          ]
+        })
+      )
+    ).toEqual({
+      insuranceLabel: '测试租赁基础险 ¥100.00',
+      servicesLabel: 'GPS导航 x1',
+      servicesCount: 1
+    })
   })
 
   it('builds detail navigation params from order number before id', () => {

@@ -65,6 +65,12 @@
           <el-descriptions-item label="保险">{{ formatAmount(detail.insuranceFee) }}</el-descriptions-item>
           <el-descriptions-item label="服务费">{{ formatAmount(detail.serviceFee) }}</el-descriptions-item>
           <el-descriptions-item label="押金">{{ formatAmount(detail.depositAmount) }}</el-descriptions-item>
+          <el-descriptions-item label="保险方案">
+            {{ formatOrderBookingExtras(detail).insuranceLabel }}
+          </el-descriptions-item>
+          <el-descriptions-item label="附加服务">
+            {{ formatOrderBookingExtras(detail).servicesLabel }}
+          </el-descriptions-item>
           <el-descriptions-item label="订单总额">{{ formatAmount(detail.totalAmount) }}</el-descriptions-item>
           <el-descriptions-item label="实付金额">{{ formatAmount(detail.actualAmount) }}</el-descriptions-item>
           <el-descriptions-item label="车辆品牌">
@@ -437,6 +443,7 @@ import {
   normalizeOrderDetailTarget,
   ORDER_PAYMENT_UNCONFIRMED_MESSAGE
 } from '../order-detail-page-logic'
+import { formatOrderBookingExtras } from '../order-list-page-logic'
 import {
   canCancelOrder,
   canDeleteOrder,

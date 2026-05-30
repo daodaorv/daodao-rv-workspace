@@ -745,13 +745,13 @@ const insurancePlans = ref([
 	{
 		code: 'standard',
 		name: '标准险',
-		price: 100,
+		price: 80,
 		description: '基础险+车辆损失险(80%赔付),更全面的保障'
 	},
 	{
-		code: 'full',
+		code: 'comprehensive',
 		name: '全险',
-		price: 150,
+		price: 120,
 		description: '标准险+车辆损失险(100%赔付)+驾意险,无忧出行'
 	}
 ]);
@@ -761,6 +761,7 @@ const selectedInsurance = ref(0); // 默认选择基础险
 // 附加服务
 const additionalServices = ref([
 	{
+		id: 'gps_navigation',
 		name: 'GPS导航',
 		price: 20,
 		unit: '天',
@@ -768,6 +769,7 @@ const additionalServices = ref([
 		description: 'Portable navigation with up-to-date maps and offline fallback.'
 	},
 	{
+		id: 'child_seat',
 		name: '儿童安全座椅',
 		price: 30,
 		unit: '天',
@@ -775,6 +777,7 @@ const additionalServices = ref([
 		description: 'Certified child seat sized for 9-18kg with quick-latch harness.'
 	},
 	{
+		id: 'vehicle_wifi',
 		name: '车载WiFi',
 		price: 15,
 		unit: '天',
@@ -782,6 +785,7 @@ const additionalServices = ref([
 		description: 'Unlimited in-vehicle Wi-Fi hotspot supporting up to five devices.'
 	},
 	{
+		id: 'cross_city_return',
 		name: '异地还车',
 		price: 500,
 		unit: '次',
@@ -835,6 +839,19 @@ const servicesPrice = computed(() => {
 		}
 		return total;
 	}, 0);
+});
+
+const selectedAdditionalServices = computed(() => {
+	return additionalServices.value
+		.filter(service => service.selected)
+		.map(service => ({
+			id: service.id,
+			name: service.name,
+			quantity: 1,
+			perDay: service.unit === '天',
+			price: service.price,
+			totalPrice: Number((service.price * (service.unit === '天' ? rentalDays.value : 1)).toFixed(2))
+		}));
 });
 
 // 计算异地还车距离(公里)
@@ -1549,6 +1566,8 @@ const handleSubmit = async () => {
 			pickupTime,
 			returnTime,
 			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
+			insurancePlanName: insurancePlans.value[selectedInsurance.value]?.name || '',
+			additionalServices: selectedAdditionalServices.value,
 			couponId: selectedCoupon.value?.id || '',
 			contactInfo: {
 				name: renterInfo.name,
