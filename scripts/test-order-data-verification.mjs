@@ -169,6 +169,20 @@ export const EXPECTED_MANUAL_TEST_DATA_READINESS = Object.freeze({
       communityReports: 3
     })
   }),
+  operationalAnalytics: Object.freeze({
+    label: '运营分析摘要',
+    minimum: Object.freeze({
+      inventoryCalendarVehicles: 8,
+      inventoryCalendarLocks: 2,
+      inventoryCalendarTransfers: 1,
+      shareAttributionRecords: 2,
+      shareViewLogs: 2,
+      inviteRewardLedgers: 5,
+      invitedActiveAccounts: 2,
+      attributedPaidOrders: 1,
+      attributedSuccessfulPayments: 1
+    })
+  }),
   governance: Object.freeze({
     label: '审批权限与审计',
     minimum: Object.freeze({
@@ -378,6 +392,8 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     notificationMessagesPayload,
     enterpriseBookingsPayload,
     vehiclesPayload,
+    inventoryCalendarPayload,
+    shareInviteSummaryPayload,
     systemAccountsPayload,
     staffApplicationsPayload,
     opsWorkbenchPayload,
@@ -405,6 +421,8 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     requestJson(`${apiBaseUrl}/admin/v1/notifications/messages?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/enterprise-bookings?keyword=TEST-ENT-&page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/vehicles?keyword=TEST&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/vehicles/inventory-calendar?startDate=2026-05-18&endDate=2026-05-23`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/marketing/share-invite/summary`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/system/accounts?keyword=TEST&page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/system/account-applications?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/ops/v1/workbench`, { headers: opsHeaders }),
@@ -434,6 +452,8 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     notificationMessagesPayload,
     enterpriseBookingsPayload,
     vehiclesPayload,
+    inventoryCalendarPayload,
+    shareInviteSummaryPayload,
     systemAccountsPayload,
     staffApplicationsPayload,
     opsWorkbenchPayload,
@@ -547,6 +567,87 @@ function assertFinanceTaxReadinessCoverage(taxReadiness) {
   }
 }
 
+function assertNumberAtLeast(source, key, expected, label) {
+  const actual = Number(source?.[key] ?? 0)
+  if (!Number.isFinite(actual) || actual < expected) {
+    throw new Error(`${label} manual test API data ${key} expected >=${expected}, got ${actual || 0}`)
+  }
+  return actual
+}
+
+function assertInventoryAnalyticsCoverage(payload) {
+  const data = payload?.data ?? payload
+  const summary = data?.summary ?? {}
+  const transferFlowSummary = summary?.transferFlowSummary ?? {}
+  const vehicleUtilization = Array.isArray(summary?.vehicleUtilization) ? summary.vehicleUtilization : []
+  const days = Array.isArray(data?.days) ? data.days : []
+  const routeRecords = Array.isArray(transferFlowSummary?.routeRecords) ? transferFlowSummary.routeRecords : []
+
+  const vehicleCount = assertNumberAtLeast(summary, 'vehicleCount', 8, 'vehicle inventory analytics')
+  assertNumberAtLeast(summary, 'totalVehicleDays', 48, 'vehicle inventory analytics')
+  assertNumberAtLeast(summary, 'inTransitDays', 1, 'vehicle inventory analytics')
+  assertNumberAtLeast(transferFlowSummary, 'transferCount', 1, 'vehicle inventory analytics')
+
+  const agencyVehicle = vehicleUtilization.find((item) => item?.vehicleName === '[TEST] Agency V90')
+  if (!agencyVehicle || Number(agencyVehicle.inTransitDays ?? 0) < 1) {
+    throw new Error('vehicle inventory analytics manual test API data missing [TEST] Agency V90 transfer utilization')
+  }
+
+  const transferDay = days.find((item) => item?.date === '2026-05-23')
+  if (!transferDay || Number(transferDay.inTransit ?? 0) < 1) {
+    throw new Error('vehicle inventory analytics manual test API data missing 2026-05-23 transfer day')
+  }
+
+  if (!routeRecords.some((route) => Array.isArray(route?.reasons) && route.reasons.some((reason) => String(reason).includes('[TEST]')))) {
+    throw new Error('vehicle inventory analytics manual test API data missing TEST transfer route reason')
+  }
+
+  return {
+    label: 'vehicle-inventory-analytics-api',
+    total: vehicleCount,
+    matched: 3,
+    transferCount: Number(transferFlowSummary.transferCount ?? 0)
+  }
+}
+
+function assertShareInviteAnalyticsCoverage(payload) {
+  const data = payload?.data ?? payload
+  const attributionSummary = data?.attributionSummary ?? {}
+  const conversionQualitySummary = data?.conversionQualitySummary ?? {}
+  const shareSceneFunnels = Array.isArray(data?.shareSceneFunnels) ? data.shareSceneFunnels : []
+  const topInviters = Array.isArray(data?.topInviters) ? data.topInviters : []
+
+  const totalShares = assertNumberAtLeast(data, 'totalShares', 2, 'share invite analytics')
+  assertNumberAtLeast(data, 'totalViews', 38, 'share invite analytics')
+  assertNumberAtLeast(data, 'totalConversions', 6, 'share invite analytics')
+  assertNumberAtLeast(data, 'totalRegistrations', 2, 'share invite analytics')
+  assertNumberAtLeast(data, 'totalPaidOrders', 1, 'share invite analytics')
+  assertNumberAtLeast(data, 'inviteRewardCount', 5, 'share invite analytics')
+  assertNumberAtLeast(attributionSummary, 'attributedGrossRevenue', 1, 'share invite analytics')
+  assertNumberAtLeast(attributionSummary, 'rewardPoolAmount', 1, 'share invite analytics')
+  assertNumberAtLeast(conversionQualitySummary, 'viewToRegistrationRate', 0.01, 'share invite analytics')
+  assertNumberAtLeast(conversionQualitySummary, 'registrationToPaidRate', 0.01, 'share invite analytics')
+
+  const scenes = shareSceneFunnels.map((item) => item?.scene).filter((scene) => typeof scene === 'string')
+  for (const expectedScene of ['invite_poster', 'community_post']) {
+    if (!scenes.includes(expectedScene)) {
+      throw new Error(`share invite analytics manual test API data missing scene: ${expectedScene}`)
+    }
+  }
+
+  if (!topInviters.some((item) => Number(item?.registrationCount ?? 0) >= 1 && Number(item?.rewardPoolAmount ?? 0) > 0)) {
+    throw new Error('share invite analytics manual test API data missing inviter ROI record')
+  }
+
+  return {
+    label: 'share-invite-analytics-api',
+    total: totalShares,
+    matched: 4,
+    attributedNetRevenue: Number(attributionSummary.attributedNetRevenue ?? 0),
+    scenes
+  }
+}
+
 export function assertApiCoverage(payloads) {
   const rentalOrders = getCollection(payloads.rentalPayload, 'orders')
   const campsiteBookings = getCollection(payloads.campsitePayload, 'bookings')
@@ -571,6 +672,8 @@ export function assertApiCoverage(payloads) {
   const notificationMessages = getCollection(payloads.notificationMessagesPayload, 'messages')
   const enterpriseBookings = getCollection(payloads.enterpriseBookingsPayload, 'requests')
   const vehicles = getCollection(payloads.vehiclesPayload, 'vehicles')
+  const inventoryAnalyticsCoverage = assertInventoryAnalyticsCoverage(payloads.inventoryCalendarPayload)
+  const shareInviteAnalyticsCoverage = assertShareInviteAnalyticsCoverage(payloads.shareInviteSummaryPayload)
   const systemAccounts = getCollection(payloads.systemAccountsPayload, 'accounts')
   const staffApplications = getCollection(payloads.staffApplicationsPayload, 'applications')
   const opsTasks = getCollection(payloads.opsTasksPayload, 'tasks')
@@ -644,6 +747,8 @@ export function assertApiCoverage(payloads) {
     financeTaxReadinessCoverage,
     { label: 'enterprise-bookings-api', total: enterpriseBookings.length, matched: 3 },
     { label: 'vehicle-telematics-api', total: vehicles.length, matched: 1 },
+    inventoryAnalyticsCoverage,
+    shareInviteAnalyticsCoverage,
     { label: 'content-system-api', total: contentPages.length + notificationMessages.length + systemAccounts.length + staffApplications.length, matched: 8 }
   ]
 }
@@ -732,6 +837,15 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       communityTopics,
       communityRecommendations,
       communityReports,
+      inventoryCalendarVehicles,
+      inventoryCalendarLocks,
+      inventoryCalendarTransfers,
+      shareAttributionRecords,
+      shareAnalyticsViewLogs,
+      inviteRewardLedgers,
+      invitedActiveAccounts,
+      attributedPaidOrders,
+      attributedSuccessfulPayments,
       staffApplications,
       approvalFlows,
       approvalFlowNodes,
@@ -861,6 +975,41 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       prisma.communityTopic.count({ where: { name: { startsWith: '[TEST]' } } }),
       prisma.communityRecommendation.count({ where: { title: { startsWith: '[TEST]' } } }),
       prisma.communityReport.count({ where: { id: { startsWith: 'test_community_report_' } } }),
+      prisma.vehicle.count({ where: { name: { startsWith: '[TEST]' } } }),
+      prisma.vehicleLock.count({ where: { orderNo: { startsWith: 'TEST-LOCK-' } } }),
+      prisma.vehicleTransferRecord.count({ where: { reason: { startsWith: '[TEST]' } } }),
+      prisma.shareRecord.count({ where: { id: { startsWith: 'test_share_record_' } } }),
+      prisma.shareViewLog.count({ where: { id: { startsWith: 'test_share_view_log_' } } }),
+      prisma.inviteRewardLedger.count({ where: { id: { startsWith: 'test_invite_reward_' } } }),
+      prisma.account.count({
+        where: {
+          nickname: { startsWith: '[TEST]' },
+          referredById: { not: null },
+          inviteRelationStatus: 'active'
+        }
+      }),
+      prisma.order.count({
+        where: {
+          status: { in: ['paid', 'confirmed', 'ready', 'in_use', 'completed'] },
+          account: {
+            nickname: { startsWith: '[TEST]' },
+            referredById: { not: null },
+            inviteRelationStatus: 'active'
+          }
+        }
+      }),
+      prisma.payment.count({
+        where: {
+          status: 'success',
+          order: {
+            account: {
+              nickname: { startsWith: '[TEST]' },
+              referredById: { not: null },
+              inviteRelationStatus: 'active'
+            }
+          }
+        }
+      }),
       prisma.staffAccountApplication.count({ where: { applicationNo: { startsWith: 'TEST-STAFF-' } } }),
       prisma.approvalFlow.count({ where: { id: { startsWith: 'test_approval_flow_' } } }),
       prisma.approvalFlowNode.count({ where: { id: { startsWith: 'test_approval_flow_node_' } } }),
@@ -923,6 +1072,17 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
         communityTopics,
         communityRecommendations,
         communityReports
+      },
+      operationalAnalytics: {
+        inventoryCalendarVehicles,
+        inventoryCalendarLocks,
+        inventoryCalendarTransfers,
+        shareAttributionRecords,
+        shareViewLogs: shareAnalyticsViewLogs,
+        inviteRewardLedgers,
+        invitedActiveAccounts,
+        attributedPaidOrders,
+        attributedSuccessfulPayments
       },
       governance: {
         staffApplications,

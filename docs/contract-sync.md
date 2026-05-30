@@ -154,8 +154,8 @@ npm test
   - `POST /api/admin/v1/system/test-data/seed` 一键补齐人工验收测试数据
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
-- 2026-05-31 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、车联网准备度、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、审批权限与审计。
-- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、车联网测试设备绑定、财务、经营报表税务准备度、售后、内容、通知、系统账号和移动管理端现场任务代表性样例，并通过数据库计数检查 15 个业务域达到人工验收 seed 的最低覆盖数量；同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务，且移动管理员账号可从 `/api/ops/v1/workbench` 与 `/api/ops/v1/tasks` 看到 `TEST-TASK-001`、`TEST-TASK-014`；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- 2026-05-31 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、车联网准备度、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、运营分析摘要、审批权限与审计。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、车联网测试设备绑定、财务、经营报表税务准备度、售后、内容、通知、系统账号、车辆库存日历运营摘要、分享邀请增长摘要和移动管理端现场任务代表性样例，并通过数据库计数检查 16 个业务域达到人工验收 seed 的最低覆盖数量；同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务，且移动管理员账号可从 `/api/ops/v1/workbench` 与 `/api/ops/v1/tasks` 看到 `TEST-TASK-001`、`TEST-TASK-014`；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
 - PC 管理端一键添加测试数据响应的 `domains[]` 当前包含 `checks`、`required` 和 `missing`，系统配置页会展示逐业务域“就绪 / 待补”状态；清除测试数据仍不删除 `SystemConfig`。
 - 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
@@ -884,7 +884,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - PC 管理端新增 `GET/POST/PATCH /api/admin/v1/enterprise-bookings`，页面锚点为 `/enterprise/bookings`，用于需求创建、筛选、审核和准备度更新。
 - 企业需求状态使用 `pending`、`reviewing`、`approved`、`rejected`、`converted`、`cancelled`；readiness 状态使用 `not_required`、`pending`、`ready`、`blocked`。
 - PC 审核会写入 `AdminAuditLog`，`enterprise.bookings.manage` 作为动作权限边界；当前不生成真实订单、不调用合同签署、不开票、不授信审批、不确认银行到账或对公结算完成。
-- 人工验收 seed 新增 `TEST-ENT-001~003`，一键添加测试数据与 `npm run test-data:verify` 当前覆盖 15 个业务域。
+- 人工验收 seed 新增 `TEST-ENT-001~003`，一键添加测试数据与 `npm run test-data:verify` 当前覆盖 16 个业务域。
 - 当前已通过验证：
   - `npm --prefix backend test -- enterprise-bookings.contract.test.ts`
   - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`

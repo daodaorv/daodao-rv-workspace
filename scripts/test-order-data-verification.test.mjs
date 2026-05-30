@@ -57,6 +57,7 @@ test('manual acceptance readiness set covers current cross-domain fixture groups
     'campsiteTour',
     'enterpriseBookings',
     'contentCommunityMarketing',
+    'operationalAnalytics',
     'governance'
   ])
   assert.deepEqual(EXPECTED_MANUAL_TEST_DATA_READINESS.finance.minimum, {
@@ -86,6 +87,17 @@ test('manual acceptance readiness set covers current cross-domain fixture groups
     enterpriseBookings: 3,
     enterpriseApprovedBookings: 1,
     enterpriseBlockedReadiness: 1
+  })
+  assert.deepEqual(EXPECTED_MANUAL_TEST_DATA_READINESS.operationalAnalytics.minimum, {
+    inventoryCalendarVehicles: 8,
+    inventoryCalendarLocks: 2,
+    inventoryCalendarTransfers: 1,
+    shareAttributionRecords: 2,
+    shareViewLogs: 2,
+    inviteRewardLedgers: 5,
+    invitedActiveAccounts: 2,
+    attributedPaidOrders: 1,
+    attributedSuccessfulPayments: 1
   })
   assert.equal(EXPECTED_MANUAL_TEST_DATA_READINESS.governance.minimum.approvalFlowNodes, 2)
 })
@@ -275,6 +287,67 @@ function makeApiCoveragePayloads(overrides = {}) {
         ]
       }
     },
+    inventoryCalendarPayload: {
+      data: {
+        summary: {
+          vehicleCount: 8,
+          totalVehicleDays: 48,
+          inTransitDays: 1,
+          transferFlowSummary: {
+            transferCount: 1,
+            routeRecords: [
+              {
+                routeKey: 'test_store_sh_agency->store_hz_001',
+                reasons: ['[TEST] pre-holiday cross-city demand support']
+              }
+            ]
+          },
+          vehicleUtilization: [
+            {
+              vehicleName: '[TEST] Agency V90',
+              inTransitDays: 1
+            }
+          ]
+        },
+        days: [
+          {
+            date: '2026-05-23',
+            inTransit: 1
+          }
+        ]
+      }
+    },
+    shareInviteSummaryPayload: {
+      data: {
+        totalShares: 2,
+        totalViews: 38,
+        totalConversions: 6,
+        totalRegistrations: 2,
+        totalPaidOrders: 1,
+        inviteRewardCount: 5,
+        attributionSummary: {
+          attributedGrossRevenue: 1100,
+          attributedRefundAmount: 960,
+          attributedNetRevenue: 140,
+          rewardPoolAmount: 18
+        },
+        conversionQualitySummary: {
+          viewToRegistrationRate: 0.0526,
+          registrationToPaidRate: 0.5
+        },
+        shareSceneFunnels: [
+          { scene: 'invite_poster', shareCount: 1, viewCount: 12, conversionCount: 2 },
+          { scene: 'community_post', shareCount: 1, viewCount: 26, conversionCount: 4 }
+        ],
+        topInviters: [
+          {
+            accountId: 'test_rental_user_a',
+            registrationCount: 2,
+            rewardPoolAmount: 18
+          }
+        ]
+      }
+    },
     systemAccountsPayload: { data: { accounts: [{ phone: '13800010001' }, { phone: '13900010001' }] } },
     staffApplicationsPayload: { data: { applications: [{ applicationNo: 'TEST-STAFF-001' }] } },
     opsWorkbenchPayload: {
@@ -352,6 +425,19 @@ test('manual API coverage verifier requires displayable rental, campsite and tou
     total: 1,
     matched: 1
   })
+  assert.deepEqual(checks.find((item) => item.label === 'vehicle-inventory-analytics-api'), {
+    label: 'vehicle-inventory-analytics-api',
+    total: 8,
+    matched: 3,
+    transferCount: 1
+  })
+  assert.deepEqual(checks.find((item) => item.label === 'share-invite-analytics-api'), {
+    label: 'share-invite-analytics-api',
+    total: 2,
+    matched: 4,
+    attributedNetRevenue: 140,
+    scenes: ['invite_poster', 'community_post']
+  })
 })
 
 test('manual API coverage verifier fails when rental extras are not displayable', () => {
@@ -415,6 +501,52 @@ test('manual API coverage verifier fails when finance tax readiness is incomplet
         })
       ),
     /finance tax readiness manual test API data invoiceMissingCount expected 0/
+  )
+})
+
+test('manual API coverage verifier fails when operational analytics are incomplete', () => {
+  assert.throws(
+    () =>
+      assertApiCoverage(
+        makeApiCoveragePayloads({
+          inventoryCalendarPayload: {
+            data: {
+              summary: {
+                vehicleCount: 8,
+                totalVehicleDays: 48,
+                inTransitDays: 0,
+                transferFlowSummary: { transferCount: 0, routeRecords: [] },
+                vehicleUtilization: []
+              },
+              days: []
+            }
+          }
+        })
+      ),
+    /vehicle inventory analytics manual test API data inTransitDays expected >=1/
+  )
+
+  assert.throws(
+    () =>
+      assertApiCoverage(
+        makeApiCoveragePayloads({
+          shareInviteSummaryPayload: {
+            data: {
+              totalShares: 2,
+              totalViews: 38,
+              totalConversions: 6,
+              totalRegistrations: 2,
+              totalPaidOrders: 1,
+              inviteRewardCount: 5,
+              attributionSummary: { attributedGrossRevenue: 0, rewardPoolAmount: 18 },
+              conversionQualitySummary: { viewToRegistrationRate: 0.0526, registrationToPaidRate: 0.5 },
+              shareSceneFunnels: [{ scene: 'invite_poster' }],
+              topInviters: []
+            }
+          }
+        })
+      ),
+    /share invite analytics manual test API data attributedGrossRevenue expected >=1/
   )
 })
 

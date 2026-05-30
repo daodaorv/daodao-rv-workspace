@@ -165,6 +165,21 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
     }
   },
   {
+    key: 'operationalAnalytics',
+    label: '运营分析摘要',
+    minimum: {
+      inventoryCalendarVehicles: 8,
+      inventoryCalendarLocks: 2,
+      inventoryCalendarTransfers: 1,
+      shareAttributionRecords: 2,
+      shareViewLogs: 2,
+      inviteRewardLedgers: 5,
+      invitedActiveAccounts: 2,
+      attributedPaidOrders: 1,
+      attributedSuccessfulPayments: 1
+    }
+  },
+  {
     key: 'governance',
     label: '审批权限与审计',
     minimum: {
@@ -282,6 +297,15 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     communityTopics,
     communityRecommendations,
     communityReports,
+    inventoryCalendarVehicles,
+    inventoryCalendarLocks,
+    inventoryCalendarTransfers,
+    shareAttributionRecords,
+    shareAnalyticsViewLogs,
+    inviteRewardLedgers,
+    invitedActiveAccounts,
+    attributedPaidOrders,
+    attributedSuccessfulPayments,
     staffApplications,
     approvalFlows,
     approvalFlowNodes,
@@ -411,6 +435,41 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     prisma.communityTopic.count({ where: { name: { startsWith: '[TEST]' } } }),
     prisma.communityRecommendation.count({ where: { title: { startsWith: '[TEST]' } } }),
     prisma.communityReport.count({ where: { id: { startsWith: 'test_community_report_' } } }),
+    prisma.vehicle.count({ where: { name: { startsWith: '[TEST]' } } }),
+    prisma.vehicleLock.count({ where: { orderNo: { startsWith: 'TEST-LOCK-' } } }),
+    prisma.vehicleTransferRecord.count({ where: { reason: { startsWith: '[TEST]' } } }),
+    prisma.shareRecord.count({ where: { id: { startsWith: 'test_share_record_' } } }),
+    prisma.shareViewLog.count({ where: { id: { startsWith: 'test_share_view_log_' } } }),
+    prisma.inviteRewardLedger.count({ where: { id: { startsWith: 'test_invite_reward_' } } }),
+    prisma.account.count({
+      where: {
+        nickname: { startsWith: '[TEST]' },
+        referredById: { not: null },
+        inviteRelationStatus: 'active'
+      }
+    }),
+    prisma.order.count({
+      where: {
+        status: { in: ['paid', 'confirmed', 'ready', 'in_use', 'completed'] },
+        account: {
+          nickname: { startsWith: '[TEST]' },
+          referredById: { not: null },
+          inviteRelationStatus: 'active'
+        }
+      }
+    }),
+    prisma.payment.count({
+      where: {
+        status: 'success',
+        order: {
+          account: {
+            nickname: { startsWith: '[TEST]' },
+            referredById: { not: null },
+            inviteRelationStatus: 'active'
+          }
+        }
+      }
+    }),
     prisma.staffAccountApplication.count({ where: { applicationNo: { startsWith: 'TEST-STAFF-' } } }),
     prisma.approvalFlow.count({ where: { id: { startsWith: 'test_approval_flow_' } } }),
     prisma.approvalFlowNode.count({ where: { id: { startsWith: 'test_approval_flow_node_' } } }),
@@ -513,6 +572,17 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       communityTopics,
       communityRecommendations,
       communityReports
+    }),
+    createDomainSummary(getDomainRequirement('operationalAnalytics'), {
+      inventoryCalendarVehicles,
+      inventoryCalendarLocks,
+      inventoryCalendarTransfers,
+      shareAttributionRecords,
+      shareViewLogs: shareAnalyticsViewLogs,
+      inviteRewardLedgers,
+      invitedActiveAccounts,
+      attributedPaidOrders,
+      attributedSuccessfulPayments
     }),
     createDomainSummary(getDomainRequirement('governance'), {
       staffApplications,

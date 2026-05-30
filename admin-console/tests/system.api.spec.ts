@@ -336,8 +336,8 @@ describe('admin system api', () => {
             payments: 4,
             fulfillmentTasks: 3,
             accounts: 10,
-            domainsReady: 15,
-            domainsTotal: 15,
+            domainsReady: 16,
+            domainsTotal: 16,
             totalRecords: 160,
             domains: [
               {

@@ -1024,9 +1024,9 @@ describe('admin system rbac audit contract', () => {
     const seedSummary = seedResponse.json().data.summary
     expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
     expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
-    expect(seedSummary.domainsTotal).toBe(15)
+    expect(seedSummary.domainsTotal).toBe(16)
     expect(seedSummary.domainsReady).toBe(seedSummary.domainsTotal)
-    expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(150)
+    expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(170)
 
     const domainByKey = new Map<string, any>(seedSummary.domains.map((domain: any) => [domain.key, domain]))
     expect(domainByKey.get('finance')).toMatchObject({
@@ -1096,6 +1096,29 @@ describe('admin system rbac audit contract', () => {
     })
     expect(domainByKey.get('enterpriseBookings')?.checks.enterpriseBookings).toBeGreaterThanOrEqual(3)
     expect(domainByKey.get('contentCommunityMarketing')).toMatchObject({ label: '内容社区与营销', ready: true })
+    expect(domainByKey.get('operationalAnalytics')).toMatchObject({
+      label: '运营分析摘要',
+      ready: true,
+      required: expect.objectContaining({
+        inventoryCalendarVehicles: 8,
+        inventoryCalendarTransfers: 1,
+        shareAttributionRecords: 2,
+        inviteRewardLedgers: 5,
+        attributedPaidOrders: 1,
+        attributedSuccessfulPayments: 1
+      }),
+      checks: expect.objectContaining({
+        inventoryCalendarVehicles: expect.any(Number),
+        inventoryCalendarTransfers: expect.any(Number),
+        shareAttributionRecords: expect.any(Number),
+        inviteRewardLedgers: expect.any(Number),
+        attributedPaidOrders: expect.any(Number),
+        attributedSuccessfulPayments: expect.any(Number)
+      }),
+      missing: {}
+    })
+    expect(domainByKey.get('operationalAnalytics')?.checks.inventoryCalendarTransfers).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('operationalAnalytics')?.checks.attributedSuccessfulPayments).toBeGreaterThanOrEqual(1)
     expect(domainByKey.get('governance')).toMatchObject({ label: '审批权限与审计', ready: true })
 
     const manualOrderCount = await prisma.order.count({
@@ -1784,6 +1807,7 @@ describe('admin system rbac audit contract', () => {
     })
 
     expect(updateResponse.statusCode).toBe(200)
+    const updatedFlow = updateResponse.json().data
     expect(updateResponse.json().data).toMatchObject({
       id: expect.any(String),
       roleCode: 'mobile_admin',
@@ -1826,7 +1850,7 @@ describe('admin system rbac audit contract', () => {
       expect.arrayContaining([
         expect.objectContaining({
           roleCode: 'mobile_admin',
-          version: 1,
+          version: updatedFlow.version,
           slaHours: 48,
           steps: expect.arrayContaining([
             expect.objectContaining({ stepCode: 'identity_committee', requiredApprovals: 2 })
