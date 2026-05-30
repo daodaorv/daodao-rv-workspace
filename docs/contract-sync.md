@@ -787,12 +787,32 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - `POST /api/v1/crowdfunding/participate` 请求体新增强制字段：`riskDisclosureVersion`、`riskConfirmed=true`、`riskConfirmText`、`suitabilityAnswers[]`。缺失、版本不匹配、固定确认语不匹配或任一必答问题未确认时，后端返回 400，且不创建订阅、不增加项目已售份额或参与人数。
 - `CrowdfundingSubscription` 新增结构化留痕字段 `riskDisclosureVersion`、`riskConfirmedAt`、`riskConfirmText` 和 `suitabilityAnswers`。
 - 小程序 `pages/hosting-sub/crowdfunding/participate.vue` 展示风险揭示、适当性问题和最终确认；`miniprogram/api/crowdfunding.ts` 统一通过 payload builder 提交新契约。
-- 当前节点不新增监管备案、电子签章、真实法务审查或收益保证；退出规则细化和完整合规审查仍需要后续业务/法务材料。
+- 当前节点不新增监管备案、电子签章、真实法务审查或收益保证；完整合规审查仍需要后续业务/法务材料。
 - 当前已通过验证：
   - `npm --prefix backend run prisma:generate`
   - `npm --prefix backend run prisma:deploy`
   - `npm --prefix backend test -- crowdfunding.contract.test.ts`
   - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
+  - `npm --prefix backend run typecheck`
+
+### 4.42 2026-05-30 众筹份额转让规则确认
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的众筹退出/转让规则：
+
+- `GET /api/v1/crowdfunding/shares/:id` 响应新增 `exitRuleDisclosure`。
+- `exitRuleDisclosure` 包含 `version=crowdfunding-exit-v1`、`title`、`summary`、`projectSnapshot`、`items` 和 `requiredConfirmText=我已阅读并理解众筹份额转让规则`。
+- `POST /api/v1/crowdfunding/shares/sell` 请求体新增强制字段：`exitRuleVersion`、`exitConfirmed=true`、`exitConfirmText`。缺失、版本不匹配或固定确认语不匹配时，后端返回 400，且不创建 `CrowdfundingShareListing`。
+- `CrowdfundingShareListing` 新增结构化留痕字段 `exitRuleVersion`、`exitConfirmedAt` 和 `exitConfirmText`。
+- 小程序 `pages/hosting-sub/crowdfunding/sell-share.vue` 从真实份额详情加载转让规则，完成确认后才调用 `listShareForSale`；`miniprogram/utils/crowdfunding.ts` 统一构造新版挂牌 payload。
+- 当前节点不新增监管备案、电子签章、真实法务审查、平台回购或保本退出承诺。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- crowdfunding.contract.test.ts`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
+  - `npm run docker:up`
+  - `npm --prefix miniprogram run test:contract`
+  - `npm --prefix miniprogram run test:ui`
   - `npm --prefix backend run typecheck`
 
 ## 5. 当前已知边界

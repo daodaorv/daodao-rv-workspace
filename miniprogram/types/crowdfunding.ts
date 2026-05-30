@@ -76,6 +76,23 @@ export interface CrowdfundingRiskDisclosure {
   requiredConfirmText: string
 }
 
+export interface CrowdfundingExitRuleDisclosure {
+  version: string
+  title: string
+  summary: string
+  projectSnapshot: {
+    projectId: string
+    projectNo: string
+    title: string
+    totalShares: number
+    pricePerShare: number
+    estimatedAnnualReturn: number
+    status: string
+  }
+  items: string[]
+  requiredConfirmText: string
+}
+
 export interface CrowdfundingProject {
   id: string
   projectNo: string
@@ -131,6 +148,7 @@ export interface CrowdfundingShare {
   holdingDays: number
   totalIncome: number
   project: CrowdfundingShareProject
+  exitRuleDisclosure: CrowdfundingExitRuleDisclosure
 }
 
 export interface CrowdfundingStats {
@@ -224,6 +242,9 @@ export interface ShareTransaction {
   returnRate?: number
   holdingDays?: number
   totalIncome?: number
+  exitRuleVersion?: string
+  exitConfirmedAt?: string | null
+  exitConfirmText?: string | null
   status?: ShareTransactionStatus | string
   statusText?: string
   listedAt?: string
@@ -260,6 +281,9 @@ export interface ListShareForSaleParams {
   quantity?: number
   shares?: number
   pricePerShare: number
+  exitRuleVersion: string
+  exitConfirmed: true
+  exitConfirmText: string
 }
 
 export interface CrowdfundingSelfUseQuota {

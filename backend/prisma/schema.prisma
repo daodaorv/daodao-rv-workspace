@@ -1421,6 +1421,9 @@ model CrowdfundingShareListing {
   totalAmount    Int
   status         String                   @default("listing")
   paymentMethod  String?
+  exitRuleVersion String?
+  exitConfirmedAt DateTime?
+  exitConfirmText String?
   listedAt       DateTime                 @default(now())
   completedAt    DateTime?
   cancelledAt    DateTime?
@@ -1436,6 +1439,7 @@ model CrowdfundingShareListing {
   @@index([projectId, status, createdAt])
   @@index([sellerId, status, createdAt])
   @@index([buyerId, status, createdAt])
+  @@index([exitRuleVersion, exitConfirmedAt])
 }
 
 model CrowdfundingIncomeRecord {

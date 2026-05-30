@@ -3,6 +3,7 @@ import type {
   CrowdfundingProject,
   CrowdfundingProjectInitiator,
   CrowdfundingProjectModel,
+  CrowdfundingExitRuleDisclosure,
   CrowdfundingRiskDisclosure,
   CrowdfundingShare,
   CrowdfundingSelfUseAvailability,
@@ -52,6 +53,23 @@ const emptyRiskDisclosure: CrowdfundingRiskDisclosure = {
   },
   items: [],
   suitabilityQuestions: [],
+  requiredConfirmText: ''
+}
+
+const emptyExitRuleDisclosure: CrowdfundingExitRuleDisclosure = {
+  version: '',
+  title: '',
+  summary: '',
+  projectSnapshot: {
+    projectId: '',
+    projectNo: '',
+    title: '',
+    totalShares: 0,
+    pricePerShare: 0,
+    estimatedAnnualReturn: 0,
+    status: ''
+  },
+  items: [],
   requiredConfirmText: ''
 }
 
@@ -240,6 +258,29 @@ function normalizeRiskDisclosure(input: LooseRecord): CrowdfundingRiskDisclosure
   }
 }
 
+function normalizeExitRuleDisclosure(input: LooseRecord): CrowdfundingExitRuleDisclosure {
+  const snapshot = pickObject(input.projectSnapshot)
+
+  return {
+    ...emptyExitRuleDisclosure,
+    version: trimString(input.version),
+    title: trimString(input.title),
+    summary: trimString(input.summary),
+    projectSnapshot: {
+      ...emptyExitRuleDisclosure.projectSnapshot,
+      projectId: trimString(snapshot.projectId),
+      projectNo: trimString(snapshot.projectNo),
+      title: trimString(snapshot.title),
+      totalShares: pickNumber(snapshot.totalShares),
+      pricePerShare: pickNumber(snapshot.pricePerShare),
+      estimatedAnnualReturn: pickNumber(snapshot.estimatedAnnualReturn),
+      status: trimString(snapshot.status)
+    },
+    items: pickStringArray(input.items),
+    requiredConfirmText: trimString(input.requiredConfirmText)
+  }
+}
+
 function normalizeSeller(input: LooseRecord) {
   return {
     id: trimString(input.id),
@@ -303,7 +344,10 @@ export function buildCrowdfundingParticipationPayload(
 
 export function buildShareForSalePayload(input: ListShareForSaleParams): ListShareForSaleParams {
   const payload: ListShareForSaleParams = {
-    pricePerShare: input.pricePerShare
+    pricePerShare: input.pricePerShare,
+    exitRuleVersion: trimString(input.exitRuleVersion),
+    exitConfirmed: true,
+    exitConfirmText: trimString(input.exitConfirmText)
   }
 
   const shareId = trimOptionalString(input.shareId)
@@ -485,7 +529,8 @@ export function normalizeCrowdfundingShare(input: LooseRecord): CrowdfundingShar
     amount: pickNumber(input.amount),
     holdingDays: pickNumber(input.holdingDays),
     totalIncome: pickNumber(input.totalIncome),
-    project: normalizedProject
+    project: normalizedProject,
+    exitRuleDisclosure: normalizeExitRuleDisclosure(pickObject(input.exitRuleDisclosure))
   }
 }
 
@@ -534,6 +579,9 @@ export function normalizeShareTransaction(input: LooseRecord): ShareTransaction 
     returnRate: pickNumber(input.returnRate),
     holdingDays: pickNumber(input.holdingDays),
     totalIncome: pickNumber(input.totalIncome),
+    exitRuleVersion: trimString(input.exitRuleVersion),
+    exitConfirmedAt: trimString(input.exitConfirmedAt) || null,
+    exitConfirmText: trimString(input.exitConfirmText) || null,
     status,
     statusText: trimString(input.statusText) || (status ? getCrowdfundingStatusText(status) : ''),
     listedAt: trimString(input.listedAt),

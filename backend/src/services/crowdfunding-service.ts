@@ -19,6 +19,8 @@ const CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH = 3
 const ACTIVE_SELF_USE_BOOKING_STATUSES = ['pending', 'approved', 'confirmed'] as const
 export const CROWDFUNDING_RISK_DISCLOSURE_VERSION = 'crowdfunding-risk-v1'
 export const CROWDFUNDING_RISK_CONFIRM_TEXT = '我已阅读并理解众筹风险揭示'
+export const CROWDFUNDING_EXIT_RULE_VERSION = 'crowdfunding-exit-v1'
+export const CROWDFUNDING_EXIT_CONFIRM_TEXT = '我已阅读并理解众筹份额转让规则'
 export const CROWDFUNDING_SUITABILITY_QUESTIONS = [
   {
     id: 'riskTolerance',
@@ -226,6 +228,31 @@ function buildCrowdfundingRiskDisclosure(project: CrowdfundingProjectRecord | Cr
   }
 }
 
+export function buildCrowdfundingExitRuleDisclosure(project: CrowdfundingProject) {
+  return {
+    version: CROWDFUNDING_EXIT_RULE_VERSION,
+    title: '众筹份额转让规则',
+    summary: '本规则用于挂牌前确认份额退出和转让边界，挂单不代表平台承诺成交、回购或保本退出。',
+    projectSnapshot: {
+      projectId: project.id,
+      projectNo: project.projectNo,
+      title: project.title,
+      totalShares: project.totalShares,
+      pricePerShare: centsToYuan(project.pricePerShare),
+      estimatedAnnualReturn: roundNumber(project.estimatedAnnualReturn),
+      status: project.status
+    },
+    items: [
+      '挂牌仅代表向份额市场提交转让意向，不保证成交时间、成交价格或一定有买方承接。',
+      '挂单期间对应份额会计入已挂牌冻结量，不能重复挂牌；可用自用权益和后续收益以实际持有份额为准。',
+      '成交后该部分份额对应的后续收益权和自用权益转移给买方，卖方不再享有该部分后续权益。',
+      '当前仅支持买方使用钱包余额支付；成交后资金进入卖方钱包，提现仍按钱包和财务审核规则处理。',
+      '未成交挂单可由卖方取消；已成交挂单不可撤销，相关资金流水和收益记录会留痕。'
+    ],
+    requiredConfirmText: CROWDFUNDING_EXIT_CONFIRM_TEXT
+  }
+}
+
 function validateCrowdfundingRiskConfirmation(input: {
   riskDisclosureVersion?: string
   riskConfirmed?: boolean
@@ -258,6 +285,20 @@ function validateCrowdfundingRiskConfirmation(input: {
     question: question.question,
     answer: question.requiredAnswer
   }))
+}
+
+function validateCrowdfundingExitRuleConfirmation(input: {
+  exitRuleVersion?: string
+  exitConfirmed?: boolean
+  exitConfirmText?: string
+}) {
+  if (input.exitRuleVersion !== CROWDFUNDING_EXIT_RULE_VERSION) {
+    throw new Error('请阅读最新众筹份额转让规则后再挂牌')
+  }
+
+  if (input.exitConfirmed !== true || input.exitConfirmText !== CROWDFUNDING_EXIT_CONFIRM_TEXT) {
+    throw new Error('请确认众筹份额转让规则')
+  }
 }
 
 function calculateDays(start: Date, end: Date) {
@@ -460,6 +501,9 @@ export function toCrowdfundingShareListingPayload(listing: CrowdfundingShareList
     returnRate: roundNumber(listing.project.estimatedAnnualReturn),
     holdingDays: calculateDays(listing.subscription?.createdAt ?? listing.createdAt, new Date()),
     totalIncome: 0,
+    exitRuleVersion: listing.exitRuleVersion,
+    exitConfirmedAt: listing.exitConfirmedAt?.toISOString() ?? null,
+    exitConfirmText: listing.exitConfirmText,
     status: listing.status,
     statusText: getShareListingStatusText(listing.status),
     listedAt: listing.listedAt.toISOString(),
@@ -961,9 +1005,14 @@ export async function createCrowdfundingShareListing(
     projectId?: string
     shares: number
     pricePerShare: number
+    exitRuleVersion?: string
+    exitConfirmed?: boolean
+    exitConfirmText?: string
   }
 ) {
   const pricePerShare = yuanToCents(input.pricePerShare)
+  validateCrowdfundingExitRuleConfirmation(input)
+
   const subscription = await tx.crowdfundingSubscription.findFirst({
     where: {
       id: input.shareId,
@@ -1004,7 +1053,10 @@ export async function createCrowdfundingShareListing(
       pricePerShare,
       referencePrice: subscription.project.pricePerShare,
       totalAmount: pricePerShare * input.shares,
-      status: 'listing'
+      status: 'listing',
+      exitRuleVersion: CROWDFUNDING_EXIT_RULE_VERSION,
+      exitConfirmedAt: new Date(),
+      exitConfirmText: CROWDFUNDING_EXIT_CONFIRM_TEXT
     },
     include: crowdfundingShareListingInclude
   })

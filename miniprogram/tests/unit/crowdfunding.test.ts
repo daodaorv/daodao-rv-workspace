@@ -311,6 +311,22 @@ test('normalizeCrowdfundingShare keeps project info and fills safe numbers', () 
           brand: '上汽大通',
           thumbnail: '/static/default-vehicle.png'
         }
+      },
+      exitRuleDisclosure: {
+        version: ' crowdfunding-exit-v1 ',
+        title: ' 份额转让规则 ',
+        summary: ' 挂牌不承诺成交 ',
+        projectSnapshot: {
+          projectId: ' crowd-project-2 ',
+          projectNo: ' CFP202604200001 ',
+          title: ' 环杭州房车众筹 ',
+          totalShares: '10',
+          pricePerShare: '2.5',
+          estimatedAnnualReturn: '12.8',
+          status: ' funding '
+        },
+        items: [' 挂单不保证成交 ', '', '已成交不可撤销'],
+        requiredConfirmText: ' 我已阅读并理解众筹份额转让规则 '
       }
     }),
     {
@@ -332,6 +348,22 @@ test('normalizeCrowdfundingShare keeps project info and fills safe numbers', () 
           brand: '上汽大通',
           thumbnail: '/static/default-vehicle.png'
         }
+      },
+      exitRuleDisclosure: {
+        version: 'crowdfunding-exit-v1',
+        title: '份额转让规则',
+        summary: '挂牌不承诺成交',
+        projectSnapshot: {
+          projectId: 'crowd-project-2',
+          projectNo: 'CFP202604200001',
+          title: '环杭州房车众筹',
+          totalShares: 10,
+          pricePerShare: 2.5,
+          estimatedAnnualReturn: 12.8,
+          status: 'funding'
+        },
+        items: ['挂单不保证成交', '已成交不可撤销'],
+        requiredConfirmText: '我已阅读并理解众筹份额转让规则'
       }
     }
   )
@@ -356,6 +388,22 @@ test('normalizeCrowdfundingShare accepts backend share detail contract', () => {
         contactName: '众筹运营',
         contactPhone: '13800000002',
         status: 'funding'
+      },
+      exitRuleDisclosure: {
+        version: 'crowdfunding-exit-v1',
+        title: '众筹份额转让规则',
+        summary: '挂牌不承诺成交',
+        projectSnapshot: {
+          projectId: 'crowd-project-3',
+          projectNo: 'CFP202605080001',
+          title: '测试项目',
+          totalShares: 10,
+          pricePerShare: 2.5,
+          estimatedAnnualReturn: 13.2,
+          status: 'funding'
+        },
+        items: ['挂单不保证成交'],
+        requiredConfirmText: '我已阅读并理解众筹份额转让规则'
       }
     }),
     {
@@ -380,6 +428,22 @@ test('normalizeCrowdfundingShare accepts backend share detail contract', () => {
           brand: '',
           thumbnail: '/static/default-vehicle.png'
         }
+      },
+      exitRuleDisclosure: {
+        version: 'crowdfunding-exit-v1',
+        title: '众筹份额转让规则',
+        summary: '挂牌不承诺成交',
+        projectSnapshot: {
+          projectId: 'crowd-project-3',
+          projectNo: 'CFP202605080001',
+          title: '测试项目',
+          totalShares: 10,
+          pricePerShare: 2.5,
+          estimatedAnnualReturn: 13.2,
+          status: 'funding'
+        },
+        items: ['挂单不保证成交'],
+        requiredConfirmText: '我已阅读并理解众筹份额转让规则'
       }
     }
   )
@@ -453,12 +517,18 @@ test('crowdfunding action payload helpers trim and omit empty optional fields', 
       shareId: ' sub-1 ',
       projectId: ' ',
       quantity: 2,
-      pricePerShare: 2.8
+      pricePerShare: 2.8,
+      exitRuleVersion: ' crowdfunding-exit-v1 ',
+      exitConfirmed: true,
+      exitConfirmText: ' 我已阅读并理解众筹份额转让规则 '
     }),
     {
       shareId: 'sub-1',
       quantity: 2,
-      pricePerShare: 2.8
+      pricePerShare: 2.8,
+      exitRuleVersion: 'crowdfunding-exit-v1',
+      exitConfirmed: true,
+      exitConfirmText: '我已阅读并理解众筹份额转让规则'
     }
   )
 

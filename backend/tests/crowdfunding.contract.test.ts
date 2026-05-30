@@ -85,6 +85,19 @@ function buildRiskConfirmationPayload(project: {
   }
 }
 
+function buildExitRuleConfirmationPayload(share: {
+  exitRuleDisclosure: {
+    version: string
+    requiredConfirmText: string
+  }
+}) {
+  return {
+    exitRuleVersion: share.exitRuleDisclosure.version,
+    exitConfirmed: true,
+    exitConfirmText: share.exitRuleDisclosure.requiredConfirmText
+  }
+}
+
 async function createReviewedCrowdfundingProject(input: { totalShares?: number; shareCount?: number } = {}) {
   const modelsResponse = await app.inject({
     method: 'GET',
@@ -161,7 +174,24 @@ async function createReviewedCrowdfundingProject(input: { totalShares?: number; 
   }
 }
 
+async function getShareDetail(shareId: string) {
+  const response = await app.inject({
+    method: 'GET',
+    url: `/api/v1/crowdfunding/shares/${shareId}`,
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  return response.json().data as {
+    id: string
+    exitRuleDisclosure: { version: string; requiredConfirmText: string }
+  }
+}
+
 async function listShareForSale(input: { shareId: string; shares?: number; pricePerShare?: number }) {
+  const shareDetail = await getShareDetail(input.shareId)
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/crowdfunding/shares/sell',
@@ -171,12 +201,21 @@ async function listShareForSale(input: { shareId: string; shares?: number; price
     payload: {
       shareId: input.shareId,
       shares: input.shares ?? 1,
-      pricePerShare: input.pricePerShare ?? 3
+      pricePerShare: input.pricePerShare ?? 3,
+      ...buildExitRuleConfirmationPayload(shareDetail)
     }
   })
 
   expect(response.statusCode).toBe(200)
-  return response.json().data as { id: string; shares: number; pricePerShare: number; status: string }
+  return response.json().data as {
+    id: string
+    shares: number
+    pricePerShare: number
+    status: string
+    exitRuleVersion?: string
+    exitConfirmedAt?: string | null
+    exitConfirmText?: string | null
+  }
 }
 
 beforeAll(async () => {
@@ -682,6 +721,55 @@ describe('crowdfunding contract', () => {
 
   it('lists a held share for sale and exposes it on the public market', async () => {
     const { projectId, shareId } = await createReviewedCrowdfundingProject()
+    const shareDetail = await getShareDetail(shareId)
+
+    expect(shareDetail).toMatchObject({
+      id: shareId,
+      exitRuleDisclosure: {
+        version: 'crowdfunding-exit-v1',
+        requiredConfirmText: '我已阅读并理解众筹份额转让规则'
+      }
+    })
+
+    const missingExitRuleResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/shares/sell',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        shareId,
+        shares: 1,
+        pricePerShare: 3
+      }
+    })
+    expect(missingExitRuleResponse.statusCode).toBe(400)
+
+    const wrongExitRuleResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/shares/sell',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        shareId,
+        shares: 1,
+        pricePerShare: 3,
+        exitRuleVersion: 'crowdfunding-exit-old',
+        exitConfirmed: true,
+        exitConfirmText: shareDetail.exitRuleDisclosure.requiredConfirmText
+      }
+    })
+    expect(wrongExitRuleResponse.statusCode).toBe(400)
+
+    expect(
+      await prisma.crowdfundingShareListing.count({
+        where: {
+          subscriptionId: shareId
+        }
+      })
+    ).toBe(0)
+
     const listing = await listShareForSale({ shareId, shares: 2, pricePerShare: 3 })
 
     expect(listing).toMatchObject({
@@ -693,6 +781,9 @@ describe('crowdfunding contract', () => {
       pricePerShare: 3,
       referencePrice: 2.5,
       priceChange: 20,
+      exitRuleVersion: 'crowdfunding-exit-v1',
+      exitConfirmedAt: expect.any(String),
+      exitConfirmText: '我已阅读并理解众筹份额转让规则',
       status: 'listing'
     })
 
@@ -712,6 +803,7 @@ describe('crowdfunding contract', () => {
             projectId,
             shareId,
             shares: 2,
+            exitRuleVersion: 'crowdfunding-exit-v1',
             status: 'listing',
             seller: expect.objectContaining({
               id: customerAccountId,
@@ -742,7 +834,8 @@ describe('crowdfunding contract', () => {
       payload: {
         shareId,
         shares: 2,
-        pricePerShare: 3
+        pricePerShare: 3,
+        ...buildExitRuleConfirmationPayload(await getShareDetail(shareId))
       }
     })
 

@@ -4,6 +4,7 @@ import { success } from '../../lib/response.js'
 import { centsToYuan } from '../../services/wallet-service.js'
 import {
   buildCrowdfundingSharePayload,
+  buildCrowdfundingExitRuleDisclosure,
   buildCrowdfundingStatistics,
   buyCrowdfundingShareListing,
   cancelCrowdfundingShareListing,
@@ -77,7 +78,10 @@ const sellShareSchema = z.object({
   projectId: z.string().trim().min(1).optional(),
   shares: z.coerce.number().int().min(1).optional(),
   quantity: z.coerce.number().int().min(1).optional(),
-  pricePerShare: z.coerce.number().positive()
+  pricePerShare: z.coerce.number().positive(),
+  exitRuleVersion: z.string().trim().max(80).optional(),
+  exitConfirmed: z.boolean().optional(),
+  exitConfirmText: z.string().trim().max(80).optional()
 })
 
 const buyShareSchema = z.object({
@@ -476,6 +480,7 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
         contactPhone: subscription.project.contactPhone,
         status: subscription.project.status
       },
+      exitRuleDisclosure: buildCrowdfundingExitRuleDisclosure(subscription.project),
       createdAt: subscription.createdAt.toISOString()
     })
   })
@@ -500,7 +505,10 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           shareId: body.shareId,
           projectId: body.projectId,
           shares: body.shares ?? body.quantity ?? 1,
-          pricePerShare: body.pricePerShare
+          pricePerShare: body.pricePerShare,
+          exitRuleVersion: body.exitRuleVersion,
+          exitConfirmed: body.exitConfirmed,
+          exitConfirmText: body.exitConfirmText
         })
       )
 

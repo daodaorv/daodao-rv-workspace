@@ -179,6 +179,10 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
   assert.equal(shareDetailPayload.data.id, heldShare.id)
   assert.equal(shareDetailPayload.data.project.id, createPayload.data.id)
   assert.equal(typeof shareDetailPayload.data.project.contactPhone, 'string')
+  assert.equal(shareDetailPayload.data.exitRuleDisclosure.version, 'crowdfunding-exit-v1')
+  assert.equal(shareDetailPayload.data.exitRuleDisclosure.requiredConfirmText, '我已阅读并理解众筹份额转让规则')
+  assert.ok(Array.isArray(shareDetailPayload.data.exitRuleDisclosure.items))
+  assert.ok(shareDetailPayload.data.exitRuleDisclosure.items.length > 0)
 
   const marketPayload = await requestJson('/v1/crowdfunding/share-market?page=1&pageSize=10')
   assert.ok(Array.isArray(marketPayload.data.list))
@@ -210,7 +214,10 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
     body: JSON.stringify({
       shareId: heldShare.id,
       quantity: 1,
-      pricePerShare: 2.5
+      pricePerShare: 2.5,
+      exitRuleVersion: shareDetailPayload.data.exitRuleDisclosure.version,
+      exitConfirmed: true,
+      exitConfirmText: shareDetailPayload.data.exitRuleDisclosure.requiredConfirmText
     })
   })
   assert.equal(sellPayload.data.shareId, heldShare.id)
@@ -218,6 +225,9 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
   assert.equal(sellPayload.data.quantity, 1)
   assert.equal(sellPayload.data.shares, 1)
   assert.equal(sellPayload.data.pricePerShare, 2.5)
+  assert.equal(sellPayload.data.exitRuleVersion, 'crowdfunding-exit-v1')
+  assert.equal(typeof sellPayload.data.exitConfirmedAt, 'string')
+  assert.equal(sellPayload.data.exitConfirmText, '我已阅读并理解众筹份额转让规则')
   assert.equal(sellPayload.data.status, 'listing')
   assert.equal(sellPayload.data.statusText, '挂牌中')
 
@@ -270,7 +280,10 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
     body: JSON.stringify({
       shareId: heldShare.id,
       quantity: 1,
-      pricePerShare: 2.6
+      pricePerShare: 2.6,
+      exitRuleVersion: shareDetailPayload.data.exitRuleDisclosure.version,
+      exitConfirmed: true,
+      exitConfirmText: shareDetailPayload.data.exitRuleDisclosure.requiredConfirmText
     })
   })
   assert.equal(cancellableListingPayload.data.status, 'listing')

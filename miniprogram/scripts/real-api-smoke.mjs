@@ -973,9 +973,27 @@ const myCrowdfundingSharesPayload = await requestJson(`${normalizedBaseUrl}/v1/c
   headers: authHeaders
 })
 const myCrowdfundingShares = Array.isArray(myCrowdfundingSharesPayload?.data) ? myCrowdfundingSharesPayload.data : []
+const smokeCrowdfundingShare = myCrowdfundingShares.find(
+  (item) => item.projectId === crowdfundingProjectPayload.data.id && item.shares >= 2
+)
 
-if (!myCrowdfundingShares.some((item) => item.projectId === crowdfundingProjectPayload.data.id && item.shares >= 2)) {
+if (!smokeCrowdfundingShare) {
   throw new Error('my crowdfunding shares response missing subscribed project')
+}
+
+const smokeCrowdfundingShareDetailPayload = await requestJson(
+  `${normalizedBaseUrl}/v1/crowdfunding/shares/${smokeCrowdfundingShare.id}`,
+  {
+    headers: authHeaders
+  }
+)
+const smokeCrowdfundingExitRuleDisclosure = smokeCrowdfundingShareDetailPayload?.data?.exitRuleDisclosure
+
+if (
+  smokeCrowdfundingExitRuleDisclosure?.version !== 'crowdfunding-exit-v1' ||
+  smokeCrowdfundingExitRuleDisclosure?.requiredConfirmText !== '我已阅读并理解众筹份额转让规则'
+) {
+  throw new Error('crowdfunding share exit rule disclosure response invalid')
 }
 
 const crowdfundingStatsPayload = await requestJson(`${normalizedBaseUrl}/v1/crowdfunding/statistics`, {
