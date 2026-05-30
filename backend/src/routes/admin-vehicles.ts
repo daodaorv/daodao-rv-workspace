@@ -1074,7 +1074,50 @@ function buildInventoryUtilizationBreakdown(summary: {
     percentage: summary.totalVehicleDays > 0
       ? roundPercent((item.days / summary.totalVehicleDays) * 100)
       : 0
-  }))
+    }))
+}
+
+function buildInventoryVehicleUtilization(input: {
+  vehicle: InventoryCalendarVehicle
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays: number
+}) {
+  const nonOrderBlockedDays = input.inTransitDays + input.maintenanceDays + input.lockedDays + input.offlineDays + input.inUseDays
+
+  return {
+    vehicleId: input.vehicle.id,
+    vehicleName: input.vehicle.name,
+    licensePlate: input.vehicle.licensePlate,
+    storeId: input.vehicle.storeId,
+    storeName: input.vehicle.store.name,
+    cityId: input.vehicle.store.cityId,
+    cityName: input.vehicle.store.city.name,
+    sourceType: input.vehicle.sourceType,
+    totalVehicleDays: input.totalVehicleDays,
+    availableDays: input.availableDays,
+    occupiedDays: input.occupiedDays,
+    inTransitDays: input.inTransitDays,
+    maintenanceDays: input.maintenanceDays,
+    lockedDays: input.lockedDays,
+    offlineDays: input.offlineDays,
+    inUseDays: input.inUseDays,
+    nonOrderBlockedDays,
+    utilizationRate: input.totalVehicleDays > 0
+      ? roundPercent((input.occupiedDays / input.totalVehicleDays) * 100)
+      : 0,
+    availableRate: input.totalVehicleDays > 0
+      ? roundPercent((input.availableDays / input.totalVehicleDays) * 100)
+      : 0,
+    nonOrderBlockedRate: input.totalVehicleDays > 0
+      ? roundPercent((nonOrderBlockedDays / input.totalVehicleDays) * 100)
+      : 0
+  }
 }
 
 function incrementInventorySummaryCounts(target: {
@@ -1373,11 +1416,22 @@ async function buildVehicleInventoryCalendarPayload(
     })
   }
 
+  const vehicleUtilization: ReturnType<typeof buildInventoryVehicleUtilization>[] = []
   const vehicleRows = vehicles.map((vehicle: InventoryCalendarVehicle) => {
     const vehicleOrders = ordersByVehicle[vehicle.id] ?? []
     const vehicleLocks = locksByVehicle[vehicle.id] ?? []
     const vehicleTransfers = transfersByVehicle[vehicle.id] ?? []
     const storeCounter = storeCounters.get(vehicle.storeId)
+    const vehicleCounter = {
+      totalVehicleDays: range.dates.length,
+      availableDays: 0,
+      occupiedDays: 0,
+      inTransitDays: 0,
+      maintenanceDays: 0,
+      lockedDays: 0,
+      offlineDays: 0,
+      inUseDays: 0
+    }
     const days = range.dates.map((day) => {
       const dayOrders = vehicleOrders.filter((order) => overlapsDay(order.pickupTime, order.returnTime, day))
       const dayLocks = vehicleLocks.filter((lock) => overlapsDay(lock.startDate, lock.endDate, day))
@@ -1396,6 +1450,7 @@ async function buildVehicleInventoryCalendarPayload(
       if (storeCounter) {
         incrementInventorySummaryCounts(storeCounter, status)
       }
+      incrementInventorySummaryCounts(vehicleCounter, status)
 
       return {
         date: day.key,
@@ -1413,6 +1468,11 @@ async function buildVehicleInventoryCalendarPayload(
         ].filter(Boolean))]
       }
     })
+
+    vehicleUtilization.push(buildInventoryVehicleUtilization({
+      vehicle,
+      ...vehicleCounter
+    }))
 
     return {
       id: vehicle.id,
@@ -1452,6 +1512,13 @@ async function buildVehicleInventoryCalendarPayload(
       left.storeId.localeCompare(right.storeId)
     )
   const storeRiskAlerts = buildInventoryStoreRiskAlerts(storeBreakdown)
+  vehicleUtilization.sort((left, right) =>
+    right.nonOrderBlockedRate - left.nonOrderBlockedRate ||
+    left.utilizationRate - right.utilizationRate ||
+    left.availableRate - right.availableRate ||
+    left.vehicleName.localeCompare(right.vehicleName, 'zh-CN') ||
+    left.vehicleId.localeCompare(right.vehicleId)
+  )
 
   return {
     startDate: toUtcDateKey(range.start),
@@ -1460,7 +1527,8 @@ async function buildVehicleInventoryCalendarPayload(
       ...summary,
       utilizationBreakdown,
       storeBreakdown,
-      storeRiskAlerts
+      storeRiskAlerts,
+      vehicleUtilization
     },
     days: range.dates.map((day) => dayCounters[day.key]),
     vehicles: vehicleRows

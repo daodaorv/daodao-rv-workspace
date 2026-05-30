@@ -933,6 +933,21 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `node --test scripts/test-order-data-verification.test.mjs`
   - `npm --prefix backend test -- manual-verification-seed.contract.test.ts`
 
+### 4.49 2026-05-31 车辆级利用率明细
+
+本轮继续推进“运营规则与报表数据治理”中可由仓库真实数据闭环的库存日历部分，不把生产调度策略或预测模型伪装为已完成：
+
+- `GET /api/admin/v1/vehicles/inventory-calendar` 响应的 `summary` 新增 `vehicleUtilization[]`。
+- `vehicleUtilization[]` 每项包含车辆、门店、城市、来源类型、总车日、可租车日、订单占用、调拨在途、维修整备、运营锁定、不可用、使用中、非订单占用天数、订单占用率、可租率和非订单占用率。
+- 车辆级明细与 `utilizationBreakdown`、`storeBreakdown`、`storeRiskAlerts` 共用同一次真实订单、车辆锁定、车辆调拨和车辆状态计算结果，不新增平行状态或单独统计口径。
+- PC 管理端“车辆库存日历”新增“车辆利用率明细”表，展示订单占用率、可租率、非订单占用率和订单 / 可租 / 非订单占用车日构成。
+- 当前节点只提供只读运营分析指标，不自动改变车辆、订单、锁定或调拨状态，也不代表生产需求预测、自动调拨或正式运营策略已经完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -942,7 +957,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
-6. 经营报表经营质量与城市经营摘要只统计当前仓库真实订单、支付、退款、托管绑定和异常单，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
+6. 经营报表经营质量、城市经营摘要和车辆级利用率明细只统计当前仓库真实订单、支付、退款、托管绑定、异常单、车辆锁定和车辆调拨，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
 7. 众筹风险揭示、投资者适当性确认、份额转让规则和收益摘要真实回显只完成仓库内材料、后端闸门、结构化留痕和已有收入明细聚合，不替代监管备案、电子签章、法务审查、线下适当性尽调或监管结算
 8. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
 9. 企业团建需求只完成用户提交、PC 台账、准备度审核、权限边界和审计留痕，不替代真实合同签署、发票开具、授信审批、银行到账或生产对公结算
@@ -953,5 +968,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 清掉本机工具链和生成产物补丁问题，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
-3. 运营规则与报表数据治理：库存日历、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和更细粒度利用率分析
+3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和生产级运营策略校准
 4. 履约服务继续按复杂度拆分更细领域服务

@@ -1096,6 +1096,7 @@ export interface AdminVehicleInventoryCalendarSummary {
   utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
   storeBreakdown: AdminVehicleInventoryCalendarStoreBreakdownItem[]
   storeRiskAlerts: AdminVehicleInventoryCalendarStoreRiskAlert[]
+  vehicleUtilization: AdminVehicleInventoryCalendarVehicleUtilizationItem[]
 }
 
 export interface AdminVehicleInventoryCalendarBreakdownItem {
@@ -1133,6 +1134,29 @@ export interface AdminVehicleInventoryCalendarStoreRiskAlert {
   metric: string
   value: number
   threshold: number
+}
+
+export interface AdminVehicleInventoryCalendarVehicleUtilizationItem {
+  vehicleId: string
+  vehicleName: string
+  licensePlate?: string | null
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName?: string
+  sourceType?: string | null
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays?: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays?: number
+  nonOrderBlockedDays: number
+  utilizationRate: number
+  availableRate: number
+  nonOrderBlockedRate: number
 }
 
 export interface AdminVehicleInventoryCalendarDay {

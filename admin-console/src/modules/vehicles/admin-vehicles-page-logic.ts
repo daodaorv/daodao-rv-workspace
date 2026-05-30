@@ -8,6 +8,7 @@ import type {
   AdminVehicleInventoryCalendarStoreRiskAlert,
   AdminVehicleInventoryCalendarVehicle,
   AdminVehicleInventoryCalendarVehicleDay,
+  AdminVehicleInventoryCalendarVehicleUtilizationItem,
   AdminVehicleLockRecord,
   AdminVehicleModelListPayload,
   AdminVehicleModelRecord,
@@ -376,7 +377,9 @@ function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVeh
     storeBreakdown: normalizeRecordArray(source.storeBreakdown, normalizeAdminVehicleInventoryCalendarStoreBreakdownItem)
       .filter((item) => Boolean(item.storeId)),
     storeRiskAlerts: normalizeRecordArray(source.storeRiskAlerts, normalizeAdminVehicleInventoryCalendarStoreRiskAlert)
-      .filter((item) => Boolean(item.storeId && item.code))
+      .filter((item) => Boolean(item.storeId && item.code)),
+    vehicleUtilization: normalizeRecordArray(source.vehicleUtilization, normalizeAdminVehicleInventoryCalendarVehicleUtilizationItem)
+      .filter((item) => Boolean(item.vehicleId))
   }
 }
 
@@ -431,6 +434,35 @@ function normalizeAdminVehicleInventoryCalendarStoreRiskAlert(
     metric: normalizeString(source.metric),
     value: normalizeNumber(source.value),
     threshold: normalizeNumber(source.threshold)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarVehicleUtilizationItem(
+  value: unknown
+): AdminVehicleInventoryCalendarVehicleUtilizationItem {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    vehicleId: normalizeString(source.vehicleId),
+    vehicleName: normalizeString(source.vehicleName),
+    licensePlate: normalizeString(source.licensePlate) || null,
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    sourceType: normalizeString(source.sourceType) || null,
+    totalVehicleDays: normalizeNumber(source.totalVehicleDays),
+    availableDays: normalizeNumber(source.availableDays),
+    occupiedDays: normalizeNumber(source.occupiedDays),
+    inTransitDays: normalizeNumber(source.inTransitDays),
+    maintenanceDays: normalizeNumber(source.maintenanceDays),
+    lockedDays: normalizeNumber(source.lockedDays),
+    offlineDays: normalizeNumber(source.offlineDays),
+    inUseDays: normalizeNumber(source.inUseDays),
+    nonOrderBlockedDays: normalizeNumber(source.nonOrderBlockedDays),
+    utilizationRate: normalizeNumber(source.utilizationRate),
+    availableRate: normalizeNumber(source.availableRate),
+    nonOrderBlockedRate: normalizeNumber(source.nonOrderBlockedRate)
   }
 }
 

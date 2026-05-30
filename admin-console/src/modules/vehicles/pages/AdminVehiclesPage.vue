@@ -178,6 +178,41 @@
       </el-table>
 
       <el-table
+        v-if="inventoryCalendar.summary.vehicleUtilization.length > 0"
+        :data="inventoryCalendar.summary.vehicleUtilization"
+        row-key="vehicleId"
+        border
+        size="small"
+        empty-text="暂无车辆利用率明细"
+      >
+        <el-table-column label="车辆利用率明细" min-width="220">
+          <template #default="{ row }">
+            <strong>{{ row.vehicleName || row.vehicleId }}</strong>
+            <small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.storeName }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="订单占用率" min-width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.utilizationRate > 0 ? 'warning' : 'info'">{{ row.utilizationRate }}%</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="可租率" min-width="100">
+          <template #default="{ row }">{{ row.availableRate }}%</template>
+        </el-table-column>
+        <el-table-column label="非订单占用率" min-width="130">
+          <template #default="{ row }">
+            <el-tag :type="getVehicleUtilizationTagType(row.nonOrderBlockedRate)">{{ row.nonOrderBlockedRate }}%</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="车日构成" min-width="180">
+          <template #default="{ row }">
+            {{ row.occupiedDays }} / {{ row.availableDays }} / {{ row.nonOrderBlockedDays }}
+            <small class="muted">订单 / 可租 / 非订单占用</small>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table
         v-loading="inventoryLoading"
         :data="inventoryCalendar.vehicles"
         row-key="id"
@@ -1837,6 +1872,18 @@ function getInventoryDayTagType(status: string | undefined) {
   }
 
   return undefined
+}
+
+function getVehicleUtilizationTagType(rate: number) {
+  if (rate >= 50) {
+    return 'warning'
+  }
+
+  if (rate > 0) {
+    return 'info'
+  }
+
+  return 'success'
 }
 
 function getVehicleRiskAlertType(level: string | undefined) {

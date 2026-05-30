@@ -188,6 +188,35 @@ describe('admin vehicles page flow', () => {
             code: ' empty ',
             message: ' 应过滤 '
           }
+        ],
+        vehicleUtilization: [
+          {
+            vehicleId: ' vehicle-1 ',
+            vehicleName: ' RV A ',
+            licensePlate: ' INV-A ',
+            storeId: ' store_hz_001 ',
+            storeName: ' 杭州西湖门店 ',
+            cityId: ' 330100 ',
+            cityName: ' 杭州 ',
+            sourceType: ' self_operated ',
+            totalVehicleDays: 3,
+            availableDays: 0,
+            occupiedDays: 2,
+            inTransitDays: 0,
+            maintenanceDays: 0,
+            lockedDays: 1,
+            offlineDays: 0,
+            inUseDays: 0,
+            nonOrderBlockedDays: 1,
+            utilizationRate: 66.67,
+            availableRate: 0,
+            nonOrderBlockedRate: 33.33
+          },
+          {
+            vehicleId: ' ',
+            vehicleName: ' 空车辆 ',
+            nonOrderBlockedRate: 100
+          }
         ]
       },
       days: [
@@ -265,6 +294,25 @@ describe('admin vehicles page flow', () => {
             value: 16.67,
             threshold: 20
           }
+        ],
+        vehicleUtilization: [
+          expect.objectContaining({
+            vehicleId: 'vehicle-1',
+            vehicleName: 'RV A',
+            licensePlate: 'INV-A',
+            storeId: 'store_hz_001',
+            storeName: '杭州西湖门店',
+            cityId: '330100',
+            cityName: '杭州',
+            sourceType: 'self_operated',
+            totalVehicleDays: 3,
+            occupiedDays: 2,
+            lockedDays: 1,
+            nonOrderBlockedDays: 1,
+            utilizationRate: 66.67,
+            availableRate: 0,
+            nonOrderBlockedRate: 33.33
+          })
         ]
       },
       days: [

@@ -376,6 +376,40 @@ describe('admin vehicle inventory calendar contract', () => {
             value: 50,
             threshold: 50
           }
+        ],
+        vehicleUtilization: [
+          expect.objectContaining({
+            vehicleId: TEST_VEHICLE_IDS[1],
+            vehicleName: 'Inventory Calendar B',
+            licensePlate: 'INV-CAL-B',
+            storeId: TEST_STORE_ID,
+            totalVehicleDays: 3,
+            availableDays: 1,
+            occupiedDays: 0,
+            inTransitDays: 1,
+            maintenanceDays: 1,
+            lockedDays: 0,
+            nonOrderBlockedDays: 2,
+            utilizationRate: 0,
+            availableRate: 33.33,
+            nonOrderBlockedRate: 66.67
+          }),
+          expect.objectContaining({
+            vehicleId: TEST_VEHICLE_IDS[0],
+            vehicleName: 'Inventory Calendar A',
+            licensePlate: 'INV-CAL-A',
+            storeId: TEST_STORE_ID,
+            totalVehicleDays: 3,
+            availableDays: 0,
+            occupiedDays: 2,
+            inTransitDays: 0,
+            maintenanceDays: 0,
+            lockedDays: 1,
+            nonOrderBlockedDays: 1,
+            utilizationRate: 66.67,
+            availableRate: 0,
+            nonOrderBlockedRate: 33.33
+          })
         ]
       }
     })
@@ -500,6 +534,25 @@ describe('admin vehicle inventory calendar contract', () => {
     expect(payload.data.summary.storeBreakdown[1].utilizationBreakdown).toEqual(expect.arrayContaining([
       expect.objectContaining({ status: 'available', days: 3, percentage: 100 })
     ]))
+    expect(payload.data.summary.vehicleUtilization).toEqual([
+      expect.objectContaining({
+        vehicleId: TEST_VEHICLE_IDS[1],
+        nonOrderBlockedRate: 66.67,
+        utilizationRate: 0
+      }),
+      expect.objectContaining({
+        vehicleId: TEST_VEHICLE_IDS[0],
+        nonOrderBlockedRate: 33.33,
+        utilizationRate: 66.67
+      }),
+      expect.objectContaining({
+        vehicleId: TEST_VEHICLE_IDS[2],
+        storeId: TEST_TRANSFER_TO_STORE_ID,
+        availableDays: 3,
+        nonOrderBlockedRate: 0,
+        utilizationRate: 0
+      })
+    ])
     expect(payload.data.summary.storeRiskAlerts).toEqual(expect.arrayContaining([
       expect.objectContaining({
         storeId: TEST_STORE_ID,
