@@ -229,6 +229,16 @@
           <el-tag :type="row.status === 'available' ? 'success' : 'warning'">{{ row.status }}</el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="车联网" min-width="190">
+        <template #default="{ row }">
+          <el-tag :type="row.summary.telematicsReadiness.ready ? 'success' : 'warning'">
+            {{ row.summary.telematicsReadiness.ready ? '设备就绪' : '待联调' }}
+          </el-tag>
+          <small class="muted">
+            {{ row.telematicsProvider || '未选服务商' }} / {{ row.telematicsDeviceId || '未绑定设备' }}
+          </small>
+        </template>
+      </el-table-column>
       <el-table-column label="摘要" min-width="210">
         <template #default="{ row }">
           <div>锁定 {{ row.summary.activeLockCount }} / 订单 {{ row.summary.orderCount }} / 托管 {{ row.summary.hostingBindingCount }}</div>
@@ -266,6 +276,35 @@
           >
             <template #default>
               <span>{{ alert.metric }}：{{ alert.value === null || alert.value === '' ? '待补录' : alert.value }}</span>
+            </template>
+          </el-alert>
+        </section>
+        <section class="vehicle-profile-alerts">
+          <h4>车联网准备度</h4>
+          <el-alert
+            :type="selectedVehicle.summary.telematicsReadiness.ready ? 'success' : 'warning'"
+            show-icon
+            :closable="false"
+            :title="selectedVehicle.summary.telematicsReadiness.ready ? '车辆设备绑定与事件样例已就绪' : '车辆设备仍需联调'"
+          >
+            <template #default>
+              <span>
+                {{ selectedVehicle.summary.telematicsReadiness.provider || '未选服务商' }} /
+                {{ selectedVehicle.summary.telematicsReadiness.deviceId || '未绑定设备' }} /
+                {{ selectedVehicle.summary.telematicsReadiness.bindingStatus }}
+              </span>
+            </template>
+          </el-alert>
+          <el-alert
+            v-for="item in selectedVehicle.summary.telematicsReadiness.missing"
+            :key="item.code"
+            type="warning"
+            show-icon
+            :closable="false"
+            :title="item.message"
+          >
+            <template #default>
+              <span>{{ item.metric }}</span>
             </template>
           </el-alert>
         </section>
@@ -455,6 +494,18 @@
         <label>年检到期<el-date-picker v-model="profileForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>下次维保<el-date-picker v-model="profileForm.nextMaintenanceAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>资产归属<el-input v-model="profileForm.assetOwner" /></label>
+        <label>车联网服务商<el-input v-model="profileForm.telematicsProvider" placeholder="如：iot_vendor" /></label>
+        <label>设备编号<el-input v-model="profileForm.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
+        <label>绑定状态
+          <el-select v-model="profileForm.telematicsBindingStatus">
+            <el-option label="未绑定" value="unbound" />
+            <el-option label="待验收" value="pending" />
+            <el-option label="已绑定" value="bound" />
+            <el-option label="已暂停" value="suspended" />
+          </el-select>
+        </label>
+        <label>设备激活时间<el-date-picker v-model="profileForm.telematicsActivatedAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss.000Z" /></label>
+        <label>最近事件时间<el-date-picker v-model="profileForm.telematicsLastEventAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss.000Z" /></label>
         <label>封面图上传
           <input ref="profileCoverInput" class="file-input" type="file" accept="image/*" @change="handleProfileCoverUpload" />
         </label>
@@ -1031,6 +1082,16 @@
         <label>保险到期<el-date-picker v-model="vehicleCreateForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>年检到期<el-date-picker v-model="vehicleCreateForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>资产归属<el-input v-model="vehicleCreateForm.assetOwner" /></label>
+        <label>车联网服务商<el-input v-model="vehicleCreateForm.telematicsProvider" placeholder="如：iot_vendor" /></label>
+        <label>设备编号<el-input v-model="vehicleCreateForm.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
+        <label>绑定状态
+          <el-select v-model="vehicleCreateForm.telematicsBindingStatus">
+            <el-option label="未绑定" value="unbound" />
+            <el-option label="待验收" value="pending" />
+            <el-option label="已绑定" value="bound" />
+            <el-option label="已暂停" value="suspended" />
+          </el-select>
+        </label>
         <label>后台备注<el-input v-model="vehicleCreateForm.adminNotes" type="textarea" :rows="3" /></label>
         <label>入库原因<el-input v-model="vehicleCreateForm.reason" /></label>
       </div>
@@ -1266,6 +1327,11 @@ const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   nextMaintenanceAt: '',
   assetOwner: '',
   adminNotes: '',
+  telematicsProvider: '',
+  telematicsDeviceId: '',
+  telematicsBindingStatus: 'unbound',
+  telematicsActivatedAt: '',
+  telematicsLastEventAt: '',
   reason: ''
 })
 const manualLockForm = ref<AdminVehicleManualLockForm>({
@@ -2087,6 +2153,11 @@ function openVehicleCreate() {
     nextMaintenanceAt: '',
     assetOwner: '',
     adminNotes: '',
+    telematicsProvider: '',
+    telematicsDeviceId: '',
+    telematicsBindingStatus: 'unbound',
+    telematicsActivatedAt: '',
+    telematicsLastEventAt: '',
     reason: ''
   }
   vehicleCreateStoreSelection.value = []

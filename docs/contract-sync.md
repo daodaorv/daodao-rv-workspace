@@ -341,18 +341,24 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
-### 4.13.1 2026-05-29 车辆档案健康提示第一版
+### 4.13.1 2026-05-30 车辆档案健康提示与车联网 readiness 第一版
 
-本轮在车辆库存分析之后继续推进车辆运营健康度，但只基于仓库内已有真实车辆档案和运营记录，不伪造 IoT 设备接入：
+本轮在车辆库存分析之后继续推进车辆运营健康度，并补齐车联网接入前的配置、车辆绑定和验收闸门；当前仍不伪造 IoT 设备事件：
 
 - PC 管理端车辆列表和详情仍使用既有 `GET /api/admin/v1/vehicles` 与 `GET /api/admin/v1/vehicles/:id`。
-- 车辆 `summary` 新增 `latestMileage`、`latestMileageAt`、`latestOperationAt` 和 `riskAlerts`。
+- 车辆 `summary` 包含 `latestMileage`、`latestMileageAt`、`latestOperationAt`、`riskAlerts` 和 `telematicsReadiness`。
 - `riskAlerts` 基于运营证号缺失、保险到期/缺失、年检到期/缺失、计划保养到期/缺失和运营记录里程缺失生成中文只读提示。
-- 提示只用于运营复核，不自动改变车辆状态、库存日历、订单、锁定、调拨或履约状态。
-- 当前节点不新增 GPS、围栏、轨迹、电量、碰撞、拖车或异常移动告警接口；真实设备事件模型仍需后续独立接入。
+- `Vehicle` 新增 `telematicsProvider`、`telematicsDeviceId`、`telematicsBindingStatus`、`telematicsActivatedAt`、`telematicsLastEventAt`，PC 管理端可在车辆档案维护服务商、设备编号、绑定状态和真实事件时间。
+- PC 系统设置新增 `telematics` 分类，可保存服务商、API 地址、访问凭证、HTTPS 回调、签名密钥和 GPS/围栏/里程/电量/碰撞/拖车/异常移动能力开关；敏感凭证在审计中脱敏。
+- 根命令 `npm run telematics:readiness` 基于系统配置、环境变量和车辆样例检查服务商凭证、HTTPS 回调、能力开关和至少一台真实事件样例。开发环境缺真实服务商、设备或回调时应返回 blocked/manual，而不是假成功。
+- 提示和 readiness 只用于运营复核与联调前验收，不自动改变车辆状态、库存日历、订单、锁定、调拨或履约状态。
+- 当前节点不新增 GPS、围栏、轨迹、电量、碰撞、拖车或异常移动告警事件落库接口；真实设备事件模型仍需后续独立接入。
 - 当前已通过验证：
-  - `npm --prefix backend test -- admin-vehicles.contract.test.ts`
-  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `node --test scripts\telematics-readiness.test.mjs`
+  - `npm --prefix backend test -- admin-vehicles.contract.test.ts admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts system-settings-page-flow.spec.ts system.api.spec.ts`
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 

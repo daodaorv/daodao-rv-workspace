@@ -483,6 +483,78 @@
           </div>
         </section>
       </el-tab-pane>
+
+      <el-tab-pane label="车联网" name="telematics">
+        <section class="settings-card">
+          <header class="settings-card__header">
+            <div>
+              <h3>{{ telematicsSetting.label }}</h3>
+              <p>{{ telematicsSetting.description }}</p>
+            </div>
+            <small>{{ formatUpdatedMeta(telematicsSetting.updatedAt, telematicsSetting.updatedById) }}</small>
+          </header>
+
+          <div class="form-grid">
+            <el-form-item label="启用车联网">
+              <el-switch v-model="telematicsConfig.enabled" />
+            </el-form-item>
+            <el-form-item label="服务商">
+              <el-input v-model="telematicsConfig.provider" placeholder="如：移远 / 有方 / 自研 TBox 平台" />
+            </el-form-item>
+            <el-form-item label="API 地址" class="form-grid__full">
+              <el-input v-model="telematicsConfig.apiBaseUrl" placeholder="请输入车联网服务商 HTTPS API 地址" />
+            </el-form-item>
+            <el-form-item label="访问 Key">
+              <el-input v-model="telematicsConfig.apiAccessKey" type="password" show-password placeholder="请输入访问 Key" />
+            </el-form-item>
+            <el-form-item label="访问密钥">
+              <el-input v-model="telematicsConfig.apiAccessSecret" type="password" show-password placeholder="请输入访问密钥" />
+            </el-form-item>
+            <el-form-item label="事件回调地址" class="form-grid__full">
+              <el-input v-model="telematicsConfig.eventCallbackUrl" placeholder="请输入设备事件 HTTPS 回调地址" />
+            </el-form-item>
+            <el-form-item label="回调签名密钥" class="form-grid__full">
+              <el-input v-model="telematicsConfig.eventCallbackSecret" type="password" show-password placeholder="请输入回调签名密钥" />
+            </el-form-item>
+          </div>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>设备能力</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="GPS 轨迹">
+                <el-switch v-model="telematicsConfig.gpsTrackingEnabled" />
+              </el-form-item>
+              <el-form-item label="电子围栏">
+                <el-switch v-model="telematicsConfig.geoFenceEnabled" />
+              </el-form-item>
+              <el-form-item label="里程同步">
+                <el-switch v-model="telematicsConfig.mileageSyncEnabled" />
+              </el-form-item>
+              <el-form-item label="电量告警">
+                <el-switch v-model="telematicsConfig.batteryAlertEnabled" />
+              </el-form-item>
+              <el-form-item label="碰撞告警">
+                <el-switch v-model="telematicsConfig.collisionAlertEnabled" />
+              </el-form-item>
+              <el-form-item label="拖车告警">
+                <el-switch v-model="telematicsConfig.towAlertEnabled" />
+              </el-form-item>
+              <el-form-item label="异常移动告警">
+                <el-switch v-model="telematicsConfig.abnormalMovementAlertEnabled" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <div class="settings-card__footer">
+            <el-input v-model="reasonByCategory.telematics" type="textarea" :rows="2" placeholder="请填写车联网配置变更原因" />
+            <el-button type="primary" :loading="savingCategory === 'telematics'" @click="saveCategory('telematics', telematicsConfig)">
+              保存车联网配置
+            </el-button>
+          </div>
+        </section>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -512,6 +584,7 @@ import type {
   SystemMapSettings,
   SystemNotificationSettings,
   SystemPaymentSettings,
+  SystemTelematicsSettings,
   SystemSettingsCategory,
   SystemStoreFeeSettings,
   SystemWechatSettings
@@ -541,6 +614,7 @@ const wechatSetting = ref(normalizeSystemSettingsPayload({}).wechat)
 const alipaySetting = ref(normalizeSystemSettingsPayload({}).alipay)
 const contractSetting = ref(normalizeSystemSettingsPayload({}).contract)
 const notificationSetting = ref(normalizeSystemSettingsPayload({}).notification)
+const telematicsSetting = ref(normalizeSystemSettingsPayload({}).telematics)
 
 const mapConfig = reactive<SystemMapSettings>({ ...mapSetting.value.config })
 const paymentConfig = reactive<SystemPaymentSettings>({ ...paymentSetting.value.config })
@@ -553,6 +627,7 @@ const wechatConfig = reactive<SystemWechatSettings>({ ...wechatSetting.value.con
 const alipayConfig = reactive<SystemAlipaySettings>({ ...alipaySetting.value.config })
 const contractConfig = reactive<SystemContractSettings>({ ...contractSetting.value.config })
 const notificationConfig = reactive<SystemNotificationSettings>({ ...notificationSetting.value.config })
+const telematicsConfig = reactive<SystemTelematicsSettings>({ ...telematicsSetting.value.config })
 
 const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   map: '',
@@ -561,7 +636,8 @@ const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   wechat: '',
   alipay: '',
   contract: '',
-  notification: ''
+  notification: '',
+  telematics: ''
 })
 
 function createEmptyServiceFeeRule(): AdminStoreServiceFeeRule {
@@ -592,6 +668,7 @@ function applyNormalizedSettings(payload: unknown) {
   alipaySetting.value = normalized.alipay
   contractSetting.value = normalized.contract
   notificationSetting.value = normalized.notification
+  telematicsSetting.value = normalized.telematics
   assignConfig(mapConfig as Record<string, unknown>, { ...normalized.map.config })
   assignConfig(paymentConfig as Record<string, unknown>, { ...normalized.payment.config })
   assignConfig(storeFeeConfig as Record<string, unknown>, {
@@ -603,6 +680,7 @@ function applyNormalizedSettings(payload: unknown) {
   assignConfig(alipayConfig as Record<string, unknown>, { ...normalized.alipay.config })
   assignConfig(contractConfig as Record<string, unknown>, { ...normalized.contract.config })
   assignConfig(notificationConfig as Record<string, unknown>, { ...normalized.notification.config })
+  assignConfig(telematicsConfig as Record<string, unknown>, { ...normalized.telematics.config })
 }
 
 function appendServiceFeeRule() {

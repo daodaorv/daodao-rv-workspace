@@ -705,6 +705,16 @@ describe('admin system rbac audit contract', () => {
               wechatSubscribeEnabled: expect.any(Boolean),
               customerServiceEnabled: expect.any(Boolean)
             })
+          }),
+          expect.objectContaining({
+            category: 'telematics',
+            label: '车联网',
+            sensitiveFields: expect.arrayContaining(['apiAccessKey', 'apiAccessSecret', 'eventCallbackSecret']),
+            config: expect.objectContaining({
+              enabled: expect.any(Boolean),
+              gpsTrackingEnabled: expect.any(Boolean),
+              abnormalMovementAlertEnabled: expect.any(Boolean)
+            })
           })
         ])
       }
@@ -811,6 +821,83 @@ describe('admin system rbac audit contract', () => {
     })
 
     expect(forbiddenResponse.statusCode).toBe(403)
+  })
+
+  it('persists telematics settings with redacted credentials in audit logs', async () => {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/v1/system/settings/telematics',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        config: {
+          enabled: true,
+          provider: 'iot_vendor',
+          apiBaseUrl: 'https://iot.daodao.example/api',
+          apiAccessKey: 'iot-ak',
+          apiAccessSecret: 'iot-sk',
+          eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+          eventCallbackSecret: 'callback-secret',
+          gpsTrackingEnabled: true,
+          geoFenceEnabled: true,
+          mileageSyncEnabled: true,
+          batteryAlertEnabled: true,
+          collisionAlertEnabled: true,
+          towAlertEnabled: true,
+          abnormalMovementAlertEnabled: true
+        },
+        reason: 'contract test telematics settings'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        category: 'telematics',
+        label: '车联网',
+        config: {
+          enabled: true,
+          provider: 'iot_vendor',
+          apiBaseUrl: 'https://iot.daodao.example/api',
+          gpsTrackingEnabled: true,
+          abnormalMovementAlertEnabled: true
+        }
+      }
+    })
+
+    const auditResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/audit-logs?action=system.settings.update&targetType=system_setting&targetId=telematics&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(auditResponse.statusCode).toBe(200)
+    expect(auditResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        logs: expect.arrayContaining([
+          expect.objectContaining({
+            targetId: 'telematics',
+            reason: 'contract test telematics settings',
+            after: expect.objectContaining({
+              config: expect.objectContaining({
+                provider: 'iot_vendor',
+                apiAccessKey: '[REDACTED]',
+                apiAccessSecret: '[REDACTED]',
+                eventCallbackSecret: '[REDACTED]'
+              })
+            })
+          })
+        ])
+      }
+    })
+    expect(JSON.stringify(auditResponse.json())).not.toContain('iot-ak')
+    expect(JSON.stringify(auditResponse.json())).not.toContain('iot-sk')
+    expect(JSON.stringify(auditResponse.json())).not.toContain('callback-secret')
   })
 
   it('persists notification channel settings with audit traceability', async () => {

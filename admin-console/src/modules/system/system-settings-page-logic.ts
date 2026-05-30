@@ -9,6 +9,7 @@ import type {
   SystemSettingRecord,
   SystemSettingsCategory,
   SystemSettingsPayload,
+  SystemTelematicsSettings,
   SystemTestDataActionParams,
   SystemStoreFeeSettings,
   SystemWechatSettings,
@@ -23,6 +24,7 @@ type CategoryConfigMap = {
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
   notification: SystemNotificationSettings
+  telematics: SystemTelematicsSettings
 }
 
 export type SystemSettingsSavePlan =
@@ -141,7 +143,8 @@ function normalizeCategory(value: unknown): SystemSettingsCategory | '' {
     category === 'wechat' ||
     category === 'alipay' ||
     category === 'contract' ||
-    category === 'notification'
+    category === 'notification' ||
+    category === 'telematics'
   ) {
     return category
   }
@@ -282,6 +285,27 @@ function normalizeNotificationConfig(value: unknown): SystemNotificationSettings
   }
 }
 
+function normalizeTelematicsConfig(value: unknown): SystemTelematicsSettings {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    enabled: booleanValue(input.enabled),
+    provider: text(input.provider),
+    apiBaseUrl: text(input.apiBaseUrl),
+    apiAccessKey: text(input.apiAccessKey),
+    apiAccessSecret: text(input.apiAccessSecret),
+    eventCallbackUrl: text(input.eventCallbackUrl),
+    eventCallbackSecret: text(input.eventCallbackSecret),
+    gpsTrackingEnabled: booleanValue(input.gpsTrackingEnabled),
+    geoFenceEnabled: booleanValue(input.geoFenceEnabled),
+    mileageSyncEnabled: booleanValue(input.mileageSyncEnabled),
+    batteryAlertEnabled: booleanValue(input.batteryAlertEnabled),
+    collisionAlertEnabled: booleanValue(input.collisionAlertEnabled),
+    towAlertEnabled: booleanValue(input.towAlertEnabled),
+    abnormalMovementAlertEnabled: booleanValue(input.abnormalMovementAlertEnabled)
+  }
+}
+
 function normalizeConfig(category: SystemSettingsCategory, value: unknown): CategoryConfigMap[typeof category] {
   if (category === 'map') {
     return normalizeMapConfig(value) as CategoryConfigMap[typeof category]
@@ -300,6 +324,9 @@ function normalizeConfig(category: SystemSettingsCategory, value: unknown): Cate
   }
   if (category === 'notification') {
     return normalizeNotificationConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'telematics') {
+    return normalizeTelematicsConfig(value) as CategoryConfigMap[typeof category]
   }
 
   return normalizeContractConfig(value) as CategoryConfigMap[typeof category]
@@ -341,6 +368,11 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
       label: '通知渠道',
       description: '短信、微信订阅消息和客服通知的第三方渠道运行参数',
       sensitiveFields: []
+    },
+    telematics: {
+      label: '车联网',
+      description: 'GPS、围栏、里程、电量和告警设备的供应商接入准备参数',
+      sensitiveFields: ['apiAccessKey', 'apiAccessSecret', 'eventCallbackSecret']
     }
   }
 
@@ -378,7 +410,7 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     })
   }
 
-  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification']
+  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification', 'telematics']
   const settings = orderedCategories.map((category) => byCategory.get(category) ?? createDefaultRecord(category))
 
   return {
@@ -389,7 +421,8 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     wechat: settings.find((item) => item.category === 'wechat') as SystemSettingRecord<'wechat'>,
     alipay: settings.find((item) => item.category === 'alipay') as SystemSettingRecord<'alipay'>,
     contract: settings.find((item) => item.category === 'contract') as SystemSettingRecord<'contract'>,
-    notification: settings.find((item) => item.category === 'notification') as SystemSettingRecord<'notification'>
+    notification: settings.find((item) => item.category === 'notification') as SystemSettingRecord<'notification'>,
+    telematics: settings.find((item) => item.category === 'telematics') as SystemSettingRecord<'telematics'>
   }
 }
 

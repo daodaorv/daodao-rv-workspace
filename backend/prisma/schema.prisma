@@ -1116,6 +1116,11 @@ model Vehicle {
   nextMaintenanceAt      DateTime?
   assetOwner             String?
   adminNotes             String?
+  telematicsProvider     String?
+  telematicsDeviceId     String?                 @unique
+  telematicsBindingStatus String                 @default("unbound")
+  telematicsActivatedAt  DateTime?
+  telematicsLastEventAt  DateTime?
   rating                 Float                   @default(4.8)
   reviewCount            Int                     @default(0)
   createdAt              DateTime                @default(now())
@@ -1134,6 +1139,8 @@ model Vehicle {
   @@index([modelCatalogId])
   @@index([storeId, status])
   @@index([sourceType, status])
+  @@index([telematicsProvider, telematicsBindingStatus])
+  @@index([telematicsLastEventAt])
 }
 
 model VehicleModelCatalog {

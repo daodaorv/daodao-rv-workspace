@@ -948,6 +948,11 @@ export interface AdminVehicleRecord {
   nextMaintenanceAt?: string | null
   assetOwner?: string | null
   adminNotes?: string | null
+  telematicsProvider?: string | null
+  telematicsDeviceId?: string | null
+  telematicsBindingStatus?: string | null
+  telematicsActivatedAt?: string | null
+  telematicsLastEventAt?: string | null
   rating?: number
   reviewCount?: number
   store: {
@@ -968,6 +973,7 @@ export interface AdminVehicleRecord {
     latestMileageAt?: string | null
     latestOperationAt?: string | null
     riskAlerts: AdminVehicleProfileRiskAlert[]
+    telematicsReadiness: AdminVehicleTelematicsReadiness
   }
   hostingBindings?: Array<Record<string, unknown>>
   lockCalendar?: AdminVehicleLockRecord[]
@@ -1052,6 +1058,20 @@ export interface AdminVehicleProfileRiskAlert {
   metric: string
   value?: number | string | null
   threshold?: number | string | null
+}
+
+export interface AdminVehicleTelematicsReadiness {
+  provider?: string | null
+  deviceId?: string | null
+  bindingStatus: string
+  activatedAt?: string | null
+  lastEventAt?: string | null
+  ready: boolean
+  missing: Array<{
+    code: string
+    message: string
+    metric: string
+  }>
 }
 
 export interface AdminVehicleInventoryCalendarQuery {
@@ -1262,6 +1282,11 @@ export interface UpdateAdminVehicleProfileParams {
   nextMaintenanceAt?: string
   assetOwner?: string
   adminNotes?: string
+  telematicsProvider?: string
+  telematicsDeviceId?: string
+  telematicsBindingStatus?: 'unbound' | 'pending' | 'bound' | 'suspended' | (string & {})
+  telematicsActivatedAt?: string
+  telematicsLastEventAt?: string
   reason?: string
 }
 
@@ -5524,7 +5549,7 @@ export interface BulkReviewSystemAccountApplicationsResult {
   failed: Array<{ applicationId: string; message: string }>
 }
 
-export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract' | 'notification'
+export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract' | 'notification' | 'telematics'
 
 export interface SystemMapSettings {
   provider: 'amap' | 'tencent'
@@ -5597,6 +5622,23 @@ export interface SystemNotificationSettings {
   customerServiceAccountId: string
 }
 
+export interface SystemTelematicsSettings {
+  enabled: boolean
+  provider: string
+  apiBaseUrl: string
+  apiAccessKey: string
+  apiAccessSecret: string
+  eventCallbackUrl: string
+  eventCallbackSecret: string
+  gpsTrackingEnabled: boolean
+  geoFenceEnabled: boolean
+  mileageSyncEnabled: boolean
+  batteryAlertEnabled: boolean
+  collisionAlertEnabled: boolean
+  towAlertEnabled: boolean
+  abnormalMovementAlertEnabled: boolean
+}
+
 export interface SystemSettingsConfigMap {
   map: SystemMapSettings
   payment: SystemPaymentSettings
@@ -5605,6 +5647,7 @@ export interface SystemSettingsConfigMap {
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
   notification: SystemNotificationSettings
+  telematics: SystemTelematicsSettings
 }
 
 export interface SystemSettingRecord<C extends SystemSettingsCategory = SystemSettingsCategory> {

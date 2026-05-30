@@ -324,6 +324,11 @@ describe('admin vehicles page flow', () => {
             nextMaintenanceAt: ' 2026-09-01T00:00:00.000Z ',
             assetOwner: ' 道道房车 ',
             adminNotes: ' 内部备注 ',
+            telematicsProvider: ' iot_vendor ',
+            telematicsDeviceId: ' IMEI-860000000000001 ',
+            telematicsBindingStatus: ' bound ',
+            telematicsActivatedAt: ' 2026-05-30T09:00:00.000Z ',
+            telematicsLastEventAt: ' 2026-05-30T10:00:00.000Z ',
             store: {
               id: 'store-1',
               cityId: '330100',
@@ -345,7 +350,14 @@ describe('admin vehicles page flow', () => {
                   value: null,
                   threshold: null
                 }
-              ]
+              ],
+              telematicsReadiness: {
+                provider: ' iot_vendor ',
+                deviceId: ' IMEI-860000000000001 ',
+                bindingStatus: ' bound ',
+                ready: true,
+                missing: []
+              }
             },
             lockCalendar: [
               {
@@ -386,7 +398,11 @@ describe('admin vehicles page flow', () => {
           expect.objectContaining({
             code: 'operation_certificate_missing'
           })
-        ])
+        ]),
+        telematicsReadiness: expect.objectContaining({
+          ready: true,
+          deviceId: 'IMEI-860000000000001'
+        })
       }),
       lockCalendar: [
         expect.objectContaining({
@@ -405,6 +421,7 @@ describe('admin vehicles page flow', () => {
     const form = buildVehicleProfileForm(vehicle)
     expect(form.featuresText).toBe('')
     expect(form.tagsText).toBe('')
+    expect(form.telematicsDeviceId).toBe('IMEI-860000000000001')
     expect(buildVehicleProfileUpdatePlan({
       activeVehicleId: '',
       vehicleId: vehicle.id,
@@ -412,6 +429,7 @@ describe('admin vehicles page flow', () => {
         ...form,
         sourceType: ' agency ',
         licensePlate: ' 浙A-RV901 ',
+        telematicsBindingStatus: ' bound ',
         reason: ' 资料校准 '
       }
     })).toEqual({
@@ -420,6 +438,7 @@ describe('admin vehicles page flow', () => {
       payload: expect.objectContaining({
         sourceType: 'agency',
         licensePlate: '浙A-RV901',
+        telematicsBindingStatus: 'bound',
         reason: '资料校准'
       })
     })
@@ -607,6 +626,10 @@ describe('admin vehicles page flow', () => {
         licensePlate: ' 浙A-RV777 ',
         vin: ' LDDRV202605050777 ',
         sourceType: ' partner ',
+        telematicsProvider: ' iot_vendor ',
+        telematicsDeviceId: ' IMEI-860000000000002 ',
+        telematicsBindingStatus: ' pending ',
+        telematicsActivatedAt: ' 2026-05-30T09:00:00.000Z ',
         reason: ' 新增车辆 '
       }
     })).toEqual({
@@ -618,6 +641,10 @@ describe('admin vehicles page flow', () => {
         licensePlate: '浙A-RV777',
         vin: 'LDDRV202605050777',
         sourceType: 'partner',
+        telematicsProvider: 'iot_vendor',
+        telematicsDeviceId: 'IMEI-860000000000002',
+        telematicsBindingStatus: 'pending',
+        telematicsActivatedAt: '2026-05-30T09:00:00.000Z',
         reason: '新增车辆'
       }
     })
@@ -660,7 +687,18 @@ describe('admin vehicles page flow', () => {
               activeLockCount: 0,
               orderCount: 0,
               hostingBindingCount: 0,
-              riskAlerts: []
+              riskAlerts: [],
+              telematicsReadiness: {
+                bindingStatus: 'unbound',
+                ready: false,
+                missing: [
+                  {
+                    code: 'telematics_device_missing',
+                    message: '未绑定车联网设备编号',
+                    metric: 'telematicsDeviceId'
+                  }
+                ]
+              }
             },
             transferRecords: [
               {

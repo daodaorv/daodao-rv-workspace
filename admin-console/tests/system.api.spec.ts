@@ -277,49 +277,49 @@ describe('admin system api', () => {
     await fetchSystemSettings()
     await fetchSystemSetting('store_fee')
     await updateSystemSetting({
-      category: 'notification',
+      category: 'telematics',
       config: {
-        smsEnabled: true,
-        smsProvider: 'prod_sms',
-        smsApiEndpoint: 'https://sms.daodao.example/send',
-        smsSignName: '叨叨房车',
-        smsCallbackUrl: 'https://api.daodao.example/sms/callback',
-        smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
-        smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
-        wechatSubscribeEnabled: true,
-        wechatSubscribeAppId: 'wx-prod-app',
-        wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
-        wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
-        customerServiceEnabled: true,
-        customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
-        customerServiceAccountId: 'cs-account-prod'
+        enabled: true,
+        provider: 'iot_vendor',
+        apiBaseUrl: 'https://iot.daodao.example/api',
+        apiAccessKey: 'iot-ak',
+        apiAccessSecret: 'iot-sk',
+        eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+        eventCallbackSecret: 'callback-secret',
+        gpsTrackingEnabled: true,
+        geoFenceEnabled: true,
+        mileageSyncEnabled: true,
+        batteryAlertEnabled: true,
+        collisionAlertEnabled: true,
+        towAlertEnabled: true,
+        abnormalMovementAlertEnabled: true
       } as any,
-      reason: ' sync notification settings '
+      reason: ' sync telematics settings '
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/store_fee')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/notification')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/telematics')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PUT')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
         config: {
-          smsEnabled: true,
-          smsProvider: 'prod_sms',
-          smsApiEndpoint: 'https://sms.daodao.example/send',
-          smsSignName: '叨叨房车',
-          smsCallbackUrl: 'https://api.daodao.example/sms/callback',
-          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
-          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
-          wechatSubscribeEnabled: true,
-          wechatSubscribeAppId: 'wx-prod-app',
-          wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
-          wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
-          customerServiceEnabled: true,
-          customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
-          customerServiceAccountId: 'cs-account-prod'
+          enabled: true,
+          provider: 'iot_vendor',
+          apiBaseUrl: 'https://iot.daodao.example/api',
+          apiAccessKey: 'iot-ak',
+          apiAccessSecret: 'iot-sk',
+          eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+          eventCallbackSecret: 'callback-secret',
+          gpsTrackingEnabled: true,
+          geoFenceEnabled: true,
+          mileageSyncEnabled: true,
+          batteryAlertEnabled: true,
+          collisionAlertEnabled: true,
+          towAlertEnabled: true,
+          abnormalMovementAlertEnabled: true
         },
-        reason: 'sync notification settings'
+        reason: 'sync telematics settings'
       })
     )
   })

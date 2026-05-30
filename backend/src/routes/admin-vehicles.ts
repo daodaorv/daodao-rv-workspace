@@ -74,6 +74,11 @@ const updateVehicleProfileSchema = z.object({
   nextMaintenanceAt: optionalText,
   assetOwner: optionalText,
   adminNotes: optionalText,
+  telematicsProvider: optionalText,
+  telematicsDeviceId: optionalText,
+  telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
+  telematicsActivatedAt: optionalText,
+  telematicsLastEventAt: optionalText,
   reason: z.string().trim().max(200).optional()
 })
 
@@ -356,6 +361,11 @@ async function getVehicleSummary(
     insuranceExpireAt: Date | null
     inspectionExpireAt: Date | null
     nextMaintenanceAt: Date | null
+    telematicsProvider: string | null
+    telematicsDeviceId: string | null
+    telematicsBindingStatus: string
+    telematicsActivatedAt: Date | null
+    telematicsLastEventAt: Date | null
   }
 ) {
   const [activeLockCount, orderCount, hostingBindingCount, latestOperationRecord, latestMileageRecord] = await Promise.all([
@@ -397,7 +407,60 @@ async function getVehicleSummary(
     latestMileage: latestMileageRecord?.mileage ?? null,
     latestMileageAt: toIsoString(latestMileageRecord?.occurredAt),
     latestOperationAt: toIsoString(latestOperationRecord?.occurredAt),
-    riskAlerts: buildVehicleProfileRiskAlerts(vehicle, latestMileageRecord)
+    riskAlerts: buildVehicleProfileRiskAlerts(vehicle, latestMileageRecord),
+    telematicsReadiness: buildVehicleTelematicsReadiness(vehicle)
+  }
+}
+
+function buildVehicleTelematicsReadiness(vehicle: {
+  telematicsProvider: string | null
+  telematicsDeviceId: string | null
+  telematicsBindingStatus: string
+  telematicsActivatedAt: Date | null
+  telematicsLastEventAt: Date | null
+}) {
+  const missing: Array<{ code: string; message: string; metric: string }> = []
+
+  if (!vehicle.telematicsProvider) {
+    missing.push({
+      code: 'telematics_provider_missing',
+      message: '未选择车联网设备服务商',
+      metric: 'telematicsProvider'
+    })
+  }
+
+  if (!vehicle.telematicsDeviceId) {
+    missing.push({
+      code: 'telematics_device_missing',
+      message: '未绑定车联网设备编号',
+      metric: 'telematicsDeviceId'
+    })
+  }
+
+  if (vehicle.telematicsBindingStatus !== 'bound') {
+    missing.push({
+      code: 'telematics_binding_not_ready',
+      message: '车联网设备尚未完成绑定验收',
+      metric: 'telematicsBindingStatus'
+    })
+  }
+
+  if (!vehicle.telematicsLastEventAt) {
+    missing.push({
+      code: 'telematics_event_missing',
+      message: '尚未收到真实设备事件',
+      metric: 'telematicsLastEventAt'
+    })
+  }
+
+  return {
+    provider: vehicle.telematicsProvider,
+    deviceId: vehicle.telematicsDeviceId,
+    bindingStatus: vehicle.telematicsBindingStatus,
+    activatedAt: toIsoString(vehicle.telematicsActivatedAt),
+    lastEventAt: toIsoString(vehicle.telematicsLastEventAt),
+    ready: missing.length === 0,
+    missing
   }
 }
 
@@ -563,7 +626,12 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
     inspectionExpireAt: toIsoString(vehicle.inspectionExpireAt),
     nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
     assetOwner: vehicle.assetOwner,
-    adminNotes: vehicle.adminNotes
+    adminNotes: vehicle.adminNotes,
+    telematicsProvider: vehicle.telematicsProvider,
+    telematicsDeviceId: vehicle.telematicsDeviceId,
+    telematicsBindingStatus: vehicle.telematicsBindingStatus,
+    telematicsActivatedAt: toIsoString(vehicle.telematicsActivatedAt),
+    telematicsLastEventAt: toIsoString(vehicle.telematicsLastEventAt)
   }
 }
 
@@ -723,6 +791,11 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
     assetOwner: vehicle.assetOwner,
     adminNotes: vehicle.adminNotes,
+    telematicsProvider: vehicle.telematicsProvider,
+    telematicsDeviceId: vehicle.telematicsDeviceId,
+    telematicsBindingStatus: vehicle.telematicsBindingStatus,
+    telematicsActivatedAt: toIsoString(vehicle.telematicsActivatedAt),
+    telematicsLastEventAt: toIsoString(vehicle.telematicsLastEventAt),
     rating: vehicle.rating,
     reviewCount: vehicle.reviewCount,
     store: {
@@ -1413,9 +1486,14 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'insuranceStatus', body.insuranceStatus, { nullable: true })
   assignStringField(data, 'assetOwner', body.assetOwner, { nullable: true })
   assignStringField(data, 'adminNotes', body.adminNotes, { nullable: true })
+  assignStringField(data, 'telematicsProvider', body.telematicsProvider, { nullable: true })
+  assignStringField(data, 'telematicsDeviceId', body.telematicsDeviceId, { nullable: true })
+  assignStringField(data, 'telematicsBindingStatus', body.telematicsBindingStatus, { nullable: false })
   assignDateField(data, 'insuranceExpireAt', body.insuranceExpireAt)
   assignDateField(data, 'inspectionExpireAt', body.inspectionExpireAt)
   assignDateField(data, 'nextMaintenanceAt', body.nextMaintenanceAt)
+  assignDateField(data, 'telematicsActivatedAt', body.telematicsActivatedAt)
+  assignDateField(data, 'telematicsLastEventAt', body.telematicsLastEventAt)
 
   if (body.dailyPrice !== undefined) {
     data.dailyPrice = yuanToCents(body.dailyPrice)
@@ -1539,14 +1617,19 @@ function buildVehicleCreateData(
     tags: (profileData.tags ?? normalizeJsonArray(model.tags)) as Prisma.InputJsonValue,
     licensePlate: body.licensePlate,
     vin: body.vin,
-  sourceType: body.sourceType || 'self_operated',
+    sourceType: body.sourceType || 'self_operated',
     operationCertificateNo: body.operationCertificateNo || null,
     insuranceStatus: body.insuranceStatus || null,
     insuranceExpireAt: parseDateOrThrow(body.insuranceExpireAt, 'insuranceExpireAt'),
     inspectionExpireAt: parseDateOrThrow(body.inspectionExpireAt, 'inspectionExpireAt'),
     nextMaintenanceAt: parseDateOrThrow(body.nextMaintenanceAt, 'nextMaintenanceAt'),
     assetOwner: body.assetOwner || null,
-    adminNotes: body.adminNotes || null
+    adminNotes: body.adminNotes || null,
+    telematicsProvider: body.telematicsProvider || null,
+    telematicsDeviceId: body.telematicsDeviceId || null,
+    telematicsBindingStatus: body.telematicsBindingStatus || 'unbound',
+    telematicsActivatedAt: parseDateOrThrow(body.telematicsActivatedAt, 'telematicsActivatedAt'),
+    telematicsLastEventAt: parseDateOrThrow(body.telematicsLastEventAt, 'telematicsLastEventAt')
   }
 }
 

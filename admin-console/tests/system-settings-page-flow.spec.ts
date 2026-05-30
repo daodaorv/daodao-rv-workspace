@@ -165,6 +165,27 @@ describe('system settings page flow', () => {
         }
       },
       {
+        category: 'telematics',
+        label: '车联网',
+        description: '设备接入准备',
+        config: {
+          enabled: true,
+          provider: ' iot_vendor ',
+          apiBaseUrl: ' https://iot.daodao.example/api ',
+          apiAccessKey: ' iot-ak ',
+          apiAccessSecret: ' iot-sk ',
+          eventCallbackUrl: ' https://api.daodao.example/api/admin/v1/telematics/events ',
+          eventCallbackSecret: ' callback-secret ',
+          gpsTrackingEnabled: true,
+          geoFenceEnabled: true,
+          mileageSyncEnabled: true,
+          batteryAlertEnabled: true,
+          collisionAlertEnabled: true,
+          towAlertEnabled: true,
+          abnormalMovementAlertEnabled: true
+        }
+      },
+      {
         category: 'notification',
         label: '通知渠道',
         description: '第三方通知运行参数',
@@ -209,6 +230,17 @@ describe('system settings page flow', () => {
       customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
       customerServiceAccountId: 'cs-account-prod'
     })
+    expect(normalized.telematics.config).toMatchObject({
+      enabled: true,
+      provider: 'iot_vendor',
+      apiBaseUrl: 'https://iot.daodao.example/api',
+      apiAccessKey: 'iot-ak',
+      apiAccessSecret: 'iot-sk',
+      eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+      eventCallbackSecret: 'callback-secret',
+      gpsTrackingEnabled: true,
+      abnormalMovementAlertEnabled: true
+    })
     expect(
       buildSystemSettingsSavePlan({
         savingCategory: '',
@@ -221,6 +253,20 @@ describe('system settings page flow', () => {
       payload: {
         category: 'notification',
         reason: '更新通知渠道配置'
+      }
+    })
+    expect(
+      buildSystemSettingsSavePlan({
+        savingCategory: '',
+        category: 'telematics',
+        config: normalized.telematics.config,
+        reason: ' 更新车联网配置 '
+      })
+    ).toMatchObject({
+      status: 'ready',
+      payload: {
+        category: 'telematics',
+        reason: '更新车联网配置'
       }
     })
   })

@@ -155,6 +155,15 @@ npm run test:contract
 npm run test:smoke
 ```
 
+### Readiness 体检
+
+```powershell
+cd E:\daodaorv
+npm run telematics:readiness
+```
+
+`telematics:readiness` 用于车联网真实联调前检查系统配置、环境变量和车辆样例：服务商凭证、HTTPS 回调、GPS/围栏/里程/电量/碰撞/拖车/异常移动能力开关，以及至少一台带真实事件时间的绑定车辆。缺真实服务商账号、设备、回调或事件样例时返回 blocked/manual 是预期结果，不代表代码验证失败。
+
 ## 当前已验证基线
 
 截至 2026-05-17，以下命令已通过：

@@ -126,6 +126,10 @@ describe('admin vehicles api', () => {
       vin: ' LDDRV202605050001 ',
       dailyPrice: 680,
       insuranceExpireAt: ' 2026-12-31T00:00:00.000Z ',
+      telematicsProvider: ' iot_vendor ',
+      telematicsDeviceId: ' IMEI-860000000000001 ',
+      telematicsBindingStatus: ' bound ',
+      telematicsActivatedAt: ' 2026-05-30T09:00:00.000Z ',
       emptyValue: '   ',
       reason: ' profile update '
     } as any)
@@ -163,6 +167,10 @@ describe('admin vehicles api', () => {
       vin: 'LDDRV202605050001',
       dailyPrice: 680,
       insuranceExpireAt: '2026-12-31T00:00:00.000Z',
+      telematicsProvider: 'iot_vendor',
+      telematicsDeviceId: 'IMEI-860000000000001',
+      telematicsBindingStatus: 'bound',
+      telematicsActivatedAt: '2026-05-30T09:00:00.000Z',
       reason: 'profile update'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/vehicle%2F1/locks')
@@ -237,6 +245,9 @@ describe('admin vehicles api', () => {
       licensePlate: ' 浙A-RV777 ',
       vin: ' LDDRV202605050777 ',
       sourceType: ' agency ',
+      telematicsProvider: ' iot_vendor ',
+      telematicsDeviceId: ' IMEI-860000000000002 ',
+      telematicsBindingStatus: ' pending ',
       reason: ' create vehicle '
     } as any)
     await uploadAdminVehicleAsset(new File(['cover'], 'cover.png', { type: 'image/png' }))
@@ -269,6 +280,9 @@ describe('admin vehicles api', () => {
       licensePlate: '浙A-RV777',
       vin: 'LDDRV202605050777',
       sourceType: 'agency',
+      telematicsProvider: 'iot_vendor',
+      telematicsDeviceId: 'IMEI-860000000000002',
+      telematicsBindingStatus: 'pending',
       reason: 'create vehicle'
     })
     expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/assets/upload')

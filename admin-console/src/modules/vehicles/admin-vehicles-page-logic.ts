@@ -14,6 +14,7 @@ import type {
   AdminVehicleOperationRecord,
   AdminVehicleProfileRiskAlert,
   AdminVehicleRecord,
+  AdminVehicleTelematicsReadiness,
   AdminVehicleTransferRecord,
   CreateAdminVehicleParams,
   CreateAdminVehicleLockParams,
@@ -233,6 +234,27 @@ export function normalizeAdminVehicleProfileRiskAlert(value: unknown): AdminVehi
   }
 }
 
+function normalizeAdminVehicleTelematicsReadiness(value: unknown): AdminVehicleTelematicsReadiness {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    provider: normalizeString(source.provider) || null,
+    deviceId: normalizeString(source.deviceId) || null,
+    bindingStatus: normalizeString(source.bindingStatus) || 'unbound',
+    activatedAt: normalizeString(source.activatedAt) || null,
+    lastEventAt: normalizeString(source.lastEventAt) || null,
+    ready: source.ready === true,
+    missing: normalizeRecordArray(source.missing, (item) => {
+      const input = isRecord(item) ? item : {}
+      return {
+        code: normalizeString(input.code),
+        message: normalizeString(input.message),
+        metric: normalizeString(input.metric)
+      }
+    }).filter((item) => Boolean(item.code && item.message))
+  }
+}
+
 export function normalizeAdminVehicleModelPayload(value: unknown): AdminVehicleModelRecord {
   const source = isRecord(value) ? value : {}
 
@@ -293,6 +315,11 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     nextMaintenanceAt: normalizeString(source.nextMaintenanceAt) || null,
     assetOwner: normalizeString(source.assetOwner) || null,
     adminNotes: normalizeString(source.adminNotes) || null,
+    telematicsProvider: normalizeString(source.telematicsProvider) || null,
+    telematicsDeviceId: normalizeString(source.telematicsDeviceId) || null,
+    telematicsBindingStatus: normalizeString(source.telematicsBindingStatus) || 'unbound',
+    telematicsActivatedAt: normalizeString(source.telematicsActivatedAt) || null,
+    telematicsLastEventAt: normalizeString(source.telematicsLastEventAt) || null,
     rating: normalizeNumber(source.rating),
     reviewCount: normalizeNumber(source.reviewCount),
     store: {
@@ -313,7 +340,8 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
       latestMileageAt: normalizeString(summary.latestMileageAt) || null,
       latestOperationAt: normalizeString(summary.latestOperationAt) || null,
       riskAlerts: normalizeRecordArray(summary.riskAlerts, normalizeAdminVehicleProfileRiskAlert)
-        .filter((alert) => Boolean(alert.code && alert.message))
+        .filter((alert) => Boolean(alert.code && alert.message)),
+      telematicsReadiness: normalizeAdminVehicleTelematicsReadiness(summary.telematicsReadiness)
     },
     hostingBindings: Array.isArray(source.hostingBindings) ? source.hostingBindings as Array<Record<string, unknown>> : [],
     lockCalendar: normalizeRecordArray(source.lockCalendar, normalizeAdminVehicleLockPayload)
@@ -515,6 +543,11 @@ export interface AdminVehicleProfileForm {
   nextMaintenanceAt: string
   assetOwner: string
   adminNotes: string
+  telematicsProvider: string
+  telematicsDeviceId: string
+  telematicsBindingStatus: string
+  telematicsActivatedAt: string
+  telematicsLastEventAt: string
   reason: string
 }
 
@@ -586,6 +619,11 @@ export interface AdminVehicleCreateForm {
   nextMaintenanceAt?: string
   assetOwner?: string
   adminNotes?: string
+  telematicsProvider?: string
+  telematicsDeviceId?: string
+  telematicsBindingStatus?: string
+  telematicsActivatedAt?: string
+  telematicsLastEventAt?: string
   reason: string
 }
 
@@ -735,6 +773,11 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     nextMaintenanceAt: normalizeDateInput(vehicle?.nextMaintenanceAt),
     assetOwner: vehicle?.assetOwner ?? '',
     adminNotes: vehicle?.adminNotes ?? '',
+    telematicsProvider: vehicle?.telematicsProvider ?? '',
+    telematicsDeviceId: vehicle?.telematicsDeviceId ?? '',
+    telematicsBindingStatus: vehicle?.telematicsBindingStatus ?? 'unbound',
+    telematicsActivatedAt: normalizeDateTimeInput(vehicle?.telematicsActivatedAt),
+    telematicsLastEventAt: normalizeDateTimeInput(vehicle?.telematicsLastEventAt),
     reason: ''
   }
 }
@@ -840,6 +883,11 @@ export function buildVehicleCreatePlan(options: {
     nextMaintenanceAt: normalizeDateTimeInput(options.form.nextMaintenanceAt),
     assetOwner: normalizeString(options.form.assetOwner),
     adminNotes: normalizeString(options.form.adminNotes),
+    telematicsProvider: normalizeString(options.form.telematicsProvider),
+    telematicsDeviceId: normalizeString(options.form.telematicsDeviceId),
+    telematicsBindingStatus: normalizeString(options.form.telematicsBindingStatus) || 'unbound',
+    telematicsActivatedAt: normalizeDateTimeInput(options.form.telematicsActivatedAt),
+    telematicsLastEventAt: normalizeDateTimeInput(options.form.telematicsLastEventAt),
     reason
   }
 
@@ -893,6 +941,11 @@ export function buildVehicleProfileUpdatePlan(options: {
     nextMaintenanceAt: normalizeDateTimeInput(options.form.nextMaintenanceAt),
     assetOwner: normalizeString(options.form.assetOwner),
     adminNotes: normalizeString(options.form.adminNotes),
+    telematicsProvider: normalizeString(options.form.telematicsProvider),
+    telematicsDeviceId: normalizeString(options.form.telematicsDeviceId),
+    telematicsBindingStatus: normalizeString(options.form.telematicsBindingStatus) || 'unbound',
+    telematicsActivatedAt: normalizeDateTimeInput(options.form.telematicsActivatedAt),
+    telematicsLastEventAt: normalizeDateTimeInput(options.form.telematicsLastEventAt),
     reason: normalizeString(options.form.reason)
   }
 
