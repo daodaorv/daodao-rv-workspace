@@ -15,6 +15,7 @@ import { registerAdminCampsiteRoutes } from './routes/campsites.js'
 import { registerAdminCommunityRoutes } from './routes/admin-community.js'
 import { registerAdminContentRoutes } from './routes/admin-content.js'
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
+import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
 import { registerAdminMarketingShareInviteRoutes } from './routes/admin-marketing-share-invite.js'
@@ -43,6 +44,7 @@ import { registerCommunityRoutes } from './routes/v1/community.js'
 import { registerContentRoutes } from './routes/v1/content.js'
 import { registerCouponRoutes } from './routes/v1/coupons.js'
 import { registerCrowdfundingRoutes } from './routes/v1/crowdfunding.js'
+import { registerEnterpriseBookingRoutes } from './routes/v1/enterprise-bookings.js'
 import { registerHostingRoutes } from './routes/v1/hosting.js'
 import { registerHelpRoutes } from './routes/v1/help.js'
 import { registerLogRoutes } from './routes/v1/logs.js'
@@ -107,6 +109,7 @@ export async function buildApp(config: AppConfig) {
     await registerMembershipRoutes(instance)
     await registerHostingRoutes(instance)
     await registerCrowdfundingRoutes(instance)
+    await registerEnterpriseBookingRoutes(instance)
     await registerCampsiteRoutes(instance)
     await registerTourRoutes(instance)
     await registerSpecialOfferRoutes(instance)
@@ -137,6 +140,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminOrderAftersaleRoutes(instance)
     await registerAdminFinanceRoutes(instance)
     await registerAdminCrowdfundingProjectRoutes(instance)
+    await registerAdminEnterpriseBookingRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
     await registerAdminContentRoutes(instance)

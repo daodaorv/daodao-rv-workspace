@@ -100,6 +100,8 @@ model Account {
   tourBookings                        TourBooking[]
   reviewedTourBookingRefunds          TourBookingRefund[]     @relation("TourBookingRefundReviewer")
   tourBookingRefunds                  TourBookingRefund[]     @relation("TourBookingRefundApplicant")
+  enterpriseBookingRequests           EnterpriseBookingRequest[] @relation("EnterpriseBookingRequestApplicant")
+  reviewedEnterpriseBookingRequests   EnterpriseBookingRequest[] @relation("EnterpriseBookingRequestReviewer")
   userCoupons                         UserCoupon[]
   referrer                            Account?                     @relation("AccountInviteRelation", fields: [referredById], references: [id], onDelete: SetNull)
   invitedAccounts                     Account[]                    @relation("AccountInviteRelation")
@@ -1015,8 +1017,59 @@ model Store {
   vehicleTransfersFrom         VehicleTransferRecord[]      @relation("VehicleTransferFromStore")
   vehicleTransfersTo           VehicleTransferRecord[]      @relation("VehicleTransferToStore")
   notificationMessages         NotificationMessage[]         @relation("NotificationMessageStore")
+  pickupEnterpriseBookingRequests EnterpriseBookingRequest[]  @relation("EnterpriseBookingPickupStore")
+  returnEnterpriseBookingRequests EnterpriseBookingRequest[]  @relation("EnterpriseBookingReturnStore")
 
   @@index([cityId, status])
+}
+
+model EnterpriseBookingRequest {
+  id               String   @id @default(cuid())
+  requestNo        String   @unique
+  accountId        String
+  companyName      String
+  contactName      String
+  contactPhone     String
+  contactEmail     String?
+  businessScenario String
+  vehicleCount     Int
+  attendeeCount    Int
+  startTime        DateTime
+  endTime          DateTime
+  pickupCity       String?
+  pickupStoreId    String?
+  returnStoreId    String?
+  itinerary        String?
+  budgetAmount     Int?
+  contractRequired Boolean  @default(true)
+  invoiceRequired  Boolean  @default(true)
+  creditRequired   Boolean  @default(false)
+  settlementMethod String   @default("offline_bank_transfer")
+  contractStatus   String   @default("pending")
+  invoiceStatus    String   @default("pending")
+  creditStatus     String   @default("not_required")
+  settlementStatus String   @default("pending")
+  status           String   @default("pending")
+  riskNotes        String?
+  reviewRemark     String?
+  reviewedAt       DateTime?
+  reviewedById     String?
+  approvedAt       DateTime?
+  rejectedAt       DateTime?
+  metadata         Json     @default("{}")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  account          Account  @relation("EnterpriseBookingRequestApplicant", fields: [accountId], references: [id], onDelete: Cascade)
+  reviewer         Account? @relation("EnterpriseBookingRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  pickupStore      Store?   @relation("EnterpriseBookingPickupStore", fields: [pickupStoreId], references: [id], onDelete: SetNull)
+  returnStore      Store?   @relation("EnterpriseBookingReturnStore", fields: [returnStoreId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+  @@index([businessScenario, status, createdAt])
+  @@index([pickupStoreId, startTime])
+  @@index([returnStoreId, endTime])
+  @@index([settlementStatus, createdAt])
 }
 
 model StoreOperationLog {

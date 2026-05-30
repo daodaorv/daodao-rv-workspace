@@ -53,6 +53,7 @@ test('manual acceptance readiness set covers current cross-domain fixture groups
     'hosting',
     'crowdfunding',
     'campsiteTour',
+    'enterpriseBookings',
     'contentCommunityMarketing',
     'governance'
   ])
@@ -68,6 +69,11 @@ test('manual acceptance readiness set covers current cross-domain fixture groups
     channelCallbackJobs: 4
   })
   assert.equal(EXPECTED_MANUAL_TEST_DATA_READINESS.fulfillment.minimum.fulfillmentLogs, 10)
+  assert.deepEqual(EXPECTED_MANUAL_TEST_DATA_READINESS.enterpriseBookings.minimum, {
+    enterpriseBookings: 3,
+    enterpriseApprovedBookings: 1,
+    enterpriseBlockedReadiness: 1
+  })
   assert.equal(EXPECTED_MANUAL_TEST_DATA_READINESS.governance.minimum.approvalFlowNodes, 2)
 })
 

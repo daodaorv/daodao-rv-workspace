@@ -115,6 +115,7 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'campsite-resources': { title: '营地与营位配置', section: '营地资源' },
   'tour-bookings': { title: '旅游订单工作台', section: '旅游订单' },
   'tour-resources': { title: '旅游路线与团期配置', section: '旅游资源' },
+  'enterprise-bookings': { title: '企业团建需求台账', section: '营地与旅游' },
   stores: { title: '城市门店', section: '门店网络' },
   'admin-users': { title: '用户与驾驶证审核', section: '用户中心' },
   'admin-vehicles': { title: '车辆资源台账', section: '车辆资源' },

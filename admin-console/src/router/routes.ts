@@ -91,6 +91,17 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
+        path: 'enterprise/bookings',
+        name: 'enterprise-bookings',
+        component: () => import('@/modules/enterprise/pages/EnterpriseBookingsPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'enterprise',
+          actionCode: 'enterprise.bookings.manage',
+          dataScopeType: 'platform'
+        }
+      },
+      {
         path: 'orders',
         name: 'orders',
         component: () => import('@/modules/orders/pages/OrderListPage.vue'),

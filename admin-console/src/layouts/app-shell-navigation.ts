@@ -93,7 +93,8 @@ export const menuGroups: AppShellMenuGroup[] = [
       { to: '/campsite/bookings', label: '营地预订', helper: '确认预订、入住离营与退款', actionCode: 'campsite.bookings.view' },
       { to: '/campsite/resources', label: '营地资源', helper: '营地与营位配置', actionCode: 'campsite.resources.manage' },
       { to: '/tour/bookings', label: '旅游订单', helper: '成团确认、出发完成与退款', actionCode: 'tour.bookings.view' },
-      { to: '/tour/resources', label: '旅游资源', helper: '路线与团期配置', actionCode: 'tour.resources.manage' }
+      { to: '/tour/resources', label: '旅游资源', helper: '路线与团期配置', actionCode: 'tour.resources.manage' },
+      { to: '/enterprise/bookings', label: '企业团建', helper: '合同、发票、授信与对公结算准备度', actionCode: 'enterprise.bookings.manage' }
     ]
   },
   {

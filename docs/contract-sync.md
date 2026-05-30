@@ -107,6 +107,7 @@
 | 托管购车、自有车托管、车主自用 | 已闭环 |
 | PC 托管资产运营摘要 | 已闭环，基于真实托管绑定、合同字段、车辆档案和收益订单返回只读运营摘要与合同/保险/维保提示 |
 | 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环，用户侧收益摘要已基于真实 `CrowdfundingIncomeRecord` 聚合回显 |
+| 企业团建需求 | 已闭环为 readiness 台账，用户侧可提交和查询企业租车、团建活动、活动保障、长期用车需求，PC 管理端可创建、筛选、审核并维护合同、发票、授信和对公结算准备度 |
 | 营地与旅游预订工作台 | 已闭环 |
 | 页面装修（首页、优惠券商城、会员、社区、托管、推广中心）、租车须知、社区、帮助、评价、分享推广 | 已闭环 |
 | 会员、优惠券、特惠、通知模板、系统账号/角色/设置 | 已闭环 |
@@ -153,8 +154,8 @@ npm test
   - `POST /api/admin/v1/system/test-data/seed` 一键补齐人工验收测试数据
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
-- 2026-05-30 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、内容社区与营销、审批权限与审计。
-- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、财务、售后、内容、通知和系统账号代表性样例，并通过数据库计数检查 13 个业务域达到人工验收 seed 的最低覆盖数量；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- 2026-05-30 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、审批权限与审计。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、财务、售后、内容、通知和系统账号代表性样例，并通过数据库计数检查 14 个业务域达到人工验收 seed 的最低覆盖数量；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
 - 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
 ### 4.5 小程序页面装修统一收口
@@ -863,6 +864,27 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm run toolchain:readiness`
   - `npm run toolchain:readiness -- --no-wechat-cli-probe --no-backend-probe`
 
+### 4.46 2026-05-30 企业团建需求 readiness 台账
+
+本轮继续推进“企业/团建订单、合同、发票、授信和对公结算”中可由仓库真实闭环的需求台账与准备度部分，不把外部签约、开票、授信或银行结算伪装为已完成：
+
+- 用户侧新增 `GET /api/v1/enterprise-bookings` 和 `POST /api/v1/enterprise-bookings`，小程序页面锚点为 `pages/business/enterprise/booking.vue`。
+- `POST /api/v1/enterprise-bookings` 请求字段包含企业名称、联系人、手机号、场景、车辆数、人数、用车时间、取还门店、行程、预算、合同/发票/授信需求和结算方式；后端会先复用账号风险下单闸门，`blocked` 风险账号返回 403 且不落库。
+- 用户侧响应返回 `requestNo`、企业与联系人、场景、时间、门店、预算、`status/statusText`、合同/发票/授信/对公结算状态和 `readinessSummary`；金额继续按数据库“分”、接口“元”口径返回。
+- PC 管理端新增 `GET/POST/PATCH /api/admin/v1/enterprise-bookings`，页面锚点为 `/enterprise/bookings`，用于需求创建、筛选、审核和准备度更新。
+- 企业需求状态使用 `pending`、`reviewing`、`approved`、`rejected`、`converted`、`cancelled`；readiness 状态使用 `not_required`、`pending`、`ready`、`blocked`。
+- PC 审核会写入 `AdminAuditLog`，`enterprise.bookings.manage` 作为动作权限边界；当前不生成真实订单、不调用合同签署、不开票、不授信审批、不确认银行到账或对公结算完成。
+- 人工验收 seed 新增 `TEST-ENT-001~003`，一键添加测试数据与 `npm run test-data:verify` 当前覆盖 14 个业务域。
+- 当前已通过验证：
+  - `npm --prefix backend test -- enterprise-bookings.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
+  - `npm --prefix backend test -- admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- enterprise.api.spec.ts enterprise-booking-page-flow.spec.ts app-shell-navigation.spec.ts system.api.spec.ts system-settings-page-flow.spec.ts`
+  - `npm --prefix miniprogram run test:ui`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+  - `npm run test-data:verify`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -874,7 +896,8 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
 6. 经营报表经营质量与城市经营摘要只统计当前仓库真实订单、支付、退款、托管绑定和异常单，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
 7. 众筹风险揭示、投资者适当性确认、份额转让规则和收益摘要真实回显只完成仓库内材料、后端闸门、结构化留痕和已有收入明细聚合，不替代监管备案、电子签章、法务审查、线下适当性尽调或监管结算
-7. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
+8. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
+9. 企业团建需求只完成用户提交、PC 台账、准备度审核、权限边界和审计留痕，不替代真实合同签署、发票开具、授信审批、银行到账或生产对公结算
 
 ## 6. 当前建议
 

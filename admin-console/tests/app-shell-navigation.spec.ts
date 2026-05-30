@@ -52,6 +52,7 @@ describe('app shell navigation', () => {
     expect(getMenuGroupKeyByPath('/crowdfunding/projects')).toBe('crowdfunding')
     expect(getMenuGroupKeyByPath('/hosting/operations')).toBe('hosting')
     expect(getMenuGroupKeyByPath('/notifications')).toBe('marketing')
+    expect(getMenuGroupKeyByPath('/enterprise/bookings')).toBe('travel-campsite')
   })
 
   it('places payment review under finance funds navigation', () => {
@@ -108,6 +109,10 @@ describe('app shell navigation', () => {
     expectMenuPath('/tour/resources')
   })
 
+  it('exposes the enterprise booking entry in the sidebar', () => {
+    expectMenuPath('/enterprise/bookings')
+  })
+
   it('maps the crowdfunding route to a page title', () => {
     expect(appShellSource).toContain("'crowdfunding-projects'")
   })
@@ -122,6 +127,10 @@ describe('app shell navigation', () => {
 
   it('maps the tour resources route to a page title', () => {
     expect(appShellSource).toContain("'tour-resources'")
+  })
+
+  it('maps the enterprise booking route to a page title', () => {
+    expect(appShellSource).toContain("'enterprise-bookings'")
   })
 
   it('exposes the owner-car hosting review entry in the sidebar', () => {

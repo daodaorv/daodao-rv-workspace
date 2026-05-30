@@ -4846,6 +4846,169 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
   })
 }
 
+async function seedEnterpriseBookingOperationalData(
+  prisma: PrismaClient,
+  base: ManualSeedBaseContext,
+  accounts: ManualSeedAccounts
+) {
+  const enterpriseBookings = [
+    {
+      id: 'test_enterprise_booking_pending',
+      requestNo: 'TEST-ENT-001',
+      accountId: accounts.rentalUserAId,
+      companyName: `${TEST_MARK} 企业团建待评估公司`,
+      contactName: `${TEST_MARK} 企业联系人 A`,
+      contactPhone: '13800010001',
+      contactEmail: 'enterprise-a@example.com',
+      businessScenario: 'team_building',
+      vehicleCount: 4,
+      attendeeCount: 28,
+      startTime: date('2026-08-01T09:00:00.000Z'),
+      endTime: date('2026-08-03T18:00:00.000Z'),
+      pickupCity: '杭州',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      itinerary: `${TEST_MARK} 杭州集合，莫干山团建，两晚三天`,
+      budgetAmount: 68_000_00,
+      contractRequired: true,
+      invoiceRequired: true,
+      creditRequired: true,
+      settlementMethod: 'monthly_settlement',
+      contractStatus: 'pending',
+      invoiceStatus: 'pending',
+      creditStatus: 'pending',
+      settlementStatus: 'pending',
+      status: 'pending',
+      riskNotes: `${TEST_MARK} 待运营评估企业主体与付款安排`,
+      reviewRemark: null,
+      reviewedAt: null,
+      reviewedById: null,
+      approvedAt: null,
+      rejectedAt: null,
+      metadata: json({ source: 'manual_verification_seed', scenario: 'enterprise_booking_pending' })
+    },
+    {
+      id: 'test_enterprise_booking_ready',
+      requestNo: 'TEST-ENT-002',
+      accountId: accounts.rentalUserBId,
+      companyName: `${TEST_MARK} 企业长租已就绪公司`,
+      contactName: `${TEST_MARK} 企业联系人 B`,
+      contactPhone: '13800010002',
+      contactEmail: 'enterprise-b@example.com',
+      businessScenario: 'long_term_contract',
+      vehicleCount: 8,
+      attendeeCount: 40,
+      startTime: date('2026-09-01T09:00:00.000Z'),
+      endTime: date('2026-09-30T18:00:00.000Z'),
+      pickupCity: '杭州',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      itinerary: `${TEST_MARK} 长期项目用车，按月对公结算`,
+      budgetAmount: 188_000_00,
+      contractRequired: true,
+      invoiceRequired: true,
+      creditRequired: true,
+      settlementMethod: 'monthly_settlement',
+      contractStatus: 'ready',
+      invoiceStatus: 'ready',
+      creditStatus: 'ready',
+      settlementStatus: 'ready',
+      status: 'approved',
+      riskNotes: `${TEST_MARK} 企业主体、授信额度和对公账户均已核验`,
+      reviewRemark: `${TEST_MARK} 合同、发票、授信和对公结算准备度已就绪`,
+      reviewedAt: date('2026-05-30T10:00:00.000Z'),
+      reviewedById: base.pcAdminId,
+      approvedAt: date('2026-05-30T10:00:00.000Z'),
+      rejectedAt: null,
+      metadata: json({ source: 'manual_verification_seed', scenario: 'enterprise_booking_ready' })
+    },
+    {
+      id: 'test_enterprise_booking_blocked',
+      requestNo: 'TEST-ENT-003',
+      accountId: accounts.communityUserId,
+      companyName: `${TEST_MARK} 企业活动结算受阻公司`,
+      contactName: `${TEST_MARK} 企业联系人 C`,
+      contactPhone: '13800010003',
+      contactEmail: 'enterprise-c@example.com',
+      businessScenario: 'event_support',
+      vehicleCount: 6,
+      attendeeCount: 120,
+      startTime: date('2026-10-12T09:00:00.000Z'),
+      endTime: date('2026-10-14T18:00:00.000Z'),
+      pickupCity: '上海',
+      pickupStoreId: 'store_sh_001',
+      returnStoreId: 'store_sh_001',
+      itinerary: `${TEST_MARK} 会务保障用车，需现场调度与财务复核`,
+      budgetAmount: 98_000_00,
+      contractRequired: true,
+      invoiceRequired: true,
+      creditRequired: false,
+      settlementMethod: 'offline_bank_transfer',
+      contractStatus: 'ready',
+      invoiceStatus: 'blocked',
+      creditStatus: 'not_required',
+      settlementStatus: 'blocked',
+      status: 'reviewing',
+      riskNotes: `${TEST_MARK} 开票主体与对公付款账户不一致，需财务确认`,
+      reviewRemark: `${TEST_MARK} 不冒充开票或银行到账完成，保留受阻准备度`,
+      reviewedAt: date('2026-05-30T11:00:00.000Z'),
+      reviewedById: base.pcAdminId,
+      approvedAt: null,
+      rejectedAt: null,
+      metadata: json({ source: 'manual_verification_seed', scenario: 'enterprise_booking_blocked' })
+    }
+  ] as const
+
+  for (const booking of enterpriseBookings) {
+    await prisma.enterpriseBookingRequest.upsert({
+      where: { id: booking.id },
+      update: booking,
+      create: booking
+    })
+  }
+
+  const auditLogs = [
+    {
+      id: 'test_audit_log_enterprise_ready',
+      module: 'enterprise',
+      action: 'enterprise.booking.review',
+      actorId: base.pcAdminId,
+      actorPhone: '13900000000',
+      actorName: '13900000000',
+      targetType: 'enterprise_booking_request',
+      targetId: 'test_enterprise_booking_ready',
+      reason: `${TEST_MARK} 企业团建就绪样例审核`,
+      before: json({ status: 'reviewing', contractStatus: 'pending', settlementStatus: 'pending' }),
+      after: json({ status: 'approved', contractStatus: 'ready', settlementStatus: 'ready' }),
+      metadata: json({ source: 'manual_verification_seed' }),
+      createdAt: date('2026-05-30T10:00:00.000Z')
+    },
+    {
+      id: 'test_audit_log_enterprise_blocked',
+      module: 'enterprise',
+      action: 'enterprise.booking.review',
+      actorId: base.pcAdminId,
+      actorPhone: '13900000000',
+      actorName: '13900000000',
+      targetType: 'enterprise_booking_request',
+      targetId: 'test_enterprise_booking_blocked',
+      reason: `${TEST_MARK} 企业团建对公结算受阻样例`,
+      before: json({ status: 'pending', invoiceStatus: 'pending', settlementStatus: 'pending' }),
+      after: json({ status: 'reviewing', invoiceStatus: 'blocked', settlementStatus: 'blocked' }),
+      metadata: json({ source: 'manual_verification_seed' }),
+      createdAt: date('2026-05-30T11:00:00.000Z')
+    }
+  ] as const
+
+  for (const log of auditLogs) {
+    await prisma.adminAuditLog.upsert({
+      where: { id: log.id },
+      update: log,
+      create: log
+    })
+  }
+}
+
 async function seedSystemAndMarketingOperationalData(
   prisma: PrismaClient,
   base: ManualSeedBaseContext,
@@ -6334,6 +6497,7 @@ export async function seedManualVerificationData(prisma: PrismaClient, base: Man
   await seedHostingOperationalData(prisma, base, accounts, resources, orders)
   await seedCrowdfundingOperationalData(prisma, accounts)
   await seedCampsiteAndTourOperationalData(prisma, accounts)
+  await seedEnterpriseBookingOperationalData(prisma, base, accounts)
   await seedSystemAndMarketingOperationalData(prisma, base, accounts, resources, orders)
 }
 

@@ -122,6 +122,15 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
     }
   },
   {
+    key: 'enterpriseBookings',
+    label: '企业团建',
+    minimum: {
+      enterpriseBookings: 3,
+      enterpriseApprovedBookings: 1,
+      enterpriseBlockedReadiness: 1
+    }
+  },
+  {
     key: 'contentCommunityMarketing',
     label: '内容社区与营销',
     minimum: {
@@ -223,6 +232,9 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     tourBookings,
     tourPayments,
     tourRefunds,
+    enterpriseBookings,
+    enterpriseApprovedBookings,
+    enterpriseBlockedReadiness,
     contentPageVersions,
     contentPagePublications,
     agreementVersions,
@@ -288,6 +300,19 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     prisma.tourBooking.count({ where: { orderNo: { startsWith: 'TEST-TOUR-ORDER-' } } }),
     prisma.tourBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-TOUR-PAY-' } } }),
     prisma.tourBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-TOUR-REFUND-' } } }),
+    prisma.enterpriseBookingRequest.count({ where: { requestNo: { startsWith: 'TEST-ENT-' } } }),
+    prisma.enterpriseBookingRequest.count({ where: { requestNo: { startsWith: 'TEST-ENT-' }, status: 'approved' } }),
+    prisma.enterpriseBookingRequest.count({
+      where: {
+        requestNo: { startsWith: 'TEST-ENT-' },
+        OR: [
+          { contractStatus: 'blocked' },
+          { invoiceStatus: 'blocked' },
+          { creditStatus: 'blocked' },
+          { settlementStatus: 'blocked' }
+        ]
+      }
+    }),
     prisma.contentPageVersion.count({ where: { id: { startsWith: 'test_content_version_' } } }),
     prisma.contentPagePublication.count({ where: { id: { startsWith: 'test_content_publication_' } } }),
     prisma.agreementVersion.count({ where: { version: { contains: 'test' } } }),
@@ -372,6 +397,11 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       tourBookings,
       tourPayments,
       tourRefunds
+    }),
+    createDomainSummary(getDomainRequirement('enterpriseBookings'), {
+      enterpriseBookings,
+      enterpriseApprovedBookings,
+      enterpriseBlockedReadiness
     }),
     createDomainSummary(getDomainRequirement('contentCommunityMarketing'), {
       contentPageVersions,

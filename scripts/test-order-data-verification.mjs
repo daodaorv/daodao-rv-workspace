@@ -131,6 +131,14 @@ export const EXPECTED_MANUAL_TEST_DATA_READINESS = Object.freeze({
       tourRefunds: 1
     })
   }),
+  enterpriseBookings: Object.freeze({
+    label: '企业团建',
+    minimum: Object.freeze({
+      enterpriseBookings: 3,
+      enterpriseApprovedBookings: 1,
+      enterpriseBlockedReadiness: 1
+    })
+  }),
   contentCommunityMarketing: Object.freeze({
     label: '内容社区与营销',
     minimum: Object.freeze({
@@ -353,6 +361,7 @@ async function fetchApiPayloads(apiBaseUrl, headers) {
     incidentSettlementsPayload,
     contentPagesPayload,
     notificationMessagesPayload,
+    enterpriseBookingsPayload,
     systemAccountsPayload,
     staffApplicationsPayload
   ] = await Promise.all([
@@ -375,6 +384,7 @@ async function fetchApiPayloads(apiBaseUrl, headers) {
     requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/vendor-settlements?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
     requestJson(`${apiBaseUrl}/admin/v1/content/pages?page=1&pageSize=50`, { headers }),
     requestJson(`${apiBaseUrl}/admin/v1/notifications/messages?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/enterprise-bookings?keyword=TEST-ENT-&page=1&pageSize=50`, { headers }),
     requestJson(`${apiBaseUrl}/admin/v1/system/accounts?keyword=TEST&page=1&pageSize=50`, { headers }),
     requestJson(`${apiBaseUrl}/admin/v1/system/account-applications?page=1&pageSize=50`, { headers })
   ])
@@ -399,6 +409,7 @@ async function fetchApiPayloads(apiBaseUrl, headers) {
     incidentSettlementsPayload,
     contentPagesPayload,
     notificationMessagesPayload,
+    enterpriseBookingsPayload,
     systemAccountsPayload,
     staffApplicationsPayload
   }
@@ -433,6 +444,7 @@ function assertApiCoverage(payloads) {
   const incidentSettlements = getCollection(payloads.incidentSettlementsPayload, 'settlements')
   const contentPages = getCollection(payloads.contentPagesPayload, 'pages')
   const notificationMessages = getCollection(payloads.notificationMessagesPayload, 'messages')
+  const enterpriseBookings = getCollection(payloads.enterpriseBookingsPayload, 'requests')
   const systemAccounts = getCollection(payloads.systemAccountsPayload, 'accounts')
   const staffApplications = getCollection(payloads.staffApplicationsPayload, 'applications')
 
@@ -452,6 +464,7 @@ function assertApiCoverage(payloads) {
   assertContainsField(incidentSettlements, 'settlementNo', ['TEST-VS-001'], 'incident settlements')
   assertContainsField(contentPages, 'key', ['home', 'membership'], 'content pages')
   assertContainsField(notificationMessages, 'id', ['test_notification_unread', 'test_notification_failed'], 'notifications')
+  assertContainsField(enterpriseBookings, 'requestNo', ['TEST-ENT-001', 'TEST-ENT-002', 'TEST-ENT-003'], 'enterprise bookings')
   assertContainsField(systemAccounts, 'phone', ['13800010001', '13900010001'], 'system accounts')
   assertContainsField(staffApplications, 'applicationNo', ['TEST-STAFF-001'], 'staff applications')
 
@@ -460,6 +473,7 @@ function assertApiCoverage(payloads) {
     { label: 'hosting-api', total: hostingPurchaseApplications.length + hostingOwnerCarApplications.length + hostingSelfUseApplications.length, matched: 3 },
     { label: 'crowdfunding-api', total: crowdfundingProjects.length + crowdfundingSubscriptions.length + crowdfundingShares.length, matched: 4 },
     { label: 'finance-aftersale-api', total: financePayments.length + financeRefunds.length + financeGuarantees.length + walletWithdrawals.length + incidents.length + incidentExpenses.length + incidentSettlements.length, matched: 7 },
+    { label: 'enterprise-bookings-api', total: enterpriseBookings.length, matched: 3 },
     { label: 'content-system-api', total: contentPages.length + notificationMessages.length + systemAccounts.length + staffApplications.length, matched: 8 }
   ]
 }
@@ -525,6 +539,9 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       tourBookings,
       tourPayments,
       tourRefunds,
+      enterpriseBookings,
+      enterpriseApprovedBookings,
+      enterpriseBlockedReadiness,
       contentPageVersions,
       contentPagePublications,
       agreementVersions,
@@ -590,6 +607,19 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       prisma.tourBooking.count({ where: { orderNo: { startsWith: 'TEST-TOUR-ORDER-' } } }),
       prisma.tourBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-TOUR-PAY-' } } }),
       prisma.tourBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-TOUR-REFUND-' } } }),
+      prisma.enterpriseBookingRequest.count({ where: { requestNo: { startsWith: 'TEST-ENT-' } } }),
+      prisma.enterpriseBookingRequest.count({ where: { requestNo: { startsWith: 'TEST-ENT-' }, status: 'approved' } }),
+      prisma.enterpriseBookingRequest.count({
+        where: {
+          requestNo: { startsWith: 'TEST-ENT-' },
+          OR: [
+            { contractStatus: 'blocked' },
+            { invoiceStatus: 'blocked' },
+            { creditStatus: 'blocked' },
+            { settlementStatus: 'blocked' }
+          ]
+        }
+      }),
       prisma.contentPageVersion.count({ where: { id: { startsWith: 'test_content_version_' } } }),
       prisma.contentPagePublication.count({ where: { id: { startsWith: 'test_content_publication_' } } }),
       prisma.agreementVersion.count({ where: { version: { contains: 'test' } } }),
@@ -639,6 +669,7 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
         crowdfundingSelfUseBookings
       },
       campsiteTour: { campsiteBookings, campsitePayments, campsiteRefunds, tourBookings, tourPayments, tourRefunds },
+      enterpriseBookings: { enterpriseBookings, enterpriseApprovedBookings, enterpriseBlockedReadiness },
       contentCommunityMarketing: {
         contentPageVersions,
         contentPagePublications,

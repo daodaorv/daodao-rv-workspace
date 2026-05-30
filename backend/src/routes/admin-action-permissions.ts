@@ -47,6 +47,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/wallet\/withdrawals(?:\/.*)?$/, actionCode: 'wallet.withdrawals.view' },
   { pattern: /^\/v1\/fulfillment(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
   { pattern: /^\/v1\/crowdfunding(?:\/.*)?$/, actionCode: 'crowdfunding.operations.manage' },
+  { pattern: /^\/v1\/enterprise-bookings(?:\/.*)?$/, actionCode: 'enterprise.bookings.manage' },
   { pattern: /^\/v1\/campsites\/bookings$/, actionCode: 'campsite.bookings.view' },
   { pattern: /^\/v1\/campsites(?:\/.*)?$/, actionCode: 'campsite.resources.manage' },
   { pattern: /^\/v1\/tours\/bookings$/, actionCode: 'tour.bookings.view' },

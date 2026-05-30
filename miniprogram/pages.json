@@ -438,6 +438,13 @@
 					}
 				},
 				{
+					"path": "enterprise/booking",
+					"style": {
+						"navigationBarTitleText": "企业团建需求",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
 					"path": "special-offer/list",
 					"style": {
 						"navigationBarTitleText": "特惠租车",

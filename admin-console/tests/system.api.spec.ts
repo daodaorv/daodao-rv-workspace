@@ -336,8 +336,8 @@ describe('admin system api', () => {
             payments: 4,
             fulfillmentTasks: 3,
             accounts: 10,
-            domainsReady: 13,
-            domainsTotal: 13,
+            domainsReady: 14,
+            domainsTotal: 14,
             totalRecords: 156,
             domains: [
               {
@@ -347,6 +347,17 @@ describe('admin system api', () => {
                 ready: true,
                 checks: {
                   orders: 12
+                }
+              },
+              {
+                key: 'enterpriseBookings',
+                label: '企业团建',
+                total: 5,
+                ready: true,
+                checks: {
+                  enterpriseBookings: 3,
+                  enterpriseApprovedBookings: 1,
+                  enterpriseBlockedReadiness: 1
                 }
               }
             ]

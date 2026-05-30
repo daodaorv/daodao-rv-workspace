@@ -1,0 +1,431 @@
+<template>
+  <scroll-view scroll-y class="page">
+    <view class="hero">
+      <text class="hero-title">企业团建需求</text>
+      <text class="hero-desc">提交企业租车、团建活动、长期用车或活动保障需求后，运营会在后台评估合同、发票、授信和对公结算准备度。</text>
+    </view>
+
+    <view class="panel">
+      <view class="section-title">企业信息</view>
+      <input v-model="form.companyName" class="input" maxlength="120" placeholder="企业或组织名称" />
+      <input v-model="form.contactName" class="input" maxlength="60" placeholder="联系人姓名" />
+      <input v-model="form.contactPhone" class="input" type="number" maxlength="11" placeholder="联系人手机号" />
+      <input v-model="form.contactEmail" class="input" maxlength="120" placeholder="邮箱（选填）" />
+    </view>
+
+    <view class="panel">
+      <view class="section-title">用车需求</view>
+      <view class="option-grid">
+        <view
+          v-for="item in scenarioOptions"
+          :key="item.value"
+          class="option-item"
+          :class="{ active: form.businessScenario === item.value }"
+          @tap="form.businessScenario = item.value"
+        >
+          {{ item.label }}
+        </view>
+      </view>
+
+      <view class="counter-row">
+        <text>车辆数</text>
+        <view class="counter">
+          <button class="counter-btn" @tap="updateCount('vehicleCount', -1)" :disabled="form.vehicleCount <= 1">-</button>
+          <text class="counter-value">{{ form.vehicleCount }}</text>
+          <button class="counter-btn" @tap="updateCount('vehicleCount', 1)">+</button>
+        </view>
+      </view>
+      <view class="counter-row">
+        <text>出行人数</text>
+        <view class="counter">
+          <button class="counter-btn" @tap="updateCount('attendeeCount', -1)" :disabled="form.attendeeCount <= 1">-</button>
+          <text class="counter-value">{{ form.attendeeCount }}</text>
+          <button class="counter-btn" @tap="updateCount('attendeeCount', 1)">+</button>
+        </view>
+      </view>
+
+      <input v-model="form.startTime" class="input" placeholder="开始时间：2026-08-01T09:00:00.000Z" />
+      <input v-model="form.endTime" class="input" placeholder="结束时间：2026-08-03T18:00:00.000Z" />
+      <input v-model="form.pickupCity" class="input" maxlength="60" placeholder="取车城市（选填）" />
+      <input v-model="form.budgetAmount" class="input" type="digit" placeholder="预算金额（元，选填）" />
+      <textarea v-model="form.itinerary" class="textarea" maxlength="1000" placeholder="行程、活动安排或用车说明（选填）" />
+    </view>
+
+    <view class="panel">
+      <view class="section-title">资料准备</view>
+      <label class="check-row">
+        <checkbox :checked="form.contractRequired" color="#ff9f29" @tap.stop="toggleFlag('contractRequired')" />
+        <text>需要合同</text>
+      </label>
+      <label class="check-row">
+        <checkbox :checked="form.invoiceRequired" color="#ff9f29" @tap.stop="toggleFlag('invoiceRequired')" />
+        <text>需要发票</text>
+      </label>
+      <label class="check-row">
+        <checkbox :checked="form.creditRequired" color="#ff9f29" @tap.stop="toggleFlag('creditRequired')" />
+        <text>需要授信或月结</text>
+      </label>
+
+      <view class="option-grid settlement-grid">
+        <view
+          v-for="item in settlementOptions"
+          :key="item.value"
+          class="option-item"
+          :class="{ active: form.settlementMethod === item.value }"
+          @tap="form.settlementMethod = item.value"
+        >
+          {{ item.label }}
+        </view>
+      </view>
+    </view>
+
+    <view v-if="latestRequest" class="panel result-panel">
+      <view class="section-title">最近提交</view>
+      <view class="result-row">
+        <text>需求单号</text>
+        <text>{{ latestRequest.requestNo }}</text>
+      </view>
+      <view class="result-row">
+        <text>当前状态</text>
+        <text>{{ latestRequest.statusText || latestRequest.status }}</text>
+      </view>
+      <view class="readiness-list">
+        <view v-for="item in latestRequest.readinessSummary.items" :key="item.code" class="readiness-item">
+          <text>{{ item.label }}</text>
+          <text>{{ item.statusText }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="bottom-space" />
+    <view class="bottom-bar">
+      <button class="submit-btn" :loading="submitting" @tap="submitRequest">提交需求</button>
+      <button class="secondary-btn" :loading="loadingList" @tap="loadLatestRequest">刷新进度</button>
+    </view>
+  </scroll-view>
+</template>
+
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
+import {
+  createEnterpriseBooking,
+  getMyEnterpriseBookings,
+  type EnterpriseBookingRequestRecord,
+  type EnterpriseBookingScenario,
+  type EnterpriseBookingSettlementMethod
+} from '@/api/enterprise'
+import { buildRedirectUrl, isLoggedIn, requireLogin } from '@/utils/auth'
+import { buildEnterpriseBookingPayload } from '@/utils/enterprise'
+import { logger } from '@/utils/logger'
+
+type CountField = 'vehicleCount' | 'attendeeCount'
+type FlagField = 'contractRequired' | 'invoiceRequired' | 'creditRequired'
+
+const redirectUrl = '/pages/business/enterprise/booking'
+const submitting = ref(false)
+const loadingList = ref(false)
+const latestRequest = ref<EnterpriseBookingRequestRecord | null>(null)
+
+const scenarioOptions: Array<{ value: EnterpriseBookingScenario; label: string }> = [
+  { value: 'team_building', label: '团建活动' },
+  { value: 'enterprise_rental', label: '企业租车' },
+  { value: 'event_support', label: '活动保障' },
+  { value: 'long_term_contract', label: '长期用车' }
+]
+
+const settlementOptions: Array<{ value: EnterpriseBookingSettlementMethod; label: string }> = [
+  { value: 'offline_bank_transfer', label: '对公转账' },
+  { value: 'platform_balance', label: '平台余额' },
+  { value: 'monthly_settlement', label: '月结授信' }
+]
+
+const form = reactive({
+  companyName: '',
+  contactName: '',
+  contactPhone: '',
+  contactEmail: '',
+  businessScenario: 'team_building' as EnterpriseBookingScenario,
+  vehicleCount: 1,
+  attendeeCount: 10,
+  startTime: '',
+  endTime: '',
+  pickupCity: '',
+  itinerary: '',
+  budgetAmount: '',
+  contractRequired: true,
+  invoiceRequired: true,
+  creditRequired: false,
+  settlementMethod: 'offline_bank_transfer' as EnterpriseBookingSettlementMethod
+})
+
+function updateCount(field: CountField, delta: number) {
+  form[field] = Math.max(1, form[field] + delta)
+}
+
+function toggleFlag(field: FlagField) {
+  form[field] = !form[field]
+}
+
+async function loadLatestRequest() {
+  if (!isLoggedIn()) {
+    return
+  }
+
+  loadingList.value = true
+  try {
+    const response = await getMyEnterpriseBookings({ page: 1, pageSize: 1 })
+    latestRequest.value = response.data.requests[0] ?? null
+  } catch (error) {
+    logger.error('加载企业团建需求进度失败', error)
+    uni.showToast({
+      title: error instanceof Error ? error.message : '进度加载失败',
+      icon: 'none'
+    })
+  } finally {
+    loadingList.value = false
+    uni.stopPullDownRefresh()
+  }
+}
+
+async function submitRequest() {
+  if (!requireLogin(buildRedirectUrl(redirectUrl))) {
+    return
+  }
+
+  let payload
+  try {
+    payload = buildEnterpriseBookingPayload({
+      companyName: form.companyName,
+      contactName: form.contactName,
+      contactPhone: form.contactPhone,
+      contactEmail: form.contactEmail,
+      businessScenario: form.businessScenario,
+      vehicleCount: form.vehicleCount,
+      attendeeCount: form.attendeeCount,
+      startTime: form.startTime,
+      endTime: form.endTime,
+      pickupCity: form.pickupCity,
+      itinerary: form.itinerary,
+      budgetAmount: Number(form.budgetAmount),
+      contractRequired: form.contractRequired,
+      invoiceRequired: form.invoiceRequired,
+      creditRequired: form.creditRequired,
+      settlementMethod: form.settlementMethod
+    })
+  } catch (error) {
+    uni.showToast({
+      title: error instanceof Error ? error.message : '请补齐需求信息',
+      icon: 'none'
+    })
+    return
+  }
+
+  if (!/^1[3-9]\d{9}$/.test(payload.contactPhone)) {
+    uni.showToast({
+      title: '请输入正确的联系人手机号',
+      icon: 'none'
+    })
+    return
+  }
+
+  submitting.value = true
+  try {
+    const response = await createEnterpriseBooking(payload)
+    latestRequest.value = response.data
+    uni.showToast({
+      title: '需求已提交',
+      icon: 'success'
+    })
+  } catch (error) {
+    logger.error('提交企业团建需求失败', error)
+    uni.showToast({
+      title: error instanceof Error ? error.message : '提交失败，请重试',
+      icon: 'none'
+    })
+  } finally {
+    submitting.value = false
+  }
+}
+
+onLoad(() => {
+  if (!isLoggedIn()) {
+    requireLogin(buildRedirectUrl(redirectUrl))
+    return
+  }
+  loadLatestRequest()
+})
+
+onPullDownRefresh(() => {
+  loadLatestRequest()
+})
+</script>
+
+<style scoped lang="scss">
+.page {
+  min-height: 100vh;
+  background: #f6f7fb;
+}
+
+.hero {
+  padding: 44rpx 32rpx 28rpx;
+  background: #ffffff;
+}
+
+.hero-title {
+  display: block;
+  font-size: 42rpx;
+  line-height: 1.25;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.hero-desc {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: #667085;
+}
+
+.panel {
+  margin: 24rpx;
+  padding: 28rpx;
+  background: #ffffff;
+  border-radius: 16rpx;
+  border: 1rpx solid #edf0f5;
+}
+
+.section-title {
+  margin-bottom: 20rpx;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.input,
+.textarea {
+  width: 100%;
+  min-height: 88rpx;
+  margin-top: 18rpx;
+  padding: 0 24rpx;
+  border-radius: 12rpx;
+  background: #f8fafc;
+  font-size: 28rpx;
+  color: #1f2937;
+}
+
+.textarea {
+  height: 180rpx;
+  padding-top: 22rpx;
+  line-height: 1.6;
+}
+
+.option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+}
+
+.settlement-grid {
+  margin-top: 20rpx;
+}
+
+.option-item {
+  min-height: 78rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16rpx;
+  border-radius: 12rpx;
+  background: #f8fafc;
+  border: 1rpx solid #edf0f5;
+  font-size: 26rpx;
+  color: #475467;
+}
+
+.option-item.active {
+  background: #fff7ed;
+  border-color: #ff9f29;
+  color: #b45309;
+  font-weight: 600;
+}
+
+.counter-row,
+.check-row,
+.result-row,
+.readiness-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 84rpx;
+  font-size: 28rpx;
+  color: #344054;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.counter {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.counter-btn {
+  width: 64rpx;
+  height: 64rpx;
+  padding: 0;
+  border-radius: 50%;
+  line-height: 64rpx;
+  background: #fff7ed;
+  color: #b45309;
+  font-size: 34rpx;
+}
+
+.counter-value {
+  min-width: 60rpx;
+  text-align: center;
+  font-weight: 700;
+}
+
+.readiness-list {
+  margin-top: 8rpx;
+}
+
+.result-panel {
+  margin-bottom: 120rpx;
+}
+
+.bottom-space {
+  height: 132rpx;
+}
+
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 220rpx;
+  gap: 16rpx;
+  padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  box-shadow: 0 -8rpx 24rpx rgba(15, 23, 42, 0.08);
+}
+
+.submit-btn,
+.secondary-btn {
+  height: 88rpx;
+  border-radius: 44rpx;
+  font-size: 30rpx;
+}
+
+.submit-btn {
+  background: #ff9f29;
+  color: #ffffff;
+}
+
+.secondary-btn {
+  background: #f2f4f7;
+  color: #344054;
+}
+</style>

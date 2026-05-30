@@ -937,7 +937,7 @@ describe('admin system rbac audit contract', () => {
     const seedSummary = seedResponse.json().data.summary
     expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
     expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
-    expect(seedSummary.domainsTotal).toBe(13)
+    expect(seedSummary.domainsTotal).toBe(14)
     expect(seedSummary.domainsReady).toBe(seedSummary.domainsTotal)
     expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(150)
 
@@ -954,6 +954,16 @@ describe('admin system rbac audit contract', () => {
     expect(domainByKey.get('finance')?.checks.payments).toBeGreaterThanOrEqual(11)
     expect(domainByKey.get('hosting')).toMatchObject({ label: '托管业务', ready: true })
     expect(domainByKey.get('crowdfunding')).toMatchObject({ label: '众筹业务', ready: true })
+    expect(domainByKey.get('enterpriseBookings')).toMatchObject({
+      label: '企业团建',
+      ready: true,
+      checks: expect.objectContaining({
+        enterpriseBookings: expect.any(Number),
+        enterpriseApprovedBookings: expect.any(Number),
+        enterpriseBlockedReadiness: expect.any(Number)
+      })
+    })
+    expect(domainByKey.get('enterpriseBookings')?.checks.enterpriseBookings).toBeGreaterThanOrEqual(3)
     expect(domainByKey.get('contentCommunityMarketing')).toMatchObject({ label: '内容社区与营销', ready: true })
     expect(domainByKey.get('governance')).toMatchObject({ label: '审批权限与审计', ready: true })
 

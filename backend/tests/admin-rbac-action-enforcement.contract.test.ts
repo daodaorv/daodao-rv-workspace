@@ -286,6 +286,39 @@ describe('admin rbac backend action enforcement contract', () => {
     })
   })
 
+  it('keeps enterprise booking ledger behind its dedicated admin action', async () => {
+    await setLimitedPermissions(['dashboard.view'])
+
+    const deniedResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/enterprise-bookings?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(deniedResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'enterprise.bookings.manage'])
+
+    const allowedResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/enterprise-bookings?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(allowedResponse.statusCode).toBe(200)
+    expect(allowedResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        requests: expect.any(Array),
+        summary: expect.objectContaining({
+          total: expect.any(Number)
+        })
+      }
+    })
+  })
+
   it('splits user center view from high-risk risk blocking action', async () => {
     await setLimitedPermissions(['dashboard.view', 'users.manage'])
 

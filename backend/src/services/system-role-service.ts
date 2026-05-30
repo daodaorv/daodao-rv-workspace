@@ -44,6 +44,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'campsite.resources.manage', moduleCode: 'campsite', label: '营地资源管理', dataScopeType: 'platform' },
   { actionCode: 'tour.bookings.view', moduleCode: 'tour', label: '旅游订单查看', dataScopeType: 'platform' },
   { actionCode: 'tour.resources.manage', moduleCode: 'tour', label: '旅游资源管理', dataScopeType: 'platform' },
+  { actionCode: 'enterprise.bookings.manage', moduleCode: 'enterprise', label: '企业团建需求管理', dataScopeType: 'platform' },
   { actionCode: 'orders.view', moduleCode: 'orders', label: '订单列表查看', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.detail', moduleCode: 'orders', label: '订单详情查看', dataScopeType: 'store_or_above' },
   {

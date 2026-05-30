@@ -92,6 +92,67 @@
 - 用户导出只返回 `driverLicenseStatus` 与运营汇总字段，不输出身份证、驾驶证号、驾驶证图片或银行卡等敏感原文。
 - 小程序端继续通过自身用户资料、联系人和订单接口提交真实业务资料；不消费 PC 管理端的脱敏字段，也不能通过小程序端读取管理端原始证件资料。
 - 后续如确需在管理端查看原始证件图片或原始证件号，应单独设计高风险权限、二次确认和审计留痕，不从小程序 API 边界绕开。
+
+## 2026-05-30 企业团建需求 readiness 契约说明
+
+本节为小程序企业团建需求当前事实源；若与历史章节冲突，以本节和当前代码为准。
+
+### 当前最小闭环接口
+
+- `GET /api/v1/enterprise-bookings?status&page&pageSize`
+- `POST /api/v1/enterprise-bookings`
+- PC 管理端对应台账为 `/api/admin/v1/enterprise-bookings`，小程序端不得调用管理端接口。
+
+### 请求字段
+
+`POST /api/v1/enterprise-bookings` 请求体：
+
+- `companyName`：企业或组织名称，必填
+- `contactName`：联系人，必填
+- `contactPhone`：联系人手机号，必填
+- `contactEmail`：联系人邮箱，可选
+- `businessScenario`：`enterprise_rental`、`team_building`、`event_support`、`long_term_contract`
+- `vehicleCount`：用车数量，正整数
+- `attendeeCount`：出行或活动人数，正整数
+- `startTime`、`endTime`：ISO 时间字符串，结束时间必须晚于开始时间
+- `pickupCity`、`pickupStoreId`、`returnStoreId`：城市与取还门店，可选；传门店时后端校验门店存在
+- `itinerary`：行程或活动说明，可选
+- `budgetAmount`：预算金额，单位元，可选
+- `contractRequired`、`invoiceRequired`、`creditRequired`：是否需要合同、发票、授信
+- `settlementMethod`：`offline_bank_transfer`、`platform_balance`、`monthly_settlement`
+
+### 响应字段
+
+创建和列表均返回企业需求对象：
+
+- `id`、`requestNo`
+- `companyName`、`contactName`、`contactPhone`
+- `businessScenario`、`vehicleCount`、`attendeeCount`
+- `startTime`、`endTime`
+- `pickupCity`、`pickupStoreId`、`pickupStoreName`、`returnStoreId`、`returnStoreName`
+- `budgetAmount`：单位元；数据库内部仍保存分
+- `status`、`statusText`
+- `contractRequired`、`invoiceRequired`、`creditRequired`、`settlementMethod`
+- `contractStatus`、`invoiceStatus`、`creditStatus`、`settlementStatus`
+- `readinessSummary.items[]`：`code`、`label`、`required`、`status`、`statusText`
+- `readinessSummary.requiredTotal`、`readyTotal`、`blockedTotal`、`allRequiredReady`
+- `riskNotes`、`reviewRemark`、`createdAt`、`updatedAt`
+
+### 状态与边界
+
+- 企业需求状态：`pending`、`reviewing`、`approved`、`rejected`、`converted`、`cancelled`
+- 准备度状态：`not_required`、`pending`、`ready`、`blocked`
+- 小程序页面锚点：`pages/business/enterprise/booking.vue`
+- 服务入口锚点：`components/business/ServiceGrid.vue` 的“企业团建”
+- 用户账号风险等级为 `blocked` 时，后端在需求落库前返回 403 `账号已被限制下单，请联系客服处理`
+- 当前接口只表示需求提交、运营审核和合同/发票/授信/对公结算准备度，不代表真实合同签署、发票开具、授信审批、银行到账、对公结算或电子签章已完成。
+
+### 当前验证
+
+- `backend/tests/enterprise-bookings.contract.test.ts`
+- `miniprogram/tests/unit/enterprise.test.ts`
+- `npm --prefix miniprogram run test:ui`
+
 ## 2026-04-17 P1 现行契约覆盖说明
 
 若与当前实现冲突，请优先以本节为准。
