@@ -331,7 +331,26 @@ describe('admin system api', () => {
       .mockResolvedValueOnce(
         createSuccessPayload({
           status: 'seeded',
-          summary: { orders: 12, payments: 4, fulfillmentTasks: 3, accounts: 10 }
+          summary: {
+            orders: 12,
+            payments: 4,
+            fulfillmentTasks: 3,
+            accounts: 10,
+            domainsReady: 13,
+            domainsTotal: 13,
+            totalRecords: 156,
+            domains: [
+              {
+                key: 'rentalOrders',
+                label: '租赁订单',
+                total: 12,
+                ready: true,
+                checks: {
+                  orders: 12
+                }
+              }
+            ]
+          }
         })
       )
       .mockResolvedValueOnce(

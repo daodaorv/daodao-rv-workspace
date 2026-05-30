@@ -1,0 +1,410 @@
+import type { PrismaClient } from '@prisma/client'
+import { systemSettingsCategories } from './system-settings-service.js'
+
+export interface ManualVerificationDomainSummary {
+  key: string
+  label: string
+  total: number
+  ready: boolean
+  checks: Record<string, number>
+}
+
+export interface ManualVerificationSummary {
+  orders: number
+  payments: number
+  fulfillmentTasks: number
+  accounts: number
+  domainsReady: number
+  domainsTotal: number
+  totalRecords: number
+  domains: ManualVerificationDomainSummary[]
+}
+
+type ManualVerificationDomainRequirement = {
+  key: string
+  label: string
+  minimum: Record<string, number>
+}
+
+const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequirement[] = [
+  { key: 'systemSettings', label: '系统配置', minimum: { systemSettings: 7 } },
+  { key: 'accounts', label: '测试账号', minimum: { accounts: 10 } },
+  {
+    key: 'operationalResources',
+    label: '门店车辆与库存资源',
+    minimum: {
+      stores: 2,
+      vehicles: 8,
+      vehicleLocks: 2,
+      vehicleOperations: 5,
+      vehicleTransfers: 1
+    }
+  },
+  {
+    key: 'membership',
+    label: '会员权益',
+    minimum: {
+      membershipOrders: 2,
+      membershipRefunds: 1,
+      membershipEntitlements: 1,
+      membershipGrowthLedgers: 3
+    }
+  },
+  { key: 'rentalOrders', label: '租赁订单', minimum: { orders: 12 } },
+  {
+    key: 'finance',
+    label: '财务资金',
+    minimum: {
+      payments: 11,
+      transferProofs: 4,
+      paymentRefunds: 3,
+      guarantees: 3,
+      walletWithdrawals: 3,
+      walletFreezes: 3,
+      walletTransactions: 11,
+      financialPostings: 7,
+      channelCallbackJobs: 4
+    }
+  },
+  {
+    key: 'fulfillment',
+    label: '现场履约',
+    minimum: {
+      fulfillmentTasks: 14,
+      fulfillmentLogs: 10,
+      fulfillmentCompletionResults: 3
+    }
+  },
+  {
+    key: 'aftersale',
+    label: '售后异常',
+    minimum: {
+      extensionRequests: 3,
+      incidentReports: 4,
+      incidentResolutions: 3,
+      incidentExpenses: 5,
+      incidentVendorSettlements: 3
+    }
+  },
+  {
+    key: 'hosting',
+    label: '托管业务',
+    minimum: {
+      hostingPurchaseApplications: 3,
+      hostingOwnerCarApplications: 3,
+      hostingVehicleBindings: 1,
+      hostingSelfUseRequests: 3,
+      hostingVerifyTasks: 1
+    }
+  },
+  {
+    key: 'crowdfunding',
+    label: '众筹业务',
+    minimum: {
+      crowdfundingProjects: 4,
+      crowdfundingSubscriptions: 5,
+      crowdfundingShareListings: 3,
+      crowdfundingIncomeRecords: 3,
+      crowdfundingIncomeWithdrawals: 1,
+      crowdfundingSelfUseBookings: 1
+    }
+  },
+  {
+    key: 'campsiteTour',
+    label: '营地与旅游',
+    minimum: {
+      campsiteBookings: 6,
+      campsitePayments: 5,
+      campsiteRefunds: 1,
+      tourBookings: 6,
+      tourPayments: 4,
+      tourRefunds: 1
+    }
+  },
+  {
+    key: 'contentCommunityMarketing',
+    label: '内容社区与营销',
+    minimum: {
+      contentPageVersions: 7,
+      contentPagePublications: 6,
+      agreementVersions: 3,
+      notificationMessages: 3,
+      feedbackTickets: 2,
+      shareRecords: 2,
+      shareViewLogs: 2,
+      inviteRewards: 5,
+      communityTopics: 3,
+      communityRecommendations: 3,
+      communityReports: 3
+    }
+  },
+  {
+    key: 'governance',
+    label: '审批权限与审计',
+    minimum: {
+      staffApplications: 3,
+      approvalFlows: 4,
+      approvalFlowNodes: 2,
+      approvalFlowInstances: 3,
+      approvalFlowInstanceNodes: 3,
+      approvalFlowInstanceApprovals: 2,
+      auditLogs: 10
+    }
+  }
+]
+
+function createDomainSummary(
+  requirement: ManualVerificationDomainRequirement,
+  checks: Record<string, number>
+): ManualVerificationDomainSummary {
+  const values = Object.values(checks)
+  return {
+    key: requirement.key,
+    label: requirement.label,
+    total: values.reduce((sum, value) => sum + value, 0),
+    ready: Object.entries(requirement.minimum).every(([key, minimum]) => Number(checks[key] ?? 0) >= minimum),
+    checks
+  }
+}
+
+function getDomainRequirement(key: string) {
+  const requirement = MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS.find((item) => item.key === key)
+  if (!requirement) {
+    throw new Error(`manual verification domain requirement missing: ${key}`)
+  }
+  return requirement
+}
+
+export async function getManualVerificationSummary(prisma: PrismaClient): Promise<ManualVerificationSummary> {
+  const [
+    systemSettings,
+    accounts,
+    stores,
+    vehicles,
+    vehicleLocks,
+    vehicleOperations,
+    vehicleTransfers,
+    membershipOrders,
+    membershipRefunds,
+    membershipEntitlements,
+    membershipGrowthLedgers,
+    orders,
+    payments,
+    transferProofs,
+    paymentRefunds,
+    guarantees,
+    walletWithdrawals,
+    walletFreezes,
+    walletTransactions,
+    financialPostings,
+    channelCallbackJobs,
+    fulfillmentTasks,
+    fulfillmentLogs,
+    fulfillmentCompletionResults,
+    extensionRequests,
+    incidentReports,
+    incidentResolutions,
+    incidentExpenses,
+    incidentVendorSettlements,
+    hostingPurchaseApplications,
+    hostingOwnerCarApplications,
+    hostingVehicleBindings,
+    hostingSelfUseRequests,
+    hostingVerifyTasks,
+    crowdfundingProjects,
+    crowdfundingSubscriptions,
+    crowdfundingShareListings,
+    crowdfundingIncomeRecords,
+    crowdfundingIncomeWithdrawals,
+    crowdfundingSelfUseBookings,
+    campsiteBookings,
+    campsitePayments,
+    campsiteRefunds,
+    tourBookings,
+    tourPayments,
+    tourRefunds,
+    contentPageVersions,
+    contentPagePublications,
+    agreementVersions,
+    notificationMessages,
+    feedbackTickets,
+    shareRecords,
+    shareViewLogs,
+    inviteRewards,
+    communityTopics,
+    communityRecommendations,
+    communityReports,
+    staffApplications,
+    approvalFlows,
+    approvalFlowNodes,
+    approvalFlowInstances,
+    approvalFlowInstanceNodes,
+    approvalFlowInstanceApprovals,
+    auditLogs
+  ] = await Promise.all([
+    prisma.systemConfig.count({ where: { category: { in: [...systemSettingsCategories] } } }),
+    prisma.account.count({ where: { nickname: { startsWith: '[TEST]' } } }),
+    prisma.store.count({ where: { name: { startsWith: '[TEST]' } } }),
+    prisma.vehicle.count({ where: { name: { startsWith: '[TEST]' } } }),
+    prisma.vehicleLock.count({ where: { orderNo: { startsWith: 'TEST-LOCK-' } } }),
+    prisma.vehicleOperationRecord.count({ where: { title: { startsWith: '[TEST]' } } }),
+    prisma.vehicleTransferRecord.count({ where: { reason: { startsWith: '[TEST]' } } }),
+    prisma.membershipOrder.count({ where: { orderNo: { startsWith: 'TEST-MEMBER-ORDER-' } } }),
+    prisma.membershipRefund.count({ where: { refundNo: { startsWith: 'TEST-MEMBER-REFUND-' } } }),
+    prisma.membershipEntitlement.count({ where: { id: { startsWith: 'test_membership_entitlement_' } } }),
+    prisma.membershipGrowthLedger.count({ where: { id: { startsWith: 'test_membership_growth_' } } }),
+    prisma.order.count({ where: { orderNo: { startsWith: 'TEST-ORDER-' } } }),
+    prisma.payment.count({ where: { paymentNo: { startsWith: 'TEST-PAY-' } } }),
+    prisma.transferProof.count({ where: { orderNo: { startsWith: 'TEST-ORDER-' } } }),
+    prisma.paymentRefund.count({ where: { refundNo: { startsWith: 'TEST-REFUND-' } } }),
+    prisma.orderGuaranteeLedger.count({ where: { guaranteeNo: { startsWith: 'TEST-GUARANTEE-' } } }),
+    prisma.walletWithdrawal.count({ where: { withdrawalNo: { startsWith: 'TEST-WALLET-WD-' } } }),
+    prisma.walletFreezeLedger.count({ where: { freezeNo: { startsWith: 'TEST-FREEZE-' } } }),
+    prisma.walletTransaction.count({ where: { id: { startsWith: 'test_wallet_tx_' } } }),
+    prisma.financialPostingLedger.count({ where: { postingNo: { startsWith: 'TEST-POSTING-' } } }),
+    prisma.channelCallbackJob.count({ where: { jobNo: { startsWith: 'TEST-CALLBACK-JOB-' } } }),
+    prisma.fulfillmentTask.count({ where: { taskNo: { startsWith: 'TEST-TASK-' } } }),
+    prisma.fulfillmentTaskLog.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
+    prisma.fulfillmentTaskCompletionResult.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
+    prisma.orderExtensionRequest.count({ where: { extensionNo: { startsWith: 'TEST-EXT-' } } }),
+    prisma.orderIncidentReport.count({ where: { reportNo: { startsWith: 'TEST-INC-' } } }),
+    prisma.orderIncidentResolutionLedger.count({ where: { resolutionNo: { startsWith: 'TEST-RES-' } } }),
+    prisma.orderIncidentExpenseReview.count({ where: { expenseNo: { startsWith: 'TEST-EXP-' } } }),
+    prisma.orderIncidentVendorSettlementLedger.count({ where: { settlementNo: { startsWith: 'TEST-VS-' } } }),
+    prisma.hostingPurchaseApplication.count({ where: { applicationNo: { startsWith: 'TEST-HPA-' } } }),
+    prisma.hostingOwnerCarApplication.count({ where: { applicationNo: { startsWith: 'TEST-HOC-' } } }),
+    prisma.hostingVehicleBinding.count({ where: { contractNo: { startsWith: 'TEST-HOST-CONTRACT-' } } }),
+    prisma.hostingSelfUseRequest.count({ where: { applicationNo: { startsWith: 'TEST-HSU-' } } }),
+    prisma.fulfillmentTask.count({ where: { taskNo: 'TEST-TASK-014', taskType: 'hosting_verify' } }),
+    prisma.crowdfundingProject.count({ where: { projectNo: { startsWith: 'TEST-CF-' } } }),
+    prisma.crowdfundingSubscription.count({ where: { subscriptionNo: { startsWith: 'TEST-CFS-' } } }),
+    prisma.crowdfundingShareListing.count({ where: { listingNo: { startsWith: 'TEST-CFL-' } } }),
+    prisma.crowdfundingIncomeRecord.count({ where: { incomeNo: { startsWith: 'TEST-CFI-' } } }),
+    prisma.crowdfundingIncomeWithdrawal.count({ where: { withdrawalNo: { startsWith: 'TEST-CFW-' } } }),
+    prisma.crowdfundingSelfUseBooking.count({ where: { bookingNo: { startsWith: 'TEST-CFSU-' } } }),
+    prisma.campsiteBooking.count({ where: { orderNo: { startsWith: 'TEST-CAMP-ORDER-' } } }),
+    prisma.campsiteBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-CAMP-PAY-' } } }),
+    prisma.campsiteBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-CAMP-REFUND-' } } }),
+    prisma.tourBooking.count({ where: { orderNo: { startsWith: 'TEST-TOUR-ORDER-' } } }),
+    prisma.tourBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-TOUR-PAY-' } } }),
+    prisma.tourBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-TOUR-REFUND-' } } }),
+    prisma.contentPageVersion.count({ where: { id: { startsWith: 'test_content_version_' } } }),
+    prisma.contentPagePublication.count({ where: { id: { startsWith: 'test_content_publication_' } } }),
+    prisma.agreementVersion.count({ where: { version: { contains: 'test' } } }),
+    prisma.notificationMessage.count({ where: { id: { startsWith: 'test_notification_' } } }),
+    prisma.userFeedbackTicket.count({ where: { id: { startsWith: 'test_feedback_' } } }),
+    prisma.shareRecord.count({ where: { id: { startsWith: 'test_share_record_' } } }),
+    prisma.shareViewLog.count({ where: { id: { startsWith: 'test_share_view_log_' } } }),
+    prisma.inviteRewardLedger.count({ where: { id: { startsWith: 'test_invite_reward_' } } }),
+    prisma.communityTopic.count({ where: { name: { startsWith: '[TEST]' } } }),
+    prisma.communityRecommendation.count({ where: { title: { startsWith: '[TEST]' } } }),
+    prisma.communityReport.count({ where: { id: { startsWith: 'test_community_report_' } } }),
+    prisma.staffAccountApplication.count({ where: { applicationNo: { startsWith: 'TEST-STAFF-' } } }),
+    prisma.approvalFlow.count({ where: { id: { startsWith: 'test_approval_flow_' } } }),
+    prisma.approvalFlowNode.count({ where: { id: { startsWith: 'test_approval_flow_node_' } } }),
+    prisma.approvalFlowInstance.count({ where: { id: { startsWith: 'test_approval_instance_' } } }),
+    prisma.approvalFlowInstanceNode.count({ where: { id: { startsWith: 'test_approval_instance_node_' } } }),
+    prisma.approvalFlowInstanceApproval.count({ where: { id: { startsWith: 'test_approval_action_' } } }),
+    prisma.adminAuditLog.count({ where: { id: { startsWith: 'test_audit_log_' } } })
+  ])
+
+  const domains = [
+    createDomainSummary(getDomainRequirement('systemSettings'), { systemSettings }),
+    createDomainSummary(getDomainRequirement('accounts'), { accounts }),
+    createDomainSummary(getDomainRequirement('operationalResources'), {
+      stores,
+      vehicles,
+      vehicleLocks,
+      vehicleOperations,
+      vehicleTransfers
+    }),
+    createDomainSummary(getDomainRequirement('membership'), {
+      membershipOrders,
+      membershipRefunds,
+      membershipEntitlements,
+      membershipGrowthLedgers
+    }),
+    createDomainSummary(getDomainRequirement('rentalOrders'), {
+      orders
+    }),
+    createDomainSummary(getDomainRequirement('finance'), {
+      payments,
+      transferProofs,
+      paymentRefunds,
+      guarantees,
+      walletWithdrawals,
+      walletFreezes,
+      walletTransactions,
+      financialPostings,
+      channelCallbackJobs
+    }),
+    createDomainSummary(getDomainRequirement('fulfillment'), {
+      fulfillmentTasks,
+      fulfillmentLogs,
+      fulfillmentCompletionResults
+    }),
+    createDomainSummary(getDomainRequirement('aftersale'), {
+      extensionRequests,
+      incidentReports,
+      incidentResolutions,
+      incidentExpenses,
+      incidentVendorSettlements
+    }),
+    createDomainSummary(getDomainRequirement('hosting'), {
+      hostingPurchaseApplications,
+      hostingOwnerCarApplications,
+      hostingVehicleBindings,
+      hostingSelfUseRequests,
+      hostingVerifyTasks
+    }),
+    createDomainSummary(getDomainRequirement('crowdfunding'), {
+      crowdfundingProjects,
+      crowdfundingSubscriptions,
+      crowdfundingShareListings,
+      crowdfundingIncomeRecords,
+      crowdfundingIncomeWithdrawals,
+      crowdfundingSelfUseBookings
+    }),
+    createDomainSummary(getDomainRequirement('campsiteTour'), {
+      campsiteBookings,
+      campsitePayments,
+      campsiteRefunds,
+      tourBookings,
+      tourPayments,
+      tourRefunds
+    }),
+    createDomainSummary(getDomainRequirement('contentCommunityMarketing'), {
+      contentPageVersions,
+      contentPagePublications,
+      agreementVersions,
+      notificationMessages,
+      feedbackTickets,
+      shareRecords,
+      shareViewLogs,
+      inviteRewards,
+      communityTopics,
+      communityRecommendations,
+      communityReports
+    }),
+    createDomainSummary(getDomainRequirement('governance'), {
+      staffApplications,
+      approvalFlows,
+      approvalFlowNodes,
+      approvalFlowInstances,
+      approvalFlowInstanceNodes,
+      approvalFlowInstanceApprovals,
+      auditLogs
+    })
+  ]
+
+  return {
+    orders,
+    payments,
+    fulfillmentTasks,
+    accounts,
+    domainsReady: domains.filter((domain) => domain.ready).length,
+    domainsTotal: domains.length,
+    totalRecords: domains.reduce((sum, domain) => sum + domain.total, 0),
+    domains
+  }
+}

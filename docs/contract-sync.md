@@ -153,6 +153,9 @@ npm test
   - `POST /api/admin/v1/system/test-data/seed` 一键补齐人工验收测试数据
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
+- 2026-05-30 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、内容社区与营销、审批权限与审计。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、财务、售后、内容、通知和系统账号代表性样例，并通过数据库计数检查 13 个业务域达到人工验收 seed 的最低覆盖数量；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
 ### 4.5 小程序页面装修统一收口
 

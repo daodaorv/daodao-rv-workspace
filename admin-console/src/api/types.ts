@@ -5454,6 +5454,14 @@ export interface SystemTestDataActionParams {
   reason: string
 }
 
+export interface SystemTestDataDomainSummary {
+  key: string
+  label: string
+  total: number
+  ready: boolean
+  checks: Record<string, number>
+}
+
 export interface SystemTestDataSeedResult {
   status: 'seeded' | (string & {})
   summary: {
@@ -5461,6 +5469,10 @@ export interface SystemTestDataSeedResult {
     payments: number
     fulfillmentTasks: number
     accounts: number
+    domainsReady?: number
+    domainsTotal?: number
+    totalRecords?: number
+    domains?: SystemTestDataDomainSummary[]
   }
 }
 

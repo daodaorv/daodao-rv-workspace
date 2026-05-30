@@ -19,6 +19,7 @@
     "toolchain:readiness": "node scripts/native-toolchain-readiness.mjs",
     "payment:reconciliation-diff": "node scripts/channel-reconciliation-diff.mjs",
     "db:reset:test-data": "node scripts/reset-test-database.mjs",
+    "test-data:verify": "node scripts/test-order-data-verification.mjs",
     "test-data:verify:orders": "node scripts/test-order-data-verification.mjs",
     "docker:prepare": "node scripts/prepare-backend-base-image.mjs",
     "docker:up": "node scripts/docker-up.mjs",

@@ -29,6 +29,29 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function normalizeEnvValue(value, fallback = '') {
+  if (typeof value !== 'string') {
+    return fallback
+  }
+
+  const trimmed = value.trim()
+  return trimmed || fallback
+}
+
+function resolveLocalDatabaseUrl(env) {
+  const explicitUrl = normalizeEnvValue(env.DATABASE_URL)
+  if (explicitUrl) {
+    return explicitUrl
+  }
+
+  const user = normalizeEnvValue(env.POSTGRES_USER, 'daodao')
+  const password = normalizeEnvValue(env.POSTGRES_PASSWORD, 'daodao_dev_password')
+  const port = normalizeEnvValue(env.POSTGRES_PORT, '5432')
+  const database = normalizeEnvValue(env.POSTGRES_DB, 'daodao_dev')
+
+  return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/${encodeURIComponent(database)}?schema=public`
+}
+
 async function waitForReady(backendPort, timeoutMs = 30000) {
   const readyUrl = `http://127.0.0.1:${backendPort}/ready`
   const startedAt = Date.now()
@@ -63,7 +86,8 @@ async function main() {
 
   const readyUrl = await waitForReady(backendPort, 45000)
   const verification = await verifyManualTestOrderData({
-    apiBaseUrl: `http://127.0.0.1:${backendPort}/api`
+    apiBaseUrl: `http://127.0.0.1:${backendPort}/api`,
+    databaseUrl: resolveLocalDatabaseUrl(dockerEnv)
   })
   console.log(
     JSON.stringify(

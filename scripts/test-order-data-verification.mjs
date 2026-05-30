@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PrismaClient } from '../backend/node_modules/@prisma/client/default.js'
 
 export const EXPECTED_MANUAL_TEST_ORDER_DATA = Object.freeze({
   rental: Object.freeze([
@@ -34,6 +35,132 @@ export const EXPECTED_MANUAL_TEST_ORDER_DATA = Object.freeze({
   ])
 })
 
+export const EXPECTED_MANUAL_TEST_DATA_READINESS = Object.freeze({
+  systemSettings: Object.freeze({
+    label: '系统配置',
+    minimum: Object.freeze({ systemSettings: 7 })
+  }),
+  accounts: Object.freeze({
+    label: '测试账号',
+    minimum: Object.freeze({ accounts: 10 })
+  }),
+  operationalResources: Object.freeze({
+    label: '门店车辆与库存资源',
+    minimum: Object.freeze({
+      stores: 2,
+      vehicles: 8,
+      vehicleLocks: 2,
+      vehicleOperations: 5,
+      vehicleTransfers: 1
+    })
+  }),
+  membership: Object.freeze({
+    label: '会员权益',
+    minimum: Object.freeze({
+      membershipOrders: 2,
+      membershipRefunds: 1,
+      membershipEntitlements: 1,
+      membershipGrowthLedgers: 3
+    })
+  }),
+  rentalOrders: Object.freeze({
+    label: '租赁订单',
+    minimum: Object.freeze({ orders: 12 })
+  }),
+  finance: Object.freeze({
+    label: '财务资金',
+    minimum: Object.freeze({
+      payments: 11,
+      transferProofs: 4,
+      paymentRefunds: 3,
+      guarantees: 3,
+      walletWithdrawals: 3,
+      walletFreezes: 3,
+      walletTransactions: 11,
+      financialPostings: 7,
+      channelCallbackJobs: 4
+    })
+  }),
+  fulfillment: Object.freeze({
+    label: '现场履约',
+    minimum: Object.freeze({
+      fulfillmentTasks: 14,
+      fulfillmentLogs: 10,
+      fulfillmentCompletionResults: 3
+    })
+  }),
+  aftersale: Object.freeze({
+    label: '售后异常',
+    minimum: Object.freeze({
+      extensionRequests: 3,
+      incidentReports: 4,
+      incidentResolutions: 3,
+      incidentExpenses: 5,
+      incidentVendorSettlements: 3
+    })
+  }),
+  hosting: Object.freeze({
+    label: '托管业务',
+    minimum: Object.freeze({
+      hostingPurchaseApplications: 3,
+      hostingOwnerCarApplications: 3,
+      hostingVehicleBindings: 1,
+      hostingSelfUseRequests: 3,
+      hostingVerifyTasks: 1
+    })
+  }),
+  crowdfunding: Object.freeze({
+    label: '众筹业务',
+    minimum: Object.freeze({
+      crowdfundingProjects: 4,
+      crowdfundingSubscriptions: 5,
+      crowdfundingShareListings: 3,
+      crowdfundingIncomeRecords: 3,
+      crowdfundingIncomeWithdrawals: 1,
+      crowdfundingSelfUseBookings: 1
+    })
+  }),
+  campsiteTour: Object.freeze({
+    label: '营地与旅游',
+    minimum: Object.freeze({
+      campsiteBookings: 6,
+      campsitePayments: 5,
+      campsiteRefunds: 1,
+      tourBookings: 6,
+      tourPayments: 4,
+      tourRefunds: 1
+    })
+  }),
+  contentCommunityMarketing: Object.freeze({
+    label: '内容社区与营销',
+    minimum: Object.freeze({
+      contentPageVersions: 7,
+      contentPagePublications: 6,
+      agreementVersions: 3,
+      notificationMessages: 3,
+      feedbackTickets: 2,
+      shareRecords: 2,
+      shareViewLogs: 2,
+      inviteRewards: 5,
+      communityTopics: 3,
+      communityRecommendations: 3,
+      communityReports: 3
+    })
+  }),
+  governance: Object.freeze({
+    label: '审批权限与审计',
+    minimum: Object.freeze({
+      staffApplications: 3,
+      approvalFlows: 4,
+      approvalFlowNodes: 2,
+      approvalFlowInstances: 3,
+      approvalFlowInstanceNodes: 3,
+      approvalFlowInstanceApprovals: 2,
+      auditLogs: 10
+    })
+  })
+})
+
 function trimTrailingSlash(value) {
   return String(value ?? '').replace(/\/+$/, '')
 }
@@ -48,6 +175,16 @@ function getCliOption(name) {
 
   const match = process.argv.find((arg) => arg.startsWith(prefix))
   return match ? match.slice(prefix.length) : undefined
+}
+
+function getCliBooleanOption(name, defaultValue = true) {
+  const value = getCliOption(name)
+  if (value === undefined) {
+    return defaultValue
+  }
+
+  const normalized = String(value).trim().toLowerCase()
+  return normalized !== '0' && normalized !== 'false' && normalized !== 'no'
 }
 
 function unwrapCollection(payload, collectionKey) {
@@ -85,6 +222,37 @@ function normalizeRecordStatus(record) {
   }
 
   return ''
+}
+
+function assertMinimumCounts({ label, counts, minimum }) {
+  const missing = []
+  for (const [key, expected] of Object.entries(minimum)) {
+    const actual = Number(counts[key] ?? 0)
+    if (actual < expected) {
+      missing.push(`${key}:${actual}<${expected}`)
+    }
+  }
+
+  if (missing.length > 0) {
+    throw new Error(`${label} manual test data readiness failed: ${missing.join(', ')}`)
+  }
+
+  return {
+    label,
+    ready: true,
+    total: Object.values(counts).reduce((sum, value) => sum + Number(value ?? 0), 0),
+    counts
+  }
+}
+
+export function assertManualTestDataReadinessCounts(countsByDomain) {
+  return Object.entries(EXPECTED_MANUAL_TEST_DATA_READINESS).map(([key, definition]) =>
+    assertMinimumCounts({
+      label: definition.label,
+      counts: countsByDomain?.[key] ?? {},
+      minimum: definition.minimum
+    })
+  )
 }
 
 export function assertExpectedRecordsInApiPayload({ label, payload, collectionKey, expected }) {
@@ -164,6 +332,341 @@ async function login(apiBaseUrl, phone, password) {
   return token
 }
 
+async function fetchApiPayloads(apiBaseUrl, headers) {
+  const [
+    rentalPayload,
+    campsitePayload,
+    tourPayload,
+    fulfillmentPayload,
+    hostingPurchasePayload,
+    hostingOwnerCarPayload,
+    hostingSelfUsePayload,
+    crowdfundingProjectsPayload,
+    crowdfundingSubscriptionsPayload,
+    crowdfundingSharesPayload,
+    financePaymentsPayload,
+    financeRefundsPayload,
+    financeGuaranteesPayload,
+    walletWithdrawalsPayload,
+    incidentsPayload,
+    incidentExpensesPayload,
+    incidentSettlementsPayload,
+    contentPagesPayload,
+    notificationMessagesPayload,
+    systemAccountsPayload,
+    staffApplicationsPayload
+  ] = await Promise.all([
+    requestJson(`${apiBaseUrl}/v1/orders?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/campsites/bookings?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/tours/bookings?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/fulfillment/tasks?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/hosting/purchase-applications?status=pending&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/hosting/owner-car-applications?status=verify_pending&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/hosting/self-use-requests?status=pending&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/projects?status=funding&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/subscriptions?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/share-ledger?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/finance/payments?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/finance/refunds?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/finance/guarantees?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/wallet/withdrawals?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/expenses?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/vendor-settlements?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/content/pages?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/notifications/messages?page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/system/accounts?keyword=TEST&page=1&pageSize=50`, { headers }),
+    requestJson(`${apiBaseUrl}/admin/v1/system/account-applications?page=1&pageSize=50`, { headers })
+  ])
+
+  return {
+    rentalPayload,
+    campsitePayload,
+    tourPayload,
+    fulfillmentPayload,
+    hostingPurchasePayload,
+    hostingOwnerCarPayload,
+    hostingSelfUsePayload,
+    crowdfundingProjectsPayload,
+    crowdfundingSubscriptionsPayload,
+    crowdfundingSharesPayload,
+    financePaymentsPayload,
+    financeRefundsPayload,
+    financeGuaranteesPayload,
+    walletWithdrawalsPayload,
+    incidentsPayload,
+    incidentExpensesPayload,
+    incidentSettlementsPayload,
+    contentPagesPayload,
+    notificationMessagesPayload,
+    systemAccountsPayload,
+    staffApplicationsPayload
+  }
+}
+
+function assertContainsField(collection, fieldName, expected, label) {
+  const actual = new Set(collection.map((item) => item?.[fieldName]).filter((value) => typeof value === 'string'))
+  const missing = expected.filter((value) => !actual.has(value))
+  if (missing.length > 0) {
+    throw new Error(`${label} manual test API data missing ${fieldName}: ${missing.join(', ')}`)
+  }
+}
+
+function getCollection(payload, collectionKey) {
+  return unwrapCollection(payload, collectionKey)
+}
+
+function assertApiCoverage(payloads) {
+  const fulfillmentTasks = getCollection(payloads.fulfillmentPayload, 'tasks')
+  const hostingPurchaseApplications = getCollection(payloads.hostingPurchasePayload, 'applications')
+  const hostingOwnerCarApplications = getCollection(payloads.hostingOwnerCarPayload, 'applications')
+  const hostingSelfUseApplications = getCollection(payloads.hostingSelfUsePayload, 'applications')
+  const crowdfundingProjects = getCollection(payloads.crowdfundingProjectsPayload, 'projects')
+  const crowdfundingSubscriptions = getCollection(payloads.crowdfundingSubscriptionsPayload, 'subscriptions')
+  const crowdfundingShares = getCollection(payloads.crowdfundingSharesPayload, 'ledgers')
+  const financePayments = getCollection(payloads.financePaymentsPayload, 'payments')
+  const financeRefunds = getCollection(payloads.financeRefundsPayload, 'refunds')
+  const financeGuarantees = getCollection(payloads.financeGuaranteesPayload, 'guarantees')
+  const walletWithdrawals = getCollection(payloads.walletWithdrawalsPayload, 'withdrawals')
+  const incidents = getCollection(payloads.incidentsPayload, 'incidents')
+  const incidentExpenses = getCollection(payloads.incidentExpensesPayload, 'expenses')
+  const incidentSettlements = getCollection(payloads.incidentSettlementsPayload, 'settlements')
+  const contentPages = getCollection(payloads.contentPagesPayload, 'pages')
+  const notificationMessages = getCollection(payloads.notificationMessagesPayload, 'messages')
+  const systemAccounts = getCollection(payloads.systemAccountsPayload, 'accounts')
+  const staffApplications = getCollection(payloads.staffApplicationsPayload, 'applications')
+
+  assertContainsField(fulfillmentTasks, 'taskNo', ['TEST-TASK-001', 'TEST-TASK-014'], 'fulfillment')
+  assertContainsField(hostingPurchaseApplications, 'applicationNo', ['TEST-HPA-001'], 'hosting purchase')
+  assertContainsField(hostingOwnerCarApplications, 'applicationNo', ['TEST-HOC-002'], 'hosting owner car')
+  assertContainsField(hostingSelfUseApplications, 'applicationNo', ['TEST-HSU-001'], 'hosting self use')
+  assertContainsField(crowdfundingProjects, 'projectNo', ['TEST-CF-003'], 'crowdfunding projects')
+  assertContainsField(crowdfundingSubscriptions, 'subscriptionNo', ['TEST-CFS-001'], 'crowdfunding subscriptions')
+  assertContainsField(crowdfundingShares, 'projectNo', ['TEST-CF-003', 'TEST-CF-004'], 'crowdfunding share ledger')
+  assertContainsField(financePayments, 'paymentNo', ['TEST-PAY-001', 'TEST-PAY-011'], 'finance payments')
+  assertContainsField(financeRefunds, 'refundNo', ['TEST-REFUND-001'], 'finance refunds')
+  assertContainsField(financeGuarantees, 'guaranteeNo', ['TEST-GUARANTEE-001'], 'finance guarantees')
+  assertContainsField(walletWithdrawals, 'withdrawalNo', ['TEST-WALLET-WD-001'], 'wallet withdrawals')
+  assertContainsField(incidents, 'reportNo', ['TEST-INC-001'], 'incidents')
+  assertContainsField(incidentExpenses, 'expenseNo', ['TEST-EXP-001'], 'incident expenses')
+  assertContainsField(incidentSettlements, 'settlementNo', ['TEST-VS-001'], 'incident settlements')
+  assertContainsField(contentPages, 'key', ['home', 'membership'], 'content pages')
+  assertContainsField(notificationMessages, 'id', ['test_notification_unread', 'test_notification_failed'], 'notifications')
+  assertContainsField(systemAccounts, 'phone', ['13800010001', '13900010001'], 'system accounts')
+  assertContainsField(staffApplications, 'applicationNo', ['TEST-STAFF-001'], 'staff applications')
+
+  return [
+    { label: 'fulfillment-api', total: fulfillmentTasks.length, matched: 2 },
+    { label: 'hosting-api', total: hostingPurchaseApplications.length + hostingOwnerCarApplications.length + hostingSelfUseApplications.length, matched: 3 },
+    { label: 'crowdfunding-api', total: crowdfundingProjects.length + crowdfundingSubscriptions.length + crowdfundingShares.length, matched: 4 },
+    { label: 'finance-aftersale-api', total: financePayments.length + financeRefunds.length + financeGuarantees.length + walletWithdrawals.length + incidents.length + incidentExpenses.length + incidentSettlements.length, matched: 7 },
+    { label: 'content-system-api', total: contentPages.length + notificationMessages.length + systemAccounts.length + staffApplications.length, matched: 8 }
+  ]
+}
+
+async function collectDatabaseReadinessCounts(databaseUrl) {
+  const prisma = new PrismaClient(
+    databaseUrl
+      ? {
+          datasources: {
+            db: {
+              url: databaseUrl
+            }
+          }
+        }
+      : undefined
+  )
+
+  try {
+    const [
+      systemSettings,
+      accounts,
+      stores,
+      vehicles,
+      vehicleLocks,
+      vehicleOperations,
+      vehicleTransfers,
+      membershipOrders,
+      membershipRefunds,
+      membershipEntitlements,
+      membershipGrowthLedgers,
+      orders,
+      payments,
+      transferProofs,
+      paymentRefunds,
+      guarantees,
+      walletWithdrawals,
+      walletFreezes,
+      walletTransactions,
+      financialPostings,
+      channelCallbackJobs,
+      fulfillmentTasks,
+      fulfillmentLogs,
+      fulfillmentCompletionResults,
+      extensionRequests,
+      incidentReports,
+      incidentResolutions,
+      incidentExpenses,
+      incidentVendorSettlements,
+      hostingPurchaseApplications,
+      hostingOwnerCarApplications,
+      hostingVehicleBindings,
+      hostingSelfUseRequests,
+      hostingVerifyTasks,
+      crowdfundingProjects,
+      crowdfundingSubscriptions,
+      crowdfundingShareListings,
+      crowdfundingIncomeRecords,
+      crowdfundingIncomeWithdrawals,
+      crowdfundingSelfUseBookings,
+      campsiteBookings,
+      campsitePayments,
+      campsiteRefunds,
+      tourBookings,
+      tourPayments,
+      tourRefunds,
+      contentPageVersions,
+      contentPagePublications,
+      agreementVersions,
+      notificationMessages,
+      feedbackTickets,
+      shareRecords,
+      shareViewLogs,
+      inviteRewards,
+      communityTopics,
+      communityRecommendations,
+      communityReports,
+      staffApplications,
+      approvalFlows,
+      approvalFlowNodes,
+      approvalFlowInstances,
+      approvalFlowInstanceNodes,
+      approvalFlowInstanceApprovals,
+      auditLogs
+    ] = await Promise.all([
+      prisma.systemConfig.count({ where: { category: { in: ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification'] } } }),
+      prisma.account.count({ where: { nickname: { startsWith: '[TEST]' } } }),
+      prisma.store.count({ where: { name: { startsWith: '[TEST]' } } }),
+      prisma.vehicle.count({ where: { name: { startsWith: '[TEST]' } } }),
+      prisma.vehicleLock.count({ where: { orderNo: { startsWith: 'TEST-LOCK-' } } }),
+      prisma.vehicleOperationRecord.count({ where: { title: { startsWith: '[TEST]' } } }),
+      prisma.vehicleTransferRecord.count({ where: { reason: { startsWith: '[TEST]' } } }),
+      prisma.membershipOrder.count({ where: { orderNo: { startsWith: 'TEST-MEMBER-ORDER-' } } }),
+      prisma.membershipRefund.count({ where: { refundNo: { startsWith: 'TEST-MEMBER-REFUND-' } } }),
+      prisma.membershipEntitlement.count({ where: { id: { startsWith: 'test_membership_entitlement_' } } }),
+      prisma.membershipGrowthLedger.count({ where: { id: { startsWith: 'test_membership_growth_' } } }),
+      prisma.order.count({ where: { orderNo: { startsWith: 'TEST-ORDER-' } } }),
+      prisma.payment.count({ where: { paymentNo: { startsWith: 'TEST-PAY-' } } }),
+      prisma.transferProof.count({ where: { orderNo: { startsWith: 'TEST-ORDER-' } } }),
+      prisma.paymentRefund.count({ where: { refundNo: { startsWith: 'TEST-REFUND-' } } }),
+      prisma.orderGuaranteeLedger.count({ where: { guaranteeNo: { startsWith: 'TEST-GUARANTEE-' } } }),
+      prisma.walletWithdrawal.count({ where: { withdrawalNo: { startsWith: 'TEST-WALLET-WD-' } } }),
+      prisma.walletFreezeLedger.count({ where: { freezeNo: { startsWith: 'TEST-FREEZE-' } } }),
+      prisma.walletTransaction.count({ where: { id: { startsWith: 'test_wallet_tx_' } } }),
+      prisma.financialPostingLedger.count({ where: { postingNo: { startsWith: 'TEST-POSTING-' } } }),
+      prisma.channelCallbackJob.count({ where: { jobNo: { startsWith: 'TEST-CALLBACK-JOB-' } } }),
+      prisma.fulfillmentTask.count({ where: { taskNo: { startsWith: 'TEST-TASK-' } } }),
+      prisma.fulfillmentTaskLog.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
+      prisma.fulfillmentTaskCompletionResult.count({ where: { task: { is: { taskNo: { startsWith: 'TEST-TASK-' } } } } }),
+      prisma.orderExtensionRequest.count({ where: { extensionNo: { startsWith: 'TEST-EXT-' } } }),
+      prisma.orderIncidentReport.count({ where: { reportNo: { startsWith: 'TEST-INC-' } } }),
+      prisma.orderIncidentResolutionLedger.count({ where: { resolutionNo: { startsWith: 'TEST-RES-' } } }),
+      prisma.orderIncidentExpenseReview.count({ where: { expenseNo: { startsWith: 'TEST-EXP-' } } }),
+      prisma.orderIncidentVendorSettlementLedger.count({ where: { settlementNo: { startsWith: 'TEST-VS-' } } }),
+      prisma.hostingPurchaseApplication.count({ where: { applicationNo: { startsWith: 'TEST-HPA-' } } }),
+      prisma.hostingOwnerCarApplication.count({ where: { applicationNo: { startsWith: 'TEST-HOC-' } } }),
+      prisma.hostingVehicleBinding.count({ where: { contractNo: { startsWith: 'TEST-HOST-CONTRACT-' } } }),
+      prisma.hostingSelfUseRequest.count({ where: { applicationNo: { startsWith: 'TEST-HSU-' } } }),
+      prisma.fulfillmentTask.count({ where: { taskNo: 'TEST-TASK-014', taskType: 'hosting_verify' } }),
+      prisma.crowdfundingProject.count({ where: { projectNo: { startsWith: 'TEST-CF-' } } }),
+      prisma.crowdfundingSubscription.count({ where: { subscriptionNo: { startsWith: 'TEST-CFS-' } } }),
+      prisma.crowdfundingShareListing.count({ where: { listingNo: { startsWith: 'TEST-CFL-' } } }),
+      prisma.crowdfundingIncomeRecord.count({ where: { incomeNo: { startsWith: 'TEST-CFI-' } } }),
+      prisma.crowdfundingIncomeWithdrawal.count({ where: { withdrawalNo: { startsWith: 'TEST-CFW-' } } }),
+      prisma.crowdfundingSelfUseBooking.count({ where: { bookingNo: { startsWith: 'TEST-CFSU-' } } }),
+      prisma.campsiteBooking.count({ where: { orderNo: { startsWith: 'TEST-CAMP-ORDER-' } } }),
+      prisma.campsiteBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-CAMP-PAY-' } } }),
+      prisma.campsiteBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-CAMP-REFUND-' } } }),
+      prisma.tourBooking.count({ where: { orderNo: { startsWith: 'TEST-TOUR-ORDER-' } } }),
+      prisma.tourBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-TOUR-PAY-' } } }),
+      prisma.tourBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-TOUR-REFUND-' } } }),
+      prisma.contentPageVersion.count({ where: { id: { startsWith: 'test_content_version_' } } }),
+      prisma.contentPagePublication.count({ where: { id: { startsWith: 'test_content_publication_' } } }),
+      prisma.agreementVersion.count({ where: { version: { contains: 'test' } } }),
+      prisma.notificationMessage.count({ where: { id: { startsWith: 'test_notification_' } } }),
+      prisma.userFeedbackTicket.count({ where: { id: { startsWith: 'test_feedback_' } } }),
+      prisma.shareRecord.count({ where: { id: { startsWith: 'test_share_record_' } } }),
+      prisma.shareViewLog.count({ where: { id: { startsWith: 'test_share_view_log_' } } }),
+      prisma.inviteRewardLedger.count({ where: { id: { startsWith: 'test_invite_reward_' } } }),
+      prisma.communityTopic.count({ where: { name: { startsWith: '[TEST]' } } }),
+      prisma.communityRecommendation.count({ where: { title: { startsWith: '[TEST]' } } }),
+      prisma.communityReport.count({ where: { id: { startsWith: 'test_community_report_' } } }),
+      prisma.staffAccountApplication.count({ where: { applicationNo: { startsWith: 'TEST-STAFF-' } } }),
+      prisma.approvalFlow.count({ where: { id: { startsWith: 'test_approval_flow_' } } }),
+      prisma.approvalFlowNode.count({ where: { id: { startsWith: 'test_approval_flow_node_' } } }),
+      prisma.approvalFlowInstance.count({ where: { id: { startsWith: 'test_approval_instance_' } } }),
+      prisma.approvalFlowInstanceNode.count({ where: { id: { startsWith: 'test_approval_instance_node_' } } }),
+      prisma.approvalFlowInstanceApproval.count({ where: { id: { startsWith: 'test_approval_action_' } } }),
+      prisma.adminAuditLog.count({ where: { id: { startsWith: 'test_audit_log_' } } })
+    ])
+
+    return {
+      systemSettings: { systemSettings },
+      accounts: { accounts },
+      operationalResources: { stores, vehicles, vehicleLocks, vehicleOperations, vehicleTransfers },
+      membership: { membershipOrders, membershipRefunds, membershipEntitlements, membershipGrowthLedgers },
+      rentalOrders: { orders },
+      finance: {
+        payments,
+        transferProofs,
+        paymentRefunds,
+        guarantees,
+        walletWithdrawals,
+        walletFreezes,
+        walletTransactions,
+        financialPostings,
+        channelCallbackJobs
+      },
+      fulfillment: { fulfillmentTasks, fulfillmentLogs, fulfillmentCompletionResults },
+      aftersale: { extensionRequests, incidentReports, incidentResolutions, incidentExpenses, incidentVendorSettlements },
+      hosting: { hostingPurchaseApplications, hostingOwnerCarApplications, hostingVehicleBindings, hostingSelfUseRequests, hostingVerifyTasks },
+      crowdfunding: {
+        crowdfundingProjects,
+        crowdfundingSubscriptions,
+        crowdfundingShareListings,
+        crowdfundingIncomeRecords,
+        crowdfundingIncomeWithdrawals,
+        crowdfundingSelfUseBookings
+      },
+      campsiteTour: { campsiteBookings, campsitePayments, campsiteRefunds, tourBookings, tourPayments, tourRefunds },
+      contentCommunityMarketing: {
+        contentPageVersions,
+        contentPagePublications,
+        agreementVersions,
+        notificationMessages,
+        feedbackTickets,
+        shareRecords,
+        shareViewLogs,
+        inviteRewards,
+        communityTopics,
+        communityRecommendations,
+        communityReports
+      },
+      governance: {
+        staffApplications,
+        approvalFlows,
+        approvalFlowNodes,
+        approvalFlowInstances,
+        approvalFlowInstanceNodes,
+        approvalFlowInstanceApprovals,
+        auditLogs
+      }
+    }
+  } finally {
+    await prisma.$disconnect()
+  }
+}
+
 export async function verifyManualTestOrderData(options = {}) {
   const apiBaseUrl = trimTrailingSlash(
     options.apiBaseUrl ??
@@ -178,35 +681,41 @@ export async function verifyManualTestOrderData(options = {}) {
     authorization: `Bearer ${token}`
   }
 
-  const [rentalPayload, campsitePayload, tourPayload] = await Promise.all([
-    requestJson(`${apiBaseUrl}/v1/orders?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/campsites/bookings?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/tours/bookings?page=1&pageSize=50`, { headers })
-  ])
+  const payloads = await fetchApiPayloads(apiBaseUrl, headers)
+  const dbCounts = options.verifyDatabase === false
+    ? null
+    : await collectDatabaseReadinessCounts(options.databaseUrl ?? process.env.DATABASE_URL)
 
   return {
-    status: 'manual-test-order-data-verified',
+    status: dbCounts ? 'manual-test-data-verified' : 'manual-test-api-data-verified',
     apiBaseUrl,
     checks: [
       assertExpectedRecordsInApiPayload({
         label: 'rental',
-        payload: rentalPayload,
+        payload: payloads.rentalPayload,
         collectionKey: 'orders',
         expected: EXPECTED_MANUAL_TEST_ORDER_DATA.rental
       }),
       assertExpectedRecordsInApiPayload({
         label: 'campsite',
-        payload: campsitePayload,
+        payload: payloads.campsitePayload,
         collectionKey: 'bookings',
         expected: EXPECTED_MANUAL_TEST_ORDER_DATA.campsite
       }),
       assertExpectedRecordsInApiPayload({
         label: 'tour',
-        payload: tourPayload,
+        payload: payloads.tourPayload,
         collectionKey: 'bookings',
         expected: EXPECTED_MANUAL_TEST_ORDER_DATA.tour
-      })
-    ]
+      }),
+      ...assertApiCoverage(payloads)
+    ],
+    databaseReadiness: dbCounts
+      ? {
+          status: 'manual-test-database-ready',
+          checks: assertManualTestDataReadinessCounts(dbCounts)
+        }
+      : null
   }
 }
 
@@ -218,7 +727,9 @@ if (isDirectRun) {
   verifyManualTestOrderData({
     apiBaseUrl: getCliOption('api-base-url'),
     phone: getCliOption('phone'),
-    password: getCliOption('password')
+    password: getCliOption('password'),
+    databaseUrl: getCliOption('database-url'),
+    verifyDatabase: getCliBooleanOption('verify-database', true)
   })
     .then((result) => {
       console.log(JSON.stringify(result, null, 2))

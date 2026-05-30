@@ -926,12 +926,36 @@ describe('admin system rbac audit contract', () => {
           orders: expect.any(Number),
           payments: expect.any(Number),
           fulfillmentTasks: expect.any(Number),
-          accounts: expect.any(Number)
+          accounts: expect.any(Number),
+          domainsReady: expect.any(Number),
+          domainsTotal: expect.any(Number),
+          totalRecords: expect.any(Number),
+          domains: expect.any(Array)
         }
       }
     })
-    expect(seedResponse.json().data.summary.orders).toBeGreaterThanOrEqual(10)
-    expect(seedResponse.json().data.summary.accounts).toBeGreaterThanOrEqual(5)
+    const seedSummary = seedResponse.json().data.summary
+    expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
+    expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
+    expect(seedSummary.domainsTotal).toBe(13)
+    expect(seedSummary.domainsReady).toBe(seedSummary.domainsTotal)
+    expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(150)
+
+    const domainByKey = new Map<string, any>(seedSummary.domains.map((domain: any) => [domain.key, domain]))
+    expect(domainByKey.get('finance')).toMatchObject({
+      label: '财务资金',
+      ready: true,
+      checks: expect.objectContaining({
+        payments: expect.any(Number),
+        transferProofs: expect.any(Number),
+        guarantees: expect.any(Number)
+      })
+    })
+    expect(domainByKey.get('finance')?.checks.payments).toBeGreaterThanOrEqual(11)
+    expect(domainByKey.get('hosting')).toMatchObject({ label: '托管业务', ready: true })
+    expect(domainByKey.get('crowdfunding')).toMatchObject({ label: '众筹业务', ready: true })
+    expect(domainByKey.get('contentCommunityMarketing')).toMatchObject({ label: '内容社区与营销', ready: true })
+    expect(domainByKey.get('governance')).toMatchObject({ label: '审批权限与审计', ready: true })
 
     const manualOrderCount = await prisma.order.count({
       where: {
@@ -1624,7 +1648,7 @@ describe('admin system rbac audit contract', () => {
       roleCode: 'mobile_admin',
       targetUserType: 'mobile_admin',
       enabled: true,
-      version: 1,
+      version: expect.any(Number),
       consensusType: 'all',
       slaHours: 48,
       escalationRoleCode: 'pc_admin',

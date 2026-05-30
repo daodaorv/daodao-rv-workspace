@@ -55,6 +55,22 @@ function positiveCount(value: unknown) {
   return parsed > 0 ? parsed : 0
 }
 
+function normalizeDomainSummaryItems(value: unknown) {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter(isRecord)
+    .map((item) => ({
+      key: text(item.key),
+      label: text(item.label),
+      total: positiveCount(item.total),
+      ready: item.ready === true
+    }))
+    .filter((item) => item.key && item.label)
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -396,6 +412,21 @@ export function normalizeSystemTestDataActionResult(payload: unknown) {
 
   return {
     status: status || 'seeded',
-    summaryText: `已补齐测试数据：订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个`
+    summaryText: (() => {
+      const domains = normalizeDomainSummaryItems(summary.domains)
+      const domainsReady = positiveCount(summary.domainsReady)
+      const domainsTotal = positiveCount(summary.domainsTotal)
+      const totalRecords = positiveCount(summary.totalRecords)
+      const blockedDomains = domains
+        .filter((domain) => !domain.ready)
+        .map((domain) => domain.label)
+
+      if (domainsTotal > 0) {
+        const suffix = blockedDomains.length > 0 ? `；待补：${blockedDomains.join('、')}` : ''
+        return `已补齐测试数据：${domainsReady}/${domainsTotal} 个业务域就绪，合计 ${totalRecords} 条；订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个${suffix}`
+      }
+
+      return `已补齐测试数据：订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个`
+    })()
   }
 }
