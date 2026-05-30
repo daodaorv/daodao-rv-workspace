@@ -302,6 +302,22 @@ type InviteRewardWithWalletTrace = Prisma.InviteRewardLedgerGetPayload<{}> & {
   walletTransaction?: WalletTransactionWithAccount | null
 }
 
+type OperatingReportTaxReadinessStats = {
+  expenseCount: number
+  approvedExpenseCount: number
+  expenseAmountCents: number
+  expenseTaxAmountCents: number
+  validTaxExpenseCount: number
+  invalidTaxExpenseCount: number
+  uncheckedTaxExpenseCount: number
+  notApplicableTaxExpenseCount: number
+  invoiceMissingCount: number
+  vendorSettlementCount: number
+  pendingVendorSettlementCount: number
+  vendorSettlementPayableCents: number
+  vendorSettlementTaxAmountCents: number
+}
+
 type OperatingReportStoreStats = {
   storeId: string
   storeName: string
@@ -319,6 +335,7 @@ type OperatingReportStoreStats = {
   refundAmountCents: number
   ownerIncomeCents: number
   channelStats: Map<string, OperatingReportChannelStats>
+  taxStats: OperatingReportTaxReadinessStats
 }
 
 type OperatingReportChannelStats = {
@@ -352,6 +369,7 @@ type OperatingReportCityStats = {
   refundAmountCents: number
   ownerIncomeCents: number
   channelStats: Map<string, OperatingReportChannelStats>
+  taxStats: OperatingReportTaxReadinessStats
 }
 
 function generateRefundNo() {
@@ -752,6 +770,84 @@ function roundRate(numerator: number, denominator: number) {
   return Math.round((numerator / denominator) * 10000) / 100
 }
 
+function createOperatingTaxReadinessStats(): OperatingReportTaxReadinessStats {
+  return {
+    expenseCount: 0,
+    approvedExpenseCount: 0,
+    expenseAmountCents: 0,
+    expenseTaxAmountCents: 0,
+    validTaxExpenseCount: 0,
+    invalidTaxExpenseCount: 0,
+    uncheckedTaxExpenseCount: 0,
+    notApplicableTaxExpenseCount: 0,
+    invoiceMissingCount: 0,
+    vendorSettlementCount: 0,
+    pendingVendorSettlementCount: 0,
+    vendorSettlementPayableCents: 0,
+    vendorSettlementTaxAmountCents: 0
+  }
+}
+
+function addOperatingTaxReadinessStats(
+  target: OperatingReportTaxReadinessStats,
+  source: OperatingReportTaxReadinessStats
+) {
+  target.expenseCount += source.expenseCount
+  target.approvedExpenseCount += source.approvedExpenseCount
+  target.expenseAmountCents += source.expenseAmountCents
+  target.expenseTaxAmountCents += source.expenseTaxAmountCents
+  target.validTaxExpenseCount += source.validTaxExpenseCount
+  target.invalidTaxExpenseCount += source.invalidTaxExpenseCount
+  target.uncheckedTaxExpenseCount += source.uncheckedTaxExpenseCount
+  target.notApplicableTaxExpenseCount += source.notApplicableTaxExpenseCount
+  target.invoiceMissingCount += source.invoiceMissingCount
+  target.vendorSettlementCount += source.vendorSettlementCount
+  target.pendingVendorSettlementCount += source.pendingVendorSettlementCount
+  target.vendorSettlementPayableCents += source.vendorSettlementPayableCents
+  target.vendorSettlementTaxAmountCents += source.vendorSettlementTaxAmountCents
+}
+
+function buildOperatingTaxReadinessPayload(stats: OperatingReportTaxReadinessStats) {
+  const requiredTaxExpenseCount = Math.max(0, stats.approvedExpenseCount - stats.notApplicableTaxExpenseCount)
+  const readyExpenseCount = Math.max(0, stats.validTaxExpenseCount + stats.notApplicableTaxExpenseCount)
+  const missingTaxValidationCount = Math.max(0, requiredTaxExpenseCount - stats.validTaxExpenseCount)
+  const missingItems: string[] = []
+
+  if (stats.invoiceMissingCount > 0) {
+    missingItems.push(`缺少发票号费用 ${stats.invoiceMissingCount} 条`)
+  }
+  if (stats.uncheckedTaxExpenseCount > 0) {
+    missingItems.push(`待税票校验费用 ${stats.uncheckedTaxExpenseCount} 条`)
+  }
+  if (stats.invalidTaxExpenseCount > 0) {
+    missingItems.push(`税票异常费用 ${stats.invalidTaxExpenseCount} 条`)
+  }
+  if (stats.pendingVendorSettlementCount > 0) {
+    missingItems.push(`待供应商结算 ${stats.pendingVendorSettlementCount} 条`)
+  }
+
+  return {
+    expenseCount: stats.expenseCount,
+    approvedExpenseCount: stats.approvedExpenseCount,
+    expenseAmount: centsToYuan(stats.expenseAmountCents),
+    expenseTaxAmount: centsToYuan(stats.expenseTaxAmountCents),
+    validTaxExpenseCount: stats.validTaxExpenseCount,
+    invalidTaxExpenseCount: stats.invalidTaxExpenseCount,
+    uncheckedTaxExpenseCount: stats.uncheckedTaxExpenseCount,
+    notApplicableTaxExpenseCount: stats.notApplicableTaxExpenseCount,
+    invoiceMissingCount: stats.invoiceMissingCount,
+    vendorSettlementCount: stats.vendorSettlementCount,
+    pendingVendorSettlementCount: stats.pendingVendorSettlementCount,
+    vendorSettlementPayableAmount: centsToYuan(stats.vendorSettlementPayableCents),
+    vendorSettlementTaxAmount: centsToYuan(stats.vendorSettlementTaxAmountCents),
+    requiredTaxExpenseCount,
+    readyExpenseCount,
+    missingTaxValidationCount,
+    ready: missingItems.length === 0,
+    missingItems
+  }
+}
+
 function buildOperatingReportOrderWhere(query: z.infer<typeof operatingReportQuerySchema>) {
   const where: Prisma.OrderWhereInput = {}
 
@@ -801,7 +897,8 @@ function getOperatingStoreStats(
     grossRevenueCents: 0,
     refundAmountCents: 0,
     ownerIncomeCents: 0,
-    channelStats: new Map()
+    channelStats: new Map(),
+    taxStats: createOperatingTaxReadinessStats()
   }
   map.set(next.storeId, next)
   return next
@@ -893,7 +990,8 @@ function toOperatingStorePayload(
     accidentIncidentCount: store.accidentIncidentCount,
     accidentOrderCount: store.accidentOrderIds.size,
     accidentRate: roundRate(store.accidentOrderIds.size, store.totalOrderCount),
-    channelSettlementRecords: toSortedOperatingChannelPayloads(store.channelStats)
+    channelSettlementRecords: toSortedOperatingChannelPayloads(store.channelStats),
+    taxReadiness: buildOperatingTaxReadinessPayload(store.taxStats)
   }
 }
 
@@ -930,7 +1028,8 @@ function buildOperatingCityRecords(
         grossRevenueCents: 0,
         refundAmountCents: 0,
         ownerIncomeCents: 0,
-        channelStats: new Map()
+        channelStats: new Map(),
+        taxStats: createOperatingTaxReadinessStats()
       }
       cityMap.set(store.cityId, city)
     }
@@ -962,6 +1061,7 @@ function buildOperatingCityRecords(
     city.grossRevenueCents += store.grossRevenueCents
     city.refundAmountCents += store.refundAmountCents
     city.ownerIncomeCents += store.ownerIncomeCents
+    addOperatingTaxReadinessStats(city.taxStats, store.taxStats)
   }
 
   return Array.from(cityMap.values())
@@ -991,7 +1091,8 @@ function buildOperatingCityRecords(
         accidentIncidentCount: city.accidentIncidentCount,
         accidentOrderCount: city.accidentOrderIds.size,
         accidentRate: roundRate(city.accidentOrderIds.size, city.totalOrderCount),
-        channelSettlementRecords: toSortedOperatingChannelPayloads(city.channelStats)
+        channelSettlementRecords: toSortedOperatingChannelPayloads(city.channelStats),
+        taxReadiness: buildOperatingTaxReadinessPayload(city.taxStats)
       }
     })
     .sort((left, right) => right.netRevenue - left.netRevenue || left.cityName.localeCompare(right.cityName))
@@ -1322,7 +1423,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         gte: from,
         lte: to
       }
-      const [payments, refunds, operatingOrders, incidentReports] = await Promise.all([
+      const [payments, refunds, operatingOrders, incidentReports, incidentExpenses, vendorSettlements] = await Promise.all([
         app.prisma.payment.findMany({
           where: {
             status: 'success',
@@ -1431,6 +1532,42 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             }
           },
           orderBy: [{ reportType: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.orderIncidentExpenseReview.findMany({
+          where: {
+            createdAt: periodFilter,
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.orderIncidentVendorSettlementLedger.findMany({
+          where: {
+            createdAt: periodFilter,
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
         })
       ])
 
@@ -1469,6 +1606,40 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           store.accidentIncidentCount += 1
           store.accidentOrderIds.add(incident.orderId)
           accidentOrderIds.add(incident.orderId)
+        }
+      }
+
+      for (const expense of incidentExpenses) {
+        const store = getOperatingStoreStats(storeMap, expense.order)
+        const taxStats = store.taxStats
+        taxStats.expenseCount += 1
+        taxStats.expenseAmountCents += expense.amount
+        taxStats.expenseTaxAmountCents += expense.taxAmount
+        if (expense.status === 'approved') {
+          taxStats.approvedExpenseCount += 1
+          if (!expense.invoiceNo?.trim()) {
+            taxStats.invoiceMissingCount += 1
+          }
+          if (expense.taxValidationStatus === 'valid') {
+            taxStats.validTaxExpenseCount += 1
+          } else if (expense.taxValidationStatus === 'invalid') {
+            taxStats.invalidTaxExpenseCount += 1
+          } else if (expense.taxValidationStatus === 'not_applicable') {
+            taxStats.notApplicableTaxExpenseCount += 1
+          } else {
+            taxStats.uncheckedTaxExpenseCount += 1
+          }
+        }
+      }
+
+      for (const settlement of vendorSettlements) {
+        const store = getOperatingStoreStats(storeMap, settlement.order)
+        const taxStats = store.taxStats
+        taxStats.vendorSettlementCount += 1
+        taxStats.vendorSettlementPayableCents += settlement.payableAmount
+        taxStats.vendorSettlementTaxAmountCents += settlement.taxAmount
+        if (!['paid', 'cancelled'].includes(settlement.status)) {
+          taxStats.pendingVendorSettlementCount += 1
         }
       }
 
@@ -1595,6 +1766,11 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         .map(toOperatingIncidentTypePayload)
         .sort((left, right) => right.incidentCount - left.incidentCount || left.reportType.localeCompare(right.reportType))
       const cityRecords = buildOperatingCityRecords(Array.from(storeMap.values()), storeOrderIds)
+      const taxStats = createOperatingTaxReadinessStats()
+      for (const store of storeMap.values()) {
+        addOperatingTaxReadinessStats(taxStats, store.taxStats)
+      }
+      const taxReadiness = buildOperatingTaxReadinessPayload(taxStats)
 
       return success({
         period: {
@@ -1625,12 +1801,14 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           incidentRate: roundRate(incidentOrderIds.size, totalOrderCount),
           accidentIncidentCount: incidentReports.filter((incident) => incident.reportType === 'accident').length,
           accidentOrderCount: accidentOrderIds.size,
-          accidentRate: roundRate(accidentOrderIds.size, totalOrderCount)
+          accidentRate: roundRate(accidentOrderIds.size, totalOrderCount),
+          taxReadiness
         },
         cityRecords,
         stores,
         channelSettlementRecords,
         incidentTypeRecords,
+        taxReadiness,
         ownerIncomeRecords
       })
     } catch (error) {

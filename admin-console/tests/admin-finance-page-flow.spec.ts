@@ -776,7 +776,27 @@ describe('admin finance page flow', () => {
           incidentRate: 33.33,
           accidentIncidentCount: 1,
           accidentOrderCount: 1,
-          accidentRate: 33.33
+          accidentRate: 33.33,
+          taxReadiness: {
+            expenseCount: 2,
+            approvedExpenseCount: 2,
+            expenseAmount: 420,
+            expenseTaxAmount: 24,
+            validTaxExpenseCount: 1,
+            invalidTaxExpenseCount: 0,
+            uncheckedTaxExpenseCount: 1,
+            notApplicableTaxExpenseCount: 0,
+            invoiceMissingCount: 1,
+            vendorSettlementCount: 1,
+            pendingVendorSettlementCount: 1,
+            vendorSettlementPayableAmount: 240,
+            vendorSettlementTaxAmount: 12,
+            requiredTaxExpenseCount: 2,
+            readyExpenseCount: 1,
+            missingTaxValidationCount: 1,
+            ready: false,
+            missingItems: [' 缺少发票号费用 1 条 ', ' 待税票校验费用 1 条 ']
+          }
         },
         cityRecords: [
           {
@@ -801,6 +821,26 @@ describe('admin finance page flow', () => {
             accidentIncidentCount: 1,
             accidentOrderCount: 1,
             accidentRate: 33.33,
+            taxReadiness: {
+              expenseCount: 2,
+              approvedExpenseCount: 2,
+              expenseAmount: 420,
+              expenseTaxAmount: 24,
+              validTaxExpenseCount: 1,
+              invalidTaxExpenseCount: 0,
+              uncheckedTaxExpenseCount: 1,
+              notApplicableTaxExpenseCount: 0,
+              invoiceMissingCount: 1,
+              vendorSettlementCount: 1,
+              pendingVendorSettlementCount: 1,
+              vendorSettlementPayableAmount: 240,
+              vendorSettlementTaxAmount: 12,
+              requiredTaxExpenseCount: 2,
+              readyExpenseCount: 1,
+              missingTaxValidationCount: 1,
+              ready: false,
+              missingItems: [' 待供应商结算 1 条 ']
+            },
             channelSettlementRecords: [
               {
                 channel: ' balance ',
@@ -840,6 +880,26 @@ describe('admin finance page flow', () => {
             accidentIncidentCount: 1,
             accidentOrderCount: 1,
             accidentRate: 33.33,
+            taxReadiness: {
+              expenseCount: 2,
+              approvedExpenseCount: 2,
+              expenseAmount: 420,
+              expenseTaxAmount: 24,
+              validTaxExpenseCount: 1,
+              invalidTaxExpenseCount: 0,
+              uncheckedTaxExpenseCount: 1,
+              notApplicableTaxExpenseCount: 0,
+              invoiceMissingCount: 1,
+              vendorSettlementCount: 1,
+              pendingVendorSettlementCount: 1,
+              vendorSettlementPayableAmount: 240,
+              vendorSettlementTaxAmount: 12,
+              requiredTaxExpenseCount: 2,
+              readyExpenseCount: 1,
+              missingTaxValidationCount: 1,
+              ready: false,
+              missingItems: [' 缺少发票号费用 1 条 ']
+            },
             channelSettlementRecords: [
               {
                 channel: ' wechat ',
@@ -883,6 +943,26 @@ describe('admin finance page flow', () => {
             incidentCount: 0
           }
         ],
+        taxReadiness: {
+          expenseCount: 2,
+          approvedExpenseCount: 2,
+          expenseAmount: 420,
+          expenseTaxAmount: 24,
+          validTaxExpenseCount: 1,
+          invalidTaxExpenseCount: 0,
+          uncheckedTaxExpenseCount: 1,
+          notApplicableTaxExpenseCount: 0,
+          invoiceMissingCount: 1,
+          vendorSettlementCount: 1,
+          pendingVendorSettlementCount: 1,
+          vendorSettlementPayableAmount: 240,
+          vendorSettlementTaxAmount: 12,
+          requiredTaxExpenseCount: 2,
+          readyExpenseCount: 1,
+          missingTaxValidationCount: 1,
+          ready: false,
+          missingItems: [' 缺少发票号费用 1 条 ', ' 待税票校验费用 1 条 ', ' 待供应商结算 1 条 ']
+        },
         ownerIncomeRecords: [
           {
             id: ' owner-income-1 ',
@@ -920,7 +1000,15 @@ describe('admin finance page flow', () => {
         incidentRate: 33.33,
         accidentIncidentCount: 1,
         accidentOrderCount: 1,
-        accidentRate: 33.33
+        accidentRate: 33.33,
+        taxReadiness: {
+          expenseCount: 2,
+          ready: false,
+          missingItems: [
+            '缺少发票号费用 1 条',
+            '待税票校验费用 1 条'
+          ]
+        }
       },
       cityRecords: [
         {
@@ -935,6 +1023,13 @@ describe('admin finance page flow', () => {
           incidentRate: 33.33,
           accidentOrderCount: 1,
           accidentRate: 33.33,
+          taxReadiness: {
+            expenseCount: 2,
+            ready: false,
+            missingItems: [
+              '待供应商结算 1 条'
+            ]
+          },
           channelSettlementRecords: [
             {
               channel: 'balance',
@@ -955,6 +1050,13 @@ describe('admin finance page flow', () => {
           incidentRate: 33.33,
           accidentOrderCount: 1,
           accidentRate: 33.33,
+          taxReadiness: {
+            expenseCount: 2,
+            ready: false,
+            missingItems: [
+              '缺少发票号费用 1 条'
+            ]
+          },
           channelSettlementRecords: [
             {
               channel: 'wechat',
@@ -980,6 +1082,19 @@ describe('admin finance page flow', () => {
           incidentOrderCount: 1
         }
       ],
+      taxReadiness: {
+        expenseCount: 2,
+        expenseAmount: 420,
+        expenseTaxAmount: 24,
+        vendorSettlementPayableAmount: 240,
+        vendorSettlementTaxAmount: 12,
+        ready: false,
+        missingItems: [
+          '缺少发票号费用 1 条',
+          '待税票校验费用 1 条',
+          '待供应商结算 1 条'
+        ]
+      },
       ownerIncomeRecords: [
         {
           id: 'owner-income-1',

@@ -254,6 +254,48 @@
             <span>事故率</span>
             <strong>{{ formatPercent(operatingReport.summary.accidentRate || 0) }}</strong>
           </div>
+          <div>
+            <span>税务准备</span>
+            <strong>{{ operatingReport.taxReadiness.ready ? '就绪' : '待补' }}</strong>
+          </div>
+          <div>
+            <span>税额合计</span>
+            <strong>{{ formatAmount(operatingReport.taxReadiness.expenseTaxAmount + operatingReport.taxReadiness.vendorSettlementTaxAmount) }}</strong>
+          </div>
+        </section>
+
+        <section class="tax-readiness-panel">
+          <div class="tax-readiness-header">
+            <div>
+              <h3>税务准备度</h3>
+              <p>基于售后费用税票校验与供应商结算税额汇总</p>
+            </div>
+            <el-tag :type="operatingReport.taxReadiness.ready ? 'success' : 'warning'">
+              {{ operatingReport.taxReadiness.ready ? '就绪' : '待补' }}
+            </el-tag>
+          </div>
+          <div class="tax-readiness-metrics">
+            <span>费用 {{ operatingReport.taxReadiness.expenseCount }} 条</span>
+            <span>已通过税票 {{ operatingReport.taxReadiness.validTaxExpenseCount }} 条</span>
+            <span>待校验 {{ operatingReport.taxReadiness.uncheckedTaxExpenseCount }} 条</span>
+            <span>供应商结算 {{ operatingReport.taxReadiness.vendorSettlementCount }} 条</span>
+            <span>待付款/确认 {{ operatingReport.taxReadiness.pendingVendorSettlementCount }} 条</span>
+          </div>
+          <div class="tax-readiness-metrics">
+            <span>费用税额 {{ formatAmount(operatingReport.taxReadiness.expenseTaxAmount) }}</span>
+            <span>供应商税额 {{ formatAmount(operatingReport.taxReadiness.vendorSettlementTaxAmount) }}</span>
+            <span>供应商应付 {{ formatAmount(operatingReport.taxReadiness.vendorSettlementPayableAmount) }}</span>
+          </div>
+          <div v-if="operatingReport.taxReadiness.missingItems.length" class="tax-readiness-missing">
+            <el-tag
+              v-for="item in operatingReport.taxReadiness.missingItems"
+              :key="item"
+              type="warning"
+              effect="plain"
+            >
+              {{ item }}
+            </el-tag>
+          </div>
         </section>
 
         <el-table
@@ -824,12 +866,52 @@ const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
     incidentRate: 0,
     accidentIncidentCount: 0,
     accidentOrderCount: 0,
-    accidentRate: 0
+    accidentRate: 0,
+    taxReadiness: {
+      expenseCount: 0,
+      approvedExpenseCount: 0,
+      expenseAmount: 0,
+      expenseTaxAmount: 0,
+      validTaxExpenseCount: 0,
+      invalidTaxExpenseCount: 0,
+      uncheckedTaxExpenseCount: 0,
+      notApplicableTaxExpenseCount: 0,
+      invoiceMissingCount: 0,
+      vendorSettlementCount: 0,
+      pendingVendorSettlementCount: 0,
+      vendorSettlementPayableAmount: 0,
+      vendorSettlementTaxAmount: 0,
+      requiredTaxExpenseCount: 0,
+      readyExpenseCount: 0,
+      missingTaxValidationCount: 0,
+      ready: true,
+      missingItems: []
+    }
   },
   cityRecords: [],
   stores: [],
   channelSettlementRecords: [],
   incidentTypeRecords: [],
+  taxReadiness: {
+    expenseCount: 0,
+    approvedExpenseCount: 0,
+    expenseAmount: 0,
+    expenseTaxAmount: 0,
+    validTaxExpenseCount: 0,
+    invalidTaxExpenseCount: 0,
+    uncheckedTaxExpenseCount: 0,
+    notApplicableTaxExpenseCount: 0,
+    invoiceMissingCount: 0,
+    vendorSettlementCount: 0,
+    pendingVendorSettlementCount: 0,
+    vendorSettlementPayableAmount: 0,
+    vendorSettlementTaxAmount: 0,
+    requiredTaxExpenseCount: 0,
+    readyExpenseCount: 0,
+    missingTaxValidationCount: 0,
+    ready: true,
+    missingItems: []
+  },
   ownerIncomeRecords: []
 }
 const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
@@ -1632,6 +1714,48 @@ onMounted(loadAll)
 
 .summary-grid span {
   color: rgba(22, 33, 47, 0.58);
+  font-size: 12px;
+}
+
+.tax-readiness-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.tax-readiness-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tax-readiness-header h3,
+.tax-readiness-header p {
+  margin: 0;
+}
+
+.tax-readiness-header p {
+  color: rgba(22, 33, 47, 0.58);
+  font-size: 12px;
+}
+
+.tax-readiness-metrics,
+.tax-readiness-missing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tax-readiness-metrics span {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  color: rgba(22, 33, 47, 0.72);
   font-size: 12px;
 }
 

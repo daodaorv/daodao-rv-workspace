@@ -607,6 +607,9 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-finance.contract.test.ts`
   - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
@@ -996,16 +999,30 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `node --test scripts\payment-integration-readiness.test.mjs scripts\channel-reconciliation-diff.test.mjs`
   - `git diff --check`
 
+### 4.53 2026-05-31 经营报表税务准备度摘要
+
+本轮继续推进“生产财务与风险闭环”中可在仓库内真实闭环的税务准备度，不伪造开票、报税或正式分账付款完成：
+
+- `GET /api/admin/v1/finance/operating-report` 响应新增 `taxReadiness`，并同步出现在顶层、`summary`、`stores[]` 和 `cityRecords[]`。
+- `taxReadiness` 基于真实 `OrderIncidentExpenseReview` 和 `OrderIncidentVendorSettlementLedger` 聚合：费用数量、已审核费用、费用金额、费用税额、税票有效/异常/待校验/不适用数量、缺少发票号数量、供应商结算数量、待供应商结算数量、供应商应付金额和供应商税额。
+- `requiredTaxExpenseCount`、`readyExpenseCount`、`missingTaxValidationCount`、`ready` 与 `missingItems[]` 用于表达账期内准备度；税票缺口只对已审核通过费用形成要求，未审核费用只进入费用总额，不把报表误判为税务待补。
+- 查询账期仍使用 `from/to` 和城市/门店筛选；税务准备度读取账期内已录入的费用与供应商结算，金额口径继续为数据库保存“分”、接口返回“元”。
+- PC 财务中心“经营报表”页签新增“税务准备度”只读面板，展示就绪/待补、费用税额、供应商税额、供应商应付和待补标签。
+- 当前节点不替代真实发票开具、税务申报、正式分账付款、渠道账单自动下载或财务/税务人工验收。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核；`npm run toolchain:readiness` 已能检查本机工具路径、两端生成产物补丁、端侧 API 基址和后端 ready，但不替代真实设备验收
-2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版，其中账单样例字段检查和本地差异识别已支持 CSV/TXT/XLSX 以及文本/HTML 形式的 `.xls`；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载或完整审批税务闭环
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流、调整凭证第一版和经营报表税务准备度摘要，其中账单样例字段检查和本地差异识别已支持 CSV/TXT/XLSX 以及文本/HTML 形式的 `.xls`；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载、真实开票/报税或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
-6. 经营报表经营质量、城市经营摘要、车辆级利用率明细和调拨流程状态摘要只统计当前仓库真实订单、支付、退款、托管绑定、异常单、车辆锁定和车辆调拨，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载、自动调拨或生产运营人工复核
+6. 经营报表经营质量、城市经营摘要、税务准备度摘要、车辆级利用率明细和调拨流程状态摘要只统计当前仓库真实订单、支付、退款、托管绑定、异常单、费用税票、供应商结算、车辆锁定和车辆调拨，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载、真实开票/报税、自动调拨或生产运营人工复核
 7. 众筹风险揭示、投资者适当性确认、份额转让规则和收益摘要真实回显只完成仓库内材料、后端闸门、结构化留痕和已有收入明细聚合，不替代监管备案、电子签章、法务审查、线下适当性尽调或监管结算
 8. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
 9. 企业团建需求只完成用户提交、PC 台账、准备度审核、权限边界和审计留痕，不替代真实合同签署、发票开具、授信审批、银行到账或生产对公结算
@@ -1016,5 +1033,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 清掉本机工具链和生成产物补丁问题，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
-3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单 CSV/TXT/XLSX 样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和生产级运营策略校准
+3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单 CSV/TXT/XLSX 样例字段 readiness、本地差异识别工具、PC 差异入库、差异处理审核流第一版和经营报表税务准备度摘要已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、真实开票/报税、外部渠道码和生产级运营策略校准
 4. 履约服务继续按复杂度拆分更细领域服务

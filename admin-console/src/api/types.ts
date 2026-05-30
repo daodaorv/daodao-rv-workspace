@@ -2161,6 +2161,7 @@ export interface AdminFinanceOperatingReportSummary {
   accidentIncidentCount?: number
   accidentOrderCount?: number
   accidentRate?: number
+  taxReadiness?: AdminFinanceOperatingReportTaxReadiness
 }
 
 export interface AdminFinanceOperatingReportChannelSettlementRecord {
@@ -2170,6 +2171,27 @@ export interface AdminFinanceOperatingReportChannelSettlementRecord {
   grossRevenue: number
   refundAmount: number
   netRevenue: number
+}
+
+export interface AdminFinanceOperatingReportTaxReadiness {
+  expenseCount: number
+  approvedExpenseCount: number
+  expenseAmount: number
+  expenseTaxAmount: number
+  validTaxExpenseCount: number
+  invalidTaxExpenseCount: number
+  uncheckedTaxExpenseCount: number
+  notApplicableTaxExpenseCount: number
+  invoiceMissingCount: number
+  vendorSettlementCount: number
+  pendingVendorSettlementCount: number
+  vendorSettlementPayableAmount: number
+  vendorSettlementTaxAmount: number
+  requiredTaxExpenseCount: number
+  readyExpenseCount: number
+  missingTaxValidationCount: number
+  ready: boolean
+  missingItems: string[]
 }
 
 export interface AdminFinanceOperatingReportStore {
@@ -2196,6 +2218,7 @@ export interface AdminFinanceOperatingReportStore {
   accidentOrderCount?: number
   accidentRate?: number
   channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
+  taxReadiness?: AdminFinanceOperatingReportTaxReadiness
 }
 
 export interface AdminFinanceOperatingReportCityRecord {
@@ -2221,6 +2244,7 @@ export interface AdminFinanceOperatingReportCityRecord {
   accidentOrderCount?: number
   accidentRate?: number
   channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
+  taxReadiness?: AdminFinanceOperatingReportTaxReadiness
 }
 
 export interface AdminFinanceOperatingReportIncidentTypeRecord {
@@ -2266,6 +2290,7 @@ export interface AdminFinanceOperatingReportPayload {
   stores: AdminFinanceOperatingReportStore[]
   channelSettlementRecords: AdminFinanceOperatingReportChannelSettlementRecord[]
   incidentTypeRecords: AdminFinanceOperatingReportIncidentTypeRecord[]
+  taxReadiness: AdminFinanceOperatingReportTaxReadiness
   ownerIncomeRecords: AdminFinanceOperatingReportOwnerIncomeRecord[]
 }
 

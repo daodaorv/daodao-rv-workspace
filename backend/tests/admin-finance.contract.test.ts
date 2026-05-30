@@ -154,6 +154,20 @@ async function cleanupFinanceFixture() {
       }
     }
   }).catch(() => undefined)
+  await prisma.orderIncidentVendorSettlementLedger.deleteMany({
+    where: {
+      orderNo: {
+        in: REPORT_ORDER_NOS
+      }
+    }
+  }).catch(() => undefined)
+  await prisma.orderIncidentExpenseReview.deleteMany({
+    where: {
+      orderNo: {
+        in: REPORT_ORDER_NOS
+      }
+    }
+  }).catch(() => undefined)
   await prisma.orderStatusLog.deleteMany({
     where: {
       orderId: {
@@ -507,7 +521,7 @@ async function createOperatingReportFixture() {
     }
   })
 
-  await prisma.orderIncidentReport.create({
+  const incident = await prisma.orderIncidentReport.create({
     data: {
       orderId: hostingOrder.id,
       reportNo: 'IRFINANCEREPORT001',
@@ -518,6 +532,103 @@ async function createOperatingReportFixture() {
       address: '杭州西湖门店',
       status: 'reported',
       createdAt: new Date('2026-06-15T12:00:00.000Z')
+    }
+  })
+
+  const validExpense = await prisma.orderIncidentExpenseReview.create({
+    data: {
+      expenseNo: 'EXFINANCETAX001',
+      incidentId: incident.id,
+      reportNo: incident.reportNo,
+      orderId: hostingOrder.id,
+      orderNo: hostingOrder.orderNo,
+      accountId: customerId,
+      expenseType: 'repair_invoice',
+      vendorName: '财务报表维修供应商',
+      invoiceNo: 'INV-FIN-TAX-001',
+      amount: 30000,
+      taxAmount: 1800,
+      description: '经营报表税票有效费用',
+      attachments: ['https://example.com/finance-tax-expense-1.jpg'],
+      status: 'approved',
+      reviewRemark: '税票已校验',
+      reviewedAt: new Date('2026-06-16T09:00:00.000Z'),
+      reviewedById: customerId,
+      taxValidationStatus: 'valid',
+      taxValidationRemark: '税票有效',
+      taxValidationAttachments: ['https://example.com/finance-tax-validation.pdf'],
+      taxValidatedAt: new Date('2026-06-16T10:00:00.000Z'),
+      taxValidatedById: customerId,
+      createdAt: new Date('2026-06-16T08:00:00.000Z')
+    }
+  })
+
+  await prisma.orderIncidentExpenseReview.create({
+    data: {
+      expenseNo: 'EXFINANCETAX002',
+      incidentId: incident.id,
+      reportNo: incident.reportNo,
+      orderId: hostingOrder.id,
+      orderNo: hostingOrder.orderNo,
+      accountId: customerId,
+      expenseType: 'repair_invoice',
+      vendorName: '财务报表维修供应商',
+      amount: 12000,
+      taxAmount: 600,
+      description: '经营报表待税票校验费用',
+      attachments: ['https://example.com/finance-tax-expense-2.jpg'],
+      status: 'approved',
+      reviewRemark: '等待税票补齐',
+      reviewedAt: new Date('2026-06-17T09:00:00.000Z'),
+      reviewedById: customerId,
+      taxValidationStatus: 'unchecked',
+      createdAt: new Date('2026-06-17T08:00:00.000Z')
+    }
+  })
+
+  await prisma.orderIncidentExpenseReview.create({
+    data: {
+      expenseNo: 'EXFINANCETAX003',
+      incidentId: incident.id,
+      reportNo: incident.reportNo,
+      orderId: hostingOrder.id,
+      orderNo: hostingOrder.orderNo,
+      accountId: customerId,
+      expenseType: 'repair_invoice',
+      vendorName: '财务报表待审供应商',
+      amount: 5000,
+      taxAmount: 300,
+      description: '经营报表待审核费用不计入税务缺口',
+      attachments: ['https://example.com/finance-tax-expense-3.jpg'],
+      status: 'pending',
+      taxValidationStatus: 'unchecked',
+      createdAt: new Date('2026-06-17T10:00:00.000Z')
+    }
+  })
+
+  await prisma.orderIncidentVendorSettlementLedger.create({
+    data: {
+      settlementNo: 'VSFINANCETAX001',
+      expenseId: validExpense.id,
+      expenseNo: validExpense.expenseNo,
+      incidentId: incident.id,
+      reportNo: incident.reportNo,
+      orderId: hostingOrder.id,
+      orderNo: hostingOrder.orderNo,
+      accountId: customerId,
+      expenseType: validExpense.expenseType,
+      vendorName: validExpense.vendorName,
+      invoiceNo: validExpense.invoiceNo,
+      payableAmount: 24000,
+      taxAmount: 1200,
+      payeeAccountName: '财务报表维修供应商',
+      payeeAccountNo: '6222000000000000',
+      payeeBankName: '测试银行',
+      plannedPayAt: new Date('2026-06-20T09:00:00.000Z'),
+      settlementRemark: '经营报表供应商结算税额',
+      attachments: ['https://example.com/finance-vendor-settlement.pdf'],
+      status: 'pending',
+      createdAt: new Date('2026-06-18T08:00:00.000Z')
     }
   })
 }
@@ -639,7 +750,29 @@ describe('admin finance contract', () => {
           incidentRate: 33.33,
           accidentIncidentCount: 1,
           accidentOrderCount: 1,
-          accidentRate: 33.33
+          accidentRate: 33.33,
+          taxReadiness: expect.objectContaining({
+            expenseCount: 3,
+            approvedExpenseCount: 2,
+            expenseAmount: 470,
+            expenseTaxAmount: 27,
+            validTaxExpenseCount: 1,
+            uncheckedTaxExpenseCount: 1,
+            invoiceMissingCount: 1,
+            vendorSettlementCount: 1,
+            pendingVendorSettlementCount: 1,
+            vendorSettlementPayableAmount: 240,
+            vendorSettlementTaxAmount: 12,
+            requiredTaxExpenseCount: 2,
+            readyExpenseCount: 1,
+            missingTaxValidationCount: 1,
+            ready: false,
+            missingItems: expect.arrayContaining([
+              '缺少发票号费用 1 条',
+              '待税票校验费用 1 条',
+              '待供应商结算 1 条'
+            ])
+          })
         },
         cityRecords: [
           expect.objectContaining({
@@ -664,6 +797,15 @@ describe('admin finance contract', () => {
             accidentIncidentCount: 1,
             accidentOrderCount: 1,
             accidentRate: 33.33,
+            taxReadiness: expect.objectContaining({
+              expenseCount: 3,
+              approvedExpenseCount: 2,
+              expenseAmount: 470,
+              expenseTaxAmount: 27,
+              vendorSettlementPayableAmount: 240,
+              vendorSettlementTaxAmount: 12,
+              ready: false
+            }),
             channelSettlementRecords: expect.arrayContaining([
               expect.objectContaining({
                 channel: 'balance',
@@ -698,6 +840,17 @@ describe('admin finance contract', () => {
             accidentIncidentCount: 1,
             accidentOrderCount: 1,
             accidentRate: 33.33,
+            taxReadiness: expect.objectContaining({
+              expenseCount: 3,
+              approvedExpenseCount: 2,
+              expenseAmount: 470,
+              expenseTaxAmount: 27,
+              invoiceMissingCount: 1,
+              vendorSettlementCount: 1,
+              pendingVendorSettlementCount: 1,
+              vendorSettlementTaxAmount: 12,
+              ready: false
+            }),
             channelSettlementRecords: expect.arrayContaining([
               expect.objectContaining({
                 channel: 'balance',
@@ -736,6 +889,23 @@ describe('admin finance contract', () => {
             netRevenue: 900
           })
         ]),
+        taxReadiness: expect.objectContaining({
+          expenseCount: 3,
+          approvedExpenseCount: 2,
+          expenseAmount: 470,
+          expenseTaxAmount: 27,
+          validTaxExpenseCount: 1,
+          uncheckedTaxExpenseCount: 1,
+          invoiceMissingCount: 1,
+          vendorSettlementCount: 1,
+          pendingVendorSettlementCount: 1,
+          vendorSettlementPayableAmount: 240,
+          vendorSettlementTaxAmount: 12,
+          requiredTaxExpenseCount: 2,
+          readyExpenseCount: 1,
+          missingTaxValidationCount: 1,
+          ready: false
+        }),
         incidentTypeRecords: [
           expect.objectContaining({
             reportType: 'accident',

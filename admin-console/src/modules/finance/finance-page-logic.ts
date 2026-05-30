@@ -10,6 +10,7 @@ import type {
   AdminFinanceOperatingReportOwnerIncomeRecord,
   AdminFinanceOperatingReportPayload,
   AdminFinanceOperatingReportStore,
+  AdminFinanceOperatingReportTaxReadiness,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentListPayload,
   AdminFinancePaymentRecord,
@@ -375,7 +376,8 @@ function normalizeFinanceOperatingSummary(value: unknown) {
     incidentRate: normalizeNumber(source.incidentRate),
     accidentIncidentCount: normalizeNumber(source.accidentIncidentCount),
     accidentOrderCount: normalizeNumber(source.accidentOrderCount),
-    accidentRate: normalizeNumber(source.accidentRate)
+    accidentRate: normalizeNumber(source.accidentRate),
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness)
   }
 }
 
@@ -389,6 +391,33 @@ function normalizeOperatingChannelSettlementPayload(value: unknown): AdminFinanc
     grossRevenue: normalizeNumber(source.grossRevenue),
     refundAmount: normalizeNumber(source.refundAmount),
     netRevenue: normalizeNumber(source.netRevenue)
+  }
+}
+
+function normalizeOperatingTaxReadinessPayload(value: unknown): AdminFinanceOperatingReportTaxReadiness {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    expenseCount: normalizeNumber(source.expenseCount),
+    approvedExpenseCount: normalizeNumber(source.approvedExpenseCount),
+    expenseAmount: normalizeNumber(source.expenseAmount),
+    expenseTaxAmount: normalizeNumber(source.expenseTaxAmount),
+    validTaxExpenseCount: normalizeNumber(source.validTaxExpenseCount),
+    invalidTaxExpenseCount: normalizeNumber(source.invalidTaxExpenseCount),
+    uncheckedTaxExpenseCount: normalizeNumber(source.uncheckedTaxExpenseCount),
+    notApplicableTaxExpenseCount: normalizeNumber(source.notApplicableTaxExpenseCount),
+    invoiceMissingCount: normalizeNumber(source.invoiceMissingCount),
+    vendorSettlementCount: normalizeNumber(source.vendorSettlementCount),
+    pendingVendorSettlementCount: normalizeNumber(source.pendingVendorSettlementCount),
+    vendorSettlementPayableAmount: normalizeNumber(source.vendorSettlementPayableAmount),
+    vendorSettlementTaxAmount: normalizeNumber(source.vendorSettlementTaxAmount),
+    requiredTaxExpenseCount: normalizeNumber(source.requiredTaxExpenseCount),
+    readyExpenseCount: normalizeNumber(source.readyExpenseCount),
+    missingTaxValidationCount: normalizeNumber(source.missingTaxValidationCount),
+    ready: source.ready === true,
+    missingItems: Array.isArray(source.missingItems)
+      ? source.missingItems.map(normalizeString).filter(Boolean)
+      : []
   }
 }
 
@@ -415,7 +444,8 @@ function normalizeOperatingStorePayload(value: unknown): AdminFinanceOperatingRe
     storeName: normalizeString(source.storeName),
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
-    channelSettlementRecords
+    channelSettlementRecords,
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness)
   }
 }
 
@@ -431,7 +461,8 @@ function normalizeOperatingCityPayload(value: unknown): AdminFinanceOperatingRep
     ...normalizeFinanceOperatingSummary(source),
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
-    channelSettlementRecords
+    channelSettlementRecords,
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness)
   }
 }
 
@@ -595,6 +626,7 @@ export function normalizeFinanceOperatingReportPayload(
     stores,
     channelSettlementRecords,
     incidentTypeRecords,
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness),
     ownerIncomeRecords
   }
 }
