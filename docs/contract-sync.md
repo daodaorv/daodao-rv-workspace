@@ -106,7 +106,7 @@
 | 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
 | 托管购车、自有车托管、车主自用 | 已闭环 |
 | PC 托管资产运营摘要 | 已闭环，基于真实托管绑定、合同字段、车辆档案和收益订单返回只读运营摘要与合同/保险/维保提示 |
-| 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环 |
+| 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环，用户侧收益摘要已基于真实 `CrowdfundingIncomeRecord` 聚合回显 |
 | 营地与旅游预订工作台 | 已闭环 |
 | 页面装修（首页、优惠券商城、会员、社区、托管、推广中心）、租车须知、社区、帮助、评价、分享推广 | 已闭环 |
 | 会员、优惠券、特惠、通知模板、系统账号/角色/设置 | 已闭环 |
@@ -815,6 +815,20 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix miniprogram run test:ui`
   - `npm --prefix backend run typecheck`
 
+### 4.43 2026-05-30 众筹收益摘要真实回显
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的众筹收益摘要：
+
+- 后端新增当前登录用户维度的 `CrowdfundingIncomeRecord.amount` 按项目聚合能力，金额仍按“数据库分、接口元”口径返回。
+- `GET /api/v1/crowdfunding/my-projects` 的 `myIncome` 使用该用户在对应项目的真实累计收益。
+- `GET /api/v1/crowdfunding/my-shares` 的 `totalIncome` 和 `GET /api/v1/crowdfunding/shares/:id` 的 `totalIncome` 使用当前登录用户在对应项目的真实累计收益。
+- `GET /api/v1/crowdfunding/statistics` 的 `totalIncome` 使用当前登录用户全部众筹收益记录累计值；提现只影响 `availableAmount`、`withdrawnAmount` 和 `pendingWithdrawalAmount`，不抹掉历史累计收益。
+- 公开 `GET /api/v1/crowdfunding/share-market` 不暴露卖家累计收益；买家受让份额后不会继承卖家的历史 `share_transfer` 收益摘要。
+- 当前节点不新增收益分配、监管结算、电子签章、真实法务审查或收益承诺，只把已有真实收益明细回显到用户侧摘要字段。
+- 当前已通过验证：
+  - `npm --prefix backend test -- crowdfunding.contract.test.ts`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
@@ -825,7 +839,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
 6. 经营报表经营质量与城市经营摘要只统计当前仓库真实订单、支付、退款、托管绑定和异常单，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载或生产运营人工复核
-7. 众筹风险揭示与投资者适当性确认只完成仓库内认购前材料、后端闸门和结构化留痕，不替代监管备案、电子签章、法务审查或线下适当性尽调
+7. 众筹风险揭示、投资者适当性确认、份额转让规则和收益摘要真实回显只完成仓库内材料、后端闸门、结构化留痕和已有收入明细聚合，不替代监管备案、电子签章、法务审查、线下适当性尽调或监管结算
 7. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
 
 ## 6. 当前建议

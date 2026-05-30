@@ -276,6 +276,8 @@
 - `POST /api/v1/crowdfunding/shares/sell` 除 `shareId`、`projectId?`、`shares|quantity` 和 `pricePerShare` 外，必须提交 `exitRuleVersion`、`exitConfirmed=true`、`exitConfirmText=我已阅读并理解众筹份额转让规则`；缺失、版本不匹配或确认语不匹配时，后端 400 拒绝且不创建挂单。
 - 份额交易挂单对象返回 `listing` / `completed` / `cancelled` 及中文 `statusText`；购买仅支持 `paymentMethod=wallet`，非 wallet、余额不足、购买自己挂单、重复购买等仍由 backend 返回 400 中文失败态。
 - 收益记录返回 `amount`、`availableAmount`、`withdrawnAmount`、`pendingWithdrawalAmount`；提现成功创建 `pending` 状态的 `CrowdfundingIncomeWithdrawal` 并冻结可用收益，超额或重复提现返回 400。
+- `my-projects.myIncome`、`my-shares.totalIncome`、份额详情 `totalIncome` 和统计 `totalIncome` 均来自当前登录用户真实 `CrowdfundingIncomeRecord.amount` 聚合；公开份额市场不暴露卖家累计收益，买家受让份额后不继承卖家历史收益摘要。
+- 累计收益摘要表达历史已产生收益，提现只改变 `availableAmount/withdrawnAmount/pendingWithdrawalAmount`，不会把累计收益摘要清零；真实收益分配、监管结算和电子签章仍需后续外部条件。
 - 自用预约成功返回 `bookingNo`、`status=pending`、`days`、`quota`；无份额、日期重叠、月度额度不足或门店无效返回 400。
 - 小程序众筹页现行锚点：
   - `pages/hosting-sub/crowdfunding/index.vue`
@@ -5593,6 +5595,7 @@
 - `POST /api/v1/crowdfunding/shares/{listingId}/buy`：请求 `{ paymentMethod: "wallet" }`，校验挂单仍为 `listing`、不能自买、买家钱包可用余额充足；成交后写买家持仓、卖家钱包流水和卖家可提现收益，同一挂单重复/并发购买只能成功一次。
 - `POST /api/v1/crowdfunding/shares/{listingId}/cancel`：仅卖家可取消 `listing` 状态挂单；重复取消返回 400。
 - `GET /api/v1/crowdfunding/income-records?page&pageSize&projectId`：返回当前用户众筹收益记录，列表项包含 `amount/availableAmount/withdrawnAmount/pendingWithdrawalAmount/type/status/statusText/createdAt`。
+- `GET /api/v1/crowdfunding/my-projects`、`GET /api/v1/crowdfunding/my-shares`、`GET /api/v1/crowdfunding/shares/{shareId}` 和 `GET /api/v1/crowdfunding/statistics`：收益摘要字段来自当前登录用户真实 `CrowdfundingIncomeRecord.amount` 聚合；公开市场不返回卖家累计收益，提现不清零累计收益。
 - `POST /api/v1/crowdfunding/withdraw`：请求 `{ amount, method, account, projectId? }`，按可用众筹收益额度冻结提现金额，成功返回 `withdrawalNo/status: "pending"/availableIncome`；超过可用收益或重复占用额度返回 400。
 - `GET /api/v1/crowdfunding/self-use/available-dates?projectId&shareId`：返回 `{ dates, maxDaysPerMonth, quota, stores }`，`quota.total` 当前为 3 天/月。
 - `POST /api/v1/crowdfunding/self-use/book`：请求 `{ projectId, shareId?, startDate, endDate, storeId?, purpose? }`，校验份额持有人、有效门店、日期不重叠、月度 3 天额度；成功返回 `bookingNo/status: "pending"/days/quota`。

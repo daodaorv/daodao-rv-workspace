@@ -112,6 +112,10 @@ type CrowdfundingIncomeRecordPayload = Prisma.CrowdfundingIncomeRecordGetPayload
 
 type CrowdfundingSelfUseBookingRecord = Prisma.CrowdfundingSelfUseBookingGetPayload<Record<string, never>>
 
+type CrowdfundingIncomeSummaryOptions = {
+  incomeByProjectId?: Map<string, number>
+}
+
 type CrowdfundingSuitabilityAnswerInput = {
   questionId: string
   answer: boolean
@@ -375,7 +379,8 @@ export function toCrowdfundingModelDetailPayload(
 
 export function toCrowdfundingProjectPayload(
   project: CrowdfundingProjectRecord,
-  currentAccountId?: string
+  currentAccountId?: string,
+  options: CrowdfundingIncomeSummaryOptions = {}
 ) {
   const totalShares = project.totalShares
   const soldShares = project.soldShares
@@ -428,7 +433,7 @@ export function toCrowdfundingProjectPayload(
       : null,
     myShares,
     myInvestment: centsToYuan(mySubscriptions.reduce((sum, item) => sum + item.amount, 0)),
-    myIncome: 0,
+    myIncome: currentAccountId ? centsToYuan(options.incomeByProjectId?.get(project.id) ?? 0) : 0,
     isParticipated: myShares > 0,
     riskDisclosure: buildCrowdfundingRiskDisclosure(project)
   }
@@ -553,7 +558,10 @@ export function toCrowdfundingSelfUseBookingPayload(
   }
 }
 
-export function buildCrowdfundingSharePayload(subscriptions: CrowdfundingSubscriptionRecord[]) {
+export function buildCrowdfundingSharePayload(
+  subscriptions: CrowdfundingSubscriptionRecord[],
+  options: CrowdfundingIncomeSummaryOptions = {}
+) {
   const grouped = new Map<
     string,
     {
@@ -595,7 +603,7 @@ export function buildCrowdfundingSharePayload(subscriptions: CrowdfundingSubscri
       projectId: item.projectId,
       shares: item.shares,
       amount: centsToYuan(item.amount),
-      totalIncome: 0,
+      totalIncome: centsToYuan(options.incomeByProjectId?.get(item.projectId) ?? 0),
       holdingDays: calculateDays(item.firstCreatedAt, new Date()),
       project: {
         id: item.project.id,
@@ -622,7 +630,8 @@ export function buildCrowdfundingStatistics(
       estimatedMonthlyIncome: number
       totalShares: number
     }
-  }>
+  }>,
+  options: { totalIncomeCents?: number } = {}
 ) {
   const projectCount = shares.length
   const totalShares = shares.reduce((sum, item) => sum + item.shares, 0)
@@ -647,7 +656,7 @@ export function buildCrowdfundingStatistics(
     projectCount,
     totalShares,
     totalInvestment: centsToYuan(totalInvestment),
-    totalIncome: 0,
+    totalIncome: centsToYuan(options.totalIncomeCents ?? 0),
     averageReturn,
     monthIncome
   }
@@ -763,6 +772,32 @@ export async function listCrowdfundingShareMarket(input: {
     pageSize: input.pageSize,
     hasMore: input.page * input.pageSize < total
   }
+}
+
+export async function getCrowdfundingIncomeTotalsByProject(input: {
+  accountId: string
+  projectIds?: string[]
+}) {
+  const projectIds = input.projectIds
+    ? Array.from(new Set(input.projectIds.map((projectId) => projectId.trim()).filter(Boolean)))
+    : undefined
+
+  if (input.projectIds && (!projectIds || projectIds.length === 0)) {
+    return new Map<string, number>()
+  }
+
+  const rows = await prisma.crowdfundingIncomeRecord.groupBy({
+    by: ['projectId'],
+    where: {
+      accountId: input.accountId,
+      ...(projectIds ? { projectId: { in: projectIds } } : {})
+    },
+    _sum: {
+      amount: true
+    }
+  })
+
+  return new Map(rows.map((row) => [row.projectId, row._sum.amount ?? 0]))
 }
 
 export async function createCrowdfundingProject(

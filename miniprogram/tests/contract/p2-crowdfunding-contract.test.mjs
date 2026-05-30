@@ -272,6 +272,47 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
   assert.equal(transferIncome.amount, 2.5)
   assert.equal(transferIncome.availableAmount, 2.5)
 
+  const sellerIncomeProjectsPayload = await requestJson('/v1/crowdfunding/my-projects', {
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  })
+  const sellerIncomeProject = sellerIncomeProjectsPayload.data.find((item) => item.id === createPayload.data.id)
+  assert.ok(sellerIncomeProject)
+  assert.equal(sellerIncomeProject.myIncome, 2.5)
+
+  const sellerIncomeSharesPayload = await requestJson('/v1/crowdfunding/my-shares', {
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  })
+  const sellerIncomeShare = sellerIncomeSharesPayload.data.find((item) => item.projectId === createPayload.data.id)
+  assert.ok(sellerIncomeShare)
+  assert.equal(sellerIncomeShare.totalIncome, 2.5)
+
+  const postTransferShareDetailPayload = await requestJson(`/v1/crowdfunding/shares/${heldShare.id}`, {
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  })
+  assert.equal(postTransferShareDetailPayload.data.totalIncome, 2.5)
+
+  const sellerStatisticsPayload = await requestJson('/v1/crowdfunding/statistics', {
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  })
+  assert.equal(sellerStatisticsPayload.data.totalIncome, 2.5)
+
+  const buyerSharesPayload = await requestJson('/v1/crowdfunding/my-shares', {
+    headers: {
+      Authorization: `Bearer ${buyerToken}`
+    }
+  })
+  const buyerTransferredShare = buyerSharesPayload.data.find((item) => item.projectId === createPayload.data.id)
+  assert.ok(buyerTransferredShare)
+  assert.equal(buyerTransferredShare.totalIncome, 0)
+
   const cancellableListingPayload = await requestJson('/v1/crowdfunding/shares/sell', {
     method: 'POST',
     headers: {

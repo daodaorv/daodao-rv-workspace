@@ -13,6 +13,7 @@ import {
   createCrowdfundingSelfUseBooking,
   createCrowdfundingShareListing,
   createCrowdfundingSubscription,
+  getCrowdfundingIncomeTotalsByProject,
   getCrowdfundingSelfUseAvailability,
   listCrowdfundingIncomeRecords,
   listCrowdfundingShareMarket,
@@ -391,13 +392,19 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
     })
 
-    return success(projects.map((project) => toCrowdfundingProjectPayload(project, accountId)))
+    const incomeByProjectId = await getCrowdfundingIncomeTotalsByProject({
+      accountId,
+      projectIds: projects.map((project) => project.id)
+    })
+
+    return success(projects.map((project) => toCrowdfundingProjectPayload(project, accountId, { incomeByProjectId })))
   })
 
   app.get('/v1/crowdfunding/my-shares', { preHandler: [app.authenticate] }, async (request) => {
+    const accountId = request.user.sub
     const subscriptions = await app.prisma.crowdfundingSubscription.findMany({
       where: {
-        accountId: request.user.sub
+        accountId
       },
       include: {
         project: {
@@ -416,13 +423,19 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
     })
 
-    return success(buildCrowdfundingSharePayload(subscriptions))
+    const incomeByProjectId = await getCrowdfundingIncomeTotalsByProject({
+      accountId,
+      projectIds: subscriptions.map((subscription) => subscription.projectId)
+    })
+
+    return success(buildCrowdfundingSharePayload(subscriptions, { incomeByProjectId }))
   })
 
   app.get('/v1/crowdfunding/statistics', { preHandler: [app.authenticate] }, async (request) => {
+    const accountId = request.user.sub
     const subscriptions = await app.prisma.crowdfundingSubscription.findMany({
       where: {
-        accountId: request.user.sub
+        accountId
       },
       include: {
         project: {
@@ -434,6 +447,8 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
         }
       }
     })
+    const incomeByProjectId = await getCrowdfundingIncomeTotalsByProject({ accountId })
+    const totalIncomeCents = Array.from(incomeByProjectId.values()).reduce((sum, amount) => sum + amount, 0)
 
     return success(
       buildCrowdfundingStatistics(
@@ -441,7 +456,8 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           shares: subscription.shareCount,
           amount: subscription.amount,
           project: subscription.project
-        }))
+        })),
+        { totalIncomeCents }
       )
     )
   })
@@ -463,10 +479,19 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: 'share not found', data: null })
     }
 
+    const incomeByProjectId =
+      subscription.accountId === request.user.sub
+        ? await getCrowdfundingIncomeTotalsByProject({
+            accountId: request.user.sub,
+            projectIds: [subscription.projectId]
+          })
+        : new Map<string, number>()
+
     return success({
       id: subscription.id,
       shareCount: subscription.shareCount,
       amount: centsToYuan(subscription.amount),
+      totalIncome: centsToYuan(incomeByProjectId.get(subscription.projectId) ?? 0),
       project: {
         id: subscription.project.id,
         projectNo: subscription.project.projectNo,

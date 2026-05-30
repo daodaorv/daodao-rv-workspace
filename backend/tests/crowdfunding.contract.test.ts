@@ -186,6 +186,9 @@ async function getShareDetail(shareId: string) {
   expect(response.statusCode).toBe(200)
   return response.json().data as {
     id: string
+    projectId?: string
+    amount?: number
+    totalIncome?: number
     exitRuleDisclosure: { version: string; requiredConfirmText: string }
   }
 }
@@ -929,7 +932,8 @@ describe('crowdfunding contract', () => {
         expect.objectContaining({
           projectId,
           shares: 1,
-          amount: 3
+          amount: 3,
+          totalIncome: 0
         })
       ])
     })
@@ -969,7 +973,7 @@ describe('crowdfunding contract', () => {
   })
 
   it('withdraws available crowdfunding income once and freezes duplicate withdrawal quota', async () => {
-    const { shareId } = await createReviewedCrowdfundingProject()
+    const { projectId, shareId } = await createReviewedCrowdfundingProject()
     const listing = await listShareForSale({ shareId, shares: 2, pricePerShare: 3 })
 
     const buyResponse = await app.inject({
@@ -983,6 +987,69 @@ describe('crowdfunding contract', () => {
       }
     })
     expect(buyResponse.statusCode).toBe(200)
+
+    const sellerProjectsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/my-projects',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(sellerProjectsResponse.statusCode).toBe(200)
+    expect(sellerProjectsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: projectId,
+          myIncome: 6
+        })
+      ])
+    })
+
+    const sellerSharesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/my-shares',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(sellerSharesResponse.statusCode).toBe(200)
+    expect(sellerSharesResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          projectId,
+          totalIncome: 6
+        })
+      ])
+    })
+
+    const sellerShareDetail = await getShareDetail(shareId)
+    expect(sellerShareDetail).toMatchObject({
+      id: shareId,
+      totalIncome: 6
+    })
+
+    const sellerStatisticsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/statistics',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(sellerStatisticsResponse.statusCode).toBe(200)
+    expect(sellerStatisticsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        totalIncome: 6
+      }
+    })
 
     const incomeResponse = await app.inject({
       method: 'GET',
@@ -1033,6 +1100,23 @@ describe('crowdfunding contract', () => {
         account: 'wechat-13800000000',
         status: 'pending',
         availableIncome: 2
+      }
+    })
+
+    const postWithdrawStatisticsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/statistics',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(postWithdrawStatisticsResponse.statusCode).toBe(200)
+    expect(postWithdrawStatisticsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        totalIncome: 6
       }
     })
 
