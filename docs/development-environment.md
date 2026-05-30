@@ -115,10 +115,13 @@ npm run test:contract
 npm run test:smoke
 npm run db:reset:test-data
 npm run payment:readiness
+npm run third-party:readiness
 npm run payment:reconciliation-diff
 ```
 
 `npm run payment:readiness` 用于预发/生产联调前检查真实支付和供应商付款准备度。当前会读取 `CHANNEL_CALLBACK_SECRETS`、`WECHAT_PAY_PRIVATE_KEY_PATH`、`SUPPLIER_PAYOUT_PRIVATE_KEY_PATH` 以及通过 `--settings` 传入的微信、支付宝、线下转账和 `supplierPayout` 配置；微信/支付宝启用时还会检查 `wechat.reconciliationStatementSamplePath` / `alipay.reconciliationStatementSamplePath` 指向的账单样例文件是否可读取、非空且扩展名受控，`.csv` / `.txt` 样例还必须包含交易号、金额和状态三类表头字段。开发环境缺真实商户、付款通道参数或渠道账单样例时返回 blocked 属于预期结果。
+
+`npm run third-party:readiness` 用于预发/生产联调前检查地图、短信、微信订阅消息、客服通知和电子合同准备度。可通过 `--settings <json>` 读取 PC 系统配置导出的 `settings[]` 或直接读取 `{ map, notification, wechat, contract }` 结构；同时读取 `AMAP_WEBSERVICE_KEY` / `TENCENT_MAP_WEBSERVICE_KEY`、`SMS_GATEWAY_ACCESS_KEY_ID`、`SMS_GATEWAY_ACCESS_KEY_SECRET`、`WECHAT_SUBSCRIBE_APP_SECRET`、`CONTRACT_PROVIDER_PRIVATE_KEY_PATH` 和 `CHANNEL_CALLBACK_SECRETS`。当前开发环境缺真实供应商凭证或 HTTPS 回调时返回 blocked 属于预期结果，不代表代码基线失败。
 
 `npm run payment:reconciliation-diff -- --internal <finance.csv> --channel-statement <statement.csv> --provider wechat` 用于对比 PC 财务 reconciliation 导出 CSV 与微信/支付宝渠道账单样例，当前可识别已匹配、金额不一致、内部缺失、渠道缺失和渠道交易号重复，并为每条差异输出中文 `reviewAction` 处理建议；它不下载真实渠道账单，也不写入差异台账。
 

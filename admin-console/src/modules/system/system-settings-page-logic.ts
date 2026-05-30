@@ -4,6 +4,7 @@ import type {
   SystemAlipaySettings,
   SystemContractSettings,
   SystemMapSettings,
+  SystemNotificationSettings,
   SystemPaymentSettings,
   SystemSettingRecord,
   SystemSettingsCategory,
@@ -21,6 +22,7 @@ type CategoryConfigMap = {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  notification: SystemNotificationSettings
 }
 
 export type SystemSettingsSavePlan =
@@ -65,7 +67,8 @@ function normalizeCategory(value: unknown): SystemSettingsCategory | '' {
     category === 'store_fee' ||
     category === 'wechat' ||
     category === 'alipay' ||
-    category === 'contract'
+    category === 'contract' ||
+    category === 'notification'
   ) {
     return category
   }
@@ -185,6 +188,27 @@ function normalizeContractConfig(value: unknown): SystemContractSettings {
   }
 }
 
+function normalizeNotificationConfig(value: unknown): SystemNotificationSettings {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    smsEnabled: booleanValue(input.smsEnabled),
+    smsProvider: text(input.smsProvider),
+    smsApiEndpoint: text(input.smsApiEndpoint),
+    smsSignName: text(input.smsSignName),
+    smsCallbackUrl: text(input.smsCallbackUrl),
+    smsTemplateOrderCreated: text(input.smsTemplateOrderCreated),
+    smsTemplatePickupReminder: text(input.smsTemplatePickupReminder),
+    wechatSubscribeEnabled: booleanValue(input.wechatSubscribeEnabled),
+    wechatSubscribeAppId: text(input.wechatSubscribeAppId),
+    wechatSubscribeTemplateOrderStatus: text(input.wechatSubscribeTemplateOrderStatus),
+    wechatSubscribeTemplateRefundProgress: text(input.wechatSubscribeTemplateRefundProgress),
+    customerServiceEnabled: booleanValue(input.customerServiceEnabled),
+    customerServiceWebhookUrl: text(input.customerServiceWebhookUrl),
+    customerServiceAccountId: text(input.customerServiceAccountId)
+  }
+}
+
 function normalizeConfig(category: SystemSettingsCategory, value: unknown): CategoryConfigMap[typeof category] {
   if (category === 'map') {
     return normalizeMapConfig(value) as CategoryConfigMap[typeof category]
@@ -200,6 +224,9 @@ function normalizeConfig(category: SystemSettingsCategory, value: unknown): Cate
   }
   if (category === 'alipay') {
     return normalizeAlipayConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'notification') {
+    return normalizeNotificationConfig(value) as CategoryConfigMap[typeof category]
   }
 
   return normalizeContractConfig(value) as CategoryConfigMap[typeof category]
@@ -236,6 +263,11 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
       label: '电子合同',
       description: '电子合同平台账号、模板与签署回调配置',
       sensitiveFields: ['appSecret']
+    },
+    notification: {
+      label: '通知渠道',
+      description: '短信、微信订阅消息和客服通知的第三方渠道运行参数',
+      sensitiveFields: []
     }
   }
 
@@ -273,7 +305,7 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     })
   }
 
-  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract']
+  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification']
   const settings = orderedCategories.map((category) => byCategory.get(category) ?? createDefaultRecord(category))
 
   return {
@@ -283,7 +315,8 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     store_fee: settings.find((item) => item.category === 'store_fee') as SystemSettingRecord<'store_fee'>,
     wechat: settings.find((item) => item.category === 'wechat') as SystemSettingRecord<'wechat'>,
     alipay: settings.find((item) => item.category === 'alipay') as SystemSettingRecord<'alipay'>,
-    contract: settings.find((item) => item.category === 'contract') as SystemSettingRecord<'contract'>
+    contract: settings.find((item) => item.category === 'contract') as SystemSettingRecord<'contract'>,
+    notification: settings.find((item) => item.category === 'notification') as SystemSettingRecord<'notification'>
   }
 }
 

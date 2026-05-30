@@ -76,14 +76,32 @@ const contractSettingsSchema = z.object({
   autoSign: z.boolean().default(false)
 })
 
+const notificationSettingsSchema = z.object({
+  smsEnabled: z.boolean().default(false),
+  smsProvider: z.string().trim().max(80).default(''),
+  smsApiEndpoint: z.string().trim().max(200).default(''),
+  smsSignName: z.string().trim().max(80).default(''),
+  smsCallbackUrl: z.string().trim().max(200).default(''),
+  smsTemplateOrderCreated: z.string().trim().max(120).default(''),
+  smsTemplatePickupReminder: z.string().trim().max(120).default(''),
+  wechatSubscribeEnabled: z.boolean().default(false),
+  wechatSubscribeAppId: z.string().trim().max(80).default(''),
+  wechatSubscribeTemplateOrderStatus: z.string().trim().max(120).default(''),
+  wechatSubscribeTemplateRefundProgress: z.string().trim().max(120).default(''),
+  customerServiceEnabled: z.boolean().default(false),
+  customerServiceWebhookUrl: z.string().trim().max(200).default(''),
+  customerServiceAccountId: z.string().trim().max(120).default('')
+})
+
 export type SystemMapSettings = z.infer<typeof amapMapSettingsSchema>
 export type SystemPaymentSettings = z.infer<typeof paymentSettingsSchema>
 export type SystemStoreFeeSettings = z.infer<typeof storeFeeSettingsSchema>
 export type SystemWechatSettings = z.infer<typeof wechatSettingsSchema>
 export type SystemAlipaySettings = z.infer<typeof alipaySettingsSchema>
 export type SystemContractSettings = z.infer<typeof contractSettingsSchema>
+export type SystemNotificationSettings = z.infer<typeof notificationSettingsSchema>
 
-export const systemSettingsCategories = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract'] as const
+export const systemSettingsCategories = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification'] as const
 
 export interface SystemSettingsConfigMap {
   map: SystemMapSettings
@@ -92,6 +110,7 @@ export interface SystemSettingsConfigMap {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  notification: SystemNotificationSettings
 }
 
 export type SystemSettingsCategory = typeof systemSettingsCategories[number]
@@ -160,6 +179,13 @@ const systemSettingDefinitions: {
     description: '电子合同平台账号、模板与签署回调配置',
     sensitiveFields: ['appSecret'],
     schema: contractSettingsSchema
+  },
+  notification: {
+    category: 'notification',
+    label: '通知渠道',
+    description: '短信、微信订阅消息和客服通知的第三方渠道运行参数',
+    sensitiveFields: [],
+    schema: notificationSettingsSchema
   }
 }
 

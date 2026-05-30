@@ -78,28 +78,65 @@ describe('system settings page flow', () => {
             webServiceKey: 'key',
             securityJsCode: '',
             regionHint: '杭州'
-          }
         }
-      ]
-    })
+      },
+      {
+        category: 'notification',
+        label: '通知渠道',
+        description: '第三方通知运行参数',
+        config: {
+          smsEnabled: true,
+          smsProvider: ' prod_sms ',
+          smsApiEndpoint: ' https://sms.daodao.example/send ',
+          smsSignName: ' 叨叨房车 ',
+          smsCallbackUrl: ' https://api.daodao.example/sms/callback ',
+          smsTemplateOrderCreated: ' SMS_ORDER_CREATED ',
+          smsTemplatePickupReminder: ' SMS_PICKUP_REMINDER ',
+          wechatSubscribeEnabled: true,
+          wechatSubscribeAppId: ' wx-prod-app ',
+          wechatSubscribeTemplateOrderStatus: ' SUB_ORDER_STATUS ',
+          wechatSubscribeTemplateRefundProgress: ' SUB_REFUND_PROGRESS ',
+          customerServiceEnabled: true,
+          customerServiceWebhookUrl: ' https://cs.daodao.example/webhook ',
+          customerServiceAccountId: ' cs-account-prod '
+        }
+      }
+    ]
+  })
 
     expect(normalized.map.config).toMatchObject({
       provider: 'tencent',
       geocodeEnabled: true,
       regionHint: '杭州'
     })
+    expect(normalized.notification.config).toMatchObject({
+      smsEnabled: true,
+      smsProvider: 'prod_sms',
+      smsApiEndpoint: 'https://sms.daodao.example/send',
+      smsSignName: '叨叨房车',
+      smsCallbackUrl: 'https://api.daodao.example/sms/callback',
+      smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+      smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+      wechatSubscribeEnabled: true,
+      wechatSubscribeAppId: 'wx-prod-app',
+      wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+      wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+      customerServiceEnabled: true,
+      customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+      customerServiceAccountId: 'cs-account-prod'
+    })
     expect(
       buildSystemSettingsSavePlan({
         savingCategory: '',
-        category: 'map',
-        config: normalized.map.config,
-        reason: ' 更新地图配置 '
+        category: 'notification',
+        config: normalized.notification.config,
+        reason: ' 更新通知渠道配置 '
       })
     ).toMatchObject({
       status: 'ready',
       payload: {
-        category: 'map',
-        reason: '更新地图配置'
+        category: 'notification',
+        reason: '更新通知渠道配置'
       }
     })
   })

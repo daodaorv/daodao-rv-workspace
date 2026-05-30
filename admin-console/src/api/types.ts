@@ -5347,7 +5347,7 @@ export interface BulkReviewSystemAccountApplicationsResult {
   failed: Array<{ applicationId: string; message: string }>
 }
 
-export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract'
+export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract' | 'notification'
 
 export interface SystemMapSettings {
   provider: 'amap' | 'tencent'
@@ -5403,6 +5403,23 @@ export interface SystemContractSettings {
   autoSign: boolean
 }
 
+export interface SystemNotificationSettings {
+  smsEnabled: boolean
+  smsProvider: string
+  smsApiEndpoint: string
+  smsSignName: string
+  smsCallbackUrl: string
+  smsTemplateOrderCreated: string
+  smsTemplatePickupReminder: string
+  wechatSubscribeEnabled: boolean
+  wechatSubscribeAppId: string
+  wechatSubscribeTemplateOrderStatus: string
+  wechatSubscribeTemplateRefundProgress: string
+  customerServiceEnabled: boolean
+  customerServiceWebhookUrl: string
+  customerServiceAccountId: string
+}
+
 export interface SystemSettingsConfigMap {
   map: SystemMapSettings
   payment: SystemPaymentSettings
@@ -5410,6 +5427,7 @@ export interface SystemSettingsConfigMap {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  notification: SystemNotificationSettings
 }
 
 export interface SystemSettingRecord<C extends SystemSettingsCategory = SystemSettingsCategory> {

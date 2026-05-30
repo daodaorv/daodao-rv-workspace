@@ -267,7 +267,7 @@ describe('admin system api', () => {
       )
       .mockResolvedValueOnce(
         createSuccessPayload({
-          category: 'store_fee',
+          category: 'notification',
           config: {
             enabled: true
           }
@@ -277,61 +277,49 @@ describe('admin system api', () => {
     await fetchSystemSettings()
     await fetchSystemSetting('store_fee')
     await updateSystemSetting({
-      category: 'store_fee',
+      category: 'notification',
       config: {
-        enabled: true,
-        serviceFeeRules: [
-          {
-            code: 'basic_service',
-            name: '基础服务费',
-            amount: 99,
-            unit: 'per_order',
-            enabled: true,
-            description: '覆盖取还车交付'
-          }
-        ],
-        crossStoreReturnRules: {
-          enabled: true,
-          pricingMode: 'fixed',
-          baseFee: 180,
-          perKmFee: 0,
-          freeDistanceKm: 20,
-          description: '全国统一异地还车费用'
-        },
-        description: '全国统一门店增值费用'
+        smsEnabled: true,
+        smsProvider: 'prod_sms',
+        smsApiEndpoint: 'https://sms.daodao.example/send',
+        smsSignName: '叨叨房车',
+        smsCallbackUrl: 'https://api.daodao.example/sms/callback',
+        smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+        smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+        wechatSubscribeEnabled: true,
+        wechatSubscribeAppId: 'wx-prod-app',
+        wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+        wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+        customerServiceEnabled: true,
+        customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+        customerServiceAccountId: 'cs-account-prod'
       } as any,
-      reason: ' sync store fee '
+      reason: ' sync notification settings '
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/store_fee')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/store_fee')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/notification')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PUT')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
         config: {
-          enabled: true,
-          serviceFeeRules: [
-            {
-              code: 'basic_service',
-              name: '基础服务费',
-              amount: 99,
-              unit: 'per_order',
-              enabled: true,
-              description: '覆盖取还车交付'
-            }
-          ],
-          crossStoreReturnRules: {
-            enabled: true,
-            pricingMode: 'fixed',
-            baseFee: 180,
-            perKmFee: 0,
-            freeDistanceKm: 20,
-            description: '全国统一异地还车费用'
-          },
-          description: '全国统一门店增值费用'
+          smsEnabled: true,
+          smsProvider: 'prod_sms',
+          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsSignName: '叨叨房车',
+          smsCallbackUrl: 'https://api.daodao.example/sms/callback',
+          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+          wechatSubscribeEnabled: true,
+          wechatSubscribeAppId: 'wx-prod-app',
+          wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+          wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+          customerServiceEnabled: true,
+          customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+          customerServiceAccountId: 'cs-account-prod'
         },
-        reason: 'sync store fee'
+        reason: 'sync notification settings'
       })
     )
   })

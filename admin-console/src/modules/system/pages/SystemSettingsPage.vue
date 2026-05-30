@@ -381,6 +381,91 @@
           </div>
         </section>
       </el-tab-pane>
+
+      <el-tab-pane label="通知渠道" name="notification">
+        <section class="settings-card">
+          <header class="settings-card__header">
+            <div>
+              <h3>{{ notificationSetting.label }}</h3>
+              <p>{{ notificationSetting.description }}</p>
+            </div>
+            <small>{{ formatUpdatedMeta(notificationSetting.updatedAt, notificationSetting.updatedById) }}</small>
+          </header>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>短信渠道</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="启用短信">
+                <el-switch v-model="notificationConfig.smsEnabled" />
+              </el-form-item>
+              <el-form-item label="短信服务商">
+                <el-input v-model="notificationConfig.smsProvider" placeholder="如：阿里云短信 / 腾讯云短信" />
+              </el-form-item>
+              <el-form-item label="短信签名">
+                <el-input v-model="notificationConfig.smsSignName" placeholder="请输入已审核短信签名" />
+              </el-form-item>
+              <el-form-item label="发送接口" class="form-grid__full">
+                <el-input v-model="notificationConfig.smsApiEndpoint" placeholder="请输入短信发送 HTTPS 地址" />
+              </el-form-item>
+              <el-form-item label="回调地址" class="form-grid__full">
+                <el-input v-model="notificationConfig.smsCallbackUrl" placeholder="请输入短信状态回调 HTTPS 地址" />
+              </el-form-item>
+              <el-form-item label="下单模板 ID">
+                <el-input v-model="notificationConfig.smsTemplateOrderCreated" placeholder="请输入订单创建短信模板 ID" />
+              </el-form-item>
+              <el-form-item label="取车提醒模板 ID">
+                <el-input v-model="notificationConfig.smsTemplatePickupReminder" placeholder="请输入取车提醒短信模板 ID" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>微信订阅消息</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="启用订阅消息">
+                <el-switch v-model="notificationConfig.wechatSubscribeEnabled" />
+              </el-form-item>
+              <el-form-item label="小程序 AppId">
+                <el-input v-model="notificationConfig.wechatSubscribeAppId" placeholder="请输入小程序 AppId" />
+              </el-form-item>
+              <el-form-item label="订单状态模板 ID">
+                <el-input v-model="notificationConfig.wechatSubscribeTemplateOrderStatus" placeholder="请输入订单状态订阅模板 ID" />
+              </el-form-item>
+              <el-form-item label="退款进度模板 ID">
+                <el-input v-model="notificationConfig.wechatSubscribeTemplateRefundProgress" placeholder="请输入退款进度订阅模板 ID" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>客服通知</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="启用客服通知">
+                <el-switch v-model="notificationConfig.customerServiceEnabled" />
+              </el-form-item>
+              <el-form-item label="客服账号">
+                <el-input v-model="notificationConfig.customerServiceAccountId" placeholder="请输入客服账号或渠道账号 ID" />
+              </el-form-item>
+              <el-form-item label="通知 Webhook" class="form-grid__full">
+                <el-input v-model="notificationConfig.customerServiceWebhookUrl" placeholder="请输入客服通知 HTTPS Webhook" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <div class="settings-card__footer">
+            <el-input v-model="reasonByCategory.notification" type="textarea" :rows="2" placeholder="请填写通知渠道配置变更原因" />
+            <el-button type="primary" :loading="savingCategory === 'notification'" @click="saveCategory('notification', notificationConfig)">
+              保存通知渠道配置
+            </el-button>
+          </div>
+        </section>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -407,6 +492,7 @@ import type {
   SystemAlipaySettings,
   SystemContractSettings,
   SystemMapSettings,
+  SystemNotificationSettings,
   SystemPaymentSettings,
   SystemSettingsCategory,
   SystemStoreFeeSettings,
@@ -434,6 +520,7 @@ const storeFeeSetting = ref(normalizeSystemSettingsPayload({}).store_fee)
 const wechatSetting = ref(normalizeSystemSettingsPayload({}).wechat)
 const alipaySetting = ref(normalizeSystemSettingsPayload({}).alipay)
 const contractSetting = ref(normalizeSystemSettingsPayload({}).contract)
+const notificationSetting = ref(normalizeSystemSettingsPayload({}).notification)
 
 const mapConfig = reactive<SystemMapSettings>({ ...mapSetting.value.config })
 const paymentConfig = reactive<SystemPaymentSettings>({ ...paymentSetting.value.config })
@@ -445,6 +532,7 @@ const storeFeeConfig = reactive<SystemStoreFeeSettings>({
 const wechatConfig = reactive<SystemWechatSettings>({ ...wechatSetting.value.config })
 const alipayConfig = reactive<SystemAlipaySettings>({ ...alipaySetting.value.config })
 const contractConfig = reactive<SystemContractSettings>({ ...contractSetting.value.config })
+const notificationConfig = reactive<SystemNotificationSettings>({ ...notificationSetting.value.config })
 
 const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   map: '',
@@ -452,7 +540,8 @@ const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   store_fee: '',
   wechat: '',
   alipay: '',
-  contract: ''
+  contract: '',
+  notification: ''
 })
 
 function createEmptyServiceFeeRule(): AdminStoreServiceFeeRule {
@@ -482,6 +571,7 @@ function applyNormalizedSettings(payload: unknown) {
   wechatSetting.value = normalized.wechat
   alipaySetting.value = normalized.alipay
   contractSetting.value = normalized.contract
+  notificationSetting.value = normalized.notification
   assignConfig(mapConfig as Record<string, unknown>, { ...normalized.map.config })
   assignConfig(paymentConfig as Record<string, unknown>, { ...normalized.payment.config })
   assignConfig(storeFeeConfig as Record<string, unknown>, {
@@ -492,6 +582,7 @@ function applyNormalizedSettings(payload: unknown) {
   assignConfig(wechatConfig as Record<string, unknown>, { ...normalized.wechat.config })
   assignConfig(alipayConfig as Record<string, unknown>, { ...normalized.alipay.config })
   assignConfig(contractConfig as Record<string, unknown>, { ...normalized.contract.config })
+  assignConfig(notificationConfig as Record<string, unknown>, { ...normalized.notification.config })
 }
 
 function appendServiceFeeRule() {

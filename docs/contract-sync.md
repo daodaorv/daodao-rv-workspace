@@ -110,6 +110,7 @@
 | 营地与旅游预订工作台 | 已闭环 |
 | 页面装修（首页、优惠券商城、会员、社区、托管、推广中心）、租车须知、社区、帮助、评价、分享推广 | 已闭环 |
 | 会员、优惠券、特惠、通知模板、系统账号/角色/设置 | 已闭环 |
+| 第三方渠道 readiness | 已闭环为准备度闸门，`npm run third-party:readiness` 可检查地图、短信、微信订阅消息、客服通知和电子合同配置；真实发送、签署、回调和配额仍需外部环境 |
 
 ## 4. 2026-05-18 基线收口
 
@@ -829,12 +830,28 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend test -- crowdfunding.contract.test.ts`
   - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
 
+### 4.44 2026-05-30 第三方渠道 readiness 闸门第一版
+
+本轮继续推进“第三方渠道真实联调”中可由仓库内自动化闭环的准备度部分，不把缺少外部凭证的本地环境伪装为已联调：
+
+- 新增根命令 `npm run third-party:readiness`，脚本为 `scripts/third-party-channel-readiness.mjs`。
+- readiness 检查项覆盖地图地址解析、短信发送与状态回调、微信订阅消息模板、客服通知 Webhook、电子合同签署与回调。
+- 后端系统配置新增 `notification` 分类；PC 系统配置页新增“通知渠道”页签，保存短信服务商、短信签名、短信模板、短信 HTTPS 回调、微信订阅消息模板和客服通知 Webhook。
+- 脚本可读取 PC 系统配置导出的 `settings[]` 或 `{ map, notification, wechat, contract }`，并结合真实环境变量与 `CHANNEL_CALLBACK_SECRETS` 判断 `ready`、`manual`、`blocked`。
+- 当前节点只固定配置、准备度和验收闸门，不新增短信真实发送器、微信订阅消息真实到达、客服工单回执、电子合同签署成功或地图生产配额结论。
+- 当前已通过验证：
+  - `node --test scripts\third-party-channel-readiness.test.mjs`
+  - `npm --prefix backend test -- admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- system-settings-page-flow.spec.ts system.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
-2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版，但不替代真实商户渠道验证、渠道账单自动下载或完整审批税务闭环
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
@@ -847,6 +864,6 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 如果继续推进，优先顺序建议为：
 
 1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
-2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例，再推进短信、电子合同、地图
+2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
 3. 运营规则与报表数据治理：库存日历、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和更细粒度利用率分析
 4. 履约服务继续按复杂度拆分更细领域服务

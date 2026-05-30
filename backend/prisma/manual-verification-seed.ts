@@ -376,6 +376,25 @@ async function seedSystemSettings(prisma: PrismaClient, updatedById: string) {
         defaultTemplateId: 'contract-template-rental-standard',
         autoSign: false
       })
+    },
+    {
+      category: 'notification',
+      value: json({
+        smsEnabled: true,
+        smsProvider: `${TEST_MARK} SMS Gateway`,
+        smsApiEndpoint: 'https://example.com/test/sms/send',
+        smsSignName: `${TEST_MARK} 叨叨房车`,
+        smsCallbackUrl: 'https://example.com/test/sms/callback',
+        smsTemplateOrderCreated: 'sms-template-order-created',
+        smsTemplatePickupReminder: 'sms-template-pickup-reminder',
+        wechatSubscribeEnabled: true,
+        wechatSubscribeAppId: 'wx-test-daodao-miniapp',
+        wechatSubscribeTemplateOrderStatus: 'subscribe-template-order-status',
+        wechatSubscribeTemplateRefundProgress: 'subscribe-template-refund-progress',
+        customerServiceEnabled: true,
+        customerServiceWebhookUrl: 'https://example.com/test/customer-service/webhook',
+        customerServiceAccountId: 'test-customer-service-account'
+      })
     }
   ]
 

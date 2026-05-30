@@ -696,6 +696,15 @@ describe('admin system rbac audit contract', () => {
           expect.objectContaining({
             category: 'contract',
             label: '电子合同'
+          }),
+          expect.objectContaining({
+            category: 'notification',
+            label: '通知渠道',
+            config: expect.objectContaining({
+              smsEnabled: expect.any(Boolean),
+              wechatSubscribeEnabled: expect.any(Boolean),
+              customerServiceEnabled: expect.any(Boolean)
+            })
           })
         ])
       }
@@ -802,6 +811,87 @@ describe('admin system rbac audit contract', () => {
     })
 
     expect(forbiddenResponse.statusCode).toBe(403)
+  })
+
+  it('persists notification channel settings with audit traceability', async () => {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/v1/system/settings/notification',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        config: {
+          smsEnabled: true,
+          smsProvider: 'prod_sms',
+          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsSignName: '叨叨房车',
+          smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
+          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+          wechatSubscribeEnabled: true,
+          wechatSubscribeAppId: 'wx-prod-app',
+          wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+          wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+          customerServiceEnabled: true,
+          customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+          customerServiceAccountId: 'cs-account-prod'
+        },
+        reason: '配置短信和订阅消息真实联调参数'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        category: 'notification',
+        label: '通知渠道',
+        config: {
+          smsEnabled: true,
+          smsProvider: 'prod_sms',
+          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsSignName: '叨叨房车',
+          smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
+          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+          wechatSubscribeEnabled: true,
+          wechatSubscribeAppId: 'wx-prod-app',
+          wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+          wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+          customerServiceEnabled: true,
+          customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+          customerServiceAccountId: 'cs-account-prod'
+        }
+      }
+    })
+
+    const auditResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/audit-logs?action=system.settings.update&targetType=system_setting&targetId=notification&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(auditResponse.statusCode).toBe(200)
+    expect(auditResponse.json().data.logs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'system.settings.update',
+          targetId: 'notification',
+          reason: '配置短信和订阅消息真实联调参数',
+          after: expect.objectContaining({
+            category: 'notification',
+            config: expect.objectContaining({
+              smsProvider: 'prod_sms',
+              wechatSubscribeAppId: 'wx-prod-app',
+              customerServiceWebhookUrl: 'https://cs.daodao.example/webhook'
+            })
+          })
+        })
+      ])
+    )
   })
 
   it('adds and clears marked manual verification test data with audit traceability', async () => {

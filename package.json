@@ -15,6 +15,7 @@
     "test:contract": "node scripts/run-present.mjs test:contract backend miniprogram",
     "test:smoke": "node scripts/run-present.mjs test:smoke miniprogram mobile-admin admin-console",
     "payment:readiness": "node scripts/payment-integration-readiness.mjs",
+    "third-party:readiness": "node scripts/third-party-channel-readiness.mjs",
     "payment:reconciliation-diff": "node scripts/channel-reconciliation-diff.mjs",
     "db:reset:test-data": "node scripts/reset-test-database.mjs",
     "test-data:verify:orders": "node scripts/test-order-data-verification.mjs",
