@@ -395,6 +395,25 @@ async function seedSystemSettings(prisma: PrismaClient, updatedById: string) {
         customerServiceWebhookUrl: 'https://example.com/test/customer-service/webhook',
         customerServiceAccountId: 'test-customer-service-account'
       })
+    },
+    {
+      category: 'telematics',
+      value: json({
+        enabled: true,
+        provider: 'manual-verification-iot',
+        apiBaseUrl: 'https://example.com/test/iot/api',
+        apiAccessKey: 'manual-verification-access-key',
+        apiAccessSecret: 'manual-verification-access-secret',
+        eventCallbackUrl: 'https://example.com/test/iot/events',
+        eventCallbackSecret: 'manual-verification-callback-secret',
+        gpsTrackingEnabled: true,
+        geoFenceEnabled: true,
+        mileageSyncEnabled: true,
+        batteryAlertEnabled: true,
+        collisionAlertEnabled: true,
+        towAlertEnabled: true,
+        abnormalMovementAlertEnabled: true
+      })
     }
   ]
 
@@ -720,7 +739,12 @@ async function seedOperationalResources(
       inspectionExpireAt: date('2027-04-15T00:00:00.000Z'),
       nextMaintenanceAt: date('2026-07-18T00:00:00.000Z'),
       assetOwner: `${TEST_MARK} Shanghai Agency`,
-      adminNotes: `${TEST_MARK} Manual verification agency asset.`
+      adminNotes: `${TEST_MARK} Manual verification agency asset with telematics binding sample.`,
+      telematicsProvider: 'manual-verification-iot',
+      telematicsDeviceId: 'TEST-IOT-DEVICE-001',
+      telematicsBindingStatus: 'bound',
+      telematicsActivatedAt: date('2026-05-30T09:00:00.000Z'),
+      telematicsLastEventAt: date('2026-05-30T10:00:00.000Z')
     },
     create: {
       id: resources.agencyVehicleId,
@@ -753,7 +777,12 @@ async function seedOperationalResources(
       inspectionExpireAt: date('2027-04-15T00:00:00.000Z'),
       nextMaintenanceAt: date('2026-07-18T00:00:00.000Z'),
       assetOwner: `${TEST_MARK} Shanghai Agency`,
-      adminNotes: `${TEST_MARK} Manual verification agency asset.`
+      adminNotes: `${TEST_MARK} Manual verification agency asset with telematics binding sample.`,
+      telematicsProvider: 'manual-verification-iot',
+      telematicsDeviceId: 'TEST-IOT-DEVICE-001',
+      telematicsBindingStatus: 'bound',
+      telematicsActivatedAt: date('2026-05-30T09:00:00.000Z'),
+      telematicsLastEventAt: date('2026-05-30T10:00:00.000Z')
     }
   })
 

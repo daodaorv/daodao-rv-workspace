@@ -336,9 +336,9 @@ describe('admin system api', () => {
             payments: 4,
             fulfillmentTasks: 3,
             accounts: 10,
-            domainsReady: 14,
-            domainsTotal: 14,
-            totalRecords: 156,
+            domainsReady: 15,
+            domainsTotal: 15,
+            totalRecords: 160,
             domains: [
               {
                 key: 'rentalOrders',
@@ -358,6 +358,18 @@ describe('admin system api', () => {
                   enterpriseBookings: 3,
                   enterpriseApprovedBookings: 1,
                   enterpriseBlockedReadiness: 1
+                }
+              },
+              {
+                key: 'telematics',
+                label: '车联网准备度',
+                total: 4,
+                ready: true,
+                checks: {
+                  telematicsSettings: 1,
+                  telematicsConfiguredVehicles: 1,
+                  telematicsBoundVehicles: 1,
+                  telematicsEventSamples: 1
                 }
               }
             ]

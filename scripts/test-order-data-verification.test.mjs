@@ -46,6 +46,7 @@ test('manual acceptance readiness set covers current cross-domain fixture groups
     'systemSettings',
     'accounts',
     'operationalResources',
+    'telematics',
     'membership',
     'rentalOrders',
     'finance',
@@ -68,6 +69,12 @@ test('manual acceptance readiness set covers current cross-domain fixture groups
     walletTransactions: 11,
     financialPostings: 7,
     channelCallbackJobs: 4
+  })
+  assert.deepEqual(EXPECTED_MANUAL_TEST_DATA_READINESS.telematics.minimum, {
+    telematicsSettings: 1,
+    telematicsConfiguredVehicles: 1,
+    telematicsBoundVehicles: 1,
+    telematicsEventSamples: 1
   })
   assert.equal(EXPECTED_MANUAL_TEST_DATA_READINESS.fulfillment.minimum.fulfillmentLogs, 10)
   assert.deepEqual(EXPECTED_MANUAL_TEST_DATA_READINESS.enterpriseBookings.minimum, {
@@ -232,6 +239,17 @@ function makeApiCoveragePayloads(overrides = {}) {
         requests: [{ requestNo: 'TEST-ENT-001' }, { requestNo: 'TEST-ENT-002' }, { requestNo: 'TEST-ENT-003' }]
       }
     },
+    vehiclesPayload: {
+      data: {
+        vehicles: [
+          {
+            id: 'test_vehicle_agency_001',
+            telematicsDeviceId: 'TEST-IOT-DEVICE-001',
+            telematicsBindingStatus: 'bound'
+          }
+        ]
+      }
+    },
     systemAccountsPayload: { data: { accounts: [{ phone: '13800010001' }, { phone: '13900010001' }] } },
     staffApplicationsPayload: { data: { applications: [{ applicationNo: 'TEST-STAFF-001' }] } },
     opsWorkbenchPayload: {
@@ -296,6 +314,11 @@ test('manual API coverage verifier requires displayable rental, campsite and tou
     label: 'mobile-ops-tasks-api',
     total: 2,
     matched: 2
+  })
+  assert.deepEqual(checks.find((item) => item.label === 'vehicle-telematics-api'), {
+    label: 'vehicle-telematics-api',
+    total: 1,
+    matched: 1
   })
 })
 

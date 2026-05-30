@@ -1024,7 +1024,7 @@ describe('admin system rbac audit contract', () => {
     const seedSummary = seedResponse.json().data.summary
     expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
     expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
-    expect(seedSummary.domainsTotal).toBe(14)
+    expect(seedSummary.domainsTotal).toBe(15)
     expect(seedSummary.domainsReady).toBe(seedSummary.domainsTotal)
     expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(150)
 
@@ -1052,6 +1052,24 @@ describe('admin system rbac audit contract', () => {
       }),
       missing: {}
     })
+    expect(domainByKey.get('telematics')).toMatchObject({
+      label: '车联网准备度',
+      ready: true,
+      required: expect.objectContaining({
+        telematicsSettings: 1,
+        telematicsConfiguredVehicles: 1,
+        telematicsBoundVehicles: 1,
+        telematicsEventSamples: 1
+      }),
+      checks: expect.objectContaining({
+        telematicsSettings: expect.any(Number),
+        telematicsConfiguredVehicles: expect.any(Number),
+        telematicsBoundVehicles: expect.any(Number),
+        telematicsEventSamples: expect.any(Number)
+      }),
+      missing: {}
+    })
+    expect(domainByKey.get('telematics')?.checks.telematicsEventSamples).toBeGreaterThanOrEqual(1)
     expect(domainByKey.get('crowdfunding')).toMatchObject({ label: '众筹业务', ready: true })
     expect(domainByKey.get('enterpriseBookings')).toMatchObject({
       label: '企业团建',

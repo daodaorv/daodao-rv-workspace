@@ -40,9 +40,9 @@ describe('system settings page flow', () => {
           payments: 4,
           fulfillmentTasks: '3',
           accounts: 10,
-          domainsReady: 14,
-          domainsTotal: 14,
-          totalRecords: 156,
+          domainsReady: 15,
+          domainsTotal: 15,
+          totalRecords: 160,
           domains: [
             {
               key: 'orders',
@@ -67,7 +67,7 @@ describe('system settings page flow', () => {
       })
     ).toEqual({
       status: 'seeded',
-      summaryText: '已补齐测试数据：14/14 个业务域就绪，合计 156 条；订单 12 条、支付 4 条、履约记录 3 条、测试账号 10 个',
+      summaryText: '已补齐测试数据：15/15 个业务域就绪，合计 160 条；订单 12 条、支付 4 条、履约记录 3 条、测试账号 10 个',
       domains: [
         {
           key: 'orders',
@@ -98,9 +98,9 @@ describe('system settings page flow', () => {
           payments: 11,
           fulfillmentTasks: 14,
           accounts: 10,
-          domainsReady: 13,
-          domainsTotal: 14,
-          totalRecords: 155,
+          domainsReady: 14,
+          domainsTotal: 15,
+          totalRecords: 159,
           domains: [
             {
               key: 'hosting',
@@ -116,7 +116,7 @@ describe('system settings page flow', () => {
       })
     ).toEqual({
       status: 'seeded',
-      summaryText: '已补齐测试数据：13/14 个业务域就绪，合计 155 条；订单 12 条、支付 11 条、履约记录 14 条、测试账号 10 个；待补：托管业务',
+      summaryText: '已补齐测试数据：14/15 个业务域就绪，合计 159 条；订单 12 条、支付 11 条、履约记录 14 条、测试账号 10 个；待补：托管业务',
       domains: [
         {
           key: 'hosting',

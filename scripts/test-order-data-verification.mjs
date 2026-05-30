@@ -38,7 +38,7 @@ export const EXPECTED_MANUAL_TEST_ORDER_DATA = Object.freeze({
 export const EXPECTED_MANUAL_TEST_DATA_READINESS = Object.freeze({
   systemSettings: Object.freeze({
     label: '系统配置',
-    minimum: Object.freeze({ systemSettings: 7 })
+    minimum: Object.freeze({ systemSettings: 8 })
   }),
   accounts: Object.freeze({
     label: '测试账号',
@@ -52,6 +52,15 @@ export const EXPECTED_MANUAL_TEST_DATA_READINESS = Object.freeze({
       vehicleLocks: 2,
       vehicleOperations: 5,
       vehicleTransfers: 1
+    })
+  }),
+  telematics: Object.freeze({
+    label: '车联网准备度',
+    minimum: Object.freeze({
+      telematicsSettings: 1,
+      telematicsConfiguredVehicles: 1,
+      telematicsBoundVehicles: 1,
+      telematicsEventSamples: 1
     })
   }),
   membership: Object.freeze({
@@ -362,6 +371,7 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     contentPagesPayload,
     notificationMessagesPayload,
     enterpriseBookingsPayload,
+    vehiclesPayload,
     systemAccountsPayload,
     staffApplicationsPayload,
     opsWorkbenchPayload,
@@ -387,6 +397,7 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     requestJson(`${apiBaseUrl}/admin/v1/content/pages?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/notifications/messages?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/enterprise-bookings?keyword=TEST-ENT-&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/vehicles?keyword=TEST&page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/system/accounts?keyword=TEST&page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/admin/v1/system/account-applications?page=1&pageSize=50`, { headers: adminHeaders }),
     requestJson(`${apiBaseUrl}/ops/v1/workbench`, { headers: opsHeaders }),
@@ -414,6 +425,7 @@ async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
     contentPagesPayload,
     notificationMessagesPayload,
     enterpriseBookingsPayload,
+    vehiclesPayload,
     systemAccountsPayload,
     staffApplicationsPayload,
     opsWorkbenchPayload,
@@ -504,6 +516,7 @@ export function assertApiCoverage(payloads) {
   const contentPages = getCollection(payloads.contentPagesPayload, 'pages')
   const notificationMessages = getCollection(payloads.notificationMessagesPayload, 'messages')
   const enterpriseBookings = getCollection(payloads.enterpriseBookingsPayload, 'requests')
+  const vehicles = getCollection(payloads.vehiclesPayload, 'vehicles')
   const systemAccounts = getCollection(payloads.systemAccountsPayload, 'accounts')
   const staffApplications = getCollection(payloads.staffApplicationsPayload, 'applications')
   const opsTasks = getCollection(payloads.opsTasksPayload, 'tasks')
@@ -526,6 +539,7 @@ export function assertApiCoverage(payloads) {
   assertContainsField(contentPages, 'key', ['home', 'membership'], 'content pages')
   assertContainsField(notificationMessages, 'id', ['test_notification_unread', 'test_notification_failed'], 'notifications')
   assertContainsField(enterpriseBookings, 'requestNo', ['TEST-ENT-001', 'TEST-ENT-002', 'TEST-ENT-003'], 'enterprise bookings')
+  assertContainsField(vehicles, 'telematicsDeviceId', ['TEST-IOT-DEVICE-001'], 'vehicle telematics')
   assertContainsField(systemAccounts, 'phone', ['13800010001', '13900010001'], 'system accounts')
   assertContainsField(staffApplications, 'applicationNo', ['TEST-STAFF-001'], 'staff applications')
   const rentalExtras = assertBookingExtras(
@@ -569,6 +583,7 @@ export function assertApiCoverage(payloads) {
     { label: 'crowdfunding-api', total: crowdfundingProjects.length + crowdfundingSubscriptions.length + crowdfundingShares.length, matched: 4 },
     { label: 'finance-aftersale-api', total: financePayments.length + financeRefunds.length + financeGuarantees.length + walletWithdrawals.length + incidents.length + incidentExpenses.length + incidentSettlements.length, matched: 7 },
     { label: 'enterprise-bookings-api', total: enterpriseBookings.length, matched: 3 },
+    { label: 'vehicle-telematics-api', total: vehicles.length, matched: 1 },
     { label: 'content-system-api', total: contentPages.length + notificationMessages.length + systemAccounts.length + staffApplications.length, matched: 8 }
   ]
 }
@@ -592,6 +607,10 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       accounts,
       stores,
       vehicles,
+      telematicsSettings,
+      telematicsConfiguredVehicles,
+      telematicsBoundVehicles,
+      telematicsEventSamples,
       vehicleLocks,
       vehicleOperations,
       vehicleTransfers,
@@ -656,10 +675,33 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       approvalFlowInstanceApprovals,
       auditLogs
     ] = await Promise.all([
-      prisma.systemConfig.count({ where: { category: { in: ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification'] } } }),
+      prisma.systemConfig.count({ where: { category: { in: ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification', 'telematics'] } } }),
       prisma.account.count({ where: { nickname: { startsWith: '[TEST]' } } }),
       prisma.store.count({ where: { name: { startsWith: '[TEST]' } } }),
       prisma.vehicle.count({ where: { name: { startsWith: '[TEST]' } } }),
+      prisma.systemConfig.count({ where: { category: 'telematics' } }),
+      prisma.vehicle.count({
+        where: {
+          name: { startsWith: '[TEST]' },
+          telematicsProvider: { not: null },
+          telematicsDeviceId: { not: null }
+        }
+      }),
+      prisma.vehicle.count({
+        where: {
+          name: { startsWith: '[TEST]' },
+          telematicsBindingStatus: 'bound',
+          telematicsProvider: { not: null },
+          telematicsDeviceId: { not: null }
+        }
+      }),
+      prisma.vehicle.count({
+        where: {
+          name: { startsWith: '[TEST]' },
+          telematicsBindingStatus: 'bound',
+          telematicsLastEventAt: { not: null }
+        }
+      }),
       prisma.vehicleLock.count({ where: { orderNo: { startsWith: 'TEST-LOCK-' } } }),
       prisma.vehicleOperationRecord.count({ where: { title: { startsWith: '[TEST]' } } }),
       prisma.vehicleTransferRecord.count({ where: { reason: { startsWith: '[TEST]' } } }),
@@ -739,6 +781,12 @@ async function collectDatabaseReadinessCounts(databaseUrl) {
       systemSettings: { systemSettings },
       accounts: { accounts },
       operationalResources: { stores, vehicles, vehicleLocks, vehicleOperations, vehicleTransfers },
+      telematics: {
+        telematicsSettings,
+        telematicsConfiguredVehicles,
+        telematicsBoundVehicles,
+        telematicsEventSamples
+      },
       membership: { membershipOrders, membershipRefunds, membershipEntitlements, membershipGrowthLedgers },
       rentalOrders: { orders },
       finance: {

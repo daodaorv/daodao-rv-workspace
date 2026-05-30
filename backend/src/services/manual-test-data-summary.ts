@@ -29,7 +29,7 @@ type ManualVerificationDomainRequirement = {
 }
 
 const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequirement[] = [
-  { key: 'systemSettings', label: '系统配置', minimum: { systemSettings: 7 } },
+  { key: 'systemSettings', label: '系统配置', minimum: { systemSettings: 8 } },
   { key: 'accounts', label: '测试账号', minimum: { accounts: 10 } },
   {
     key: 'operationalResources',
@@ -40,6 +40,16 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
       vehicleLocks: 2,
       vehicleOperations: 5,
       vehicleTransfers: 1
+    }
+  },
+  {
+    key: 'telematics',
+    label: '车联网准备度',
+    minimum: {
+      telematicsSettings: 1,
+      telematicsConfiguredVehicles: 1,
+      telematicsBoundVehicles: 1,
+      telematicsEventSamples: 1
     }
   },
   {
@@ -202,6 +212,10 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     accounts,
     stores,
     vehicles,
+    telematicsSettings,
+    telematicsConfiguredVehicles,
+    telematicsBoundVehicles,
+    telematicsEventSamples,
     vehicleLocks,
     vehicleOperations,
     vehicleTransfers,
@@ -270,6 +284,29 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     prisma.account.count({ where: { nickname: { startsWith: '[TEST]' } } }),
     prisma.store.count({ where: { name: { startsWith: '[TEST]' } } }),
     prisma.vehicle.count({ where: { name: { startsWith: '[TEST]' } } }),
+    prisma.systemConfig.count({ where: { category: 'telematics' } }),
+    prisma.vehicle.count({
+      where: {
+        name: { startsWith: '[TEST]' },
+        telematicsProvider: { not: null },
+        telematicsDeviceId: { not: null }
+      }
+    }),
+    prisma.vehicle.count({
+      where: {
+        name: { startsWith: '[TEST]' },
+        telematicsBindingStatus: 'bound',
+        telematicsProvider: { not: null },
+        telematicsDeviceId: { not: null }
+      }
+    }),
+    prisma.vehicle.count({
+      where: {
+        name: { startsWith: '[TEST]' },
+        telematicsBindingStatus: 'bound',
+        telematicsLastEventAt: { not: null }
+      }
+    }),
     prisma.vehicleLock.count({ where: { orderNo: { startsWith: 'TEST-LOCK-' } } }),
     prisma.vehicleOperationRecord.count({ where: { title: { startsWith: '[TEST]' } } }),
     prisma.vehicleTransferRecord.count({ where: { reason: { startsWith: '[TEST]' } } }),
@@ -354,6 +391,12 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       vehicleLocks,
       vehicleOperations,
       vehicleTransfers
+    }),
+    createDomainSummary(getDomainRequirement('telematics'), {
+      telematicsSettings,
+      telematicsConfiguredVehicles,
+      telematicsBoundVehicles,
+      telematicsEventSamples
     }),
     createDomainSummary(getDomainRequirement('membership'), {
       membershipOrders,
