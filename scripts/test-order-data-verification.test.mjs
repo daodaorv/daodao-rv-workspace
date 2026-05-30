@@ -234,6 +234,19 @@ function makeApiCoveragePayloads(overrides = {}) {
     },
     systemAccountsPayload: { data: { accounts: [{ phone: '13800010001' }, { phone: '13900010001' }] } },
     staffApplicationsPayload: { data: { applications: [{ applicationNo: 'TEST-STAFF-001' }] } },
+    opsWorkbenchPayload: {
+      data: {
+        summary: {
+          total: 14,
+          pending: 4,
+          accepted: 3,
+          inProgress: 2,
+          completed: 5
+        },
+        recentTasks: [{ taskNo: 'TEST-TASK-014' }]
+      }
+    },
+    opsTasksPayload: { data: { tasks: [{ taskNo: 'TEST-TASK-001' }, { taskNo: 'TEST-TASK-014' }] } },
     ...overrides
   }
 }
@@ -274,6 +287,16 @@ test('manual API coverage verifier requires displayable rental, campsite and tou
       }
     ]
   })
+  assert.deepEqual(checks.find((item) => item.label === 'mobile-ops-workbench-api'), {
+    label: 'mobile-ops-workbench-api',
+    total: 14,
+    matched: 14
+  })
+  assert.deepEqual(checks.find((item) => item.label === 'mobile-ops-tasks-api'), {
+    label: 'mobile-ops-tasks-api',
+    total: 2,
+    matched: 2
+  })
 })
 
 test('manual API coverage verifier fails when rental extras are not displayable', () => {
@@ -296,6 +319,18 @@ test('manual API coverage verifier fails when rental extras are not displayable'
         })
       ),
     /rental extras manual test API data missing displayable additional service/
+  )
+})
+
+test('manual API coverage verifier fails when mobile ops task data is missing', () => {
+  assert.throws(
+    () =>
+      assertApiCoverage(
+        makeApiCoveragePayloads({
+          opsTasksPayload: { data: { tasks: [{ taskNo: 'TEST-TASK-001' }] } }
+        })
+      ),
+    /mobile ops tasks manual test API data missing taskNo/
   )
 })
 

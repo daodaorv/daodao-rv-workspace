@@ -945,6 +945,11 @@ describe('admin system rbac audit contract', () => {
     expect(domainByKey.get('finance')).toMatchObject({
       label: '财务资金',
       ready: true,
+      required: expect.objectContaining({
+        payments: 11,
+        transferProofs: 4
+      }),
+      missing: {},
       checks: expect.objectContaining({
         payments: expect.any(Number),
         transferProofs: expect.any(Number),
@@ -952,7 +957,14 @@ describe('admin system rbac audit contract', () => {
       })
     })
     expect(domainByKey.get('finance')?.checks.payments).toBeGreaterThanOrEqual(11)
-    expect(domainByKey.get('hosting')).toMatchObject({ label: '托管业务', ready: true })
+    expect(domainByKey.get('hosting')).toMatchObject({
+      label: '托管业务',
+      ready: true,
+      required: expect.objectContaining({
+        hostingVerifyTasks: 1
+      }),
+      missing: {}
+    })
     expect(domainByKey.get('crowdfunding')).toMatchObject({ label: '众筹业务', ready: true })
     expect(domainByKey.get('enterpriseBookings')).toMatchObject({
       label: '企业团建',

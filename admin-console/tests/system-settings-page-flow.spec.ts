@@ -44,14 +44,50 @@ describe('system settings page flow', () => {
           domainsTotal: 14,
           totalRecords: 156,
           domains: [
-            { key: 'orders', label: '租赁订单', total: 12, ready: true },
-            { key: 'finance', label: '财务资金', total: 28, ready: true }
+            {
+              key: 'orders',
+              label: '租赁订单',
+              total: 12,
+              ready: true,
+              checks: { orders: 12 },
+              required: { orders: 12 },
+              missing: {}
+            },
+            {
+              key: 'finance',
+              label: '财务资金',
+              total: 28,
+              ready: true,
+              checks: { payments: 11 },
+              required: { payments: 11 },
+              missing: {}
+            }
           ]
         }
       })
     ).toEqual({
       status: 'seeded',
-      summaryText: '已补齐测试数据：14/14 个业务域就绪，合计 156 条；订单 12 条、支付 4 条、履约记录 3 条、测试账号 10 个'
+      summaryText: '已补齐测试数据：14/14 个业务域就绪，合计 156 条；订单 12 条、支付 4 条、履约记录 3 条、测试账号 10 个',
+      domains: [
+        {
+          key: 'orders',
+          label: '租赁订单',
+          total: 12,
+          ready: true,
+          checks: { orders: 12 },
+          required: { orders: 12 },
+          missing: {}
+        },
+        {
+          key: 'finance',
+          label: '财务资金',
+          total: 28,
+          ready: true,
+          checks: { payments: 11 },
+          required: { payments: 11 },
+          missing: {}
+        }
+      ]
     })
 
     expect(
@@ -66,13 +102,32 @@ describe('system settings page flow', () => {
           domainsTotal: 14,
           totalRecords: 155,
           domains: [
-            { key: 'hosting', label: '托管业务', total: 0, ready: false }
+            {
+              key: 'hosting',
+              label: '托管业务',
+              total: 0,
+              ready: false,
+              checks: { hostingVerifyTasks: 0 },
+              required: { hostingVerifyTasks: 1 },
+              missing: { hostingVerifyTasks: { actual: 0, expected: 1 } }
+            }
           ]
         }
       })
     ).toEqual({
       status: 'seeded',
-      summaryText: '已补齐测试数据：13/14 个业务域就绪，合计 155 条；订单 12 条、支付 11 条、履约记录 14 条、测试账号 10 个；待补：托管业务'
+      summaryText: '已补齐测试数据：13/14 个业务域就绪，合计 155 条；订单 12 条、支付 11 条、履约记录 14 条、测试账号 10 个；待补：托管业务',
+      domains: [
+        {
+          key: 'hosting',
+          label: '托管业务',
+          total: 0,
+          ready: false,
+          checks: { hostingVerifyTasks: 0 },
+          required: { hostingVerifyTasks: 1 },
+          missing: { hostingVerifyTasks: { actual: 0, expected: 1 } }
+        }
+      ]
     })
 
     expect(
@@ -88,7 +143,8 @@ describe('system settings page flow', () => {
       })
     ).toEqual({
       status: 'cleared',
-      summaryText: '已清除测试数据：共 88 条，涉及 2 个数据表'
+      summaryText: '已清除测试数据：共 88 条，涉及 2 个数据表',
+      domains: []
     })
   })
 

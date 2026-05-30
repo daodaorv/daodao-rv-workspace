@@ -340,7 +340,7 @@ async function login(apiBaseUrl, phone, password) {
   return token
 }
 
-async function fetchApiPayloads(apiBaseUrl, headers) {
+async function fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders }) {
   const [
     rentalPayload,
     campsitePayload,
@@ -363,30 +363,34 @@ async function fetchApiPayloads(apiBaseUrl, headers) {
     notificationMessagesPayload,
     enterpriseBookingsPayload,
     systemAccountsPayload,
-    staffApplicationsPayload
+    staffApplicationsPayload,
+    opsWorkbenchPayload,
+    opsTasksPayload
   ] = await Promise.all([
-    requestJson(`${apiBaseUrl}/v1/orders?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/campsites/bookings?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/tours/bookings?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/fulfillment/tasks?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/hosting/purchase-applications?status=pending&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/hosting/owner-car-applications?status=verify_pending&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/hosting/self-use-requests?status=pending&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/projects?status=funding&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/subscriptions?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/share-ledger?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/finance/payments?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/finance/refunds?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/finance/guarantees?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/wallet/withdrawals?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/expenses?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/vendor-settlements?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/content/pages?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/notifications/messages?page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/enterprise-bookings?keyword=TEST-ENT-&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/system/accounts?keyword=TEST&page=1&pageSize=50`, { headers }),
-    requestJson(`${apiBaseUrl}/admin/v1/system/account-applications?page=1&pageSize=50`, { headers })
+    requestJson(`${apiBaseUrl}/v1/orders?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/campsites/bookings?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/tours/bookings?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/fulfillment/tasks?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/hosting/purchase-applications?status=pending&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/hosting/owner-car-applications?status=verify_pending&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/hosting/self-use-requests?status=pending&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/projects?status=funding&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/subscriptions?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/crowdfunding/share-ledger?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/finance/payments?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/finance/refunds?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/finance/guarantees?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/wallet/withdrawals?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/expenses?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/orders/incidents/vendor-settlements?orderNo=TEST-ORDER-&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/content/pages?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/notifications/messages?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/enterprise-bookings?keyword=TEST-ENT-&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/system/accounts?keyword=TEST&page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/admin/v1/system/account-applications?page=1&pageSize=50`, { headers: adminHeaders }),
+    requestJson(`${apiBaseUrl}/ops/v1/workbench`, { headers: opsHeaders }),
+    requestJson(`${apiBaseUrl}/ops/v1/tasks?page=1&pageSize=50`, { headers: opsHeaders })
   ])
 
   return {
@@ -411,7 +415,9 @@ async function fetchApiPayloads(apiBaseUrl, headers) {
     notificationMessagesPayload,
     enterpriseBookingsPayload,
     systemAccountsPayload,
-    staffApplicationsPayload
+    staffApplicationsPayload,
+    opsWorkbenchPayload,
+    opsTasksPayload
   }
 }
 
@@ -458,6 +464,25 @@ function getCollection(payload, collectionKey) {
   return unwrapCollection(payload, collectionKey)
 }
 
+function assertOpsWorkbenchCoverage(workbenchPayload, expectedTotal) {
+  const data = workbenchPayload?.data ?? {}
+  const summary = data?.summary ?? {}
+  const total = Number(summary.total ?? 0)
+  if (!Number.isFinite(total) || total < expectedTotal) {
+    throw new Error(`mobile ops workbench manual test data total expected >=${expectedTotal}, got ${total || 0}`)
+  }
+
+  if (!Array.isArray(data.recentTasks)) {
+    throw new Error('mobile ops workbench manual test data missing recentTasks')
+  }
+
+  return {
+    label: 'mobile-ops-workbench-api',
+    total,
+    matched: expectedTotal
+  }
+}
+
 export function assertApiCoverage(payloads) {
   const rentalOrders = getCollection(payloads.rentalPayload, 'orders')
   const campsiteBookings = getCollection(payloads.campsitePayload, 'bookings')
@@ -481,8 +506,10 @@ export function assertApiCoverage(payloads) {
   const enterpriseBookings = getCollection(payloads.enterpriseBookingsPayload, 'requests')
   const systemAccounts = getCollection(payloads.systemAccountsPayload, 'accounts')
   const staffApplications = getCollection(payloads.staffApplicationsPayload, 'applications')
+  const opsTasks = getCollection(payloads.opsTasksPayload, 'tasks')
 
   assertContainsField(fulfillmentTasks, 'taskNo', ['TEST-TASK-001', 'TEST-TASK-014'], 'fulfillment')
+  assertContainsField(opsTasks, 'taskNo', ['TEST-TASK-001', 'TEST-TASK-014'], 'mobile ops tasks')
   assertContainsField(hostingPurchaseApplications, 'applicationNo', ['TEST-HPA-001'], 'hosting purchase')
   assertContainsField(hostingOwnerCarApplications, 'applicationNo', ['TEST-HOC-002'], 'hosting owner car')
   assertContainsField(hostingSelfUseApplications, 'applicationNo', ['TEST-HSU-001'], 'hosting self use')
@@ -536,6 +563,8 @@ export function assertApiCoverage(payloads) {
     { label: 'rental-extras-api', total: rentalOrders.length, matched: 1, extras: [rentalExtras] },
     { label: 'campsite-tour-extras-api', total: campsiteBookings.length + tourBookings.length, matched: 2, extras: [campsiteExtras, tourExtras] },
     { label: 'fulfillment-api', total: fulfillmentTasks.length, matched: 2 },
+    assertOpsWorkbenchCoverage(payloads.opsWorkbenchPayload, 14),
+    { label: 'mobile-ops-tasks-api', total: opsTasks.length, matched: 2 },
     { label: 'hosting-api', total: hostingPurchaseApplications.length + hostingOwnerCarApplications.length + hostingSelfUseApplications.length, matched: 3 },
     { label: 'crowdfunding-api', total: crowdfundingProjects.length + crowdfundingSubscriptions.length + crowdfundingShares.length, matched: 4 },
     { label: 'finance-aftersale-api', total: financePayments.length + financeRefunds.length + financeGuarantees.length + walletWithdrawals.length + incidents.length + incidentExpenses.length + incidentSettlements.length, matched: 7 },
@@ -773,12 +802,20 @@ export async function verifyManualTestOrderData(options = {}) {
   )
   const phone = String(options.phone ?? process.env.TEST_ORDER_ADMIN_PHONE ?? '13900000000')
   const password = String(options.password ?? process.env.TEST_ORDER_ADMIN_PASSWORD ?? 'Passw0rd!')
-  const token = await login(apiBaseUrl, phone, password)
-  const headers = {
-    authorization: `Bearer ${token}`
+  const mobilePhone = String(options.mobilePhone ?? process.env.TEST_ORDER_MOBILE_ADMIN_PHONE ?? '13700000000')
+  const mobilePassword = String(options.mobilePassword ?? process.env.TEST_ORDER_MOBILE_ADMIN_PASSWORD ?? 'Passw0rd!')
+  const [adminToken, mobileToken] = await Promise.all([
+    login(apiBaseUrl, phone, password),
+    login(apiBaseUrl, mobilePhone, mobilePassword)
+  ])
+  const adminHeaders = {
+    authorization: `Bearer ${adminToken}`
+  }
+  const opsHeaders = {
+    authorization: `Bearer ${mobileToken}`
   }
 
-  const payloads = await fetchApiPayloads(apiBaseUrl, headers)
+  const payloads = await fetchApiPayloads(apiBaseUrl, { adminHeaders, opsHeaders })
   const dbCounts = options.verifyDatabase === false
     ? null
     : await collectDatabaseReadinessCounts(options.databaseUrl ?? process.env.DATABASE_URL)
@@ -786,6 +823,7 @@ export async function verifyManualTestOrderData(options = {}) {
   return {
     status: dbCounts ? 'manual-test-data-verified' : 'manual-test-api-data-verified',
     apiBaseUrl,
+    mobileApiBaseUrl: apiBaseUrl,
     checks: [
       assertExpectedRecordsInApiPayload({
         label: 'rental',
@@ -825,6 +863,8 @@ if (isDirectRun) {
     apiBaseUrl: getCliOption('api-base-url'),
     phone: getCliOption('phone'),
     password: getCliOption('password'),
+    mobilePhone: getCliOption('mobile-phone'),
+    mobilePassword: getCliOption('mobile-password'),
     databaseUrl: getCliOption('database-url'),
     verifyDatabase: getCliBooleanOption('verify-database', true)
   })

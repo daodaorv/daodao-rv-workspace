@@ -7,6 +7,8 @@ export interface ManualVerificationDomainSummary {
   total: number
   ready: boolean
   checks: Record<string, number>
+  required: Record<string, number>
+  missing: Record<string, { actual: number; expected: number }>
 }
 
 export interface ManualVerificationSummary {
@@ -164,15 +166,25 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
 
 function createDomainSummary(
   requirement: ManualVerificationDomainRequirement,
-  checks: Record<string, number>
+  rawChecks: Record<string, number>
 ): ManualVerificationDomainSummary {
+  const checks = Object.fromEntries(
+    Object.entries(rawChecks).map(([key, value]) => [key, Number(value ?? 0)])
+  )
+  const missing = Object.fromEntries(
+    Object.entries(requirement.minimum)
+      .filter(([key, minimum]) => Number(checks[key] ?? 0) < minimum)
+      .map(([key, minimum]) => [key, { actual: Number(checks[key] ?? 0), expected: minimum }])
+  )
   const values = Object.values(checks)
   return {
     key: requirement.key,
     label: requirement.label,
     total: values.reduce((sum, value) => sum + value, 0),
-    ready: Object.entries(requirement.minimum).every(([key, minimum]) => Number(checks[key] ?? 0) >= minimum),
-    checks
+    ready: Object.keys(missing).length === 0,
+    checks,
+    required: { ...requirement.minimum },
+    missing
   }
 }
 

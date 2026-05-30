@@ -37,6 +37,27 @@ export type SystemTestDataActionPlan =
   | { status: 'invalid'; reason: 'missing_reason' | 'invalid_action' }
   | { status: 'ready'; action: SystemTestDataAction; payload: SystemTestDataActionParams }
 
+export interface SystemTestDataReadinessGap {
+  actual: number
+  expected: number
+}
+
+export interface SystemTestDataDomainReadiness {
+  key: string
+  label: string
+  total: number
+  ready: boolean
+  checks: Record<string, number>
+  required: Record<string, number>
+  missing: Record<string, SystemTestDataReadinessGap>
+}
+
+export interface NormalizedSystemTestDataActionResult {
+  status: string
+  summaryText: string
+  domains: SystemTestDataDomainReadiness[]
+}
+
 function text(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -55,6 +76,39 @@ function positiveCount(value: unknown) {
   return parsed > 0 ? parsed : 0
 }
 
+function normalizeNumberRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([key, recordValue]) => [text(key), positiveCount(recordValue)] as const)
+      .filter(([key]) => key.length > 0)
+  )
+}
+
+function normalizeMissingRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([key, recordValue]) => {
+        const input = isRecord(recordValue) ? recordValue : {}
+        return [
+          text(key),
+          {
+            actual: positiveCount(input.actual),
+            expected: positiveCount(input.expected)
+          }
+        ] as const
+      })
+      .filter(([key, gap]) => key.length > 0 && gap.expected > gap.actual)
+  )
+}
+
 function normalizeDomainSummaryItems(value: unknown) {
   if (!Array.isArray(value)) {
     return []
@@ -66,7 +120,10 @@ function normalizeDomainSummaryItems(value: unknown) {
       key: text(item.key),
       label: text(item.label),
       total: positiveCount(item.total),
-      ready: item.ready === true
+      ready: item.ready === true,
+      checks: normalizeNumberRecord(item.checks),
+      required: normalizeNumberRecord(item.required),
+      missing: normalizeMissingRecord(item.missing)
     }))
     .filter((item) => item.key && item.label)
 }
@@ -394,10 +451,11 @@ export function buildSystemTestDataActionPlan(input: {
   }
 }
 
-export function normalizeSystemTestDataActionResult(payload: unknown) {
+export function normalizeSystemTestDataActionResult(payload: unknown): NormalizedSystemTestDataActionResult {
   const input = isRecord(payload) ? payload : {}
   const status = text(input.status)
   const summary = isRecord(input.summary) ? input.summary : {}
+  const domains = normalizeDomainSummaryItems(summary.domains)
 
   if (status === 'cleared') {
     const totalDeleted = positiveCount(summary.totalDeleted)
@@ -406,14 +464,14 @@ export function normalizeSystemTestDataActionResult(payload: unknown) {
 
     return {
       status,
-      summaryText: `已清除测试数据：共 ${totalDeleted} 条，涉及 ${affectedModelCount} 个数据表`
+      summaryText: `已清除测试数据：共 ${totalDeleted} 条，涉及 ${affectedModelCount} 个数据表`,
+      domains: []
     }
   }
 
   return {
     status: status || 'seeded',
     summaryText: (() => {
-      const domains = normalizeDomainSummaryItems(summary.domains)
       const domainsReady = positiveCount(summary.domainsReady)
       const domainsTotal = positiveCount(summary.domainsTotal)
       const totalRecords = positiveCount(summary.totalRecords)
@@ -427,6 +485,7 @@ export function normalizeSystemTestDataActionResult(payload: unknown) {
       }
 
       return `已补齐测试数据：订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个`
-    })()
+    })(),
+    domains
   }
 }

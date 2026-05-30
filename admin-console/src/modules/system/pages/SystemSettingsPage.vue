@@ -55,6 +55,23 @@
         </div>
       </div>
       <p v-if="testDataResultMessage" class="test-data-panel__result">{{ testDataResultMessage }}</p>
+      <div v-if="testDataDomainSummaries.length" class="test-data-domain-list">
+        <div
+          v-for="domain in testDataDomainSummaries"
+          :key="domain.key"
+          class="test-data-domain-row"
+          :class="{ 'test-data-domain-row--blocked': !domain.ready }"
+        >
+          <div>
+            <strong>{{ domain.label }}</strong>
+            <small>{{ domain.total }} 条</small>
+          </div>
+          <el-tag :type="domain.ready ? 'success' : 'warning'" size="small">
+            {{ domain.ready ? '就绪' : '待补' }}
+          </el-tag>
+          <span v-if="!domain.ready" class="test-data-domain-row__missing">{{ formatDomainMissing(domain) }}</span>
+        </div>
+      </div>
     </section>
 
     <el-tabs v-model="activeTab" class="settings-tabs">
@@ -484,6 +501,7 @@ import {
   ElSelect,
   ElSwitch,
   ElTabPane,
+  ElTag,
   ElTabs
 } from 'element-plus'
 import { clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
@@ -503,6 +521,7 @@ import {
   buildSystemTestDataActionPlan,
   normalizeSystemSettingsPayload,
   normalizeSystemTestDataActionResult,
+  type SystemTestDataDomainReadiness,
   type SystemTestDataAction
 } from '../system-settings-page-logic'
 
@@ -513,6 +532,7 @@ const savingCategory = ref('')
 const runningTestDataAction = ref('')
 const testDataReason = ref('')
 const testDataResultMessage = ref('')
+const testDataDomainSummaries = ref<SystemTestDataDomainReadiness[]>([])
 
 const mapSetting = ref(normalizeSystemSettingsPayload({}).map)
 const paymentSetting = ref(normalizeSystemSettingsPayload({}).payment)
@@ -614,6 +634,17 @@ function formatUpdatedMeta(updatedAt?: string | null, updatedById?: string | nul
   return `最后更新：${updatedAt}${updatedById ? ` / 操作人 ${updatedById}` : ''}`
 }
 
+function formatDomainMissing(domain: SystemTestDataDomainReadiness) {
+  const missing = Object.entries(domain.missing)
+  if (missing.length === 0) {
+    return ''
+  }
+
+  return missing
+    .map(([key, gap]) => `${key} ${gap.actual}/${gap.expected}`)
+    .join('、')
+}
+
 async function saveCategory(category: SystemSettingsCategory, config: unknown) {
   const plan = buildSystemSettingsSavePlan({
     savingCategory: savingCategory.value,
@@ -663,6 +694,7 @@ async function runTestDataAction(action: SystemTestDataAction) {
       : await clearSystemTestData(plan.payload)
     const result = normalizeSystemTestDataActionResult(payload)
     testDataResultMessage.value = result.summaryText
+    testDataDomainSummaries.value = result.domains
     testDataReason.value = ''
     ElMessage.success(result.summaryText)
   } catch (error) {
@@ -760,6 +792,48 @@ onMounted(loadSettings)
   font-size: 13px;
 }
 
+.test-data-domain-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.test-data-domain-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid rgba(22, 33, 47, 0.1);
+  border-radius: 8px;
+  background: rgba(20, 83, 45, 0.04);
+}
+
+.test-data-domain-row--blocked {
+  background: rgba(180, 83, 9, 0.06);
+}
+
+.test-data-domain-row strong,
+.test-data-domain-row small,
+.test-data-domain-row__missing {
+  display: block;
+}
+
+.test-data-domain-row strong {
+  color: #16212f;
+  font-size: 13px;
+}
+
+.test-data-domain-row small,
+.test-data-domain-row__missing {
+  color: rgba(22, 33, 47, 0.6);
+  font-size: 12px;
+}
+
+.test-data-domain-row__missing {
+  grid-column: 1 / -1;
+}
+
 .sub-section {
   display: grid;
   gap: 12px;
@@ -791,6 +865,7 @@ onMounted(loadSettings)
   .toolbar,
   .settings-card__footer,
   .test-data-panel__body,
+  .test-data-domain-list,
   .form-grid {
     grid-template-columns: 1fr;
   }

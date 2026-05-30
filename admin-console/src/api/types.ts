@@ -5631,13 +5631,15 @@ export interface SystemTestDataActionParams {
   reason: string
 }
 
-export interface SystemTestDataDomainSummary {
-  key: string
-  label: string
-  total: number
-  ready: boolean
-  checks: Record<string, number>
-}
+  export interface SystemTestDataDomainSummary {
+    key: string
+    label: string
+    total: number
+    ready: boolean
+    checks: Record<string, number>
+    required?: Record<string, number>
+    missing?: Record<string, { actual: number; expected: number }>
+  }
 
 export interface SystemTestDataSeedResult {
   status: 'seeded' | (string & {})
