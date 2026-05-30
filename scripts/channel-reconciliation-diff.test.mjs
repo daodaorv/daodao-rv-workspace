@@ -10,6 +10,7 @@ import {
   loadChannelReconciliationDiffFromFiles,
   summarizeChannelReconciliationDiff
 } from './channel-reconciliation-diff.lib.mjs'
+import { createTempXlsxStatement } from './test-xlsx-fixtures.mjs'
 
 function createTempCsv(fileName, content) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'daodao-channel-diff-'))
@@ -89,6 +90,33 @@ test('channel reconciliation diff can load internal export and channel statement
 
   assert.equal(diff.summary.totalDifferenceCount, 0)
   assert.equal(diff.matches[0].transactionId, 'PM_FILE')
+})
+
+test('channel reconciliation diff can load xlsx channel statement files', () => {
+  const internalFile = createTempCsv(
+    'finance-reconciliation.csv',
+    [
+      'category,paymentNo,refundId,refundNo,orderNo,accountId,source,status,amount,occurredAt,description',
+      'payment,PM_XLSX_MATCH,,,DD006,acct_006,wechat,success,120.00,2026-05-27T00:00:00.000Z,xlsx',
+      'payment,PM_XLSX_MISMATCH,,,DD007,acct_007,wechat,success,88.00,2026-05-27T00:00:00.000Z,xlsx mismatch'
+    ].join('\n')
+  )
+  const channelFile = createTempXlsxStatement('wechat-statement.xlsx', [
+    ['trade_no', 'amount', 'status'],
+    ['PM_XLSX_MATCH', '120.00', 'SUCCESS'],
+    ['PM_XLSX_MISMATCH', '80.00', 'SUCCESS']
+  ])
+
+  const diff = loadChannelReconciliationDiffFromFiles({
+    internalPath: internalFile,
+    channelPath: channelFile,
+    channel: 'wechat'
+  })
+
+  assert.equal(diff.summary.channelCount, 2)
+  assert.equal(diff.summary.matchedCount, 1)
+  assert.equal(diff.summary.amountMismatchCount, 1)
+  assert.equal(diff.differences[0].transactionId, 'PM_XLSX_MISMATCH')
 })
 
 test('channel reconciliation diff cli prints handling actions for differences', () => {

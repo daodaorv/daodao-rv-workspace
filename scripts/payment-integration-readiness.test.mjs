@@ -9,6 +9,7 @@ import {
   parseChannelCallbackSecrets,
   summarizePaymentIntegrationReadiness
 } from './payment-integration-readiness.lib.mjs'
+import { createTempXlsxStatement } from './test-xlsx-fixtures.mjs'
 
 function createStatementSample(fileName, content = 'trade_no,amount,status\nT20260527001,100.00,SUCCESS\n') {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'daodao-payment-readiness-'))
@@ -212,5 +213,46 @@ test('payment readiness report blocks enabled channel reconciliation when statem
   assert.match(
     reconciliationItem.missing.join(','),
     /alipay\.reconciliationStatementSamplePath\(columns: transaction, amount, status\)/
+  )
+})
+
+test('payment readiness report validates xlsx statement sample columns', () => {
+  const wechatStatementPath = createTempXlsxStatement('wechat-statement-202605.xlsx', [
+    ['trade_no', 'amount', 'status'],
+    ['PM_XLSX_READY', '100.00', 'SUCCESS']
+  ])
+  const alipayStatementPath = createTempXlsxStatement('alipay-missing-columns.xlsx', [
+    ['trade_no', 'created_at'],
+    ['PM_XLSX_BLOCKED', '2026-05-27']
+  ])
+
+  const report = buildPaymentIntegrationReadinessReport({
+    settings: {
+      payment: {
+        enabled: true,
+        merchantDisplayName: '叨叨房车',
+        servicePhone: '400-000-0000',
+        bankAccountName: '杭州叨叨房车有限公司',
+        bankAccountNo: '6222000000000000',
+        bankName: '招商银行杭州分行'
+      },
+      wechat: {
+        enabled: true,
+        reconciliationStatementSamplePath: wechatStatementPath
+      },
+      alipay: {
+        enabled: true,
+        reconciliationStatementSamplePath: alipayStatementPath
+      }
+    }
+  })
+
+  const reconciliationItem = report.items.find((item) => item.id === 'reconciliation_export')
+
+  assert.equal(reconciliationItem.status, 'blocked')
+  assert.doesNotMatch(reconciliationItem.missing.join(','), /wechat\.reconciliationStatementSamplePath/)
+  assert.match(
+    reconciliationItem.missing.join(','),
+    /alipay\.reconciliationStatementSamplePath\(columns: amount, status\)/
   )
 })

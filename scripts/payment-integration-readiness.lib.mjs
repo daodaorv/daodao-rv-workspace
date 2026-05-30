@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { parseStatementHeaderColumnsFromFile } from './channel-statement-parser.lib.mjs'
 
 const PLACEHOLDER_PATTERNS = [
   /^$/,
@@ -10,7 +11,6 @@ const PLACEHOLDER_PATTERNS = [
   /test-secret/i
 ]
 const SUPPORTED_STATEMENT_EXTENSIONS = new Set(['.csv', '.txt', '.xls', '.xlsx'])
-const PARSEABLE_STATEMENT_EXTENSIONS = new Set(['.csv', '.txt'])
 const STATEMENT_COLUMN_ALIASES = {
   transaction: ['transaction_id', 'transaction_no', 'trade_no', 'out_trade_no', 'channel_transaction_no'],
   amount: ['amount', 'total_amount', 'order_amount', 'settlement_amount', 'refund_amount'],
@@ -42,28 +42,6 @@ function requireFields(source, fields, prefix = '') {
   return fields
     .filter((field) => !hasRealValue(source?.[field]))
     .map((field) => `${prefix}${field}`)
-}
-
-function normalizeStatementColumn(value) {
-  return normalizeString(value)
-    .replace(/^\uFEFF/, '')
-    .replace(/^"(.*)"$/, '$1')
-    .toLowerCase()
-}
-
-function parseStatementHeaderColumns(filePath) {
-  const content = fs.readFileSync(filePath, 'utf8')
-  const headerLine = content.split(/\r?\n/).find((line) => normalizeString(line))
-
-  if (!headerLine) {
-    return []
-  }
-
-  const delimiter = headerLine.includes('\t') ? '\t' : ','
-  return headerLine
-    .split(delimiter)
-    .map((column) => normalizeStatementColumn(column))
-    .filter(Boolean)
 }
 
 function findMissingStatementColumns(columns) {
@@ -99,16 +77,14 @@ function validateStatementSamplePath(value, fieldName) {
     return `${fieldName}(readable file)`
   }
 
-  if (PARSEABLE_STATEMENT_EXTENSIONS.has(extension)) {
-    let missingColumns = []
-    try {
-      missingColumns = findMissingStatementColumns(parseStatementHeaderColumns(resolvedPath))
-    } catch {
-      return `${fieldName}(readable file)`
-    }
-    if (missingColumns.length > 0) {
-      return `${fieldName}(columns: ${missingColumns.join(', ')})`
-    }
+  let missingColumns = []
+  try {
+    missingColumns = findMissingStatementColumns(parseStatementHeaderColumnsFromFile(resolvedPath))
+  } catch {
+    return `${fieldName}(readable columns)`
+  }
+  if (missingColumns.length > 0) {
+    return `${fieldName}(columns: ${missingColumns.join(', ')})`
   }
 
   return ''

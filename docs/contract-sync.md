@@ -511,9 +511,8 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 本轮继续把“真实渠道账单核验”向可对账材料推进一层：样例文件不只要求存在，还要具备对账必需字段，避免空壳表头或非账单文件被误判为可联调。
 
-- `scripts/payment-integration-readiness.lib.mjs` 对 `.csv` / `.txt` 账单样例读取首个非空表头。
+- `scripts/payment-integration-readiness.lib.mjs` 对 `.csv` / `.txt` / `.xlsx` 账单样例读取首个非空表头；`.xls` 支持文本/HTML 表格导出样例，老式二进制 `.xls` 需先转为 `.xlsx`、`.csv` 或 `.txt`。
 - 微信/支付宝启用时，表头至少覆盖交易号、金额和状态三类字段；当前支持 `trade_no`、`transaction_id`、`channel_transaction_no`、`amount`、`total_amount`、`order_amount`、`status`、`trade_state`、`trade_status` 等常见别名。
-- `.xls` / `.xlsx` 当前仍只做非占位、可读取、非空和扩展名校验，后续若引入表格解析再纳入字段级检查。
 - 当前节点不伪造微信/支付宝账单下载，不生成差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
 - 当前已通过验证：
   - `node --test scripts\payment-integration-readiness.test.mjs`
@@ -525,7 +524,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 新增 `scripts/channel-reconciliation-diff.lib.mjs` 和 `scripts/channel-reconciliation-diff.mjs`，根脚本为 `npm run payment:reconciliation-diff`。
 - 使用方式：`npm run payment:reconciliation-diff -- --internal <finance.csv> --channel-statement <statement.csv> --provider wechat`。
 - 内部侧读取 `/api/admin/v1/finance/reconciliation/export` 导出的 CSV，当前只对 `payment` / `refund` 行做渠道对比，避免把钱包流水和总账分录误判为渠道流水。
-- 渠道侧支持 CSV/TXT 表头别名，按交易号和金额识别已匹配、金额不一致、内部缺失、渠道缺失和渠道交易号重复。
+- 渠道侧支持 CSV/TXT/XLSX 表头别名，文本/HTML 形式的 `.xls` 也可读取；按交易号和金额识别已匹配、金额不一致、内部缺失、渠道缺失和渠道交易号重复。
 - 当前节点不伪造微信/支付宝账单下载，不写入差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
 - 当前已通过验证：
   - `node --test scripts\channel-reconciliation-diff.test.mjs scripts\run-workspace-tests.test.mjs`
@@ -984,12 +983,25 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.52 2026-05-31 渠道账单 XLSX 样例字段 readiness
+
+本轮继续推进“真实渠道账单核验”的仓库内准备度，不下载或伪造第三方账单，只把真实样例文件的可读性和对账字段校验向表格文件扩展：
+
+- 新增 `scripts/channel-statement-parser.lib.mjs`，用仓库内解析能力读取 CSV/TXT/XLSX 账单样例，并复用给 readiness 与本地差异识别工具。
+- `npm run payment:readiness` 在微信/支付宝启用且配置 `reconciliationStatementSamplePath` 时，会对 `.xlsx` 样例读取第一张表的表头，并要求交易号、金额和状态三类字段齐全。
+- `npm run payment:reconciliation-diff` 的 `--channel-statement` 支持 `.xlsx` 渠道账单样例，可与 PC 财务 reconciliation CSV 导出做离线差异识别。
+- `.xls` 支持文本/HTML 表格导出样例；老式二进制 `.xls` 当前会明确阻断并要求先转为 `.xlsx`、`.csv` 或 `.txt`，避免把不可解析文件误判为可对账。
+- 当前节点仍不下载真实微信/支付宝账单，不写入数据库，也不自动改动支付、退款、钱包或财务记录。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs scripts\channel-reconciliation-diff.test.mjs`
+  - `git diff --check`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
 1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核；`npm run toolchain:readiness` 已能检查本机工具路径、两端生成产物补丁、端侧 API 基址和后端 ready，但不替代真实设备验收
-2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载或完整审批税务闭环
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版，其中账单样例字段检查和本地差异识别已支持 CSV/TXT/XLSX 以及文本/HTML 形式的 `.xls`；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
 5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
@@ -1004,5 +1016,5 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 清掉本机工具链和生成产物补丁问题，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
-3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和生产级运营策略校准
+3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单 CSV/TXT/XLSX 样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和生产级运营策略校准
 4. 履约服务继续按复杂度拆分更细领域服务

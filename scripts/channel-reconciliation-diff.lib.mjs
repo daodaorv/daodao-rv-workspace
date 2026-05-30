@@ -1,5 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import {
+  loadStatementRowsFromFile,
+  normalizeStatementHeader,
+  parseDelimitedRows
+} from './channel-statement-parser.lib.mjs'
 
 const INTERNAL_TRANSACTION_ALIASES = [
   'channeltransactionno',
@@ -44,68 +49,9 @@ function normalizeString(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function normalizeHeader(value) {
-  return normalizeString(value)
-    .replace(/^\uFEFF/, '')
-    .replace(/^"(.*)"$/, '$1')
-    .replace(/[\s-]/g, '_')
-    .toLowerCase()
-}
-
-function parseCsvLine(line) {
-  const values = []
-  let current = ''
-  let inQuotes = false
-
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index]
-    const next = line[index + 1]
-
-    if (char === '"' && inQuotes && next === '"') {
-      current += '"'
-      index += 1
-      continue
-    }
-
-    if (char === '"') {
-      inQuotes = !inQuotes
-      continue
-    }
-
-    if (char === ',' && !inQuotes) {
-      values.push(current)
-      current = ''
-      continue
-    }
-
-    current += char
-  }
-
-  values.push(current)
-  return values.map((value) => normalizeString(value))
-}
-
-function parseDelimitedRows(source) {
-  const lines = normalizeString(source).split(/\r?\n/).filter((line) => normalizeString(line))
-  if (lines.length === 0) {
-    return []
-  }
-
-  const delimiter = lines[0].includes('\t') ? '\t' : ','
-  const parseLine = delimiter === '\t'
-    ? (line) => line.split('\t').map((value) => normalizeString(value))
-    : parseCsvLine
-  const headers = parseLine(lines[0]).map(normalizeHeader)
-
-  return lines.slice(1).map((line) => {
-    const values = parseLine(line)
-    return Object.fromEntries(headers.map((header, index) => [header, values[index] ?? '']))
-  })
-}
-
 function readFirstValue(row, aliases) {
   for (const alias of aliases) {
-    const value = normalizeString(row[normalizeHeader(alias)])
+    const value = normalizeString(row[normalizeStatementHeader(alias)])
     if (value) {
       return value
     }
@@ -149,8 +95,8 @@ function normalizeInternalRows(internalCsv, channel) {
     .filter((row) => row.transactionId && row.amountCents !== null)
 }
 
-function normalizeChannelRows(channelCsv) {
-  return parseDelimitedRows(channelCsv)
+function normalizeChannelRows(rows) {
+  return rows
     .map((row) => ({
       transactionId: readFirstValue(row, CHANNEL_TRANSACTION_ALIASES),
       amountCents: amountToCents(readFirstValue(row, CHANNEL_AMOUNT_ALIASES)),
@@ -179,11 +125,12 @@ function withReviewAction(difference) {
   }
 }
 
-export function buildChannelReconciliationDiff({ internalCsv, channelCsv, channel = '' }) {
+export function buildChannelReconciliationDiff({ internalCsv, channelCsv = '', channelRows = null, channel = '' }) {
   const internalRows = normalizeInternalRows(internalCsv, channel)
-  const channelRows = normalizeChannelRows(channelCsv)
+  const normalizedChannelRows = Array.isArray(channelRows) ? channelRows : parseDelimitedRows(channelCsv)
+  const channelRowsForDiff = normalizeChannelRows(normalizedChannelRows)
   const internalGroups = groupByTransactionId(internalRows)
-  const channelGroups = groupByTransactionId(channelRows)
+  const channelGroups = groupByTransactionId(channelRowsForDiff)
   const differences = []
   const matches = []
 
@@ -251,7 +198,7 @@ export function buildChannelReconciliationDiff({ internalCsv, channelCsv, channe
 
   const summary = {
     internalCount: internalRows.length,
-    channelCount: channelRows.length,
+    channelCount: channelRowsForDiff.length,
     matchedCount: matches.length,
     amountMismatchCount: differences.filter((item) => item.type === 'amount_mismatch').length,
     internalMissingCount: differences.filter((item) => item.type === 'internal_missing').length,
@@ -274,7 +221,8 @@ export function loadChannelReconciliationDiffFromFiles({ internalPath, channelPa
 
   return buildChannelReconciliationDiff({
     internalCsv: fs.readFileSync(resolvedInternalPath, 'utf8'),
-    channelCsv: fs.readFileSync(resolvedChannelPath, 'utf8'),
+    channelCsv: '',
+    channelRows: loadStatementRowsFromFile(resolvedChannelPath),
     channel
   })
 }
