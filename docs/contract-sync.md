@@ -846,11 +846,25 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
   - `npm --prefix backend run typecheck`
   - `npm --prefix admin-console run typecheck`
 
+### 4.45 2026-05-30 真机工具链 readiness 闸门第一版
+
+本轮继续推进“真机与工具链复核”中可由仓库内自动化闭环的准备度部分，不把缺少真实设备的环境伪装为已验收：
+
+- 新增根命令 `npm run toolchain:readiness`，脚本为 `scripts/native-toolchain-readiness.mjs`。
+- readiness 检查项覆盖 HBuilderX 路径、微信开发者工具 `cli.bat`、CLI 帮助输出中的 `open/preview/upload`、小程序 `mp-weixin` 产物补丁、移动管理端 `mp-weixin` 产物补丁、端侧 API 基址和后端 `/ready`。
+- 脚本复用 `miniprogram/scripts/patch-mp-weixin-runtime.mjs` 和 `mobile-admin/scripts/patch-runtime-socket.mjs` 的补丁函数，只读判断当前生成产物是否仍需补丁；检查本身不悄悄改文件。
+- 本地 `127.0.0.1` / `localhost` API 基址会返回 `manual`，提醒真机前必须切到同网段可访问地址或 HTTPS 预发域名。
+- 当前节点只固定工具链准备度和生成产物补丁验收闸门，不代表拍照权限、图片像素水印、原生扫码、原生定位、离线队列或微信基础库行为已经在真实设备上验收。
+- 当前已通过验证：
+  - `node --test scripts\native-toolchain-readiness.test.mjs`
+  - `npm run toolchain:readiness`
+  - `npm run toolchain:readiness -- --no-wechat-cli-probe --no-backend-probe`
+
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
-1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
+1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核；`npm run toolchain:readiness` 已能检查本机工具路径、两端生成产物补丁、端侧 API 基址和后端 ready，但不替代真实设备验收
 2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流和调整凭证第一版；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
@@ -863,7 +877,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 如果继续推进，优先顺序建议为：
 
-1. 移动端真机工具链复核：拍照权限、图片像素水印、扫码、定位和离线队列在 HBuilderX/真机环境下冒烟
+1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 清掉本机工具链和生成产物补丁问题，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
 3. 运营规则与报表数据治理：库存日历、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单样例字段 readiness、本地差异识别工具、PC 差异入库和差异处理审核流第一版已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、税务口径、外部渠道码和更细粒度利用率分析
 4. 履约服务继续按复杂度拆分更细领域服务
