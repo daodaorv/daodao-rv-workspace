@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { acceptanceContentHash, emptyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
-import { acceptanceMediaKind } from '../src/services/acceptance-media.js'
+import { acceptanceMediaKind, acceptancePaperKind } from '../src/services/acceptance-media.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = '', opsToken = '', customerToken = '', taskId = '', unassignedTaskId = '', orderId = ''
@@ -35,10 +35,12 @@ afterAll(async () => {
   else process.env.UNIFIED_ACCEPTANCE_ENABLED = previousEnabled
   if (taskId || unassignedTaskId) {
     const ids = (await prisma.fulfillmentTask.findMany({ where: { orderId }, select: { id: true } })).map(task => task.id)
-    const uploaded = await prisma.fileAsset.findMany({ where: { kind: { in: ids.map(acceptanceMediaKind) } } })
+    const mediaKinds = ids.flatMap(id => [acceptanceMediaKind(id), acceptancePaperKind(id)])
+    const uploaded = await prisma.fileAsset.findMany({ where: { kind: { in: mediaKinds } } })
     for (const asset of uploaded) if (asset.path !== 'test-only-no-physical-file') await unlink(asset.path).catch(() => undefined)
     await prisma.vehicleAcceptanceSignature.deleteMany({ where: { acceptance: { taskId: { in: ids } } } })
-    await prisma.fileAsset.deleteMany({ where: { kind: { in: ids.map(acceptanceMediaKind) } } })
+    await prisma.vehicleAcceptancePaper.deleteMany({ where: { acceptance: { taskId: { in: ids } } } })
+    await prisma.fileAsset.deleteMany({ where: { kind: { in: mediaKinds } } })
     await prisma.vehicleAcceptanceRevision.deleteMany({ where: { acceptance: { taskId: { in: ids } } } })
     await prisma.vehicleAcceptance.deleteMany({ where: { taskId: { in: ids } } })
     await prisma.fulfillmentTaskLog.deleteMany({ where: { taskId: { in: ids } } })

@@ -11,7 +11,7 @@ export function renderAcceptancePrint(input: {
   contentHash: string
   content: AcceptanceContent
   photos: Record<string, string>
-  signatures: Array<{ role: string; signedAt: string; strokes: Array<Array<{ x: number; y: number }>> }>
+  signatures: Array<{ role: string; signedAt: string; mode?: string; paperId?: string | null; strokes: Array<Array<{ x: number; y: number }>> }>
 }) {
   const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
   const c = input.content, thermal = input.format === 'thermal80'
@@ -26,7 +26,9 @@ export function renderAcceptancePrint(input: {
   const signatures = ['staff', 'customer'].map(role => {
     const signature = input.signatures.find(item => item.role === role)
     let drawing = ''
-    if (signature) {
+    if (signature?.mode === 'paper') {
+      drawing = `<p>纸签已核验；签回原件记录：${escape(signature.paperId)}。本输出不替代已签纸质扫描件。</p><p>复核入账时间：${escape(signature.signedAt)}</p>`
+    } else if (signature) {
       const lines = signature.strokes.map(stroke => {
         const points = stroke.map(p => {
           if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) throw new Error('签名数据无效')

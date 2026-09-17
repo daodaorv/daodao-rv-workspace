@@ -143,7 +143,7 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     }
     const vehicle = task.order ? await app.prisma.vehicle.findUnique({ where: { id: task.order.vehicleId }, select: { licensePlate: true } }) : null
     const html = renderAcceptancePrint({ format: query.data.format, taskNo: task.taskNo, orderNo: task.order?.orderNo ?? '', action: task.taskType, licensePlate: vehicle?.licensePlate ?? '', version: record.version, contentHash: record.contentHash, content, photos,
-      signatures: record.signatures.filter(s => s.version === record.version && s.contentHash === record.contentHash).map(s => ({ role: s.role, signedAt: s.createdAt.toISOString(), strokes: s.strokes as Array<Array<{x:number;y:number}>> })) })
+      signatures: record.signatures.filter(s => s.version === record.version && s.contentHash === record.contentHash).map(s => ({ role: s.role, mode: s.mode, paperId: s.paperId, signedAt: s.createdAt.toISOString(), strokes: s.strokes as Array<Array<{x:number;y:number}>> })) })
     return reply.header('Cache-Control', 'private, no-store').send(success({ html, version: record.version, format: query.data.format }))
   })
   app.post(`${prefix}/:id/acceptance/photos`, { preHandler: [app.authenticate] }, async request => {
