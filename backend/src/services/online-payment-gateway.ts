@@ -71,7 +71,7 @@ export function verifyWechatMessage(config: Pick<WechatConfig, 'publicKey' | 'pu
     throw paymentError('微信支付签名校验失败', 401)
   }
 }
-async function wechatRequest(config: WechatConfig, path: string, body?: Record<string, unknown>) {
+export async function wechatRequest(config: WechatConfig, path: string, body?: Record<string, unknown>) {
   const method = body ? 'POST' : 'GET'
   const raw = body ? JSON.stringify(body) : ''
   const nonce = randomBytes(16).toString('hex')
@@ -89,7 +89,10 @@ async function wechatRequest(config: WechatConfig, path: string, body?: Record<s
   verifyWechatMessage(config, Object.fromEntries(response.headers), result)
   return JSON.parse(result) as Record<string, unknown>
 }
-export async function prepareOnlinePayment(provider: PaymentProvider, authCode?: string) {
+export async function prepareOnlinePayment(provider: PaymentProvider, authCode?: string): Promise<{
+  provider: PaymentProvider; appId: string; merchantId: string; payerId: string
+  create(paymentNo: string, amount: number): Promise<Record<string, string>>
+}> {
   const { config: payment } = await getSystemSettingPayload(prisma, 'payment')
   if (!payment.enabled || payment.channelMode !== 'direct') throw paymentError('在线支付尚未开通，请选择其他支付方式', 503)
   if (!authCode) throw paymentError('请在对应小程序内重新授权支付')
@@ -168,8 +171,7 @@ export function alipayAmountToCents(value: string) {
   if (!Number.isSafeInteger(cents) || cents <= 0) throw paymentError('支付宝通知金额无效')
   return cents
 }
-export async function decodeAlipayNotification(raw: string): Promise<PaymentNotice | null> {
-  const config = await alipayConfig()
+export function decodeAlipayNotification(config: Awaited<ReturnType<typeof alipayConfig>>, raw: string): PaymentNotice | null {
   const fields = parseAlipayForm(raw)
   if (fields.sign_type !== 'RSA2' || !config.sdk.checkNotifySignV2(fields)) throw paymentError('支付宝通知签名校验失败', 401)
   if (fields.app_id !== config.appId || fields.seller_id !== config.merchantId) throw paymentError('支付宝收款主体不匹配')

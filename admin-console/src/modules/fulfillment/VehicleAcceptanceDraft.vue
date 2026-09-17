@@ -50,6 +50,8 @@
       </template>
       <p v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned">工作人员已签署，等待客户本人确认。</p>
       <p v-if="payload.record?.status === 'completed'">双方已确认，订单执行节点已完成。</p>
+      <el-alert v-if="payload.record?.status === 'disputed'" title="客户已提出异议，订单节点未完成；请在任务执行记录中查看原因并核实。" type="warning" :closable="false" />
+      <el-button v-if="['awaiting_signatures','disputed'].includes(payload.record?.status || '')" :disabled="saving" @click="reopen">更正资料并重新签署</el-button>
       <template v-if="payload.record && payload.record.status !== 'draft'">
         <el-button :loading="printing" @click="preparePrint('a4')">A4完整验收单</el-button>
         <el-button :loading="printing" @click="preparePrint('thermal80')">80mm热敏交接摘要</el-button>
@@ -66,6 +68,7 @@
 
 <script setup lang="ts">
 import { ref, onBeforeUnmount } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { request, requestText } from '../../api/http'
 import AcceptanceSignaturePad from './AcceptanceSignaturePad.vue'
 
@@ -96,6 +99,15 @@ const labels: Record<string, string> = { exterior: '车身外观与玻璃', tyre
 const results = [{ value: 'unchecked', label: '未检查' }, { value: 'normal', label: '正常' }, { value: 'abnormal', label: '异常' }, { value: 'not_applicable', label: '不适用' }]
 const energyFields = [{ key: 'fuelPercent', label: '油量（%）' }, { key: 'batteryPercent', label: '电量（%）' }, { key: 'waterPercent', label: '水量（%）' }] as const
 const path = () => `/admin/v1/fulfillment/tasks/${encodeURIComponent(props.taskId)}/acceptance`
+async function reopen() {
+  try {
+    const result = await ElMessageBox.prompt('更正会产生新版本，双方必须重新确认；原有版本和签字仍保留。请说明更正原因。', '更正本次交接', { inputValidator: value => Boolean(value && value.trim().length >= 5) || '请填写至少5字的原因', confirmButtonText: '建立更正版本', cancelButtonText: '取消' })
+    saving.value = true; error.value = ''
+    await request(path()+'/reopen', { method:'POST',body:JSON.stringify({expectedVersion:version.value,reason:result.value}) })
+    await open()
+  } catch(e) { if(e !== 'cancel' && e !== 'close') error.value = e instanceof Error ? e.message : '更正失败，请刷新后重试' }
+  finally { saving.value = false }
+}
 async function preparePrint(format: 'a4' | 'thermal80') {
   printing.value = true; error.value = ''; printReady.value = false
   try {

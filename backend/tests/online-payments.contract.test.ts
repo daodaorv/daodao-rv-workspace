@@ -1,4 +1,4 @@
-import { createCipheriv, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+import { createCipheriv, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import { AlipaySdk } from 'alipay-sdk'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -67,9 +67,10 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.spyOn(gateway, 'prepareOnlinePayment').mockImplementation(async provider => ({
     provider, appId: config.appId, merchantId: config.mchId, payerId: 'payer-test',
-    create: async () => provider === 'wechat' ? { timeStamp: '1', nonceStr: 'nonce', package: 'prepay_id=test', signType: 'RSA', paySign: 'test' } : { tradeNO: 'alipay-trade' }
+    create: async (): Promise<Record<string, string>> => provider === 'wechat' ? { timeStamp: '1', nonceStr: 'nonce', package: 'prepay_id=test', signType: 'RSA', paySign: 'test' } : { tradeNO: 'alipay-trade' }
   }))
   vi.spyOn(gateway, 'wechatConfig').mockResolvedValue(config)
   vi.spyOn(gateway, 'alipayConfig').mockResolvedValue({ enabled: true, appId: config.appId, signType: 'RSA2', merchantPrivateKey: '', alipayPublicKey: '', notifyUrl: '', merchantId: config.mchId, sdk })
@@ -77,6 +78,7 @@ beforeEach(() => {
 })
 afterAll(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   await prisma.financialPostingLedger.deleteMany({ where: { orderNo: { in: orderNos } } })
   await prisma.orderStatusLog.deleteMany({ where: { orderId: { in: orderIds } } })
   await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } })
@@ -85,6 +87,24 @@ afterAll(async () => {
 })
 
 describe('正式小程序支付协议与持久化', () => {
+  it('微信下单使用正确请求签名，且渠道应答必须验签', async () => {
+    const responseBody = JSON.stringify({ prepay_id: 'wx-real-format' })
+    const timestamp = `${Math.floor(Date.now() / 1000)}`
+    const headers = { 'wechatpay-timestamp': timestamp, 'wechatpay-nonce': 'reply-nonce', 'wechatpay-serial': config.publicKeyId,
+      'wechatpay-signature': sign('RSA-SHA256', Buffer.from(`${timestamp}\nreply-nonce\n${responseBody}\n`), keys.privateKey).toString('base64') }
+    const fetchMock = vi.fn(async (_url: unknown, options: RequestInit | undefined) => {
+      const auth = (options?.headers as Record<string, string>).Authorization
+      const timestamp = /timestamp="([^"]+)"/.exec(auth)![1]
+      const nonce = /nonce_str="([^"]+)"/.exec(auth)![1]
+      const signature = /signature="([^"]+)"/.exec(auth)![1]
+      expect(verify('RSA-SHA256', Buffer.from(`POST\n/v3/pay/transactions/jsapi\n${timestamp}\n${nonce}\n${options?.body}\n`), keys.publicKey, Buffer.from(signature, 'base64'))).toBe(true)
+      return new Response(responseBody, { status: 200, headers })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await gateway.wechatRequest(config, '/v3/pay/transactions/jsapi', { amount: { total: 1234 } })).toEqual({ prepay_id: 'wx-real-format' })
+    fetchMock.mockResolvedValueOnce(new Response(responseBody, { status: 200, headers: { ...headers, 'wechatpay-signature': 'forged' } }))
+    await expect(gateway.wechatRequest(config, '/v3/pay/transactions/jsapi', {})).rejects.toThrow('签名')
+  })
   it('微信原始报文验签解密、并发通知只入账一次，返回原生 204', async () => {
     const { target, payment } = await createPayment()
     expect(payment.paymentParams).not.toHaveProperty('payerId')

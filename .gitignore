@@ -35,3 +35,6 @@ backend/dist/
 .playwright-cli/
 .hbuilderx/
 .tmp_*
+
+# Payment credentials must never enter the repository
+backend/storage/payment-keys/

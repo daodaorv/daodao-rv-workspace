@@ -2085,6 +2085,7 @@ model VehicleAcceptance {
   task        FulfillmentTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
   revisions   VehicleAcceptanceRevision[]
   signatures  VehicleAcceptanceSignature[]
+  paperSubmissions VehicleAcceptancePaper[]
 
   @@index([status, updatedAt])
 }
@@ -2110,10 +2111,35 @@ model VehicleAcceptanceSignature {
   role         String
   actorId      String
   strokes      Json
+  mode         String @default("online")
+  paperId      String?
+  paper        VehicleAcceptancePaper? @relation(fields: [paperId], references: [id], onDelete: Restrict)
   createdAt    DateTime @default(now())
   acceptance   VehicleAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
 
   @@unique([acceptanceId, version, role])
+}
+
+model VehicleAcceptancePaper {
+  id           String @id @default(cuid())
+  acceptanceId String
+  version      Int
+  contentHash  String
+  roles        Json
+  assetIds     Json
+  signedAt     DateTime
+  originalLocation String
+  pageCount    Int
+  status       String @default("pending")
+  submittedById String
+  reviewedById String?
+  reviewNote   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime @default(now())
+  acceptance   VehicleAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
+  signatures   VehicleAcceptanceSignature[]
+
+  @@index([acceptanceId, version, status])
 }
 
 model FileAsset {

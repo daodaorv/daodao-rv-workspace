@@ -8,8 +8,9 @@ import { createHttpError } from '../routes/admin-helpers.js'
 
 const directory = path.resolve(env.UPLOAD_BASE_DIR, '..', 'private-vehicle-acceptance')
 export const acceptanceMediaKind = (taskId: string) => `vehicle-acceptance:${taskId}`
+export const acceptancePaperKind = (taskId: string) => `vehicle-acceptance-paper:${taskId}`
 
-export async function saveAcceptancePhoto(app: FastifyInstance, request: FastifyRequest, taskId: string) {
+export async function saveAcceptancePhoto(app: FastifyInstance, request: FastifyRequest, taskId: string, paper = false) {
   const part = await request.file({ limits: { files: 1, fileSize: 5 * 1024 * 1024 } })
   if (!part) throw createHttpError(400, '请选择车况照片')
   const types: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
@@ -30,9 +31,9 @@ export async function saveAcceptancePhoto(app: FastifyInstance, request: Fastify
       const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId } })
       if (!['pending', 'accepted', 'in_progress'].includes(task.status)) throw createHttpError(409, '任务已结束，不能上传验收照片')
       const acceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId }, select: { status: true } })
-      if (acceptance && acceptance.status !== 'draft') throw createHttpError(409, '验收资料已冻结，不能再上传照片')
+      if (paper ? acceptance?.status !== 'awaiting_signatures' : acceptance && acceptance.status !== 'draft') throw createHttpError(409, paper ? '仅待签署版本可以回传纸签照片' : '验收资料已冻结，不能再上传照片')
       if (request.user.userType === 'mobile_admin' && task.assigneeId !== request.user.sub) throw createHttpError(409, '任务已改派，请刷新')
-      const kind = acceptanceMediaKind(taskId)
+      const kind = paper ? acceptancePaperKind(taskId) : acceptanceMediaKind(taskId)
       if (await tx.fileAsset.count({ where: { kind } }) >= 100) throw createHttpError(409, '本次验收照片已达到100张上限')
       return tx.fileAsset.create({ data: { kind, url: '', path: filePath, filename, mimeType: part.mimetype, size: data.length, uploadedBy: request.user.sub } })
     })

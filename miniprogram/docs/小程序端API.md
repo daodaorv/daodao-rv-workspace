@@ -1,5 +1,11 @@
 # 小程序端 API
 
+## 电子合同（君子签沙箱）
+
+个人中心入口`pages/contracts/index`，签署页面`pages/contracts/sign?id=合同ID`。GET `/api/v1/electronic-contracts`返回本人列表；GET同路径`/:id`返回本人冻结正文；POST `/:id/signing-link`返回`{url}`本人临时签署链接；GET `/:id/file`为鉴权PDF文件流，尚未归档返回409。普通接口使用统一响应信封。列表包含`id/businessType/businessId/templateId/version/title/contentHash/status/archiveStatus/createdAt/updatedAt`，不含签署方证件或私有归档地址。
+
+页面不接收外部传入的签署URL；必须登录向后端换取链接。微信web-view业务域名需另行配置。签署返回后刷新列表；`signed`为已签待保全、`preserved`为已保全，`archiveStatus=archived`才可下载最终件。真实沙箱签署及微信真机尚未验证，发起默认关闭。
+
 ## 统一车辆验收（开发中，默认关闭）
 
 `VITE_UNIFIED_ACCEPTANCE_ENABLED=true`时，租赁订单详情显示本人验收入口`pages/order/acceptance?orderId=...`。后端同样需启用开发开关；正式上线闸门仍未通过。
@@ -5764,3 +5770,12 @@
 - 小程序端继续使用 `POST /api/v1/help/feedback` 提交咨询/反馈，不暴露后台分派、状态流转或关闭接口。
 - 反馈提交成功后由 PC 管理端 `/api/admin/v1/help/feedback*` 接管客服处理：支持分派客服、状态流转、标签、关联订单/车辆/售后记录、快捷回复、处理记录和基础 SLA。
 - 小程序端可依赖反馈创建响应中的 `id/status/priority/createdAt` 作为提交成功凭证；后续客服管理动作属于 PC 管理端权限 `content.customer_service.manage`。
+
+
+## 正式小程序支付接入（2026-09-17）
+
+租车、营地和旅游支付现接入微信 APIv3 / 支付宝 RSA2 正式下单协议，替换 status_refresh 占位参数；缺商户配置拒绝下单。创建支付增加可选 `authCode`（在线支付必需，余额无需），由后端交换付款人身份。回调固定 `/api/v1/payments/notify/wechat`（原始 JSON、验签解密、成功 204）和 `/api/v1/payments/notify/alipay`（form 表单、RSA2 验签、成功纯文本 success），不使用自定义 CHANNEL_CALLBACK_SECRETS。
+
+重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。未实现自动关单、渠道退款、公钥自动轮换或完整平台账号绑定。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
+
+材料、配置、Docker 复现和验收边界见[正式支付准备清单](../../docs/小程序正式支付准备清单.md)；配置检查使用 `npm run payment:online-readiness`。代码对接不等于真实商户联调完成，仍需凭证、公网 HTTPS 回调和两平台真机验收。

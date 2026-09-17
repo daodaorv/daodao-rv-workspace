@@ -7,23 +7,28 @@
 - `content`固定模板 `vehicle-acceptance-v1`，包含里程、油电水、五项检查、按部位照片、局部损坏、结论及说明；未检查不等于正常。媒体引用为受控 `assetId`，不是公开URL。
 - 同路径 `/photos` POST上传JPG/PNG/WebP，5MB/张、100张/节点；`/photos/:assetId` GET鉴权读取。媒体保存到上传目录同级 `private-vehicle-acceptance`，不可由 `/uploads/` 获取；备份需要覆盖该私有目录。PC按门店范围、移动按指派范围，客户只能读取本人冻结验收快照引用的照片。
 - `/freeze` POST冻结已完整资料，参数 `expectedVersion`；`/sign` POST提交 `{expectedVersion,contentHash,confirmed:true,strokes}`，管理端只代表staff角色。客户接口 `/api/v1/vehicle-acceptances/:taskId` GET及 `/sign` POST只允许订单本人代表customer角色。签署角色和账号后端确定，不能覆盖已签笔迹。
-- 双方签署在同一事务内完成验收、任务及原订单推进：取车进入使用中并生成还车任务；还车完成订单并进入整备。相同笔迹重试不重复推进。已有统一验收记录时旧完成接口仍校验完成状态；全部新节点强制接入及纸签路径仍待实施。待处理异常或拒签不能冻结为正常签署流程。
+- 双方签署在同一事务内完成验收、任务及原订单推进：取车进入使用中并生成还车任务；还车完成订单并进入整备。相同笔迹重试不重复推进。启用开关后，未结束的租赁取还车节点必须完成统一验收，旧完成接口不能绕过；历史已完成任务不补造签字。托管适配及纸签路径仍待实施。待处理异常或拒签不能冻结为正常签署流程。
 - 客户GET `/api/v1/orders/:orderId/vehicle-acceptances`仅返回本人冻结/完成单据；详情返回本人`signed`，员工详情返回`record.staffSigned`，客户端不重复展示已签角色的签字板。客户页面为`pages/order/acceptance`，签字前先加载全部私有照片。
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
-- 新增两项非破坏性迁移，增加验收、内容版本、角色签署表，关联任务为Restrict删除。已在隔离测试库通过；未执行生产迁移。
+- 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。
+- 新增三项非破坏性迁移，增加验收、内容版本、角色签署表及争议状态，关联任务为Restrict删除。已在隔离测试库通过；未执行生产迁移。
 - 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
 
 ## 君子签沙箱对接准备（2026-09-17）
 
 - `POST /api/admin/v1/system/settings/contract/junziqian-check`：管理员登录及`system.settings.manage`权限；只读调用君子签PING和企业审核状态，同一后端实例30秒缓存，拒绝并发重复检查。返回`connectivity/organization/signingEnabled=false/errorCode/environment/checkedAt`，不返回密钥、企业邮箱和供应商原文错误。
 - PC系统设置→电子合同新增“检查君子签沙箱”；凭证仅取后端环境，不由浏览器发送。`enabled/autoSign`旧配置不代表接入闭环，不触发真实签署。
-- 内部适配器`backend/src/services/junziqian-client.ts`包含SHA256表单鉴权、SHA1原文回调验签、企业/整单状态、HTML手签发起、签约及文件链接。只允许沙箱；发起无自动重试，下载最终件前要求整单已保全。未挂载创建合同、客户签署、回调或下载路由，基础验签不等于持久化去重。
-- `backend/src/lib/junziqian.ts`保留旧只读工具兼容，和新适配器共用请求签名函数；其15分钟回调窗口只供旧工具测试，不能用于供应商延迟/人工重发接收。正式接收器尚待实现。
-- 小程序及移动管理端未新增电子签页面/接口，保持现有业务；不能把旧合同编号、附件URL、签名图片或支付成功当君子签已签证据。
+- `backend/src/services/junziqian-client.ts`只允许沙箱；SHA256请求鉴权、SHA1原文回调验签。旧`lib/junziqian.ts`的15分钟窗口不用于实际回调。
+- 管理员`/api/admin/v1/electronic-contracts`：GET列表、POST冻结创建；`/templates` GET模板；`/:id` GET正文；`/:id/send`和`/:id/sync` POST发起及同步；`/:id/signing-link` POST本人链接；`/:id/file` GET鉴权PDF。须`system.settings.manage`和门店范围。创建限`rental/rental-v1`或`hosting/hosting-operation-v1`，验证真实业务及签署角色；相同业务/模板/版本不可改写。
+- 客户`/api/v1/electronic-contracts`及`/:id` GET仅本人；`/:id/signing-link` POST只返回本人链接；`/:id/file` GET仅本人归档PDF。列表不返回证件、链接或私有路径。小程序个人中心新增“我的电子合同”。
+- 现场`GET /api/ops/v1/tasks/:id/electronic-contracts`仅指派员工读取所关联租赁订单的合同摘要，不返回正文、证件及代签链接。
+- `POST /api/integrations/junziqian/callback`接收原始六字段表单，验签后持久化去重才返回`{"success":true}`；不按单方回调直接标记整单完成。后台每30秒查询整单状态；PDF与证据ZIP归档到非公开目录并计算哈希；下载重新校验哈希。归档失败可同步重试。
+- 发起通过数据库条件更新防重；结果不确定进入`uncertain`，禁止自动重发。签约不自动推进付款、交车、过户或结算。状态`draft/sending/uncertain/pending/signed/preserved/refused/voided`；归档状态`pending/archived/failed`独立。
 - 实测：沙箱鉴权通过，企业状态0（审核中）；隔离本地后端3012完成管理员登录及真实供应商诊断接口检查。未真实发起/签署/回调/归档，未部署生产。
-- 验证：君子签后端18项、兼容工具10项通过；全仓lint/typecheck通过；PC76文件621项通过。根`npm test`后端363通过、特惠订单车辆锁断言1项失败；独立复跑该组9项通过，不据此抹去全量失败。
+- 本轮验证：君子签专项26项通过，包含真实业务创建、同版冻结、防重发、回调去重、私有PDF/证据包归档及鉴权下载（供应商响应为模拟）。根lint通过；后端全量403项通过、2项失败（支付宝回调500、特惠订单车辆锁计数），不据此宣称全仓测试通过。PC77文件623项通过，移动管理端及小程序测试分别通过。
+- 隔离3012后端使用测试库，健康检查200，真实管理员登录后模板返回5份/可创建2份，合同台账读取正常；临时进程已停止，未升级3001既有容器。浏览器视觉及新入口端到端操作尚未验证。
 - 分端补验：移动管理端`npm test`通过（含真实API冒烟），小程序`npm test`通过（含真实契约检查）。浏览器视觉、微信开发者工具及真机签署未验证。
-- 方案及合同：[统一需求9.19节](后续开发目标与执行计划.md#919-君子签电子合同接入)、[合同审阅稿](contracts/君子签合同准备包.md)。当前只完成对接基础，电子合同业务尚未正式启用。
+- 方案及合同：[统一需求9.19节](后续开发目标与执行计划.md#919-君子签电子合同接入)、[已批准模板](contracts/君子签合同准备包.md)。租赁及托管流程代码已接入；新车、二手车及寄售交易关联仍未完成，真实签署尚未验证，发起默认关闭。
 
 ## 房车类型接口（2026-09-14）
 
@@ -1096,3 +1101,12 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
 3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单 CSV/TXT/XLSX 样例字段 readiness、本地差异识别工具、PC 差异入库、差异处理审核流第一版和经营报表税务准备度摘要已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、真实开票/报税、外部渠道码和生产级运营策略校准
 4. 履约服务继续按复杂度拆分更细领域服务
+
+
+## 正式小程序支付接入（2026-09-17）
+
+租车、营地和旅游支付现接入微信 APIv3 / 支付宝 RSA2 正式下单协议，替换 status_refresh 占位参数；缺商户配置拒绝下单。创建支付增加可选 `authCode`（在线支付必需，余额无需），由后端交换付款人身份。回调固定 `/api/v1/payments/notify/wechat`（原始 JSON、验签解密、成功 204）和 `/api/v1/payments/notify/alipay`（form 表单、RSA2 验签、成功纯文本 success），不使用自定义 CHANNEL_CALLBACK_SECRETS。
+
+重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。未实现自动关单、渠道退款、公钥自动轮换或完整平台账号绑定。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
+
+材料、配置、Docker 复现和验收边界见[正式支付准备清单](小程序正式支付准备清单.md)；配置检查使用 `npm run payment:online-readiness`。代码对接不等于真实商户联调完成，仍需凭证、公网 HTTPS 回调和两平台真机验收。

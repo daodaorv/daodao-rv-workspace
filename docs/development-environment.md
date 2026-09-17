@@ -1,5 +1,17 @@
 # 本地环境与验证
 
+## 统一验收隔离编译验证（2026-09-17）
+
+客户小程序及移动管理端新增签字页面已通过HBuilderX 5.24的微信构建。独立编译须使用安装目录`plugins/node/node.exe`，工作目录为`plugins/uniapp-cli-vite`，调用`node_modules/@dcloudio/vite-plugin-uni/bin/uni.js build -p mp-weixin`；设置`UNI_INPUT_DIR`为目标工程、`UNI_OUTPUT_DIR`为新建临时输出位置。直接使用系统Node或从项目目录调用会出现依赖解析、缓存字节码不兼容，不能据此修改业务依赖。
+
+测试新增验收界面时设置`VITE_UNIFIED_ACCEPTANCE_ENABLED=true`，后端需对应开发开关；所有开关默认关闭。编译验证不代表微信开发者工具交互、真机签字或实体打印完成；原有调试产物不覆盖。
+
+### 电子合同运行配置
+
+新增迁移`20260918010000_electronic_contracts`，须先迁移目标数据库再启动当前后端。沙箱凭证仅在忽略的环境文件中配置。`JUNZIQIAN_SIGNING_ENABLED`默认false；启用前须企业审核通过、准备真实测试签署人，并配置`JUNZIQIAN_CALLBACK_URL=https://实际后端域名/api/integrations/junziqian/callback`。小程序需配置君子签签署页面对应业务域名。
+
+`CONTRACT_PRIVATE_DIR`保存PDF及证据ZIP，禁止设为公开uploads目录；Docker使用独立`daodao-contract-private`卷，数据库和该卷应一起备份。`JUNZIQIAN_DOWNLOAD_HOSTS`仅填官方实际返回且核实过的下载主机，默认`s.junziqian.com`，禁止通配；不跟随重定向。后台30秒同步，归档失败可在PC台账重试同步；发起待核实不得新建替代合同，应先核对供应商台账。未做生产部署、供应商真实签署或真机验证。
+
 ## 君子签沙箱（2026-09-17）
 
 根`.env`使用`JUNZIQIAN_ENVIRONMENT=sandbox`、`JUNZIQIAN_APP_KEY`、`JUNZIQIAN_APP_SECRET`、`JUNZIQIAN_ORGANIZATION_EMAIL`。真实值禁止提交；已配置的本地根`.env`由Git忽略。`npm.cmd run contract:check:sandbox`显式读取根`.env`，仅检查鉴权及企业审核，不发合同或通知。
@@ -365,3 +377,12 @@ npm run telematics:readiness
 - 2026-07-27 根级 `.env` 已把本机 Docker backend 和真实 API smoke 统一指向隔离库 `daodao_test`；`npm.cmd run db:reset:test-data`、PC 管理端测试、移动管理端真实 API smoke、小程序真实合同测试和仓库级总闸门均已通过。Mac 迁移遗留的 `._*` AppleDouble 文件已在 Git 与 Vitest 收集边界排除。
 - `docker compose ps` 在受限执行上下文中可能出现噪声告警，交互式 shell 复核结果优先
 - PowerShell 执行策略可能拦截 `npm.ps1`；本机已验证 `npm.cmd run toolchain:readiness` 可绕过该问题并正常返回 Docker/HBuilderX/微信开发者工具 readiness。
+
+
+## 正式小程序支付接入（2026-09-17）
+
+租车、营地和旅游支付现接入微信 APIv3 / 支付宝 RSA2 正式下单协议，替换 status_refresh 占位参数；缺商户配置拒绝下单。创建支付增加可选 `authCode`（在线支付必需，余额无需），由后端交换付款人身份。回调固定 `/api/v1/payments/notify/wechat`（原始 JSON、验签解密、成功 204）和 `/api/v1/payments/notify/alipay`（form 表单、RSA2 验签、成功纯文本 success），不使用自定义 CHANNEL_CALLBACK_SECRETS。
+
+重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。未实现自动关单、渠道退款、公钥自动轮换或完整平台账号绑定。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
+
+材料、配置、Docker 复现和验收边界见[正式支付准备清单](小程序正式支付准备清单.md)；配置检查使用 `npm run payment:online-readiness`。代码对接不等于真实商户联调完成，仍需凭证、公网 HTTPS 回调和两平台真机验收。

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { decodeAlipayNotification, decodeWechatNotification, wechatConfig } from '../services/online-payment-gateway.js'
+import { alipayConfig, decodeAlipayNotification, decodeWechatNotification, wechatConfig } from '../services/online-payment-gateway.js'
 import { settleOnlinePayment } from '../services/online-payment-service.js'
 
 export async function registerPaymentNotifications(app: FastifyInstance) {
@@ -21,7 +21,7 @@ export async function registerPaymentNotifications(app: FastifyInstance) {
     scope.post('/api/v1/payments/notify/alipay', async (request, reply) => {
       try {
         if (typeof request.body !== 'string') throw new Error('invalid body')
-        const notice = await decodeAlipayNotification(request.body)
+        const notice = decodeAlipayNotification(await alipayConfig(), request.body)
         if (notice) await settleOnlinePayment(notice)
         return reply.type('text/plain').send('success')
       } catch {

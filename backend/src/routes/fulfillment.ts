@@ -701,6 +701,8 @@ async function updateTaskStatusForActor(
 
   assertFulfillmentTaskStatusTransition(task.status, body.status)
   const acceptance = body.status === 'completed' ? await prisma.vehicleAcceptance.findUnique({ where: { taskId } }) : null
+  const requiresUnifiedAcceptance = process.env.UNIFIED_ACCEPTANCE_ENABLED === 'true' && ['pickup', 'return'].includes(task.taskType) && Boolean(task.orderId)
+  if (body.status === 'completed' && requiresUnifiedAcceptance && !acceptance) throw createHttpError(409, '请从订单节点完成统一验收及双方确认')
   if (acceptance && acceptance.status !== 'completed') throw createHttpError(409, '统一验收尚未完成必要角色确认，不能完成订单节点')
   if (!acceptance) assertCompletionEvidence(task, body)
 
@@ -713,6 +715,7 @@ async function updateTaskStatusForActor(
     if (currentTask.status !== task.status || currentTask.assigneeId !== task.assigneeId) throw createHttpError(409, '任务已更新，请刷新后重试')
     if (body.status === 'completed') {
       const currentAcceptance = await tx.vehicleAcceptance.findUnique({ where: { taskId: task.id } })
+      if (requiresUnifiedAcceptance && !currentAcceptance) throw createHttpError(409, '本订单节点必须完成统一验收')
       if (currentAcceptance) {
         if (currentAcceptance.status !== 'completed') throw createHttpError(409, '统一验收尚未完成必要角色确认')
         const content = acceptanceContentSchema.parse(currentAcceptance.content)

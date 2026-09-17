@@ -28,6 +28,12 @@ function parseEnvFile(filePath) {
   return env
 }
 
+async function expectOnlinePaymentUnavailable(url, options) {
+  const response = await fetch(url, { ...options, headers: { ...options.headers, 'content-type': 'application/json' } })
+  const payload = await response.json()
+  if (response.status !== 503 || payload.data !== null) throw new Error('unconfigured online payment must fail closed')
+}
+
 async function requestJson(url, options = {}) {
   const headers = {
     ...(options.headers ?? {})
@@ -1539,7 +1545,7 @@ if (!tourBookingPayload?.data?.orderNo || tourBookingPayload?.data?.status !== '
   throw new Error('tour booking create response invalid')
 }
 
-const tourPaymentPayload = await requestJson(
+await expectOnlinePaymentUnavailable(
   `${normalizedBaseUrl}/v1/tours/bookings/${tourBookingPayload.data.orderNo}/payments`,
   {
     method: 'POST',
@@ -1550,26 +1556,6 @@ const tourPaymentPayload = await requestJson(
     })
   }
 )
-
-const tourPaymentNo = tourPaymentPayload?.data?.paymentNo
-if (
-  !tourPaymentNo ||
-  tourPaymentPayload?.data?.status !== 'pending' ||
-  tourPaymentPayload?.data?.paymentParams?.mockMode !== 'status_refresh'
-) {
-  throw new Error('tour payment create response invalid')
-}
-
-const tourPaymentStatusPayload = await requestJson(`${normalizedBaseUrl}/v1/tours/payments/${tourPaymentNo}/status`, {
-  headers: adminHeaders
-})
-
-if (
-  tourPaymentStatusPayload?.data?.orderNo !== tourBookingPayload.data.orderNo ||
-  tourPaymentStatusPayload?.data?.status !== 'pending'
-) {
-  throw new Error('tour payment status response invalid')
-}
 
 const adminTourBookingsPayload = await requestJson(
   `${normalizedBaseUrl}/admin/v1/tours/bookings?status=pending_payment&tourId=${tourSeed.tourId}&page=1&pageSize=20`,
@@ -1585,7 +1571,7 @@ const pendingTourBooking = adminTourBookings.find((item) => item.orderNo === tou
 if (
   !pendingTourBooking ||
   pendingTourBooking.contactName !== tourContactName ||
-  pendingTourBooking.paymentStatus !== 'pending' ||
+  !['unpaid', 'pending'].includes(pendingTourBooking.paymentStatus) ||
   pendingTourBooking.tourTitle !== tourSeed.tourTitle
 ) {
   throw new Error('admin tour booking list response missing pending tour booking')
@@ -2057,7 +2043,7 @@ console.log(
       campsiteBookingStatus: pendingCampsiteBooking.status,
       tourId: tourSeed.tourId,
       tourBookingNo: tourBookingPayload.data.orderNo,
-      tourPaymentNo,
+      onlinePaymentAvailable: false,
       tourPaymentStatus: tourPaymentStatusPayload.data.status,
       adminVisibleTourBookings: adminTourBookings.length,
       orderNo,

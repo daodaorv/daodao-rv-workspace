@@ -39,6 +39,7 @@
       <AcceptanceSignaturePad v-if="payload.record?.status === 'awaiting_signatures' && !payload.record.staffSigned" :version="version" :content-hash="payload.record.contentHash" :submit-signature="sign" @signed="refresh" />
       <text v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned" class="acceptance-note">工作人员已签署，等待客户本人确认</text>
       <text v-if="payload.record?.status === 'completed'" class="acceptance-note">双方已签署，订单节点已完成</text>
+      <text v-if="payload.record?.status === 'disputed'" class="acceptance-note">客户已提出异议，订单节点未完成。请联系有权限的PC管理人员核实并建立更正版本。</text>
     </view>
   </view>
 </template>

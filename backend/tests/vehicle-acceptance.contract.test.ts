@@ -66,6 +66,7 @@ describe('订单驱动统一验收草稿', () => {
     expect(response.statusCode).toBe(200)
     expect(response.json().data).toMatchObject({ taskId, orderId, vehicleId: 'vehicle_001', action: 'pickup', record: null, editable: true })
     expect(response.json().data.template.checks).toHaveLength(5)
+    expect((await app.inject({method:'PUT',url:`/api/admin/v1/fulfillment/tasks/${taskId}/status`,headers:headers(),payload:{status:'completed'}})).statusCode).toBe(409)
     expect((await app.inject({method:'GET',url:`${path()}/print?format=a4&version=1`,headers:headers()})).statusCode).toBe(409)
   })
   it('登录与执行人权限不可绕过', async () => {
@@ -183,6 +184,14 @@ describe('订单驱动统一验收草稿', () => {
     expect((await app.inject({method:'POST',url:customerUrl+'/sign',headers:customerHeaders,payload:sign})).json().data.status).toBe('awaiting_signatures')
     expect((await app.inject({method:'GET',url:customerUrl,headers:customerHeaders})).json().data.signed).toBe(true)
     expect((await prisma.order.findUniqueOrThrow({where:{id:orderId}})).status).toBe('in_use')
+    expect((await app.inject({method:'POST',url:customerUrl+'/refuse',headers:customerHeaders,payload:{expectedVersion:1,contentHash:sign.contentHash,reason:'需要更正仪表里程'}})).json().data.status).toBe('disputed')
+    expect((await app.inject({method:'POST',url:url+'/sign',headers:headers(),payload:sign})).statusCode).toBe(409)
+    expect((await app.inject({method:'POST',url:url+'/reopen',headers:headers(),payload:{expectedVersion:1,reason:'客户异议核实后更正'}})).json().data.version).toBe(2)
+    expect(await prisma.vehicleAcceptanceSignature.count({where:{acceptance:{taskId:task.id},version:1}})).toBe(1)
+    expect((await app.inject({method:'POST',url:url+'/freeze',headers:headers(),payload:{expectedVersion:2}})).statusCode).toBe(200)
+    expect((await app.inject({method:'POST',url:customerUrl+'/sign',headers:customerHeaders,payload:sign})).statusCode).toBe(409)
+    sign.expectedVersion=2
+    expect((await app.inject({method:'POST',url:customerUrl+'/sign',headers:customerHeaders,payload:sign})).statusCode).toBe(200)
     expect((await app.inject({method:'POST',url:url+'/sign',headers:headers(),payload:sign})).json().data.status).toBe('completed')
     expect((await prisma.order.findUniqueOrThrow({where:{id:orderId}})).status).toBe('completed')
     const taskCount = await prisma.fulfillmentTask.count({where:{orderId}})

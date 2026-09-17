@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -87,5 +90,58 @@ describe('电子合同持久化流程',()=>{
     expect(transport).not.toHaveBeenCalled()
     await expect(downloadContractFile('https://s.junziqian.com/test','pdf',transport)).rejects.toThrow('格式')
     expect(transport.mock.calls[0]?.[1]?.redirect).toBe('error')
+  })
+  it('整单保全后归档PDF和证据包，下载校验哈希且拒绝其他账号',async()=>{
+    const folder=await mkdtemp(path.join(tmpdir(),'jzq-archive-test-'))
+    vi.stubEnv('CONTRACT_PRIVATE_DIR',folder)
+    const row=await fixture('signed')
+    await prisma.electronicContract.update({where:{id:row.id},data:{applyNo:'APL'+row.id}})
+    vi.stubGlobal('fetch',vi.fn(async(url:URL)=>new Response(url.pathname.endsWith('.pdf')?'%PDF-1.7\nTest contract':'PK\u0003\u0004Test evidence')))
+    const client={status:vi.fn().mockResolvedValue('preserved'),fileLink:vi.fn().mockResolvedValue('https://s.junziqian.com/test.pdf'),evidenceLink:vi.fn().mockResolvedValue('https://s.junziqian.com/test.zip')} as unknown as JunziqianClient
+    try {
+      await syncContract(prisma,row.id,client)
+      const stored=await prisma.electronicContract.findUniqueOrThrow({where:{id:row.id}})
+      expect(stored).toMatchObject({status:'preserved',archiveStatus:'archived'})
+      expect(stored.archiveHash).toHaveLength(64);expect(stored.evidenceHash).toHaveLength(64)
+      const download=await app.inject({url:`/api/v1/electronic-contracts/${row.id}/file`,headers:{authorization:`Bearer ${ownerToken}`}})
+      expect(download.statusCode).toBe(200);expect(download.body).toContain('%PDF-1.7')
+      expect((await app.inject({url:`/api/v1/electronic-contracts/${row.id}/file`,headers:{authorization:`Bearer ${adminToken}`}})).statusCode).toBe(404)
+      await prisma.electronicContract.update({where:{id:row.id},data:{archiveHash:'tampered'}})
+      expect((await app.inject({url:`/api/v1/electronic-contracts/${row.id}/file`,headers:{authorization:`Bearer ${ownerToken}`}})).statusCode).toBe(409)
+    } finally { await rm(folder,{recursive:true,force:true}) }
+  })
+  it('无业务记录不能创建合同，客户不能冒充现场员工读取合同',async()=>{
+    const t=contractTemplates.find(t=>t.id==='rental-v1')!
+    const result=await app.inject({method:'POST',url:'/api/admin/v1/electronic-contracts',headers:{authorization:`Bearer ${adminToken}`},payload:{
+      businessType:'rental',businessId:'missing-business',templateId:t.id,version:1,fields:Object.fromEntries(templateFields(t.text).map(k=>[k,'测试'])),
+      signers:[{accountId:ownerId,fullName:'测试客户',identityType:1,identityCard:'TEST-ID',mobile:'13800000000',searchKey:'承租方签署处'},
+        {accountId:adminId,fullName:'测试企业',identityType:12,identityCard:'TEST-ORG',email:'test@example.com',searchKey:'出租方签署处'}]}})
+    expect(result.statusCode).toBe(400)
+    expect((await app.inject({url:'/api/ops/v1/tasks/missing/electronic-contracts',headers:{authorization:`Bearer ${ownerToken}`}})).statusCode).toBe(403)
+  })
+  it('真实租赁单冻结创建可幂等重试，修改同版返回409且业务金额不可覆盖',async()=>{
+    const vehicle=await prisma.vehicle.findFirstOrThrow()
+    const order=await prisma.order.create({data:{orderNo:'TEST-JZQ-'+crypto.randomUUID(),accountId:ownerId,vehicleId:vehicle.id,
+      pickupStoreId:storeId,returnStoreId:storeId,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),status:'pending',
+      totalAmount:12345,actualAmount:12345,contactName:'测试签约人',contactPhone:'13800000000',contactIdCard:'TEST-IDENTITY'}})
+    await prisma.vehicle.update({where:{id:vehicle.id},data:{vin:vehicle.vin||'TESTVIN12345678901',licensePlate:vehicle.licensePlate||'测试车牌'}})
+    const template=contractTemplates.find(t=>t.id==='rental-v1')!
+    const payload={businessType:'rental',businessId:order.id,templateId:template.id,version:1,
+      fields:{...Object.fromEntries(templateFields(template.text).map(k=>[k,'已核验测试约定'])),payableAmount:'999999'} as Record<string,string>,
+      signers:[{accountId:ownerId,fullName:'测试签约人',identityType:1,identityCard:'TEST-IDENTITY',mobile:'13800000000',searchKey:'承租方签署处'},
+        {accountId:adminId,fullName:'测试企业',identityType:12,identityCard:'TEST-ORG',email:'test@example.com',searchKey:'出租方签署处'}]}
+    const post=()=>app.inject({method:'POST',url:'/api/admin/v1/electronic-contracts',headers:{authorization:`Bearer ${adminToken}`},payload})
+    try {
+      const first=await post();expect(first.statusCode).toBe(200)
+      const id=first.json().data.id;ids.push(id)
+      expect((await post()).json().data.id).toBe(id)
+      const saved=await prisma.electronicContract.findUniqueOrThrow({where:{id}})
+      expect(saved.html).toContain('123.45');expect(saved.html).not.toContain('999999')
+      payload.fields={...payload.fields,lessorContact:'改变条款'}
+      expect((await post()).statusCode).toBe(409)
+    } finally {
+      await prisma.order.delete({where:{id:order.id}})
+      await prisma.vehicle.update({where:{id:vehicle.id},data:{vin:vehicle.vin,licensePlate:vehicle.licensePlate}})
+    }
   })
 })

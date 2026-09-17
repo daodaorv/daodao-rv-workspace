@@ -14,6 +14,7 @@
     "db:reset:test-data": "node scripts/reset-test-database-command.mjs",
     "test-data:verify": "node scripts/test-data-verification.mjs",
     "test-data:verify:orders": "npm run test-data:verify",
+    "payment:online-readiness": "node scripts/online-payment-readiness.mjs",
     "payment:readiness": "node scripts/payment-integration-readiness.mjs",
     "third-party:readiness": "node scripts/third-party-channel-readiness.mjs",
     "toolchain:readiness": "node scripts/toolchain-readiness.mjs",

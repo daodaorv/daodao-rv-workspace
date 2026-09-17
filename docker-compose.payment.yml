@@ -1,0 +1,17 @@
+# Optional local payment overlay. Keys stay outside the image and are mounted read-only.
+services:
+  backend:
+    environment:
+      WECHAT_MINIPROGRAM_APP_SECRET: ${WECHAT_MINIPROGRAM_APP_SECRET:-}
+      WECHAT_PAY_API_V3_KEY: ${WECHAT_PAY_API_V3_KEY:-}
+      WECHAT_PAY_PRIVATE_KEY_PATH: /run/payment-keys/wechat-private.pem
+      WECHAT_PAY_PUBLIC_KEY_PATH: /run/payment-keys/wechat-public.pem
+      WECHAT_PAY_PUBLIC_KEY_ID: ${WECHAT_PAY_PUBLIC_KEY_ID:-}
+      ALIPAY_SELLER_ID: ${ALIPAY_SELLER_ID:-}
+      ALIPAY_PRIVATE_KEY_PATH: /run/payment-keys/alipay-private.pem
+      ALIPAY_PUBLIC_KEY_PATH: /run/payment-keys/alipay-public.pem
+      ALIPAY_APP_CERT_PATH: ${ALIPAY_APP_CERT_PATH:-}
+      ALIPAY_PUBLIC_CERT_PATH: ${ALIPAY_PUBLIC_CERT_PATH:-}
+      ALIPAY_ROOT_CERT_PATH: ${ALIPAY_ROOT_CERT_PATH:-}
+    volumes:
+      - ${PAYMENT_KEYS_DIR:-./backend/storage/payment-keys}:/run/payment-keys:ro

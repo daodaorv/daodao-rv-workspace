@@ -624,7 +624,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(paidDetailPayload.data.paymentSummary.paymentStatus, 'success')
 
       const channelOrder = await createOrder(headers, 17, 'miniprogram contract channel payment', 'DL-MP-CONTRACT-004')
-      const channelPaymentPayload = await requestJson('/v1/payments', {
+      const channelPaymentPayload = await requestJsonAllowFailure('/v1/payments', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -634,14 +634,8 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
           amount: channelOrder.actualAmount
         })
       })
-      assert.equal(channelPaymentPayload.data.status, 'pending')
-      assert.equal(channelPaymentPayload.data.paymentParams.provider, 'wechat')
-      assert.equal(channelPaymentPayload.data.paymentParams.mockMode, 'status_refresh')
-
-      const channelStatusPayload = await requestJson(`/v1/payments/${channelPaymentPayload.data.paymentNo}/status`, {
-        headers
-      })
-      assert.equal(channelStatusPayload.data.status, 'pending')
+      assert.equal(channelPaymentPayload.status, 503)
+      assert.equal(channelPaymentPayload.payload.data, null)
 
       const proofOrder = await createOrder(headers, 21, 'miniprogram contract transfer proof', 'DL-MP-CONTRACT-005')
       const uploadedProofUrl = await uploadAsset(

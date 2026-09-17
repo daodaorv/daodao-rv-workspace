@@ -17,6 +17,11 @@
       <AcceptanceSignaturePad v-if="detail.status === 'awaiting_signatures' && !detail.signed && allPhotosLoaded && !busy" :key="taskId+'-'+detail.version" :version="detail.version" :content-hash="detail.contentHash" :submit-signature="sign" @signed="afterSign" />
       <text v-if="detail.signed && detail.status !== 'completed'" class="acceptance-line">本人已确认，等待工作人员完成签字</text>
       <text v-if="detail.status === 'completed'" class="acceptance-line">双方已确认，订单节点已完成</text>
+      <view v-if="detail.status === 'awaiting_signatures'">
+        <textarea v-model="refusalReason" :disabled="busy" :maxlength="1000" placeholder="如有异议，请说明实际车况与记录不一致之处（至少5字）" />
+        <button :disabled="busy || refusalReason.trim().length < 5" @tap="refuse">有异议，暂不确认</button>
+      </view>
+      <text v-if="detail.status === 'disputed'" class="acceptance-line">异议已提交，本次验收暂停，等待工作人员核实。更正后需重新阅读确认。</text>
     </view>
   </view>
 </template>
@@ -27,6 +32,7 @@ import { get,post } from '../../utils/request'
 import { API_BASE_URL } from '../../config/api'
 import AcceptanceSignaturePad from '../../components/business/AcceptanceSignaturePad.vue'
 const orderId=ref(''),taskId=ref(''),records=ref([]),detail=ref(null),images=ref({}),allPhotosLoaded=ref(false),busy=ref(false),message=ref('')
+const refusalReason=ref('')
 const labels={exterior:'车身外观与玻璃',tyres:'轮胎与仪表',interior:'内饰及清洁',equipment:'房车电器与水路',inventory:'钥匙证件及随车物品'}
 const results={unchecked:'未检查',normal:'正常',abnormal:'异常',not_applicable:'不适用'},positions={front:'车头',rear:'车尾',left:'左侧',right:'右侧',interior:'内饰',dashboard:'仪表',equipment:'设备',other:'其他'}
 const comparisons={unverified:'待核实',existing:'已有损坏',new_or_worse:'新增或加重'},conclusions={pending:'待检查',normal:'正常交接',exception:'异常待处理',refused:'拒绝确认'}
@@ -36,6 +42,12 @@ async function loadList(){if(!orderId.value)return;busy.value=true;message.value
 async function open(id){busy.value=true;detail.value=null;images.value={};allPhotosLoaded.value=false;message.value='';taskId.value=id;try{const response=await get(path());detail.value=response.data;const content=detail.value.content;const ids=[...new Set([...content.photos.map(p=>p.assetId),...content.damages.flatMap(d=>[d.overviewAssetId,d.detailAssetId]).filter(Boolean)])];for(const assetId of ids){const downloaded=await new Promise((resolve,reject)=>uni.downloadFile({url:API_BASE_URL+path()+'/photos/'+encodeURIComponent(assetId),header:{Authorization:'Bearer '+uni.getStorageSync('token')},success:resolve,fail:reject}));if(downloaded.statusCode!==200)throw new Error('照片加载失败，请重试');images.value[assetId]=downloaded.tempFilePath}allPhotosLoaded.value=true}catch(e){message.value=e.message||'读取验收资料失败'}finally{busy.value=false}}
 function preview(id){if(images.value[id])uni.previewImage({urls:[images.value[id]]})}
 const sign=body=>post(path()+'/sign',body)
+async function refuse(){
+  const confirmed=await new Promise(resolve=>uni.showModal({title:'提交验收异议',content:'提交后本次交接暂停确认，由工作人员核实处理。',success:result=>resolve(result.confirm),fail:()=>resolve(false)}))
+  if(!confirmed)return
+  busy.value=true;message.value=''
+  try{await post(path()+'/refuse',{expectedVersion:detail.value.version,contentHash:detail.value.contentHash,reason:refusalReason.value});refusalReason.value='';await open(taskId.value)}catch(e){message.value=e.message||'提交失败，请重试'}finally{busy.value=false}
+}
 async function afterSign(){message.value='本人签字已保存';await open(taskId.value);await loadList()}
 </script>
 <style scoped>

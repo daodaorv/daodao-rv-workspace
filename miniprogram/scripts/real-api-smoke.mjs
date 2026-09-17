@@ -25,6 +25,12 @@ function parseEnvFile(filePath) {
   return env
 }
 
+async function expectOnlinePaymentUnavailable(url, options) {
+  const response = await fetch(url, { ...options, headers: { ...options.headers, 'content-type': 'application/json' } })
+  const payload = await response.json()
+  if (response.status !== 503 || payload.data !== null) throw new Error('unconfigured online payment must fail closed')
+}
+
 async function requestJson(url, options = {}) {
   const headers = {
     ...(options.headers ?? {})
@@ -1108,7 +1114,7 @@ if (
   throw new Error('tour booking detail response invalid')
 }
 
-const tourPaymentPayload = await requestJson(`${normalizedBaseUrl}/v1/tours/bookings/${tourBookingNo}/payments`, {
+await expectOnlinePaymentUnavailable(`${normalizedBaseUrl}/v1/tours/bookings/${tourBookingNo}/payments`, {
   method: 'POST',
   headers: authHeaders,
   body: JSON.stringify({
@@ -1116,26 +1122,6 @@ const tourPaymentPayload = await requestJson(`${normalizedBaseUrl}/v1/tours/book
     amount: tourBookingPayload.data.totalPrice
   })
 })
-
-const tourPaymentNo = tourPaymentPayload?.data?.paymentNo
-if (
-  !tourPaymentNo ||
-  tourPaymentPayload?.data?.status !== 'pending' ||
-  tourPaymentPayload?.data?.paymentParams?.mockMode !== 'status_refresh'
-) {
-  throw new Error('tour payment create response invalid')
-}
-
-const tourPaymentStatusPayload = await requestJson(`${normalizedBaseUrl}/v1/tours/payments/${tourPaymentNo}/status`, {
-  headers: authHeaders
-})
-
-if (
-  tourPaymentStatusPayload?.data?.orderNo !== tourBookingNo ||
-  tourPaymentStatusPayload?.data?.status !== 'pending'
-) {
-  throw new Error('tour payment status response invalid')
-}
 
 const adminTourBookingsPayload = await requestJson(
   `${normalizedBaseUrl}/admin/v1/tours/bookings?status=pending_payment&page=1&pageSize=20`,
@@ -1151,7 +1137,7 @@ const pendingTourBooking = adminTourBookings.find((item) => item.orderNo === tou
 if (
   !pendingTourBooking ||
   pendingTourBooking.contactName !== tourContactName ||
-  pendingTourBooking.paymentStatus !== 'pending'
+  !['unpaid', 'pending'].includes(pendingTourBooking.paymentStatus)
 ) {
   throw new Error('admin tour booking list response missing pending booking')
 }
@@ -1402,7 +1388,7 @@ if (!channelOrderId || !channelOrderNo) {
   throw new Error('channel order create response missing id or orderNo')
 }
 
-const channelPaymentPayload = await requestJson(`${normalizedBaseUrl}/v1/payments`, {
+await expectOnlinePaymentUnavailable(`${normalizedBaseUrl}/v1/payments`, {
   method: 'POST',
   headers: authHeaders,
   body: JSON.stringify({
@@ -1412,26 +1398,6 @@ const channelPaymentPayload = await requestJson(`${normalizedBaseUrl}/v1/payment
     amount: channelOrderCreatePayload.data.actualAmount
   })
 })
-
-const channelPaymentNo = channelPaymentPayload?.data?.paymentNo
-if (
-  !channelPaymentNo ||
-  channelPaymentPayload?.data?.status !== 'pending' ||
-  channelPaymentPayload?.data?.paymentParams?.mockMode !== 'status_refresh'
-) {
-  throw new Error('channel payment create response invalid')
-}
-
-const channelPaymentStatusPayload = await requestJson(
-  `${normalizedBaseUrl}/v1/payments/${channelPaymentNo}/status`,
-  {
-    headers: authHeaders
-  }
-)
-
-if (channelPaymentStatusPayload?.data?.status !== 'pending') {
-  throw new Error('channel payment status response invalid')
-}
 
 const transferOrderCreatePayload = await createOrderPayload(13)
 const transferOrderId = transferOrderCreatePayload?.data?.id
@@ -1776,7 +1742,7 @@ if (
       tourId: tour.id,
       tourBatchId: recruitableTourBatch.id,
       tourBookingNo,
-      tourPaymentNo,
+      onlinePaymentAvailable: false,
       tourPaymentStatus: tourPaymentStatusPayload.data.status,
       tourCancelledStatus: cancelledTourBookingPayload.data.status,
       vehicleCount: vehicles.length,
@@ -1785,7 +1751,7 @@ if (
       lockId,
       orderNo,
       channelOrderNo,
-      channelPaymentNo,
+      channelPaymentAvailable: false,
       transferOrderNo,
       rejectedTransferOrderNo,
       walletWithdrawalNo: withdrawalPayload.data.withdrawalNo,
