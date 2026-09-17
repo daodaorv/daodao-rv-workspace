@@ -48,6 +48,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue';
+import { VEHICLE_TYPE_OPTIONS } from '@/types/vehicle-types';
 
 // 类型定义
 interface FilterOption {
@@ -83,13 +84,7 @@ const tabs = [
 ];
 
 const optionsMap: Record<string, FilterOption[]> = {
-	type: [
-		{ label: '不限', value: '' },
-		{ label: 'C型房车', value: 'C型' },
-		{ label: 'B型房车', value: 'B型' },
-		{ label: '拖挂房车', value: '拖挂' },
-		{ label: '皮卡房车', value: '皮卡' }
-	],
+	type: [{ label: '不限', value: '' }, ...VEHICLE_TYPE_OPTIONS],
 	price: [
 		{ label: '不限', value: '' },
 		{ label: '¥500以下', value: '0-500' },

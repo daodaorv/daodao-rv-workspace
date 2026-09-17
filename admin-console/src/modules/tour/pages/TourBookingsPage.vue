@@ -54,6 +54,14 @@
           </div>
         </template>
       </el-table-column>
+      <el-table-column label="保险 / 附加服务" min-width="240">
+        <template #default="{ row }">
+          <div class="cell-stack">
+            <strong>{{ formatTourBookingExtras(row).insuranceLabel }}</strong>
+            <span>{{ formatTourBookingExtras(row).servicesLabel }}</span>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="支付" min-width="150">
         <template #default="{ row }">
           <div class="cell-stack">
@@ -85,7 +93,7 @@
             size="small"
             type="primary"
             plain
-            :disabled="!canReviewRefunds"
+            :disabled="!canManageBookingNodes"
             :loading="activeStatusOrderNo === row.orderNo"
             @click="handleAdvanceBooking(row)"
           >
@@ -211,6 +219,7 @@ import {
   buildTourRefundCreatePlan,
   buildTourRefundReviewPlan,
   evaluateTourBookingsLoad,
+  formatTourBookingExtras,
   getNextTourBookingStatus,
   getTourBookingProgressLabel,
   normalizeTourBookingFilter,
@@ -232,8 +241,9 @@ const tours = ref<AdminTourRecord[]>([])
 const bookings = ref<AdminTourBookingRecord[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
-const selectedStatus = ref<AdminTourBookingStatus | ''>('pending_payment')
+const selectedStatus = ref<AdminTourBookingStatus | ''>('paid')
 const selectedTourId = ref('')
+const canManageBookingNodes = computed(() => authStore.permissionSet.has('tour.bookings.view'))
 const canReviewRefunds = computed(() => authStore.permissionSet.has('tour.bookings.view'))
 const activeStatusOrderNo = ref('')
 const refundCreateVisible = ref(false)

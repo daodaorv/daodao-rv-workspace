@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import bcrypt from 'bcryptjs'
 import { Prisma, PrismaClient } from '@prisma/client'
+import { assertTestDataMutationAllowed } from '../src/lib/test-data-mutation-guard.js'
 import { roleDefinitions } from '../src/services/system-role-service.js'
 
 const TEST_MARK = '[TEST]'
@@ -376,6 +377,44 @@ async function seedSystemSettings(prisma: PrismaClient, updatedById: string) {
         defaultTemplateId: 'contract-template-rental-standard',
         autoSign: false
       })
+    },
+    {
+      category: 'notification',
+      value: json({
+        smsEnabled: true,
+        smsProvider: `${TEST_MARK} SMS Gateway`,
+        smsApiEndpoint: 'https://example.com/test/sms/send',
+        smsSignName: `${TEST_MARK} 叨叨房车`,
+        smsCallbackUrl: 'https://example.com/test/sms/callback',
+        smsTemplateOrderCreated: 'sms-template-order-created',
+        smsTemplatePickupReminder: 'sms-template-pickup-reminder',
+        wechatSubscribeEnabled: true,
+        wechatSubscribeAppId: 'wx-test-daodao-miniapp',
+        wechatSubscribeTemplateOrderStatus: 'subscribe-template-order-status',
+        wechatSubscribeTemplateRefundProgress: 'subscribe-template-refund-progress',
+        customerServiceEnabled: true,
+        customerServiceWebhookUrl: 'https://example.com/test/customer-service/webhook',
+        customerServiceAccountId: 'test-customer-service-account'
+      })
+    },
+    {
+      category: 'telematics',
+      value: json({
+        enabled: true,
+        provider: 'manual-verification-iot',
+        apiBaseUrl: 'https://example.com/test/iot/api',
+        apiAccessKey: 'manual-verification-access-key',
+        apiAccessSecret: 'manual-verification-access-secret',
+        eventCallbackUrl: 'https://example.com/test/iot/events',
+        eventCallbackSecret: 'manual-verification-callback-secret',
+        gpsTrackingEnabled: true,
+        geoFenceEnabled: true,
+        mileageSyncEnabled: true,
+        batteryAlertEnabled: true,
+        collisionAlertEnabled: true,
+        towAlertEnabled: true,
+        abnormalMovementAlertEnabled: true
+      })
     }
   ]
 
@@ -608,7 +647,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Hosted Euro C`,
       brand: 'Iveco',
       model: 'Euro C',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'available',
       dailyPrice: 86_000,
       seats: 6,
@@ -641,7 +680,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Hosted Euro C`,
       brand: 'Iveco',
       model: 'Euro C',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'available',
       dailyPrice: 86_000,
       seats: 6,
@@ -677,7 +716,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Agency V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'available',
       dailyPrice: 78_000,
       seats: 6,
@@ -701,7 +740,12 @@ async function seedOperationalResources(
       inspectionExpireAt: date('2027-04-15T00:00:00.000Z'),
       nextMaintenanceAt: date('2026-07-18T00:00:00.000Z'),
       assetOwner: `${TEST_MARK} Shanghai Agency`,
-      adminNotes: `${TEST_MARK} Manual verification agency asset.`
+      adminNotes: `${TEST_MARK} Manual verification agency asset with telematics binding sample.`,
+      telematicsProvider: 'manual-verification-iot',
+      telematicsDeviceId: 'TEST-IOT-DEVICE-001',
+      telematicsBindingStatus: 'bound',
+      telematicsActivatedAt: date('2026-05-30T09:00:00.000Z'),
+      telematicsLastEventAt: date('2026-05-30T10:00:00.000Z')
     },
     create: {
       id: resources.agencyVehicleId,
@@ -710,7 +754,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Agency V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'available',
       dailyPrice: 78_000,
       seats: 6,
@@ -734,7 +778,12 @@ async function seedOperationalResources(
       inspectionExpireAt: date('2027-04-15T00:00:00.000Z'),
       nextMaintenanceAt: date('2026-07-18T00:00:00.000Z'),
       assetOwner: `${TEST_MARK} Shanghai Agency`,
-      adminNotes: `${TEST_MARK} Manual verification agency asset.`
+      adminNotes: `${TEST_MARK} Manual verification agency asset with telematics binding sample.`,
+      telematicsProvider: 'manual-verification-iot',
+      telematicsDeviceId: 'TEST-IOT-DEVICE-001',
+      telematicsBindingStatus: 'bound',
+      telematicsActivatedAt: date('2026-05-30T09:00:00.000Z'),
+      telematicsLastEventAt: date('2026-05-30T10:00:00.000Z')
     }
   })
 
@@ -746,7 +795,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Partner V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'maintenance',
       dailyPrice: 74_000,
       seats: 6,
@@ -779,7 +828,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Partner V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'maintenance',
       dailyPrice: 74_000,
       seats: 6,
@@ -815,7 +864,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Locked V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'locked',
       dailyPrice: 72_000,
       seats: 6,
@@ -848,7 +897,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Locked V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'locked',
       dailyPrice: 72_000,
       seats: 6,
@@ -884,7 +933,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Cleaning V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'cleaning',
       dailyPrice: 76_000,
       seats: 6,
@@ -917,7 +966,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Cleaning V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'cleaning',
       dailyPrice: 76_000,
       seats: 6,
@@ -953,7 +1002,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Offline V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'offline',
       dailyPrice: 75_000,
       seats: 6,
@@ -986,7 +1035,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Offline V90`,
       brand: 'Maxus',
       model: 'V90',
-      type: 'motorhome',
+      type: '',
       status: 'offline',
       dailyPrice: 75_000,
       seats: 6,
@@ -1022,7 +1071,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Retired Euro C`,
       brand: 'Iveco',
       model: 'Euro C',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'retired',
       dailyPrice: 68_000,
       seats: 6,
@@ -1055,7 +1104,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} Retired Euro C`,
       brand: 'Iveco',
       model: 'Euro C',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'retired',
       dailyPrice: 68_000,
       seats: 6,
@@ -1091,7 +1140,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} In-use Euro C`,
       brand: 'Iveco',
       model: 'Euro C',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'in_use',
       dailyPrice: 88_000,
       seats: 6,
@@ -1124,7 +1173,7 @@ async function seedOperationalResources(
       name: `${TEST_MARK} In-use Euro C`,
       brand: 'Iveco',
       model: 'Euro C',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'in_use',
       dailyPrice: 88_000,
       seats: 6,
@@ -1575,6 +1624,18 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
       totalAmount: 222_000,
       actualAmount: 222_000,
       insuranceType: 'basic',
+      insurancePlanName: '测试租赁基础险',
+      additionalServices: json([
+        {
+          id: 'gps_navigation',
+          name: 'GPS导航',
+          quantity: 1,
+          perDay: true,
+          price: 20,
+          totalPrice: 60
+        }
+      ]),
+      serviceFee: 6_000,
       remarks: `${TEST_MARK} unpaid order without transfer proof`,
       contactName: `${TEST_MARK} Pending Customer`,
       contactPhone: '13800010001',
@@ -3139,7 +3200,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'pending',
       reviewRemark: null,
       reviewedAt: null,
-      reviewedById: null
+      reviewedById: null,
+      createdAt: date('2026-05-19T11:30:00.000Z')
     },
     {
       id: 'test_incident_expense_valid',
@@ -3165,7 +3227,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'approved',
       reviewRemark: `${TEST_MARK} approved for settlement`,
       reviewedAt: date('2026-05-12T10:30:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-12T10:00:00.000Z')
     },
     {
       id: 'test_incident_expense_not_applicable',
@@ -3191,7 +3254,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'approved',
       reviewRemark: `${TEST_MARK} emergency support approved`,
       reviewedAt: date('2026-05-19T12:50:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-19T12:40:00.000Z')
     },
     {
       id: 'test_incident_expense_invalid',
@@ -3217,7 +3281,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'approved',
       reviewRemark: `${TEST_MARK} approved with manual archive requirement`,
       reviewedAt: date('2026-05-12T12:00:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-12T11:40:00.000Z')
     },
     {
       id: 'test_incident_expense_rejected',
@@ -3243,7 +3308,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'rejected',
       reviewRemark: `${TEST_MARK} duplicate quote and unsupported scenario`,
       reviewedAt: date('2026-05-18T09:20:00.000Z'),
-      reviewedById: accounts.financeAdminId
+      reviewedById: accounts.financeAdminId,
+      createdAt: date('2026-05-18T09:00:00.000Z')
     }
   ] as const
 
@@ -3288,7 +3354,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'pending',
       settledAt: null,
       operatedAt: date('2026-05-13T09:30:00.000Z'),
-      operatedById: accounts.financeAdminId
+      operatedById: accounts.financeAdminId,
+      createdAt: date('2026-05-13T09:30:00.000Z')
     },
     {
       id: 'test_incident_vendor_settlement_confirmed',
@@ -3322,7 +3389,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'confirmed',
       settledAt: null,
       operatedAt: date('2026-05-20T10:00:00.000Z'),
-      operatedById: accounts.financeAdminId
+      operatedById: accounts.financeAdminId,
+      createdAt: date('2026-05-20T10:00:00.000Z')
     },
     {
       id: 'test_incident_vendor_settlement_paid',
@@ -3356,7 +3424,8 @@ async function seedOrderAftersaleOperationalData(
       status: 'paid',
       settledAt: date('2026-05-13T14:20:00.000Z'),
       operatedAt: date('2026-05-13T14:20:00.000Z'),
-      operatedById: accounts.financeAdminId
+      operatedById: accounts.financeAdminId,
+      createdAt: date('2026-05-13T14:00:00.000Z')
     }
   ] as const
 
@@ -4234,9 +4303,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} paid campsite booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'bbq', price: 50_00 }]),
+      insurancePlanId: 'test-campsite-basic',
+      insurancePlanName: '测试营地基础险',
+      additionalServices: json([
+        { id: 'bbq', name: '营地BBQ套餐', quantity: 1, perPerson: false, price: 50 }
+      ]),
       nights: 2,
       siteFee: 798_00,
       cleaningFee: 80_00,
@@ -4323,7 +4394,9 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       contactId: null,
       insurancePlanId: null,
       insurancePlanName: null,
-      additionalServices: json([{ code: 'firewood', price: 30_00 }]),
+      additionalServices: json([
+        { id: 'firewood_bundle', name: '营地木柴补给', quantity: 1, perPerson: false, price: 30 }
+      ]),
       nights: 2,
       siteFee: 640_00,
       cleaningFee: 60_00,
@@ -4350,9 +4423,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} checked-out campsite booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'bbq', price: 50_00 }]),
+      insurancePlanId: 'test-campsite-basic',
+      insurancePlanName: '测试营地基础险',
+      additionalServices: json([
+        { id: 'bbq', name: '营地BBQ套餐', quantity: 1, perPerson: false, price: 50 }
+      ]),
       nights: 2,
       siteFee: 798_00,
       cleaningFee: 80_00,
@@ -4558,9 +4633,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} paid tour booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'airport_pickup', price: 120_00 }]),
+      insurancePlanId: 'test-tour-basic',
+      insurancePlanName: '测试旅游基础险',
+      additionalServices: json([
+        { id: 'equipment_pack', name: '随车装备包', quantity: 1, perPerson: false, price: 120 }
+      ]),
       adultFee: 9960_00,
       childFee: 0,
       insuranceFee: 80_00,
@@ -4682,9 +4759,11 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       remark: `${TEST_MARK} departed tour booking sample`,
       couponId: null,
       contactId: null,
-      insurancePlanId: null,
-      insurancePlanName: null,
-      additionalServices: json([{ code: 'airport_pickup', price: 120_00 }]),
+      insurancePlanId: 'test-tour-basic',
+      insurancePlanName: '测试旅游基础险',
+      additionalServices: json([
+        { id: 'equipment_pack', name: '随车装备包', quantity: 1, perPerson: false, price: 120 }
+      ]),
       adultFee: 8560_00,
       childFee: 2180_00,
       insuranceFee: 0,
@@ -4825,6 +4904,169 @@ async function seedCampsiteAndTourOperationalData(prisma: PrismaClient, accounts
       reviewedById: null
     }
   })
+}
+
+async function seedEnterpriseBookingOperationalData(
+  prisma: PrismaClient,
+  base: ManualSeedBaseContext,
+  accounts: ManualSeedAccounts
+) {
+  const enterpriseBookings = [
+    {
+      id: 'test_enterprise_booking_pending',
+      requestNo: 'TEST-ENT-001',
+      accountId: accounts.rentalUserAId,
+      companyName: `${TEST_MARK} 企业团建待评估公司`,
+      contactName: `${TEST_MARK} 企业联系人 A`,
+      contactPhone: '13800010001',
+      contactEmail: 'enterprise-a@example.com',
+      businessScenario: 'team_building',
+      vehicleCount: 4,
+      attendeeCount: 28,
+      startTime: date('2026-08-01T09:00:00.000Z'),
+      endTime: date('2026-08-03T18:00:00.000Z'),
+      pickupCity: '杭州',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      itinerary: `${TEST_MARK} 杭州集合，莫干山团建，两晚三天`,
+      budgetAmount: 68_000_00,
+      contractRequired: true,
+      invoiceRequired: true,
+      creditRequired: true,
+      settlementMethod: 'monthly_settlement',
+      contractStatus: 'pending',
+      invoiceStatus: 'pending',
+      creditStatus: 'pending',
+      settlementStatus: 'pending',
+      status: 'pending',
+      riskNotes: `${TEST_MARK} 待运营评估企业主体与付款安排`,
+      reviewRemark: null,
+      reviewedAt: null,
+      reviewedById: null,
+      approvedAt: null,
+      rejectedAt: null,
+      metadata: json({ source: 'manual_verification_seed', scenario: 'enterprise_booking_pending' })
+    },
+    {
+      id: 'test_enterprise_booking_ready',
+      requestNo: 'TEST-ENT-002',
+      accountId: accounts.rentalUserBId,
+      companyName: `${TEST_MARK} 企业长租已就绪公司`,
+      contactName: `${TEST_MARK} 企业联系人 B`,
+      contactPhone: '13800010002',
+      contactEmail: 'enterprise-b@example.com',
+      businessScenario: 'long_term_contract',
+      vehicleCount: 8,
+      attendeeCount: 40,
+      startTime: date('2026-09-01T09:00:00.000Z'),
+      endTime: date('2026-09-30T18:00:00.000Z'),
+      pickupCity: '杭州',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      itinerary: `${TEST_MARK} 长期项目用车，按月对公结算`,
+      budgetAmount: 188_000_00,
+      contractRequired: true,
+      invoiceRequired: true,
+      creditRequired: true,
+      settlementMethod: 'monthly_settlement',
+      contractStatus: 'ready',
+      invoiceStatus: 'ready',
+      creditStatus: 'ready',
+      settlementStatus: 'ready',
+      status: 'approved',
+      riskNotes: `${TEST_MARK} 企业主体、授信额度和对公账户均已核验`,
+      reviewRemark: `${TEST_MARK} 合同、发票、授信和对公结算准备度已就绪`,
+      reviewedAt: date('2026-05-30T10:00:00.000Z'),
+      reviewedById: base.pcAdminId,
+      approvedAt: date('2026-05-30T10:00:00.000Z'),
+      rejectedAt: null,
+      metadata: json({ source: 'manual_verification_seed', scenario: 'enterprise_booking_ready' })
+    },
+    {
+      id: 'test_enterprise_booking_blocked',
+      requestNo: 'TEST-ENT-003',
+      accountId: accounts.communityUserId,
+      companyName: `${TEST_MARK} 企业活动结算受阻公司`,
+      contactName: `${TEST_MARK} 企业联系人 C`,
+      contactPhone: '13800010003',
+      contactEmail: 'enterprise-c@example.com',
+      businessScenario: 'event_support',
+      vehicleCount: 6,
+      attendeeCount: 120,
+      startTime: date('2026-10-12T09:00:00.000Z'),
+      endTime: date('2026-10-14T18:00:00.000Z'),
+      pickupCity: '上海',
+      pickupStoreId: 'store_sh_001',
+      returnStoreId: 'store_sh_001',
+      itinerary: `${TEST_MARK} 会务保障用车，需现场调度与财务复核`,
+      budgetAmount: 98_000_00,
+      contractRequired: true,
+      invoiceRequired: true,
+      creditRequired: false,
+      settlementMethod: 'offline_bank_transfer',
+      contractStatus: 'ready',
+      invoiceStatus: 'blocked',
+      creditStatus: 'not_required',
+      settlementStatus: 'blocked',
+      status: 'reviewing',
+      riskNotes: `${TEST_MARK} 开票主体与对公付款账户不一致，需财务确认`,
+      reviewRemark: `${TEST_MARK} 不冒充开票或银行到账完成，保留受阻准备度`,
+      reviewedAt: date('2026-05-30T11:00:00.000Z'),
+      reviewedById: base.pcAdminId,
+      approvedAt: null,
+      rejectedAt: null,
+      metadata: json({ source: 'manual_verification_seed', scenario: 'enterprise_booking_blocked' })
+    }
+  ] as const
+
+  for (const booking of enterpriseBookings) {
+    await prisma.enterpriseBookingRequest.upsert({
+      where: { id: booking.id },
+      update: booking,
+      create: booking
+    })
+  }
+
+  const auditLogs = [
+    {
+      id: 'test_audit_log_enterprise_ready',
+      module: 'enterprise',
+      action: 'enterprise.booking.review',
+      actorId: base.pcAdminId,
+      actorPhone: '13900000000',
+      actorName: '13900000000',
+      targetType: 'enterprise_booking_request',
+      targetId: 'test_enterprise_booking_ready',
+      reason: `${TEST_MARK} 企业团建就绪样例审核`,
+      before: json({ status: 'reviewing', contractStatus: 'pending', settlementStatus: 'pending' }),
+      after: json({ status: 'approved', contractStatus: 'ready', settlementStatus: 'ready' }),
+      metadata: json({ source: 'manual_verification_seed' }),
+      createdAt: date('2026-05-30T10:00:00.000Z')
+    },
+    {
+      id: 'test_audit_log_enterprise_blocked',
+      module: 'enterprise',
+      action: 'enterprise.booking.review',
+      actorId: base.pcAdminId,
+      actorPhone: '13900000000',
+      actorName: '13900000000',
+      targetType: 'enterprise_booking_request',
+      targetId: 'test_enterprise_booking_blocked',
+      reason: `${TEST_MARK} 企业团建对公结算受阻样例`,
+      before: json({ status: 'pending', invoiceStatus: 'pending', settlementStatus: 'pending' }),
+      after: json({ status: 'reviewing', invoiceStatus: 'blocked', settlementStatus: 'blocked' }),
+      metadata: json({ source: 'manual_verification_seed' }),
+      createdAt: date('2026-05-30T11:00:00.000Z')
+    }
+  ] as const
+
+  for (const log of auditLogs) {
+    await prisma.adminAuditLog.upsert({
+      where: { id: log.id },
+      update: log,
+      create: log
+    })
+  }
 }
 
 async function seedSystemAndMarketingOperationalData(
@@ -6306,6 +6548,7 @@ async function seedSystemAndMarketingOperationalData(
 }
 
 export async function seedManualVerificationData(prisma: PrismaClient, base: ManualSeedBaseContext) {
+  assertTestDataMutationAllowed()
   const accounts = await seedManualAccounts(prisma)
   await seedSystemSettings(prisma, base.pcAdminId)
   const resources = await seedOperationalResources(prisma, accounts)
@@ -6315,10 +6558,12 @@ export async function seedManualVerificationData(prisma: PrismaClient, base: Man
   await seedHostingOperationalData(prisma, base, accounts, resources, orders)
   await seedCrowdfundingOperationalData(prisma, accounts)
   await seedCampsiteAndTourOperationalData(prisma, accounts)
+  await seedEnterpriseBookingOperationalData(prisma, base, accounts)
   await seedSystemAndMarketingOperationalData(prisma, base, accounts, resources, orders)
 }
 
 async function main() {
+  assertTestDataMutationAllowed()
   const prisma = new PrismaClient()
 
   try {

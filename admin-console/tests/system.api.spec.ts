@@ -131,18 +131,18 @@ describe('admin system api', () => {
       reason: ' update permissions '
     })
     await fetchSystemAuditLogs({
-      module: ' system ',
-      action: ' system.account.status.update ',
+      module: ' fulfillment ',
+      action: ' fulfillment.task.status.update ',
       actorId: ' actor/1 ',
-      targetType: ' account ',
+      targetType: ' fulfillment_task ',
       page: 1,
       pageSize: '20'
     } as any)
     await exportSystemAuditLogs({
-      module: ' system ',
-      action: ' system.account.status.update ',
+      module: ' fulfillment ',
+      action: ' fulfillment.task.status.update ',
       targetType: ' all ',
-      targetId: ' account/1 ',
+      targetId: ' task/1 ',
       from: ' 2026-05-01 ',
       to: ' 2026-05-06 ',
       page: 2,
@@ -160,10 +160,10 @@ describe('admin system api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs?module=system&action=system.account.status.update&actorId=actor%2F1&targetType=account&page=1&pageSize=20'
+      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs?module=fulfillment&action=fulfillment.task.status.update&actorId=actor%2F1&targetType=fulfillment_task&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs/export?module=system&action=system.account.status.update&targetId=account%2F1&from=2026-05-01&to=2026-05-06&page=2&pageSize=100'
+      'http://127.0.0.1:3001/api/admin/v1/system/audit-logs/export?module=fulfillment&action=fulfillment.task.status.update&targetId=task%2F1&from=2026-05-01&to=2026-05-06&page=2&pageSize=100'
     )
   })
 
@@ -267,7 +267,7 @@ describe('admin system api', () => {
       )
       .mockResolvedValueOnce(
         createSuccessPayload({
-          category: 'store_fee',
+          category: 'notification',
           config: {
             enabled: true
           }
@@ -277,61 +277,49 @@ describe('admin system api', () => {
     await fetchSystemSettings()
     await fetchSystemSetting('store_fee')
     await updateSystemSetting({
-      category: 'store_fee',
+      category: 'telematics',
       config: {
         enabled: true,
-        serviceFeeRules: [
-          {
-            code: 'basic_service',
-            name: '基础服务费',
-            amount: 99,
-            unit: 'per_order',
-            enabled: true,
-            description: '覆盖取还车交付'
-          }
-        ],
-        crossStoreReturnRules: {
-          enabled: true,
-          pricingMode: 'fixed',
-          baseFee: 180,
-          perKmFee: 0,
-          freeDistanceKm: 20,
-          description: '全国统一异地还车费用'
-        },
-        description: '全国统一门店增值费用'
+        provider: 'iot_vendor',
+        apiBaseUrl: 'https://iot.daodao.example/api',
+        apiAccessKey: 'iot-ak',
+        apiAccessSecret: 'iot-sk',
+        eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+        eventCallbackSecret: 'callback-secret',
+        gpsTrackingEnabled: true,
+        geoFenceEnabled: true,
+        mileageSyncEnabled: true,
+        batteryAlertEnabled: true,
+        collisionAlertEnabled: true,
+        towAlertEnabled: true,
+        abnormalMovementAlertEnabled: true
       } as any,
-      reason: ' sync store fee '
+      reason: ' sync telematics settings '
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/store_fee')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/store_fee')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/settings/telematics')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PUT')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
         config: {
           enabled: true,
-          serviceFeeRules: [
-            {
-              code: 'basic_service',
-              name: '基础服务费',
-              amount: 99,
-              unit: 'per_order',
-              enabled: true,
-              description: '覆盖取还车交付'
-            }
-          ],
-          crossStoreReturnRules: {
-            enabled: true,
-            pricingMode: 'fixed',
-            baseFee: 180,
-            perKmFee: 0,
-            freeDistanceKm: 20,
-            description: '全国统一异地还车费用'
-          },
-          description: '全国统一门店增值费用'
+          provider: 'iot_vendor',
+          apiBaseUrl: 'https://iot.daodao.example/api',
+          apiAccessKey: 'iot-ak',
+          apiAccessSecret: 'iot-sk',
+          eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+          eventCallbackSecret: 'callback-secret',
+          gpsTrackingEnabled: true,
+          geoFenceEnabled: true,
+          mileageSyncEnabled: true,
+          batteryAlertEnabled: true,
+          collisionAlertEnabled: true,
+          towAlertEnabled: true,
+          abnormalMovementAlertEnabled: true
         },
-        reason: 'sync store fee'
+        reason: 'sync telematics settings'
       })
     )
   })
@@ -343,7 +331,49 @@ describe('admin system api', () => {
       .mockResolvedValueOnce(
         createSuccessPayload({
           status: 'seeded',
-          summary: { orders: 12, payments: 4, fulfillmentTasks: 3, accounts: 10 }
+          summary: {
+            orders: 12,
+            payments: 4,
+            fulfillmentTasks: 3,
+            accounts: 10,
+            domainsReady: 16,
+            domainsTotal: 16,
+            totalRecords: 160,
+            domains: [
+              {
+                key: 'rentalOrders',
+                label: '租赁订单',
+                total: 12,
+                ready: true,
+                checks: {
+                  orders: 12
+                }
+              },
+              {
+                key: 'enterpriseBookings',
+                label: '企业团建',
+                total: 5,
+                ready: true,
+                checks: {
+                  enterpriseBookings: 3,
+                  enterpriseApprovedBookings: 1,
+                  enterpriseBlockedReadiness: 1
+                }
+              },
+              {
+                key: 'telematics',
+                label: '车联网准备度',
+                total: 4,
+                ready: true,
+                checks: {
+                  telematicsSettings: 1,
+                  telematicsConfiguredVehicles: 1,
+                  telematicsBoundVehicles: 1,
+                  telematicsEventSamples: 1
+                }
+              }
+            ]
+          }
         })
       )
       .mockResolvedValueOnce(

@@ -77,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import { getVehicleTypeLabel } from '@/types/vehicle-types'
 import { ref } from 'vue'
 import { onShow, onPullDownRefresh, onReachBottom } from '@dcloudio/uni-app'
 import { useVehicleStore } from '@/stores/vehicle'
@@ -111,7 +112,7 @@ const normalizeFavoriteVehicle = (item: any): FavoriteVehicle => {
     name: source.name || source.title || '精选房车',
     image: source.image || source.cover || images[0] || '',
     images,
-    type: source.type || source.vehicleType,
+    type: getVehicleTypeLabel(source.typeCode || source.type || source.vehicleType),
     seats,
     beds,
     transmission: source.transmission || source.specs?.transmission,

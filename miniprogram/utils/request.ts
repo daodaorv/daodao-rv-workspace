@@ -76,6 +76,10 @@ function shouldSendJson(method: RequestOptions['method'], data: RequestData | un
   return method && method !== 'GET' && typeof data !== 'undefined'
 }
 
+function isMissingCurrentAccountResponse(statusCode: number, body: ResponseData<unknown>) {
+  return statusCode === 404 && body.code === 404 && body.message === '账号不存在'
+}
+
 export function request<T = unknown>(options: RequestOptions): Promise<ResponseData<T>> {
   const method = options.method ?? 'GET'
   const header = withAuthHeader(options.header)
@@ -127,6 +131,8 @@ export function request<T = unknown>(options: RequestOptions): Promise<ResponseD
 
         if (res.statusCode === 401 || body.code === 401) {
           emitAuthExpired('unauthorized')
+        } else if (isMissingCurrentAccountResponse(res.statusCode, body)) {
+          emitAuthExpired('account-missing')
         }
 
         reject(

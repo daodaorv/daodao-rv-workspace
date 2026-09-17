@@ -12,9 +12,14 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/stores(?:\/.*)?$/, actionCode: 'stores.view' },
   { pattern: /^\/v1\/users(?:\/.*)?$/, actionCode: 'users.manage' },
   { pattern: /^\/v1\/vehicles(?:\/.*)?$/, actionCode: 'vehicles.manage' },
+  { methods: ['GET'], pattern: /^\/v1\/orders$/, actionCode: 'orders.view' },
+  { methods: ['GET'], pattern: /^\/v1\/orders\/statuses$/, actionCode: 'orders.view' },
+  { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/(?:archive|unarchive)$/, actionCode: 'orders.archive' },
   { methods: ['PATCH'], pattern: /^\/v1\/orders\/[^/]+\/amount$/, actionCode: 'orders.amount.adjust' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/decision$/, actionCode: 'orders.decision.review' },
+  { methods: ['PUT'], pattern: /^\/v1\/orders\/[^/]+\/fulfillment-assignment$/, actionCode: 'orders.decision.review' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/renewals\/[^/]+\/review$/, actionCode: 'orders.aftersale.renewals.review' },
+  { methods: ['POST'], pattern: /^\/v1\/orders\/incidents$/, actionCode: 'orders.aftersale.incidents.handle' },
   { methods: ['PATCH'], pattern: /^\/v1\/orders\/incidents\/[^/]+\/status$/, actionCode: 'orders.aftersale.incidents.handle' },
   { methods: ['POST'], pattern: /^\/v1\/orders\/incidents\/[^/]+\/resolution$/, actionCode: 'orders.aftersale.resolutions.manage' },
   { methods: ['PATCH'], pattern: /^\/v1\/orders\/incidents\/resolutions\/[^/]+\/status$/, actionCode: 'orders.aftersale.resolutions.manage' },
@@ -30,6 +35,9 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/orders\/incidents\/vendor-settlements\/[^/]+\/production-payment-callback$/, actionCode: 'orders.aftersale.vendor_payments.callback' },
   { methods: ['GET'], pattern: /^\/v1\/orders\/incidents\/reconciliation\/export$/, actionCode: 'orders.aftersale.reconciliation.export' },
   { pattern: /^\/v1\/orders\/(?:renewals|incidents)(?:\/.*)?$/, actionCode: 'orders.aftersale.view' },
+  { methods: ['GET'], pattern: /^\/v1\/orders\/[^/]+$/, actionCode: 'orders.detail' },
+  { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/cancel$/, actionCode: 'orders.detail' },
+  { methods: ['DELETE'], pattern: /^\/v1\/orders\/[^/]+$/, actionCode: 'orders.detail' },
   { pattern: /^\/v1\/payments\/review$/, actionCode: 'payment.review' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/refunds$/, actionCode: 'finance.refunds.create' },
   { methods: ['PATCH'], pattern: /^\/v1\/finance\/refunds\/[^/]+\/review$/, actionCode: 'finance.refunds.review' },
@@ -37,12 +45,17 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/finance\/invite-rewards\/[^/]+\/settle$/, actionCode: 'finance.invite_rewards.settle' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/channel-callback-jobs\/[^/]+\/retry$/, actionCode: 'finance.channel_callbacks.retry' },
   { methods: ['GET'], pattern: /^\/v1\/finance\/reconciliation\/export$/, actionCode: 'finance.reconciliation.export' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/reconciliation\/channel-diffs$/, actionCode: 'finance.reconciliation.export' },
+  { methods: ['PATCH'], pattern: /^\/v1\/finance\/reconciliation\/channel-differences\/[^/]+\/review$/, actionCode: 'finance.reconciliation.export' },
+  { methods: ['POST'], pattern: /^\/v1\/finance\/reconciliation\/channel-differences\/[^/]+\/adjustment$/, actionCode: 'finance.reconciliation.adjust' },
   { methods: ['GET'], pattern: /^\/v1\/finance\/reconciliation\/files\/[^/]+\/download$/, actionCode: 'finance.reconciliation.export' },
   { pattern: /^\/v1\/finance(?:\/.*)?$/, actionCode: 'finance.view' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/review$/, actionCode: 'wallet.withdrawals.review' },
   { pattern: /^\/v1\/wallet\/withdrawals(?:\/.*)?$/, actionCode: 'wallet.withdrawals.view' },
   { pattern: /^\/v1\/fulfillment(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
+  { pattern: /^\/v1\/hosting\/static-parking(?:\/.*)?$/, actionCode: 'hosting.operations.manage' },
   { pattern: /^\/v1\/crowdfunding(?:\/.*)?$/, actionCode: 'crowdfunding.operations.manage' },
+  { pattern: /^\/v1\/enterprise-bookings(?:\/.*)?$/, actionCode: 'enterprise.bookings.manage' },
   { pattern: /^\/v1\/campsites\/bookings$/, actionCode: 'campsite.bookings.view' },
   { pattern: /^\/v1\/campsites(?:\/.*)?$/, actionCode: 'campsite.resources.manage' },
   { pattern: /^\/v1\/tours\/bookings$/, actionCode: 'tour.bookings.view' },
@@ -82,6 +95,7 @@ function normalizeAdminPath(rawUrl: string) {
 export function resolveAdminActionCode(method: string, rawUrl: string) {
   const normalizedMethod = method.toUpperCase()
   const normalizedPath = normalizeAdminPath(rawUrl)
+  if (/^\/v1\/electronic-contracts(?:\/.*)?$/.test(normalizedPath)) return 'system.settings.manage'
   const rule = adminActionRules.find((item) =>
     (!item.methods || item.methods.includes(normalizedMethod)) && item.pattern.test(normalizedPath)
   )

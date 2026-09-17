@@ -128,9 +128,9 @@ import { logger } from '@/utils/logger';
 import { ref, onMounted } from 'vue';
 import dayjs from 'dayjs';
 import { onLoad, onShow } from '@dcloudio/uni-app';
-import { getUserOrders, cancelOrder, deleteOrder } from '@/api/order';
+import { getUserOrders, cancelOrder, hideOrder, unhideOrder } from '@/api/order';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
-import { getStatusColor, getStatusName, normalizeStatus, canPayOrder, canCancelOrder, isOrderInProgress, isOrderCompleted } from '@/utils/orderStatus';
+import { getStatusColor, getStatusName, normalizeStatus, canPayOrder, isOrderInProgress } from '@/utils/orderStatus';
 import { buildTransferProofRetryUrl, getTransferProofReviewSummary } from './payment-review';
 
 const statusList = [
@@ -139,8 +139,11 @@ const statusList = [
 	{ label: '待取车', value: 'ready' },
 	{ label: '租赁中', value: 'in_use' },
 	{ label: '已完成', value: 'completed' },
-	{ label: '已取消', value: 'cancelled' }
+	{ label: '已取消', value: 'cancelled' },
+	{ label: '已隐藏', value: 'hidden' }
 ];
+
+const hideableOrderStatuses = new Set(['completed', 'cancelled', 'refunded']);
 
 const currentStatus = ref('all');
 const refreshing = ref(false);
@@ -181,9 +184,10 @@ const loadOrders = async (append = false) => {
 	try {
 		const params: any = {
 			page: page.value,
-			limit: pageSize
+			limit: pageSize,
+			visibility: currentStatus.value === 'hidden' ? 'hidden' : 'visible'
 		};
-		if (currentStatus.value !== 'all') {
+		if (!['all', 'hidden'].includes(currentStatus.value)) {
 			params.status = normalizeStatus(currentStatus.value);
 		}
 
@@ -192,6 +196,7 @@ const loadOrders = async (append = false) => {
 		const nextOrders = list.map((order: any) => ({
 				id: order.id,
 				orderNo: order.orderNo || order.order_no,
+				customerHiddenAt: order.customerHiddenAt ?? null,
 				vehicleName: order.vehicle?.name || '未知车辆',
 				vehicleImage: order.vehicle?.images?.[0] || '/static/logo.png',
 				status: typeof order.status === 'string' ? order.status : order.status?.code,
@@ -257,6 +262,19 @@ const formatDate = (dateStr: string) => {
 const getOrderActions = (order: any) => {
 	const status = order.status;
 	const paymentReviewSummary = order.paymentReviewSummary;
+	const normalizedStatus = normalizeStatus(status);
+
+	if (order.customerHiddenAt) {
+		return [{ text: '恢复记录', primary: false, code: 'unhide' }];
+	}
+
+	if (hideableOrderStatuses.has(normalizedStatus)) {
+		const actions = [{ text: '隐藏记录', primary: false, code: 'hide' }];
+		if (normalizedStatus === 'completed') {
+			actions.push({ text: '再次预订', primary: true, code: 'rebook' });
+		}
+		return actions;
+	}
 
 	if (paymentReviewSummary?.actionText) {
 		return [
@@ -278,14 +296,6 @@ const getOrderActions = (order: any) => {
 		return [
 			{ text: '车辆异常', primary: false, code: 'report' },
 			{ text: '续租', primary: true, code: 'renew' }
-		];
-	}
-
-	// 已完成状态
-	if (isOrderCompleted(status)) {
-		return [
-			{ text: '删除订单', primary: false, code: 'delete' },
-			{ text: '再次预订', primary: true, code: 'rebook' }
 		];
 	}
 
@@ -313,8 +323,11 @@ const handleAction = (action: any, order: any) => {
 		case 'report':
 			handleReport(order);
 			break;
-		case 'delete':
-			handleDelete(order);
+		case 'hide':
+			handleHide(order);
+			break;
+		case 'unhide':
+			handleUnhide(order);
 			break;
 		case 'rebook':
 			handleRebook(order);
@@ -386,23 +399,43 @@ const handleReport = (order: any) => {
 	});
 };
 
-// 删除订单
-const handleDelete = async (order: any) => {
+const handleHide = async (order: any) => {
 	try {
 		const res = await uni.showModal({
-			title: '确认删除',
-			content: '删除后无法恢复，确定要删除该订单吗？',
-			confirmText: '确认删除',
+			title: '隐藏记录',
+			content: '隐藏只会从默认列表移出，不会删除交易记录、支付记录或履约凭证，可在“已隐藏”中恢复。',
+			confirmText: '确认隐藏',
 			cancelText: '取消'
 		});
 
 		if (res.confirm) {
-			await deleteOrder(order.id);
-			uni.showToast({ title: '订单已删除', icon: 'success' });
+			await hideOrder(order.id);
+			uni.showToast({ title: '记录已隐藏', icon: 'success' });
 			await loadOrders();
 		}
 	} catch (error) {
-		// 用户取消操作
+		logger.error('隐藏订单记录失败:', error);
+		uni.showToast({ title: '隐藏失败', icon: 'none' });
+	}
+};
+
+const handleUnhide = async (order: any) => {
+	try {
+		const res = await uni.showModal({
+			title: '恢复记录',
+			content: '恢复后将在默认订单列表重新显示，交易、支付和履约凭证保持不变。',
+			confirmText: '确认恢复',
+			cancelText: '取消'
+		});
+
+		if (res.confirm) {
+			await unhideOrder(order.id);
+			uni.showToast({ title: '记录已恢复', icon: 'success' });
+			await loadOrders();
+		}
+	} catch (error) {
+		logger.error('恢复订单记录失败:', error);
+		uni.showToast({ title: '恢复失败', icon: 'none' });
 	}
 };
 
@@ -695,9 +728,12 @@ onShow(() => {
 }
 
 .action-btn {
+	min-width: 144rpx;
 	padding: 0 28rpx;
 	height: 60rpx;
 	line-height: 60rpx;
+	box-sizing: border-box;
+	text-align: center;
 	border-radius: 30rpx;
 	font-size: 24rpx;
 	color: $uni-text-color-secondary;

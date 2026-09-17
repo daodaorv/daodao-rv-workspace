@@ -7,6 +7,9 @@ let customerAccountId = ''
 let accessToken = ''
 let adminToken = ''
 
+const WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
+const WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+
 async function login(phone: string) {
   const response = await app.inject({
     method: 'POST',
@@ -235,7 +238,8 @@ describe('wallet contract', () => {
       },
       payload: {
         action: 'approve',
-        remark: approveRemark
+        remark: approveRemark,
+        secondConfirmText: WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -296,6 +300,36 @@ describe('wallet contract', () => {
         frozenAmount: 0
       }
     })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        action: 'wallet.withdrawal.approve',
+        targetType: 'wallet_withdrawal',
+        targetId: withdrawal.id
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+
+    expect(auditLog).toMatchObject({
+      module: 'wallet',
+      reason: approveRemark
+    })
+    expect(auditLog?.before).toMatchObject({
+      status: 'pending',
+      withdrawalNo: withdrawal.withdrawalNo
+    })
+    expect(auditLog?.after).toMatchObject({
+      status: 'approved',
+      withdrawalNo: withdrawal.withdrawalNo
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      withdrawalNo: withdrawal.withdrawalNo,
+      action: 'approve',
+      highRiskSecondConfirm: true,
+      secondConfirmText: WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT
+    })
   })
 
   it('allows pc admin to reject a pending withdrawal and reload it from rejected list', async () => {
@@ -310,7 +344,8 @@ describe('wallet contract', () => {
       },
       payload: {
         action: 'reject',
-        remark: rejectRemark
+        remark: rejectRemark,
+        secondConfirmText: WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -402,5 +437,89 @@ describe('wallet contract', () => {
         ])
       }
     })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        action: 'wallet.withdrawal.reject',
+        targetType: 'wallet_withdrawal',
+        targetId: withdrawal.id
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+
+    expect(auditLog).toMatchObject({
+      module: 'wallet',
+      reason: rejectRemark
+    })
+    expect(auditLog?.before).toMatchObject({
+      status: 'pending',
+      withdrawalNo: withdrawal.withdrawalNo
+    })
+    expect(auditLog?.after).toMatchObject({
+      status: 'rejected',
+      withdrawalNo: withdrawal.withdrawalNo
+    })
+    expect(auditLog?.metadata).toMatchObject({
+      withdrawalNo: withdrawal.withdrawalNo,
+      action: 'reject',
+      highRiskSecondConfirm: true,
+      secondConfirmText: WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT
+    })
+  })
+
+  it('rejects wallet withdrawal review before mutation when second confirmation text mismatches', async () => {
+    const withdrawal = await createWithdrawal(100)
+
+    const reviewResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/wallet/withdrawals/${withdrawal.id}/review`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        action: 'approve',
+        remark: 'wrong second confirm',
+        secondConfirmText: '确认提现'
+      }
+    })
+
+    expect(reviewResponse.statusCode).toBe(400)
+    expect(reviewResponse.json()).toMatchObject({
+      code: 400,
+      message: 'wallet withdrawal second confirmation mismatch',
+      data: null
+    })
+
+    const storedWithdrawal = await prisma.walletWithdrawal.findUniqueOrThrow({
+      where: { id: withdrawal.id }
+    })
+    expect(storedWithdrawal.status).toBe('pending')
+
+    const walletResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users/wallet',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(walletResponse.statusCode).toBe(200)
+    expect(walletResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        balance: 4900,
+        frozenAmount: 100
+      }
+    })
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        targetType: 'wallet_withdrawal',
+        targetId: withdrawal.id
+      }
+    })
+    expect(auditLog).toBeNull()
   })
 })

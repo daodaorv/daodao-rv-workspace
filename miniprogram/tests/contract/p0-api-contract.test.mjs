@@ -5,6 +5,16 @@ const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
 
 assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
+const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+const RENTAL_INSURANCE_PLAN_NAME = '测试租赁基础险'
+const RENTAL_ADDITIONAL_SERVICE = {
+  id: 'gps_navigation',
+  name: 'GPS导航',
+  quantity: 1,
+  perDay: true,
+  price: 20
+}
+
 function getOrderStatusCode(order) {
   if (typeof order?.status === 'string') {
     return order.status
@@ -126,7 +136,7 @@ async function login(phone) {
 }
 
 async function cleanupOrders(headers) {
-  const ordersPayload = await requestJson('/v1/orders?page=1&pageSize=50', {
+  const ordersPayload = await requestJson('/v1/orders?visibility=visible&page=1&pageSize=50', {
     headers
   })
   const orders = Array.isArray(ordersPayload?.data?.orders) ? ordersPayload.data.orders : []
@@ -142,8 +152,8 @@ async function cleanupOrders(headers) {
       }).catch(() => null)
     }
 
-    await requestJson(`/v1/orders/${order.id}`, {
-      method: 'DELETE',
+    await requestJson(`/v1/orders/${order.id}/hide`, {
+      method: 'POST',
       headers
     }).catch(() => null)
   }
@@ -166,6 +176,7 @@ async function cleanupPendingWithdrawals(adminHeaders) {
       headers: adminHeaders,
       body: JSON.stringify({
         action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
         remark: 'contract cleanup reject'
       })
     }).catch(() => null)
@@ -183,6 +194,8 @@ async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-C
       pickupTime: formatDate(offsetDays, '10'),
       returnTime: formatDate(offsetDays + 2, '10'),
       insuranceType: 'basic',
+      insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+      additionalServices: [RENTAL_ADDITIONAL_SERVICE],
       remarks: remark,
       contactInfo: {
         name: '张三',
@@ -196,6 +209,15 @@ async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-C
   assert.equal(typeof payload.data.id, 'string')
   assert.equal(typeof payload.data.orderNo, 'string')
   assert.equal(getOrderStatusCode(payload.data), 'pending')
+  assert.equal(payload.data.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+  assert.deepEqual(payload.data.additionalServices[0], {
+    id: 'gps_navigation',
+    name: 'GPS导航',
+    quantity: 1,
+    perDay: true,
+    price: 20,
+    totalPrice: 40
+  })
 
   return payload.data
 }
@@ -247,53 +269,6 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(typeof profilePayload.data.nickname, 'string')
       assert.equal(typeof profilePayload.data.avatar, 'string')
       assert.ok(Array.isArray(profilePayload.data.roles))
-    })
-
-    await t.test('staff account applications can be submitted and reviewed from the four-end account chain', async () => {
-      const applicationPayload = await requestJson('/v1/users/staff-applications', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          targetUserType: 'mobile_admin',
-          roleCode: 'mobile_admin',
-          applicantName: '小程序员工申请',
-          applicantPhone: '13800000000',
-          identityDocumentNo: '330102199001011234',
-          identityDocumentFront: 'https://example.com/miniprogram-id-front.jpg',
-          reason: 'miniprogram contract staff application'
-        })
-      })
-
-      assert.match(applicationPayload.data.applicationNo, /^SAA\d{8}[A-Z0-9]{6}$/)
-      assert.equal(applicationPayload.data.status, 'pending')
-      assert.equal(applicationPayload.data.targetUserType, 'mobile_admin')
-      assert.equal(applicationPayload.data.roleCode, 'mobile_admin')
-
-      const ownApplicationsPayload = await requestJson('/v1/users/staff-applications?page=1&pageSize=10', {
-        headers
-      })
-      assert.ok(Array.isArray(ownApplicationsPayload.data.applications))
-      assert.ok(ownApplicationsPayload.data.applications.some((item) => item.id === applicationPayload.data.id))
-
-      const adminApplicationsPayload = await requestJson(
-        '/admin/v1/system/account-applications?status=pending&targetUserType=mobile_admin&page=1&pageSize=10',
-        {
-          headers: adminHeaders
-        }
-      )
-      assert.ok(Array.isArray(adminApplicationsPayload.data.applications))
-      assert.ok(adminApplicationsPayload.data.applications.some((item) => item.id === applicationPayload.data.id))
-
-      const reviewPayload = await requestJson(`/admin/v1/system/account-applications/${applicationPayload.data.id}/review`, {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify({
-          action: 'reject',
-          remark: 'contract cleanup reject staff application'
-        })
-      })
-      assert.equal(reviewPayload.data.status, 'rejected')
-      assert.equal(reviewPayload.data.account.phone, '13800000000')
     })
 
     await t.test('stores and vehicles keep the fields consumed by booking and detail pages', async () => {
@@ -392,13 +367,26 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         headers,
         body: JSON.stringify({
           vehicleId: 'vehicle_001',
-          pickupDate: '2026-04-20',
-          returnDate: '2026-04-22',
-          insuranceType: 'basic'
+          pickupTime: '2026-04-20 10:00:00',
+          returnTime: '2026-04-22 10:00:00',
+          insuranceType: 'basic',
+          insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+          additionalServices: [RENTAL_ADDITIONAL_SERVICE]
         })
       })
       assert.equal(typeof pricePayload.data.totalAmount, 'number')
       assert.equal(typeof pricePayload.data.depositAmount, 'number')
+      assert.equal(pricePayload.data.insuranceFee, 100)
+      assert.equal(pricePayload.data.serviceFee, 40)
+      assert.equal(pricePayload.data.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+      assert.deepEqual(pricePayload.data.additionalServices[0], {
+        id: 'gps_navigation',
+        name: 'GPS导航',
+        quantity: 1,
+        perDay: true,
+        price: 20,
+        totalPrice: 40
+      })
 
       const createdOrder = await createOrder(headers, 5, 'miniprogram contract order')
 
@@ -407,6 +395,9 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       })
       assert.ok(Array.isArray(ordersPayload.data.orders))
       assert.ok(ordersPayload.data.orders.some((item) => item.orderNo === createdOrder.orderNo))
+      const listedOrder = ordersPayload.data.orders.find((item) => item.orderNo === createdOrder.orderNo)
+      assert.equal(listedOrder.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+      assert.equal(listedOrder.additionalServices[0].name, 'GPS导航')
       assert.equal(typeof ordersPayload.data.pagination.total, 'number')
 
       const detailPayload = await requestJson(`/v1/orders/${createdOrder.orderNo}`, {
@@ -420,6 +411,16 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(detailPayload.data.returnStore.id, 'store_hz_001')
       assert.equal(typeof detailPayload.data.actualAmount, 'number')
       assert.equal(typeof detailPayload.data.totalAmount, 'number')
+      assert.equal(detailPayload.data.insurancePlan.id, 'basic')
+      assert.equal(detailPayload.data.insurancePlan.name, RENTAL_INSURANCE_PLAN_NAME)
+      assert.deepEqual(detailPayload.data.additionalServices[0], {
+        id: 'gps_navigation',
+        name: 'GPS导航',
+        quantity: 1,
+        perDay: true,
+        price: 20,
+        totalPrice: 40
+      })
 
       const statusesPayload = await requestJson('/v1/orders/statuses', {
         headers
@@ -455,12 +456,41 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(cancelPayload.data.success, true)
       assert.equal(cancelPayload.data.status, 'cancelled')
 
-      const deletePayload = await requestJson(`/v1/orders/${cancelableOrder.id}`, {
-        method: 'DELETE',
+      const hidePayload = await requestJson(`/v1/orders/${cancelableOrder.id}/hide`, {
+        method: 'POST',
         headers
       })
-      assert.equal(deletePayload.data.success, true)
-      assert.equal(deletePayload.data.orderId, cancelableOrder.id)
+      assert.equal(hidePayload.data.id, cancelableOrder.id)
+      assert.equal(hidePayload.data.hidden, true)
+      assert.equal(typeof hidePayload.data.customerHiddenAt, 'string')
+
+      const visibleOrdersPayload = await requestJson('/v1/orders?visibility=visible&page=1&pageSize=50', {
+        headers
+      })
+      assert.equal(
+        visibleOrdersPayload.data.orders.some((item) => item.id === cancelableOrder.id),
+        false
+      )
+
+      const hiddenOrdersPayload = await requestJson('/v1/orders?visibility=hidden&page=1&pageSize=50', {
+        headers
+      })
+      assert.ok(hiddenOrdersPayload.data.orders.some((item) => item.id === cancelableOrder.id))
+
+      const unhidePayload = await requestJson(`/v1/orders/${cancelableOrder.id}/unhide`, {
+        method: 'POST',
+        headers
+      })
+      assert.deepEqual(unhidePayload.data, {
+        id: cancelableOrder.id,
+        hidden: false,
+        customerHiddenAt: null
+      })
+
+      const restoredOrdersPayload = await requestJson('/v1/orders?visibility=visible&page=1&pageSize=50', {
+        headers
+      })
+      assert.ok(restoredOrdersPayload.data.orders.some((item) => item.id === cancelableOrder.id))
     })
 
     await t.test('payments, transfer proof, and uploads keep the P0 transaction chain aligned', async () => {
@@ -536,6 +566,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
           headers: adminHeaders,
           body: JSON.stringify({
             action: 'reject',
+            secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
             remark: 'contract reject wallet withdrawal'
           })
         }

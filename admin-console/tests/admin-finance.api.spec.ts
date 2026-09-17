@@ -62,7 +62,11 @@ describe('admin finance api', () => {
   it('requests payment detail, refunds, and reconciliation export data', async () => {
     const {
       downloadAdminFinanceReconciliationFile,
+      createAdminFinanceChannelReconciliationAdjustment,
+      createAdminFinanceChannelReconciliationDiff,
+      reviewAdminFinanceChannelReconciliationDifference,
       exportAdminFinanceReconciliation,
+      fetchAdminFinanceOperatingReport,
       fetchAdminFinancePaymentDetail,
       fetchAdminFinanceRefunds,
       fetchAdminFinanceGuarantees
@@ -73,6 +77,10 @@ describe('admin finance api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ refunds: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
       .mockResolvedValueOnce(createSuccessPayload({ summary: {}, rows: [], csvText: '' }))
       .mockResolvedValueOnce(createSuccessPayload({ guarantees: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ summary: {}, stores: [], ownerIncomeRecords: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ batch: { id: 'batch-1' }, summary: {}, differences: [] }))
+      .mockResolvedValueOnce(createSuccessPayload({ batch: { id: 'batch-1' }, difference: { id: 'diff-1', status: 'resolved' } }))
+      .mockResolvedValueOnce(createSuccessPayload({ difference: { id: 'diff-1', status: 'resolved' }, posting: { id: 'posting-1', postingNo: 'FP1' } }))
       .mockResolvedValueOnce(createTextPayload('category,paymentNo\nfinancial_posting,FP1', {
         'content-type': 'text/csv; charset=utf-8',
         'content-disposition': 'attachment; filename="finance-reconciliation-2026-05-09.csv"'
@@ -101,6 +109,28 @@ describe('admin finance api', () => {
       page: 1,
       pageSize: 20
     } as any)
+    await fetchAdminFinanceOperatingReport({
+      from: ' 2026-06-01 ',
+      to: ' 2026-06-30 ',
+      cityId: ' all ',
+      storeId: ' store_hz_001 '
+    } as any)
+    await createAdminFinanceChannelReconciliationDiff({
+      provider: ' wechat ',
+      internalFileId: ' file-1 ',
+      channelStatementFileName: ' statement.csv ',
+      channelStatementCsv: ' trade_no,amount\nPM1,1.00 '
+    } as any)
+    await reviewAdminFinanceChannelReconciliationDifference({
+      id: ' diff/1 ',
+      action: ' resolve ',
+      remark: ' 已核对手续费差异 '
+    } as any)
+    await createAdminFinanceChannelReconciliationAdjustment({
+      id: ' diff/1 ',
+      remark: ' 生成调整凭证 ',
+      secondConfirmText: ' 确认生成渠道对账调整凭证 '
+    } as any)
     const file = await downloadAdminFinanceReconciliationFile(' file/1 ')
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/payments/PM%2F1')
@@ -114,9 +144,38 @@ describe('admin finance api', () => {
       'http://127.0.0.1:3001/api/admin/v1/finance/guarantees?guaranteeType=rental_deposit&status=frozen&orderNo=DD1&accountId=account-1&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/operating-report?from=2026-06-01&to=2026-06-30&storeId=store_hz_001'
+    )
+    expect(fetchMock.mock.calls[5]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/channel-diffs'
+    )
+    expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
+    expect(JSON.parse(fetchMock.mock.calls[5]?.[1]?.body as string)).toEqual({
+      provider: 'wechat',
+      internalFileId: 'file-1',
+      channelStatementFileName: 'statement.csv',
+      channelStatementCsv: 'trade_no,amount\nPM1,1.00'
+    })
+    expect(fetchMock.mock.calls[6]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/channel-differences/diff%2F1/review'
+    )
+    expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
+    expect(JSON.parse(fetchMock.mock.calls[6]?.[1]?.body as string)).toEqual({
+      action: 'resolve',
+      remark: '已核对手续费差异'
+    })
+    expect(fetchMock.mock.calls[7]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/channel-differences/diff%2F1/adjustment'
+    )
+    expect(fetchMock.mock.calls[7]?.[1]?.method).toBe('POST')
+    expect(JSON.parse(fetchMock.mock.calls[7]?.[1]?.body as string)).toEqual({
+      remark: '生成调整凭证',
+      secondConfirmText: '确认生成渠道对账调整凭证'
+    })
+    expect(fetchMock.mock.calls[8]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/files/file%2F1/download'
     )
-    expect(new Headers(fetchMock.mock.calls[4]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
+    expect(new Headers(fetchMock.mock.calls[8]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
     expect(file).toEqual({
       csvText: 'category,paymentNo\nfinancial_posting,FP1',
       contentType: 'text/csv; charset=utf-8',
@@ -134,13 +193,15 @@ describe('admin finance api', () => {
     await createAdminFinanceRefund({
       paymentNo: ' PM1 ',
       amount: 88,
-      reason: ' customer refund '
+      reason: ' customer refund ',
+      secondConfirmText: ' 确认创建退款单 '
     } as any)
 
     await reviewAdminFinanceRefund({
       id: ' refund/1 ',
       action: ' approve ',
-      remark: ' finance ok '
+      remark: ' finance ok ',
+      secondConfirmText: ' 确认通过退款审核 '
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/refunds')
@@ -148,7 +209,8 @@ describe('admin finance api', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       paymentNo: 'PM1',
       amount: 88,
-      reason: 'customer refund'
+      reason: 'customer refund',
+      secondConfirmText: '确认创建退款单'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/refunds/refund%2F1/review'
@@ -156,16 +218,112 @@ describe('admin finance api', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
       action: 'approve',
-      remark: 'finance ok'
+      remark: 'finance ok',
+      secondConfirmText: '确认通过退款审核'
     })
   })
 
   it('rejects malformed refund params before sending a request', async () => {
     const { createAdminFinanceRefund, reviewAdminFinanceRefund } = await import('@/api/finance')
 
-    await expect(createAdminFinanceRefund({ paymentNo: '', amount: 10, reason: 'x' } as any)).rejects.toThrow()
-    await expect(createAdminFinanceRefund({ paymentNo: 'PM1', amount: 0, reason: 'x' } as any)).rejects.toThrow()
+    await expect(
+      createAdminFinanceRefund({
+        paymentNo: '',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: '确认创建退款单'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceRefund({
+        paymentNo: 'PM1',
+        amount: 0,
+        reason: 'x',
+        secondConfirmText: '确认创建退款单'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceRefund({
+        paymentNo: 'PM1',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: ''
+      } as any)
+    ).rejects.toThrow()
     await expect(reviewAdminFinanceRefund({ id: 'refund-1', action: 'hold' } as any)).rejects.toThrow()
+    await expect(
+      reviewAdminFinanceRefund({
+        id: 'refund-1',
+        action: 'approve',
+        secondConfirmText: ''
+      } as any)
+    ).rejects.toThrow()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects malformed channel reconciliation diff params before sending a request', async () => {
+    const {
+      createAdminFinanceChannelReconciliationAdjustment,
+      createAdminFinanceChannelReconciliationDiff,
+      reviewAdminFinanceChannelReconciliationDifference
+    } = await import('@/api/finance')
+
+    await expect(
+      createAdminFinanceChannelReconciliationDiff({
+        provider: '',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceChannelReconciliationDiff({
+        provider: 'wechat',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceChannelReconciliationDiff({
+        provider: 'wechat',
+        internalFileId: 'file-1',
+        channelStatementCsv: ''
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      reviewAdminFinanceChannelReconciliationDifference({
+        id: '',
+        action: 'resolve',
+        remark: 'ok'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      reviewAdminFinanceChannelReconciliationDifference({
+        id: 'diff-1',
+        action: 'hold',
+        remark: 'ok'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceChannelReconciliationAdjustment({
+        id: '',
+        remark: '生成调整凭证',
+        secondConfirmText: '确认生成渠道对账调整凭证'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceChannelReconciliationAdjustment({
+        id: 'diff-1',
+        remark: '',
+        secondConfirmText: '确认生成渠道对账调整凭证'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      createAdminFinanceChannelReconciliationAdjustment({
+        id: 'diff-1',
+        remark: '生成调整凭证',
+        secondConfirmText: ''
+      } as any)
+    ).rejects.toThrow()
 
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -181,14 +339,16 @@ describe('admin finance api', () => {
       orderNo: ' DD1 ',
       guaranteeType: ' rental_deposit ',
       amount: 3000,
-      reason: ' deposit freeze '
+      reason: ' deposit freeze ',
+      secondConfirmText: ' 确认冻结保证金 '
     } as any)
 
     await actionAdminFinanceGuarantee({
       id: ' guarantee/1 ',
       action: ' release ',
       amount: 1000,
-      remark: ' release part '
+      remark: ' release part ',
+      secondConfirmText: ' 确认释放保证金 '
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/guarantees')
@@ -197,7 +357,8 @@ describe('admin finance api', () => {
       orderNo: 'DD1',
       guaranteeType: 'rental_deposit',
       amount: 3000,
-      reason: 'deposit freeze'
+      reason: 'deposit freeze',
+      secondConfirmText: '确认冻结保证金'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/finance/guarantees/guarantee%2F1/action'
@@ -206,7 +367,8 @@ describe('admin finance api', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
       action: 'release',
       amount: 1000,
-      remark: 'release part'
+      remark: 'release part',
+      secondConfirmText: '确认释放保证金'
     })
   })
 
@@ -214,19 +376,64 @@ describe('admin finance api', () => {
     const { actionAdminFinanceGuarantee, createAdminFinanceGuarantee } = await import('@/api/finance')
 
     await expect(
-      createAdminFinanceGuarantee({ orderNo: '', guaranteeType: 'rental_deposit', amount: 10, reason: 'x' } as any)
+      createAdminFinanceGuarantee({
+        orderNo: '',
+        guaranteeType: 'rental_deposit',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: '确认冻结保证金'
+      } as any)
     ).rejects.toThrow()
     await expect(
-      createAdminFinanceGuarantee({ orderNo: 'DD1', guaranteeType: 'unknown', amount: 10, reason: 'x' } as any)
+      createAdminFinanceGuarantee({
+        orderNo: 'DD1',
+        guaranteeType: 'unknown',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: '确认冻结保证金'
+      } as any)
     ).rejects.toThrow()
     await expect(
-      createAdminFinanceGuarantee({ orderNo: 'DD1', guaranteeType: 'rental_deposit', amount: 0, reason: 'x' } as any)
+      createAdminFinanceGuarantee({
+        orderNo: 'DD1',
+        guaranteeType: 'rental_deposit',
+        amount: 0,
+        reason: 'x',
+        secondConfirmText: '确认冻结保证金'
+      } as any)
     ).rejects.toThrow()
     await expect(
-      actionAdminFinanceGuarantee({ id: 'guarantee-1', action: 'hold', amount: 10 } as any)
+      createAdminFinanceGuarantee({
+        orderNo: 'DD1',
+        guaranteeType: 'rental_deposit',
+        amount: 10,
+        reason: 'x',
+        secondConfirmText: ''
+      } as any)
     ).rejects.toThrow()
     await expect(
-      actionAdminFinanceGuarantee({ id: 'guarantee-1', action: 'release', amount: 0 } as any)
+      actionAdminFinanceGuarantee({
+        id: 'guarantee-1',
+        action: 'hold',
+        amount: 10,
+        secondConfirmText: '确认扣减保证金'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      actionAdminFinanceGuarantee({
+        id: 'guarantee-1',
+        action: 'release',
+        amount: 0,
+        secondConfirmText: '确认释放保证金'
+      } as any)
+    ).rejects.toThrow()
+    await expect(
+      actionAdminFinanceGuarantee({
+        id: 'guarantee-1',
+        action: 'release',
+        amount: 10,
+        secondConfirmText: ''
+      } as any)
     ).rejects.toThrow()
 
     expect(fetchMock).not.toHaveBeenCalled()

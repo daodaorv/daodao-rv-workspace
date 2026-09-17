@@ -1,12 +1,12 @@
 # Codex 项目协作手册
 
-更新日期：2026-05-22
+更新日期：2026-07-24
 
 本手册给 Codex、Claude 和其它 AI 编码工具使用。`AGENTS.md` 负责短规则，本文件负责把长期开发线程中已经验证过的项目经验沉淀成可执行口径。
 
 ## 1. 项目定位
 
-- `E:\daodaorv` 是主项目，不是示例仓库。
+- 当前 Windows 11 工作副本根目录是 `E:\codex-xm\daodaorv`，不是示例仓库；旧文档中的 `E:\daodaorv` 只作为历史路径引用，执行命令前必须先确认 `pwd` / `Get-Location`。
 - CRMEB 和其它开源项目只能作为参考，不是迁移目标，也不能替换叨叨房车现有架构。
 - 当前项目已经进入“结果文档沉淀 + 真实环境验证”阶段，不再以堆叠过程性计划文档为主要产出。
 - GitNexus 图谱用于辅助确认修改范围和跨端相关性；使用方法见 `docs/GitNexus代码图谱使用指南.md`。
@@ -109,13 +109,15 @@ npm --prefix miniprogram run postinstall
 
 1. 把 `common/vendor.js` 里开发日志通道超时关闭码从微信不允许的 `1006` 改为允许的 `1000`。
 2. 禁用 `common/vendor.js` 里可选的 `initRuntimeSocketService()` 启动调用，避免 8090 开发日志 socket 失败继续污染微信开发者工具。
-3. 修补旧生成产物 `api/content.js` 中页面装修图片直接透传的问题，确保 `example.com` 占位图仍被归一化为本地静态图，并保留 `hosting` 装修 404 时的空装修兜底。
+3. 给 `common/vendor.js` 中 `instance.propsOptions` 解构、`normalizePropsOptions(...)` 递归返回值解构和 `_export_sfc` props 遍历增加空值防御，避免 HBuilderX 生成运行时在渲染层对 `null` 做数组解构或遍历后抛出 `object null is not iterable`。
+4. 修补旧生成产物 `api/content.js` 中页面装修图片直接透传的问题，确保 `example.com` 占位图仍被归一化为本地静态图，并保留 `hosting` 装修 404 时的空装修兜底。
+5. 修补旧生成产物 `pages/order/confirm.js` 和 `pages/order/pay.js` 中的订单确认/支付页逻辑：车辆和证件图片占位 URL 走本地兜底，支付金额以创建订单响应或订单详情中的后端应付金额为准。
 
 ```powershell
 npm --prefix miniprogram run patch:mp-weixin
 ```
 
-如果在 HBuilderX GUI 中重新运行并覆盖了 `miniprogram/unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本。源码侧仍以 `miniprogram/api/content.ts`、`miniprogram/utils/image-url.ts` 和 `miniprogram/utils/socket-close.ts` 为准；脚本只负责把已生成但未刷新到最新源码逻辑的开发产物补齐。
+如果在 HBuilderX GUI 中重新运行并覆盖了 `miniprogram/unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本。源码侧仍以 `miniprogram/api/content.ts`、`miniprogram/utils/image-url.ts`、`miniprogram/utils/socket-close.ts`、`miniprogram/pages/order/confirm.vue` 和 `miniprogram/pages/order/pay.vue` 为准；脚本只负责把已生成但未刷新到最新源码逻辑的开发产物补齐。
 
 当前移动管理端通过以下脚本修补并关闭 HBuilderX 生成产物中的开发期日志通道问题：
 
@@ -140,6 +142,9 @@ node mobile-admin/scripts/patch-runtime-socket.mjs
 - 优先用 PowerShell `-LiteralPath`。
 - `rg.exe` 如遇 `Access is denied`，换 PowerShell `Get-ChildItem` / `Select-String` / 直接读目标文件。
 - 控制台乱码不等于文件损坏；需要时用 UTF-8 方式读文件验证。
+- 读取中文文档时优先显式使用 `Get-Content -Encoding UTF8`，避免 PowerShell 控制台代码页把中文事实源显示成乱码后误判契约。
+- HBuilderX 使用 `HBUILDERX_PATH` 指向 `HBuilderX.exe`；微信开发者工具使用 `WECHAT_DEVTOOLS_PATH` 指向安装目录下的 `cli.bat`，不要配置成 GUI `exe`。
+- 从 MacBook 迁移过来的 `.env`、IDE 配置和快捷命令若含 `/Applications/...`、`/Users/...` 或旧仓库路径，先按 `docs/development-environment.md` 改成本机 Windows 11 路径后再运行桌面自动化。
 
 ## 6. 推荐验证命令
 
@@ -192,6 +197,8 @@ npm --prefix miniprogram run test:smoke
 若用户要求继续补 PC 管理端能力，优先关注长期线程里反复提到的运营成熟度模块：RBAC、优惠券、通知、会员、分享邀请、内容运营、客服反馈。执行时仍以当前代码和契约为准。
 
 ## 8. 输出与文档同步
+
+自2026-09-17起，新增需求、优化方案、开发顺序和验收条件统一维护在[统一需求与开发计划](后续开发目标与执行计划.md)，保持原文件路径。不得再独立维护合作车辆、商城、验收单等完整规格副本。该文件第9章是本轮需求，第9.7节是各类车辆统一验收、A4打印和双模式签字的唯一需求定义；实际完成情况仍须验证后写入现状及契约文档。历史审计和外部方案只保留参考身份，已采纳事项归入统一需求。
 
 完成任务后的报告要短，但必须包含：
 

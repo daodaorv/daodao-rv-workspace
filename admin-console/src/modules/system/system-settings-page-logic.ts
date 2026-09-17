@@ -4,10 +4,12 @@ import type {
   SystemAlipaySettings,
   SystemContractSettings,
   SystemMapSettings,
+  SystemNotificationSettings,
   SystemPaymentSettings,
   SystemSettingRecord,
   SystemSettingsCategory,
   SystemSettingsPayload,
+  SystemTelematicsSettings,
   SystemTestDataActionParams,
   SystemStoreFeeSettings,
   SystemWechatSettings,
@@ -21,6 +23,8 @@ type CategoryConfigMap = {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  notification: SystemNotificationSettings
+  telematics: SystemTelematicsSettings
 }
 
 export type SystemSettingsSavePlan =
@@ -34,6 +38,27 @@ export type SystemTestDataActionPlan =
   | { status: 'busy' }
   | { status: 'invalid'; reason: 'missing_reason' | 'invalid_action' }
   | { status: 'ready'; action: SystemTestDataAction; payload: SystemTestDataActionParams }
+
+export interface SystemTestDataReadinessGap {
+  actual: number
+  expected: number
+}
+
+export interface SystemTestDataDomainReadiness {
+  key: string
+  label: string
+  total: number
+  ready: boolean
+  checks: Record<string, number>
+  required: Record<string, number>
+  missing: Record<string, SystemTestDataReadinessGap>
+}
+
+export interface NormalizedSystemTestDataActionResult {
+  status: string
+  summaryText: string
+  domains: SystemTestDataDomainReadiness[]
+}
 
 function text(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
@@ -53,6 +78,58 @@ function positiveCount(value: unknown) {
   return parsed > 0 ? parsed : 0
 }
 
+function normalizeNumberRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([key, recordValue]) => [text(key), positiveCount(recordValue)] as const)
+      .filter(([key]) => key.length > 0)
+  )
+}
+
+function normalizeMissingRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([key, recordValue]) => {
+        const input = isRecord(recordValue) ? recordValue : {}
+        return [
+          text(key),
+          {
+            actual: positiveCount(input.actual),
+            expected: positiveCount(input.expected)
+          }
+        ] as const
+      })
+      .filter(([key, gap]) => key.length > 0 && gap.expected > gap.actual)
+  )
+}
+
+function normalizeDomainSummaryItems(value: unknown) {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter(isRecord)
+    .map((item) => ({
+      key: text(item.key),
+      label: text(item.label),
+      total: positiveCount(item.total),
+      ready: item.ready === true,
+      checks: normalizeNumberRecord(item.checks),
+      required: normalizeNumberRecord(item.required),
+      missing: normalizeMissingRecord(item.missing)
+    }))
+    .filter((item) => item.key && item.label)
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -65,7 +142,9 @@ function normalizeCategory(value: unknown): SystemSettingsCategory | '' {
     category === 'store_fee' ||
     category === 'wechat' ||
     category === 'alipay' ||
-    category === 'contract'
+    category === 'contract' ||
+    category === 'notification' ||
+    category === 'telematics'
   ) {
     return category
   }
@@ -185,6 +264,48 @@ function normalizeContractConfig(value: unknown): SystemContractSettings {
   }
 }
 
+function normalizeNotificationConfig(value: unknown): SystemNotificationSettings {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    smsEnabled: booleanValue(input.smsEnabled),
+    smsProvider: text(input.smsProvider),
+    smsApiEndpoint: text(input.smsApiEndpoint),
+    smsSignName: text(input.smsSignName),
+    smsCallbackUrl: text(input.smsCallbackUrl),
+    smsTemplateOrderCreated: text(input.smsTemplateOrderCreated),
+    smsTemplatePickupReminder: text(input.smsTemplatePickupReminder),
+    wechatSubscribeEnabled: booleanValue(input.wechatSubscribeEnabled),
+    wechatSubscribeAppId: text(input.wechatSubscribeAppId),
+    wechatSubscribeTemplateOrderStatus: text(input.wechatSubscribeTemplateOrderStatus),
+    wechatSubscribeTemplateRefundProgress: text(input.wechatSubscribeTemplateRefundProgress),
+    customerServiceEnabled: booleanValue(input.customerServiceEnabled),
+    customerServiceWebhookUrl: text(input.customerServiceWebhookUrl),
+    customerServiceAccountId: text(input.customerServiceAccountId)
+  }
+}
+
+function normalizeTelematicsConfig(value: unknown): SystemTelematicsSettings {
+  const input = isRecord(value) ? value : {}
+
+  return {
+    enabled: booleanValue(input.enabled),
+    provider: text(input.provider),
+    apiBaseUrl: text(input.apiBaseUrl),
+    apiAccessKey: text(input.apiAccessKey),
+    apiAccessSecret: text(input.apiAccessSecret),
+    eventCallbackUrl: text(input.eventCallbackUrl),
+    eventCallbackSecret: text(input.eventCallbackSecret),
+    gpsTrackingEnabled: booleanValue(input.gpsTrackingEnabled),
+    geoFenceEnabled: booleanValue(input.geoFenceEnabled),
+    mileageSyncEnabled: booleanValue(input.mileageSyncEnabled),
+    batteryAlertEnabled: booleanValue(input.batteryAlertEnabled),
+    collisionAlertEnabled: booleanValue(input.collisionAlertEnabled),
+    towAlertEnabled: booleanValue(input.towAlertEnabled),
+    abnormalMovementAlertEnabled: booleanValue(input.abnormalMovementAlertEnabled)
+  }
+}
+
 function normalizeConfig(category: SystemSettingsCategory, value: unknown): CategoryConfigMap[typeof category] {
   if (category === 'map') {
     return normalizeMapConfig(value) as CategoryConfigMap[typeof category]
@@ -200,6 +321,12 @@ function normalizeConfig(category: SystemSettingsCategory, value: unknown): Cate
   }
   if (category === 'alipay') {
     return normalizeAlipayConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'notification') {
+    return normalizeNotificationConfig(value) as CategoryConfigMap[typeof category]
+  }
+  if (category === 'telematics') {
+    return normalizeTelematicsConfig(value) as CategoryConfigMap[typeof category]
   }
 
   return normalizeContractConfig(value) as CategoryConfigMap[typeof category]
@@ -236,6 +363,16 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
       label: '电子合同',
       description: '电子合同平台账号、模板与签署回调配置',
       sensitiveFields: ['appSecret']
+    },
+    notification: {
+      label: '通知渠道',
+      description: '短信、微信订阅消息和客服通知的第三方渠道运行参数',
+      sensitiveFields: []
+    },
+    telematics: {
+      label: '车联网',
+      description: 'GPS、围栏、里程、电量和告警设备的供应商接入准备参数',
+      sensitiveFields: ['apiAccessKey', 'apiAccessSecret', 'eventCallbackSecret']
     }
   }
 
@@ -273,7 +410,7 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     })
   }
 
-  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract']
+  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification', 'telematics']
   const settings = orderedCategories.map((category) => byCategory.get(category) ?? createDefaultRecord(category))
 
   return {
@@ -283,7 +420,9 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     store_fee: settings.find((item) => item.category === 'store_fee') as SystemSettingRecord<'store_fee'>,
     wechat: settings.find((item) => item.category === 'wechat') as SystemSettingRecord<'wechat'>,
     alipay: settings.find((item) => item.category === 'alipay') as SystemSettingRecord<'alipay'>,
-    contract: settings.find((item) => item.category === 'contract') as SystemSettingRecord<'contract'>
+    contract: settings.find((item) => item.category === 'contract') as SystemSettingRecord<'contract'>,
+    notification: settings.find((item) => item.category === 'notification') as SystemSettingRecord<'notification'>,
+    telematics: settings.find((item) => item.category === 'telematics') as SystemSettingRecord<'telematics'>
   }
 }
 
@@ -345,10 +484,11 @@ export function buildSystemTestDataActionPlan(input: {
   }
 }
 
-export function normalizeSystemTestDataActionResult(payload: unknown) {
+export function normalizeSystemTestDataActionResult(payload: unknown): NormalizedSystemTestDataActionResult {
   const input = isRecord(payload) ? payload : {}
   const status = text(input.status)
   const summary = isRecord(input.summary) ? input.summary : {}
+  const domains = normalizeDomainSummaryItems(summary.domains)
 
   if (status === 'cleared') {
     const totalDeleted = positiveCount(summary.totalDeleted)
@@ -357,12 +497,28 @@ export function normalizeSystemTestDataActionResult(payload: unknown) {
 
     return {
       status,
-      summaryText: `已清除测试数据：共 ${totalDeleted} 条，涉及 ${affectedModelCount} 个数据表`
+      summaryText: `已清除测试数据：共 ${totalDeleted} 条，涉及 ${affectedModelCount} 个数据表`,
+      domains: []
     }
   }
 
   return {
     status: status || 'seeded',
-    summaryText: `已补齐测试数据：订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个`
+    summaryText: (() => {
+      const domainsReady = positiveCount(summary.domainsReady)
+      const domainsTotal = positiveCount(summary.domainsTotal)
+      const totalRecords = positiveCount(summary.totalRecords)
+      const blockedDomains = domains
+        .filter((domain) => !domain.ready)
+        .map((domain) => domain.label)
+
+      if (domainsTotal > 0) {
+        const suffix = blockedDomains.length > 0 ? `；待补：${blockedDomains.join('、')}` : ''
+        return `已补齐测试数据：${domainsReady}/${domainsTotal} 个业务域就绪，合计 ${totalRecords} 条；订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个${suffix}`
+      }
+
+      return `已补齐测试数据：订单 ${positiveCount(summary.orders)} 条、支付 ${positiveCount(summary.payments)} 条、履约记录 ${positiveCount(summary.fulfillmentTasks)} 条、测试账号 ${positiveCount(summary.accounts)} 个`
+    })(),
+    domains
   }
 }

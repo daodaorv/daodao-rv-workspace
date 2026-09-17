@@ -25,11 +25,50 @@ export type FulfillmentTaskSubmitState = {
 export type FulfillmentTaskActionDraft = {
   note?: string
   summary?: string
+  mileage?: string
+  fuelLevel?: string
+  batteryLevel?: string
+  waterLevel?: string
+  equipmentStatus?: string
+  equipmentItems?: string[]
+  exteriorStatus?: string
+  exteriorIssues?: string[]
+  interiorStatus?: string
+  interiorIssues?: string[]
+  tireStatus?: string
+  tireStatusOption?: string
+  dashboardStatus?: string
+  dashboardStatusOption?: string
+  rvLivingSystemStatus?: string
+  rvLivingSystemItems?: string[]
+  documentStatus?: string
+  documentItems?: string[]
+  customerConfirmation?: string
+  customerConfirmationOption?: string
+  photoUrls?: string
+  signatureUrl?: string
+  costYuan?: string
+  issueSummary?: string
+  damageSummary?: string
+  overtimeMinutes?: string
+  cleaningStatus?: string
 }
 
 export type FulfillmentTaskActionPlan =
   | { status: 'busy' }
-  | { status: 'invalid'; reason: 'missing_task_id' | 'missing_status' | 'missing_summary'; message: string }
+  | {
+      status: 'invalid'
+      reason:
+        | 'missing_task_id'
+        | 'missing_status'
+        | 'missing_summary'
+        | 'missing_checklist'
+        | 'missing_photos'
+        | 'invalid_mileage'
+        | 'invalid_cost'
+        | 'invalid_overtime'
+      message: string
+    }
   | { status: 'ready'; taskId: string; payload: UpdateFulfillmentTaskStatusParams; successMessage: string }
 
 export type FulfillmentTaskSubmitPlan =
@@ -44,6 +83,8 @@ export type FulfillmentTaskCardDisplay = {
   rowKey: string
   title: string
   orderReference: string
+  incidentReference: string
+  incidentStatus: string
   vehicleStoreSummary: string
   assigneeName: string
   assigneePhone: string
@@ -55,6 +96,15 @@ export type FulfillmentTaskCardDisplay = {
   nextStatus?: Exclude<FulfillmentTaskStatus, 'pending' | 'completed' | 'cancelled'>
   nextActionLabel?: string
   requiresCompletionSummary: boolean
+  canOpenIncidentHandling: boolean
+  incidentHandlingRoute?: FulfillmentTaskIncidentRoute
+}
+
+export type FulfillmentTaskIncidentRoute = {
+  path: '/orders/aftersale'
+  query: {
+    incidentId: string
+  }
 }
 
 const TASK_TYPE_LABELS: Record<string, string> = {
@@ -122,6 +172,60 @@ function normalizeNullableString(value: unknown) {
   }
 
   return typeof value === 'string' ? value.trim() : null
+}
+
+function normalizeUrlListText(value: unknown) {
+  if (typeof value !== 'string') {
+    return []
+  }
+
+  return value
+    .split(/\r?\n|,/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function normalizeChecklistSelection(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+    : []
+}
+
+function mergeChecklistSelection(selected: unknown, manualText: unknown) {
+  const parts = [
+    ...normalizeChecklistSelection(selected),
+    normalizeString(manualText)
+  ].filter(Boolean)
+
+  return Array.from(new Set(parts)).join('；')
+}
+
+function normalizeOptionalIntegerText(value: unknown) {
+  if (typeof value !== 'string') {
+    return undefined
+  }
+
+  const normalized = value.trim()
+  if (!normalized) {
+    return undefined
+  }
+
+  const parsed = Number(normalized)
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : NaN
+}
+
+function normalizeOptionalMoneyToCents(value: unknown) {
+  if (typeof value !== 'string') {
+    return undefined
+  }
+
+  const normalized = value.trim()
+  if (!normalized) {
+    return undefined
+  }
+
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : NaN
 }
 
 function normalizeStatus(value: unknown): FulfillmentTaskRecord['status'] {
@@ -205,6 +309,12 @@ function normalizeFulfillmentTask(value: unknown): FulfillmentTaskRecord | null 
     applicationId: normalizeNullableString(value.applicationId),
     applicationNo: normalizeNullableString(value.applicationNo),
     applicationType: normalizeNullableString(value.applicationType),
+    sourceType: normalizeNullableString(value.sourceType),
+    sourceId: normalizeNullableString(value.sourceId),
+    incidentReportId: normalizeNullableString(value.incidentReportId),
+    incidentReportNo: normalizeNullableString(value.incidentReportNo),
+    incidentStatus: normalizeNullableString(value.incidentStatus),
+    incidentOperationRecordId: normalizeNullableString(value.incidentOperationRecordId),
     contactName: normalizeString(value.contactName),
     contactPhone: normalizeString(value.contactPhone),
     remarks: normalizeNullableString(value.remarks),
@@ -252,12 +362,39 @@ export function requiresCompletionSummary(task: Pick<FulfillmentTaskRecord, 'tas
   return SUMMARY_REQUIRED_TASK_TYPES.has(normalizeString(task?.taskType))
 }
 
+export function isStructuredFulfillmentCompletionTask(task: Pick<FulfillmentTaskRecord, 'taskType'> | null | undefined) {
+  return ['pickup', 'return', 'cleaning'].includes(normalizeString(task?.taskType))
+}
+
+export function buildIncidentHandlingRoute(
+  task: Pick<FulfillmentTaskRecord, 'sourceType' | 'sourceId' | 'incidentReportId'> | null | undefined
+): FulfillmentTaskIncidentRoute | undefined {
+  if (normalizeString(task?.sourceType) !== 'order_incident_task') {
+    return undefined
+  }
+
+  const incidentId = normalizeString(task?.incidentReportId) || normalizeString(task?.sourceId)
+  if (!incidentId) {
+    return undefined
+  }
+
+  return {
+    path: '/orders/aftersale',
+    query: {
+      incidentId
+    }
+  }
+}
+
 export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): FulfillmentTaskCardDisplay {
   const normalizedTask = normalizeFulfillmentTask(task)
   const rowKey = normalizedTask?.id || normalizedTask?.taskNo || 'unknown-task'
   const taskType = normalizedTask?.taskType || ''
   const title = TASK_TYPE_LABELS[taskType] || normalizedTask?.taskTypeName || taskType || '--'
-  const orderReference = normalizedTask?.orderNo || normalizedTask?.applicationNo || '--'
+  const incidentReference = normalizedTask?.incidentReportNo || ''
+  const orderReference = incidentReference
+    ? `${incidentReference} / ${normalizedTask?.orderNo || '--'}`
+    : normalizedTask?.orderNo || normalizedTask?.applicationNo || '--'
   const vehicleName = normalizedTask?.vehicleName || '--'
   const storeName = normalizedTask?.storeName || '--'
   const assigneeName = normalizedTask?.assigneeName || '待分配'
@@ -267,11 +404,14 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
   const orderStatusCode = normalizedTask?.orderStatus?.code || ''
   const orderStatusName = ORDER_STATUS_LABELS[orderStatusCode] || normalizedTask?.orderStatus?.name || orderStatusCode || '--'
   const nextStatus = getFulfillmentTaskNextStatus(normalizedTask)
+  const incidentHandlingRoute = buildIncidentHandlingRoute(normalizedTask)
 
   return {
     rowKey,
     title,
     orderReference,
+    incidentReference,
+    incidentStatus: normalizedTask?.incidentStatus || '',
     vehicleStoreSummary: `${vehicleName} / ${storeName}`,
     assigneeName,
     assigneePhone,
@@ -282,7 +422,9 @@ export function createFulfillmentTaskCardDisplay(task: FulfillmentTaskRecord): F
     canComplete: canCompleteFulfillmentTask(normalizedTask),
     nextStatus,
     nextActionLabel: nextStatus ? `记录为${TASK_STATUS_LABELS[nextStatus]}` : undefined,
-    requiresCompletionSummary: requiresCompletionSummary(normalizedTask)
+    requiresCompletionSummary: requiresCompletionSummary(normalizedTask),
+    canOpenIncidentHandling: Boolean(incidentHandlingRoute),
+    incidentHandlingRoute
   }
 }
 
@@ -386,8 +528,95 @@ export function buildFulfillmentTaskActionPlan(options: {
     }
   }
 
+  const mileage = normalizeOptionalIntegerText(options.draft?.mileage)
+  if (Number.isNaN(mileage)) {
+    return {
+      status: 'invalid',
+      reason: 'invalid_mileage',
+      message: '里程必须是大于等于 0 的整数'
+    }
+  }
+
+  const costCents = normalizeOptionalMoneyToCents(options.draft?.costYuan)
+  if (Number.isNaN(costCents)) {
+    return {
+      status: 'invalid',
+      reason: 'invalid_cost',
+      message: '费用金额必须是大于等于 0 的数字'
+    }
+  }
+
+  const overtimeMinutes = normalizeOptionalIntegerText(options.draft?.overtimeMinutes)
+  if (Number.isNaN(overtimeMinutes)) {
+    return {
+      status: 'invalid',
+      reason: 'invalid_overtime',
+      message: '超时分钟数必须是大于等于 0 的整数'
+    }
+  }
+
   const payload: UpdateFulfillmentTaskStatusParams = {
     status: nextStatus
+  }
+
+  const taskType = normalizeString(options.task.taskType)
+  const attachments = [
+    ...normalizeUrlListText(options.draft?.photoUrls),
+    ...normalizeUrlListText(options.draft?.signatureUrl)
+  ]
+  const fuelLevel = normalizeString(options.draft?.fuelLevel)
+  const batteryLevel = normalizeString(options.draft?.batteryLevel)
+  const waterLevel = normalizeString(options.draft?.waterLevel)
+  const equipmentStatus = normalizeString(options.draft?.equipmentStatus)
+  const equipmentChecklist = mergeChecklistSelection(options.draft?.equipmentItems, options.draft?.equipmentStatus)
+  const exteriorStatus = mergeChecklistSelection(options.draft?.exteriorIssues, options.draft?.exteriorStatus)
+  const interiorStatus = mergeChecklistSelection(options.draft?.interiorIssues, options.draft?.interiorStatus)
+  const tireStatus = mergeChecklistSelection(options.draft?.tireStatusOption ? [options.draft.tireStatusOption] : [], options.draft?.tireStatus)
+  const dashboardStatus = mergeChecklistSelection(options.draft?.dashboardStatusOption ? [options.draft.dashboardStatusOption] : [], options.draft?.dashboardStatus)
+  const rvLivingSystemStatus = mergeChecklistSelection(options.draft?.rvLivingSystemItems, options.draft?.rvLivingSystemStatus)
+  const documentStatus = mergeChecklistSelection(options.draft?.documentItems, options.draft?.documentStatus)
+  const customerConfirmation = mergeChecklistSelection(
+    options.draft?.customerConfirmationOption ? [options.draft.customerConfirmationOption] : [],
+    options.draft?.customerConfirmation
+  )
+  const signatureUrl = normalizeString(options.draft?.signatureUrl)
+  const cleaningStatus = normalizeString(options.draft?.cleaningStatus)
+
+  if (nextStatus === 'completed' && isStructuredFulfillmentCompletionTask(options.task)) {
+    const hasChecklistInput =
+      mileage !== undefined ||
+      Boolean(
+        fuelLevel ||
+        batteryLevel ||
+        waterLevel ||
+        equipmentStatus ||
+        equipmentChecklist ||
+        exteriorStatus ||
+        interiorStatus ||
+        tireStatus ||
+        dashboardStatus ||
+        rvLivingSystemStatus ||
+        documentStatus ||
+        customerConfirmation ||
+        signatureUrl ||
+        cleaningStatus
+      )
+
+    if (!hasChecklistInput) {
+      return {
+        status: 'invalid',
+        reason: 'missing_checklist',
+        message: '完成取车、还车或整备前请填写验车单'
+      }
+    }
+
+    if (attachments.length === 0) {
+      return {
+        status: 'invalid',
+        reason: 'missing_photos',
+        message: '完成取车、还车或整备前请上传现场照片或签收凭证 URL'
+      }
+    }
   }
 
   if (note) {
@@ -395,9 +624,184 @@ export function buildFulfillmentTaskActionPlan(options: {
   }
 
   if (summary) {
+    const issueSummary = normalizeString(options.draft?.issueSummary)
+    const damageSummary = normalizeString(options.draft?.damageSummary)
+    const metrics: Record<string, unknown> = {
+      source: 'admin_console',
+      fulfillmentTaskType: taskType
+    }
+
+    if (mileage !== undefined) {
+      metrics.mileage = mileage
+    }
+    if (fuelLevel) {
+      metrics.fuelLevel = fuelLevel
+    }
+    if (batteryLevel) {
+      metrics.batteryLevel = batteryLevel
+    }
+    if (waterLevel) {
+      metrics.waterLevel = waterLevel
+    }
+    if (equipmentStatus) {
+      metrics.equipmentStatus = equipmentStatus
+    }
+    if (equipmentChecklist) {
+      metrics.equipmentChecklist = equipmentChecklist
+    }
+    if (exteriorStatus) {
+      metrics.exteriorStatus = exteriorStatus
+    }
+    if (interiorStatus) {
+      metrics.interiorStatus = interiorStatus
+    }
+    if (tireStatus) {
+      metrics.tireStatus = tireStatus
+    }
+    if (dashboardStatus) {
+      metrics.dashboardStatus = dashboardStatus
+    }
+    if (rvLivingSystemStatus) {
+      metrics.rvLivingSystemStatus = rvLivingSystemStatus
+    }
+    if (documentStatus) {
+      metrics.documentStatus = documentStatus
+    }
+    if (customerConfirmation) {
+      metrics.customerConfirmation = customerConfirmation
+    }
+    if (signatureUrl) {
+      metrics.signatureUrl = signatureUrl
+    }
+    if (damageSummary) {
+      metrics.damageSummary = damageSummary
+    }
+    if (overtimeMinutes !== undefined) {
+      metrics.overtimeMinutes = overtimeMinutes
+    }
+    if (cleaningStatus) {
+      metrics.cleaningStatus = cleaningStatus
+    }
+
+    const checklist: NonNullable<FulfillmentTaskCompletionResultInput['checklist']> = []
+    if (mileage !== undefined) {
+      checklist.push({
+        code: `${taskType || 'task'}_mileage`,
+        label: taskType === 'return' ? '还车里程' : '交付里程',
+        passed: true,
+        result: String(mileage)
+      })
+    }
+    if (fuelLevel || batteryLevel || waterLevel) {
+      checklist.push({
+        code: `${taskType || 'task'}_energy_water`,
+        label: '油电水状态',
+        passed: true,
+        remark: [fuelLevel && `油量 ${fuelLevel}`, batteryLevel && `电量 ${batteryLevel}`, waterLevel && `水量 ${waterLevel}`]
+          .filter(Boolean)
+          .join('；')
+      })
+    }
+    if (equipmentChecklist || equipmentStatus) {
+      checklist.push({
+        code: `${taskType || 'task'}_equipment`,
+        label: '随车设备',
+        passed: true,
+        remark: equipmentChecklist || equipmentStatus
+      })
+    }
+    if (exteriorStatus) {
+      checklist.push({
+        code: `${taskType || 'task'}_exterior`,
+        label: '外观与车身',
+        passed: true,
+        remark: exteriorStatus
+      })
+    }
+    if (interiorStatus) {
+      checklist.push({
+        code: `${taskType || 'task'}_interior`,
+        label: '内饰与卫生',
+        passed: true,
+        remark: interiorStatus
+      })
+    }
+    if (tireStatus || dashboardStatus) {
+      checklist.push({
+        code: `${taskType || 'task'}_vehicle_safety`,
+        label: '轮胎与仪表',
+        passed: true,
+        remark: [tireStatus && `轮胎 ${tireStatus}`, dashboardStatus && `仪表 ${dashboardStatus}`].filter(Boolean).join('；')
+      })
+    }
+    if (rvLivingSystemStatus) {
+      checklist.push({
+        code: `${taskType || 'task'}_rv_living_system`,
+        label: '房车生活系统',
+        passed: true,
+        remark: rvLivingSystemStatus
+      })
+    }
+    if (documentStatus || customerConfirmation) {
+      checklist.push({
+        code: `${taskType || 'task'}_documents_customer_confirmation`,
+        label: '证件资料与客户确认',
+        passed: true,
+        remark: [documentStatus && `资料 ${documentStatus}`, customerConfirmation && `客户 ${customerConfirmation}`].filter(Boolean).join('；')
+      })
+    }
+    if (signatureUrl) {
+      checklist.push({
+        code: `${taskType || 'task'}_signature`,
+        label: '签收凭证',
+        passed: true,
+        attachments: normalizeUrlListText(signatureUrl)
+      })
+    }
+    if ((taskType === 'return' || taskType === 'cleaning') && cleaningStatus) {
+      checklist.push({
+        code: `${taskType}_cleaning`,
+        label: taskType === 'cleaning' ? '整备验收' : '清洁状态',
+        passed: true,
+        result: cleaningStatus
+      })
+    }
+
+    const issueReports: NonNullable<FulfillmentTaskCompletionResultInput['issueReports']> = []
+    if (issueSummary) {
+      issueReports.push({
+        code: `${taskType || 'task'}_exception`,
+        severity: 'normal',
+        resolved: false,
+        remark: issueSummary,
+        attachments
+      })
+    }
+    if (taskType === 'return' && damageSummary) {
+      issueReports.push({
+        code: 'return_damage',
+        severity: 'high',
+        resolved: false,
+        remark: damageSummary,
+        attachments
+      })
+    }
+
     payload.completionResult = {
-      resultType: 'pc_admin_task_completion',
-      summary
+      resultType: taskType === 'pickup'
+        ? 'pc_admin_pickup_completion'
+        : taskType === 'return'
+          ? 'pc_admin_return_completion'
+          : taskType === 'cleaning'
+            ? 'pc_admin_turnaround_completion'
+            : 'pc_admin_task_completion',
+      summary,
+      ...(mileage !== undefined ? { mileage } : {}),
+      ...(costCents !== undefined ? { costCents } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(checklist.length > 0 ? { checklist } : {}),
+      ...(Object.keys(metrics).length > 2 ? { metrics } : {}),
+      ...(issueReports.length > 0 ? { issueReports } : {})
     }
 
     if (!payload.note) {

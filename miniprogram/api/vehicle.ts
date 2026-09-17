@@ -8,6 +8,7 @@ import { get, post } from '@/utils/request';
  * 查询可用房车
  */
 export function getVehicles(params: {
+    type?: string;
     pickupCity: string;
     pickupStoreId: string;
     pickupDate: string;
@@ -19,6 +20,7 @@ export function getVehicles(params: {
 }) {
     // 转换参数名以匹配后端API
     const apiParams: any = {
+        type: params.type,
         cityId: params.pickupCity,
         storeId: params.pickupStoreId,
         startDate: params.pickupDate,

@@ -133,17 +133,17 @@
           <div v-else-if="section.key === 'invite'" class="invite-governance">
             <div class="invite-governance__status">
               <div>
-                <span class="muted">Relation status</span>
+                <span class="muted">邀请关系状态</span>
                 <el-tag :type="getInviteRelationTagType(selectedUserDetail.invite.relation?.status)">
                   {{ selectedUserDetail.invite.relation?.status || 'unknown' }}
                 </el-tag>
               </div>
               <div>
-                <span class="muted">Referrer</span>
+                <span class="muted">邀请人</span>
                 <strong>{{ selectedUserDetail.invite.referrer?.nickname || selectedUserDetail.invite.referrer?.phone || '-' }}</strong>
               </div>
               <div>
-                <span class="muted">Recent invitees</span>
+                <span class="muted">近期被邀请人</span>
                 <strong>{{ selectedUserDetail.invite.invitedAccounts.length }}</strong>
               </div>
             </div>
@@ -151,10 +151,10 @@
               {{ selectedUserDetail.invite.relation.remark }}
             </p>
             <div class="invite-governance__actions">
-              <el-button size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('freeze')">Freeze</el-button>
-              <el-button size="small" type="warning" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('clear')">Clear</el-button>
-              <el-button size="small" type="success" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('restore')">Restore</el-button>
-              <el-button size="small" type="primary" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('rebind')">Rebind</el-button>
+              <el-button size="small" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('freeze')">冻结关系</el-button>
+              <el-button size="small" type="warning" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('clear')">清除关系</el-button>
+              <el-button size="small" type="success" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('restore')">恢复关系</el-button>
+              <el-button size="small" type="primary" :loading="activeUserId === selectedUserDetail.id" @click="openInviteRelationDialog('rebind')">重新绑定</el-button>
             </div>
             <div v-if="selectedUserDetail.invite.invitedAccounts.length" class="invite-governance__invited">
               <pre v-for="account in selectedUserDetail.invite.invitedAccounts" :key="String(account.id)">{{ formatDetailRow(account) }}</pre>
@@ -237,29 +237,29 @@
 
     <el-dialog v-model="inviteRelationVisible" width="540px" :title="getInviteRelationActionLabel(inviteRelationForm.action)">
       <el-form label-width="96px">
-        <el-form-item label="Action">
+        <el-form-item label="操作">
           <el-radio-group v-model="inviteRelationForm.action">
-            <el-radio-button label="freeze">Freeze</el-radio-button>
-            <el-radio-button label="clear">Clear</el-radio-button>
-            <el-radio-button label="restore">Restore</el-radio-button>
-            <el-radio-button label="rebind">Rebind</el-radio-button>
+            <el-radio-button label="freeze">冻结关系</el-radio-button>
+            <el-radio-button label="clear">清除关系</el-radio-button>
+            <el-radio-button label="restore">恢复关系</el-radio-button>
+            <el-radio-button label="rebind">重新绑定</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <template v-if="inviteRelationForm.action === 'rebind'">
-          <el-form-item label="Referrer ID">
-            <el-input v-model="inviteRelationForm.referrerAccountId" placeholder="referrer account id" />
+          <el-form-item label="邀请人账号ID">
+            <el-input v-model="inviteRelationForm.referrerAccountId" placeholder="请输入邀请人账号 ID" />
           </el-form-item>
-          <el-form-item label="Invite code">
+          <el-form-item label="邀请码">
             <el-input v-model="inviteRelationForm.inviteCode" placeholder="DDCOMM01" />
           </el-form-item>
         </template>
-        <el-form-item label="Reason">
+        <el-form-item label="原因">
           <el-input v-model="inviteRelationForm.reason" type="textarea" :rows="3" maxlength="300" show-word-limit />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="inviteRelationVisible = false">Cancel</el-button>
-        <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitInviteRelationUpdate">Confirm</el-button>
+        <el-button @click="inviteRelationVisible = false">取消</el-button>
+        <el-button type="primary" :loading="Boolean(activeUserId)" @click="submitInviteRelationUpdate">确认</el-button>
       </template>
     </el-dialog>
   </div>
@@ -267,7 +267,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, reviewAdminUserDriverLicense, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
 import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types'
 import {
@@ -283,7 +283,8 @@ import {
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
   normalizeAdminUserListPayload,
-  normalizeAdminUserStatusFilter
+  normalizeAdminUserStatusFilter,
+  USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
 } from '../admin-users-page-logic'
 
 const users = ref<AdminUserRecord[]>([])
@@ -315,7 +316,8 @@ const riskForm = ref({
   riskLevel: 'normal' as AdminUserRiskLevel,
   riskTags: '',
   riskRemark: '',
-  reason: ''
+  reason: '',
+  secondConfirmText: ''
 })
 const inviteRelationVisible = ref(false)
 const inviteRelationForm = ref({
@@ -362,13 +364,13 @@ function getInviteRelationTagType(status: unknown) {
 
 function getInviteRelationActionLabel(action: AdminInviteRelationAction) {
   const labels: Record<AdminInviteRelationAction, string> = {
-    freeze: 'Freeze invite relation',
-    clear: 'Clear invite relation',
-    restore: 'Restore invite relation',
-    rebind: 'Rebind invite relation'
+    freeze: '冻结邀请关系',
+    clear: '清除邀请关系',
+    restore: '恢复邀请关系',
+    rebind: '重新绑定邀请关系'
   }
 
-  return labels[action] ?? 'Invite relation action'
+  return labels[action] ?? '邀请关系操作'
 }
 
 async function loadUsers() {
@@ -607,7 +609,8 @@ function openRiskDialog(user: AdminUserRecord) {
     riskLevel: user.riskLevel || 'normal',
     riskTags: user.riskTags?.join(', ') ?? '',
     riskRemark: user.riskRemark ?? '',
-    reason: ''
+    reason: '',
+    secondConfirmText: ''
   }
   riskVisible.value = true
 }
@@ -632,30 +635,45 @@ async function submitInviteRelationUpdate() {
   if (plan.status !== 'ready') {
     errorMessage.value =
       plan.status === 'busy'
-        ? 'Invite relation action is already running'
+        ? '当前已有邀请关系操作执行中'
         : plan.reason === 'missing_referrer'
-          ? 'Rebind requires a referrer account id or invite code'
+          ? '重新绑定需要填写邀请人账号 ID 或邀请码'
           : plan.reason === 'missing_reason'
-            ? 'Reason is required'
-            : 'Invite relation action is invalid'
+            ? '请填写操作原因'
+            : '邀请关系操作无效'
     return
   }
 
   activeUserId.value = plan.payload.accountId
   try {
     await updateAdminUserInviteRelation(plan.payload)
-    ElMessage.success('Invite relation updated')
+    ElMessage.success('邀请关系已更新')
     inviteRelationVisible.value = false
     await refreshSelectedUserDetail()
     await loadUsers()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Invite relation update failed'
+    errorMessage.value = error instanceof Error ? error.message : '邀请关系更新失败'
   } finally {
     activeUserId.value = ''
   }
 }
 
 async function submitRiskUpdate() {
+  if (riskForm.value.riskLevel === 'blocked' && riskUser.value?.riskLevel !== 'blocked') {
+    const confirmed = await ElMessageBox.confirm(
+      '阻断后用户将无法创建普通租赁、特惠套餐、营地和旅游订单/预订。请确认是否继续。',
+      '高风险操作确认',
+      {
+        confirmButtonText: '确认阻断',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    ).then(() => true).catch(() => false)
+    riskForm.value.secondConfirmText = confirmed ? USER_RISK_BLOCK_SECOND_CONFIRM_TEXT : ''
+  } else {
+    riskForm.value.secondConfirmText = ''
+  }
+
   const plan = buildAdminUserRiskUpdatePlan({
     activeUserId: activeUserId.value,
     user: riskUser.value,
@@ -663,7 +681,12 @@ async function submitRiskUpdate() {
   })
 
   if (plan.status !== 'ready') {
-    errorMessage.value = plan.status === 'busy' ? '当前已有用户操作执行中' : '请补全风险等级和调整原因'
+    errorMessage.value =
+      plan.status === 'busy'
+        ? '当前已有用户操作执行中'
+        : plan.reason === 'missing_second_confirm'
+          ? '阻断用户下单二次确认未完成'
+          : '请补全风险等级和调整原因'
     return
   }
 

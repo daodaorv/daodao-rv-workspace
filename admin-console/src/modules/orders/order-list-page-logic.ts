@@ -1,7 +1,65 @@
-import type { OrderListPayload, OrderRecord, PaymentSummary, TransferProofRecord } from '@/api/types'
-import { canCancelOrder, canDeleteOrder } from './order-utils'
+import type {
+  OrderArchiveStatus,
+  OrderListPayload,
+  OrderListQuery,
+  OrderListSummaryPayload,
+  OrderRecord,
+  PaymentSummary,
+  TransferProofRecord
+} from '@/api/types'
+import { canArchiveOrder, canCancelOrder, canUnarchiveOrder, isOrderArchived } from './order-utils'
 
-export type OrderListAction = 'cancel' | 'delete'
+export type OrderListAction = 'cancel' | 'archive' | 'unarchive'
+export type OrderWorkStatusKey = 'all' | 'pending' | 'paid' | 'pickup' | 'return' | 'completed' | 'aftersale'
+export type OrderListPaginationState = OrderListPayload['pagination']
+export type OrderOperationsOverviewItem = {
+  key: 'payment_review' | 'order_confirm' | 'pickup_handover' | 'return_handover' | 'aftersale' | 'overdue'
+  label: string
+  value: number
+  helper: string
+  severity: 'normal' | 'warning' | 'danger'
+  targetStatus: OrderWorkStatusKey
+}
+
+export type OrderRiskQueueItem = {
+  orderNo: string
+  title: string
+  helper: string
+  dueAt: string
+  severity: 'warning' | 'danger'
+  targetStatus: OrderWorkStatusKey
+  priority: number
+}
+
+export type OrderListSummaryState = {
+  statusCounts: Record<OrderWorkStatusKey, number>
+  operationsOverview: OrderOperationsOverviewItem[]
+  riskQueue: OrderRiskQueueItem[]
+}
+
+export const ORDER_WORK_STATUS_TABS: Array<{
+  key: OrderWorkStatusKey
+  label: string
+  helper: string
+  status?: string
+}> = [
+  { key: 'all', label: '全部订单', helper: '查看全部租赁订单' },
+  { key: 'pending', label: '待付款', helper: '等待用户支付或提交凭证', status: 'pending' },
+  { key: 'paid', label: '已付款', helper: '确认收款后处理订单', status: 'paid' },
+  { key: 'pickup', label: '待取车', helper: '订单确认与取车交付', status: 'pickup' },
+  { key: 'return', label: '待还车', helper: '使用中订单办理还车', status: 'return' },
+  { key: 'completed', label: '已完成', helper: '已完成订单', status: 'completed' },
+  { key: 'aftersale', label: '售后订单', helper: '续租、事故、故障与争议' }
+]
+
+export const ORDER_ARCHIVE_STATUS_OPTIONS: Array<{
+  value: OrderArchiveStatus
+  label: string
+}> = [
+  { value: 'active', label: '当前记录' },
+  { value: 'archived', label: '已归档' },
+  { value: 'all', label: '全部记录' }
+]
 
 type UnsafeOrderListPayload = Partial<{
   orders: unknown
@@ -12,10 +70,42 @@ type UnsafeRecord = Record<string, unknown>
 type NormalizedAftersaleSummary = NonNullable<OrderRecord['aftersaleSummary']>
 type NormalizedAftersaleTimelineItem = NonNullable<OrderRecord['aftersaleTimeline']>[number]
 
-export function evaluateOrderListLoad(state: { loading: boolean }) {
+export function createOrderListLoadTracker() {
+  let latestRequestId = 0
+
   return {
-    status: state.loading ? 'busy' : 'ready'
-  } as const
+    begin() {
+      latestRequestId += 1
+      return latestRequestId
+    },
+    isLatest(requestId: number) {
+      return requestId === latestRequestId
+    }
+  }
+}
+
+export function buildOrderListRequestQuery(options: {
+  activeStatus: OrderWorkStatusKey
+  archiveStatus: OrderArchiveStatus
+  keyword: unknown
+  pagination?: OrderListPaginationState
+  page?: unknown
+  pageSize?: unknown
+  resetPage?: boolean
+}): OrderListQuery {
+  const activeStatus = normalizeOrderWorkStatusKey(options.activeStatus)
+  const status = activeStatus === 'aftersale' ? activeStatus : getOrderWorkStatusCode(activeStatus)
+  const keyword = normalizeString(options.keyword)
+
+  return {
+    ...(status ? { status } : {}),
+    archiveStatus: normalizeOrderArchiveStatus(options.archiveStatus),
+    ...(keyword ? { keyword } : {}),
+    page: options.resetPage
+      ? 1
+      : normalizePositiveInteger(options.page ?? options.pagination?.current, 1),
+    pageSize: normalizePositiveInteger(options.pageSize ?? options.pagination?.pageSize, 20)
+  }
 }
 
 function isPlainRecord(value: unknown): value is UnsafeRecord {
@@ -24,6 +114,11 @@ function isPlainRecord(value: unknown): value is UnsafeRecord {
 
 function normalizeString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+export function normalizeOrderArchiveStatus(value: unknown): OrderArchiveStatus {
+  const normalized = normalizeString(value)
+  return normalized === 'archived' || normalized === 'all' ? normalized : 'active'
 }
 
 function normalizeNullableString(value: unknown) {
@@ -40,6 +135,27 @@ function normalizeNumber(value: unknown) {
 
 function normalizeBoolean(value: unknown) {
   return typeof value === 'boolean' ? value : false
+}
+
+function normalizePositiveInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) > 0 ? value as number : fallback
+}
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number) {
+  return Number.isInteger(value) && (value as number) >= 0 ? value as number : fallback
+}
+
+export function normalizeOrderListPagination(
+  value: Partial<Record<keyof OrderListPaginationState, unknown>> | null | undefined,
+  fallback: OrderListPaginationState,
+  orderCount: number
+): OrderListPaginationState {
+  return {
+    current: normalizePositiveInteger(value?.current, fallback.current),
+    pageSize: normalizePositiveInteger(value?.pageSize, fallback.pageSize),
+    total: normalizeNonNegativeInteger(value?.total, orderCount),
+    pages: normalizeNonNegativeInteger(value?.pages, fallback.pages)
+  }
 }
 
 function normalizeStringArray(value: unknown) {
@@ -158,6 +274,414 @@ function normalizeTransferProofs(value: unknown) {
   }
 
   return value.map(normalizeTransferProof).filter((proof): proof is TransferProofRecord => Boolean(proof))
+}
+
+export function getOrderWorkStatusCode(tabKey: OrderWorkStatusKey) {
+  return ORDER_WORK_STATUS_TABS.find((item) => item.key === tabKey)?.status
+}
+
+export function normalizeOrderWorkStatusKey(value: unknown): OrderWorkStatusKey {
+  if (typeof value !== 'string') {
+    return 'all'
+  }
+
+  const normalized = value.trim()
+  return ORDER_WORK_STATUS_TABS.some((item) => item.key === normalized) ? normalized as OrderWorkStatusKey : 'all'
+}
+
+export function buildOrderStatusCounts(orders: OrderRecord[]) {
+  const counts: Record<OrderWorkStatusKey, number> = {
+    all: orders.length,
+    pending: 0,
+    paid: 0,
+    pickup: 0,
+    return: 0,
+    completed: 0,
+    aftersale: 0
+  }
+
+  for (const order of orders) {
+    const status = typeof order.status === 'string' ? order.status : order.status?.code || ''
+    if (status === 'pending') {
+      counts.pending += 1
+    }
+    if (status === 'paid') {
+      counts.paid += 1
+    }
+    if (['confirmed', 'ready'].includes(status)) {
+      counts.pickup += 1
+    }
+    if (status === 'in_use') {
+      counts.return += 1
+    }
+    if (status === 'completed') {
+      counts.completed += 1
+    }
+    if (order.aftersaleSummary?.hasAftersale) {
+      counts.aftersale += 1
+    }
+  }
+
+  return counts
+}
+
+function getOrderStatusCode(order: OrderRecord) {
+  return typeof order.status === 'string' ? order.status : order.status?.code || ''
+}
+
+function parseTimeValue(value?: string) {
+  if (!value) {
+    return Number.NaN
+  }
+
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? timestamp : Number.NaN
+}
+
+function countOrders(orders: OrderRecord[], predicate: (order: OrderRecord) => boolean) {
+  return orders.reduce((count, order) => count + (predicate(order) ? 1 : 0), 0)
+}
+
+export function buildOrderOperationsOverview(orders: OrderRecord[], now: Date = new Date()): OrderOperationsOverviewItem[] {
+  const nowTime = now.getTime()
+  const paymentReview = countOrders(
+    orders,
+    (order) => getOrderStatusCode(order) === 'pending' && order.paymentSummary?.reviewStatus === 'pending'
+  )
+  const orderConfirm = countOrders(orders, (order) => getOrderStatusCode(order) === 'paid')
+  const pickupHandover = countOrders(orders, (order) => ['confirmed', 'ready'].includes(getOrderStatusCode(order)))
+  const returnHandover = countOrders(orders, (order) => getOrderStatusCode(order) === 'in_use')
+  const aftersale = countOrders(orders, (order) => Boolean(order.aftersaleSummary?.hasAftersale))
+  const overdue = countOrders(orders, (order) => {
+    const status = getOrderStatusCode(order)
+    if (['confirmed', 'ready'].includes(status)) {
+      const pickupTime = parseTimeValue(order.pickupTime)
+      return Number.isFinite(pickupTime) && pickupTime < nowTime
+    }
+    if (status === 'in_use') {
+      const returnTime = parseTimeValue(order.returnTime)
+      return Number.isFinite(returnTime) && returnTime < nowTime
+    }
+    return false
+  })
+
+  return buildOrderOperationsOverviewFromCounts({
+    payment_review: paymentReview,
+    order_confirm: orderConfirm,
+    pickup_handover: pickupHandover,
+    return_handover: returnHandover,
+    aftersale,
+    overdue
+  })
+}
+
+export function buildOrderOperationsOverviewFromCounts(
+  counts: OrderListSummaryPayload['operationCounts']
+): OrderOperationsOverviewItem[] {
+  return [
+    {
+      key: 'payment_review',
+      label: '收款待审核',
+      value: counts.payment_review,
+      helper: '线下凭证需先核款，避免未收款交车',
+      severity: counts.payment_review > 0 ? 'warning' : 'normal',
+      targetStatus: 'pending'
+    },
+    {
+      key: 'order_confirm',
+      label: '订单待确认',
+      value: counts.order_confirm,
+      helper: '确认后生成取车交付记录和执行安排',
+      severity: counts.order_confirm > 0 ? 'warning' : 'normal',
+      targetStatus: 'paid'
+    },
+    {
+      key: 'pickup_handover',
+      label: '取车交付',
+      value: counts.pickup_handover,
+      helper: '按验车表、照片和签收完成交付',
+      severity: counts.pickup_handover > 0 ? 'warning' : 'normal',
+      targetStatus: 'pickup'
+    },
+    {
+      key: 'return_handover',
+      label: '还车回收',
+      value: counts.return_handover,
+      helper: '回收检查是发现损伤和费用的第一现场',
+      severity: counts.return_handover > 0 ? 'warning' : 'normal',
+      targetStatus: 'return'
+    },
+    {
+      key: 'aftersale',
+      label: '售后风险',
+      value: counts.aftersale,
+      helper: '续租、异常、理赔、费用需跟单闭环',
+      severity: counts.aftersale > 0 ? 'warning' : 'normal',
+      targetStatus: 'aftersale'
+    },
+    {
+      key: 'overdue',
+      label: '逾期节点',
+      value: counts.overdue,
+      helper: '逾期取车或还车会影响车辆周转和下一单',
+      severity: counts.overdue > 0 ? 'danger' : 'normal',
+      targetStatus: 'all'
+    }
+  ]
+}
+
+export function buildOrderRiskQueue(orders: OrderRecord[], now: Date = new Date()): OrderRiskQueueItem[] {
+  const nowTime = now.getTime()
+
+  return orders
+    .flatMap((order): OrderRiskQueueItem[] => {
+      const status = getOrderStatusCode(order)
+      const items: OrderRiskQueueItem[] = []
+      const pickupTime = parseTimeValue(order.pickupTime)
+      const returnTime = parseTimeValue(order.returnTime)
+
+      if (['confirmed', 'ready'].includes(status) && Number.isFinite(pickupTime) && pickupTime < nowTime) {
+        items.push({
+          orderNo: order.orderNo,
+          title: '取车交付逾期',
+          helper: `${order.vehicleName || order.vehicle?.name || '车辆'} 需要补交付验车和签收资料`,
+        dueAt: order.pickupTime || '',
+        severity: 'danger',
+        targetStatus: 'pickup',
+        priority: 20
+      })
+      }
+
+      if (status === 'in_use' && Number.isFinite(returnTime) && returnTime < nowTime) {
+        items.push({
+          orderNo: order.orderNo,
+          title: '还车回收逾期',
+          helper: `${order.vehicleName || order.vehicle?.name || '车辆'} 需要确认还车、损伤和费用`,
+        dueAt: order.returnTime || '',
+        severity: 'danger',
+        targetStatus: 'return',
+        priority: 10
+      })
+      }
+
+      if (status === 'pending' && order.paymentSummary?.reviewStatus === 'pending') {
+        items.push({
+          orderNo: order.orderNo,
+          title: '收款凭证待审核',
+          helper: '先完成收款审核，再进入订单确认和交付安排',
+          dueAt: order.paymentSummary.latestProofAt || order.latestTransferProofSubmittedAt || order.createdAt,
+          severity: 'warning',
+          targetStatus: 'pending',
+          priority: 30
+        })
+      }
+
+      if (order.aftersaleSummary?.hasAftersale) {
+        items.push({
+          orderNo: order.orderNo,
+          title: '售后事项待跟进',
+          helper: '查看续租、异常、理赔、费用或供应商结算详情',
+          dueAt: order.updatedAt || order.createdAt,
+          severity: 'warning',
+          targetStatus: 'aftersale',
+          priority: 40
+        })
+      }
+
+      return items
+    })
+    .sort((left, right) => {
+      if (left.severity !== right.severity) {
+        return left.severity === 'danger' ? -1 : 1
+      }
+      if (left.priority !== right.priority) {
+        return left.priority - right.priority
+      }
+      return parseTimeValue(left.dueAt) - parseTimeValue(right.dueAt)
+    })
+    .slice(0, 6)
+}
+
+function normalizeOrderListRiskQueue(value: unknown): OrderRiskQueueItem[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter(isPlainRecord)
+    .flatMap((item): OrderRiskQueueItem[] => {
+      const kind = normalizeString(item.kind)
+      const orderNo = normalizeString(item.orderNo)
+      const vehicleName = normalizeString(item.vehicleName) || '车辆'
+      const dueAt = normalizeString(item.dueAt)
+      if (!orderNo || !dueAt) {
+        return []
+      }
+
+      if (kind === 'return_overdue') {
+        return [{
+          orderNo,
+          title: '还车回收逾期',
+          helper: `${vehicleName} 需要确认还车、损伤和费用`,
+          dueAt,
+          severity: 'danger',
+          targetStatus: 'return',
+          priority: 10
+        }]
+      }
+      if (kind === 'pickup_overdue') {
+        return [{
+          orderNo,
+          title: '取车交付逾期',
+          helper: `${vehicleName} 需要补交付验车和签收资料`,
+          dueAt,
+          severity: 'danger',
+          targetStatus: 'pickup',
+          priority: 20
+        }]
+      }
+      if (kind === 'payment_review') {
+        return [{
+          orderNo,
+          title: '收款凭证待审核',
+          helper: '先完成收款审核，再进入订单确认和交付安排',
+          dueAt,
+          severity: 'warning',
+          targetStatus: 'pending',
+          priority: 30
+        }]
+      }
+      if (kind === 'aftersale') {
+        return [{
+          orderNo,
+          title: '售后事项待跟进',
+          helper: '查看续租、异常、理赔、费用或供应商结算详情',
+          dueAt,
+          severity: 'warning',
+          targetStatus: 'aftersale',
+          priority: 40
+        }]
+      }
+      return []
+    })
+    .slice(0, 6)
+}
+
+export function normalizeOrderListSummary(value: unknown): OrderListSummaryState {
+  const summary = isPlainRecord(value) ? value : {}
+  const rawStatusCounts = isPlainRecord(summary.statusCounts) ? summary.statusCounts : {}
+  const rawOperationCounts = isPlainRecord(summary.operationCounts) ? summary.operationCounts : {}
+  const statusCounts: Record<OrderWorkStatusKey, number> = {
+    all: normalizeNonNegativeInteger(rawStatusCounts.all, 0),
+    pending: normalizeNonNegativeInteger(rawStatusCounts.pending, 0),
+    paid: normalizeNonNegativeInteger(rawStatusCounts.paid, 0),
+    pickup: normalizeNonNegativeInteger(rawStatusCounts.pickup, 0),
+    return: normalizeNonNegativeInteger(rawStatusCounts.return, 0),
+    completed: normalizeNonNegativeInteger(rawStatusCounts.completed, 0),
+    aftersale: normalizeNonNegativeInteger(rawStatusCounts.aftersale, 0)
+  }
+  const operationCounts: OrderListSummaryPayload['operationCounts'] = {
+    payment_review: normalizeNonNegativeInteger(rawOperationCounts.payment_review, 0),
+    order_confirm: normalizeNonNegativeInteger(rawOperationCounts.order_confirm, 0),
+    pickup_handover: normalizeNonNegativeInteger(rawOperationCounts.pickup_handover, 0),
+    return_handover: normalizeNonNegativeInteger(rawOperationCounts.return_handover, 0),
+    aftersale: normalizeNonNegativeInteger(rawOperationCounts.aftersale, 0),
+    overdue: normalizeNonNegativeInteger(rawOperationCounts.overdue, 0)
+  }
+
+  return {
+    statusCounts,
+    operationsOverview: buildOrderOperationsOverviewFromCounts(operationCounts),
+    riskQueue: normalizeOrderListRiskQueue(summary.riskQueue)
+  }
+}
+
+export function getOrderPrimaryActionLabel(order: OrderRecord) {
+  const status = getOrderStatusCode(order)
+  if (order.hostingSelfUseRequest) {
+    return '回托管中心'
+  }
+  if (status === 'pending') {
+    return order.paymentSummary?.reviewStatus === 'pending' ? '确认付款' : '等待付款'
+  }
+  if (status === 'paid') {
+    return '确认订单'
+  }
+  if (['confirmed', 'ready'].includes(status)) {
+    return '取车交付'
+  }
+  if (status === 'in_use') {
+    return '确认还车'
+  }
+  if (status === 'completed') {
+    return '查看详情'
+  }
+  return '查看详情'
+}
+
+export function getOrderNextStepText(order: OrderRecord) {
+  const status = getOrderStatusCode(order)
+  if (order.hostingSelfUseRequest) {
+    return '托管自用订单不在普通租赁流转里处理'
+  }
+  if (isOrderArchived(order)) {
+    return '订单已归档，后续只处理售后、理赔或复盘记录'
+  }
+  if (status === 'pending') {
+    return '用户支付后进入已付款；线下凭证到财务资金审核'
+  }
+  if (status === 'paid') {
+    return '核对款项和用车资料，确认订单后生成取车交付记录'
+  }
+  if (status === 'confirmed') {
+    return '补录或确认执行人，准备门店取车交付'
+  }
+  if (status === 'ready') {
+    return '提交取车验车和签收结果，订单进入使用中'
+  }
+  if (status === 'in_use') {
+    return '办理还车回收、损伤和费用确认'
+  }
+  if (status === 'completed') {
+    return '订单已完成，可按需归档并保留交易、资金与履约凭证'
+  }
+  if (status === 'cancelled') {
+    return '订单已取消，资金处理回财务链路'
+  }
+  if (status === 'refunded') {
+    return '订单已退款，查看退款和售后记录'
+  }
+  return '查看订单详情确认下一步'
+}
+
+function normalizeOrderInsurancePlan(value: unknown): OrderRecord['insurancePlan'] {
+  if (!isPlainRecord(value)) {
+    return null
+  }
+
+  return {
+    id: normalizeString(value.id),
+    name: normalizeString(value.name),
+    fee: normalizeNumber(value.fee)
+  }
+}
+
+function normalizeOrderAdditionalServices(value: unknown): NonNullable<OrderRecord['additionalServices']> {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter(isPlainRecord)
+    .map((item) => ({
+      id: normalizeString(item.id),
+      name: normalizeString(item.name),
+      quantity: normalizeNumber(item.quantity),
+      perDay: normalizeBoolean(item.perDay),
+      price: normalizeNumber(item.price),
+      totalPrice: normalizeNumber(item.totalPrice)
+    }))
+    .filter((item) => Boolean(item.id && item.name && item.quantity > 0))
 }
 
 function normalizeHostingSelfUseRequestSummary(value: unknown) {
@@ -303,6 +827,12 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
   const hostingSelfUseRequest = normalizeHostingSelfUseRequestSummary(value.hostingSelfUseRequest)
   const aftersaleSummary = normalizeAftersaleSummary(value.aftersaleSummary)
   const aftersaleTimeline = normalizeAftersaleTimeline(value.aftersaleTimeline)
+  const archiveCapabilities = isPlainRecord(value.archiveCapabilities)
+    ? {
+        canArchive: normalizeBoolean(value.archiveCapabilities.canArchive),
+        canUnarchive: normalizeBoolean(value.archiveCapabilities.canUnarchive)
+      }
+    : null
 
   return {
     id: normalizeString(value.id),
@@ -322,6 +852,10 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     pickupTime: normalizeString(value.pickupTime),
     returnTime: normalizeString(value.returnTime),
     insuranceType: normalizeString(value.insuranceType),
+    insurancePlanId: normalizeNullableString(value.insurancePlanId),
+    insurancePlanName: normalizeNullableString(value.insurancePlanName),
+    insurancePlan: normalizeOrderInsurancePlan(value.insurancePlan),
+    additionalServices: normalizeOrderAdditionalServices(value.additionalServices),
     couponId: normalizeString(value.couponId),
     remarks: normalizeString(value.remarks),
     rentalFee: normalizeNumber(value.rentalFee),
@@ -334,6 +868,10 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     contactPhone: normalizeString(value.contactPhone),
     createdAt: normalizeString(value.createdAt),
     updatedAt: normalizeString(value.updatedAt),
+    archivedAt: normalizeNullableString(value.archivedAt),
+    archivedById: normalizeNullableString(value.archivedById),
+    archiveReason: normalizeNullableString(value.archiveReason),
+    ...(archiveCapabilities ? { archiveCapabilities } : {}),
     paymentSummary: normalizePaymentSummary(value.paymentSummary),
     transferProofSubmitted: normalizeBoolean(value.transferProofSubmitted),
     transferProofCount: normalizeNumber(value.transferProofCount),
@@ -356,6 +894,31 @@ export function normalizeOrderListPayload(payload: UnsafeOrderListPayload | Orde
   }
 
   return orders.map(normalizeOrderRecord).filter((order): order is OrderRecord => Boolean(order))
+}
+
+export function formatOrderBookingExtras(order: OrderRecord | null | undefined) {
+  if (!order) {
+    return {
+      insuranceLabel: '未选择保险',
+      servicesLabel: '未选择附加服务',
+      servicesCount: 0
+    }
+  }
+
+  const insuranceName = normalizeString(order.insurancePlan?.name) || normalizeString(order.insurancePlanName)
+  const insuranceFee = normalizeNumber(order.insurancePlan?.fee ?? order.insuranceFee)
+  const additionalServices = Array.isArray(order.additionalServices) ? order.additionalServices : []
+  const servicesLabel = additionalServices.length > 0
+    ? additionalServices
+        .map((item) => `${item.name} x${item.quantity}`)
+        .join('、')
+    : '未选择附加服务'
+
+  return {
+    insuranceLabel: insuranceName ? `${insuranceName} ${insuranceFee > 0 ? `¥${insuranceFee.toFixed(2)}` : ''}`.trim() : '未选择保险',
+    servicesLabel,
+    servicesCount: additionalServices.length
+  }
 }
 
 export function getOrderListRowId(order: Pick<OrderRecord, 'id'>) {
@@ -457,10 +1020,17 @@ export function buildOrderListActionPlan(options: {
     } as const
   }
 
-  if (options.action === 'delete' && !canDeleteOrder(options.order)) {
+  if (options.action === 'archive' && !canArchiveOrder(options.order)) {
     return {
       status: 'not_allowed',
-      message: '当前订单不可删除'
+      message: '当前订单不可归档'
+    } as const
+  }
+
+  if (options.action === 'unarchive' && !canUnarchiveOrder(options.order)) {
+    return {
+      status: 'not_allowed',
+      message: '当前订单未归档'
     } as const
   }
 

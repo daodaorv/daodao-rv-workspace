@@ -1,4 +1,17 @@
 import { request } from './http'
+
+export interface JunziqianReadiness {
+  connectivity: 'passed' | 'failed' | 'unchecked'
+  organization: 'pending' | 'approved' | 'rejected' | 'unchecked'
+  signingEnabled: false
+  errorCode: string | null
+  environment?: 'sandbox'
+  checkedAt?: string
+}
+
+export function checkJunziqianReadiness() {
+  return request<JunziqianReadiness>('/admin/v1/system/settings/contract/junziqian-check', { method: 'POST' })
+}
 import {
   appendOptionalPositiveIntegerParam,
   appendOptionalStringParam,

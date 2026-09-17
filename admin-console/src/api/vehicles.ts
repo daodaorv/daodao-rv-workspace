@@ -10,6 +10,8 @@ import {
 import type {
   AdminVehicleListPayload,
   AdminVehicleListQuery,
+  AdminVehicleInventoryCalendarPayload,
+  AdminVehicleInventoryCalendarQuery,
   AdminUploadAssetPayload,
   AdminVehicleModelListPayload,
   AdminVehicleModelListQuery,
@@ -61,8 +63,28 @@ function buildVehicleModelQuery(params?: AdminVehicleModelListQuery) {
   return buildQueryString(query)
 }
 
+function buildVehicleInventoryCalendarQuery(params: AdminVehicleInventoryCalendarQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'startDate', input.startDate)
+    appendOptionalStringParam(query, 'endDate', input.endDate)
+    appendOptionalStringParam(query, 'cityId', input.cityId, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'storeId', input.storeId, { omitValues: ['all'] })
+  }
+
+  return buildQueryString(query)
+}
+
 export function fetchAdminVehicles(params?: AdminVehicleListQuery) {
   return request<AdminVehicleListPayload>(`/admin/v1/vehicles${buildVehicleQuery(params)}`)
+}
+
+export function fetchAdminVehicleInventoryCalendar(params: AdminVehicleInventoryCalendarQuery) {
+  return request<AdminVehicleInventoryCalendarPayload>(
+    `/admin/v1/vehicles/inventory-calendar${buildVehicleInventoryCalendarQuery(params)}`
+  )
 }
 
 export function fetchAdminVehicleModels(params?: AdminVehicleModelListQuery) {
@@ -171,6 +193,11 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyString(body, 'nextMaintenanceAt', input?.nextMaintenanceAt)
   appendOptionalBodyString(body, 'assetOwner', input?.assetOwner)
   appendOptionalBodyString(body, 'adminNotes', input?.adminNotes)
+  appendOptionalBodyString(body, 'telematicsProvider', input?.telematicsProvider)
+  appendOptionalBodyString(body, 'telematicsDeviceId', input?.telematicsDeviceId)
+  appendOptionalBodyString(body, 'telematicsBindingStatus', input?.telematicsBindingStatus)
+  appendOptionalBodyString(body, 'telematicsActivatedAt', input?.telematicsActivatedAt)
+  appendOptionalBodyString(body, 'telematicsLastEventAt', input?.telematicsLastEventAt)
   appendOptionalBodyString(body, 'reason', input?.reason)
   appendOptionalBodyString(body, 'name', input?.name)
   appendOptionalBodyString(body, 'brand', input?.brand)
@@ -222,6 +249,11 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   appendOptionalBodyString(body, 'nextMaintenanceAt', input?.nextMaintenanceAt)
   appendOptionalBodyString(body, 'assetOwner', input?.assetOwner)
   appendOptionalBodyString(body, 'adminNotes', input?.adminNotes)
+  appendOptionalBodyString(body, 'telematicsProvider', input?.telematicsProvider)
+  appendOptionalBodyString(body, 'telematicsDeviceId', input?.telematicsDeviceId)
+  appendOptionalBodyString(body, 'telematicsBindingStatus', input?.telematicsBindingStatus)
+  appendOptionalBodyString(body, 'telematicsActivatedAt', input?.telematicsActivatedAt)
+  appendOptionalBodyString(body, 'telematicsLastEventAt', input?.telematicsLastEventAt)
   appendOptionalBodyString(body, 'reason', input?.reason)
 
   return request<AdminVehicleRecord>(

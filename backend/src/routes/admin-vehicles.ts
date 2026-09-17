@@ -1,3 +1,5 @@
+import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
+import { isVehicleType, normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
@@ -25,6 +27,13 @@ const listVehiclesQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
+const inventoryCalendarQuerySchema = z.object({
+  startDate: z.string().trim().min(1),
+  endDate: z.string().trim().min(1),
+  storeId: z.string().trim().optional(),
+  cityId: z.string().trim().optional()
+})
+
 const listVehicleModelsQuerySchema = z.object({
   keyword: z.string().trim().optional(),
   status: z.string().trim().optional(),
@@ -37,6 +46,7 @@ const updateVehicleStatusSchema = z.object({
   reason: z.string().trim().max(200).optional()
 })
 
+
 const optionalText = z.string().trim().max(500).nullable().optional()
 const optionalLongText = z.string().trim().max(20000).nullable().optional()
 const vehicleSourceTypeSchema = z.enum(['self_operated', 'hosting', 'agency', 'partner'])
@@ -46,7 +56,7 @@ const updateVehicleProfileSchema = z.object({
   name: optionalText,
   brand: optionalText,
   model: optionalText,
-  type: optionalText,
+  type: vehicleTypeSchema.optional(),
   dailyPrice: z.coerce.number().min(0).optional(),
   seats: z.coerce.number().int().min(0).optional(),
   beds: z.coerce.number().int().min(0).optional(),
@@ -67,6 +77,11 @@ const updateVehicleProfileSchema = z.object({
   nextMaintenanceAt: optionalText,
   assetOwner: optionalText,
   adminNotes: optionalText,
+  telematicsProvider: optionalText,
+  telematicsDeviceId: optionalText,
+  telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
+  telematicsActivatedAt: optionalText,
+  telematicsLastEventAt: optionalText,
   reason: z.string().trim().max(200).optional()
 })
 
@@ -113,7 +128,7 @@ const vehicleModelMutationSchema = z.object({
   name: optionalText,
   brand: optionalText,
   model: optionalText,
-  type: optionalText,
+  type: vehicleTypeSchema.optional(),
   defaultDailyPrice: z.coerce.number().min(0).optional(),
   seats: z.coerce.number().int().min(0).optional(),
   beds: z.coerce.number().int().min(0).optional(),
@@ -179,6 +194,62 @@ const vehicleInclude = {
 
 type VehicleWithRelations = Prisma.VehicleGetPayload<{
   include: typeof vehicleInclude
+}>
+
+type InventoryCalendarVehicle = Prisma.VehicleGetPayload<{
+  include: {
+    store: {
+      include: {
+        city: true
+      }
+    }
+  }
+}>
+
+type InventoryCalendarOrder = Prisma.OrderGetPayload<{
+  select: {
+    id: true
+    orderNo: true
+    vehicleId: true
+    status: true
+    pickupTime: true
+    returnTime: true
+  }
+}>
+
+type InventoryCalendarLock = Prisma.VehicleLockGetPayload<{
+  select: {
+    id: true
+    vehicleId: true
+    orderNo: true
+    startDate: true
+    endDate: true
+    lockType: true
+    reason: true
+  }
+}>
+
+type InventoryCalendarTransfer = Prisma.VehicleTransferRecordGetPayload<{
+  select: {
+    id: true
+    vehicleId: true
+    fromStoreId: true
+    toStoreId: true
+    statusAfterTransfer: true
+    reason: true
+    scheduledAt: true
+    transferredAt: true
+    fromStore: {
+      select: {
+        name: true
+      }
+    }
+    toStore: {
+      select: {
+        name: true
+      }
+    }
+  }
 }>
 
 type VehicleModelCatalogRecord = Prisma.VehicleModelCatalogGetPayload<object>
@@ -284,26 +355,259 @@ function assignDateField<T extends Record<string, unknown>>(data: T, field: keyo
   data[field] = parseDateOrThrow(value, String(field)) as T[keyof T]
 }
 
-async function getVehicleSummary(app: FastifyInstance, vehicleId: string) {
-  const [activeLockCount, orderCount, hostingBindingCount] = await Promise.all([
+async function getVehicleSummary(
+  app: FastifyInstance,
+  vehicle: {
+    id: string
+    name: string
+    operationCertificateNo: string | null
+    insuranceExpireAt: Date | null
+    inspectionExpireAt: Date | null
+    nextMaintenanceAt: Date | null
+    telematicsProvider: string | null
+    telematicsDeviceId: string | null
+    telematicsBindingStatus: string
+    telematicsActivatedAt: Date | null
+    telematicsLastEventAt: Date | null
+  }
+) {
+  const [activeLockCount, orderCount, hostingBindingCount, latestOperationRecord, latestMileageRecord] = await Promise.all([
     app.prisma.vehicleLock.count({
       where: {
-        vehicleId,
+        vehicleId: vehicle.id,
         releasedAt: null,
         expiresAt: {
           gt: new Date()
         }
       }
     }),
-    app.prisma.order.count({ where: { vehicleId } }),
-    app.prisma.hostingVehicleBinding.count({ where: { vehicleId } })
+    app.prisma.order.count({ where: { vehicleId: vehicle.id } }),
+    app.prisma.hostingVehicleBinding.count({ where: { vehicleId: vehicle.id } }),
+    app.prisma.vehicleOperationRecord.findFirst({
+      where: { vehicleId: vehicle.id },
+      orderBy: { occurredAt: 'desc' },
+      select: { occurredAt: true }
+    }),
+    app.prisma.vehicleOperationRecord.findFirst({
+      where: {
+        vehicleId: vehicle.id,
+        mileage: {
+          not: null
+        }
+      },
+      orderBy: { occurredAt: 'desc' },
+      select: {
+        mileage: true,
+        occurredAt: true
+      }
+    })
   ])
 
   return {
     activeLockCount,
     orderCount,
-    hostingBindingCount
+    hostingBindingCount,
+    latestMileage: latestMileageRecord?.mileage ?? null,
+    latestMileageAt: toIsoString(latestMileageRecord?.occurredAt),
+    latestOperationAt: toIsoString(latestOperationRecord?.occurredAt),
+    riskAlerts: buildVehicleProfileRiskAlerts(vehicle, latestMileageRecord),
+    telematicsReadiness: buildVehicleTelematicsReadiness(vehicle)
   }
+}
+
+function buildVehicleTelematicsReadiness(vehicle: {
+  telematicsProvider: string | null
+  telematicsDeviceId: string | null
+  telematicsBindingStatus: string
+  telematicsActivatedAt: Date | null
+  telematicsLastEventAt: Date | null
+}) {
+  const missing: Array<{ code: string; message: string; metric: string }> = []
+
+  if (!vehicle.telematicsProvider) {
+    missing.push({
+      code: 'telematics_provider_missing',
+      message: '未选择车联网设备服务商',
+      metric: 'telematicsProvider'
+    })
+  }
+
+  if (!vehicle.telematicsDeviceId) {
+    missing.push({
+      code: 'telematics_device_missing',
+      message: '未绑定车联网设备编号',
+      metric: 'telematicsDeviceId'
+    })
+  }
+
+  if (vehicle.telematicsBindingStatus !== 'bound') {
+    missing.push({
+      code: 'telematics_binding_not_ready',
+      message: '车联网设备尚未完成绑定验收',
+      metric: 'telematicsBindingStatus'
+    })
+  }
+
+  if (!vehicle.telematicsLastEventAt) {
+    missing.push({
+      code: 'telematics_event_missing',
+      message: '尚未收到真实设备事件',
+      metric: 'telematicsLastEventAt'
+    })
+  }
+
+  return {
+    provider: vehicle.telematicsProvider,
+    deviceId: vehicle.telematicsDeviceId,
+    bindingStatus: vehicle.telematicsBindingStatus,
+    activatedAt: toIsoString(vehicle.telematicsActivatedAt),
+    lastEventAt: toIsoString(vehicle.telematicsLastEventAt),
+    ready: missing.length === 0,
+    missing
+  }
+}
+
+function daysUntilDate(date: Date, now = new Date()) {
+  const startOfToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  const target = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  return Math.floor((target - startOfToday) / 86_400_000)
+}
+
+function buildDateRiskAlert(input: {
+  date: Date | null
+  missingCode: string
+  expiredCode: string
+  expiringCode: string
+  missingMessage: string
+  expiredMessage: string
+  expiringMessage: (days: number) => string
+  metric: string
+  thresholdDays: number
+}) {
+  if (!input.date) {
+    return {
+      level: 'info',
+      code: input.missingCode,
+      message: input.missingMessage,
+      metric: input.metric,
+      value: null,
+      threshold: input.thresholdDays
+    }
+  }
+
+  const days = daysUntilDate(input.date)
+  if (days < 0) {
+    return {
+      level: 'warning',
+      code: input.expiredCode,
+      message: input.expiredMessage,
+      metric: input.metric,
+      value: days,
+      threshold: 0
+    }
+  }
+
+  if (days <= input.thresholdDays) {
+    return {
+      level: 'warning',
+      code: input.expiringCode,
+      message: input.expiringMessage(days),
+      metric: input.metric,
+      value: days,
+      threshold: input.thresholdDays
+    }
+  }
+
+  return null
+}
+
+function buildVehicleProfileRiskAlerts(
+  vehicle: {
+    name: string
+    operationCertificateNo: string | null
+    insuranceExpireAt: Date | null
+    inspectionExpireAt: Date | null
+    nextMaintenanceAt: Date | null
+  },
+  latestMileageRecord: { mileage: number | null; occurredAt: Date } | null
+) {
+  const alerts: Array<{
+    level: string
+    code: string
+    message: string
+    metric: string
+    value: number | string | null
+    threshold: number | null
+  }> = []
+
+  if (!vehicle.operationCertificateNo) {
+    alerts.push({
+      level: 'warning',
+      code: 'operation_certificate_missing',
+      message: `${vehicle.name} 未录入运营证号，请补齐车辆运营资质资料`,
+      metric: 'operationCertificateNo',
+      value: null,
+      threshold: null
+    })
+  }
+
+  const insuranceAlert = buildDateRiskAlert({
+    date: vehicle.insuranceExpireAt,
+    missingCode: 'insurance_expire_missing',
+    expiredCode: 'insurance_expired',
+    expiringCode: 'insurance_expiring',
+    missingMessage: `${vehicle.name} 未录入保险到期日`,
+    expiredMessage: `${vehicle.name} 保险已过期，请先补齐续保资料`,
+    expiringMessage: (days) => `${vehicle.name} 保险将在 ${days} 天内到期`,
+    metric: 'insuranceExpireAt',
+    thresholdDays: 30
+  })
+  if (insuranceAlert) {
+    alerts.push(insuranceAlert)
+  }
+
+  const inspectionAlert = buildDateRiskAlert({
+    date: vehicle.inspectionExpireAt,
+    missingCode: 'inspection_expire_missing',
+    expiredCode: 'inspection_expired',
+    expiringCode: 'inspection_expiring',
+    missingMessage: `${vehicle.name} 未录入年检到期日`,
+    expiredMessage: `${vehicle.name} 年检已过期，请先安排复检`,
+    expiringMessage: (days) => `${vehicle.name} 年检将在 ${days} 天内到期`,
+    metric: 'inspectionExpireAt',
+    thresholdDays: 30
+  })
+  if (inspectionAlert) {
+    alerts.push(inspectionAlert)
+  }
+
+  const maintenanceAlert = buildDateRiskAlert({
+    date: vehicle.nextMaintenanceAt,
+    missingCode: 'maintenance_due_missing',
+    expiredCode: 'maintenance_overdue',
+    expiringCode: 'maintenance_due',
+    missingMessage: `${vehicle.name} 未录入下次保养时间`,
+    expiredMessage: `${vehicle.name} 已超过计划保养时间`,
+    expiringMessage: (days) => `${vehicle.name} 将在 ${days} 天内到达计划保养时间`,
+    metric: 'nextMaintenanceAt',
+    thresholdDays: 14
+  })
+  if (maintenanceAlert) {
+    alerts.push(maintenanceAlert)
+  }
+
+  if (latestMileageRecord?.mileage === undefined || latestMileageRecord.mileage === null) {
+    alerts.push({
+      level: 'info',
+      code: 'mileage_missing',
+      message: `${vehicle.name} 暂无运营记录里程，请在取还车或维保记录中补录`,
+      metric: 'latestMileage',
+      value: null,
+      threshold: null
+    })
+  }
+
+  return alerts
 }
 
 function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
@@ -325,7 +629,12 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
     inspectionExpireAt: toIsoString(vehicle.inspectionExpireAt),
     nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
     assetOwner: vehicle.assetOwner,
-    adminNotes: vehicle.adminNotes
+    adminNotes: vehicle.adminNotes,
+    telematicsProvider: vehicle.telematicsProvider,
+    telematicsDeviceId: vehicle.telematicsDeviceId,
+    telematicsBindingStatus: vehicle.telematicsBindingStatus,
+    telematicsActivatedAt: toIsoString(vehicle.telematicsActivatedAt),
+    telematicsLastEventAt: toIsoString(vehicle.telematicsLastEventAt)
   }
 }
 
@@ -336,7 +645,8 @@ function toVehicleModelPayload(model: VehicleModelCatalogRecord) {
     name: model.name,
     brand: model.brand,
     model: model.model,
-    type: model.type,
+    type: normalizeVehicleType(model.type),
+    typeLabel: getVehicleTypeLabel(model.type),
     defaultDailyPrice: centsToYuan(model.defaultDailyPrice),
     seats: model.seats,
     beds: model.beds,
@@ -463,7 +773,8 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     name: vehicle.name,
     brand: vehicle.brand,
     model: vehicle.model,
-    type: vehicle.type,
+    type: normalizeVehicleType(vehicle.type),
+    typeLabel: getVehicleTypeLabel(vehicle.type),
     status: vehicle.status,
     dailyPrice: centsToYuan(vehicle.dailyPrice),
     seats: vehicle.seats,
@@ -485,6 +796,11 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
     assetOwner: vehicle.assetOwner,
     adminNotes: vehicle.adminNotes,
+    telematicsProvider: vehicle.telematicsProvider,
+    telematicsDeviceId: vehicle.telematicsDeviceId,
+    telematicsBindingStatus: vehicle.telematicsBindingStatus,
+    telematicsActivatedAt: toIsoString(vehicle.telematicsActivatedAt),
+    telematicsLastEventAt: toIsoString(vehicle.telematicsLastEventAt),
     rating: vehicle.rating,
     reviewCount: vehicle.reviewCount,
     store: {
@@ -508,7 +824,7 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
       insuranceStatus: binding.insuranceStatus,
       nextMaintenanceAt: toIsoString(binding.nextMaintenanceAt)
     })),
-    summary: await getVehicleSummary(app, vehicle.id),
+    summary: await getVehicleSummary(app, vehicle),
     createdAt: vehicle.createdAt.toISOString(),
     updatedAt: vehicle.updatedAt.toISOString()
   }
@@ -595,6 +911,838 @@ async function ensureNoActiveLockOverlap(
   }
 }
 
+function parseDateOnlyOrThrow(value: string, fieldName: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw createHttpError(400, `${fieldName} must use YYYY-MM-DD`)
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`)
+  if (Number.isNaN(date.getTime())) {
+    throw createHttpError(400, `${fieldName} is invalid`)
+  }
+
+  return date
+}
+
+function addUtcDays(date: Date, days: number) {
+  const next = new Date(date)
+  next.setUTCDate(next.getUTCDate() + days)
+  return next
+}
+
+function toUtcDateKey(date: Date) {
+  return date.toISOString().slice(0, 10)
+}
+
+function buildInventoryDateRange(startDate: string, endDate: string) {
+  const start = parseDateOnlyOrThrow(startDate, 'startDate')
+  const end = parseDateOnlyOrThrow(endDate, 'endDate')
+
+  if (end < start) {
+    throw createHttpError(400, 'endDate must be greater than or equal to startDate')
+  }
+
+  const dates: Array<{ key: string; start: Date; endExclusive: Date }> = []
+  for (let cursor = new Date(start); cursor <= end; cursor = addUtcDays(cursor, 1)) {
+    dates.push({
+      key: toUtcDateKey(cursor),
+      start: new Date(cursor),
+      endExclusive: addUtcDays(cursor, 1)
+    })
+  }
+
+  if (dates.length > 62) {
+    throw createHttpError(400, 'inventory calendar range cannot exceed 62 days')
+  }
+
+  return {
+    start,
+    end,
+    endExclusive: addUtcDays(end, 1),
+    dates
+  }
+}
+
+function overlapsDay(start: Date, end: Date, day: { start: Date; endExclusive: Date }) {
+  return start < day.endExclusive && end > day.start
+}
+
+function groupByVehicleId<T extends { vehicleId: string }>(records: T[]) {
+  return records.reduce<Record<string, T[]>>((acc, record) => {
+    acc[record.vehicleId] = acc[record.vehicleId] ?? []
+    acc[record.vehicleId].push(record)
+    return acc
+  }, {})
+}
+
+function getVehicleBaseCalendarStatus(status: string) {
+  if (status === 'offline' || status === 'retired') {
+    return 'offline'
+  }
+
+  if (status === 'maintenance' || status === 'cleaning') {
+    return 'maintenance'
+  }
+
+  if (status === 'in_use') {
+    return 'in_use'
+  }
+
+  if (status === 'locked') {
+    return 'locked'
+  }
+
+  return 'available'
+}
+
+function getLockCalendarStatus(locks: InventoryCalendarLock[]) {
+  if (locks.some((lock) => lock.lockType === 'maintenance')) {
+    return 'maintenance'
+  }
+
+  if (locks.length > 0) {
+    return 'locked'
+  }
+
+  return ''
+}
+
+function getTransferCalendarWindow(transfer: InventoryCalendarTransfer) {
+  const points = [transfer.scheduledAt, transfer.transferredAt]
+    .filter((value): value is Date => Boolean(value))
+    .sort((a, b) => a.getTime() - b.getTime())
+  const start = points[0] ?? transfer.transferredAt
+  const rawEnd = points[points.length - 1] ?? transfer.transferredAt
+
+  return {
+    start,
+    end: rawEnd > start ? rawEnd : addUtcDays(start, 1)
+  }
+}
+
+function getTransferRouteLabel(transfer: InventoryCalendarTransfer) {
+  return `${transfer.fromStore.name} -> ${transfer.toStore.name}`
+}
+
+function getTransferRouteKey(transfer: InventoryCalendarTransfer) {
+  return `${transfer.fromStoreId}->${transfer.toStoreId}`
+}
+
+function getTransferFlowStatus(transfer: InventoryCalendarTransfer) {
+  if (!transfer.scheduledAt) {
+    return {
+      status: 'missing_schedule',
+      label: '未填计划时间'
+    }
+  }
+
+  if (transfer.transferredAt < transfer.scheduledAt) {
+    return {
+      status: 'early_completed',
+      label: '提前完成调拨'
+    }
+  }
+
+  if (toUtcDateKey(transfer.scheduledAt) === toUtcDateKey(transfer.transferredAt)) {
+    return {
+      status: 'same_day_completed',
+      label: '当日完成调拨'
+    }
+  }
+
+  return {
+    status: 'extended_in_transit',
+    label: '跨日调拨在途'
+  }
+}
+
+function incrementTransferFlowCounter(target: {
+  plannedTransferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+}, flowStatus: string) {
+  if (flowStatus === 'missing_schedule') {
+    target.missingScheduleCount += 1
+    return
+  }
+
+  target.plannedTransferCount += 1
+
+  if (flowStatus === 'same_day_completed') {
+    target.sameDayCompletedCount += 1
+  } else if (flowStatus === 'early_completed') {
+    target.earlyCompletedCount += 1
+  } else if (flowStatus === 'extended_in_transit') {
+    target.extendedTransferCount += 1
+  }
+}
+
+function buildInventoryTransferFlowBreakdown(input: {
+  transferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+}) {
+  const items = [
+    { status: 'same_day_completed', label: '当日完成调拨', count: input.sameDayCompletedCount },
+    { status: 'early_completed', label: '提前完成调拨', count: input.earlyCompletedCount },
+    { status: 'extended_in_transit', label: '跨日调拨在途', count: input.extendedTransferCount },
+    { status: 'missing_schedule', label: '未填计划时间', count: input.missingScheduleCount }
+  ]
+
+  return items
+    .filter((item) => item.count > 0)
+    .map((item) => ({
+      ...item,
+      percentage: input.transferCount > 0
+        ? roundPercent((item.count / input.transferCount) * 100)
+        : 0
+    }))
+}
+
+function buildInventoryTransferFlowSummary(
+  transfers: InventoryCalendarTransfer[],
+  transferInTransitDayCounts: Map<string, number>
+) {
+  const summary = {
+    transferCount: transfers.length,
+    vehicleCount: new Set(transfers.map((transfer) => transfer.vehicleId)).size,
+    routeCount: new Set(transfers.map(getTransferRouteKey)).size,
+    inTransitVehicleDays: Array.from(transferInTransitDayCounts.values())
+      .reduce((total, days) => total + days, 0),
+    plannedTransferCount: 0,
+    missingScheduleCount: 0,
+    sameDayCompletedCount: 0,
+    earlyCompletedCount: 0,
+    extendedTransferCount: 0
+  }
+  const routeCounters = new Map<string, {
+    routeKey: string
+    fromStoreId: string
+    fromStoreName: string
+    toStoreId: string
+    toStoreName: string
+    transferCount: number
+    vehicleIds: Set<string>
+    inTransitVehicleDays: number
+    plannedTransferCount: number
+    missingScheduleCount: number
+    sameDayCompletedCount: number
+    earlyCompletedCount: number
+    extendedTransferCount: number
+    latestScheduledAt: Date | null
+    latestTransferredAt: Date | null
+    statusAfterTransferCounts: Record<string, number>
+    reasons: Set<string>
+  }>()
+
+  for (const transfer of transfers) {
+    const { status } = getTransferFlowStatus(transfer)
+    incrementTransferFlowCounter(summary, status)
+
+    const routeKey = getTransferRouteKey(transfer)
+    const route = routeCounters.get(routeKey) ?? {
+      routeKey,
+      fromStoreId: transfer.fromStoreId,
+      fromStoreName: transfer.fromStore.name,
+      toStoreId: transfer.toStoreId,
+      toStoreName: transfer.toStore.name,
+      transferCount: 0,
+      vehicleIds: new Set<string>(),
+      inTransitVehicleDays: 0,
+      plannedTransferCount: 0,
+      missingScheduleCount: 0,
+      sameDayCompletedCount: 0,
+      earlyCompletedCount: 0,
+      extendedTransferCount: 0,
+      latestScheduledAt: null,
+      latestTransferredAt: null,
+      statusAfterTransferCounts: {},
+      reasons: new Set<string>()
+    }
+
+    route.transferCount += 1
+    route.vehicleIds.add(transfer.vehicleId)
+    route.inTransitVehicleDays += transferInTransitDayCounts.get(transfer.id) ?? 0
+    incrementTransferFlowCounter(route, status)
+
+    if (transfer.scheduledAt && (!route.latestScheduledAt || transfer.scheduledAt > route.latestScheduledAt)) {
+      route.latestScheduledAt = transfer.scheduledAt
+    }
+    if (!route.latestTransferredAt || transfer.transferredAt > route.latestTransferredAt) {
+      route.latestTransferredAt = transfer.transferredAt
+    }
+
+    const nextStatus = transfer.statusAfterTransfer || 'not_specified'
+    route.statusAfterTransferCounts[nextStatus] = (route.statusAfterTransferCounts[nextStatus] ?? 0) + 1
+    if (transfer.reason) {
+      route.reasons.add(transfer.reason)
+    }
+    routeCounters.set(routeKey, route)
+  }
+
+  const statusBreakdown = buildInventoryTransferFlowBreakdown(summary)
+  const routeRecords = Array.from(routeCounters.values())
+    .map((route) => ({
+      routeKey: route.routeKey,
+      fromStoreId: route.fromStoreId,
+      fromStoreName: route.fromStoreName,
+      toStoreId: route.toStoreId,
+      toStoreName: route.toStoreName,
+      routeLabel: `${route.fromStoreName} -> ${route.toStoreName}`,
+      transferCount: route.transferCount,
+      vehicleCount: route.vehicleIds.size,
+      inTransitVehicleDays: route.inTransitVehicleDays,
+      plannedTransferCount: route.plannedTransferCount,
+      missingScheduleCount: route.missingScheduleCount,
+      sameDayCompletedCount: route.sameDayCompletedCount,
+      earlyCompletedCount: route.earlyCompletedCount,
+      extendedTransferCount: route.extendedTransferCount,
+      latestScheduledAt: toIsoString(route.latestScheduledAt),
+      latestTransferredAt: toIsoString(route.latestTransferredAt),
+      statusAfterTransferCounts: route.statusAfterTransferCounts,
+      reasons: Array.from(route.reasons),
+      statusBreakdown: buildInventoryTransferFlowBreakdown(route)
+    }))
+    .sort((left, right) =>
+      right.inTransitVehicleDays - left.inTransitVehicleDays ||
+      right.transferCount - left.transferCount ||
+      left.routeLabel.localeCompare(right.routeLabel, 'zh-CN') ||
+      left.routeKey.localeCompare(right.routeKey)
+    )
+
+  return {
+    ...summary,
+    statusBreakdown,
+    routeRecords
+  }
+}
+
+function incrementInventoryCounters(target: {
+  available: number
+  occupied: number
+  inTransit: number
+  maintenance: number
+  locked: number
+  offline: number
+  inUse: number
+}, status: string) {
+  if (status === 'available') {
+    target.available += 1
+  } else if (status === 'occupied') {
+    target.occupied += 1
+  } else if (status === 'in_transit') {
+    target.inTransit += 1
+  } else if (status === 'maintenance') {
+    target.maintenance += 1
+  } else if (status === 'locked') {
+    target.locked += 1
+  } else if (status === 'offline') {
+    target.offline += 1
+  } else if (status === 'in_use') {
+    target.inUse += 1
+  }
+}
+
+function roundPercent(value: number) {
+  return Math.round(value * 100) / 100
+}
+
+function buildInventoryUtilizationBreakdown(summary: {
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays: number
+}) {
+  const items = [
+    { status: 'available', label: '可租车日', days: summary.availableDays },
+    { status: 'occupied', label: '订单占用', days: summary.occupiedDays },
+    { status: 'in_transit', label: '调拨在途', days: summary.inTransitDays },
+    { status: 'maintenance', label: '维修整备', days: summary.maintenanceDays },
+    { status: 'locked', label: '运营锁定', days: summary.lockedDays },
+    { status: 'offline', label: '不可用', days: summary.offlineDays },
+    { status: 'in_use', label: '使用中', days: summary.inUseDays }
+  ]
+
+  return items.map((item) => ({
+    ...item,
+    percentage: summary.totalVehicleDays > 0
+      ? roundPercent((item.days / summary.totalVehicleDays) * 100)
+      : 0
+    }))
+}
+
+function buildInventoryVehicleUtilization(input: {
+  vehicle: InventoryCalendarVehicle
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays: number
+}) {
+  const nonOrderBlockedDays = input.inTransitDays + input.maintenanceDays + input.lockedDays + input.offlineDays + input.inUseDays
+
+  return {
+    vehicleId: input.vehicle.id,
+    vehicleName: input.vehicle.name,
+    licensePlate: input.vehicle.licensePlate,
+    storeId: input.vehicle.storeId,
+    storeName: input.vehicle.store.name,
+    cityId: input.vehicle.store.cityId,
+    cityName: input.vehicle.store.city.name,
+    sourceType: input.vehicle.sourceType,
+    totalVehicleDays: input.totalVehicleDays,
+    availableDays: input.availableDays,
+    occupiedDays: input.occupiedDays,
+    inTransitDays: input.inTransitDays,
+    maintenanceDays: input.maintenanceDays,
+    lockedDays: input.lockedDays,
+    offlineDays: input.offlineDays,
+    inUseDays: input.inUseDays,
+    nonOrderBlockedDays,
+    utilizationRate: input.totalVehicleDays > 0
+      ? roundPercent((input.occupiedDays / input.totalVehicleDays) * 100)
+      : 0,
+    availableRate: input.totalVehicleDays > 0
+      ? roundPercent((input.availableDays / input.totalVehicleDays) * 100)
+      : 0,
+    nonOrderBlockedRate: input.totalVehicleDays > 0
+      ? roundPercent((nonOrderBlockedDays / input.totalVehicleDays) * 100)
+      : 0
+  }
+}
+
+function incrementInventorySummaryCounts(target: {
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays: number
+}, status: string) {
+  if (status === 'available') {
+    target.availableDays += 1
+  } else if (status === 'occupied') {
+    target.occupiedDays += 1
+  } else if (status === 'in_transit') {
+    target.inTransitDays += 1
+  } else if (status === 'maintenance') {
+    target.maintenanceDays += 1
+  } else if (status === 'locked') {
+    target.lockedDays += 1
+  } else if (status === 'offline') {
+    target.offlineDays += 1
+  } else if (status === 'in_use') {
+    target.inUseDays += 1
+  }
+}
+
+function buildInventoryStoreRiskAlerts(stores: Array<{
+  storeId: string
+  storeName: string
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays: number
+  maintenanceDays: number
+  lockedDays: number
+}>) {
+  return stores.flatMap((store) => {
+    if (store.totalVehicleDays <= 0) {
+      return []
+    }
+
+    const alerts: Array<{
+      storeId: string
+      storeName: string
+      level: 'warning' | 'info'
+      code: string
+      message: string
+      metric: string
+      value: number
+      threshold: number
+    }> = []
+    const availableRate = roundPercent((store.availableDays / store.totalVehicleDays) * 100)
+    const nonOrderBlockedDays = store.inTransitDays + store.maintenanceDays + store.lockedDays
+    const nonOrderBlockedRate = roundPercent((nonOrderBlockedDays / store.totalVehicleDays) * 100)
+    const occupancyRate = roundPercent((store.occupiedDays / store.totalVehicleDays) * 100)
+
+    if (availableRate < 20 && store.availableDays <= 1) {
+      alerts.push({
+        storeId: store.storeId,
+        storeName: store.storeName,
+        level: 'warning',
+        code: 'low_available_days',
+        message: `${store.storeName} 可租车日不足，请优先检查调拨、整备或运营锁定安排`,
+        metric: 'availableRate',
+        value: availableRate,
+        threshold: 20
+      })
+    }
+
+    if (nonOrderBlockedRate >= 50 && nonOrderBlockedDays > 0) {
+      alerts.push({
+        storeId: store.storeId,
+        storeName: store.storeName,
+        level: 'warning',
+        code: 'high_non_order_blocked_days',
+        message: `${store.storeName} 非订单占用车日偏高，请复核调拨在途、维修整备和运营锁定原因`,
+        metric: 'nonOrderBlockedRate',
+        value: nonOrderBlockedRate,
+        threshold: 50
+      })
+    }
+
+    if (occupancyRate === 0 && store.availableDays > 0) {
+      alerts.push({
+        storeId: store.storeId,
+        storeName: store.storeName,
+        level: 'info',
+        code: 'zero_occupied_days',
+        message: `${store.storeName} 当前周期暂无订单占用，可结合门店经营计划评估促销或调拨`,
+        metric: 'occupancyRate',
+        value: occupancyRate,
+        threshold: 0
+      })
+    }
+
+    return alerts
+  })
+}
+
+async function buildVehicleInventoryCalendarPayload(
+  app: FastifyInstance,
+  query: z.infer<typeof inventoryCalendarQuerySchema>,
+  scope: Awaited<ReturnType<typeof getAdminDataScope>>
+) {
+  const range = buildInventoryDateRange(query.startDate, query.endDate)
+  const baseWhere: Prisma.VehicleWhereInput = {}
+
+  if (query.storeId) {
+    baseWhere.storeId = query.storeId
+  }
+
+  if (query.cityId) {
+    baseWhere.store = {
+      cityId: query.cityId
+    }
+  }
+
+  const where = applyAdminStoreScopeToWhere(baseWhere, scope)
+  const vehicles = await app.prisma.vehicle.findMany({
+    where,
+    include: {
+      store: {
+        include: {
+          city: true
+        }
+      }
+    },
+    orderBy: [{ storeId: 'asc' }, { id: 'asc' }]
+  })
+  const vehicleIds = vehicles.map((vehicle) => vehicle.id)
+
+  const [orders, locks, transfers] = vehicleIds.length > 0
+    ? await Promise.all([
+        app.prisma.order.findMany({
+          where: {
+            vehicleId: { in: vehicleIds },
+            status: { notIn: ['cancelled', 'refunded'] },
+            pickupTime: { lt: range.endExclusive },
+            returnTime: { gt: range.start }
+          },
+          select: {
+            id: true,
+            orderNo: true,
+            vehicleId: true,
+            status: true,
+            pickupTime: true,
+            returnTime: true
+          },
+          orderBy: [{ pickupTime: 'asc' }, { orderNo: 'asc' }]
+        }),
+        app.prisma.vehicleLock.findMany({
+          where: {
+            vehicleId: { in: vehicleIds },
+            releasedAt: null,
+            startDate: { lt: range.endExclusive },
+            endDate: { gt: range.start }
+          },
+          select: {
+            id: true,
+            vehicleId: true,
+            orderNo: true,
+            startDate: true,
+            endDate: true,
+            lockType: true,
+            reason: true
+          },
+          orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }]
+        }),
+        app.prisma.vehicleTransferRecord.findMany({
+          where: {
+            vehicleId: { in: vehicleIds },
+            OR: [
+              {
+                scheduledAt: { lt: range.endExclusive },
+                transferredAt: { gt: range.start }
+              },
+              {
+                scheduledAt: { gte: range.start, lt: range.endExclusive }
+              },
+              {
+                transferredAt: { gte: range.start, lt: range.endExclusive }
+              }
+            ]
+          },
+          select: {
+            id: true,
+            vehicleId: true,
+            fromStoreId: true,
+            toStoreId: true,
+            statusAfterTransfer: true,
+            reason: true,
+            scheduledAt: true,
+            transferredAt: true,
+            fromStore: {
+              select: {
+                name: true
+              }
+            },
+            toStore: {
+              select: {
+                name: true
+              }
+            }
+          },
+          orderBy: [{ scheduledAt: 'asc' }, { transferredAt: 'asc' }, { createdAt: 'asc' }]
+        })
+      ])
+    : [[], [], []] as [InventoryCalendarOrder[], InventoryCalendarLock[], InventoryCalendarTransfer[]]
+
+  const ordersByVehicle = groupByVehicleId(orders)
+  const locksByVehicle = groupByVehicleId(locks)
+  const transfersByVehicle = groupByVehicleId(transfers)
+  const dayCounters = Object.fromEntries(
+    range.dates.map((day) => [
+      day.key,
+      {
+        date: day.key,
+        total: vehicles.length,
+        available: 0,
+        occupied: 0,
+        inTransit: 0,
+        maintenance: 0,
+        locked: 0,
+        offline: 0,
+        inUse: 0
+      }
+    ])
+  ) as Record<string, {
+    date: string
+    total: number
+    available: number
+    occupied: number
+    inTransit: number
+    maintenance: number
+    locked: number
+    offline: number
+    inUse: number
+  }>
+
+  const summary = {
+    vehicleCount: vehicles.length,
+    dayCount: range.dates.length,
+    totalVehicleDays: vehicles.length * range.dates.length,
+    availableDays: 0,
+    occupiedDays: 0,
+    inTransitDays: 0,
+    maintenanceDays: 0,
+    lockedDays: 0,
+    offlineDays: 0,
+    inUseDays: 0,
+    utilizationRate: 0
+  }
+
+  const storeCounters = new Map<string, {
+    storeId: string
+    storeName: string
+    cityId: string
+    cityName: string
+    vehicleCount: number
+    dayCount: number
+    totalVehicleDays: number
+    availableDays: number
+    occupiedDays: number
+    inTransitDays: number
+    maintenanceDays: number
+    lockedDays: number
+    offlineDays: number
+    inUseDays: number
+  }>()
+
+  for (const vehicle of vehicles) {
+    const existing = storeCounters.get(vehicle.storeId)
+    if (existing) {
+      existing.vehicleCount += 1
+      existing.totalVehicleDays += range.dates.length
+      continue
+    }
+
+    storeCounters.set(vehicle.storeId, {
+      storeId: vehicle.storeId,
+      storeName: vehicle.store.name,
+      cityId: vehicle.store.cityId,
+      cityName: vehicle.store.city.name,
+      vehicleCount: 1,
+      dayCount: range.dates.length,
+      totalVehicleDays: range.dates.length,
+      availableDays: 0,
+      occupiedDays: 0,
+      inTransitDays: 0,
+      maintenanceDays: 0,
+      lockedDays: 0,
+      offlineDays: 0,
+      inUseDays: 0
+    })
+  }
+
+  const vehicleUtilization: ReturnType<typeof buildInventoryVehicleUtilization>[] = []
+  const transferInTransitDayCounts = new Map<string, number>()
+  const vehicleRows = vehicles.map((vehicle: InventoryCalendarVehicle) => {
+    const vehicleOrders = ordersByVehicle[vehicle.id] ?? []
+    const vehicleLocks = locksByVehicle[vehicle.id] ?? []
+    const vehicleTransfers = transfersByVehicle[vehicle.id] ?? []
+    const storeCounter = storeCounters.get(vehicle.storeId)
+    const vehicleCounter = {
+      totalVehicleDays: range.dates.length,
+      availableDays: 0,
+      occupiedDays: 0,
+      inTransitDays: 0,
+      maintenanceDays: 0,
+      lockedDays: 0,
+      offlineDays: 0,
+      inUseDays: 0
+    }
+    const days = range.dates.map((day) => {
+      const dayOrders = vehicleOrders.filter((order) => overlapsDay(order.pickupTime, order.returnTime, day))
+      const dayLocks = vehicleLocks.filter((lock) => overlapsDay(lock.startDate, lock.endDate, day))
+      const dayTransfers = vehicleTransfers.filter((transfer) => {
+        const window = getTransferCalendarWindow(transfer)
+        return overlapsDay(window.start, window.end, day)
+      })
+      for (const transfer of dayTransfers) {
+        transferInTransitDayCounts.set(transfer.id, (transferInTransitDayCounts.get(transfer.id) ?? 0) + 1)
+      }
+      const lockStatus = getLockCalendarStatus(dayLocks)
+      const baseStatus = getVehicleBaseCalendarStatus(vehicle.status)
+      const transferStatus = dayTransfers.length > 0 ? 'in_transit' : ''
+      const status = dayOrders.length > 0 ? 'occupied' : (transferStatus || lockStatus || baseStatus)
+      const source = dayOrders.length > 0 ? 'order' : (transferStatus ? 'transfer' : (lockStatus ? 'lock' : 'vehicle'))
+
+      incrementInventoryCounters(dayCounters[day.key], status)
+      incrementInventorySummaryCounts(summary, status)
+      if (storeCounter) {
+        incrementInventorySummaryCounts(storeCounter, status)
+      }
+      incrementInventorySummaryCounts(vehicleCounter, status)
+
+      return {
+        date: day.key,
+        status,
+        source,
+        orderNos: dayOrders.map((order) => order.orderNo),
+        orderStatuses: dayOrders.map((order) => order.status),
+        lockIds: dayLocks.map((lock) => lock.id),
+        lockTypes: [...new Set(dayLocks.map((lock) => lock.lockType))],
+        transferIds: dayTransfers.map((transfer) => transfer.id),
+        transferRouteLabels: [...new Set(dayTransfers.map(getTransferRouteLabel))],
+        reasons: [...new Set([
+          ...dayLocks.map((lock) => lock.reason),
+          ...dayTransfers.map((transfer) => transfer.reason)
+        ].filter(Boolean))]
+      }
+    })
+
+    vehicleUtilization.push(buildInventoryVehicleUtilization({
+      vehicle,
+      ...vehicleCounter
+    }))
+
+    return {
+      id: vehicle.id,
+      name: vehicle.name,
+      licensePlate: vehicle.licensePlate,
+      status: vehicle.status,
+      sourceType: vehicle.sourceType,
+      storeId: vehicle.storeId,
+      storeName: vehicle.store.name,
+      cityId: vehicle.store.cityId,
+      cityName: vehicle.store.city.name,
+      dailyPrice: centsToYuan(vehicle.dailyPrice),
+      days
+    }
+  })
+
+  summary.utilizationRate = summary.totalVehicleDays > 0
+    ? roundPercent((summary.occupiedDays / summary.totalVehicleDays) * 100)
+    : 0
+  const utilizationBreakdown = buildInventoryUtilizationBreakdown(summary)
+  const transferFlowSummary = buildInventoryTransferFlowSummary(transfers, transferInTransitDayCounts)
+  const storeBreakdown = Array.from(storeCounters.values())
+    .map((store) => {
+      const utilizationRate = store.totalVehicleDays > 0
+        ? roundPercent((store.occupiedDays / store.totalVehicleDays) * 100)
+        : 0
+
+      return {
+        ...store,
+        utilizationRate,
+        utilizationBreakdown: buildInventoryUtilizationBreakdown(store)
+      }
+    })
+    .sort((left, right) =>
+      right.utilizationRate - left.utilizationRate ||
+      right.occupiedDays - left.occupiedDays ||
+      left.storeName.localeCompare(right.storeName, 'zh-CN') ||
+      left.storeId.localeCompare(right.storeId)
+    )
+  const storeRiskAlerts = buildInventoryStoreRiskAlerts(storeBreakdown)
+  vehicleUtilization.sort((left, right) =>
+    right.nonOrderBlockedRate - left.nonOrderBlockedRate ||
+    left.utilizationRate - right.utilizationRate ||
+    left.availableRate - right.availableRate ||
+    left.vehicleName.localeCompare(right.vehicleName, 'zh-CN') ||
+    left.vehicleId.localeCompare(right.vehicleId)
+  )
+
+  return {
+    startDate: toUtcDateKey(range.start),
+    endDate: toUtcDateKey(range.end),
+    summary: {
+      ...summary,
+      utilizationBreakdown,
+      transferFlowSummary,
+      storeBreakdown,
+      storeRiskAlerts,
+      vehicleUtilization
+    },
+    days: range.dates.map((day) => dayCounters[day.key]),
+    vehicles: vehicleRows
+  }
+}
+
 function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfileSchema>) {
   const data: Prisma.VehicleUncheckedUpdateInput = {}
 
@@ -614,9 +1762,14 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'insuranceStatus', body.insuranceStatus, { nullable: true })
   assignStringField(data, 'assetOwner', body.assetOwner, { nullable: true })
   assignStringField(data, 'adminNotes', body.adminNotes, { nullable: true })
+  assignStringField(data, 'telematicsProvider', body.telematicsProvider, { nullable: true })
+  assignStringField(data, 'telematicsDeviceId', body.telematicsDeviceId, { nullable: true })
+  assignStringField(data, 'telematicsBindingStatus', body.telematicsBindingStatus, { nullable: false })
   assignDateField(data, 'insuranceExpireAt', body.insuranceExpireAt)
   assignDateField(data, 'inspectionExpireAt', body.inspectionExpireAt)
   assignDateField(data, 'nextMaintenanceAt', body.nextMaintenanceAt)
+  assignDateField(data, 'telematicsActivatedAt', body.telematicsActivatedAt)
+  assignDateField(data, 'telematicsLastEventAt', body.telematicsLastEventAt)
 
   if (body.dailyPrice !== undefined) {
     data.dailyPrice = yuanToCents(body.dailyPrice)
@@ -697,7 +1850,7 @@ function buildVehicleModelMutationData(body: z.infer<typeof vehicleModelMutation
       throw createHttpError(400, `vehicle model missing required fields: ${missingRequired.join(', ')}`)
     }
 
-    data.type ??= 'motorhome'
+    if (!isVehicleType(data.type)) throw createHttpError(400, '请选择房车类型')
     data.seats ??= 0
     data.beds ??= 0
     data.transmission ??= 'automatic'
@@ -718,6 +1871,7 @@ function buildVehicleCreateData(
   model: VehicleModelCatalogRecord
 ): Prisma.VehicleUncheckedCreateInput {
   const profileData = buildVehicleProfileUpdateData(body)
+  if (!isVehicleType(normalizeVehicleType(profileData.type ?? model.type))) throw createHttpError(400, '请先完善车型模板的房车类型')
 
   return {
     id: body.id || `vehicle_${vehicleIdGenerator()}`,
@@ -726,7 +1880,7 @@ function buildVehicleCreateData(
     name: typeof profileData.name === 'string' ? profileData.name : model.name,
     brand: typeof profileData.brand === 'string' ? profileData.brand : model.brand,
     model: typeof profileData.model === 'string' ? profileData.model : model.model,
-    type: typeof profileData.type === 'string' ? profileData.type : model.type,
+    type: normalizeVehicleType(typeof profileData.type === 'string' ? profileData.type : model.type),
     status: body.status,
     dailyPrice: typeof profileData.dailyPrice === 'number' ? profileData.dailyPrice : model.defaultDailyPrice,
     seats: typeof profileData.seats === 'number' ? profileData.seats : model.seats,
@@ -740,14 +1894,19 @@ function buildVehicleCreateData(
     tags: (profileData.tags ?? normalizeJsonArray(model.tags)) as Prisma.InputJsonValue,
     licensePlate: body.licensePlate,
     vin: body.vin,
-  sourceType: body.sourceType || 'self_operated',
+    sourceType: body.sourceType || 'self_operated',
     operationCertificateNo: body.operationCertificateNo || null,
     insuranceStatus: body.insuranceStatus || null,
     insuranceExpireAt: parseDateOrThrow(body.insuranceExpireAt, 'insuranceExpireAt'),
     inspectionExpireAt: parseDateOrThrow(body.inspectionExpireAt, 'inspectionExpireAt'),
     nextMaintenanceAt: parseDateOrThrow(body.nextMaintenanceAt, 'nextMaintenanceAt'),
     assetOwner: body.assetOwner || null,
-    adminNotes: body.adminNotes || null
+    adminNotes: body.adminNotes || null,
+    telematicsProvider: body.telematicsProvider || null,
+    telematicsDeviceId: body.telematicsDeviceId || null,
+    telematicsBindingStatus: body.telematicsBindingStatus || 'unbound',
+    telematicsActivatedAt: parseDateOrThrow(body.telematicsActivatedAt, 'telematicsActivatedAt'),
+    telematicsLastEventAt: parseDateOrThrow(body.telematicsLastEventAt, 'telematicsLastEventAt')
   }
 }
 
@@ -908,6 +2067,14 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     })
 
     return success(await toVehicleListItem(app, vehicle))
+  })
+
+  app.get('/v1/vehicles/inventory-calendar', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = inventoryCalendarQuerySchema.parse(request.query)
+    const scope = await getAdminDataScope(app, request)
+
+    return success(await buildVehicleInventoryCalendarPayload(app, query, scope))
   })
 
   app.get('/v1/vehicles/:id', { preHandler: [app.authenticate] }, async (request) => {

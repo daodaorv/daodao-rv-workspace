@@ -1,10 +1,24 @@
 import type {
   AdminVehicleListPayload,
+  AdminVehicleInventoryCalendarDay,
+  AdminVehicleInventoryCalendarPayload,
+  AdminVehicleInventoryCalendarQuery,
+  AdminVehicleInventoryCalendarSummary,
+  AdminVehicleInventoryCalendarStoreBreakdownItem,
+  AdminVehicleInventoryCalendarStoreRiskAlert,
+  AdminVehicleInventoryCalendarTransferFlowRouteRecord,
+  AdminVehicleInventoryCalendarTransferFlowSummary,
+  AdminVehicleInventoryCalendarTransferFlowStatusItem,
+  AdminVehicleInventoryCalendarVehicle,
+  AdminVehicleInventoryCalendarVehicleDay,
+  AdminVehicleInventoryCalendarVehicleUtilizationItem,
   AdminVehicleLockRecord,
   AdminVehicleModelListPayload,
   AdminVehicleModelRecord,
   AdminVehicleOperationRecord,
+  AdminVehicleProfileRiskAlert,
   AdminVehicleRecord,
+  AdminVehicleTelematicsReadiness,
   AdminVehicleTransferRecord,
   CreateAdminVehicleParams,
   CreateAdminVehicleLockParams,
@@ -25,12 +39,8 @@ export const VEHICLE_SOURCE_TYPE_OPTIONS = [
   { value: 'partner', label: '合作商车辆' }
 ] as const
 
-export const VEHICLE_TYPE_OPTIONS = [
-  { value: 'motorhome', label: '自行式房车' },
-  { value: 'trailer', label: '拖挂式房车' },
-  { value: 'camper_van', label: '露营车' },
-  { value: 'rv', label: '休闲车' }
-] as const
+export { VEHICLE_TYPE_OPTIONS, VEHICLE_TYPE_GROUPS, getVehicleTypeLabel, normalizeVehicleType } from '@/shared/vehicle-types'
+import { normalizeVehicleType, isVehicleType } from '@/shared/vehicle-types'
 
 function isRecord(value: unknown): value is UnsafeRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -66,15 +76,7 @@ export function getVehicleSourceTypeLabel(value: unknown) {
   return VEHICLE_SOURCE_TYPE_OPTIONS.find((item) => item.value === normalized)?.label ?? '自有车辆'
 }
 
-export function normalizeVehicleType(value: unknown) {
-  const normalized = normalizeString(value)
-  return VEHICLE_TYPE_OPTIONS.find((item) => item.value === normalized)?.value ?? 'motorhome'
-}
 
-export function getVehicleTypeLabel(value: unknown) {
-  const normalized = normalizeString(value)
-  return VEHICLE_TYPE_OPTIONS.find((item) => item.value === normalized)?.label ?? (normalized || '自行式房车')
-}
 
 function normalizeNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
@@ -209,6 +211,42 @@ export function normalizeAdminVehicleTransferPayload(value: unknown): AdminVehic
   }
 }
 
+export function normalizeAdminVehicleProfileRiskAlert(value: unknown): AdminVehicleProfileRiskAlert {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    level: normalizeString(source.level) || 'info',
+    code: normalizeString(source.code),
+    message: normalizeString(source.message),
+    metric: normalizeString(source.metric),
+    value: typeof source.value === 'string' ? source.value.trim() : normalizeOptionalNumber(source.value) ?? null,
+    threshold: typeof source.threshold === 'string'
+      ? source.threshold.trim()
+      : normalizeOptionalNumber(source.threshold) ?? null
+  }
+}
+
+function normalizeAdminVehicleTelematicsReadiness(value: unknown): AdminVehicleTelematicsReadiness {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    provider: normalizeString(source.provider) || null,
+    deviceId: normalizeString(source.deviceId) || null,
+    bindingStatus: normalizeString(source.bindingStatus) || 'unbound',
+    activatedAt: normalizeString(source.activatedAt) || null,
+    lastEventAt: normalizeString(source.lastEventAt) || null,
+    ready: source.ready === true,
+    missing: normalizeRecordArray(source.missing, (item) => {
+      const input = isRecord(item) ? item : {}
+      return {
+        code: normalizeString(input.code),
+        message: normalizeString(input.message),
+        metric: normalizeString(input.metric)
+      }
+    }).filter((item) => Boolean(item.code && item.message))
+  }
+}
+
 export function normalizeAdminVehicleModelPayload(value: unknown): AdminVehicleModelRecord {
   const source = isRecord(value) ? value : {}
 
@@ -269,6 +307,11 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     nextMaintenanceAt: normalizeString(source.nextMaintenanceAt) || null,
     assetOwner: normalizeString(source.assetOwner) || null,
     adminNotes: normalizeString(source.adminNotes) || null,
+    telematicsProvider: normalizeString(source.telematicsProvider) || null,
+    telematicsDeviceId: normalizeString(source.telematicsDeviceId) || null,
+    telematicsBindingStatus: normalizeString(source.telematicsBindingStatus) || 'unbound',
+    telematicsActivatedAt: normalizeString(source.telematicsActivatedAt) || null,
+    telematicsLastEventAt: normalizeString(source.telematicsLastEventAt) || null,
     rating: normalizeNumber(source.rating),
     reviewCount: normalizeNumber(source.reviewCount),
     store: {
@@ -284,7 +327,13 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     summary: {
       activeLockCount: normalizeNumber(summary.activeLockCount),
       orderCount: normalizeNumber(summary.orderCount),
-      hostingBindingCount: normalizeNumber(summary.hostingBindingCount)
+      hostingBindingCount: normalizeNumber(summary.hostingBindingCount),
+      latestMileage: normalizeOptionalNumber(summary.latestMileage) ?? null,
+      latestMileageAt: normalizeString(summary.latestMileageAt) || null,
+      latestOperationAt: normalizeString(summary.latestOperationAt) || null,
+      riskAlerts: normalizeRecordArray(summary.riskAlerts, normalizeAdminVehicleProfileRiskAlert)
+        .filter((alert) => Boolean(alert.code && alert.message)),
+      telematicsReadiness: normalizeAdminVehicleTelematicsReadiness(summary.telematicsReadiness)
     },
     hostingBindings: Array.isArray(source.hostingBindings) ? source.hostingBindings as Array<Record<string, unknown>> : [],
     lockCalendar: normalizeRecordArray(source.lockCalendar, normalizeAdminVehicleLockPayload)
@@ -296,6 +345,266 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     recentOrders: Array.isArray(source.recentOrders) ? source.recentOrders as Array<Record<string, unknown>> : [],
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeString(source.updatedAt)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarSummary(value: unknown): AdminVehicleInventoryCalendarSummary {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    dayCount: normalizeNumber(source.dayCount),
+    totalVehicleDays: normalizeNumber(source.totalVehicleDays),
+    availableDays: normalizeNumber(source.availableDays),
+    occupiedDays: normalizeNumber(source.occupiedDays),
+    inTransitDays: normalizeNumber(source.inTransitDays),
+    maintenanceDays: normalizeNumber(source.maintenanceDays),
+    lockedDays: normalizeNumber(source.lockedDays),
+    offlineDays: normalizeNumber(source.offlineDays),
+    inUseDays: normalizeNumber(source.inUseDays),
+    utilizationRate: normalizeNumber(source.utilizationRate),
+    utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
+      .filter((item) => Boolean(item.status)),
+    transferFlowSummary: normalizeAdminVehicleInventoryCalendarTransferFlowSummary(source.transferFlowSummary),
+    storeBreakdown: normalizeRecordArray(source.storeBreakdown, normalizeAdminVehicleInventoryCalendarStoreBreakdownItem)
+      .filter((item) => Boolean(item.storeId)),
+    storeRiskAlerts: normalizeRecordArray(source.storeRiskAlerts, normalizeAdminVehicleInventoryCalendarStoreRiskAlert)
+      .filter((item) => Boolean(item.storeId && item.code)),
+    vehicleUtilization: normalizeRecordArray(source.vehicleUtilization, normalizeAdminVehicleInventoryCalendarVehicleUtilizationItem)
+      .filter((item) => Boolean(item.vehicleId))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarTransferFlowStatusItem(
+  value: unknown
+): AdminVehicleInventoryCalendarTransferFlowStatusItem {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    status: normalizeString(source.status),
+    label: normalizeString(source.label),
+    count: normalizeNumber(source.count),
+    percentage: normalizeNumber(source.percentage)
+  }
+}
+
+function normalizeNumberRecord(value: unknown) {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([key, entry]) => [normalizeString(key), normalizeNumber(entry)] as const)
+      .filter(([key]) => Boolean(key))
+  )
+}
+
+function normalizeAdminVehicleInventoryCalendarTransferFlowRouteRecord(
+  value: unknown
+): AdminVehicleInventoryCalendarTransferFlowRouteRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    routeKey: normalizeString(source.routeKey),
+    fromStoreId: normalizeString(source.fromStoreId),
+    fromStoreName: normalizeString(source.fromStoreName),
+    toStoreId: normalizeString(source.toStoreId),
+    toStoreName: normalizeString(source.toStoreName),
+    routeLabel: normalizeString(source.routeLabel),
+    transferCount: normalizeNumber(source.transferCount),
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    inTransitVehicleDays: normalizeNumber(source.inTransitVehicleDays),
+    plannedTransferCount: normalizeNumber(source.plannedTransferCount),
+    missingScheduleCount: normalizeNumber(source.missingScheduleCount),
+    sameDayCompletedCount: normalizeNumber(source.sameDayCompletedCount),
+    earlyCompletedCount: normalizeNumber(source.earlyCompletedCount),
+    extendedTransferCount: normalizeNumber(source.extendedTransferCount),
+    latestScheduledAt: normalizeString(source.latestScheduledAt) || null,
+    latestTransferredAt: normalizeString(source.latestTransferredAt) || null,
+    statusAfterTransferCounts: normalizeNumberRecord(source.statusAfterTransferCounts),
+    reasons: normalizeStringArray(source.reasons),
+    statusBreakdown: normalizeRecordArray(
+      source.statusBreakdown,
+      normalizeAdminVehicleInventoryCalendarTransferFlowStatusItem
+    ).filter((item) => Boolean(item.status))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarTransferFlowSummary(
+  value: unknown
+): AdminVehicleInventoryCalendarTransferFlowSummary {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    transferCount: normalizeNumber(source.transferCount),
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    routeCount: normalizeNumber(source.routeCount),
+    inTransitVehicleDays: normalizeNumber(source.inTransitVehicleDays),
+    plannedTransferCount: normalizeNumber(source.plannedTransferCount),
+    missingScheduleCount: normalizeNumber(source.missingScheduleCount),
+    sameDayCompletedCount: normalizeNumber(source.sameDayCompletedCount),
+    earlyCompletedCount: normalizeNumber(source.earlyCompletedCount),
+    extendedTransferCount: normalizeNumber(source.extendedTransferCount),
+    statusBreakdown: normalizeRecordArray(
+      source.statusBreakdown,
+      normalizeAdminVehicleInventoryCalendarTransferFlowStatusItem
+    ).filter((item) => Boolean(item.status)),
+    routeRecords: normalizeRecordArray(
+      source.routeRecords,
+      normalizeAdminVehicleInventoryCalendarTransferFlowRouteRecord
+    ).filter((item) => Boolean(item.routeKey))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarBreakdownItem(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    status: normalizeString(source.status),
+    label: normalizeString(source.label),
+    days: normalizeNumber(source.days),
+    percentage: normalizeNumber(source.percentage)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarStoreBreakdownItem(
+  value: unknown
+): AdminVehicleInventoryCalendarStoreBreakdownItem {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    vehicleCount: normalizeNumber(source.vehicleCount),
+    dayCount: normalizeNumber(source.dayCount),
+    totalVehicleDays: normalizeNumber(source.totalVehicleDays),
+    availableDays: normalizeNumber(source.availableDays),
+    occupiedDays: normalizeNumber(source.occupiedDays),
+    inTransitDays: normalizeNumber(source.inTransitDays),
+    maintenanceDays: normalizeNumber(source.maintenanceDays),
+    lockedDays: normalizeNumber(source.lockedDays),
+    offlineDays: normalizeNumber(source.offlineDays),
+    inUseDays: normalizeNumber(source.inUseDays),
+    utilizationRate: normalizeNumber(source.utilizationRate),
+    utilizationBreakdown: normalizeRecordArray(source.utilizationBreakdown, normalizeAdminVehicleInventoryCalendarBreakdownItem)
+      .filter((item) => Boolean(item.status))
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarStoreRiskAlert(
+  value: unknown
+): AdminVehicleInventoryCalendarStoreRiskAlert {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    level: normalizeString(source.level) || 'info',
+    code: normalizeString(source.code),
+    message: normalizeString(source.message),
+    metric: normalizeString(source.metric),
+    value: normalizeNumber(source.value),
+    threshold: normalizeNumber(source.threshold)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarVehicleUtilizationItem(
+  value: unknown
+): AdminVehicleInventoryCalendarVehicleUtilizationItem {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    vehicleId: normalizeString(source.vehicleId),
+    vehicleName: normalizeString(source.vehicleName),
+    licensePlate: normalizeString(source.licensePlate) || null,
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    sourceType: normalizeString(source.sourceType) || null,
+    totalVehicleDays: normalizeNumber(source.totalVehicleDays),
+    availableDays: normalizeNumber(source.availableDays),
+    occupiedDays: normalizeNumber(source.occupiedDays),
+    inTransitDays: normalizeNumber(source.inTransitDays),
+    maintenanceDays: normalizeNumber(source.maintenanceDays),
+    lockedDays: normalizeNumber(source.lockedDays),
+    offlineDays: normalizeNumber(source.offlineDays),
+    inUseDays: normalizeNumber(source.inUseDays),
+    nonOrderBlockedDays: normalizeNumber(source.nonOrderBlockedDays),
+    utilizationRate: normalizeNumber(source.utilizationRate),
+    availableRate: normalizeNumber(source.availableRate),
+    nonOrderBlockedRate: normalizeNumber(source.nonOrderBlockedRate)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarDay(value: unknown): AdminVehicleInventoryCalendarDay {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    date: normalizeString(source.date),
+    total: normalizeNumber(source.total),
+    available: normalizeNumber(source.available),
+    occupied: normalizeNumber(source.occupied),
+    inTransit: normalizeNumber(source.inTransit),
+    maintenance: normalizeNumber(source.maintenance),
+    locked: normalizeNumber(source.locked),
+    offline: normalizeNumber(source.offline),
+    inUse: normalizeNumber(source.inUse)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarVehicleDay(
+  value: unknown
+): AdminVehicleInventoryCalendarVehicleDay {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    date: normalizeString(source.date),
+    status: normalizeString(source.status) || 'available',
+    source: normalizeString(source.source) || 'vehicle',
+    orderNos: normalizeStringArray(source.orderNos),
+    orderStatuses: normalizeStringArray(source.orderStatuses),
+    lockIds: normalizeStringArray(source.lockIds),
+    lockTypes: normalizeStringArray(source.lockTypes),
+    transferIds: normalizeStringArray(source.transferIds),
+    transferRouteLabels: normalizeStringArray(source.transferRouteLabels),
+    reasons: normalizeStringArray(source.reasons)
+  }
+}
+
+function normalizeAdminVehicleInventoryCalendarVehicle(value: unknown): AdminVehicleInventoryCalendarVehicle {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    name: normalizeString(source.name),
+    licensePlate: normalizeString(source.licensePlate) || null,
+    status: normalizeString(source.status),
+    sourceType: normalizeString(source.sourceType) || null,
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    dailyPrice: normalizeNumber(source.dailyPrice),
+    days: normalizeRecordArray(source.days, normalizeAdminVehicleInventoryCalendarVehicleDay)
+  }
+}
+
+export function normalizeAdminVehicleInventoryCalendarPayload(
+  payload: Partial<AdminVehicleInventoryCalendarPayload> | unknown
+): AdminVehicleInventoryCalendarPayload {
+  const source = isRecord(payload) ? payload : {}
+
+  return {
+    startDate: normalizeString(source.startDate),
+    endDate: normalizeString(source.endDate),
+    summary: normalizeAdminVehicleInventoryCalendarSummary(source.summary),
+    days: normalizeRecordArray(source.days, normalizeAdminVehicleInventoryCalendarDay),
+    vehicles: normalizeRecordArray(source.vehicles, normalizeAdminVehicleInventoryCalendarVehicle)
+      .filter((vehicle) => Boolean(vehicle.id))
   }
 }
 
@@ -340,6 +649,11 @@ export interface AdminVehicleProfileForm {
   nextMaintenanceAt: string
   assetOwner: string
   adminNotes: string
+  telematicsProvider: string
+  telematicsDeviceId: string
+  telematicsBindingStatus: string
+  telematicsActivatedAt: string
+  telematicsLastEventAt: string
   reason: string
 }
 
@@ -411,7 +725,19 @@ export interface AdminVehicleCreateForm {
   nextMaintenanceAt?: string
   assetOwner?: string
   adminNotes?: string
+  telematicsProvider?: string
+  telematicsDeviceId?: string
+  telematicsBindingStatus?: string
+  telematicsActivatedAt?: string
+  telematicsLastEventAt?: string
   reason: string
+}
+
+export interface AdminVehicleInventoryCalendarFilterForm {
+  startDate: string
+  endDate: string
+  cityId?: string
+  storeId?: string
 }
 
 function linesToStrings(value: unknown) {
@@ -430,6 +756,47 @@ function buildDayRange(date: Date) {
     dayKey: isoDate,
     startDate: `${isoDate}T00:00:00.000Z`,
     endDate: `${isoDate}T23:59:59.000Z`
+  }
+}
+
+export function buildAdminVehicleInventoryCalendarQuery(form: AdminVehicleInventoryCalendarFilterForm): {
+  status: 'ready'
+  query: AdminVehicleInventoryCalendarQuery
+} | {
+  status: 'invalid'
+  message: string
+} {
+  const startDate = normalizeDateInput(form.startDate)
+  const endDate = normalizeDateInput(form.endDate)
+  const cityId = normalizeString(form.cityId)
+  const storeId = normalizeString(form.storeId)
+
+  if (!startDate || !endDate) {
+    return { status: 'invalid', message: '请选择库存日历日期范围' }
+  }
+
+  const startTime = parseComparableTime(startDate)
+  const endTime = parseComparableTime(endDate)
+  if (startTime === null || endTime === null || endTime < startTime) {
+    return { status: 'invalid', message: '库存日历结束日期不能早于开始日期' }
+  }
+
+  const query: AdminVehicleInventoryCalendarQuery = {
+    startDate,
+    endDate
+  }
+
+  if (cityId && cityId !== 'all') {
+    query.cityId = cityId
+  }
+
+  if (storeId && storeId !== 'all') {
+    query.storeId = storeId
+  }
+
+  return {
+    status: 'ready',
+    query
   }
 }
 
@@ -512,6 +879,11 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     nextMaintenanceAt: normalizeDateInput(vehicle?.nextMaintenanceAt),
     assetOwner: vehicle?.assetOwner ?? '',
     adminNotes: vehicle?.adminNotes ?? '',
+    telematicsProvider: vehicle?.telematicsProvider ?? '',
+    telematicsDeviceId: vehicle?.telematicsDeviceId ?? '',
+    telematicsBindingStatus: vehicle?.telematicsBindingStatus ?? 'unbound',
+    telematicsActivatedAt: normalizeDateTimeInput(vehicle?.telematicsActivatedAt),
+    telematicsLastEventAt: normalizeDateTimeInput(vehicle?.telematicsLastEventAt),
     reason: ''
   }
 }
@@ -555,11 +927,15 @@ export function buildVehicleModelPlan(options: {
     return { status: 'invalid', message: 'invalid vehicle model form' } as const
   }
 
+  if (!options.modelId && !isVehicleType(normalizeVehicleType(options.form.type))) {
+    return { status: 'invalid', message: '请选择房车类型' } as const
+  }
+
   const payload: UpsertAdminVehicleModelParams = {
     name,
     brand,
     model: normalizeString(options.form.model),
-    type: normalizeVehicleType(options.form.type),
+    ...(isVehicleType(normalizeVehicleType(options.form.type)) ? { type: normalizeVehicleType(options.form.type) } : {}),
     defaultDailyPrice,
     seats: normalizeNumber(options.form.seats),
     beds: normalizeNumber(options.form.beds),
@@ -617,6 +993,11 @@ export function buildVehicleCreatePlan(options: {
     nextMaintenanceAt: normalizeDateTimeInput(options.form.nextMaintenanceAt),
     assetOwner: normalizeString(options.form.assetOwner),
     adminNotes: normalizeString(options.form.adminNotes),
+    telematicsProvider: normalizeString(options.form.telematicsProvider),
+    telematicsDeviceId: normalizeString(options.form.telematicsDeviceId),
+    telematicsBindingStatus: normalizeString(options.form.telematicsBindingStatus) || 'unbound',
+    telematicsActivatedAt: normalizeDateTimeInput(options.form.telematicsActivatedAt),
+    telematicsLastEventAt: normalizeDateTimeInput(options.form.telematicsLastEventAt),
     reason
   }
 
@@ -649,7 +1030,7 @@ export function buildVehicleProfileUpdatePlan(options: {
     name: normalizeString(options.form.name),
     brand: normalizeString(options.form.brand),
     model: normalizeString(options.form.model),
-    type: normalizeString(options.form.type),
+    ...(isVehicleType(normalizeVehicleType(options.form.type)) ? { type: normalizeVehicleType(options.form.type) } : {}),
     dailyPrice: normalizeNumber(options.form.dailyPrice),
     seats: normalizeNumber(options.form.seats),
     beds: normalizeNumber(options.form.beds),
@@ -670,6 +1051,11 @@ export function buildVehicleProfileUpdatePlan(options: {
     nextMaintenanceAt: normalizeDateTimeInput(options.form.nextMaintenanceAt),
     assetOwner: normalizeString(options.form.assetOwner),
     adminNotes: normalizeString(options.form.adminNotes),
+    telematicsProvider: normalizeString(options.form.telematicsProvider),
+    telematicsDeviceId: normalizeString(options.form.telematicsDeviceId),
+    telematicsBindingStatus: normalizeString(options.form.telematicsBindingStatus) || 'unbound',
+    telematicsActivatedAt: normalizeDateTimeInput(options.form.telematicsActivatedAt),
+    telematicsLastEventAt: normalizeDateTimeInput(options.form.telematicsLastEventAt),
     reason: normalizeString(options.form.reason)
   }
 

@@ -257,6 +257,8 @@ export interface OrderStatusItem {
   name: string
 }
 
+export type OrderArchiveStatus = 'active' | 'archived' | 'all'
+
 export interface OrderVehicleItem {
   id: string
   name: string
@@ -290,6 +292,21 @@ export interface PaymentSummary {
   reviewStatus?: string | null
   reviewedAt?: string | null
   reviewRemark?: string | null
+}
+
+export interface OrderInsurancePlan {
+  id: string
+  name: string
+  fee: number
+}
+
+export interface OrderAdditionalService {
+  id: string
+  name: string
+  quantity: number
+  perDay?: boolean
+  price: number
+  totalPrice: number
 }
 
 export interface HostingSelfUseOrderSummary {
@@ -330,6 +347,10 @@ export interface OrderRecord {
   pickupTime?: string
   returnTime?: string
   insuranceType?: string
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  insurancePlan?: OrderInsurancePlan | null
+  additionalServices?: OrderAdditionalService[]
   couponId?: string
   remarks?: string
   rentalFee?: number
@@ -342,6 +363,13 @@ export interface OrderRecord {
   contactPhone?: string
   createdAt: string
   updatedAt?: string
+  archivedAt?: string | null
+  archivedById?: string | null
+  archiveReason?: string | null
+  archiveCapabilities?: {
+    canArchive: boolean
+    canUnarchive: boolean
+  }
   paymentSummary?: PaymentSummary | null
   transferProofSubmitted?: boolean
   transferProofCount?: number
@@ -454,6 +482,44 @@ export interface ReviewAdminOrderDecisionResult {
   cancelledFulfillmentTaskCount?: number
 }
 
+export interface AssignOrderFulfillmentParams {
+  orderIdOrOrderNo: string
+  vehicleId: string
+  assigneeId: string
+  dueAt?: string
+  reason?: string
+}
+
+export interface AssignOrderFulfillmentResult {
+  id: string
+  orderNo: string
+  status: string
+  vehicleId: string
+  vehicleName: string
+  licensePlate?: string | null
+  assigneeId: string
+  assigneeName?: string | null
+  assigneePhone?: string | null
+  fulfillmentTaskId: string
+  fulfillmentTaskNo: string
+  fulfillmentTaskCreated?: boolean
+  dueAt: string
+}
+
+export interface ArchiveOrderParams {
+  id: string
+  reason: string
+}
+
+export interface OrderArchiveResult {
+  id: string
+  orderNo: string
+  status: string
+  archivedAt: string | null
+  archivedById: string | null
+  archiveReason: string | null
+}
+
 export type WalletWithdrawalStatus = 'pending' | 'approved' | 'rejected'
 export type WalletWithdrawalAccountType = 'wechat' | 'alipay' | 'bank'
 
@@ -497,6 +563,7 @@ export interface ReviewWalletWithdrawalParams {
   id: string
   action: 'approve' | 'reject'
   remark?: string
+  secondConfirmText: string
 }
 
 export interface ReviewWalletWithdrawalResult {
@@ -516,12 +583,138 @@ export interface PaginationPayload {
   pages: number
 }
 
+export type EnterpriseBookingStatus = 'pending' | 'reviewing' | 'approved' | 'rejected' | 'converted' | 'cancelled'
+
+export type EnterpriseBookingScenario = 'enterprise_rental' | 'team_building' | 'event_support' | 'long_term_contract'
+
+export type EnterpriseBookingReadinessStatus = 'not_required' | 'pending' | 'ready' | 'blocked'
+
+export type EnterpriseBookingSettlementMethod = 'offline_bank_transfer' | 'platform_balance' | 'monthly_settlement'
+
+export interface EnterpriseBookingReadinessItem {
+  code: 'contract' | 'invoice' | 'credit' | 'settlement'
+  label: string
+  required: boolean
+  status: EnterpriseBookingReadinessStatus
+  statusText: string
+}
+
+export interface EnterpriseBookingReadinessSummary {
+  items: EnterpriseBookingReadinessItem[]
+  requiredTotal: number
+  readyTotal: number
+  blockedTotal: number
+  allRequiredReady: boolean
+}
+
+export interface EnterpriseBookingRecord {
+  id: string
+  requestNo: string
+  accountId: string
+  companyName: string
+  contactName: string
+  contactPhone: string
+  contactEmail: string
+  businessScenario: EnterpriseBookingScenario
+  vehicleCount: number
+  attendeeCount: number
+  startTime: string
+  endTime: string
+  pickupCity: string
+  pickupStoreId: string
+  pickupStoreName: string
+  returnStoreId: string
+  returnStoreName: string
+  itinerary: string
+  budgetAmount: number | null
+  contractRequired: boolean
+  invoiceRequired: boolean
+  creditRequired: boolean
+  settlementMethod: EnterpriseBookingSettlementMethod
+  contractStatus: EnterpriseBookingReadinessStatus
+  invoiceStatus: EnterpriseBookingReadinessStatus
+  creditStatus: EnterpriseBookingReadinessStatus
+  settlementStatus: EnterpriseBookingReadinessStatus
+  readinessSummary: EnterpriseBookingReadinessSummary
+  status: EnterpriseBookingStatus
+  statusText: string
+  riskNotes: string
+  reviewRemark: string
+  reviewedAt: string | null
+  reviewedById: string | null
+  approvedAt: string | null
+  rejectedAt: string | null
+  metadata?: unknown
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EnterpriseBookingListSummary {
+  total: number
+  pendingCount: number
+  reviewingCount: number
+  approvedCount: number
+  convertedCount: number
+  blockedReadinessCount: number
+  budgetAmount: number
+}
+
+export interface EnterpriseBookingListPayload {
+  requests: EnterpriseBookingRecord[]
+  summary: EnterpriseBookingListSummary
+  pagination: PaginationPayload
+}
+
+export interface EnterpriseBookingListQuery {
+  status?: string
+  businessScenario?: string
+  settlementStatus?: string
+  keyword?: string
+  page?: number
+  pageSize?: number
+}
+
+export interface CreateEnterpriseBookingParams {
+  accountId?: string
+  companyName: string
+  contactName: string
+  contactPhone: string
+  contactEmail?: string
+  businessScenario: EnterpriseBookingScenario
+  vehicleCount: number
+  attendeeCount: number
+  startTime: string
+  endTime: string
+  pickupCity?: string
+  pickupStoreId?: string
+  returnStoreId?: string
+  itinerary?: string
+  budgetAmount?: number
+  contractRequired?: boolean
+  invoiceRequired?: boolean
+  creditRequired?: boolean
+  settlementMethod?: EnterpriseBookingSettlementMethod
+  riskNotes?: string
+}
+
+export interface UpdateEnterpriseBookingParams {
+  id: string
+  status?: EnterpriseBookingStatus
+  contractStatus?: EnterpriseBookingReadinessStatus
+  invoiceStatus?: EnterpriseBookingReadinessStatus
+  creditStatus?: EnterpriseBookingReadinessStatus
+  settlementStatus?: EnterpriseBookingReadinessStatus
+  riskNotes?: string | null
+  reviewRemark?: string | null
+}
+
 export interface AdminDriverLicenseRecord {
   id: string
   licenseNo?: string | null
   frontImage?: string | null
   backImage?: string | null
   status: string
+  sensitiveMasked?: boolean
   createdAt?: string
   updatedAt?: string
 }
@@ -682,6 +875,7 @@ export interface UpdateAdminUserRiskParams {
   riskTags?: string[]
   riskRemark?: string | null
   reason: string
+  secondConfirmText?: string
 }
 
 export interface UpdateAdminUserRiskResult {
@@ -801,6 +995,11 @@ export interface AdminVehicleRecord {
   nextMaintenanceAt?: string | null
   assetOwner?: string | null
   adminNotes?: string | null
+  telematicsProvider?: string | null
+  telematicsDeviceId?: string | null
+  telematicsBindingStatus?: string | null
+  telematicsActivatedAt?: string | null
+  telematicsLastEventAt?: string | null
   rating?: number
   reviewCount?: number
   store: {
@@ -817,6 +1016,11 @@ export interface AdminVehicleRecord {
     activeLockCount: number
     orderCount: number
     hostingBindingCount: number
+    latestMileage?: number | null
+    latestMileageAt?: string | null
+    latestOperationAt?: string | null
+    riskAlerts: AdminVehicleProfileRiskAlert[]
+    telematicsReadiness: AdminVehicleTelematicsReadiness
   }
   hostingBindings?: Array<Record<string, unknown>>
   lockCalendar?: AdminVehicleLockRecord[]
@@ -892,6 +1096,205 @@ export interface AdminVehicleListQuery {
 export interface AdminVehicleListPayload {
   vehicles: AdminVehicleRecord[]
   pagination: PaginationPayload
+}
+
+export interface AdminVehicleProfileRiskAlert {
+  level: 'warning' | 'info' | (string & {})
+  code: string
+  message: string
+  metric: string
+  value?: number | string | null
+  threshold?: number | string | null
+}
+
+export interface AdminVehicleTelematicsReadiness {
+  provider?: string | null
+  deviceId?: string | null
+  bindingStatus: string
+  activatedAt?: string | null
+  lastEventAt?: string | null
+  ready: boolean
+  missing: Array<{
+    code: string
+    message: string
+    metric: string
+  }>
+}
+
+export interface AdminVehicleInventoryCalendarQuery {
+  startDate: string
+  endDate: string
+  cityId?: string
+  storeId?: string
+}
+
+export interface AdminVehicleInventoryCalendarSummary {
+  vehicleCount: number
+  dayCount: number
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays?: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays?: number
+  utilizationRate: number
+  utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
+  transferFlowSummary: AdminVehicleInventoryCalendarTransferFlowSummary
+  storeBreakdown: AdminVehicleInventoryCalendarStoreBreakdownItem[]
+  storeRiskAlerts: AdminVehicleInventoryCalendarStoreRiskAlert[]
+  vehicleUtilization: AdminVehicleInventoryCalendarVehicleUtilizationItem[]
+}
+
+export interface AdminVehicleInventoryCalendarBreakdownItem {
+  status: string
+  label: string
+  days: number
+  percentage: number
+}
+
+export interface AdminVehicleInventoryCalendarTransferFlowStatusItem {
+  status: string
+  label: string
+  count: number
+  percentage: number
+}
+
+export interface AdminVehicleInventoryCalendarTransferFlowRouteRecord {
+  routeKey: string
+  fromStoreId: string
+  fromStoreName: string
+  toStoreId: string
+  toStoreName: string
+  routeLabel: string
+  transferCount: number
+  vehicleCount: number
+  inTransitVehicleDays: number
+  plannedTransferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+  latestScheduledAt?: string | null
+  latestTransferredAt?: string | null
+  statusAfterTransferCounts: Record<string, number>
+  reasons: string[]
+  statusBreakdown: AdminVehicleInventoryCalendarTransferFlowStatusItem[]
+}
+
+export interface AdminVehicleInventoryCalendarTransferFlowSummary {
+  transferCount: number
+  vehicleCount: number
+  routeCount: number
+  inTransitVehicleDays: number
+  plannedTransferCount: number
+  missingScheduleCount: number
+  sameDayCompletedCount: number
+  earlyCompletedCount: number
+  extendedTransferCount: number
+  statusBreakdown: AdminVehicleInventoryCalendarTransferFlowStatusItem[]
+  routeRecords: AdminVehicleInventoryCalendarTransferFlowRouteRecord[]
+}
+
+export interface AdminVehicleInventoryCalendarStoreBreakdownItem {
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName?: string
+  vehicleCount: number
+  dayCount: number
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays?: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays?: number
+  utilizationRate: number
+  utilizationBreakdown: AdminVehicleInventoryCalendarBreakdownItem[]
+}
+
+export interface AdminVehicleInventoryCalendarStoreRiskAlert {
+  storeId: string
+  storeName: string
+  level: string
+  code: string
+  message: string
+  metric: string
+  value: number
+  threshold: number
+}
+
+export interface AdminVehicleInventoryCalendarVehicleUtilizationItem {
+  vehicleId: string
+  vehicleName: string
+  licensePlate?: string | null
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName?: string
+  sourceType?: string | null
+  totalVehicleDays: number
+  availableDays: number
+  occupiedDays: number
+  inTransitDays?: number
+  maintenanceDays: number
+  lockedDays: number
+  offlineDays: number
+  inUseDays?: number
+  nonOrderBlockedDays: number
+  utilizationRate: number
+  availableRate: number
+  nonOrderBlockedRate: number
+}
+
+export interface AdminVehicleInventoryCalendarDay {
+  date: string
+  total: number
+  available: number
+  occupied: number
+  inTransit?: number
+  maintenance: number
+  locked: number
+  offline: number
+  inUse?: number
+}
+
+export interface AdminVehicleInventoryCalendarVehicleDay {
+  date: string
+  status: string
+  source: string
+  orderNos: string[]
+  orderStatuses: string[]
+  lockIds: string[]
+  lockTypes: string[]
+  transferIds: string[]
+  transferRouteLabels: string[]
+  reasons: string[]
+}
+
+export interface AdminVehicleInventoryCalendarVehicle {
+  id: string
+  name: string
+  licensePlate?: string | null
+  status: string
+  sourceType?: string | null
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName?: string
+  dailyPrice: number
+  days: AdminVehicleInventoryCalendarVehicleDay[]
+}
+
+export interface AdminVehicleInventoryCalendarPayload {
+  startDate: string
+  endDate: string
+  summary: AdminVehicleInventoryCalendarSummary
+  days: AdminVehicleInventoryCalendarDay[]
+  vehicles: AdminVehicleInventoryCalendarVehicle[]
 }
 
 export interface AdminVehicleModelRecord {
@@ -994,6 +1397,11 @@ export interface UpdateAdminVehicleProfileParams {
   nextMaintenanceAt?: string
   assetOwner?: string
   adminNotes?: string
+  telematicsProvider?: string
+  telematicsDeviceId?: string
+  telematicsBindingStatus?: 'unbound' | 'pending' | 'bound' | 'suspended' | (string & {})
+  telematicsActivatedAt?: string
+  telematicsLastEventAt?: string
   reason?: string
 }
 
@@ -1101,6 +1509,41 @@ export interface ReviewAdminRenewalParams {
   remark?: string
 }
 
+export interface AdminIncidentHandlingTemplate {
+  code: string
+  label: string
+  taskType: string
+  vehicleStatus?: string | null
+  remark?: string | null
+  operationRecord?: Partial<AdminIncidentOperationRecord> | null
+}
+
+export interface AdminIncidentResolutionSummary {
+  total: number
+  statusCounts: Record<string, number>
+  claimStatusCounts: Record<string, number>
+  claimAmount: number
+  approvedClaimAmount: number
+  compensationAmount: number
+  deductGuaranteeAmount: number
+}
+
+export interface AdminIncidentExpenseSummary {
+  total: number
+  statusCounts: Record<string, number>
+  amount: number
+  approvedAmount: number
+  taxAmount: number
+}
+
+export interface AdminIncidentVendorSettlementSummary {
+  total: number
+  statusCounts: Record<string, number>
+  payableAmount: number
+  paidAmount: number
+  taxAmount: number
+}
+
 export interface AdminIncidentRecord {
   id: string
   reportNo: string
@@ -1123,8 +1566,34 @@ export interface AdminIncidentRecord {
   order?: AdminAftersaleOrderSummary
   followUpTask?: Record<string, unknown> | null
   operationRecord?: AdminIncidentOperationRecord | null
+  handlingTemplates?: AdminIncidentHandlingTemplate[]
+  resolutionSummary?: AdminIncidentResolutionSummary
+  expenseSummary?: AdminIncidentExpenseSummary
+  vendorSettlementSummary?: AdminIncidentVendorSettlementSummary
   createdAt: string
   updatedAt?: string
+}
+
+export type AdminIncidentReportType =
+  | 'accident'
+  | 'breakdown'
+  | 'rescue'
+  | 'violation'
+  | 'dispute'
+  | (string & {})
+
+export interface CreateAdminIncidentReportParams {
+  orderIdOrOrderNo: string
+  reportType: AdminIncidentReportType | string
+  description: string
+  images?: string[]
+  contactPhone?: string
+  location?: {
+    address?: string
+    latitude?: number
+    longitude?: number
+  }
+  status?: 'reported' | 'processing' | string
 }
 
 export type AdminIncidentResolutionResponsibility =
@@ -1523,8 +1992,10 @@ export interface AdminIncidentListPayload {
 }
 
 export interface AdminIncidentListQuery {
+  incidentId?: string
   status?: string
   reportType?: string
+  reportNo?: string
   page?: number
   pageSize?: number
 }
@@ -1633,12 +2104,14 @@ export interface CreateAdminFinanceRefundParams {
   paymentNo: string
   amount: number
   reason: string
+  secondConfirmText: string
 }
 
 export interface ReviewAdminFinanceRefundParams {
   id: string
   action: 'approve' | 'reject'
   remark?: string
+  secondConfirmText: string
 }
 
 export type AdminFinanceGuaranteeType = 'rental_deposit' | 'violation_deposit'
@@ -1686,6 +2159,7 @@ export interface CreateAdminFinanceGuaranteeParams {
   guaranteeType: AdminFinanceGuaranteeType
   amount: number
   reason: string
+  secondConfirmText: string
 }
 
 export interface ActionAdminFinanceGuaranteeParams {
@@ -1693,6 +2167,7 @@ export interface ActionAdminFinanceGuaranteeParams {
   action: AdminFinanceGuaranteeAction
   amount: number
   remark?: string
+  secondConfirmText: string
 }
 
 export interface AdminFinancePaymentDetailPayload {
@@ -1703,6 +2178,167 @@ export interface AdminFinancePaymentDetailPayload {
   proofs: Array<Record<string, unknown>>
   refunds: AdminFinanceRefundRecord[]
   walletTransactions: AdminWalletTransactionRecord[]
+}
+
+export interface AdminFinanceOperatingReportQuery {
+  from?: string
+  to?: string
+  cityId?: string
+  storeId?: string
+}
+
+export interface AdminFinanceOperatingReportSummary {
+  storeCount: number
+  orderCount: number
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  ownerIncome: number
+  platformGrossMargin: number
+  grossMarginRate: number
+  channelCount?: number
+  totalOrderCount?: number
+  cancelledOrderCount?: number
+  cancellationRate?: number
+  incidentCount?: number
+  incidentOrderCount?: number
+  incidentRate?: number
+  accidentIncidentCount?: number
+  accidentOrderCount?: number
+  accidentRate?: number
+  taxReadiness?: AdminFinanceOperatingReportTaxReadiness
+}
+
+export interface AdminFinanceOperatingReportChannelSettlementRecord {
+  channel: string
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+}
+
+export interface AdminFinanceOperatingReportTaxReadiness {
+  expenseCount: number
+  approvedExpenseCount: number
+  expenseAmount: number
+  expenseTaxAmount: number
+  validTaxExpenseCount: number
+  invalidTaxExpenseCount: number
+  uncheckedTaxExpenseCount: number
+  notApplicableTaxExpenseCount: number
+  invoiceMissingCount: number
+  vendorSettlementCount: number
+  pendingVendorSettlementCount: number
+  vendorSettlementPayableAmount: number
+  vendorSettlementTaxAmount: number
+  requiredTaxExpenseCount: number
+  readyExpenseCount: number
+  missingTaxValidationCount: number
+  ready: boolean
+  missingItems: string[]
+}
+
+export interface AdminFinanceOperatingReportStore {
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName: string
+  orderCount: number
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  ownerIncome: number
+  platformGrossMargin: number
+  grossMarginRate: number
+  totalOrderCount?: number
+  cancelledOrderCount?: number
+  cancellationRate?: number
+  incidentCount?: number
+  incidentOrderCount?: number
+  incidentRate?: number
+  accidentIncidentCount?: number
+  accidentOrderCount?: number
+  accidentRate?: number
+  channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
+  taxReadiness?: AdminFinanceOperatingReportTaxReadiness
+}
+
+export interface AdminFinanceOperatingReportCityRecord {
+  cityId: string
+  cityName: string
+  storeCount: number
+  orderCount: number
+  paymentCount: number
+  refundCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  ownerIncome: number
+  platformGrossMargin: number
+  grossMarginRate: number
+  totalOrderCount?: number
+  cancelledOrderCount?: number
+  cancellationRate?: number
+  incidentCount?: number
+  incidentOrderCount?: number
+  incidentRate?: number
+  accidentIncidentCount?: number
+  accidentOrderCount?: number
+  accidentRate?: number
+  channelSettlementRecords?: AdminFinanceOperatingReportChannelSettlementRecord[]
+  taxReadiness?: AdminFinanceOperatingReportTaxReadiness
+}
+
+export interface AdminFinanceOperatingReportIncidentTypeRecord {
+  reportType: string
+  incidentCount: number
+  incidentOrderCount: number
+}
+
+export interface AdminFinanceOperatingReportOwnerIncomeRecord {
+  id: string
+  orderId?: string
+  orderNo: string
+  vehicleId: string
+  vehicleName: string
+  licensePlate?: string
+  storeId: string
+  storeName: string
+  ownerAccountId: string
+  ownerPhone: string
+  ownerNickname?: string | null
+  bindingId?: string
+  revenueSharePercent: number
+  orderAmount: number
+  refundAmount: number
+  netAmount: number
+  ownerIncome: number
+  platformIncome: number
+  orderStatus: string
+  settleDate: string
+}
+
+export interface AdminFinanceOperatingReportPayload {
+  period: {
+    from: string
+    to: string
+  }
+  filters?: {
+    cityId?: string | null
+    storeId?: string | null
+  }
+  summary: AdminFinanceOperatingReportSummary
+  cityRecords: AdminFinanceOperatingReportCityRecord[]
+  stores: AdminFinanceOperatingReportStore[]
+  channelSettlementRecords: AdminFinanceOperatingReportChannelSettlementRecord[]
+  incidentTypeRecords: AdminFinanceOperatingReportIncidentTypeRecord[]
+  taxReadiness: AdminFinanceOperatingReportTaxReadiness
+  ownerIncomeRecords: AdminFinanceOperatingReportOwnerIncomeRecord[]
 }
 
 export interface AdminFinanceReconciliationSummary {
@@ -1776,6 +2412,107 @@ export interface AdminFinanceReconciliationExportQuery {
   paymentMethod?: string
   orderNo?: string
   accountId?: string
+}
+
+export interface CreateAdminFinanceChannelReconciliationDiffParams {
+  provider: string
+  internalFileId?: string
+  internalCsv?: string
+  internalFileName?: string
+  channelStatementCsv: string
+  channelStatementFileName?: string
+}
+
+export interface AdminFinanceChannelReconciliationDiffBatch {
+  id: string
+  batchNo: string
+  provider: string
+  status: string
+  internalFileId?: string | null
+  internalFileName?: string | null
+  channelStatementFileName: string
+  differenceCount: number
+  pendingDifferenceCount?: number
+  createdAt: string
+}
+
+export interface AdminFinanceChannelReconciliationDiffSummary {
+  internalCount: number
+  channelCount: number
+  matchedCount: number
+  amountMismatchCount: number
+  internalMissingCount: number
+  channelMissingCount: number
+  duplicateChannelTransactionCount: number
+  totalDifferenceCount: number
+}
+
+export interface AdminFinanceChannelReconciliationDifference {
+  id: string
+  type: string
+  transactionId: string
+  internalAmount?: number | null
+  channelAmount?: number | null
+  internalStatus?: string | null
+  channelStatus?: string | null
+  channelRowCount?: number | null
+  reviewAction: string
+  reviewRemark?: string | null
+  reviewedById?: string | null
+  reviewedAt?: string | null
+  adjustmentPostingId?: string | null
+  adjustmentPostingNo?: string | null
+  adjustmentRemark?: string | null
+  adjustedById?: string | null
+  adjustedAt?: string | null
+  status: string
+}
+
+export interface AdminFinanceChannelReconciliationDiffPayload {
+  batch: AdminFinanceChannelReconciliationDiffBatch
+  summary: AdminFinanceChannelReconciliationDiffSummary
+  differences: AdminFinanceChannelReconciliationDifference[]
+}
+
+export interface ReviewAdminFinanceChannelReconciliationDifferenceParams {
+  id: string
+  action: 'resolve' | 'ignore'
+  remark: string
+}
+
+export interface AdminFinanceChannelReconciliationDifferenceReviewPayload {
+  batch: AdminFinanceChannelReconciliationDiffBatch
+  difference: AdminFinanceChannelReconciliationDifference
+}
+
+export interface CreateAdminFinanceChannelReconciliationAdjustmentParams {
+  id: string
+  remark: string
+  secondConfirmText: string
+}
+
+export interface AdminFinanceFinancialPostingRecord {
+  id: string
+  postingNo: string
+  postingType: string
+  direction: string
+  status: string
+  amount: number
+  relatedType: string
+  relatedId: string
+  channel?: string | null
+  channelTransactionNo?: string | null
+  debitAccountCode?: string | null
+  debitAccountName?: string | null
+  creditAccountCode?: string | null
+  creditAccountName?: string | null
+  description: string
+  postedAt: string
+}
+
+export interface AdminFinanceChannelReconciliationAdjustmentPayload {
+  difference: AdminFinanceChannelReconciliationDifference
+  posting: AdminFinanceFinancialPostingRecord
 }
 
 export interface AdminWalletTransactionRecord {
@@ -2709,6 +3446,31 @@ export interface AdminShareInviteSummaryPayload {
   pendingRewardAmount: number
   approvedRewardAmount?: number
   grantedRewardAmount: number
+  attributionSummary?: AdminShareInviteAttributionSummary
+  conversionQualitySummary?: AdminShareInviteConversionQualitySummary
+  shareSceneFunnels?: AdminShareSceneFunnelRecord[]
+  topInviters?: AdminShareInviteTopInviterRecord[]
+}
+
+export interface AdminShareInviteAttributionSummary {
+  attributedGrossRevenue: number
+  attributedRefundAmount: number
+  attributedNetRevenue: number
+  rewardPoolAmount: number
+  rewardPoolRoi: number
+  rewardPoolCostRate: number
+}
+
+export interface AdminShareInviteConversionQualitySummary {
+  viewToRegistrationRate: number
+  registrationToPaidRate: number
+  paidToCompletedRate: number
+  rewardCostPerRegistration: number
+  rewardCostPerPaidAccount: number
+  rewardCostPerCompletedAccount: number
+  netRevenuePerRegistration: number
+  netRevenuePerPaidAccount: number
+  netRevenuePerCompletedAccount: number
 }
 
 export interface AdminShareInviteAccount {
@@ -2729,6 +3491,29 @@ export interface AdminShareRecord {
   viewCount: number
   conversionCount: number
   account?: AdminShareInviteAccount | null
+}
+
+export interface AdminShareSceneFunnelRecord {
+  scene: string
+  shareCount: number
+  viewCount: number
+  conversionCount: number
+  clickConversionRate: number
+  shareConversionRate: number
+}
+
+export interface AdminShareInviteTopInviterRecord {
+  accountId: string
+  account?: AdminShareInviteAccount | null
+  registrationCount: number
+  paidOrderCount: number
+  completedOrderCount: number
+  grossRevenue: number
+  refundAmount: number
+  netRevenue: number
+  rewardPoolAmount: number
+  rewardPoolRoi: number
+  rewardPoolCostRate: number
 }
 
 export interface AdminShareRecordListQuery {
@@ -3399,6 +4184,37 @@ export interface HostingIncomeSummary {
   monthEstimate: number
 }
 
+export type HostingAssetRiskLevel = 'warning' | 'danger' | (string & {})
+
+export interface HostingAssetRiskRecord {
+  bindingId: string
+  vehicleId: string
+  vehicleName: string
+  plateNumber: string
+  riskType: string
+  riskLevel: HostingAssetRiskLevel
+  message: string
+  dueAt?: string | null
+}
+
+export interface HostingAssetOperationSummary {
+  totalBindingCount: number
+  activeBindingCount: number
+  pausedBindingCount: number
+  terminatedBindingCount: number
+  pendingBindingCount: number
+  contractActiveCount: number
+  contractExpiringSoonCount: number
+  contractMissingCount: number
+  assetReadyCount: number
+  assetRiskCount: number
+  totalIncome: number
+  todayPending: number
+  monthEstimate: number
+  averageIncomePerActiveVehicle: number
+  assetRiskRecords: HostingAssetRiskRecord[]
+}
+
 export interface HostingVehicleBindingRecord {
   id: string
   accountId: string
@@ -3433,6 +4249,7 @@ export interface HostingVehicleBindingListQuery {
 
 export interface HostingVehicleBindingListPayload {
   bindings: HostingVehicleBindingRecord[]
+  assetOperationSummary: HostingAssetOperationSummary
   pagination: {
     current: number
     pageSize: number
@@ -3510,6 +4327,30 @@ export interface HostingIncomeLedgerPayload {
     pages: number
   }
 }
+
+export type StaticParkingStatus = 'pending' | 'approved' | 'rejected' | 'active' | 'expired' | 'cancelled' | (string & {})
+export interface StaticParkingApplicationRecord {
+  id: string
+  applicationNo?: string
+  accountId: string
+  vehicleId?: string | null
+  planType: 'outdoor' | 'indoor' | (string & {})
+  months: number
+  amount: number
+  status: StaticParkingStatus
+  reviewRemark?: string | null
+  contractNo?: string | null
+  contractUrl?: string | null
+  startDate?: string | null
+  endDate?: string | null
+  createdAt: string
+  updatedAt?: string
+}
+export interface StaticParkingApplicationListPayload { applications: StaticParkingApplicationRecord[]; pagination?: { current:number; pageSize:number; total:number; pages:number } }
+export interface StaticParkingLedgerPayload { records: StaticParkingApplicationRecord[]; pagination?: { current:number; pageSize:number; total:number; pages:number } }
+export interface StaticParkingReviewParams { id:string; action:'approve'|'reject'; remark?:string }
+export interface StaticParkingRenewParams { id:string; months:number }
+export interface StaticParkingRefundParams { id:string; amount?:number; reason?:string }
 
 export type CrowdfundingProjectStatus = 'pending' | 'funding' | 'success' | 'rejected'
 
@@ -3716,13 +4557,47 @@ export interface CrowdfundingShareLedgerListPayload {
 
 export interface OrderListQuery {
   status?: string
+  archiveStatus?: OrderArchiveStatus
+  keyword?: string
   page?: number
   pageSize?: number
+}
+
+export type OrderListRiskKind = 'return_overdue' | 'pickup_overdue' | 'payment_review' | 'aftersale'
+
+export interface OrderListRiskPayload {
+  kind: OrderListRiskKind
+  orderNo: string
+  vehicleName: string
+  dueAt: string
+}
+
+export interface OrderListSummaryPayload {
+  evaluatedAt: string
+  statusCounts: {
+    all: number
+    pending: number
+    paid: number
+    pickup: number
+    return: number
+    completed: number
+    aftersale: number
+  }
+  operationCounts: {
+    payment_review: number
+    order_confirm: number
+    pickup_handover: number
+    return_handover: number
+    aftersale: number
+    overdue: number
+  }
+  riskQueue: OrderListRiskPayload[]
 }
 
 export interface OrderListPayload {
   orders: OrderRecord[]
   list?: OrderRecord[]
+  summary: OrderListSummaryPayload
   pagination: {
     current: number
     pageSize: number
@@ -3744,6 +4619,21 @@ export type AdminCampsiteBookingStatus =
 export type AdminCampsitePaymentStatus = 'pending' | 'success' | 'unpaid' | (string & {})
 export type AdminCampsiteCalendarStatus = 'available' | 'closed' | (string & {})
 export type AdminCampsiteRefundStatus = 'pending' | 'succeeded' | 'rejected' | (string & {})
+
+export interface AdminBookingInsurancePlan {
+  id: string
+  name: string
+  fee: number
+}
+
+export interface AdminBookingAdditionalService {
+  id: string
+  name: string
+  quantity: number
+  perPerson: boolean
+  price: number
+  totalPrice: number
+}
 
 export interface AdminCampsiteRecord {
   id: string
@@ -3918,6 +4808,15 @@ export interface AdminCampsiteBookingRecord {
   guests: number
   contactName: string
   contactPhone: string
+  insurancePlan?: AdminBookingInsurancePlan | null
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  additionalServices?: AdminBookingAdditionalService[]
+  siteFee?: number
+  cleaningFee?: number
+  insuranceFee?: number
+  servicesFee?: number
+  couponDiscount?: number
   totalAmount: number
   actualAmount: number
   paymentStatus: AdminCampsitePaymentStatus
@@ -4144,6 +5043,15 @@ export interface AdminTourBookingRecord {
   guests: number
   contactName: string
   contactPhone: string
+  insurancePlan?: AdminBookingInsurancePlan | null
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  additionalServices?: AdminBookingAdditionalService[]
+  adultFee?: number
+  childFee?: number
+  insuranceFee?: number
+  servicesFee?: number
+  couponDiscount?: number
   totalAmount: number
   actualAmount: number
   paymentStatus: AdminTourPaymentStatus
@@ -4367,6 +5275,12 @@ export interface FulfillmentTaskRecord {
   applicationId?: string | null
   applicationNo?: string | null
   applicationType?: string | null
+  sourceType?: string | null
+  sourceId?: string | null
+  incidentReportId?: string | null
+  incidentReportNo?: string | null
+  incidentStatus?: string | null
+  incidentOperationRecordId?: string | null
   contactName?: string
   contactPhone?: string
   remarks?: string | null
@@ -4420,12 +5334,51 @@ export interface FulfillmentTaskCompletionChecklistItem {
   attachments?: string[]
 }
 
+export interface FulfillmentTaskCompletionIssueReport {
+  code: string
+  severity?: string
+  resolved?: boolean
+  remark?: string
+  attachments?: string[]
+}
+
 export interface FulfillmentTaskCompletionResultInput {
   resultType: string
   summary?: string
+  mileage?: number
   costCents?: number
   attachments?: string[]
   checklist?: FulfillmentTaskCompletionChecklistItem[]
+  metrics?: Record<string, unknown>
+  issueReports?: FulfillmentTaskCompletionIssueReport[]
+}
+
+export interface FulfillmentTaskAssetIntakeInput {
+  vin: string
+  licensePlate: string
+  vehicleName?: string
+  brand?: string
+  model?: string
+  vehicleStatus?: 'available' | 'maintenance' | 'inactive'
+  dailyPriceCents?: number
+  seats?: number
+  beds?: number
+  transmission?: string
+  fuelType?: string
+  image?: string
+  photos?: string[]
+  signatureAssetUrl: string
+  contractNo: string
+  contractFileUrl: string
+  contractSignedAt?: string
+  contractStartDate?: string
+  contractEndDate?: string
+  revenueSharePercent?: number
+  operationCertificateNo?: string
+  insuranceStatus?: string
+  insuranceExpireAt?: string
+  inspectionExpireAt?: string
+  nextMaintenanceAt?: string
 }
 
 export interface FulfillmentTaskCompletionResult extends FulfillmentTaskCompletionResultInput {
@@ -4434,7 +5387,7 @@ export interface FulfillmentTaskCompletionResult extends FulfillmentTaskCompleti
   taskType?: string
   status?: string
   metrics?: Record<string, unknown>
-  issueReports?: unknown[]
+  issueReports?: FulfillmentTaskCompletionIssueReport[]
   assetIntake?: unknown
   createdById?: string
   createdAt?: string
@@ -4445,6 +5398,7 @@ export interface UpdateFulfillmentTaskStatusParams {
   status: Exclude<FulfillmentTaskStatus, 'pending'>
   note?: string
   completionResult?: FulfillmentTaskCompletionResultInput
+  assetIntake?: FulfillmentTaskAssetIntakeInput
 }
 
 export interface AdminWorkbenchPayload {
@@ -4793,7 +5747,7 @@ export interface BulkReviewSystemAccountApplicationsResult {
   failed: Array<{ applicationId: string; message: string }>
 }
 
-export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract'
+export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract' | 'notification' | 'telematics'
 
 export interface SystemMapSettings {
   provider: 'amap' | 'tencent'
@@ -4849,6 +5803,40 @@ export interface SystemContractSettings {
   autoSign: boolean
 }
 
+export interface SystemNotificationSettings {
+  smsEnabled: boolean
+  smsProvider: string
+  smsApiEndpoint: string
+  smsSignName: string
+  smsCallbackUrl: string
+  smsTemplateOrderCreated: string
+  smsTemplatePickupReminder: string
+  wechatSubscribeEnabled: boolean
+  wechatSubscribeAppId: string
+  wechatSubscribeTemplateOrderStatus: string
+  wechatSubscribeTemplateRefundProgress: string
+  customerServiceEnabled: boolean
+  customerServiceWebhookUrl: string
+  customerServiceAccountId: string
+}
+
+export interface SystemTelematicsSettings {
+  enabled: boolean
+  provider: string
+  apiBaseUrl: string
+  apiAccessKey: string
+  apiAccessSecret: string
+  eventCallbackUrl: string
+  eventCallbackSecret: string
+  gpsTrackingEnabled: boolean
+  geoFenceEnabled: boolean
+  mileageSyncEnabled: boolean
+  batteryAlertEnabled: boolean
+  collisionAlertEnabled: boolean
+  towAlertEnabled: boolean
+  abnormalMovementAlertEnabled: boolean
+}
+
 export interface SystemSettingsConfigMap {
   map: SystemMapSettings
   payment: SystemPaymentSettings
@@ -4856,6 +5844,8 @@ export interface SystemSettingsConfigMap {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  notification: SystemNotificationSettings
+  telematics: SystemTelematicsSettings
 }
 
 export interface SystemSettingRecord<C extends SystemSettingsCategory = SystemSettingsCategory> {
@@ -4882,6 +5872,16 @@ export interface SystemTestDataActionParams {
   reason: string
 }
 
+  export interface SystemTestDataDomainSummary {
+    key: string
+    label: string
+    total: number
+    ready: boolean
+    checks: Record<string, number>
+    required?: Record<string, number>
+    missing?: Record<string, { actual: number; expected: number }>
+  }
+
 export interface SystemTestDataSeedResult {
   status: 'seeded' | (string & {})
   summary: {
@@ -4889,6 +5889,10 @@ export interface SystemTestDataSeedResult {
     payments: number
     fulfillmentTasks: number
     accounts: number
+    domainsReady?: number
+    domainsTotal?: number
+    totalRecords?: number
+    domains?: SystemTestDataDomainSummary[]
   }
 }
 

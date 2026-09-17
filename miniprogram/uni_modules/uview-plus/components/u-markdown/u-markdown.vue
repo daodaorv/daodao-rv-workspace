@@ -57,6 +57,9 @@ export default {
       
       // 处理代码块
       parsed = this.handleCodeBlock(parsed);
+
+      // 小程序样式不支持 HTML 标签选择器，为渲染节点补充语义 class
+      parsed = this.addSemanticClasses(parsed);
       
       // 应用主题样式
       parsed = this.applyTheme(parsed);
@@ -88,6 +91,17 @@ export default {
         return result;
       });
     },
+
+    addSemanticClasses(html) {
+      const supportedTags = 'h1|h2|h3|h4|h5|h6|p|a|ul|ol|li|blockquote|pre|code|table|thead|tbody|tr|th|td|img|hr';
+      return html.replace(new RegExp(`<(${supportedTags})(\\s[^>]*)?>`, 'gi'), (match, tag, attributes = '') => {
+        const semanticClass = `up-markdown-${String(tag).toLowerCase()}`;
+        if (/\\sclass=(['"])/i.test(attributes)) {
+          return `<${tag}${attributes.replace(/\\sclass=(['"])([^'"]*)\\1/i, ` class=$1$2 ${semanticClass}$1`)}>`;
+        }
+        return `<${tag} class="${semanticClass}"${attributes}>`;
+      });
+    },
     
     // 应用主题样式
     applyTheme(html) {
@@ -108,49 +122,49 @@ export default {
   word-wrap: break-word;
   
   /* 标题样式 */
-  ::v-deep h1 {
+  ::v-deep .up-markdown-h1 {
     font-size: 32px;
     margin: 8px 0;
     font-weight: bold;
   }
   
-  ::v-deep h2 {
+  ::v-deep .up-markdown-h2 {
     font-size: 24px;
     margin: 8px 0;
     font-weight: bold;
   }
   
-  ::v-deep h3 {
+  ::v-deep .up-markdown-h3 {
     font-size: 18px;
     margin: 7px 0;
     font-weight: bold;
   }
   
-  ::v-deep h4 {
+  ::v-deep .up-markdown-h4 {
     font-size: 16px;
     margin: 7px 0;
     font-weight: bold;
   }
   
-  ::v-deep h5 {
+  ::v-deep .up-markdown-h5 {
     font-size: 13px;
     margin: 6px 0;
     font-weight: bold;
   }
   
-  ::v-deep h6 {
+  ::v-deep .up-markdown-h6 {
     font-size: 10px;
     margin: 5px 0;
     font-weight: bold;
   }
   
   /* 段落样式 */
-  ::v-deep p {
+  ::v-deep .up-markdown-p {
     margin: 16px 0;
   }
   
   /* 链接样式 */
-  ::v-deep a {
+  ::v-deep .up-markdown-a {
     color: #007AFF;
     text-decoration: none;
     
@@ -160,26 +174,26 @@ export default {
   }
   
   /* 列表样式 */
-  ::v-deep ul,
-  ::v-deep ol {
+  ::v-deep .up-markdown-ul,
+  ::v-deep .up-markdown-ol {
     margin: 16px 0;
     padding-left: 32px;
     
-    li {
+    .up-markdown-li {
       margin: 8px 0;
     }
   }
   
-  ::v-deep ul li {
+  ::v-deep .up-markdown-ul .up-markdown-li {
     list-style-type: disc;
   }
   
-  ::v-deep ol li {
+  ::v-deep .up-markdown-ol .up-markdown-li {
     list-style-type: decimal;
   }
   
   /* 引用样式 */
-  ::v-deep blockquote {
+  ::v-deep .up-markdown-blockquote {
     margin: 8px 0;
     padding: 0 10px;
     border-left: 4px solid #ccc;
@@ -200,7 +214,7 @@ export default {
     overflow-x: auto;
   }
   
-  ::v-deep pre {
+  ::v-deep .up-markdown-pre {
     font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace;
     font-size: 14px;
     background-color: #f6f8fa;
@@ -209,35 +223,35 @@ export default {
     border-radius: 6px;
     margin: 16px 0;
     
-    ::v-deep code {
+    ::v-deep .up-markdown-code {
       background: none;
       padding: 0;
     }
   }
   
   /* 表格样式 */
-  ::v-deep table {
+  ::v-deep .up-markdown-table {
     border-collapse: collapse;
     margin: 16px 0;
     width: 100%;
     
-    th,
-    td {
+    .up-markdown-th,
+    .up-markdown-td {
       padding: 6px 13px;
       border: 1px solid #dfe2e5;
     }
     
-    th {
+    .up-markdown-th {
       font-weight: 600;
     }
     
-    tr:nth-child(2n) {
+    .up-markdown-tr:nth-child(2n) {
       background-color: #f6f8fa;
     }
   }
   
   /* 图片样式 */
-  ::v-deep img {
+  ::v-deep .up-markdown-img {
     max-width: 100%;
     box-sizing: content-box;
     background-color: #fff;
@@ -245,7 +259,7 @@ export default {
   }
   
   /* 分割线样式 */
-  ::v-deep hr {
+  ::v-deep .up-markdown-hr {
     height: 1px;
     padding: 0;
     margin: 24px 0;
@@ -263,19 +277,19 @@ export default {
       color: #dcdcdc;
     }
     
-    ::v-deep pre {
+    ::v-deep .up-markdown-pre {
       background-color: #2d2d2d;
       color: #dcdcdc;
     }
 
-    ::v-deep blockquote {
+    ::v-deep .up-markdown-blockquote {
         margin: 8px 0;
         padding: 0 10px;
         border-left: 4px solid #ccc;
         color: #bbb;
     }
     
-    ::v-deep a {
+    ::v-deep .up-markdown-a {
       color: #4da6ff;
     }
   }

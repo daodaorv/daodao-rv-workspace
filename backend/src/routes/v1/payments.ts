@@ -1,3 +1,4 @@
+import { createOnlinePayment, clientPaymentParams, lockPaymentBusiness, refreshOnlinePayment } from '../../services/online-payment-service.js'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -9,6 +10,7 @@ import { applyWalletOrderPayment, centsToYuan, yuanToCents } from '../../service
 const paymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
 const createPaymentSchema = z.object({
+  authCode: z.string().trim().min(1).max(512).optional(),
   orderId: z.string().min(1),
   orderNo: z.string().optional(),
   paymentMethod: z.string().min(1),
@@ -41,7 +43,7 @@ function generatePaymentNo() {
   return `PM${y}${m}${d}${paymentNoAlphabet()}`
 }
 
-function normalizePaymentMethod(method: string) {
+function normalizePaymentMethod(method: string): 'wechat' | 'alipay' | 'balance' | 'bank_transfer' | undefined {
   const normalized = method.trim().toLowerCase()
 
   switch (normalized) {
@@ -79,7 +81,7 @@ function toPaymentPayload(payment: {
     paymentMethod: payment.paymentMethod,
     amount: centsToYuan(payment.amount),
     paidAt: payment.paidAt?.toISOString() ?? null,
-    paymentParams: payment.paymentParams ?? null
+    paymentParams: clientPaymentParams(payment.paymentParams)
   }
 }
 
@@ -227,6 +229,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
       try {
         payment = await prisma.$transaction(async (tx) => {
+          await lockPaymentBusiness(tx, 'order', orderResult.order.id)
+          const activePayment = await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })
+          if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
+
           await applyWalletOrderPayment(tx, {
             accountId: orderResult.order.accountId,
             orderId: orderResult.order.id,
@@ -283,36 +289,12 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return success(toPaymentPayload(payment))
     }
 
-    const payment = await prisma.payment.create({
-      data: {
-        paymentNo: generatePaymentNo(),
-        orderId: orderResult.order.id,
-        orderNo: orderResult.order.orderNo,
-        paymentMethod: resolvedPayment.paymentMethod,
-        amount: orderResult.order.actualAmount,
-        status: 'pending',
-        paymentParams: {
-          provider: resolvedPayment.paymentMethod,
-          mockMode: 'status_refresh',
-          paymentNo: ''
-        }
-      }
-    })
-
-    const paymentParams = {
-      provider: resolvedPayment.paymentMethod,
-      mockMode: 'status_refresh',
-      paymentNo: payment.paymentNo
+    if (resolvedPayment.paymentMethod === 'bank_transfer') {
+      return reply.status(400).send({ code: 400, message: '请通过转账凭证入口提交线下支付', data: null })
     }
-
-    const updatedPayment = await prisma.payment.update({
-      where: { id: payment.id },
-      data: {
-        paymentParams
-      }
-    })
-
-    return success(toPaymentPayload(updatedPayment))
+    const payment = await createOnlinePayment({ business: 'order', businessId: orderResult.order.id,
+      accountId: request.user.sub, provider: resolvedPayment.paymentMethod, authCode: body.authCode })
+    return success(toPaymentPayload(payment))
   })
 
   app.get('/v1/payments/:paymentNo/status', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -327,7 +309,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       })
     }
 
-    return success(toPaymentPayload(paymentResult.payment))
+    await refreshOnlinePayment(paymentResult.payment)
+    const latest = await prisma.payment.findUniqueOrThrow({ where: { id: paymentResult.payment.id } })
+    return success(toPaymentPayload(latest))
   })
 
   app.post('/v1/payments/transfer-proof', { preHandler: [app.authenticate] }, async (request, reply) => {

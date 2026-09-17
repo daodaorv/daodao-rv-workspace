@@ -48,6 +48,12 @@ export interface BindPhoneParams extends Record<string, unknown> {
 	code: string
 }
 
+export interface ResetPasswordParams extends Record<string, unknown> {
+	phone: string
+	code: string
+	password: string
+}
+
 // 平台类型
 export type PlatformType = 'weixin' | 'alipay' | 'douyin' | 'h5'
 
@@ -79,7 +85,7 @@ function handleLoginResponse(responseData: LoginResponse): LoginResponse {
 /**
  * 发送验证码
  */
-export function sendCode(phone: string, type: 'login' | 'register' | 'bind' = 'login') {
+export function sendCode(phone: string, type: 'login' | 'register' | 'bind' | 'reset_password' = 'login') {
 	logger.debug('发送验证码', { phone, type })
 	return post('/v1/auth/send-code', { phone, type })
 }
@@ -174,6 +180,14 @@ export function supportOneClickLogin(): boolean {
 export function bindPhone(params: BindPhoneParams): Promise<{ success: boolean }> {
 	logger.debug('绑定手机号', params)
 	return post<{ success: boolean }>('/v1/auth/bind-phone', params).then((response) => response.data)
+}
+
+/**
+ * 重置登录密码
+ */
+export function resetPassword(params: ResetPasswordParams): Promise<{ success: boolean }> {
+	logger.debug('重置登录密码', { phone: params.phone })
+	return post<{ success: boolean }>('/v1/auth/reset-password', params).then((response) => response.data)
 }
 
 /**

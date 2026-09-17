@@ -1,4 +1,6 @@
 import type {
+  HostingAssetOperationSummary,
+  HostingAssetRiskRecord,
   HostingIncomeLedgerPayload,
   HostingIncomeLedgerRecord,
   HostingIncomeSummary,
@@ -33,6 +35,7 @@ function checkActionPermission(permissionSet: PermissionSet | undefined, actionC
 
 type UnsafeListPayload = Partial<{
   bindings: unknown
+  assetOperationSummary: unknown
   pagination: Partial<Record<keyof HostingOperationsPaginationState, unknown>> | null
 }>
 
@@ -108,6 +111,46 @@ function normalizeIncomeSummary(value: unknown): HostingIncomeSummary {
   }
 }
 
+function normalizeAssetRiskRecord(value: unknown): HostingAssetRiskRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    bindingId: normalizeString(source.bindingId),
+    vehicleId: normalizeString(source.vehicleId),
+    vehicleName: normalizeString(source.vehicleName),
+    plateNumber: normalizeString(source.plateNumber),
+    riskType: normalizeString(source.riskType),
+    riskLevel: normalizeString(source.riskLevel) || 'warning',
+    message: normalizeString(source.message),
+    dueAt: normalizeNullableString(source.dueAt)
+  }
+}
+
+export function normalizeHostingAssetOperationSummary(value: unknown): HostingAssetOperationSummary {
+  const source = isRecord(value) ? value : {}
+  const riskRecords = Array.isArray(source.assetRiskRecords)
+    ? source.assetRiskRecords.map(normalizeAssetRiskRecord).filter((item) => Boolean(item.bindingId && item.message))
+    : []
+
+  return {
+    totalBindingCount: normalizeNumber(source.totalBindingCount),
+    activeBindingCount: normalizeNumber(source.activeBindingCount),
+    pausedBindingCount: normalizeNumber(source.pausedBindingCount),
+    terminatedBindingCount: normalizeNumber(source.terminatedBindingCount),
+    pendingBindingCount: normalizeNumber(source.pendingBindingCount),
+    contractActiveCount: normalizeNumber(source.contractActiveCount),
+    contractExpiringSoonCount: normalizeNumber(source.contractExpiringSoonCount),
+    contractMissingCount: normalizeNumber(source.contractMissingCount),
+    assetReadyCount: normalizeNumber(source.assetReadyCount),
+    assetRiskCount: normalizeNumber(source.assetRiskCount),
+    totalIncome: normalizeNumber(source.totalIncome),
+    todayPending: normalizeNumber(source.todayPending),
+    monthEstimate: normalizeNumber(source.monthEstimate),
+    averageIncomePerActiveVehicle: normalizeNumber(source.averageIncomePerActiveVehicle),
+    assetRiskRecords: riskRecords
+  }
+}
+
 function normalizeAccount(value: unknown) {
   const source = isRecord(value) ? value : {}
 
@@ -176,6 +219,7 @@ export function normalizeHostingBindingListPayload(
 
   return {
     bindings,
+    assetOperationSummary: normalizeHostingAssetOperationSummary(payload.assetOperationSummary),
     pagination: normalizePagination(payload.pagination, fallbackPagination, bindings.length)
   }
 }

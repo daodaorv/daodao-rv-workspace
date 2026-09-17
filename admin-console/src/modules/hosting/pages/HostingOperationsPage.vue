@@ -1,9 +1,11 @@
 <template>
-  <div class="page">
+  <div v-if="isStaticParking" class="page"><h2>静态停放托管</h2><StaticParkingConsole /></div>
+  <div v-else class="page">
     <section class="page__hero">
       <div>
         <p class="eyebrow">HOSTING OPERATIONS</p>
-        <h2>托管运营台账</h2>
+        <h2>{{ isStaticParking ? '静态停放托管台账' : '托管运营台账' }}</h2>
+        <p v-if="isStaticParking" class="mode-note">车主只停不运营，含 24h 监控、月度清洁、电瓶养护、水电补给及会员权益</p>
       </div>
 
       <div class="toolbar">
@@ -25,20 +27,55 @@
       </div>
     </section>
 
+    <section v-if="isStaticParking" class="static-pricing"><div><strong>露天停放</strong><span>¥598 / 台·月</span></div><div><strong>室内停放</strong><span>¥998 / 台·月</span></div></section>
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
     <section class="summary-row">
       <div class="metric">
-        <span>累计收益</span>
-        <strong>{{ formatMoney(incomeLedger.summary.totalIncome) }}</strong>
+        <span>托管车辆</span>
+        <strong>{{ assetOperationSummary.activeBindingCount }} / {{ assetOperationSummary.totalBindingCount }}</strong>
+        <small>运营中 / 全部绑定</small>
       </div>
       <div class="metric">
-        <span>今日待结</span>
-        <strong>{{ formatMoney(incomeLedger.summary.todayPending) }}</strong>
+        <span>合同归档</span>
+        <strong>{{ assetOperationSummary.contractActiveCount }}</strong>
+        <small>缺失 {{ assetOperationSummary.contractMissingCount }}，临期 {{ assetOperationSummary.contractExpiringSoonCount }}</small>
       </div>
       <div class="metric">
         <span>本月预估</span>
-        <strong>{{ formatMoney(incomeLedger.summary.monthEstimate) }}</strong>
+        <strong>{{ formatMoney(assetOperationSummary.monthEstimate) }}</strong>
+        <small>累计 {{ formatMoney(assetOperationSummary.totalIncome) }}</small>
+      </div>
+      <div class="metric">
+        <span>单车均收</span>
+        <strong>{{ formatMoney(assetOperationSummary.averageIncomePerActiveVehicle) }}</strong>
+        <small>按运营中车辆计算</small>
+      </div>
+      <div class="metric">
+        <span>资产就绪</span>
+        <strong>{{ assetOperationSummary.assetReadyCount }}</strong>
+        <small>无合同、保险、维保提示</small>
+      </div>
+      <div class="metric metric--risk">
+        <span>风险提示</span>
+        <strong>{{ assetOperationSummary.assetRiskCount }}</strong>
+        <small>只读提示，不改变车辆状态</small>
+      </div>
+    </section>
+
+    <section v-if="assetOperationSummary.assetRiskRecords.length" class="risk-strip">
+      <div
+        v-for="record in assetOperationSummary.assetRiskRecords"
+        :key="`${record.bindingId}:${record.riskType}`"
+        class="risk-strip__item"
+      >
+        <el-tag :type="getAssetRiskTag(record.riskLevel)">
+          {{ getAssetRiskLabel(record.riskLevel) }}
+        </el-tag>
+        <div class="summary">
+          <strong>{{ record.plateNumber || record.vehicleName || record.vehicleId }}</strong>
+          <span>{{ record.message }}{{ record.dueAt ? ` · ${formatDate(record.dueAt)}` : '' }}</span>
+        </div>
       </div>
     </section>
 
@@ -267,7 +304,9 @@
 </template>
 
 <script setup lang="ts">
+import StaticParkingConsole from './StaticParkingConsole.vue'
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -295,6 +334,7 @@ import {
   updateHostingVehicleBinding
 } from '@/api/hosting'
 import type {
+  HostingAssetOperationSummary,
   HostingIncomeLedgerPayload,
   HostingVehicleBindingRecord,
   SubmitHostingVehicleBindingParams
@@ -315,6 +355,8 @@ const fallbackPagination = {
   pages: 0
 }
 const authStore = useAuthStore()
+const route = useRoute()
+const isStaticParking = computed(() => route.name === 'hosting-static-parking' || String(route.query.mode || '') === 'static-parking')
 const canManageOperations = computed(() => authStore.hasPermission('hosting.operations.manage'))
 const emptyIncomeLedger: HostingIncomeLedgerPayload = {
   summary: {
@@ -326,9 +368,27 @@ const emptyIncomeLedger: HostingIncomeLedgerPayload = {
   withdrawRecords: [],
   pagination: fallbackPagination
 }
+const emptyAssetOperationSummary: HostingAssetOperationSummary = {
+  totalBindingCount: 0,
+  activeBindingCount: 0,
+  pausedBindingCount: 0,
+  terminatedBindingCount: 0,
+  pendingBindingCount: 0,
+  contractActiveCount: 0,
+  contractExpiringSoonCount: 0,
+  contractMissingCount: 0,
+  assetReadyCount: 0,
+  assetRiskCount: 0,
+  totalIncome: 0,
+  todayPending: 0,
+  monthEstimate: 0,
+  averageIncomePerActiveVehicle: 0,
+  assetRiskRecords: []
+}
 
 const activeTab = ref('bindings')
 const bindings = ref<HostingVehicleBindingRecord[]>([])
+const assetOperationSummary = ref<HostingAssetOperationSummary>({ ...emptyAssetOperationSummary })
 const loading = ref(false)
 const incomeLoading = ref(false)
 const errorMessage = ref('')
@@ -394,6 +454,14 @@ function getContractStatusLabel(status?: string | null) {
   )
 }
 
+function getAssetRiskLabel(level?: string | null) {
+  return level === 'danger' ? '高风险' : '提醒'
+}
+
+function getAssetRiskTag(level?: string | null) {
+  return level === 'danger' ? 'danger' : 'warning'
+}
+
 async function loadBindings() {
   const loadPlan = evaluateHostingOperationsLoad({
     loading: loading.value
@@ -416,6 +484,7 @@ async function loadBindings() {
     const nextState = normalizeHostingBindingListPayload(payload, bindingPagination.value)
 
     bindings.value = nextState.bindings
+    assetOperationSummary.value = nextState.assetOperationSummary
     bindingPagination.value = nextState.pagination
     return 'loaded'
   } catch (error) {
@@ -670,7 +739,7 @@ onMounted(() => {
 
 .summary-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -684,12 +753,40 @@ onMounted(() => {
 }
 
 .metric span,
+.metric small,
 .summary span {
   color: rgba(22, 33, 47, 0.64);
 }
 
 .metric strong {
   font-size: 24px;
+}
+
+.metric small {
+  min-height: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.metric--risk {
+  border-color: rgba(222, 107, 92, 0.38);
+  background: rgba(222, 107, 92, 0.08);
+}
+
+.risk-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.risk-strip__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: var(--dd-card);
 }
 
 .summary {
@@ -722,7 +819,21 @@ onMounted(() => {
   }
 
   .summary-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .risk-strip {
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .summary-row {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+
+<style scoped>
+.static-pricing{display:flex;gap:16px}.static-pricing div{padding:14px 20px;border:1px solid var(--dd-line);border-radius:12px;display:grid;gap:4px}.static-pricing span{color:#d97706}.mode-note{margin:8px 0 0;color:#64748b}
 </style>

@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+
+describe('fulfillment service helpers', () => {
+  it('builds completion result write data with metrics, asset intake snapshot, and operator traceability', async () => {
+    const service = await import('../src/services/fulfillment-service.js') as Record<string, unknown>
+    const build = service.buildFulfillmentTaskCompletionResultWriteInput as
+      | ((input: {
+        taskId: string
+        taskType: string
+        taskStatus: string
+        operatorId: string
+        completionResult?: {
+          resultType?: string
+          summary?: string
+          mileage?: number
+          costCents?: number
+          checklist?: unknown[]
+          metrics?: Record<string, unknown>
+          attachments?: string[]
+          issueReports?: unknown[]
+        }
+        assetIntake?: Record<string, unknown>
+      }) => {
+        create: Record<string, unknown>
+        update: Record<string, unknown>
+      })
+      | undefined
+
+    expect(typeof build).toBe('function')
+    if (!build) {
+      return
+    }
+
+    const writeInput = build({
+      taskId: 'task-1',
+      taskType: 'pickup',
+      taskStatus: 'completed',
+      operatorId: 'operator-1',
+      completionResult: {
+        resultType: 'pc_admin_pickup_completion',
+        summary: 'pickup completed',
+        mileage: 12345,
+        costCents: 3500,
+        checklist: [{ code: 'pickup_signature', passed: true }],
+        metrics: {
+          fuelLevel: '80%'
+        },
+        attachments: ['https://assets.example/pickup.jpg'],
+        issueReports: [{ code: 'pickup_exception', resolved: false }]
+      },
+      assetIntake: {
+        assetStatus: 'onboarded',
+        vehicleId: 'vehicle-1'
+      }
+    })
+
+    expect(writeInput.create).toMatchObject({
+      taskId: 'task-1',
+      taskType: 'pickup',
+      resultType: 'pc_admin_pickup_completion',
+      status: 'completed',
+      summary: 'pickup completed',
+      costCents: 3500,
+      metrics: {
+        fuelLevel: '80%',
+        mileage: 12345
+      },
+      attachments: ['https://assets.example/pickup.jpg'],
+      issueReports: [{ code: 'pickup_exception', resolved: false }],
+      createdById: 'operator-1',
+      assetIntake: {
+        assetStatus: 'onboarded',
+        vehicleId: 'vehicle-1'
+      }
+    })
+    expect(writeInput.update).toMatchObject({
+      taskType: 'pickup',
+      resultType: 'pc_admin_pickup_completion',
+      status: 'completed',
+      createdById: 'operator-1'
+    })
+    expect(writeInput.update).not.toHaveProperty('taskId')
+  })
+
+  it('exposes hosting asset intake and order sync orchestration from the service layer', async () => {
+    const service = await import('../src/services/fulfillment-service.js') as Record<string, unknown>
+
+    expect(typeof service.syncHostingAssetIntake).toBe('function')
+    expect(typeof service.writeFulfillmentTaskCompletionResult).toBe('function')
+    expect(typeof service.syncFulfillmentOrderAfterTaskCompletion).toBe('function')
+    expect(typeof service.syncFulfillmentOrderAfterTaskProgress).toBe('function')
+  })
+})

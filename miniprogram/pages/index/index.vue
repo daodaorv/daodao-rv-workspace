@@ -144,12 +144,12 @@ interface DateConfirmData {
 const fallbackBanners: BannerItem[] = [
   {
     id: 'banner-fallback-1',
-    image: '/static/logo.png',
+    image: '/static/vehicles/vehicle-01.jpg',
     link: '/pages/business/special-offer/list'
   },
   {
     id: 'banner-fallback-2',
-    image: '/static/场景推荐2.jpg',
+    image: '/static/vehicles/vehicle-02.jpg',
     link: '/pages/business/membership/index'
   }
 ]
@@ -396,11 +396,12 @@ onPageScroll(({ scrollTop }) => {
 
 .promo-card {
   background: #ffffff;
-  border-radius: 24rpx;
+  border-radius: $uni-radius-lg;
   padding: 24rpx;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  min-height: 132rpx;
   box-shadow: $uni-shadow-card;
 
   &:active {
@@ -425,7 +426,7 @@ onPageScroll(({ scrollTop }) => {
   width: 64rpx;
   height: 64rpx;
   background-color: rgba(255, 159, 41, 0.08);
-  border-radius: 50%;
+  border-radius: $uni-radius-lg;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -460,7 +461,7 @@ onPageScroll(({ scrollTop }) => {
 
 .content-item {
   background: #ffffff;
-  border-radius: 24rpx;
+  border-radius: $uni-radius-lg;
   overflow: hidden;
   box-shadow: $uni-shadow-card;
   display: flex;
@@ -472,7 +473,7 @@ onPageScroll(({ scrollTop }) => {
 .content-image {
   width: 220rpx;
   height: 160rpx;
-  border-radius: 16rpx;
+  border-radius: $uni-radius-lg;
   background-color: #f0f0f0;
   flex-shrink: 0;
 }

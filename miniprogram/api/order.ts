@@ -6,13 +6,14 @@ import type {
   OrderStatus,
   PriceDetail
 } from '@/types/order'
-import { del, get, post } from '@/utils/request'
+import { get, post } from '@/utils/request'
 import { logger } from '@/utils/logger'
 
 const MAX_ORDER_LIST_LIMIT = 50
 
 type OrderListQuery = {
   status?: string
+  visibility?: 'visible' | 'hidden' | 'all'
   page?: number
   limit?: number
 }
@@ -82,9 +83,18 @@ export function cancelOrder(orderId: string, reason?: string) {
   ).then((response) => response.data)
 }
 
-export function deleteOrder(orderId: string) {
-  logger.debug('删除订单', { orderId })
-  return del<{ success: boolean; orderId?: string }>(`/v1/orders/${orderId}`).then((response) => response.data)
+export function hideOrder(orderId: string) {
+  logger.debug('隐藏订单记录', { orderId })
+  return post<{ id: string; hidden: true; customerHiddenAt: string }>(
+    `/v1/orders/${orderId}/hide`
+  ).then((response) => response.data)
+}
+
+export function unhideOrder(orderId: string) {
+  logger.debug('恢复订单记录', { orderId })
+  return post<{ id: string; hidden: false; customerHiddenAt: null }>(
+    `/v1/orders/${orderId}/unhide`
+  ).then((response) => response.data)
 }
 
 export interface RenewalCalculateResult {
@@ -103,12 +113,14 @@ export interface RenewalCreateResult extends RenewalCalculateResult {
   status: string
 }
 
+export type OrderIncidentReportType = 'accident' | 'breakdown' | 'rescue' | 'violation' | 'dispute'
+
 export interface IncidentReportCreateResult {
   reportId: string
   reportNo: string
   orderId: string
   orderNo: string
-  reportType: 'accident' | 'breakdown'
+  reportType: OrderIncidentReportType
   status: string
   contactPhone: string
   location: {
@@ -130,7 +142,7 @@ export function createRenewal(orderId: string, days: number) {
 }
 
 export function createIncidentReport(orderId: string, data: {
-  reportType: 'accident' | 'breakdown'
+  reportType: OrderIncidentReportType
   description: string
   images: string[]
   contactPhone: string
@@ -152,7 +164,8 @@ export const orderApi = {
   getOrderStatusList,
   getOrderDetail,
   cancelOrder,
-  deleteOrder,
+  hideOrder,
+  unhideOrder,
   calculateRenewal,
   createRenewal,
   createIncidentReport

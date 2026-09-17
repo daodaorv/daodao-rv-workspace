@@ -1,0 +1,4 @@
+ARG NODE_IMAGE=node:24-alpine
+FROM ${NODE_IMAGE}
+
+RUN apk add --no-cache openssl libc6-compat

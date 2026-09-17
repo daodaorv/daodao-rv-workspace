@@ -1,9 +1,75 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { runInNewContext } from 'node:vm'
 
 import { shareApi } from '../../api/share.ts'
 
 const originalUni = globalThis.uni
+
+function createPosterFlow(loggedIn: boolean, failure?: unknown) {
+  const redirects: string[] = []
+  const toasts: string[] = []
+  let requests = 0
+  let records = 0
+  const source = stripTypeScriptTypes(readFileSync(new URL('../../composables/useShare.ts', import.meta.url), 'utf8'))
+    .replace(/^import .* from .*$/gm, '')
+    .replace(/^export /gm, '')
+  const useShare = runInNewContext(`${source}\nuseShare`, {
+    ref: (value: unknown) => ({ value }),
+    computed: (getter: () => unknown) => ({ get value() { return getter() } }),
+    requireLogin: (redirect: string) => { if (!loggedIn) redirects.push(redirect); return loggedIn },
+    buildRedirectUrl: (path: string, query: Record<string, string>) => `${path}?${new URLSearchParams(query)}`,
+    logger: { info() {}, warn() {}, error() {} },
+    uni: { showToast: ({ title }: { title: string }) => toasts.push(title) },
+    shareApi: { generatePoster: async () => {
+      requests++
+      if (failure) { loggedIn = false; throw failure }
+      return { data: { url: 'https://assets.example.com/poster.png' } }
+    } },
+    recordShare: async () => { records++ }
+  })
+  const flow = useShare({ scene: 'vehicle', businessId: 'car-1', title: '房车', path: '/pages/vehicle/detail', query: { id: 'car-1' } })
+  return { flow, redirects, toasts, requests: () => requests, records: () => records }
+}
+
+test('poster share sends guests to login with detail parameters without calling backend', async () => {
+  const state = createPosterFlow(false)
+  await state.flow.handleShareSelect(0)
+  assert.equal(state.requests(), 0)
+  assert.deepEqual(state.redirects, ['/pages/vehicle/detail?id=car-1'])
+  assert.equal(state.flow.isGeneratingPoster.value, false)
+  assert.equal(state.flow.showPosterPopup.value, false)
+  assert.equal(state.records(), 0)
+})
+
+test('poster share previews the backend resource for logged-in users', async () => {
+  const state = createPosterFlow(true)
+  await state.flow.handleShareSelect(0)
+  assert.equal(state.requests(), 1)
+  assert.equal(state.records(), 1)
+  assert.equal(state.flow.posterImage.value, 'https://assets.example.com/poster.png')
+  assert.equal(state.flow.showPosterPopup.value, true)
+  assert.equal(state.flow.isGeneratingPoster.value, false)
+})
+
+test('poster share redirects expired sessions without a misleading generation failure toast', async () => {
+  const state = createPosterFlow(true, { statusCode: 401, code: 401 })
+  await state.flow.handleShareSelect(0)
+  assert.deepEqual(state.redirects, ['/pages/vehicle/detail?id=car-1'])
+  assert.equal(state.toasts.includes('海报生成失败'), false)
+  assert.equal(state.flow.isGeneratingPoster.value, false)
+  assert.equal(state.flow.showPosterPopup.value, false)
+})
+
+test('poster share still reports non-authentication failures', async () => {
+  const state = createPosterFlow(true, { statusCode: 500 })
+  await state.flow.handleShareSelect(0)
+  assert.deepEqual(state.redirects, [])
+  assert.deepEqual(state.toasts, ['海报生成失败'])
+  assert.equal(state.flow.isGeneratingPoster.value, false)
+})
 
 type RequestOptions = {
   url: string

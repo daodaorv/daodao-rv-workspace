@@ -685,6 +685,8 @@ defineExpose({
 .selector-row {
   display: flex;
   align-items: stretch;
+  width: 100%;
+  min-width: 0;
   border-radius: 16rpx;
   background: $uni-bg-color;
   overflow: hidden;
@@ -693,12 +695,14 @@ defineExpose({
 .selector {
   display: flex;
   align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
   min-height: 92rpx;
   padding: 0 24rpx;
 }
 
 .selector--city {
-  flex: 0 0 35%;
+  flex: 0 0 30%;
   position: relative;
 }
 
@@ -715,9 +719,12 @@ defineExpose({
 
 .selector--store {
   flex: 1;
+  min-width: 0;
 }
 
 .selector__value {
+  display: block;
+  max-width: 100%;
   font-size: 30rpx;
   color: $uni-text-color;
   white-space: nowrap;

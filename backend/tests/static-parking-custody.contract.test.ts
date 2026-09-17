@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto'
+import { unlink } from 'node:fs/promises'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+const key = randomUUID(), ownerId = `owner-${key}`, workerId = `worker-${key}`, nearId = `near-${key}`, farId = `far-${key}`, offId = `off-${key}`, planId = `plan-${key}`
+let owner = '', worker = '', admin = '', applicationId = '', vehicleId = ''
+const api = '/api/v1/hosting/static-parking', pc = '/api/admin/v1/hosting/static-parking', ops = '/api/ops/v1/hosting/static-parking'
+const headers = (token: string) => ({ authorization: `Bearer ${token}` })
+beforeAll(async () => {
+  app = await createApp()
+  const manager = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000', userType: 'pc_admin' } })
+  admin = app.jwt.sign({ sub: manager.id, phone: manager.phone, userType: 'pc_admin', roles: [] })
+  const template = await prisma.store.findFirstOrThrow()
+  for (const [id, latitude, outdoor] of [[nearId, 31, true], [farId, 32, true], [offId, 30, false]] as const) {
+    await prisma.store.create({ data: { id, cityId: template.cityId, name: id, address: '测试地址', phone: '13800000000', businessHours: '全天', images: [], facilities: [], services: [], status: 'active', latitude, longitude: 121, staticParkingOutdoor: outdoor, staticParkingIndoor: false } })
+  }
+  for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'mobile_admin']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, avatar: '', roles: [], userType, balance: 1000000, ...(id === workerId ? { adminStoreId: nearId } : {}) } })
+  owner = app.jwt.sign({ sub: ownerId, phone: ownerId, userType: 'customer', roles: [] })
+  worker = app.jwt.sign({ sub: workerId, phone: workerId, userType: 'mobile_admin', roles: [] })
+  await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '现场测试季套餐', monthlyFee: 59800, packageFee: 179400, months: 3, vehicleType: '测试车型', parkingType: 'outdoor', benefits: ['月度清洁'] } })
+})
+afterAll(async () => {
+  const recordIds = (await prisma.staticParkingRecord.findMany({ where: { vehicle: { application: { accountId: ownerId } } }, select: { id: true } })).map(r => r.id)
+  await prisma.staticParkingRecordUpdate.deleteMany({ where: { recordId: { in: recordIds } } })
+  await prisma.staticParkingRecord.deleteMany({ where: { id: { in: recordIds } } })
+  await prisma.staticParkingVehicle.deleteMany({ where: { application: { accountId: ownerId } } })
+  await prisma.staticParkingApplication.deleteMany({ where: { accountId: ownerId } })
+  await prisma.walletTransaction.deleteMany({ where: { accountId: ownerId } })
+  await prisma.adminAuditLog.deleteMany({ where: { targetId: { in: [applicationId, vehicleId, ...recordIds] } } })
+  await prisma.account.deleteMany({ where: { id: { in: [ownerId, workerId] } } })
+  await prisma.store.deleteMany({ where: { id: { in: [nearId, farId, offId] } } })
+  await prisma.staticParkingPlan.deleteMany({ where: { id: planId } })
+  const files = await prisma.fileAsset.findMany({ where: { kind: `static-parking-${applicationId}` } })
+  for (const f of files) await unlink(f.path)
+  await prisma.fileAsset.deleteMany({ where: { id: { in: files.map(f => f.id) } } })
+  await app.close()
+})
+it('recommends only capable active stores and rejects incomplete location or unsupported delivery', async () => {
+  const response = await app.inject({ url: `${api}/stores?parkingType=outdoor&latitude=31&longitude=121` })
+  expect(response.statusCode).toBe(200)
+  const list = response.json().data as { id: string; distanceKm: number }[]
+  expect(list.find(s => s.id === nearId)?.distanceKm).toBe(0)
+  expect(list.findIndex(s => s.id === nearId)).toBeLessThan(list.findIndex(s => s.id === farId))
+  expect(list.some(s => s.id === offId)).toBe(false)
+  expect((await app.inject({ url: `${api}/stores?parkingType=indoor` })).json().data.some((s: {id:string}) => s.id === nearId)).toBe(false)
+  expect((await app.inject({ url: `${api}/stores?parkingType=outdoor&latitude=31` })).statusCode).toBe(400)
+  const delivery = { planId, storeId: offId, ownerName: '车主', contactPhone: '13800000000', licensePlate: '测B12345', vehicleName: '测试房车' }
+  expect((await app.inject({ method: 'POST', url: `${api}/apply`, headers: headers(owner), payload: delivery })).statusCode).toBe(400)
+  const applied = await app.inject({ method: 'POST', url: `${api}/apply`, headers: headers(owner), payload: { ...delivery, storeId: nearId } })
+  expect(applied.statusCode).toBe(200)
+  applicationId = applied.json().data.id
+})
+it('enforces assignment, verified media and paid intake without making a rental vehicle', async () => {
+  expect((await app.inject({ url: `${ops}/${applicationId}/records`, headers: headers(worker) })).statusCode).toBe(404)
+  expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/review`, headers: headers(admin), payload: { decision: 'APPROVED' } })).statusCode).toBe(200)
+  expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/assign`, headers: headers(admin), payload: { assigneeId: workerId } })).statusCode).toBe(200)
+  const intake = { vin: 'LTEST123456789012', licensePlate: '测B12345', vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
+  expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(409)
+  expect((await app.inject({ method: 'POST', url: `${api}/${applicationId}/pay`, headers: headers(owner), payload: { method: 'balance' } })).statusCode).toBe(200)
+  expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(400)
+  expect((await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })).status).toBe('APPROVED')
+  const image = await upload('image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'))
+  expect(image.statusCode).toBe(200)
+  const fake = await upload('image/png', Buffer.from('<html>not an image</html>'))
+  expect(fake.statusCode).toBe(400)
+  const result = await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: { ...intake, mediaIds: [image.json().data.id] } })
+  expect(result.statusCode).toBe(200)
+  vehicleId = result.json().data.id
+  expect(await prisma.vehicle.count({ where: { vin: intake.vin } })).toBe(0)
+  const saved = await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })
+  expect(saved.status).toBe('ACTIVE')
+  expect(saved.startAt).not.toBeNull()
+  expect(saved.endAt!.getTime() - saved.startAt!.getTime()).toBeGreaterThan(80 * 86400000)
+  expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/intake`, headers: headers(admin), payload: { ...intake, mediaIds: [image.json().data.id] } })).statusCode).toBe(409)
+})
+it('shares maintenance evidence only with the owner and appends incident resolution history', async () => {
+  const video = await upload('video/mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]))
+  expect(video.statusCode).toBe(200)
+  const maintenance = { kind: 'maintenance', category: 'battery', description: '电瓶检查及充电', occurredAt: new Date().toISOString(), mediaIds: [video.json().data.id] }
+  expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/records`, headers: headers(worker), payload: maintenance })).statusCode).toBe(200)
+  const incident = await app.inject({ method: 'POST', url: `${pc}/${applicationId}/records`, headers: headers(admin), payload: { ...maintenance, kind: 'incident', category: 'weather', description: '强降雨检查', mediaIds: [] } })
+  expect(incident.statusCode).toBe(200)
+  const recordId = incident.json().data.id
+  for (const status of ['processing', 'resolved']) expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/records/${recordId}/updates`, headers: headers(worker), payload: { status, description: status === 'processing' ? '进行防水检查' : '确认无渗漏，处理完成', mediaIds: [] } })).statusCode).toBe(200)
+  expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/records/${recordId}/updates`, headers: headers(worker), payload: { status: 'processing', description: '再次处理' } })).statusCode).toBe(409)
+  expect((await app.inject({ url: `${api}/vehicles/${vehicleId}/records`, headers: headers(worker) })).statusCode).toBe(404)
+  const timeline = await app.inject({ url: `${api}/vehicles/${vehicleId}/records`, headers: headers(owner) })
+  expect(timeline.statusCode).toBe(200)
+  const entries = timeline.json().data
+  expect(entries.find((r: {id:string}) => r.id === recordId).updates).toHaveLength(2)
+  expect(entries.find((r: {kind:string}) => r.kind === 'maintenance').media[0].type).toBe('video')
+  expect(entries.find((r: {kind:string}) => r.kind === 'intake').media[0].type).toBe('image')
+})
+function upload(mime: string, buffer: Buffer) {
+  const boundary = `boundary-${key}`
+  return app.inject({ method: 'POST', url: `${ops}/${applicationId}/media`, headers: { ...headers(worker), 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evidence"\r\nContent-Type: ${mime}\r\n\r\n`), buffer, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
+}

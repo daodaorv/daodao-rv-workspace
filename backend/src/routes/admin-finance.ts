@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createFinancialPosting } from '../services/financial-posting-service.js'
 import { retryChannelCallbackJob } from '../services/channel-callback-job-service.js'
+import { buildChannelReconciliationDiff } from '../services/channel-reconciliation-diff-service.js'
 import {
   applyWalletInviteRewardSettlement,
   applyWalletPaymentRefund,
@@ -18,8 +19,16 @@ import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIso
 const refundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const guaranteeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const reconciliationFileNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+const reconciliationDiffNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const ACTIVE_REFUND_STATUSES = ['pending', 'succeeded'] as const
 const CLOSED_GUARANTEE_STATUSES = ['released', 'deducted', 'cancelled'] as const
+const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
+const FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
+const FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
+const FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
+const FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
+const FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
+const FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
 
 const listPaymentsQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -43,12 +52,14 @@ const listRefundsQuerySchema = z.object({
 const createRefundSchema = z.object({
   paymentNo: z.string().trim().min(1),
   amount: z.number().positive(),
-  reason: z.string().trim().min(1).max(300)
+  reason: z.string().trim().min(1).max(300),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const reviewRefundSchema = z.object({
   action: z.enum(['approve', 'reject']),
-  remark: z.string().trim().max(300).optional()
+  remark: z.string().trim().max(300).optional(),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const listGuaranteesQuerySchema = z.object({
@@ -65,13 +76,15 @@ const createGuaranteeSchema = z.object({
   orderId: z.string().trim().min(1).optional(),
   guaranteeType: z.enum(['rental_deposit', 'violation_deposit']),
   amount: z.number().positive(),
-  reason: z.string().trim().min(1).max(300)
+  reason: z.string().trim().min(1).max(300),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const actionGuaranteeSchema = z.object({
   action: z.enum(['release', 'deduct']),
   amount: z.number().positive(),
-  remark: z.string().trim().max(300).optional()
+  remark: z.string().trim().max(300).optional(),
+  secondConfirmText: z.string().trim().min(1).max(80)
 })
 
 const listWalletTransactionsQuerySchema = z.object({
@@ -102,6 +115,39 @@ const reconciliationExportQuerySchema = z.object({
   paymentMethod: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   accountId: z.string().trim().optional()
+})
+
+const channelReconciliationDiffSchema = z.object({
+  provider: z.string().trim().min(1).max(50),
+  internalFileId: z.string().trim().min(1).optional(),
+  internalCsv: z.string().trim().min(1).optional(),
+  internalFileName: z.string().trim().max(160).optional(),
+  channelStatementCsv: z.string().trim().min(1),
+  channelStatementFileName: z.string().trim().min(1).max(160).default('channel-statement.csv')
+}).refine((value) => Boolean(value.internalFileId || value.internalCsv), {
+  message: 'internalFileId or internalCsv is required',
+  path: ['internalFileId']
+})
+
+const channelReconciliationDifferenceParamsSchema = z.object({
+  id: z.string().trim().min(1)
+})
+
+const reviewChannelReconciliationDifferenceSchema = z.object({
+  action: z.enum(['resolve', 'ignore']),
+  remark: z.string().trim().min(1).max(300)
+})
+
+const channelReconciliationAdjustmentSchema = z.object({
+  remark: z.string().trim().min(1).max(300),
+  secondConfirmText: z.string().trim().min(1).max(80)
+})
+
+const operatingReportQuerySchema = z.object({
+  from: z.string().trim().min(1),
+  to: z.string().trim().min(1),
+  cityId: z.string().trim().optional(),
+  storeId: z.string().trim().optional()
 })
 
 const channelCallbackJobParamsSchema = z.object({
@@ -254,6 +300,76 @@ type InviteRewardAccountSummary = Prisma.AccountGetPayload<{
 
 type InviteRewardWithWalletTrace = Prisma.InviteRewardLedgerGetPayload<{}> & {
   walletTransaction?: WalletTransactionWithAccount | null
+}
+
+type OperatingReportTaxReadinessStats = {
+  expenseCount: number
+  approvedExpenseCount: number
+  expenseAmountCents: number
+  expenseTaxAmountCents: number
+  validTaxExpenseCount: number
+  invalidTaxExpenseCount: number
+  uncheckedTaxExpenseCount: number
+  notApplicableTaxExpenseCount: number
+  invoiceMissingCount: number
+  vendorSettlementCount: number
+  pendingVendorSettlementCount: number
+  vendorSettlementPayableCents: number
+  vendorSettlementTaxAmountCents: number
+}
+
+type OperatingReportStoreStats = {
+  storeId: string
+  storeName: string
+  cityId: string
+  cityName: string
+  totalOrderCount: number
+  cancelledOrderCount: number
+  incidentCount: number
+  incidentOrderIds: Set<string>
+  accidentIncidentCount: number
+  accidentOrderIds: Set<string>
+  paymentCount: number
+  refundCount: number
+  grossRevenueCents: number
+  refundAmountCents: number
+  ownerIncomeCents: number
+  channelStats: Map<string, OperatingReportChannelStats>
+  taxStats: OperatingReportTaxReadinessStats
+}
+
+type OperatingReportChannelStats = {
+  channel: string
+  paymentCount: number
+  refundCount: number
+  grossRevenueCents: number
+  refundAmountCents: number
+}
+
+type OperatingReportIncidentTypeStats = {
+  reportType: string
+  incidentCount: number
+  orderIds: Set<string>
+}
+
+type OperatingReportCityStats = {
+  cityId: string
+  cityName: string
+  storeIds: Set<string>
+  orderIds: Set<string>
+  totalOrderCount: number
+  cancelledOrderCount: number
+  incidentCount: number
+  incidentOrderIds: Set<string>
+  accidentIncidentCount: number
+  accidentOrderIds: Set<string>
+  paymentCount: number
+  refundCount: number
+  grossRevenueCents: number
+  refundAmountCents: number
+  ownerIncomeCents: number
+  channelStats: Map<string, OperatingReportChannelStats>
+  taxStats: OperatingReportTaxReadinessStats
 }
 
 function generateRefundNo() {
@@ -642,6 +758,346 @@ function buildCreatedAtRange(from: Date | null, to: Date | null) {
   return Object.keys(range).length > 0 ? range : undefined
 }
 
+function formatDate(value: Date) {
+  return value.toISOString().slice(0, 10)
+}
+
+function roundRate(numerator: number, denominator: number) {
+  if (denominator <= 0) {
+    return 0
+  }
+
+  return Math.round((numerator / denominator) * 10000) / 100
+}
+
+function createOperatingTaxReadinessStats(): OperatingReportTaxReadinessStats {
+  return {
+    expenseCount: 0,
+    approvedExpenseCount: 0,
+    expenseAmountCents: 0,
+    expenseTaxAmountCents: 0,
+    validTaxExpenseCount: 0,
+    invalidTaxExpenseCount: 0,
+    uncheckedTaxExpenseCount: 0,
+    notApplicableTaxExpenseCount: 0,
+    invoiceMissingCount: 0,
+    vendorSettlementCount: 0,
+    pendingVendorSettlementCount: 0,
+    vendorSettlementPayableCents: 0,
+    vendorSettlementTaxAmountCents: 0
+  }
+}
+
+function addOperatingTaxReadinessStats(
+  target: OperatingReportTaxReadinessStats,
+  source: OperatingReportTaxReadinessStats
+) {
+  target.expenseCount += source.expenseCount
+  target.approvedExpenseCount += source.approvedExpenseCount
+  target.expenseAmountCents += source.expenseAmountCents
+  target.expenseTaxAmountCents += source.expenseTaxAmountCents
+  target.validTaxExpenseCount += source.validTaxExpenseCount
+  target.invalidTaxExpenseCount += source.invalidTaxExpenseCount
+  target.uncheckedTaxExpenseCount += source.uncheckedTaxExpenseCount
+  target.notApplicableTaxExpenseCount += source.notApplicableTaxExpenseCount
+  target.invoiceMissingCount += source.invoiceMissingCount
+  target.vendorSettlementCount += source.vendorSettlementCount
+  target.pendingVendorSettlementCount += source.pendingVendorSettlementCount
+  target.vendorSettlementPayableCents += source.vendorSettlementPayableCents
+  target.vendorSettlementTaxAmountCents += source.vendorSettlementTaxAmountCents
+}
+
+function buildOperatingTaxReadinessPayload(stats: OperatingReportTaxReadinessStats) {
+  const requiredTaxExpenseCount = Math.max(0, stats.approvedExpenseCount - stats.notApplicableTaxExpenseCount)
+  const readyExpenseCount = Math.max(0, stats.validTaxExpenseCount + stats.notApplicableTaxExpenseCount)
+  const missingTaxValidationCount = Math.max(0, requiredTaxExpenseCount - stats.validTaxExpenseCount)
+  const missingItems: string[] = []
+
+  if (stats.invoiceMissingCount > 0) {
+    missingItems.push(`缺少发票号费用 ${stats.invoiceMissingCount} 条`)
+  }
+  if (stats.uncheckedTaxExpenseCount > 0) {
+    missingItems.push(`待税票校验费用 ${stats.uncheckedTaxExpenseCount} 条`)
+  }
+  if (stats.invalidTaxExpenseCount > 0) {
+    missingItems.push(`税票异常费用 ${stats.invalidTaxExpenseCount} 条`)
+  }
+  if (stats.pendingVendorSettlementCount > 0) {
+    missingItems.push(`待供应商结算 ${stats.pendingVendorSettlementCount} 条`)
+  }
+
+  return {
+    expenseCount: stats.expenseCount,
+    approvedExpenseCount: stats.approvedExpenseCount,
+    expenseAmount: centsToYuan(stats.expenseAmountCents),
+    expenseTaxAmount: centsToYuan(stats.expenseTaxAmountCents),
+    validTaxExpenseCount: stats.validTaxExpenseCount,
+    invalidTaxExpenseCount: stats.invalidTaxExpenseCount,
+    uncheckedTaxExpenseCount: stats.uncheckedTaxExpenseCount,
+    notApplicableTaxExpenseCount: stats.notApplicableTaxExpenseCount,
+    invoiceMissingCount: stats.invoiceMissingCount,
+    vendorSettlementCount: stats.vendorSettlementCount,
+    pendingVendorSettlementCount: stats.pendingVendorSettlementCount,
+    vendorSettlementPayableAmount: centsToYuan(stats.vendorSettlementPayableCents),
+    vendorSettlementTaxAmount: centsToYuan(stats.vendorSettlementTaxAmountCents),
+    requiredTaxExpenseCount,
+    readyExpenseCount,
+    missingTaxValidationCount,
+    ready: missingItems.length === 0,
+    missingItems
+  }
+}
+
+function buildOperatingReportOrderWhere(query: z.infer<typeof operatingReportQuerySchema>) {
+  const where: Prisma.OrderWhereInput = {}
+
+  if (query.storeId && query.storeId !== 'all') {
+    where.pickupStoreId = query.storeId
+  }
+  if (query.cityId && query.cityId !== 'all') {
+    where.pickupStore = {
+      cityId: query.cityId
+    }
+  }
+
+  return where
+}
+
+function getOperatingStoreStats(
+  map: Map<string, OperatingReportStoreStats>,
+  order: {
+    pickupStore: {
+      id: string
+      name: string
+      cityId: string
+      city: {
+        name: string
+      }
+    }
+  }
+) {
+  const existing = map.get(order.pickupStore.id)
+  if (existing) {
+    return existing
+  }
+
+  const next: OperatingReportStoreStats = {
+    storeId: order.pickupStore.id,
+    storeName: order.pickupStore.name,
+    cityId: order.pickupStore.cityId,
+    cityName: order.pickupStore.city.name,
+    totalOrderCount: 0,
+    cancelledOrderCount: 0,
+    incidentCount: 0,
+    incidentOrderIds: new Set(),
+    accidentIncidentCount: 0,
+    accidentOrderIds: new Set(),
+    paymentCount: 0,
+    refundCount: 0,
+    grossRevenueCents: 0,
+    refundAmountCents: 0,
+    ownerIncomeCents: 0,
+    channelStats: new Map(),
+    taxStats: createOperatingTaxReadinessStats()
+  }
+  map.set(next.storeId, next)
+  return next
+}
+
+function getOperatingChannelStats(map: Map<string, OperatingReportChannelStats>, channel: string) {
+  const key = channel || 'unknown'
+  const existing = map.get(key)
+  if (existing) {
+    return existing
+  }
+
+  const next: OperatingReportChannelStats = {
+    channel: key,
+    paymentCount: 0,
+    refundCount: 0,
+    grossRevenueCents: 0,
+    refundAmountCents: 0
+  }
+  map.set(key, next)
+  return next
+}
+
+function getOperatingIncidentTypeStats(
+  map: Map<string, OperatingReportIncidentTypeStats>,
+  reportType: string
+) {
+  const key = reportType || 'unknown'
+  const existing = map.get(key)
+  if (existing) {
+    return existing
+  }
+
+  const next: OperatingReportIncidentTypeStats = {
+    reportType: key,
+    incidentCount: 0,
+    orderIds: new Set()
+  }
+  map.set(key, next)
+  return next
+}
+
+function toOperatingChannelPayload(channel: OperatingReportChannelStats) {
+  const netRevenueCents = channel.grossRevenueCents - channel.refundAmountCents
+
+  return {
+    channel: channel.channel,
+    paymentCount: channel.paymentCount,
+    refundCount: channel.refundCount,
+    grossRevenue: centsToYuan(channel.grossRevenueCents),
+    refundAmount: centsToYuan(channel.refundAmountCents),
+    netRevenue: centsToYuan(netRevenueCents)
+  }
+}
+
+function toSortedOperatingChannelPayloads(map: Map<string, OperatingReportChannelStats>) {
+  return Array.from(map.values())
+    .map(toOperatingChannelPayload)
+    .sort((left, right) => right.netRevenue - left.netRevenue || left.channel.localeCompare(right.channel))
+}
+
+function toOperatingStorePayload(
+  store: OperatingReportStoreStats,
+  orderCount: number
+) {
+  const netRevenueCents = store.grossRevenueCents - store.refundAmountCents
+  const platformGrossMarginCents = netRevenueCents - store.ownerIncomeCents
+
+  return {
+    storeId: store.storeId,
+    storeName: store.storeName,
+    cityId: store.cityId,
+    cityName: store.cityName,
+    orderCount,
+    paymentCount: store.paymentCount,
+    refundCount: store.refundCount,
+    grossRevenue: centsToYuan(store.grossRevenueCents),
+    refundAmount: centsToYuan(store.refundAmountCents),
+    netRevenue: centsToYuan(netRevenueCents),
+    ownerIncome: centsToYuan(store.ownerIncomeCents),
+    platformGrossMargin: centsToYuan(platformGrossMarginCents),
+    grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
+    totalOrderCount: store.totalOrderCount,
+    cancelledOrderCount: store.cancelledOrderCount,
+    cancellationRate: roundRate(store.cancelledOrderCount, store.totalOrderCount),
+    incidentCount: store.incidentCount,
+    incidentOrderCount: store.incidentOrderIds.size,
+    incidentRate: roundRate(store.incidentOrderIds.size, store.totalOrderCount),
+    accidentIncidentCount: store.accidentIncidentCount,
+    accidentOrderCount: store.accidentOrderIds.size,
+    accidentRate: roundRate(store.accidentOrderIds.size, store.totalOrderCount),
+    channelSettlementRecords: toSortedOperatingChannelPayloads(store.channelStats),
+    taxReadiness: buildOperatingTaxReadinessPayload(store.taxStats)
+  }
+}
+
+function toOperatingIncidentTypePayload(record: OperatingReportIncidentTypeStats) {
+  return {
+    reportType: record.reportType,
+    incidentCount: record.incidentCount,
+    incidentOrderCount: record.orderIds.size
+  }
+}
+
+function buildOperatingCityRecords(
+  stores: OperatingReportStoreStats[],
+  storeOrderIds: Map<string, Set<string>>
+) {
+  const cityMap = new Map<string, OperatingReportCityStats>()
+
+  for (const store of stores) {
+    let city = cityMap.get(store.cityId)
+    if (!city) {
+      city = {
+        cityId: store.cityId,
+        cityName: store.cityName,
+        storeIds: new Set(),
+        orderIds: new Set(),
+        totalOrderCount: 0,
+        cancelledOrderCount: 0,
+        incidentCount: 0,
+        incidentOrderIds: new Set(),
+        accidentIncidentCount: 0,
+        accidentOrderIds: new Set(),
+        paymentCount: 0,
+        refundCount: 0,
+        grossRevenueCents: 0,
+        refundAmountCents: 0,
+        ownerIncomeCents: 0,
+        channelStats: new Map(),
+        taxStats: createOperatingTaxReadinessStats()
+      }
+      cityMap.set(store.cityId, city)
+    }
+
+    city.storeIds.add(store.storeId)
+    for (const orderId of storeOrderIds.get(store.storeId) ?? []) {
+      city.orderIds.add(orderId)
+    }
+    for (const orderId of store.incidentOrderIds) {
+      city.incidentOrderIds.add(orderId)
+    }
+    for (const orderId of store.accidentOrderIds) {
+      city.accidentOrderIds.add(orderId)
+    }
+    for (const channel of store.channelStats.values()) {
+      const cityChannel = getOperatingChannelStats(city.channelStats, channel.channel)
+      cityChannel.paymentCount += channel.paymentCount
+      cityChannel.refundCount += channel.refundCount
+      cityChannel.grossRevenueCents += channel.grossRevenueCents
+      cityChannel.refundAmountCents += channel.refundAmountCents
+    }
+
+    city.totalOrderCount += store.totalOrderCount
+    city.cancelledOrderCount += store.cancelledOrderCount
+    city.incidentCount += store.incidentCount
+    city.accidentIncidentCount += store.accidentIncidentCount
+    city.paymentCount += store.paymentCount
+    city.refundCount += store.refundCount
+    city.grossRevenueCents += store.grossRevenueCents
+    city.refundAmountCents += store.refundAmountCents
+    city.ownerIncomeCents += store.ownerIncomeCents
+    addOperatingTaxReadinessStats(city.taxStats, store.taxStats)
+  }
+
+  return Array.from(cityMap.values())
+    .map((city) => {
+      const netRevenueCents = city.grossRevenueCents - city.refundAmountCents
+      const platformGrossMarginCents = netRevenueCents - city.ownerIncomeCents
+
+      return {
+        cityId: city.cityId,
+        cityName: city.cityName,
+        storeCount: city.storeIds.size,
+        orderCount: city.orderIds.size,
+        paymentCount: city.paymentCount,
+        refundCount: city.refundCount,
+        grossRevenue: centsToYuan(city.grossRevenueCents),
+        refundAmount: centsToYuan(city.refundAmountCents),
+        netRevenue: centsToYuan(netRevenueCents),
+        ownerIncome: centsToYuan(city.ownerIncomeCents),
+        platformGrossMargin: centsToYuan(platformGrossMarginCents),
+        grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
+        totalOrderCount: city.totalOrderCount,
+        cancelledOrderCount: city.cancelledOrderCount,
+        cancellationRate: roundRate(city.cancelledOrderCount, city.totalOrderCount),
+        incidentCount: city.incidentCount,
+        incidentOrderCount: city.incidentOrderIds.size,
+        incidentRate: roundRate(city.incidentOrderIds.size, city.totalOrderCount),
+        accidentIncidentCount: city.accidentIncidentCount,
+        accidentOrderCount: city.accidentOrderIds.size,
+        accidentRate: roundRate(city.accidentOrderIds.size, city.totalOrderCount),
+        channelSettlementRecords: toSortedOperatingChannelPayloads(city.channelStats),
+        taxReadiness: buildOperatingTaxReadinessPayload(city.taxStats)
+      }
+    })
+    .sort((left, right) => right.netRevenue - left.netRevenue || left.cityName.localeCompare(right.cityName))
+}
+
 function csvEscape(value: unknown) {
   const text = String(value ?? '')
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
@@ -696,10 +1152,10 @@ function buildFinancialPostingExportWhereSql(input: {
     conditions.push(Prisma.sql`"accountId" = ${input.accountId}`)
   }
   if (input.from) {
-    conditions.push(Prisma.sql`"createdAt" >= ${input.from}`)
+    conditions.push(Prisma.sql`COALESCE("postedAt", "createdAt") >= ${input.from}`)
   }
   if (input.to) {
-    conditions.push(Prisma.sql`"createdAt" <= ${input.to}`)
+    conditions.push(Prisma.sql`COALESCE("postedAt", "createdAt") <= ${input.to}`)
   }
 
   return conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty
@@ -750,6 +1206,14 @@ function generateReconciliationFileNo() {
   return `FRC${y}${m}${d}${reconciliationFileNoAlphabet()}`
 }
 
+function generateReconciliationDiffBatchNo() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = `${now.getMonth() + 1}`.padStart(2, '0')
+  const d = `${now.getDate()}`.padStart(2, '0')
+  return `FRD${y}${m}${d}${reconciliationDiffNoAlphabet()}`
+}
+
 function toReconciliationFilePayload(file: {
   id: string
   fileNo: string
@@ -768,6 +1232,136 @@ function toReconciliationFilePayload(file: {
     rowCount: file.rowCount,
     downloadUrl: `/api/admin/v1/finance/reconciliation/files/${file.id}/download`,
     createdAt: file.createdAt.toISOString()
+  }
+}
+
+function toChannelReconciliationBatchPayload(batch: {
+  id: string
+  batchNo: string
+  provider: string
+  status: string
+  internalFileId: string | null
+  internalFileName: string | null
+  channelStatementFileName: string
+  createdAt: Date
+  differences?: unknown[]
+  _count?: {
+    differences: number
+  }
+  pendingDifferenceCount?: number
+}) {
+  const differenceCount = batch._count?.differences ?? batch.differences?.length ?? 0
+
+  return {
+    id: batch.id,
+    batchNo: batch.batchNo,
+    provider: batch.provider,
+    status: batch.status,
+    internalFileId: batch.internalFileId,
+    internalFileName: batch.internalFileName ?? '',
+    channelStatementFileName: batch.channelStatementFileName,
+    differenceCount,
+    pendingDifferenceCount: batch.pendingDifferenceCount ?? (batch.status === 'pending_review' ? differenceCount : 0),
+    createdAt: batch.createdAt.toISOString()
+  }
+}
+
+function toChannelReconciliationDifferencePayload(difference: {
+  id: string
+  differenceType: string
+  transactionId: string
+  internalAmount: number | null
+  channelAmount: number | null
+  internalStatus: string | null
+  channelStatus: string | null
+  channelRowCount: number | null
+  reviewAction: string
+  reviewRemark: string | null
+  reviewedById: string | null
+  reviewedAt: Date | null
+  adjustmentPostingId?: string | null
+  adjustmentPostingNo?: string | null
+  adjustmentRemark?: string | null
+  adjustedById?: string | null
+  adjustedAt?: Date | null
+  status: string
+}) {
+  return {
+    id: difference.id,
+    type: difference.differenceType,
+    transactionId: difference.transactionId,
+    internalAmount: difference.internalAmount === null ? null : centsToYuan(difference.internalAmount),
+    channelAmount: difference.channelAmount === null ? null : centsToYuan(difference.channelAmount),
+    internalStatus: difference.internalStatus ?? '',
+    channelStatus: difference.channelStatus ?? '',
+    channelRowCount: difference.channelRowCount ?? 0,
+    reviewAction: difference.reviewAction,
+    reviewRemark: difference.reviewRemark ?? '',
+    reviewedById: difference.reviewedById ?? '',
+    reviewedAt: difference.reviewedAt?.toISOString() ?? '',
+    adjustmentPostingId: difference.adjustmentPostingId ?? '',
+    adjustmentPostingNo: difference.adjustmentPostingNo ?? '',
+    adjustmentRemark: difference.adjustmentRemark ?? '',
+    adjustedById: difference.adjustedById ?? '',
+    adjustedAt: difference.adjustedAt?.toISOString() ?? '',
+    status: difference.status
+  }
+}
+
+function resolveChannelDifferenceAdjustmentAmount(difference: {
+  internalAmount: number | null
+  channelAmount: number | null
+}) {
+  if (typeof difference.internalAmount === 'number' && typeof difference.channelAmount === 'number') {
+    return Math.abs(difference.channelAmount - difference.internalAmount)
+  }
+
+  if (typeof difference.channelAmount === 'number') {
+    return Math.abs(difference.channelAmount)
+  }
+
+  if (typeof difference.internalAmount === 'number') {
+    return Math.abs(difference.internalAmount)
+  }
+
+  return 0
+}
+
+function toFinancialPostingPayload(posting: {
+  id: string
+  postingNo: string
+  postingType: string
+  direction: string
+  status: string
+  amount: number
+  relatedType: string
+  relatedId: string
+  channel: string | null
+  channelTransactionNo: string | null
+  debitAccountCode: string | null
+  debitAccountName: string | null
+  creditAccountCode: string | null
+  creditAccountName: string | null
+  description: string
+  postedAt: Date
+}) {
+  return {
+    id: posting.id,
+    postingNo: posting.postingNo,
+    postingType: posting.postingType,
+    direction: posting.direction,
+    status: posting.status,
+    amount: centsToYuan(posting.amount),
+    relatedType: posting.relatedType,
+    relatedId: posting.relatedId,
+    channel: posting.channel ?? '',
+    channelTransactionNo: posting.channelTransactionNo ?? '',
+    debitAccountCode: posting.debitAccountCode ?? '',
+    debitAccountName: posting.debitAccountName ?? '',
+    creditAccountCode: posting.creditAccountCode ?? '',
+    creditAccountName: posting.creditAccountName ?? '',
+    description: posting.description,
+    postedAt: posting.postedAt.toISOString()
   }
 }
 
@@ -813,6 +1407,413 @@ function sendError(reply: { status: (code: number) => { send: (payload: unknown)
 }
 
 export async function registerAdminFinanceRoutes(app: FastifyInstance) {
+  app.get('/v1/finance/operating-report', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const query = operatingReportQuerySchema.parse(request.query)
+      const from = parseDateBoundary(query.from, false)
+      const to = parseDateBoundary(query.to, true)
+
+      if (!from || !to || from.getTime() > to.getTime()) {
+        throw createHttpError(400, 'invalid operating report date range')
+      }
+
+      const orderWhere = buildOperatingReportOrderWhere(query)
+      const periodFilter = {
+        gte: from,
+        lte: to
+      }
+      const [payments, refunds, operatingOrders, incidentReports, incidentExpenses, vendorSettlements] = await Promise.all([
+        app.prisma.payment.findMany({
+          where: {
+            status: 'success',
+            OR: [
+              {
+                paidAt: periodFilter
+              },
+              {
+                paidAt: null,
+                createdAt: periodFilter
+              }
+            ],
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                },
+                vehicle: {
+                  select: {
+                    id: true,
+                    name: true,
+                    licensePlate: true,
+                    sourceType: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.paymentRefund.findMany({
+          where: {
+            status: 'succeeded',
+            OR: [
+              {
+                reviewedAt: periodFilter
+              },
+              {
+                reviewedAt: null,
+                createdAt: periodFilter
+              }
+            ],
+            order: orderWhere
+          },
+          include: {
+            payment: {
+              select: {
+                paymentMethod: true
+              }
+            },
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                },
+                vehicle: {
+                  select: {
+                    id: true,
+                    name: true,
+                    licensePlate: true,
+                    sourceType: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ reviewedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.order.findMany({
+          where: {
+            ...orderWhere,
+            pickupTime: periodFilter
+          },
+          include: {
+            pickupStore: {
+              include: {
+                city: true
+              }
+            }
+          },
+          orderBy: [{ pickupTime: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.orderIncidentReport.findMany({
+          where: {
+            createdAt: periodFilter,
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ reportType: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.orderIncidentExpenseReview.findMany({
+          where: {
+            createdAt: periodFilter,
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+        }),
+        app.prisma.orderIncidentVendorSettlementLedger.findMany({
+          where: {
+            createdAt: periodFilter,
+            order: orderWhere
+          },
+          include: {
+            order: {
+              include: {
+                pickupStore: {
+                  include: {
+                    city: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+        })
+      ])
+
+      const storeMap = new Map<string, OperatingReportStoreStats>()
+      const channelStats = new Map<string, OperatingReportChannelStats>()
+      const incidentTypeStats = new Map<string, OperatingReportIncidentTypeStats>()
+      const storeOrderIds = new Map<string, Set<string>>()
+      const incidentOrderIds = new Set<string>()
+      const accidentOrderIds = new Set<string>()
+      const paidOrderMap = new Map<
+        string,
+        {
+          order: (typeof payments)[number]['order']
+          grossRevenueCents: number
+        }
+      >()
+      const refundByOrderId = new Map<string, number>()
+
+      for (const order of operatingOrders) {
+        const store = getOperatingStoreStats(storeMap, order)
+        store.totalOrderCount += 1
+        if (order.status === 'cancelled') {
+          store.cancelledOrderCount += 1
+        }
+      }
+
+      for (const incident of incidentReports) {
+        const store = getOperatingStoreStats(storeMap, incident.order)
+        const typeStats = getOperatingIncidentTypeStats(incidentTypeStats, incident.reportType)
+        store.incidentCount += 1
+        store.incidentOrderIds.add(incident.orderId)
+        incidentOrderIds.add(incident.orderId)
+        typeStats.incidentCount += 1
+        typeStats.orderIds.add(incident.orderId)
+        if (incident.reportType === 'accident') {
+          store.accidentIncidentCount += 1
+          store.accidentOrderIds.add(incident.orderId)
+          accidentOrderIds.add(incident.orderId)
+        }
+      }
+
+      for (const expense of incidentExpenses) {
+        const store = getOperatingStoreStats(storeMap, expense.order)
+        const taxStats = store.taxStats
+        taxStats.expenseCount += 1
+        taxStats.expenseAmountCents += expense.amount
+        taxStats.expenseTaxAmountCents += expense.taxAmount
+        if (expense.status === 'approved') {
+          taxStats.approvedExpenseCount += 1
+          if (expense.taxValidationStatus !== 'not_applicable' && !expense.invoiceNo?.trim()) {
+            taxStats.invoiceMissingCount += 1
+          }
+          if (expense.taxValidationStatus === 'valid') {
+            taxStats.validTaxExpenseCount += 1
+          } else if (expense.taxValidationStatus === 'invalid') {
+            taxStats.invalidTaxExpenseCount += 1
+          } else if (expense.taxValidationStatus === 'not_applicable') {
+            taxStats.notApplicableTaxExpenseCount += 1
+          } else {
+            taxStats.uncheckedTaxExpenseCount += 1
+          }
+        }
+      }
+
+      for (const settlement of vendorSettlements) {
+        const store = getOperatingStoreStats(storeMap, settlement.order)
+        const taxStats = store.taxStats
+        taxStats.vendorSettlementCount += 1
+        taxStats.vendorSettlementPayableCents += settlement.payableAmount
+        taxStats.vendorSettlementTaxAmountCents += settlement.taxAmount
+        if (!['paid', 'cancelled'].includes(settlement.status)) {
+          taxStats.pendingVendorSettlementCount += 1
+        }
+      }
+
+      for (const payment of payments) {
+        const store = getOperatingStoreStats(storeMap, payment.order)
+        const channel = payment.paymentMethod || 'unknown'
+        const channelSummary = getOperatingChannelStats(channelStats, channel)
+        const storeChannelSummary = getOperatingChannelStats(store.channelStats, channel)
+        store.paymentCount += 1
+        store.grossRevenueCents += payment.amount
+        channelSummary.paymentCount += 1
+        channelSummary.grossRevenueCents += payment.amount
+        storeChannelSummary.paymentCount += 1
+        storeChannelSummary.grossRevenueCents += payment.amount
+
+        if (!storeOrderIds.has(store.storeId)) {
+          storeOrderIds.set(store.storeId, new Set())
+        }
+        storeOrderIds.get(store.storeId)?.add(payment.orderId)
+
+        const current = paidOrderMap.get(payment.orderId)
+        if (current) {
+          current.grossRevenueCents += payment.amount
+        } else {
+          paidOrderMap.set(payment.orderId, {
+            order: payment.order,
+            grossRevenueCents: payment.amount
+          })
+        }
+      }
+
+      for (const refund of refunds) {
+        const store = getOperatingStoreStats(storeMap, refund.order)
+        const channel = refund.payment?.paymentMethod || 'unknown'
+        const channelSummary = getOperatingChannelStats(channelStats, channel)
+        const storeChannelSummary = getOperatingChannelStats(store.channelStats, channel)
+        store.refundCount += 1
+        store.refundAmountCents += refund.amount
+        channelSummary.refundCount += 1
+        channelSummary.refundAmountCents += refund.amount
+        storeChannelSummary.refundCount += 1
+        storeChannelSummary.refundAmountCents += refund.amount
+        refundByOrderId.set(refund.orderId, (refundByOrderId.get(refund.orderId) ?? 0) + refund.amount)
+      }
+
+      const hostingBindings = await app.prisma.hostingVehicleBinding.findMany({
+        where: {
+          status: 'active',
+          vehicleId: {
+            in: Array.from(new Set(Array.from(paidOrderMap.values()).map((item) => item.order.vehicleId)))
+          }
+        },
+        include: {
+          account: {
+            select: accountSelect
+          }
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+      })
+      const bindingByVehicleId = new Map<string, (typeof hostingBindings)[number]>()
+      for (const binding of hostingBindings) {
+        if (!bindingByVehicleId.has(binding.vehicleId)) {
+          bindingByVehicleId.set(binding.vehicleId, binding)
+        }
+      }
+
+      const ownerIncomeRecords = Array.from(paidOrderMap.values())
+        .map((item) => {
+          const binding = bindingByVehicleId.get(item.order.vehicleId)
+          if (!binding) {
+            return null
+          }
+
+          const revenueSharePercent = binding.revenueSharePercent ?? 0
+          if (revenueSharePercent <= 0) {
+            return null
+          }
+
+          const refundAmountCents = refundByOrderId.get(item.order.id) ?? 0
+          const netAmountCents = Math.max(0, item.grossRevenueCents - refundAmountCents)
+          const ownerIncomeCents = Math.round((netAmountCents * revenueSharePercent) / 100)
+          const platformIncomeCents = netAmountCents - ownerIncomeCents
+          const store = getOperatingStoreStats(storeMap, item.order)
+          store.ownerIncomeCents += ownerIncomeCents
+
+          return {
+            id: `${item.order.id}:${binding.id}`,
+            orderId: item.order.id,
+            orderNo: item.order.orderNo,
+            vehicleId: item.order.vehicleId,
+            vehicleName: item.order.vehicle.name,
+            licensePlate: item.order.vehicle.licensePlate ?? '',
+            storeId: item.order.pickupStoreId,
+            storeName: item.order.pickupStore.name,
+            ownerAccountId: binding.accountId,
+            ownerPhone: binding.account.phone,
+            ownerNickname: binding.account.nickname,
+            bindingId: binding.id,
+            revenueSharePercent,
+            orderAmount: centsToYuan(item.grossRevenueCents),
+            refundAmount: centsToYuan(refundAmountCents),
+            netAmount: centsToYuan(netAmountCents),
+            ownerIncome: centsToYuan(ownerIncomeCents),
+            platformIncome: centsToYuan(platformIncomeCents),
+            orderStatus: item.order.status,
+            settleDate: formatDate(item.order.returnTime)
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .sort((left, right) => left.settleDate.localeCompare(right.settleDate) || left.orderNo.localeCompare(right.orderNo))
+
+      const grossRevenueCents = payments.reduce((sum, payment) => sum + payment.amount, 0)
+      const refundAmountCents = refunds.reduce((sum, refund) => sum + refund.amount, 0)
+      const netRevenueCents = grossRevenueCents - refundAmountCents
+      const ownerIncomeCents = ownerIncomeRecords.reduce((sum, item) => sum + Math.round(item.ownerIncome * 100), 0)
+      const platformGrossMarginCents = netRevenueCents - ownerIncomeCents
+      const stores = Array.from(storeMap.values())
+        .map((store) => toOperatingStorePayload(store, storeOrderIds.get(store.storeId)?.size ?? 0))
+        .sort((left, right) => right.netRevenue - left.netRevenue || left.storeName.localeCompare(right.storeName))
+      const channelSettlementRecords = toSortedOperatingChannelPayloads(channelStats)
+      const totalOrderCount = operatingOrders.length
+      const cancelledOrderCount = operatingOrders.filter((order) => order.status === 'cancelled').length
+      const incidentTypeRecords = Array.from(incidentTypeStats.values())
+        .map(toOperatingIncidentTypePayload)
+        .sort((left, right) => right.incidentCount - left.incidentCount || left.reportType.localeCompare(right.reportType))
+      const cityRecords = buildOperatingCityRecords(Array.from(storeMap.values()), storeOrderIds)
+      const taxStats = createOperatingTaxReadinessStats()
+      for (const store of storeMap.values()) {
+        addOperatingTaxReadinessStats(taxStats, store.taxStats)
+      }
+      const taxReadiness = buildOperatingTaxReadinessPayload(taxStats)
+
+      return success({
+        period: {
+          from: query.from,
+          to: query.to
+        },
+        filters: {
+          cityId: query.cityId && query.cityId !== 'all' ? query.cityId : null,
+          storeId: query.storeId && query.storeId !== 'all' ? query.storeId : null
+        },
+        summary: {
+          storeCount: stores.length,
+          orderCount: paidOrderMap.size,
+          paymentCount: payments.length,
+          refundCount: refunds.length,
+          grossRevenue: centsToYuan(grossRevenueCents),
+          refundAmount: centsToYuan(refundAmountCents),
+          netRevenue: centsToYuan(netRevenueCents),
+          ownerIncome: centsToYuan(ownerIncomeCents),
+          platformGrossMargin: centsToYuan(platformGrossMarginCents),
+          grossMarginRate: roundRate(platformGrossMarginCents, netRevenueCents),
+          channelCount: channelSettlementRecords.length,
+          totalOrderCount,
+          cancelledOrderCount,
+          cancellationRate: roundRate(cancelledOrderCount, totalOrderCount),
+          incidentCount: incidentReports.length,
+          incidentOrderCount: incidentOrderIds.size,
+          incidentRate: roundRate(incidentOrderIds.size, totalOrderCount),
+          accidentIncidentCount: incidentReports.filter((incident) => incident.reportType === 'accident').length,
+          accidentOrderCount: accidentOrderIds.size,
+          accidentRate: roundRate(accidentOrderIds.size, totalOrderCount),
+          taxReadiness
+        },
+        cityRecords,
+        stores,
+        channelSettlementRecords,
+        incidentTypeRecords,
+        taxReadiness,
+        ownerIncomeRecords
+      })
+    } catch (error) {
+      return sendError(reply, error, 'load operating report failed')
+    }
+  })
+
   app.get('/v1/finance/payments', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listPaymentsQuerySchema.parse(request.query)
@@ -1010,6 +2011,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
     try {
       ensurePcAdminUser(request)
       const body = createRefundSchema.parse(request.body)
+      if (body.secondConfirmText !== FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT) {
+        throw createHttpError(400, 'finance refund second confirmation mismatch')
+      }
       const amount = yuanToCents(body.amount)
       const payment = await app.prisma.payment.findUnique({
         where: { paymentNo: body.paymentNo },
@@ -1034,19 +2038,40 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         throw createHttpError(409, 'refund amount exceeds remaining refundable amount')
       }
 
-      const refund = await app.prisma.paymentRefund.create({
-        data: {
-          refundNo: generateRefundNo(),
-          paymentId: payment.id,
-          paymentNo: payment.paymentNo,
-          orderId: payment.orderId,
-          orderNo: payment.orderNo,
-          accountId: payment.order.accountId,
-          amount,
+      const refund = await app.prisma.$transaction(async (tx) => {
+        const created = await tx.paymentRefund.create({
+          data: {
+            refundNo: generateRefundNo(),
+            paymentId: payment.id,
+            paymentNo: payment.paymentNo,
+            orderId: payment.orderId,
+            orderNo: payment.orderNo,
+            accountId: payment.order.accountId,
+            amount,
+            reason: body.reason,
+            status: 'pending'
+          },
+          include: refundInclude
+        })
+
+        await writeFinanceAuditLog(tx, {
+          action: 'finance.refund.create',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          targetType: 'payment_refund',
+          targetId: created.id,
           reason: body.reason,
-          status: 'pending'
-        },
-        include: refundInclude
+          after: toRefundPayload(created) as Prisma.InputJsonValue,
+          metadata: {
+            refundNo: created.refundNo,
+            paymentNo: payment.paymentNo,
+            orderNo: payment.orderNo,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
+          } as Prisma.InputJsonValue
+        })
+
+        return created
       })
 
       return success(toRefundPayload(refund))
@@ -1061,6 +2086,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       const body = createGuaranteeSchema.parse(request.body)
       if (!body.orderNo && !body.orderId) {
         throw createHttpError(400, 'orderNo or orderId is required')
+      }
+      if (body.secondConfirmText !== FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT) {
+        throw createHttpError(400, 'finance guarantee second confirmation mismatch')
       }
       const amount = yuanToCents(body.amount)
       const order = await app.prisma.order.findUnique({
@@ -1138,7 +2166,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           metadata: {
             guaranteeNo: created.guaranteeNo,
             guaranteeType: body.guaranteeType,
-            walletFreezeLedgerId: walletFreeze.id
+            walletFreezeLedgerId: walletFreeze.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
@@ -1152,7 +2182,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           metadata: {
             guaranteeType: body.guaranteeType,
             orderNo: order.orderNo,
-            walletFreezeLedgerId: walletFreeze.id
+            walletFreezeLedgerId: walletFreeze.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
@@ -1291,6 +2323,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = reviewRefundSchema.parse(request.body)
+      const expectedSecondConfirmText =
+        body.action === 'approve'
+          ? FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+          : FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
+      if (body.secondConfirmText !== expectedSecondConfirmText) {
+        throw createHttpError(400, 'finance refund second confirmation mismatch')
+      }
       const reviewedAt = new Date()
 
       const refund = await app.prisma.paymentRefund.findUnique({
@@ -1322,7 +2361,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         }
 
         if (body.action === 'reject') {
-          return tx.paymentRefund.update({
+          const rejected = await tx.paymentRefund.update({
             where: { id },
             data: {
               status: 'rejected',
@@ -1332,6 +2371,26 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             },
             include: refundInclude
           })
+
+          await writeFinanceAuditLog(tx, {
+            action: 'finance.refund.reject',
+            actorId: request.user.sub,
+            actorPhone: request.user.phone,
+            targetType: 'payment_refund',
+            targetId: lockedRefund.id,
+            reason: body.remark,
+            before: toRefundPayload(refund) as Prisma.InputJsonValue,
+            after: toRefundPayload(rejected) as Prisma.InputJsonValue,
+            metadata: {
+              refundNo: lockedRefund.refundNo,
+              paymentNo: lockedRefund.paymentNo,
+              orderNo: lockedRefund.orderNo,
+              highRiskSecondConfirm: true,
+              secondConfirmText: body.secondConfirmText
+            } as Prisma.InputJsonValue
+          })
+
+          return rejected
         }
 
         const walletResult = await applyWalletPaymentRefund(tx, {
@@ -1371,11 +2430,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           metadata: {
             refundNo: lockedRefund.refundNo,
             paymentNo: lockedRefund.paymentNo,
-            walletTransactionId: walletResult.transaction.id
+            walletTransactionId: walletResult.transaction.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
-        return tx.paymentRefund.update({
+        const approved = await tx.paymentRefund.update({
           where: { id },
           data: {
             status: 'succeeded',
@@ -1386,6 +2447,27 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           },
           include: refundInclude
         })
+
+        await writeFinanceAuditLog(tx, {
+          action: 'finance.refund.approve',
+          actorId: request.user.sub,
+          actorPhone: request.user.phone,
+          targetType: 'payment_refund',
+          targetId: lockedRefund.id,
+          reason: body.remark,
+          before: toRefundPayload(refund) as Prisma.InputJsonValue,
+          after: toRefundPayload(approved) as Prisma.InputJsonValue,
+          metadata: {
+            refundNo: lockedRefund.refundNo,
+            paymentNo: lockedRefund.paymentNo,
+            orderNo: lockedRefund.orderNo,
+            walletTransactionId: walletResult.transaction.id,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
+          } as Prisma.InputJsonValue
+        })
+
+        return approved
       })
 
       return success({
@@ -1403,6 +2485,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       ensurePcAdminUser(request)
       const { id } = request.params as { id: string }
       const body = actionGuaranteeSchema.parse(request.body)
+      const expectedSecondConfirmText =
+        body.action === 'deduct'
+          ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
+          : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+      if (body.secondConfirmText !== expectedSecondConfirmText) {
+        throw createHttpError(400, 'finance guarantee second confirmation mismatch')
+      }
       const amount = yuanToCents(body.amount)
 
       const updatedGuarantee = await app.prisma.$transaction(async (tx) => {
@@ -1529,7 +2618,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             guaranteeNo: existing.guaranteeNo,
             action: body.action,
             walletFreezeLedgerId: updatedWalletFreeze.id,
-            walletTransactionId: walletTransaction?.id ?? null
+            walletTransactionId: walletTransaction?.id ?? null,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
@@ -1545,7 +2636,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             action: body.action,
             actionAmount: body.amount,
             walletFreezeLedgerId: updatedWalletFreeze.id,
-            walletTransactionId: walletTransaction?.id ?? null
+            walletTransactionId: walletTransaction?.id ?? null,
+            highRiskSecondConfirm: true,
+            secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
         })
 
@@ -1604,13 +2697,37 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         page: 1,
         pageSize: 50
       }),
-      ...(createdAt ? { createdAt } : {})
+      ...(createdAt
+        ? {
+            OR: [
+              {
+                paidAt: createdAt
+              },
+              {
+                paidAt: null,
+                createdAt
+              }
+            ]
+          }
+        : {})
     }
     const refundWhere: Prisma.PaymentRefundWhereInput = {
       ...(query.status ? { status: query.status } : {}),
       ...(query.orderNo ? { orderNo: { contains: query.orderNo } } : {}),
       ...(query.accountId ? { accountId: query.accountId } : {}),
-      ...(createdAt ? { createdAt } : {})
+      ...(createdAt
+        ? {
+            OR: [
+              {
+                reviewedAt: createdAt
+              },
+              {
+                reviewedAt: null,
+                createdAt
+              }
+            ]
+          }
+        : {})
     }
     const walletWhere: Prisma.WalletTransactionWhereInput = {
       ...(query.status ? { status: query.status } : {}),
@@ -1621,13 +2738,13 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       app.prisma.payment.findMany({
         where: paymentWhere,
         include: paymentInclude,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         take: 500
       }),
       app.prisma.paymentRefund.findMany({
         where: refundWhere,
         include: refundInclude,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ reviewedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         take: 500
       }),
       app.prisma.walletTransaction.findMany({
@@ -1655,7 +2772,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       source: payment.paymentMethod,
       status: payment.status,
       amount: centsToYuan(payment.amount),
-      occurredAt: payment.createdAt.toISOString(),
+      occurredAt: (payment.paidAt ?? payment.createdAt).toISOString(),
       description: `payment ${payment.paymentNo}`
     }))
     const refundRows = refunds.map((refund) => ({
@@ -1668,7 +2785,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       source: 'REFUND',
       status: refund.status,
       amount: centsToYuan(refund.amount),
-      occurredAt: refund.createdAt.toISOString(),
+      occurredAt: (refund.reviewedAt ?? refund.createdAt).toISOString(),
       description: refund.reason
     }))
     const walletRows = walletTransactions.map((transaction) => ({
@@ -1754,6 +2871,356 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
       rows,
       csvText,
       file: toReconciliationFilePayload(file)
+    })
+  })
+
+  app.post('/v1/finance/reconciliation/channel-diffs', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const body = channelReconciliationDiffSchema.parse(request.body)
+    let internalCsv = body.internalCsv ?? ''
+    let internalFileName = body.internalFileName ?? ''
+    let internalFileId = body.internalFileId ?? null
+
+    if (body.internalFileId) {
+      const internalFile = await app.prisma.reconciliationFile.findUnique({
+        where: {
+          id: body.internalFileId
+        }
+      })
+
+      if (!internalFile || internalFile.scope !== 'finance') {
+        throw createHttpError(404, 'internal reconciliation file not found')
+      }
+
+      internalCsv = internalFile.csvText
+      internalFileName = internalFile.fileName
+      internalFileId = internalFile.id
+    }
+
+    const diff = buildChannelReconciliationDiff({
+      internalCsv,
+      channelCsv: body.channelStatementCsv,
+      channel: body.provider
+    })
+
+    const stored = await app.prisma.$transaction(async (tx) => {
+      const batch = await tx.channelReconciliationBatch.create({
+        data: {
+          batchNo: generateReconciliationDiffBatchNo(),
+          provider: body.provider,
+          status: diff.summary.totalDifferenceCount > 0 ? 'pending_review' : 'matched',
+          internalFileId,
+          internalFileName,
+          channelStatementFileName: body.channelStatementFileName,
+          summary: diff.summary as Prisma.InputJsonValue,
+          createdById: request.user.sub
+        }
+      })
+
+      if (diff.differences.length > 0) {
+        await tx.channelReconciliationDifference.createMany({
+          data: diff.differences.map((difference) => ({
+            batchId: batch.id,
+            differenceType: difference.type,
+            transactionId: difference.transactionId,
+            internalAmount: typeof difference.internalAmountCents === 'number' ? difference.internalAmountCents : null,
+            channelAmount: typeof difference.channelAmountCents === 'number' ? difference.channelAmountCents : null,
+            internalStatus: difference.internalStatus ?? null,
+            channelStatus: difference.channelStatus ?? null,
+            channelRowCount: difference.channelRowCount ?? null,
+            reviewAction: difference.reviewAction,
+            status: 'pending_review',
+            metadata: {
+              internalAmount: difference.internalAmount ?? null,
+              channelAmount: difference.channelAmount ?? null
+            }
+          }))
+        })
+      }
+
+      const differences = await tx.channelReconciliationDifference.findMany({
+        where: {
+          batchId: batch.id
+        },
+        orderBy: [
+          {
+            createdAt: 'asc'
+          },
+          {
+            id: 'asc'
+          }
+        ]
+      })
+
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.reconciliation.channel_diff.import',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        targetType: 'channel_reconciliation_batch',
+        targetId: batch.id,
+        after: {
+          batchNo: batch.batchNo,
+          provider: batch.provider,
+          summary: diff.summary,
+          differenceCount: differences.length
+        },
+        metadata: {
+          internalFileId,
+          internalFileName,
+          channelStatementFileName: body.channelStatementFileName
+        }
+      })
+
+      return {
+        batch: {
+          ...batch,
+          differences
+        },
+        differences
+      }
+    })
+
+    return success({
+      batch: toChannelReconciliationBatchPayload(stored.batch),
+      summary: diff.summary,
+      differences: stored.differences.map(toChannelReconciliationDifferencePayload)
+    })
+  })
+
+  app.patch('/v1/finance/reconciliation/channel-differences/:id/review', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = channelReconciliationDifferenceParamsSchema.parse(request.params)
+    const body = reviewChannelReconciliationDifferenceSchema.parse(request.body)
+    const nextStatus = body.action === 'resolve' ? 'resolved' : 'ignored'
+
+    const stored = await app.prisma.$transaction(async (tx) => {
+      const existing = await tx.channelReconciliationDifference.findUnique({
+        where: {
+          id
+        },
+        include: {
+          batch: true
+        }
+      })
+
+      if (!existing) {
+        throw createHttpError(404, 'channel reconciliation difference not found')
+      }
+      if (existing.status !== 'pending_review') {
+        throw createHttpError(409, 'channel reconciliation difference already reviewed')
+      }
+
+      const reviewedAt = new Date()
+      const difference = await tx.channelReconciliationDifference.update({
+        where: {
+          id
+        },
+        data: {
+          status: nextStatus,
+          reviewRemark: body.remark,
+          reviewedById: request.user.sub,
+          reviewedAt
+        }
+      })
+
+      const pendingDifferenceCount = await tx.channelReconciliationDifference.count({
+        where: {
+          batchId: existing.batchId,
+          status: 'pending_review'
+        }
+      })
+      const batchStatus = pendingDifferenceCount === 0 ? 'resolved' : 'partially_resolved'
+      const batch = await tx.channelReconciliationBatch.update({
+        where: {
+          id: existing.batchId
+        },
+        data: {
+          status: batchStatus
+        },
+        include: {
+          _count: {
+            select: {
+              differences: true
+            }
+          }
+        }
+      })
+
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.reconciliation.channel_diff.review',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        targetType: 'channel_reconciliation_difference',
+        targetId: difference.id,
+        reason: body.remark,
+        before: {
+          status: existing.status,
+          reviewRemark: existing.reviewRemark,
+          reviewedById: existing.reviewedById,
+          reviewedAt: existing.reviewedAt?.toISOString() ?? null
+        },
+        after: {
+          status: difference.status,
+          reviewRemark: difference.reviewRemark,
+          reviewedById: difference.reviewedById,
+          reviewedAt: difference.reviewedAt?.toISOString() ?? null,
+          batchStatus
+        },
+        metadata: {
+          batchId: batch.id,
+          batchNo: batch.batchNo,
+          provider: batch.provider,
+          action: body.action,
+          pendingDifferenceCount
+        }
+      })
+
+      return {
+        batch: {
+          ...batch,
+          pendingDifferenceCount
+        },
+        difference
+      }
+    })
+
+    return success({
+      batch: toChannelReconciliationBatchPayload(stored.batch),
+      difference: toChannelReconciliationDifferencePayload(stored.difference)
+    })
+  })
+
+  app.post('/v1/finance/reconciliation/channel-differences/:id/adjustment', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = channelReconciliationDifferenceParamsSchema.parse(request.params)
+    const body = channelReconciliationAdjustmentSchema.parse(request.body)
+    if (body.secondConfirmText !== CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT) {
+      throw createHttpError(400, 'channel reconciliation adjustment second confirmation mismatch')
+    }
+
+    const stored = await app.prisma.$transaction(async (tx) => {
+      const existing = await tx.channelReconciliationDifference.findUnique({
+        where: {
+          id
+        },
+        include: {
+          batch: true
+        }
+      })
+
+      if (!existing) {
+        throw createHttpError(404, 'channel reconciliation difference not found')
+      }
+      if (existing.status !== 'resolved') {
+        throw createHttpError(409, 'channel reconciliation difference must be resolved before adjustment')
+      }
+      if (existing.adjustmentPostingId || existing.adjustmentPostingNo) {
+        throw createHttpError(409, 'channel reconciliation difference already adjusted')
+      }
+
+      const amount = resolveChannelDifferenceAdjustmentAmount(existing)
+      if (amount <= 0) {
+        throw createHttpError(409, 'channel reconciliation adjustment amount must be positive')
+      }
+
+      const posting = await createFinancialPosting(tx, {
+        postingType: 'channel_reconciliation_adjustment',
+        direction: 'adjustment',
+        amount,
+        relatedType: 'channel_reconciliation_difference',
+        relatedId: existing.id,
+        channel: existing.batch.provider,
+        channelTransactionNo: existing.transactionId,
+        idempotencyKey: `channel_reconciliation_difference:${existing.id}:adjustment`,
+        description: `渠道对账差异调整 ${existing.transactionId}`,
+        metadata: {
+          batchId: existing.batchId,
+          batchNo: existing.batch.batchNo,
+          provider: existing.batch.provider,
+          differenceType: existing.differenceType,
+          transactionId: existing.transactionId,
+          internalAmount: existing.internalAmount,
+          channelAmount: existing.channelAmount,
+          reviewRemark: existing.reviewRemark,
+          adjustmentRemark: body.remark
+        }
+      })
+
+      if (!posting) {
+        throw createHttpError(409, 'channel reconciliation adjustment posting failed')
+      }
+
+      const adjustedAt = new Date()
+      const difference = await tx.channelReconciliationDifference.update({
+        where: {
+          id: existing.id
+        },
+        data: {
+          adjustmentPostingId: posting.id,
+          adjustmentPostingNo: posting.postingNo,
+          adjustmentRemark: body.remark,
+          adjustedById: request.user.sub,
+          adjustedAt
+        }
+      })
+
+      const postingRows = await tx.financialPostingLedger.findMany({
+        where: {
+          id: posting.id
+        },
+        take: 1
+      })
+      const postingRecord = postingRows[0]
+      if (!postingRecord) {
+        throw createHttpError(409, 'channel reconciliation adjustment posting not found')
+      }
+
+      await writeFinanceAuditLog(tx, {
+        action: 'finance.reconciliation.channel_diff.adjustment',
+        actorId: request.user.sub,
+        actorPhone: request.user.phone,
+        targetType: 'channel_reconciliation_difference',
+        targetId: difference.id,
+        reason: body.remark,
+        before: {
+          status: existing.status,
+          adjustmentPostingId: existing.adjustmentPostingId,
+          adjustmentPostingNo: existing.adjustmentPostingNo,
+          adjustmentRemark: existing.adjustmentRemark,
+          adjustedById: existing.adjustedById,
+          adjustedAt: existing.adjustedAt?.toISOString() ?? null
+        },
+        after: {
+          status: difference.status,
+          adjustmentPostingId: difference.adjustmentPostingId,
+          adjustmentPostingNo: difference.adjustmentPostingNo,
+          adjustmentRemark: difference.adjustmentRemark,
+          adjustedById: difference.adjustedById,
+          adjustedAt: difference.adjustedAt?.toISOString() ?? null,
+          postingType: postingRecord.postingType,
+          amount: postingRecord.amount
+        },
+        metadata: {
+          batchId: existing.batchId,
+          batchNo: existing.batch.batchNo,
+          provider: existing.batch.provider,
+          differenceType: existing.differenceType,
+          transactionId: existing.transactionId,
+          idempotencyKey: `channel_reconciliation_difference:${existing.id}:adjustment`,
+          highRiskSecondConfirm: true,
+          secondConfirmText: body.secondConfirmText
+        }
+      })
+
+      return {
+        difference,
+        posting: postingRecord
+      }
+    })
+
+    return success({
+      difference: toChannelReconciliationDifferencePayload(stored.difference),
+      posting: toFinancialPostingPayload(stored.posting)
     })
   })
 

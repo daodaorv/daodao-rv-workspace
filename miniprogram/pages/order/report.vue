@@ -4,20 +4,14 @@
       <view class="section-title">申报类型</view>
       <view class="type-options">
         <view
+          v-for="option in incidentReportTypeOptions"
+          :key="option.value"
           class="type-item"
-          :class="{ active: reportType === 'accident' }"
-          @tap="reportType = 'accident'"
+          :class="{ active: reportType === option.value }"
+          @tap="reportType = option.value"
         >
-          <u-icon name="info-circle-fill" size="24" :color="reportType === 'accident' ? '#FF4D4F' : '#999'"></u-icon>
-          <text>交通事故</text>
-        </view>
-        <view
-          class="type-item"
-          :class="{ active: reportType === 'breakdown' }"
-          @tap="reportType = 'breakdown'"
-        >
-          <u-icon name="setting-fill" size="24" :color="reportType === 'breakdown' ? '#FF9F29' : '#999'"></u-icon>
-          <text>车辆故障</text>
+          <u-icon :name="option.icon" size="24" :color="reportType === option.value ? '#FFFFFF' : option.color"></u-icon>
+          <text>{{ option.label }}</text>
         </view>
       </view>
     </view>
@@ -26,7 +20,7 @@
       <view class="section-title">情况描述</view>
       <u-textarea
         v-model="description"
-        placeholder="请描述事故/故障具体情况、造成的影响以及当前状态..."
+        :placeholder="`请描述${currentReportTypeText}具体情况、造成的影响以及当前状态...`"
         maxlength="200"
         auto-height
       />
@@ -88,7 +82,7 @@
         maxlength="120"
         auto-height
       />
-      <text class="helper-text">若无法定位，请在此输入事故发生的准确位置</text>
+      <text class="helper-text">若无法定位，请在此输入{{ currentReportTypeText }}发生的准确位置</text>
     </view>
 
     <view class="submit-section">
@@ -102,15 +96,35 @@
 </template>
 
 <script setup lang="ts">
-import { createIncidentReport } from '@/api/order'
+import { createIncidentReport, type OrderIncidentReportType } from '@/api/order'
 import { reverseGeocodeLocation } from '@/config/map'
 import { logger } from '@/utils/logger'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+
+interface IncidentReportTypeOption {
+  value: OrderIncidentReportType
+  label: string
+  text: string
+  icon: string
+  color: string
+}
+
+const incidentReportTypeOptions: IncidentReportTypeOption[] = [
+  { value: 'accident', label: '交通事故', text: '事故', icon: 'info-circle-fill', color: '#FF4D4F' },
+  { value: 'breakdown', label: '车辆故障', text: '故障', icon: 'setting-fill', color: '#FF9F29' },
+  { value: 'rescue', label: '道路救援', text: '救援', icon: 'car-fill', color: '#2979FF' },
+  { value: 'violation', label: '违章处理', text: '违章', icon: 'file-text', color: '#8A38F5' },
+  { value: 'dispute', label: '费用争议', text: '争议', icon: 'chat', color: '#00A870' }
+]
+
+const getIncidentReportTypeText = (value: string) => {
+  return incidentReportTypeOptions.find((option) => option.value === value)?.text ?? '异常'
+}
 
 const orderId = ref('')
 const orderNo = ref('')
-const reportType = ref<'accident' | 'breakdown'>('accident')
+const reportType = ref<OrderIncidentReportType>('accident')
 const description = ref('')
 const maxImages = 6
 const imageList = ref<string[]>([])
@@ -119,6 +133,7 @@ const currentAddress = ref('')
 const currentLocation = ref<{ latitude?: number; longitude?: number }>({})
 const submitting = ref(false)
 const locating = ref(false)
+const currentReportTypeText = computed(() => getIncidentReportTypeText(reportType.value))
 
 // 接收订单参数
 onLoad((options: any) => {
@@ -256,7 +271,7 @@ const submitReport = async () => {
     uni.hideLoading()
     uni.showModal({
       title: '申报已提交',
-      content: `我们已收到您的${result.reportType === 'accident' ? '事故' : '故障'}申报（${result.reportNo}），客服会尽快联系您。`,
+      content: `我们已收到您的${getIncidentReportTypeText(result.reportType)}申报（${result.reportNo}），客服会尽快联系您。`,
       showCancel: false,
       success: () => {
         resetForm()
@@ -296,11 +311,12 @@ const submitReport = async () => {
 
 .type-options {
   display: flex;
+  flex-wrap: wrap;
   gap: 24rpx;
 }
 
 .type-item {
-  flex: 1;
+  flex: 0 0 calc(50% - 12rpx);
   height: 150rpx;
   border: 2rpx solid #ffe7d1;
   border-radius: 16rpx;

@@ -91,6 +91,17 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
+        path: 'enterprise/bookings',
+        name: 'enterprise-bookings',
+        component: () => import('@/modules/enterprise/pages/EnterpriseBookingsPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'enterprise',
+          actionCode: 'enterprise.bookings.manage',
+          dataScopeType: 'platform'
+        }
+      },
+      {
         path: 'orders',
         name: 'orders',
         component: () => import('@/modules/orders/pages/OrderListPage.vue'),
@@ -110,6 +121,17 @@ export const routes: RouteRecordRaw[] = [
           moduleCode: 'users',
           actionCode: 'users.manage',
           dataScopeType: 'platform'
+        }
+      },
+      {
+        path: 'vehicle-models',
+        name: 'admin-vehicle-models',
+        component: () => import('@/modules/vehicles/pages/AdminVehiclesPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'vehicles',
+          actionCode: 'vehicles.manage',
+          dataScopeType: 'store_or_above'
         }
       },
       {
@@ -300,6 +322,12 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
+        path: 'hosting/static-parking',
+        name: 'hosting-static-parking',
+        component: () => import('@/modules/hosting/pages/HostingOperationsPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'hosting', actionCode: 'hosting.operations.manage', dataScopeType: 'platform' }
+      },
+      {
         path: 'hosting/operations',
         name: 'hosting-operations',
         component: () => import('@/modules/hosting/pages/HostingOperationsPage.vue'),
@@ -386,6 +414,11 @@ export const routes: RouteRecordRaw[] = [
           actionCode: 'system.settings.manage',
           dataScopeType: 'platform'
         }
+      },
+      {
+        path: 'system/contracts', name: 'system-contracts',
+        component: () => import('@/modules/system/pages/ElectronicContractsPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'system', actionCode: 'system.settings.manage', dataScopeType: 'platform' }
       },
       {
         path: 'system/roles',

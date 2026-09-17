@@ -1,0 +1,234 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { success } from '../lib/response.js'
+import { acceptanceMediaKind, acceptancePhotoStream, acceptancePhotoDataUrl, saveAcceptancePhoto } from '../services/acceptance-media.js'
+import { renderAcceptancePrint } from '../services/acceptance-print.js'
+import { acceptanceSignatureSchema } from '../services/acceptance-signature.js'
+import { syncFulfillmentOrderAfterTaskCompletion, writeFulfillmentTaskCompletionResult } from '../services/fulfillment-service.js'
+import { createHttpError, getAdminDataScope } from './admin-helpers.js'
+import { acceptanceAssetIds, acceptanceContentHash, acceptanceContentSchema, acceptanceReadiness, emptyAcceptanceContent } from '../services/vehicle-acceptance-content.js'
+
+const saveSchema = z.object({ expectedVersion: z.number().int().min(0), content: acceptanceContentSchema }).strict()
+const openStatuses = ['pending', 'accepted', 'in_progress']
+
+function ensureAcceptanceEnabled() {
+  if (process.env.UNIFIED_ACCEPTANCE_ENABLED !== 'true') throw createHttpError(503, '统一验收功能尚未完成上线验收')
+}
+
+async function accessibleTask(app: FastifyInstance, request: FastifyRequest, taskId: string, customer = false) {
+  ensureAcceptanceEnabled()
+  const task = await app.prisma.fulfillmentTask.findUnique({ where: { id: taskId }, include: { order: true, hostingOwnerCarApplication: true } })
+  if (!task || !['pickup', 'return', 'hosting_verify'].includes(task.taskType)) throw createHttpError(404, '未找到可验收的订单执行节点')
+  if (customer) {
+    if (request.user.userType !== 'customer' || task.order?.accountId !== request.user.sub) throw createHttpError(404, '未找到本人订单验收单')
+  } else if (request.user.userType === 'pc_admin') {
+    const scope = await getAdminDataScope(app, request)
+    const storeId = task.hostingOwnerCarApplication?.storeId ?? (task.taskType === 'return' ? task.order?.returnStoreId : task.order?.pickupStoreId)
+    if (scope.type !== 'platform' && (!scope.storeId || scope.storeId !== storeId)) throw createHttpError(404, '未找到可验收的订单执行节点')
+  } else if (request.user.userType !== 'mobile_admin' || task.assigneeId !== request.user.sub) {
+    throw createHttpError(404, '未找到可验收的订单执行节点')
+  }
+  if (!task.orderId && !task.hostingOwnerCarApplicationId) throw createHttpError(409, '验收必须关联订单或托管申请')
+  return task
+}
+
+export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance, prefix: '/v1/fulfillment/tasks' | '/v1/tasks') {
+  app.get(`${prefix}/:id/acceptance/print`, { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const query = z.object({ format: z.enum(['a4', 'thermal80']), version: z.coerce.number().int().positive() }).safeParse(request.query)
+    if (!query.success) throw createHttpError(400, '请选择A4或80mm热敏纸并指定验收版本')
+    const task = await accessibleTask(app, request, id)
+    const record = await app.prisma.vehicleAcceptance.findUnique({ where: { taskId: id }, include: { signatures: true } })
+    if (!record || !record.contentHash || !['awaiting_signatures', 'completed'].includes(record.status) || record.version !== query.data.version) throw createHttpError(409, '请先冻结当前验收版本后再打印')
+    const content = acceptanceContentSchema.parse(record.content)
+    const photos: Record<string, string> = {}
+    if (query.data.format === 'a4') {
+      const ids = acceptanceAssetIds(content)
+      const assets = await app.prisma.fileAsset.findMany({ where: { id: { in: ids }, kind: acceptanceMediaKind(id) } })
+      if (assets.length !== ids.length) throw createHttpError(409, '完整照片缺失，无法打印A4单据')
+      if (assets.reduce((sum, asset) => sum + asset.size, 0) > 30 * 1024 * 1024) throw createHttpError(413, '照片总量超过30MB，当前完整打印暂不支持，请使用线上签署')
+      for (const asset of assets) photos[asset.id] = await acceptancePhotoDataUrl(asset.path, asset.mimeType)
+    }
+    const vehicle = task.order ? await app.prisma.vehicle.findUnique({ where: { id: task.order.vehicleId }, select: { licensePlate: true } }) : null
+    const html = renderAcceptancePrint({ format: query.data.format, taskNo: task.taskNo, orderNo: task.order?.orderNo ?? '', action: task.taskType, licensePlate: vehicle?.licensePlate ?? '', version: record.version, contentHash: record.contentHash, content, photos,
+      signatures: record.signatures.filter(s => s.version === record.version && s.contentHash === record.contentHash).map(s => ({ role: s.role, signedAt: s.createdAt.toISOString(), strokes: s.strokes as Array<Array<{x:number;y:number}>> })) })
+    return reply.header('Cache-Control', 'private, no-store').send(success({ html, version: record.version, format: query.data.format }))
+  })
+  app.post(`${prefix}/:id/acceptance/photos`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    await accessibleTask(app, request, id)
+    return success(await saveAcceptancePhoto(app, request, id))
+  })
+  app.get(`${prefix}/:id/acceptance/photos/:assetId`, { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id, assetId } = z.object({ id: z.string().min(1), assetId: z.string().min(1) }).parse(request.params)
+    await accessibleTask(app, request, id)
+    const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: acceptanceMediaKind(id) } })
+    if (!asset) throw createHttpError(404, '照片不存在或无权访问')
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(acceptancePhotoStream(asset.path))
+  })
+  app.get(`${prefix}/:id/acceptance`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const task = await accessibleTask(app, request, id)
+    const record = await app.prisma.vehicleAcceptance.findUnique({ where: { taskId: task.id }, include: { signatures: { select: { role: true, version: true } } } })
+    const content = record ? acceptanceContentSchema.parse(record.content) : emptyAcceptanceContent()
+    return success({
+      taskId: task.id, taskNo: task.taskNo, action: task.taskType,
+      orderId: task.orderId, applicationId: task.hostingOwnerCarApplicationId,
+      vehicleId: task.order?.vehicleId ?? null,
+      record: record ? { id: record.id, version: record.version, status: record.status, contentHash: record.contentHash, content, updatedAt: record.updatedAt, staffSigned: record.signatures.some(s => s.role === 'staff' && s.version === record.version) } : null,
+      template: emptyAcceptanceContent(), readiness: acceptanceReadiness(content),
+      editable: openStatuses.includes(task.status) && (!record || record.status === 'draft')
+    })
+  })
+
+  app.put(`${prefix}/:id/acceptance`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const parsed = saveSchema.safeParse(request.body)
+    if (!parsed.success) throw createHttpError(400, '验收字段无效：不得更改订单、车辆或执行动作；请检查数值和检查项目')
+    const body = parsed.data
+    const task = await accessibleTask(app, request, id)
+    const hash = acceptanceContentHash(body.content)
+    try {
+      const record = await app.prisma.$transaction(async tx => {
+        // 与旧任务推进共用行锁；不允许完成节点后并发保存验收草稿。
+        await tx.$queryRaw`SELECT "id" FROM "FulfillmentTask" WHERE "id" = ${task.id} FOR UPDATE`
+        const currentTask = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: task.id } })
+        if (!openStatuses.includes(currentTask.status)) throw createHttpError(409, '订单节点已结束，不能修改验收资料')
+        if (request.user.userType === 'mobile_admin' && currentTask.assigneeId !== request.user.sub) throw createHttpError(409, '任务已重新指派，请刷新')
+        if (task.orderId) {
+          const order = await tx.order.findUniqueOrThrow({ where: { id: task.orderId } })
+          const statuses = task.taskType === 'pickup' ? ['confirmed', 'ready'] : ['in_use']
+          if (!statuses.includes(order.status)) throw createHttpError(409, '订单当前状态不允许执行此验收动作')
+        }
+        const current = await tx.vehicleAcceptance.findUnique({ where: { taskId: task.id } })
+        if (current && current.status !== 'draft') throw createHttpError(409, '已冻结的验收内容不能直接修改')
+        if ((current?.version ?? 0) !== body.expectedVersion) {
+          // 同一操作者丢失响应后的原请求重试不新增版本。
+          if (current?.version === body.expectedVersion + 1 && current.contentHash === hash && current.updatedById === request.user.sub) return current
+          throw createHttpError(409, '验收资料已被更新，请刷新后再保存')
+        }
+        const ids = acceptanceAssetIds(body.content)
+        if (ids.length) {
+          const assets = await tx.fileAsset.findMany({ where: { id: { in: ids }, kind: acceptanceMediaKind(task.id) }, select: { id: true } })
+          if (ids.some(id => !assets.some(asset => asset.id === id))) throw createHttpError(403, '验收附件不存在或无权引用')
+        }
+        const content = body.content as Prisma.InputJsonValue
+        const saved = current
+          ? await tx.vehicleAcceptance.update({ where: { id: current.id }, data: { content, contentHash: hash, version: { increment: 1 }, updatedById: request.user.sub } })
+          : await tx.vehicleAcceptance.create({ data: { taskId: task.id, content, contentHash: hash, createdById: request.user.sub, updatedById: request.user.sub } })
+        await tx.vehicleAcceptanceRevision.create({ data: { acceptanceId: saved.id, version: saved.version, content, contentHash: hash, actorId: request.user.sub } })
+        await tx.fulfillmentTaskLog.create({ data: { taskId: task.id, action: 'acceptance_draft_saved', status: currentTask.status, operatorId: request.user.sub, operatorSource: request.user.userType === 'pc_admin' ? 'admin_console' : 'mobile_admin', note: `统一验收草稿版本${saved.version}`, metadata: { acceptanceId: saved.id, version: saved.version, contentHash: hash } } })
+        return saved
+      })
+      return success({ id: record.id, version: record.version, status: record.status, content: record.content, readiness: acceptanceReadiness(body.content) })
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) throw createHttpError(409, '验收资料正在更新，请刷新重试')
+      throw error
+    }
+  })
+
+  app.post(`${prefix}/:id/acceptance/freeze`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = z.object({ expectedVersion: z.number().int().positive() }).strict().safeParse(request.body)
+    if (!body.success) throw createHttpError(400, '请提交当前验收版本')
+    await accessibleTask(app, request, id)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "FulfillmentTask" WHERE "id" = ${id} FOR UPDATE`
+      const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id }, include: { order: true } })
+      if (!task.order || !['pickup', 'return'].includes(task.taskType)) throw createHttpError(409, '该业务的正式签署尚未开放')
+      if (!openStatuses.includes(task.status) || (request.user.userType === 'mobile_admin' && task.assigneeId !== request.user.sub)) throw createHttpError(409, '订单节点已变化，请刷新')
+      if (!(task.taskType === 'pickup' ? ['ready', 'confirmed'] : ['in_use']).includes(task.order.status)) throw createHttpError(409, '订单状态不允许当前交接动作')
+      const record = await tx.vehicleAcceptance.findUnique({ where: { taskId: id } })
+      if (!record || record.version !== body.data.expectedVersion) throw createHttpError(409, '验收版本已变化，请重新核对')
+      if (record.status !== 'draft') return { id: record.id, version: record.version, status: record.status, contentHash: record.contentHash }
+      const issues = acceptanceReadiness(acceptanceContentSchema.parse(record.content))
+      if (issues.length) throw createHttpError(400, issues.join('；'))
+      const frozen = await tx.vehicleAcceptance.update({ where: { id: record.id }, data: { status: 'awaiting_signatures', updatedById: request.user.sub } })
+      await tx.fulfillmentTaskLog.create({ data: { taskId: id, action: 'acceptance_frozen', operatorId: request.user.sub, metadata: { acceptanceId: record.id, version: record.version, contentHash: record.contentHash } } })
+      return { id: frozen.id, version: frozen.version, status: frozen.status, contentHash: frozen.contentHash }
+    }))
+  })
+  app.post(`${prefix}/:id/acceptance/sign`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    await accessibleTask(app, request, id)
+    return success(await signAcceptance(app, request, id, 'staff'))
+  })
+}
+
+async function signAcceptance(app: FastifyInstance, request: FastifyRequest, taskId: string, role: 'staff' | 'customer') {
+  const parsed = acceptanceSignatureSchema.safeParse(request.body)
+  if (!parsed.success) throw createHttpError(400, '请确认完整验收内容并手写有效签名')
+  const body = parsed.data
+  return app.prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "FulfillmentTask" WHERE "id" = ${taskId} FOR UPDATE`
+    const task = await tx.fulfillmentTask.findUniqueOrThrow({ where: { id: taskId }, include: { order: true } })
+    if (!task.order || !['pickup', 'return'].includes(task.taskType)) throw createHttpError(409, '该节点当前不可签署')
+    if (role === 'customer' && task.order.accountId !== request.user.sub) throw createHttpError(404, '验收单不存在')
+    if (role === 'staff' && request.user.userType === 'mobile_admin' && task.assigneeId !== request.user.sub) throw createHttpError(409, '任务已改派')
+    const record = await tx.vehicleAcceptance.findUnique({ where: { taskId } })
+    if (!record || !['awaiting_signatures', 'completed'].includes(record.status) || record.version !== body.expectedVersion || record.contentHash !== body.contentHash) throw createHttpError(409, '签署版本不一致，请重新阅读确认')
+    const existing = await tx.vehicleAcceptanceSignature.findUnique({ where: { acceptanceId_version_role: { acceptanceId: record.id, version: record.version, role } } })
+    if (existing) {
+      if (existing.actorId !== request.user.sub || JSON.stringify(existing.strokes) !== JSON.stringify(body.strokes)) throw createHttpError(409, '该角色已签署，不能覆盖原签名')
+      return { status: record.status, version: record.version }
+    }
+    if (!openStatuses.includes(task.status)) throw createHttpError(409, '该节点当前不可签署')
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${task.orderId} FOR UPDATE`
+    const currentOrder = await tx.order.findUniqueOrThrow({ where: { id: task.order.id } })
+    if (!(task.taskType === 'pickup' ? ['ready', 'confirmed'] : ['in_use']).includes(currentOrder.status)) throw createHttpError(409, '订单状态已改变，请重新核对')
+    await tx.vehicleAcceptanceSignature.create({ data: { acceptanceId: record.id, version: record.version, contentHash: body.contentHash, role, actorId: request.user.sub, strokes: body.strokes } })
+    const count = await tx.vehicleAcceptanceSignature.count({ where: { acceptanceId: record.id, version: record.version, contentHash: body.contentHash } })
+    const status = count === 2 ? 'completed' : 'awaiting_signatures'
+    await tx.vehicleAcceptance.update({ where: { id: record.id }, data: { status, updatedById: request.user.sub } })
+    await tx.fulfillmentTaskLog.create({ data: { taskId, action: 'acceptance_signed', operatorId: request.user.sub, metadata: { acceptanceId: record.id, version: record.version, role, contentHash: body.contentHash } } })
+    if (status === 'completed') {
+      const content = acceptanceContentSchema.parse(record.content)
+      const now = new Date()
+      await tx.fulfillmentTask.update({ where: { id: taskId }, data: { status: 'completed', completedAt: now, acceptedAt: task.acceptedAt ?? now, startedAt: task.startedAt ?? now } })
+      const completionResult = {
+        resultType: 'unified_vehicle_acceptance', summary: content.remark || '双方已确认统一车辆验收', mileage: content.mileage ?? undefined,
+        checklist: content.checks.map(item => ({ ...item, passed: item.result === 'normal', attachments: [] })),
+        metrics: { acceptanceId: record.id, version: record.version, contentHash: body.contentHash, photos: content.photos, damages: content.damages },
+        attachments: [], issueReports: []
+      }
+      await writeFulfillmentTaskCompletionResult(tx, { taskId, taskType: task.taskType, taskStatus: 'completed', operatorId: request.user.sub, completionResult })
+      await syncFulfillmentOrderAfterTaskCompletion(tx, { ...task, order: currentOrder }, '统一车辆验收双方签署完成', completionResult)
+      await tx.fulfillmentTaskLog.create({ data: { taskId, action: 'acceptance_completed', status: 'completed', previousStatus: task.status, nextStatus: 'completed', operatorId: request.user.sub, operatorSource: 'system', metadata: { acceptanceId: record.id, version: record.version } } })
+    }
+    return { status, version: record.version }
+  })
+}
+
+export async function registerCustomerAcceptanceRoutes(app: FastifyInstance) {
+  app.get('/v1/orders/:orderId/vehicle-acceptances', { preHandler: [app.authenticate] }, async request => {
+    ensureAcceptanceEnabled()
+    const { orderId } = request.params as { orderId: string }
+    const order = await app.prisma.order.findFirst({ where: { id: orderId, accountId: request.user.sub } })
+    if (!order || request.user.userType !== 'customer') throw createHttpError(404, '订单不存在')
+    const records = await app.prisma.vehicleAcceptance.findMany({ where: { task: { orderId }, status: { in: ['awaiting_signatures', 'completed'] } }, include: { task: { select: { taskNo: true, taskType: true } }, signatures: { where: { role: 'customer' }, select: { version: true } } }, orderBy: { createdAt: 'desc' }, take: 50 })
+    return success(records.map(record => ({ taskId: record.taskId, taskNo: record.task.taskNo, action: record.task.taskType, status: record.status, version: record.version, signed: record.signatures.some(s => s.version === record.version) })))
+  })
+  app.get('/v1/vehicle-acceptances/:taskId', { preHandler: [app.authenticate] }, async request => {
+    const { taskId } = request.params as { taskId: string }
+    const task = await accessibleTask(app, request, taskId, true)
+    const record = await app.prisma.vehicleAcceptance.findUnique({ where: { taskId } })
+    if (!record || !['awaiting_signatures', 'completed'].includes(record.status)) throw createHttpError(404, '验收单尚未开放确认')
+    const signed = await app.prisma.vehicleAcceptanceSignature.count({ where: { acceptanceId: record.id, version: record.version, role: 'customer' } }) > 0
+    return success({ taskNo: task.taskNo, action: task.taskType, orderId: task.orderId, version: record.version, contentHash: record.contentHash, content: record.content, status: record.status, signed })
+  })
+  app.get('/v1/vehicle-acceptances/:taskId/photos/:assetId', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { taskId, assetId } = request.params as { taskId: string; assetId: string }
+    await accessibleTask(app, request, taskId, true)
+    const record = await app.prisma.vehicleAcceptance.findUnique({ where: { taskId } })
+    if (!record || !['awaiting_signatures', 'completed'].includes(record.status) || !acceptanceAssetIds(acceptanceContentSchema.parse(record.content)).includes(assetId)) throw createHttpError(404, '照片不存在')
+    const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: acceptanceMediaKind(taskId) } })
+    if (!asset) throw createHttpError(404, '照片不存在')
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(acceptancePhotoStream(asset.path))
+  })
+  app.post('/v1/vehicle-acceptances/:taskId/sign', { preHandler: [app.authenticate] }, async request => {
+    const { taskId } = request.params as { taskId: string }
+    await accessibleTask(app, request, taskId, true)
+    return success(await signAcceptance(app, request, taskId, 'customer'))
+  })
+}

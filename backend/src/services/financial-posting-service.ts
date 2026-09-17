@@ -97,6 +97,12 @@ const generalLedgerAccountMappings: Record<string, {
     debitAccountName: '邀请奖励成本',
     creditAccountCode: '2241.02',
     creditAccountName: '用户钱包余额'
+  },
+  channel_reconciliation_adjustment: {
+    debitAccountCode: '6602.04',
+    debitAccountName: '渠道对账调整损益',
+    creditAccountCode: '1122.02',
+    creditAccountName: '渠道对账应收调整'
   }
 }
 

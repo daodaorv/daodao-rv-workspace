@@ -45,13 +45,14 @@
       </view>
 
       <view class="task-meta">
-        <text class="task-copy">车辆：{{ row.display.vehicleName }}</text>
+        <text class="task-copy">车辆：{{ row.display.vehicleName }} · {{ row.display.vehicleTypeLabel }}</text>
         <text class="task-copy">门店：{{ row.display.storeName }}</text>
         <text class="task-copy">联系人：{{ row.display.contactText }}</text>
         <text class="task-copy">截止时间：{{ row.display.dueAtText }}</text>
       </view>
 
       <view class="task-actions">
+        <button class="ghost-btn" size="mini" @click="showElectronicContracts(row.task)">合同状态</button>
         <button class="ghost-btn" size="mini" @click="toggleExpand(row.task)">
           {{ isExpanded(row.task) ? '收起详情' : '查看详情' }}
         </button>
@@ -76,6 +77,7 @@
       </view>
 
       <view v-if="isExpanded(row.task)" class="detail-panel">
+        <VehicleAcceptanceDraft v-if="unifiedAcceptanceEnabled && ['pickup', 'return'].includes(row.task.taskType)" :task-id="row.task.id" />
         <text class="detail-copy">订单状态：{{ row.display.orderStatusName }}</text>
         <text class="detail-copy">取车时间：{{ row.display.pickupTimeText }}</text>
         <text class="detail-copy">还车时间：{{ row.display.returnTimeText }}</text>
@@ -88,8 +90,14 @@
           <textarea
             class="form-textarea"
             :value="getCompletionDraft(row.task).summary"
-            placeholder="请填写现场处理结果，例如清洁范围、维修项目或巡检结论"
+            placeholder="请填写现场处理结果，例如交车验车、还车验车、整备范围或维修项目"
             @input="updateCompletionDraft(row.task, 'summary', $event.detail.value)"
+          />
+          <textarea
+            class="form-textarea"
+            :value="getCompletionDraft(row.task).inspectionNote"
+            placeholder="验车单记录，例如外观、内饰、油电水、随车设备和整备结论"
+            @input="updateCompletionDraft(row.task, 'inspectionNote', $event.detail.value)"
           />
           <input
             class="form-input"
@@ -97,11 +105,102 @@
             placeholder="凭证图片地址，多个用英文逗号分隔"
             @input="updateCompletionDraft(row.task, 'photos', $event.detail.value)"
           />
+          <view class="tool-row">
+            <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleCapturePhoto(row.task)">
+              拍照上传
+            </button>
+            <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleScanCode(row.task)">
+              扫码填入
+            </button>
+            <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleCollectLocation(row.task)">
+              读取定位
+            </button>
+          </view>
           <input
             class="form-input"
             :value="getCompletionDraft(row.task).vin"
             placeholder="关联 VIN，可选"
             @input="updateCompletionDraft(row.task, 'vin', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).signatureSigner"
+            placeholder="签名人姓名，可选"
+            @input="updateCompletionDraft(row.task, 'signatureSigner', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).signatureImage"
+            placeholder="签名凭证 URL，可选"
+            @input="updateCompletionDraft(row.task, 'signatureImage', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).locationAddress"
+            placeholder="定位地址或现场位置，可选"
+            @input="updateCompletionDraft(row.task, 'locationAddress', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).latitude"
+            placeholder="纬度，可选"
+            @input="updateCompletionDraft(row.task, 'latitude', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).longitude"
+            placeholder="经度，可选"
+            @input="updateCompletionDraft(row.task, 'longitude', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).scanCode"
+            placeholder="扫码结果，可选"
+            @input="updateCompletionDraft(row.task, 'scanCode', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).scanSource"
+            placeholder="扫码来源，例如 vehicle_vin，可选"
+            @input="updateCompletionDraft(row.task, 'scanSource', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).offlineDraftId"
+            placeholder="离线草稿编号，可选"
+            @input="updateCompletionDraft(row.task, 'offlineDraftId', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).offlineSavedAt"
+            placeholder="离线草稿保存时间，可选"
+            @input="updateCompletionDraft(row.task, 'offlineSavedAt', $event.detail.value)"
+          />
+          <view class="tool-row">
+            <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleSaveOfflineDraft(row.task)">
+              保存草稿
+            </button>
+            <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleLoadOfflineDraft(row.task)">
+              读取草稿
+            </button>
+          </view>
+          <textarea
+            class="form-textarea"
+            :value="getCompletionDraft(row.task).exceptionDescription"
+            placeholder="异常说明，可选"
+            @input="updateCompletionDraft(row.task, 'exceptionDescription', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).exceptionSeverity"
+            placeholder="异常等级，例如 normal，可选"
+            @input="updateCompletionDraft(row.task, 'exceptionSeverity', $event.detail.value)"
+          />
+          <input
+            class="form-input"
+            :value="getCompletionDraft(row.task).exceptionPhotos"
+            placeholder="异常照片 URL，可选，多个用逗号分隔"
+            @input="updateCompletionDraft(row.task, 'exceptionPhotos', $event.detail.value)"
           />
         </view>
       </view>
@@ -110,8 +209,20 @@
 </template>
 
 <script setup>
+import VehicleAcceptanceDraft from '../../components/VehicleAcceptanceDraft.vue'
+const unifiedAcceptanceEnabled = import.meta.env?.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import { API_BASE_URL, get } from '@/utils/request'
+
+async function showElectronicContracts(task) {
+  try {
+    const response = await get(`/ops/v1/tasks/${encodeURIComponent(task.id)}/electronic-contracts`)
+    const records = response.data || []
+    const labels = { draft: '准备中', sending: '发起中', uncertain: '待核实', pending: '待签署', signed: '已签待保全', preserved: '已保全', refused: '已拒签', voided: '已作废' }
+    uni.showModal({ title: '合同状态', content: records.length ? records.map(item => `${item.title}：${labels[item.status] || '待核实'}`).join('\n') : '该订单暂无电子合同。合同签署不代表现场交接完成。', showCancel: false })
+  } catch { uni.showToast({ title: '无法读取合同状态', icon: 'none' }) }
+}
 import {
   fetchOpsTasks,
   getTaskStatusCode,
@@ -119,8 +230,9 @@ import {
   getTaskTypeName,
   updateFulfillmentTaskStatus
 } from '@/utils/api'
-import { clearSession, getSession } from '@/utils/session'
+import { clearSession, getAccessToken, getSession } from '@/utils/session'
 import { ensureArray } from '@/utils/array-guard.mjs'
+import { createOnsiteTooling } from '@/utils/onsite-tooling.mjs'
 import {
   TASK_STATUS_CHIPS,
   buildTaskQueryParams,
@@ -146,6 +258,12 @@ const refreshing = ref(false)
 const totalCount = ref(0)
 const lastUpdatedAt = ref('')
 const completionDrafts = ref({})
+const onsiteTooling = createOnsiteTooling({
+  uniApi: uni,
+  apiBaseUrl: API_BASE_URL,
+  getAccessToken,
+  now: () => new Date().toISOString()
+})
 
 const statusChips = computed(() => ensureArray(TASK_STATUS_CHIPS, 'tasks.statusChips'))
 const taskList = computed(() => ensureArray(tasks.value, 'tasks.taskList'))
@@ -211,6 +329,45 @@ function updateCompletionDraft(task, field, value) {
   }
 }
 
+function replaceCompletionDraft(task, nextDraft) {
+  const taskId = getTaskId(task)
+  if (!taskId || !nextDraft || typeof nextDraft !== 'object') {
+    return
+  }
+
+  completionDrafts.value = {
+    ...completionDrafts.value,
+    [taskId]: {
+      ...getCompletionDraft(task),
+      ...nextDraft
+    }
+  }
+}
+
+async function runCompletionTool(task, action, successTitle, fallbackTitle) {
+  try {
+    const nextDraft = await action(task, getCompletionDraft(task))
+    replaceCompletionDraft(task, nextDraft)
+    uni.showToast({
+      title: successTitle,
+      icon: 'success'
+    })
+    return {
+      kind: 'success',
+      draft: nextDraft
+    }
+  } catch (error) {
+    uni.showToast({
+      title: error?.message || fallbackTitle,
+      icon: 'none'
+    })
+    return {
+      kind: 'error',
+      error
+    }
+  }
+}
+
 function confirmAction(title, content) {
   return new Promise((resolve) => {
     uni.showModal({
@@ -255,8 +412,72 @@ async function handleRefresh() {
 }
 
 const handleAdvance = pageFlow.handleAdvance
-function handleComplete(task) {
-  return pageFlow.handleComplete(task, getCompletionDraft(task))
+
+function handleCapturePhoto(task) {
+  return runCompletionTool(
+    task,
+    onsiteTooling.captureEvidencePhoto,
+    '照片已上传',
+    '照片上传失败'
+  )
+}
+
+function handleScanCode(task) {
+  return runCompletionTool(
+    task,
+    onsiteTooling.scanVehicleCode,
+    '扫码已填入',
+    '扫码失败'
+  )
+}
+
+function handleCollectLocation(task) {
+  return runCompletionTool(
+    task,
+    onsiteTooling.collectCurrentLocation,
+    '定位已填入',
+    '定位失败'
+  )
+}
+
+function handleSaveOfflineDraft(task) {
+  return runCompletionTool(
+    task,
+    onsiteTooling.saveOfflineDraft,
+    '草稿已保存',
+    '草稿保存失败'
+  )
+}
+
+async function handleLoadOfflineDraft(task) {
+  const nextDraft = await onsiteTooling.loadOfflineDraft(task)
+  if (!Object.keys(nextDraft).length) {
+    uni.showToast({
+      title: '暂无离线草稿',
+      icon: 'none'
+    })
+    return {
+      kind: 'empty'
+    }
+  }
+
+  replaceCompletionDraft(task, nextDraft)
+  uni.showToast({
+    title: '草稿已读取',
+    icon: 'success'
+  })
+  return {
+    kind: 'success',
+    draft: nextDraft
+  }
+}
+
+async function handleComplete(task) {
+  const result = await pageFlow.handleComplete(task, getCompletionDraft(task))
+  if (result.kind === 'success') {
+    await onsiteTooling.clearOfflineDraft(task)
+  }
+  return result
 }
 
 onShow(() => {
@@ -279,12 +500,13 @@ onPullDownRefresh(() => {
 .notice-card,
 .task-card {
   background: #ffffff;
-  border-radius: 24rpx;
+  border-radius: 16rpx;
   box-shadow: 0 12rpx 40rpx rgba(15, 23, 42, 0.06);
 }
 
 .hero-card {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 20rpx;
   padding: 32rpx;
@@ -320,11 +542,15 @@ onPullDownRefresh(() => {
 }
 
 .refresh-btn {
-  height: 64rpx;
-  border-radius: 999rpx;
-  background: #eef2ff;
-  color: #4338ca;
+  flex: 0 0 96rpx;
+  min-width: 96rpx;
+  min-height: 72rpx;
+  padding: 0 20rpx;
+  border-radius: 16rpx;
+  background: #eaf2ff;
+  color: #185abc;
   border: none;
+  white-space: nowrap;
 }
 
 .status-row {
@@ -336,17 +562,17 @@ onPullDownRefresh(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 64rpx;
+  height: 72rpx;
   padding: 0 28rpx;
   margin-right: 16rpx;
-  border-radius: 999rpx;
+  border-radius: 16rpx;
   background: #ffffff;
   color: #475569;
   font-size: 24rpx;
 }
 
 .status-chip--active {
-  background: linear-gradient(135deg, #60a5fa, #2563eb);
+  background: #185abc;
   color: #ffffff;
 }
 
@@ -394,7 +620,7 @@ onPullDownRefresh(() => {
 
 .status-badge {
   padding: 10rpx 18rpx;
-  border-radius: 999rpx;
+  border-radius: 12rpx;
   font-size: 22rpx;
   font-weight: 600;
 }
@@ -435,29 +661,39 @@ onPullDownRefresh(() => {
   flex-wrap: wrap;
 }
 
+.tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
 .ghost-btn,
 .primary-btn,
 .success-btn {
-  height: 64rpx;
+  min-height: 72rpx;
   padding: 0 28rpx;
-  border-radius: 999rpx;
+  border-radius: 16rpx;
   border: none;
   font-size: 24rpx;
 }
 
 .ghost-btn {
-  background: #eef2ff;
-  color: #4338ca;
+  background: #eaf2ff;
+  color: #185abc;
 }
 
 .primary-btn {
-  background: linear-gradient(135deg, #34d399, #10b981);
+  background: #168a4a;
   color: #ffffff;
 }
 
 .success-btn {
   background: rgba(22, 101, 52, 0.12);
   color: #166534;
+}
+
+.tool-btn {
+  margin: 0;
 }
 
 .detail-panel {

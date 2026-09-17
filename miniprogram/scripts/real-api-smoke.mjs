@@ -92,9 +92,10 @@ function getOrderStatusCode(order) {
 }
 
 const MINIPROGRAM_TOUR_CONTACT_PREFIX = 'miniprogram-tour-smoke'
+const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
 
 async function cleanupOrders(baseUrl, headers) {
-  const ordersPayload = await requestJson(`${baseUrl}/v1/orders`, {
+  const ordersPayload = await requestJson(`${baseUrl}/v1/orders?visibility=visible&page=1&pageSize=50`, {
     headers
   })
 
@@ -112,8 +113,8 @@ async function cleanupOrders(baseUrl, headers) {
     }
 
     if (['cancelled', 'completed', 'refunded'].includes(status) || ['pending', 'paid', 'confirmed', 'ready'].includes(status)) {
-      await requestJson(`${baseUrl}/v1/orders/${order.id}`, {
-        method: 'DELETE',
+      await requestJson(`${baseUrl}/v1/orders/${order.id}/hide`, {
+        method: 'POST',
         headers
       }).catch(() => null)
     }
@@ -137,6 +138,7 @@ async function cleanupPendingWithdrawals(baseUrl, adminHeaders) {
       headers: adminHeaders,
       body: JSON.stringify({
         action: 'reject',
+        secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
         remark: 'miniprogram smoke cleanup reject'
       })
     }).catch(() => null)
@@ -715,13 +717,17 @@ if (selfUseOrderCancelPayload?.data?.success !== true) {
   throw new Error('self-use order cancel response invalid')
 }
 
-const selfUseOrderDeletePayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${selfUseOrderId}`, {
-  method: 'DELETE',
+const selfUseOrderHidePayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${selfUseOrderId}/hide`, {
+  method: 'POST',
   headers: authHeaders
 })
 
-if (selfUseOrderDeletePayload?.data?.success !== true) {
-  throw new Error('self-use order delete response invalid')
+if (
+  selfUseOrderHidePayload?.data?.id !== selfUseOrderId ||
+  selfUseOrderHidePayload?.data?.hidden !== true ||
+  typeof selfUseOrderHidePayload?.data?.customerHiddenAt !== 'string'
+) {
+  throw new Error('self-use order hide response invalid')
 }
 
 const hostingIncomeSummaryPayload = await requestJson(`${normalizedBaseUrl}/v1/hosting/income`, {
@@ -833,6 +839,7 @@ const rejectedHostingWithdrawPayload = await requestJson(
     headers: adminHeaders,
     body: JSON.stringify({
       action: 'reject',
+      secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
       remark: 'miniprogram smoke reject hosting withdraw'
     })
   }
@@ -918,6 +925,18 @@ if (approveCrowdfundingProjectPayload?.data?.status !== 'funding') {
   throw new Error('admin crowdfunding review response invalid')
 }
 
+const crowdfundingProjectDetailPayload = await requestJson(
+  `${normalizedBaseUrl}/v1/crowdfunding/projects/${crowdfundingProjectPayload.data.id}`
+)
+const crowdfundingRiskDisclosure = crowdfundingProjectDetailPayload?.data?.riskDisclosure
+
+if (
+  crowdfundingRiskDisclosure?.version !== 'crowdfunding-risk-v1' ||
+  !Array.isArray(crowdfundingRiskDisclosure?.suitabilityQuestions)
+) {
+  throw new Error('crowdfunding project risk disclosure response invalid')
+}
+
 const crowdfundingParticipationPayload = await requestJson(`${normalizedBaseUrl}/v1/crowdfunding/participate`, {
   method: 'POST',
   headers: authHeaders,
@@ -926,13 +945,21 @@ const crowdfundingParticipationPayload = await requestJson(`${normalizedBaseUrl}
     shareCount: 2,
     contactName: '小程序众筹认购人',
     contactPhone: '13800000000',
-    remark: 'miniprogram smoke subscribe'
+    remark: 'miniprogram smoke subscribe',
+    riskDisclosureVersion: crowdfundingRiskDisclosure.version,
+    riskConfirmed: true,
+    riskConfirmText: crowdfundingRiskDisclosure.requiredConfirmText,
+    suitabilityAnswers: crowdfundingRiskDisclosure.suitabilityQuestions.map((question) => ({
+      questionId: question.id,
+      answer: question.requiredAnswer
+    }))
   })
 })
 
 if (
   crowdfundingParticipationPayload?.data?.projectId !== crowdfundingProjectPayload.data.id ||
-  crowdfundingParticipationPayload?.data?.shareCount !== 2
+  crowdfundingParticipationPayload?.data?.shareCount !== 2 ||
+  crowdfundingParticipationPayload?.data?.riskDisclosureVersion !== 'crowdfunding-risk-v1'
 ) {
   throw new Error('crowdfunding participation response invalid')
 }
@@ -950,9 +977,27 @@ const myCrowdfundingSharesPayload = await requestJson(`${normalizedBaseUrl}/v1/c
   headers: authHeaders
 })
 const myCrowdfundingShares = Array.isArray(myCrowdfundingSharesPayload?.data) ? myCrowdfundingSharesPayload.data : []
+const smokeCrowdfundingShare = myCrowdfundingShares.find(
+  (item) => item.projectId === crowdfundingProjectPayload.data.id && item.shares >= 2
+)
 
-if (!myCrowdfundingShares.some((item) => item.projectId === crowdfundingProjectPayload.data.id && item.shares >= 2)) {
+if (!smokeCrowdfundingShare) {
   throw new Error('my crowdfunding shares response missing subscribed project')
+}
+
+const smokeCrowdfundingShareDetailPayload = await requestJson(
+  `${normalizedBaseUrl}/v1/crowdfunding/shares/${smokeCrowdfundingShare.id}`,
+  {
+    headers: authHeaders
+  }
+)
+const smokeCrowdfundingExitRuleDisclosure = smokeCrowdfundingShareDetailPayload?.data?.exitRuleDisclosure
+
+if (
+  smokeCrowdfundingExitRuleDisclosure?.version !== 'crowdfunding-exit-v1' ||
+  smokeCrowdfundingExitRuleDisclosure?.requiredConfirmText !== '我已阅读并理解众筹份额转让规则'
+) {
+  throw new Error('crowdfunding share exit rule disclosure response invalid')
 }
 
 const crowdfundingStatsPayload = await requestJson(`${normalizedBaseUrl}/v1/crowdfunding/statistics`, {
@@ -1322,6 +1367,7 @@ const rejectedWithdrawalPayload = await requestJson(
     headers: adminHeaders,
     body: JSON.stringify({
       action: 'reject',
+      secondConfirmText: WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT,
       remark: 'miniprogram smoke reject wallet withdrawal'
     })
   }
@@ -1628,13 +1674,17 @@ if (cancelOrderPayload?.data?.success !== true) {
   throw new Error('order cancel response invalid')
 }
 
-const deleteOrderPayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${orderId}`, {
-  method: 'DELETE',
+const hideOrderPayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${orderId}/hide`, {
+  method: 'POST',
   headers: authHeaders
 })
 
-if (deleteOrderPayload?.data?.success !== true) {
-  throw new Error('order delete response invalid')
+if (
+  hideOrderPayload?.data?.id !== orderId ||
+  hideOrderPayload?.data?.hidden !== true ||
+  typeof hideOrderPayload?.data?.customerHiddenAt !== 'string'
+) {
+  throw new Error('order hide response invalid')
 }
 
 const statusUpdateCreatePayload = await createOrderPayload(17)
@@ -1689,10 +1739,18 @@ await requestJson(`${normalizedBaseUrl}/v1/orders/${statusUpdateOrderId}/cancel`
   body: JSON.stringify({ reason: 'smoke cleanup' })
 })
 
-await requestJson(`${normalizedBaseUrl}/v1/orders/${statusUpdateOrderId}`, {
-  method: 'DELETE',
+const statusUpdateHidePayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${statusUpdateOrderId}/hide`, {
+  method: 'POST',
   headers: authHeaders
 })
+
+if (
+  statusUpdateHidePayload?.data?.id !== statusUpdateOrderId ||
+  statusUpdateHidePayload?.data?.hidden !== true ||
+  typeof statusUpdateHidePayload?.data?.customerHiddenAt !== 'string'
+) {
+  throw new Error('status update order hide response invalid')
+}
 
     return {
       baseUrl: normalizedBaseUrl,

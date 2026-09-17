@@ -84,9 +84,9 @@ test('login page flow shows a toast and clears loading when login fails', async 
 
   const result = await flow.submit()
 
-  assert.deepEqual(result, { kind: 'error', message: 'Login failed' })
+  assert.deepEqual(result, { kind: 'error', message: '登录失败，请检查账号密码或网络连接' })
   assert.equal(state.loading.value, false)
-  assert.deepEqual(calls, [['showToast', { title: 'Login failed', icon: 'none' }]])
+  assert.deepEqual(calls, [['showToast', { title: '登录失败，请检查账号密码或网络连接', icon: 'none' }]])
 })
 
 test('login page flow does not switch to workbench when login payload misses token', async () => {
@@ -103,9 +103,28 @@ test('login page flow does not switch to workbench when login payload misses tok
 
   const result = await flow.submit()
 
-  assert.deepEqual(result, { kind: 'error', message: 'login response missing token' })
+  assert.deepEqual(result, { kind: 'error', message: '登录响应缺少登录凭证，请稍后重试' })
   assert.equal(state.loading.value, false)
-  assert.deepEqual(calls, [['showToast', { title: 'login response missing token', icon: 'none' }]])
+  assert.deepEqual(calls, [['showToast', { title: '登录响应缺少登录凭证，请稍后重试', icon: 'none' }]])
+})
+
+test('login page flow shows a Chinese network message when local backend is unreachable', async () => {
+  const calls = []
+  const state = createState()
+  const flow = createLoginPageFlow({
+    state,
+    submitLoginAndFetchProfile: async () => {
+      throw new Error('request:fail abort statusCode:-1 Failed to connect to /127.0.0.1:3001')
+    },
+    showToast: (options) => calls.push(['showToast', options]),
+    switchTab: (options) => calls.push(['switchTab', options])
+  })
+
+  const result = await flow.submit()
+
+  assert.deepEqual(result, { kind: 'error', message: '网络连接失败，请确认本地后端已启动并重新登录' })
+  assert.equal(state.loading.value, false)
+  assert.deepEqual(calls, [['showToast', { title: '网络连接失败，请确认本地后端已启动并重新登录', icon: 'none' }]])
 })
 
 test('login page flow ignores duplicate submit while already loading', async () => {

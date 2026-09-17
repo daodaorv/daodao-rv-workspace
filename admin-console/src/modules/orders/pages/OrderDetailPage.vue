@@ -1,5 +1,13 @@
 <template>
   <div class="page">
+    <input
+      ref="fulfillmentEvidenceInput"
+      class="hidden-file-input"
+      type="file"
+      accept="image/*"
+      multiple
+      @change="handleFulfillmentEvidenceSelected"
+    />
     <section class="hero-card">
       <div>
         <p class="eyebrow">订单详情</p>
@@ -29,9 +37,18 @@
         <el-button v-if="detail && canCancelOrder(detail)" type="warning" :loading="busy" @click="handleCancel">
           取消订单
         </el-button>
-        <el-button v-if="detail && canDeleteOrder(detail)" type="danger" :loading="busy" @click="handleDelete">
-          删除订单
-        </el-button>
+        <el-tooltip v-if="detail && canArchiveOrder(detail)" content="归档订单" placement="top">
+          <el-button class="archive-action-button" type="warning" plain :loading="busy" @click="handleArchive">
+            <el-icon><FolderOpened /></el-icon>
+            <span>归档订单</span>
+          </el-button>
+        </el-tooltip>
+        <el-tooltip v-if="detail && canUnarchiveOrder(detail)" content="恢复订单" placement="top">
+          <el-button class="archive-action-button" type="primary" plain :loading="busy" @click="handleUnarchive">
+            <el-icon><RefreshLeft /></el-icon>
+            <span>恢复订单</span>
+          </el-button>
+        </el-tooltip>
       </div>
     </section>
 
@@ -43,6 +60,7 @@
           <el-tag :type="getOrderStatusTagType(detail)">
             {{ getOrderStatusName(detail) }}
           </el-tag>
+          <el-tag v-if="detail.archivedAt" type="info" effect="plain">已归档</el-tag>
           <el-tag v-if="detail.hostingSelfUseRequest" type="warning">托管自用</el-tag>
           <strong>{{ detail.vehicleName || detail.vehicle?.name || '--' }}</strong>
           <span>{{ formatAmount(detail.actualAmount) }}</span>
@@ -51,6 +69,15 @@
         <el-descriptions :column="2" border>
           <el-descriptions-item label="订单号">{{ detail.orderNo }}</el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ formatDateTime(detail.createdAt) }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.archivedAt" label="归档时间">
+            {{ formatDateTime(detail.archivedAt) }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.archivedAt" label="归档人">
+            {{ detail.archivedById || '--' }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.archivedAt" label="归档原因" :span="2">
+            {{ detail.archiveReason || '--' }}
+          </el-descriptions-item>
           <el-descriptions-item label="取车门店">
             {{ detail.pickupStoreName || detail.pickupStore?.name || '--' }}
           </el-descriptions-item>
@@ -65,6 +92,12 @@
           <el-descriptions-item label="保险">{{ formatAmount(detail.insuranceFee) }}</el-descriptions-item>
           <el-descriptions-item label="服务费">{{ formatAmount(detail.serviceFee) }}</el-descriptions-item>
           <el-descriptions-item label="押金">{{ formatAmount(detail.depositAmount) }}</el-descriptions-item>
+          <el-descriptions-item label="保险方案">
+            {{ formatOrderBookingExtras(detail).insuranceLabel }}
+          </el-descriptions-item>
+          <el-descriptions-item label="附加服务">
+            {{ formatOrderBookingExtras(detail).servicesLabel }}
+          </el-descriptions-item>
           <el-descriptions-item label="订单总额">{{ formatAmount(detail.totalAmount) }}</el-descriptions-item>
           <el-descriptions-item label="实付金额">{{ formatAmount(detail.actualAmount) }}</el-descriptions-item>
           <el-descriptions-item label="车辆品牌">
@@ -122,6 +155,19 @@
             </div>
           </div>
 
+          <div class="lifecycle-card">
+            <div>
+              <span class="lifecycle-card__label">当前状态</span>
+              <strong>{{ lifecycleStep.currentLabel }}</strong>
+            </div>
+            <div>
+              <span class="lifecycle-card__label">下一步业务节点</span>
+              <strong>{{ lifecycleStep.nextLabel }}</strong>
+            </div>
+            <el-tag :type="lifecycleStep.severity" effect="plain">{{ lifecycleStep.currentStatus || '待加载' }}</el-tag>
+            <p>{{ lifecycleStep.helper }}</p>
+          </div>
+
           <el-alert
             v-if="fulfillmentMessage"
             :type="fulfillmentMessageType"
@@ -140,7 +186,56 @@
           </template>
           <template v-else-if="fulfillmentQueryPlan.status === 'ready'">
             <div class="fulfillment-panel">
-              <article class="fulfillment-form-card">
+              <article v-if="canAssignOrderFulfillment" class="fulfillment-form-card">
+                <div class="fulfillment-form-card__header">
+                  <div>
+                    <p class="eyebrow">执行指派</p>
+                    <h4>指派执行车辆和现场人员</h4>
+                  </div>
+                </div>
+
+                <el-form :model="orderAssignmentDraft" label-position="top" class="fulfillment-form-grid">
+                  <el-form-item label="执行车辆">
+                    <el-select v-model="orderAssignmentDraft.vehicleId" filterable placeholder="选择同门店可用车辆">
+                      <el-option
+                        v-for="vehicle in fulfillmentVehicles"
+                        :key="vehicle.id"
+                        :label="`${vehicle.licensePlate || vehicle.name} / ${vehicle.name}`"
+                        :value="vehicle.id"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="现场人员">
+                    <el-select v-model="orderAssignmentDraft.assigneeId" filterable placeholder="选择现场执行人员">
+                      <el-option
+                        v-for="assignee in fulfillmentAssignees"
+                        :key="assignee.id"
+                        :label="`${assignee.nickname} / ${assignee.phone}`"
+                        :value="assignee.id"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="交车时间">
+                    <el-date-picker
+                      v-model="orderAssignmentDraft.dueAt"
+                      type="datetime"
+                      value-format="YYYY-MM-DD HH:mm:ss"
+                      placeholder="默认使用订单取车时间"
+                    />
+                  </el-form-item>
+                  <el-form-item label="指派说明">
+                    <el-input v-model="orderAssignmentDraft.reason" placeholder="例如门店确认可交付车辆" />
+                  </el-form-item>
+                </el-form>
+
+                <div class="fulfillment-form-actions">
+                  <el-button type="primary" :loading="orderAssignmentSaving" @click="handleAssignOrderFulfillment">
+                    确认指派
+                  </el-button>
+                </div>
+              </article>
+
+              <article v-if="showFulfillmentSupplementForm" class="fulfillment-form-card">
                 <div class="fulfillment-form-card__header">
                   <div>
                     <p class="eyebrow">{{ fulfillmentEditingTaskId ? '调整现场人员' : '异常补录' }}</p>
@@ -200,6 +295,12 @@
               </article>
 
               <article class="fulfillment-task-card">
+                <div class="fulfillment-task-card__toolbar">
+                  <span>系统生成的取车、还车与异常记录会按时间展示；只在缺记录、改派或异常兜底时补录。</span>
+                  <el-button size="small" @click="toggleFulfillmentSupplementForm">
+                    {{ showFulfillmentSupplementForm ? '收起补录' : '异常补录' }}
+                  </el-button>
+                </div>
                 <div v-if="fulfillmentTasks.length" class="fulfillment-task-list">
                   <section
                     v-for="row in fulfillmentTaskRows"
@@ -225,6 +326,7 @@
                     </div>
 
                     <div class="fulfillment-task-actions">
+                      <VehicleAcceptanceDraft v-if="unifiedAcceptanceEnabled && ['pickup', 'return'].includes(row.task.taskType)" :task-id="row.task.id" />
                       <el-button
                         v-if="row.display.canAssign"
                         link
@@ -249,32 +351,8 @@
                         :loading="fulfillmentActingTaskId === row.task.id && fulfillmentActionKind === 'complete'"
                         @click="toggleFulfillmentActionEditor(row.task)"
                       >
-                        {{ isEditingFulfillmentAction(row.task.id) ? '收起处理面板' : '完成任务' }}
+                        {{ isEditingFulfillmentAction(row.task.id) ? '继续填写资料' : '录入交付资料' }}
                       </el-button>
-                    </div>
-
-                    <div v-if="isEditingFulfillmentAction(row.task.id)" class="fulfillment-action-editor">
-                      <el-input
-                        v-model="fulfillmentActionDrafts[row.task.id].note"
-                        placeholder="处理备注，可用于同步现场说明"
-                      />
-                      <el-input
-                        v-if="row.display.requiresCompletionSummary"
-                        v-model="fulfillmentActionDrafts[row.task.id].summary"
-                        type="textarea"
-                        :rows="3"
-                        placeholder="请输入处理摘要，例如完成交车、确认还车、异常处理结果"
-                      />
-                      <div class="fulfillment-action-editor__footer">
-                        <el-button
-                          type="success"
-                          :loading="fulfillmentActingTaskId === row.task.id && fulfillmentActionKind === 'complete'"
-                          @click="confirmCompleteFulfillmentTask(row.task)"
-                        >
-                          提交完成
-                        </el-button>
-                        <el-button @click="clearFulfillmentActionEditor(row.task.id)">取消</el-button>
-                      </div>
                     </div>
                   </section>
                 </div>
@@ -376,40 +454,335 @@
         </section>
       </template>
     </el-card>
+
+    <el-dialog
+      v-model="fulfillmentEvidenceDialogVisible"
+      :title="activeFulfillmentActionTask ? `${getFulfillmentDialogTitle(activeFulfillmentActionTask)}资料填报` : '交付资料填报'"
+      width="960px"
+      class="fulfillment-evidence-dialog"
+      destroy-on-close
+    >
+      <template v-if="activeFulfillmentActionTask && activeFulfillmentActionDraft">
+        <div class="handover-page">
+          <section class="handover-brief">
+            <div>
+              <p class="eyebrow">履约节点</p>
+              <h3>{{ getFulfillmentDialogTitle(activeFulfillmentActionTask) }}</h3>
+              <span>{{ activeFulfillmentActionTask.taskNo || '--' }}</span>
+            </div>
+            <div>
+              <span>执行人</span>
+              <strong>{{ activeFulfillmentActionTask.assigneeName || '--' }}</strong>
+              <small>{{ activeFulfillmentActionTask.assigneePhone || '--' }}</small>
+            </div>
+            <div>
+              <span>车辆 / 门店</span>
+              <strong>{{ activeFulfillmentActionTask.vehicleName || detail?.vehicleName || '--' }}</strong>
+              <small>{{ activeFulfillmentActionTask.storeName || detail?.pickupStoreName || detail?.returnStoreName || '--' }}</small>
+            </div>
+          </section>
+
+          <el-form label-position="top" class="handover-form">
+            <section class="handover-section">
+              <div class="handover-section__header">
+                <h4>基础读数</h4>
+                <p>交接时先确认仪表盘与能源状态，避免后续里程、油电水争议。</p>
+              </div>
+              <div class="handover-grid handover-grid--four">
+                <el-form-item :label="activeFulfillmentActionTask.taskType === 'return' ? '还车里程' : activeFulfillmentActionTask.taskType === 'cleaning' ? '整备里程' : '交付里程'">
+                  <el-input v-model="activeFulfillmentActionDraft.mileage" placeholder="公里数" />
+                </el-form-item>
+                <el-form-item label="油量">
+                  <el-radio-group v-model="activeFulfillmentActionDraft.fuelLevel" class="choice-row">
+                    <el-radio label="满油">满油</el-radio>
+                    <el-radio label="80%以上">80%以上</el-radio>
+                    <el-radio label="50%-80%">50%-80%</el-radio>
+                    <el-radio label="不足50%">不足50%</el-radio>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item label="电量">
+                  <el-radio-group v-model="activeFulfillmentActionDraft.batteryLevel" class="choice-row">
+                    <el-radio label="满电">满电</el-radio>
+                    <el-radio label="80%以上">80%以上</el-radio>
+                    <el-radio label="50%-80%">50%-80%</el-radio>
+                    <el-radio label="不足50%">不足50%</el-radio>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item label="水量">
+                  <el-radio-group v-model="activeFulfillmentActionDraft.waterLevel" class="choice-row">
+                    <el-radio label="满水">满水</el-radio>
+                    <el-radio label="半水">半水</el-radio>
+                    <el-radio label="少量">少量</el-radio>
+                    <el-radio label="空水">空水</el-radio>
+                  </el-radio-group>
+                </el-form-item>
+              </div>
+            </section>
+
+            <section class="handover-section">
+              <div class="handover-section__header">
+                <h4>车辆验收</h4>
+                <p>按外观、内饰、轮胎、仪表分区记录，新损伤需在异常说明里单独写明。</p>
+              </div>
+              <div class="handover-grid">
+                <el-form-item label="外观与车身">
+                  <el-checkbox-group v-model="activeFulfillmentActionDraft.exteriorIssues" class="choice-grid">
+                    <el-checkbox label="车身四周正常">车身四周正常</el-checkbox>
+                    <el-checkbox label="玻璃正常">玻璃正常</el-checkbox>
+                    <el-checkbox label="灯具正常">灯具正常</el-checkbox>
+                    <el-checkbox label="后视镜正常">后视镜正常</el-checkbox>
+                    <el-checkbox label="有已有划痕">有已有划痕</el-checkbox>
+                    <el-checkbox label="有新增损伤">有新增损伤</el-checkbox>
+                  </el-checkbox-group>
+                  <el-input v-model="activeFulfillmentActionDraft.exteriorStatus" placeholder="补充说明，可选" />
+                </el-form-item>
+                <el-form-item label="内饰与卫生">
+                  <el-checkbox-group v-model="activeFulfillmentActionDraft.interiorIssues" class="choice-grid">
+                    <el-checkbox label="座椅正常">座椅正常</el-checkbox>
+                    <el-checkbox label="地板正常">地板正常</el-checkbox>
+                    <el-checkbox label="厨卫正常">厨卫正常</el-checkbox>
+                    <el-checkbox label="无明显异味">无明显异味</el-checkbox>
+                    <el-checkbox label="有污渍">有污渍</el-checkbox>
+                    <el-checkbox label="有内饰破损">有内饰破损</el-checkbox>
+                  </el-checkbox-group>
+                  <el-input v-model="activeFulfillmentActionDraft.interiorStatus" placeholder="补充说明，可选" />
+                </el-form-item>
+                <el-form-item label="轮胎与底盘可视项">
+                  <el-radio-group v-model="activeFulfillmentActionDraft.tireStatusOption" class="choice-row">
+                    <el-radio label="轮胎正常">轮胎正常</el-radio>
+                    <el-radio label="胎压需复核">胎压需复核</el-radio>
+                    <el-radio label="轮胎/底盘异常">轮胎/底盘异常</el-radio>
+                  </el-radio-group>
+                  <el-input v-model="activeFulfillmentActionDraft.tireStatus" placeholder="补充说明，可选" />
+                </el-form-item>
+                <el-form-item label="仪表与告警">
+                  <el-radio-group v-model="activeFulfillmentActionDraft.dashboardStatusOption" class="choice-row">
+                    <el-radio label="仪表正常">仪表正常</el-radio>
+                    <el-radio label="有告警待确认">有告警待确认</el-radio>
+                    <el-radio label="设备未通电">设备未通电</el-radio>
+                  </el-radio-group>
+                  <el-input v-model="activeFulfillmentActionDraft.dashboardStatus" placeholder="补充说明，可选" />
+                </el-form-item>
+              </div>
+            </section>
+
+            <section class="handover-section">
+              <div class="handover-section__header">
+                <h4>房车系统与随车物品</h4>
+                <p>房车交付要额外确认生活系统、钥匙证件和随车设备。</p>
+              </div>
+              <div class="handover-grid">
+                <el-form-item label="生活系统">
+                  <el-checkbox-group v-model="activeFulfillmentActionDraft.rvLivingSystemItems" class="choice-grid">
+                    <el-checkbox label="清水正常">清水正常</el-checkbox>
+                    <el-checkbox label="灰黑水已确认">灰黑水已确认</el-checkbox>
+                    <el-checkbox label="电源正常">电源正常</el-checkbox>
+                    <el-checkbox label="空调正常">空调正常</el-checkbox>
+                    <el-checkbox label="冰箱正常">冰箱正常</el-checkbox>
+                    <el-checkbox label="炉具/热水正常">炉具/热水正常</el-checkbox>
+                    <el-checkbox label="发电机/外接电正常">发电机/外接电正常</el-checkbox>
+                  </el-checkbox-group>
+                  <el-input v-model="activeFulfillmentActionDraft.rvLivingSystemStatus" placeholder="补充说明，可选" />
+                </el-form-item>
+                <el-form-item label="随车设备">
+                  <el-checkbox-group v-model="activeFulfillmentActionDraft.equipmentItems" class="choice-grid">
+                    <el-checkbox label="钥匙齐全">钥匙齐全</el-checkbox>
+                    <el-checkbox label="充电线齐全">充电线齐全</el-checkbox>
+                    <el-checkbox label="遮阳棚正常">遮阳棚正常</el-checkbox>
+                    <el-checkbox label="桌椅齐全">桌椅齐全</el-checkbox>
+                    <el-checkbox label="床品齐全">床品齐全</el-checkbox>
+                    <el-checkbox label="厨具齐全">厨具齐全</el-checkbox>
+                    <el-checkbox label="灭火器有效">灭火器有效</el-checkbox>
+                  </el-checkbox-group>
+                  <el-input v-model="activeFulfillmentActionDraft.equipmentStatus" placeholder="缺失或异常说明，可选" />
+                </el-form-item>
+                <el-form-item label="资料证件">
+                  <el-checkbox-group v-model="activeFulfillmentActionDraft.documentItems" class="choice-grid">
+                    <el-checkbox label="行驶证已核对">行驶证已核对</el-checkbox>
+                    <el-checkbox label="保单已核对">保单已核对</el-checkbox>
+                    <el-checkbox label="租赁协议已确认">租赁协议已确认</el-checkbox>
+                    <el-checkbox label="救援电话已告知">救援电话已告知</el-checkbox>
+                    <el-checkbox label="交接单已确认">交接单已确认</el-checkbox>
+                  </el-checkbox-group>
+                  <el-input v-model="activeFulfillmentActionDraft.documentStatus" placeholder="补充说明，可选" />
+                </el-form-item>
+                <el-form-item label="客户确认">
+                  <el-radio-group v-model="activeFulfillmentActionDraft.customerConfirmationOption" class="choice-row">
+                    <el-radio label="客户已讲解并签收">客户已讲解并签收</el-radio>
+                    <el-radio label="客户已签收但有备注">客户已签收但有备注</el-radio>
+                    <el-radio label="客户有异议待处理">客户有异议待处理</el-radio>
+                  </el-radio-group>
+                  <el-input v-model="activeFulfillmentActionDraft.customerConfirmation" placeholder="补充说明，可选" />
+                </el-form-item>
+              </div>
+            </section>
+
+            <section class="handover-section">
+              <div class="handover-section__header">
+                <h4>照片与签收</h4>
+                <p>建议上传整车四角、内饰、仪表里程/油电水、房车生活系统、损伤近照和客户签收凭证。</p>
+              </div>
+              <div class="evidence-upload-grid">
+                <div class="evidence-upload-card">
+                  <div class="evidence-upload-card__head">
+                    <strong>现场照片</strong>
+                    <el-button
+                      size="small"
+                      :loading="fulfillmentEvidenceUploadingTaskId === activeFulfillmentActionTask.id && fulfillmentEvidenceUploadKind === 'photos'"
+                      @click="openFulfillmentEvidenceUpload(activeFulfillmentActionTask, 'photos')"
+                    >
+                      上传现场照片
+                    </el-button>
+                  </div>
+                  <div v-if="getFulfillmentDraftUrls(activeFulfillmentActionDraft.photoUrls).length" class="evidence-preview-grid">
+                    <a
+                      v-for="url in getFulfillmentDraftUrls(activeFulfillmentActionDraft.photoUrls)"
+                      :key="url"
+                      :href="url"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="evidence-preview"
+                    >
+                      <img :src="url" alt="现场照片" />
+                    </a>
+                  </div>
+                  <p v-else class="empty-hint">上传后会直接显示缩略图。</p>
+                </div>
+
+                <div class="evidence-upload-card">
+                  <div class="evidence-upload-card__head">
+                    <strong>签收凭证</strong>
+                    <el-button
+                      size="small"
+                      :loading="fulfillmentEvidenceUploadingTaskId === activeFulfillmentActionTask.id && fulfillmentEvidenceUploadKind === 'signature'"
+                      @click="openFulfillmentEvidenceUpload(activeFulfillmentActionTask, 'signature')"
+                    >
+                      上传签收凭证
+                    </el-button>
+                  </div>
+                  <div v-if="getFulfillmentDraftUrls(activeFulfillmentActionDraft.signatureUrl).length" class="evidence-preview-grid">
+                    <a
+                      v-for="url in getFulfillmentDraftUrls(activeFulfillmentActionDraft.signatureUrl)"
+                      :key="url"
+                      :href="url"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="evidence-preview"
+                    >
+                      <img :src="url" alt="签收凭证" />
+                    </a>
+                  </div>
+                  <p v-else class="empty-hint">签名、客户确认单或交接单照片会显示在这里。</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="handover-section">
+              <div class="handover-section__header">
+                <h4>结论与异常</h4>
+              </div>
+              <div class="handover-grid">
+                <el-form-item label="处理备注">
+                  <el-input v-model="activeFulfillmentActionDraft.note" placeholder="用于同步现场说明，可选" />
+                </el-form-item>
+                <el-form-item label="费用金额">
+                  <el-input v-model="activeFulfillmentActionDraft.costYuan" placeholder="元，选填" />
+                </el-form-item>
+                <el-form-item v-if="activeFulfillmentActionTask.taskType === 'return'" label="损伤摘要">
+                  <el-input v-model="activeFulfillmentActionDraft.damageSummary" placeholder="无损伤或填写损伤情况" />
+                </el-form-item>
+                <el-form-item v-if="activeFulfillmentActionTask.taskType === 'return'" label="超时分钟">
+                  <el-input v-model="activeFulfillmentActionDraft.overtimeMinutes" placeholder="选填" />
+                </el-form-item>
+                <el-form-item
+                  v-if="activeFulfillmentActionTask.taskType === 'return' || activeFulfillmentActionTask.taskType === 'cleaning'"
+                  :label="activeFulfillmentActionTask.taskType === 'cleaning' ? '整备结论' : '清洁状态'"
+                >
+                  <el-input v-model="activeFulfillmentActionDraft.cleaningStatus" placeholder="例如 已清洁入库" />
+                </el-form-item>
+                <el-form-item label="异常说明">
+                  <el-input v-model="activeFulfillmentActionDraft.issueSummary" type="textarea" :rows="3" placeholder="无异常可留空；有异常请说明责任、处理方案和是否影响交付" />
+                </el-form-item>
+                <el-form-item label="交付/验车结论" class="handover-grid__wide">
+                  <el-input
+                    v-model="activeFulfillmentActionDraft.summary"
+                    type="textarea"
+                    :rows="3"
+                    placeholder="例如车辆外观正常、油电水已确认、资料已核对、客户已签收"
+                  />
+                </el-form-item>
+              </div>
+            </section>
+          </el-form>
+        </div>
+      </template>
+
+      <template #footer>
+        <el-button @click="closeFulfillmentEvidenceDialog">取消</el-button>
+        <el-button
+          v-if="activeFulfillmentActionTask"
+          type="success"
+          :loading="fulfillmentActingTaskId === activeFulfillmentActionTask.id && fulfillmentActionKind === 'complete'"
+          @click="confirmCompleteFulfillmentTask(activeFulfillmentActionTask)"
+        >
+          提交资料并完成
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import VehicleAcceptanceDraft from '../../fulfillment/VehicleAcceptanceDraft.vue'
+const unifiedAcceptanceEnabled = import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED === 'true'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
   ElCard,
+  ElCheckbox,
+  ElCheckboxGroup,
   ElDatePicker,
   ElDescriptions,
   ElDescriptionsItem,
+  ElDialog,
   ElEmpty,
   ElForm,
   ElFormItem,
+  ElIcon,
   ElInput,
   ElMessage,
   ElMessageBox,
   ElOption,
+  ElRadio,
+  ElRadioGroup,
   ElSelect,
   ElTimeline,
   ElTimelineItem,
-  ElTag
+  ElTag,
+  ElTooltip
 } from 'element-plus'
+import { FolderOpened, RefreshLeft } from '@element-plus/icons-vue'
 import {
   assignFulfillmentTask,
   createFulfillmentTask,
   fetchFulfillmentAssignees,
   fetchFulfillmentTasks,
-  updateFulfillmentTaskStatus
+  updateFulfillmentTaskStatus,
+  uploadFulfillmentTaskEvidence
 } from '@/api/fulfillment'
-import { cancelOrder, deleteOrder, fetchOrderDetail, reviewAdminOrderDecision } from '@/api/order'
+import { fetchAdminVehicles } from '@/api/vehicles'
+import {
+  archiveOrder,
+  assignOrderFulfillment,
+  cancelOrder,
+  fetchOrderDetail,
+  reviewAdminOrderDecision,
+  unarchiveOrder
+} from '@/api/order'
 import type {
+  AdminVehicleRecord,
   FulfillmentAssignee,
   FulfillmentTaskRecord,
   FulfillmentTaskStatus,
@@ -420,6 +793,7 @@ import {
   buildFulfillmentTaskActionPlan,
   buildFulfillmentTaskSubmitPlan,
   createFulfillmentTaskCardDisplay,
+  isStructuredFulfillmentCompletionTask,
   normalizeFulfillmentTaskListPayload,
   type FulfillmentTaskActionDraft,
   type FulfillmentTaskDraft
@@ -427,19 +801,28 @@ import {
 import { buildTaskFocusNotice, parseTaskFocusQuery } from '@/modules/fulfillment/task-focus'
 import {
   buildOrderDetailActionPlan,
+  buildOrderLifecycleStep,
   buildOrderDecisionPlan,
   buildOrderDetailFulfillmentQuery,
   buildOrderDetailRouteChangePlan,
   canReviewOrderDecision,
+  createOrderDetailActionCoordinator,
+  createOrderDetailActionSnapshot,
+  createOrderDetailFulfillmentLoadCoordinator,
+  createOrderDetailFulfillmentSnapshot,
   evaluateOrderDetailLoad,
   needsPaymentConfirmationBeforeDecision,
   normalizeOrderDetailPayload,
   normalizeOrderDetailTarget,
-  ORDER_PAYMENT_UNCONFIRMED_MESSAGE
+  ORDER_PAYMENT_UNCONFIRMED_MESSAGE,
+  type OrderDetailFulfillmentSnapshot
 } from '../order-detail-page-logic'
+import { formatOrderBookingExtras } from '../order-list-page-logic'
 import {
+  buildOrderArchiveReasonPlan,
+  canArchiveOrder,
   canCancelOrder,
-  canDeleteOrder,
+  canUnarchiveOrder,
   formatAmount,
   formatDateTime,
   getOrderStatusName,
@@ -461,15 +844,29 @@ const fulfillmentMessage = ref('')
 const fulfillmentMessageType = ref<'success' | 'warning'>('success')
 const fulfillmentTasks = ref<FulfillmentTaskRecord[]>([])
 const fulfillmentAssignees = ref<FulfillmentAssignee[]>([])
+const fulfillmentVehicles = ref<AdminVehicleRecord[]>([])
 const fulfillmentEditingTaskId = ref('')
 const fulfillmentFocusedTaskId = ref('')
 const fulfillmentEditingActionTaskId = ref('')
+const fulfillmentEvidenceDialogVisible = ref(false)
+const fulfillmentEvidenceInput = ref<HTMLInputElement | null>(null)
+const fulfillmentEvidenceUploadTaskId = ref('')
+const fulfillmentEvidenceUploadKind = ref<'photos' | 'signature' | ''>('')
+const fulfillmentEvidenceUploadingTaskId = ref('')
+const showFulfillmentSupplementForm = ref(false)
+const orderAssignmentSaving = ref(false)
 const fulfillmentActionDrafts = ref<Record<string, FulfillmentTaskActionDraft>>({})
 const fulfillmentDraftTask = ref<FulfillmentTaskDraft>({
   orderNo: '',
   taskType: 'pickup',
   assigneeId: '',
   dueAt: ''
+})
+const orderAssignmentDraft = ref({
+  vehicleId: '',
+  assigneeId: '',
+  dueAt: '',
+  reason: ''
 })
 
 const orderDetailTarget = computed(() =>
@@ -479,6 +876,11 @@ const orderIdOrOrderNo = computed(() =>
   orderDetailTarget.value.status === 'ready' ? orderDetailTarget.value.target : ''
 )
 const fulfillmentQueryPlan = computed(() => buildOrderDetailFulfillmentQuery(detail.value))
+const lifecycleStep = computed(() => buildOrderLifecycleStep(detail.value))
+const canAssignOrderFulfillment = computed(() => {
+  const status = typeof detail.value?.status === 'string' ? detail.value.status : detail.value?.status?.code
+  return Boolean(detail.value && ['confirmed', 'ready'].includes(status || '') && !detail.value.hostingSelfUseRequest)
+})
 const activeFulfillmentTaskFocus = computed(() => parseTaskFocusQuery(route.query))
 const fulfillmentTaskRows = computed(() =>
   fulfillmentTasks.value.map((task) => ({
@@ -486,7 +888,42 @@ const fulfillmentTaskRows = computed(() =>
     display: createFulfillmentTaskCardDisplay(task)
   }))
 )
+const activeFulfillmentActionTask = computed(() =>
+  fulfillmentTasks.value.find((task) => task.id === fulfillmentEditingActionTaskId.value) ?? null
+)
+const activeFulfillmentActionDraft = computed(() => {
+  const taskId = activeFulfillmentActionTask.value?.id
+  return taskId ? fulfillmentActionDrafts.value[taskId] : undefined
+})
+const fulfillmentLoadCoordinator = createOrderDetailFulfillmentLoadCoordinator()
+const detailActionCoordinator = createOrderDetailActionCoordinator()
 let detailLoadSequence = 0
+
+async function runOrderDetailAction<T>(options: {
+  action: 'cancel' | 'archive' | 'unarchive'
+  orderId: string
+  orderNo: string
+  execute: (snapshot: Readonly<{ action: 'cancel' | 'archive' | 'unarchive'; orderId: string; orderNo: string }>) => Promise<T>
+  successMessage: string
+  errorMessage: string
+}) {
+  const snapshot = createOrderDetailActionSnapshot(options)
+  busy.value = true
+  return detailActionCoordinator.run({
+    snapshot,
+    execute: () => options.execute(snapshot),
+    onSuccess: async () => {
+      ElMessage.success(options.successMessage)
+      await loadDetail({ force: true })
+    },
+    onError: (error) => {
+      errorMessage.value = error instanceof Error ? error.message : options.errorMessage
+    },
+    onFinally: () => {
+      busy.value = false
+    }
+  })
+}
 
 function getPaymentMethodName(paymentMethod?: string, transferProofSubmitted?: boolean) {
   if (!paymentMethod && transferProofSubmitted) {
@@ -609,7 +1046,34 @@ function ensureFulfillmentActionDraft(taskId: string) {
       ...currentDrafts,
       [taskId]: {
         note: '',
-        summary: ''
+        summary: '',
+        mileage: '',
+        fuelLevel: '',
+        batteryLevel: '',
+        waterLevel: '',
+        equipmentStatus: '',
+        equipmentItems: [],
+        exteriorStatus: '',
+        exteriorIssues: [],
+        interiorStatus: '',
+        interiorIssues: [],
+        tireStatus: '',
+        tireStatusOption: '轮胎正常',
+        dashboardStatus: '',
+        dashboardStatusOption: '仪表正常',
+        rvLivingSystemStatus: '',
+        rvLivingSystemItems: [],
+        documentStatus: '',
+        documentItems: [],
+        customerConfirmation: '',
+        customerConfirmationOption: '',
+        photoUrls: '',
+        signatureUrl: '',
+        costYuan: '',
+        issueSummary: '',
+        damageSummary: '',
+        overtimeMinutes: '',
+        cleaningStatus: ''
       }
     }
   }
@@ -626,6 +1090,7 @@ function clearFulfillmentActionEditor(taskId: string) {
   delete nextDrafts[taskId]
   fulfillmentActionDrafts.value = nextDrafts
   fulfillmentEditingActionTaskId.value = ''
+  fulfillmentEvidenceDialogVisible.value = false
 }
 
 function isEditingFulfillmentAction(taskId?: string | null) {
@@ -645,19 +1110,134 @@ function toggleFulfillmentActionEditor(task: FulfillmentTaskRecord) {
 
   ensureFulfillmentActionDraft(taskId)
   fulfillmentEditingActionTaskId.value = taskId
+  fulfillmentEvidenceDialogVisible.value = true
 }
 
-function resetFulfillmentDraft() {
+function closeFulfillmentEvidenceDialog() {
+  fulfillmentEvidenceDialogVisible.value = false
+}
+
+function getFulfillmentDialogTitle(task: FulfillmentTaskRecord) {
+  if (task.taskType === 'return') {
+    return '还车回收'
+  }
+
+  if (task.taskType === 'cleaning') {
+    return '售后整备'
+  }
+
+  if (task.taskType === 'maintenance') {
+    return '维修保养'
+  }
+
+  return '取车交付'
+}
+
+function getFulfillmentDraftUrls(value?: string) {
+  return typeof value === 'string'
+    ? value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)
+    : []
+}
+
+function appendFulfillmentDraftUrls(taskId: string, kind: 'photos' | 'signature', urls: string[]) {
+  if (!taskId || urls.length === 0) {
+    return
+  }
+
+  const draft = ensureFulfillmentActionDraft(taskId)
+  const field = kind === 'signature' ? 'signatureUrl' : 'photoUrls'
+  const current = typeof draft[field] === 'string' ? draft[field] : ''
+  const nextUrls = [
+    ...current.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
+    ...urls.map((item) => item.trim()).filter(Boolean)
+  ]
+  draft[field] = Array.from(new Set(nextUrls)).join('\n')
+}
+
+function openFulfillmentEvidenceUpload(task: FulfillmentTaskRecord, kind: 'photos' | 'signature') {
+  const taskId = typeof task.id === 'string' ? task.id.trim() : ''
+  if (!taskId) {
+    fulfillmentMessage.value = '缺少现场执行记录 ID'
+    fulfillmentMessageType.value = 'warning'
+    return
+  }
+
+  ensureFulfillmentActionDraft(taskId)
+  fulfillmentEditingActionTaskId.value = taskId
+  fulfillmentEvidenceUploadTaskId.value = taskId
+  fulfillmentEvidenceUploadKind.value = kind
+
+  if (fulfillmentEvidenceInput.value) {
+    fulfillmentEvidenceInput.value.value = ''
+    fulfillmentEvidenceInput.value.click()
+  }
+}
+
+async function handleFulfillmentEvidenceSelected(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  const taskId = fulfillmentEvidenceUploadTaskId.value
+  const kind = fulfillmentEvidenceUploadKind.value
+
+  if (!taskId || !kind || files.length === 0) {
+    return
+  }
+
+  fulfillmentEvidenceUploadingTaskId.value = taskId
+  fulfillmentMessage.value = ''
+
+  try {
+    const uploaded = await Promise.all(files.map((file) => uploadFulfillmentTaskEvidence(taskId, file)))
+    appendFulfillmentDraftUrls(taskId, kind, uploaded.map((item) => item.url))
+    ElMessage.success(kind === 'signature' ? '签收凭证已上传' : '现场照片已上传')
+  } catch (error) {
+    fulfillmentMessage.value = error instanceof Error ? error.message : '现场资料上传失败'
+    fulfillmentMessageType.value = 'warning'
+  } finally {
+    fulfillmentEvidenceUploadingTaskId.value = ''
+    fulfillmentEvidenceUploadTaskId.value = ''
+    fulfillmentEvidenceUploadKind.value = ''
+    input.value = ''
+  }
+}
+
+function resetFulfillmentDraftForOrder(orderNo: string) {
   fulfillmentEditingTaskId.value = ''
   fulfillmentDraftTask.value = {
-    orderNo: detail.value?.orderNo || '',
+    orderNo,
     taskType: 'pickup',
     assigneeId: '',
     dueAt: ''
   }
 }
 
+function resetFulfillmentDraft() {
+  resetFulfillmentDraftForOrder(detail.value?.orderNo || '')
+}
+
+function toDateTimePickerValue(value?: string | null) {
+  return value ? value.replace('T', ' ').replace('Z', '').slice(0, 19) : ''
+}
+
+function resetOrderAssignmentDraft(snapshot?: OrderDetailFulfillmentSnapshot) {
+  const pickupTask = fulfillmentTasks.value.find((task) => task.taskType === 'pickup' && task.status.code !== 'cancelled')
+  orderAssignmentDraft.value = {
+    vehicleId: snapshot?.vehicle.id || detail.value?.vehicleId || '',
+    assigneeId: pickupTask?.assigneeId || '',
+    dueAt: toDateTimePickerValue(pickupTask?.dueAt || snapshot?.order.pickupTime || detail.value?.pickupTime),
+    reason: ''
+  }
+}
+
+function clearFulfillmentPanelData() {
+  fulfillmentTasks.value = []
+  fulfillmentAssignees.value = []
+  fulfillmentVehicles.value = []
+  fulfillmentFocusedTaskId.value = ''
+}
+
 function startFulfillmentAssignTask(task: FulfillmentTaskRecord) {
+  showFulfillmentSupplementForm.value = true
   fulfillmentFocusedTaskId.value = task.id || ''
   fulfillmentEditingTaskId.value = task.id || ''
   fulfillmentDraftTask.value = {
@@ -665,6 +1245,13 @@ function startFulfillmentAssignTask(task: FulfillmentTaskRecord) {
     taskType: task.taskType,
     assigneeId: task.assigneeId || '',
     dueAt: task.dueAt ? task.dueAt.replace('T', ' ').replace('Z', '').slice(0, 19) : ''
+  }
+}
+
+function toggleFulfillmentSupplementForm() {
+  showFulfillmentSupplementForm.value = !showFulfillmentSupplementForm.value
+  if (!showFulfillmentSupplementForm.value) {
+    resetFulfillmentDraft()
   }
 }
 
@@ -700,49 +1287,109 @@ function applyFulfillmentTaskFocus() {
 }
 
 async function loadFulfillmentPanel() {
-  const queryPlan = fulfillmentQueryPlan.value
+  const currentDetail = detail.value
+  if (!currentDetail) {
+    fulfillmentLoadCoordinator.invalidate()
+    fulfillmentLoading.value = false
+    clearFulfillmentPanelData()
+    fulfillmentMessage.value = '缺少订单详情'
+    fulfillmentMessageType.value = 'warning'
+    return 'invalid'
+  }
+
+  const queryPlan = buildOrderDetailFulfillmentQuery(currentDetail)
 
   if (queryPlan.status === 'invalid') {
-    fulfillmentTasks.value = []
-    fulfillmentAssignees.value = []
-    fulfillmentFocusedTaskId.value = ''
+    fulfillmentLoadCoordinator.invalidate()
+    fulfillmentLoading.value = false
+    clearFulfillmentPanelData()
     fulfillmentMessage.value = queryPlan.message
     fulfillmentMessageType.value = 'warning'
     return 'invalid'
   }
 
   if (queryPlan.status === 'hosting') {
-    fulfillmentTasks.value = []
-    fulfillmentAssignees.value = []
-    fulfillmentFocusedTaskId.value = ''
+    fulfillmentLoadCoordinator.invalidate()
+    fulfillmentLoading.value = false
+    clearFulfillmentPanelData()
     fulfillmentMessage.value = queryPlan.message
     fulfillmentMessageType.value = 'warning'
-    resetFulfillmentDraft()
+    resetFulfillmentDraftForOrder(currentDetail.orderNo || '')
     return 'hosting'
   }
 
+  const snapshot = createOrderDetailFulfillmentSnapshot(currentDetail)
   fulfillmentLoading.value = true
   fulfillmentMessage.value = ''
 
-  try {
-    const [taskPayload, assigneePayload] = await Promise.all([
-      fetchFulfillmentTasks(queryPlan.query),
-      fetchFulfillmentAssignees()
-    ])
-    fulfillmentTasks.value = normalizeFulfillmentTaskListPayload(taskPayload).tasks
-    fulfillmentAssignees.value = Array.isArray(assigneePayload) ? assigneePayload : []
-    resetFulfillmentDraft()
-    applyFulfillmentTaskFocus()
-    return 'loaded'
-  } catch (error) {
-    fulfillmentTasks.value = []
-    fulfillmentFocusedTaskId.value = ''
-    fulfillmentMessage.value = error instanceof Error ? error.message : '订单流转记录加载失败'
-    fulfillmentMessageType.value = 'warning'
-    return 'error'
-  } finally {
-    fulfillmentLoading.value = false
-  }
+  return fulfillmentLoadCoordinator.run({
+    snapshot,
+    load: (loadSnapshot) => Promise.all([
+      fetchFulfillmentTasks({ ...loadSnapshot.query! }),
+      fetchFulfillmentAssignees(),
+      loadSnapshot.store.id
+        ? fetchAdminVehicles({
+            storeId: loadSnapshot.store.id,
+            status: 'available',
+            page: 1,
+            pageSize: 50
+          })
+        : Promise.resolve({ vehicles: [], pagination: { current: 1, pageSize: 50, total: 0, pages: 0 } })
+    ]),
+    onSuccess: ([taskPayload, assigneePayload, vehiclePayload], loadSnapshot) => {
+      fulfillmentTasks.value = normalizeFulfillmentTaskListPayload(taskPayload).tasks
+      fulfillmentAssignees.value = Array.isArray(assigneePayload) ? assigneePayload : []
+      const vehicles = Array.isArray(vehiclePayload.vehicles) ? vehiclePayload.vehicles : []
+      fulfillmentVehicles.value = loadSnapshot.vehicle.id && !vehicles.some((vehicle) => vehicle.id === loadSnapshot.vehicle.id)
+        ? [
+            {
+              id: loadSnapshot.vehicle.id,
+              storeId: loadSnapshot.store.id,
+              name: loadSnapshot.vehicle.name || '当前订单车辆',
+              brand: loadSnapshot.vehicle.brand,
+              model: '',
+              type: '',
+              status: 'rented',
+              dailyPrice: 0,
+              seats: 0,
+              beds: 0,
+              transmission: '',
+              fuelType: '',
+              licensePlate: null,
+              store: {
+                id: loadSnapshot.store.id,
+                cityId: '',
+                name: loadSnapshot.store.name || '--'
+              },
+              summary: {
+                activeLockCount: 0,
+                orderCount: 0,
+                hostingBindingCount: 0,
+                riskAlerts: [],
+                telematicsReadiness: {
+                  bindingStatus: '',
+                  ready: false,
+                  missing: []
+                }
+              },
+              createdAt: loadSnapshot.order.createdAt
+            } satisfies AdminVehicleRecord,
+            ...vehicles
+          ]
+        : vehicles
+      resetFulfillmentDraftForOrder(loadSnapshot.orderNo)
+      resetOrderAssignmentDraft(loadSnapshot)
+      applyFulfillmentTaskFocus()
+    },
+    onError: (error) => {
+      clearFulfillmentPanelData()
+      fulfillmentMessage.value = error instanceof Error ? error.message : '订单流转记录加载失败'
+      fulfillmentMessageType.value = 'warning'
+    },
+    onFinally: () => {
+      fulfillmentLoading.value = false
+    }
+  })
 }
 
 async function handleSubmitFulfillmentTask() {
@@ -783,6 +1430,44 @@ async function handleSubmitFulfillmentTask() {
     return 'error'
   } finally {
     fulfillmentSaving.value = false
+  }
+}
+
+async function handleAssignOrderFulfillment() {
+  if (orderAssignmentSaving.value) {
+    return 'busy'
+  }
+
+  const orderIdOrOrderNo = detail.value?.orderNo || detail.value?.id || ''
+  const vehicleId = orderAssignmentDraft.value.vehicleId.trim()
+  const assigneeId = orderAssignmentDraft.value.assigneeId.trim()
+
+  if (!orderIdOrOrderNo || !vehicleId || !assigneeId) {
+    fulfillmentMessage.value = '请先选择执行车辆和现场人员'
+    fulfillmentMessageType.value = 'warning'
+    return 'invalid'
+  }
+
+  orderAssignmentSaving.value = true
+  fulfillmentMessage.value = ''
+
+  try {
+    await assignOrderFulfillment({
+      orderIdOrOrderNo,
+      vehicleId,
+      assigneeId,
+      dueAt: orderAssignmentDraft.value.dueAt || undefined,
+      reason: orderAssignmentDraft.value.reason || undefined
+    })
+    ElMessage.success('订单执行车辆和现场人员已指派')
+    await loadDetail({ force: true })
+    return 'saved'
+  } catch (error) {
+    fulfillmentMessage.value = error instanceof Error ? error.message : '订单执行指派失败'
+    fulfillmentMessageType.value = 'warning'
+    return 'error'
+  } finally {
+    orderAssignmentSaving.value = false
   }
 }
 
@@ -897,6 +1582,9 @@ async function loadDetail(options: { force?: boolean } = {}) {
   }
 
   const loadSequence = ++detailLoadSequence
+  fulfillmentLoadCoordinator.invalidate()
+  fulfillmentLoading.value = false
+  clearFulfillmentPanelData()
   const targetPlan = orderDetailTarget.value
   if (targetPlan.status !== 'ready') {
     detail.value = null
@@ -936,8 +1624,7 @@ async function loadDetail(options: { force?: boolean } = {}) {
     }
 
     detail.value = null
-    fulfillmentTasks.value = []
-    fulfillmentAssignees.value = []
+    clearFulfillmentPanelData()
     errorMessage.value = error instanceof Error ? error.message : '订单详情加载失败'
   } finally {
     if (loadSequence === detailLoadSequence) {
@@ -976,23 +1663,69 @@ async function handleCancel() {
     return
   }
 
-  busy.value = true
-  try {
-    await cancelOrder(actionPlan.orderId, 'admin-console detail cancel')
-    ElMessage.success('订单已取消')
-    await loadDetail()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '取消订单失败'
-  } finally {
-    busy.value = false
-  }
+  await runOrderDetailAction({
+    ...actionPlan,
+    execute: (snapshot) => cancelOrder(snapshot.orderId, 'admin-console detail cancel'),
+    successMessage: '订单已取消',
+    errorMessage: '取消订单失败'
+  })
 }
 
-async function handleDelete() {
+async function handleArchive() {
   const actionPlan = buildOrderDetailActionPlan({
     busy: busy.value,
     detail: detail.value,
-    action: 'delete'
+    action: 'archive'
+  })
+
+  if (actionPlan.status === 'busy') {
+    return
+  }
+
+  if (actionPlan.status !== 'ready') {
+    ElMessage.warning(actionPlan.message)
+    return
+  }
+
+  const promptResult = await ElMessageBox.prompt(
+    `请填写订单 ${actionPlan.orderNo || actionPlan.orderId} 的归档原因`,
+    '归档订单',
+    {
+      type: 'warning',
+      inputType: 'textarea',
+      inputPlaceholder: '例如：订单已闭环，转入历史记录',
+      inputPattern: /\S+/,
+      inputErrorMessage: '请填写归档原因',
+      inputValidator: (value) => {
+        const reasonPlan = buildOrderArchiveReasonPlan(value)
+        return reasonPlan.status === 'ready' || reasonPlan.message
+      }
+    }
+  ).catch(() => null)
+
+  if (!promptResult) {
+    return
+  }
+
+  const reasonPlan = buildOrderArchiveReasonPlan(promptResult.value)
+  if (reasonPlan.status !== 'ready') {
+    ElMessage.warning(reasonPlan.message)
+    return
+  }
+
+  await runOrderDetailAction({
+    ...actionPlan,
+    execute: (snapshot) => archiveOrder({ id: snapshot.orderId, reason: reasonPlan.reason }),
+    successMessage: '订单已归档',
+    errorMessage: '归档订单失败'
+  })
+}
+
+async function handleUnarchive() {
+  const actionPlan = buildOrderDetailActionPlan({
+    busy: busy.value,
+    detail: detail.value,
+    action: 'unarchive'
   })
 
   if (actionPlan.status === 'busy') {
@@ -1005,8 +1738,8 @@ async function handleDelete() {
   }
 
   const confirmed = await ElMessageBox.confirm(
-    `确认删除订单 ${actionPlan.orderNo || actionPlan.orderId} 吗？`,
-    '删除订单',
+    `确认恢复订单 ${actionPlan.orderNo || actionPlan.orderId} 吗？`,
+    '恢复订单',
     { type: 'warning' }
   ).catch(() => false)
 
@@ -1014,16 +1747,12 @@ async function handleDelete() {
     return
   }
 
-  busy.value = true
-  try {
-    await deleteOrder(actionPlan.orderId)
-    ElMessage.success('订单已删除')
-    goBack()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '删除订单失败'
-  } finally {
-    busy.value = false
-  }
+  await runOrderDetailAction({
+    ...actionPlan,
+    execute: (snapshot) => unarchiveOrder(snapshot.orderId),
+    successMessage: '订单已恢复',
+    errorMessage: '恢复订单失败'
+  })
 }
 
 async function handleOrderDecision(action: 'approve' | 'reject') {
@@ -1064,7 +1793,7 @@ async function handleOrderDecision(action: 'approve' | 'reject') {
 
   if (action === 'approve') {
     const confirmed = await ElMessageBox.confirm(
-      `确认订单 ${decisionPlan.orderNo} 并进入执行安排吗？`,
+      `确认订单 ${decisionPlan.orderNo} 并生成取车交付记录吗？`,
       '确认订单',
       { type: 'warning' }
     ).catch(() => false)
@@ -1114,6 +1843,8 @@ onMounted(() => {
 watch(
   () => route.params.orderIdOrOrderNo as string | string[] | undefined,
   (nextTarget, previousTarget) => {
+    detailActionCoordinator.invalidate()
+    busy.value = false
     const routeChangePlan = buildOrderDetailRouteChangePlan({
       previousTarget,
       nextTarget
@@ -1141,6 +1872,10 @@ watch(
 .page {
   display: grid;
   gap: 20px;
+}
+
+.hidden-file-input {
+  display: none;
 }
 
 .hero-card {
@@ -1177,6 +1912,11 @@ watch(
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.archive-action-button {
+  min-width: 112px;
+  justify-content: center;
 }
 
 .summary-row {
@@ -1227,6 +1967,31 @@ watch(
   color: #b45309;
 }
 
+.lifecycle-card {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(220px, 1.4fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 16px;
+  background: #eff6ff;
+}
+
+.lifecycle-card p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: rgba(22, 33, 47, 0.72);
+  line-height: 1.6;
+}
+
+.lifecycle-card__label {
+  display: block;
+  margin-bottom: 4px;
+  color: rgba(22, 33, 47, 0.56);
+  font-size: 12px;
+}
+
 .fulfillment-panel {
   display: grid;
   grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
@@ -1241,6 +2006,20 @@ watch(
   border: 1px solid var(--dd-line);
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.82);
+}
+
+.fulfillment-task-card:only-child {
+  grid-column: 1 / -1;
+}
+
+.fulfillment-task-card__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  color: rgba(22, 33, 47, 0.64);
+  font-size: 13px;
 }
 
 .hosting-handoff-card {
@@ -1323,6 +2102,162 @@ watch(
   background: rgba(248, 250, 252, 0.95);
 }
 
+.structured-action-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.structured-action-form__item {
+  display: grid;
+  gap: 6px;
+  color: rgba(22, 33, 47, 0.68);
+  font-size: 13px;
+}
+
+.structured-action-form__item .el-button {
+  justify-self: start;
+}
+
+.structured-action-form__item--wide {
+  grid-column: 1 / -1;
+}
+
+.fulfillment-evidence-dialog :deep(.el-dialog__body) {
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
+}
+
+.handover-page {
+  display: grid;
+  gap: 18px;
+}
+
+.handover-brief {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.2fr) repeat(2, minmax(180px, 1fr));
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  background: #eff6ff;
+}
+
+.handover-brief h3,
+.handover-brief p {
+  margin: 0;
+}
+
+.handover-brief span,
+.handover-brief small,
+.empty-hint {
+  color: rgba(22, 33, 47, 0.62);
+}
+
+.handover-brief strong {
+  display: block;
+  margin: 6px 0 2px;
+}
+
+.handover-form,
+.handover-section,
+.handover-section__header,
+.evidence-upload-card {
+  display: grid;
+  gap: 12px;
+}
+
+.handover-section {
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.handover-section__header h4,
+.handover-section__header p,
+.empty-hint {
+  margin: 0;
+}
+
+.handover-section__header p {
+  color: rgba(22, 33, 47, 0.66);
+  line-height: 1.6;
+}
+
+.handover-grid,
+.evidence-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.handover-grid--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.handover-grid__wide {
+  grid-column: 1 / -1;
+}
+
+.choice-grid,
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice-grid :deep(.el-checkbox),
+.choice-row :deep(.el-radio) {
+  min-height: 32px;
+  margin-right: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.choice-grid :deep(.el-checkbox.is-checked),
+.choice-row :deep(.el-radio.is-checked) {
+  border-color: #0f766e;
+  background: #eefcf8;
+}
+
+.evidence-upload-card {
+  padding: 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.82);
+}
+
+.evidence-upload-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.evidence-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+.evidence-preview {
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.evidence-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
 .proof-grid {
   display: grid;
   gap: 16px;
@@ -1386,9 +2321,29 @@ watch(
     grid-template-columns: 1fr;
   }
 
+  .structured-action-form {
+    grid-template-columns: 1fr;
+  }
+
+  .handover-brief,
+  .handover-grid,
+  .handover-grid--four,
+  .evidence-upload-grid {
+    grid-template-columns: 1fr;
+  }
+
   .hosting-handoff-card {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .lifecycle-card {
+    grid-template-columns: 1fr;
+  }
+
+  .fulfillment-task-card__toolbar {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 </style>

@@ -2,6 +2,15 @@ import type {
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeRecord,
   AdminFinanceInviteRewardListPayload,
+  AdminFinanceChannelReconciliationDiffPayload,
+  AdminFinanceChannelReconciliationDifference,
+  AdminFinanceOperatingReportChannelSettlementRecord,
+  AdminFinanceOperatingReportCityRecord,
+  AdminFinanceOperatingReportIncidentTypeRecord,
+  AdminFinanceOperatingReportOwnerIncomeRecord,
+  AdminFinanceOperatingReportPayload,
+  AdminFinanceOperatingReportStore,
+  AdminFinanceOperatingReportTaxReadiness,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentListPayload,
   AdminFinancePaymentRecord,
@@ -18,6 +27,14 @@ import type {
 
 type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>
+
+export const CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT = '确认生成渠道对账调整凭证'
+export const FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT = '确认创建退款单'
+export const FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT = '确认通过退款审核'
+export const FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT = '确认驳回退款审核'
+export const FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT = '确认冻结保证金'
+export const FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT = '确认扣减保证金'
+export const FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT = '确认释放保证金'
 
 function buildForbiddenAction(actionCode: string, message: string) {
   return {
@@ -279,6 +296,203 @@ function normalizeReconciliationFilePayload(value: unknown) {
   }
 }
 
+function normalizeChannelReconciliationDiffBatchPayload(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    batchNo: normalizeString(source.batchNo),
+    provider: normalizeString(source.provider),
+    status: normalizeString(source.status),
+    internalFileId: normalizeString(source.internalFileId) || null,
+    internalFileName: normalizeString(source.internalFileName) || null,
+    channelStatementFileName: normalizeString(source.channelStatementFileName),
+    differenceCount: normalizeNonNegativeInteger(source.differenceCount, 0),
+    pendingDifferenceCount: normalizeNonNegativeInteger(source.pendingDifferenceCount, 0),
+    createdAt: normalizeString(source.createdAt)
+  }
+}
+
+function normalizeChannelReconciliationDifferencePayload(value: unknown): AdminFinanceChannelReconciliationDifference {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    type: normalizeString(source.type),
+    transactionId: normalizeString(source.transactionId),
+    internalAmount: source.internalAmount === null ? null : normalizeNumber(source.internalAmount),
+    channelAmount: source.channelAmount === null ? null : normalizeNumber(source.channelAmount),
+    internalStatus: normalizeString(source.internalStatus) || null,
+    channelStatus: normalizeString(source.channelStatus) || null,
+    channelRowCount: source.channelRowCount === null ? null : normalizeNonNegativeInteger(source.channelRowCount, 0),
+    reviewAction: normalizeString(source.reviewAction),
+    reviewRemark: normalizeString(source.reviewRemark) || null,
+    reviewedById: normalizeString(source.reviewedById) || null,
+    reviewedAt: normalizeString(source.reviewedAt) || null,
+    adjustmentPostingId: normalizeString(source.adjustmentPostingId) || null,
+    adjustmentPostingNo: normalizeString(source.adjustmentPostingNo) || null,
+    adjustmentRemark: normalizeString(source.adjustmentRemark) || null,
+    adjustedById: normalizeString(source.adjustedById) || null,
+    adjustedAt: normalizeString(source.adjustedAt) || null,
+    status: normalizeString(source.status)
+  }
+}
+
+function normalizeChannelReconciliationDiffSummary(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    internalCount: normalizeNumber(source.internalCount),
+    channelCount: normalizeNumber(source.channelCount),
+    matchedCount: normalizeNumber(source.matchedCount),
+    amountMismatchCount: normalizeNumber(source.amountMismatchCount),
+    internalMissingCount: normalizeNumber(source.internalMissingCount),
+    channelMissingCount: normalizeNumber(source.channelMissingCount),
+    duplicateChannelTransactionCount: normalizeNumber(source.duplicateChannelTransactionCount),
+    totalDifferenceCount: normalizeNumber(source.totalDifferenceCount)
+  }
+}
+
+function normalizeFinanceOperatingSummary(value: unknown) {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    storeCount: normalizeNumber(source.storeCount),
+    orderCount: normalizeNumber(source.orderCount),
+    paymentCount: normalizeNumber(source.paymentCount),
+    refundCount: normalizeNumber(source.refundCount),
+    grossRevenue: normalizeNumber(source.grossRevenue),
+    refundAmount: normalizeNumber(source.refundAmount),
+    netRevenue: normalizeNumber(source.netRevenue),
+    ownerIncome: normalizeNumber(source.ownerIncome),
+    platformGrossMargin: normalizeNumber(source.platformGrossMargin),
+    grossMarginRate: normalizeNumber(source.grossMarginRate),
+    channelCount: normalizeNumber(source.channelCount),
+    totalOrderCount: normalizeNumber(source.totalOrderCount),
+    cancelledOrderCount: normalizeNumber(source.cancelledOrderCount),
+    cancellationRate: normalizeNumber(source.cancellationRate),
+    incidentCount: normalizeNumber(source.incidentCount),
+    incidentOrderCount: normalizeNumber(source.incidentOrderCount),
+    incidentRate: normalizeNumber(source.incidentRate),
+    accidentIncidentCount: normalizeNumber(source.accidentIncidentCount),
+    accidentOrderCount: normalizeNumber(source.accidentOrderCount),
+    accidentRate: normalizeNumber(source.accidentRate),
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness)
+  }
+}
+
+function normalizeOperatingChannelSettlementPayload(value: unknown): AdminFinanceOperatingReportChannelSettlementRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    channel: normalizeString(source.channel),
+    paymentCount: normalizeNumber(source.paymentCount),
+    refundCount: normalizeNumber(source.refundCount),
+    grossRevenue: normalizeNumber(source.grossRevenue),
+    refundAmount: normalizeNumber(source.refundAmount),
+    netRevenue: normalizeNumber(source.netRevenue)
+  }
+}
+
+function normalizeOperatingTaxReadinessPayload(value: unknown): AdminFinanceOperatingReportTaxReadiness {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    expenseCount: normalizeNumber(source.expenseCount),
+    approvedExpenseCount: normalizeNumber(source.approvedExpenseCount),
+    expenseAmount: normalizeNumber(source.expenseAmount),
+    expenseTaxAmount: normalizeNumber(source.expenseTaxAmount),
+    validTaxExpenseCount: normalizeNumber(source.validTaxExpenseCount),
+    invalidTaxExpenseCount: normalizeNumber(source.invalidTaxExpenseCount),
+    uncheckedTaxExpenseCount: normalizeNumber(source.uncheckedTaxExpenseCount),
+    notApplicableTaxExpenseCount: normalizeNumber(source.notApplicableTaxExpenseCount),
+    invoiceMissingCount: normalizeNumber(source.invoiceMissingCount),
+    vendorSettlementCount: normalizeNumber(source.vendorSettlementCount),
+    pendingVendorSettlementCount: normalizeNumber(source.pendingVendorSettlementCount),
+    vendorSettlementPayableAmount: normalizeNumber(source.vendorSettlementPayableAmount),
+    vendorSettlementTaxAmount: normalizeNumber(source.vendorSettlementTaxAmount),
+    requiredTaxExpenseCount: normalizeNumber(source.requiredTaxExpenseCount),
+    readyExpenseCount: normalizeNumber(source.readyExpenseCount),
+    missingTaxValidationCount: normalizeNumber(source.missingTaxValidationCount),
+    ready: source.ready === true,
+    missingItems: Array.isArray(source.missingItems)
+      ? source.missingItems.map(normalizeString).filter(Boolean)
+      : []
+  }
+}
+
+function normalizeOperatingIncidentTypePayload(value: unknown): AdminFinanceOperatingReportIncidentTypeRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    reportType: normalizeString(source.reportType),
+    incidentCount: normalizeNumber(source.incidentCount),
+    incidentOrderCount: normalizeNumber(source.incidentOrderCount)
+  }
+}
+
+function normalizeOperatingStorePayload(value: unknown): AdminFinanceOperatingReportStore {
+  const source = isRecord(value) ? value : {}
+  const channelSettlementRecords = Array.isArray(source.channelSettlementRecords)
+    ? source.channelSettlementRecords
+        .map(normalizeOperatingChannelSettlementPayload)
+        .filter((item) => Boolean(item.channel))
+    : []
+  return {
+    ...normalizeFinanceOperatingSummary(source),
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    channelSettlementRecords,
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness)
+  }
+}
+
+function normalizeOperatingCityPayload(value: unknown): AdminFinanceOperatingReportCityRecord {
+  const source = isRecord(value) ? value : {}
+  const channelSettlementRecords = Array.isArray(source.channelSettlementRecords)
+    ? source.channelSettlementRecords
+        .map(normalizeOperatingChannelSettlementPayload)
+        .filter((item) => Boolean(item.channel))
+    : []
+
+  return {
+    ...normalizeFinanceOperatingSummary(source),
+    cityId: normalizeString(source.cityId),
+    cityName: normalizeString(source.cityName),
+    channelSettlementRecords,
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness)
+  }
+}
+
+function normalizeOwnerIncomeRecordPayload(value: unknown): AdminFinanceOperatingReportOwnerIncomeRecord {
+  const source = isRecord(value) ? value : {}
+
+  return {
+    id: normalizeString(source.id),
+    orderId: normalizeString(source.orderId) || undefined,
+    orderNo: normalizeString(source.orderNo),
+    vehicleId: normalizeString(source.vehicleId),
+    vehicleName: normalizeString(source.vehicleName),
+    licensePlate: normalizeString(source.licensePlate),
+    storeId: normalizeString(source.storeId),
+    storeName: normalizeString(source.storeName),
+    ownerAccountId: normalizeString(source.ownerAccountId),
+    ownerPhone: normalizeString(source.ownerPhone),
+    ownerNickname: normalizeString(source.ownerNickname) || null,
+    bindingId: normalizeString(source.bindingId),
+    revenueSharePercent: normalizeNumber(source.revenueSharePercent),
+    orderAmount: normalizeNumber(source.orderAmount),
+    refundAmount: normalizeNumber(source.refundAmount),
+    netAmount: normalizeNumber(source.netAmount),
+    ownerIncome: normalizeNumber(source.ownerIncome),
+    platformIncome: normalizeNumber(source.platformIncome),
+    orderStatus: normalizeString(source.orderStatus),
+    settleDate: normalizeString(source.settleDate)
+  }
+}
+
 export function normalizeFinancePaymentListPayload(
   payload: Partial<AdminFinancePaymentListPayload> | unknown,
   fallbackPagination: PaginationPayload
@@ -372,6 +586,51 @@ export function normalizeFinancePaymentDetailPayload(
   }
 }
 
+export function normalizeFinanceOperatingReportPayload(
+  payload: Partial<AdminFinanceOperatingReportPayload> | unknown
+): AdminFinanceOperatingReportPayload {
+  const source = isRecord(payload) ? payload : {}
+  const period = normalizeRecord(source.period)
+  const filters = normalizeRecord(source.filters)
+  const stores = Array.isArray(source.stores)
+    ? source.stores.map(normalizeOperatingStorePayload).filter((item) => Boolean(item.storeId))
+    : []
+  const cityRecords = Array.isArray(source.cityRecords)
+    ? source.cityRecords.map(normalizeOperatingCityPayload).filter((item) => Boolean(item.cityId))
+    : []
+  const ownerIncomeRecords = Array.isArray(source.ownerIncomeRecords)
+    ? source.ownerIncomeRecords.map(normalizeOwnerIncomeRecordPayload).filter((item) => Boolean(item.id))
+    : []
+  const channelSettlementRecords = Array.isArray(source.channelSettlementRecords)
+    ? source.channelSettlementRecords
+        .map(normalizeOperatingChannelSettlementPayload)
+        .filter((item) => Boolean(item.channel))
+    : []
+  const incidentTypeRecords = Array.isArray(source.incidentTypeRecords)
+    ? source.incidentTypeRecords
+        .map(normalizeOperatingIncidentTypePayload)
+        .filter((item) => Boolean(item.reportType))
+    : []
+
+  return {
+    period: {
+      from: normalizeString(period.from),
+      to: normalizeString(period.to)
+    },
+    filters: {
+      cityId: normalizeString(filters.cityId) || null,
+      storeId: normalizeString(filters.storeId) || null
+    },
+    summary: normalizeFinanceOperatingSummary(source.summary),
+    cityRecords,
+    stores,
+    channelSettlementRecords,
+    incidentTypeRecords,
+    taxReadiness: normalizeOperatingTaxReadinessPayload(source.taxReadiness),
+    ownerIncomeRecords
+  }
+}
+
 export function normalizeFinanceReconciliationExportPayload(
   payload: Partial<AdminFinanceReconciliationExportPayload> | unknown
 ): AdminFinanceReconciliationExportPayload {
@@ -405,11 +664,27 @@ export function normalizeFinanceReconciliationExportPayload(
   }
 }
 
+export function normalizeFinanceChannelReconciliationDiffPayload(
+  payload: Partial<AdminFinanceChannelReconciliationDiffPayload> | unknown
+): AdminFinanceChannelReconciliationDiffPayload {
+  const source = isRecord(payload) ? payload : {}
+  const differences = Array.isArray(source.differences)
+    ? source.differences.map(normalizeChannelReconciliationDifferencePayload).filter((item) => Boolean(item.id))
+    : []
+
+  return {
+    batch: normalizeChannelReconciliationDiffBatchPayload(source.batch),
+    summary: normalizeChannelReconciliationDiffSummary(source.summary),
+    differences
+  }
+}
+
 export function buildFinanceRefundCreatePlan(input: {
   loading: boolean
   paymentNo: unknown
   amount: unknown
   reason: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -424,6 +699,7 @@ export function buildFinanceRefundCreatePlan(input: {
   const paymentNo = normalizeString(input.paymentNo)
   const amount = normalizeNumber(input.amount)
   const reason = normalizeString(input.reason)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!paymentNo) {
     return { status: 'invalid', reason: 'missing_payment_no' } as const
@@ -434,13 +710,17 @@ export function buildFinanceRefundCreatePlan(input: {
   if (!reason) {
     return { status: 'invalid', reason: 'missing_reason' } as const
   }
+  if (secondConfirmText !== FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
     payload: {
       paymentNo,
       amount,
-      reason
+      reason,
+      secondConfirmText
     }
   } as const
 }
@@ -450,6 +730,7 @@ export function buildFinanceRefundReviewPlan(input: {
   refund: Partial<AdminFinanceRefundRecord> | null | undefined
   action: unknown
   remark?: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -464,6 +745,7 @@ export function buildFinanceRefundReviewPlan(input: {
   const refund = normalizeFinanceRefundPayload(input.refund)
   const action = normalizeAction(input.action)
   const remark = normalizeOptionalString(input.remark)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!refund.id) {
     return { status: 'invalid', reason: 'missing_refund_id' } as const
@@ -474,13 +756,20 @@ export function buildFinanceRefundReviewPlan(input: {
   if (!action) {
     return { status: 'invalid', reason: 'invalid_action' } as const
   }
+  if (
+    secondConfirmText !==
+    (action === 'approve' ? FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT : FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT)
+  ) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
     payload: {
       id: refund.id,
       action,
-      ...(remark ? { remark } : {})
+      ...(remark ? { remark } : {}),
+      secondConfirmText
     }
   } as const
 }
@@ -491,6 +780,7 @@ export function buildFinanceGuaranteeCreatePlan(input: {
   guaranteeType: unknown
   amount: unknown
   reason: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -506,6 +796,7 @@ export function buildFinanceGuaranteeCreatePlan(input: {
   const guaranteeType = normalizeGuaranteeType(input.guaranteeType)
   const amount = normalizeNumber(input.amount)
   const reason = normalizeString(input.reason)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!orderNo) {
     return { status: 'invalid', reason: 'missing_order_no' } as const
@@ -519,6 +810,9 @@ export function buildFinanceGuaranteeCreatePlan(input: {
   if (!reason) {
     return { status: 'invalid', reason: 'missing_reason' } as const
   }
+  if (secondConfirmText !== FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
@@ -526,7 +820,8 @@ export function buildFinanceGuaranteeCreatePlan(input: {
       orderNo,
       guaranteeType,
       amount,
-      reason
+      reason,
+      secondConfirmText
     }
   } as const
 }
@@ -537,6 +832,7 @@ export function buildFinanceGuaranteeActionPlan(input: {
   action: unknown
   amount: unknown
   remark?: unknown
+  secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
   if (input.loading) {
@@ -552,6 +848,7 @@ export function buildFinanceGuaranteeActionPlan(input: {
   const action = normalizeGuaranteeAction(input.action)
   const amount = normalizeNumber(input.amount)
   const remark = normalizeOptionalString(input.remark)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
 
   if (!guarantee.id) {
     return { status: 'invalid', reason: 'missing_guarantee_id' } as const
@@ -568,6 +865,12 @@ export function buildFinanceGuaranteeActionPlan(input: {
   if (amount > guarantee.frozenAmount) {
     return { status: 'invalid', reason: 'amount_exceeds_frozen' } as const
   }
+  if (
+    secondConfirmText !==
+    (action === 'deduct' ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT)
+  ) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
 
   return {
     status: 'ready',
@@ -575,7 +878,8 @@ export function buildFinanceGuaranteeActionPlan(input: {
       id: guarantee.id,
       action,
       amount,
-      ...(remark ? { remark } : {})
+      ...(remark ? { remark } : {}),
+      secondConfirmText
     }
   } as const
 }
@@ -657,6 +961,177 @@ export function buildReconciliationExportPlan(input: {
         : { paymentMethod: normalizeOptionalString(input.paymentMethod) }),
       ...(normalizeOptionalString(input.orderNo) ? { orderNo: normalizeOptionalString(input.orderNo) } : {}),
       ...(normalizeOptionalString(input.accountId) ? { accountId: normalizeOptionalString(input.accountId) } : {})
+    }
+  } as const
+}
+
+export function buildChannelReconciliationDiffCreatePlan(input: {
+  loading: boolean
+  provider?: unknown
+  internalFileId?: unknown
+  internalCsv?: unknown
+  internalFileName?: unknown
+  channelStatementCsv?: unknown
+  channelStatementFileName?: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.export', '缺少财务对账导出权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const provider = normalizeString(input.provider)
+  const internalFileId = normalizeOptionalString(input.internalFileId)
+  const internalCsv = normalizeOptionalString(input.internalCsv)
+  const internalFileName = normalizeOptionalString(input.internalFileName)
+  const channelStatementCsv = normalizeString(input.channelStatementCsv)
+  const channelStatementFileName = normalizeOptionalString(input.channelStatementFileName)
+
+  if (!provider) {
+    return { status: 'invalid', reason: 'missing_provider' } as const
+  }
+  if (!internalFileId && !internalCsv) {
+    return { status: 'invalid', reason: 'missing_internal_source' } as const
+  }
+  if (!channelStatementCsv) {
+    return { status: 'invalid', reason: 'missing_channel_statement' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      provider,
+      ...(internalFileId ? { internalFileId } : {}),
+      ...(internalCsv ? { internalCsv } : {}),
+      ...(internalFileName ? { internalFileName } : {}),
+      channelStatementCsv,
+      ...(channelStatementFileName ? { channelStatementFileName } : {})
+    }
+  } as const
+}
+
+function normalizeChannelDifferenceReviewAction(value: unknown) {
+  const normalized = normalizeString(value)
+  return normalized === 'resolve' || normalized === 'ignore' ? normalized : ''
+}
+
+export function buildChannelReconciliationDifferenceReviewPlan(input: {
+  loading: boolean
+  difference: Partial<AdminFinanceChannelReconciliationDifference> | null | undefined
+  action?: unknown
+  remark?: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.export', '缺少财务对账导出权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const difference = normalizeChannelReconciliationDifferencePayload(input.difference)
+  const action = normalizeChannelDifferenceReviewAction(input.action)
+  const remark = normalizeString(input.remark)
+
+  if (!difference.id) {
+    return { status: 'invalid', reason: 'missing_difference_id' } as const
+  }
+  if (difference.status !== 'pending_review') {
+    return { status: 'not_reviewable', reason: 'difference_not_pending' } as const
+  }
+  if (!action) {
+    return { status: 'invalid', reason: 'invalid_action' } as const
+  }
+  if (!remark) {
+    return { status: 'invalid', reason: 'missing_remark' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      id: difference.id,
+      action,
+      remark
+    }
+  } as const
+}
+
+export function buildChannelReconciliationAdjustmentPlan(input: {
+  loading: boolean
+  difference: Partial<AdminFinanceChannelReconciliationDifference> | null | undefined
+  remark?: unknown
+  secondConfirmText?: unknown
+  permissionSet?: PermissionSet
+}) {
+  if (input.loading) {
+    return { status: 'busy' } as const
+  }
+
+  const forbidden = checkActionPermission(input.permissionSet, 'finance.reconciliation.adjust', '缺少渠道对账调整权限')
+  if (forbidden) {
+    return forbidden
+  }
+
+  const difference = normalizeChannelReconciliationDifferencePayload(input.difference)
+  const remark = normalizeString(input.remark)
+  const secondConfirmText = normalizeString(input.secondConfirmText)
+
+  if (!difference.id) {
+    return { status: 'invalid', reason: 'missing_difference_id' } as const
+  }
+  if (difference.status !== 'resolved') {
+    return { status: 'not_adjustable', reason: 'difference_not_resolved' } as const
+  }
+  if (difference.adjustmentPostingNo || difference.adjustmentPostingId) {
+    return { status: 'not_adjustable', reason: 'difference_already_adjusted' } as const
+  }
+  if (!remark) {
+    return { status: 'invalid', reason: 'missing_remark' } as const
+  }
+  if (secondConfirmText !== CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT) {
+    return { status: 'invalid', reason: 'second_confirm_mismatch' } as const
+  }
+
+  return {
+    status: 'ready',
+    payload: {
+      id: difference.id,
+      remark,
+      secondConfirmText
+    }
+  } as const
+}
+
+export function buildFinanceOperatingReportQueryPlan(input: {
+  from?: unknown
+  to?: unknown
+  cityId?: unknown
+  storeId?: unknown
+}) {
+  const from = normalizeOptionalString(input.from)
+  const to = normalizeOptionalString(input.to)
+
+  if (!from || !to) {
+    return { status: 'invalid', reason: 'missing_period' } as const
+  }
+
+  return {
+    status: 'ready',
+    query: {
+      from,
+      to,
+      ...(normalizeOptionalString(input.cityId)?.toLowerCase() === 'all' || !normalizeOptionalString(input.cityId)
+        ? {}
+        : { cityId: normalizeOptionalString(input.cityId) }),
+      ...(normalizeOptionalString(input.storeId)?.toLowerCase() === 'all' || !normalizeOptionalString(input.storeId)
+        ? {}
+        : { storeId: normalizeOptionalString(input.storeId) })
     }
   } as const
 }

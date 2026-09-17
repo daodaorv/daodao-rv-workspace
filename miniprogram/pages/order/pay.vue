@@ -46,6 +46,7 @@
       </view>
 
       <view
+        v-if="nativePayment === 'wechat'"
         class="payment-row selectable"
         :class="{ active: selectedPayment === 'wechat', disabled: isBalanceCovered }"
         @tap="selectPayment('wechat')"
@@ -56,7 +57,7 @@
           </view>
           <view class="payment-copy">
             <text class="payment-name">微信支付</text>
-            <text class="payment-desc">本地联调环境会创建支付单并等待状态回查</text>
+            <text class="payment-desc">安全支付，到账结果以订单状态为准</text>
           </view>
         </view>
         <u-icon
@@ -68,6 +69,7 @@
       </view>
 
       <view
+        v-if="nativePayment === 'alipay'"
         class="payment-row selectable"
         :class="{ active: selectedPayment === 'alipay', disabled: isBalanceCovered }"
         @tap="selectPayment('alipay')"
@@ -78,7 +80,7 @@
           </view>
           <view class="payment-copy">
             <text class="payment-name">支付宝支付</text>
-            <text class="payment-desc">本地联调环境会创建支付单并等待状态回查</text>
+            <text class="payment-desc">安全支付，到账结果以订单状态为准</text>
           </view>
         </view>
         <u-icon
@@ -182,7 +184,14 @@ const COUNTDOWN_STORAGE_KEY = 'payment_countdown_'
 
 let cachedRouteParams: Record<string, any> | null = null
 const useBalance = ref(false)
-let defaultPayment: ExternalPaymentMethod = 'wechat'
+let nativePayment: 'wechat' | 'alipay' | '' = ''
+// #ifdef MP-WEIXIN
+nativePayment = 'wechat'
+// #endif
+// #ifdef MP-ALIPAY
+nativePayment = 'alipay'
+// #endif
+let defaultPayment: SelectedPaymentMethod = nativePayment
 // #ifdef MP-ALIPAY
 defaultPayment = 'alipay'
 // #endif
@@ -323,15 +332,27 @@ const queryPaymentStatus = async (paymentNo: string) => {
 }
 
 const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> => {
+  if (paymentData.paymentMethod === 'wechat' || paymentData.paymentMethod === 'alipay') {
+    if (paymentData.paymentMethod !== nativePayment) throw new Error('请在对应小程序内使用在线支付')
+    paymentData.authCode = await new Promise<string>((resolve, reject) => {
+      uni.login({
+        provider: paymentData.paymentMethod === 'wechat' ? 'weixin' : 'alipay',
+        success: (result: any) => result.code ? resolve(result.code) : reject(new Error('获取支付授权失败')),
+        fail: () => reject(new Error('获取支付授权失败，请重试'))
+      })
+    })
+  }
   const response = isCampsiteOrder.value
     ? await createCampsitePayment(paymentData.orderNo || orderNo.value, {
         paymentMethod: paymentData.paymentMethod,
-        amount: paymentData.amount
+        amount: paymentData.amount,
+        authCode: paymentData.authCode
       })
     : isTourOrder.value
       ? (await createTourPayment(paymentData.orderNo || orderNo.value, {
           paymentMethod: paymentData.paymentMethod as 'balance' | 'wechat' | 'alipay',
-          amount: paymentData.amount
+          amount: paymentData.amount,
+        authCode: paymentData.authCode
         })).data
       : await createPayment(paymentData)
   const resolvedOrderNo = response.orderNo || paymentData.orderNo || orderNo.value
@@ -351,24 +372,6 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
 
   if (!response.paymentParams) {
     throw new Error('支付单已创建，但支付参数缺失，请稍后重试')
-  }
-
-  const mockMode = (response.paymentParams as Record<string, unknown>).mockMode
-  if (mockMode === 'status_refresh') {
-    const latestStatus = await queryPaymentStatus(response.paymentNo)
-
-    if (latestStatus.status === 'success') {
-      return toPayResult(
-        'success',
-        latestStatus.paymentNo,
-        latestStatus.orderNo,
-        Number(latestStatus.amount ?? resolvedAmount),
-        latestStatus.paymentMethod || latestStatus.method || resolvedPaymentMethod,
-        latestStatus.paidAt
-      )
-    }
-
-    return toPayResult('pending', response.paymentNo, resolvedOrderNo, resolvedAmount, resolvedPaymentMethod)
   }
 
   await new Promise((resolve, reject) => {
@@ -438,9 +441,15 @@ const loadOrderSummary = async (currentOrderNo: string) => {
         ? (await getTourBookingDetail(currentOrderNo)).data
         : await getOrderDetail(currentOrderNo)
     orderId.value = order.id || ''
-    if (!cachedRouteParams?.amount) {
-      orderAmount.value = Number(order.actualAmount ?? order.totalAmount ?? 0)
+    const amountSource = order as {
+      actualAmount?: number
+      actualPrice?: number
+      totalAmount?: number
+      totalPrice?: number
     }
+    orderAmount.value = Number(
+      amountSource.actualAmount ?? amountSource.actualPrice ?? amountSource.totalAmount ?? amountSource.totalPrice ?? 0
+    )
   } catch (error) {
     logger.error('加载支付订单摘要失败', error)
   }

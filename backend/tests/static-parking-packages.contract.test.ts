@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto'
+import { beforeAll, afterAll, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+const id = randomUUID()
+let adminToken = ''
+let customerToken = ''
+let planId = ''
+let applicationId = ''
+let storeId = ''
+beforeAll(async () => {
+  app = await createApp()
+  const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
+  expect(login.statusCode).toBe(200)
+  adminToken = login.json().data.token
+  await prisma.account.create({ data: { id, phone: `test-${id}`, passwordHash: 'unused', nickname: '套餐合同测试', avatar: '', userType: 'customer', roles: ['customer'], balance: 1000000 } })
+  customerToken = app.jwt.sign({ sub: id, phone: `test-${id}`, userType: 'customer', roles: [] })
+  const template = await prisma.store.findFirstOrThrow()
+  storeId = `parking-store-${id}`
+  await prisma.store.create({ data: { id: storeId, cityId: template.cityId, name: '套餐测试交付门店', address: '测试地址', phone: '13800000000', latitude: 31, longitude: 121, businessHours: '全天', images: [], facilities: [], services: [], staticParkingIndoor: true } })
+})
+afterAll(async () => {
+  await prisma.walletTransaction.deleteMany({ where: { accountId: id } })
+  await prisma.staticParkingApplication.deleteMany({ where: { accountId: id } })
+  if (planId) await prisma.staticParkingPlan.delete({ where: { id: planId } })
+  if (storeId) await prisma.store.delete({ where: { id: storeId } })
+  await prisma.account.deleteMany({ where: { id } })
+  await app.close()
+})
+const headers = (token: string) => ({ authorization: `Bearer ${token}` })
+it('rejects free text and broad legacy types without creating a package', async () => {
+  const name = `invalid-type-${id}`
+  for (const vehicleType of ['motorhome', '皮卡', '任意车型', '']) {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: {
+      name, vehicleType, parkingType: 'indoor', months: 1, packageFee: 10000, active: true, benefits: []
+    } })
+    expect(response.statusCode).toBe(400)
+  }
+  expect(await prisma.staticParkingPlan.count({ where: { name } })).toBe(0)
+})
+it('configures packages, snapshots price, requires review and debits exactly once', async () => {
+  const body = { name: '测试季度套餐', parkingType: 'indoor', vehicleType: 'motorhome_c', months: 3, packageFee: 250000, active: true, benefits: ['电瓶养护'] }
+  const forbidden = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(customerToken), payload: body })
+  expect(forbidden.statusCode).toBe(403)
+  const created = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: body })
+  expect(created.statusCode).toBe(200)
+  planId = created.json().data.id
+  const visible = await app.inject({ method: 'GET', url: '/api/v1/hosting/static-parking/plans' })
+  expect(visible.json().data.plans).toEqual(expect.arrayContaining([expect.objectContaining({ id: planId, months: 3, vehicleType: body.vehicleType })]))
+  const delivery = { storeId, ownerName: '测试车主', contactPhone: '13800000000', licensePlate: '测A12345', vehicleName: '测试房车' }
+  const applied = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: { planId, ...delivery, totalFee: 1, months: 12 } })
+  expect(applied.statusCode).toBe(200)
+  applicationId = applied.json().data.id
+  expect(applied.json().data).toMatchObject({ months: 3, totalFee: 250000 })
+  const pay = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(customerToken), payload: { method: 'balance' } })
+  expect((await pay()).statusCode).toBe(409)
+  await prisma.staticParkingPlan.update({ where: { id: planId }, data: { packageFee: 300000 } })
+  const reviewed = await app.inject({ method: 'POST', url: `/api/admin/v1/hosting/static-parking/${applicationId}/review`, headers: headers(adminToken), payload: { decision: 'APPROVED' } })
+  expect(reviewed.statusCode).toBe(200)
+  const other = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(adminToken), payload: { method: 'balance' } })
+  expect(other.statusCode).toBe(404)
+  expect((await pay()).statusCode).toBe(200)
+  expect((await pay()).statusCode).toBe(200)
+  expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(750000)
+  expect(await prisma.staticParkingPayment.count({ where: { applicationId } })).toBe(1)
+  expect(await prisma.walletTransaction.count({ where: { accountId: id } })).toBe(1)
+  const callback = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/payments/fake/callback' })
+  expect(callback.statusCode).toBe(403)
+  await prisma.staticParkingPlan.update({ where: { id: planId }, data: { active: false } })
+  expect((await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: { planId, ...delivery } })).statusCode).toBe(404)
+})

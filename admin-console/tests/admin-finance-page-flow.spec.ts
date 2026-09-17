@@ -5,13 +5,26 @@ import {
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
   buildFinanceInviteRewardSettlementPlan,
+  buildFinanceOperatingReportQueryPlan,
+  buildChannelReconciliationDiffCreatePlan,
+  buildChannelReconciliationAdjustmentPlan,
+  CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
+  buildChannelReconciliationDifferenceReviewPlan,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
   normalizeFinanceInviteRewardListPayload,
+  normalizeFinanceOperatingReportPayload,
   normalizeFinancePaymentDetailPayload,
   normalizeFinancePaymentListPayload,
   normalizeFinanceRefundListPayload,
+  normalizeFinanceChannelReconciliationDiffPayload,
   normalizeFinanceReconciliationExportPayload,
   normalizeWalletTransactionListPayload
 } from '@/modules/finance/finance-page-logic'
@@ -42,6 +55,7 @@ describe('admin finance page flow', () => {
         paymentNo: 'PM1',
         amount: 10,
         reason: '退款原因',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toEqual({
@@ -54,6 +68,7 @@ describe('admin finance page flow', () => {
         loading: false,
         refund: pendingRefund,
         action: 'approve',
+        secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toEqual({
@@ -68,6 +83,7 @@ describe('admin finance page flow', () => {
         guaranteeType: 'rental_deposit',
         amount: 3000,
         reason: '冻结保证金',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toEqual({
@@ -81,6 +97,7 @@ describe('admin finance page flow', () => {
         guarantee: frozenGuarantee,
         action: 'release',
         amount: 100,
+        secondConfirmText: FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
         permissionSet
       } as any)
     ).toMatchObject({
@@ -109,6 +126,51 @@ describe('admin finance page flow', () => {
       status: 'forbidden',
       actionCode: 'finance.reconciliation.export',
       message: '缺少财务对账导出权限'
+    })
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: false,
+        provider: 'wechat',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.reconciliation.export',
+      message: '缺少财务对账导出权限'
+    })
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'pending_review'
+        },
+        action: 'resolve',
+        remark: '已处理',
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.reconciliation.export',
+      message: '缺少财务对账导出权限'
+    })
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
+        permissionSet
+      } as any)
+    ).toEqual({
+      status: 'forbidden',
+      actionCode: 'finance.reconciliation.adjust',
+      message: '缺少渠道对账调整权限'
     })
   })
 
@@ -291,7 +353,8 @@ describe('admin finance page flow', () => {
         loading: true,
         paymentNo: 'PM1',
         amount: 10,
-        reason: 'x'
+        reason: 'x',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toEqual({ status: 'busy' })
 
@@ -300,25 +363,50 @@ describe('admin finance page flow', () => {
         loading: false,
         paymentNo: '',
         amount: 10,
-        reason: 'x'
+        reason: 'x',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toMatchObject({ status: 'invalid', reason: 'missing_payment_no' })
 
     expect(
       buildFinanceRefundCreatePlan({
         loading: false,
+        paymentNo: 'PM1',
+        amount: 88,
+        reason: 'customer refund',
+        secondConfirmText: '确认退款'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
+
+    expect(
+      buildFinanceRefundCreatePlan({
+        loading: false,
         paymentNo: ' PM1 ',
         amount: 88,
-        reason: ' customer refund '
+        reason: ' customer refund ',
+        secondConfirmText: ` ${FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
       payload: {
         paymentNo: 'PM1',
         amount: 88,
-        reason: 'customer refund'
+        reason: 'customer refund',
+        secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT
       }
     })
+
+    expect(
+      buildFinanceRefundReviewPlan({
+        loading: false,
+        refund: {
+          id: ' refund-1 ',
+          status: ' pending '
+        },
+        action: ' reject ',
+        secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
 
     expect(
       buildFinanceRefundReviewPlan({
@@ -334,14 +422,37 @@ describe('admin finance page flow', () => {
           createdAt: ''
         },
         action: ' approve ',
-        remark: ' ok '
+        remark: ' ok ',
+        secondConfirmText: ` ${FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
       payload: {
         id: 'refund-1',
         action: 'approve',
-        remark: 'ok'
+        remark: 'ok',
+        secondConfirmText: FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+      }
+    })
+
+    expect(
+      buildFinanceRefundReviewPlan({
+        loading: false,
+        refund: {
+          id: ' refund-2 ',
+          status: ' pending '
+        },
+        action: ' reject ',
+        remark: ' 不予退款 ',
+        secondConfirmText: ` ${FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT} `
+      } as any)
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        id: 'refund-2',
+        action: 'reject',
+        remark: '不予退款',
+        secondConfirmText: FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
       }
     })
   })
@@ -361,6 +472,638 @@ describe('admin finance page flow', () => {
         to: '2026-12-31',
         paymentMethod: 'balance'
       }
+    })
+  })
+
+  it('builds and normalizes channel reconciliation diff import payloads', () => {
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: true,
+        provider: 'wechat',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00'
+      })
+    ).toEqual({ status: 'busy' })
+
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: false,
+        provider: '',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'missing_provider' })
+
+    expect(
+      buildChannelReconciliationDiffCreatePlan({
+        loading: false,
+        provider: ' wechat ',
+        internalFileId: ' file-1 ',
+        channelStatementCsv: ' trade_no,amount\nPM1,1.00 ',
+        channelStatementFileName: ' statement.csv '
+      })
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        provider: 'wechat',
+        internalFileId: 'file-1',
+        channelStatementCsv: 'trade_no,amount\nPM1,1.00',
+        channelStatementFileName: 'statement.csv'
+      }
+    })
+
+    expect(
+      normalizeFinanceChannelReconciliationDiffPayload({
+        batch: {
+          id: ' batch-1 ',
+          batchNo: ' FRD202605280001 ',
+          provider: ' wechat ',
+          status: ' pending_review ',
+          internalFileId: ' file-1 ',
+          internalFileName: ' finance-reconciliation.csv ',
+          channelStatementFileName: ' statement.csv ',
+          differenceCount: 2,
+          createdAt: ' 2026-05-28T12:00:00.000Z '
+        },
+        summary: {
+          internalCount: 1,
+          channelCount: 2,
+          matchedCount: 0,
+          amountMismatchCount: 1,
+          internalMissingCount: 1,
+          channelMissingCount: 0,
+          duplicateChannelTransactionCount: 0,
+          totalDifferenceCount: 2
+        },
+        differences: [
+          {
+            id: ' diff-1 ',
+            type: ' amount_mismatch ',
+            transactionId: ' PM1 ',
+            internalAmount: 2400,
+            channelAmount: 2399,
+            internalStatus: ' success ',
+            channelStatus: ' SUCCESS ',
+            reviewAction: ' 核对渠道实收/实退金额、手续费和退款拆分 ',
+            status: ' pending_review ',
+            reviewRemark: ' 已转财务调整 ',
+            reviewedById: ' admin-1 ',
+            reviewedAt: ' 2026-05-28T12:30:00.000Z ',
+            adjustmentPostingId: ' posting-1 ',
+            adjustmentPostingNo: ' FP202605290001 ',
+            adjustmentRemark: ' 生成调整凭证 ',
+            adjustedById: ' finance-1 ',
+            adjustedAt: ' 2026-05-29T09:30:00.000Z '
+          },
+          {
+            type: 'missing id'
+          }
+        ]
+      })
+    ).toMatchObject({
+      batch: {
+        id: 'batch-1',
+        provider: 'wechat',
+        differenceCount: 2
+      },
+      summary: {
+        amountMismatchCount: 1,
+        internalMissingCount: 1,
+        totalDifferenceCount: 2
+      },
+      differences: [
+        {
+          id: 'diff-1',
+          type: 'amount_mismatch',
+          transactionId: 'PM1',
+          internalAmount: 2400,
+          channelAmount: 2399,
+          reviewAction: '核对渠道实收/实退金额、手续费和退款拆分',
+          status: 'pending_review',
+          reviewRemark: '已转财务调整',
+          reviewedById: 'admin-1',
+          reviewedAt: '2026-05-28T12:30:00.000Z',
+          adjustmentPostingId: 'posting-1',
+          adjustmentPostingNo: 'FP202605290001',
+          adjustmentRemark: '生成调整凭证',
+          adjustedById: 'finance-1',
+          adjustedAt: '2026-05-29T09:30:00.000Z'
+        }
+      ]
+    })
+  })
+
+  it('builds guarded channel reconciliation difference review plans', () => {
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: true,
+        difference: {
+          id: 'diff-1',
+          status: 'pending_review'
+        },
+        action: 'resolve',
+        remark: '已核对'
+      } as any)
+    ).toEqual({ status: 'busy' })
+
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: null,
+        action: 'resolve',
+        remark: '已核对'
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'missing_difference_id' })
+
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        action: 'resolve',
+        remark: '已核对'
+      } as any)
+    ).toMatchObject({ status: 'not_reviewable', reason: 'difference_not_pending' })
+
+    expect(
+      buildChannelReconciliationDifferenceReviewPlan({
+        loading: false,
+        difference: {
+          id: ' diff-1 ',
+          status: ' pending_review '
+        },
+        action: ' ignore ',
+        remark: ' 已确认无需调整 '
+      } as any)
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        id: 'diff-1',
+        action: 'ignore',
+        remark: '已确认无需调整'
+      }
+    })
+  })
+
+  it('builds guarded channel reconciliation adjustment plans', () => {
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: true,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
+      } as any)
+    ).toEqual({ status: 'busy' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: null,
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'missing_difference_id' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'pending_review'
+        },
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
+      } as any)
+    ).toMatchObject({ status: 'not_adjustable', reason: 'difference_not_resolved' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved',
+          adjustmentPostingNo: 'FP202605290001'
+        },
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
+      } as any)
+    ).toMatchObject({ status: 'not_adjustable', reason: 'difference_already_adjusted' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: 'diff-1',
+          status: 'resolved'
+        },
+        remark: '生成调整凭证',
+        secondConfirmText: '确认生成'
+      } as any)
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
+
+    expect(
+      buildChannelReconciliationAdjustmentPlan({
+        loading: false,
+        difference: {
+          id: ' diff-1 ',
+          status: ' resolved '
+        },
+        remark: ' 生成调整凭证 ',
+        secondConfirmText: ` ${CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT} `
+      } as any)
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        id: 'diff-1',
+        remark: '生成调整凭证',
+        secondConfirmText: CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT
+      }
+    })
+  })
+
+  it('builds operating report query and normalizes store margin payloads', () => {
+    expect(
+      buildFinanceOperatingReportQueryPlan({
+        from: ' 2026-06-01 ',
+        to: ' 2026-06-30 ',
+        cityId: ' all ',
+        storeId: ' store_hz_001 '
+      })
+    ).toEqual({
+      status: 'ready',
+      query: {
+        from: '2026-06-01',
+        to: '2026-06-30',
+        storeId: 'store_hz_001'
+      }
+    })
+
+    expect(
+      buildFinanceOperatingReportQueryPlan({
+        from: '',
+        to: '2026-06-30'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'missing_period' })
+
+    expect(
+      normalizeFinanceOperatingReportPayload({
+        period: {
+          from: ' 2026-06-01 ',
+          to: ' 2026-06-30 '
+        },
+        summary: {
+          storeCount: 1,
+          orderCount: 2,
+          paymentCount: 2,
+          refundCount: 1,
+          grossRevenue: 2200,
+          refundAmount: 100,
+          netRevenue: 2100,
+          ownerIncome: 360,
+          platformGrossMargin: 1740,
+          grossMarginRate: 82.86,
+          channelCount: 2,
+          totalOrderCount: 3,
+          cancelledOrderCount: 1,
+          cancellationRate: 33.33,
+          incidentCount: 1,
+          incidentOrderCount: 1,
+          incidentRate: 33.33,
+          accidentIncidentCount: 1,
+          accidentOrderCount: 1,
+          accidentRate: 33.33,
+          taxReadiness: {
+            expenseCount: 2,
+            approvedExpenseCount: 2,
+            expenseAmount: 420,
+            expenseTaxAmount: 24,
+            validTaxExpenseCount: 1,
+            invalidTaxExpenseCount: 0,
+            uncheckedTaxExpenseCount: 1,
+            notApplicableTaxExpenseCount: 0,
+            invoiceMissingCount: 1,
+            vendorSettlementCount: 1,
+            pendingVendorSettlementCount: 1,
+            vendorSettlementPayableAmount: 240,
+            vendorSettlementTaxAmount: 12,
+            requiredTaxExpenseCount: 2,
+            readyExpenseCount: 1,
+            missingTaxValidationCount: 1,
+            ready: false,
+            missingItems: [' 缺少发票号费用 1 条 ', ' 待税票校验费用 1 条 ']
+          }
+        },
+        cityRecords: [
+          {
+            cityId: ' city_hz ',
+            cityName: ' 杭州 ',
+            storeCount: 1,
+            orderCount: 2,
+            paymentCount: 2,
+            refundCount: 1,
+            grossRevenue: 2200,
+            refundAmount: 100,
+            netRevenue: 2100,
+            ownerIncome: 360,
+            platformGrossMargin: 1740,
+            grossMarginRate: 82.86,
+            totalOrderCount: 3,
+            cancelledOrderCount: 1,
+            cancellationRate: 33.33,
+            incidentCount: 1,
+            incidentOrderCount: 1,
+            incidentRate: 33.33,
+            accidentIncidentCount: 1,
+            accidentOrderCount: 1,
+            accidentRate: 33.33,
+            taxReadiness: {
+              expenseCount: 2,
+              approvedExpenseCount: 2,
+              expenseAmount: 420,
+              expenseTaxAmount: 24,
+              validTaxExpenseCount: 1,
+              invalidTaxExpenseCount: 0,
+              uncheckedTaxExpenseCount: 1,
+              notApplicableTaxExpenseCount: 0,
+              invoiceMissingCount: 1,
+              vendorSettlementCount: 1,
+              pendingVendorSettlementCount: 1,
+              vendorSettlementPayableAmount: 240,
+              vendorSettlementTaxAmount: 12,
+              requiredTaxExpenseCount: 2,
+              readyExpenseCount: 1,
+              missingTaxValidationCount: 1,
+              ready: false,
+              missingItems: [' 待供应商结算 1 条 ']
+            },
+            channelSettlementRecords: [
+              {
+                channel: ' balance ',
+                paymentCount: 1,
+                refundCount: 0,
+                grossRevenue: 1200,
+                refundAmount: 0,
+                netRevenue: 1200
+              }
+            ]
+          },
+          {
+            cityName: 'missing id'
+          }
+        ],
+        stores: [
+          {
+            storeId: ' store_hz_001 ',
+            storeName: ' 杭州西湖店 ',
+            cityId: ' city_hz ',
+            cityName: ' 杭州 ',
+            orderCount: 2,
+            paymentCount: 2,
+            refundCount: 1,
+            grossRevenue: 2200,
+            refundAmount: 100,
+            netRevenue: 2100,
+            ownerIncome: 360,
+            platformGrossMargin: 1740,
+            grossMarginRate: 82.86,
+            totalOrderCount: 3,
+            cancelledOrderCount: 1,
+            cancellationRate: 33.33,
+            incidentCount: 1,
+            incidentOrderCount: 1,
+            incidentRate: 33.33,
+            accidentIncidentCount: 1,
+            accidentOrderCount: 1,
+            accidentRate: 33.33,
+            taxReadiness: {
+              expenseCount: 2,
+              approvedExpenseCount: 2,
+              expenseAmount: 420,
+              expenseTaxAmount: 24,
+              validTaxExpenseCount: 1,
+              invalidTaxExpenseCount: 0,
+              uncheckedTaxExpenseCount: 1,
+              notApplicableTaxExpenseCount: 0,
+              invoiceMissingCount: 1,
+              vendorSettlementCount: 1,
+              pendingVendorSettlementCount: 1,
+              vendorSettlementPayableAmount: 240,
+              vendorSettlementTaxAmount: 12,
+              requiredTaxExpenseCount: 2,
+              readyExpenseCount: 1,
+              missingTaxValidationCount: 1,
+              ready: false,
+              missingItems: [' 缺少发票号费用 1 条 ']
+            },
+            channelSettlementRecords: [
+              {
+                channel: ' wechat ',
+                paymentCount: 1,
+                refundCount: 1,
+                grossRevenue: 1000,
+                refundAmount: 100,
+                netRevenue: 900
+              }
+            ]
+          },
+          {
+            storeName: 'missing id'
+          }
+        ],
+        channelSettlementRecords: [
+          {
+            channel: ' balance ',
+            paymentCount: 1,
+            refundCount: 0,
+            grossRevenue: 1200,
+            refundAmount: 0,
+            netRevenue: 1200
+          },
+          {
+            channel: ' wechat ',
+            paymentCount: 1,
+            refundCount: 1,
+            grossRevenue: 1000,
+            refundAmount: 100,
+            netRevenue: 900
+          }
+        ],
+        incidentTypeRecords: [
+          {
+            reportType: ' accident ',
+            incidentCount: 1,
+            incidentOrderCount: 1
+          },
+          {
+            incidentCount: 0
+          }
+        ],
+        taxReadiness: {
+          expenseCount: 2,
+          approvedExpenseCount: 2,
+          expenseAmount: 420,
+          expenseTaxAmount: 24,
+          validTaxExpenseCount: 1,
+          invalidTaxExpenseCount: 0,
+          uncheckedTaxExpenseCount: 1,
+          notApplicableTaxExpenseCount: 0,
+          invoiceMissingCount: 1,
+          vendorSettlementCount: 1,
+          pendingVendorSettlementCount: 1,
+          vendorSettlementPayableAmount: 240,
+          vendorSettlementTaxAmount: 12,
+          requiredTaxExpenseCount: 2,
+          readyExpenseCount: 1,
+          missingTaxValidationCount: 1,
+          ready: false,
+          missingItems: [' 缺少发票号费用 1 条 ', ' 待税票校验费用 1 条 ', ' 待供应商结算 1 条 ']
+        },
+        ownerIncomeRecords: [
+          {
+            id: ' owner-income-1 ',
+            orderNo: ' DD1 ',
+            vehicleId: ' vehicle-1 ',
+            vehicleName: ' 托管车 ',
+            ownerAccountId: ' owner-1 ',
+            ownerPhone: ' 13800000000 ',
+            revenueSharePercent: 40,
+            orderAmount: 1000,
+            refundAmount: 100,
+            netAmount: 900,
+            ownerIncome: 360,
+            platformIncome: 540,
+            settleDate: ' 2026-06-16 '
+          }
+        ]
+      })
+    ).toMatchObject({
+      period: {
+        from: '2026-06-01',
+        to: '2026-06-30'
+      },
+      summary: {
+        netRevenue: 2100,
+        ownerIncome: 360,
+        platformGrossMargin: 1740,
+        grossMarginRate: 82.86,
+        channelCount: 2,
+        totalOrderCount: 3,
+        cancelledOrderCount: 1,
+        cancellationRate: 33.33,
+        incidentCount: 1,
+        incidentOrderCount: 1,
+        incidentRate: 33.33,
+        accidentIncidentCount: 1,
+        accidentOrderCount: 1,
+        accidentRate: 33.33,
+        taxReadiness: {
+          expenseCount: 2,
+          ready: false,
+          missingItems: [
+            '缺少发票号费用 1 条',
+            '待税票校验费用 1 条'
+          ]
+        }
+      },
+      cityRecords: [
+        {
+          cityId: 'city_hz',
+          cityName: '杭州',
+          storeCount: 1,
+          orderCount: 2,
+          netRevenue: 2100,
+          cancelledOrderCount: 1,
+          cancellationRate: 33.33,
+          incidentOrderCount: 1,
+          incidentRate: 33.33,
+          accidentOrderCount: 1,
+          accidentRate: 33.33,
+          taxReadiness: {
+            expenseCount: 2,
+            ready: false,
+            missingItems: [
+              '待供应商结算 1 条'
+            ]
+          },
+          channelSettlementRecords: [
+            {
+              channel: 'balance',
+              netRevenue: 1200
+            }
+          ]
+        }
+      ],
+      stores: [
+        {
+          storeId: 'store_hz_001',
+          storeName: '杭州西湖店',
+          grossRevenue: 2200,
+          ownerIncome: 360,
+          cancelledOrderCount: 1,
+          cancellationRate: 33.33,
+          incidentOrderCount: 1,
+          incidentRate: 33.33,
+          accidentOrderCount: 1,
+          accidentRate: 33.33,
+          taxReadiness: {
+            expenseCount: 2,
+            ready: false,
+            missingItems: [
+              '缺少发票号费用 1 条'
+            ]
+          },
+          channelSettlementRecords: [
+            {
+              channel: 'wechat',
+              netRevenue: 900
+            }
+          ]
+        }
+      ],
+      channelSettlementRecords: [
+        {
+          channel: 'balance',
+          netRevenue: 1200
+        },
+        {
+          channel: 'wechat',
+          netRevenue: 900
+        }
+      ],
+      incidentTypeRecords: [
+        {
+          reportType: 'accident',
+          incidentCount: 1,
+          incidentOrderCount: 1
+        }
+      ],
+      taxReadiness: {
+        expenseCount: 2,
+        expenseAmount: 420,
+        expenseTaxAmount: 24,
+        vendorSettlementPayableAmount: 240,
+        vendorSettlementTaxAmount: 12,
+        ready: false,
+        missingItems: [
+          '缺少发票号费用 1 条',
+          '待税票校验费用 1 条',
+          '待供应商结算 1 条'
+        ]
+      },
+      ownerIncomeRecords: [
+        {
+          id: 'owner-income-1',
+          orderNo: 'DD1',
+          ownerPhone: '13800000000',
+          ownerIncome: 360,
+          platformIncome: 540
+        }
+      ]
     })
   })
 
@@ -426,7 +1169,8 @@ describe('admin finance page flow', () => {
         orderNo: 'DD1',
         guaranteeType: 'rental_deposit',
         amount: 3000,
-        reason: 'deposit'
+        reason: 'deposit',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toEqual({ status: 'busy' })
 
@@ -436,9 +1180,21 @@ describe('admin finance page flow', () => {
         orderNo: '',
         guaranteeType: 'rental_deposit',
         amount: 3000,
-        reason: 'deposit'
+        reason: 'deposit',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       })
     ).toMatchObject({ status: 'invalid', reason: 'missing_order_no' })
+
+    expect(
+      buildFinanceGuaranteeCreatePlan({
+        loading: false,
+        orderNo: 'DD1',
+        guaranteeType: 'rental_deposit',
+        amount: 3000,
+        reason: 'deposit freeze',
+        secondConfirmText: '确认冻结'
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
 
     expect(
       buildFinanceGuaranteeCreatePlan({
@@ -446,7 +1202,8 @@ describe('admin finance page flow', () => {
         orderNo: ' DD1 ',
         guaranteeType: ' rental_deposit ',
         amount: 3000,
-        reason: ' deposit freeze '
+        reason: ' deposit freeze ',
+        secondConfirmText: ` ${FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
@@ -454,7 +1211,8 @@ describe('admin finance page flow', () => {
         orderNo: 'DD1',
         guaranteeType: 'rental_deposit',
         amount: 3000,
-        reason: 'deposit freeze'
+        reason: 'deposit freeze',
+        secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT
       }
     })
 
@@ -468,7 +1226,8 @@ describe('admin finance page flow', () => {
         },
         action: 'release',
         amount: 10,
-        remark: 'x'
+        remark: 'x',
+        secondConfirmText: FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
       })
     ).toMatchObject({ status: 'not_actionable', reason: 'guarantee_closed' })
 
@@ -482,7 +1241,23 @@ describe('admin finance page flow', () => {
         },
         action: ' deduct ',
         amount: 100,
-        remark: ' ticket '
+        remark: ' ticket ',
+        secondConfirmText: FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+      })
+    ).toMatchObject({ status: 'invalid', reason: 'second_confirm_mismatch' })
+
+    expect(
+      buildFinanceGuaranteeActionPlan({
+        loading: false,
+        guarantee: {
+          id: ' guarantee-1 ',
+          status: ' frozen ',
+          frozenAmount: 3000
+        },
+        action: ' deduct ',
+        amount: 100,
+        remark: ' ticket ',
+        secondConfirmText: ` ${FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT} `
       })
     ).toEqual({
       status: 'ready',
@@ -490,7 +1265,8 @@ describe('admin finance page flow', () => {
         id: 'guarantee-1',
         action: 'deduct',
         amount: 100,
-        remark: 'ticket'
+        remark: 'ticket',
+        secondConfirmText: FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
       }
     })
   })

@@ -290,6 +290,12 @@ onMounted(() => {
 	min-height: 100vh;
 	background: $uni-bg-color;
 	padding-bottom: 120rpx;
+	overflow-x: hidden;
+	box-sizing: border-box;
+
+	* {
+		box-sizing: border-box;
+	}
 }
 
 // 订单信息
@@ -311,14 +317,19 @@ onMounted(() => {
 		}
 
 		.label {
+			flex-shrink: 0;
 			font-size: $uni-font-size-base;
 			color: $uni-text-color-placeholder;
 		}
 
 		.value {
+			min-width: 0;
+			margin-left: $uni-spacing-lg;
 			font-size: $uni-font-size-base;
 			color: $uni-text-color;
 			font-weight: 500;
+			text-align: right;
+			word-break: break-word;
 		}
 	}
 }
@@ -337,6 +348,10 @@ onMounted(() => {
 }
 
 .section-title {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: $uni-spacing-sm;
 	font-size: $uni-font-size-lg;
 	font-weight: bold;
 	color: $uni-text-color;
@@ -351,7 +366,7 @@ onMounted(() => {
 		font-size: $uni-font-size-xs;
 		color: $uni-text-color-placeholder;
 		font-weight: normal;
-		margin-left: $uni-spacing-lg;
+		margin-left: 0;
 	}
 }
 
@@ -359,8 +374,9 @@ onMounted(() => {
 .star-rating {
 	display: flex;
 	justify-content: center;
-	gap: $uni-spacing-xl;
+	gap: $uni-spacing-lg;
 	padding: $uni-spacing-xl 0;
+	max-width: 100%;
 
 	.star-item {
 		cursor: pointer;
@@ -414,6 +430,7 @@ onMounted(() => {
 // 评价内容
 .content-textarea {
 	width: 100%;
+	max-width: 100%;
 	min-height: 300rpx;
 	padding: $uni-spacing-xl;
 	background: $uni-bg-color-grey;

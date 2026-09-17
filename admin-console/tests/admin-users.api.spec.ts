@@ -88,7 +88,7 @@ describe('admin users api', () => {
         })
       )
       .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', status: 'frozen' }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', riskLevel: 'restricted' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'user/1', riskLevel: 'blocked' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'active' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/1', status: 'released' }))
       .mockResolvedValueOnce(createSuccessPayload({ id: 'freeze/2', status: 'deducted' }))
@@ -108,10 +108,11 @@ describe('admin users api', () => {
     })
     await updateAdminUserRisk({
       accountId: ' user/1 ',
-      riskLevel: ' restricted ' as any,
+      riskLevel: ' blocked ' as any,
       riskTags: [' late_return ', 'deposit_issue', 'late_return', ''],
       riskRemark: ' Needs deposit pre-check ',
-      reason: ' manual risk review '
+      reason: ' manual risk review ',
+      secondConfirmText: ' 确认阻断用户下单 '
     })
     await createAdminUserWalletFreeze({
       accountId: ' user/1 ',
@@ -157,10 +158,11 @@ describe('admin users api', () => {
     expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
       JSON.stringify({
-        riskLevel: 'restricted',
+        riskLevel: 'blocked',
         riskTags: ['late_return', 'deposit_issue'],
         riskRemark: 'Needs deposit pre-check',
-        reason: 'manual risk review'
+        reason: 'manual risk review',
+        secondConfirmText: '确认阻断用户下单'
       })
     )
     expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/users/user%2F1/wallet-freezes')

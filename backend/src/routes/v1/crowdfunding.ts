@@ -4,6 +4,7 @@ import { success } from '../../lib/response.js'
 import { centsToYuan } from '../../services/wallet-service.js'
 import {
   buildCrowdfundingSharePayload,
+  buildCrowdfundingExitRuleDisclosure,
   buildCrowdfundingStatistics,
   buyCrowdfundingShareListing,
   cancelCrowdfundingShareListing,
@@ -12,6 +13,7 @@ import {
   createCrowdfundingSelfUseBooking,
   createCrowdfundingShareListing,
   createCrowdfundingSubscription,
+  getCrowdfundingIncomeTotalsByProject,
   getCrowdfundingSelfUseAvailability,
   listCrowdfundingIncomeRecords,
   listCrowdfundingShareMarket,
@@ -52,7 +54,18 @@ const participateSchema = z.object({
   shareCount: z.coerce.number().int().min(1).max(100),
   contactName: z.string().trim().min(1).max(30),
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
-  remark: z.string().trim().max(200).optional()
+  remark: z.string().trim().max(200).optional(),
+  riskDisclosureVersion: z.string().trim().min(1).max(80),
+  riskConfirmed: z.literal(true),
+  riskConfirmText: z.string().trim().min(1).max(80),
+  suitabilityAnswers: z
+    .array(
+      z.object({
+        questionId: z.string().trim().min(1).max(80),
+        answer: z.boolean()
+      })
+    )
+    .min(1)
 })
 
 const listShareMarketQuerySchema = z.object({
@@ -66,7 +79,10 @@ const sellShareSchema = z.object({
   projectId: z.string().trim().min(1).optional(),
   shares: z.coerce.number().int().min(1).optional(),
   quantity: z.coerce.number().int().min(1).optional(),
-  pricePerShare: z.coerce.number().positive()
+  pricePerShare: z.coerce.number().positive(),
+  exitRuleVersion: z.string().trim().max(80).optional(),
+  exitConfirmed: z.boolean().optional(),
+  exitConfirmText: z.string().trim().max(80).optional()
 })
 
 const buyShareSchema = z.object({
@@ -313,7 +329,11 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           shareCount: body.shareCount,
           contactName: body.contactName,
           contactPhone: body.contactPhone,
-          remark: body.remark
+          remark: body.remark,
+          riskDisclosureVersion: body.riskDisclosureVersion,
+          riskConfirmed: body.riskConfirmed,
+          riskConfirmText: body.riskConfirmText,
+          suitabilityAnswers: body.suitabilityAnswers
         })
       )
 
@@ -372,13 +392,19 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
     })
 
-    return success(projects.map((project) => toCrowdfundingProjectPayload(project, accountId)))
+    const incomeByProjectId = await getCrowdfundingIncomeTotalsByProject({
+      accountId,
+      projectIds: projects.map((project) => project.id)
+    })
+
+    return success(projects.map((project) => toCrowdfundingProjectPayload(project, accountId, { incomeByProjectId })))
   })
 
   app.get('/v1/crowdfunding/my-shares', { preHandler: [app.authenticate] }, async (request) => {
+    const accountId = request.user.sub
     const subscriptions = await app.prisma.crowdfundingSubscription.findMany({
       where: {
-        accountId: request.user.sub
+        accountId
       },
       include: {
         project: {
@@ -397,13 +423,19 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
     })
 
-    return success(buildCrowdfundingSharePayload(subscriptions))
+    const incomeByProjectId = await getCrowdfundingIncomeTotalsByProject({
+      accountId,
+      projectIds: subscriptions.map((subscription) => subscription.projectId)
+    })
+
+    return success(buildCrowdfundingSharePayload(subscriptions, { incomeByProjectId }))
   })
 
   app.get('/v1/crowdfunding/statistics', { preHandler: [app.authenticate] }, async (request) => {
+    const accountId = request.user.sub
     const subscriptions = await app.prisma.crowdfundingSubscription.findMany({
       where: {
-        accountId: request.user.sub
+        accountId
       },
       include: {
         project: {
@@ -415,6 +447,8 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
         }
       }
     })
+    const incomeByProjectId = await getCrowdfundingIncomeTotalsByProject({ accountId })
+    const totalIncomeCents = Array.from(incomeByProjectId.values()).reduce((sum, amount) => sum + amount, 0)
 
     return success(
       buildCrowdfundingStatistics(
@@ -422,7 +456,8 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           shares: subscription.shareCount,
           amount: subscription.amount,
           project: subscription.project
-        }))
+        })),
+        { totalIncomeCents }
       )
     )
   })
@@ -444,10 +479,19 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: 'share not found', data: null })
     }
 
+    const incomeByProjectId =
+      subscription.accountId === request.user.sub
+        ? await getCrowdfundingIncomeTotalsByProject({
+            accountId: request.user.sub,
+            projectIds: [subscription.projectId]
+          })
+        : new Map<string, number>()
+
     return success({
       id: subscription.id,
       shareCount: subscription.shareCount,
       amount: centsToYuan(subscription.amount),
+      totalIncome: centsToYuan(incomeByProjectId.get(subscription.projectId) ?? 0),
       project: {
         id: subscription.project.id,
         projectNo: subscription.project.projectNo,
@@ -461,6 +505,7 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
         contactPhone: subscription.project.contactPhone,
         status: subscription.project.status
       },
+      exitRuleDisclosure: buildCrowdfundingExitRuleDisclosure(subscription.project),
       createdAt: subscription.createdAt.toISOString()
     })
   })
@@ -485,7 +530,10 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           shareId: body.shareId,
           projectId: body.projectId,
           shares: body.shares ?? body.quantity ?? 1,
-          pricePerShare: body.pricePerShare
+          pricePerShare: body.pricePerShare,
+          exitRuleVersion: body.exitRuleVersion,
+          exitConfirmed: body.exitConfirmed,
+          exitConfirmText: body.exitConfirmText
         })
       )
 

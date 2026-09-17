@@ -130,12 +130,19 @@
     <view class="risk-section">
       <view class="risk-header">
         <u-icon name="warning" size="18" color="#FF9800"></u-icon>
-        <text class="risk-title">风险提示</text>
+        <text class="risk-title">{{ exitRuleDisclosure.title || '众筹份额转让规则' }}</text>
+        <text v-if="exitRuleDisclosure.version" class="exit-version">{{ exitRuleDisclosure.version }}</text>
       </view>
-      <view class="risk-content">
-        <text class="risk-item">• 份额出售后，您将失去该部分的收益权</text>
-        <text class="risk-item">• 市场价格波动可能影响成交速度</text>
-        <text class="risk-item">• 请谨慎设置价格，避免损失</text>
+      <view v-if="exitRuleDisclosure.version" class="risk-content">
+        <text class="risk-summary">{{ exitRuleDisclosure.summary }}</text>
+        <text v-for="item in exitRuleDisclosure.items" :key="item" class="risk-item">• {{ item }}</text>
+        <view class="agreement-row" @click="exitConfirmed = !exitConfirmed">
+          <checkbox :checked="exitConfirmed" />
+          <text>{{ exitRuleDisclosure.requiredConfirmText || '我已阅读并理解众筹份额转让规则' }}</text>
+        </view>
+      </view>
+      <view v-else class="risk-content">
+        <text class="risk-item">• 转让规则材料暂未加载，请刷新份额后再挂牌。</text>
       </view>
     </view>
 
@@ -163,8 +170,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getCrowdfundingProjectDetail, listShareForSale } from '@/api/crowdfunding'
-import type { CrowdfundingProject } from '@/types/crowdfunding'
+import { getCrowdfundingProjectDetail, getShareDetail, listShareForSale } from '@/api/crowdfunding'
+import type { CrowdfundingExitRuleDisclosure, CrowdfundingProject } from '@/types/crowdfunding'
 import { createEmptyCrowdfundingProject, getCrowdfundingErrorMessage, normalizeCrowdfundingProject } from '@/utils/crowdfunding'
 import { logger } from '@/utils/logger'
 
@@ -177,6 +184,23 @@ const loadError = ref('')
 const sellShares = ref(1)
 const pricePerShare = ref('')
 const holdingDays = ref(0)
+const exitConfirmed = ref(false)
+const exitRuleDisclosure = ref<CrowdfundingExitRuleDisclosure>({
+  version: '',
+  title: '',
+  summary: '',
+  projectSnapshot: {
+    projectId: '',
+    projectNo: '',
+    title: '',
+    totalShares: 0,
+    pricePerShare: 0,
+    estimatedAnnualReturn: 0,
+    status: ''
+  },
+  items: [],
+  requiredConfirmText: ''
+})
 
 // 参考价格（基于当前收益率计算）
 const referencePrice = computed(() => {
@@ -215,7 +239,10 @@ const canSubmit = computed(() => {
   return (
     sellShares.value > 0 &&
     sellShares.value <= project.value.myShares &&
-    Number(pricePerShare.value) > 0
+    Number(pricePerShare.value) > 0 &&
+    Boolean(shareId.value) &&
+    Boolean(exitRuleDisclosure.value.version) &&
+    exitConfirmed.value
   )
 })
 
@@ -245,6 +272,7 @@ const loadProjectDetail = async () => {
       sellShares.value = 1
       // 设置默认价格为参考价
       pricePerShare.value = referencePrice.value.toString()
+      await loadShareDetail()
     }
   } catch (error) {
     logger.error('加载项目详情失败', error)
@@ -254,6 +282,32 @@ const loadProjectDetail = async () => {
       icon: 'none'
     })
   }
+}
+
+const loadShareDetail = async () => {
+  if (!shareId.value) {
+    loadError.value = '缺少众筹份额参数，请返回后重试'
+    return
+  }
+
+  const res = await getShareDetail(shareId.value)
+  if (res.code !== 0) {
+    throw new Error(res.message || '加载份额详情失败')
+  }
+
+  const share = res.data
+  if (share.projectId && share.projectId !== projectId.value) {
+    throw new Error('份额与当前项目不匹配，请返回后重试')
+  }
+
+  if (share.shares > 0) {
+    project.value.myShares = share.shares
+    sellShares.value = Math.min(sellShares.value, share.shares)
+  }
+  holdingDays.value = share.holdingDays
+  project.value.myIncome = share.totalIncome
+  exitRuleDisclosure.value = share.exitRuleDisclosure
+  exitConfirmed.value = false
 }
 
 // 计算总额
@@ -294,7 +348,10 @@ const handleSubmit = async () => {
       shareId: shareId.value || undefined,
       projectId: projectId.value,
       quantity: sellShares.value,
-      pricePerShare: Number(pricePerShare.value)
+      pricePerShare: Number(pricePerShare.value),
+      exitRuleVersion: exitRuleDisclosure.value.version,
+      exitConfirmed: true,
+      exitConfirmText: exitRuleDisclosure.value.requiredConfirmText
     })
 
     uni.hideLoading()
@@ -649,6 +706,14 @@ const handleSubmit = async () => {
       font-weight: 600;
       color: #FF9800;
     }
+
+    .exit-version {
+      font-size: 22rpx;
+      color: #B26A00;
+      background: #FFF7E8;
+      border-radius: 8rpx;
+      padding: 4rpx 10rpx;
+    }
   }
 
   .risk-content {
@@ -660,6 +725,25 @@ const handleSubmit = async () => {
       font-size: 24rpx;
       color: #86909C;
       line-height: 1.6;
+    }
+
+    .risk-summary {
+      font-size: 24rpx;
+      color: #4E5969;
+      line-height: 1.6;
+    }
+
+    .agreement-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 12rpx;
+      background: #FFF7E8;
+      border-radius: 12rpx;
+      padding: 20rpx;
+      margin-top: 8rpx;
+      font-size: 24rpx;
+      color: #4E5969;
+      line-height: 1.5;
     }
   }
 }

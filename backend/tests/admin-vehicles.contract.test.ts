@@ -23,12 +23,23 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function resetVehicleState() {
+  await prisma.vehicleOperationRecord.deleteMany({
+    where: {
+      vehicleId: 'vehicle_001'
+    }
+  })
+
   await prisma.vehicle.update({
     where: { id: 'vehicle_001' },
-    data: {
-      status: 'available',
-      sourceType: 'self_operated'
-    }
+      data: {
+        status: 'available',
+        sourceType: 'self_operated',
+        telematicsProvider: null,
+        telematicsDeviceId: null,
+        telematicsBindingStatus: 'unbound',
+        telematicsActivatedAt: null,
+        telematicsLastEventAt: null
+      }
   })
 
   await prisma.vehicleLock.deleteMany({
@@ -122,6 +133,29 @@ describe('admin vehicles contract', () => {
   })
 
   it('returns vehicle detail with lock calendar and recent orders', async () => {
+    await prisma.vehicle.update({
+      where: { id: 'vehicle_001' },
+      data: {
+        operationCertificateNo: null,
+        insuranceExpireAt: new Date('2020-01-01T00:00:00.000Z'),
+        inspectionExpireAt: new Date('2020-01-01T00:00:00.000Z'),
+        nextMaintenanceAt: new Date('2020-01-01T00:00:00.000Z')
+      }
+    })
+
+    await prisma.vehicleOperationRecord.create({
+      data: {
+        vehicleId: 'vehicle_001',
+        recordType: 'maintenance',
+        title: '里程回填',
+        status: 'completed',
+        occurredAt: new Date('2026-05-20T09:00:00.000Z'),
+        costCents: 0,
+        mileage: 12880,
+        attachments: []
+      }
+    })
+
     const response = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/vehicles/vehicle_001',
@@ -144,9 +178,91 @@ describe('admin vehicles contract', () => {
             orderNo: 'ADMIN_VEHICLE_LOCK'
           })
         ]),
+        summary: expect.objectContaining({
+          latestMileage: 12880,
+          latestMileageAt: '2026-05-20T09:00:00.000Z',
+          latestOperationAt: '2026-05-20T09:00:00.000Z',
+          riskAlerts: expect.arrayContaining([
+            expect.objectContaining({
+              code: 'operation_certificate_missing'
+            }),
+            expect.objectContaining({
+              code: 'insurance_expired'
+            }),
+            expect.objectContaining({
+              code: 'inspection_expired'
+            }),
+            expect.objectContaining({
+              code: 'maintenance_overdue'
+            })
+          ]),
+          telematicsReadiness: expect.objectContaining({
+            ready: false,
+            bindingStatus: 'unbound',
+            missing: expect.arrayContaining([
+              expect.objectContaining({ code: 'telematics_provider_missing' }),
+              expect.objectContaining({ code: 'telematics_device_missing' }),
+              expect.objectContaining({ code: 'telematics_binding_not_ready' }),
+              expect.objectContaining({ code: 'telematics_event_missing' })
+            ])
+          })
+        }),
         recentOrders: expect.any(Array),
         hostingBindings: expect.any(Array)
       }
+    })
+  })
+
+  it('updates vehicle telematics binding readiness without creating fake device events', async () => {
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/v1/vehicles/vehicle_001/profile',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        telematicsProvider: 'iot_vendor',
+        telematicsDeviceId: 'IMEI-860000000000001',
+        telematicsBindingStatus: 'bound',
+        telematicsActivatedAt: '2026-05-30T09:00:00.000Z',
+        reason: 'contract test telematics binding'
+      }
+    })
+
+    expect(updateResponse.statusCode).toBe(200)
+    expect(updateResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        telematicsProvider: 'iot_vendor',
+        telematicsDeviceId: 'IMEI-860000000000001',
+        telematicsBindingStatus: 'bound',
+        telematicsActivatedAt: '2026-05-30T09:00:00.000Z',
+        telematicsLastEventAt: null,
+        summary: expect.objectContaining({
+          telematicsReadiness: expect.objectContaining({
+            ready: false,
+            missing: expect.arrayContaining([
+              expect.objectContaining({ code: 'telematics_event_missing' })
+            ])
+          })
+        })
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/vehicles/vehicle_001',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json().data.summary.telematicsReadiness).toMatchObject({
+      provider: 'iot_vendor',
+      deviceId: 'IMEI-860000000000001',
+      bindingStatus: 'bound',
+      ready: false
     })
   })
 

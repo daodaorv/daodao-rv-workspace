@@ -30,7 +30,45 @@
           <button class="step-btn" @tap="updateChildren(1)" :disabled="form.adults + form.children >= remainingSeats">+</button>
         </view>
       </view>
-      <text class="helper-text">旅游 MVP 当前统一使用基础出行险，报价与下单都以真实后端返回为准。</text>
+      <text class="helper-text">报价和下单均以真实后端计算为准，保险与附加服务只表达订单费用和运营准备，不代表外部承保或供应商履约已完成。</text>
+    </view>
+
+    <view class="panel">
+      <view class="section-title">出行保险</view>
+      <view class="option-list">
+        <view
+          v-for="(plan, index) in insurancePlans"
+          :key="plan.id"
+          class="option-card"
+          :class="{ active: selectedInsurance === index }"
+          @tap="selectInsurance(index)"
+        >
+          <view class="option-row">
+            <text>{{ plan.name }}</text>
+            <text>+¥{{ plan.price }}/人</text>
+          </view>
+          <text class="helper-text">{{ plan.description }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="panel">
+      <view class="section-title">附加服务</view>
+      <view class="option-list">
+        <view
+          v-for="(service, index) in additionalServices"
+          :key="service.id"
+          class="option-card"
+          :class="{ active: service.selected }"
+          @tap="toggleService(index)"
+        >
+          <view class="option-row">
+            <text>{{ service.name }}</text>
+            <text>+¥{{ service.price }}{{ service.perPerson ? '/人' : '/单' }}</text>
+          </view>
+          <text class="helper-text">{{ service.description }}</text>
+        </view>
+      </view>
     </view>
 
     <view class="panel">
@@ -62,8 +100,12 @@
           <text>¥{{ pricing.quote.childFee }}</text>
         </view>
         <view class="price-row">
-          <text>基础出行险</text>
+          <text>{{ selectedInsurancePlan.name }}</text>
           <text>¥{{ pricing.quote.insuranceFee }}</text>
+        </view>
+        <view class="price-row" v-if="pricing.quote.servicesFee > 0">
+          <text>附加服务</text>
+          <text>¥{{ pricing.quote.servicesFee }}</text>
         </view>
         <view class="divider" />
         <view class="price-row total">
@@ -97,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
   calculateTourPrice,
@@ -144,6 +186,70 @@ const form = reactive({
   remark: ''
 })
 
+const insurancePlans = ref([
+  {
+    id: 'basic',
+    name: '基础出行险',
+    price: 50,
+    description: '覆盖常规旅途意外和基础医疗补偿'
+  },
+  {
+    id: 'standard',
+    name: '高原安心险',
+    price: 120,
+    description: '增加高原反应、紧急救援和行程中断保障'
+  },
+  {
+    id: 'premium',
+    name: '全程保障险',
+    price: 260,
+    description: '覆盖高风险户外活动、救援转运和行李损失'
+  }
+])
+
+const selectedInsurance = ref(0)
+
+const selectedInsurancePlan = computed(() => insurancePlans.value[selectedInsurance.value] || insurancePlans.value[0])
+
+const additionalServices = ref([
+  {
+    id: 'equipment_pack',
+    name: '随车装备包',
+    price: 168,
+    description: '露营桌椅、照明灯、户外电源和常用工具',
+    perPerson: false,
+    selected: false
+  },
+  {
+    id: 'driver_service',
+    name: '专业司机',
+    price: 380,
+    description: '每日司机服务准备度，实际排班由运营确认',
+    perPerson: false,
+    selected: false
+  },
+  {
+    id: 'cleaning_pack',
+    name: '行程清洁包',
+    price: 68,
+    description: '途中基础清洁用品和还车前清洁准备',
+    perPerson: true,
+    selected: false
+  }
+])
+
+const selectedAdditionalServices = computed(() =>
+  additionalServices.value
+    .filter((service) => service.selected)
+    .map((service) => ({
+      id: service.id,
+      name: service.name,
+      quantity: service.perPerson ? form.adults + form.children : 1,
+      perPerson: service.perPerson,
+      price: service.price
+    }))
+)
+
 const pricing = reactive({
   loading: false,
   error: '',
@@ -151,6 +257,7 @@ const pricing = reactive({
     adultFee: 0,
     childFee: 0,
     insuranceFee: 0,
+    servicesFee: 0,
     totalPrice: 0
   }
 })
@@ -167,6 +274,22 @@ const updateChildren = (delta: number) => {
 
 const toggleAgreement = () => {
   agreed.value = !agreed.value
+}
+
+const selectInsurance = (index: number) => {
+  if (index < 0 || index >= insurancePlans.value.length) {
+    return
+  }
+  selectedInsurance.value = index
+  void refreshPricing()
+}
+
+const toggleService = (index: number) => {
+  if (index < 0 || index >= additionalServices.value.length) {
+    return
+  }
+  additionalServices.value[index].selected = !additionalServices.value[index].selected
+  void refreshPricing()
 }
 
 const loadBookingContext = async () => {
@@ -231,7 +354,10 @@ const refreshPricing = async () => {
       tourId: tourId.value,
       batchId: batchId.value,
       adults: form.adults,
-      children: form.children
+      children: form.children,
+      insurancePlanId: selectedInsurancePlan.value.id,
+      insurancePlanName: selectedInsurancePlan.value.name,
+      additionalServices: selectedAdditionalServices.value
     })
 
     if (priceResponse.code !== 0 || !priceResponse.data) {
@@ -242,6 +368,7 @@ const refreshPricing = async () => {
       adultFee: priceResponse.data.adultFee,
       childFee: priceResponse.data.childFee,
       insuranceFee: priceResponse.data.insuranceFee,
+      servicesFee: priceResponse.data.servicesFee,
       totalPrice: priceResponse.data.totalPrice
     }
   } catch (error) {
@@ -328,8 +455,9 @@ const submitBooking = async () => {
       emergencyContact: form.emergencyContact.trim(),
       emergencyPhone: form.emergencyPhone,
       remark: form.remark.trim(),
-      insurancePlanId: 'basic',
-      insurancePlanName: '基础出行险'
+      insurancePlanId: selectedInsurancePlan.value.id,
+      insurancePlanName: selectedInsurancePlan.value.name,
+      additionalServices: selectedAdditionalServices.value
     })
 
     if (response.code !== 0 || !response.data) {
@@ -465,6 +593,33 @@ onLoad((options: Record<string, string>) => {
 
 .helper-text {
   margin-top: 20rpx;
+}
+
+.option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.option-card {
+  padding: 20rpx;
+  border: 2rpx solid #e5e6eb;
+  border-radius: 16rpx;
+  background: #ffffff;
+}
+
+.option-card.active {
+  border-color: #ff9f29;
+  background: #fff7e8;
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  color: #1d2129;
+  font-size: 26rpx;
 }
 
 .price-list {

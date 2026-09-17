@@ -31,6 +31,11 @@ function normalizeAchievements(input: ShareAchievement[]): ShareAchievement[] {
     : []
 }
 
+function hasAuthSession() {
+  const token = uni.getStorageSync('token')
+  return typeof token === 'string' && token.trim().length > 0
+}
+
 /**
  * 分享成就组合式函数
  */
@@ -130,6 +135,12 @@ export function useShareAchievement() {
    * 刷新数据
    */
   const refresh = async () => {
+    if (!hasAuthSession()) {
+      achievements.value = []
+      stats.value = null
+      loading.value = false
+      return
+    }
     await Promise.all([
       loadAchievements(),
       loadStats()
@@ -213,7 +224,7 @@ export function useShareAchievement() {
    * 获取下一个待解锁成就
    */
   const getNextAchievement = computed(() => {
-    const locked = lockedAchievements.value
+    const locked = [...lockedAchievements.value]
     if (locked.length === 0) return null
 
     // 按进度百分比排序，返回最接近完成的
@@ -271,11 +282,17 @@ export function useShareRanking() {
    * 加载排行榜数据
    */
   const loadRankings = async () => {
+    if (!hasAuthSession()) {
+      rankings.value = []
+      myRank.value = null
+      loading.value = false
+      return
+    }
     try {
       loading.value = true
       const response = await shareApi.getShareRankings({ page: 1, pageSize: 20 })
-      rankings.value = response.data.list
-      myRank.value = response.data.myRank
+      rankings.value = Array.isArray(response.data?.list) ? response.data.list : []
+      myRank.value = typeof response.data?.myRank === 'number' ? response.data.myRank : null
     } catch (error) {
       logger.error('加载排行榜失败', error)
       rankings.value = []

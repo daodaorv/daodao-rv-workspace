@@ -10,6 +10,7 @@ import { generateShareContent, recordShare, checkShareLimit } from '../utils/sha
 import { generatePoster, savePosterToAlbum } from '../utils/poster.ts'
 import { shareApi } from '../api/share.ts'
 import { logger } from '../utils/logger.ts'
+import { requireLogin, buildRedirectUrl } from '../utils/auth'
 
 /**
  * 分享功能组合式函数
@@ -114,6 +115,9 @@ export function useShare(config: ShareConfig) {
    * 处理海报分享
    */
   const handlePosterShare = async () => {
+    const redirectUrl = buildRedirectUrl(config.path, config.query)
+    if (!requireLogin(redirectUrl)) return
+
     try {
       isGeneratingPoster.value = true
 
@@ -151,6 +155,12 @@ export function useShare(config: ShareConfig) {
       })
     } catch (error) {
       isGeneratingPoster.value = false
+      const authError = error as { statusCode?: number; code?: number }
+      if (authError?.statusCode === 401 || authError?.code === 401) {
+        // 请求层已清理过期会话，此处引导重新登录并保留详情参数。
+        requireLogin(redirectUrl)
+        return
+      }
       logger.error('海报生成失败', error)
       uni.showToast({
         title: '海报生成失败',

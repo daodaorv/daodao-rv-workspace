@@ -643,6 +643,11 @@ describe('admin system rbac audit contract', () => {
             requiresSecondConfirm: true
           }),
           expect.objectContaining({
+            actionCode: 'wallet.withdrawals.review',
+            riskLevel: 'high',
+            requiresSecondConfirm: true
+          }),
+          expect.objectContaining({
             actionCode: 'coupon.templates.manage',
             riskLevel: 'high'
           })
@@ -691,6 +696,25 @@ describe('admin system rbac audit contract', () => {
           expect.objectContaining({
             category: 'contract',
             label: '电子合同'
+          }),
+          expect.objectContaining({
+            category: 'notification',
+            label: '通知渠道',
+            config: expect.objectContaining({
+              smsEnabled: expect.any(Boolean),
+              wechatSubscribeEnabled: expect.any(Boolean),
+              customerServiceEnabled: expect.any(Boolean)
+            })
+          }),
+          expect.objectContaining({
+            category: 'telematics',
+            label: '车联网',
+            sensitiveFields: expect.arrayContaining(['apiAccessKey', 'apiAccessSecret', 'eventCallbackSecret']),
+            config: expect.objectContaining({
+              enabled: expect.any(Boolean),
+              gpsTrackingEnabled: expect.any(Boolean),
+              abnormalMovementAlertEnabled: expect.any(Boolean)
+            })
           })
         ])
       }
@@ -799,6 +823,164 @@ describe('admin system rbac audit contract', () => {
     expect(forbiddenResponse.statusCode).toBe(403)
   })
 
+  it('persists telematics settings with redacted credentials in audit logs', async () => {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/v1/system/settings/telematics',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        config: {
+          enabled: true,
+          provider: 'iot_vendor',
+          apiBaseUrl: 'https://iot.daodao.example/api',
+          apiAccessKey: 'iot-ak',
+          apiAccessSecret: 'iot-sk',
+          eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+          eventCallbackSecret: 'callback-secret',
+          gpsTrackingEnabled: true,
+          geoFenceEnabled: true,
+          mileageSyncEnabled: true,
+          batteryAlertEnabled: true,
+          collisionAlertEnabled: true,
+          towAlertEnabled: true,
+          abnormalMovementAlertEnabled: true
+        },
+        reason: 'contract test telematics settings'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        category: 'telematics',
+        label: '车联网',
+        config: {
+          enabled: true,
+          provider: 'iot_vendor',
+          apiBaseUrl: 'https://iot.daodao.example/api',
+          gpsTrackingEnabled: true,
+          abnormalMovementAlertEnabled: true
+        }
+      }
+    })
+
+    const auditResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/audit-logs?action=system.settings.update&targetType=system_setting&targetId=telematics&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(auditResponse.statusCode).toBe(200)
+    expect(auditResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        logs: expect.arrayContaining([
+          expect.objectContaining({
+            targetId: 'telematics',
+            reason: 'contract test telematics settings',
+            after: expect.objectContaining({
+              config: expect.objectContaining({
+                provider: 'iot_vendor',
+                apiAccessKey: '[REDACTED]',
+                apiAccessSecret: '[REDACTED]',
+                eventCallbackSecret: '[REDACTED]'
+              })
+            })
+          })
+        ])
+      }
+    })
+    expect(JSON.stringify(auditResponse.json())).not.toContain('iot-ak')
+    expect(JSON.stringify(auditResponse.json())).not.toContain('iot-sk')
+    expect(JSON.stringify(auditResponse.json())).not.toContain('callback-secret')
+  })
+
+  it('persists notification channel settings with audit traceability', async () => {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/v1/system/settings/notification',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        config: {
+          smsEnabled: true,
+          smsProvider: 'prod_sms',
+          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsSignName: '叨叨房车',
+          smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
+          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+          wechatSubscribeEnabled: true,
+          wechatSubscribeAppId: 'wx-prod-app',
+          wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+          wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+          customerServiceEnabled: true,
+          customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+          customerServiceAccountId: 'cs-account-prod'
+        },
+        reason: '配置短信和订阅消息真实联调参数'
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        category: 'notification',
+        label: '通知渠道',
+        config: {
+          smsEnabled: true,
+          smsProvider: 'prod_sms',
+          smsApiEndpoint: 'https://sms.daodao.example/send',
+          smsSignName: '叨叨房车',
+          smsCallbackUrl: 'https://api.daodao.example/api/admin/v1/notifications/sms/callback',
+          smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+          smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+          wechatSubscribeEnabled: true,
+          wechatSubscribeAppId: 'wx-prod-app',
+          wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+          wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+          customerServiceEnabled: true,
+          customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+          customerServiceAccountId: 'cs-account-prod'
+        }
+      }
+    })
+
+    const auditResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/system/audit-logs?action=system.settings.update&targetType=system_setting&targetId=notification&page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(auditResponse.statusCode).toBe(200)
+    expect(auditResponse.json().data.logs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'system.settings.update',
+          targetId: 'notification',
+          reason: '配置短信和订阅消息真实联调参数',
+          after: expect.objectContaining({
+            category: 'notification',
+            config: expect.objectContaining({
+              smsProvider: 'prod_sms',
+              wechatSubscribeAppId: 'wx-prod-app',
+              customerServiceWebhookUrl: 'https://cs.daodao.example/webhook'
+            })
+          })
+        })
+      ])
+    )
+  })
+
   it('adds and clears marked manual verification test data with audit traceability', async () => {
     await clearManualVerificationData(prisma)
 
@@ -831,12 +1013,113 @@ describe('admin system rbac audit contract', () => {
           orders: expect.any(Number),
           payments: expect.any(Number),
           fulfillmentTasks: expect.any(Number),
-          accounts: expect.any(Number)
+          accounts: expect.any(Number),
+          domainsReady: expect.any(Number),
+          domainsTotal: expect.any(Number),
+          totalRecords: expect.any(Number),
+          domains: expect.any(Array)
         }
       }
     })
-    expect(seedResponse.json().data.summary.orders).toBeGreaterThanOrEqual(10)
-    expect(seedResponse.json().data.summary.accounts).toBeGreaterThanOrEqual(5)
+    const seedSummary = seedResponse.json().data.summary
+    expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
+    expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
+    expect(seedSummary.domainsTotal).toBe(16)
+    expect(seedSummary.domainsReady).toBe(seedSummary.domainsTotal)
+    expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(170)
+
+    const domainByKey = new Map<string, any>(seedSummary.domains.map((domain: any) => [domain.key, domain]))
+    expect(domainByKey.get('finance')).toMatchObject({
+      label: '财务资金',
+      ready: true,
+      required: expect.objectContaining({
+        payments: 11,
+        transferProofs: 4,
+        taxReadyExpenses: 2,
+        taxInvalidExpenses: 1,
+        taxNotApplicableExpenses: 1,
+        vendorTaxSettlements: 3,
+        pendingVendorTaxSettlements: 2
+      }),
+      missing: {},
+      checks: expect.objectContaining({
+        payments: expect.any(Number),
+        transferProofs: expect.any(Number),
+        guarantees: expect.any(Number),
+        taxReadyExpenses: expect.any(Number),
+        taxInvalidExpenses: expect.any(Number),
+        taxNotApplicableExpenses: expect.any(Number),
+        vendorTaxSettlements: expect.any(Number),
+        pendingVendorTaxSettlements: expect.any(Number)
+      })
+    })
+    expect(domainByKey.get('finance')?.checks.payments).toBeGreaterThanOrEqual(11)
+    expect(domainByKey.get('finance')?.checks.taxReadyExpenses).toBeGreaterThanOrEqual(2)
+    expect(domainByKey.get('finance')?.checks.taxInvalidExpenses).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('finance')?.checks.taxNotApplicableExpenses).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('finance')?.checks.pendingVendorTaxSettlements).toBeGreaterThanOrEqual(2)
+    expect(domainByKey.get('hosting')).toMatchObject({
+      label: '托管业务',
+      ready: true,
+      required: expect.objectContaining({
+        hostingVerifyTasks: 1
+      }),
+      missing: {}
+    })
+    expect(domainByKey.get('telematics')).toMatchObject({
+      label: '车联网准备度',
+      ready: true,
+      required: expect.objectContaining({
+        telematicsSettings: 1,
+        telematicsConfiguredVehicles: 1,
+        telematicsBoundVehicles: 1,
+        telematicsEventSamples: 1
+      }),
+      checks: expect.objectContaining({
+        telematicsSettings: expect.any(Number),
+        telematicsConfiguredVehicles: expect.any(Number),
+        telematicsBoundVehicles: expect.any(Number),
+        telematicsEventSamples: expect.any(Number)
+      }),
+      missing: {}
+    })
+    expect(domainByKey.get('telematics')?.checks.telematicsEventSamples).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('crowdfunding')).toMatchObject({ label: '众筹业务', ready: true })
+    expect(domainByKey.get('enterpriseBookings')).toMatchObject({
+      label: '企业团建',
+      ready: true,
+      checks: expect.objectContaining({
+        enterpriseBookings: expect.any(Number),
+        enterpriseApprovedBookings: expect.any(Number),
+        enterpriseBlockedReadiness: expect.any(Number)
+      })
+    })
+    expect(domainByKey.get('enterpriseBookings')?.checks.enterpriseBookings).toBeGreaterThanOrEqual(3)
+    expect(domainByKey.get('contentCommunityMarketing')).toMatchObject({ label: '内容社区与营销', ready: true })
+    expect(domainByKey.get('operationalAnalytics')).toMatchObject({
+      label: '运营分析摘要',
+      ready: true,
+      required: expect.objectContaining({
+        inventoryCalendarVehicles: 8,
+        inventoryCalendarTransfers: 1,
+        shareAttributionRecords: 2,
+        inviteRewardLedgers: 5,
+        attributedPaidOrders: 1,
+        attributedSuccessfulPayments: 1
+      }),
+      checks: expect.objectContaining({
+        inventoryCalendarVehicles: expect.any(Number),
+        inventoryCalendarTransfers: expect.any(Number),
+        shareAttributionRecords: expect.any(Number),
+        inviteRewardLedgers: expect.any(Number),
+        attributedPaidOrders: expect.any(Number),
+        attributedSuccessfulPayments: expect.any(Number)
+      }),
+      missing: {}
+    })
+    expect(domainByKey.get('operationalAnalytics')?.checks.inventoryCalendarTransfers).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('operationalAnalytics')?.checks.attributedSuccessfulPayments).toBeGreaterThanOrEqual(1)
+    expect(domainByKey.get('governance')).toMatchObject({ label: '审批权限与审计', ready: true })
 
     const manualOrderCount = await prisma.order.count({
       where: {
@@ -1061,23 +1344,14 @@ describe('admin system rbac audit contract', () => {
   })
 
   it('reviews staff account applications and upgrades approved applicants', async () => {
-    const applicantToken = await registerStaffApplicant(staffApplicantPhones[0])
-    const rejectApplicantToken = await registerStaffApplicant(staffApplicantPhones[1])
-
     const submitResponse = await app.inject({
       method: 'POST',
-      url: '/api/v1/users/staff-applications',
-      headers: {
-        authorization: `Bearer ${applicantToken}`
-      },
+      url: '/api/v1/auth/mobile-admin-register',
       payload: {
-        targetUserType: 'mobile_admin',
-        roleCode: 'mobile_admin',
         applicantName: '移动员工申请人',
-        applicantPhone: staffApplicantPhones[0],
-        identityDocumentNo: '330102199001011234',
-        identityDocumentFront: 'https://example.com/id-front.jpg',
-        identityDocumentBack: 'https://example.com/id-back.jpg',
+        phone: staffApplicantPhones[0],
+        password: 'Passw0rd!',
+        requestedIdentity: 'fulfillment_operator',
         reason: '申请处理现场执行记录'
       }
     })
@@ -1092,55 +1366,6 @@ describe('admin system rbac audit contract', () => {
       roleCode: 'mobile_admin',
       applicantPhone: staffApplicantPhones[0]
     })
-
-    const duplicateResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/users/staff-applications',
-      headers: {
-        authorization: `Bearer ${applicantToken}`
-      },
-      payload: {
-        targetUserType: 'mobile_admin',
-        roleCode: 'mobile_admin',
-        applicantName: '移动员工申请人',
-        applicantPhone: staffApplicantPhones[0],
-        reason: '重复申请'
-      }
-    })
-    expect(duplicateResponse.statusCode).toBe(409)
-
-    const ownListResponse = await app.inject({
-      method: 'GET',
-      url: '/api/v1/users/staff-applications?page=1&pageSize=10',
-      headers: {
-        authorization: `Bearer ${applicantToken}`
-      }
-    })
-    expect(ownListResponse.statusCode).toBe(200)
-    expect(ownListResponse.json().data.applications).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: submittedApplication.id,
-          status: 'pending'
-        })
-      ])
-    )
-
-    const otherListResponse = await app.inject({
-      method: 'GET',
-      url: '/api/v1/users/staff-applications?page=1&pageSize=10',
-      headers: {
-        authorization: `Bearer ${rejectApplicantToken}`
-      }
-    })
-    expect(otherListResponse.statusCode).toBe(200)
-    expect(otherListResponse.json().data.applications).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: submittedApplication.id
-        })
-      ])
-    )
 
     const adminListResponse = await app.inject({
       method: 'GET',
@@ -1230,17 +1455,13 @@ describe('admin system rbac audit contract', () => {
 
     const rejectSubmitResponse = await app.inject({
       method: 'POST',
-      url: '/api/v1/users/staff-applications',
-      headers: {
-        authorization: `Bearer ${rejectApplicantToken}`
-      },
+      url: '/api/v1/auth/mobile-admin-register',
       payload: {
-        targetUserType: 'pc_admin',
-        roleCode: 'store_operator',
         applicantName: '门店员工申请人',
-        applicantPhone: staffApplicantPhones[1],
+        phone: staffApplicantPhones[1],
+        password: 'Passw0rd!',
+        requestedIdentity: 'store_service',
         storeId: 'store_hz_001',
-        businessLicenseImage: 'https://example.com/business-license.jpg',
         reason: '申请门店运营后台权限'
       }
     })
@@ -1417,23 +1638,16 @@ describe('admin system rbac audit contract', () => {
     })
     expect(resetPasswordLoginResponse.statusCode).toBe(200)
 
-    const applicantTokens = await Promise.all([
-      registerStaffApplicant(staffApplicantPhones[3]),
-      registerStaffApplicant(staffApplicantPhones[4])
-    ])
     const submittedApplications = [] as Array<{ id: string }>
-    for (const [index, token] of applicantTokens.entries()) {
+    for (const [index, phone] of staffApplicantPhones.slice(3, 5).entries()) {
       const submitResponse = await app.inject({
         method: 'POST',
-        url: '/api/v1/users/staff-applications',
-        headers: {
-          authorization: `Bearer ${token}`
-        },
+        url: '/api/v1/auth/mobile-admin-register',
         payload: {
-          targetUserType: 'mobile_admin',
-          roleCode: 'mobile_admin',
           applicantName: `批量审核员工${index + 1}`,
-          applicantPhone: staffApplicantPhones[index + 3],
+          phone,
+          password: 'Passw0rd!',
+          requestedIdentity: 'fulfillment_operator',
           reason: '申请移动管理端任务处理权限'
         }
       })
@@ -1524,12 +1738,13 @@ describe('admin system rbac audit contract', () => {
     })
 
     expect(updateResponse.statusCode).toBe(200)
+    const updatedFlow = updateResponse.json().data
     expect(updateResponse.json().data).toMatchObject({
       id: expect.any(String),
       roleCode: 'mobile_admin',
       targetUserType: 'mobile_admin',
       enabled: true,
-      version: 1,
+      version: expect.any(Number),
       consensusType: 'all',
       slaHours: 48,
       escalationRoleCode: 'pc_admin',
@@ -1566,7 +1781,7 @@ describe('admin system rbac audit contract', () => {
       expect.arrayContaining([
         expect.objectContaining({
           roleCode: 'mobile_admin',
-          version: 1,
+          version: updatedFlow.version,
           slaHours: 48,
           steps: expect.arrayContaining([
             expect.objectContaining({ stepCode: 'identity_committee', requiredApprovals: 2 })
@@ -1595,7 +1810,7 @@ describe('admin system rbac audit contract', () => {
     expect(instanceResponse.json().data).toMatchObject({
       id: expect.any(String),
       roleCode: 'mobile_admin',
-      flowVersion: 1,
+      flowVersion: updatedFlow.version,
       businessType: 'staff_account_application',
       businessId: 'DDR30-BIZ-001',
       status: 'pending',

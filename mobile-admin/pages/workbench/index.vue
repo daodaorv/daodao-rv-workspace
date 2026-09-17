@@ -115,13 +115,13 @@ onShow(() => {
 .panel,
 .notice {
   background: #ffffff;
-  border-radius: 28rpx;
+  border-radius: 16rpx;
   box-shadow: 0 16rpx 44rpx rgba(15, 23, 42, 0.06);
 }
 
 .hero {
   padding: 32rpx;
-  background: linear-gradient(135deg, #123524 0%, #1f6f46 100%);
+  background: #17412d;
   color: #f9fafb;
 }
 
@@ -214,9 +214,11 @@ onShow(() => {
 }
 
 .ghost-btn {
+  min-height: 72rpx;
   margin: 0;
   background: #f1f5f9;
   color: #334155;
+  border-radius: 16rpx;
 }
 
 .empty-state {

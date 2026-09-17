@@ -66,6 +66,45 @@ describe('admin vehicles api', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'maintenance', reason: 'inspection' }))
   })
 
+  it('requests the admin vehicle inventory calendar with sanitized query params', async () => {
+    const { fetchAdminVehicleInventoryCalendar } = await import('@/api/vehicles')
+
+    fetchMock.mockResolvedValueOnce(
+      createSuccessPayload({
+        startDate: '2026-09-10',
+        endDate: '2026-09-12',
+        summary: {
+          vehicleCount: 0,
+          dayCount: 3,
+          totalVehicleDays: 0,
+          availableDays: 0,
+          occupiedDays: 0,
+          maintenanceDays: 0,
+          lockedDays: 0,
+          offlineDays: 0,
+          utilizationRate: 0,
+          utilizationBreakdown: [],
+          storeBreakdown: [],
+          storeRiskAlerts: [],
+          vehicleUtilization: []
+        },
+        days: [],
+        vehicles: []
+      })
+    )
+
+    await fetchAdminVehicleInventoryCalendar({
+      startDate: ' 2026-09-10 ',
+      endDate: ' 2026-09-12 ',
+      cityId: ' all ',
+      storeId: ' store_hz_001 '
+    } as any)
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/vehicles/inventory-calendar?startDate=2026-09-10&endDate=2026-09-12&storeId=store_hz_001'
+    )
+  })
+
   it('requests profile, manual lock and operation record mutations', async () => {
     const {
       createAdminVehicleLock,
@@ -88,6 +127,10 @@ describe('admin vehicles api', () => {
       vin: ' LDDRV202605050001 ',
       dailyPrice: 680,
       insuranceExpireAt: ' 2026-12-31T00:00:00.000Z ',
+      telematicsProvider: ' iot_vendor ',
+      telematicsDeviceId: ' IMEI-860000000000001 ',
+      telematicsBindingStatus: ' bound ',
+      telematicsActivatedAt: ' 2026-05-30T09:00:00.000Z ',
       emptyValue: '   ',
       reason: ' profile update '
     } as any)
@@ -125,6 +168,10 @@ describe('admin vehicles api', () => {
       vin: 'LDDRV202605050001',
       dailyPrice: 680,
       insuranceExpireAt: '2026-12-31T00:00:00.000Z',
+      telematicsProvider: 'iot_vendor',
+      telematicsDeviceId: 'IMEI-860000000000001',
+      telematicsBindingStatus: 'bound',
+      telematicsActivatedAt: '2026-05-30T09:00:00.000Z',
       reason: 'profile update'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/vehicle%2F1/locks')
@@ -199,6 +246,9 @@ describe('admin vehicles api', () => {
       licensePlate: ' 浙A-RV777 ',
       vin: ' LDDRV202605050777 ',
       sourceType: ' agency ',
+      telematicsProvider: ' iot_vendor ',
+      telematicsDeviceId: ' IMEI-860000000000002 ',
+      telematicsBindingStatus: ' pending ',
       reason: ' create vehicle '
     } as any)
     await uploadAdminVehicleAsset(new File(['cover'], 'cover.png', { type: 'image/png' }))
@@ -231,6 +281,9 @@ describe('admin vehicles api', () => {
       licensePlate: '浙A-RV777',
       vin: 'LDDRV202605050777',
       sourceType: 'agency',
+      telematicsProvider: 'iot_vendor',
+      telematicsDeviceId: 'IMEI-860000000000002',
+      telematicsBindingStatus: 'pending',
       reason: 'create vehicle'
     })
     expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/assets/upload')

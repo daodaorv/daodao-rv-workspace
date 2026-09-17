@@ -41,7 +41,18 @@ async function cleanupCampsiteArtifacts() {
   await prisma.$executeRawUnsafe('DELETE FROM "CampsiteBookingPayment"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "CampsiteBooking"').catch(() => undefined)
   await prisma.walletTransaction.deleteMany({ where: { accountId: customerId, source: 'campsite_payment' } }).catch(() => undefined)
-  await prisma.account.update({ where: { id: customerId }, data: { balance: 1000_00 } }).catch(() => undefined)
+  await prisma.account.update({
+    where: { id: customerId },
+    data: {
+      balance: 1000_00,
+      status: 'active',
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null
+    }
+  }).catch(() => undefined)
 }
 
 async function resetCouponFixtures() {
@@ -118,6 +129,62 @@ afterAll(async () => {
 })
 
 describe('campsite contract', () => {
+  it('blocks campsite booking creation for blocked risk accounts before booking side effects', async () => {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/campsites?page=1&pageSize=10'
+    })
+
+    expect(listResponse.statusCode).toBe(200)
+    const campsiteId = listResponse.json().data.list[0].id as string
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/campsites/${campsiteId}`
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    const siteTypeId = detailResponse.json().data.siteTypes[0].id as string
+
+    await prisma.account.update({
+      where: { id: customerId },
+      data: {
+        riskLevel: 'blocked',
+        riskTags: ['blacklist'],
+        riskRemark: '营地预订风控拦截',
+        riskUpdatedAt: new Date(),
+        riskUpdatedById: customerId
+      }
+    })
+
+    const createBookingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/campsites/bookings',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        campsiteId,
+        siteTypeId,
+        checkInDate: '2026-05-10',
+        checkOutDate: '2026-05-12',
+        guests: 2,
+        contactName: PAID_CONTACT_NAME,
+        contactPhone: CONTACT_PHONE,
+        remark: 'backend campsite blocked risk booking'
+      }
+    })
+
+    expect(createBookingResponse.statusCode).toBe(403)
+    expect(createBookingResponse.json()).toMatchObject({
+      code: 403,
+      message: '账号已被限制下单，请联系客服处理',
+      data: null
+    })
+
+    await expect(prisma.campsiteBooking.count({ where: { accountId: customerId } })).resolves.toBe(0)
+  })
+
   it('lists campsite detail and creates a booking that can be paid and queried', async () => {
     const listResponse = await app.inject({
       method: 'GET',
@@ -241,6 +308,28 @@ describe('campsite contract', () => {
         siteType: {
           id: siteTypeId
         },
+        insurancePlan: {
+          id: INSURANCE_PLAN_ID,
+          name: INSURANCE_PLAN_NAME,
+          fee: 40
+        },
+        insurancePlanId: INSURANCE_PLAN_ID,
+        insurancePlanName: INSURANCE_PLAN_NAME,
+        additionalServices: [
+          {
+            id: ADDITIONAL_SERVICE_ID,
+            name: ADDITIONAL_SERVICE_NAME,
+            quantity: 1,
+            perPerson: false,
+            price: 188,
+            totalPrice: 188
+          }
+        ],
+        campsiteFeeDetails: {
+          insuranceFee: 40,
+          servicesFee: 188,
+          couponDiscount: 0
+        },
         totalPrice,
         actualPrice: totalPrice
       }
@@ -341,6 +430,28 @@ describe('campsite contract', () => {
       paymentStatus: 'success',
       paymentMethod: 'balance',
       contactName: PAID_CONTACT_NAME
+    })
+    expect(paidBooking).toMatchObject({
+      insurancePlan: {
+        id: INSURANCE_PLAN_ID,
+        name: INSURANCE_PLAN_NAME,
+        fee: 40
+      },
+      insurancePlanId: INSURANCE_PLAN_ID,
+      insurancePlanName: INSURANCE_PLAN_NAME,
+      additionalServices: [
+        {
+          id: ADDITIONAL_SERVICE_ID,
+          name: ADDITIONAL_SERVICE_NAME,
+          quantity: 1,
+          perPerson: false,
+          price: 188,
+          totalPrice: 188
+        }
+      ],
+      insuranceFee: 40,
+      servicesFee: 188,
+      couponDiscount: 0
     })
   })
 

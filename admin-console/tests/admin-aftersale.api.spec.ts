@@ -25,15 +25,58 @@ describe('admin aftersale api', () => {
     fetchMock
       .mockResolvedValueOnce(createSuccessPayload({ renewals: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
       .mockResolvedValueOnce(createSuccessPayload({ incidents: [], pagination: { current: 2, pageSize: 10, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(createSuccessPayload({ incidents: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
 
     await fetchAdminRenewalRequests({ status: ' pending_payment ', page: 1, pageSize: 20 } as any)
     await fetchAdminIncidentReports({ status: ' reported ', reportType: ' breakdown ', page: 2, pageSize: 10 } as any)
+    await fetchAdminIncidentReports({ incidentId: ' incident/1 ', reportNo: ' IR202605270001 ', page: 1, pageSize: 20 } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/orders/renewals?status=pending_payment&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/orders/incidents?status=reported&reportType=breakdown&page=2&pageSize=10'
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents?incidentId=incident%2F1&reportNo=IR202605270001&page=1&pageSize=20'
+    )
+  })
+
+  it('creates admin incident reports with sanitized payloads', async () => {
+    const { createAdminIncidentReport } = await import('@/api/aftersale')
+
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'incident/1', status: 'reported' }))
+
+    await createAdminIncidentReport({
+      orderIdOrOrderNo: ' ADMIN_AFTERSALE_ORDER ',
+      reportType: ' rescue ',
+      description: ' 运营接到救援电话 ',
+      images: [' https://example.com/admin/rescue-1.jpg ', '', 123 as any],
+      contactPhone: ' 13800000000 ',
+      location: {
+        address: ' 杭州市滨江区 ',
+        latitude: 30.2085,
+        longitude: 120.2122
+      },
+      status: ' reported '
+    } as any)
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/incidents')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        orderIdOrOrderNo: 'ADMIN_AFTERSALE_ORDER',
+        reportType: 'rescue',
+        description: '运营接到救援电话',
+        images: ['https://example.com/admin/rescue-1.jpg'],
+        contactPhone: '13800000000',
+        location: {
+          address: '杭州市滨江区',
+          latitude: 30.2085,
+          longitude: 120.2122
+        },
+        status: 'reported'
+      })
     )
   })
 

@@ -189,6 +189,45 @@ async function buildPurchaseApplicationResponse(
 }
 
 export async function registerHostingRoutes(app: FastifyInstance) {
+  app.get('/v1/hosting/static-parking/plans', async () => success({
+    serviceType: 'static_parking',
+    title: '房车静态停放托管',
+    description: '车主只停不运营，含24h监控、月度清洁、电瓶养护、水电补给、会员权益',
+    plans: await app.prisma.staticParkingPlan.findMany({ where: { active: true, packageFee: { gt: 0 } }, orderBy: [{ vehicleType: 'asc' }, { months: 'asc' }] }),
+    benefits: ['24h监控', '月度清洁', '电瓶养护', '水电补给', '会员权益']
+  }))
+
+  app.post('/v1/hosting/static-parking/apply', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const body = z.object({ planId: z.string().min(1), storeId: z.string().min(1), ownerName: z.string().trim().min(1).max(40), contactPhone: phoneSchema, licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80) }).parse(request.body)
+    const plan = await app.prisma.staticParkingPlan.findFirst({ where: { id: body.planId, active: true, packageFee: { gt: 0 } } }); if (!plan) return sendError(reply,404,'套餐不存在或已下架')
+    const store = await app.prisma.store.findFirst({ where: { id: body.storeId, status: 'active', ...(plan.parkingType === 'indoor' ? { staticParkingIndoor: true } : { staticParkingOutdoor: true }) } })
+    if (!store) return sendError(reply, 400, '所选门店暂不提供该场地静态托管服务')
+    const a = await app.prisma.staticParkingApplication.create({ data: { id: crypto.randomUUID(), applicationNo:`SP-${crypto.randomUUID()}`, accountId:request.user.sub, planId:plan.id, months:plan.months, totalFee:plan.packageFee, storeId: store.id, ownerName: body.ownerName, contactPhone: body.contactPhone, licensePlate: body.licensePlate, vehicleName: body.vehicleName, parkingType: plan.parkingType } })
+    return success(a)
+  })
+  app.get('/v1/hosting/static-parking/applications', { preHandler: [app.authenticate] }, async (req) => success(
+    await app.prisma.staticParkingApplication.findMany({ where: { accountId: req.user.sub }, include: { plan: true, vehicle: true, store: { select: { id: true, name: true, address: true, phone: true, latitude: true, longitude: true } } }, orderBy: { createdAt: 'desc' }, take: 100 })))
+  app.post('/v1/hosting/static-parking/:id/pay', { preHandler: [app.authenticate] }, async (req) => {
+    const { id } = z.object({ id: z.string() }).parse(req.params)
+    z.object({ method: z.literal('balance') }).parse(req.body)
+    const fail = (message: string) => Object.assign(new Error(message), { statusCode: 409 })
+    return success(await app.prisma.$transaction(async (tx) => {
+      const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub } })
+      if (!application) throw Object.assign(new Error('申请不存在'), { statusCode: 404 })
+      if (application.paymentStatus === 'PAID') return application
+      const claimed = await tx.staticParkingApplication.updateMany({ where: { id, accountId: req.user.sub, status: 'APPROVED', paymentStatus: 'UNPAID' }, data: { paymentStatus: 'PAID' } })
+      if (!claimed.count) throw fail('申请尚未审核通过或已支付')
+      const debited = await tx.account.updateMany({ where: { id: req.user.sub, balance: { gte: application.totalFee } }, data: { balance: { decrement: application.totalFee } } })
+      if (!debited.count) throw fail('余额不足，请先充值')
+      const account = await tx.account.findUniqueOrThrow({ where: { id: req.user.sub } })
+      const payment = await tx.staticParkingPayment.create({ data: { applicationId: id, amount: application.totalFee, status: 'PAID', transactionNo: `BAL-${crypto.randomUUID()}` } })
+      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: -application.totalFee, balanceAfter: account.balance, description: '静态停放套餐支付', relatedType: 'static_parking_payment', relatedId: payment.id } })
+      return tx.staticParkingApplication.findUniqueOrThrow({ where: { id } })
+    }))
+  })
+  app.post('/v1/hosting/static-parking/payments/:paymentId/callback', async (_req, reply) => sendError(reply, 403, '不支持未经验证的支付回调'))
+  app.post('/v1/hosting/static-parking/:id/renew',{preHandler:[app.authenticate]},async(req)=>{const b=z.object({months:z.number().int().min(1).max(36)}).parse(req.body); const a=await app.prisma.staticParkingApplication.findUniqueOrThrow({where:{id:(req.params as any).id},include:{plan:true}}); return success(await app.prisma.staticParkingRenewal.create({data:{applicationId:a.id,months:b.months,amount:a.plan.monthlyFee*b.months,status:'PAID'}}))})
+  app.post('/v1/hosting/static-parking/:id/refund',{preHandler:[app.authenticate]},async(req)=>{const b=z.object({amount:z.number().int().positive(),reason:z.string().optional()}).parse(req.body); return success(await app.prisma.staticParkingRefund.create({data:{applicationId:(req.params as any).id,amount:b.amount,reason:b.reason}}))})
   app.get('/v1/hosting/income', { preHandler: [app.authenticate] }, async (request) => {
     const payload = await getHostingIncomeSummary(app.prisma, {
       accountId: request.user.sub

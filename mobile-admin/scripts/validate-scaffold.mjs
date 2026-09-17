@@ -58,6 +58,22 @@ const tabPaths = new Set((pagesJson.tabBar?.list ?? []).map((item) => item.pageP
 const routeGaps = requiredPages.filter((pagePath) => !pagePaths.has(pagePath))
 const requiredTabs = requiredPages.filter((pagePath) => pagePath !== 'pages/login/index')
 const tabGaps = requiredTabs.filter((pagePath) => !tabPaths.has(pagePath))
+const tabIconGaps = (pagesJson.tabBar?.list ?? []).flatMap((item) => {
+  const gaps = []
+  for (const key of ['iconPath', 'selectedIconPath']) {
+    const iconPath = typeof item[key] === 'string' ? item[key].trim() : ''
+    if (!iconPath) {
+      gaps.push(`${item.pagePath ?? '(unknown tab)'}.${key}`)
+      continue
+    }
+
+    const relativeIconPath = iconPath.replace(/^\/+/, '').replaceAll('/', path.sep)
+    if (!fs.existsSync(path.join(cwd, relativeIconPath))) {
+      gaps.push(`${item.pagePath}.${key}: ${iconPath}`)
+    }
+  }
+  return gaps
+})
 const vueFiles = listVueFiles(cwd)
 const unregisteredVuePages = findUnregisteredVuePages({
   vueFiles,
@@ -81,6 +97,12 @@ if (routeGaps.length > 0) {
 if (tabGaps.length > 0) {
   console.error(`[mobile-admin] pages.json missing tabBar registrations during ${mode}`)
   tabGaps.forEach((routePath) => console.error(`- missing tab ${routePath}`))
+  process.exit(1)
+}
+
+if (tabIconGaps.length > 0) {
+  console.error(`[mobile-admin] pages.json has invalid tabBar icons during ${mode}`)
+  tabIconGaps.forEach((iconGap) => console.error(`- missing tab icon ${iconGap}`))
   process.exit(1)
 }
 

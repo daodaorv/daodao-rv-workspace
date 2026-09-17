@@ -9,10 +9,14 @@ import {
   normalizeReviewActionParam
 } from './params'
 import type {
+  ArchiveOrderParams,
+  OrderArchiveResult,
   OrderListPayload,
   OrderListQuery,
   OrderRecord,
   OrderStatusItem,
+  AssignOrderFulfillmentParams,
+  AssignOrderFulfillmentResult,
   ReviewAdminOrderDecisionParams,
   ReviewAdminOrderDecisionResult,
   ReviewTransferProofParams,
@@ -25,6 +29,14 @@ function buildOrderQuery(params?: OrderListQuery) {
 
   if (input) {
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
+    const archiveStatus = normalizeOptionalStringParam(input.archiveStatus)
+    if (archiveStatus) {
+      if (!['active', 'archived', 'all'].includes(archiveStatus)) {
+        throw new TypeError('archiveStatus must be active, archived, or all')
+      }
+      query.set('archiveStatus', archiveStatus)
+    }
+    appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
   }
@@ -33,22 +45,22 @@ function buildOrderQuery(params?: OrderListQuery) {
 }
 
 export function fetchOrders(params?: OrderListQuery) {
-  return request<OrderListPayload>(`/v1/orders${buildOrderQuery(params)}`)
+  return request<OrderListPayload>(`/admin/v1/orders${buildOrderQuery(params)}`)
 }
 
 export function fetchOrderDetail(orderIdOrOrderNo: string) {
-  return request<OrderRecord>(`/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}`)
+  return request<OrderRecord>(`/admin/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}`)
 }
 
 export function fetchOrderStatuses() {
-  return request<OrderStatusItem[]>('/v1/orders/statuses')
+  return request<OrderStatusItem[]>('/admin/v1/orders/statuses')
 }
 
 export function cancelOrder(orderId: string, reason?: string) {
   const normalizedReason = normalizeOptionalStringParam(reason)
 
   return request<{ success: boolean; orderNo?: string; status?: string }>(
-    `/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/cancel`,
+    `/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/cancel`,
     {
       method: 'POST',
       body: JSON.stringify(normalizedReason ? { reason: normalizedReason } : {})
@@ -56,9 +68,20 @@ export function cancelOrder(orderId: string, reason?: string) {
   )
 }
 
-export function deleteOrder(orderId: string) {
-  return request<{ success: boolean; orderId?: string }>(`/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}`, {
-    method: 'DELETE'
+export function archiveOrder(data: ArchiveOrderParams) {
+  const input = data as Partial<ArchiveOrderParams> | null | undefined
+  const orderId = encodeRequiredPathParam(input?.id, 'orderId')
+  const reason = normalizeRequiredStringParam(input?.reason, 'reason')
+
+  return request<OrderArchiveResult>(`/admin/v1/orders/${orderId}/archive`, {
+    method: 'POST',
+    body: JSON.stringify({ reason })
+  })
+}
+
+export function unarchiveOrder(orderId: string) {
+  return request<OrderArchiveResult>(`/admin/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/unarchive`, {
+    method: 'POST'
   })
 }
 
@@ -95,6 +118,32 @@ export function reviewAdminOrderDecision(data: ReviewAdminOrderDecisionParams) {
     `/admin/v1/orders/${encodeRequiredPathParam(input?.orderIdOrOrderNo, 'orderIdOrOrderNo')}/decision`,
     {
       method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  )
+}
+
+export function assignOrderFulfillment(data: AssignOrderFulfillmentParams) {
+  const input = data as Partial<AssignOrderFulfillmentParams> | null | undefined
+  const dueAt = normalizeOptionalStringParam(input?.dueAt)
+  const reason = normalizeOptionalStringParam(input?.reason)
+  const payload: Record<string, string> = {
+    vehicleId: normalizeRequiredStringParam(input?.vehicleId, 'vehicleId'),
+    assigneeId: normalizeRequiredStringParam(input?.assigneeId, 'assigneeId')
+  }
+
+  if (dueAt) {
+    payload.dueAt = dueAt
+  }
+
+  if (reason) {
+    payload.reason = reason
+  }
+
+  return request<AssignOrderFulfillmentResult>(
+    `/admin/v1/orders/${encodeRequiredPathParam(input?.orderIdOrOrderNo, 'orderIdOrOrderNo')}/fulfillment-assignment`,
+    {
+      method: 'PUT',
       body: JSON.stringify(payload)
     }
   )

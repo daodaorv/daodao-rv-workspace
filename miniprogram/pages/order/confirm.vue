@@ -477,6 +477,7 @@
 </template>
 
 <script setup lang="ts">
+import { getVehicleTypeLabel } from '@/types/vehicle-types';
 import { logger } from '@/utils/logger';
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
@@ -489,6 +490,7 @@ import { getRentalRules } from '@/api/rules';
 import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
 import { calculateDistance } from '@/utils/location';
+import { resolveImageUrl, resolveVehicleImageUrl } from '@/utils/image-url';
 import { createSpecialOfferOrder, getSpecialOfferDetail } from '@/api/special-offer';
 import {
 	buildSpecialOfferPickupDateTime,
@@ -514,7 +516,7 @@ const specialOfferData = ref<SpecialOfferDetail>(createEmptySpecialOfferDetail()
 const orderData = ref({
 	vehicleId: '',
 	vehicleName: '上汽大通RG10',
-	vehicleType: 'C型房车',
+	vehicleType: '房车类型待完善',
 	vehicleImage: '/static/场景推荐2.jpg',
 	seats: 6,
 	beds: 4,
@@ -745,13 +747,13 @@ const insurancePlans = ref([
 	{
 		code: 'standard',
 		name: '标准险',
-		price: 100,
+		price: 80,
 		description: '基础险+车辆损失险(80%赔付),更全面的保障'
 	},
 	{
-		code: 'full',
+		code: 'comprehensive',
 		name: '全险',
-		price: 150,
+		price: 120,
 		description: '标准险+车辆损失险(100%赔付)+驾意险,无忧出行'
 	}
 ]);
@@ -761,32 +763,36 @@ const selectedInsurance = ref(0); // 默认选择基础险
 // 附加服务
 const additionalServices = ref([
 	{
+		id: 'gps_navigation',
 		name: 'GPS导航',
 		price: 20,
 		unit: '天',
 		selected: false,
-		description: 'Portable navigation with up-to-date maps and offline fallback.'
+		description: '便携导航设备，支持最新地图与离线路线兜底。'
 	},
 	{
+		id: 'child_seat',
 		name: '儿童安全座椅',
 		price: 30,
 		unit: '天',
 		selected: false,
-		description: 'Certified child seat sized for 9-18kg with quick-latch harness.'
+		description: '适合 9-18kg 儿童使用的认证安全座椅，配备快速锁扣。'
 	},
 	{
+		id: 'vehicle_wifi',
 		name: '车载WiFi',
 		price: 15,
 		unit: '天',
 		selected: false,
-		description: 'Unlimited in-vehicle Wi-Fi hotspot supporting up to five devices.'
+		description: '车载 Wi-Fi 热点，最多支持 5 台设备同时连接。'
 	},
 	{
+		id: 'cross_city_return',
 		name: '异地还车',
 		price: 500,
 		unit: '次',
 		selected: false,
-		description: 'Return the vehicle at a different city with concierge transfer.'
+		description: '支持在其他城市还车，并由门店安排车辆调度。'
 	}
 ]);
 
@@ -835,6 +841,19 @@ const servicesPrice = computed(() => {
 		}
 		return total;
 	}, 0);
+});
+
+const selectedAdditionalServices = computed(() => {
+	return additionalServices.value
+		.filter(service => service.selected)
+		.map(service => ({
+			id: service.id,
+			name: service.name,
+			quantity: 1,
+			perDay: service.unit === '天',
+			price: service.price,
+			totalPrice: Number((service.price * (service.unit === '天' ? rentalDays.value : 1)).toFixed(2))
+		}));
 });
 
 // 计算异地还车距离(公里)
@@ -964,6 +983,8 @@ const resetRenterForm = () => {
 	licensePreview.value = { front: '', back: '' };
 };
 
+const resolveLicensePreviewUrl = (url: string) => resolveImageUrl(url, '/static/empty-contacts.png');
+
 const applyContactToForm = (contact: any) => {
 	if (!contact) return;
 	renterForm.value = {
@@ -1049,8 +1070,8 @@ const onRenterFieldInput = () => {
 
 const syncLicensePreview = () => {
 	licensePreview.value = {
-		front: renterForm.value.driverLicenseFront || '',
-		back: renterForm.value.driverLicenseBack || ''
+		front: renterForm.value.driverLicenseFront ? resolveLicensePreviewUrl(renterForm.value.driverLicenseFront) : '',
+		back: renterForm.value.driverLicenseBack ? resolveLicensePreviewUrl(renterForm.value.driverLicenseBack) : ''
 	};
 };
 
@@ -1147,6 +1168,30 @@ const validateRenterForm = () => {
 };
 
 const persistContactIfNeeded = async () => {
+	const createCurrentContact = async (isDefault: boolean) => {
+		const payload = {
+			name: renterForm.value.name.trim(),
+			phone: renterForm.value.phone.trim(),
+			idCard: '',
+			driverLicenseNo: renterForm.value.driverLicenseNo.trim(),
+			driverLicenseFront: renterForm.value.driverLicenseFront,
+			driverLicenseBack: renterForm.value.driverLicenseBack,
+			isDefault
+		};
+		const success = await contactStore.addContact(payload);
+		if (success) {
+			const latest = contactList.value.find(
+				(item: any) => item.phone === renterForm.value.phone.trim()
+			);
+			if (latest) {
+				selectedContactId.value = latest.id;
+				logger.debug('创建新联系人', payload);
+				return latest.id;
+			}
+		}
+		return '';
+	};
+
 	// 如果已选择联系人，检查是否需要更新信息
 	if (selectedContactId.value) {
 		const selectedContact = contactList.value.find((item: any) => item.id === selectedContactId.value);
@@ -1169,7 +1214,11 @@ const persistContactIfNeeded = async () => {
 					driverLicenseBack: renterForm.value.driverLicenseBack || selectedContact.driverLicenseBack,
 					isDefault: selectedContact.isDefault
 				};
-				await contactStore.editContact(selectedContactId.value, updatePayload);
+				const updated = await contactStore.editContact(selectedContactId.value, updatePayload);
+				if (!updated) {
+					selectedContactId.value = '';
+					return createCurrentContact(contactList.value.length === 0);
+				}
 				logger.debug('更新联系人信息', updatePayload);
 			}
 		}
@@ -1193,34 +1242,18 @@ const persistContactIfNeeded = async () => {
 			driverLicenseBack: renterForm.value.driverLicenseBack || existingByPhone.driverLicenseBack,
 			isDefault: existingByPhone.isDefault
 		};
-		await contactStore.editContact(existingByPhone.id, updatePayload);
+		const updated = await contactStore.editContact(existingByPhone.id, updatePayload);
+		if (!updated) {
+			selectedContactId.value = '';
+			return createCurrentContact(contactList.value.length === 0);
+		}
 		selectedContactId.value = existingByPhone.id;
 		logger.debug('合并更新联系人信息', updatePayload);
 		return existingByPhone.id;
 	}
 
 	// 没有找到已存在的联系人，创建新记录
-	const payload = {
-		name: renterForm.value.name.trim(),
-		phone: renterForm.value.phone.trim(),
-		idCard: '',
-		driverLicenseNo: renterForm.value.driverLicenseNo.trim(),
-		driverLicenseFront: renterForm.value.driverLicenseFront,
-		driverLicenseBack: renterForm.value.driverLicenseBack,
-		isDefault: contactList.value.length === 0
-	};
-	const success = await contactStore.addContact(payload);
-	if (success) {
-		const latest = contactList.value.find(
-			(item: any) => item.phone === renterForm.value.phone.trim()
-		);
-		if (latest) {
-			selectedContactId.value = latest.id;
-			logger.debug('创建新联系人', payload);
-			return latest.id;
-		}
-	}
-	return '';
+	return createCurrentContact(contactList.value.length === 0);
 };
 
 const toggleNoticeAgreement = () => {
@@ -1304,8 +1337,8 @@ const loadSpecialOfferData = async (offerId: string) => {
 
 		orderData.value.vehicleId = detail.vehicle.id || '';
 		orderData.value.vehicleName = detail.vehicle.name || '待确认车型';
-		orderData.value.vehicleType = detail.vehicle.type || '房车';
-		orderData.value.vehicleImage = detail.vehicle.image || detail.vehicle.images[0] || '/static/logo.png';
+		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.type);
+		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.image || detail.vehicle.images?.[0]);
 		orderData.value.seats = detail.vehicle.seats || 0;
 		orderData.value.beds = detail.vehicle.beds || 0;
 		orderData.value.dailyPrice = detail.packagePrice;
@@ -1357,8 +1390,8 @@ const setupOrderPage = async (options: any) => {
 
 			// 更新车辆信息
 			orderData.value.vehicleName = vehicle.name;
-			orderData.value.vehicleType = vehicle.type;
-			orderData.value.vehicleImage = vehicle.image || '/static/场景推荐2.jpg';
+			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.type);
+			orderData.value.vehicleImage = resolveVehicleImageUrl(vehicle.image || vehicle.images?.[0]);
 			orderData.value.seats = vehicle.seats;
 			orderData.value.beds = vehicle.beds;
 			orderData.value.dailyPrice = vehicle.price;
@@ -1549,6 +1582,8 @@ const handleSubmit = async () => {
 			pickupTime,
 			returnTime,
 			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
+			insurancePlanName: insurancePlans.value[selectedInsurance.value]?.name || '',
+			additionalServices: selectedAdditionalServices.value,
 			couponId: selectedCoupon.value?.id || '',
 			contactInfo: {
 				name: renterInfo.name,
@@ -1595,11 +1630,12 @@ const handleSubmit = async () => {
 		const orderResult = createdOrder as any;
 		const orderId = orderResult.id;
 		const orderNo = orderResult.orderNo;
+		const payableAmount = Number(orderResult.actualAmount ?? orderResult.actualPrice ?? orderResult.totalAmount ?? orderResult.totalPrice ?? totalPrice.value);
 
-		logger.debug('订单信息', { orderId, orderNo });
+		logger.debug('订单信息', { orderId, orderNo, payableAmount });
 
 		uni.navigateTo({
-			url: `/pages/order/pay?orderId=${orderId}&orderNo=${orderNo}&amount=${totalPrice.value}`
+			url: `/pages/order/pay?orderId=${orderId}&orderNo=${orderNo}&amount=${payableAmount}`
 		});
 	} catch (error) {
 		logger.error('创建订单失败', error);

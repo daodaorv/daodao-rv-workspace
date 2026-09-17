@@ -319,59 +319,13 @@ describe('payments contract', () => {
     })
   })
 
-  it('creates a pending channel payment and exposes status polling data', async () => {
-    const createdOrder = await createPendingOrder()
-
-    const createPaymentResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/payments',
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      },
-      payload: {
-        orderId: createdOrder.id,
-        paymentMethod: 'wechat',
-        amount: createdOrder.actualAmount
-      }
-    })
-
-    expect(createPaymentResponse.statusCode).toBe(200)
-    const createPaymentPayload = createPaymentResponse.json()
-    expect(createPaymentPayload).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        paymentNo: expect.any(String),
-        orderNo: createdOrder.orderNo,
-        status: 'pending',
-        method: 'wechat',
-        paymentParams: {
-          mockMode: 'status_refresh',
-          provider: 'wechat'
-        }
-      }
-    })
-
-    const paymentStatusResponse = await app.inject({
-      method: 'GET',
-      url: `/api/v1/payments/${createPaymentPayload.data.paymentNo}/status`,
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
-    })
-
-    expect(paymentStatusResponse.statusCode).toBe(200)
-    expect(paymentStatusResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        paymentNo: createPaymentPayload.data.paymentNo,
-        orderNo: createdOrder.orderNo,
-        status: 'pending',
-        method: 'wechat',
-        amount: createdOrder.actualAmount
-      }
-    })
+  it('rejects unconfigured online payment without creating a mock payment', async () => {
+    const order = await createPendingOrder()
+    const response = await app.inject({ method: 'POST', url: '/api/v1/payments',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { orderId: order.id, paymentMethod: 'wechat', amount: order.actualAmount } })
+    expect(response.statusCode).toBe(503)
+    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(0)
   })
 
   it('submits transfer proof and exposes a pending bank transfer payment summary', async () => {

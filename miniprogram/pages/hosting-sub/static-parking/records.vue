@@ -1,0 +1,34 @@
+<template>
+  <view class="records-page">
+    <text v-if="error" class="error">{{error}}</text>
+    <button size="mini" :disabled="loading" @tap="load">刷新记录</button>
+    <text v-if="!loading && !records.length && !error" class="copy">暂无服务记录</text>
+    <view v-for="record in records" :key="record.id" class="service-record">
+      <text class="title">{{kinds[record.kind] || '服务记录'}} · {{categories[record.category] || '其他'}}</text>
+      <text class="copy">{{new Date(record.occurredAt).toLocaleString()}} · {{statuses[record.status]}}</text>
+      <text class="description">{{record.description}}</text>
+      <view class="media-grid"><template v-for="m in record.media" :key="m.id"><image v-if="m.type==='image'" class="photo" :src="m.url" mode="aspectFit" @tap="preview(m.url,record.media)"/><video v-else class="video" :src="m.url" controls :autoplay="false" /></template></view>
+      <view v-for="update in record.updates" :key="update.id" class="update">
+        <text class="copy">{{new Date(update.createdAt).toLocaleString()}} · {{statuses[update.status]}}</text><text class="description">{{update.description}}</text>
+        <view class="media-grid"><template v-for="m in update.media" :key="m.id"><image v-if="m.type==='image'" class="photo" :src="m.url" mode="aspectFit" @tap="preview(m.url,update.media)"/><video v-else class="video" :src="m.url" controls :autoplay="false" /></template></view>
+      </view>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { get } from '@/utils/request'
+type Media={id:string;url:string;type:'image'|'video'}
+type RecordItem={id:string;kind:string;category:string;status:string;description:string;occurredAt:string;media:Media[];updates:{id:string;status:string;createdAt:string;description:string;media:Media[]}[]}
+const vehicleId=ref(''),records=ref<RecordItem[]>([]),error=ref(''),loading=ref(false)
+const kinds:Record<string,string>={intake:'门店验车入场',maintenance:'日常维护',incident:'特殊事件'}
+const categories:Record<string,string>={cleaning:'清洁',battery:'电瓶养护',utilities:'水电补给',inspection:'检查',repair:'维修',damage:'损伤',accident:'事故',weather:'天气',theft:'失窃',other:'其他'}
+const statuses:Record<string,string>={completed:'已完成',open:'待处理',processing:'处理中',resolved:'已解决'}
+function preview(url:string,media:Media[]){uni.previewImage({current:url,urls:media.filter(m=>m.type==='image').map(m=>m.url)})}
+async function load(){if(!vehicleId.value){error.value='车辆编号缺失';return}loading.value=true;error.value='';try{const result=await get<RecordItem[]>(`/v1/hosting/static-parking/vehicles/${encodeURIComponent(vehicleId.value)}/records`);records.value=Array.isArray(result.data)?result.data.map(r=>({...r,media:Array.isArray(r.media)?r.media:[],updates:Array.isArray(r.updates)?r.updates.map(u=>({...u,media:Array.isArray(u.media)?u.media:[]})):[]})):[]}catch(e){error.value=e instanceof Error?e.message:'记录加载失败';records.value=[]}finally{loading.value=false}}
+onLoad(options=>{vehicleId.value=String(options?.vehicleId||'');void load()})
+</script>
+<style scoped>
+.records-page{padding:32rpx}.service-record{padding:32rpx 0;border-bottom:1px solid #d0d5dd}.title{display:block;font-size:32rpx;font-weight:600}.copy{display:block;color:#667085;margin:16rpx 0}.description{display:block;white-space:pre-wrap;word-break:break-all}.media-grid{display:flex;flex-wrap:wrap;gap:16rpx;margin-top:20rpx}.photo{width:200rpx;height:160rpx;background:#f2f4f7}.video{width:100%;height:380rpx}.update{border-left:4rpx solid #167567;padding-left:20rpx;margin-top:24rpx}.error{color:#b42318}
+</style>

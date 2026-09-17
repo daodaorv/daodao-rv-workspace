@@ -1,4 +1,3 @@
-import bcrypt from 'bcryptjs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -141,53 +140,26 @@ async function allowStoreOperatorVehicleManagement() {
 }
 
 async function createApprovedStoreOperator() {
-  const passwordHash = await bcrypt.hash('Passw0rd!', 10)
-  await prisma.account.create({
-    data: {
-      phone: STORE_OPERATOR_PHONE,
-      passwordHash,
-      nickname: '数据范围门店运营',
-      avatar: 'https://example.com/avatar/scope-store-operator.png',
-      userType: 'customer',
-      status: 'active',
-      roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }]
-    }
-  })
-
-  const applicantToken = await login(STORE_OPERATOR_PHONE)
-  const submitResponse = await app.inject({
+  const inviteResponse = await app.inject({
     method: 'POST',
-    url: '/api/v1/users/staff-applications',
-    headers: {
-      authorization: `Bearer ${applicantToken}`
-    },
-    payload: {
-      targetUserType: 'pc_admin',
-      roleCode: STORE_OPERATOR_ROLE.code,
-      applicantName: '数据范围门店运营',
-      applicantPhone: STORE_OPERATOR_PHONE,
-      storeId: 'store_hz_001',
-      businessLicenseImage: 'https://example.com/business-license-scope.jpg',
-      reason: '申请杭州一店车辆管理权限'
-    }
-  })
-  expect(submitResponse.statusCode).toBe(200)
-
-  const approveResponse = await app.inject({
-    method: 'POST',
-    url: `/api/admin/v1/system/account-applications/${encodeURIComponent(submitResponse.json().data.id)}/review`,
+    url: '/api/admin/v1/system/account-invitations',
     headers: {
       authorization: `Bearer ${adminToken}`
     },
     payload: {
-      action: 'approve',
-      remark: '绑定杭州一店数据范围'
+      phone: STORE_OPERATOR_PHONE,
+      nickname: '数据范围门店运营',
+      targetUserType: 'pc_admin',
+      roleCode: STORE_OPERATOR_ROLE.code,
+      storeId: 'store_hz_001',
+      password: 'Passw0rd!',
+      reason: '管理端分配杭州一店车辆管理岗位'
     }
   })
-  expect(approveResponse.statusCode).toBe(200)
+  expect(inviteResponse.statusCode).toBe(200)
 
   return {
-    approvePayload: approveResponse.json().data,
+    approvePayload: inviteResponse.json().data,
     token: await login(STORE_OPERATOR_PHONE)
   }
 }

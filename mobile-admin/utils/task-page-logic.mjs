@@ -1,3 +1,4 @@
+import { getVehicleTypeLabel } from './vehicle-types.mjs'
 import {
   getOrderStatusName,
   getTaskStatusCode,
@@ -10,7 +11,8 @@ import {
   buildAdvanceTaskAction,
   buildCompleteTaskAction,
   canCollectStructuredCompletionResult,
-  performTaskAction
+  performTaskAction,
+  requiresInspectionEvidence
 } from './task-action-logic.mjs'
 
 const STATUS_FLOW = {
@@ -43,6 +45,10 @@ function getTaskId(task) {
 
 function normalizeCompletionSummary(completionInput) {
   return typeof completionInput?.summary === 'string' ? completionInput.summary.trim() : ''
+}
+
+function normalizeCompletionPhotoText(value) {
+  return typeof value === 'string' ? value.trim() : ''
 }
 
 function isPlainRecord(value) {
@@ -148,6 +154,7 @@ export function createTaskCardDisplay(task) {
     taskNo: fallbackDisplay(task?.taskNo),
     orderNo: fallbackDisplay(task?.orderNo),
     vehicleName: fallbackDisplay(task?.vehicleName),
+    vehicleTypeLabel: getVehicleTypeLabel(task?.vehicleType),
     storeName: fallbackDisplay(task?.storeName),
     contactName,
     contactPhone,
@@ -429,6 +436,24 @@ export function createTaskPageFlow({
       return {
         kind: 'invalid',
         reason: 'missing_completion_result',
+        message
+      }
+    }
+
+    if (
+      requiresInspectionEvidence(task) &&
+      !normalizeCompletionPhotoText(completionInput?.photos) &&
+      !normalizeCompletionPhotoText(completionInput?.signatureImage) &&
+      !normalizeCompletionPhotoText(completionInput?.exceptionPhotos)
+    ) {
+      const message = '请上传现场照片后再完成记录'
+      showToast({
+        title: message,
+        icon: 'none'
+      })
+      return {
+        kind: 'invalid',
+        reason: 'missing_completion_photos',
         message
       }
     }

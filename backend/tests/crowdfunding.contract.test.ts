@@ -67,6 +67,37 @@ async function resetCrowdfundingWallets(input: { sellerBalance?: number; buyerBa
   })
 }
 
+function buildRiskConfirmationPayload(project: {
+  riskDisclosure: {
+    version: string
+    requiredConfirmText: string
+    suitabilityQuestions: Array<{ id: string; requiredAnswer: boolean }>
+  }
+}) {
+  return {
+    riskDisclosureVersion: project.riskDisclosure.version,
+    riskConfirmed: true,
+    riskConfirmText: project.riskDisclosure.requiredConfirmText,
+    suitabilityAnswers: project.riskDisclosure.suitabilityQuestions.map((question) => ({
+      questionId: question.id,
+      answer: question.requiredAnswer
+    }))
+  }
+}
+
+function buildExitRuleConfirmationPayload(share: {
+  exitRuleDisclosure: {
+    version: string
+    requiredConfirmText: string
+  }
+}) {
+  return {
+    exitRuleVersion: share.exitRuleDisclosure.version,
+    exitConfirmed: true,
+    exitConfirmText: share.exitRuleDisclosure.requiredConfirmText
+  }
+}
+
 async function createReviewedCrowdfundingProject(input: { totalShares?: number; shareCount?: number } = {}) {
   const modelsResponse = await app.inject({
     method: 'GET',
@@ -112,6 +143,13 @@ async function createReviewedCrowdfundingProject(input: { totalShares?: number; 
 
   expect(approveResponse.statusCode).toBe(200)
 
+  const projectDetailResponse = await app.inject({
+    method: 'GET',
+    url: `/api/v1/crowdfunding/projects/${projectId}`
+  })
+  expect(projectDetailResponse.statusCode).toBe(200)
+  const projectDetail = projectDetailResponse.json().data
+
   const participateResponse = await app.inject({
     method: 'POST',
     url: '/api/v1/crowdfunding/participate',
@@ -123,7 +161,8 @@ async function createReviewedCrowdfundingProject(input: { totalShares?: number; 
       shareCount: input.shareCount ?? totalShares,
       contactName: '众筹认购人',
       contactPhone: '13800000000',
-      remark: 'contract holding'
+      remark: 'contract holding',
+      ...buildRiskConfirmationPayload(projectDetail)
     }
   })
 
@@ -135,7 +174,27 @@ async function createReviewedCrowdfundingProject(input: { totalShares?: number; 
   }
 }
 
+async function getShareDetail(shareId: string) {
+  const response = await app.inject({
+    method: 'GET',
+    url: `/api/v1/crowdfunding/shares/${shareId}`,
+    headers: {
+      authorization: `Bearer ${customerToken}`
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  return response.json().data as {
+    id: string
+    projectId?: string
+    amount?: number
+    totalIncome?: number
+    exitRuleDisclosure: { version: string; requiredConfirmText: string }
+  }
+}
+
 async function listShareForSale(input: { shareId: string; shares?: number; pricePerShare?: number }) {
+  const shareDetail = await getShareDetail(input.shareId)
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/crowdfunding/shares/sell',
@@ -145,12 +204,21 @@ async function listShareForSale(input: { shareId: string; shares?: number; price
     payload: {
       shareId: input.shareId,
       shares: input.shares ?? 1,
-      pricePerShare: input.pricePerShare ?? 3
+      pricePerShare: input.pricePerShare ?? 3,
+      ...buildExitRuleConfirmationPayload(shareDetail)
     }
   })
 
   expect(response.statusCode).toBe(200)
-  return response.json().data as { id: string; shares: number; pricePerShare: number; status: string }
+  return response.json().data as {
+    id: string
+    shares: number
+    pricePerShare: number
+    status: string
+    exitRuleVersion?: string
+    exitConfirmedAt?: string | null
+    exitConfirmText?: string | null
+  }
 }
 
 beforeAll(async () => {
@@ -358,11 +426,97 @@ describe('crowdfunding contract', () => {
           expect.objectContaining({
             id: projectId,
             status: 'funding',
-            remainingShares: 10
+            remainingShares: 10,
+            riskDisclosure: expect.objectContaining({
+              version: 'crowdfunding-risk-v1',
+              requiredConfirmText: '我已阅读并理解众筹风险揭示',
+              suitabilityQuestions: expect.arrayContaining([
+                expect.objectContaining({
+                  id: 'riskTolerance',
+                  requiredAnswer: true
+                })
+              ])
+            })
           })
         ])
       }
     })
+
+    const riskDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/crowdfunding/projects/${projectId}`
+    })
+    expect(riskDetailResponse.statusCode).toBe(200)
+    const riskDetail = riskDetailResponse.json().data
+    expect(riskDetail).toMatchObject({
+      id: projectId,
+      riskDisclosure: {
+        version: 'crowdfunding-risk-v1',
+        title: '众筹风险揭示',
+        projectSnapshot: {
+          projectId,
+          projectNo,
+          targetAmount: 25,
+          pricePerShare: 2.5
+        },
+        items: expect.arrayContaining([expect.stringContaining('不代表平台、发起人或车辆经营方承诺固定收益')]),
+        suitabilityQuestions: expect.arrayContaining([
+          expect.objectContaining({ id: 'liquidity', requiredAnswer: true })
+        ]),
+        requiredConfirmText: '我已阅读并理解众筹风险揭示'
+      }
+    })
+
+    const missingRiskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/participate',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        projectId,
+        shareCount: 1,
+        contactName: '众筹认购人',
+        contactPhone: '13800000000',
+        remark: '缺少风险确认'
+      }
+    })
+
+    expect(missingRiskResponse.statusCode).toBe(400)
+    const unchangedProject = await prisma.crowdfundingProject.findUniqueOrThrow({ where: { id: projectId } })
+    expect(unchangedProject.soldShares).toBe(0)
+    expect(unchangedProject.participantCount).toBe(0)
+
+    const incompleteSuitabilityResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/participate',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        projectId,
+        shareCount: 1,
+        contactName: '众筹认购人',
+        contactPhone: '13800000000',
+        remark: '适当性未完成',
+        riskDisclosureVersion: riskDetail.riskDisclosure.version,
+        riskConfirmed: true,
+        riskConfirmText: riskDetail.riskDisclosure.requiredConfirmText,
+        suitabilityAnswers: riskDetail.riskDisclosure.suitabilityQuestions.map((question: { id: string }, index: number) => ({
+          questionId: question.id,
+          answer: index !== 0
+        }))
+      }
+    })
+
+    expect(incompleteSuitabilityResponse.statusCode).toBe(400)
+    expect(incompleteSuitabilityResponse.json()).toMatchObject({
+      code: 400,
+      message: '请完成投资者适当性确认',
+      data: null
+    })
+    const stillUnchangedProject = await prisma.crowdfundingProject.findUniqueOrThrow({ where: { id: projectId } })
+    expect(stillUnchangedProject.soldShares).toBe(0)
 
     const subscribeResponse = await app.inject({
       method: 'POST',
@@ -375,7 +529,8 @@ describe('crowdfunding contract', () => {
         shareCount: 2,
         contactName: '众筹认购人',
         contactPhone: '13800000000',
-        remark: '先认购两份'
+        remark: '先认购两份',
+        ...buildRiskConfirmationPayload(riskDetail)
       }
     })
 
@@ -388,7 +543,16 @@ describe('crowdfunding contract', () => {
         projectId,
         shareCount: 2,
         amount: 5,
-        contactName: '众筹认购人'
+        contactName: '众筹认购人',
+        riskDisclosureVersion: 'crowdfunding-risk-v1',
+        riskConfirmedAt: expect.any(String),
+        riskConfirmText: '我已阅读并理解众筹风险揭示',
+        suitabilityAnswers: expect.arrayContaining([
+          expect.objectContaining({
+            questionId: 'riskTolerance',
+            answer: true
+          })
+        ])
       }
     })
 
@@ -560,6 +724,55 @@ describe('crowdfunding contract', () => {
 
   it('lists a held share for sale and exposes it on the public market', async () => {
     const { projectId, shareId } = await createReviewedCrowdfundingProject()
+    const shareDetail = await getShareDetail(shareId)
+
+    expect(shareDetail).toMatchObject({
+      id: shareId,
+      exitRuleDisclosure: {
+        version: 'crowdfunding-exit-v1',
+        requiredConfirmText: '我已阅读并理解众筹份额转让规则'
+      }
+    })
+
+    const missingExitRuleResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/shares/sell',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        shareId,
+        shares: 1,
+        pricePerShare: 3
+      }
+    })
+    expect(missingExitRuleResponse.statusCode).toBe(400)
+
+    const wrongExitRuleResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/crowdfunding/shares/sell',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        shareId,
+        shares: 1,
+        pricePerShare: 3,
+        exitRuleVersion: 'crowdfunding-exit-old',
+        exitConfirmed: true,
+        exitConfirmText: shareDetail.exitRuleDisclosure.requiredConfirmText
+      }
+    })
+    expect(wrongExitRuleResponse.statusCode).toBe(400)
+
+    expect(
+      await prisma.crowdfundingShareListing.count({
+        where: {
+          subscriptionId: shareId
+        }
+      })
+    ).toBe(0)
+
     const listing = await listShareForSale({ shareId, shares: 2, pricePerShare: 3 })
 
     expect(listing).toMatchObject({
@@ -571,6 +784,9 @@ describe('crowdfunding contract', () => {
       pricePerShare: 3,
       referencePrice: 2.5,
       priceChange: 20,
+      exitRuleVersion: 'crowdfunding-exit-v1',
+      exitConfirmedAt: expect.any(String),
+      exitConfirmText: '我已阅读并理解众筹份额转让规则',
       status: 'listing'
     })
 
@@ -590,6 +806,7 @@ describe('crowdfunding contract', () => {
             projectId,
             shareId,
             shares: 2,
+            exitRuleVersion: 'crowdfunding-exit-v1',
             status: 'listing',
             seller: expect.objectContaining({
               id: customerAccountId,
@@ -620,7 +837,8 @@ describe('crowdfunding contract', () => {
       payload: {
         shareId,
         shares: 2,
-        pricePerShare: 3
+        pricePerShare: 3,
+        ...buildExitRuleConfirmationPayload(await getShareDetail(shareId))
       }
     })
 
@@ -714,7 +932,8 @@ describe('crowdfunding contract', () => {
         expect.objectContaining({
           projectId,
           shares: 1,
-          amount: 3
+          amount: 3,
+          totalIncome: 0
         })
       ])
     })
@@ -754,7 +973,7 @@ describe('crowdfunding contract', () => {
   })
 
   it('withdraws available crowdfunding income once and freezes duplicate withdrawal quota', async () => {
-    const { shareId } = await createReviewedCrowdfundingProject()
+    const { projectId, shareId } = await createReviewedCrowdfundingProject()
     const listing = await listShareForSale({ shareId, shares: 2, pricePerShare: 3 })
 
     const buyResponse = await app.inject({
@@ -768,6 +987,69 @@ describe('crowdfunding contract', () => {
       }
     })
     expect(buyResponse.statusCode).toBe(200)
+
+    const sellerProjectsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/my-projects',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(sellerProjectsResponse.statusCode).toBe(200)
+    expect(sellerProjectsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: projectId,
+          myIncome: 6
+        })
+      ])
+    })
+
+    const sellerSharesResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/my-shares',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(sellerSharesResponse.statusCode).toBe(200)
+    expect(sellerSharesResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          projectId,
+          totalIncome: 6
+        })
+      ])
+    })
+
+    const sellerShareDetail = await getShareDetail(shareId)
+    expect(sellerShareDetail).toMatchObject({
+      id: shareId,
+      totalIncome: 6
+    })
+
+    const sellerStatisticsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/statistics',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(sellerStatisticsResponse.statusCode).toBe(200)
+    expect(sellerStatisticsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        totalIncome: 6
+      }
+    })
 
     const incomeResponse = await app.inject({
       method: 'GET',
@@ -818,6 +1100,23 @@ describe('crowdfunding contract', () => {
         account: 'wechat-13800000000',
         status: 'pending',
         availableIncome: 2
+      }
+    })
+
+    const postWithdrawStatisticsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/v1/crowdfunding/statistics',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      }
+    })
+
+    expect(postWithdrawStatisticsResponse.statusCode).toBe(200)
+    expect(postWithdrawStatisticsResponse.json()).toMatchObject({
+      code: 0,
+      message: 'success',
+      data: {
+        totalIncome: 6
       }
     })
 

@@ -38,11 +38,11 @@ $uni-spacing-xxl: 64rpx;
 /* 圆角 */
 $uni-radius-xs: 8rpx; // 小卡片、标签等专用微圆角
 $uni-radius-sm: 12rpx;
-$uni-radius-base: 16rpx; // 基础圆角（兼容旧代码）
+$uni-radius-base: 16rpx; // 基础圆角（8px，兼容旧代码）
 $uni-radius-md: 16rpx;
-$uni-radius-lg: 24rpx; // 卡片标准圆角
+$uni-radius-lg: 16rpx; // 卡片标准圆角
 $uni-radius-circle: 50%;
-$uni-radius-btn: 50rpx; // 按钮胶囊圆角
+$uni-radius-btn: 16rpx; // 标准按钮圆角
 
 /* 字体大小 */
 $uni-font-size-xs: 20rpx;

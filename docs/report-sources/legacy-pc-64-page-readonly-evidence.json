@@ -1,0 +1,5094 @@
+{
+  "capturedAt": "2026-07-13T11:14:03.936Z",
+  "source": "https://zuche.daodaorv.com/hy_carrental/admin/index",
+  "method": "Chrome 登录态逐页只读 DOM 核验；未提交写操作",
+  "pageCount": 64,
+  "uniqueMenuIds": 64,
+  "uniqueRoutes": 64,
+  "pages": [
+    {
+      "id": 1,
+      "legacyMenuId": "0",
+      "group": "首页",
+      "page": "首页",
+      "route": "/hy_carrental/admin/index/console",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/index/console",
+      "headings": [
+        "快捷方式",
+        "待办事项",
+        "待取车订单",
+        "待还车订单",
+        "待评价订单",
+        "待处理售后订单",
+        "数据概览",
+        "系统消息",
+        "未读消息"
+      ],
+      "tabs": [],
+      "labels": [],
+      "actions": [],
+      "tableHeaders": [
+        "id",
+        "标题",
+        "时间"
+      ],
+      "inputs": [],
+      "selects": []
+    },
+    {
+      "id": 2,
+      "legacyMenuId": "5194",
+      "group": "页面装修",
+      "page": "页面装修",
+      "route": "/hy_carrental/admin/diypage/page/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/diypage/page/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [],
+      "actions": [
+        "新增页面",
+        "装修页面",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "页面名称",
+        "页面类型",
+        "创建时间",
+        "更新时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "legacyMenuId": "5017",
+      "group": "订单管理",
+      "page": "全部订单",
+      "route": "/hy_carrental/admin/order/manage/status0",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/manage/status0",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车牌号码：",
+        "下单日期：",
+        "订单号：",
+        "租客姓名 ：",
+        "联系手机 ："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "下单用户",
+        "订单号",
+        "车型",
+        "车牌号码",
+        "租车日期",
+        "取车地点",
+        "还车地点",
+        "金额",
+        "状态",
+        "下单时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "legacyMenuId": "5011",
+      "group": "订单管理",
+      "page": "待付款",
+      "route": "/hy_carrental/admin/order/manage/status1",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/manage/status1",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车牌号码：",
+        "下单日期：",
+        "订单号：",
+        "租客姓名 ：",
+        "联系手机 ："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "下单用户",
+        "订单号",
+        "车型",
+        "车牌号码",
+        "租车日期",
+        "取车地点",
+        "还车地点",
+        "金额",
+        "状态",
+        "下单时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "legacyMenuId": "5012",
+      "group": "订单管理",
+      "page": "已付款",
+      "route": "/hy_carrental/admin/order/manage/status2",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/manage/status2",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车牌号码：",
+        "下单日期：",
+        "订单号：",
+        "租客姓名 ：",
+        "联系手机 ："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "下单用户",
+        "订单号",
+        "车型",
+        "车牌号码",
+        "租车日期",
+        "取车地点",
+        "还车地点",
+        "金额",
+        "状态",
+        "下单时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "legacyMenuId": "5013",
+      "group": "订单管理",
+      "page": "待取车",
+      "route": "/hy_carrental/admin/order/manage/status3",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/manage/status3",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车牌号码：",
+        "下单日期：",
+        "订单号：",
+        "租客姓名 ：",
+        "联系手机 ："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "下单用户",
+        "订单号",
+        "车型",
+        "车牌号码",
+        "租车日期",
+        "取车地点",
+        "还车地点",
+        "金额",
+        "状态",
+        "下单时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "legacyMenuId": "5014",
+      "group": "订单管理",
+      "page": "待还车",
+      "route": "/hy_carrental/admin/order/manage/status4",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/manage/status4",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车牌号码：",
+        "下单日期：",
+        "订单号：",
+        "租客姓名 ：",
+        "联系手机 ："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "下单用户",
+        "订单号",
+        "车型",
+        "车牌号码",
+        "租车日期",
+        "取车地点",
+        "还车地点",
+        "金额",
+        "状态",
+        "下单时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "legacyMenuId": "5015",
+      "group": "订单管理",
+      "page": "已完成",
+      "route": "/hy_carrental/admin/order/manage/status5",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/manage/status5",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车牌号码：",
+        "下单日期：",
+        "订单号：",
+        "租客姓名 ：",
+        "联系手机 ："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "下单用户",
+        "订单号",
+        "车型",
+        "车牌号码",
+        "租车日期",
+        "取车地点",
+        "还车地点",
+        "金额",
+        "状态",
+        "下单时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "legacyMenuId": "5016",
+      "group": "订单管理",
+      "page": "售后订单",
+      "route": "/hy_carrental/admin/order/manage/status99",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/manage/status99",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "订单号：",
+        "退款单号：",
+        "退款日期："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "下单用户",
+        "退款单号",
+        "订单号",
+        "申请退款原因",
+        "退款金额",
+        "下单时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "refund_sn",
+          "placeholder": "请输入退款单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "legacyMenuId": "5026",
+      "group": "评价管理",
+      "page": "评价管理",
+      "route": "/hy_carrental/admin/order/comment/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/comment/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "详细",
+        "审核",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "排序",
+        "用户",
+        "评价内容",
+        "评价星级",
+        "评价时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "is_show",
+          "options": [
+            "全部",
+            "显示",
+            "隐藏"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "legacyMenuId": "5033",
+      "group": "评价管理",
+      "page": "车辆评分",
+      "route": "/hy_carrental/admin/order/comment/car_list",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/comment/car_list",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车辆类型 ：",
+        "车辆门店 ：",
+        "车辆名称：",
+        "车牌号码："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分类名称",
+        "门店名称",
+        "品牌名称",
+        "车型名称",
+        "缩略图",
+        "车辆名称",
+        "车牌号码",
+        "车辆评分",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入车牌号码",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "class_id",
+          "options": [
+            "请选择",
+            "大通",
+            "其他"
+          ]
+        },
+        {
+          "name": "store_id",
+          "options": [
+            "请选择",
+            "成都青龙湖店",
+            "喀什店",
+            "昆明店",
+            "株洲店",
+            "郑州东站店",
+            "宜宾店",
+            "伊宁店",
+            "西安诗经里店",
+            "厦门机场店",
+            "西宁店",
+            "武汉临空港店",
+            "无锡店",
+            "温州店",
+            "乌鲁木齐冬融街店",
+            "天津昆仑路店",
+            "苏州东环路店",
+            "沈阳店",
+            "石家庄店",
+            "福田香蜜湖店",
+            "上海国家会展中心店",
+            "青岛店",
+            "泉州店",
+            "南宁乡野营地店"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "legacyMenuId": "5034",
+      "group": "评价管理",
+      "page": "评价设置",
+      "route": "/hy_carrental/admin/order/comment/setting",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/comment/setting",
+      "headings": [
+        "评价配置"
+      ],
+      "tabs": [],
+      "labels": [
+        "评论是否开启：",
+        "评论是否审核：",
+        "评价标签：",
+        "标签输入完成后，直接按回车即可完成添加",
+        "评价天数：",
+        "还车之后自动评价,以天为单位,若设置为0，则不开启自动评价",
+        "评价内容：",
+        "还车自动评价内容"
+      ],
+      "actions": [
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "",
+          "placeholder": "回车输入标签",
+          "type": "text"
+        },
+        {
+          "name": "auto_comment_day",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "auto_comment_content",
+          "placeholder": "",
+          "type": "textarea"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 13,
+      "legacyMenuId": "5035",
+      "group": "财务管理",
+      "page": "财务账单",
+      "route": "/hy_carrental/admin/finance/status1",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/finance/status1",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "支付单号：",
+        "订单号 ：",
+        "第三方单号 ：",
+        "账单类型 ：",
+        "下单日期："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "支付单号",
+        "账单类型",
+        "订单单号",
+        "第三方单号",
+        "支收金额",
+        "支付平台",
+        "支付时间",
+        "添加时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "payment_id",
+          "placeholder": "请输入支付单号",
+          "type": "text"
+        },
+        {
+          "name": "source_id",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "trade_no",
+          "placeholder": "请输入第三方单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "不限制",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "type",
+          "options": [
+            "不限制",
+            "订单收入",
+            "订单退款",
+            "押金退还",
+            "佣金提现",
+            "免押收取押金",
+            "免押押金退还",
+            "会员等级购买收入",
+            "会员等级购买退款",
+            "订单换车补差价收入",
+            "订单换车退回差价"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "legacyMenuId": "5036",
+      "group": "财务管理",
+      "page": "收入账单",
+      "route": "/hy_carrental/admin/finance/status2",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/finance/status2",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "支付单号：",
+        "订单号 ：",
+        "第三方单号 ：",
+        "账单类型 ：",
+        "下单日期："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "支付单号",
+        "账单类型",
+        "订单单号",
+        "第三方单号",
+        "支收金额",
+        "支付平台",
+        "支付时间",
+        "添加时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "payment_id",
+          "placeholder": "请输入支付单号",
+          "type": "text"
+        },
+        {
+          "name": "source_id",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "trade_no",
+          "placeholder": "请输入第三方单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "不限制",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "type",
+          "options": [
+            "不限制",
+            "订单收入",
+            "订单退款",
+            "押金退还",
+            "佣金提现",
+            "免押收取押金",
+            "免押押金退还",
+            "会员等级购买收入",
+            "会员等级购买退款",
+            "订单换车补差价收入",
+            "订单换车退回差价"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "legacyMenuId": "5037",
+      "group": "财务管理",
+      "page": "支出账单",
+      "route": "/hy_carrental/admin/finance/status3",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/finance/status3",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "支付单号：",
+        "订单号 ：",
+        "第三方单号 ：",
+        "账单类型 ：",
+        "下单日期："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "支付单号",
+        "账单类型",
+        "订单单号",
+        "第三方单号",
+        "支收金额",
+        "支付平台",
+        "支付时间",
+        "添加时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "payment_id",
+          "placeholder": "请输入支付单号",
+          "type": "text"
+        },
+        {
+          "name": "source_id",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "trade_no",
+          "placeholder": "请输入第三方单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "不限制",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "type",
+          "options": [
+            "不限制",
+            "订单收入",
+            "订单退款",
+            "押金退还",
+            "佣金提现",
+            "免押收取押金",
+            "免押押金退还",
+            "会员等级购买收入",
+            "会员等级购买退款",
+            "订单换车补差价收入",
+            "订单换车退回差价"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "legacyMenuId": "5038",
+      "group": "财务管理",
+      "page": "财务统计",
+      "route": "/hy_carrental/admin/finance/statistics",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/finance/statistics",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "时间筛选："
+      ],
+      "actions": [
+        "查询",
+        "重置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "",
+          "placeholder": "年份",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "s_year",
+          "options": [
+            "年份",
+            "2020年",
+            "2021年",
+            "2022年",
+            "2023年",
+            "2024年",
+            "2025年",
+            "2026年"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "legacyMenuId": "5039",
+      "group": "车辆时间",
+      "page": "占用时间管理",
+      "route": "/hy_carrental/admin/order/schedule/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/schedule/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "租赁车辆：",
+        "选择车辆",
+        "订单号：",
+        "下单日期："
+      ],
+      "actions": [
+        "选择车辆",
+        "查询",
+        "重置",
+        "新增占用订单",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "占用单号",
+        "车型",
+        "车牌号码",
+        "开始日期",
+        "结束日期",
+        "总天数",
+        "金额",
+        "状态",
+        "下单时间",
+        "占用说明",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "car_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "legacyMenuId": "5042",
+      "group": "车辆时间",
+      "page": "时间日历图",
+      "route": "/hy_carrental/admin/order/schedule/calendar",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/schedule/calendar",
+      "headings": [
+        "2026年 7月"
+      ],
+      "tabs": [],
+      "labels": [
+        "车辆选择：",
+        "选择车辆"
+      ],
+      "actions": [
+        "选择车辆",
+        "查询",
+        "重置"
+      ],
+      "tableHeaders": [
+        "星期天",
+        "星期一",
+        "星期二",
+        "星期三",
+        "星期四",
+        "星期五",
+        "星期六"
+      ],
+      "inputs": [
+        {
+          "name": "car_name",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 19,
+      "legacyMenuId": "5043",
+      "group": "车辆时间",
+      "page": "车辆出勤率",
+      "route": "/hy_carrental/admin/order/schedule/attend_rate",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/order/schedule/attend_rate",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "租赁车辆：",
+        "选择车辆",
+        "门店筛选：",
+        "时间筛选："
+      ],
+      "actions": [
+        "选择车辆",
+        "查询",
+        "重置",
+        "更新汽车出勤率"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分类",
+        "门店",
+        "品牌",
+        "车型",
+        "缩略图",
+        "车辆名称",
+        "车牌号码",
+        "出勤率",
+        "更新数据时间"
+      ],
+      "inputs": [
+        {
+          "name": "car_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "年份",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "月份",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "store_id",
+          "options": [
+            "请选择",
+            "成都青龙湖店",
+            "喀什店",
+            "昆明店",
+            "株洲店",
+            "郑州东站店",
+            "宜宾店",
+            "伊宁店",
+            "西安诗经里店",
+            "厦门机场店",
+            "西宁店",
+            "武汉临空港店",
+            "无锡店",
+            "温州店",
+            "乌鲁木齐冬融街店",
+            "天津昆仑路店",
+            "苏州东环路店",
+            "沈阳店",
+            "石家庄店",
+            "福田香蜜湖店",
+            "上海国家会展中心店",
+            "青岛店",
+            "泉州店",
+            "南宁乡野营地店"
+          ]
+        },
+        {
+          "name": "s_year",
+          "options": [
+            "年份",
+            "2020年",
+            "2021年",
+            "2022年",
+            "2023年",
+            "2024年",
+            "2025年",
+            "2026年"
+          ]
+        },
+        {
+          "name": "s_month",
+          "options": [
+            "月份",
+            "1月",
+            "2月",
+            "3月",
+            "4月",
+            "5月",
+            "6月",
+            "7月",
+            "8月",
+            "9月",
+            "10月",
+            "11月",
+            "12月"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "legacyMenuId": "5053",
+      "group": "车辆管理",
+      "page": "全部车辆",
+      "route": "/hy_carrental/admin/product/car/status",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/car/status",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车辆类型 ：",
+        "车辆分组：",
+        "车辆门店 ：",
+        "车辆名称：",
+        "车牌号码："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "批量设置价格",
+        "批量复制车辆",
+        "批量修改分类",
+        "批量修改分组",
+        "查看库存",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分类名称",
+        "门店名称",
+        "品牌名称",
+        "车型名称",
+        "缩略图",
+        "车辆名称",
+        "费用",
+        "车辆库存",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入车牌号码",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "class_id",
+          "options": [
+            "请选择",
+            "大通",
+            "其他"
+          ]
+        },
+        {
+          "name": "group_id",
+          "options": [
+            "请选择",
+            "北京",
+            "重庆",
+            "成都",
+            "东莞",
+            "海口",
+            "杭州",
+            "昆明",
+            "溧阳",
+            "丽江",
+            "兰州",
+            "宁波",
+            "南京",
+            "南宁",
+            "青岛",
+            "沈阳",
+            "广州",
+            "深圳",
+            "上海",
+            "苏州",
+            "天津",
+            "乌鲁木齐",
+            "武汉",
+            "西宁"
+          ]
+        },
+        {
+          "name": "store_id",
+          "options": [
+            "请选择",
+            "成都青龙湖店",
+            "喀什店",
+            "昆明店",
+            "株洲店",
+            "郑州东站店",
+            "宜宾店",
+            "伊宁店",
+            "西安诗经里店",
+            "厦门机场店",
+            "西宁店",
+            "武汉临空港店",
+            "无锡店",
+            "温州店",
+            "乌鲁木齐冬融街店",
+            "天津昆仑路店",
+            "苏州东环路店",
+            "沈阳店",
+            "石家庄店",
+            "福田香蜜湖店",
+            "上海国家会展中心店",
+            "青岛店",
+            "泉州店",
+            "南宁乡野营地店"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "legacyMenuId": "5045",
+      "group": "车辆管理",
+      "page": "添加车辆",
+      "route": "/hy_carrental/admin/product/car/add",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/car/add",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆分类 ：",
+        "车辆分组 ：",
+        "车辆型号：",
+        "选择车型",
+        "缩略图：",
+        "*车辆名称：",
+        "*车辆副标题：",
+        "所属门店：",
+        "门店服务：",
+        "车牌号码 ：",
+        "车辆颜色：",
+        "日租单价 ：",
+        "元/天",
+        "服务费：",
+        "手续费：",
+        "元/次",
+        "起租时长：",
+        "天",
+        "周末加价 ：",
+        "元",
+        "节假日加价 ：",
+        "押金 ：",
+        "押金付款方式 ：",
+        "添加独立日期单价",
+        "添加多日优惠单价",
+        "内容：",
+        "状态："
+      ],
+      "actions": [
+        "选择车型",
+        "添加独立日期单价",
+        "添加多日优惠单价",
+        "立即提交",
+        "重置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "service_tag",
+          "placeholder": "",
+          "type": "input"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_color",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "price",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "service_fee",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "base_fee",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "min_rent_num",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "weekend_price",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "holiday_price",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "deposit_fee",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "content",
+          "placeholder": "",
+          "type": "textarea"
+        }
+      ],
+      "selects": [
+        {
+          "name": "class_id",
+          "options": [
+            "请选择",
+            "大通",
+            "其他"
+          ]
+        },
+        {
+          "name": "group_id",
+          "options": [
+            "请选择",
+            "北京",
+            "重庆",
+            "成都",
+            "东莞",
+            "海口",
+            "杭州",
+            "昆明",
+            "溧阳",
+            "丽江",
+            "兰州",
+            "宁波",
+            "南京",
+            "南宁",
+            "青岛",
+            "沈阳",
+            "广州",
+            "深圳",
+            "上海",
+            "苏州",
+            "天津",
+            "乌鲁木齐",
+            "武汉",
+            "西宁"
+          ]
+        },
+        {
+          "name": "store_id",
+          "options": [
+            "请选择",
+            "成都青龙湖店",
+            "喀什店",
+            "昆明店",
+            "株洲店",
+            "郑州东站店",
+            "宜宾店",
+            "伊宁店",
+            "西安诗经里店",
+            "厦门机场店",
+            "西宁店",
+            "武汉临空港店",
+            "无锡店",
+            "温州店",
+            "乌鲁木齐冬融街店",
+            "天津昆仑路店",
+            "苏州东环路店",
+            "沈阳店",
+            "石家庄店",
+            "福田香蜜湖店",
+            "上海国家会展中心店",
+            "青岛店",
+            "泉州店",
+            "南宁乡野营地店"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "legacyMenuId": "5050",
+      "group": "车辆管理",
+      "page": "已租车辆",
+      "route": "/hy_carrental/admin/product/car/status1",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/car/status1",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车辆类型 ：",
+        "车辆分组：",
+        "车辆门店 ：",
+        "车辆名称：",
+        "车牌号码："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "批量设置价格",
+        "批量复制车辆",
+        "批量修改分类",
+        "批量修改分组",
+        "查看库存",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分类名称",
+        "门店名称",
+        "品牌名称",
+        "车型名称",
+        "缩略图",
+        "车辆名称",
+        "费用",
+        "车辆库存",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入车牌号码",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "class_id",
+          "options": [
+            "请选择",
+            "大通",
+            "其他"
+          ]
+        },
+        {
+          "name": "group_id",
+          "options": [
+            "请选择",
+            "北京",
+            "重庆",
+            "成都",
+            "东莞",
+            "海口",
+            "杭州",
+            "昆明",
+            "溧阳",
+            "丽江",
+            "兰州",
+            "宁波",
+            "南京",
+            "南宁",
+            "青岛",
+            "沈阳",
+            "广州",
+            "深圳",
+            "上海",
+            "苏州",
+            "天津",
+            "乌鲁木齐",
+            "武汉",
+            "西宁"
+          ]
+        },
+        {
+          "name": "store_id",
+          "options": [
+            "请选择",
+            "成都青龙湖店",
+            "喀什店",
+            "昆明店",
+            "株洲店",
+            "郑州东站店",
+            "宜宾店",
+            "伊宁店",
+            "西安诗经里店",
+            "厦门机场店",
+            "西宁店",
+            "武汉临空港店",
+            "无锡店",
+            "温州店",
+            "乌鲁木齐冬融街店",
+            "天津昆仑路店",
+            "苏州东环路店",
+            "沈阳店",
+            "石家庄店",
+            "福田香蜜湖店",
+            "上海国家会展中心店",
+            "青岛店",
+            "泉州店",
+            "南宁乡野营地店"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "legacyMenuId": "5051",
+      "group": "车辆管理",
+      "page": "待租车辆",
+      "route": "/hy_carrental/admin/product/car/status2",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/car/status2",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车辆类型 ：",
+        "车辆分组：",
+        "车辆门店 ：",
+        "车辆名称：",
+        "车牌号码："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "批量设置价格",
+        "批量复制车辆",
+        "批量修改分类",
+        "批量修改分组",
+        "查看库存",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分类名称",
+        "门店名称",
+        "品牌名称",
+        "车型名称",
+        "缩略图",
+        "车辆名称",
+        "费用",
+        "车辆库存",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入车牌号码",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "class_id",
+          "options": [
+            "请选择",
+            "大通",
+            "其他"
+          ]
+        },
+        {
+          "name": "group_id",
+          "options": [
+            "请选择",
+            "北京",
+            "重庆",
+            "成都",
+            "东莞",
+            "海口",
+            "杭州",
+            "昆明",
+            "溧阳",
+            "丽江",
+            "兰州",
+            "宁波",
+            "南京",
+            "南宁",
+            "青岛",
+            "沈阳",
+            "广州",
+            "深圳",
+            "上海",
+            "苏州",
+            "天津",
+            "乌鲁木齐",
+            "武汉",
+            "西宁"
+          ]
+        },
+        {
+          "name": "store_id",
+          "options": [
+            "请选择",
+            "成都青龙湖店",
+            "喀什店",
+            "昆明店",
+            "株洲店",
+            "郑州东站店",
+            "宜宾店",
+            "伊宁店",
+            "西安诗经里店",
+            "厦门机场店",
+            "西宁店",
+            "武汉临空港店",
+            "无锡店",
+            "温州店",
+            "乌鲁木齐冬融街店",
+            "天津昆仑路店",
+            "苏州东环路店",
+            "沈阳店",
+            "石家庄店",
+            "福田香蜜湖店",
+            "上海国家会展中心店",
+            "青岛店",
+            "泉州店",
+            "南宁乡野营地店"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "legacyMenuId": "5052",
+      "group": "车辆管理",
+      "page": "仓库车辆",
+      "route": "/hy_carrental/admin/product/car/status3",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/car/status3",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "车辆品牌：",
+        "选择品牌",
+        "车辆系列：",
+        "选择系列",
+        "车辆型号：",
+        "选择型号",
+        "车辆类型 ：",
+        "车辆分组：",
+        "车辆门店 ：",
+        "车辆名称：",
+        "车牌号码："
+      ],
+      "actions": [
+        "选择品牌",
+        "选择系列",
+        "选择型号",
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "批量设置价格",
+        "批量复制车辆",
+        "批量修改分类",
+        "批量修改分组",
+        "查看库存",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分类名称",
+        "门店名称",
+        "品牌名称",
+        "车型名称",
+        "缩略图",
+        "车辆名称",
+        "费用",
+        "车辆库存",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "brand_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "series_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "model_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "car_num",
+          "placeholder": "请输入车牌号码",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "class_id",
+          "options": [
+            "请选择",
+            "大通",
+            "其他"
+          ]
+        },
+        {
+          "name": "group_id",
+          "options": [
+            "请选择",
+            "北京",
+            "重庆",
+            "成都",
+            "东莞",
+            "海口",
+            "杭州",
+            "昆明",
+            "溧阳",
+            "丽江",
+            "兰州",
+            "宁波",
+            "南京",
+            "南宁",
+            "青岛",
+            "沈阳",
+            "广州",
+            "深圳",
+            "上海",
+            "苏州",
+            "天津",
+            "乌鲁木齐",
+            "武汉",
+            "西宁"
+          ]
+        },
+        {
+          "name": "store_id",
+          "options": [
+            "请选择",
+            "成都青龙湖店",
+            "喀什店",
+            "昆明店",
+            "株洲店",
+            "郑州东站店",
+            "宜宾店",
+            "伊宁店",
+            "西安诗经里店",
+            "厦门机场店",
+            "西宁店",
+            "武汉临空港店",
+            "无锡店",
+            "温州店",
+            "乌鲁木齐冬融街店",
+            "天津昆仑路店",
+            "苏州东环路店",
+            "沈阳店",
+            "石家庄店",
+            "福田香蜜湖店",
+            "上海国家会展中心店",
+            "青岛店",
+            "泉州店",
+            "南宁乡野营地店"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "legacyMenuId": "5054",
+      "group": "车辆管理",
+      "page": "车辆分类",
+      "route": "/hy_carrental/admin/product/class/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/class/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分类名称",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入分类名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "legacyMenuId": "5199",
+      "group": "车辆管理",
+      "page": "车辆分组",
+      "route": "/hy_carrental/admin/product/group/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/group/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "分组名称",
+        "车辆数量",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入分组名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "legacyMenuId": "5124",
+      "group": "分销中心",
+      "page": "分销管理",
+      "route": "/hy_carrental/admin/agent/manage/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/agent/manage/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "姓名：",
+        "昵称：",
+        "手机号："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "操作",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "用户",
+        "分销信息",
+        "分销等级",
+        "累计佣金",
+        "已提现佣金",
+        "成为分销时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "realname",
+          "placeholder": "请输入姓名",
+          "type": "text"
+        },
+        {
+          "name": "nickname",
+          "placeholder": "请输入昵称",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入手机号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "legacyMenuId": "5125",
+      "group": "分销中心",
+      "page": "分销等级",
+      "route": "/hy_carrental/admin/agent/level/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/agent/level/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "等级名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "确定"
+      ],
+      "tableHeaders": [
+        "排序",
+        "等级名称",
+        "分销1级佣金",
+        "分销2级佣金",
+        "分销3级比例",
+        "等级状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入等级名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "legacyMenuId": "5126",
+      "group": "分销中心",
+      "page": "分销提现",
+      "route": "/hy_carrental/admin/agent/withdraw/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/agent/withdraw/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "关键词："
+      ],
+      "actions": [
+        "查询",
+        "重置"
+      ],
+      "tableHeaders": [
+        "ID",
+        "提现单号",
+        "提现用户",
+        "提现金额",
+        "提现订单",
+        "提现方式",
+        "提现说明",
+        "申请时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "keyword",
+          "placeholder": "请输入关键词",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 30,
+      "legacyMenuId": "5127",
+      "group": "分销中心",
+      "page": "分销设置",
+      "route": "/hy_carrental/admin/agent/setting/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/agent/setting/index",
+      "headings": [],
+      "tabs": [
+        "基本设置",
+        "结算设置"
+      ],
+      "labels": [
+        "分销层级:",
+        "分销内购:",
+        "开启分销内购后，分销商自己租赁车辆，享受一级佣金，上级享受二级佣金，上上级享受三级佣金",
+        "是否需要审核:",
+        "分销申请顶部图:",
+        "分销申请协议标题:",
+        "分销申请协议内容："
+      ],
+      "actions": [
+        "段落",
+        "默认字体",
+        "12pt",
+        "974 个字",
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "agree_title",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 31,
+      "legacyMenuId": "5128",
+      "group": "分销中心",
+      "page": "分销海报",
+      "route": "/hy_carrental/admin/agent/setting/poster",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/agent/setting/poster",
+      "headings": [
+        "分销海报设置"
+      ],
+      "tabs": [],
+      "labels": [
+        "海报背景图:",
+        "请上传尺寸为640*1000像素图片",
+        "海报元素:",
+        "字体大小:"
+      ],
+      "actions": [
+        "用户昵称",
+        "用户头像",
+        "二维码",
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "fontsize",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 32,
+      "legacyMenuId": "5064",
+      "group": "客户管理",
+      "page": "客户管理",
+      "route": "/hy_carrental/admin/cate/cates/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/cate/cates/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "会员等级：",
+        "公司名称：",
+        "姓名：",
+        "昵称：",
+        "手机号："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "会员等级",
+        "公司名称",
+        "昵称",
+        "姓名",
+        "手机号",
+        "openid",
+        "注册时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "company",
+          "placeholder": "请输入公司名称",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入姓名",
+          "type": "text"
+        },
+        {
+          "name": "nickname",
+          "placeholder": "请输入昵称",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入手机号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "level_id",
+          "options": [
+            "请选择",
+            "青铜会员",
+            "白金会员",
+            "钻石会员"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "legacyMenuId": "5063",
+      "group": "客户管理",
+      "page": "添加客户",
+      "route": "/hy_carrental/admin/cate/cates/add",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/cate/cates/add",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "openid：",
+        "推荐人：",
+        "选择用户",
+        "头像：",
+        "用户名：",
+        "密码：",
+        "昵称：",
+        "姓名：",
+        "公司名称：",
+        "手机：",
+        "邮箱：",
+        "生日：",
+        "QQ：",
+        "微信：",
+        "职业：",
+        "职位：",
+        "状态："
+      ],
+      "actions": [
+        "选择用户",
+        "立即提交",
+        "重置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "openid",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "agent_name",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "username",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "password",
+          "placeholder": "",
+          "type": "password"
+        },
+        {
+          "name": "nickname",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "company",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "email",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "birthday",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "qq",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "wechat",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "position",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "vocation",
+          "options": [
+            "请选择",
+            "国家机关、党群组织、企业、事业单位负责人",
+            "专业技术人员",
+            "办事人员和有关人员",
+            "商业、服务业人员",
+            "农、林、牧、渔、水利业生产人员",
+            "生产、运输设备操作人员及有关人员",
+            "军人",
+            "其他从业人员"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "legacyMenuId": "5067",
+      "group": "客户管理",
+      "page": "粉丝管理",
+      "route": "/hy_carrental/admin/cate/member/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/cate/member/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "公司名称：",
+        "姓名：",
+        "昵称：",
+        "手机号："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "启用会员",
+        "禁用会员",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "公司名称",
+        "昵称",
+        "姓名",
+        "手机号",
+        "openid",
+        "注册时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "company",
+          "placeholder": "请输入公司名称",
+          "type": "text"
+        },
+        {
+          "name": "realname",
+          "placeholder": "请输入姓名",
+          "type": "text"
+        },
+        {
+          "name": "nickname",
+          "placeholder": "请输入昵称",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入手机号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "legacyMenuId": "5071",
+      "group": "客户管理",
+      "page": "租客管理",
+      "route": "/hy_carrental/admin/cate/tenant/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/cate/tenant/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "姓名：",
+        "手机号：",
+        "证件号："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "用户",
+        "姓名",
+        "手机号",
+        "证件号",
+        "创建时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "realname",
+          "placeholder": "请输入姓名",
+          "type": "text"
+        },
+        {
+          "name": "mobile",
+          "placeholder": "请输入姓名",
+          "type": "text"
+        },
+        {
+          "name": "id_code",
+          "placeholder": "请输入证件号码",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "legacyMenuId": "5165",
+      "group": "客户管理",
+      "page": "会员等级",
+      "route": "/hy_carrental/admin/cate/level/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/cate/level/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "等级名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增会员等级",
+        "确定"
+      ],
+      "tableHeaders": [
+        "等级名称",
+        "等级级别",
+        "是否自动升级",
+        "自动升级类型",
+        "自动升级额度",
+        "优惠金额",
+        "优惠折扣",
+        "更新时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入等级名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "legacyMenuId": "5184",
+      "group": "客户管理",
+      "page": "会员购买订单",
+      "route": "/hy_carrental/admin/cate/order/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/cate/order/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "订单号：",
+        "会员等级：",
+        "是否付款："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "确认付款",
+        "删除",
+        "退款",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "用户",
+        "会员等级",
+        "有效期",
+        "下单时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "order_sn",
+          "placeholder": "请输入订单号",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "请选择",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "level_id",
+          "options": [
+            "请选择",
+            "青铜会员",
+            "白金会员",
+            "钻石会员"
+          ]
+        },
+        {
+          "name": "is_pay",
+          "options": [
+            "全部",
+            "未付款",
+            "已付款",
+            "已退款"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "legacyMenuId": "5075",
+      "group": "车型管理",
+      "page": "品牌管理",
+      "route": "/hy_carrental/admin/product/brand/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/brand/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "获取云车库品牌",
+        "获取云车系",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "上级品牌",
+        "品牌名称",
+        "状态",
+        "云操作",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "legacyMenuId": "5079",
+      "group": "车型管理",
+      "page": "车系管理",
+      "route": "/hy_carrental/admin/product/series/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/series/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "获取云车型",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "品牌名称",
+        "上级车系",
+        "车系名称",
+        "状态",
+        "云操作",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "legacyMenuId": "5083",
+      "group": "车型管理",
+      "page": "车型管理",
+      "route": "/hy_carrental/admin/product/model/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/product/model/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "更新云库",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "车辆图片",
+        "品牌名称",
+        "车系名称",
+        "车型名称",
+        "车辆年份",
+        "车辆价格",
+        "车辆级别",
+        "车辆类型",
+        "状态",
+        "云操作",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "legacyMenuId": "5022",
+      "group": "应用管理",
+      "page": "增值费用",
+      "route": "/hy_carrental/admin/plugins/increment/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/plugins/increment/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "增值费用名称",
+        "市场价",
+        "现价",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入分类名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "legacyMenuId": "5092",
+      "group": "应用管理",
+      "page": "门店管理",
+      "route": "/hy_carrental/admin/plugins/store/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/plugins/store/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "城市管理",
+        "异地还车",
+        "删除",
+        "接单范围设置",
+        "接送费用设置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "门店图片",
+        "排序",
+        "城市名称",
+        "门店名称",
+        "门店电话",
+        "门店地址",
+        "接单范围",
+        "接送车费用",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入品牌名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "legacyMenuId": "5100",
+      "group": "应用管理",
+      "page": "门店服务",
+      "route": "/hy_carrental/admin/plugins/store/label/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/plugins/store/label/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "服务名称",
+        "颜色",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入标签名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "legacyMenuId": "5091",
+      "group": "应用管理",
+      "page": "优惠券",
+      "route": "/hy_carrental/admin/plugins/coupon/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/plugins/coupon/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "优惠券名称：",
+        "优惠券类型：",
+        "领取方式："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增优惠券",
+        "查看链接",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "优惠券类型",
+        "优惠券名称",
+        "优惠内容",
+        "发放总量",
+        "领取数量",
+        "领取方式",
+        "创建时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "title",
+          "placeholder": "请输入优惠券名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "不限制",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "不限制",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "discount_type",
+          "options": [
+            "不限制",
+            "满减券",
+            "折扣券",
+            "抵扣租赁时间券"
+          ]
+        },
+        {
+          "name": "receive_type",
+          "options": [
+            "不限制",
+            "领券中心领取",
+            "链接领取",
+            "活动领取",
+            "购买等级赠送"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "legacyMenuId": "418",
+      "group": "应用管理",
+      "page": "附件管理",
+      "route": "/hy_carrental/admin/system/attach/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/system/attach/index",
+      "headings": [],
+      "tabs": [
+        "图片",
+        "视频"
+      ],
+      "labels": [],
+      "actions": [
+        "添加分组",
+        "上传图片",
+        "删除文件",
+        "移动至 请选择分组 未分组 logo 素材 常见问题 分销 1场景、优惠及提示 80B43家庭版 80B44家庭版 80B54经济版 80B54舒适版 80C44家庭版 80C45家庭版 80C45经济版 80C45舒适版 80C55家庭版 80C55经济版 80C65家庭版 80C65巧虎 80C65舒适版 80C65小黄鸭 80C65尊享版 90B54尊享版 90C65家居版 90C65巧虎 90C65优享版 90C65尊享版 H90C64家居版 H90C64尊享版 H90C65尊享版 T90皮卡44越野版 宇通 依维柯 C型6座5卧-暂时不上 跃进 H300 C型 6座7卧 长安峰景皮卡6座4卧 100B44 赛沸尔依维柯C型6座6卧 歌睿途 大通 RV90 C型5座5卧 亚特 依维柯 C型6座5卧 双拓 宇通 依维柯 C型 6座4卧 双拓 赛德 白鲸 6座5卧 侧拓 大通 RV100 C型6座4卧 后拓展 大通 H90 C型4座4卧 侧拓版 亚特 依维柯 C型6座5卧 宇通 奔驰 C型6座5卧 双拓 大驰 依维柯 C型6座6卧 亿众 RV90 C型6座5卧 跃进 轻卡 C型 6座4卧 巨威 依维柯C型 6座5卧 凯伦宾威 依维柯 C型6座5卧 双拓 宇通 依维柯 C型6座6卧 跃进 轻卡 C型 6座5卧 升顶款 长城 览众之星 皮卡6座3卧 中恒旅 福田 C型6座4卧 兴邦龙牌 RV90 B型6座3卧 RV100B42 RV100 C型5座4卧 宇通 依维柯 C型6座5卧 大玩家 RV90 B型6座4卧 梦顺旅牌 RV80 B型6座4卧 赛沸尔 依维柯 C型6座5卧 江特 RV80 C型6座6卧 旌航 依维柯 C型 6座5卧 大通RV90B型4座2卧 戴德依维柯C型6座5卧双拓 80C66舒适版 新星牌五十铃轻卡6座5卧侧拓 隆翠凯哥依维柯C型6座5卧双拓 金龙牌H500C型6座4卧侧拓 星羽兴旺 福田C 6座4卧"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "keyword",
+          "placeholder": "请输入名称",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 46,
+      "legacyMenuId": "5093",
+      "group": "应用管理",
+      "page": "应用渠道",
+      "route": "/hy_carrental/admin/plugins/canal/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/plugins/canal/index",
+      "headings": [
+        "微信小程序 发布教程",
+        "支付宝小程序 发布教程"
+      ],
+      "tabs": [],
+      "labels": [],
+      "actions": [
+        "配置小程序",
+        "下载代码包"
+      ],
+      "tableHeaders": [],
+      "inputs": [],
+      "selects": []
+    },
+    {
+      "id": 47,
+      "legacyMenuId": "710",
+      "group": "常见问题",
+      "page": "问题管理",
+      "route": "/hy_carrental/admin/content/article/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/content/article/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "标题：",
+        "状态：",
+        "操作时间："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "封面",
+        "标题",
+        "类目",
+        "浏览",
+        "收藏",
+        "排序",
+        "置顶",
+        "推荐",
+        "状态",
+        "创建时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "title",
+          "placeholder": "请输入标题名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "显示",
+            "隐藏"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "legacyMenuId": "701",
+      "group": "常见问题",
+      "page": "分类管理",
+      "route": "/hy_carrental/admin/content/category/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/content/category/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "名称",
+        "排序",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入类目名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "legacyMenuId": "11",
+      "group": "权限管理",
+      "page": "管理员",
+      "route": "/hy_carrental/admin/auth/admin/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/auth/admin/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "登录账号：",
+        "手机号码：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "运营",
+        "管理员",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "用户昵称",
+        "登录账号",
+        "所属角色",
+        "所属部门",
+        "所属岗位",
+        "电子邮箱",
+        "最后登录IP",
+        "最后登录时间",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "username",
+          "placeholder": "请输入登录账号",
+          "type": "text"
+        },
+        {
+          "name": "phone",
+          "placeholder": "手机号码",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "禁用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "legacyMenuId": "20",
+      "group": "权限管理",
+      "page": "角色管理",
+      "route": "/hy_carrental/admin/auth/role/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/auth/role/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "角色名称：",
+        "状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "权限设置",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "角色名称",
+        "管理员数",
+        "角色描述",
+        "创建时间",
+        "排序",
+        "门店权限",
+        "状态",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "name",
+          "placeholder": "请输入角色名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "停用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "legacyMenuId": "40",
+      "group": "权限管理",
+      "page": "部门管理",
+      "route": "/hy_carrental/admin/auth/dept/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/auth/dept/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [],
+      "actions": [
+        "新增",
+        "展开所有",
+        "收起所有"
+      ],
+      "tableHeaders": [
+        "ID",
+        "部门名称",
+        "部门电话",
+        "负责人",
+        "排序",
+        "状态",
+        "创建时间",
+        "操作"
+      ],
+      "inputs": [],
+      "selects": []
+    },
+    {
+      "id": 52,
+      "legacyMenuId": "50",
+      "group": "权限管理",
+      "page": "岗位管理",
+      "route": "/hy_carrental/admin/auth/post/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/auth/post/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "岗位编码：",
+        "岗位名称：",
+        "岗位状态："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "岗位编号",
+        "岗位名称",
+        "备注",
+        "排序",
+        "状态",
+        "创建时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "code",
+          "placeholder": "请输入岗位编码",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "placeholder": "请输入岗位名称",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "正常",
+            "停用"
+          ]
+        },
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "legacyMenuId": "210",
+      "group": "系统设置",
+      "page": "基础设置",
+      "route": "/hy_carrental/admin/setting/basics/base",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/basics/base",
+      "headings": [],
+      "tabs": [
+        "基础配置",
+        "分享配置"
+      ],
+      "labels": [
+        "公司名称:",
+        "公司logo:",
+        "地图key:",
+        "请到腾讯地图开放平台申请相关密匙",
+        "客服电话号码:",
+        "接单城市:",
+        "用于上门送车或收车时，可接单的城市,若为空白，则所有城市均可接单,填写示例：广州市;上海市;北京市",
+        "不接订单城市:",
+        "用于上门送车或收车时，不可接单的城市，若为空白，则所有城市均可接单,填写示例：广州市;上海市;北京市",
+        "车型大全接口:",
+        "车型大全接口，详细请在https://market.aliyun.com/products/57002002/cmapi011811.html了解",
+        "车型获取:",
+        "节假日接口:",
+        "节假日接口，详细请在https://market.aliyun.com/apimarket/detail/cmapi00066017了解",
+        "法定节假日获取:",
+        "AppCode:",
+        "前端已租车辆显示:",
+        "前端车辆选择列表，遇到已租赁到车辆，是否展示或者隐藏",
+        "小程序审核:",
+        "若小程序在提审过程中，建议开启此选项",
+        "会员模式:",
+        "若开启会员模式，所有会员默认为禁用状态，需手动设置为启用状态，会员才能下单",
+        "默认用户头像:",
+        "账号绑定:",
+        "开启强制绑定后，登录时自动检查是否绑定手机号，若未绑定，则自动跳转至绑定",
+        "租客规则:",
+        "首页弹窗补充客户信息:",
+        "客户在租车前，需先补充客户信息才能继续下单",
+        "租客需绑定手机:",
+        "添加租客（驾驶人）的时候，需要绑定手机号码",
+        "在线签名:",
+        "下单前，是否需要在线签名",
+        "上传证件:",
+        "下单前，是否需要先上传证件才开单",
+        "多日优惠折扣:",
+        "车辆开启多日优惠时，是否包含所输入的数量，若输入3，则大于或等于3日，享受折扣优惠，选择不包含，则必须大于3日才能享受优惠",
+        "多日优惠类型:",
+        "多日优惠券默认为当天租金减免，若开启全单优惠，则所有租金减免，注意，是仅减免租金，不减免其他，如手续费，增值服务费等",
+        "押金付款方式:",
+        "下单前，车辆押金默认付款方式"
+      ],
+      "actions": [
+        "已开通云服务",
+        "段落",
+        "默认字体",
+        "12pt",
+        "164 个字",
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "company",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "map_key",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "service_phone",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "sure_city",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "not_city",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "car_appcode",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "deposit_tips",
+          "placeholder": "",
+          "type": "textarea"
+        },
+        {
+          "name": "rent_day",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "rent_time",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "cancel_time",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "remind_hour_sell",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "remind_hour",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "worktime[start]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "worktime[end]",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 54,
+      "legacyMenuId": "5111",
+      "group": "系统设置",
+      "page": "消息设置",
+      "route": "/hy_carrental/admin/setting/basics/notice",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/basics/notice",
+      "headings": [],
+      "tabs": [
+        "短信通知配置",
+        "微信小程序通知配置",
+        "支付宝小程序通知配置"
+      ],
+      "labels": [
+        "短信接口:",
+        "阿里云短信接口，详细请在http://www.aliyun.com/了解",
+        "开启短信提醒:",
+        "AccessKey ID:",
+        "Access Key Secret:",
+        "短信签名:",
+        "客户验证模板:",
+        "短信模板申请内容：尊敬的用户，您的验证码：${code}，请勿告诉他人，以防盗用。",
+        "接收通知手机号:",
+        "商家接收短信手机号",
+        "短信模板变量:",
+        "${order_sn}=订单号，${car_num}=车牌号码,${car_name}=车辆名称,${start_date}=开始日期,${end_date}结束日期",
+        "新订单通知模板（商家）:",
+        "短信模板申请内容：您好，您的新的租车订单，订单号：${order_sn}，租赁车辆：${car_name},租赁日期：${start_date}-${end_date}",
+        "取车通知提醒（商家）:",
+        "短信模板申请内容：您好，您有租车订单需要取车确认，订单编号：${order_sn}，请及时确认取车",
+        "还车通知提醒（商家）:",
+        "短信模板申请内容：您好，您有租车订单需要还车确认，订单编号：${order_sn}，请及时确认还车",
+        "新分销商审核通知（商家）:",
+        "短信模板申请内容：您好，您有新的分销商需要审核，分销商姓名：${realname}，请及时确认审核",
+        "佣金提现审核（商家）:",
+        "短信模板申请内容：您好，您有新的佣金审核通知，请及时确认审核",
+        "订单退款申请通知（商家）:",
+        "短信模板申请内容：您好，您有订单正在申请退款，退款编号：${order_sn}，请及时审核售后信息",
+        "订单支付成功通知模板（客户）:",
+        "短信模板申请内容：尊敬的用户，您的订单已支付成功，订单号：${order_sn}，租赁车辆${car_name}，请您在${start_date}前取车，感谢您的支持！",
+        "还车提醒通知模板（客户）:",
+        "短信模板申请内容：尊敬的用户，您的租车订单${order_sn}，将于${end_date}到期,请及时归还车辆，以免影响他人使用"
+      ],
+      "actions": [
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "aliyun[apiid]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[apikey]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[smssign]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[sms_check_code]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[sms_mobile]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[new_order_notice]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[order_gain_notice]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[order_back_notice]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[new_agent_notice]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[new_withdraw_notice]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[order_refund_apply_notice]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[order_pay_success]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "aliyun[order_back_remind]",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 55,
+      "legacyMenuId": "5112",
+      "group": "系统设置",
+      "page": "支付设置",
+      "route": "/hy_carrental/admin/setting/basics/pays",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/basics/pays",
+      "headings": [],
+      "tabs": [
+        "微信支付",
+        "支付宝支付",
+        "线下支付"
+      ],
+      "labels": [
+        "微信支付:",
+        "仅支持在微信端使用",
+        "商户号:",
+        "小程序Appid:",
+        "支付密匙:",
+        "CERT证书文件:",
+        "已上传 下载证书 cert.zip 中的 apiclient_cert.pem 文件",
+        "KEY密钥文件:",
+        "已上传 下载证书 cert.zip 中的 apiclient_key.pem 文件",
+        "微信免押服务:",
+        "请打开微信支付分申请好相关资质后，填写服务id到下面窗口，即可开启微信免押服务",
+        "开启免押服务:",
+        "微信免押仅可在微信端操作 申请配置教程：点击查看配置说明",
+        "服务id:"
+      ],
+      "actions": [
+        "已上传",
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "wechat[mch_id]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "wechat[app_id]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "wechat[pay_key]",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "weixin_cert_file",
+          "placeholder": "",
+          "type": "file"
+        },
+        {
+          "name": "weixin_key_file",
+          "placeholder": "",
+          "type": "file"
+        },
+        {
+          "name": "wechat[service_id]",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 56,
+      "legacyMenuId": "5113",
+      "group": "系统设置",
+      "page": "页面配置",
+      "route": "/hy_carrental/admin/setting/basics/design",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/basics/design",
+      "headings": [
+        "页面配置"
+      ],
+      "tabs": [],
+      "labels": [
+        "首页是否展示评价：",
+        "前端首页是否展示评价",
+        "首页推广文字：",
+        "首页广告图:",
+        "会员中心背景图:",
+        "上传证件背景图:",
+        "上传驾驶证背景图:",
+        "上传人脸识别默认图:"
+      ],
+      "actions": [
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "first_text",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 57,
+      "legacyMenuId": "5114",
+      "group": "系统设置",
+      "page": "交易设置",
+      "route": "/hy_carrental/admin/setting/basics/trade",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/basics/trade",
+      "headings": [
+        "交易配置"
+      ],
+      "tabs": [],
+      "labels": [
+        "智能识别服务：",
+        "此服务通过第三方百度云服务提供，详细请点击这里注册开通相关服务",
+        "百度云App ID:",
+        "百度云App Key:",
+        "百度云Secret Key:",
+        "签名识别：",
+        "开启此服务后，将自动识别下单后签名与租客姓名是否相符，相符才能下单",
+        "身份证识别：",
+        "开启此服务后，将自动识别下单后上传的证件是否与租客是否相符，相符才能下单",
+        "人脸比对（支付宝）：",
+        "支付宝端，是否开启人脸识别服务,具体请点击这里了解",
+        "人脸比对（微信）：",
+        "微信端，是否开启人脸识别服务",
+        "人脸活体接口：",
+        "人脸比对接口，详细请在https://product.plugin.shargoodata.com/#/product/buyProduct了解",
+        "商户号:",
+        "商户密匙:"
+      ],
+      "actions": [
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [
+        {
+          "name": "baidu_appid",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "baidu_appkey",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "baidu_secretkey",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "face_mch_id",
+          "placeholder": "",
+          "type": "text"
+        },
+        {
+          "name": "face_mch_key",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": []
+    },
+    {
+      "id": 58,
+      "legacyMenuId": "5142",
+      "group": "系统设置",
+      "page": "协议设置",
+      "route": "/hy_carrental/admin/setting/treaty/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/treaty/index",
+      "headings": [],
+      "tabs": [
+        "签名设置",
+        "内容设置"
+      ],
+      "labels": [
+        "协议页码:",
+        "页码设置:"
+      ],
+      "actions": [
+        "增加页码",
+        "删除页码",
+        "页码1",
+        "页码2",
+        "页码3",
+        "页码4",
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [],
+      "selects": []
+    },
+    {
+      "id": 59,
+      "legacyMenuId": "5143",
+      "group": "系统设置",
+      "page": "规则管理",
+      "route": "/hy_carrental/admin/rule/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/rule/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "规则标题：",
+        "小程序由于篇幅限制，目前仅能显示4条规则， 请合理安排规则数量"
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "新增",
+        "确定"
+      ],
+      "tableHeaders": [
+        "排序",
+        "规则标题",
+        "是否发布",
+        "访问量",
+        "创建时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "title",
+          "placeholder": "请输入规则标题",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "legacyMenuId": "5115",
+      "group": "系统设置",
+      "page": "存储设置",
+      "route": "/hy_carrental/admin/setting/storage/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/storage/index",
+      "headings": [
+        "存储配置"
+      ],
+      "tabs": [],
+      "labels": [
+        "存储方式"
+      ],
+      "actions": [
+        "保存配置"
+      ],
+      "tableHeaders": [],
+      "inputs": [],
+      "selects": []
+    },
+    {
+      "id": 61,
+      "legacyMenuId": "5170",
+      "group": "系统设置",
+      "page": "常用链接",
+      "route": "/hy_carrental/admin/setting/links/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/links/index",
+      "headings": [
+        "首页",
+        "个人中心",
+        "订单列表",
+        "优惠券中心"
+      ],
+      "tabs": [],
+      "labels": [],
+      "actions": [],
+      "tableHeaders": [],
+      "inputs": [],
+      "selects": []
+    },
+    {
+      "id": 62,
+      "legacyMenuId": "225",
+      "group": "系统设置",
+      "page": "轮播图片",
+      "route": "/hy_carrental/admin/setting/banner/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/setting/banner/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [],
+      "actions": [
+        "新增",
+        "删除",
+        "确定"
+      ],
+      "tableHeaders": [
+        "ID",
+        "轮播图片",
+        "轮播位置",
+        "轮播标题",
+        "跳转链接",
+        "排序",
+        "状态",
+        "创建时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "",
+          "placeholder": "",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "",
+          "options": [
+            "20 条/页",
+            "40 条/页",
+            "60 条/页",
+            "80 条/页",
+            "100 条/页",
+            "120 条/页",
+            "140 条/页",
+            "160 条/页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "legacyMenuId": "5117",
+      "group": "系统设置",
+      "page": "系统日志",
+      "route": "/hy_carrental/admin/system/log/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/system/log/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "请求方式：",
+        "操作状态：",
+        "操作人员：",
+        "来源IP：",
+        "访问路由：",
+        "操作时间："
+      ],
+      "actions": [
+        "查询",
+        "重置",
+        "删除30天前日志"
+      ],
+      "tableHeaders": [
+        "ID",
+        "操作人",
+        "请求方式",
+        "请求路由",
+        "来源IP",
+        "耗时",
+        "状态",
+        "操作时间",
+        "操作"
+      ],
+      "inputs": [
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "",
+          "placeholder": "全部",
+          "type": "text"
+        },
+        {
+          "name": "username",
+          "placeholder": "请输入操作人员",
+          "type": "text"
+        },
+        {
+          "name": "ip",
+          "placeholder": "请输入来源IP",
+          "type": "text"
+        },
+        {
+          "name": "url",
+          "placeholder": "请输入访问路由",
+          "type": "text"
+        },
+        {
+          "name": "datetime",
+          "placeholder": "开始时间 - 结束时间",
+          "type": "text"
+        }
+      ],
+      "selects": [
+        {
+          "name": "method",
+          "options": [
+            "全部",
+            "GET",
+            "PUT",
+            "POST",
+            "DELETE"
+          ]
+        },
+        {
+          "name": "status",
+          "options": [
+            "全部",
+            "成功",
+            "失败"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "legacyMenuId": "5120",
+      "group": "系统设置",
+      "page": "清除缓存",
+      "route": "/hy_carrental/admin/system/clear/index",
+      "finalUrl": "https://zuche.daodaorv.com/hy_carrental/admin/system/clear/index",
+      "headings": [],
+      "tabs": [],
+      "labels": [
+        "*数据缓存：",
+        "注：清除缓存可能出现短暂的访问时间过长，建议在访问低峰期进行操作！"
+      ],
+      "actions": [
+        "立即清理"
+      ],
+      "tableHeaders": [],
+      "inputs": [],
+      "selects": []
+    }
+  ]
+}

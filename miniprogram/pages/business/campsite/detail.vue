@@ -142,7 +142,7 @@
           <!-- 使用 rich-text 组件支持富文本内容 -->
           <rich-text
             class="description-text"
-            :nodes="campsiteDetail.descriptionHtml || campsiteDetail.description"
+            :nodes="campsiteDescriptionNodes"
           ></rich-text>
       </u-read-more>
     </view>
@@ -304,6 +304,31 @@ const campsiteDetail = ref<any>({
   checkInNotices: [],
   cancellationPolicy: [],
   reviews: []
+});
+
+const addRichTextClass = (html: string, tag: string, className: string) => {
+  const openingTag = new RegExp(`<${tag}(\\s[^>]*)?>`, 'gi');
+  return html.replace(openingTag, (match, attributes = '') => {
+    if (/\\sclass=(['"])/i.test(attributes)) {
+      return `<${tag}${attributes.replace(/\\sclass=(['"])([^'"]*)\\1/i, ` class=$1$2 ${className}$1`)}>`;
+    }
+    return `<${tag} class="${className}"${attributes}>`;
+  });
+};
+
+const campsiteDescriptionNodes = computed(() => {
+  let content = String(campsiteDetail.value.descriptionHtml || campsiteDetail.value.description || '');
+  const richTextClasses = [
+    ['p', 'campsite-rich-paragraph'],
+    ['strong', 'campsite-rich-strong'],
+    ['ul', 'campsite-rich-list'],
+    ['li', 'campsite-rich-list-item'],
+    ['h3', 'campsite-rich-heading']
+  ];
+  for (const [tag, className] of richTextClasses) {
+    content = addRichTextClass(content, tag, className);
+  }
+  return content;
 });
 
 // 分享功能
@@ -759,25 +784,25 @@ const bookNow = () => {
   white-space: pre-line;
 
   // 富文本样式支持
-  :deep(p) {
+  :deep(.campsite-rich-paragraph) {
     margin-bottom: 16rpx;
   }
 
-  :deep(strong) {
+  :deep(.campsite-rich-strong) {
     font-weight: 600;
     color: $uni-text-color;
   }
 
-  :deep(ul) {
+  :deep(.campsite-rich-list) {
     padding-left: 40rpx;
     margin-bottom: 16rpx;
   }
 
-  :deep(li) {
+  :deep(.campsite-rich-list-item) {
     margin-bottom: 8rpx;
   }
 
-  :deep(h3) {
+  :deep(.campsite-rich-heading) {
     color: $uni-text-color;
     font-size: $uni-font-size-lg;
     font-weight: 600;

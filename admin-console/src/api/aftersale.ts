@@ -26,6 +26,7 @@ import type {
   AdminRenewalListPayload,
   AdminRenewalListQuery,
   AdminRenewalRecord,
+  CreateAdminIncidentReportParams,
   CreateAdminIncidentExpenseParams,
   CreateAdminIncidentResolutionParams,
   CreateAdminIncidentVendorSettlementParams,
@@ -60,8 +61,10 @@ function buildIncidentQuery(params?: AdminIncidentListQuery) {
   const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
 
   if (input) {
+    appendOptionalStringParam(query, 'incidentId', input.incidentId, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'reportType', input.reportType, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'reportNo', input.reportNo)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
   }
@@ -198,6 +201,37 @@ function buildIncidentOperationRecordBody(value: unknown) {
   appendOptionalBodyString(body, 'handlerName', input.handlerName)
   appendOptionalBodyString(body, 'description', input.description)
   appendOptionalBodyStringArray(body, 'attachments', input.attachments)
+
+  return body
+}
+
+function buildIncidentCreateBody(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('incident payload is required')
+  }
+
+  const input = value as Record<string, unknown>
+  const body: Record<string, unknown> = {
+    orderIdOrOrderNo: normalizeRequiredStringParam(input.orderIdOrOrderNo, 'orderIdOrOrderNo'),
+    reportType: normalizeRequiredStringParam(input.reportType, 'reportType'),
+    description: normalizeRequiredStringParam(input.description, 'description')
+  }
+
+  appendOptionalBodyStringArray(body, 'images', input.images)
+  appendOptionalBodyString(body, 'contactPhone', input.contactPhone)
+
+  if (input.location && typeof input.location === 'object' && !Array.isArray(input.location)) {
+    const locationInput = input.location as Record<string, unknown>
+    const location: Record<string, unknown> = {}
+    appendOptionalBodyString(location, 'address', locationInput.address)
+    appendOptionalBodyNumber(location, 'latitude', locationInput.latitude)
+    appendOptionalBodyNumber(location, 'longitude', locationInput.longitude)
+    if (Object.keys(location).length > 0) {
+      body.location = location
+    }
+  }
+
+  appendOptionalBodyString(body, 'status', input.status)
 
   return body
 }
@@ -379,6 +413,13 @@ export function reviewAdminRenewalRequest(data: ReviewAdminRenewalParams) {
 
 export function fetchAdminIncidentReports(params?: AdminIncidentListQuery) {
   return request<AdminIncidentListPayload>(`/admin/v1/orders/incidents${buildIncidentQuery(params)}`)
+}
+
+export function createAdminIncidentReport(data: CreateAdminIncidentReportParams) {
+  return request<AdminIncidentRecord>('/admin/v1/orders/incidents', {
+    method: 'POST',
+    body: JSON.stringify(buildIncidentCreateBody(data))
+  })
 }
 
 export function updateAdminIncidentStatus(data: UpdateAdminIncidentStatusParams) {

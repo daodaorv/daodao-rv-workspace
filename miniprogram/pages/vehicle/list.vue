@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { normalizeVehicleType, getVehicleTypeLabel } from '@/types/vehicle-types';
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
@@ -107,7 +108,7 @@ const filteredVehicles = computed(() => {
 
 	// 车型筛选
 	if (filterConditions.value.type) {
-		result = result.filter(v => v.type === filterConditions.value.type);
+		result = result.filter(v => normalizeVehicleType(v.type) === filterConditions.value.type);
 	}
 
 	// 价格筛选
@@ -172,12 +173,15 @@ onLoad((options: any) => {
 });
 
 // 加载车辆数据
+let loadVersion = 0;
 const loadVehicles = async () => {
+	const version = ++loadVersion;
 	loading.value = true;
 	error.value = false;
 
 	try {
 		const result = await getVehicles({
+            type: filterConditions.value.type || undefined,
 			pickupCity: searchParams.value.pickupCityId || searchParams.value.pickupCity || '',
 			pickupStoreId: searchParams.value.pickupStoreId || searchParams.value.storeId || searchParams.value.pickupStore || '',
 			pickupDate: searchParams.value.pickupDate || '',
@@ -186,13 +190,14 @@ const loadVehicles = async () => {
 			returnStoreId: searchParams.value.returnStoreId || searchParams.value.storeId || searchParams.value.returnStore || ''
 		});
 
+		if (version !== loadVersion) return;
 		const list = Array.isArray(result) ? result : result?.list || result?.vehicles || [];
 		allVehicles.value = list.map((item: any) => ({
 			...item,
 			id: String(item.id),
 			name: item.name || item.vehicleName,
 			image: item.image || item.images?.[0],
-			type: item.type || item.vehicleType,
+			type: getVehicleTypeLabel(item.typeCode || item.type || item.vehicleType),
 			seats: item.seats ?? item.specifications?.seats ?? item.specs?.seats,
 			beds: item.beds ?? item.specifications?.beds ?? item.specs?.beds,
 			price: item.price ?? item.dailyPrice ?? item.actualPrice,
@@ -206,16 +211,19 @@ const loadVehicles = async () => {
 			count: allVehicles.value.length
 		});
 	} catch (e: any) {
+		if (version !== loadVersion) return;
 		error.value = true;
 		errorMessage.value = e.message || '加载失败，请重试';
 		logger.error('加载车辆列表失败', e);
 	} finally {
-		loading.value = false;
+		if (version === loadVersion) loading.value = false;
 	}
 };
 
 const handleFilter = (conditions: any) => {
+	const previousType = filterConditions.value.type;
 	filterConditions.value = conditions;
+	if (previousType !== conditions.type) void loadVehicles();
 };
 
 const handleSort = (order: 'default' | 'asc' | 'desc') => {
@@ -225,6 +233,7 @@ const handleSort = (order: 'default' | 'asc' | 'desc') => {
 const resetFilter = () => {
 	filterConditions.value = { type: '', price: '', brand: '' };
 	sortOrder.value = 'default';
+	void loadVehicles();
 };
 
 const goToDetail = (vehicle: VehicleCardData) => {

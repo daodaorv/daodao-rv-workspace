@@ -52,6 +52,37 @@ function normalizeNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
+function normalizeBookingInsurancePlan(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+
+  const record = value as Record<string, unknown>
+  return {
+    id: normalizeString(record.id),
+    name: normalizeString(record.name),
+    fee: normalizeNumber(record.fee)
+  }
+}
+
+function normalizeAdditionalServices(value: unknown) {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && !Array.isArray(item)))
+    .map((item) => ({
+      id: normalizeString(item.id),
+      name: normalizeString(item.name),
+      quantity: normalizeNumber(item.quantity),
+      perPerson: normalizeBoolean(item.perPerson),
+      price: normalizeNumber(item.price),
+      totalPrice: normalizeNumber(item.totalPrice)
+    }))
+    .filter((item) => item.id && item.name)
+}
+
 function normalizePositiveNumber(value: unknown) {
   const parsed = typeof value === 'number' ? value : Number(normalizeString(value))
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
@@ -116,11 +147,45 @@ export function normalizeTourBookingPayload(item: UnsafeTourBookingRecord): Admi
     guests: normalizeNumber(item.guests),
     contactName: normalizeString(item.contactName),
     contactPhone: normalizeString(item.contactPhone),
+    insurancePlan: normalizeBookingInsurancePlan(item.insurancePlan),
+    insurancePlanId: normalizeOptionalString(item.insurancePlanId) ?? null,
+    insurancePlanName: normalizeOptionalString(item.insurancePlanName) ?? null,
+    additionalServices: normalizeAdditionalServices(item.additionalServices),
+    adultFee: normalizeNumber(item.adultFee),
+    childFee: normalizeNumber(item.childFee),
+    insuranceFee: normalizeNumber(item.insuranceFee),
+    servicesFee: normalizeNumber(item.servicesFee),
+    couponDiscount: normalizeNumber(item.couponDiscount),
     totalAmount: normalizeNumber(item.totalAmount),
     actualAmount: normalizeNumber(item.actualAmount),
     paymentStatus: normalizeString(item.paymentStatus) as AdminTourPaymentStatus,
     paymentMethod: normalizeOptionalString(item.paymentMethod),
     createdAt: normalizeString(item.createdAt)
+  }
+}
+
+export function formatTourBookingExtras(booking: AdminTourBookingRecord | null | undefined) {
+  if (!booking) {
+    return {
+      insuranceLabel: '未选择保险',
+      servicesLabel: '未选择附加服务',
+      servicesCount: 0
+    }
+  }
+
+  const insuranceName = normalizeString(booking.insurancePlan?.name) || normalizeString(booking.insurancePlanName)
+  const insuranceFee = normalizeNumber(booking.insurancePlan?.fee ?? booking.insuranceFee)
+  const additionalServices = Array.isArray(booking.additionalServices) ? booking.additionalServices : []
+  const servicesLabel = additionalServices.length > 0
+    ? additionalServices
+        .map((item) => `${item.name} x${item.quantity}`)
+        .join('、')
+    : '未选择附加服务'
+
+  return {
+    insuranceLabel: insuranceName ? `${insuranceName} ${insuranceFee > 0 ? `¥${insuranceFee.toFixed(2)}` : ''}`.trim() : '未选择保险',
+    servicesLabel,
+    servicesCount: additionalServices.length
   }
 }
 
@@ -252,6 +317,10 @@ export function getNextTourBookingStatus(booking: AdminTourBookingRecord | null 
   }
 
   const normalizedStatus = normalizeString(booking.status)
+  if (normalizedStatus === 'paid' && normalizeString(booking.paymentStatus) !== 'success') {
+    return ''
+  }
+
   return TOUR_BOOKING_PROGRESS_FLOW[normalizedStatus as keyof typeof TOUR_BOOKING_PROGRESS_FLOW] ?? ''
 }
 

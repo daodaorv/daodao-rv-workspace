@@ -6,6 +6,7 @@ let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
 let customerId = ''
+let alternateCustomerId = ''
 
 const BINDING_SOURCE = 'admin_ops_test'
 const ORDER_NO_PREFIX = 'AHOP'
@@ -90,6 +91,14 @@ async function cleanupHostingOpsFixtures() {
       sourceType: BINDING_SOURCE
     }
   })
+
+  await prisma.account.deleteMany({
+    where: {
+      phone: {
+        startsWith: '138000088'
+      }
+    }
+  })
 }
 
 async function createIncomeOrder(input: {
@@ -162,6 +171,68 @@ async function createAdminBinding(vehicleId = 'vehicle_002') {
   return response.json().data as { id: string }
 }
 
+async function createAdminBindingDirect(input: {
+  accountId?: string
+  vehicleId: string
+  status?: string
+  sourceType?: string
+  plateNumber?: string
+  insuranceStatus?: string | null
+  nextMaintenanceAt?: Date | null
+  contractNo?: string | null
+  contractStatus?: string
+  contractSignedAt?: Date | null
+  contractStartDate?: Date | null
+  contractEndDate?: Date | null
+  contractFileUrl?: string | null
+  signatureAssetUrl?: string | null
+  revenueSharePercent?: number | null
+}) {
+  return prisma.hostingVehicleBinding.create({
+    data: {
+      accountId: input.accountId ?? customerId,
+      vehicleId: input.vehicleId,
+      status: input.status ?? 'active',
+      sourceType: input.sourceType ?? BINDING_SOURCE,
+      plateNumber: input.plateNumber ?? '沪A-HOST2',
+      insuranceStatus: input.insuranceStatus,
+      nextMaintenanceAt: input.nextMaintenanceAt,
+      contractNo: input.contractNo,
+      contractStatus: input.contractStatus ?? 'active',
+      contractSignedAt: input.contractSignedAt,
+      contractStartDate: input.contractStartDate,
+      contractEndDate: input.contractEndDate,
+      contractFileUrl: input.contractFileUrl,
+      signatureAssetUrl: input.signatureAssetUrl,
+      revenueSharePercent: input.revenueSharePercent ?? 70
+    }
+  })
+}
+
+async function ensureAlternateCustomer() {
+  const account = await prisma.account.upsert({
+    where: {
+      phone: '13800008801'
+    },
+    update: {
+      nickname: 'hosting ops alternate owner'
+    },
+    create: {
+      phone: '13800008801',
+      passwordHash: 'test-hash',
+      nickname: 'hosting ops alternate owner',
+      avatar: '/static/avatar-default.png',
+      gender: 0,
+      userType: 'customer',
+      status: 'active',
+      roles: ['customer'],
+      balance: 0
+    }
+  })
+
+  return account.id
+}
+
 beforeAll(async () => {
   app = await createApp()
   await app.ready()
@@ -177,12 +248,14 @@ beforeAll(async () => {
   }
 
   customerId = customer.id
+  alternateCustomerId = await ensureAlternateCustomer()
   adminToken = await login('13900000000')
   customerToken = await login('13800000000')
 })
 
 beforeEach(async () => {
   await cleanupHostingOpsFixtures()
+  alternateCustomerId = await ensureAlternateCustomer()
 })
 
 afterAll(async () => {
@@ -387,5 +460,115 @@ describe('admin hosting operations contract', () => {
       ])
     )
   })
-})
 
+  it('returns asset operation summary from real bindings, contracts and income orders', async () => {
+    const now = new Date()
+    const contractEndDate = new Date(now)
+    contractEndDate.setDate(contractEndDate.getDate() + 10)
+    const maintenanceAt = new Date(now)
+    maintenanceAt.setDate(maintenanceAt.getDate() + 7)
+    const incomeStart = new Date(now.getFullYear(), now.getMonth(), 3, 9, 0, 0, 0)
+    const incomeEnd = new Date(incomeStart)
+    incomeEnd.setDate(incomeEnd.getDate() + 2)
+
+    await createAdminBindingDirect({
+      vehicleId: 'vehicle_002',
+      status: 'active',
+      plateNumber: '沪A-OPS1',
+      insuranceStatus: 'valid through 2026-12-31',
+      nextMaintenanceAt: maintenanceAt,
+      contractNo: 'HC-2026-OPS-READY',
+      contractStatus: 'active',
+      contractSignedAt: new Date('2026-05-01T00:00:00.000Z'),
+      contractStartDate: new Date('2026-05-01T00:00:00.000Z'),
+      contractEndDate,
+      contractFileUrl: 'https://example.com/contracts/HC-2026-OPS-READY.pdf',
+      signatureAssetUrl: 'https://example.com/signatures/HC-2026-OPS-READY.png'
+    })
+    await createAdminBindingDirect({
+      accountId: alternateCustomerId,
+      vehicleId: 'vehicle_001',
+      status: 'paused',
+      plateNumber: '沪A-OPS2',
+      insuranceStatus: null,
+      nextMaintenanceAt: null,
+      contractNo: null,
+      contractStatus: 'draft',
+      contractSignedAt: null,
+      contractStartDate: null,
+      contractEndDate: null,
+      contractFileUrl: null,
+      signatureAssetUrl: null
+    })
+    await createIncomeOrder({
+      orderNo: `${ORDER_NO_PREFIX}${Date.now()}D`,
+      vehicleId: 'vehicle_002',
+      status: 'completed',
+      actualAmount: 90_000,
+      pickupTime: incomeStart,
+      returnTime: incomeEnd
+    })
+    await createIncomeOrder({
+      orderNo: `${ORDER_NO_PREFIX}${Date.now()}E`,
+      vehicleId: 'vehicle_001',
+      status: 'completed',
+      actualAmount: 30_000,
+      pickupTime: incomeStart,
+      returnTime: incomeEnd,
+      remarks: 'hosting-self-use:AHOP-SELF-USE'
+    })
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/hosting/vehicle-bindings?keyword=${encodeURIComponent('OPS')}&page=1&pageSize=20`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        assetOperationSummary: {
+          totalBindingCount: 2,
+          activeBindingCount: 1,
+          pausedBindingCount: 1,
+          terminatedBindingCount: 0,
+          pendingBindingCount: 0,
+          contractActiveCount: 1,
+          contractExpiringSoonCount: 1,
+          contractMissingCount: 1,
+          assetRiskCount: 2,
+          totalIncome: 900,
+          monthEstimate: 900,
+          averageIncomePerActiveVehicle: 900,
+          assetRiskRecords: expect.arrayContaining([
+            expect.objectContaining({
+              vehicleId: 'vehicle_002',
+              riskType: 'contract_expiring_soon',
+              riskLevel: 'warning'
+            }),
+            expect.objectContaining({
+              vehicleId: 'vehicle_002',
+              riskType: 'maintenance_due_soon',
+              riskLevel: 'warning'
+            }),
+            expect.objectContaining({
+              vehicleId: 'vehicle_001',
+              riskType: 'contract_missing',
+              riskLevel: 'warning'
+            })
+          ])
+        }
+      }
+    })
+    expect(response.json().data.assetOperationSummary.assetRiskRecords).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('hosting-self-use')
+        })
+      ])
+    )
+  })
+})

@@ -7,6 +7,7 @@
       </div>
       <div class="toolbar-actions">
         <el-button :loading="exporting" :disabled="!canRunAftersaleAction('orders.aftersale.reconciliation.export')" @click="handleReconciliationExport">导出对账</el-button>
+        <el-button type="primary" plain :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" @click="openIncidentCreateDrawer">新建异常单</el-button>
         <el-button type="primary" @click="loadAll">刷新</el-button>
       </div>
     </section>
@@ -23,6 +24,8 @@
           <el-table-column prop="status" label="状态" min-width="130" />
           <el-table-column label="操作" min-width="180">
             <template #default="{ row }">
+              <el-button link type="primary" @click="openAftersaleDetail('renewal', row)">详情</el-button>
+              <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
               <el-button link type="success" :disabled="!canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'approve')">通过</el-button>
               <el-button link type="danger" :disabled="!canRunAftersaleAction('orders.aftersale.renewals.review')" :loading="activeId === row.id" @click="handleRenewal(row, 'reject')">驳回</el-button>
             </template>
@@ -30,15 +33,22 @@
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="事故/故障">
+      <el-tab-pane label="异常单处理">
         <el-table v-loading="loading" :data="incidents" row-key="id" border empty-text="暂无异常单">
           <el-table-column prop="reportNo" label="异常单" min-width="140" />
           <el-table-column prop="orderNo" label="订单" min-width="150" />
           <el-table-column prop="reportType" label="类型" min-width="100" />
           <el-table-column prop="status" label="状态" min-width="120" />
           <el-table-column prop="description" label="描述" min-width="220" />
+          <el-table-column label="理赔/供应商" min-width="280">
+            <template #default="{ row }">
+              <span class="collaboration-summary">{{ getIncidentCollaborationSummaryText(row) }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="操作" min-width="240">
             <template #default="{ row }">
+              <el-button link type="primary" @click="openAftersaleDetail('incident', row)">详情</el-button>
+              <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
               <el-button link type="primary" :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" :loading="activeId === row.id" @click="handleIncident(row, 'processing', true)">派发跟进</el-button>
               <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'repair')">维修工单</el-button>
               <el-button link type="warning" :disabled="!canRunAftersaleAction('orders.aftersale.work_orders.create')" :loading="activeId === row.id" @click="openIncidentWorkOrder(row, 'cleaning')">清洁工单</el-button>
@@ -79,6 +89,8 @@
           <el-table-column prop="status" label="状态" min-width="110" />
           <el-table-column label="操作" min-width="180">
             <template #default="{ row }">
+              <el-button link type="primary" @click="openAftersaleDetail('resolution', row)">详情</el-button>
+              <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
               <el-button link type="primary" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'confirmed')">确认</el-button>
               <el-button link type="success" :disabled="isResolutionClosed(row) || !canRunAftersaleAction('orders.aftersale.resolutions.manage')" :loading="activeId === row.id" @click="handleResolutionStatus(row, 'settled')">结清</el-button>
               <el-button link type="warning" :disabled="isResolutionClosed(row) || row.claimStatus === 'not_required' || !canRunAftersaleAction('orders.aftersale.claim_callbacks.submit')" :loading="activeId === row.id" @click="openResolutionClaimCallbackDrawer(row)">理赔回调</el-button>
@@ -102,6 +114,8 @@
           <el-table-column prop="taxValidationStatus" label="税票校验" min-width="120" />
           <el-table-column label="操作" min-width="320">
             <template #default="{ row }">
+              <el-button link type="primary" @click="openAftersaleDetail('expense', row)">详情</el-button>
+              <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
               <el-button link type="success" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'approve')">通过</el-button>
               <el-button link type="danger" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.expenses.review')" :loading="activeId === row.id" @click="handleExpenseReview(row, 'reject')">驳回</el-button>
               <el-button link type="success" :disabled="row.status !== 'approved' || !row.invoiceNo || !canRunAftersaleAction('orders.aftersale.tax_invoices.validate')" :loading="activeId === row.id" @click="handleExpenseTaxValidation(row, 'valid')">税票有效</el-button>
@@ -143,6 +157,8 @@
           </el-table-column>
           <el-table-column label="操作" min-width="340">
             <template #default="{ row }">
+              <el-button link type="primary" @click="openAftersaleDetail('vendor_settlement', row)">详情</el-button>
+              <el-button link type="primary" @click="openOrderDetail(row.orderNo)">订单详情</el-button>
               <el-button link type="primary" :disabled="row.status !== 'pending' || !canRunAftersaleAction('orders.aftersale.vendor_settlements.manage')" :loading="activeId === row.id" @click="handleVendorSettlementStatus(row, 'confirmed')">确认</el-button>
               <el-button link type="success" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.proof')" :loading="activeId === row.id" @click="openVendorPaymentProofDrawer(row)">登记付款</el-button>
               <el-button link type="warning" :disabled="row.status !== 'confirmed' || !canRunAftersaleAction('orders.aftersale.vendor_payments.callback')" :loading="activeId === row.id" @click="openVendorPaymentCallbackDrawer(row)">渠道回调</el-button>
@@ -153,6 +169,79 @@
         </el-table>
       </el-tab-pane>
     </el-tabs>
+
+    <el-drawer v-model="aftersaleDetailDrawerVisible" :title="aftersaleDetailTitle" size="560px">
+      <div v-if="selectedAftersaleDetail" class="detail-stack">
+        <div class="detail-actions">
+          <el-button type="primary" :disabled="!selectedAftersaleOrderNo" @click="openSelectedAftersaleOrderDetail">
+            进入订单详情
+          </el-button>
+        </div>
+
+        <el-descriptions :column="1" border>
+          <el-descriptions-item
+            v-for="item in selectedAftersaleDetailRows"
+            :key="item.label"
+            :label="item.label"
+          >
+            {{ item.value }}
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <div v-if="selectedAftersaleDetailDescription" class="detail-block">
+          <h3>情况说明</h3>
+          <p>{{ selectedAftersaleDetailDescription }}</p>
+        </div>
+
+        <div v-if="selectedAftersaleDetailAttachments.length" class="detail-block">
+          <h3>附件资料</h3>
+          <div class="attachment-list">
+            <a
+              v-for="url in selectedAftersaleDetailAttachments"
+              :key="url"
+              :href="url"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {{ url }}
+            </a>
+          </div>
+        </div>
+      </div>
+    </el-drawer>
+
+    <el-drawer v-model="incidentCreateDrawerVisible" title="新建异常单" size="420px">
+      <el-form label-position="top">
+        <el-form-item label="订单号或订单 ID">
+          <el-input v-model="incidentCreateForm.orderIdOrOrderNo" placeholder="输入订单号或订单 ID" />
+        </el-form-item>
+        <el-form-item label="异常类型">
+          <el-select v-model="incidentCreateForm.reportType">
+            <el-option label="事故" value="accident" />
+            <el-option label="故障" value="breakdown" />
+            <el-option label="救援" value="rescue" />
+            <el-option label="违章" value="violation" />
+            <el-option label="争议" value="dispute" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="情况描述">
+          <el-input v-model="incidentCreateForm.description" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="联系电话">
+          <el-input v-model="incidentCreateForm.contactPhone" />
+        </el-form-item>
+        <el-form-item label="发生位置">
+          <el-input v-model="incidentCreateForm.locationAddress" />
+        </el-form-item>
+        <el-form-item label="附件 URL">
+          <el-input v-model="incidentCreateForm.imageText" type="textarea" :rows="3" />
+        </el-form-item>
+        <div class="drawer-actions">
+          <el-button @click="incidentCreateDrawerVisible = false">取消</el-button>
+          <el-button type="primary" :loading="Boolean(activeId)" @click="submitIncidentCreate">提交异常单</el-button>
+        </div>
+      </el-form>
+    </el-drawer>
 
     <el-drawer v-model="workOrderDrawerVisible" title="异常工单处理" size="420px">
       <el-form label-position="top">
@@ -484,11 +573,14 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
   ElDatePicker,
+  ElDescriptions,
+  ElDescriptionsItem,
   ElDrawer,
   ElForm,
   ElFormItem,
@@ -504,6 +596,7 @@ import {
   ElTag
 } from 'element-plus'
 import {
+  createAdminIncidentReport,
   createAdminIncidentExpenseReview,
   createAdminIncidentResolutionLedger,
   createAdminIncidentVendorSettlement,
@@ -534,6 +627,7 @@ import type {
 } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import {
+  buildIncidentCreatePlan,
   buildIncidentExpenseCreatePlan,
   buildIncidentExpenseReviewPlan,
   buildIncidentExpenseTaxValidationPlan,
@@ -545,19 +639,27 @@ import {
   buildIncidentVendorSettlementPaymentCallbackPlan,
   buildIncidentVendorSettlementPaymentProofPlan,
   buildIncidentVendorSettlementStatusPlan,
+  buildIncidentWorkOrderDraft,
   buildIncidentWorkOrderPlan,
   buildIncidentStatusPlan,
+  buildAftersaleDetailTitle,
   buildRenewalReviewPlan,
   evaluateAftersaleLoad,
+  getAftersaleDetailOrderNo,
+  getIncidentCollaborationSummaryText,
   normalizeIncidentExpenseListPayload,
   normalizeIncidentListPayload,
   normalizeIncidentReconciliationExportPayload,
   normalizeIncidentResolutionListPayload,
   normalizeIncidentVendorSettlementListPayload,
-  normalizeRenewalListPayload
+  normalizeRenewalListPayload,
+  type AftersaleDetailKind,
+  type AftersaleDetailRecord
 } from '../aftersale-page-logic'
 
 const renewals = ref<AdminRenewalRecord[]>([])
+const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 const incidents = ref<AdminIncidentRecord[]>([])
 const resolutions = ref<AdminIncidentResolutionRecord[]>([])
@@ -572,6 +674,7 @@ const incidentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const resolutionPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const expensePagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const vendorSettlementPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const incidentCreateDrawerVisible = ref(false)
 const workOrderDrawerVisible = ref(false)
 const resolutionDrawerVisible = ref(false)
 const expenseDrawerVisible = ref(false)
@@ -579,6 +682,8 @@ const vendorSettlementDrawerVisible = ref(false)
 const vendorPaymentProofDrawerVisible = ref(false)
 const resolutionClaimCallbackDrawerVisible = ref(false)
 const vendorPaymentCallbackDrawerVisible = ref(false)
+const aftersaleDetailDrawerVisible = ref(false)
+const selectedAftersaleDetail = ref<{ kind: AftersaleDetailKind; record: AftersaleDetailRecord }>()
 const selectedIncident = ref<AdminIncidentRecord>()
 const selectedResolutionIncident = ref<AdminIncidentRecord>()
 const selectedResolutionClaimCallback = ref<AdminIncidentResolutionRecord>()
@@ -586,6 +691,14 @@ const selectedExpenseIncident = ref<AdminIncidentRecord>()
 const selectedVendorSettlementExpense = ref<AdminIncidentExpenseRecord>()
 const selectedVendorPaymentSettlement = ref<AdminIncidentVendorSettlementRecord>()
 const selectedVendorPaymentCallbackSettlement = ref<AdminIncidentVendorSettlementRecord>()
+const incidentCreateForm = ref({
+  orderIdOrOrderNo: '',
+  reportType: 'rescue',
+  description: '',
+  contactPhone: '',
+  locationAddress: '',
+  imageText: ''
+})
 const incidentWorkOrderForm = ref({
   status: 'processing',
   taskType: 'repair',
@@ -693,6 +806,188 @@ function getAftersalePlanWarning(plan: { status: string; message?: string }, fal
   return plan.status === 'forbidden' && plan.message ? plan.message : fallback ?? '当前操作不可用'
 }
 
+const aftersaleDetailTitle = computed(() =>
+  selectedAftersaleDetail.value
+    ? buildAftersaleDetailTitle(selectedAftersaleDetail.value.kind, selectedAftersaleDetail.value.record)
+    : '售后详情'
+)
+const selectedAftersaleOrderNo = computed(() =>
+  selectedAftersaleDetail.value ? getAftersaleDetailOrderNo(selectedAftersaleDetail.value.record) : ''
+)
+const selectedAftersaleDetailRows = computed(() =>
+  selectedAftersaleDetail.value
+    ? buildAftersaleDetailRows(selectedAftersaleDetail.value.kind, selectedAftersaleDetail.value.record)
+    : []
+)
+const selectedAftersaleDetailDescription = computed(() =>
+  selectedAftersaleDetail.value ? getAftersaleDetailDescription(selectedAftersaleDetail.value.record) : ''
+)
+const selectedAftersaleDetailAttachments = computed(() =>
+  selectedAftersaleDetail.value ? getAftersaleDetailAttachments(selectedAftersaleDetail.value.record) : []
+)
+
+function formatDetailValue(value: unknown) {
+  if (value === null || value === undefined || value === '') {
+    return '--'
+  }
+
+  return String(value)
+}
+
+function formatDetailAmount(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? `¥${value.toFixed(2)}` : '--'
+}
+
+function formatDetailTime(value: unknown) {
+  return typeof value === 'string' && value.trim()
+    ? value.trim().replace('T', ' ').replace('Z', '').slice(0, 16)
+    : '--'
+}
+
+function formatLooseName(value: unknown, keys: string[]) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return '--'
+  }
+
+  const source = value as Record<string, unknown>
+  const parts = keys
+    .map((key) => source[key])
+    .filter((item): item is string | number => typeof item === 'string' || typeof item === 'number')
+    .map((item) => String(item).trim())
+    .filter(Boolean)
+
+  return parts.length ? parts.join(' / ') : '--'
+}
+
+function buildAftersaleDetailRows(kind: AftersaleDetailKind, record: AftersaleDetailRecord) {
+  const commonRows = [
+    { label: '订单号', value: formatDetailValue(getAftersaleDetailOrderNo(record)) },
+    { label: '当前状态', value: formatDetailValue(record.status) },
+    { label: '创建时间', value: formatDetailTime(record.createdAt) },
+    { label: '更新时间', value: formatDetailTime(record.updatedAt) }
+  ]
+
+  if (kind === 'renewal') {
+    const renewal = record as AdminRenewalRecord
+    return [
+      { label: '续租单号', value: formatDetailValue(renewal.extensionNo) },
+      ...commonRows,
+      { label: '续租天数', value: formatDetailValue(renewal.requestedDays) },
+      { label: '日租金', value: formatDetailAmount(renewal.dailyPrice) },
+      { label: '续租金额', value: formatDetailAmount(renewal.totalAmount) },
+      { label: '原还车时间', value: formatDetailTime(renewal.originalReturnTime) },
+      { label: '新还车时间', value: formatDetailTime(renewal.newReturnTime) },
+      { label: '客户', value: formatLooseName(renewal.customer, ['name', 'nickname', 'phone']) },
+      { label: '车辆', value: formatLooseName(renewal.vehicle, ['name', 'licensePlate', 'model']) },
+      { label: '取车门店', value: formatDetailValue(renewal.pickupStore) },
+      { label: '还车门店', value: formatDetailValue(renewal.returnStore) }
+    ]
+  }
+
+  if (kind === 'incident') {
+    const incident = record as AdminIncidentRecord
+    return [
+      { label: '异常单号', value: formatDetailValue(incident.reportNo) },
+      ...commonRows,
+      { label: '异常类型', value: formatDetailValue(incident.reportType) },
+      { label: '联系电话', value: formatDetailValue(incident.contactPhone) },
+      { label: '位置', value: formatLooseName(incident.location, ['address', 'latitude', 'longitude']) },
+      { label: '客户', value: formatLooseName(incident.customer, ['name', 'nickname', 'phone']) },
+      { label: '车辆', value: formatLooseName(incident.vehicle, ['name', 'licensePlate', 'model']) },
+      { label: '协同进度', value: getIncidentCollaborationSummaryText(incident) }
+    ]
+  }
+
+  if (kind === 'resolution') {
+    const resolution = record as AdminIncidentResolutionRecord
+    return [
+      { label: '台账号', value: formatDetailValue(resolution.resolutionNo) },
+      { label: '异常单号', value: formatDetailValue(resolution.reportNo) },
+      ...commonRows,
+      { label: '责任归属', value: formatDetailValue(resolution.responsibility) },
+      { label: '理赔状态', value: formatDetailValue(resolution.claimStatus) },
+      { label: '理赔金额', value: formatDetailAmount(resolution.claimAmount) },
+      { label: '核赔金额', value: formatDetailAmount(resolution.approvedClaimAmount) },
+      { label: '赔付方式', value: formatDetailValue(resolution.compensationType) },
+      { label: '赔付金额', value: formatDetailAmount(resolution.compensationAmount) },
+      { label: '扣保证金', value: formatDetailAmount(resolution.deductGuaranteeAmount) },
+      { label: '结清时间', value: formatDetailTime(resolution.settledAt) }
+    ]
+  }
+
+  if (kind === 'expense') {
+    const expense = record as AdminIncidentExpenseRecord
+    return [
+      { label: '凭证号', value: formatDetailValue(expense.expenseNo) },
+      { label: '异常单号', value: formatDetailValue(expense.reportNo) },
+      ...commonRows,
+      { label: '费用类型', value: formatDetailValue(expense.expenseType) },
+      { label: '供应商', value: formatDetailValue(expense.vendorName) },
+      { label: '发票号', value: formatDetailValue(expense.invoiceNo) },
+      { label: '费用金额', value: formatDetailAmount(expense.amount) },
+      { label: '税额', value: formatDetailAmount(expense.taxAmount) },
+      { label: '税票校验', value: formatDetailValue(expense.taxValidationStatus) },
+      { label: '审核备注', value: formatDetailValue(expense.reviewRemark) }
+    ]
+  }
+
+  const settlement = record as AdminIncidentVendorSettlementRecord
+  return [
+    { label: '结算单号', value: formatDetailValue(settlement.settlementNo) },
+    { label: '凭证号', value: formatDetailValue(settlement.expenseNo) },
+    { label: '异常单号', value: formatDetailValue(settlement.reportNo) },
+    ...commonRows,
+    { label: '供应商', value: formatDetailValue(settlement.vendorName) },
+    { label: '应付金额', value: formatDetailAmount(settlement.payableAmount) },
+    { label: '实付金额', value: formatDetailAmount(settlement.paidAmount) },
+    { label: '付款方式', value: formatDetailValue(settlement.paymentMethod) },
+    { label: '付款流水', value: formatDetailValue(settlement.paymentReferenceNo) },
+    { label: '付款时间', value: formatDetailTime(settlement.paidAt) },
+    { label: '计划付款', value: formatDetailTime(settlement.plannedPayAt) },
+    { label: '收款账户', value: [settlement.payeeAccountName, settlement.payeeBankName, settlement.payeeAccountNo].filter(Boolean).join(' / ') || '--' }
+  ]
+}
+
+function getAftersaleDetailDescription(record: AftersaleDetailRecord) {
+  const source = record as unknown as Record<string, unknown>
+  const value = source.description || source.resolution || source.negotiationSummary || source.settlementRemark || source.paymentRemark
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function getAftersaleDetailAttachments(record: AftersaleDetailRecord) {
+  const source = record as unknown as Record<string, unknown>
+  return ['imageUrls', 'attachments', 'taxValidationAttachments', 'paymentProofAttachments']
+    .flatMap((key) => source[key])
+    .filter((item): item is string[] => Array.isArray(item))
+    .flat()
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim())
+}
+
+function openAftersaleDetail(kind: AftersaleDetailKind, record: AftersaleDetailRecord) {
+  selectedAftersaleDetail.value = { kind, record }
+  aftersaleDetailDrawerVisible.value = true
+}
+
+function openOrderDetail(orderNo?: string | null) {
+  const normalized = typeof orderNo === 'string' ? orderNo.trim() : ''
+  if (!normalized) {
+    ElMessage.warning('缺少订单号，无法进入订单详情')
+    return
+  }
+
+  return router.push({
+    name: 'order-detail',
+    params: {
+      orderIdOrOrderNo: normalized
+    }
+  })
+}
+
+function openSelectedAftersaleOrderDetail() {
+  return openOrderDetail(selectedAftersaleOrderNo.value)
+}
+
 function downloadCsv(csvText: string, filename: string) {
   if (!csvText) {
     ElMessage.warning('暂无可导出的对账数据')
@@ -708,6 +1003,58 @@ function downloadCsv(csvText: string, filename: string) {
   link.click()
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
+}
+
+function getFocusedIncidentId() {
+  const value = route.query.incidentId
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function resetIncidentCreateForm() {
+  incidentCreateForm.value = {
+    orderIdOrOrderNo: '',
+    reportType: 'rescue',
+    description: '',
+    contactPhone: '',
+    locationAddress: '',
+    imageText: ''
+  }
+}
+
+function openIncidentCreateDrawer() {
+  if (!canRunAftersaleAction('orders.aftersale.incidents.handle')) {
+    ElMessage.warning('缺少异常单处理权限')
+    return
+  }
+
+  resetIncidentCreateForm()
+  incidentCreateDrawerVisible.value = true
+}
+
+async function submitIncidentCreate() {
+  const plan = buildIncidentCreatePlan({
+    activeId: activeId.value,
+    form: incidentCreateForm.value,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getAftersalePlanWarning(plan, '异常单信息不完整'))
+    return
+  }
+
+  activeId.value = `create-incident:${plan.orderIdOrOrderNo}`
+  errorMessage.value = ''
+  try {
+    await createAdminIncidentReport(plan.payload)
+    ElMessage.success('异常单已创建')
+    incidentCreateDrawerVisible.value = false
+    await loadAll()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '异常单创建失败'
+  } finally {
+    activeId.value = ''
+  }
 }
 
 async function handleReconciliationExport() {
@@ -746,12 +1093,13 @@ async function loadAll() {
   loading.value = true
   errorMessage.value = ''
   try {
+    const focusedIncidentId = getFocusedIncidentId()
     const [renewalPayload, incidentPayload, resolutionPayload, expensePayload, vendorSettlementPayload] = await Promise.all([
       fetchAdminRenewalRequests({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentReports({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentResolutionLedgers({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentExpenseReviews({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentVendorSettlements({ page: 1, pageSize: 20 })
+      fetchAdminIncidentReports({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
+      fetchAdminIncidentResolutionLedgers({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
+      fetchAdminIncidentExpenseReviews({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
+      fetchAdminIncidentVendorSettlements({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 })
     ])
     const normalizedRenewals = normalizeRenewalListPayload(renewalPayload, renewalPagination.value)
     const normalizedIncidents = normalizeIncidentListPayload(incidentPayload, incidentPagination.value)
@@ -1235,28 +1583,6 @@ async function handleIncident(
   }
 }
 
-function getDefaultRecordType(taskType: string) {
-  if (taskType === 'cleaning') {
-    return 'cleaning'
-  }
-  if (taskType === 'inspection') {
-    return 'inspection'
-  }
-
-  return 'maintenance'
-}
-
-function getDefaultVehicleStatus(taskType: string) {
-  if (taskType === 'cleaning') {
-    return 'cleaning'
-  }
-  if (taskType === 'inspection') {
-    return 'locked'
-  }
-
-  return 'maintenance'
-}
-
 function openIncidentWorkOrder(incident: AdminIncidentRecord, taskType: string) {
   if (!canRunAftersaleAction('orders.aftersale.work_orders.create')) {
     ElMessage.warning('缺少售后工单创建权限')
@@ -1264,24 +1590,7 @@ function openIncidentWorkOrder(incident: AdminIncidentRecord, taskType: string) 
   }
 
   selectedIncident.value = incident
-  incidentWorkOrderForm.value = {
-    status: 'processing',
-    taskType,
-    vehicleStatus: getDefaultVehicleStatus(taskType),
-    dueAt: '',
-    remark: `${incident.reportNo} 售后工单`,
-    attachmentText: Array.isArray(incident.imageUrls) ? incident.imageUrls.filter((item) => typeof item === 'string').join('\n') : '',
-    operationRecord: {
-      recordType: getDefaultRecordType(taskType),
-      title: `${incident.reportNo} 售后跟进`,
-      status: 'pending',
-      cost: 0,
-      mileage: undefined,
-      handlerName: '',
-      description: incident.description,
-      attachments: []
-    }
-  }
+  incidentWorkOrderForm.value = buildIncidentWorkOrderDraft(incident, taskType)
   workOrderDrawerVisible.value = true
 }
 
@@ -1505,6 +1814,44 @@ onMounted(loadAll)
   gap: 12px;
 }
 
+.detail-stack,
+.detail-block,
+.attachment-list {
+  display: grid;
+  gap: 12px;
+}
+
+.detail-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.detail-block {
+  padding: 14px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.92);
+}
+
+.detail-block h3,
+.detail-block p {
+  margin: 0;
+}
+
+.detail-block h3 {
+  font-size: 14px;
+}
+
+.detail-block p,
+.attachment-list a {
+  color: rgba(22, 33, 47, 0.72);
+  line-height: 1.6;
+}
+
+.attachment-list a {
+  word-break: break-all;
+}
+
 .channel-status {
   display: flex;
   flex-wrap: wrap;
@@ -1513,5 +1860,12 @@ onMounted(loadAll)
   color: rgba(22, 33, 47, 0.68);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.collaboration-summary {
+  color: rgba(22, 33, 47, 0.72);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
 }
 </style>

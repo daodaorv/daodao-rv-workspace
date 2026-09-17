@@ -13,6 +13,24 @@ function isEnabledFlag(value) {
   return typeof value === 'string' && value.trim().toLowerCase() === 'true'
 }
 
+export function normalizeLoginErrorMessage(error) {
+  const rawMessage = typeof error?.message === 'string' ? error.message.trim() : ''
+
+  if (!rawMessage || /login failed/i.test(rawMessage)) {
+    return '登录失败，请检查账号密码或网络连接'
+  }
+
+  if (/login response missing token/i.test(rawMessage)) {
+    return '登录响应缺少登录凭证，请稍后重试'
+  }
+
+  if (/request:fail|failed to connect|timeout|network|abort/i.test(rawMessage)) {
+    return '网络连接失败，请确认本地后端已启动并重新登录'
+  }
+
+  return rawMessage
+}
+
 export function createLoginInitialState(env = {}) {
   const phone = normalizeLoginEnvString(env?.VITE_MOBILE_ADMIN_LOGIN_PHONE)
   const password = normalizeLoginEnvString(env?.VITE_MOBILE_ADMIN_LOGIN_PASSWORD)
@@ -87,7 +105,7 @@ export function createLoginPageFlow({
 
       return { kind: 'success' }
     } catch (error) {
-      const message = error?.message || 'Login failed'
+      const message = normalizeLoginErrorMessage(error)
       showToast({
         title: message,
         icon: 'none'

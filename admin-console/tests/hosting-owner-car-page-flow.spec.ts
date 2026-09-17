@@ -4,6 +4,8 @@ import type {
   ReviewHostingOwnerCarApplicationResult
 } from '@/api/types'
 import {
+  buildDefaultHostingOwnerCarVerificationDraft,
+  buildHostingOwnerCarVerificationCompletionPlan,
   buildHostingOwnerCarReviewPlan,
   buildHostingOwnerCarReviewSuccessPlan,
   evaluateHostingOwnerCarLoad,
@@ -337,6 +339,127 @@ describe('hosting owner-car page flow guards', () => {
     ).toEqual({
       status: 'reload',
       applicationNo: 'HOC202605010001'
+    })
+  })
+
+  it('builds a pc hosting verification completion payload with asset intake', () => {
+    expect(
+      buildHostingOwnerCarVerificationCompletionPlan({
+        acting: false,
+        application: createApplication({
+          status: 'verify_pending',
+          fulfillmentTaskId: ' task-hosting-1 ',
+          photos: ['https://assets.example/car-1.jpg']
+        }),
+        draft: {
+          ...buildDefaultHostingOwnerCarVerificationDraft(),
+          vin: ' lddrv202605240001 ',
+          licensePlate: ' 浙A12345 ',
+          vehicleName: ' 张三的托管房车 ',
+          brand: ' 大通 ',
+          model: ' V90 ',
+          vehicleStatus: 'available',
+          dailyPriceYuan: '699.5',
+          seats: '4',
+          beds: '2',
+          transmission: '自动挡',
+          fuelType: '柴油',
+          photoUrls: 'https://assets.example/car-1.jpg\nhttps://assets.example/car-2.jpg',
+          signatureAssetUrl: ' https://assets.example/signature.png ',
+          contractNo: ' HC-2026-001 ',
+          contractFileUrl: ' https://assets.example/contract.pdf ',
+          contractSignedAt: '2026-05-24 10:00:00',
+          contractStartDate: '2026-05-25',
+          contractEndDate: '2027-05-24',
+          revenueSharePercent: '70',
+          operationCertificateNo: 'OP-001',
+          insuranceStatus: '已投保',
+          insuranceExpireAt: '2027-05-24',
+          inspectionExpireAt: '2027-04-30',
+          nextMaintenanceAt: '2026-08-01',
+          summary: ' 车辆资料齐全，准予入库运营 '
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      taskId: 'task-hosting-1',
+      payload: {
+        status: 'completed',
+        note: '车辆资料齐全，准予入库运营',
+        completionResult: {
+          resultType: 'pc_admin_hosting_verification',
+          summary: '车辆资料齐全，准予入库运营',
+          checklist: [
+            {
+              code: 'pc_asset_intake',
+              label: 'PC 端核验入库',
+              passed: true,
+              remark: '车辆资料齐全，准予入库运营',
+              attachments: ['https://assets.example/car-1.jpg', 'https://assets.example/car-2.jpg']
+            }
+          ],
+          attachments: ['https://assets.example/car-1.jpg', 'https://assets.example/car-2.jpg']
+        },
+        assetIntake: {
+          vin: 'LDDRV202605240001',
+          licensePlate: '浙A12345',
+          vehicleName: '张三的托管房车',
+          brand: '大通',
+          model: 'V90',
+          vehicleStatus: 'available',
+          dailyPriceCents: 69950,
+          seats: 4,
+          beds: 2,
+          transmission: '自动挡',
+          fuelType: '柴油',
+          image: 'https://assets.example/car-1.jpg',
+          photos: ['https://assets.example/car-1.jpg', 'https://assets.example/car-2.jpg'],
+          signatureAssetUrl: 'https://assets.example/signature.png',
+          contractNo: 'HC-2026-001',
+          contractFileUrl: 'https://assets.example/contract.pdf',
+          contractSignedAt: '2026-05-24 10:00:00',
+          contractStartDate: '2026-05-25',
+          contractEndDate: '2027-05-24',
+          revenueSharePercent: 70,
+          operationCertificateNo: 'OP-001',
+          insuranceStatus: '已投保',
+          insuranceExpireAt: '2027-05-24',
+          inspectionExpireAt: '2027-04-30',
+          nextMaintenanceAt: '2026-08-01'
+        }
+      }
+    })
+  })
+
+  it('rejects pc hosting verification completion when required fields are missing', () => {
+    expect(
+      buildHostingOwnerCarVerificationCompletionPlan({
+        acting: false,
+        application: createApplication({
+          status: 'verify_pending',
+          fulfillmentTaskId: null
+        }),
+        draft: buildDefaultHostingOwnerCarVerificationDraft()
+      })
+    ).toEqual({
+      status: 'invalid',
+      reason: 'missing_task_id',
+      message: '当前申请尚未生成核验任务'
+    })
+
+    expect(
+      buildHostingOwnerCarVerificationCompletionPlan({
+        acting: false,
+        application: createApplication({
+          status: 'pending',
+          fulfillmentTaskId: 'task-1'
+        }),
+        draft: buildDefaultHostingOwnerCarVerificationDraft()
+      })
+    ).toEqual({
+      status: 'invalid',
+      reason: 'invalid_status',
+      message: '只有待现场核验的申请可以在 PC 端完成核验'
     })
   })
 })

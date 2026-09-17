@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   createLoginInitialState,
+  normalizeLoginErrorMessage,
   submitLoginAndFetchProfile
 } from '../../utils/login-page-logic.mjs'
 
@@ -54,6 +55,19 @@ test('createLoginInitialState does not expose partial or disabled credential hin
       credentialHint: ''
     }
   )
+})
+
+test('normalizeLoginErrorMessage keeps login page user-facing errors in Chinese', () => {
+  assert.equal(normalizeLoginErrorMessage(new Error('Login failed')), '登录失败，请检查账号密码或网络连接')
+  assert.equal(
+    normalizeLoginErrorMessage(new Error('request:fail abort statusCode:-1 Failed to connect to /127.0.0.1:3001')),
+    '网络连接失败，请确认本地后端已启动并重新登录'
+  )
+  assert.equal(
+    normalizeLoginErrorMessage(new Error('login response missing token')),
+    '登录响应缺少登录凭证，请稍后重试'
+  )
+  assert.equal(normalizeLoginErrorMessage(new Error('手机号或密码错误')), '手机号或密码错误')
 })
 
 test('submitLoginAndFetchProfile persists tokens before fetching profile and then stores the hydrated session', async () => {

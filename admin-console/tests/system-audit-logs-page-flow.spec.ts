@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  SYSTEM_AUDIT_MODULE_OPTIONS,
   buildSystemAuditLogExportPlan,
   evaluateSystemAuditLogLoad,
   normalizeSystemAuditLogListPayload
 } from '@/modules/system/system-audit-logs-page-logic'
 
 describe('system audit logs page flow', () => {
+  it('exposes non-system audit module filters for cross-domain traces', () => {
+    expect(SYSTEM_AUDIT_MODULE_OPTIONS).toContainEqual({ label: '全部模块', value: 'all' })
+    expect(SYSTEM_AUDIT_MODULE_OPTIONS).toContainEqual({ label: '履约协同', value: 'fulfillment' })
+  })
+
   it('guards duplicate loads and normalizes audit logs', () => {
     expect(evaluateSystemAuditLogLoad({ loading: true })).toEqual({ status: 'busy' })
     expect(evaluateSystemAuditLogLoad({ loading: false })).toEqual({ status: 'ready' })
@@ -80,6 +86,26 @@ describe('system audit logs page flow', () => {
         to: '2026-05-06',
         page: 3,
         pageSize: 100
+      }
+    })
+
+    expect(
+      buildSystemAuditLogExportPlan({
+        exporting: false,
+        filters: {
+          module: ' fulfillment ',
+          action: ' fulfillment.task.status.update ',
+          targetType: ' fulfillment_task ',
+          targetId: ' task/1 '
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      query: {
+        module: 'fulfillment',
+        action: 'fulfillment.task.status.update',
+        targetType: 'fulfillment_task',
+        targetId: 'task/1'
       }
     })
   })

@@ -8,6 +8,15 @@ import { getContacts, createContact, updateContact, deleteContact } from '@/api/
 import { logger } from '@/utils/logger';
 import type { Contact, CreateContactParams, UpdateContactParams } from '@/types/contact';
 
+function isNotFoundError(error: unknown) {
+    return Boolean(
+        error &&
+        typeof error === 'object' &&
+        ((error as { statusCode?: unknown }).statusCode === 404 ||
+            (error as { code?: unknown }).code === 404)
+    );
+}
+
 export const useContactStore = defineStore('contact', () => {
     // 状态
     const contactList = ref<Contact[]>([]);
@@ -56,6 +65,9 @@ export const useContactStore = defineStore('contact', () => {
             }
             return false;
         } catch (error) {
+            if (isNotFoundError(error)) {
+                await fetchContacts();
+            }
             logger.error('编辑联系人失败', error);
             return false;
         }

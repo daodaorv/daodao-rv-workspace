@@ -136,6 +136,16 @@
             {{ row.fulfillmentAssigneeId ? '改派核验人' : '指派核验人' }}
           </el-button>
           <el-button
+            v-if="row.fulfillmentTaskId && row.status === 'verify_pending'"
+            link
+            type="success"
+            data-testid="owner-car-pc-verification-button"
+            :loading="verifyingTaskId === row.fulfillmentTaskId"
+            @click="startCompleteVerification(row)"
+          >
+            PC 录入核验
+          </el-button>
+          <el-button
             v-if="row.status === 'pending'"
             link
             type="danger"
@@ -202,12 +212,158 @@
         <el-button type="primary" :loading="Boolean(assigningTaskId)" @click="submitAssignTask">保存指派</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="verificationDialogVisible"
+      title="PC 录入自有车核验结果"
+      width="760px"
+      destroy-on-close
+    >
+      <div class="verify-dialog" data-testid="owner-car-pc-verification-dialog">
+        <div class="assign-dialog__summary">
+          <strong>{{ activeVerificationApplication?.applicationNo || '--' }}</strong>
+          <span>{{ activeVerificationApplication?.ownerName || '--' }} / {{ activeVerificationApplication?.phone || '--' }}</span>
+        </div>
+
+        <el-form :model="verificationDraft" label-position="top" class="verify-form">
+          <el-form-item label="VIN">
+            <el-input data-testid="owner-car-verification-vin" v-model="verificationDraft.vin" placeholder="请输入车辆 VIN" />
+          </el-form-item>
+          <el-form-item label="车牌号">
+            <el-input data-testid="owner-car-verification-license-plate" v-model="verificationDraft.licensePlate" placeholder="请输入车牌号" />
+          </el-form-item>
+          <el-form-item label="车辆名称">
+            <el-input data-testid="owner-car-verification-vehicle-name" v-model="verificationDraft.vehicleName" placeholder="例如：张三的托管房车" />
+          </el-form-item>
+          <el-form-item label="车辆状态">
+            <el-select v-model="verificationDraft.vehicleStatus">
+              <el-option label="可用" value="available" />
+              <el-option label="维护中" value="maintenance" />
+              <el-option label="暂不可用" value="inactive" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="品牌">
+            <el-input data-testid="owner-car-verification-brand" v-model="verificationDraft.brand" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="型号">
+            <el-input data-testid="owner-car-verification-model" v-model="verificationDraft.model" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="日租金（元）">
+            <el-input data-testid="owner-car-verification-daily-price" v-model="verificationDraft.dailyPriceYuan" placeholder="选填，例如 699" />
+          </el-form-item>
+          <el-form-item label="车主分成（%）">
+            <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" placeholder="选填，0-100" />
+          </el-form-item>
+          <el-form-item label="座位数">
+            <el-input data-testid="owner-car-verification-seats" v-model="verificationDraft.seats" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="床位数">
+            <el-input data-testid="owner-car-verification-beds" v-model="verificationDraft.beds" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="变速箱">
+            <el-input data-testid="owner-car-verification-transmission" v-model="verificationDraft.transmission" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="能源类型">
+            <el-input data-testid="owner-car-verification-fuel-type" v-model="verificationDraft.fuelType" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="签名凭证 URL">
+            <el-input data-testid="owner-car-verification-signature-url" v-model="verificationDraft.signatureAssetUrl" placeholder="请输入签名凭证 URL" />
+          </el-form-item>
+          <el-form-item label="合同编号">
+            <el-input data-testid="owner-car-verification-contract-no" v-model="verificationDraft.contractNo" placeholder="请输入托管合同编号" />
+          </el-form-item>
+          <el-form-item label="合同文件 URL">
+            <el-input data-testid="owner-car-verification-contract-file-url" v-model="verificationDraft.contractFileUrl" placeholder="请输入合同文件 URL" />
+          </el-form-item>
+          <el-form-item label="合同签署时间">
+            <el-date-picker
+              v-model="verificationDraft.contractSignedAt"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="选填"
+            />
+          </el-form-item>
+          <el-form-item label="合同开始日期">
+            <el-date-picker
+              v-model="verificationDraft.contractStartDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选填"
+            />
+          </el-form-item>
+          <el-form-item label="合同结束日期">
+            <el-date-picker
+              v-model="verificationDraft.contractEndDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选填"
+            />
+          </el-form-item>
+          <el-form-item label="运营证号">
+            <el-input data-testid="owner-car-verification-operation-certificate-no" v-model="verificationDraft.operationCertificateNo" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="保险状态">
+            <el-input data-testid="owner-car-verification-insurance-status" v-model="verificationDraft.insuranceStatus" placeholder="选填" />
+          </el-form-item>
+          <el-form-item label="保险到期日">
+            <el-date-picker
+              v-model="verificationDraft.insuranceExpireAt"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选填"
+            />
+          </el-form-item>
+          <el-form-item label="年检到期日">
+            <el-date-picker
+              v-model="verificationDraft.inspectionExpireAt"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选填"
+            />
+          </el-form-item>
+          <el-form-item label="下次保养时间">
+            <el-date-picker
+              v-model="verificationDraft.nextMaintenanceAt"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选填"
+            />
+          </el-form-item>
+          <el-form-item label="照片 / 附件 URL">
+            <el-input
+              data-testid="owner-car-verification-photo-urls"
+              v-model="verificationDraft.photoUrls"
+              type="textarea"
+              :rows="3"
+              placeholder="每行一个 URL，支持使用申请已上传照片"
+            />
+          </el-form-item>
+          <el-form-item label="核验结论摘要">
+            <el-input
+              data-testid="owner-car-verification-summary"
+              v-model="verificationDraft.summary"
+              type="textarea"
+              :rows="3"
+              placeholder="请输入车况、资料、合同和入库结论"
+            />
+          </el-form-item>
+        </el-form>
+      </div>
+
+      <template #footer>
+        <el-button @click="closeVerificationDialog">取消</el-button>
+        <el-button data-testid="owner-car-pc-verification-submit" type="success" :loading="Boolean(verifyingTaskId)" @click="submitCompleteVerification">
+          完成核验并入库
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { assignFulfillmentTask, fetchFulfillmentAssignees, updateFulfillmentTaskStatus } from '@/api/fulfillment'
 import {
   ElAlert,
   ElButton,
@@ -216,6 +372,7 @@ import {
   ElForm,
   ElFormItem,
   ElImage,
+  ElInput,
   ElMessage,
   ElMessageBox,
   ElOption,
@@ -225,7 +382,6 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus'
-import { assignFulfillmentTask, fetchFulfillmentAssignees } from '@/api/fulfillment'
 import { fetchHostingOwnerCarApplications, reviewHostingOwnerCarApplication } from '@/api/hosting'
 import type {
   FulfillmentAssignee,
@@ -234,11 +390,14 @@ import type {
 } from '@/api/types'
 import { formatDateTime } from '@/modules/orders/order-utils'
 import {
+  buildDefaultHostingOwnerCarVerificationDraft,
+  buildHostingOwnerCarVerificationCompletionPlan,
   buildHostingOwnerCarReviewPlan,
   buildHostingOwnerCarReviewSuccessPlan,
   evaluateHostingOwnerCarLoad,
   normalizeHostingOwnerCarListPayload,
-  normalizeHostingOwnerCarStatusFilter
+  normalizeHostingOwnerCarStatusFilter,
+  type HostingOwnerCarVerificationDraft
 } from '../hosting-owner-car-review-page-logic'
 
 const router = useRouter()
@@ -256,15 +415,24 @@ const pagination = ref({
   pages: 0
 })
 const assignDialogVisible = ref(false)
+const verificationDialogVisible = ref(false)
 const assigningTaskId = ref('')
+const verifyingTaskId = ref('')
 const assignTargetApplicationId = ref('')
+const verificationTargetApplicationId = ref('')
 const assignDraft = ref({
   assigneeId: '',
   dueAt: ''
 })
+const verificationDraft = ref<HostingOwnerCarVerificationDraft>(
+  buildDefaultHostingOwnerCarVerificationDraft()
+)
 
 const activeAssignApplication = computed(() =>
   applications.value.find((item) => item.id === assignTargetApplicationId.value) ?? null
+)
+const activeVerificationApplication = computed(() =>
+  applications.value.find((item) => item.id === verificationTargetApplicationId.value) ?? null
 )
 
 function getStatusLabel(status?: string | null) {
@@ -386,6 +554,67 @@ function startAssignTask(application: HostingOwnerCarApplicationRecord) {
     dueAt: ''
   }
   assignDialogVisible.value = true
+}
+
+function closeVerificationDialog() {
+  verificationDialogVisible.value = false
+  verificationTargetApplicationId.value = ''
+  verificationDraft.value = buildDefaultHostingOwnerCarVerificationDraft()
+}
+
+function startCompleteVerification(application: HostingOwnerCarApplicationRecord) {
+  if (!application.fulfillmentTaskId) {
+    errorMessage.value = '当前申请尚未生成核验任务'
+    return
+  }
+
+  verificationTargetApplicationId.value = application.id
+  verificationDraft.value = buildDefaultHostingOwnerCarVerificationDraft(application)
+  verificationDialogVisible.value = true
+}
+
+async function submitCompleteVerification() {
+  const application = activeVerificationApplication.value
+
+  if (!application) {
+    errorMessage.value = '缺少待核验申请'
+    return 'invalid'
+  }
+
+  const completionPlan = buildHostingOwnerCarVerificationCompletionPlan({
+    acting: Boolean(verifyingTaskId.value),
+    application,
+    draft: verificationDraft.value
+  })
+
+  if (completionPlan.status === 'busy') {
+    return 'busy'
+  }
+
+  if (completionPlan.status === 'invalid') {
+    errorMessage.value = completionPlan.message
+    return completionPlan.reason
+  }
+
+  verifyingTaskId.value = completionPlan.taskId
+  activeApplicationId.value = application.id
+  errorMessage.value = ''
+
+  try {
+    await updateFulfillmentTaskStatus(completionPlan.taskId, completionPlan.payload)
+    ElMessage.success('PC 端核验结果已提交，车辆入库信息已同步')
+    closeVerificationDialog()
+    statusFilter.value = 'verified'
+    pagination.value.current = 1
+    await loadApplications()
+    return 'completed'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'PC 端核验提交失败'
+    return 'error'
+  } finally {
+    verifyingTaskId.value = ''
+    activeApplicationId.value = ''
+  }
 }
 
 async function submitAssignTask() {
@@ -612,9 +841,24 @@ onMounted(() => {
   justify-content: flex-end;
 }
 
-.assign-dialog {
+.assign-dialog,
+.verify-dialog {
   display: grid;
   gap: 16px;
+}
+
+.verify-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.verify-form :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
+.verify-form :deep(.el-form-item:nth-last-child(-n + 2)) {
+  grid-column: 1 / -1;
 }
 
 .assign-dialog__summary {

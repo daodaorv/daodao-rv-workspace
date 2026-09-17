@@ -28,15 +28,16 @@ export const menuGroups: AppShellMenuGroup[] = [
     items: [
       { to: '/orders', label: '租赁订单', helper: '支付确认、取还车节点与订单流转', actionCode: 'orders.view' },
       { to: '/orders/aftersale', label: '订单售后', helper: '续租与异常单', actionCode: 'orders.aftersale.view' },
-      { to: '/fulfillment/tasks', label: '现场执行记录', helper: '自动生成记录回看与异常兜底', actionCode: 'fulfillment.dispatch' }
+      { to: '/fulfillment/tasks', label: '履约记录汇总', helper: '订单节点汇总与异常兜底', actionCode: 'fulfillment.dispatch' }
     ]
   },
   {
     key: 'vehicles',
     label: '车辆资源',
-    helper: '车辆台账与资源状态',
+    helper: '车型模板与车辆资源状态',
     items: [
-      { to: '/vehicles', label: '车辆台账', helper: '资源状态与锁定', actionCode: 'vehicles.manage' }
+      { to: '/vehicle-models', label: '车型库', helper: '车型模板与配置', actionCode: 'vehicles.manage' },
+      { to: '/vehicles', label: '车辆库', helper: '车辆台账、资源状态与锁定', actionCode: 'vehicles.manage' }
     ]
   },
   {
@@ -75,6 +76,7 @@ export const menuGroups: AppShellMenuGroup[] = [
       { to: '/hosting/owner-car-applications', label: '自有车托管', helper: '申请审核', actionCode: 'hosting.owner_car.review' },
       { to: '/hosting/self-use-requests', label: '托管自用', helper: '订单审核', actionCode: 'hosting.self_use.review' },
       { to: '/hosting/operations', label: '托管运营', helper: '车辆合同与收益', actionCode: 'hosting.operations.manage' }
+      ,{ to: '/hosting/static-parking', label: '静态停放托管', helper: '车型套餐与申请审核', actionCode: 'hosting.operations.manage' }
     ]
   },
   {
@@ -93,7 +95,8 @@ export const menuGroups: AppShellMenuGroup[] = [
       { to: '/campsite/bookings', label: '营地预订', helper: '确认预订、入住离营与退款', actionCode: 'campsite.bookings.view' },
       { to: '/campsite/resources', label: '营地资源', helper: '营地与营位配置', actionCode: 'campsite.resources.manage' },
       { to: '/tour/bookings', label: '旅游订单', helper: '成团确认、出发完成与退款', actionCode: 'tour.bookings.view' },
-      { to: '/tour/resources', label: '旅游资源', helper: '路线与团期配置', actionCode: 'tour.resources.manage' }
+      { to: '/tour/resources', label: '旅游资源', helper: '路线与团期配置', actionCode: 'tour.resources.manage' },
+      { to: '/enterprise/bookings', label: '企业团建', helper: '合同、发票、授信与对公结算准备度', actionCode: 'enterprise.bookings.manage' }
     ]
   },
   {
@@ -128,6 +131,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     items: [
       { to: '/system/accounts', label: '系统账号', helper: '账号与角色绑定', actionCode: 'system.accounts.manage' },
       { to: '/system/settings', label: '系统配置', helper: '地图、支付与平台参数', actionCode: 'system.settings.manage' },
+      { to: '/system/contracts', label: '电子合同', helper: '合同准备、签署与归档', actionCode: 'system.settings.manage' },
       { to: '/system/roles', label: '角色权限', helper: '动作权限配置', actionCode: 'system.roles.manage' },
       { to: '/system/audit-logs', label: '审计日志', helper: '敏感操作追踪', actionCode: 'system.audit.view' }
     ]

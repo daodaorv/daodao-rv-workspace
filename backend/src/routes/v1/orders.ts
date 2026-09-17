@@ -1,7 +1,9 @@
+import { normalizeVehicleType, getVehicleTypeLabel } from '../../lib/vehicle-types.js'
 import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
 import { getCouponAvailability } from '../../services/coupon-service.js'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
@@ -19,6 +21,7 @@ const ORDER_STATUS_DEFINITIONS = [
 ] as const
 
 const ORDER_STATUS_NAMES = new Map(ORDER_STATUS_DEFINITIONS.map((item) => [item.code, item.name]))
+const CUSTOMER_HIDEABLE_ORDER_STATUSES = new Set(['cancelled', 'completed', 'refunded'])
 
 const TIMELINE_LIMIT_PER_ORDER = 30
 
@@ -42,11 +45,39 @@ const ORDER_STATUS_ALIASES: Record<string, (typeof ORDER_STATUS_DEFINITIONS)[num
 const INSURANCE_FEE_CENTS_PER_DAY: Record<string, number> = {
   basic: 5000,
   standard: 8000,
-  comprehensive: 12000
+  full: 12000,
+  comprehensive: 12000,
+  premium: 12000
 }
 
 const DEFAULT_DEPOSIT_CENTS = 200000
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
+
+const INSURANCE_PLAN_NAMES: Record<string, string> = {
+  basic: '基础险',
+  standard: '标准险',
+  full: '全险',
+  comprehensive: '全险',
+  premium: '高级险'
+}
+
+type RentalAdditionalService = {
+  id: string
+  name: string
+  quantity: number
+  perDay: boolean
+  price: number
+  totalPrice: number
+}
+
+const rentalAdditionalServiceSchema = z.object({
+  id: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(80),
+  quantity: z.coerce.number().int().min(1).max(99).optional(),
+  perDay: z.boolean().optional(),
+  unit: z.string().trim().optional(),
+  price: z.coerce.number().min(0).optional()
+})
 
 type PublicAftersaleTimelineItem = {
   id: string
@@ -66,6 +97,8 @@ const calculatePriceSchema = z.object({
   pickupTime: z.string().optional(),
   returnTime: z.string().optional(),
   insuranceType: z.string().optional(),
+  insurancePlanName: z.string().trim().optional(),
+  additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
   couponId: z.string().optional()
 })
 
@@ -76,6 +109,8 @@ const createOrderSchema = z.object({
   pickupTime: z.string().min(1),
   returnTime: z.string().min(1),
   insuranceType: z.string().optional(),
+  insurancePlanName: z.string().trim().optional(),
+  additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
   couponId: z.string().optional(),
   remarks: z.string().optional(),
   contactName: z.string().optional(),
@@ -92,6 +127,7 @@ const createOrderSchema = z.object({
 
 const listOrdersSchema = z.object({
   status: z.string().optional(),
+  visibility: z.enum(['visible', 'hidden', 'all']).default('visible'),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional()
@@ -109,8 +145,23 @@ const createRenewalSchema = z.object({
   days: z.coerce.number().int().min(1).max(30)
 })
 
+const incidentReportTypes = ['accident', 'breakdown', 'rescue', 'violation', 'dispute'] as const
+type IncidentReportType = typeof incidentReportTypes[number]
+
+const incidentReportTypeText: Record<IncidentReportType, string> = {
+  accident: '事故',
+  breakdown: '故障',
+  rescue: '救援',
+  violation: '违章',
+  dispute: '争议'
+}
+
+function getIncidentReportTypeText(reportType: string) {
+  return incidentReportTypeText[reportType as IncidentReportType] ?? '异常'
+}
+
 const createIncidentReportSchema = z.object({
-  reportType: z.enum(['accident', 'breakdown']),
+  reportType: z.enum(incidentReportTypes),
   description: z.string().trim().min(1).max(200),
   images: z.array(z.string().url()).min(3).max(9),
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
@@ -147,6 +198,101 @@ type OrderWithRelations = Prisma.OrderGetPayload<{
 
 function centsToYuan(value: number) {
   return Number((value / 100).toFixed(2))
+}
+
+function yuanToCents(value: number) {
+  return Math.max(0, Math.round(value * 100))
+}
+
+function normalizeInsuranceType(value?: string | null) {
+  const normalized = typeof value === 'string' ? value.trim() : ''
+  if (normalized === 'comprehensive') {
+    return 'full'
+  }
+  if (['basic', 'standard', 'full', 'premium'].includes(normalized)) {
+    return normalized
+  }
+  return ''
+}
+
+function getInsurancePlanName(insuranceType?: string | null, fallbackName?: string | null) {
+  const normalizedName = typeof fallbackName === 'string' ? fallbackName.trim() : ''
+  if (normalizedName) {
+    return normalizedName
+  }
+
+  const normalizedType = normalizeInsuranceType(insuranceType)
+  return normalizedType ? INSURANCE_PLAN_NAMES[normalizedType] ?? normalizedType : ''
+}
+
+function normalizeRentalAdditionalServices(value: unknown, rentalDays: number): RentalAdditionalService[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const id = typeof item.id === 'string' ? item.id.trim() : ''
+      const name = typeof item.name === 'string' ? item.name.trim() : ''
+      const quantity = Math.max(1, Math.floor(Number(item.quantity ?? 1) || 1))
+      const unit = typeof item.unit === 'string' ? item.unit.trim() : ''
+      const perDay = typeof item.perDay === 'boolean' ? item.perDay : unit === '天'
+      const price = Math.max(0, Number(item.price ?? 0) || 0)
+      const billableQuantity = perDay ? quantity * rentalDays : quantity
+
+      return {
+        id,
+        name,
+        quantity,
+        perDay,
+        price,
+        totalPrice: Number((price * billableQuantity).toFixed(2))
+      }
+    })
+    .filter((item) => item.id && item.name && item.price > 0 && item.quantity > 0)
+}
+
+function calculateRentalAdditionalServicesFee(additionalServices: RentalAdditionalService[]) {
+  return additionalServices.reduce((sum, item) => sum + yuanToCents(item.totalPrice), 0)
+}
+
+function normalizeStoredRentalAdditionalServices(value: unknown): RentalAdditionalService[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const id = typeof item.id === 'string' ? item.id.trim() : ''
+      const name = typeof item.name === 'string' ? item.name.trim() : ''
+      const quantity = Math.max(1, Math.floor(Number(item.quantity ?? 1) || 1))
+      const perDay = Boolean(item.perDay)
+      const price = Math.max(0, Number(item.price ?? 0) || 0)
+      const totalPrice = Math.max(0, Number(item.totalPrice ?? 0) || 0)
+
+      return {
+        id,
+        name,
+        quantity,
+        perDay,
+        price,
+        totalPrice
+      }
+    })
+    .filter((item) => item.id && item.name && item.quantity > 0)
+}
+
+function toRentalAdditionalServicesJson(additionalServices: RentalAdditionalService[]): Prisma.InputJsonValue {
+  return additionalServices.map((item) => ({
+    id: item.id,
+    name: item.name,
+    quantity: item.quantity,
+    perDay: item.perDay,
+    price: item.price,
+    totalPrice: item.totalPrice
+  }))
 }
 
 function createEmptyAftersaleSummary() {
@@ -245,7 +391,7 @@ function getRenewalTimelineTitle(status: string) {
 }
 
 function getIncidentTimelineTitle(reportType: string, status: string) {
-  const typeText = reportType === 'accident' ? '事故' : reportType === 'breakdown' ? '故障' : '异常'
+  const typeText = getIncidentReportTypeText(reportType)
   if (['resolved', 'closed'].includes(status)) {
     return `${typeText}申报已处理`
   }
@@ -392,6 +538,11 @@ function buildOrderWhere(
 
   if (!isAdminUser(request)) {
     where.accountId = request.user.sub
+    if (query.visibility === 'visible') {
+      where.customerHiddenAt = null
+    } else if (query.visibility === 'hidden') {
+      where.customerHiddenAt = { not: null }
+    }
   }
 
   return where
@@ -406,7 +557,8 @@ function toVehiclePayload(vehicle: OrderWithRelations['vehicle']) {
     name: vehicle.name,
     brand: vehicle.brand,
     model: vehicle.model,
-    type: vehicle.type,
+    type: getVehicleTypeLabel(vehicle.type),
+    typeCode: normalizeVehicleType(vehicle.type),
     image: vehicle.image,
     images,
     features,
@@ -434,6 +586,9 @@ function toStorePayload(store: OrderWithRelations['pickupStore']) {
 
 function toOrderPayload(order: OrderWithRelations) {
   const status = buildStatusPayload(order.status)
+  const storedAdditionalServices = normalizeStoredRentalAdditionalServices(order.additionalServices)
+  const rentalInsuranceType = normalizeInsuranceType(order.insuranceType)
+  const insurancePlanName = getInsurancePlanName(order.insuranceType, order.insurancePlanName)
   const price = order.hostingSelfUseRequest
     ? {
         rentalFee: 0,
@@ -447,12 +602,28 @@ function toOrderPayload(order: OrderWithRelations) {
         vehicleDailyPrice: order.vehicle.dailyPrice,
         pickupTime: order.pickupTime,
         returnTime: order.returnTime,
-        insuranceType: order.insuranceType ?? undefined
+        insuranceType: rentalInsuranceType || undefined,
+        additionalServices: storedAdditionalServices
       })
+  const rentalServiceFee = order.hostingSelfUseRequest
+    ? price.serviceFee
+    : (order.serviceFee > 0 ? order.serviceFee : calculateRentalAdditionalServicesFee(storedAdditionalServices))
+  const rentalFee = order.hostingSelfUseRequest
+    ? price.rentalFee
+    : Math.max(0, order.totalAmount - price.insuranceFee - rentalServiceFee)
+  const insurancePlanId = rentalInsuranceType || order.insuranceType || null
+  const insurancePlan = insurancePlanId || insurancePlanName || price.insuranceFee > 0
+    ? {
+        id: insurancePlanId ?? insurancePlanName ?? '',
+        name: insurancePlanName,
+        fee: centsToYuan(price.insuranceFee)
+      }
+    : null
 
   return {
     id: order.id,
     orderNo: order.orderNo,
+    customerHiddenAt: order.customerHiddenAt?.toISOString() ?? null,
     status,
     statusText: status.name,
     vehicleId: order.vehicleId,
@@ -468,11 +639,15 @@ function toOrderPayload(order: OrderWithRelations) {
     pickupTime: order.pickupTime.toISOString(),
     returnTime: order.returnTime.toISOString(),
     insuranceType: order.insuranceType,
+    insurancePlanId,
+    insurancePlanName: insurancePlanName || null,
+    insurancePlan,
+    additionalServices: storedAdditionalServices,
     couponId: order.couponId,
     remarks: order.remarks,
-    rentalFee: centsToYuan(price.rentalFee),
+    rentalFee: centsToYuan(rentalFee),
     insuranceFee: centsToYuan(price.insuranceFee),
-    serviceFee: centsToYuan(price.serviceFee),
+    serviceFee: centsToYuan(rentalServiceFee),
     depositAmount: centsToYuan(price.depositAmount),
     totalAmount: centsToYuan(order.totalAmount),
     actualAmount: centsToYuan(order.actualAmount),
@@ -1266,17 +1441,57 @@ async function assertOrderAccess(
   }
 }
 
+async function assertCustomerOrderOwner(
+  request: { user: { sub: string; userType: string } },
+  orderId: string
+) {
+  if (request.user.userType !== 'customer') {
+    return {
+      ok: false as const,
+      statusCode: 403,
+      message: '仅客户可以管理订单可见性'
+    }
+  }
+
+  const order = await prisma.order.findFirst({
+    where: {
+      id: orderId,
+      accountId: request.user.sub
+    },
+    select: {
+      id: true,
+      status: true,
+      customerHiddenAt: true
+    }
+  })
+
+  if (!order) {
+    return {
+      ok: false as const,
+      statusCode: 404,
+      message: '订单不存在'
+    }
+  }
+
+  return {
+    ok: true as const,
+    order
+  }
+}
+
 function calculateOrderPrice(input: {
   vehicleDailyPrice: number
   pickupTime: Date
   returnTime: Date
   insuranceType?: string
+  additionalServices?: RentalAdditionalService[]
   couponDiscountCents?: number
 }) {
   const rentalDays = getRentalDays(input.pickupTime, input.returnTime)
   const rentalFee = input.vehicleDailyPrice * rentalDays
-  const insuranceFee = (input.insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[input.insuranceType] ?? 0) : 0) * rentalDays
-  const serviceFee = 0
+  const insuranceType = normalizeInsuranceType(input.insuranceType)
+  const insuranceFee = (insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
+  const serviceFee = calculateRentalAdditionalServicesFee(input.additionalServices ?? [])
   const totalAmount = rentalFee + insuranceFee + serviceFee
   const couponDiscount = Math.max(0, input.couponDiscountCents ?? 0)
   const actualAmount = Math.max(0, totalAmount - couponDiscount)
@@ -1291,18 +1506,6 @@ function calculateOrderPrice(input: {
     totalAmount,
     actualAmount
   }
-}
-
-async function releaseVehicleLock(orderNo: string) {
-  await prisma.vehicleLock.updateMany({
-    where: {
-      orderNo,
-      releasedAt: null
-    },
-    data: {
-      releasedAt: new Date()
-    }
-  })
 }
 
 function generateOrderNo() {
@@ -1366,11 +1569,15 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     }
 
     let couponDiscountCents = 0
+    const rentalDays = getRentalDays(pickupTime, returnTime)
+    const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
+
     const basePrice = calculateOrderPrice({
       vehicleDailyPrice: vehicle.dailyPrice,
       pickupTime,
       returnTime,
-      insuranceType: body.insuranceType
+      insuranceType: body.insuranceType,
+      additionalServices
     })
 
     if (body.couponId) {
@@ -1394,6 +1601,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
+      additionalServices,
       couponDiscountCents
     })
 
@@ -1401,6 +1609,12 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       rentalFee: centsToYuan(price.rentalFee),
       insuranceFee: centsToYuan(price.insuranceFee),
       serviceFee: centsToYuan(price.serviceFee),
+      insurancePlan: {
+        id: normalizeInsuranceType(body.insuranceType) || body.insuranceType || '',
+        name: getInsurancePlanName(body.insuranceType, body.insurancePlanName),
+        fee: centsToYuan(price.insuranceFee)
+      },
+      additionalServices,
       couponDiscount: centsToYuan(price.couponDiscount),
       depositAmount: centsToYuan(price.depositAmount),
       totalAmount: centsToYuan(price.totalAmount),
@@ -1415,6 +1629,17 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     if (!pickupTime || !returnTime || returnTime <= pickupTime) {
       return reply.status(400).send({ code: 400, message: '订单时间范围无效', data: null })
+    }
+
+    const riskGate = await evaluateAccountOrderCreationRisk(prisma, request.user.sub, {
+      blockRejectedDriverLicense: true
+    })
+    if (!riskGate.allowed) {
+      return reply.status(riskGate.statusCode).send({
+        code: riskGate.statusCode,
+        message: riskGate.message,
+        data: null
+      })
     }
 
     const [vehicle, pickupStore, returnStore] = await Promise.all([
@@ -1461,11 +1686,15 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const contactName = contact.name
     const contactPhone = contact.phone
 
+    const rentalDays = getRentalDays(pickupTime, returnTime)
+    const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
+
     const basePrice = calculateOrderPrice({
       vehicleDailyPrice: vehicle.dailyPrice,
       pickupTime,
       returnTime,
-      insuranceType: body.insuranceType
+      insuranceType: body.insuranceType,
+      additionalServices
     })
 
     let couponDiscountCents = 0
@@ -1490,8 +1719,11 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
+      additionalServices,
       couponDiscountCents
     })
+    const insuranceType = normalizeInsuranceType(body.insuranceType) || body.insuranceType?.trim() || ''
+    const insurancePlanName = getInsurancePlanName(insuranceType, body.insurancePlanName)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const orderNo = generateOrderNo()
@@ -1507,7 +1739,10 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           status: 'pending',
           totalAmount: price.totalAmount,
           actualAmount: price.actualAmount,
-          insuranceType: body.insuranceType || null,
+          insuranceType: insuranceType || null,
+          insurancePlanName: insurancePlanName || null,
+          additionalServices: toRentalAdditionalServicesJson(additionalServices),
+          serviceFee: price.serviceFee,
           couponId: body.couponId || null,
           remarks: body.remarks || null,
           contactName,
@@ -1581,9 +1816,13 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     return success(toOrderPayload(createdOrder))
   })
 
-  app.get('/v1/orders', { preHandler: [app.authenticate] }, async (request) => {
+  app.get('/v1/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
     await ensurePcAdminSharedOrderAction(app, request, 'orders.view')
-    const query = listOrdersSchema.parse(request.query)
+    const queryResult = listOrdersSchema.safeParse(request.query)
+    if (!queryResult.success) {
+      return reply.status(400).send({ code: 400, message: '订单列表参数错误', data: null })
+    }
+    const query = queryResult.data
     const pageSize = getOrderListPageSize(query)
     const skip = (query.page - 1) * pageSize
     const where = buildOrderWhere(request, query)
@@ -1658,6 +1897,95 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     return success(payload)
   })
 
+  app.post('/v1/orders/:id/hide', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const params = request.params as { id: string }
+    const result = await assertCustomerOrderOwner(request, params.id)
+
+    if (!result.ok) {
+      return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
+    }
+
+    if (!CUSTOMER_HIDEABLE_ORDER_STATUSES.has(result.order.status)) {
+      return reply.status(409).send({ code: 409, message: '当前订单状态不可隐藏', data: null })
+    }
+
+    let customerHiddenAt = result.order.customerHiddenAt
+    if (!customerHiddenAt) {
+      const requestedHiddenAt = new Date()
+      const updateResult = await prisma.order.updateMany({
+        where: {
+          id: result.order.id,
+          accountId: request.user.sub,
+          status: { in: [...CUSTOMER_HIDEABLE_ORDER_STATUSES] },
+          customerHiddenAt: null
+        },
+        data: { customerHiddenAt: requestedHiddenAt }
+      })
+
+      if (updateResult.count > 0) {
+        customerHiddenAt = requestedHiddenAt
+      } else {
+        const currentOrder = await prisma.order.findFirst({
+          where: {
+            id: result.order.id,
+            accountId: request.user.sub
+          },
+          select: {
+            status: true,
+            customerHiddenAt: true
+          }
+        })
+
+        if (!currentOrder) {
+          return reply.status(404).send({ code: 404, message: '订单不存在', data: null })
+        }
+        if (!CUSTOMER_HIDEABLE_ORDER_STATUSES.has(currentOrder.status)) {
+          return reply.status(409).send({ code: 409, message: '当前订单状态不可隐藏', data: null })
+        }
+        if (!currentOrder.customerHiddenAt) {
+          return reply.status(409).send({ code: 409, message: '订单可见性已变化，请重试', data: null })
+        }
+        customerHiddenAt = currentOrder.customerHiddenAt
+      }
+    }
+
+    if (!customerHiddenAt) {
+      return reply.status(409).send({ code: 409, message: '订单可见性已变化，请重试', data: null })
+    }
+
+    return success({
+      id: result.order.id,
+      hidden: true,
+      customerHiddenAt: customerHiddenAt.toISOString()
+    })
+  })
+
+  app.post('/v1/orders/:id/unhide', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const params = request.params as { id: string }
+    const result = await assertCustomerOrderOwner(request, params.id)
+
+    if (!result.ok) {
+      return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
+    }
+
+    if (result.order.customerHiddenAt) {
+      await prisma.order.updateMany({
+        where: {
+          id: result.order.id,
+          accountId: request.user.sub,
+          customerHiddenAt: { not: null }
+        },
+        data: { customerHiddenAt: null }
+      })
+    }
+
+    return success({
+      id: result.order.id,
+      hidden: false,
+      customerHiddenAt: null
+    })
+  })
+
   app.post('/v1/orders/:id/cancel', { preHandler: [app.authenticate] }, async (request, reply) => {
     await ensurePcAdminSharedOrderAction(app, request, 'orders.detail')
     const params = request.params as { id: string }
@@ -1706,50 +2034,13 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
   })
 
-  app.delete('/v1/orders/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensurePcAdminSharedOrderAction(app, request, 'orders.detail')
-    const params = request.params as { id: string }
-    const result = await assertOrderAccess(request, params.id)
-
-    if (!result.ok) {
-      return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
-    }
-
-    if (!['cancelled', 'completed', 'refunded'].includes(result.order.status)) {
-      return reply.status(409).send({ code: 409, message: '当前订单状态不可删除', data: null })
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.transferProof.deleteMany({
-        where: {
-          orderNo: result.order.orderNo
-        }
-      })
-
-      await tx.payment.deleteMany({
-        where: {
-          orderId: result.order.id
-        }
-      })
-
-      await tx.orderStatusLog.deleteMany({
-        where: {
-          orderId: result.order.id
-        }
-      })
-
-      await tx.order.delete({
-        where: {
-          id: result.order.id
-        }
-      })
-    })
-
-    await releaseVehicleLock(result.order.orderNo)
-
-    return success({
-      success: true,
-      orderId: result.order.id
+  app.delete('/v1/orders/:id', { preHandler: [app.authenticate] }, async (_request, reply) => {
+    return reply.status(410).send({
+      code: 410,
+      message: 'order deletion is disabled; use visibility or archive actions',
+      data: {
+        reasonCode: 'ORDER_DELETE_DISABLED'
+      }
     })
   })
 
@@ -1872,7 +2163,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         data: {
           orderId: result.order.id,
           status: result.order.status,
-          message: `提交${body.reportType === 'accident' ? '事故' : '故障'}申报 ${created.reportNo}`
+          message: `提交${getIncidentReportTypeText(body.reportType)}申报 ${created.reportNo}`
         }
       })
 

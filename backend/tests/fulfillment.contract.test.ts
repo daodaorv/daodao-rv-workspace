@@ -6,6 +6,7 @@ let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
 let adminToken = ''
 let mobileAdminToken = ''
+let adminId = ''
 let mobileAdminId = ''
 let customerAccountId = ''
 
@@ -49,6 +50,27 @@ function formatDate(offsetDays: number, hour: string) {
   const mm = String(date.getMonth() + 1).padStart(2, '0')
   const dd = String(date.getDate()).padStart(2, '0')
   return `${yyyy}-${mm}-${dd} ${hour}:00:00`
+}
+
+function buildInspectionCompletionResult(taskType: 'pickup' | 'return' | 'cleaning', summary: string) {
+  return {
+    resultType: taskType === 'pickup'
+      ? 'mobile_onsite_inspection'
+      : taskType === 'return'
+        ? 'mobile_return_inspection'
+        : 'mobile_turnaround_inspection',
+    summary,
+    attachments: [`https://assets.example/${taskType}-inspection.jpg`],
+    checklist: [
+      {
+        code: `${taskType}_onsite_inspection`,
+        label: taskType === 'cleaning' ? '整备验收单' : '现场验车单',
+        passed: true,
+        remark: summary,
+        attachments: [`https://assets.example/${taskType}-checklist.jpg`]
+      }
+    ]
+  }
 }
 
 async function createPaidOrder() {
@@ -286,8 +308,31 @@ async function cleanupTestOrders() {
 
   const orderIds = targetOrders.map((order: { id: string }) => order.id)
   const orderNos = targetOrders.map((order: { orderNo: string }) => order.orderNo)
+  const fulfillmentTaskIds = await prisma.fulfillmentTask.findMany({
+    where: {
+      orderId: {
+        in: orderIds
+      }
+    },
+    select: {
+      id: true
+    }
+  })
+  const taskIds = fulfillmentTaskIds.map((task) => task.id)
 
   await prisma.$transaction(async (tx) => {
+    if (taskIds.length > 0) {
+      await tx.adminAuditLog.deleteMany({
+        where: {
+          module: 'fulfillment',
+          targetType: 'fulfillment_task',
+          targetId: {
+            in: taskIds
+          }
+        }
+      })
+    }
+
     await tx.fulfillmentTaskCompletionResult.deleteMany({
       where: {
         task: {
@@ -309,6 +354,14 @@ async function cleanupTestOrders() {
     })
 
     await tx.fulfillmentTask.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
+    await tx.orderIncidentReport.deleteMany({
       where: {
         orderId: {
           in: orderIds
@@ -461,6 +514,9 @@ beforeAll(async () => {
   const mobileAdmin = await prisma.account.findUnique({
     where: { phone: '13700000000' }
   })
+  const admin = await prisma.account.findUnique({
+    where: { phone: '13900000000' }
+  })
 
   if (!customer) {
     throw new Error('seeded customer missing')
@@ -468,8 +524,12 @@ beforeAll(async () => {
   if (!mobileAdmin) {
     throw new Error('seeded mobile admin missing')
   }
+  if (!admin) {
+    throw new Error('seeded pc admin missing')
+  }
 
   customerAccountId = customer.id
+  adminId = admin.id
   mobileAdminId = mobileAdmin.id
   customerToken = await login('13800000000')
   adminToken = await login('13900000000')
@@ -625,7 +685,8 @@ describe('fulfillment contract', () => {
       },
       payload: {
         status: 'completed',
-        note: 'pickup completed from workbench summary contract'
+        note: 'pickup completed from workbench summary contract',
+        completionResult: buildInspectionCompletionResult('pickup', 'pickup completed from workbench summary contract')
       }
     })
 
@@ -635,8 +696,8 @@ describe('fulfillment contract', () => {
     const completedTask = completedWorkbench.recentTasks.find((task) => task.id === createdTaskId)
 
     expect(completedWorkbench.summary).toMatchObject({
-      total: baselineSummary.total + 1,
-      pending: baselineSummary.pending,
+      total: baselineSummary.total + 2,
+      pending: baselineSummary.pending + 1,
       accepted: baselineSummary.accepted,
       inProgress: baselineSummary.inProgress,
       completed: baselineSummary.completed + 1
@@ -780,7 +841,8 @@ describe('fulfillment contract', () => {
       },
       payload: {
         status: 'completed',
-        note: 'pc admin workbench summary contract pickup completed'
+        note: 'pc admin workbench summary contract pickup completed',
+        completionResult: buildInspectionCompletionResult('pickup', 'pc admin workbench summary contract pickup completed')
       }
     })
 
@@ -790,8 +852,8 @@ describe('fulfillment contract', () => {
     const completedTask = completedWorkbench.recentTasks.find((task) => task.id === taskId)
 
     expect(completedWorkbench.summary).toMatchObject({
-      total: baselineSummary.total + 1,
-      pending: baselineSummary.pending,
+      total: baselineSummary.total + 2,
+      pending: baselineSummary.pending + 1,
       accepted: baselineSummary.accepted,
       inProgress: baselineSummary.inProgress,
       completed: baselineSummary.completed + 1,
@@ -885,6 +947,77 @@ describe('fulfillment contract', () => {
     })
   })
 
+  it('lets pc admin assign the confirmed order vehicle and onsite assignee without duplicating vehicle locks', async () => {
+    const { orderId, orderNo } = await createConfirmedOrder()
+    const lockCountBefore = await prisma.vehicleLock.count({
+      where: {
+        orderNo,
+        vehicleId: 'vehicle_001',
+        releasedAt: null
+      }
+    })
+
+    const assignResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/orders/${encodeURIComponent(orderNo)}/fulfillment-assignment`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        vehicleId: 'vehicle_001',
+        assigneeId: mobileAdminId,
+        dueAt: formatDate(5, '09'),
+        reason: '门店确认车辆可交付'
+      }
+    })
+
+    expect(assignResponse.statusCode).toBe(200)
+    expect(assignResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo,
+        status: 'confirmed',
+        vehicleId: 'vehicle_001',
+        assigneeId: mobileAdminId,
+        fulfillmentTaskId: expect.any(String),
+        fulfillmentTaskNo: expect.any(String)
+      }
+    })
+
+    const lockCountAfter = await prisma.vehicleLock.count({
+      where: {
+        orderNo,
+        vehicleId: 'vehicle_001',
+        releasedAt: null
+      }
+    })
+    expect(lockCountAfter).toBe(Math.max(lockCountBefore, 1))
+
+    const pickupTask = await prisma.fulfillmentTask.findFirstOrThrow({
+      where: {
+        orderId,
+        taskType: 'pickup',
+        status: 'pending'
+      }
+    })
+    expect(pickupTask.assigneeId).toBe(mobileAdminId)
+    expect(pickupTask.lastNote).toBe('门店确认车辆可交付')
+
+    const assignmentLog = await prisma.fulfillmentTaskLog.findFirstOrThrow({
+      where: {
+        taskId: pickupTask.id,
+        action: 'assigned'
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+    expect(assignmentLog).toMatchObject({
+      operatorSource: 'admin_console',
+      note: '门店确认车辆可交付'
+    })
+  })
+
   it('lists incident repair tasks for both pc admin and mobile admin task centers', async () => {
     const { orderId, orderNo } = await createPaidOrder()
     const repairTask = await prisma.fulfillmentTask.create({
@@ -910,6 +1043,20 @@ describe('fulfillment contract', () => {
       }
     })
 
+    const incident = await prisma.orderIncidentReport.create({
+      data: {
+        orderId,
+        reportNo: `IRFULFILL${Date.now()}`,
+        reportType: 'breakdown',
+        description: 'repair task source incident',
+        imageUrls: [],
+        contactPhone: '13800000000',
+        address: 'onsite repair address',
+        status: 'processing',
+        followUpTaskId: repairTask.id
+      }
+    })
+
     const adminListResponse = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/fulfillment/tasks?taskType=repair&page=1&pageSize=10',
@@ -929,7 +1076,10 @@ describe('fulfillment contract', () => {
       taskTypeName: '维修处理记录',
       orderNo,
       sourceType: 'order_incident_task',
-      sourceId: orderId,
+      sourceId: incident.id,
+      incidentReportId: incident.id,
+      incidentReportNo: incident.reportNo,
+      incidentStatus: 'processing',
       assigneeId: mobileAdminId,
       status: {
         code: 'pending'
@@ -953,7 +1103,10 @@ describe('fulfillment contract', () => {
       taskType: 'repair',
       orderNo,
       sourceType: 'order_incident_task',
-      sourceId: orderId,
+      sourceId: incident.id,
+      incidentReportId: incident.id,
+      incidentReportNo: incident.reportNo,
+      incidentStatus: 'processing',
       assigneeId: mobileAdminId
     })
 
@@ -1062,7 +1215,7 @@ describe('fulfillment contract', () => {
   })
 
   it('updates order fulfillment progress when mobile admin completes pickup and return tasks', async () => {
-    const { orderNo, pickupTaskId } = await createConfirmedOrderWithPickupTask()
+    const { orderId, orderNo, pickupTaskId } = await createConfirmedOrderWithPickupTask()
 
     const acceptPickupResponse = await app.inject({
       method: 'PUT',
@@ -1077,6 +1230,24 @@ describe('fulfillment contract', () => {
 
     expect(acceptPickupResponse.statusCode).toBe(200)
 
+    const acceptedPickupLog = await prisma.fulfillmentTaskLog.findFirstOrThrow({
+      where: {
+        taskId: pickupTaskId,
+        action: 'status_changed',
+        status: 'accepted'
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+    expect(acceptedPickupLog).toMatchObject({
+      operatorSource: 'mobile_admin',
+      previousStatus: 'pending',
+      nextStatus: 'accepted',
+      attachmentCount: 0,
+      sensitiveOverride: false
+    })
+
     const completePickupResponse = await app.inject({
       method: 'PUT',
       url: `/api/ops/v1/tasks/${pickupTaskId}/status`,
@@ -1085,11 +1256,31 @@ describe('fulfillment contract', () => {
       },
       payload: {
         status: 'completed',
-        note: 'pickup finished'
+        note: 'pickup finished',
+        completionResult: buildInspectionCompletionResult('pickup', 'pickup finished')
       }
     })
 
     expect(completePickupResponse.statusCode).toBe(200)
+
+    const completedPickupLog = await prisma.fulfillmentTaskLog.findFirstOrThrow({
+      where: {
+        taskId: pickupTaskId,
+        action: 'status_changed',
+        status: 'completed'
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+    expect(completedPickupLog).toMatchObject({
+      operatorSource: 'mobile_admin',
+      previousStatus: 'accepted',
+      nextStatus: 'completed',
+      completionSummary: 'pickup finished',
+      attachmentCount: 2,
+      sensitiveOverride: false
+    })
 
     const inUseOrderDetailResponse = await app.inject({
       method: 'GET',
@@ -1110,21 +1301,14 @@ describe('fulfillment contract', () => {
       }
     })
 
-    const returnTaskResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/fulfillment/tasks',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        orderNo,
+    const returnTask = await prisma.fulfillmentTask.findFirstOrThrow({
+      where: {
+        orderId,
         taskType: 'return',
-        assigneeId: mobileAdminId
+        status: 'pending'
       }
     })
-
-    expect(returnTaskResponse.statusCode).toBe(200)
-    const returnTaskId = returnTaskResponse.json().data.id as string
+    const returnTaskId = returnTask.id
 
     const completeReturnResponse = await app.inject({
       method: 'PUT',
@@ -1134,7 +1318,8 @@ describe('fulfillment contract', () => {
       },
       payload: {
         status: 'completed',
-        note: 'return finished'
+        note: 'return finished',
+        completionResult: buildInspectionCompletionResult('return', 'return finished')
       }
     })
 
@@ -1164,6 +1349,432 @@ describe('fulfillment contract', () => {
         orderNo,
         status: {
           code: 'completed'
+        }
+      }
+    })
+  })
+
+  it('persists mobile onsite inspection evidence when ops completes a pickup task', async () => {
+    const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
+
+    const completePickupResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/ops/v1/tasks/${pickupTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'mobile onsite inspection completed',
+        completionResult: {
+          resultType: 'mobile_onsite_inspection',
+          summary: 'mobile pickup evidence completed',
+          metrics: {
+            signature: {
+              signerName: 'onsite customer',
+              imageUrl: 'https://assets.example/pickup/signature.png'
+            },
+            location: {
+              address: 'Hangzhou West Lake Store',
+              latitude: 30.2501,
+              longitude: 120.1551
+            },
+            scan: {
+              code: 'VIN-LFV3A24G9P3000001',
+              source: 'vehicle_vin'
+            },
+            offlineDraft: {
+              id: 'pickup-draft-1',
+              savedAt: '2026-05-26T09:00:00.000Z'
+            }
+          },
+          attachments: [
+            'https://assets.example/pickup/front.jpg',
+            'https://assets.example/pickup/signature.png'
+          ],
+          checklist: [
+            {
+              code: 'pickup_onsite_inspection',
+              label: '现场验车单',
+              passed: true,
+              remark: 'mobile pickup evidence completed'
+            }
+          ],
+          issueReports: [
+            {
+              code: 'onsite_exception',
+              severity: 'normal',
+              resolved: false,
+              remark: 'awning scratch reported onsite',
+              attachments: ['https://assets.example/pickup/scratch.jpg']
+            }
+          ]
+        }
+      }
+    })
+
+    expect(completePickupResponse.statusCode).toBe(200)
+    expect(completePickupResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: pickupTaskId,
+        status: {
+          code: 'completed'
+        },
+        completionResult: {
+          resultType: 'mobile_onsite_inspection',
+          summary: 'mobile pickup evidence completed',
+          metrics: {
+            signature: {
+              signerName: 'onsite customer',
+              imageUrl: 'https://assets.example/pickup/signature.png'
+            },
+            location: {
+              address: 'Hangzhou West Lake Store',
+              latitude: 30.2501,
+              longitude: 120.1551
+            },
+            scan: {
+              code: 'VIN-LFV3A24G9P3000001',
+              source: 'vehicle_vin'
+            },
+            offlineDraft: {
+              id: 'pickup-draft-1',
+              savedAt: '2026-05-26T09:00:00.000Z'
+            }
+          },
+          attachments: [
+            'https://assets.example/pickup/front.jpg',
+            'https://assets.example/pickup/signature.png'
+          ],
+          checklist: [
+            {
+              code: 'pickup_onsite_inspection',
+              label: '现场验车单',
+              passed: true,
+              remark: 'mobile pickup evidence completed'
+            }
+          ],
+          issueReports: [
+            {
+              code: 'onsite_exception',
+              severity: 'normal',
+              resolved: false,
+              remark: 'awning scratch reported onsite',
+              attachments: ['https://assets.example/pickup/scratch.jpg']
+            }
+          ]
+        }
+      }
+    })
+
+    const persistedCompletion = await prisma.fulfillmentTaskCompletionResult.findUniqueOrThrow({
+      where: {
+        taskId: pickupTaskId
+      }
+    })
+    expect(persistedCompletion).toMatchObject({
+      taskId: pickupTaskId,
+      taskType: 'pickup',
+      resultType: 'mobile_onsite_inspection',
+      summary: 'mobile pickup evidence completed',
+      createdById: mobileAdminId
+    })
+    expect(persistedCompletion.metrics).toMatchObject({
+      signature: {
+        signerName: 'onsite customer',
+        imageUrl: 'https://assets.example/pickup/signature.png'
+      },
+      location: {
+        address: 'Hangzhou West Lake Store',
+        latitude: 30.2501,
+        longitude: 120.1551
+      },
+      scan: {
+        code: 'VIN-LFV3A24G9P3000001',
+        source: 'vehicle_vin'
+      },
+      offlineDraft: {
+        id: 'pickup-draft-1',
+        savedAt: '2026-05-26T09:00:00.000Z'
+      }
+    })
+    expect(persistedCompletion.attachments).toEqual([
+      'https://assets.example/pickup/front.jpg',
+      'https://assets.example/pickup/signature.png'
+    ])
+    expect(persistedCompletion.issueReports).toEqual([
+      {
+        code: 'onsite_exception',
+        severity: 'normal',
+        resolved: false,
+        remark: 'awning scratch reported onsite',
+        attachments: ['https://assets.example/pickup/scratch.jpg']
+      }
+    ])
+
+    const completedPickupAuditLog = await prisma.fulfillmentTaskLog.findFirstOrThrow({
+      where: {
+        taskId: pickupTaskId,
+        action: 'status_changed',
+        status: 'completed'
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+    expect(completedPickupAuditLog).toMatchObject({
+      operatorSource: 'mobile_admin',
+      previousStatus: 'pending',
+      nextStatus: 'completed',
+      completionSummary: 'mobile pickup evidence completed',
+      attachmentCount: 3,
+      sensitiveOverride: false
+    })
+
+    await expect(
+      prisma.adminAuditLog.count({
+        where: {
+          module: 'fulfillment',
+          targetType: 'fulfillment_task',
+          targetId: pickupTaskId
+        }
+      })
+    ).resolves.toBe(0)
+  })
+
+  it('lets assigned mobile admin upload onsite evidence for an open fulfillment task', async () => {
+    const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
+
+    const uploadResponse = await app.inject({
+      method: 'POST',
+      url: `/api/ops/v1/tasks/${pickupTaskId}/evidence/upload`,
+      headers: {
+        authorization: `Bearer ${mobileAdminToken}`,
+        'content-type': 'multipart/form-data; boundary=boundary'
+      },
+      payload:
+        '--boundary\r\n' +
+        'Content-Disposition: form-data; name="file"; filename="pickup-evidence.txt"\r\n' +
+        'Content-Type: text/plain\r\n\r\n' +
+        'pickup evidence upload contract\r\n' +
+        '--boundary--\r\n'
+    })
+
+    expect(uploadResponse.statusCode).toBe(200)
+    expect(uploadResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        url: expect.stringContaining('/uploads/fulfillment-evidence/'),
+        publicPath: expect.stringContaining('/uploads/fulfillment-evidence/')
+      }
+    })
+
+    const fileAsset = await prisma.fileAsset.findFirstOrThrow({
+      where: {
+        url: uploadResponse.json().data.url
+      }
+    })
+    expect(fileAsset).toMatchObject({
+      kind: 'fulfillment-evidence',
+      filename: 'pickup-evidence.txt',
+      mimeType: 'text/plain',
+      uploadedBy: mobileAdminId
+    })
+  })
+
+  it('lets pc admin upload onsite evidence for an open fulfillment task', async () => {
+    const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
+
+    const uploadResponse = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/fulfillment/tasks/${pickupTaskId}/evidence/upload`,
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': 'multipart/form-data; boundary=boundary'
+      },
+      payload:
+        '--boundary\r\n' +
+        'Content-Disposition: form-data; name="file"; filename="pc-pickup-evidence.jpg"\r\n' +
+        'Content-Type: image/jpeg\r\n\r\n' +
+        'pc pickup evidence upload contract\r\n' +
+        '--boundary--\r\n'
+    })
+
+    expect(uploadResponse.statusCode).toBe(200)
+    expect(uploadResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        url: expect.stringContaining('/uploads/fulfillment-evidence/'),
+        publicPath: expect.stringContaining('/uploads/fulfillment-evidence/')
+      }
+    })
+
+    const fileAsset = await prisma.fileAsset.findFirstOrThrow({
+      where: {
+        url: uploadResponse.json().data.url
+      }
+    })
+    expect(fileAsset).toMatchObject({
+      kind: 'fulfillment-evidence',
+      filename: 'pc-pickup-evidence.jpg',
+      mimeType: 'image/jpeg',
+      uploadedBy: adminId
+    })
+  })
+
+  it('allows pc admin to complete a pickup task through the admin fulfillment status endpoint', async () => {
+    const { orderNo, pickupTaskId } = await createConfirmedOrderWithPickupTask()
+
+    const completePickupResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/v1/fulfillment/tasks/${pickupTaskId}/status`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        status: 'completed',
+        note: 'pc admin completed pickup handoff',
+        completionResult: {
+          resultType: 'pc_admin_pickup_completion',
+          summary: 'pc admin completed pickup handoff',
+          mileage: 12345,
+          costCents: 3550,
+          attachments: ['https://assets.example/pickup-1.jpg', 'https://assets.example/signature.png'],
+          checklist: [
+            {
+              code: 'pickup_mileage',
+              label: '交付里程',
+              passed: true,
+              result: '12345'
+            },
+            {
+              code: 'pickup_signature',
+              label: '签收凭证',
+              passed: true,
+              attachments: ['https://assets.example/signature.png']
+            }
+          ],
+          metrics: {
+            source: 'admin_console',
+            fuelLevel: '80%',
+            batteryLevel: '90%',
+            waterLevel: '满水'
+          },
+          issueReports: [
+            {
+              code: 'pickup_exception',
+              severity: 'normal',
+              resolved: false,
+              remark: 'customer noted awning scratch',
+              attachments: ['https://assets.example/pickup-1.jpg']
+            }
+          ]
+        }
+      }
+    })
+
+    expect(completePickupResponse.statusCode).toBe(200)
+    expect(completePickupResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: pickupTaskId,
+        status: {
+          code: 'completed'
+        },
+        completionResult: {
+          resultType: 'pc_admin_pickup_completion',
+          summary: 'pc admin completed pickup handoff',
+          costCents: 3550,
+          attachments: ['https://assets.example/pickup-1.jpg', 'https://assets.example/signature.png'],
+          metrics: {
+            source: 'admin_console',
+            mileage: 12345,
+            fuelLevel: '80%',
+            batteryLevel: '90%',
+            waterLevel: '满水'
+          },
+          issueReports: [
+            {
+              code: 'pickup_exception',
+              severity: 'normal',
+              resolved: false,
+              remark: 'customer noted awning scratch',
+              attachments: ['https://assets.example/pickup-1.jpg']
+            }
+          ]
+        }
+      }
+    })
+
+    const completedPickupAuditLog = await prisma.fulfillmentTaskLog.findFirstOrThrow({
+      where: {
+        taskId: pickupTaskId,
+        action: 'status_changed',
+        status: 'completed'
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+    expect(completedPickupAuditLog).toMatchObject({
+      operatorId: expect.any(String),
+      operatorSource: 'admin_console',
+      previousStatus: 'pending',
+      nextStatus: 'completed',
+      completionSummary: 'pc admin completed pickup handoff',
+      attachmentCount: 2,
+      sensitiveOverride: false
+    })
+
+    const adminAuditLog = await prisma.adminAuditLog.findFirstOrThrow({
+      where: {
+        module: 'fulfillment',
+        action: 'fulfillment.task.status.update',
+        targetType: 'fulfillment_task',
+        targetId: pickupTaskId
+      },
+      orderBy: {
+        createdAt: 'desc'
+      }
+    })
+    expect(adminAuditLog).toMatchObject({
+      actorPhone: '13900000000',
+      reason: 'pc admin completed pickup handoff'
+    })
+    expect(adminAuditLog.before).toMatchObject({
+      status: 'pending',
+      assigneeId: mobileAdminId
+    })
+    expect(adminAuditLog.after).toMatchObject({
+      status: 'completed',
+      assigneeId: mobileAdminId
+    })
+    expect(adminAuditLog.metadata).toMatchObject({
+      taskType: 'pickup',
+      orderNo,
+      operatorSource: 'admin_console',
+      statusFlow: 'pending->completed',
+      completionResultType: 'pc_admin_pickup_completion',
+      attachmentCount: 2,
+      hasAssetIntake: false
+    })
+
+    const inUseOrderDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${encodeURIComponent(orderNo)}`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(inUseOrderDetailResponse.statusCode).toBe(200)
+    expect(inUseOrderDetailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        orderNo,
+        status: {
+          code: 'in_use'
         }
       }
     })

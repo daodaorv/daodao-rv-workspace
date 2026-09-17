@@ -116,20 +116,20 @@ const formattedContent = computed(() => {
 
 	// 简单的Markdown转换（实际项目中应使用专业的Markdown解析库）
 	// 标题
-	content = content.replace(/^# (.+)$/gm, '<h1 style="font-size: 36rpx; font-weight: bold; color: #333333; margin: 32rpx 0 24rpx;">$1</h1>')
-	content = content.replace(/^## (.+)$/gm, '<h2 style="font-size: 32rpx; font-weight: bold; color: #333333; margin: 24rpx 0 16rpx;">$1</h2>')
-	content = content.replace(/^### (.+)$/gm, '<h3 style="font-size: 28rpx; font-weight: bold; color: #333333; margin: 20rpx 0 12rpx;">$1</h3>')
+	content = content.replace(/^# (.+)$/gm, '<h1 class="article-rich-heading-1">$1</h1>')
+	content = content.replace(/^## (.+)$/gm, '<h2 class="article-rich-heading-2">$1</h2>')
+	content = content.replace(/^### (.+)$/gm, '<h3 class="article-rich-heading-3">$1</h3>')
 
 	// 列表
-	content = content.replace(/^- (.+)$/gm, '<li style="font-size: 28rpx; color: #666666; line-height: 1.8; margin: 8rpx 0;">• $1</li>')
-	content = content.replace(/^\d+\. (.+)$/gm, '<li style="font-size: 28rpx; color: #666666; line-height: 1.8; margin: 8rpx 0;">$1</li>')
+	content = content.replace(/^- (.+)$/gm, '<li class="article-rich-list-item">• $1</li>')
+	content = content.replace(/^\d+\. (.+)$/gm, '<li class="article-rich-list-item">$1</li>')
 
 	// 粗体
-	content = content.replace(/\*\*(.+?)\*\*/g, '<strong style="font-weight: bold; color: #333333;">$1</strong>')
+	content = content.replace(/\*\*(.+?)\*\*/g, '<strong class="article-rich-strong">$1</strong>')
 
 	// 段落
-	content = content.replace(/\n\n/g, '</p><p style="font-size: 28rpx; color: #666666; line-height: 1.8; margin: 16rpx 0;">')
-	content = '<p style="font-size: 28rpx; color: #666666; line-height: 1.8; margin: 16rpx 0;">' + content + '</p>'
+	content = content.replace(/\n\n/g, '</p><p class="article-rich-paragraph">')
+	content = '<p class="article-rich-paragraph">' + content + '</p>'
 
 	return content
 })
@@ -286,42 +286,42 @@ onLoad((options) => {
 	margin-bottom: $uni-spacing-xl;
 	line-height: 1.8;
 
-	:deep(h1) {
+	:deep(.article-rich-heading-1) {
 		font-size: 36rpx;
 		font-weight: bold;
 		color: $uni-text-color;
 		margin: $uni-spacing-xl 0 $uni-spacing-xl;
 	}
 
-	:deep(h2) {
+	:deep(.article-rich-heading-2) {
 		font-size: $uni-font-size-lg;
 		font-weight: bold;
 		color: $uni-text-color;
 		margin: $uni-spacing-xl 0 $uni-spacing-xl;
 	}
 
-	:deep(h3) {
+	:deep(.article-rich-heading-3) {
 		font-size: $uni-font-size-base;
 		font-weight: bold;
 		color: $uni-text-color;
 		margin: $uni-spacing-xl 0 $uni-spacing-lg;
 	}
 
-	:deep(p) {
+	:deep(.article-rich-paragraph) {
 		font-size: $uni-font-size-base;
 		color: $uni-text-color-secondary;
 		line-height: 1.8;
 		margin: $uni-spacing-xl 0;
 	}
 
-	:deep(li) {
+	:deep(.article-rich-list-item) {
 		font-size: $uni-font-size-base;
 		color: $uni-text-color-secondary;
 		line-height: 1.8;
 		margin: $uni-spacing-md 0;
 	}
 
-	:deep(strong) {
+	:deep(.article-rich-strong) {
 		font-weight: bold;
 		color: $uni-text-color;
 	}

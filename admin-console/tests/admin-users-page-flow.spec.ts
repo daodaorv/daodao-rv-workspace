@@ -12,7 +12,8 @@ import {
   evaluateAdminUserLoad,
   normalizeAdminUserDetailPayload,
   normalizeAdminUserListPayload,
-  normalizeAdminUserStatusFilter
+  normalizeAdminUserStatusFilter,
+  USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
 } from '@/modules/users/admin-users-page-logic'
 
 describe('admin users page flow', () => {
@@ -39,7 +40,10 @@ describe('admin users page flow', () => {
               riskRemark: ' Needs deposit pre-check ',
               balance: 100,
               driverLicense: {
-                status: ' pending '
+                status: ' pending ',
+                licenseNo: ' DL-****-001 ',
+                frontImage: ' 已隐藏 ',
+                sensitiveMasked: true
               },
               summary: {
                 orderCount: 1,
@@ -69,7 +73,10 @@ describe('admin users page flow', () => {
           riskTags: ['late_return', 'deposit_issue'],
           riskRemark: 'Needs deposit pre-check',
           driverLicense: {
-            status: 'pending'
+            status: 'pending',
+            licenseNo: 'DL-****-001',
+            frontImage: '已隐藏',
+            sensitiveMasked: true
           }
         }
       ],
@@ -134,6 +141,63 @@ describe('admin users page flow', () => {
       }
     })
     expect(buildDriverLicenseReviewPlan({ activeUserId: 'user-1', user, action: 'reject' })).toEqual({ status: 'busy' })
+    expect(
+      buildAdminUserRiskUpdatePlan({
+        activeUserId: '',
+        user,
+        form: {
+          riskLevel: 'blocked',
+          riskTags: 'fraud_risk',
+          riskRemark: 'Order creation should be blocked',
+          reason: 'manual block review',
+          secondConfirmText: USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        accountId: 'user-1',
+        riskLevel: 'blocked',
+        riskTags: ['fraud_risk'],
+        riskRemark: 'Order creation should be blocked',
+        reason: 'manual block review',
+        secondConfirmText: USER_RISK_BLOCK_SECOND_CONFIRM_TEXT
+      }
+    })
+    expect(
+      buildAdminUserRiskUpdatePlan({
+        activeUserId: '',
+        user,
+        form: {
+          riskLevel: 'blocked',
+          riskTags: 'fraud_risk',
+          riskRemark: 'Order creation should be blocked',
+          reason: 'manual block review',
+          secondConfirmText: '确认拉黑'
+        }
+      })
+    ).toEqual({ status: 'invalid', reason: 'missing_second_confirm' })
+    expect(
+      buildAdminUserRiskUpdatePlan({
+        activeUserId: '',
+        user: { ...user, riskLevel: 'blocked' },
+        form: {
+          riskLevel: 'blocked',
+          riskTags: 'fraud_risk, manual_review',
+          riskRemark: 'Keep order creation blocked',
+          reason: 'update block remark'
+        }
+      })
+    ).toEqual({
+      status: 'ready',
+      payload: {
+        accountId: 'user-1',
+        riskLevel: 'blocked',
+        riskTags: ['fraud_risk', 'manual_review'],
+        riskRemark: 'Keep order creation blocked',
+        reason: 'update block remark'
+      }
+    })
     expect(
       buildAdminUserRiskUpdatePlan({
         activeUserId: '',

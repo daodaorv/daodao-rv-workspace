@@ -1,11 +1,20 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let accessToken = ''
+let adminToken = ''
 const ORDER_NO_PATTERN = /^DD\d{8}[A-Z0-9]{6}$/
+const RENTAL_INSURANCE_PLAN_NAME = '测试租赁基础险'
+const RENTAL_ADDITIONAL_SERVICE = {
+  id: 'gps_navigation',
+  name: 'GPS导航',
+  quantity: 1,
+  perDay: true,
+  price: 20
+}
 
 async function login(phone = '13800000000') {
   const response = await app.inject({
@@ -23,6 +32,90 @@ async function login(phone = '13800000000') {
   return payload.data.token as string
 }
 
+async function snapshotOrderTransactionRecords(orderId: string) {
+  const [orderCount, paymentCount, paymentRefundCount, orderStatusLogCount, fulfillmentTaskCount] = await Promise.all([
+    prisma.order.count({ where: { id: orderId } }),
+    prisma.payment.count({ where: { orderId } }),
+    prisma.paymentRefund.count({ where: { orderId } }),
+    prisma.orderStatusLog.count({ where: { orderId } }),
+    prisma.fulfillmentTask.count({ where: { orderId } })
+  ])
+
+  return {
+    orderCount,
+    paymentCount,
+    paymentRefundCount,
+    orderStatusLogCount,
+    fulfillmentTaskCount
+  }
+}
+
+async function snapshotOrderHideProtectedRecords(orderId: string, orderNo: string) {
+  const [order, payments, paymentRefunds, orderStatusLogs, fulfillmentTasks, vehicleLocks] = await Promise.all([
+    prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: {
+        id: true,
+        orderNo: true,
+        accountId: true,
+        vehicleId: true,
+        pickupStoreId: true,
+        returnStoreId: true,
+        pickupTime: true,
+        returnTime: true,
+        status: true,
+        totalAmount: true,
+        actualAmount: true,
+        insuranceType: true,
+        insurancePlanName: true,
+        additionalServices: true,
+        serviceFee: true,
+        couponId: true,
+        remarks: true,
+        contactName: true,
+        contactPhone: true,
+        contactIdCard: true,
+        contactDriverLicense: true,
+        archivedAt: true,
+        archivedById: true,
+        archiveReason: true,
+        createdAt: true
+      }
+    }),
+    prisma.payment.findMany({ where: { orderId }, orderBy: { id: 'asc' } }),
+    prisma.paymentRefund.findMany({ where: { orderId }, orderBy: { id: 'asc' } }),
+    prisma.orderStatusLog.findMany({ where: { orderId }, orderBy: { id: 'asc' } }),
+    prisma.fulfillmentTask.findMany({ where: { orderId }, orderBy: { id: 'asc' } }),
+    prisma.vehicleLock.findMany({ where: { orderNo }, orderBy: { id: 'asc' } })
+  ])
+
+  return {
+    order,
+    payments,
+    paymentRefunds,
+    orderStatusLogs,
+    fulfillmentTasks,
+    vehicleLocks
+  }
+}
+
+async function withTestTimeout<T>(promise: Promise<T>, message: string, timeoutMs = 3000) {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs)
+      })
+    ])
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId)
+    }
+  }
+}
+
 async function cleanupOrdersForAccount(accountId: string) {
   const orders = await prisma.order.findMany({
     where: { accountId },
@@ -35,6 +128,17 @@ async function cleanupOrdersForAccount(accountId: string) {
   if (orders.length > 0) {
     const orderIds = orders.map((order) => order.id)
     const orderNos = orders.map((order) => order.orderNo)
+
+    await prisma.hostingSelfUseRequest.updateMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      },
+      data: {
+        orderId: null
+      }
+    })
 
     await prisma.orderIncidentReport.deleteMany({
       where: {
@@ -56,6 +160,22 @@ async function cleanupOrdersForAccount(accountId: string) {
       where: {
         orderNo: {
           in: orderNos
+        }
+      }
+    })
+
+    await prisma.paymentRefund.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
+        }
+      }
+    })
+
+    await prisma.orderGuaranteeLedger.deleteMany({
+      where: {
+        orderId: {
+          in: orderIds
         }
       }
     })
@@ -133,8 +253,103 @@ async function cleanupOrdersForAccount(accountId: string) {
     }
   })
 
+  await prisma.account.update({
+    where: { id: accountId },
+    data: {
+      status: 'active',
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null
+    }
+  })
+
   await prisma.vehicleLock.deleteMany({
     where: { accountId }
+  })
+}
+
+async function cleanupTestAccountByPhone(phone: string) {
+  const account = await prisma.account.findUnique({
+    where: { phone },
+    select: { id: true }
+  })
+
+  if (!account) {
+    return
+  }
+
+  await cleanupOrdersForAccount(account.id)
+  await prisma.session.deleteMany({ where: { accountId: account.id } })
+  await prisma.driverLicense.deleteMany({ where: { accountId: account.id } })
+  await prisma.userCoupon.deleteMany({ where: { accountId: account.id } })
+  await prisma.account.delete({ where: { id: account.id } })
+}
+
+async function registerTestCustomer(phone: string) {
+  await cleanupTestAccountByPhone(phone)
+
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: {
+      phone,
+      password: 'Passw0rd!',
+      nickname: `测试用户${phone.slice(-4)}`
+    }
+  })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toMatchObject({
+    code: 0,
+    data: {
+      token: expect.any(String)
+    }
+  })
+
+  const account = await prisma.account.findUniqueOrThrow({
+    where: { phone },
+    select: { id: true }
+  })
+
+  return {
+    accountId: account.id,
+    token: response.json().data.token as string
+  }
+}
+
+let orderFixtureSequence = 0
+
+async function createOrderFixture(options: {
+  accountId?: string
+  status?: string
+  customerHiddenAt?: Date | null
+  createdAt?: Date
+} = {}) {
+  orderFixtureSequence += 1
+
+  return prisma.order.create({
+    data: {
+      orderNo: `DDHIDE${Date.now()}${orderFixtureSequence}`,
+      accountId: options.accountId ?? customerAccountId,
+      vehicleId: 'vehicle_001',
+      pickupStoreId: 'store_hz_001',
+      returnStoreId: 'store_hz_001',
+      pickupTime: new Date('2026-04-20T02:00:00.000Z'),
+      returnTime: new Date('2026-04-22T02:00:00.000Z'),
+      status: options.status ?? 'cancelled',
+      totalAmount: 10000,
+      actualAmount: 10000,
+      insuranceType: 'basic',
+      insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+      additionalServices: [],
+      serviceFee: 0,
+      contactName: '订单隐藏测试用户',
+      contactPhone: '13800000000',
+      customerHiddenAt: options.customerHiddenAt ?? null,
+      ...(options.createdAt ? { createdAt: options.createdAt } : {})
+    }
   })
 }
 
@@ -152,6 +367,8 @@ async function createPendingOrder() {
       pickupTime: '2026-04-20 10:00:00',
       returnTime: '2026-04-22 10:00:00',
       insuranceType: 'basic',
+      insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+      additionalServices: [RENTAL_ADDITIONAL_SERVICE],
       couponId: '',
       remarks: '租车人：张三，电话：13800000000',
       contactInfo: {
@@ -185,6 +402,23 @@ async function createPendingOrder() {
         id: 'store_hz_001'
       },
       couponId: null,
+      insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+      insurancePlan: {
+        id: 'basic',
+        name: RENTAL_INSURANCE_PLAN_NAME,
+        fee: 100
+      },
+      additionalServices: [
+        {
+          id: 'gps_navigation',
+          name: 'GPS导航',
+          quantity: 1,
+          perDay: true,
+          price: 20,
+          totalPrice: 40
+        }
+      ],
+      serviceFee: 40,
       actualAmount: expect.any(Number)
     }
   })
@@ -210,6 +444,7 @@ beforeAll(async () => {
 
   customerAccountId = account.id
   accessToken = await login()
+  adminToken = await login('13900000000')
 })
 
 beforeEach(async () => {
@@ -231,9 +466,11 @@ describe('orders contract', () => {
       },
       payload: {
         vehicleId: 'vehicle_001',
-        pickupDate: '2026-04-20',
-        returnDate: '2026-04-22',
-        insuranceType: 'basic'
+        pickupTime: '2026-04-20 10:00:00',
+        returnTime: '2026-04-22 10:00:00',
+        insuranceType: 'basic',
+        insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+        additionalServices: [RENTAL_ADDITIONAL_SERVICE]
       }
     })
 
@@ -243,8 +480,23 @@ describe('orders contract', () => {
       message: 'success',
       data: {
         rentalFee: expect.any(Number),
-        insuranceFee: expect.any(Number),
-        serviceFee: expect.any(Number),
+        insuranceFee: 100,
+        serviceFee: 40,
+        insurancePlan: {
+          id: 'basic',
+          name: RENTAL_INSURANCE_PLAN_NAME,
+          fee: 100
+        },
+        additionalServices: [
+          {
+            id: 'gps_navigation',
+            name: 'GPS导航',
+            quantity: 1,
+            perDay: true,
+            price: 20,
+            totalPrice: 40
+          }
+        ],
         depositAmount: expect.any(Number),
         totalAmount: expect.any(Number),
         actualAmount: expect.any(Number)
@@ -333,6 +585,154 @@ describe('orders contract', () => {
       orderNo
     })
   })
+
+  it('blocks order creation for accounts marked as blocked risk without consuming coupon or locking vehicle', async () => {
+    await prisma.account.update({
+      where: { id: customerAccountId },
+      data: {
+        riskLevel: 'blocked',
+        riskTags: ['blacklist', 'chargeback'],
+        riskRemark: '订单风控黑名单',
+        riskUpdatedAt: new Date(),
+        riskUpdatedById: customerAccountId
+      }
+    })
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/orders',
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        vehicleId: 'vehicle_001',
+        pickupStoreId: 'store_hz_001',
+        returnStoreId: 'store_hz_001',
+        pickupTime: '2026-04-20 10:00:00',
+        returnTime: '2026-04-22 10:00:00',
+        insuranceType: 'basic',
+        couponId: 'coupon_vehicle_discount_50',
+        remarks: '租车人：张三，电话：13800000000',
+        contactInfo: {
+          name: '张三',
+          phone: '13800000000',
+          idCard: '330102199001011234',
+          driverLicense: 'DL-2026-0001'
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(403)
+    expect(response.json()).toMatchObject({
+      code: 403,
+      message: '账号已被限制下单，请联系客服处理',
+      data: null
+    })
+
+    await expect(
+      prisma.order.count({
+        where: { accountId: customerAccountId }
+      })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.vehicleLock.count({
+        where: { accountId: customerAccountId }
+      })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.userCoupon.findUnique({
+        where: {
+          accountId_couponId: {
+            accountId: customerAccountId,
+            couponId: 'coupon_vehicle_discount_50'
+          }
+        },
+        select: {
+          status: true,
+          orderNo: true
+        }
+      })
+    ).resolves.toEqual({
+      status: 'available',
+      orderNo: null
+    })
+  })
+
+  it('blocks rental order creation after pc admin rejects the account driver license', async () => {
+    const phone = '13877000001'
+    const { accountId, token } = await registerTestCustomer(phone)
+
+    try {
+      await prisma.driverLicense.create({
+        data: {
+          accountId,
+          licenseNo: 'DL-REJECTED-ORDER',
+          frontImage: 'https://example.com/uploads/rejected-license-front.jpg',
+          backImage: 'https://example.com/uploads/rejected-license-back.jpg',
+          status: 'pending'
+        }
+      })
+
+      const reviewResponse = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/users/${encodeURIComponent(accountId)}/driver-license/review`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          action: 'reject',
+          remark: '证件照片不清晰'
+        }
+      })
+
+      expect(reviewResponse.statusCode).toBe(200)
+      expect(reviewResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          action: 'reject',
+          driverLicense: {
+            status: 'rejected'
+          }
+        }
+      })
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/orders',
+        headers: {
+          authorization: `Bearer ${token}`
+        },
+        payload: {
+          vehicleId: 'vehicle_001',
+          pickupStoreId: 'store_hz_001',
+          returnStoreId: 'store_hz_001',
+          pickupTime: '2026-04-20 10:00:00',
+          returnTime: '2026-04-22 10:00:00',
+          insuranceType: 'basic',
+          couponId: '',
+          remarks: '驾驶证驳回后尝试下单',
+          contactInfo: {
+            name: '张三',
+            phone,
+            idCard: '330102199001011234',
+            driverLicense: 'DL-REJECTED-ORDER'
+          }
+        }
+      })
+
+      expect(response.statusCode).toBe(403)
+      expect(response.json()).toMatchObject({
+        code: 403,
+        message: '驾驶证审核未通过，请更新驾驶证资料后再下单',
+        data: null
+      })
+      await expect(prisma.order.count({ where: { accountId } })).resolves.toBe(0)
+      await expect(prisma.vehicleLock.count({ where: { accountId } })).resolves.toBe(0)
+    } finally {
+      await cleanupTestAccountByPhone(phone)
+    }
+  })
+
   it('creates an order, creates a vehicle lock, and returns list/detail/status dictionaries', async () => {
     const createdOrder = await createPendingOrder()
 
@@ -380,6 +780,23 @@ describe('orders contract', () => {
             returnStore: {
               id: 'store_hz_001'
             },
+            insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+            insurancePlan: {
+              id: 'basic',
+              name: RENTAL_INSURANCE_PLAN_NAME,
+              fee: 100
+            },
+            additionalServices: [
+              {
+                id: 'gps_navigation',
+                name: 'GPS导航',
+                quantity: 1,
+                perDay: true,
+                price: 20,
+                totalPrice: 40
+              }
+            ],
+            serviceFee: 40,
             totalAmount: expect.any(Number),
             actualAmount: expect.any(Number)
           }
@@ -421,6 +838,23 @@ describe('orders contract', () => {
         returnStore: {
           id: 'store_hz_001'
         },
+        insurancePlanName: RENTAL_INSURANCE_PLAN_NAME,
+        insurancePlan: {
+          id: 'basic',
+          name: RENTAL_INSURANCE_PLAN_NAME,
+          fee: 100
+        },
+        additionalServices: [
+          {
+            id: 'gps_navigation',
+            name: 'GPS导航',
+            quantity: 1,
+            perDay: true,
+            price: 20,
+            totalPrice: 40
+          }
+        ],
+        serviceFee: 40,
         pickupTime: expect.any(String),
         returnTime: expect.any(String),
         createdAt: expect.any(String)
@@ -469,7 +903,546 @@ describe('orders contract', () => {
     })
   })
 
-  it('cancels an order, releases the vehicle lock, and allows deleting it afterwards', async () => {
+  it('hides only the current customer\'s terminal order', async () => {
+    const otherCustomerPhone = '13600000004'
+    const otherCustomer = await registerTestCustomer(otherCustomerPhone)
+
+    try {
+      const ownTerminalOrders = await Promise.all(
+        ['cancelled', 'completed', 'refunded'].map((status) => createOrderFixture({ status }))
+      )
+
+      for (const order of ownTerminalOrders) {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/api/v1/orders/${order.id}/hide`,
+          headers: {
+            authorization: `Bearer ${accessToken}`
+          }
+        })
+
+        expect(response.statusCode).toBe(200)
+        const payload = response.json()
+        expect(payload).toMatchObject({
+          code: 0,
+          message: 'success',
+          data: {
+            id: order.id,
+            hidden: true,
+            customerHiddenAt: expect.any(String)
+          }
+        })
+
+        const persisted = await prisma.order.findUniqueOrThrow({
+          where: { id: order.id },
+          select: { customerHiddenAt: true }
+        })
+        expect(persisted.customerHiddenAt?.toISOString()).toBe(payload.data.customerHiddenAt)
+      }
+
+      const otherOrder = await createOrderFixture({
+        accountId: otherCustomer.accountId,
+        status: 'completed'
+      })
+      const inaccessibleOrderIds = [otherOrder.id, 'unknown-customer-order-id']
+
+      for (const action of ['hide', 'unhide']) {
+        for (const orderId of inaccessibleOrderIds) {
+          const response = await app.inject({
+            method: 'POST',
+            url: `/api/v1/orders/${orderId}/${action}`,
+            headers: {
+              authorization: `Bearer ${accessToken}`
+            }
+          })
+
+          expect(response.statusCode).toBe(404)
+          expect(response.json()).toMatchObject({
+            code: 404,
+            data: null
+          })
+        }
+      }
+
+      await expect(prisma.order.findUniqueOrThrow({
+        where: { id: otherOrder.id },
+        select: { customerHiddenAt: true }
+      })).resolves.toEqual({ customerHiddenAt: null })
+
+      const mobileAdminToken = await login('13700000000')
+      const originalOrderFindFirst = prisma.order.findFirst
+      const orderLookupSpy = vi.spyOn(prisma.order, 'findFirst').mockRejectedValue(
+        new Error('customer hide actions must reject admins before looking up the order')
+      )
+
+      try {
+        for (const actorToken of [adminToken, mobileAdminToken]) {
+          for (const action of ['hide', 'unhide']) {
+            const response = await app.inject({
+              method: 'POST',
+              url: `/api/v1/orders/${ownTerminalOrders[0].id}/${action}`,
+              headers: {
+                authorization: `Bearer ${actorToken}`
+              }
+            })
+
+            expect(response.statusCode).toBe(403)
+            expect(response.json()).toMatchObject({
+              code: 403,
+              data: null
+            })
+          }
+        }
+
+        expect(orderLookupSpy).not.toHaveBeenCalled()
+      } finally {
+        vi.restoreAllMocks()
+        prisma.order.findFirst = originalOrderFindFirst
+      }
+    } finally {
+      await cleanupTestAccountByPhone(otherCustomerPhone)
+    }
+  })
+
+  it('rejects hiding an active order with 409', async () => {
+    const createdOrder = await createPendingOrder()
+    const beforeOrder = await prisma.order.findUniqueOrThrow({ where: { id: createdOrder.id } })
+    const beforeProtectedRecords = await snapshotOrderHideProtectedRecords(
+      createdOrder.id,
+      createdOrder.orderNo
+    )
+
+    const hideResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${createdOrder.id}/hide`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(hideResponse.statusCode).toBe(409)
+    expect(hideResponse.json()).toMatchObject({
+      code: 409,
+      data: null
+    })
+    await expect(prisma.order.findUniqueOrThrow({
+      where: { id: createdOrder.id }
+    })).resolves.toEqual(beforeOrder)
+    await expect(snapshotOrderHideProtectedRecords(
+      createdOrder.id,
+      createdOrder.orderNo
+    )).resolves.toEqual(beforeProtectedRecords)
+
+    await prisma.order.update({
+      where: { id: createdOrder.id },
+      data: { customerHiddenAt: new Date('2026-07-14T06:00:00.000Z') }
+    })
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const unhideResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${createdOrder.id}/unhide`,
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+
+      expect(unhideResponse.statusCode).toBe(200)
+      expect(unhideResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          id: createdOrder.id,
+          hidden: false,
+          customerHiddenAt: null
+        }
+      })
+    }
+
+    await expect(prisma.order.findUniqueOrThrow({
+      where: { id: createdOrder.id },
+      select: { status: true, customerHiddenAt: true }
+    })).resolves.toEqual({ status: 'pending', customerHiddenAt: null })
+  })
+
+  it('keeps hide and unhide idempotent without touching transaction children', async () => {
+    const createdOrder = await createPendingOrder()
+    const originalHiddenAt = new Date('2026-07-14T06:30:00.000Z')
+    await prisma.order.update({
+      where: { id: createdOrder.id },
+      data: {
+        status: 'completed',
+        customerHiddenAt: originalHiddenAt
+      }
+    })
+
+    const payment = await prisma.payment.create({
+      data: {
+        paymentNo: `PMHIDE${createdOrder.orderNo}`,
+        orderId: createdOrder.id,
+        orderNo: createdOrder.orderNo,
+        paymentMethod: 'balance',
+        amount: 10000,
+        status: 'success',
+        paidAt: new Date('2026-07-14T05:00:00.000Z')
+      }
+    })
+    await prisma.paymentRefund.create({
+      data: {
+        refundNo: `RFHIDE${createdOrder.orderNo}`,
+        paymentId: payment.id,
+        paymentNo: payment.paymentNo,
+        orderId: createdOrder.id,
+        orderNo: createdOrder.orderNo,
+        accountId: customerAccountId,
+        amount: 1000,
+        reason: '订单隐藏幂等合同测试',
+        status: 'succeeded',
+        reviewedAt: new Date('2026-07-14T05:30:00.000Z'),
+        reviewedById: customerAccountId
+      }
+    })
+    await prisma.fulfillmentTask.create({
+      data: {
+        taskNo: `TKHIDE${createdOrder.orderNo}`,
+        orderId: createdOrder.id,
+        taskType: 'return',
+        status: 'completed',
+        createdById: customerAccountId,
+        completedAt: new Date('2026-07-14T05:45:00.000Z'),
+        lastNote: '订单隐藏幂等合同测试'
+      }
+    })
+
+    const beforeSnapshot = await snapshotOrderHideProtectedRecords(
+      createdOrder.id,
+      createdOrder.orderNo
+    )
+    expect(beforeSnapshot.payments).toHaveLength(1)
+    expect(beforeSnapshot.paymentRefunds).toHaveLength(1)
+    expect(beforeSnapshot.orderStatusLogs.length).toBeGreaterThan(0)
+    expect(beforeSnapshot.fulfillmentTasks).toHaveLength(1)
+    expect(beforeSnapshot.vehicleLocks).toHaveLength(1)
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const hideResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${createdOrder.id}/hide`,
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+
+      expect(hideResponse.statusCode).toBe(200)
+      expect(hideResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          id: createdOrder.id,
+          hidden: true,
+          customerHiddenAt: originalHiddenAt.toISOString()
+        }
+      })
+    }
+
+    await expect(prisma.order.findUniqueOrThrow({
+      where: { id: createdOrder.id },
+      select: { customerHiddenAt: true }
+    })).resolves.toEqual({ customerHiddenAt: originalHiddenAt })
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const unhideResponse = await app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${createdOrder.id}/unhide`,
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+
+      expect(unhideResponse.statusCode).toBe(200)
+      expect(unhideResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          id: createdOrder.id,
+          hidden: false,
+          customerHiddenAt: null
+        }
+      })
+    }
+
+    await expect(snapshotOrderHideProtectedRecords(
+      createdOrder.id,
+      createdOrder.orderNo
+    )).resolves.toEqual(beforeSnapshot)
+    await expect(prisma.order.findUniqueOrThrow({
+      where: { id: createdOrder.id },
+      select: { status: true, customerHiddenAt: true }
+    })).resolves.toEqual({ status: 'completed', customerHiddenAt: null })
+
+    const originalOrderUpdateMany = prisma.order.updateMany
+    let updateManySpy: { mockRestore: () => void } | null = null
+    let rowLockTransaction: Promise<unknown> | null = null
+    const pendingConcurrentHideRequests: Promise<unknown>[] = []
+    let releaseRowLock = () => {}
+    let signalRowLocked = () => {}
+    const rowLocked = new Promise<void>((resolve) => {
+      signalRowLocked = resolve
+    })
+    const rowLockRelease = new Promise<void>((resolve) => {
+      releaseRowLock = resolve
+    })
+
+    try {
+      rowLockTransaction = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${createdOrder.id} FOR UPDATE`
+        signalRowLocked()
+        await rowLockRelease
+      })
+      await withTestTimeout(rowLocked, 'timed out acquiring the order row lock')
+
+      let updateManyCallCount = 0
+      let signalFirstUpdateManyStarted: (requestedHiddenAt: Date | null) => void = () => {}
+      let signalBothUpdateManyStarted = () => {}
+      const firstUpdateManyStarted = new Promise<Date | null>((resolve) => {
+        signalFirstUpdateManyStarted = resolve
+      })
+      const bothUpdateManyStarted = new Promise<void>((resolve) => {
+        signalBothUpdateManyStarted = resolve
+      })
+
+      updateManySpy = vi.spyOn(prisma.order, 'updateMany').mockImplementation((args) => {
+        updateManyCallCount += 1
+        if (updateManyCallCount === 1) {
+          signalFirstUpdateManyStarted(
+            args.data.customerHiddenAt instanceof Date ? args.data.customerHiddenAt : null
+          )
+        }
+        if (updateManyCallCount === 2) {
+          signalBothUpdateManyStarted()
+        }
+        return originalOrderUpdateMany(args)
+      })
+
+      const firstConcurrentHide = app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${createdOrder.id}/hide`,
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+      pendingConcurrentHideRequests.push(firstConcurrentHide)
+      const firstRequestedHiddenAt = await withTestTimeout(
+        firstUpdateManyStarted,
+        'first hide did not reach order.updateMany'
+      )
+      if (!firstRequestedHiddenAt) {
+        throw new Error('first hide did not provide a customerHiddenAt timestamp')
+      }
+
+      const firstRequestedHiddenAtMs = firstRequestedHiddenAt.getTime()
+      await withTestTimeout(new Promise<void>((resolve) => {
+        const waitForNextClockTick = () => {
+          if (Date.now() > firstRequestedHiddenAtMs) {
+            resolve()
+            return
+          }
+          setImmediate(waitForNextClockTick)
+        }
+        waitForNextClockTick()
+      }), 'system clock did not advance past the first hide timestamp')
+
+      const secondConcurrentHide = app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${createdOrder.id}/hide`,
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+      pendingConcurrentHideRequests.push(secondConcurrentHide)
+      const pendingConcurrentHideResponses = Promise.all([firstConcurrentHide, secondConcurrentHide])
+
+      await withTestTimeout(bothUpdateManyStarted, 'concurrent hides did not both reach order.updateMany')
+      releaseRowLock()
+      await rowLockTransaction
+
+      const concurrentHideResponses = await withTestTimeout(
+        pendingConcurrentHideResponses,
+        'concurrent hide requests did not settle'
+      )
+      expect(concurrentHideResponses.map((response) => response.statusCode)).toEqual([200, 200])
+      const concurrentlyPersistedOrder = await prisma.order.findUniqueOrThrow({
+        where: { id: createdOrder.id },
+        select: { customerHiddenAt: true }
+      })
+      const persistedHiddenAt = concurrentlyPersistedOrder.customerHiddenAt?.toISOString()
+      expect(new Set(concurrentHideResponses.map((response) => response.json().data.customerHiddenAt)))
+        .toEqual(new Set([persistedHiddenAt]))
+    } finally {
+      releaseRowLock()
+      if (rowLockTransaction) {
+        await Promise.allSettled([rowLockTransaction])
+      }
+      await Promise.allSettled(pendingConcurrentHideRequests)
+      updateManySpy?.mockRestore()
+      prisma.order.updateMany = originalOrderUpdateMany
+    }
+
+    const finalUnhideResponse = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${createdOrder.id}/unhide`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+    expect(finalUnhideResponse.statusCode).toBe(200)
+    await expect(snapshotOrderHideProtectedRecords(
+      createdOrder.id,
+      createdOrder.orderNo
+    )).resolves.toEqual(beforeSnapshot)
+  })
+
+  it('filters visible hidden and all order lists for the current customer', async () => {
+    const otherCustomerPhone = '13600000005'
+    const otherCustomer = await registerTestCustomer(otherCustomerPhone)
+
+    try {
+      const visibleOrder = await createOrderFixture({
+        status: 'cancelled',
+        createdAt: new Date('2026-07-10T08:00:00.000Z')
+      })
+      const hiddenCompletedOrder = await createOrderFixture({
+        status: 'completed',
+        customerHiddenAt: new Date('2026-07-11T08:00:00.000Z'),
+        createdAt: new Date('2026-07-11T08:00:00.000Z')
+      })
+      const hiddenRefundedOrder = await createOrderFixture({
+        status: 'refunded',
+        customerHiddenAt: new Date('2026-07-12T08:00:00.000Z'),
+        createdAt: new Date('2026-07-12T08:00:00.000Z')
+      })
+      const otherCustomerOrder = await createOrderFixture({
+        accountId: otherCustomer.accountId,
+        status: 'completed',
+        createdAt: new Date('2026-07-13T08:00:00.000Z')
+      })
+
+      for (const url of ['/api/v1/orders', '/api/v1/orders?visibility=visible']) {
+        const response = await app.inject({
+          method: 'GET',
+          url,
+          headers: {
+            authorization: `Bearer ${accessToken}`
+          }
+        })
+
+        expect(response.statusCode).toBe(200)
+        expect(response.json()).toMatchObject({
+          code: 0,
+          data: {
+            orders: [{ id: visibleOrder.id, customerHiddenAt: null }],
+            list: [{ id: visibleOrder.id, customerHiddenAt: null }],
+            pagination: {
+              current: 1,
+              pageSize: 20,
+              total: 1,
+              pages: 1
+            }
+          }
+        })
+      }
+
+      const hiddenResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/orders?visibility=hidden',
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+      expect(hiddenResponse.statusCode).toBe(200)
+      expect(hiddenResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          orders: [
+            {
+              id: hiddenRefundedOrder.id,
+              customerHiddenAt: hiddenRefundedOrder.customerHiddenAt?.toISOString()
+            },
+            {
+              id: hiddenCompletedOrder.id,
+              customerHiddenAt: hiddenCompletedOrder.customerHiddenAt?.toISOString()
+            }
+          ],
+          pagination: {
+            total: 2,
+            pages: 1
+          }
+        }
+      })
+
+      const allResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/orders?visibility=all',
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+      expect(allResponse.statusCode).toBe(200)
+      const allPayload = allResponse.json()
+      expect(allPayload.data.orders.map((order: { id: string }) => order.id)).toEqual([
+        hiddenRefundedOrder.id,
+        hiddenCompletedOrder.id,
+        visibleOrder.id
+      ])
+      expect(allPayload.data.list.map((order: { id: string }) => order.id)).toEqual([
+        hiddenRefundedOrder.id,
+        hiddenCompletedOrder.id,
+        visibleOrder.id
+      ])
+      expect(allPayload.data.orders).not.toContainEqual(
+        expect.objectContaining({ id: otherCustomerOrder.id })
+      )
+      expect(allPayload.data.pagination).toEqual({
+        current: 1,
+        pageSize: 20,
+        total: 3,
+        pages: 1
+      })
+
+      const paginatedHiddenResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/orders?visibility=hidden&page=2&pageSize=1',
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+      expect(paginatedHiddenResponse.statusCode).toBe(200)
+      expect(paginatedHiddenResponse.json()).toMatchObject({
+        code: 0,
+        data: {
+          orders: [{ id: hiddenCompletedOrder.id }],
+          list: [{ id: hiddenCompletedOrder.id }],
+          pagination: {
+            current: 2,
+            pageSize: 1,
+            total: 2,
+            pages: 2
+          }
+        }
+      })
+
+      const invalidResponse = await app.inject({
+        method: 'GET',
+        url: '/api/v1/orders?visibility=archived',
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        }
+      })
+      expect(invalidResponse.statusCode).toBe(400)
+      expect(invalidResponse.json()).toMatchObject({ code: 400 })
+    } finally {
+      await cleanupTestAccountByPhone(otherCustomerPhone)
+    }
+  })
+
+  it('cancels an order but rejects physical deletion without changing transaction records', async () => {
     const createdOrder = await createPendingOrder()
 
     const cancelResponse = await app.inject({
@@ -502,33 +1475,96 @@ describe('orders contract', () => {
 
     expect(releasedLock?.releasedAt).toBeTruthy()
 
-    const deleteResponse = await app.inject({
-      method: 'DELETE',
-      url: `/api/v1/orders/${createdOrder.id}`,
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
-    })
-
-    expect(deleteResponse.statusCode).toBe(200)
-    expect(deleteResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
+    const payment = await prisma.payment.create({
       data: {
-        success: true,
-        orderId: createdOrder.id
+        paymentNo: `PMDELETE${createdOrder.orderNo}`,
+        orderId: createdOrder.id,
+        orderNo: createdOrder.orderNo,
+        paymentMethod: 'balance',
+        amount: 10000,
+        status: 'success',
+        paidAt: new Date()
       }
     })
 
-    const detailResponse = await app.inject({
-      method: 'GET',
-      url: `/api/v1/orders/${createdOrder.id}`,
-      headers: {
-        authorization: `Bearer ${accessToken}`
+    await prisma.paymentRefund.create({
+      data: {
+        refundNo: `RFDELETE${createdOrder.orderNo}`,
+        paymentId: payment.id,
+        paymentNo: payment.paymentNo,
+        orderId: createdOrder.id,
+        orderNo: createdOrder.orderNo,
+        accountId: customerAccountId,
+        amount: 1000,
+        reason: '订单删除保护合同测试',
+        status: 'succeeded',
+        reviewedAt: new Date(),
+        reviewedById: customerAccountId
       }
     })
 
-    expect(detailResponse.statusCode).toBe(404)
+    await prisma.fulfillmentTask.create({
+      data: {
+        taskNo: `TKDELETE${createdOrder.orderNo}`,
+        orderId: createdOrder.id,
+        taskType: 'pickup',
+        status: 'cancelled',
+        createdById: customerAccountId,
+        cancelledAt: new Date(),
+        lastNote: '订单删除保护合同测试'
+      }
+    })
+
+    const mobileAdminToken = await login('13700000000')
+    const beforeSnapshot = await snapshotOrderTransactionRecords(createdOrder.id)
+    expect(Object.values(beforeSnapshot).every((count) => count > 0)).toBe(true)
+
+    const originalOrderFindFirst = prisma.order.findFirst
+    const originalTransaction = prisma.$transaction
+    const orderLookupSpy = vi.spyOn(prisma.order, 'findFirst').mockRejectedValue(
+      new Error('physical deletion must not look up an order')
+    )
+    const transactionSpy = vi.spyOn(prisma, '$transaction').mockRejectedValue(
+      new Error('physical deletion must not open a transaction')
+    )
+
+    const expectedResponse = {
+      code: 410,
+      message: 'order deletion is disabled; use visibility or archive actions',
+      data: {
+        reasonCode: 'ORDER_DELETE_DISABLED'
+      }
+    }
+
+    try {
+      const attempts = [
+        { token: accessToken, orderId: createdOrder.id },
+        { token: mobileAdminToken, orderId: createdOrder.id },
+        { token: accessToken, orderId: 'unknown-order-delete-disabled' }
+      ]
+
+      for (const attempt of attempts) {
+        const deleteResponse = await app.inject({
+          method: 'DELETE',
+          url: `/api/v1/orders/${attempt.orderId}`,
+          headers: {
+            authorization: `Bearer ${attempt.token}`
+          }
+        })
+
+        expect(deleteResponse.statusCode).toBe(410)
+        expect(deleteResponse.json()).toEqual(expectedResponse)
+        await expect(snapshotOrderTransactionRecords(createdOrder.id)).resolves.toEqual(beforeSnapshot)
+      }
+
+      expect(orderLookupSpy).not.toHaveBeenCalled()
+      expect(transactionSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+      // Prisma proxy method descriptors contain undefined, so Vitest cannot restore them by descriptor alone.
+      prisma.order.findFirst = originalOrderFindFirst
+      prisma.$transaction = originalTransaction
+    }
   })
 
   it('rejects direct pc-admin order status mutation so status follows decision and fulfillment flows', async () => {
@@ -681,6 +1717,127 @@ describe('orders contract', () => {
     })
     expect(report).not.toBeNull()
     expect(report?.reportType).toBe('accident')
+  })
+
+  it('creates expanded incident report types for an active order', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const incidentTypes = [
+      { reportType: 'rescue', label: '救援', description: '车辆无法继续行驶，需要平台协助安排救援。' },
+      { reportType: 'violation', label: '违章', description: '收到违章提示，需要平台协助核查处理。' },
+      { reportType: 'dispute', label: '争议', description: '费用结算存在争议，需要客服介入协商。' }
+    ]
+
+    for (const incidentType of incidentTypes) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${pendingOrder.id}/incidents`,
+        headers: {
+          authorization: `Bearer ${accessToken}`
+        },
+        payload: {
+          reportType: incidentType.reportType,
+          description: incidentType.description,
+          images: [
+            'https://example.com/report/new-type-1.jpg',
+            'https://example.com/report/new-type-2.jpg',
+            'https://example.com/report/new-type-3.jpg',
+            'https://example.com/report/new-type-4.jpg',
+            'https://example.com/report/new-type-5.jpg',
+            'https://example.com/report/new-type-6.jpg'
+          ],
+          contactPhone: '13800000000',
+          location: {
+            address: '杭州市滨江区江南大道 200 号',
+            latitude: 30.2085,
+            longitude: 120.2122
+          }
+        }
+      })
+
+      expect(response.statusCode).toBe(200)
+      const payload = response.json()
+      expect(payload).toMatchObject({
+        code: 0,
+        data: {
+          orderId: pendingOrder.id,
+          orderNo: pendingOrder.orderNo,
+          reportType: incidentType.reportType,
+          status: 'reported'
+        }
+      })
+
+      const report = await prisma.orderIncidentReport.findUnique({
+        where: { reportNo: payload.data.reportNo }
+      })
+      expect(report?.reportType).toBe(incidentType.reportType)
+
+      const statusLog = await prisma.orderStatusLog.findFirst({
+        where: {
+          orderId: pendingOrder.id,
+          message: { contains: `${incidentType.label}申报` }
+        }
+      })
+      expect(statusLog).not.toBeNull()
+    }
+  })
+
+  it('exposes expanded incident type labels on order detail timeline', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const reportedAt = new Date('2026-05-06T08:15:00.000Z')
+    await prisma.orderIncidentReport.create({
+      data: {
+        orderId: pendingOrder.id,
+        reportNo: 'IRORDERDETAIL02',
+        reportType: 'violation',
+        description: '用户收到违章提醒，等待平台核查。',
+        imageUrls: [
+          'https://example.com/customer/violation-1.jpg',
+          'https://example.com/customer/violation-2.jpg',
+          'https://example.com/customer/violation-3.jpg'
+        ],
+        contactPhone: '13800000000',
+        address: '杭州市滨江区江南大道 200 号',
+        status: 'processing',
+        createdAt: reportedAt
+      }
+    })
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${pendingOrder.id}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    const detailPayload = detailResponse.json()
+    expect(detailPayload.data.aftersaleSummary.incidents.latest).toMatchObject({
+      reportNo: 'IRORDERDETAIL02',
+      reportType: 'violation',
+      status: 'processing'
+    })
+    expect(detailPayload.data.aftersaleTimeline).toContainEqual(expect.objectContaining({
+      category: 'incident_reported',
+      title: '违章申报已提交',
+      status: 'processing',
+      occurredAt: reportedAt.toISOString(),
+      meta: expect.objectContaining({
+        reportNo: 'IRORDERDETAIL02'
+      })
+    }))
   })
 
   it('exposes a sanitized aftersale summary on order detail', async () => {

@@ -42,6 +42,94 @@
         <strong>{{ summary.pendingRewardCount }} / {{ summary.approvedRewardCount }}</strong>
         <small>待确认 ¥{{ summary.pendingRewardAmount }}，可发放 ¥{{ summary.approvedRewardAmount }}</small>
       </div>
+      <div class="metric">
+        <span>归因净收入</span>
+        <strong>¥{{ summary.attributionSummary?.attributedNetRevenue || 0 }}</strong>
+        <small>支付 ¥{{ summary.attributionSummary?.attributedGrossRevenue || 0 }}，退款 ¥{{ summary.attributionSummary?.attributedRefundAmount || 0 }}</small>
+      </div>
+      <div class="metric">
+        <span>奖励池 ROI</span>
+        <strong>{{ formatMultiplier(summary.attributionSummary?.rewardPoolRoi) }}</strong>
+        <small>奖励池 ¥{{ summary.attributionSummary?.rewardPoolAmount || 0 }}，成本率 {{ formatRate(summary.attributionSummary?.rewardPoolCostRate) }}</small>
+      </div>
+    </section>
+
+    <section class="quality-strip">
+      <div>
+        <span>浏览转注册</span>
+        <strong>{{ formatRate(summary.conversionQualitySummary?.viewToRegistrationRate) }}</strong>
+      </div>
+      <div>
+        <span>注册转支付</span>
+        <strong>{{ formatRate(summary.conversionQualitySummary?.registrationToPaidRate) }}</strong>
+      </div>
+      <div>
+        <span>支付转完成</span>
+        <strong>{{ formatRate(summary.conversionQualitySummary?.paidToCompletedRate) }}</strong>
+      </div>
+      <div>
+        <span>每注册奖励成本</span>
+        <strong>¥{{ summary.conversionQualitySummary?.rewardCostPerRegistration || 0 }}</strong>
+      </div>
+      <div>
+        <span>每支付奖励成本</span>
+        <strong>¥{{ summary.conversionQualitySummary?.rewardCostPerPaidAccount || 0 }}</strong>
+      </div>
+      <div>
+        <span>每完成净收入</span>
+        <strong>¥{{ summary.conversionQualitySummary?.netRevenuePerCompletedAccount || 0 }}</strong>
+      </div>
+    </section>
+
+    <section class="insight-grid">
+      <div class="insight-panel">
+        <header>
+          <h3>场景漏斗</h3>
+        </header>
+        <el-table :data="summary.shareSceneFunnels || []" row-key="scene" border empty-text="暂无场景漏斗">
+          <el-table-column label="场景" min-width="120">
+            <template #default="{ row }">{{ sceneLabel(row.scene) }}</template>
+          </el-table-column>
+          <el-table-column label="分享 / 浏览 / 转化" min-width="170">
+            <template #default="{ row }">{{ row.shareCount }} / {{ row.viewCount }} / {{ row.conversionCount }}</template>
+          </el-table-column>
+          <el-table-column label="点击转化率" min-width="120">
+            <template #default="{ row }">{{ formatRate(row.clickConversionRate) }}</template>
+          </el-table-column>
+          <el-table-column label="分享转化率" min-width="120">
+            <template #default="{ row }">{{ formatRate(row.shareConversionRate) }}</template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <div class="insight-panel">
+        <header>
+          <h3>邀请人 ROI 排名</h3>
+        </header>
+        <el-table :data="summary.topInviters || []" row-key="accountId" border empty-text="暂无邀请 ROI 数据">
+          <el-table-column label="邀请人" min-width="170">
+            <template #default="{ row }">
+              <strong>{{ row.account?.nickname || row.account?.phone || row.accountId }}</strong>
+              <small class="muted">{{ row.account?.phone || row.accountId }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="注册 / 支付 / 完成" min-width="150">
+            <template #default="{ row }">{{ row.registrationCount }} / {{ row.paidOrderCount }} / {{ row.completedOrderCount }}</template>
+          </el-table-column>
+          <el-table-column label="净收入" min-width="100">
+            <template #default="{ row }">¥{{ row.netRevenue }}</template>
+          </el-table-column>
+          <el-table-column label="奖励池" min-width="100">
+            <template #default="{ row }">¥{{ row.rewardPoolAmount }}</template>
+          </el-table-column>
+          <el-table-column label="ROI / 成本率" min-width="130">
+            <template #default="{ row }">
+              <strong>{{ formatMultiplier(row.rewardPoolRoi) }}</strong>
+              <small class="muted">{{ formatRate(row.rewardPoolCostRate) }}</small>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
     </section>
 
     <el-tabs v-model="activeTab">
@@ -438,7 +526,28 @@ const emptySummary: AdminShareInviteSummaryPayload = {
   frozenRewardCount: 0,
   pendingRewardAmount: 0,
   approvedRewardAmount: 0,
-  grantedRewardAmount: 0
+  grantedRewardAmount: 0,
+  attributionSummary: {
+    attributedGrossRevenue: 0,
+    attributedRefundAmount: 0,
+    attributedNetRevenue: 0,
+    rewardPoolAmount: 0,
+    rewardPoolRoi: 0,
+    rewardPoolCostRate: 0
+  },
+  conversionQualitySummary: {
+    viewToRegistrationRate: 0,
+    registrationToPaidRate: 0,
+    paidToCompletedRate: 0,
+    rewardCostPerRegistration: 0,
+    rewardCostPerPaidAccount: 0,
+    rewardCostPerCompletedAccount: 0,
+    netRevenuePerRegistration: 0,
+    netRevenuePerPaidAccount: 0,
+    netRevenuePerCompletedAccount: 0
+  },
+  shareSceneFunnels: [],
+  topInviters: []
 }
 
 const activeTab = ref('rewards')
@@ -517,6 +626,24 @@ function formatDate(value: string) {
 function formatRate(value: unknown) {
   const rate = typeof value === 'number' && Number.isFinite(value) ? value : 0
   return `${(rate * 100).toFixed(1)}%`
+}
+
+function formatMultiplier(value: unknown) {
+  const multiplier = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  return `${multiplier.toFixed(2)}x`
+}
+
+function sceneLabel(value: string) {
+  const labels: Record<string, string> = {
+    invite: '邀请',
+    vehicle: '车辆',
+    special_offer: '特惠',
+    community: '社区',
+    campsite: '营地',
+    tour: '旅游',
+    hosting: '托管'
+  }
+  return labels[value] ?? value
 }
 
 function parseChannelParams(text: string) {
@@ -750,7 +877,8 @@ onMounted(loadShareInviteData)
 <style scoped>
 .page,
 .toolbar,
-.table-toolbar {
+.table-toolbar,
+.insight-panel {
   display: grid;
   gap: 16px;
 }
@@ -773,11 +901,41 @@ onMounted(loadShareInviteData)
 
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
-.metric {
+.quality-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+}
+
+.quality-strip div {
+  display: grid;
+  gap: 4px;
+}
+
+.quality-strip span {
+  color: rgba(22, 33, 47, 0.6);
+  font-size: 12px;
+}
+
+.quality-strip strong {
+  font-size: 18px;
+}
+
+.insight-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 16px;
+}
+
+.metric,
+.insight-panel {
   display: grid;
   gap: 6px;
   padding: 14px;
@@ -804,6 +962,11 @@ onMounted(loadShareInviteData)
   margin: 0;
 }
 
+.insight-panel h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
 .muted {
   display: block;
 }
@@ -822,6 +985,8 @@ onMounted(loadShareInviteData)
 
 @media (max-width: 980px) {
   .metric-grid,
+  .quality-strip,
+  .insight-grid,
   .toolbar,
   .toolbar__actions,
   .table-toolbar {

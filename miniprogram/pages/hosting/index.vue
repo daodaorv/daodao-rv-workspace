@@ -269,6 +269,13 @@ const featureItems = [
     subtitle: '闲置房车快速接入平台运营',
     badge: '车主最高 70% 分成',
     action: goToOldCarHosting
+  },
+  {
+    key: 'static-parking',
+    title: '静态停放托管',
+    subtitle: '只停放维护，不参与运营出租',
+    badge: '露天598 / 室内998 元/台·月',
+    action: goToStaticParkingHosting
   }
 ]
 
@@ -437,6 +444,14 @@ function goToNewCarHosting() {
   uni.navigateTo({
     url: '/pages/hosting-sub/new-car/index'
   })
+}
+
+function goToStaticParkingHosting() {
+  if (!ensureLogin()) {
+    uni.navigateTo({ url: '/pages/auth/login?redirect=/pages/hosting-sub/static-parking/index' })
+    return
+  }
+  uni.navigateTo({ url: '/pages/hosting-sub/static-parking/index' })
 }
 
 function goToCrowdfunding() {

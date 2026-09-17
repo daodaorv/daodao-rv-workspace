@@ -125,16 +125,7 @@ export const VEHICLE_STATUS_MAP = {
 /**
  * 车辆类型
  */
-export enum VehicleType {
-  /** 自行式房车 */
-  MOTORHOME = 'motorhome',
-  /** 拖挂式房车 */
-  TRAILER = 'trailer',
-  /** 露营车 */
-  CAMPER_VAN = 'camper_van',
-  /** 休闲车 */
-  RV = 'rv'
-}
+export { VehicleType } from './vehicle-types'
 
 /**
  * 变速箱类型

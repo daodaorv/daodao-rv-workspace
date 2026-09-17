@@ -54,6 +54,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { getVehicleTypeLabel } from '@/types/vehicle-types'
 import { resolveVehicleImageUrl } from '@/utils/image-url'
 
 export interface VehicleCardData {
@@ -97,7 +98,7 @@ const showFavoriteButton = computed(() => props.showFavoriteButton !== false)
 const displayImage = computed(() => resolveVehicleImageUrl(props.data.image || props.data.images?.[0]))
 const displayName = computed(() => props.data.name || '房车')
 
-const displayType = computed(() => props.data.type || '房车')
+const displayType = computed(() => getVehicleTypeLabel(props.data.type))
 const seatCount = computed(() => props.data.seats ?? props.data.specs?.seats)
 const bedCount = computed(() => props.data.beds ?? props.data.specs?.beds)
 

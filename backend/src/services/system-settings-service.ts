@@ -76,14 +76,50 @@ const contractSettingsSchema = z.object({
   autoSign: z.boolean().default(false)
 })
 
+const notificationSettingsSchema = z.object({
+  smsEnabled: z.boolean().default(false),
+  smsProvider: z.string().trim().max(80).default(''),
+  smsApiEndpoint: z.string().trim().max(200).default(''),
+  smsSignName: z.string().trim().max(80).default(''),
+  smsCallbackUrl: z.string().trim().max(200).default(''),
+  smsTemplateOrderCreated: z.string().trim().max(120).default(''),
+  smsTemplatePickupReminder: z.string().trim().max(120).default(''),
+  wechatSubscribeEnabled: z.boolean().default(false),
+  wechatSubscribeAppId: z.string().trim().max(80).default(''),
+  wechatSubscribeTemplateOrderStatus: z.string().trim().max(120).default(''),
+  wechatSubscribeTemplateRefundProgress: z.string().trim().max(120).default(''),
+  customerServiceEnabled: z.boolean().default(false),
+  customerServiceWebhookUrl: z.string().trim().max(200).default(''),
+  customerServiceAccountId: z.string().trim().max(120).default('')
+})
+
+const telematicsSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  provider: z.string().trim().max(80).default(''),
+  apiBaseUrl: z.string().trim().max(200).default(''),
+  apiAccessKey: z.string().trim().max(120).default(''),
+  apiAccessSecret: z.string().trim().max(200).default(''),
+  eventCallbackUrl: z.string().trim().max(200).default(''),
+  eventCallbackSecret: z.string().trim().max(200).default(''),
+  gpsTrackingEnabled: z.boolean().default(false),
+  geoFenceEnabled: z.boolean().default(false),
+  mileageSyncEnabled: z.boolean().default(false),
+  batteryAlertEnabled: z.boolean().default(false),
+  collisionAlertEnabled: z.boolean().default(false),
+  towAlertEnabled: z.boolean().default(false),
+  abnormalMovementAlertEnabled: z.boolean().default(false)
+})
+
 export type SystemMapSettings = z.infer<typeof amapMapSettingsSchema>
 export type SystemPaymentSettings = z.infer<typeof paymentSettingsSchema>
 export type SystemStoreFeeSettings = z.infer<typeof storeFeeSettingsSchema>
 export type SystemWechatSettings = z.infer<typeof wechatSettingsSchema>
 export type SystemAlipaySettings = z.infer<typeof alipaySettingsSchema>
 export type SystemContractSettings = z.infer<typeof contractSettingsSchema>
+export type SystemNotificationSettings = z.infer<typeof notificationSettingsSchema>
+export type SystemTelematicsSettings = z.infer<typeof telematicsSettingsSchema>
 
-export const systemSettingsCategories = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract'] as const
+export const systemSettingsCategories = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification', 'telematics'] as const
 
 export interface SystemSettingsConfigMap {
   map: SystemMapSettings
@@ -92,6 +128,8 @@ export interface SystemSettingsConfigMap {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  notification: SystemNotificationSettings
+  telematics: SystemTelematicsSettings
 }
 
 export type SystemSettingsCategory = typeof systemSettingsCategories[number]
@@ -160,6 +198,20 @@ const systemSettingDefinitions: {
     description: '电子合同平台账号、模板与签署回调配置',
     sensitiveFields: ['appSecret'],
     schema: contractSettingsSchema
+  },
+  notification: {
+    category: 'notification',
+    label: '通知渠道',
+    description: '短信、微信订阅消息和客服通知的第三方渠道运行参数',
+    sensitiveFields: [],
+    schema: notificationSettingsSchema
+  },
+  telematics: {
+    category: 'telematics',
+    label: '车联网',
+    description: 'GPS、围栏、里程、电量和告警设备的供应商接入准备参数',
+    sensitiveFields: ['apiAccessKey', 'apiAccessSecret', 'eventCallbackSecret'],
+    schema: telematicsSettingsSchema
   }
 }
 

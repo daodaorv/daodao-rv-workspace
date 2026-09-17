@@ -1,10 +1,10 @@
 import config from '../../libs/config/config';
 
+const isInlineFontSource = (source) => typeof source === 'string' && source.startsWith('data:font/');
+
 let params = {
     loaded: false
 };
-
-const isInlineFontSource = (source) => typeof source === 'string' && source.startsWith('data:font/');
 
 // 加载字体方法
 const loadFont = () => {
@@ -28,7 +28,7 @@ const loadFont = () => {
     }
     // #endif
     // #ifdef APP || H5 || MP-WEIXIN || MP-ALIPAY
-    if (!isInlineFontSource(config.iconUrl)) {
+    if (config.iconUrl) {
         uni.loadFontFace({
             global: true,
             family: 'uicon-iconfont',

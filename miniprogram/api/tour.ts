@@ -107,6 +107,21 @@ export interface TourBookingParams extends Record<string, unknown> {
   }>
 }
 
+export interface TourAdditionalService {
+  id: string
+  name: string
+  quantity: number
+  perPerson?: boolean
+  price?: number
+  totalPrice?: number
+}
+
+export interface TourInsurancePlan {
+  id: string
+  name: string
+  fee: number
+}
+
 export interface TourBookingResponse {
   orderId: string
   orderNo: string
@@ -120,6 +135,9 @@ export interface TourPriceCalculateParams extends Record<string, unknown> {
   batchId: string
   adults: number
   children: number
+  insurancePlanId?: string
+  insurancePlanName?: string
+  additionalServices?: TourAdditionalService[]
 }
 
 export interface PriceBreakdownItem {
@@ -132,6 +150,7 @@ export interface TourPriceCalculateResponse {
   adultFee: number
   childFee: number
   insuranceFee: number
+  servicesFee: number
   totalPrice: number
   breakdown: PriceBreakdownItem[]
 }
@@ -205,6 +224,10 @@ export interface TourBookingDetail {
   emergencyContact: string
   emergencyPhone: string
   remark: string
+  insurancePlan?: TourInsurancePlan | null
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  additionalServices: TourAdditionalService[]
   createdAt: string
   updatedAt: string
   paymentDeadline: string
@@ -223,6 +246,7 @@ export interface TourCancelResult {
 }
 
 export interface TourPaymentParams extends Record<string, unknown> {
+  authCode?: string
   paymentMethod: TourPaymentMethod
   amount: number
 }

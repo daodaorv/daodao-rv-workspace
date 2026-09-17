@@ -1,86 +1,23 @@
-import path from 'node:path'
-import { execFileSync } from 'node:child_process'
-import {
-  loadWorkspaceDockerEnv,
-  resolveBackendDockerSettings
-} from './docker-backend.lib.mjs'
-import { verifyManualTestOrderData } from './test-order-data-verification.mjs'
+import { run } from './docker-utils.mjs'
+import { assertTestDataMutationAllowed } from '../backend/src/lib/test-data-mutation-guard.js'
 
-const workspaceRoot = process.cwd()
-const backendRoot = path.join(workspaceRoot, 'backend')
-const composeFile = path.join(workspaceRoot, 'docker-compose.yml')
-const dockerEnv = loadWorkspaceDockerEnv({ workspaceRoot, processEnv: process.env })
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-const npxCommand = process.platform === 'win32' ? 'npx.cmd' : 'npx'
-
-function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    cwd: workspaceRoot,
-    encoding: 'utf8',
-    stdio: 'inherit',
-    env: dockerEnv,
-    shell: process.platform === 'win32' && command.endsWith('.cmd'),
-    windowsHide: true,
-    ...options
-  })
+const root = new URL('..', import.meta.url)
+const backend = new URL('../backend', import.meta.url)
+const npmCli = process.env.npm_execpath
+if (!npmCli) {
+  throw new Error('npm_execpath is required to reset test data')
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+if (process.env.TEST_DATABASE_URL?.trim()) {
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL.trim()
 }
 
-async function waitForReady(backendPort, timeoutMs = 30000) {
-  const readyUrl = `http://127.0.0.1:${backendPort}/ready`
-  const startedAt = Date.now()
+assertTestDataMutationAllowed()
 
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      const response = await fetch(readyUrl)
-      if (response.ok) {
-        return readyUrl
-      }
-    } catch {
-      // keep polling until timeout
-    }
+await run('node', ['scripts/docker-compose.mjs', 'up', '-d', 'postgres'], { cwd: root })
+await run(process.execPath, [npmCli, '--prefix', 'backend', 'run', 'prisma:generate'], { cwd: root })
+await run(process.execPath, [npmCli, 'exec', '--', 'prisma', 'migrate', 'reset', '--force', '--skip-seed'], { cwd: backend })
+await run(process.execPath, [npmCli, '--prefix', 'backend', 'run', 'prisma:seed'], { cwd: root })
+await run(process.execPath, [npmCli, '--prefix', 'backend', 'run', 'prisma:seed:manual'], { cwd: root })
 
-    await wait(500)
-  }
-
-  throw new Error(`backend not ready after ${timeoutMs}ms: ${readyUrl}`)
-}
-
-async function main() {
-  const { backendPort } = resolveBackendDockerSettings(dockerEnv)
-
-  run(npmCommand, ['run', 'docker:up'])
-  run(npmCommand, ['run', 'prisma:generate'], { cwd: backendRoot })
-  run(npxCommand, ['prisma', 'migrate', 'reset', '--force', '--skip-generate', '--skip-seed'], {
-    cwd: backendRoot
-  })
-  run(npmCommand, ['run', 'prisma:seed'], { cwd: backendRoot })
-  run(npmCommand, ['run', 'prisma:seed:manual'], { cwd: backendRoot })
-  run('docker', ['compose', '-f', composeFile, 'restart', 'backend'])
-
-  const readyUrl = await waitForReady(backendPort, 45000)
-  const verification = await verifyManualTestOrderData({
-    apiBaseUrl: `http://127.0.0.1:${backendPort}/api`
-  })
-  console.log(
-    JSON.stringify(
-      {
-        status: 'ready',
-        readyUrl,
-        backendPort,
-        seeds: ['prisma:seed', 'prisma:seed:manual'],
-        verification
-      },
-      null,
-      2
-    )
-  )
-}
-
-main().catch((error) => {
-  console.error(error.message || error)
-  process.exit(1)
-})
+console.log('local PostgreSQL schema, base seed, and manual verification data are ready.')

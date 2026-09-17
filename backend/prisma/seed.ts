@@ -2,7 +2,9 @@ import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { roleDefinitions } from '../src/services/system-role-service.js'
+import { assertTestDataMutationAllowed } from '../src/lib/test-data-mutation-guard.js'
 
+assertTestDataMutationAllowed()
 const prisma = new PrismaClient()
 const defaultAvatar = 'https://example.com/avatar/default.png'
 
@@ -2269,7 +2271,7 @@ async function main() {
       name: '依维柯欧胜 C 型房车',
       brand: '依维柯',
       model: '欧胜 C 型',
-      type: 'motorhome',
+      type: 'motorhome_c',
       defaultDailyPrice: 68_000,
       seats: 6,
       beds: 4,
@@ -2290,7 +2292,7 @@ async function main() {
       name: '依维柯欧胜 C 型房车',
       brand: '依维柯',
       model: '欧胜 C 型',
-      type: 'motorhome',
+      type: 'motorhome_c',
       defaultDailyPrice: 68_000,
       seats: 6,
       beds: 4,
@@ -2314,7 +2316,7 @@ async function main() {
       name: '上汽大通生活家 V90',
       brand: '上汽大通',
       model: '生活家 V90',
-      type: 'motorhome',
+      type: '',
       defaultDailyPrice: 72_000,
       seats: 6,
       beds: 4,
@@ -2335,7 +2337,7 @@ async function main() {
       name: '上汽大通生活家 V90',
       brand: '上汽大通',
       model: '生活家 V90',
-      type: 'motorhome',
+      type: '',
       defaultDailyPrice: 72_000,
       seats: 6,
       beds: 4,
@@ -2361,7 +2363,7 @@ async function main() {
       name: '依维柯欧胜 C 型房车',
       brand: '依维柯',
       model: '欧胜 C 型',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'available',
       dailyPrice: 68_000,
       seats: 6,
@@ -2394,7 +2396,7 @@ async function main() {
       name: '依维柯欧胜 C 型房车',
       brand: '依维柯',
       model: '欧胜 C 型',
-      type: 'motorhome',
+      type: 'motorhome_c',
       status: 'available',
       dailyPrice: 68_000,
       seats: 6,
@@ -2430,7 +2432,7 @@ async function main() {
       name: '上汽大通生活家 V90',
       brand: '上汽大通',
       model: '生活家 V90',
-      type: 'motorhome',
+      type: '',
       status: 'available',
       dailyPrice: 72_000,
       seats: 6,
@@ -2463,7 +2465,7 @@ async function main() {
       name: '上汽大通生活家 V90',
       brand: '上汽大通',
       model: '生活家 V90',
-      type: 'motorhome',
+      type: '',
       status: 'available',
       dailyPrice: 72_000,
       seats: 6,

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { FulfillmentTaskRecord } from '@/api/types'
 import {
+  buildIncidentHandlingRoute,
+  buildFulfillmentTaskActionPlan,
   canAdvanceFulfillmentTask,
   canCompleteFulfillmentTask,
   createFulfillmentTaskCardDisplay,
@@ -117,6 +119,8 @@ describe('fulfillment task page flow guards', () => {
       rowKey: 'task-3',
       title: '还车回收记录',
       orderReference: 'DD202604260003',
+      incidentReference: '',
+      incidentStatus: '',
       vehicleStoreSummary: '房车 C / 福田店',
       assigneeName: '待分配',
       assigneePhone: '--',
@@ -127,7 +131,38 @@ describe('fulfillment task page flow guards', () => {
       canComplete: false,
       nextStatus: undefined,
       nextActionLabel: undefined,
-      requiresCompletionSummary: true
+      requiresCompletionSummary: true,
+      canOpenIncidentHandling: false,
+      incidentHandlingRoute: undefined
+    })
+  })
+
+  it('builds a focused aftersale route for incident-backed field tasks', () => {
+    const task = createTask({
+      taskType: 'repair',
+      sourceType: ' order_incident_task ',
+      sourceId: ' incident-1 ',
+      incidentReportId: ' incident-1 ',
+      incidentReportNo: ' IR202605270001 ',
+      incidentStatus: ' processing '
+    })
+
+    expect(buildIncidentHandlingRoute(task)).toEqual({
+      path: '/orders/aftersale',
+      query: {
+        incidentId: 'incident-1'
+      }
+    })
+    expect(createFulfillmentTaskCardDisplay(task)).toMatchObject({
+      incidentReference: 'IR202605270001',
+      incidentStatus: 'processing',
+      canOpenIncidentHandling: true,
+      incidentHandlingRoute: {
+        path: '/orders/aftersale',
+        query: {
+          incidentId: 'incident-1'
+        }
+      }
     })
   })
 
@@ -148,6 +183,90 @@ describe('fulfillment task page flow guards', () => {
       nextActionLabel: '记录为已接单',
       requiresCompletionSummary: true
     })
+  })
+
+  it('packs RV handover inspection sections into the completion result', () => {
+    const plan = buildFulfillmentTaskActionPlan({
+      task: createTask(),
+      nextStatus: 'completed',
+      acting: false,
+      draft: {
+        summary: '车辆外观正常，客户已签收',
+        mileage: '12008',
+        fuelLevel: '80%',
+        batteryLevel: '90%',
+        waterLevel: '满水',
+        exteriorStatus: '车身四周无新增划痕',
+        interiorStatus: '内饰清洁，厨卫正常',
+        tireStatus: '胎压正常',
+        dashboardStatus: '无故障灯',
+        rvLivingSystemStatus: '冰箱、空调、清水箱已确认',
+        equipmentStatus: '钥匙、桌椅、床品齐全',
+        documentStatus: '行驶证、保单、交接单齐全',
+        customerConfirmation: '客户已签收',
+        photoUrls: 'https://example.com/full-car.jpg',
+        signatureUrl: 'https://example.com/signature.jpg'
+      }
+    })
+
+    expect(plan.status).toBe('ready')
+    if (plan.status !== 'ready') {
+      return
+    }
+
+    expect(plan.payload.completionResult?.metrics).toMatchObject({
+      exteriorStatus: '车身四周无新增划痕',
+      rvLivingSystemStatus: '冰箱、空调、清水箱已确认',
+      customerConfirmation: '客户已签收'
+    })
+    expect(plan.payload.completionResult?.checklist?.map((item) => item.label)).toEqual(
+      expect.arrayContaining(['外观与车身', '内饰与卫生', '轮胎与仪表', '房车生活系统', '证件资料与客户确认'])
+    )
+    expect(plan.payload.completionResult?.attachments).toEqual([
+      'https://example.com/full-car.jpg',
+      'https://example.com/signature.jpg'
+    ])
+  })
+
+  it('packs checkbox handover selections with optional notes', () => {
+    const plan = buildFulfillmentTaskActionPlan({
+      task: createTask(),
+      nextStatus: 'completed',
+      acting: false,
+      draft: {
+        summary: '勾选式验车完成',
+        mileage: '12009',
+        fuelLevel: '80%以上',
+        batteryLevel: '满电',
+        waterLevel: '满水',
+        exteriorIssues: ['车身四周正常', '玻璃正常'],
+        interiorIssues: ['座椅正常', '厨卫正常'],
+        tireStatusOption: '轮胎正常',
+        dashboardStatusOption: '仪表正常',
+        rvLivingSystemItems: ['清水正常', '电源正常', '空调正常'],
+        equipmentItems: ['钥匙齐全', '灭火器有效'],
+        documentItems: ['行驶证已核对', '保单已核对'],
+        customerConfirmationOption: '客户已讲解并签收',
+        photoUrls: 'https://example.com/handover.jpg'
+      }
+    })
+
+    expect(plan.status).toBe('ready')
+    if (plan.status !== 'ready') {
+      return
+    }
+
+    expect(plan.payload.completionResult?.metrics).toMatchObject({
+      exteriorStatus: '车身四周正常；玻璃正常',
+      equipmentChecklist: '钥匙齐全；灭火器有效',
+      customerConfirmation: '客户已讲解并签收'
+    })
+    expect(plan.payload.completionResult?.checklist).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: '外观与车身', remark: '车身四周正常；玻璃正常' }),
+        expect.objectContaining({ label: '随车设备', remark: '钥匙齐全；灭火器有效' })
+      ])
+    )
   })
 
   it('marks accepted tasks as advanceable to in_progress', () => {

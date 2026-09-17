@@ -39,12 +39,95 @@ describe('system settings page flow', () => {
           orders: '12',
           payments: 4,
           fulfillmentTasks: '3',
-          accounts: 10
+          accounts: 10,
+          domainsReady: 16,
+          domainsTotal: 16,
+          totalRecords: 176,
+          domains: [
+            {
+              key: 'orders',
+              label: '租赁订单',
+              total: 12,
+              ready: true,
+              checks: { orders: 12 },
+              required: { orders: 12 },
+              missing: {}
+            },
+            {
+              key: 'finance',
+              label: '财务资金',
+              total: 35,
+              ready: true,
+              checks: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
+              required: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
+              missing: {}
+            }
+          ]
         }
       })
     ).toEqual({
       status: 'seeded',
-      summaryText: '已补齐测试数据：订单 12 条、支付 4 条、履约记录 3 条、测试账号 10 个'
+      summaryText: '已补齐测试数据：16/16 个业务域就绪，合计 176 条；订单 12 条、支付 4 条、履约记录 3 条、测试账号 10 个',
+      domains: [
+        {
+          key: 'orders',
+          label: '租赁订单',
+          total: 12,
+          ready: true,
+          checks: { orders: 12 },
+          required: { orders: 12 },
+          missing: {}
+        },
+        {
+          key: 'finance',
+          label: '财务资金',
+          total: 35,
+          ready: true,
+          checks: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
+          required: { payments: 11, taxReadyExpenses: 2, taxInvalidExpenses: 1, pendingVendorTaxSettlements: 2 },
+          missing: {}
+        }
+      ]
+    })
+
+    expect(
+      normalizeSystemTestDataActionResult({
+        status: 'seeded',
+        summary: {
+          orders: 12,
+          payments: 11,
+          fulfillmentTasks: 14,
+          accounts: 10,
+          domainsReady: 15,
+          domainsTotal: 16,
+          totalRecords: 175,
+          domains: [
+            {
+              key: 'hosting',
+              label: '托管业务',
+              total: 0,
+              ready: false,
+              checks: { hostingVerifyTasks: 0 },
+              required: { hostingVerifyTasks: 1 },
+              missing: { hostingVerifyTasks: { actual: 0, expected: 1 } }
+            }
+          ]
+        }
+      })
+    ).toEqual({
+      status: 'seeded',
+      summaryText: '已补齐测试数据：15/16 个业务域就绪，合计 175 条；订单 12 条、支付 11 条、履约记录 14 条、测试账号 10 个；待补：托管业务',
+      domains: [
+        {
+          key: 'hosting',
+          label: '托管业务',
+          total: 0,
+          ready: false,
+          checks: { hostingVerifyTasks: 0 },
+          required: { hostingVerifyTasks: 1 },
+          missing: { hostingVerifyTasks: { actual: 0, expected: 1 } }
+        }
+      ]
     })
 
     expect(
@@ -60,7 +143,8 @@ describe('system settings page flow', () => {
       })
     ).toEqual({
       status: 'cleared',
-      summaryText: '已清除测试数据：共 88 条，涉及 2 个数据表'
+      summaryText: '已清除测试数据：共 88 条，涉及 2 个数据表',
+      domains: []
     })
   })
 
@@ -78,28 +162,111 @@ describe('system settings page flow', () => {
             webServiceKey: 'key',
             securityJsCode: '',
             regionHint: '杭州'
-          }
         }
-      ]
-    })
+      },
+      {
+        category: 'telematics',
+        label: '车联网',
+        description: '设备接入准备',
+        config: {
+          enabled: true,
+          provider: ' iot_vendor ',
+          apiBaseUrl: ' https://iot.daodao.example/api ',
+          apiAccessKey: ' iot-ak ',
+          apiAccessSecret: ' iot-sk ',
+          eventCallbackUrl: ' https://api.daodao.example/api/admin/v1/telematics/events ',
+          eventCallbackSecret: ' callback-secret ',
+          gpsTrackingEnabled: true,
+          geoFenceEnabled: true,
+          mileageSyncEnabled: true,
+          batteryAlertEnabled: true,
+          collisionAlertEnabled: true,
+          towAlertEnabled: true,
+          abnormalMovementAlertEnabled: true
+        }
+      },
+      {
+        category: 'notification',
+        label: '通知渠道',
+        description: '第三方通知运行参数',
+        config: {
+          smsEnabled: true,
+          smsProvider: ' prod_sms ',
+          smsApiEndpoint: ' https://sms.daodao.example/send ',
+          smsSignName: ' 叨叨房车 ',
+          smsCallbackUrl: ' https://api.daodao.example/sms/callback ',
+          smsTemplateOrderCreated: ' SMS_ORDER_CREATED ',
+          smsTemplatePickupReminder: ' SMS_PICKUP_REMINDER ',
+          wechatSubscribeEnabled: true,
+          wechatSubscribeAppId: ' wx-prod-app ',
+          wechatSubscribeTemplateOrderStatus: ' SUB_ORDER_STATUS ',
+          wechatSubscribeTemplateRefundProgress: ' SUB_REFUND_PROGRESS ',
+          customerServiceEnabled: true,
+          customerServiceWebhookUrl: ' https://cs.daodao.example/webhook ',
+          customerServiceAccountId: ' cs-account-prod '
+        }
+      }
+    ]
+  })
 
     expect(normalized.map.config).toMatchObject({
       provider: 'tencent',
       geocodeEnabled: true,
       regionHint: '杭州'
     })
+    expect(normalized.notification.config).toMatchObject({
+      smsEnabled: true,
+      smsProvider: 'prod_sms',
+      smsApiEndpoint: 'https://sms.daodao.example/send',
+      smsSignName: '叨叨房车',
+      smsCallbackUrl: 'https://api.daodao.example/sms/callback',
+      smsTemplateOrderCreated: 'SMS_ORDER_CREATED',
+      smsTemplatePickupReminder: 'SMS_PICKUP_REMINDER',
+      wechatSubscribeEnabled: true,
+      wechatSubscribeAppId: 'wx-prod-app',
+      wechatSubscribeTemplateOrderStatus: 'SUB_ORDER_STATUS',
+      wechatSubscribeTemplateRefundProgress: 'SUB_REFUND_PROGRESS',
+      customerServiceEnabled: true,
+      customerServiceWebhookUrl: 'https://cs.daodao.example/webhook',
+      customerServiceAccountId: 'cs-account-prod'
+    })
+    expect(normalized.telematics.config).toMatchObject({
+      enabled: true,
+      provider: 'iot_vendor',
+      apiBaseUrl: 'https://iot.daodao.example/api',
+      apiAccessKey: 'iot-ak',
+      apiAccessSecret: 'iot-sk',
+      eventCallbackUrl: 'https://api.daodao.example/api/admin/v1/telematics/events',
+      eventCallbackSecret: 'callback-secret',
+      gpsTrackingEnabled: true,
+      abnormalMovementAlertEnabled: true
+    })
     expect(
       buildSystemSettingsSavePlan({
         savingCategory: '',
-        category: 'map',
-        config: normalized.map.config,
-        reason: ' 更新地图配置 '
+        category: 'notification',
+        config: normalized.notification.config,
+        reason: ' 更新通知渠道配置 '
       })
     ).toMatchObject({
       status: 'ready',
       payload: {
-        category: 'map',
-        reason: '更新地图配置'
+        category: 'notification',
+        reason: '更新通知渠道配置'
+      }
+    })
+    expect(
+      buildSystemSettingsSavePlan({
+        savingCategory: '',
+        category: 'telematics',
+        config: normalized.telematics.config,
+        reason: ' 更新车联网配置 '
+      })
+    ).toMatchObject({
+      status: 'ready',
+      payload: {
+        category: 'telematics',
+        reason: '更新车联网配置'
       }
     })
   })

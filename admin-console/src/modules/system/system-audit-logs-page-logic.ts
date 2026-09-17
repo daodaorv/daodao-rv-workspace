@@ -54,6 +54,18 @@ const SENSITIVE_KEY_NAMES = new Set([
 ])
 const SENSITIVE_KEY_PARTS = ['password', 'token', 'secret']
 
+export const SYSTEM_AUDIT_MODULE_OPTIONS = [
+  { label: '全部模块', value: 'all' },
+  { label: '系统权限', value: 'system' },
+  { label: '履约协同', value: 'fulfillment' },
+  { label: '订单售后', value: 'orders' },
+  { label: '财务资金', value: 'finance' },
+  { label: '托管运营', value: 'hosting' },
+  { label: '车辆库存', value: 'vehicles' },
+  { label: '内容运营', value: 'content' },
+  { label: '营销增长', value: 'marketing' }
+] as const
+
 function text(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }

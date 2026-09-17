@@ -98,9 +98,9 @@ export interface PosterTemplateItem {
 }
 
 const PAGE_DECORATION_IMAGE_FALLBACKS: Record<string, string> = {
-  banner: '/static/logo.png',
+  banner: '/static/vehicles/vehicle-01.jpg',
   visual_hero: '/static/images/member-plus-bg.png',
-  feature_card: '/static/logo.png',
+  feature_card: '/static/vehicles/vehicle-01.jpg',
   empty_state: '/static/images/empty-vehicle.png',
   poster_template: '/static/invite-poster.jpg',
   'feature_card:campsite': '/static/images/campsite-1.jpg',

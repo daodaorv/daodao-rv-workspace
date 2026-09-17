@@ -1,0 +1,192 @@
+import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify'
+import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { success } from '../lib/response.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { createHttpError, getAdminDataScope, ensureAdminActionPermission } from './admin-helpers.js'
+
+const base = '/v1/hosting/static-parking'
+const params = z.object({ id: z.string().min(1) })
+const mediaIds = z.array(z.string().min(1)).max(12).default([])
+const text = z.string().trim().min(1).max(2000)
+const includeApplication = { plan: true, store: true, vehicle: true } as const
+
+export async function parkingStaffScope(app: FastifyInstance, request: FastifyRequest): Promise<Prisma.StaticParkingApplicationWhereInput> {
+  const account = await app.prisma.account.findUnique({ where: { id: request.user.sub } })
+  if (!account || account.status !== 'active') throw createHttpError(403, '账号不可用')
+  if (request.user.userType === 'pc_admin' && account.userType === 'pc_admin') {
+    await ensureAdminActionPermission(app, request, 'hosting.operations.manage')
+    const scope = await getAdminDataScope(app, request)
+    return scope.type === 'store' ? { storeId: scope.storeId || '__none__' } : {}
+  }
+  if (request.user.userType !== 'mobile_admin' || account.userType !== 'mobile_admin') throw createHttpError(403, '需要现场人员权限')
+  return { assigneeId: account.id, ...(account.adminStoreId ? { storeId: account.adminStoreId } : {}) }
+}
+
+async function staffApplication(app: FastifyInstance, request: FastifyRequest, id: string) {
+  const application = await app.prisma.staticParkingApplication.findFirst({ where: { AND: [{ id }, await parkingStaffScope(app, request)] }, include: includeApplication })
+  if (!application) throw createHttpError(404, '托管申请不存在或无权访问')
+  return application
+}
+
+async function audit(tx: Prisma.TransactionClient, request: FastifyRequest, action: string, targetId: string) {
+  await tx.adminAuditLog.create({ data: { module: 'hosting', action: `static_parking.${action}`, actorId: request.user.sub, targetType: 'static_parking', targetId, metadata: { source: request.user.userType } } })
+}
+
+async function resolveMedia(tx: Pick<Prisma.TransactionClient, 'fileAsset'>, ids: string[], applicationId: string, authorId: string) {
+  const unique = [...new Set(ids)]
+  const assets = await tx.fileAsset.findMany({ where: { id: { in: unique }, kind: `static-parking-${applicationId}`, uploadedBy: authorId } })
+  if (assets.length !== unique.length) throw createHttpError(400, '附件必须由当前人员上传到本次托管记录')
+  return assets.map(asset => ({ id: asset.id, url: asset.url, type: asset.mimeType.startsWith('video/') ? 'video' : 'image' }))
+}
+
+export function distanceKm(a: number, b: number, c: number, d: number) {
+  const rad = Math.PI / 180
+  const h = Math.sin((c - a) * rad / 2) ** 2 + Math.cos(a * rad) * Math.cos(c * rad) * Math.sin((d - b) * rad / 2) ** 2
+  return Math.round(6371 * 2 * Math.asin(Math.sqrt(Math.min(1, h))) * 10) / 10
+}
+
+async function definePublicStaticParkingCustody(app: FastifyInstance) {
+  app.get(`${base}/stores`, async request => {
+    const query = z.object({ parkingType: z.enum(['outdoor', 'indoor']), cityId: z.string().optional(), latitude: z.coerce.number().min(-90).max(90).optional(), longitude: z.coerce.number().min(-180).max(180).optional() }).refine(q => (q.latitude === undefined) === (q.longitude === undefined), '经纬度必须同时提供').parse(request.query)
+    const stores = await app.prisma.store.findMany({ where: { status: 'active', ...(query.parkingType === 'indoor' ? { staticParkingIndoor: true } : { staticParkingOutdoor: true }), ...(query.cityId ? { cityId: query.cityId } : {}) }, include: { city: true } })
+    return success(stores.map(s => ({ id: s.id, name: s.name, cityId: s.cityId, cityName: s.city.name, address: s.address, phone: s.phone, latitude: s.latitude, longitude: s.longitude, businessHours: s.businessHours, distanceKm: query.latitude === undefined ? null : distanceKm(query.latitude, query.longitude!, s.latitude, s.longitude) })).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) || a.name.localeCompare(b.name)))
+  })
+  app.get(`${base}/vehicles`, { preHandler: [app.authenticate] }, async request => success(await app.prisma.staticParkingVehicle.findMany({ where: { application: { accountId: request.user.sub } }, include: { application: { include: { store: { select: { id: true, name: true, address: true, phone: true } }, plan: true } } }, orderBy: { checkedInAt: 'desc' }, take: 100 })))
+  app.get(`${base}/vehicles/:id/records`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = params.parse(request.params)
+    const vehicle = await app.prisma.staticParkingVehicle.findFirst({ where: { id, application: { accountId: request.user.sub } } })
+    if (!vehicle) throw createHttpError(404, '车辆不存在')
+    return success(await app.prisma.staticParkingRecord.findMany({ where: { vehicleId: id }, include: { updates: { orderBy: { createdAt: 'asc' } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: 200 }))
+  })
+}
+
+async function defineAdminStaticParkingCustody(app: FastifyInstance) {
+  app.put(`${base}/:id/delivery`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = params.parse(request.params)
+    const a = await staffApplication(app, request, id)
+    const body = z.object({ storeId: z.string().min(1), ownerName: z.string().trim().min(1).max(40), contactPhone: z.string().regex(/^1[3-9]\d{9}$/), licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80) }).parse(request.body)
+    const scope = await getAdminDataScope(app, request)
+    if (scope.type === 'store' && body.storeId !== scope.storeId) throw createHttpError(403, '不能变更到其他门店')
+    const parkingType = a.parkingType || a.plan.parkingType
+    const store = await app.prisma.store.findFirst({ where: { id: body.storeId, status: 'active', ...(parkingType === 'indoor' ? { staticParkingIndoor: true } : { staticParkingOutdoor: true }) } })
+    if (!store) throw createHttpError(400, '门店不支持该场地服务')
+    return success(await app.prisma.$transaction(async tx => {
+      const changed = await tx.staticParkingApplication.updateMany({ where: { id, status: { in: ['PENDING_REVIEW', 'APPROVED'] }, vehicle: { is: null } }, data: { ...body, parkingType, assigneeId: null } })
+      if (!changed.count) throw createHttpError(409, '仅入场前可修改交付信息')
+      await audit(tx, request, 'delivery.update', id)
+      return tx.staticParkingApplication.findUniqueOrThrow({ where: { id } })
+    }))
+  })
+  app.get(`${base}/stores`, { preHandler: [app.authenticate] }, async request => {
+    const scope = await getAdminDataScope(app, request)
+    return success(await app.prisma.store.findMany({ where: scope.type === 'store' ? { id: scope.storeId || '__none__' } : {}, select: { id: true, name: true, address: true, status: true, staticParkingOutdoor: true, staticParkingIndoor: true }, orderBy: { name: 'asc' } }))
+  })
+  app.put(`${base}/stores/:id`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = params.parse(request.params)
+    const scope = await getAdminDataScope(app, request)
+    if (scope.type === 'store' && id !== scope.storeId) throw createHttpError(403, '无权配置其他门店')
+    const data = z.object({ staticParkingOutdoor: z.boolean(), staticParkingIndoor: z.boolean() }).parse(request.body)
+    return success(await app.prisma.$transaction(async tx => { const store = await tx.store.update({ where: { id }, data }); await audit(tx, request, 'store.configure', id); return store }))
+  })
+  app.get(`${base}/assignees`, { preHandler: [app.authenticate] }, async request => {
+    const scope = await getAdminDataScope(app, request)
+    return success(await app.prisma.account.findMany({ where: { userType: 'mobile_admin', status: 'active', ...(scope.type === 'store' ? { adminStoreId: scope.storeId || '__none__' } : {}) }, select: { id: true, nickname: true, adminStoreId: true } }))
+  })
+  app.post(`${base}/:id/assign`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = params.parse(request.params)
+    const { assigneeId } = z.object({ assigneeId: z.string().min(1) }).parse(request.body)
+    const a = await staffApplication(app, request, id)
+    if (!a.storeId || a.status !== 'APPROVED') throw createHttpError(409, '需先完善交付门店并审核通过')
+    const worker = await app.prisma.account.findFirst({ where: { id: assigneeId, status: 'active', userType: 'mobile_admin' } })
+    if (!worker || (worker.adminStoreId && worker.adminStoreId !== a.storeId)) throw createHttpError(400, '核验人不属于交付门店')
+    return success(await app.prisma.$transaction(async tx => { const updated = await tx.staticParkingApplication.update({ where: { id }, data: { assigneeId } }); await audit(tx, request, 'assign', id); return updated }))
+  })
+  await registerStaffStaticParkingCustody(app)
+}
+
+async function defineStaffStaticParkingCustody(app: FastifyInstance) {
+  app.get(`${base}/workbench`, { preHandler: [app.authenticate] }, async request => {
+    const scope = await parkingStaffScope(app, request)
+    return success(await app.prisma.staticParkingApplication.findMany({ where: scope, include: includeApplication, orderBy: { createdAt: 'desc' }, take: 200 }))
+  })
+  app.post(`${base}/:id/media`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = params.parse(request.params)
+    await staffApplication(app, request, id)
+    return success(await persistMultipartUpload(app, request, `static-parking-${id}`, { mediaOnly: true, maxBytes: 50 * 1024 * 1024 }))
+  })
+  app.post(`${base}/:id/intake`, { preHandler: [app.authenticate] }, async request => {
+    const { id } = params.parse(request.params)
+    const a = await staffApplication(app, request, id)
+    const body = z.object({ vin: z.string().trim().toUpperCase().regex(/^[A-HJ-NPR-Z0-9]{17}$/), licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80), mileage: z.number().int().min(0).max(10000000), description: text, mediaIds: mediaIds.refine(ids => ids.length > 0, '请上传验车照片或视频'), signerName: z.string().trim().min(1).max(40) }).parse(request.body)
+    if (!a.storeId) throw createHttpError(409, '缺少交付门店')
+    if (a.store?.status !== 'active' || !((a.parkingType || a.plan.parkingType) === 'indoor' ? a.store.staticParkingIndoor : a.store.staticParkingOutdoor)) throw createHttpError(409, '交付门店当前不能提供该场地服务，请联系管理人员')
+    if (a.vehicle) throw createHttpError(409, '车辆已经入场')
+    if (a.licensePlate && a.licensePlate !== body.licensePlate) throw createHttpError(409, '车牌与申请不一致，请核实申请资料')
+    return success(await app.prisma.$transaction(async tx => {
+      // Conditional transition serializes PC/mobile intake; uniqueness protects duplicate parked assets.
+      const claimed = await tx.staticParkingApplication.updateMany({ where: { id, status: 'APPROVED', paymentStatus: 'PAID', storeId: a.storeId, assigneeId: a.assigneeId }, data: { status: 'ACTIVE' } })
+      if (!claimed.count) throw createHttpError(409, '需审核通过并支付后才能验车入场，或任务已变更')
+      const startAt = new Date()
+      const endAt = new Date(startAt)
+      const day = endAt.getUTCDate()
+      endAt.setUTCDate(1); endAt.setUTCMonth(endAt.getUTCMonth() + a.months)
+      const lastDay = new Date(Date.UTC(endAt.getUTCFullYear(), endAt.getUTCMonth() + 1, 0)).getUTCDate()
+      endAt.setUTCDate(Math.min(day, lastDay))
+      await tx.staticParkingApplication.update({ where: { id }, data: { startAt, endAt } })
+      const media = await resolveMedia(tx, body.mediaIds, id, request.user.sub)
+      const vehicle = await tx.staticParkingVehicle.create({ data: { applicationId: id, vin: body.vin, licensePlate: body.licensePlate, vehicleName: body.vehicleName, mileage: body.mileage, inspectorId: request.user.sub } })
+      await tx.staticParkingRecord.create({ data: { vehicleId: vehicle.id, kind: 'intake', category: 'inspection', description: `${body.description}\n交车确认人：${body.signerName}`, occurredAt: startAt, media, authorId: request.user.sub } })
+      await audit(tx, request, 'intake', vehicle.id)
+      return vehicle
+    }))
+  })
+  app.get(`${base}/:id/records`, { preHandler: [app.authenticate] }, async request => {
+    const a = await staffApplication(app, request, params.parse(request.params).id)
+    return success(a.vehicle ? await app.prisma.staticParkingRecord.findMany({ where: { vehicleId: a.vehicle.id }, include: { updates: { orderBy: { createdAt: 'asc' } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: 200 }) : [])
+  })
+  app.post(`${base}/:id/records`, { preHandler: [app.authenticate] }, async request => {
+    const a = await staffApplication(app, request, params.parse(request.params).id)
+    const body = z.object({ kind: z.enum(['maintenance', 'incident']), category: z.enum(['cleaning', 'battery', 'utilities', 'inspection', 'repair', 'damage', 'accident', 'weather', 'theft', 'other']), description: text, occurredAt: z.string().datetime(), mediaIds }).parse(request.body)
+    if (!a.vehicle || a.vehicle.status !== 'parked') throw createHttpError(409, '车辆尚未入场或已经离场')
+    const occurredAt = new Date(body.occurredAt)
+    if (occurredAt > new Date() || occurredAt < a.vehicle.checkedInAt) throw createHttpError(400, '记录时间必须在入场后且不晚于当前时间')
+    return success(await app.prisma.$transaction(async tx => {
+      const media = await resolveMedia(tx, body.mediaIds, a.id, request.user.sub)
+      const record = await tx.staticParkingRecord.create({ data: { vehicleId: a.vehicle!.id, kind: body.kind, category: body.category, description: body.description, occurredAt, media, status: body.kind === 'incident' ? 'open' : 'completed', authorId: request.user.sub } })
+      await audit(tx, request, 'record.create', record.id)
+      return record
+    }))
+  })
+  app.post(`${base}/:id/records/:recordId/updates`, { preHandler: [app.authenticate] }, async request => {
+    const { id, recordId } = params.extend({ recordId: z.string() }).parse(request.params)
+    const a = await staffApplication(app, request, id)
+    const body = z.object({ status: z.enum(['processing', 'resolved']), description: text, mediaIds }).parse(request.body)
+    if (!a.vehicle) throw createHttpError(404, '车辆不存在')
+    return success(await app.prisma.$transaction(async tx => {
+      const changed = await tx.staticParkingRecord.updateMany({ where: { id: recordId, vehicleId: a.vehicle!.id, kind: 'incident', status: { in: ['open', 'processing'] } }, data: { status: body.status } })
+      if (!changed.count) throw createHttpError(409, '事件不存在或已经解决')
+      const media = await resolveMedia(tx, body.mediaIds, id, request.user.sub)
+      const update = await tx.staticParkingRecordUpdate.create({ data: { recordId, status: body.status, description: body.description, media, authorId: request.user.sub } })
+      await audit(tx, request, 'incident.update', recordId)
+      return update
+    }))
+  })
+}
+
+async function registerCustodyRoutes(app: FastifyInstance, defineRoutes: (instance: FastifyInstance) => Promise<void>) {
+  await app.register(async instance => {
+    instance.setErrorHandler((error: FastifyError, request, reply) => {
+      if (error instanceof z.ZodError) return reply.status(400).send({ code: 400, message: '请检查必填信息、格式及日期', data: null })
+      if (error.code === 'P2002') return reply.status(409).send({ code: 409, message: '该车辆已入场或车牌、VIN已被占用', data: null })
+      const status = error.statusCode || 500
+      request.log.error(error)
+      return reply.status(status).send({ code: status, message: status === 500 ? '托管服务处理失败' : error.message, data: null })
+    })
+    await defineRoutes(instance)
+  })
+}
+
+export const registerPublicStaticParkingCustody = (app: FastifyInstance) => registerCustodyRoutes(app, definePublicStaticParkingCustody)
+export const registerAdminStaticParkingCustody = (app: FastifyInstance) => registerCustodyRoutes(app, defineAdminStaticParkingCustody)
+export const registerStaffStaticParkingCustody = (app: FastifyInstance) => registerCustodyRoutes(app, defineStaffStaticParkingCustody)

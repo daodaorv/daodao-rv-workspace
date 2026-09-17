@@ -172,3 +172,25 @@ test('patchRuntimeSocketFile patches generated vendor.js in place', () => {
   assert.match(patched, /code:\s*1000/)
   assert.doesNotMatch(patched, /code:\s*1006/)
 })
+
+test('mobile admin keeps the HBuilderX runtime watcher wired into package scripts', () => {
+  const projectRoot = path.resolve(import.meta.dirname, '../..')
+  const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'))
+  const watcherSource = fs.readFileSync(path.join(projectRoot, 'scripts', 'watch-mp-weixin-runtime.mjs'), 'utf8')
+
+  assert.equal(packageJson.scripts['patch:mp-weixin'], 'node scripts/patch-runtime-socket.mjs')
+  assert.equal(packageJson.scripts['watch:mp-weixin-patch'], 'node scripts/watch-mp-weixin-runtime.mjs')
+  assert.match(watcherSource, /fs\.watch\(outputRoot, \{ recursive: true \}, schedulePatch\)/)
+  assert.match(watcherSource, /patchRuntimeSocketFiles/)
+})
+
+test('uview sync preserves explicit HarmonyOS platform handling', () => {
+  const projectRoot = path.resolve(import.meta.dirname, '../..')
+  const syncSource = fs.readFileSync(path.join(projectRoot, 'scripts', 'sync-uview-plus.mjs'), 'utf8')
+
+  assert.match(syncSource, /platformName === 'harmony'/)
+  assert.match(syncSource, /platformName === 'harmonyos'/)
+  assert.match(syncSource, /platformName === 'ohos'/)
+  assert.match(syncSource, /const isWeexHarmony =/)
+  assert.match(syncSource, /isWeexAndroidLike/)
+})

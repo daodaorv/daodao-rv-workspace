@@ -113,7 +113,7 @@ describe('admin vehicle model catalog and vehicle create contract', () => {
         name: '合同测试车型',
         brand: '测试品牌',
         model: 'V90 Plus',
-        type: 'motorhome',
+        type: 'motorhome_c',
         defaultDailyPrice: 888,
         seats: 6,
         beds: 4,

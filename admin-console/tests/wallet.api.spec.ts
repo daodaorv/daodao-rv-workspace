@@ -162,7 +162,8 @@ describe('wallet api', () => {
     const payload = await reviewWalletWithdrawal({
       id: 'withdrawal-1',
       action: 'reject',
-      remark: 'wallet reject review'
+      remark: 'wallet reject review',
+      secondConfirmText: '确认驳回提现审核'
     })
 
     expect(payload.status).toBe('rejected')
@@ -178,6 +179,7 @@ describe('wallet api', () => {
     expect(init?.body).toBe(
       JSON.stringify({
         action: 'reject',
+        secondConfirmText: '确认驳回提现审核',
         remark: 'wallet reject review'
       })
     )
@@ -199,7 +201,8 @@ describe('wallet api', () => {
     await reviewWalletWithdrawal({
       id: ' withdrawal/1 ',
       action: ' approve ' as any,
-      remark: '   '
+      remark: '   ',
+      secondConfirmText: ' 确认通过提现审核 '
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
@@ -207,7 +210,8 @@ describe('wallet api', () => {
     )
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       })
     )
   })
@@ -221,7 +225,8 @@ describe('wallet api', () => {
         Promise.resolve().then(() =>
           reviewWalletWithdrawal({
             id: sample,
-            action: 'approve'
+            action: 'approve',
+            secondConfirmText: '确认通过提现审核'
           } as any)
         )
       ).rejects.toThrow('id is required')
@@ -229,17 +234,28 @@ describe('wallet api', () => {
         Promise.resolve().then(() =>
           reviewWalletWithdrawal({
             id: 'withdrawal-1',
-            action: sample
+            action: sample,
+            secondConfirmText: '确认通过提现审核'
           } as any)
         )
       ).rejects.toThrow('action is required')
+      await expect(
+        Promise.resolve().then(() =>
+          reviewWalletWithdrawal({
+            id: 'withdrawal-1',
+            action: 'approve',
+            secondConfirmText: sample
+          } as any)
+        )
+      ).rejects.toThrow('secondConfirmText is required')
     }
 
     await expect(
       Promise.resolve().then(() =>
         reviewWalletWithdrawal({
           id: 'withdrawal-1',
-          action: ' pause '
+          action: ' pause ',
+          secondConfirmText: '确认通过提现审核'
         } as any)
       )
     ).rejects.toThrow('action must be approve or reject')

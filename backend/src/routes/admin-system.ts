@@ -1068,6 +1068,7 @@ async function reviewStaffAccountApplication(
       updatedAccount = await tx.account.update({
         where: { id: application.accountId },
         data: {
+          status: 'active',
           userType: resolveAccountUserTypeForRole(role.code),
           roles: approvedRoles,
           adminStoreId: binding.adminStoreId,

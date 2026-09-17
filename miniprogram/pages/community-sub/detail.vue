@@ -55,15 +55,15 @@
         </view>
 
         <view class="stats-row">
-          <text class="stat-text">闃呰 {{ post.viewCount }}</text>
-          <text class="stat-text">鐐硅禐 {{ post.likeCount }}</text>
-          <text class="stat-text">鏀惰棌 {{ post.favoriteCount }}</text>
+          <text class="stat-text">阅读 {{ post.viewCount }}</text>
+          <text class="stat-text">点赞 {{ post.likeCount }}</text>
+          <text class="stat-text">收藏 {{ post.favoriteCount }}</text>
         </view>
       </view>
 
       <view class="comments-section">
         <view class="section-header">
-          <text class="section-title">鍏ㄩ儴璇勮 ({{ post.commentCount }})</text>
+          <text class="section-title">全部评论 ({{ post.commentCount }})</text>
         </view>
 
         <view v-if="comments.length > 0" class="comment-list">
@@ -84,14 +84,14 @@
               <text class="comment-content">{{ comment.content }}</text>
               <view class="comment-footer">
                 <text class="time">{{ formatTime(comment.createdAt) }}</text>
-                <text class="reply-btn" @click="replyComment(comment)">鍥炲</text>
+                <text class="reply-btn" @click="replyComment(comment)">回复</text>
               </view>
 
               <view v-if="comment.replies?.length" class="sub-comments">
                 <view v-for="reply in comment.replies" :key="reply.id" class="sub-comment-item">
                   <text class="sub-text">
                     <text class="sub-user">{{ reply.userName }}</text>
-                    <text v-if="reply.replyToUserName" class="reply-arrow"> 鍥炲 </text>
+                    <text v-if="reply.replyToUserName" class="reply-arrow"> 回复 </text>
                     <text v-if="reply.replyToUserName" class="sub-user">{{ reply.replyToUserName }}</text>
                     : {{ reply.content }}
                   </text>
@@ -101,7 +101,7 @@
           </view>
         </view>
         <view v-else class="empty-state">
-          <text>鏆傛棤璇勮锛屾潵鍙戣〃绗竴鏉¤瘎璁哄惂</text>
+          <text>暂无评论，来发表第一条评论吧</text>
         </view>
       </view>
     </template>
@@ -109,24 +109,24 @@
     <view class="bottom-action-bar">
       <view class="input-box" @click="focusInput">
         <u-icon name="edit-pen" size="16" color="#666" />
-        <text class="placeholder">璇寸偣浠€涔?..</text>
+        <text class="placeholder">说点什么...</text>
       </view>
       <view class="actions">
         <view class="action-btn" @click="handleShare">
           <u-icon name="share-fill" size="24" color="#333" />
-          <text class="count">鍒嗕韩</text>
+          <text class="count">分享</text>
         </view>
         <view class="action-btn" @click="handleLike">
           <u-icon :name="post.isLiked ? 'heart-fill' : 'heart'" size="24" :color="post.isLiked ? '#FF4D4F' : '#333'" />
-          <text class="count">{{ post.likeCount || '鐐硅禐' }}</text>
+          <text class="count">{{ post.likeCount || '点赞' }}</text>
         </view>
         <view class="action-btn" @click="handleFavorite">
           <u-icon :name="post.isFavorited ? 'star-fill' : 'star'" size="24" :color="post.isFavorited ? '#FF9F29' : '#333'" />
-          <text class="count">{{ post.favoriteCount || '鏀惰棌' }}</text>
+          <text class="count">{{ post.favoriteCount || '收藏' }}</text>
         </view>
         <view class="action-btn" @click="focusInput">
           <u-icon name="chat" size="24" color="#333" />
-          <text class="count">{{ post.commentCount || '璇勮' }}</text>
+          <text class="count">{{ post.commentCount || '评论' }}</text>
         </view>
       </view>
     </view>
@@ -136,7 +136,7 @@
         <textarea
           v-model="commentInput"
           class="comment-textarea"
-          :placeholder="replyTarget ? `鍥炲 @${replyTarget.userName}` : '鍐欒瘎璁?..'"
+          :placeholder="replyTarget ? `回复 @${replyTarget.userName}` : '写评论...'"
           :focus="showInput"
           cursor-spacing="20"
         />
@@ -314,7 +314,7 @@ function formatTime(time: string) {
   const day = 24 * hour
 
   if (diff < minute) {
-    return '鍒氬垰'
+    return '刚刚'
   }
 
   if (diff < hour) {
@@ -326,7 +326,7 @@ function formatTime(time: string) {
   }
 
   if (diff < 7 * day) {
-    return `${Math.floor(diff / day)} 澶╁墠`
+    return `${Math.floor(diff / day)} 天前`
   }
 
   return `${date.getMonth() + 1}-${date.getDate()}`
@@ -489,7 +489,7 @@ onLoad((options) => {
 
   if (!postId.value) {
     uni.showToast({
-      title: '缂哄皯甯栧瓙 ID',
+      title: '缺少帖子 ID',
       icon: 'none'
     })
     setTimeout(() => uni.navigateBack(), 800)

@@ -115,10 +115,12 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'campsite-resources': { title: '营地与营位配置', section: '营地资源' },
   'tour-bookings': { title: '旅游订单工作台', section: '旅游订单' },
   'tour-resources': { title: '旅游路线与团期配置', section: '旅游资源' },
+  'enterprise-bookings': { title: '企业团建需求台账', section: '营地与旅游' },
   stores: { title: '城市门店', section: '门店网络' },
   'admin-users': { title: '用户与驾驶证审核', section: '用户中心' },
-  'admin-vehicles': { title: '车辆资源台账', section: '车辆资源' },
-  orders: { title: '租赁订单流转', section: '租赁运营' },
+  'admin-vehicle-models': { title: '车型库', section: '车辆资源' },
+  'admin-vehicles': { title: '车辆库', section: '车辆资源' },
+  orders: { title: '租赁订单处理台', section: '租赁运营' },
   'admin-aftersale': { title: '续租与异常单', section: '订单售后' },
   'admin-finance': { title: '支付单与钱包流水', section: '财务资金' },
   'admin-coupons': { title: '优惠券模板与库存', section: '营销与通知' },
@@ -136,7 +138,8 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'hosting-owner-car-applications': { title: '自有车托管申请审核台', section: '托管中心' },
   'hosting-self-use-requests': { title: '托管自用申请审核台', section: '托管中心' },
   'hosting-operations': { title: '托管运营台账', section: '托管中心' },
-  'fulfillment-tasks': { title: '现场执行记录', section: '租赁运营' },
+  'hosting-static-parking': { title: '静态停放托管', section: '托管中心' },
+  'fulfillment-tasks': { title: '订单履约记录汇总', section: '租赁运营' },
   'content-home': { title: '小程序页面装修', section: '内容配置' },
   'content-rental-rules': { title: '租车须知配置', section: '内容配置' },
   'content-help': { title: '帮助中心文章管理', section: '内容配置' },
@@ -176,10 +179,8 @@ function handleLogout() {
   min-height: 0;
   padding: 20px;
   border-right: 1px solid var(--dd-line);
-  background:
-    linear-gradient(180deg, rgba(24, 48, 77, 0.95), rgba(34, 56, 84, 0.92)),
-    radial-gradient(circle at top left, rgba(217, 111, 50, 0.22), transparent 38%);
-  color: #fff8ee;
+  background: #172033;
+  color: #f7f9fc;
   overflow: hidden;
 }
 
@@ -188,7 +189,7 @@ function handleLogout() {
   gap: 8px;
   padding: 16px 18px;
   border: 1px solid rgba(255, 248, 238, 0.12);
-  border-radius: 18px;
+  border-radius: var(--dd-radius);
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -209,7 +210,7 @@ function handleLogout() {
   display: -webkit-box;
   line-height: 1.6;
   font-size: 13px;
-  color: rgba(255, 248, 238, 0.8);
+  color: rgba(247, 249, 252, 0.78);
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -240,7 +241,7 @@ function handleLogout() {
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: rgba(255, 248, 238, 0.9);
+  color: rgba(247, 249, 252, 0.9);
   text-align: left;
   cursor: pointer;
 }
@@ -260,7 +261,7 @@ function handleLogout() {
 
 .nav__group-button small,
 .nav__child small {
-  color: rgba(255, 248, 238, 0.62);
+  color: rgba(247, 249, 252, 0.62);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -285,7 +286,7 @@ function handleLogout() {
   display: grid;
   gap: 4px;
   padding: 2px 0 6px 10px;
-  border-left: 1px solid rgba(255, 248, 238, 0.14);
+  border-left: 1px solid rgba(247, 249, 252, 0.14);
   margin-left: 12px;
 }
 
@@ -296,7 +297,7 @@ function handleLogout() {
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  color: rgba(255, 248, 238, 0.88);
+  color: rgba(247, 249, 252, 0.88);
   text-decoration: none;
   border: 1px solid transparent;
 }
@@ -329,7 +330,7 @@ function handleLogout() {
 .content__header,
 .content__body {
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
+  border-radius: var(--dd-radius);
   background: var(--dd-card);
 }
 
@@ -375,8 +376,8 @@ function handleLogout() {
 .ghost-button {
   padding: 10px 16px;
   border: 1px solid var(--dd-line);
-  border-radius: 999px;
-  background: transparent;
+  border-radius: var(--dd-radius);
+  background: var(--dd-surface);
   color: var(--dd-ink);
   cursor: pointer;
 }

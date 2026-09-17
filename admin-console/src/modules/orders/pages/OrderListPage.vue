@@ -1,128 +1,262 @@
 <template>
-  <div class="page">
-    <section class="page__hero">
+  <section class="order-workbench">
+    <header class="page-title">
       <div>
         <p class="eyebrow">订单管理</p>
-        <h2>租赁订单流转</h2>
-        <p class="hero-copy">普通租赁订单按支付确认、订单确认、取车交付、还车回收等业务节点自动衔接；托管自用订单回托管中心闭环处理。</p>
+        <h2>租赁订单处理台</h2>
       </div>
+      <div class="toolbar">
+        <el-input
+          v-model="keyword"
+          clearable
+          class="keyword-input"
+          placeholder="搜索订单号、车辆、联系人"
+          @keyup.enter="submitSearch"
+          @clear="submitSearch"
+        />
+        <el-radio-group v-model="archiveStatus" class="archive-filter" aria-label="归档状态">
+          <el-radio-button
+            v-for="option in archiveStatusOptions"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </el-radio-button>
+        </el-radio-group>
+        <el-button :loading="loading" @click="loadOrders()">刷新</el-button>
+      </div>
+    </header>
 
-      <div class="page__filters">
-        <el-select v-model="selectedStatus" clearable placeholder="筛选状态" @change="loadOrders">
-          <el-option label="全部状态" value="" />
-          <el-option
-            v-for="status in statuses"
-            :key="status.code"
-            :label="status.name"
-            :value="status.code"
-          />
-        </el-select>
-        <el-button :loading="loading" @click="loadOrders">刷新</el-button>
-      </div>
-    </section>
+    <nav class="status-tabs" aria-label="订单状态">
+      <button
+        v-for="tab in statusTabs"
+        :key="tab.key"
+        type="button"
+        class="status-tab"
+        :class="{ 'status-tab--active': activeStatus === tab.key }"
+        @click="changeStatus(tab.key)"
+      >
+        <span>{{ tab.label }}</span>
+        <strong>{{ statusCounts[tab.key] }}</strong>
+        <small>{{ tab.helper }}</small>
+      </button>
+    </nav>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
-    <el-table v-loading="loading" :data="orders" border empty-text="暂无订单数据">
-      <el-table-column prop="orderNo" label="订单号" min-width="180" />
-      <el-table-column label="车辆 / 门店" min-width="240">
-        <template #default="{ row }">
-          <div class="cell-stack">
-            <strong>{{ row.vehicleName || row.vehicle?.name || '--' }}</strong>
-            <span>{{ row.pickupStoreName || row.pickupStore?.name || '--' }} → {{ row.returnStoreName || row.returnStore?.name || '--' }}</span>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column label="行程时间" min-width="220">
-        <template #default="{ row }">
-          <div class="cell-stack">
-            <span>{{ formatDateTime(row.pickupTime) }}</span>
-            <span>{{ formatDateTime(row.returnTime) }}</span>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column label="金额" min-width="120">
-        <template #default="{ row }">
-          <div class="cell-stack">
-            <strong>{{ formatAmount(row.actualAmount) }}</strong>
-            <span>总额 {{ formatAmount(row.totalAmount) }}</span>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" min-width="120">
-        <template #default="{ row }">
-          <el-tag :type="getOrderStatusTagType(row)">
-            {{ getOrderStatusName(row) }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" min-width="300" fixed="right">
-        <template #default="{ row }">
-          <div class="actions">
-            <el-button link type="primary" @click="openFulfillment(row)">
-              {{ row.hostingSelfUseRequest ? '前往托管中心' : '查看流转' }}
-            </el-button>
-            <el-button link @click="openDetail(row)">
-              查看详情
-            </el-button>
-            <el-tag
-              v-if="row.hostingSelfUseRequest"
-              size="small"
-              type="warning"
-              effect="plain"
-            >
-              托管自用
-            </el-tag>
-            <el-tag
-              v-else
-              size="small"
-              type="success"
-              effect="plain"
-            >
-              普通租赁
-            </el-tag>
-            <el-button
-              v-if="canCancelOrder(row)"
-              link
-              type="warning"
-              :loading="isOrderActionBusy(row)"
-              @click="handleCancel(row)"
-            >
-              取消
-            </el-button>
-            <el-button
-              v-if="canDeleteOrder(row)"
-              link
-              type="danger"
-              :loading="isOrderActionBusy(row)"
-              @click="handleDelete(row)"
-            >
-              删除
-            </el-button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
-  </div>
+    <section class="operations-overview" aria-label="运营待办概览">
+      <button
+        v-for="item in operationsOverview"
+        :key="item.key"
+        type="button"
+        class="overview-card"
+        :class="`overview-card--${item.severity}`"
+        @click="changeStatus(item.targetStatus)"
+      >
+        <span>{{ item.label }}</span>
+        <strong>{{ item.value }}</strong>
+        <small>{{ item.helper }}</small>
+      </button>
+    </section>
+
+    <section v-if="riskQueue.length" class="risk-panel">
+      <div class="risk-panel__head">
+        <div>
+          <p class="eyebrow">优先处理</p>
+          <h3>逾期、收款和售后风险</h3>
+        </div>
+        <span>按逾期和待审核优先级排序</span>
+      </div>
+      <div class="risk-list">
+        <button
+          v-for="item in riskQueue"
+          :key="`${item.orderNo}-${item.title}`"
+          type="button"
+          class="risk-item"
+          :class="`risk-item--${item.severity}`"
+          @click="openRiskItem(item)"
+        >
+          <strong>{{ item.title }}</strong>
+          <span>{{ item.orderNo }}</span>
+          <small>{{ item.helper }}</small>
+          <em>{{ formatDateTime(item.dueAt) }}</em>
+        </button>
+      </div>
+    </section>
+
+    <section class="table-panel">
+      <div class="table-panel__head">
+        <div>
+          <strong>{{ activeTab?.label || '全部订单' }}</strong>
+          <span>{{ activeTab?.helper }}</span>
+        </div>
+        <el-button v-if="activeStatus === 'aftersale'" type="primary" plain @click="openAftersale">
+          打开售后订单
+        </el-button>
+      </div>
+
+      <el-table v-loading="loading" :data="orders" row-key="id" border empty-text="暂无订单数据">
+        <el-table-column label="订单信息" min-width="230">
+          <template #default="{ row }">
+            <div class="cell-stack">
+              <strong>{{ row.orderNo }}</strong>
+              <span>{{ row.contactName || '--' }} {{ row.contactPhone || '' }}</span>
+              <small>{{ formatDateTime(row.createdAt) }}</small>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="车辆与门店" min-width="260">
+          <template #default="{ row }">
+            <div class="cell-stack">
+              <strong>{{ row.vehicleName || row.vehicle?.name || '--' }}</strong>
+              <span>{{ row.pickupStoreName || row.pickupStore?.name || '--' }} → {{ row.returnStoreName || row.returnStore?.name || '--' }}</span>
+              <small>{{ formatDateTime(row.pickupTime) }} / {{ formatDateTime(row.returnTime) }}</small>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="款项" min-width="150">
+          <template #default="{ row }">
+            <div class="cell-stack">
+              <strong>{{ formatAmount(row.actualAmount) }}</strong>
+              <span>{{ formatPaymentText(row) }}</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="当前状态" min-width="150">
+          <template #default="{ row }">
+            <div class="cell-stack">
+              <el-tag :type="getOrderStatusTagType(row)">
+                {{ getOrderStatusName(row) }}
+              </el-tag>
+              <el-tag v-if="row.archivedAt" type="info" effect="plain">已归档</el-tag>
+              <span v-if="row.hostingSelfUseRequest">托管自用</span>
+              <span v-else>普通租赁</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="archiveStatus !== 'active'" label="归档信息" min-width="260">
+          <template #default="{ row }">
+            <div v-if="row.archivedAt" class="cell-stack archive-meta">
+              <span><strong>归档时间</strong> {{ formatDateTime(row.archivedAt) }}</span>
+              <span><strong>归档原因</strong> {{ row.archiveReason || '--' }}</span>
+              <span><strong>归档人</strong> {{ row.archivedById || '--' }}</span>
+            </div>
+            <span v-else>未归档</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="下一步处理" min-width="280">
+          <template #default="{ row }">
+            <div class="cell-stack">
+              <strong>{{ getOrderPrimaryActionLabel(row) }}</strong>
+              <span>{{ getOrderNextStepText(row) }}</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="300" fixed="right">
+          <template #default="{ row }">
+            <div class="actions">
+              <el-button v-if="!row.archivedAt" link type="primary" @click="openPrimaryAction(row)">
+                {{ getOrderPrimaryActionLabel(row) }}
+              </el-button>
+              <el-button link @click="openDetail(row)">详情</el-button>
+              <el-button
+                v-if="canCancelOrder(row)"
+                link
+                type="warning"
+                :loading="isOrderActionBusy(row)"
+                @click="handleCancel(row)"
+              >
+                取消
+              </el-button>
+              <el-tooltip v-if="canArchiveOrder(row)" content="归档订单" placement="top">
+                <el-button
+                  class="archive-action-button"
+                  link
+                  type="warning"
+                  :loading="isOrderActionBusy(row)"
+                  @click="handleArchive(row)"
+                >
+                  <el-icon><FolderOpened /></el-icon>
+                  <span>归档</span>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip v-if="canUnarchiveOrder(row)" content="恢复订单" placement="top">
+                <el-button
+                  class="archive-action-button"
+                  link
+                  type="primary"
+                  :loading="isOrderActionBusy(row)"
+                  @click="handleUnarchive(row)"
+                >
+                  <el-icon><RefreshLeft /></el-icon>
+                  <span>恢复</span>
+                </el-button>
+              </el-tooltip>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="pagination.total > 0" class="pagination">
+        <el-pagination
+          background
+          layout="total, sizes, prev, pager, next"
+          :current-page="pagination.current"
+          :page-size="pagination.pageSize"
+          :page-sizes="[20, 50, 100]"
+          :total="pagination.total"
+          @current-change="handlePageChange"
+          @size-change="handlePageSizeChange"
+        />
+      </div>
+    </section>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { ElAlert, ElButton, ElMessage, ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { cancelOrder, deleteOrder, fetchOrders, fetchOrderStatuses } from '@/api/order'
-import type { OrderRecord, OrderStatusItem } from '@/api/types'
 import {
+  ElAlert,
+  ElButton,
+  ElIcon,
+  ElInput,
+  ElMessage,
+  ElMessageBox,
+  ElPagination,
+  ElRadioButton,
+  ElRadioGroup,
+  ElTable,
+  ElTableColumn,
+  ElTag,
+  ElTooltip
+} from 'element-plus'
+import { FolderOpened, RefreshLeft } from '@element-plus/icons-vue'
+import { archiveOrder, cancelOrder, fetchOrders, unarchiveOrder } from '@/api/order'
+import type { OrderArchiveStatus, OrderRecord } from '@/api/types'
+import {
+  ORDER_ARCHIVE_STATUS_OPTIONS,
   buildOrderDetailNavigationPlan,
   buildOrderFulfillmentNavigationPlan,
   buildOrderListActionPlan,
-  evaluateOrderListLoad,
-  isOrderListActionBusy,
-  normalizeOrderListPayload
+  buildOrderListRequestQuery,
+  createOrderListLoadTracker,
+  getOrderNextStepText,
+  getOrderPrimaryActionLabel,
+  normalizeOrderArchiveStatus,
+  normalizeOrderListPagination,
+  normalizeOrderListPayload,
+  normalizeOrderListSummary,
+  ORDER_WORK_STATUS_TABS,
+  type OrderListPaginationState,
+  type OrderListSummaryState,
+  type OrderRiskQueueItem,
+  type OrderWorkStatusKey
 } from '../order-list-page-logic'
 import {
+  buildOrderArchiveReasonPlan,
+  canArchiveOrder,
   canCancelOrder,
-  canDeleteOrder,
+  canUnarchiveOrder,
   formatAmount,
   formatDateTime,
   getOrderStatusName,
@@ -132,38 +266,118 @@ import {
 const router = useRouter()
 
 const orders = ref<OrderRecord[]>([])
-const statuses = ref<OrderStatusItem[]>([])
-const selectedStatus = ref('')
+const activeStatus = ref<OrderWorkStatusKey>('all')
+const archiveStatus = ref<OrderArchiveStatus>('active')
+const keyword = ref('')
 const loading = ref(false)
 const busyOrderId = ref('')
 const errorMessage = ref('')
+const pagination = ref<OrderListPaginationState>({
+  current: 1,
+  pageSize: 20,
+  total: 0,
+  pages: 0
+})
+const summary = ref<OrderListSummaryState>(normalizeOrderListSummary(null))
 
-async function loadOrders() {
-  const loadPlan = evaluateOrderListLoad({ loading: loading.value })
-  if (loadPlan.status === 'busy') {
-    return
+const statusTabs = ORDER_WORK_STATUS_TABS
+const archiveStatusOptions = ORDER_ARCHIVE_STATUS_OPTIONS
+const listLoadTracker = createOrderListLoadTracker()
+const activeTab = computed(() => statusTabs.find((tab) => tab.key === activeStatus.value))
+const statusCounts = computed(() => summary.value.statusCounts)
+const operationsOverview = computed(() => summary.value.operationsOverview)
+const riskQueue = computed(() => summary.value.riskQueue)
+
+async function loadOrders(options: { resetPage?: boolean } = {}) {
+  const requestId = listLoadTracker.begin()
+  const requestQuery = buildOrderListRequestQuery({
+    activeStatus: activeStatus.value,
+    archiveStatus: archiveStatus.value,
+    keyword: keyword.value,
+    page: pagination.value.current,
+    pageSize: pagination.value.pageSize,
+    resetPage: options.resetPage
+  })
+  const requestPagination = {
+    ...pagination.value,
+    current: requestQuery.page ?? pagination.value.current
   }
-
+  if (options.resetPage) {
+    pagination.value.current = requestPagination.current
+  }
   loading.value = true
   errorMessage.value = ''
 
   try {
-    const [ordersPayload, statusPayload] = await Promise.all([
-      fetchOrders({
-        status: selectedStatus.value || undefined,
-        page: 1,
-        pageSize: 50
-      }),
-      fetchOrderStatuses()
-    ])
+    const payload = await fetchOrders(requestQuery)
+    const nextOrders = normalizeOrderListPayload(payload)
+    const nextSummary = normalizeOrderListSummary(payload.summary)
+    const nextPagination = normalizeOrderListPagination(payload.pagination, requestPagination, nextOrders.length)
+    if (!listLoadTracker.isLatest(requestId)) {
+      return
+    }
 
-    orders.value = normalizeOrderListPayload(ordersPayload)
-    statuses.value = statusPayload
+    if (
+      nextPagination.total > 0 &&
+      nextPagination.pages > 0 &&
+      nextPagination.current > nextPagination.pages
+    ) {
+      pagination.value = {
+        ...nextPagination,
+        current: nextPagination.pages
+      }
+      void loadOrders()
+      return
+    }
+
+    orders.value = nextOrders
+    summary.value = nextSummary
+    pagination.value = nextPagination
   } catch (error) {
+    if (!listLoadTracker.isLatest(requestId)) {
+      return
+    }
     errorMessage.value = error instanceof Error ? error.message : '订单列表加载失败'
   } finally {
-    loading.value = false
+    if (listLoadTracker.isLatest(requestId)) {
+      loading.value = false
+    }
   }
+}
+
+function submitSearch() {
+  void loadOrders({ resetPage: true })
+}
+
+async function changeStatus(status: OrderWorkStatusKey) {
+  activeStatus.value = status
+  pagination.value.current = 1
+  await loadOrders()
+}
+
+function handlePageChange(page: number) {
+  pagination.value.current = page
+  void loadOrders()
+}
+
+function handlePageSizeChange(pageSize: number) {
+  pagination.value.current = 1
+  pagination.value.pageSize = pageSize
+  void loadOrders()
+}
+
+function openAftersale() {
+  router.push({ name: 'admin-aftersale' })
+}
+
+async function openRiskItem(item: OrderRiskQueueItem) {
+  if (item.targetStatus === 'aftersale') {
+    router.push({ name: 'admin-aftersale', query: { orderNo: item.orderNo } })
+    return
+  }
+
+  keyword.value = item.orderNo
+  await changeStatus(item.targetStatus)
 }
 
 function openDetail(order: OrderRecord) {
@@ -176,7 +390,13 @@ function openDetail(order: OrderRecord) {
   router.push(navigationPlan.route)
 }
 
-function openFulfillment(order: OrderRecord) {
+function openPrimaryAction(order: OrderRecord) {
+  const status = typeof order.status === 'string' ? order.status : order.status?.code || ''
+  if (status === 'pending' && order.paymentSummary?.reviewStatus === 'pending') {
+    router.push({ name: 'orders-review', query: { orderNo: order.orderNo } })
+    return
+  }
+
   const navigationPlan = buildOrderFulfillmentNavigationPlan(order)
   if (navigationPlan.status !== 'ready') {
     ElMessage.warning(navigationPlan.message)
@@ -187,7 +407,22 @@ function openFulfillment(order: OrderRecord) {
 }
 
 function isOrderActionBusy(order: OrderRecord) {
-  return isOrderListActionBusy(busyOrderId.value, order)
+  const orderId = typeof order.id === 'string' ? order.id.trim() : ''
+  return Boolean(orderId && busyOrderId.value === orderId)
+}
+
+function formatPaymentText(order: OrderRecord) {
+  const paymentStatus = order.paymentSummary?.paymentStatus
+  if (paymentStatus === 'success') {
+    return '已确认收款'
+  }
+  if (order.paymentSummary?.reviewStatus === 'pending') {
+    return '凭证待审核'
+  }
+  if (paymentStatus) {
+    return paymentStatus
+  }
+  return `总额 ${formatAmount(order.totalAmount)}`
 }
 
 async function handleCancel(order: OrderRecord) {
@@ -209,9 +444,7 @@ async function handleCancel(order: OrderRecord) {
   const confirmed = await ElMessageBox.confirm(
     `确认取消订单 ${actionPlan.orderNo || actionPlan.orderId} 吗？`,
     '取消订单',
-    {
-      type: 'warning'
-    }
+    { type: 'warning' }
   ).catch(() => false)
 
   if (!confirmed) {
@@ -220,7 +453,7 @@ async function handleCancel(order: OrderRecord) {
 
   busyOrderId.value = actionPlan.orderId
   try {
-    await cancelOrder(actionPlan.orderId, 'admin-console cancel')
+    await cancelOrder(actionPlan.orderId, 'PC 管理端取消订单')
     ElMessage.success('订单已取消')
     await loadOrders()
   } catch (error) {
@@ -230,11 +463,65 @@ async function handleCancel(order: OrderRecord) {
   }
 }
 
-async function handleDelete(order: OrderRecord) {
+async function handleArchive(order: OrderRecord) {
   const actionPlan = buildOrderListActionPlan({
     busyOrderId: busyOrderId.value,
     order,
-    action: 'delete'
+    action: 'archive'
+  })
+
+  if (actionPlan.status === 'busy') {
+    return
+  }
+
+  if (actionPlan.status !== 'ready') {
+    ElMessage.warning(actionPlan.message)
+    return
+  }
+
+  const promptResult = await ElMessageBox.prompt(
+    `请填写订单 ${actionPlan.orderNo || actionPlan.orderId} 的归档原因`,
+    '归档订单',
+    {
+      type: 'warning',
+      inputType: 'textarea',
+      inputPlaceholder: '例如：订单已闭环，转入历史记录',
+      inputPattern: /\S+/,
+      inputErrorMessage: '请填写归档原因',
+      inputValidator: (value) => {
+        const reasonPlan = buildOrderArchiveReasonPlan(value)
+        return reasonPlan.status === 'ready' || reasonPlan.message
+      }
+    }
+  ).catch(() => null)
+
+  if (!promptResult) {
+    return
+  }
+
+  const reasonPlan = buildOrderArchiveReasonPlan(promptResult.value)
+  if (reasonPlan.status !== 'ready') {
+    ElMessage.warning(reasonPlan.message)
+    return
+  }
+
+  busyOrderId.value = actionPlan.orderId
+  try {
+    await archiveOrder({ id: actionPlan.orderId, reason: reasonPlan.reason })
+    ElMessage.success('订单已归档')
+    await loadOrders()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '归档订单失败'
+  } finally {
+    busyOrderId.value = ''
+  }
+}
+
+async function handleUnarchive(order: OrderRecord) {
+  const actionPlan = buildOrderListActionPlan({
+    busyOrderId: busyOrderId.value,
+    order,
+    action: 'unarchive'
   })
 
   if (actionPlan.status === 'busy') {
@@ -247,11 +534,9 @@ async function handleDelete(order: OrderRecord) {
   }
 
   const confirmed = await ElMessageBox.confirm(
-    `确认删除订单 ${actionPlan.orderNo || actionPlan.orderId} 吗？`,
-    '删除订单',
-    {
-      type: 'warning'
-    }
+    `确认恢复订单 ${actionPlan.orderNo || actionPlan.orderId} 吗？`,
+    '恢复订单',
+    { type: 'warning' }
   ).catch(() => false)
 
   if (!confirmed) {
@@ -260,15 +545,25 @@ async function handleDelete(order: OrderRecord) {
 
   busyOrderId.value = actionPlan.orderId
   try {
-    await deleteOrder(actionPlan.orderId)
-    ElMessage.success('订单已删除')
+    await unarchiveOrder(actionPlan.orderId)
+    ElMessage.success('订单已恢复')
     await loadOrders()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '删除订单失败'
+    errorMessage.value = error instanceof Error ? error.message : '恢复订单失败'
   } finally {
     busyOrderId.value = ''
   }
 }
+
+watch(archiveStatus, (value) => {
+  const normalized = normalizeOrderArchiveStatus(value)
+  if (archiveStatus.value !== normalized) {
+    archiveStatus.value = normalized
+    return
+  }
+  pagination.value.current = 1
+  void loadOrders()
+})
 
 onMounted(() => {
   void loadOrders()
@@ -276,62 +571,232 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page {
+.order-workbench {
   display: grid;
-  gap: 20px;
+  gap: 16px;
 }
 
-.page__hero {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 24px;
+.page-title,
+.table-panel {
   border: 1px solid var(--dd-line);
-  border-radius: 24px;
+  border-radius: 8px;
   background: var(--dd-card);
 }
 
-.page__hero h2,
-.eyebrow,
-.hero-copy {
+.page-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.page-title h2,
+.eyebrow {
   margin: 0;
 }
 
 .eyebrow {
-  margin-bottom: 8px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-size: 12px;
+  margin-bottom: 6px;
   color: rgba(22, 33, 47, 0.56);
+  font-size: 12px;
 }
 
-.hero-copy {
-  margin-top: 10px;
-  color: rgba(22, 33, 47, 0.72);
-  line-height: 1.6;
-}
-
-.page__filters {
+.toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
+.keyword-input {
+  width: 260px;
+}
+
+.archive-filter {
+  flex: 0 0 auto;
+}
+
+.status-tabs {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.operations-overview {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.status-tab {
+  display: grid;
+  gap: 4px;
+  min-height: 86px;
+  padding: 12px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: #fff;
+  color: #172033;
+  text-align: left;
+  cursor: pointer;
+}
+
+.overview-card,
+.risk-item {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--dd-line);
+  background: #fff;
+  color: #172033;
+  text-align: left;
+  cursor: pointer;
+}
+
+.overview-card {
+  min-height: 104px;
+  padding: 14px;
+  border-radius: 8px;
+}
+
+.status-tab strong {
+  font-size: 22px;
+}
+
+.overview-card strong {
+  font-size: 26px;
+}
+
+.overview-card--warning {
+  border-color: #fbbf24;
+  background: #fffbeb;
+}
+
+.overview-card--danger {
+  border-color: #f87171;
+  background: #fef2f2;
+}
+
+.risk-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: var(--dd-card);
+}
+
+.risk-panel__head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.risk-panel__head h3 {
+  margin: 0;
+}
+
+.risk-panel__head span {
+  color: rgba(22, 33, 47, 0.62);
+  font-size: 13px;
+}
+
+.risk-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.risk-item {
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.status-tab small,
+.overview-card small,
+.risk-item span,
+.risk-item small,
+.risk-item em,
+.table-panel__head span,
+.cell-stack span,
+.cell-stack small {
+  color: rgba(22, 33, 47, 0.62);
+}
+
+.risk-item em {
+  font-style: normal;
+}
+
+.risk-item--warning {
+  border-color: #fbbf24;
+}
+
+.risk-item--danger {
+  border-color: #f87171;
+  background: #fff7f7;
+}
+
+.status-tab--active {
+  border-color: #0f766e;
+  background: #eefcf8;
+}
+
+.table-panel {
+  overflow: hidden;
+}
+
+.table-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 16px;
+  border-top: 1px solid var(--dd-line);
+}
+
+.table-panel__head div,
 .cell-stack {
   display: grid;
   gap: 4px;
 }
 
-.cell-stack span {
-  color: rgba(22, 33, 47, 0.72);
-  font-size: 13px;
-}
-
 .actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
+}
+
+.archive-meta strong {
+  margin-right: 4px;
+  color: #172033;
+  font-size: 12px;
+}
+
+.archive-action-button {
+  min-width: 68px;
+  justify-content: center;
+}
+
+@media (max-width: 1280px) {
+  .status-tabs {
+    grid-template-columns: repeat(4, minmax(120px, 1fr));
+  }
+
+  .operations-overview {
+    grid-template-columns: repeat(3, minmax(130px, 1fr));
+  }
+
+  .risk-list {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

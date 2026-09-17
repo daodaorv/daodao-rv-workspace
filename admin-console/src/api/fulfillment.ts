@@ -9,6 +9,7 @@ import {
 } from './params'
 import type {
   AdminWorkbenchPayload,
+  AdminUploadAssetPayload,
   AssignFulfillmentTaskParams,
   CreateFulfillmentTaskParams,
   FulfillmentAssignee,
@@ -105,11 +106,28 @@ export function updateFulfillmentTaskStatus(taskId: string, payload: UpdateFulfi
     body.completionResult = input.completionResult
   }
 
+  if (input?.assetIntake && typeof input.assetIntake === 'object') {
+    body.assetIntake = input.assetIntake
+  }
+
   return request<FulfillmentTaskRecord>(
-    `/ops/v1/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/status`,
+    `/admin/v1/fulfillment/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/status`,
     {
       method: 'PUT',
       body: JSON.stringify(body)
+    }
+  )
+}
+
+export function uploadFulfillmentTaskEvidence(taskId: string, file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  return request<AdminUploadAssetPayload>(
+    `/admin/v1/fulfillment/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/evidence/upload`,
+    {
+      method: 'POST',
+      body: formData
     }
   )
 }

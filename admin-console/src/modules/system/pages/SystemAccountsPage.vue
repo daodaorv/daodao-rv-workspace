@@ -121,7 +121,7 @@
       <div class="review-panel__header">
         <div>
           <p class="eyebrow">账号申请</p>
-          <h3>员工账号审核</h3>
+          <h3>移动管理端注册审核与岗位分配</h3>
         </div>
         <div class="review-panel__filters">
           <el-input v-model="applicationKeyword" clearable placeholder="申请单 / 手机号" @keyup.enter="loadApplications" />
@@ -147,7 +147,7 @@
         :data="applications"
         row-key="id"
         border
-        empty-text="暂无员工账号申请"
+        empty-text="暂无移动管理端注册申请"
         @selection-change="handleApplicationSelectionChange"
       >
         <el-table-column type="selection" width="48" />
@@ -157,7 +157,7 @@
             <small class="muted">{{ row.applicantPhone }}</small>
           </template>
         </el-table-column>
-        <el-table-column label="申请角色" min-width="170">
+        <el-table-column label="申请身份 / 目标端" min-width="190">
           <template #default="{ row }">
             {{ formatTargetUserType(row.targetUserType) }}
             <small class="muted">{{ row.roleCode }}</small>
@@ -582,7 +582,7 @@ async function handleApplicationReview(
   application: SystemAccountApplicationRecord,
   action: SystemAccountApplicationReviewAction
 ) {
-  const prompt = await ElMessageBox.prompt(action === 'approve' ? '请输入通过说明' : '请输入驳回原因', '员工账号审核', {
+  const prompt = await ElMessageBox.prompt(action === 'approve' ? '请输入分配岗位及通过说明' : '请输入驳回原因', '移动管理端注册审核', {
     confirmButtonText: '确认',
     cancelButtonText: '取消',
     inputType: 'textarea'
@@ -599,7 +599,7 @@ async function handleApplicationReview(
   })
 
   if (plan.status !== 'ready') {
-    errorMessage.value = '员工账号审核参数不完整'
+    errorMessage.value = '注册审核参数不完整；通过时请填写分配岗位'
     return
   }
 

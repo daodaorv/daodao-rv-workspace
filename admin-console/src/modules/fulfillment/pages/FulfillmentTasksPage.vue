@@ -3,8 +3,8 @@
     <section class="page__hero">
       <div>
         <p class="eyebrow">租赁运营</p>
-        <h2>现场执行记录</h2>
-        <p class="hero-copy">这里回看系统随订单节点自动生成的取还车记录，并处理售后整备、人员补录和异常兜底；托管核验与托管自用统一留在托管中心闭环。</p>
+        <h2>订单履约记录汇总</h2>
+        <p class="hero-copy">这里不是独立订单管理；它汇总订单详情中自动生成的取车、还车与售后整备记录，便于跨订单筛选、补录人员和异常兜底。具体交付资料优先回订单详情处理。</p>
       </div>
 
       <div class="page__filters">
@@ -98,10 +98,10 @@
 
       <article class="guide-card">
         <p class="eyebrow">处理原则</p>
-        <h3>PC 与移动端协同规则</h3>
+        <h3>与订单管理的关系</h3>
         <ul class="guide-list">
-          <li>普通租赁订单由支付、订单确认、取车交付和还车回收等业务节点自动衔接。</li>
-          <li>移动管理端仍是现场动作主入口，PC 端负责回看记录、补录人员与关键异常兜底。</li>
+          <li>订单详情是主处理入口，取车验车、还车回收、照片和验车单都回订单内闭环。</li>
+          <li>本页只做跨订单汇总、执行人补录、改派和关键异常兜底，避免遗漏现场节点。</li>
           <li>托管核验和托管自用任务不在此处处理，统一回托管中心闭环。</li>
         </ul>
       </article>
@@ -118,6 +118,7 @@
           <div class="cell-stack">
             <strong>{{ row.display.title }}</strong>
             <span>{{ row.display.orderReference }}</span>
+            <span v-if="row.display.incidentReference">异常单：{{ row.display.incidentReference }}</span>
             <span>{{ row.display.vehicleStoreSummary }}</span>
           </div>
         </template>
@@ -153,12 +154,28 @@
           <div class="action-stack">
             <div class="action-stack__buttons">
               <el-button
+                v-if="row.task.orderNo"
+                link
+                type="primary"
+                @click="openOrderDetailFromTask(row.task)"
+              >
+                订单详情
+              </el-button>
+              <el-button
                 v-if="row.display.canAssign"
                 link
                 type="primary"
                 @click="startAssignTask(row.task)"
               >
                 {{ row.task.assigneeId ? '调整人员' : '补录人员' }}
+              </el-button>
+              <el-button
+                v-if="row.display.canOpenIncidentHandling && row.display.incidentHandlingRoute"
+                link
+                type="primary"
+                @click="openIncidentHandling(row.display.incidentHandlingRoute)"
+              >
+                异常处理
               </el-button>
               <el-button
                 v-if="row.display.canAdvance && row.display.nextStatus"
@@ -192,6 +209,69 @@
                 :rows="3"
                 placeholder="请输入处理摘要，例如完成交车、确认还车、异常处理结果"
               />
+              <div v-if="isStructuredFulfillmentCompletionTask(row.task)" class="structured-action-form">
+                <label class="structured-action-form__item">
+                  <span>{{ row.task.taskType === 'return' ? '还车里程' : '交付里程' }}</span>
+                  <el-input v-model="actionDrafts[row.task.id].mileage" placeholder="公里数" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>油量</span>
+                  <el-input v-model="actionDrafts[row.task.id].fuelLevel" placeholder="例如 80%" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>电量</span>
+                  <el-input v-model="actionDrafts[row.task.id].batteryLevel" placeholder="例如 90%" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>水量</span>
+                  <el-input v-model="actionDrafts[row.task.id].waterLevel" placeholder="例如 满水" />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>随车设备</span>
+                  <el-input v-model="actionDrafts[row.task.id].equipmentStatus" placeholder="设备核对结果" />
+                </label>
+                <label
+                  v-if="row.task.taskType === 'return'"
+                  class="structured-action-form__item structured-action-form__item--wide"
+                >
+                  <span>损伤摘要</span>
+                  <el-input v-model="actionDrafts[row.task.id].damageSummary" placeholder="无损伤或填写损伤情况" />
+                </label>
+                <label v-if="row.task.taskType === 'return'" class="structured-action-form__item">
+                  <span>超时分钟</span>
+                  <el-input v-model="actionDrafts[row.task.id].overtimeMinutes" placeholder="选填" />
+                </label>
+                <label v-if="row.task.taskType === 'return'" class="structured-action-form__item">
+                  <span>清洁状态</span>
+                  <el-input v-model="actionDrafts[row.task.id].cleaningStatus" placeholder="例如 已清洁" />
+                </label>
+                <label class="structured-action-form__item">
+                  <span>费用金额</span>
+                  <el-input v-model="actionDrafts[row.task.id].costYuan" placeholder="元，选填" />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>签收凭证 URL</span>
+                  <el-input v-model="actionDrafts[row.task.id].signatureUrl" placeholder="签名或签收图片 URL" />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>照片 / 附件 URL</span>
+                  <el-input
+                    v-model="actionDrafts[row.task.id].photoUrls"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="每行一个 URL"
+                  />
+                </label>
+                <label class="structured-action-form__item structured-action-form__item--wide">
+                  <span>异常说明</span>
+                  <el-input
+                    v-model="actionDrafts[row.task.id].issueSummary"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="无异常可留空"
+                  />
+                </label>
+              </div>
               <div class="action-editor__footer">
                 <el-button
                   type="success"
@@ -226,7 +306,7 @@ import {
   ElTag
 } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   assignFulfillmentTask,
   createFulfillmentTask,
@@ -245,12 +325,15 @@ import {
   buildFulfillmentTaskSubmitPlan,
   createFulfillmentTaskCardDisplay,
   evaluateFulfillmentTaskLoad,
+  isStructuredFulfillmentCompletionTask,
   normalizeFulfillmentTaskListPayload,
+  type FulfillmentTaskIncidentRoute,
   type FulfillmentTaskActionDraft,
   type FulfillmentTaskDraft
 } from '../task-page-logic'
 
 const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const creating = ref(false)
 const actingTaskId = ref('')
@@ -290,6 +373,25 @@ const taskRows = computed(() =>
   }))
 )
 
+function createActionDraft(): FulfillmentTaskActionDraft {
+  return {
+    note: '',
+    summary: '',
+    mileage: '',
+    fuelLevel: '',
+    batteryLevel: '',
+    waterLevel: '',
+    equipmentStatus: '',
+    photoUrls: '',
+    signatureUrl: '',
+    costYuan: '',
+    issueSummary: '',
+    damageSummary: '',
+    overtimeMinutes: '',
+    cleaningStatus: ''
+  }
+}
+
 function formatDateTime(value?: string | null) {
   if (!value) {
     return '--'
@@ -300,10 +402,7 @@ function formatDateTime(value?: string | null) {
 
 function ensureActionDraft(taskId: string) {
   if (!actionDrafts[taskId]) {
-    actionDrafts[taskId] = {
-      note: '',
-      summary: ''
-    }
+    actionDrafts[taskId] = createActionDraft()
   }
 
   return actionDrafts[taskId]
@@ -351,6 +450,31 @@ function startAssignTask(task: FulfillmentTaskRecord) {
     assigneeId: task.assigneeId ?? '',
     dueAt: task.dueAt ? task.dueAt.replace('T', ' ').replace('Z', '').slice(0, 19) : ''
   }
+}
+
+function openIncidentHandling(targetRoute: FulfillmentTaskIncidentRoute) {
+  return router.push(targetRoute)
+}
+
+function openOrderDetailFromTask(task: FulfillmentTaskRecord) {
+  const orderNo = typeof task.orderNo === 'string' ? task.orderNo.trim() : ''
+
+  if (!orderNo) {
+    ElMessage.warning('缺少订单号，无法进入订单详情')
+    return
+  }
+
+  return router.push({
+    name: 'order-detail',
+    params: {
+      orderIdOrOrderNo: orderNo
+    },
+    query: {
+      tab: 'fulfillment',
+      taskId: task.id,
+      taskNo: task.taskNo || undefined
+    }
+  })
 }
 
 function applyTaskFocus() {
@@ -623,6 +747,23 @@ onMounted(() => {
 .action-editor {
   display: grid;
   gap: 8px;
+}
+
+.structured-action-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.structured-action-form__item {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(22, 33, 47, 0.66);
+}
+
+.structured-action-form__item--wide {
+  grid-column: 1 / -1;
 }
 
 .cell-stack span {

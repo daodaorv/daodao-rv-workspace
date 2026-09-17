@@ -3,6 +3,7 @@ import {
   buildFulfillmentTaskStatusPayload,
   buildFulfillmentTaskStatusPath,
   buildLoginPayload,
+  buildMobileAdminRegistrationPayload,
   buildOpsTaskListQueryParams,
   buildOrderCancelPayload,
   buildOrderCancelPath,
@@ -18,6 +19,7 @@ export {
   buildFulfillmentTaskStatusPayload,
   buildFulfillmentTaskStatusPath,
   buildLoginPayload,
+  buildMobileAdminRegistrationPayload,
   buildOpsTaskListQueryParams,
   buildOrderCancelPayload,
   buildOrderCancelPath,
@@ -34,6 +36,10 @@ export {
 
 export function loginWithPassword(payload) {
   return post('/v1/auth/login', buildLoginPayload(payload))
+}
+
+export function registerMobileAdmin(payload) {
+  return post('/v1/auth/mobile-admin-register', buildMobileAdminRegistrationPayload(payload))
 }
 
 export function fetchProfile() {
@@ -78,4 +84,20 @@ export function fetchOpsTasks(params) {
 
 export function updateFulfillmentTaskStatus(taskId, status, note, completionResult, assetIntake) {
   return put(buildFulfillmentTaskStatusPath(taskId), buildFulfillmentTaskStatusPayload(status, note, completionResult, assetIntake))
+}
+
+export function fetchStaticParkingRecords(params = {}) {
+  return get('/ops/v1/static-parking', params)
+}
+
+export function renewStaticParking(recordId, months) {
+  return post(`/ops/v1/static-parking/${recordId}/renew`, { months })
+}
+
+export function refundStaticParking(recordId, amount, reason) {
+  return post(`/ops/v1/static-parking/${recordId}/refund`, { amount, reason })
+}
+
+export function sendStaticParkingExpiryReminder(recordId) {
+  return post(`/ops/v1/static-parking/${recordId}/expiry-reminder`, {})
 }

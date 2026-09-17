@@ -4,7 +4,7 @@
 
 export const paymentConfig = {
   // 是否使用Mock支付
-  useMock: true,
+  useMock: false,
 
   // 支付超时时间（分钟）
   timeout: 15,

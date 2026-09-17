@@ -1,6 +1,56 @@
 # 跨端契约现状
 
-更新日期：2026-05-20
+## 2026-09-17 统一验收基础接口（开发中，默认关闭）
+
+- 后端 `UNIFIED_ACCEPTANCE_ENABLED=true` 才开放新接口；PC、移动端及客户小程序需 `VITE_UNIFIED_ACCEPTANCE_ENABLED=true` 才显示入口。不得在生产启用，纸签复核、归档及真机验收尚未交付。
+- PC路径 `/api/admin/v1/fulfillment/tasks/:id/acceptance`，移动路径 `/api/ops/v1/tasks/:id/acceptance`：GET读取当前节点身份、草稿、模板和缺项；PUT提交 `{expectedVersion,content}`。订单、车辆和动作由任务推导，客户端不得提交换绑字段。版本0为首次保存，后续乐观版本校验；同操作者同内容原请求重试不重复写入版本。
+- `content`固定模板 `vehicle-acceptance-v1`，包含里程、油电水、五项检查、按部位照片、局部损坏、结论及说明；未检查不等于正常。媒体引用为受控 `assetId`，不是公开URL。
+- 同路径 `/photos` POST上传JPG/PNG/WebP，5MB/张、100张/节点；`/photos/:assetId` GET鉴权读取。媒体保存到上传目录同级 `private-vehicle-acceptance`，不可由 `/uploads/` 获取；备份需要覆盖该私有目录。PC按门店范围、移动按指派范围，客户只能读取本人冻结验收快照引用的照片。
+- `/freeze` POST冻结已完整资料，参数 `expectedVersion`；`/sign` POST提交 `{expectedVersion,contentHash,confirmed:true,strokes}`，管理端只代表staff角色。客户接口 `/api/v1/vehicle-acceptances/:taskId` GET及 `/sign` POST只允许订单本人代表customer角色。签署角色和账号后端确定，不能覆盖已签笔迹。
+- 双方签署在同一事务内完成验收、任务及原订单推进：取车进入使用中并生成还车任务；还车完成订单并进入整备。相同笔迹重试不重复推进。已有统一验收记录时旧完成接口仍校验完成状态；全部新节点强制接入及纸签路径仍待实施。待处理异常或拒签不能冻结为正常签署流程。
+- 客户GET `/api/v1/orders/:orderId/vehicle-acceptances`仅返回本人冻结/完成单据；详情返回本人`signed`，员工详情返回`record.staffSigned`，客户端不重复展示已签角色的签字板。客户页面为`pages/order/acceptance`，签字前先加载全部私有照片。
+- 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
+- 新增两项非破坏性迁移，增加验收、内容版本、角色签署表，关联任务为Restrict删除。已在隔离测试库通过；未执行生产迁移。
+- 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
+
+## 君子签沙箱对接准备（2026-09-17）
+
+- `POST /api/admin/v1/system/settings/contract/junziqian-check`：管理员登录及`system.settings.manage`权限；只读调用君子签PING和企业审核状态，同一后端实例30秒缓存，拒绝并发重复检查。返回`connectivity/organization/signingEnabled=false/errorCode/environment/checkedAt`，不返回密钥、企业邮箱和供应商原文错误。
+- PC系统设置→电子合同新增“检查君子签沙箱”；凭证仅取后端环境，不由浏览器发送。`enabled/autoSign`旧配置不代表接入闭环，不触发真实签署。
+- 内部适配器`backend/src/services/junziqian-client.ts`包含SHA256表单鉴权、SHA1原文回调验签、企业/整单状态、HTML手签发起、签约及文件链接。只允许沙箱；发起无自动重试，下载最终件前要求整单已保全。未挂载创建合同、客户签署、回调或下载路由，基础验签不等于持久化去重。
+- `backend/src/lib/junziqian.ts`保留旧只读工具兼容，和新适配器共用请求签名函数；其15分钟回调窗口只供旧工具测试，不能用于供应商延迟/人工重发接收。正式接收器尚待实现。
+- 小程序及移动管理端未新增电子签页面/接口，保持现有业务；不能把旧合同编号、附件URL、签名图片或支付成功当君子签已签证据。
+- 实测：沙箱鉴权通过，企业状态0（审核中）；隔离本地后端3012完成管理员登录及真实供应商诊断接口检查。未真实发起/签署/回调/归档，未部署生产。
+- 验证：君子签后端18项、兼容工具10项通过；全仓lint/typecheck通过；PC76文件621项通过。根`npm test`后端363通过、特惠订单车辆锁断言1项失败；独立复跑该组9项通过，不据此抹去全量失败。
+- 分端补验：移动管理端`npm test`通过（含真实API冒烟），小程序`npm test`通过（含真实契约检查）。浏览器视觉、微信开发者工具及真机签署未验证。
+- 方案及合同：[统一需求9.19节](后续开发目标与执行计划.md#919-君子签电子合同接入)、[合同审阅稿](contracts/君子签合同准备包.md)。当前只完成对接基础，电子合同业务尚未正式启用。
+
+## 房车类型接口（2026-09-14）
+
+类型编码、展示字段、旧数据处理以[跨端共享业务定义](../跨端共享业务定义.md#房车类型统一契约2026-09-14)为准。新增车型和停放套餐必须提交标准类型。
+
+## 2026-09-14 分享海报登录拦截
+
+- `POST /api/v1/share/poster` 继续要求用户登录。小程序选择“生成海报”时先复用登录检查，未登录不发送海报请求，登录返回地址保留分享配置中的页面和查询参数。
+- 已有令牌失效导致 401 时，由请求层清理会话，海报入口引导重新登录，不再显示误导性的“海报生成失败”；其他生成错误仍正常提示。后端资源响应及两管理端契约不变。
+
+## 2026-09-14 静态停放套餐与余额收费
+
+- 场地为 `outdoor/indoor`；车型为统一房车业务分类编码，由管理端下拉选择；周期为 1、3、12 个月。`packageFee` 为整套餐总价，单位分，不根据月价推导折扣。
+- PC 管理端 `GET/POST /api/admin/v1/hosting/static-parking/plans` 查询、创建、修改和上下架套餐，要求 `hosting.operations.manage`。
+- 小程序 `GET /api/v1/hosting/static-parking/plans` 仅返回上架且价格有效的套餐；申请提交 `planId`，服务端固定 `months/totalFee`，不接受客户端计价。
+- 用户及管理端分别通过各自前缀的 `/v1/hosting/static-parking/applications` 查询申请。管理端 `POST /:id/review` 审核，用户 `POST /:id/pay` 提交 `{ method: 'balance' }`，只有本人审核通过的申请可以支付。
+- 余额扣减、支付记录、钱包支出流水在同一事务提交；重复付款不重复扣款。支付不自动伪造合同签署或现场入场。未经验证的旧支付回调固定拒绝。
+- 本轮已验证真实数据库的套餐配置、权限、金额快照、审核前拦截、余额付款及重复支付。微信直接支付、合同与现场履约仍需另行完善，不能视为已完成生产闭环。
+
+## 2026-07-27 移动管理端注册申请边界
+
+- 用户小程序不再提供员工账号申请入口、页面或 `/v1/users/staff-applications` 自助申请接口。
+- 移动管理端登录页提供“申请注册”，提交姓名、手机号、密码、申请身份、意向门店和申请说明到 `POST /api/v1/auth/mobile-admin-register`。
+- 后端原子创建待审核候选账号和移动管理端审核单；审核前账号固定拒绝登录。
+- PC 管理端负责查看申请资料、审核并填写分配岗位，审核通过后复用既有账号升级、角色绑定和审计链路。
+
+更新日期：2026-07-24
 
 本文件不再保留滚动过程记录，只保留当前仍然生效的跨端事实、验证基线和已知边界。
 
@@ -26,8 +76,8 @@
 ### 2.1 业务锚点
 
 - 小程序端是当前真实业务锚点
-- PC 管理端负责审核、配置、调度、财务和运营
-- 移动管理端负责现场执行
+- PC 管理端负责审核、配置、调度、财务、运营，也必须具备取车、还车、自有车托管核验等履约节点的桌面兜底执行能力
+- 移动管理端负责现场移动执行，发挥拍照、扫码、定位、签名和现场快速提交优势，但不是唯一履约执行入口
 - 后端负责统一状态机、接口、上传、seed 和合同测试
 
 ### 2.2 接口边界
@@ -35,6 +85,7 @@
 - `/api/v1/*`：用户侧和小程序端
 - `/api/admin/v1/*`：PC 管理端
 - `/api/ops/v1/*`：移动管理端
+- PC 与移动管理端推进同一履约任务时必须复用同一后端状态机；PC 正式入口优先使用 `/api/admin/v1/fulfillment/*`，移动端入口使用 `/api/ops/v1/*`
 
 ### 2.3 共享状态口径
 
@@ -82,6 +133,7 @@
 - PC 管理端桌面宽度必须保持左右布局，不允许在桌面场景回退成上下堆叠主布局
 - 支付审核归入“财务资金”语义，不再与单一订单页概念混淆
 - 订单列表中的托管自用单不再进入通用履约台，统一回到托管中心链路处理
+- 三端新增和调整页面需遵守 `docs/ui-design-standards.md`：PC 管理端以高密度运营后台为基调，移动端最小触控目标和卡片半径按端侧 token 执行，所有可见文案保持中文化。
 
 ### 2.7 页面装修口径
 
@@ -96,18 +148,21 @@
 
 | 业务域 | 当前结论 |
 | --- | --- |
-| 认证与用户资料 | 已闭环 |
+| 认证与用户资料 | 已闭环，PC 用户中心列表/详情默认对驾驶证号、驾驶证图片 URL、联系人身份证和联系人驾驶证资料脱敏 |
 | 城市、门店、地址解析 | 已闭环 |
 | 车辆列表、详情、收藏、库存锁 | 已闭环 |
-| 订单创建、详情、取消、删除、状态回流 | 已闭环 |
+| 订单创建、详情、取消、删除、状态回流 | 已闭环，普通租赁保险方案、附加服务、保险费和服务费已在试算、下单、用户侧详情、PC 订单列表/详情和人工验收数据中可追溯；`blocked` 风险账号创建普通租赁、特惠套餐、营地预订和旅游报名会被后端 403 拦截且不产生落库、锁车或用券副作用；PC 管理端从非 `blocked` 设为 `blocked` 需高风险权限和二次确认 |
 | 余额/渠道支付、线下转账凭证上传与审核 | 已闭环 |
 | 现场执行记录、移动端接单/完成、订单联动 | 已闭环 |
-| 钱包与提现审核 | 已闭环 |
+| 钱包与提现审核 | 已闭环，提现审核已接入高风险二次确认、后端固定确认语校验和审计 metadata 留痕 |
 | 托管购车、自有车托管、车主自用 | 已闭环 |
-| 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环 |
-| 营地与旅游预订工作台 | 已闭环 |
+| PC 托管资产运营摘要 | 已闭环，基于真实托管绑定、合同字段、车辆档案和收益订单返回只读运营摘要与合同/保险/维保提示 |
+| 众筹项目、认购、份额交易、收益提现、自用预约 | 已闭环，用户侧收益摘要已基于真实 `CrowdfundingIncomeRecord` 聚合回显 |
+| 企业团建需求 | 已闭环为 readiness 台账，用户侧可提交和查询企业租车、团建活动、活动保障、长期用车需求，PC 管理端可创建、筛选、审核并维护合同、发票、授信和对公结算准备度 |
+| 营地与旅游预订工作台 | 已闭环，保险方案、附加服务、保险费和服务费已在用户侧详情、PC 管理端列表和人工验收数据中可追溯 |
 | 页面装修（首页、优惠券商城、会员、社区、托管、推广中心）、租车须知、社区、帮助、评价、分享推广 | 已闭环 |
 | 会员、优惠券、特惠、通知模板、系统账号/角色/设置 | 已闭环 |
+| 第三方渠道 readiness | 已闭环为准备度闸门，`npm run third-party:readiness` 可检查地图、短信、微信订阅消息、客服通知和电子合同配置；真实发送、签署、回调和配额仍需外部环境 |
 
 ## 4. 2026-05-18 基线收口
 
@@ -129,7 +184,7 @@
 ### 4.3 仓库级闸门已通过
 
 ```powershell
-cd E:\daodaorv
+cd E:\codex-xm\daodaorv
 npm run lint
 npm run typecheck
 npm test
@@ -150,6 +205,10 @@ npm test
   - `POST /api/admin/v1/system/test-data/seed` 一键补齐人工验收测试数据
   - `POST /api/admin/v1/system/test-data/clear` 只按 `[TEST]`、`TEST-`、`test_`、`manual_verification_seed` 标记清除人工验收数据
   - 两个动作均要求 `system.settings.manage` 权限，并写入 `system.test_data.seed` / `system.test_data.clear` 审计日志
+- 2026-05-31 起，一键补齐响应的 `summary` 保留 `orders`、`payments`、`fulfillmentTasks`、`accounts` 兼容字段，并新增 `domainsReady`、`domainsTotal`、`totalRecords`、`domains[]` 业务域 readiness 摘要；`domains[]` 当前覆盖系统配置、账号、门店车辆与库存资源、车联网准备度、会员、租赁订单、财务资金、现场履约、售后异常、托管、众筹、营地与旅游、企业团建、内容社区与营销、运营分析摘要、审批权限与审计。
+- 根命令 `npm run test-data:verify` 会通过真实 API 检查订单、履约、托管、众筹、企业团建、车联网测试设备绑定、财务、经营报表税务准备度、售后、内容、通知、系统账号、车辆库存日历运营摘要、分享邀请增长摘要和移动管理端现场任务代表性样例，并通过数据库计数检查 16 个业务域达到人工验收 seed 的最低覆盖数量；同步校验 `TEST-ORDER-001`、`TEST-CAMP-ORDER-001` 与 `TEST-TOUR-ORDER-001` 带可展示保险方案和附加服务，且移动管理员账号可从 `/api/ops/v1/workbench` 与 `/api/ops/v1/tasks` 看到 `TEST-TASK-001`、`TEST-TASK-014`；旧命令 `npm run test-data:verify:orders` 保留为兼容入口。
+- PC 管理端一键添加测试数据响应的 `domains[]` 当前包含 `checks`、`required` 和 `missing`，系统配置页会展示逐业务域“就绪 / 待补”状态；清除测试数据仍不删除 `SystemConfig`。
+- 测试数据清除动作不删除 `SystemConfig`，避免误删本地真实联调参数；系统配置 readiness 由一键添加和完整重置命令补齐。
 
 ### 4.5 小程序页面装修统一收口
 
@@ -183,7 +242,7 @@ npm test
   - PC 管理端调用 `/api/admin/v1/orders/{orderNo}/decision` 确认订单后推进到 `confirmed`
   - 后端在订单确认事务内自动创建或复用 `pickup` 取车交付记录；该记录是现场执行记录，不是普通订单主流程的人工派单前置条件
   - 取车交付记录进入 `accepted` 或 `in_progress` 时，订单可联动到 `ready`；取车完成后订单进入 `in_use`
-  - 还车回收记录完成后订单进入 `completed`，车辆锁定释放；维修、清洁、巡检、异常跟进只作为现场或售后补充记录，不直接污染订单状态
+  - 还车回收记录完成后订单进入 `completed`，车辆锁定释放，并由后端自动发布 `cleaning` 整备记录；整备验收完成后车辆回到 `available`，维修、巡检、异常跟进仍作为现场或售后补充记录，不直接污染订单状态
   - `PUT /api/v1/orders/{orderNo}/status` 与 PC 管理端旧状态直改路由均只保留为废弃兼容保护，固定返回 410；订单状态必须由支付、订单确认、现场节点完成或售后单据产生
   - `/fulfillment/tasks` 更名为“现场执行记录”，保留为自动生成记录回看、人员补录和异常兜底入口，不再表达为普通订单唯一调度主流程
 - 营地预订主流程：
@@ -200,15 +259,20 @@ npm test
   - `departed` 登记出发完成
   - `completed` 完成行程归档；退款走退款单审核
 - 托管自用订单在 PC 管理端统一回到托管中心审核与处理，不再与日常租赁混排
-- 自有车托管审核通过后，PC 管理端留在托管中心页面内完成“生成核验任务 -> 指派现场核验人”，不跳普通租赁现场执行记录页
+- 自有车托管审核通过后，PC 管理端留在托管中心页面内完成“生成核验任务 -> 指派现场核验人 -> 必要时 PC 录入核验结果并入库”，不跳普通租赁现场执行记录页
 - 托管中心列表已回写核验任务执行人字段 `fulfillmentAssigneeId`、`fulfillmentAssigneeName`、`fulfillmentAssigneePhone`
+- 2026-05-25 起，PC 管理端可通过 `PUT /api/admin/v1/fulfillment/tasks/:id/status` 完成自有车托管核验，提交 `assetIntake` 后仍由后端统一完成车辆资产、托管绑定和申请状态回写；移动端继续使用 `/api/ops/v1/tasks/:id/status` 处理现场核验。
+- 2026-05-26 起，PC 自有车托管核验的浏览器 E2E 已覆盖真实页面点击“PC 录入核验”、提交关键 assetIntake 字段、完成入库回写；移动端账号访问 `/api/admin/v1/fulfillment/tasks/:id/status` 会被 403 拦截，后端合同测试同步固定该权限边界。
+- 2026-05-25 起，PC 管理端现场执行记录可提交结构化取车/还车 `completionResult`：取车支持里程、油/电/水、设备、照片/签收 URL、费用和异常说明；还车额外支持损伤、超时和清洁状态。后端仍通过同一履约任务状态入口落库 `metrics`、`checklist`、`attachments` 和 `issueReports`，并保持订单状态联动。
+- 2026-05-25 起，PC 管理端和移动管理端推进同一履约任务时，状态流转审计统一写入 `FulfillmentTaskLog.operatorSource`、`previousStatus`、`nextStatus`、`completionSummary`、`attachmentCount`、`sensitiveOverride` 和 `metadata`；状态校验与审计构造集中在 `backend/src/services/fulfillment-service.ts`。
+- 2026-05-31 起，PC 管理端通过 `/api/admin/v1/fulfillment/tasks/:id/status` 推进履约状态时，还会在同一事务写入 `AdminAuditLog(module=fulfillment, action=fulfillment.task.status.update)`，记录状态前后快照、状态流、订单号、托管申请号、完成结果类型、附件计数和 assetIntake 标记；移动管理端 `/api/ops/v1/tasks/:id/status` 仍只写 `FulfillmentTaskLog`，不写 PC 全局审计。
 
 ### 4.7 2026-05-20 针对性验证
 
 以下验证基于 2026-05-20 当前代码与重建后的本地 Docker 后端完成：
 
 ```powershell
-cd E:\daodaorv
+cd E:\codex-xm\daodaorv
 npm --prefix admin-console run typecheck
 npm --prefix admin-console test -- order-detail-page-flow.spec.ts order-review-flow.spec.ts order-list-page-flow.spec.ts fulfillment-page-flow.spec.ts hosting-owner-car-page-flow.spec.ts fulfillment.api.spec.ts fulfillment-task-focus.spec.ts
 npm --prefix backend test -- fulfillment.contract.test.ts hosting.contract.test.ts hosting-owner-car-guards.contract.test.ts
@@ -231,20 +295,804 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 社区、众筹、营地、旅游、门店等列表/详情数据在进入页面渲染前统一把 `null` 或非数组列表归一化为空数组，避免 `object null is not iterable` 从 `v-for`、列表追加或展开语法处冒出。
 - 优惠券用户侧列表遵守后端分页上限，`/api/v1/coupons/my` 的 `pageSize` 最大为 50；小程序“我的优惠券”不再发送 `pageSize=100`，旧客户端超限请求由后端返回 400 而不是 500。
 - `closeSocket:fail ... code must be 1000 or between 3000 and 4999` 属于开发模式日志通道 WebSocket 连接失败噪声；业务处理优先关注真实 `/api/v1/*` 接口错误、空值归一化和本地后端状态。
-- HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，需执行 `npm --prefix miniprogram run patch:mp-weixin`。该脚本会禁用 8090 开发日志 socket、修正旧产物里的 `1006` close code，并把旧 `api/content.js` 中的 `example.com` 装修图片透传恢复为本地静态图兜底；当前自动化覆盖在 `miniprogram/tests/unit/patch-mp-weixin-runtime.test.mjs`。
+- HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，需执行 `npm --prefix miniprogram run patch:mp-weixin`。该脚本会禁用 8090 开发日志 socket、修正旧产物里的 `1006` close code，给生成运行时的空值数组解构和 props 遍历增加防御，并把旧 `api/content.js`、订单确认页图片占位 URL 及支付页金额来源恢复到当前源码口径；当前自动化覆盖在 `miniprogram/tests/unit/patch-mp-weixin-runtime.test.mjs`。
+
+### 4.9 2026-05-25 PC 履约结构化执行验证
+
+本轮围绕调研报告修正后的“PC 管理端也必须完整执行履约与托管核验”完成第一批代码和验证：
+
+- PC 管理端现场执行记录补齐取车/还车结构化完成表单，并通过 `PUT /api/admin/v1/fulfillment/tasks/:id/status` 提交。
+- 后端履约合同覆盖 PC 取车结构化 `completionResult` 的 `metrics`、`checklist`、`attachments` 和 `issueReports` 回显，订单状态仍由后端统一联动。
+- 后端新增履约服务 helper，admin/ops 两端状态推进共享同一状态流转校验和审计日志构造；合同断言覆盖移动端 `mobile_admin` 与 PC 端 `admin_console` 的审计来源、前后状态、完成摘要和附件计数。
+- PC 管理端真实 API smoke 已覆盖自有车托管从申请审核、核验任务生成到 PC 直接完成核验，验证 `assetIntake` 入库、托管绑定、申请状态回写为 `verified/onboarded`，并复用 `scripts/hosting-owner-car-test-cleanup.mjs` 清理验证资产。
+- PC 管理端 Playwright E2E 已从真实页面完成“通过并生成核验任务 -> 指派核验人 -> PC 录入核验 -> verified/onboarded 回写”链路，并断言移动端账号不能绕过 `/api/admin/v1/*` 权限边界。
+- 2026-05-26 起，`backend/src/services/fulfillment-service.ts` 继续承接 `completionResult` 写入、托管 `assetIntake` 入库、订单状态联动和还车车辆锁释放；`backend/src/routes/fulfillment.ts` 保留鉴权、请求解析、事务入口和响应转换。
+- 当前已通过验证：
+  - `npm --prefix admin-console test -- fulfillment-page-flow.spec.ts fulfillment-task-page-flow.spec.ts fulfillment.api.spec.ts`
+  - `npm --prefix admin-console run typecheck`
+  - `npm run docker:up`
+  - `npm --prefix admin-console run test:smoke`
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix backend test -- fulfillment-service.test.ts`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts hosting.contract.test.ts`
+  - `npm --prefix admin-console run typecheck`
+  - `npm --prefix admin-console test -- hosting-owner-car-page-flow.spec.ts hosting.api.spec.ts fulfillment.api.spec.ts`
+  - `npm --prefix admin-console run test:e2e -- tests/e2e/hosting-owner-car-review.spec.ts --grep "approval creates"`
+  - `npm --prefix backend test -- hosting-owner-car-guards.contract.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.10 2026-05-26 移动端验车证据链第一版
+
+本轮继续围绕移动管理端现场执行职责收口，先补齐可自动验证的证据结构和后端合同边界：
+
+- 移动端取车、还车和托管核验任务在完成时统一构造 `mobile_onsite_inspection` 类型 `completionResult`，将照片、签名、定位、扫码、离线草稿和现场异常上报归入同一 payload。
+- `mobile-admin/utils/task-action-logic.mjs` 负责从页面输入归一化 `attachments`、`metrics.signature`、`metrics.location`、`metrics.scan`、`metrics.offlineDraft` 和 `issueReports`，并对照片 URL 做去重。
+- `mobile-admin/utils/api-logic.mjs` 在提交 `/api/ops/v1/tasks/:id/status` 前保留并清洗 `metrics` 与 `issueReports`，避免端侧证据在 API 边界被丢弃。
+- `mobile-admin/pages/tasks/index.vue` 已补现场完成表单字段，可录入签收人、签名图、定位、扫码来源、离线草稿和异常照片 URL；后续真机阶段再接入原生拍照水印、扫码、定位和离线队列能力。
+- 后端合同测试已固定移动端账号通过 `/api/ops/v1/tasks/:id/status` 完成取车时，`metrics`、`attachments`、`issueReports` 会写入 `FulfillmentTaskCompletionResult`，并在 `FulfillmentTaskLog` 中记录 `operatorSource=mobile_admin`、完成摘要和附件计数。
+- 当前已通过验证：
+  - `node --test mobile-admin\tests\unit\task-action-logic.test.mjs mobile-admin\tests\unit\api-logic.test.mjs`
+  - `npm --prefix mobile-admin run test:unit`
+  - `npm --prefix mobile-admin run lint`
+  - `npm --prefix mobile-admin run typecheck`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts -t "persists mobile onsite inspection evidence"`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.11 2026-05-26 移动端真机工具链代码侧准备
+
+本轮在 4.10 的结构化验车结果基础上，补齐移动端调用真机能力前必须具备的真实后端和端侧工具边界：
+
+- 后端新增 `POST /api/ops/v1/tasks/:id/evidence/upload`，现场执行员只能为自己可访问且仍处于开放状态的履约任务上传证据文件；文件通过既有 `persistMultipartUpload` 落入 `FileAsset`，kind 为 `fulfillment-evidence`，返回后端 URL。
+- 移动端新增 `mobile-admin/utils/onsite-tooling.mjs`，封装 `uni.chooseImage`、`uni.uploadFile`、`uni.scanCode`、`uni.getLocation` 和本地离线草稿存取，确保照片先上传成后端 URL，再写入 `completionResult.attachments`。
+- 移动端任务页已接入“拍照上传、扫码填入、读取定位、保存草稿、读取草稿”动作，仍复用 `/api/ops/v1/tasks/:id/status` 完成任务。
+- 照片水印当前先以 `metrics.photoWatermark.text` 保存水印文案元数据，便于审计追溯；把水印真正写入图片像素需要在 HBuilderX/真机环境下继续实现和验证。
+- 当前已通过验证：
+  - `node --test mobile-admin\tests\unit\onsite-tooling.test.mjs mobile-admin\tests\unit\task-action-logic.test.mjs mobile-admin\tests\unit\api-logic.test.mjs`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts -t "lets assigned mobile admin upload onsite evidence"`
+  - `npm --prefix mobile-admin run test:unit`
+  - `npm --prefix mobile-admin run lint`
+  - `npm --prefix mobile-admin run typecheck`
+  - `npm --prefix backend test -- fulfillment.contract.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.12 2026-05-26 支付真实联调 readiness 体检
+
+本轮将“真实支付联调计划落地”先收口为仓库内可自动验证的 readiness 体检入口，避免把缺商户参数的开发环境误判为已完成真实渠道联调：
+
+- 新增 `scripts/payment-integration-readiness.lib.mjs` 和 `scripts/payment-integration-readiness.mjs`，并在根 `package.json` 暴露 `npm run payment:readiness`。
+- readiness 覆盖线下转账与财务审核、微信支付商户参数、支付宝应用签名、供应商付款通道、回调签名与重放、退款审核与资金流水、押金/预授权、支付/退款/钱包对账。
+- 工具将结果分为 `ready`、`manual`、`blocked`：代码与合同已覆盖的退款/对账可以 ready，押金/预授权因需要真实第三方环境标为 manual，缺微信/支付宝商户参数或 HTTPS notifyUrl 时标为 blocked。
+- 当前开发环境执行 `npm run payment:readiness` 会因真实商户参数缺失返回 blocked，这是预期体检结果；预发/生产联调时应传入真实系统配置和环境变量后再以该脚本作为入口复核。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+
+### 4.13 2026-05-26 车辆库存日历与利用率第一版/调拨在途增强
+
+本轮继续推进第二阶段“车辆库存日历上线”，先完成 PC 管理端可用、后端合同可验证的库存日历闭环：
+
+- 新增 PC 管理端接口 `GET /api/admin/v1/vehicles/inventory-calendar`，仍属于 `/api/admin/v1/*` 边界，并复用 PC 管理端数据权限。
+- 查询参数为 `startDate`、`endDate`、`cityId?`、`storeId?`；日期范围按自然日返回，单次最多 62 天。
+- 后端逐车逐日计算库存状态：真实订单占用优先，其次按 `VehicleTransferRecord.scheduledAt`/`transferredAt` 计入 `in_transit` 调拨在途，再按车辆锁定记录计入维修整备或运营锁定，最后回落到车辆当前运营状态。
+- 响应包含 `summary`、`days` 和 `vehicles`：可统计车辆数、车日数、可租车日、订单占用、调拨在途、维修整备、运营锁定、不可用、使用中和利用率；`summary.utilizationBreakdown` 进一步按上述状态返回车日数和占比，`summary.storeBreakdown` 按门店返回车辆数、总车日、各状态车日、门店利用率和门店内部车日构成，`summary.storeRiskAlerts` 基于低可租车日、非订单占用过高和暂无订单占用生成只读运营提示；利用率本身仍按订单占用车日 / 总车日计算；车日明细返回 `transferIds`、`transferRouteLabels` 和调拨原因，便于 PC 端定位跨店调拨。
+- PC 管理端车辆中心新增“车辆库存日历”区域，展示门店/日期筛选、汇总指标、车日构成占比、门店库存提示、门店利用率表和逐车日历格；当前摘要已显示“调拨在途”，前端 API 与页面逻辑已补归一化测试。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles.api.spec.ts admin-vehicles-page-flow.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.13.1 2026-05-30 车辆档案健康提示与车联网 readiness 第一版
+
+本轮在车辆库存分析之后继续推进车辆运营健康度，并补齐车联网接入前的配置、车辆绑定和验收闸门；当前仍不伪造 IoT 设备事件：
+
+- PC 管理端车辆列表和详情仍使用既有 `GET /api/admin/v1/vehicles` 与 `GET /api/admin/v1/vehicles/:id`。
+- 车辆 `summary` 包含 `latestMileage`、`latestMileageAt`、`latestOperationAt`、`riskAlerts` 和 `telematicsReadiness`。
+- `riskAlerts` 基于运营证号缺失、保险到期/缺失、年检到期/缺失、计划保养到期/缺失和运营记录里程缺失生成中文只读提示。
+- `Vehicle` 新增 `telematicsProvider`、`telematicsDeviceId`、`telematicsBindingStatus`、`telematicsActivatedAt`、`telematicsLastEventAt`，PC 管理端可在车辆档案维护服务商、设备编号、绑定状态和真实事件时间。
+- PC 系统设置新增 `telematics` 分类，可保存服务商、API 地址、访问凭证、HTTPS 回调、签名密钥和 GPS/围栏/里程/电量/碰撞/拖车/异常移动能力开关；敏感凭证在审计中脱敏。
+- 根命令 `npm run telematics:readiness` 基于系统配置、环境变量和车辆样例检查服务商凭证、HTTPS 回调、能力开关和至少一台真实事件样例。开发环境缺真实服务商、设备或回调时应返回 blocked/manual，而不是假成功。
+- 提示和 readiness 只用于运营复核与联调前验收，不自动改变车辆状态、库存日历、订单、锁定、调拨或履约状态。
+- 当前节点不新增 GPS、围栏、轨迹、电量、碰撞、拖车或异常移动告警事件落库接口；真实设备事件模型仍需后续独立接入。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `node --test scripts\telematics-readiness.test.mjs`
+  - `npm --prefix backend test -- admin-vehicles.contract.test.ts admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts system-settings-page-flow.spec.ts system.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.14 2026-05-26 财务经营报表第一版
+
+本轮继续推进第二阶段“生产财务与风险闭环”，先完成 PC 财务中心可用、后端合同可验证的经营报表闭环：
+
+- 新增 PC 管理端接口 `GET /api/admin/v1/finance/operating-report`，仍属于 `/api/admin/v1/*` 边界。
+- 查询参数为 `from`、`to`、`cityId?`、`storeId?`；账期按支付成功时间和退款审核时间归集。
+- 后端基于真实 `Payment`、`PaymentRefund`、`Order`、`Store` 与 `HostingVehicleBinding.revenueSharePercent` 聚合，不新增假账期或模拟分账数据。
+- 响应包含 `summary`、`stores` 和 `ownerIncomeRecords`：可统计门店数、订单数、支付收入、退款金额、净收入、车主收益估算、平台毛利和毛利率。
+- 车主收益第一版按托管车辆绑定的分成比例，对账期内支付收入扣除同账期退款后的净额估算；渠道账期摘要第一版见 4.21，正式分账付款、真实渠道账单核验和税务口径仍留给后续增强。
+- PC 财务中心新增“经营报表”页签，展示账期筛选、汇总指标、门店账期表和车主收益明细；前端 API 与页面逻辑已补归一化测试。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts -t "store accounting"`
+  - `npm --prefix admin-console test -- admin-finance.api.spec.ts admin-finance-page-flow.spec.ts`
+
+### 4.15 2026-05-27 异常工单现场任务来源回链第一版
+
+本轮继续推进“异常单、事故、维修、清洁闭环”，先补齐从现场执行记录回到结构化售后异常处理的真实来源边界：
+
+- PC 售后异常单通过 `PATCH /api/admin/v1/orders/incidents/:id/status` 创建 `incident_followup`、`repair`、`cleaning`、`maintenance`、`inspection` 现场任务后，`GET /api/admin/v1/fulfillment/tasks` 与 `GET /api/ops/v1/tasks` 返回的任务 payload 会保留 `sourceType=order_incident_task`。
+- 对已绑定 `OrderIncidentReport.followUpTaskId` 的现场任务，`sourceId` 现在指向异常单 ID，而不是订单 ID；同时返回 `incidentReportId`、`incidentReportNo`、`incidentStatus` 和 `incidentOperationRecordId`，便于 PC/移动端从履约节点回到售后异常上下文。
+- PC 管理端现场执行记录页对异常来源任务新增“异常处理”入口，跳转 `/orders/aftersale?incidentId=...`；售后异常列表支持 `incidentId` 查询参数，相关理赔、费用和供应商结算列表也沿用同一 `incidentId` 聚焦。
+- 当前已通过验证：
+  - `npm --prefix backend test -- fulfillment.contract.test.ts -t "lists incident repair tasks"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "lists incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale.api.spec.ts fulfillment-task-page-flow.spec.ts`
+
+### 4.16 2026-05-27 异常处置模板第一版
+
+本轮继续补齐事故、故障、救援、违章和争议异常单的细分处置模板，使 PC 售后处理可以直接生成带有推荐任务类型、车辆状态和车辆操作记录的真实工单：
+
+- PC 管理端 `GET /api/admin/v1/orders/incidents` 返回的异常单新增 `handlingTemplates`，按 `reportType` 提供处置建议：
+  - `accident`：事故勘察、事故维修
+  - `breakdown`/`fault`：故障维修
+  - `rescue`：救援跟进
+  - `violation`：违章核查
+  - `dispute`：争议协商
+- 每个模板包含 `code`、`label`、`taskType`、`vehicleStatus`、`remark` 和 `operationRecord` 预填信息；仍通过既有 `PATCH /api/admin/v1/orders/incidents/:id/status` 创建真实现场任务和车辆操作记录，不新增 mock 或占位接口。
+- PC 售后异常页打开“维修工单/清洁工单/整备工单”等抽屉时，优先使用后端模板预填任务类型、车辆状态、备注、操作记录标题、记录类型和处理描述；没有匹配模板时回落到原有安全默认值。
+- 该阶段落地时小程序用户侧仍只开放 `accident`、`breakdown`；后续 4.17 已把 `rescue`、`violation`、`dispute` 补成用户侧真实入口。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "lists incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts -t "handling templates"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts admin-aftersale.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.17 2026-05-27 用户侧异常申报类型扩展第一版
+
+本轮把上一阶段已进入 PC 售后模板的 `rescue`、`violation`、`dispute` 提升为小程序用户侧真实申报入口，并保持 `/api/v1/*` 用户端边界：
+
+- 后端 `POST /api/v1/orders/:id/incidents` 的 `reportType` 支持 `accident`、`breakdown`、`rescue`、`violation`、`dispute`，订单状态日志和用户侧售后时间线按事故、故障、救援、违章、争议返回中文标题。
+- 小程序 `miniprogram/api/order.ts` 的 `OrderIncidentReportType` 与提交 payload 已同步五类类型；`pages/order/report.vue` 展示“交通事故、车辆故障、道路救援、违章处理、费用争议”五个真实入口，不新增 mock 或假成功态。
+- 小程序售后进展摘要 `pages/order/aftersale-summary.ts` 对新类型展示“救援处理中、违章处理中、争议处理中”等用户可读文案，不再回落为泛化“异常”。
+- PC 管理端主动发起五类异常单的第一版已在 4.18 落地；移动管理端仍只承接现场任务和证据回传，更完整理赔/供应商协同继续留给后续增强。
+- 当前已通过验证：
+  - `npm --prefix backend test -- orders.contract.test.ts -t "expanded incident"`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/ui/aftersale-summary.test.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.18 2026-05-27 PC 管理端主动新建异常单第一版
+
+本轮把运营侧主动发起异常单补成真实 PC 管理端入口，并保持 `/api/admin/v1/*` 管理端边界：
+
+- 后端新增 `POST /api/admin/v1/orders/incidents`，请求体包含 `orderIdOrOrderNo`、`reportType`、`description`、`images?`、`contactPhone?`、`location?` 和 `status?`，可为 `paid`、`confirmed`、`ready`、`in_use`、`completed` 订单创建五类异常单。
+- 新建接口真实写入 `OrderIncidentReport`，同时写入订单状态日志“运营新建{类型}异常单”和 `AdminAuditLog`，动作权限归属 `orders.aftersale.incidents.handle`。
+- PC 管理端 `/orders/aftersale` 新增“新建异常单”抽屉，支持事故、故障、救援、违章和争议五类类型；前端 API 会清洗订单号、描述、联系电话、位置和附件 URL 后提交。
+- 新建后的异常单继续复用 `GET /api/admin/v1/orders/incidents` 的 `handlingTemplates`、既有工单派发、理赔/赔付、费用凭证和供应商结算链路，不新增 mock、页面壳或假成功态。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "pc admin create"`
+  - `npm --prefix admin-console test -- admin-aftersale.api.spec.ts -t "creates admin incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts -t "admin incident create"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-aftersale.api.spec.ts admin-aftersale-page-flow.spec.ts`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.19 2026-05-27 异常单理赔/供应商协同摘要第一版
+
+本轮继续补齐“更完整理赔/供应商协同”的列表侧总览能力，并保持 `/api/admin/v1/*` 管理端边界：
+
+- 后端 `GET /api/admin/v1/orders/incidents` 现在会按当前页异常单 ID 聚合真实 `OrderIncidentResolutionLedger`、`OrderIncidentExpenseReview` 和 `OrderIncidentVendorSettlementLedger`，避免 PC 操作员必须切换三个台账页才能判断协同进度。
+- 异常单 payload 新增：
+  - `resolutionSummary`：理赔/赔付台账总数、状态计数、理赔状态计数、理赔金额、核赔金额、赔付金额和保证金扣减金额。
+  - `expenseSummary`：费用凭证总数、状态计数、费用金额、已审核金额和税额。
+  - `vendorSettlementSummary`：供应商结算总数、状态计数、应付金额、实付金额和税额。
+- 所有金额继续以元为单位返回；状态仍沿用既有台账状态，不新增跨端订单状态。
+- PC 管理端 `/orders/aftersale` 的异常单列表新增“理赔/供应商”列，显示理赔、费用凭证和供应商结算摘要；明细创建、审核、回调和付款仍走既有真实台账接口。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "lists incident reports"`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts -t "normalizes incident collaboration summaries"`
+  - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-aftersale-page-flow.spec.ts`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.20 2026-05-27 供应商付款联调 readiness 增强第一版
+
+本轮继续推进“真实供应商付款联调和生产财务口径”，先把不可本地伪造的供应商付款环境要求固化进 readiness 体检：
+
+- `scripts/payment-integration-readiness.lib.mjs` 新增 `supplier_payout_runtime` 检查项，读取 `settings.supplierPayout` 与环境变量。
+- `supplierPayout` 当前要求：`enabled`、`provider`、`merchantId`、`apiEndpoint(https)`、`notifyUrl(https)`、`reconciliationStatementSamplePath`。
+- 环境变量当前要求：`SUPPLIER_PAYOUT_PRIVATE_KEY_PATH` 或 `SUPPLIER_PAYOUT_PRIVATE_KEY`，并且 `CHANNEL_CALLBACK_SECRETS.{provider}` 必须存在且不能是占位值。
+- `.env.example` 与 `backend/.env.example` 已补充供应商付款和回调签名相关变量；真实私钥、商户号和对账样例仍必须由预发/生产环境提供，不能写入仓库。
+- 该节点不新增假付款接口；供应商付款的真实成功仍必须通过既有 `OrderIncidentVendorSettlementLedger`、生产回调签名、幂等处理和对账文件在真实通道中验证。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.21 2026-05-27 经营报表渠道账期摘要第一版
+
+本轮继续推进“生产财务与风险闭环”，把经营报表从门店账期扩展到支付渠道维度摘要：
+
+- `GET /api/admin/v1/finance/operating-report` 继续使用 `/api/admin/v1/*` 边界，基于真实 `Payment` 与 `PaymentRefund` 数据按 `paymentMethod` 聚合。
+- 响应新增 `summary.channelCount`、顶层 `channelSettlementRecords` 和门店级 `stores[].channelSettlementRecords`。
+- 渠道摘要字段包含 `channel`、`paymentCount`、`refundCount`、`grossRevenue`、`refundAmount` 和 `netRevenue`，金额继续以元为单位返回。
+- PC 财务中心“经营报表”页签新增渠道账期表，展示渠道、支付笔数、退款笔数、支付收入、退款金额和渠道净额。
+- 当前节点不伪造第三方渠道账单下载、正式分账付款或税务口径，只固定仓库内真实支付/退款数据的渠道聚合口径。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts -t "store accounting"`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts -t "operating report"`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.22 2026-05-27 真实渠道账单样例 readiness 第一版
+
+本轮继续推进“真实渠道账单核验”，先把微信/支付宝账单样例文件纳入 `payment:readiness` 自动检查，避免只填路径或占位值就误判为可联调：
+
+- `scripts/payment-integration-readiness.lib.mjs` 的 `reconciliation_export` 检查项仍确认 PC 财务 reconciliation 导出覆盖 payment、refund、wallet_transaction 行。
+- 当 `settings.wechat.enabled=true` 时，必须提供 `wechat.reconciliationStatementSamplePath`；当 `settings.alipay.enabled=true` 时，必须提供 `alipay.reconciliationStatementSamplePath`。
+- 账单样例文件必须非占位、可读取、非空，扩展名限定为 `.csv`、`.txt`、`.xls` 或 `.xlsx`。
+- 当前节点不伪造微信/支付宝账单下载，不生成差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+
+### 4.23 2026-05-27 真实渠道账单样例字段 readiness 第一版
+
+本轮继续把“真实渠道账单核验”向可对账材料推进一层：样例文件不只要求存在，还要具备对账必需字段，避免空壳表头或非账单文件被误判为可联调。
+
+- `scripts/payment-integration-readiness.lib.mjs` 对 `.csv` / `.txt` / `.xlsx` 账单样例读取首个非空表头；`.xls` 支持文本/HTML 表格导出样例，老式二进制 `.xls` 需先转为 `.xlsx`、`.csv` 或 `.txt`。
+- 微信/支付宝启用时，表头至少覆盖交易号、金额和状态三类字段；当前支持 `trade_no`、`transaction_id`、`channel_transaction_no`、`amount`、`total_amount`、`order_amount`、`status`、`trade_state`、`trade_status` 等常见别名。
+- 当前节点不伪造微信/支付宝账单下载，不生成差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs`
+
+### 4.24 2026-05-27 渠道账单差异识别工具第一版
+
+本轮在已有 PC 财务 reconciliation 导出和渠道账单样例字段检查基础上，新增本地差异识别入口，用于预发/生产拿到真实账单后先做可重复的离线对比：
+
+- 新增 `scripts/channel-reconciliation-diff.lib.mjs` 和 `scripts/channel-reconciliation-diff.mjs`，根脚本为 `npm run payment:reconciliation-diff`。
+- 使用方式：`npm run payment:reconciliation-diff -- --internal <finance.csv> --channel-statement <statement.csv> --provider wechat`。
+- 内部侧读取 `/api/admin/v1/finance/reconciliation/export` 导出的 CSV，当前只对 `payment` / `refund` 行做渠道对比，避免把钱包流水和总账分录误判为渠道流水。
+- 渠道侧支持 CSV/TXT/XLSX 表头别名，文本/HTML 形式的 `.xls` 也可读取；按交易号和金额识别已匹配、金额不一致、内部缺失、渠道缺失和渠道交易号重复。
+- 当前节点不伪造微信/支付宝账单下载，不写入差异台账；后续仍需接入真实渠道账单下载、差异入库和人工差异处理规则。
+- 当前已通过验证：
+  - `node --test scripts\channel-reconciliation-diff.test.mjs scripts\run-workspace-tests.test.mjs`
+
+### 4.25 2026-05-27 渠道账单差异处理建议第一版
+
+本轮在差异识别工具基础上补齐人工复核动作提示，先把差异类型和处理口径稳定到脚本输出，不提前伪造真实渠道下载或差异台账：
+
+- `scripts/channel-reconciliation-diff.lib.mjs` 为每条 `differences[]` 增加 `reviewAction`。
+- 当前四类处理建议：
+  - `duplicate_channel_transaction`：检查渠道账单是否重复导出或存在重复行。
+  - `amount_mismatch`：核对渠道实收/实退金额、手续费和退款拆分。
+  - `internal_missing`：检查支付回调、退款回调或财务入账是否漏入库。
+  - `channel_missing`：检查渠道账单下载范围、交易状态或内部交易是否未成功。
+- `scripts/channel-reconciliation-diff.mjs` 的普通文本输出会随差异打印中文处理建议；`--json` 输出保留结构化字段，便于后续差异台账或人工工单消费。
+- 当前节点仍不下载真实渠道账单，不写入数据库，也不自动改动支付、退款或财务记录。
+- 当前已通过验证：
+  - `node --test scripts\channel-reconciliation-diff.test.mjs`
+
+### 4.26 2026-05-28 渠道账单差异入库第一版
+
+本轮把离线差异识别推进到 PC 财务中心和后端持久化，但仍不伪造第三方渠道自动下载：
+
+- 后端新增 `ChannelReconciliationBatch` 与 `ChannelReconciliationDifference`，保存渠道对账批次、差异类型、交易号、内部/渠道金额、状态和中文复核建议。
+- PC 管理端新增 `POST /api/admin/v1/finance/reconciliation/channel-diffs`，可使用已生成的内部 `ReconciliationFile` 或直接传入内部 CSV，再提交渠道账单 CSV 生成差异批次。
+- 差异计算沿用同一口径：内部侧只对 `payment` / `refund` 行做渠道对比，渠道侧按交易号、金额、状态表头别名识别金额不一致、内部缺失、渠道缺失和重复交易号。
+- PC 财务中心“对账导出”页签可在生成内部对账文件后粘贴渠道账单 CSV 并触发“差异入库”，页面展示差异总数、匹配数和差异明细。
+- 当前节点不下载真实微信/支付宝账单，不自动改动支付、退款或财务记录；差异状态先固定为 `pending_review`，后续再接审核处理流、渠道自动下载和差异关闭口径。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
+### 4.27 2026-05-28 渠道账单差异处理审核流第一版
+
+本轮在差异入库基础上补齐逐条人工处理闭环，避免差异只能入库不能收口：
+
+- `ChannelReconciliationDifference` 新增 `reviewRemark`、`reviewedById` 和 `reviewedAt`，保存处理备注、处理人和处理时间。
+- PC 管理端新增 `PATCH /api/admin/v1/finance/reconciliation/channel-differences/:id/review`，支持 `resolve`（确认处理）与 `ignore`（确认无需调整）。
+- 后端会在事务内更新差异行状态，并按剩余 `pending_review` 差异数量把批次状态更新为 `partially_resolved` 或 `resolved`。
+- 每次处理写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.review`，目标类型为 `channel_reconciliation_difference`。
+- PC 财务中心渠道差异表新增处理状态和“确认处理 / 忽略”按钮，仍沿用 `finance.reconciliation.export` 权限。
+- 当前节点不自动改动支付、退款、钱包或总账记录；差异处理只是财务人工复核闭环，正式账务调整凭证见 4.28，审批口径仍需后续增强。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
+### 4.28 2026-05-29 渠道账单差异调整凭证第一版
+
+本轮在差异审核流之后补齐第一版正式账务调整凭证，但不反写原始支付、退款或钱包记录：
+
+- `ChannelReconciliationDifference` 新增 `adjustmentPostingId`、`adjustmentPostingNo`、`adjustmentRemark`、`adjustedById` 和 `adjustedAt`，保存差异行对应调整凭证和操作痕迹。
+- PC 管理端新增 `POST /api/admin/v1/finance/reconciliation/channel-differences/:id/adjustment`，仅允许 `resolved` 差异生成调整凭证；`pending_review`、`ignored` 和已生成凭证的差异会被拒绝。
+- 后端通过既有 `FinancialPostingLedger` 写入 `channel_reconciliation_adjustment`，方向为 `adjustment`，金额按内部金额与渠道金额差额或单侧缺失金额计算，幂等键为 `channel_reconciliation_difference:{id}:adjustment`。
+- 调整凭证默认科目为借记 `6602.04 渠道对账调整损益`、贷记 `1122.02 渠道对账应收调整`，并保留批次号、渠道、差异类型、交易号和复核备注等元数据。
+- 新增独立高风险动作权限 `finance.reconciliation.adjust`，PC 财务中心只有具备该权限时才显示可用的“生成调整凭证”动作；财务管理员默认具备该权限。
+- 每次成功生成凭证写入 `AdminAuditLog`，动作码为 `finance.reconciliation.channel_diff.adjustment`，目标类型为 `channel_reconciliation_difference`。
+- 2026-05-29 起，生成调整凭证必须完成二次确认：PC 页面先弹出确认框，请求体必须包含固定 `secondConfirmText=确认生成渠道对账调整凭证`；后端不接受缺失或不匹配的确认语，并把 `highRiskSecondConfirm` 与确认语写入审计 metadata。
+- 当前节点仍不下载真实微信/支付宝账单，不修改原始支付、退款、钱包流水；真实渠道账单自动下载、更完整审批流和生产税务口径继续后续增强。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
+### 4.29 2026-05-29 保证金高风险二次确认
+
+本轮继续推进“生产财务与风险闭环”，把 `finance.guarantees.manage` 对应的保证金冻结、扣减和释放补齐为后端强约束的高风险操作：
+
+- `POST /api/admin/v1/finance/guarantees` 请求体新增必填 `secondConfirmText`，值必须为 `确认冻结保证金`。
+- `PATCH /api/admin/v1/finance/guarantees/:id/action` 请求体新增必填 `secondConfirmText`；`action=deduct` 时必须为 `确认扣减保证金`，`action=release` 时必须为 `确认释放保证金`。
+- 后端在查询订单、检查钱包余额、写入 `OrderGuaranteeLedger`、`WalletFreezeLedger`、`WalletTransaction` 和 `FinancialPostingLedger` 前校验确认语；缺失或不匹配返回 400，不产生任何资金侧突变。
+- PC 财务中心在新增保证金、扣减保证金和释放保证金前弹出中文二次确认框，确认后由前端 API 把固定确认语写入请求体。
+- 成功操作会把 `highRiskSecondConfirm` 与确认语写入 `AdminAuditLog.metadata`；对应保证金冻结、扣减和释放财务凭证 metadata 也保留确认痕迹。
+- 当前节点不改变保证金金额口径、台账状态或接口边界，仍使用 `/api/admin/v1/*`，金额对外为元、数据库内部为分。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.30 2026-05-29 退款高风险二次确认
+
+本轮继续推进“生产财务与风险闭环”，把 `finance.refunds.create` 和 `finance.refunds.review` 对应的退款创建、通过审核和驳回审核补齐为后端强约束的高风险操作：
+
+- `POST /api/admin/v1/finance/refunds` 请求体新增必填 `secondConfirmText`，值必须为 `确认创建退款单`。
+- `PATCH /api/admin/v1/finance/refunds/:id/review` 请求体新增必填 `secondConfirmText`；`action=approve` 时必须为 `确认通过退款审核`，`action=reject` 时必须为 `确认驳回退款审核`。
+- 后端在查询支付单、校验可退余额、创建退款单、写入钱包退款、更新订单状态和生成 `FinancialPostingLedger` 前校验确认语；缺失或不匹配返回 400，不产生任何资金侧突变。
+- PC 财务中心在创建退款单、通过退款和驳回退款前弹出中文二次确认框，确认后由前端 API 把固定确认语写入请求体。
+- 成功创建和审核会把 `highRiskSecondConfirm` 与确认语写入 `AdminAuditLog.metadata`；通过退款生成的退款财务凭证 metadata 也保留确认痕迹。
+- 当前节点不改变退款金额口径、退款状态或接口边界，仍使用 `/api/admin/v1/*`，金额对外为元、数据库内部为分。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.31 2026-05-29 钱包提现审核高风险二次确认
+
+本轮继续推进“生产财务与风险闭环”，把 `wallet.withdrawals.review` 对应的提现审核通过和驳回补齐为后端强约束的高风险操作：
+
+- `POST /api/admin/v1/wallet/withdrawals/:id/review` 请求体新增必填 `secondConfirmText`。
+- `action=approve` 时固定确认语为 `确认通过提现审核`，`action=reject` 时固定确认语为 `确认驳回提现审核`。
+- 后端在更新提现单、钱包提现流水状态和驳回退回余额前校验确认语；缺失或不匹配返回 400，不产生任何资金侧突变。
+- PC 钱包提现审核页在通过前弹出中文确认框，驳回前要求填写驳回原因，确认后由前端 API 把固定确认语写入请求体。
+- 成功审核会把 `highRiskSecondConfirm` 与确认语写入 `AdminAuditLog.metadata`；系统权限目录同步把 `wallet.withdrawals.review` 标记为 `riskLevel=high` 且 `requiresSecondConfirm=true`。
+- 小程序 P0 合同、真实 API smoke、PC 管理端真实 API smoke 和钱包审核 E2E 清理入口也必须发送固定确认语，避免残留 pending 提现或跨端验收使用旧 payload。
+- 当前节点不改变提现金额口径、提现状态或接口边界，仍使用 `/api/admin/v1/*`，金额对外为元、数据库内部为分。
+- 当前已通过验证：
+  - `npm --prefix backend test -- wallet.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- wallet.api.spec.ts wallet-withdrawal-page-flow.spec.ts`
+  - `npm --prefix miniprogram run test:contract`
+  - `npm --prefix admin-console run test:smoke`
+  - `npm test`
+  - `npm run lint`
+  - `npm run typecheck`
+
+### 4.32 2026-05-29 用户风险下单闸门第一版
+
+本轮继续推进“生产财务与风险闭环”，把 PC 管理端已有用户风险等级接入用户侧创建订单/预订入口：
+
+- 后端新增 `evaluateAccountOrderCreationRisk`，统一读取 `Account.status`、`riskLevel` 和 `riskTags`。
+- `riskLevel=blocked` 是用户侧创建入口硬拦截，返回 403：`账号已被限制下单，请联系客服处理`。
+- 当前接入入口：
+  - `POST /api/v1/orders`
+  - `POST /api/v1/special-offers/orders`
+  - `POST /api/v1/campsites/bookings`
+  - `POST /api/v1/tours/bookings`
+- 拦截发生在订单/预订创建、车辆锁创建、优惠券消耗和名额占用之前；后端合同测试固定无副作用。
+- `watch`、`restricted` 当前保持为运营观察/限制标记，不在本轮自动改写订单状态或伪造人工审核通过。
+- 当前已通过验证：
+  - `npm --prefix backend test -- orders.contract.test.ts`
+  - `npm --prefix backend test -- special-offers.contract.test.ts`
+  - `npm --prefix backend test -- campsite.contract.test.ts`
+  - `npm --prefix backend test -- tour.contract.test.ts`
+  - `npm --prefix backend run typecheck`
+
+### 4.33 2026-05-29 驾驶证驳回下单闸门第一版
+
+本轮继续推进“驾驶资格、黑名单、隐私脱敏、敏感操作二次确认和数据权限”生产加固，先把 PC 管理端驾驶证审核结果接入车辆租赁类用户侧创建入口：
+
+- `evaluateAccountOrderCreationRisk` 新增驾驶证状态读取，可按入口选择是否启用 `rejected` 驾驶证硬拦截。
+- 当前启用入口：
+  - `POST /api/v1/orders`
+  - `POST /api/v1/special-offers/orders`
+- PC 管理端通过 `/api/admin/v1/users/:id/driver-license/review` 驳回驾驶证后，上述创建入口返回 403：`驾驶证审核未通过，请更新驾驶证资料后再下单`。
+- 拦截发生在订单落库、车辆锁创建和优惠券消耗之前；后端合同测试固定无副作用。
+- 营地预订和旅游报名不绑定驾驶资格，本轮继续只受账号状态与 `blocked` 风险等级闸门约束。
+- `pending`、`missing` 暂保持现有流程，后续如需强制准入需先补齐运营规则、真机资料采集和验收口径。
+- 当前已通过验证：
+  - `npm --prefix backend test -- orders.contract.test.ts`
+  - `npm --prefix backend test -- special-offers.contract.test.ts`
+  - `npm --prefix backend run typecheck`
+
+### 4.34 2026-05-29 PC 用户中心隐私脱敏第一版
+
+本轮继续推进“驾驶资格、黑名单、隐私脱敏、敏感操作二次确认和数据权限”生产加固，把 PC 用户中心默认响应中的证件类敏感字段收口为脱敏摘要：
+
+- `GET /api/admin/v1/users` 返回的 `driverLicense` 只保留状态与脱敏后的驾驶证号，驾驶证正反面图片 URL 统一返回 `已隐藏`。
+- `GET /api/admin/v1/users/:id` 中的驾驶证资料同样默认脱敏；联系人 `idCard`、`driverLicenseNo` 返回掩码，联系人驾驶证正反面图片 URL 返回 `已隐藏`。
+- 用户导出继续只输出 `driverLicenseStatus` 等运营汇总字段，不输出身份证、驾驶证号、驾驶证图片或银行卡等敏感原文。
+- PC 前端类型与用户中心页面逻辑兼容 `sensitiveMasked` 标记，页面当前仍按状态驱动审核动作。
+- 当前不新增“查看原始证件图片/原始证件号”的绕过接口；如后续确需查看原文，应单独设计高风险权限、二次确认和审计留痕。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-users.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-users-page-flow.spec.ts`
+
+### 4.35 2026-05-29 用户风险阻断高风险二次确认
+
+本轮继续推进“驾驶资格、黑名单、隐私脱敏、敏感操作二次确认和数据权限”生产加固，把会触发用户侧下单硬拦截的 `blocked` 风险更新从普通用户中心管理动作拆成高风险操作：
+
+- 新增独立高风险动作权限 `users.risk.block`，系统权限目录标记为 `high` 且 `requiresSecondConfirm=true`。
+- PC 管理端将用户风险等级从非 `blocked` 调整为 `blocked` 时，后端先校验 `users.risk.block`，再校验固定确认语 `确认阻断用户下单`。
+- 缺失或错误确认语返回 400：`user risk block second confirmation mismatch`，且不改变账号风险等级、风险标签或备注。
+- PC 用户中心选择“阻断”时弹出中文高风险确认框，确认后请求体携带固定 `secondConfirmText`。
+- 成功阻断会在 `AdminAuditLog.metadata` 中记录 `highRiskSecondConfirm=true` 和确认语；`watch`、`restricted` 仍保持普通风险标记流程。
+- RBAC 合同测试固定只有 `users.manage` 时可访问用户中心但不能阻断用户；补齐 `users.risk.block` 后才允许进入业务更新。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-users.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-users-page-flow.spec.ts admin-users.api.spec.ts`
+
+### 4.36 2026-05-29 分享邀请增长归因摘要
+
+本轮继续推进“渠道归因、达人分销、经营驾驶舱”中可在仓库内真实闭环的站内分享邀请部分：
+
+- `GET /api/admin/v1/marketing/share-invite/summary` 响应新增 `attributionSummary`、`shareSceneFunnels` 和 `topInviters`。
+- `attributionSummary` 基于被邀请账号的成功支付与成功退款返回归因支付收入、归因退款、归因净收入、奖励池金额、奖励池 ROI 和奖励池成本率。
+- `shareSceneFunnels` 基于真实分享记录按 `scene` 聚合分享次数、浏览次数、转化次数、点击转化率和分享转化率。
+- `topInviters` 基于真实邀请关系、订单状态、支付、退款和奖励台账返回邀请人注册数、支付账号数、完成账号数、净收入、奖励池金额、ROI 和成本率。
+- PC 管理端“分享推广与邀请奖励”页新增场景漏斗、归因净收入、奖励池 ROI 和邀请人 ROI 排名展示。
+- 当前节点只覆盖站内分享邀请链路，不伪造外部广告平台归因、真实渠道码投放、达人结算或第三方投放 ROI。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-share-invite.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-share-invite-page-flow.spec.ts admin-share-invite.api.spec.ts`
+
+### 4.37 2026-05-30 经营报表经营质量摘要
+
+本轮继续推进“经营效率与资产运营”中可在仓库内真实闭环的经营质量部分，扩展 PC 财务中心经营报表：
+
+- `GET /api/admin/v1/finance/operating-report` 响应的 `summary` 和 `stores[]` 新增 `totalOrderCount`、`cancelledOrderCount`、`cancellationRate`、`incidentCount`、`incidentOrderCount`、`incidentRate`、`accidentIncidentCount`、`accidentOrderCount` 和 `accidentRate`。
+- 响应顶层新增 `incidentTypeRecords[]`，每项包含 `reportType`、`incidentCount` 和 `incidentOrderCount`，用于按异常类型展示事故、故障、救援、违章、争议等分布。
+- 经营质量账期以符合城市/门店筛选的 `Order.createdAt` 落入 `from/to` 为准；异常统计只读取这些订单关联的真实 `OrderIncidentReport`。
+- 异常率和事故率按去重订单数 / 账期订单数计算，异常单数和事故单数仍保留原始单据数量，避免一笔订单多张异常单被误读为多笔订单风险。
+- PC 财务中心“经营报表”页签已展示取消订单、取消率、异常订单、异常率、事故订单、事故率和异常类型表。
+- 当前节点不新增预测模型、车联网事故自动识别、外部投放归因或第三方渠道数据，只基于仓库已有订单和异常单事实源。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.38 2026-05-30 经营报表城市经营摘要
+
+本轮继续推进“城市经营”中可在仓库内真实闭环的部分，不新增并行接口，继续扩展 PC 财务中心经营报表：
+
+- `GET /api/admin/v1/finance/operating-report` 响应顶层新增 `cityRecords[]`。
+- `cityRecords[]` 每项包含 `cityId`、`cityName`、`storeCount`、`orderCount`、`paymentCount`、`refundCount`、`grossRevenue`、`refundAmount`、`netRevenue`、`ownerIncome`、`platformGrossMargin`、`grossMarginRate`、经营质量字段和城市级 `channelSettlementRecords[]`。
+- 城市记录由同一批符合 `from/to`、`cityId`、`storeId` 筛选的订单、支付、退款、托管车辆绑定和异常单聚合而来；金额口径仍为元，数据库内部仍为分。
+- `storeId` 筛选存在时，`cityRecords[]` 只统计被筛选门店所在城市内的该门店数据，不把同城其它门店混入结果。
+- PC 财务中心“经营报表”页签新增城市经营表，展示城市、门店数、支付订单、净收入、平台毛利、毛利率、取消率、异常率和事故率。
+- 当前节点不新增外部广告归因、预测模型、真实渠道账单自动下载或生产运营策略结论，只做仓库已有事实源的城市维度只读摘要。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.39 2026-05-30 分享邀请站内转化质量摘要
+
+本轮继续推进“渠道归因、达人分销、经营驾驶舱”中可由仓库已有事实源真实闭环的站内转化质量部分：
+
+- `GET /api/admin/v1/marketing/share-invite/summary` 响应新增 `conversionQualitySummary`。
+- `conversionQualitySummary` 包含 `viewToRegistrationRate`、`registrationToPaidRate`、`paidToCompletedRate`、`rewardCostPerRegistration`、`rewardCostPerPaidAccount`、`rewardCostPerCompletedAccount`、`netRevenuePerRegistration`、`netRevenuePerPaidAccount` 和 `netRevenuePerCompletedAccount`。
+- 转化率基于同一接口已有真实分享浏览、邀请注册和被邀请账号订单状态计算；金额字段以真实成功支付、成功退款和待确认/可发放/已发放奖励台账计算，接口仍统一返回元。
+- PC 管理端“分享推广与邀请奖励”页新增站内转化质量摘要，展示浏览转注册、注册转支付、支付转完成、单注册奖励成本、单支付奖励成本和单完成归因净收入。
+- 当前节点只覆盖站内分享邀请链路质量摘要，不伪造外部广告平台归因、达人渠道码、第三方投放 ROI 或生产增长策略结论。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-share-invite.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-share-invite-page-flow.spec.ts admin-share-invite.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.40 2026-05-30 托管资产运营摘要
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的托管运营部分：
+
+- `GET /api/admin/v1/hosting/vehicle-bindings` 响应新增 `assetOperationSummary`。
+- `assetOperationSummary` 包含托管绑定总数、运营中/暂停/终止/待完善数量、有效合同数、30 天内合同临期数、合同归档缺失数、资产就绪数、资产风险数、累计收益、今日待结、本月预估和运营中单车均收。
+- `assetRiskRecords[]` 基于合同编号、合同文件、签名资产、合同到期日、保险状态/保险到期日和下次维保时间生成只读提示；提示不改变车辆、订单、托管绑定、合同或履约状态。
+- 收益字段继续复用托管收益台账的真实订单口径，排除待支付、取消、删除和 `hosting-self-use:` 自用备注订单，金额对外仍为元。
+- PC 管理端“托管运营台账”页顶部展示资产运营摘要和风险提示条，并继续保留车辆绑定、合同、收益、维保和运营状态操作。
+- 当前节点不新增资产估值、真实资产评级模型、IoT 设备事件、外部维保系统或生产运营策略结论。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-hosting-operations.contract.test.ts`
+  - `npm --prefix admin-console test -- hosting-operations-page-flow.spec.ts hosting.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.41 2026-05-30 众筹风险揭示与适当性确认
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的众筹合规前置材料：
+
+- `GET /api/v1/crowdfunding/projects` 和 `GET /api/v1/crowdfunding/projects/:id` 响应新增 `riskDisclosure`。
+- `riskDisclosure` 包含 `version=crowdfunding-risk-v1`、`title`、`summary`、`projectSnapshot`、`items`、`suitabilityQuestions` 和 `requiredConfirmText=我已阅读并理解众筹风险揭示`。
+- `POST /api/v1/crowdfunding/participate` 请求体新增强制字段：`riskDisclosureVersion`、`riskConfirmed=true`、`riskConfirmText`、`suitabilityAnswers[]`。缺失、版本不匹配、固定确认语不匹配或任一必答问题未确认时，后端返回 400，且不创建订阅、不增加项目已售份额或参与人数。
+- `CrowdfundingSubscription` 新增结构化留痕字段 `riskDisclosureVersion`、`riskConfirmedAt`、`riskConfirmText` 和 `suitabilityAnswers`。
+- 小程序 `pages/hosting-sub/crowdfunding/participate.vue` 展示风险揭示、适当性问题和最终确认；`miniprogram/api/crowdfunding.ts` 统一通过 payload builder 提交新契约。
+- 当前节点不新增监管备案、电子签章、真实法务审查或收益保证；完整合规审查仍需要后续业务/法务材料。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- crowdfunding.contract.test.ts`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
+  - `npm --prefix backend run typecheck`
+
+### 4.42 2026-05-30 众筹份额转让规则确认
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的众筹退出/转让规则：
+
+- `GET /api/v1/crowdfunding/shares/:id` 响应新增 `exitRuleDisclosure`。
+- `exitRuleDisclosure` 包含 `version=crowdfunding-exit-v1`、`title`、`summary`、`projectSnapshot`、`items` 和 `requiredConfirmText=我已阅读并理解众筹份额转让规则`。
+- `POST /api/v1/crowdfunding/shares/sell` 请求体新增强制字段：`exitRuleVersion`、`exitConfirmed=true`、`exitConfirmText`。缺失、版本不匹配或固定确认语不匹配时，后端返回 400，且不创建 `CrowdfundingShareListing`。
+- `CrowdfundingShareListing` 新增结构化留痕字段 `exitRuleVersion`、`exitConfirmedAt` 和 `exitConfirmText`。
+- 小程序 `pages/hosting-sub/crowdfunding/sell-share.vue` 从真实份额详情加载转让规则，完成确认后才调用 `listShareForSale`；`miniprogram/utils/crowdfunding.ts` 统一构造新版挂牌 payload。
+- 当前节点不新增监管备案、电子签章、真实法务审查、平台回购或保本退出承诺。
+- 当前已通过验证：
+  - `npm --prefix backend run prisma:generate`
+  - `npm --prefix backend run prisma:deploy`
+  - `npm --prefix backend test -- crowdfunding.contract.test.ts`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
+  - `npm run docker:up`
+  - `npm --prefix miniprogram run test:contract`
+  - `npm --prefix miniprogram run test:ui`
+  - `npm --prefix backend run typecheck`
+
+### 4.43 2026-05-30 众筹收益摘要真实回显
+
+本轮继续推进“经营效率与资产运营”中可由仓库现有事实源真实闭环的众筹收益摘要：
+
+- 后端新增当前登录用户维度的 `CrowdfundingIncomeRecord.amount` 按项目聚合能力，金额仍按“数据库分、接口元”口径返回。
+- `GET /api/v1/crowdfunding/my-projects` 的 `myIncome` 使用该用户在对应项目的真实累计收益。
+- `GET /api/v1/crowdfunding/my-shares` 的 `totalIncome` 和 `GET /api/v1/crowdfunding/shares/:id` 的 `totalIncome` 使用当前登录用户在对应项目的真实累计收益。
+- `GET /api/v1/crowdfunding/statistics` 的 `totalIncome` 使用当前登录用户全部众筹收益记录累计值；提现只影响 `availableAmount`、`withdrawnAmount` 和 `pendingWithdrawalAmount`，不抹掉历史累计收益。
+- 公开 `GET /api/v1/crowdfunding/share-market` 不暴露卖家累计收益；买家受让份额后不会继承卖家的历史 `share_transfer` 收益摘要。
+- 当前节点不新增收益分配、监管结算、电子签章、真实法务审查或收益承诺，只把已有真实收益明细回显到用户侧摘要字段。
+- 当前已通过验证：
+  - `npm --prefix backend test -- crowdfunding.contract.test.ts`
+  - `node --no-warnings --experimental-strip-types --test miniprogram/tests/unit/crowdfunding.test.ts`
+
+### 4.44 2026-05-30 第三方渠道 readiness 闸门第一版
+
+本轮继续推进“第三方渠道真实联调”中可由仓库内自动化闭环的准备度部分，不把缺少外部凭证的本地环境伪装为已联调：
+
+- 新增根命令 `npm run third-party:readiness`，脚本为 `scripts/third-party-channel-readiness.mjs`。
+- readiness 检查项覆盖地图地址解析、短信发送与状态回调、微信订阅消息模板、客服通知 Webhook、电子合同签署与回调。
+- 后端系统配置新增 `notification` 分类；PC 系统配置页新增“通知渠道”页签，保存短信服务商、短信签名、短信模板、短信 HTTPS 回调、微信订阅消息模板和客服通知 Webhook。
+- 脚本可读取 PC 系统配置导出的 `settings[]` 或 `{ map, notification, wechat, contract }`，并结合真实环境变量与 `CHANNEL_CALLBACK_SECRETS` 判断 `ready`、`manual`、`blocked`。
+- 当前节点只固定配置、准备度和验收闸门，不新增短信真实发送器、微信订阅消息真实到达、客服工单回执、电子合同签署成功或地图生产配额结论。
+- 当前已通过验证：
+  - `node --test scripts\third-party-channel-readiness.test.mjs`
+  - `npm --prefix backend test -- admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- system-settings-page-flow.spec.ts system.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.45 2026-05-30 真机工具链 readiness 闸门第一版
+
+本轮继续推进“真机与工具链复核”中可由仓库内自动化闭环的准备度部分，不把缺少真实设备的环境伪装为已验收：
+
+- 新增根命令 `npm run toolchain:readiness`，脚本为 `scripts/native-toolchain-readiness.mjs`。
+- readiness 检查项覆盖 HBuilderX 路径、微信开发者工具 `cli.bat`、CLI 帮助输出中的 `open/preview/upload`、小程序 `mp-weixin` 产物补丁、移动管理端 `mp-weixin` 产物补丁、端侧 API 基址和后端 `/ready`。
+- 脚本复用 `miniprogram/scripts/patch-mp-weixin-runtime.mjs` 和 `mobile-admin/scripts/patch-runtime-socket.mjs` 的补丁函数，只读判断当前生成产物是否仍需补丁；检查本身不悄悄改文件。
+- 本地 `127.0.0.1` / `localhost` API 基址会返回 `manual`，提醒真机前必须切到同网段可访问地址或 HTTPS 预发域名。
+- 当前节点只固定工具链准备度和生成产物补丁验收闸门，不代表拍照权限、图片像素水印、原生扫码、原生定位、离线队列或微信基础库行为已经在真实设备上验收。
+- 当前已通过验证：
+  - `node --test scripts\native-toolchain-readiness.test.mjs`
+  - `npm run toolchain:readiness`
+  - `npm run toolchain:readiness -- --no-wechat-cli-probe --no-backend-probe`
+
+### 4.46 2026-05-30 企业团建需求 readiness 台账
+
+本轮继续推进“企业/团建订单、合同、发票、授信和对公结算”中可由仓库真实闭环的需求台账与准备度部分，不把外部签约、开票、授信或银行结算伪装为已完成：
+
+- 用户侧新增 `GET /api/v1/enterprise-bookings` 和 `POST /api/v1/enterprise-bookings`，小程序页面锚点为 `pages/business/enterprise/booking.vue`。
+- `POST /api/v1/enterprise-bookings` 请求字段包含企业名称、联系人、手机号、场景、车辆数、人数、用车时间、取还门店、行程、预算、合同/发票/授信需求和结算方式；后端会先复用账号风险下单闸门，`blocked` 风险账号返回 403 且不落库。
+- 用户侧响应返回 `requestNo`、企业与联系人、场景、时间、门店、预算、`status/statusText`、合同/发票/授信/对公结算状态和 `readinessSummary`；金额继续按数据库“分”、接口“元”口径返回。
+- PC 管理端新增 `GET/POST/PATCH /api/admin/v1/enterprise-bookings`，页面锚点为 `/enterprise/bookings`，用于需求创建、筛选、审核和准备度更新。
+- 企业需求状态使用 `pending`、`reviewing`、`approved`、`rejected`、`converted`、`cancelled`；readiness 状态使用 `not_required`、`pending`、`ready`、`blocked`。
+- PC 审核会写入 `AdminAuditLog`，`enterprise.bookings.manage` 作为动作权限边界；当前不生成真实订单、不调用合同签署、不开票、不授信审批、不确认银行到账或对公结算完成。
+- 人工验收 seed 新增 `TEST-ENT-001~003`，一键添加测试数据与 `npm run test-data:verify` 当前覆盖 16 个业务域。
+- 当前已通过验证：
+  - `npm --prefix backend test -- enterprise-bookings.contract.test.ts`
+  - `npm --prefix backend test -- admin-rbac-action-enforcement.contract.test.ts`
+  - `npm --prefix backend test -- admin-system.contract.test.ts`
+  - `npm --prefix admin-console test -- enterprise.api.spec.ts enterprise-booking-page-flow.spec.ts app-shell-navigation.spec.ts system.api.spec.ts system-settings-page-flow.spec.ts`
+  - `npm --prefix miniprogram run test:ui`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+  - `npm run test-data:verify`
+
+### 4.47 2026-05-30 营地/旅游保险与附加服务可追溯
+
+本轮继续推进“营地、旅游、租车一体化套餐，支持附加购、保险、装备、司机、清洁包”中可由仓库真实闭环的订单费用和运营可视化部分，不把外部承保或供应商履约伪装为已完成：
+
+- 旅游报名 `POST /api/v1/tours/calculate-price` 已支持 `insurancePlanId`、`insurancePlanName` 和 `additionalServices[]`，响应返回 `insuranceFee`、`servicesFee`、`totalPrice` 与包含保险/附加服务的费用明细。
+- 旅游报名创建、用户侧订单详情和 PC 管理端旅游订单列表会保留并回显 `insurancePlan`、`insurancePlanId`、`insurancePlanName`、`additionalServices`、`insuranceFee`、`servicesFee`。
+- 营地预订详情和 PC 管理端营地预订列表同样回显保险方案、附加服务、保险费和服务费；营地当前只做已入库订单字段追溯，不新增用户侧试算接口承诺。
+- 人工验收 seed 中 `TEST-CAMP-ORDER-001` 使用 `test-campsite-basic / 测试营地基础险` 与 `bbq / 营地BBQ套餐`，`TEST-TOUR-ORDER-001` 使用 `test-tour-basic / 测试旅游基础险` 与 `equipment_pack / 随车装备包`。
+- `npm run test-data:verify` 的 API 覆盖检查新增 `campsite-tour-extras-api`，要求真实管理端接口返回可展示保险与附加服务，避免测试数据退回只有旧 `code/price` 的不可读结构。
+- 当前节点只完成订单费用、详情回显、PC 列表展示和人工验收数据准备；不代表真实保险承保、装备配送、司机服务、清洁服务或第三方供应商结算已完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- campsite.contract.test.ts tour.contract.test.ts`
+  - `npm --prefix admin-console test -- campsite-bookings-page-flow.spec.ts tour-bookings-page-flow.spec.ts campsite.api.spec.ts tour.api.spec.ts`
+  - `npm --prefix miniprogram run test:contract`
+  - `npm --prefix miniprogram run test:ui`
+  - `node --test scripts/test-order-data-verification.test.mjs`
+  - `npm --prefix backend test -- manual-verification-seed.contract.test.ts`
+  - `npm --prefix backend run prisma:seed:manual`
+  - `npm run test-data:verify`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.48 2026-05-30 普通租赁保险与附加服务可追溯
+
+本轮继续推进“营地、旅游、租车一体化套餐，支持附加购、保险、装备、司机、清洁包”中的普通租赁订单费用追溯部分，仍不把外部承保、设备配送或供应商服务伪装为已完成：
+
+- 普通租赁 `POST /api/v1/orders/calculate-price` 和 `POST /api/v1/orders` 支持 `insurancePlanName` 与 `additionalServices[]`；保险类型继续使用 `insuranceType`，`comprehensive` 会归一为 `full`，兼容旧 `premium`。
+- 后端 `Order` 已持久化 `insurancePlanName`、`additionalServices` 和 `serviceFee`；对外金额仍为元，数据库内部仍为分。
+- 用户侧订单列表/详情返回 `insurancePlanId`、`insurancePlanName`、`insurancePlan`、`additionalServices`、`insuranceFee` 和 `serviceFee`；普通租赁使用 `serviceFee`，区别于营地/旅游的 `servicesFee`。
+- 小程序订单确认页会随下单提交保险方案名称和附加服务明细；订单详情页展示保险费用、服务费用和服务名称。
+- PC 管理端订单列表新增“保险 / 附加服务”列，订单详情展示保险方案和附加服务明细。
+- 人工验收 seed 中 `TEST-ORDER-001` 使用 `basic / 测试租赁基础险` 与 `gps_navigation / GPS导航`；`npm run test-data:verify` 的 API 覆盖检查新增 `rental-extras-api`，要求真实 `/api/v1/orders` 返回可展示保险与附加服务。
+- 当前节点只完成订单费用、详情回显、PC 运营核对和人工验收数据准备；不代表真实保险承保、GPS 设备配送、儿童座椅、车载 WiFi、异地还车供应商服务或第三方结算已完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- orders.contract.test.ts`
+  - `npm --prefix admin-console test -- order-list-page-flow.spec.ts order-detail-page-flow.spec.ts`
+  - `npm --prefix miniprogram run test:contract`
+  - `node --test scripts/test-order-data-verification.test.mjs`
+  - `npm --prefix backend test -- manual-verification-seed.contract.test.ts`
+
+### 4.49 2026-05-31 车辆级利用率明细
+
+本轮继续推进“运营规则与报表数据治理”中可由仓库真实数据闭环的库存日历部分，不把生产调度策略或预测模型伪装为已完成：
+
+- `GET /api/admin/v1/vehicles/inventory-calendar` 响应的 `summary` 新增 `vehicleUtilization[]`。
+- `vehicleUtilization[]` 每项包含车辆、门店、城市、来源类型、总车日、可租车日、订单占用、调拨在途、维修整备、运营锁定、不可用、使用中、非订单占用天数、订单占用率、可租率和非订单占用率。
+- 车辆级明细与 `utilizationBreakdown`、`storeBreakdown`、`storeRiskAlerts` 共用同一次真实订单、车辆锁定、车辆调拨和车辆状态计算结果，不新增平行状态或单独统计口径。
+- PC 管理端“车辆库存日历”新增“车辆利用率明细”表，展示订单占用率、可租率、非订单占用率和订单 / 可租 / 非订单占用车日构成。
+- 当前节点只提供只读运营分析指标，不自动改变车辆、订单、锁定或调拨状态，也不代表生产需求预测、自动调拨或正式运营策略已经完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+  - `git diff --check`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm test`
+
+### 4.50 2026-05-31 调拨流程状态摘要
+
+本轮继续补齐车辆库存日历中可由仓库真实调拨记录闭环的调拨分析，不把自动调度、预测模型或生产运营策略伪装为已完成：
+
+- `GET /api/admin/v1/vehicles/inventory-calendar` 响应的 `summary` 新增 `transferFlowSummary`。
+- `transferFlowSummary` 顶层返回调拨次数、涉及车辆数、路线数、在途车日、计划调拨数、缺计划时间数、当日完成数、提前完成数、跨日调拨数、状态构成和路线明细。
+- 路线明细 `routeRecords[]` 按 `fromStoreId -> toStoreId` 聚合，返回起止门店、调拨次数、车辆数、在途车日、最近计划时间、最近完成时间、调拨后车辆状态计数、调拨原因和该路线的流程状态构成。
+- 后端流程状态仅由已有 `VehicleTransferRecord.scheduledAt`、`transferredAt`、`statusAfterTransfer` 和 `reason` 计算；同一次库存日历循环统计在途车日，不新增平行状态或写入副作用。
+- PC 管理端“车辆库存日历”新增“调拨流程状态”只读面板，展示调拨 KPI、状态标签和路线表，帮助运营识别跨日调拨、缺计划时间和高频路线。
+- 当前节点不自动改变车辆、订单、锁定或调拨状态，也不代表生产预测模型、自动调拨、真实渠道需求调度或正式运营策略已经完成。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-vehicle-inventory-calendar.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-vehicles-page-flow.spec.ts admin-vehicles.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.51 2026-05-31 PC 履约状态推进全局审计
+
+本轮继续补齐履约生产化中的审计追踪，不把移动现场执行和 PC 后台敏感操作混成同一审计层：
+
+- PC 管理端 `PUT /api/admin/v1/fulfillment/tasks/:id/status` 推进现场执行记录状态时，后端在同一事务写入 `AdminAuditLog`。
+- 全局审计固定使用 `module=fulfillment`、`action=fulfillment.task.status.update`、`targetType=fulfillment_task`，`targetId` 为对应履约任务 ID。
+- `before` / `after` 保存任务状态、备注、接单/开始/完成/取消时间和执行人快照；`metadata` 保存任务号、任务类型、订单 ID/订单号、自有车托管申请 ID/申请号、操作来源、状态流、完成结果类型、附件计数和 assetIntake 标记。
+- 移动管理端 `PUT /api/ops/v1/tasks/:id/status` 继续写入 `FulfillmentTaskLog(operatorSource=mobile_admin)` 和任务完成结果，不写 PC 全局 `AdminAuditLog`。
+- PC 系统审计页新增模块筛选，支持“全部模块”“系统权限”“履约协同”“订单售后”“财务资金”“托管运营”“车辆库存”“内容运营”“营销增长”；查询和导出都会保留所选模块参数。
+- 当前已通过验证：
+  - `npm --prefix backend test -- fulfillment.contract.test.ts`
+  - `npm --prefix admin-console test -- system-audit-logs-page-flow.spec.ts system.api.spec.ts`
+  - `npm --prefix backend run typecheck`
+  - `npm --prefix admin-console run typecheck`
+
+### 4.52 2026-05-31 渠道账单 XLSX 样例字段 readiness
+
+本轮继续推进“真实渠道账单核验”的仓库内准备度，不下载或伪造第三方账单，只把真实样例文件的可读性和对账字段校验向表格文件扩展：
+
+- 新增 `scripts/channel-statement-parser.lib.mjs`，用仓库内解析能力读取 CSV/TXT/XLSX 账单样例，并复用给 readiness 与本地差异识别工具。
+- `npm run payment:readiness` 在微信/支付宝启用且配置 `reconciliationStatementSamplePath` 时，会对 `.xlsx` 样例读取第一张表的表头，并要求交易号、金额和状态三类字段齐全。
+- `npm run payment:reconciliation-diff` 的 `--channel-statement` 支持 `.xlsx` 渠道账单样例，可与 PC 财务 reconciliation CSV 导出做离线差异识别。
+- `.xls` 支持文本/HTML 表格导出样例；老式二进制 `.xls` 当前会明确阻断并要求先转为 `.xlsx`、`.csv` 或 `.txt`，避免把不可解析文件误判为可对账。
+- 当前节点仍不下载真实微信/支付宝账单，不写入数据库，也不自动改动支付、退款、钱包或财务记录。
+- 当前已通过验证：
+  - `node --test scripts\payment-integration-readiness.test.mjs scripts\channel-reconciliation-diff.test.mjs`
+  - `git diff --check`
+
+### 4.53 2026-05-31 经营报表税务准备度摘要
+
+本轮继续推进“生产财务与风险闭环”中可在仓库内真实闭环的税务准备度，不伪造开票、报税或正式分账付款完成：
+
+- `GET /api/admin/v1/finance/operating-report` 响应新增 `taxReadiness`，并同步出现在顶层、`summary`、`stores[]` 和 `cityRecords[]`。
+- `taxReadiness` 基于真实 `OrderIncidentExpenseReview` 和 `OrderIncidentVendorSettlementLedger` 聚合：费用数量、已审核费用、费用金额、费用税额、税票有效/异常/待校验/不适用数量、缺少发票号数量、供应商结算数量、待供应商结算数量、供应商应付金额和供应商税额。
+- 发票号缺口只统计已审核通过且税务状态不是 `not_applicable` 的费用；道路救援等税票不适用样例允许 `invoiceNo=null`，不应触发 `invoiceMissingCount`。
+- `requiredTaxExpenseCount`、`readyExpenseCount`、`missingTaxValidationCount`、`ready` 与 `missingItems[]` 用于表达账期内准备度；税票缺口只对已审核通过费用形成要求，未审核费用只进入费用总额，不把报表误判为税务待补。
+- 查询账期仍使用 `from/to` 和城市/门店筛选；税务准备度读取账期内已录入的费用与供应商结算，金额口径继续为数据库保存“分”、接口返回“元”。
+- PC 财务中心“经营报表”页签新增“税务准备度”只读面板，展示就绪/待补、费用税额、供应商税额、供应商应付和待补标签。
+- 当前节点不替代真实发票开具、税务申报、正式分账付款、渠道账单自动下载或财务/税务人工验收。
+- 当前已通过验证：
+  - `npm --prefix backend test -- admin-finance.contract.test.ts`
+  - `npm --prefix admin-console test -- admin-finance-page-flow.spec.ts admin-finance.api.spec.ts`
+
+### 4.54 2026-07-27 Windows 迁移后验证链路恢复
+
+- PC 订单契约新增保留 `archiveCapabilities.canArchive/canUnarchive` 明确布尔值；后端显式返回 `false` 时，页面不得用订单终态或 `archivedAt` 本地推导覆盖。
+- PC 订单详情取消、归档和恢复动作使用不可变订单快照；路由切换会使旧异步动作失效，禁止旧订单请求回写新详情页状态。
+- 仓库测试收集统一排除 Mac AppleDouble `._*` 文件；这些迁移元数据不是业务源码。
+- 本地验证数据统一写入 `TEST_DATABASE_URL` 指向的 `*_test` 隔离数据库，当前 Windows 环境为 `daodao_test`；Docker backend、PC smoke、移动管理端 smoke 和小程序合同测试使用同一数据库事实源。
+- `npm run db:reset:test-data` 已兼容 Windows npm 子进程启动，并继续在任何迁移、seed 或清理前执行测试数据写入保护。
+- 当前仓库级 `npm run lint`、`npm run typecheck`、`npm test` 已通过。
 
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
-1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核
-2. 真实支付、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调
+1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核；`npm run toolchain:readiness` 已能检查本机工具路径、两端生成产物补丁、端侧 API 基址和后端 ready，但不替代真实设备验收
+2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流、调整凭证第一版和经营报表税务准备度摘要，其中账单样例字段检查和本地差异识别已支持 CSV/TXT/XLSX 以及文本/HTML 形式的 `.xls`；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载、真实开票/报税或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
+4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
+5. 站内分享邀请归因摘要和转化质量摘要只统计当前仓库已有分享、邀请、订单、支付、退款和奖励台账，不替代外部广告平台、真实达人渠道码或第三方投放数据联调
+6. 经营报表经营质量、城市经营摘要、税务准备度摘要、车辆级利用率明细和调拨流程状态摘要只统计当前仓库真实订单、支付、退款、托管绑定、异常单、费用税票、供应商结算、车辆锁定和车辆调拨，不替代预测模型、车联网事故识别、外部渠道归因、真实渠道账单自动下载、真实开票/报税、自动调拨或生产运营人工复核
+7. 众筹风险揭示、投资者适当性确认、份额转让规则和收益摘要真实回显只完成仓库内材料、后端闸门、结构化留痕和已有收入明细聚合，不替代监管备案、电子签章、法务审查、线下适当性尽调或监管结算
+8. 托管资产运营摘要只统计当前仓库真实托管绑定、合同字段、车辆档案和托管收益订单，不替代真实资产估值、资产评级模型、外部维保系统或 IoT 设备告警
+9. 企业团建需求只完成用户提交、PC 台账、准备度审核、权限边界和审计留痕，不替代真实合同签署、发票开具、授信审批、银行到账或生产对公结算
 
 ## 6. 当前建议
 
 如果继续推进，优先顺序建议为：
 
-1. 真机与工具链复核
-2. 第三方渠道真实联调
-3. 运营规则与报表数据治理
+1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 清掉本机工具链和生成产物补丁问题，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
+2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
+3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单 CSV/TXT/XLSX 样例字段 readiness、本地差异识别工具、PC 差异入库、差异处理审核流第一版和经营报表税务准备度摘要已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、真实开票/报税、外部渠道码和生产级运营策略校准
+4. 履约服务继续按复杂度拆分更细领域服务

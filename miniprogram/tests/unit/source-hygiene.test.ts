@@ -9,6 +9,73 @@ function readSource(relativePath: string) {
   return readFileSync(join(root, relativePath), 'utf8')
 }
 
+test('uview platform detection explicitly supports HarmonyOS', () => {
+  const stickySource = readSource('uni_modules/uview-plus/components/u-sticky/u-sticky.vue')
+  const bridgeSource = readSource('uni_modules/uview-plus/libs/util/gcanvas/bridge/bridge-weex.js')
+  const syncSource = readSource('scripts/sync-uview-plus.js')
+
+  assert.match(stickySource, /platformName === 'harmonyos'/)
+  assert.match(stickySource, /platformName === 'ohos'/)
+  assert.match(bridgeSource, /const isWeexHarmony =/)
+  assert.match(bridgeSource, /weexPlatform\.indexOf\('harmony'\)/)
+  assert.doesNotMatch(bridgeSource, /\/ios\/i\.test\(WXEnvironment\.platform\)/)
+  assert.match(syncSource, /patchHarmonyCompatibility/)
+})
+
+test('uview markdown uses semantic classes instead of unsupported tag selectors', () => {
+  const markdownSource = readSource('uni_modules/uview-plus/components/u-markdown/u-markdown.vue')
+  const syncSource = readSource('scripts/sync-uview-plus.js')
+
+  assert.match(markdownSource, /addSemanticClasses\(html\)/)
+  assert.match(markdownSource, /\.up-markdown-h1/)
+  assert.match(markdownSource, /\.up-markdown-p/)
+  assert.doesNotMatch(markdownSource, /::v-deep\s+(?:h[1-6]|p|a|ul|ol|li|blockquote|pre|code|table|th|td|tr|img|hr)\b/)
+  assert.match(syncSource, /patchMarkdownMiniProgramSelectors/)
+})
+
+test('rich text pages use class selectors that compile safely for mini programs', () => {
+  const helpArticleSource = readSource('pages/business/help/article.vue')
+  const campsiteSource = readSource('pages/business/campsite/detail.vue')
+
+  for (const [file, source] of [
+    ['pages/business/help/article.vue', helpArticleSource],
+    ['pages/business/campsite/detail.vue', campsiteSource]
+  ] as const) {
+    assert.doesNotMatch(
+      source,
+      /:deep\((?:h[1-6]|p|li|ul|ol|strong|a|blockquote|pre|code|table|img|hr)\)/,
+      `${file} still contains a rich-text tag selector`
+    )
+  }
+
+  assert.match(helpArticleSource, /class="article-rich-heading-1"/)
+  assert.match(helpArticleSource, /class="article-rich-paragraph"/)
+  assert.match(campsiteSource, /campsiteDescriptionNodes/)
+  assert.match(campsiteSource, /campsite-rich-paragraph/)
+})
+
+test('WeChat u-icon source uses packaged SVG icons after compilation', () => {
+  const source = readSource('uni_modules/uview-plus/components/u-icon/u-icon.vue')
+  const utilSource = readSource('uni_modules/uview-plus/components/u-icon/util.js')
+  const patchSource = readSource('scripts/patch-mp-weixin-runtime.mjs')
+
+  assert.match(source, /#ifdef MP-WEIXIN[\s\S]*使用随包 SVG 图标/)
+  assert.match(source, /class="u-icon__svg"[\s\S]*:src="wechatIconUrl"/)
+  assert.doesNotMatch(source, /maskImage|webkitMaskImage/)
+  assert.match(utilSource, /if \(config\.iconUrl\)/)
+  assert.match(patchSource, /DEFAULT_U_ICON_FONT_PATH/)
+  assert.match(patchSource, /data:font\/ttf;base64/)
+  assert.doesNotMatch(source, /url\(['"]\/static\/uicon-iconfont\.ttf/)
+})
+
+test('customer miniprogram does not expose staff account applications', () => {
+  const profileSource = readSource('pages/profile/index.vue')
+  const pagesSource = readSource('pages.json')
+
+  assert.doesNotMatch(profileSource, /员工账号申请|staff-application/)
+  assert.doesNotMatch(pagesSource, /staff-application/)
+})
+
 test('user-visible miniprogram pages do not contain known mojibake fragments', () => {
   const files = [
     'pages/index/index.vue',
@@ -82,6 +149,45 @@ test('order list load more is not left as an empty mock implementation', () => {
   assert.match(source, /const\s+loadMore\s*=\s*(?:async\s*)?\(\)\s*=>\s*{[\s\S]*page\.value/)
 })
 
+test('order api exposes reversible visibility actions instead of physical deletion', () => {
+  const apiSource = readSource('api/order.ts')
+  const smokeSource = readSource('scripts/real-api-smoke.mjs')
+  const typeSource = readSource('types/order.ts')
+
+  assert.doesNotMatch(apiSource, /\bdeleteOrder\b/)
+  assert.doesNotMatch(apiSource, /import\s*{[^}]*\bdel\b[^}]*}\s*from\s*['"]@\/utils\/request['"]/)
+  assert.match(apiSource, /visibility\?:\s*['"]visible['"]\s*\|\s*['"]hidden['"]\s*\|\s*['"]all['"]/)
+  assert.match(apiSource, /export\s+function\s+hideOrder[\s\S]*post[\s\S]*\/hide/)
+  assert.match(apiSource, /export\s+function\s+unhideOrder[\s\S]*post[\s\S]*\/unhide/)
+  assert.doesNotMatch(
+    smokeSource,
+    /\bdeleteOrderPayload\b|throw\s+new\s+Error\(['"]order delete response invalid/
+  )
+  assert.doesNotMatch(
+    smokeSource,
+    /\/v1\/orders\/\$\{[^}]+\}`,[\s\S]{0,80}method:\s*['"]DELETE['"]/
+  )
+  assert.match(smokeSource, /\/v1\/orders\?visibility=visible/)
+  assert.match(smokeSource, /\bhideOrderPayload\b[\s\S]*\/hide[\s\S]*method:\s*['"]POST['"]/)
+  assert.match(typeSource, /customerHiddenAt\?:\s*string\s*\|\s*null/)
+  assert.match(typeSource, /visibility\?:\s*['"]visible['"]\s*\|\s*['"]hidden['"]\s*\|\s*['"]all['"]/)
+})
+
+test('order list hides and restores terminal records without deletion language', () => {
+  const source = readSource('pages/order/list.vue')
+
+  assert.doesNotMatch(
+    source,
+    /text:\s*['"]删除订单['"]|删除后无法恢复|title:\s*['"]确认删除['"]|handleDelete|code:\s*['"]delete['"]/
+  )
+  assert.match(source, /label:\s*['"]已隐藏['"][\s\S]*value:\s*['"]hidden['"]/)
+  assert.match(source, /visibility[\s\S]*['"]hidden['"]/)
+  assert.match(source, /['"]completed['"][\s\S]*['"]cancelled['"][\s\S]*['"]refunded['"]/)
+  assert.match(source, /隐藏记录/)
+  assert.match(source, /恢复记录/)
+  assert.match(source, /不会删除[\s\S]*(?:交易|支付)[\s\S]*凭证/)
+})
+
 test('membership purchase page does not keep dead mock payment helpers', () => {
   const source = readSource('pages/business/membership/purchase.vue')
 
@@ -90,6 +196,15 @@ test('membership purchase page does not keep dead mock payment helpers', () => {
   assert.equal(source.includes('mock_order_info'), false)
   assert.equal(source.includes('模拟调用后端获取支付参数'), false)
   assert.equal(source.includes('模拟通知后端支付成功'), false)
+})
+
+test('reset password page calls the real auth api instead of fake success delay', () => {
+  const source = readSource('pages/auth/reset-password.vue')
+
+  assert.match(source, /resetPassword/)
+  assert.match(source, /reset_password/)
+  assert.equal(source.includes('Mock: 模拟重置密码'), false)
+  assert.equal(source.includes('setTimeout(resolve'), false)
 })
 
 test('uploads use the configured API base URL and shared authorization wrapper', () => {
@@ -174,4 +289,25 @@ test('location store helpers guard nullish collections before sorting', () => {
   assert.match(source, /sortStoresByDistance[\s\S]*!Array\.isArray\(stores\) \|\| stores\.length === 0 \|\| !userLocation/)
   assert.match(source, /sortStoresByName[\s\S]*!Array\.isArray\(stores\) \|\| stores\.length === 0/)
   assert.match(source, /findNearestStore[\s\S]*sortStoresByDistance\(stores, userLocation\)/)
+})
+
+test('share achievements do not request protected data without a login session', () => {
+  const source = readSource('composables/useShareAchievement.ts')
+
+  assert.match(source, /function hasAuthSession\(\)/)
+  assert.match(source, /if \(!hasAuthSession\(\)\)[\s\S]*achievements\.value = \[\]/)
+  assert.match(source, /rankings\.value = Array\.isArray\(response\.data\?\.list\)/)
+  assert.match(source, /const locked = \[\.\.\.lockedAchievements\.value\]/)
+})
+
+test('tour booking page exposes real insurance and add-on choices', () => {
+  const source = readSource('pages/business/tour/booking.vue')
+
+  assert.equal(source.includes('旅游 MVP 当前统一使用基础出行险'), false)
+  assert.match(source, /insurancePlans/)
+  assert.match(source, /equipment_pack/)
+  assert.match(source, /driver_service/)
+  assert.match(source, /cleaning_pack/)
+  assert.match(source, /保险与附加服务只表达订单费用和运营准备/)
+  assert.match(source, /additionalServices:\s*selectedAdditionalServices\.value/)
 })

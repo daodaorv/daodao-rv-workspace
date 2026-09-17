@@ -1,0 +1,170 @@
+import { createCipheriv, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+import { AlipaySdk } from 'alipay-sdk'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+import * as gateway from '../src/services/online-payment-gateway.js'
+import { settleOnlinePayment } from '../src/services/online-payment-service.js'
+
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
+const config = { enabled: true, appId: 'wx-test-app', mchId: 'test-mch', certSerialNo: 'test-serial',
+  apiV3Key: '12345678901234567890123456789012', privateKey: keys.privateKey,
+  publicKey: keys.publicKey, publicKeyId: 'PUB_KEY_ID_TEST', notifyUrl: 'https://test.example/api/v1/payments/notify/wechat' }
+const sdk = new AlipaySdk({ appId: config.appId, privateKey: keys.privateKey, alipayPublicKey: keys.publicKey, keyType: 'PKCS8' })
+let app: Awaited<ReturnType<typeof createApp>>
+let accountId: string
+let token: string
+const orderIds: string[] = []
+const orderNos: string[] = []
+
+async function order() {
+  const record = await prisma.order.create({ data: {
+    orderNo: `TEST-ONLINE-${randomUUID()}`, accountId, vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
+    pickupTime: new Date('2027-01-01'), returnTime: new Date('2027-01-02'), status: 'pending', totalAmount: 1234, actualAmount: 1234,
+    contactName: '[TEST]正式支付协议', contactPhone: '13800000000'
+  } })
+  orderIds.push(record.id); orderNos.push(record.orderNo)
+  return record
+}
+async function createPayment(provider: 'wechat' | 'alipay' = 'wechat') {
+  const target = await order()
+  const response = await app.inject({ method: 'POST', url: '/api/v1/payments', headers: { authorization: `Bearer ${token}` },
+    payload: { orderId: target.id, paymentMethod: provider, amount: 12.34, authCode: 'one-use-code' } })
+  expect(response.statusCode).toBe(200)
+  return { target, payment: response.json().data }
+}
+function notice(paymentNo: string, extra: Partial<gateway.PaymentNotice> = {}): gateway.PaymentNotice {
+  return { provider: 'wechat', paymentNo, transactionId: randomUUID(), amount: 1234,
+    appId: config.appId, merchantId: config.mchId, payerId: 'payer-test', paidAt: new Date('2026-09-17T10:00:00+08:00'), ...extra }
+}
+function signedWechat(value: gateway.PaymentNotice, timestamp = `${Math.floor(Date.now() / 1000)}`) {
+  const plaintext = JSON.stringify({ appid: value.appId, mchid: value.merchantId, out_trade_no: value.paymentNo,
+    transaction_id: value.transactionId, amount: { total: value.amount, currency: 'CNY' }, payer: { openid: value.payerId },
+    trade_state: 'SUCCESS', trade_type: 'JSAPI', success_time: value.paidAt.toISOString() })
+  const cipher = createCipheriv('aes-256-gcm', Buffer.from(config.apiV3Key), '123456789012')
+  cipher.setAAD(Buffer.from('transaction'))
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()])
+  const raw = JSON.stringify({ event_type: 'TRANSACTION.SUCCESS', resource: {
+    algorithm: 'AEAD_AES_256_GCM', ciphertext: encrypted.toString('base64'), nonce: '123456789012', associated_data: 'transaction'
+  } })
+  return { raw, headers: { 'content-type': 'application/json', 'wechatpay-serial': config.publicKeyId,
+    'wechatpay-timestamp': timestamp, 'wechatpay-nonce': 'test-nonce',
+    'wechatpay-signature': sign('RSA-SHA256', Buffer.from(`${timestamp}\ntest-nonce\n${raw}\n`), keys.privateKey).toString('base64') } }
+}
+function signedAlipay(paymentNo: string, overrides: Record<string, string> = {}) {
+  const fields: Record<string, string> = { app_id: config.appId, seller_id: config.mchId, buyer_open_id: 'payer-test',
+    out_trade_no: paymentNo, trade_no: randomUUID(), trade_status: 'TRADE_SUCCESS', total_amount: '12.34',
+    gmt_payment: '2026-09-17 10:00:00', subject: '叨叨+房车 & 测试', ...overrides }
+  const canonical = Object.keys(fields).sort().map(key => `${key}=${fields[key]}`).join('&')
+  return new URLSearchParams({ ...fields, sign_type: 'RSA2', sign: sign('RSA-SHA256', Buffer.from(canonical), keys.privateKey).toString('base64') }).toString()
+}
+beforeAll(async () => {
+  app = await createApp(); await app.ready()
+  const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13800000000', password: 'Passw0rd!' } })
+  expect(login.statusCode).toBe(200)
+  token = login.json().data.token
+  accountId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })).id
+})
+beforeEach(() => {
+  vi.restoreAllMocks()
+  vi.spyOn(gateway, 'prepareOnlinePayment').mockImplementation(async provider => ({
+    provider, appId: config.appId, merchantId: config.mchId, payerId: 'payer-test',
+    create: async () => provider === 'wechat' ? { timeStamp: '1', nonceStr: 'nonce', package: 'prepay_id=test', signType: 'RSA', paySign: 'test' } : { tradeNO: 'alipay-trade' }
+  }))
+  vi.spyOn(gateway, 'wechatConfig').mockResolvedValue(config)
+  vi.spyOn(gateway, 'alipayConfig').mockResolvedValue({ enabled: true, appId: config.appId, signType: 'RSA2', merchantPrivateKey: '', alipayPublicKey: '', notifyUrl: '', merchantId: config.mchId, sdk })
+  vi.spyOn(gateway, 'queryOnlinePayment').mockResolvedValue(null)
+})
+afterAll(async () => {
+  vi.restoreAllMocks()
+  await prisma.financialPostingLedger.deleteMany({ where: { orderNo: { in: orderNos } } })
+  await prisma.orderStatusLog.deleteMany({ where: { orderId: { in: orderIds } } })
+  await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } })
+  await prisma.order.deleteMany({ where: { id: { in: orderIds } } })
+  await app.close()
+})
+
+describe('正式小程序支付协议与持久化', () => {
+  it('微信原始报文验签解密、并发通知只入账一次，返回原生 204', async () => {
+    const { target, payment } = await createPayment()
+    expect(payment.paymentParams).not.toHaveProperty('payerId')
+    const { raw, headers } = signedWechat(notice(payment.paymentNo))
+    const responses = await Promise.all([1, 2, 3].map(() => app.inject({ method: 'POST', url: '/api/v1/payments/notify/wechat', headers, payload: raw })))
+    expect(responses.map(value => value.statusCode)).toEqual([204, 204, 204])
+    expect(responses[0].body).toBe('')
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('paid')
+    expect(await prisma.financialPostingLedger.count({ where: { orderNo: target.orderNo } })).toBe(1)
+    expect(await prisma.orderStatusLog.count({ where: { orderId: target.id } })).toBe(1)
+  })
+  it.each(['amount', 'merchantId', 'appId', 'payerId'] as const)('拒绝签名正确但 %s 不匹配的通知', async field => {
+    const { payment, target } = await createPayment()
+    const data = notice(payment.paymentNo, field === 'amount' ? { amount: 999 } : { [field]: 'wrong' })
+    const { raw, headers } = signedWechat(data)
+    const response = await app.inject({ method: 'POST', url: '/api/v1/payments/notify/wechat', headers, payload: raw })
+    expect(response.statusCode).toBe(500)
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('pending')
+  })
+  it('拒绝伪造签名、过期时间戳、未知公钥和篡改报文', async () => {
+    const value = notice('unknown')
+    const { raw, headers } = signedWechat(value)
+    expect(() => gateway.decodeWechatNotification(config, headers, raw + ' ')).toThrow()
+    expect(() => gateway.decodeWechatNotification(config, { ...headers, 'wechatpay-signature': 'WECHATPAY/SIGNTEST/test' }, raw)).toThrow()
+    expect(() => gateway.decodeWechatNotification(config, { ...headers, 'wechatpay-serial': 'other' }, raw)).toThrow()
+    const expired = signedWechat(value, '1')
+    expect(() => gateway.decodeWechatNotification(config, expired.headers, expired.raw)).toThrow()
+    expect(() => gateway.decodeWechatNotification({ ...config, apiV3Key: '0'.repeat(32) }, headers, raw)).toThrow()
+  })
+  it('支付宝 RSA2 表单验签，只解码一次并返回纯文本 success', async () => {
+    const { target, payment } = await createPayment('alipay')
+    const raw = signedAlipay(payment.paymentNo)
+    for (let i = 0; i < 2; i++) {
+      const response = await app.inject({ method: 'POST', url: '/api/v1/payments/notify/alipay', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: raw })
+      expect(response.statusCode).toBe(200); expect(response.body).toBe('success')
+    }
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('paid')
+    expect(await prisma.financialPostingLedger.count({ where: { orderNo: target.orderNo } })).toBe(1)
+  })
+  it('支付宝拒绝伪造、重复参数、错误商家和错误金额', async () => {
+    expect(() => gateway.parseAlipayForm('a=1&a=2')).toThrow()
+    expect(() => gateway.alipayAmountToCents('1e2')).toThrow()
+    expect(() => gateway.alipayAmountToCents('1.001')).toThrow()
+    expect(gateway.alipayAmountToCents('0.29')).toBe(29)
+    const { payment } = await createPayment('alipay')
+    for (const raw of [signedAlipay(payment.paymentNo).replace('total_amount=12.34', 'total_amount=1.00'), signedAlipay(payment.paymentNo, { seller_id: 'wrong' }), signedAlipay(payment.paymentNo, { total_amount: '1.00' })]) {
+      const response = await app.inject({ method: 'POST', url: '/api/v1/payments/notify/alipay', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: raw })
+      expect(response.statusCode).toBe(500); expect(response.body).toBe('failure')
+    }
+  })
+  it('重复下单复用支付单；切换渠道或余额被拒绝', async () => {
+    const { payment, target } = await createPayment()
+    const request = { method: 'POST' as const, url: '/api/v1/payments', headers: { authorization: `Bearer ${token}` },
+      payload: { orderId: target.id, amount: 12.34, paymentMethod: 'wechat', authCode: 'new-code' } }
+    const response = await app.inject(request)
+    expect(response.json().data.paymentNo).toBe(payment.paymentNo)
+    expect((await app.inject({ ...request, payload: { ...request.payload, paymentMethod: 'alipay' } })).statusCode).toBe(409)
+    expect((await app.inject({ ...request, payload: { ...request.payload, paymentMethod: 'balance' } })).statusCode).not.toBe(200)
+    expect(await prisma.payment.count({ where: { orderId: target.id } })).toBe(1)
+  })
+  it('取消订单迟到付款只记录资金，不复活订单', async () => {
+    const { payment, target } = await createPayment()
+    await prisma.order.update({ where: { id: target.id }, data: { status: 'cancelled' } })
+    await settleOnlinePayment(notice(payment.paymentNo))
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('cancelled')
+    expect((await prisma.financialPostingLedger.findFirstOrThrow({ where: { orderNo: target.orderNo } })).status).toBe('pending_review')
+  })
+  it('同一渠道交易号不能给第二笔订单入账', async () => {
+    const first = await createPayment(); const second = await createPayment()
+    const value = notice(first.payment.paymentNo)
+    await settleOnlinePayment(value)
+    await expect(settleOnlinePayment({ ...value, paymentNo: second.payment.paymentNo })).rejects.toThrow('其他支付单')
+  })
+  it('回调丢失时通过服务端查单补记；查询失败保持待确认', async () => {
+    const { payment, target } = await createPayment()
+    vi.mocked(gateway.queryOnlinePayment).mockRejectedValueOnce(new Error('timeout'))
+    const request = { method: 'GET' as const, url: `/api/v1/payments/${payment.paymentNo}/status`, headers: { authorization: `Bearer ${token}` } }
+    expect((await app.inject(request)).json().data.status).toBe('pending')
+    vi.mocked(gateway.queryOnlinePayment).mockResolvedValue(notice(payment.paymentNo))
+    expect((await app.inject(request)).json().data.status).toBe('success')
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: target.id } })).status).toBe('paid')
+  })
+})

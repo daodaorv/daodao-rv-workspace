@@ -2,221 +2,154 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
+import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
+import { assertTestDataMutationAllowed } from '../backend/src/lib/test-data-mutation-guard.js'
 
-const SEED_APPLICATION_IDS = [
-  'owner_car_seed_pending',
-  'owner_car_seed_verify_pending',
-  'owner_car_seed_verified'
-]
+const SMOKE_VIN = 'LFV3A24G9P3000001'
+const SMOKE_PLATE = 'ZJ-SMOKE-001'
 
-function parseEnvFile(filePath) {
-  const env = {}
-
-  if (!fs.existsSync(filePath)) {
-    return env
+function loadBackendDatabaseUrl() {
+  if (process.env.TEST_DATABASE_URL?.trim()) {
+    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL.trim()
+    return
   }
 
-  const source = fs.readFileSync(filePath, 'utf8')
+  const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+  const backendEnvPath = path.resolve(scriptDir, '../backend/.env')
 
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('#')) {
-      continue
-    }
-
-    const separatorIndex = line.indexOf('=')
-    if (separatorIndex === -1) {
-      continue
-    }
-
-    const key = line.slice(0, separatorIndex).trim()
-    const value = line.slice(separatorIndex + 1).trim()
-    env[key] = value
-  }
-
-  return env
-}
-
-async function createPrismaClient() {
-  if (!process.env.DATABASE_URL) {
-    const backendEnvPath = path.resolve(__dirname, '../backend/.env')
-    const backendEnv = parseEnvFile(backendEnvPath)
-
-    if (backendEnv.DATABASE_URL) {
-      process.env.DATABASE_URL = backendEnv.DATABASE_URL
+  if (!process.env.DATABASE_URL && fs.existsSync(backendEnvPath)) {
+    const env = parseSimpleEnvSource(fs.readFileSync(backendEnvPath, 'utf8'))
+    if (env.DATABASE_URL) {
+      process.env.DATABASE_URL = env.DATABASE_URL
     }
   }
-
-  const prismaModuleUrl = new URL('../backend/node_modules/@prisma/client/index.js', import.meta.url)
-  const { PrismaClient } = await import(prismaModuleUrl.href)
-  return new PrismaClient()
 }
 
-function isNonEmptyString(value) {
-  return typeof value === 'string' && value.trim().length > 0
-}
+export async function cleanupOwnerCarTestArtifacts({ customerPhone } = {}) {
+  loadBackendDatabaseUrl()
+  assertTestDataMutationAllowed()
 
-export async function cleanupOwnerCarTestArtifacts(options = {}) {
-  const customerPhone = options.customerPhone ?? '13800000000'
-  const prisma = await createPrismaClient()
+  const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js')
+  const prisma = new PrismaClient()
 
   try {
     const applications = await prisma.hostingOwnerCarApplication.findMany({
       where: {
-        id: {
-          notIn: SEED_APPLICATION_IDS
-        },
         OR: [
-          {
-            ownerName: {
-              startsWith: 'Playwright Owner '
-            }
-          },
-          {
-            ownerName: 'mobile admin smoke owner'
-          },
-          {
-            contractNo: {
-              startsWith: 'PW-CONTRACT-'
-            }
-          },
-          {
-            contractNo: {
-              startsWith: 'SMOKE-'
-            }
-          },
-          {
-            phone: customerPhone,
-            reviewRemark: {
-              contains: 'playwright'
-            }
-          },
-          {
-            phone: customerPhone,
-            reviewRemark: {
-              contains: 'mobile-admin smoke'
-            }
-          }
-        ]
+          customerPhone ? { phone: customerPhone } : undefined,
+          { ownerName: { contains: 'mobile admin smoke owner' } },
+          { contractNo: { startsWith: 'SMOKE-' } },
+          { vin: SMOKE_VIN }
+        ].filter(Boolean)
       },
       select: {
         id: true,
-        vehicleId: true,
-        bindingId: true
+        bindingId: true,
+        vehicleId: true
       }
     })
 
-    const orphanVehicles = await prisma.vehicle.findMany({
+    const applicationIds = applications.map((application) => application.id)
+    const bindingIds = applications.map((application) => application.bindingId).filter(Boolean)
+    const vehicleIds = applications.map((application) => application.vehicleId).filter(Boolean)
+
+    const smokeBindings = await prisma.hostingVehicleBinding.findMany({
       where: {
         OR: [
-          {
-            name: {
-              startsWith: 'Playwright Owner RV '
-            }
-          },
-          {
-            vin: 'LFV3A24G9P3000001'
-          },
-          {
-            licensePlate: 'ZJ-SMOKE-001'
-          },
-          {
-            sourceType: 'owner_hosted',
-            description: {
-              contains: 'owner-car hosting application'
-            }
-          }
-        ]
+          bindingIds.length ? { id: { in: bindingIds } } : undefined,
+          { contractNo: { startsWith: 'SMOKE-' } },
+          { plateNumber: SMOKE_PLATE },
+          { vehicle: { vin: SMOKE_VIN } },
+          { vehicle: { licensePlate: SMOKE_PLATE } }
+        ].filter(Boolean)
+      },
+      select: {
+        id: true,
+        vehicleId: true
+      }
+    })
+
+    for (const binding of smokeBindings) {
+      bindingIds.push(binding.id)
+      if (binding.vehicleId) vehicleIds.push(binding.vehicleId)
+    }
+
+    const smokeVehicles = await prisma.vehicle.findMany({
+      where: {
+        OR: [{ id: { in: vehicleIds } }, { vin: SMOKE_VIN }, { licensePlate: SMOKE_PLATE }]
       },
       select: {
         id: true
       }
     })
 
-    const applicationIds = applications.map((item) => item.id)
-    const bindingIds = applications
-      .map((item) => item.bindingId)
-      .filter(isNonEmptyString)
-    const vehicleIds = [...new Set([
-      ...applications.map((item) => item.vehicleId).filter(isNonEmptyString),
-      ...orphanVehicles.map((item) => item.id).filter(isNonEmptyString)
-    ])]
-
-    if (applicationIds.length === 0 && bindingIds.length === 0 && vehicleIds.length === 0) {
-      return {
-        applications: 0,
-        bindings: 0,
-        vehicles: 0
-      }
-    }
+    const uniqueApplicationIds = [...new Set(applicationIds)]
+    const uniqueBindingIds = [...new Set(bindingIds)]
+    const uniqueVehicleIds = [...new Set([...vehicleIds, ...smokeVehicles.map((vehicle) => vehicle.id)])]
 
     await prisma.$transaction(async (tx) => {
-      if (applicationIds.length > 0) {
+      if (uniqueApplicationIds.length) {
         await tx.hostingOwnerCarApplication.deleteMany({
           where: {
-            id: {
-              in: applicationIds
-            }
+            id: { in: uniqueApplicationIds }
           }
         })
       }
 
-      if (vehicleIds.length > 0) {
+      if (uniqueBindingIds.length) {
         await tx.hostingSelfUseRequest.deleteMany({
           where: {
-            vehicleId: {
-              in: vehicleIds
-            }
+            bindingId: { in: uniqueBindingIds }
           }
         })
-      }
-
-      if (bindingIds.length > 0 || vehicleIds.length > 0) {
         await tx.hostingVehicleBinding.deleteMany({
           where: {
-            OR: [
-              ...(bindingIds.length > 0
-                ? [
-                    {
-                      id: {
-                        in: bindingIds
-                      }
-                    }
-                  ]
-                : []),
-              ...(vehicleIds.length > 0
-                ? [
-                    {
-                      vehicleId: {
-                        in: vehicleIds
-                      }
-                    }
-                  ]
-                : [])
-            ]
+            id: { in: uniqueBindingIds }
           }
         })
       }
 
-      if (vehicleIds.length > 0) {
+      if (uniqueVehicleIds.length) {
+        await tx.vehicleLock.deleteMany({
+          where: {
+            vehicleId: { in: uniqueVehicleIds }
+          }
+        })
+        await tx.vehicleFavorite.deleteMany({
+          where: {
+            vehicleId: { in: uniqueVehicleIds }
+          }
+        })
+        await tx.vehicleOperationRecord.deleteMany({
+          where: {
+            vehicleId: { in: uniqueVehicleIds }
+          }
+        })
         await tx.vehicle.deleteMany({
           where: {
-            id: {
-              in: vehicleIds
-            }
+            id: { in: uniqueVehicleIds },
+            OR: [{ vin: SMOKE_VIN }, { licensePlate: SMOKE_PLATE }]
           }
         })
       }
     })
 
     return {
-      applications: applicationIds.length,
-      bindings: bindingIds.length,
-      vehicles: vehicleIds.length
+      applications: uniqueApplicationIds.length,
+      bindings: uniqueBindingIds.length,
+      vehicles: uniqueVehicleIds.length
     }
   } finally {
     await prisma.$disconnect()
   }
+}
+
+const isDirectRun = process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isDirectRun) {
+  const result = await cleanupOwnerCarTestArtifacts({
+    customerPhone: process.argv[2]
+  })
+  console.log(JSON.stringify(result, null, 2))
 }

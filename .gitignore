@@ -1,118 +1,37 @@
-# Environment and secrets
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-*.p12
-*.pfx
-*.crt
-*.cer
-*.jks
-*.keystore
-*.mobileprovision
-*.provisionprofile
-
 # Dependencies
 node_modules/
-**/node_modules/
-.pnpm-store/
-.npm/
-.yarn/cache/
+*/node_modules/
 
-# Build outputs and coverage
+# Build outputs
 dist/
-build/
-.output/
-.nuxt/
-.next/
-.vite/
-coverage/
-.nyc_output/
+*/dist/
 unpackage/
-**/unpackage/
+*/unpackage/
+coverage/
 test-results/
-*.tmp_search.csv
-
-# Logs and runtime state
-*.log
-logs/
-.tmp/
-tmp/
-temp/
-.runtime/
-.cache/
-*.pid
-*.sqlite
-*.sqlite3
-*.db
-
-# Local uploads/generated data
-uploads/
-storage/
+playwright-report/
 output/
-backend/uploads/
-backend/storage/
-backend/tmp/
-miniprogram/unpackage/
 
-# IDE/OS files
+# Environment and local state
+.env
+.env.local
+.env.*.local
+*.log
 .DS_Store
-Thumbs.db
-Desktop.ini
+._*
+
+# Backend uploads and generated Prisma artifacts
+backend/storage/
+backend/dist/
+
+# IDE
 .vscode/
 .idea/
-.neovate/
-.npm-cache/
-.playwright-browsers/
+
+# Local analysis, browser sessions and IDE state
+.codegraph/
+.gitnexus/
+.reasonix/
 .playwright-cli/
-.playwright-daemon/
-**/.playwright-cli/
-
-# AI agent local state and tool caches
-.adal/
-.agents/
-.aider-desk/
-.augment/
-.bob/
-.claude/
-.codeartsdoer/
-.codebuddy/
-.codemaker/
-.codestudio/
-.codex/
-.commandcode/
-.continue/
-.cortex/
-.crush/
-.devin/
-.factory/
-.forge/
-.goose/
-.iflow/
-.junie/
-.kilocode/
-.kiro/
-.kode/
-.mcpjam/
-.mux/
-.omc/
-.omx/
-.openhands/
-.pi/
-.pochi/
-.qoder/
-.qwen/
-.roo/
-.rovodev/
-.tabnine/
-.trae/
-.vibe/
-.windsurf/
-.zencoder/
-docs/superpowers/plans/
-
-# Keep repository guidance files tracked
-!AGENTS.md
-!CLAUDE.md
-!skills-lock.json
+.hbuilderx/
+.tmp_*

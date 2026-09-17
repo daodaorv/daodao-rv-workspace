@@ -192,6 +192,249 @@
         </el-table>
       </el-tab-pane>
 
+      <el-tab-pane label="经营报表">
+        <section class="export-panel">
+          <el-date-picker v-model="operatingReportFilters.from" value-format="YYYY-MM-DD" type="date" placeholder="开始日期" />
+          <el-date-picker v-model="operatingReportFilters.to" value-format="YYYY-MM-DD" type="date" placeholder="结束日期" />
+          <el-input v-model="operatingReportFilters.storeId" clearable placeholder="门店 ID" />
+          <el-input v-model="operatingReportFilters.cityId" clearable placeholder="城市 ID" />
+          <el-button type="primary" :loading="loading" @click="refreshOperatingReport">查询</el-button>
+        </section>
+
+        <section class="summary-grid">
+          <div>
+            <span>支付收入</span>
+            <strong>{{ formatAmount(operatingReport.summary.grossRevenue) }}</strong>
+          </div>
+          <div>
+            <span>退款金额</span>
+            <strong>{{ formatAmount(operatingReport.summary.refundAmount) }}</strong>
+          </div>
+          <div>
+            <span>净收入</span>
+            <strong>{{ formatAmount(operatingReport.summary.netRevenue) }}</strong>
+          </div>
+          <div>
+            <span>车主收益</span>
+            <strong>{{ formatAmount(operatingReport.summary.ownerIncome) }}</strong>
+          </div>
+          <div>
+            <span>平台毛利</span>
+            <strong>{{ formatAmount(operatingReport.summary.platformGrossMargin) }}</strong>
+          </div>
+          <div>
+            <span>毛利率</span>
+            <strong>{{ formatPercent(operatingReport.summary.grossMarginRate) }}</strong>
+          </div>
+          <div>
+            <span>渠道数</span>
+            <strong>{{ operatingReport.summary.channelCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>取消订单</span>
+            <strong>{{ operatingReport.summary.cancelledOrderCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>取消率</span>
+            <strong>{{ formatPercent(operatingReport.summary.cancellationRate || 0) }}</strong>
+          </div>
+          <div>
+            <span>异常订单</span>
+            <strong>{{ operatingReport.summary.incidentOrderCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>异常率</span>
+            <strong>{{ formatPercent(operatingReport.summary.incidentRate || 0) }}</strong>
+          </div>
+          <div>
+            <span>事故订单</span>
+            <strong>{{ operatingReport.summary.accidentOrderCount || 0 }}</strong>
+          </div>
+          <div>
+            <span>事故率</span>
+            <strong>{{ formatPercent(operatingReport.summary.accidentRate || 0) }}</strong>
+          </div>
+          <div>
+            <span>税务准备</span>
+            <strong>{{ operatingReport.taxReadiness.ready ? '就绪' : '待补' }}</strong>
+          </div>
+          <div>
+            <span>税额合计</span>
+            <strong>{{ formatAmount(operatingReport.taxReadiness.expenseTaxAmount + operatingReport.taxReadiness.vendorSettlementTaxAmount) }}</strong>
+          </div>
+        </section>
+
+        <section class="tax-readiness-panel">
+          <div class="tax-readiness-header">
+            <div>
+              <h3>税务准备度</h3>
+              <p>基于售后费用税票校验与供应商结算税额汇总</p>
+            </div>
+            <el-tag :type="operatingReport.taxReadiness.ready ? 'success' : 'warning'">
+              {{ operatingReport.taxReadiness.ready ? '就绪' : '待补' }}
+            </el-tag>
+          </div>
+          <div class="tax-readiness-metrics">
+            <span>费用 {{ operatingReport.taxReadiness.expenseCount }} 条</span>
+            <span>已通过税票 {{ operatingReport.taxReadiness.validTaxExpenseCount }} 条</span>
+            <span>待校验 {{ operatingReport.taxReadiness.uncheckedTaxExpenseCount }} 条</span>
+            <span>供应商结算 {{ operatingReport.taxReadiness.vendorSettlementCount }} 条</span>
+            <span>待付款/确认 {{ operatingReport.taxReadiness.pendingVendorSettlementCount }} 条</span>
+          </div>
+          <div class="tax-readiness-metrics">
+            <span>费用税额 {{ formatAmount(operatingReport.taxReadiness.expenseTaxAmount) }}</span>
+            <span>供应商税额 {{ formatAmount(operatingReport.taxReadiness.vendorSettlementTaxAmount) }}</span>
+            <span>供应商应付 {{ formatAmount(operatingReport.taxReadiness.vendorSettlementPayableAmount) }}</span>
+          </div>
+          <div v-if="operatingReport.taxReadiness.missingItems.length" class="tax-readiness-missing">
+            <el-tag
+              v-for="item in operatingReport.taxReadiness.missingItems"
+              :key="item"
+              type="warning"
+              effect="plain"
+            >
+              {{ item }}
+            </el-tag>
+          </div>
+        </section>
+
+        <el-table
+          v-if="operatingReport.cityRecords.length"
+          v-loading="loading"
+          :data="operatingReport.cityRecords"
+          row-key="cityId"
+          border
+          empty-text="暂无城市经营数据"
+          class="reconciliation-table"
+        >
+          <el-table-column prop="cityName" label="城市" min-width="120" />
+          <el-table-column prop="storeCount" label="门店数" min-width="90" />
+          <el-table-column prop="orderCount" label="支付订单" min-width="100" />
+          <el-table-column label="净收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="平台毛利" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.platformGrossMargin) }}</template>
+          </el-table-column>
+          <el-table-column label="毛利率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.grossMarginRate) }}</template>
+          </el-table-column>
+          <el-table-column prop="cancelledOrderCount" label="取消订单" min-width="100" />
+          <el-table-column label="取消率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.cancellationRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="incidentOrderCount" label="异常订单" min-width="100" />
+          <el-table-column label="异常率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.incidentRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="accidentOrderCount" label="事故订单" min-width="100" />
+          <el-table-column label="事故率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.accidentRate || 0) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <el-table v-loading="loading" :data="operatingReport.stores" row-key="storeId" border empty-text="暂无门店账期数据">
+          <el-table-column prop="storeName" label="门店" min-width="160" />
+          <el-table-column prop="cityName" label="城市" min-width="110" />
+          <el-table-column prop="orderCount" label="订单数" min-width="90" />
+          <el-table-column label="支付收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.grossRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="退款" min-width="100">
+            <template #default="{ row }">{{ formatAmount(row.refundAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="净收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="车主收益" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.ownerIncome) }}</template>
+          </el-table-column>
+          <el-table-column label="平台毛利" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.platformGrossMargin) }}</template>
+          </el-table-column>
+          <el-table-column label="毛利率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.grossMarginRate) }}</template>
+          </el-table-column>
+          <el-table-column prop="cancelledOrderCount" label="取消订单" min-width="100" />
+          <el-table-column label="取消率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.cancellationRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="incidentOrderCount" label="异常订单" min-width="100" />
+          <el-table-column label="异常率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.incidentRate || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="accidentOrderCount" label="事故订单" min-width="100" />
+          <el-table-column label="事故率" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.accidentRate || 0) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <el-table
+          v-if="operatingReport.incidentTypeRecords.length"
+          :data="operatingReport.incidentTypeRecords"
+          row-key="reportType"
+          border
+          empty-text="暂无异常类型数据"
+          class="reconciliation-table"
+        >
+          <el-table-column label="异常类型" min-width="120">
+            <template #default="{ row }">{{ formatIncidentReportType(row.reportType) }}</template>
+          </el-table-column>
+          <el-table-column prop="incidentCount" label="异常单数" min-width="110" />
+          <el-table-column prop="incidentOrderCount" label="涉及订单" min-width="110" />
+        </el-table>
+
+        <el-table
+          v-if="operatingReport.channelSettlementRecords.length"
+          :data="operatingReport.channelSettlementRecords"
+          row-key="channel"
+          border
+          empty-text="暂无渠道账期数据"
+          class="reconciliation-table"
+        >
+          <el-table-column label="渠道" min-width="130">
+            <template #default="{ row }">{{ formatPaymentChannel(row.channel) }}</template>
+          </el-table-column>
+          <el-table-column prop="paymentCount" label="支付笔数" min-width="100" />
+          <el-table-column prop="refundCount" label="退款笔数" min-width="100" />
+          <el-table-column label="支付收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.grossRevenue) }}</template>
+          </el-table-column>
+          <el-table-column label="退款金额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.refundAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="渠道净额" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netRevenue) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <el-table
+          v-if="operatingReport.ownerIncomeRecords.length"
+          :data="operatingReport.ownerIncomeRecords"
+          row-key="id"
+          border
+          empty-text="暂无车主收益明细"
+          class="reconciliation-table"
+        >
+          <el-table-column prop="orderNo" label="订单" min-width="150" />
+          <el-table-column prop="vehicleName" label="车辆" min-width="150" />
+          <el-table-column prop="ownerPhone" label="车主" min-width="140" />
+          <el-table-column label="分成比例" min-width="100">
+            <template #default="{ row }">{{ formatPercent(row.revenueSharePercent) }}</template>
+          </el-table-column>
+          <el-table-column label="净收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.netAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="车主收益" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.ownerIncome) }}</template>
+          </el-table-column>
+          <el-table-column label="平台收入" min-width="110">
+            <template #default="{ row }">{{ formatAmount(row.platformIncome) }}</template>
+          </el-table-column>
+          <el-table-column prop="settleDate" label="结算日" min-width="120" />
+        </el-table>
+      </el-tab-pane>
+
       <el-tab-pane label="对账导出">
         <section class="export-panel">
           <el-date-picker v-model="exportFilters.from" value-format="YYYY-MM-DD" type="date" placeholder="开始日期" />
@@ -210,6 +453,30 @@
             <el-option label="线下转账" value="bank_transfer" />
           </el-select>
           <el-button type="primary" :loading="exporting" :disabled="!canRunFinanceAction('finance.reconciliation.export')" @click="exportReconciliation">生成</el-button>
+        </section>
+
+        <section class="diff-panel">
+          <div class="diff-controls">
+            <el-select v-model="channelDiffForm.provider" placeholder="渠道">
+              <el-option label="余额" value="balance" />
+              <el-option label="微信" value="wechat" />
+              <el-option label="支付宝" value="alipay" />
+              <el-option label="线下转账" value="bank_transfer" />
+            </el-select>
+            <el-input v-model="channelDiffForm.channelStatementFileName" clearable placeholder="渠道账单文件名" />
+            <el-button
+              type="warning"
+              :loading="channelDiffSubmitting"
+              :disabled="!canRunFinanceAction('finance.reconciliation.export') || !reconciliationExport?.file"
+              @click="submitChannelDiff"
+            >差异入库</el-button>
+          </div>
+          <el-input
+            v-model="channelDiffForm.channelStatementCsv"
+            type="textarea"
+            :rows="5"
+            placeholder="粘贴渠道账单 CSV，需包含交易号与金额列"
+          />
         </section>
 
         <section v-if="reconciliationExport" class="summary-grid">
@@ -255,6 +522,75 @@
             @click="downloadReconciliationFile"
           >下载对账文件</el-button>
         </section>
+
+        <section v-if="channelDiffResult" class="summary-grid">
+          <div>
+            <span>内部记录</span>
+            <strong>{{ channelDiffResult.summary.internalCount }}</strong>
+          </div>
+          <div>
+            <span>渠道记录</span>
+            <strong>{{ channelDiffResult.summary.channelCount }}</strong>
+          </div>
+          <div>
+            <span>匹配记录</span>
+            <strong>{{ channelDiffResult.summary.matchedCount }}</strong>
+          </div>
+          <div>
+            <span>差异总数</span>
+            <strong>{{ channelDiffResult.summary.totalDifferenceCount }}</strong>
+          </div>
+        </section>
+
+        <el-table
+          v-if="channelDiffResult"
+          :data="channelDiffResult.differences"
+          row-key="id"
+          border
+          empty-text="暂无渠道账单差异"
+          class="reconciliation-table"
+        >
+          <el-table-column prop="type" label="差异类型" min-width="170" />
+          <el-table-column prop="transactionId" label="交易号" min-width="170" />
+          <el-table-column label="内部金额" min-width="110">
+            <template #default="{ row }">{{ row.internalAmount === null ? '--' : formatAmount(row.internalAmount || 0) }}</template>
+          </el-table-column>
+          <el-table-column label="渠道金额" min-width="110">
+            <template #default="{ row }">{{ row.channelAmount === null ? '--' : formatAmount(row.channelAmount || 0) }}</template>
+          </el-table-column>
+          <el-table-column prop="status" label="处理状态" min-width="120" />
+          <el-table-column prop="reviewAction" label="处理建议" min-width="260" />
+          <el-table-column label="调整凭证" min-width="190">
+            <template #default="{ row }">
+              <span v-if="row.adjustmentPostingNo">{{ row.adjustmentPostingNo }}</span>
+              <span v-else>--</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" fixed="right" min-width="300">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                type="success"
+                :loading="channelDiffReviewingId === row.id"
+                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                @click="reviewChannelDifference(row, 'resolve')"
+              >确认处理</el-button>
+              <el-button
+                size="small"
+                :loading="channelDiffReviewingId === row.id"
+                :disabled="Boolean(channelDiffAdjustingId) || row.status !== 'pending_review' || !canRunFinanceAction('finance.reconciliation.export')"
+                @click="reviewChannelDifference(row, 'ignore')"
+              >忽略</el-button>
+              <el-button
+                size="small"
+                type="warning"
+                :loading="channelDiffAdjustingId === row.id"
+                :disabled="Boolean(channelDiffReviewingId) || row.status !== 'resolved' || Boolean(row.adjustmentPostingNo) || !canRunFinanceAction('finance.reconciliation.adjust')"
+                @click="createChannelDifferenceAdjustment(row)"
+              >生成调整凭证</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
 
         <el-table
           v-if="reconciliationExport"
@@ -397,6 +733,7 @@ import {
   ElInput,
   ElInputNumber,
   ElMessage,
+  ElMessageBox,
   ElOption,
   ElSelect,
   ElTabPane,
@@ -407,16 +744,20 @@ import {
 } from 'element-plus'
 import {
   actionAdminFinanceGuarantee,
+  createAdminFinanceChannelReconciliationAdjustment,
+  createAdminFinanceChannelReconciliationDiff,
   createAdminFinanceGuarantee,
   createAdminFinanceRefund,
   downloadAdminFinanceReconciliationFile,
   exportAdminFinanceReconciliation,
+  fetchAdminFinanceOperatingReport,
   fetchAdminFinanceGuarantees,
   fetchAdminFinanceInviteRewards,
   fetchAdminFinancePaymentDetail,
   fetchAdminFinancePayments,
   fetchAdminFinanceRefunds,
   fetchAdminWalletTransactions,
+  reviewAdminFinanceChannelReconciliationDifference,
   reviewAdminFinanceRefund,
   settleAdminFinanceInviteReward
 } from '@/api/finance'
@@ -424,6 +765,9 @@ import type {
   AdminFinanceGuaranteeAction,
   AdminFinanceGuaranteeRecord,
   AdminFinanceGuaranteeType,
+  AdminFinanceChannelReconciliationDiffPayload,
+  AdminFinanceChannelReconciliationDifference,
+  AdminFinanceOperatingReportPayload,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentRecord,
   AdminFinanceReconciliationExportPayload,
@@ -437,14 +781,27 @@ import {
   buildFinanceGuaranteeActionPlan,
   buildFinanceGuaranteeCreatePlan,
   buildFinanceInviteRewardSettlementPlan,
+  buildFinanceOperatingReportQueryPlan,
   buildFinanceRefundCreatePlan,
   buildFinanceRefundReviewPlan,
+  buildChannelReconciliationAdjustmentPlan,
+  buildChannelReconciliationDiffCreatePlan,
+  buildChannelReconciliationDifferenceReviewPlan,
+  CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT,
+  FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT,
+  FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT,
   buildReconciliationExportPlan,
   evaluateFinanceLoad,
   normalizeFinanceGuaranteeListPayload,
   normalizeFinanceInviteRewardListPayload,
+  normalizeFinanceOperatingReportPayload,
   normalizeFinancePaymentDetailPayload,
   normalizeFinancePaymentListPayload,
+  normalizeFinanceChannelReconciliationDiffPayload,
   normalizeFinanceReconciliationExportPayload,
   normalizeFinanceRefundListPayload,
   normalizeWalletTransactionListPayload
@@ -458,6 +815,7 @@ const inviteRewards = ref<AdminInviteRewardRecord[]>([])
 const transactions = ref<AdminWalletTransactionRecord[]>([])
 const paymentDetail = ref<AdminFinancePaymentDetailPayload | null>(null)
 const reconciliationExport = ref<AdminFinanceReconciliationExportPayload | null>(null)
+const channelDiffResult = ref<AdminFinanceChannelReconciliationDiffPayload | null>(null)
 const loading = ref(false)
 const detailDrawerVisible = ref(false)
 const refundDialogVisible = ref(false)
@@ -469,6 +827,9 @@ const guaranteeSubmitting = ref(false)
 const guaranteeActionSubmitting = ref(false)
 const inviteRewardSubmitting = ref(false)
 const exporting = ref(false)
+const channelDiffSubmitting = ref(false)
+const channelDiffReviewingId = ref('')
+const channelDiffAdjustingId = ref('')
 const reconciliationDownloadId = ref('')
 const errorMessage = ref('')
 const paymentPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
@@ -476,6 +837,84 @@ const refundPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const guaranteePagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const inviteRewardPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const transactionPagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
+const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
+  period: {
+    from: '',
+    to: ''
+  },
+  filters: {
+    cityId: null,
+    storeId: null
+  },
+  summary: {
+    storeCount: 0,
+    orderCount: 0,
+    paymentCount: 0,
+    refundCount: 0,
+    grossRevenue: 0,
+    refundAmount: 0,
+    netRevenue: 0,
+    ownerIncome: 0,
+    platformGrossMargin: 0,
+    grossMarginRate: 0,
+    channelCount: 0,
+    totalOrderCount: 0,
+    cancelledOrderCount: 0,
+    cancellationRate: 0,
+    incidentCount: 0,
+    incidentOrderCount: 0,
+    incidentRate: 0,
+    accidentIncidentCount: 0,
+    accidentOrderCount: 0,
+    accidentRate: 0,
+    taxReadiness: {
+      expenseCount: 0,
+      approvedExpenseCount: 0,
+      expenseAmount: 0,
+      expenseTaxAmount: 0,
+      validTaxExpenseCount: 0,
+      invalidTaxExpenseCount: 0,
+      uncheckedTaxExpenseCount: 0,
+      notApplicableTaxExpenseCount: 0,
+      invoiceMissingCount: 0,
+      vendorSettlementCount: 0,
+      pendingVendorSettlementCount: 0,
+      vendorSettlementPayableAmount: 0,
+      vendorSettlementTaxAmount: 0,
+      requiredTaxExpenseCount: 0,
+      readyExpenseCount: 0,
+      missingTaxValidationCount: 0,
+      ready: true,
+      missingItems: []
+    }
+  },
+  cityRecords: [],
+  stores: [],
+  channelSettlementRecords: [],
+  incidentTypeRecords: [],
+  taxReadiness: {
+    expenseCount: 0,
+    approvedExpenseCount: 0,
+    expenseAmount: 0,
+    expenseTaxAmount: 0,
+    validTaxExpenseCount: 0,
+    invalidTaxExpenseCount: 0,
+    uncheckedTaxExpenseCount: 0,
+    notApplicableTaxExpenseCount: 0,
+    invoiceMissingCount: 0,
+    vendorSettlementCount: 0,
+    pendingVendorSettlementCount: 0,
+    vendorSettlementPayableAmount: 0,
+    vendorSettlementTaxAmount: 0,
+    requiredTaxExpenseCount: 0,
+    readyExpenseCount: 0,
+    missingTaxValidationCount: 0,
+    ready: true,
+    missingItems: []
+  },
+  ownerIncomeRecords: []
+}
+const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
 const refundForm = ref({ paymentNo: '', amount: 0, reason: '' })
 const guaranteeForm = ref<{
   orderNo: string
@@ -503,6 +942,12 @@ const guaranteeActionForm = ref<{
   remark: ''
 })
 const exportFilters = ref({ from: '', to: '', status: 'all', paymentMethod: 'all' })
+const channelDiffForm = ref({
+  provider: 'balance',
+  channelStatementFileName: 'channel-statement.csv',
+  channelStatementCsv: ''
+})
+const operatingReportFilters = ref(createDefaultOperatingReportFilters())
 
 const guaranteeActionTitle = computed(() =>
   guaranteeActionForm.value.action === 'deduct' ? '扣减保证金' : '释放保证金'
@@ -516,6 +961,21 @@ function getFinancePlanWarning(plan: { status: string; message?: string }, fallb
   return plan.status === 'forbidden' && plan.message ? plan.message : fallback
 }
 
+function createDefaultOperatingReportFilters() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = now.getMonth()
+  const from = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
+  const to = new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10)
+
+  return {
+    from,
+    to,
+    cityId: 'all',
+    storeId: 'all'
+  }
+}
+
 async function loadAll() {
   if (evaluateFinanceLoad({ loading: loading.value }).status === 'busy') {
     return
@@ -524,12 +984,18 @@ async function loadAll() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [paymentPayload, refundPayload, guaranteePayload, inviteRewardPayload, transactionPayload] = await Promise.all([
+    const operatingPlan = buildFinanceOperatingReportQueryPlan(operatingReportFilters.value)
+    const operatingReportPromise =
+      operatingPlan.status === 'ready'
+        ? fetchAdminFinanceOperatingReport(operatingPlan.query)
+        : Promise.resolve(emptyOperatingReport)
+    const [paymentPayload, refundPayload, guaranteePayload, inviteRewardPayload, transactionPayload, operatingPayload] = await Promise.all([
       fetchAdminFinancePayments({ page: 1, pageSize: 20 }),
       fetchAdminFinanceRefunds({ page: 1, pageSize: 20 }),
       fetchAdminFinanceGuarantees({ page: 1, pageSize: 20 }),
       fetchAdminFinanceInviteRewards({ page: 1, pageSize: 20 }),
-      fetchAdminWalletTransactions({ page: 1, pageSize: 20 })
+      fetchAdminWalletTransactions({ page: 1, pageSize: 20 }),
+      operatingReportPromise
     ])
     const normalizedPayments = normalizeFinancePaymentListPayload(paymentPayload, paymentPagination.value)
     const normalizedRefunds = normalizeFinanceRefundListPayload(refundPayload, refundPagination.value)
@@ -541,6 +1007,7 @@ async function loadAll() {
     guarantees.value = normalizedGuarantees.guarantees
     inviteRewards.value = normalizedInviteRewards.rewards
     transactions.value = normalizedTransactions.transactions
+    operatingReport.value = normalizeFinanceOperatingReportPayload(operatingPayload)
     paymentPagination.value = normalizedPayments.pagination
     refundPagination.value = normalizedRefunds.pagination
     guaranteePagination.value = normalizedGuarantees.pagination
@@ -548,6 +1015,24 @@ async function loadAll() {
     transactionPagination.value = normalizedTransactions.pagination
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '财务数据加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function refreshOperatingReport() {
+  const plan = buildFinanceOperatingReportQueryPlan(operatingReportFilters.value)
+  if (plan.status !== 'ready') {
+    ElMessage.warning('请选择经营报表账期')
+    return
+  }
+
+  loading.value = true
+  try {
+    const payload = await fetchAdminFinanceOperatingReport(plan.query)
+    operatingReport.value = normalizeFinanceOperatingReportPayload(payload)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '经营报表加载失败')
   } finally {
     loading.value = false
   }
@@ -593,9 +1078,38 @@ function openGuaranteeDialog(orderNo = '') {
 }
 
 async function submitRefund() {
+  const basePlan = buildFinanceRefundCreatePlan({
+    loading: refundSubmitting.value,
+    ...refundForm.value,
+    secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '请填写完整退款信息'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会创建退款单 ${refundForm.value.amount || 0} 元。请确认支付单 ${refundForm.value.paymentNo || '-'} 的退款依据已核对。`,
+      '创建退款单二次确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认创建',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceRefundCreatePlan({
     loading: refundSubmitting.value,
     ...refundForm.value,
+    secondConfirmText: confirmed ? FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT : '',
     permissionSet: authStore.permissionSet
   })
 
@@ -618,9 +1132,38 @@ async function submitRefund() {
 }
 
 async function submitGuarantee() {
+  const basePlan = buildFinanceGuaranteeCreatePlan({
+    loading: guaranteeSubmitting.value,
+    ...guaranteeForm.value,
+    secondConfirmText: FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '请填写完整保证金信息'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会冻结用户钱包余额 ${guaranteeForm.value.amount || 0} 元。请确认订单 ${guaranteeForm.value.orderNo || '-'} 的保证金冻结依据已核对。`,
+      '冻结保证金二次确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认冻结',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceGuaranteeCreatePlan({
     loading: guaranteeSubmitting.value,
     ...guaranteeForm.value,
+    secondConfirmText: confirmed ? FINANCE_GUARANTEE_CREATE_SECOND_CONFIRM_TEXT : '',
     permissionSet: authStore.permissionSet
   })
 
@@ -643,11 +1186,46 @@ async function submitGuarantee() {
 }
 
 async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | 'reject') {
+  const isApprove = action === 'approve'
+  const expectedSecondConfirmText = isApprove
+    ? FINANCE_REFUND_APPROVE_SECOND_CONFIRM_TEXT
+    : FINANCE_REFUND_REJECT_SECOND_CONFIRM_TEXT
+  const basePlan = buildFinanceRefundReviewPlan({
+    loading: refundSubmitting.value,
+    refund: row,
+    action,
+    remark: isApprove ? '财务审核通过' : '财务审核驳回',
+    secondConfirmText: expectedSecondConfirmText,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '当前退款单不可审核'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会${isApprove ? '通过' : '驳回'}退款单 ${row.refundNo || row.id || '-'}，金额 ${row.amount || 0} 元。请确认退款审核材料已复核。`,
+      `${isApprove ? '通过' : '驳回'}退款审核二次确认`,
+      {
+        type: 'warning',
+        confirmButtonText: isApprove ? '确认通过' : '确认驳回',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceRefundReviewPlan({
     loading: refundSubmitting.value,
     refund: row,
     action,
-    remark: action === 'approve' ? '财务审核通过' : '财务审核驳回',
+    remark: isApprove ? '财务审核通过' : '财务审核驳回',
+    secondConfirmText: confirmed ? expectedSecondConfirmText : '',
     permissionSet: authStore.permissionSet
   })
 
@@ -659,7 +1237,7 @@ async function reviewRefund(row: AdminFinanceRefundRecord, action: 'approve' | '
   refundSubmitting.value = true
   try {
     await reviewAdminFinanceRefund(plan.payload)
-    ElMessage.success(action === 'approve' ? '退款已通过' : '退款已驳回')
+    ElMessage.success(isApprove ? '退款已通过' : '退款已驳回')
     await loadAll()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '退款审核失败')
@@ -735,10 +1313,45 @@ async function submitInviteRewardSettlement() {
 }
 
 async function submitGuaranteeAction() {
+  const action = guaranteeActionForm.value.action
+  const isDeduct = action === 'deduct'
+  const expectedSecondConfirmText = isDeduct
+    ? FINANCE_GUARANTEE_DEDUCT_SECOND_CONFIRM_TEXT
+    : FINANCE_GUARANTEE_RELEASE_SECOND_CONFIRM_TEXT
+  const basePlan = buildFinanceGuaranteeActionPlan({
+    loading: guaranteeActionSubmitting.value,
+    guarantee: selectedGuarantee.value,
+    ...guaranteeActionForm.value,
+    secondConfirmText: expectedSecondConfirmText,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (basePlan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(basePlan, '当前保证金台账不可操作'))
+    return
+  }
+
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会${isDeduct ? '扣减' : '释放'}保证金 ${guaranteeActionForm.value.amount || 0} 元。请确认台账 ${selectedGuarantee.value?.guaranteeNo || selectedGuarantee.value?.id || '-'} 已完成复核。`,
+      `${isDeduct ? '扣减' : '释放'}保证金二次确认`,
+      {
+        type: 'warning',
+        confirmButtonText: isDeduct ? '确认扣减' : '确认释放',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
   const plan = buildFinanceGuaranteeActionPlan({
     loading: guaranteeActionSubmitting.value,
     guarantee: selectedGuarantee.value,
     ...guaranteeActionForm.value,
+    secondConfirmText: confirmed ? expectedSecondConfirmText : '',
     permissionSet: authStore.permissionSet
   })
 
@@ -774,10 +1387,126 @@ async function exportReconciliation() {
   try {
     const payload = await exportAdminFinanceReconciliation(plan.query)
     reconciliationExport.value = normalizeFinanceReconciliationExportPayload(payload)
+    channelDiffResult.value = null
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '对账导出失败')
   } finally {
     exporting.value = false
+  }
+}
+
+async function submitChannelDiff() {
+  const plan = buildChannelReconciliationDiffCreatePlan({
+    loading: channelDiffSubmitting.value,
+    provider: channelDiffForm.value.provider,
+    internalFileId: reconciliationExport.value?.file?.id,
+    internalCsv: reconciliationExport.value?.file?.id ? undefined : reconciliationExport.value?.csvText,
+    internalFileName: reconciliationExport.value?.file?.fileName,
+    channelStatementCsv: channelDiffForm.value.channelStatementCsv,
+    channelStatementFileName: channelDiffForm.value.channelStatementFileName,
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(plan, '请先生成内部对账文件并粘贴渠道账单'))
+    return
+  }
+
+  channelDiffSubmitting.value = true
+  try {
+    const payload = await createAdminFinanceChannelReconciliationDiff(plan.payload)
+    channelDiffResult.value = normalizeFinanceChannelReconciliationDiffPayload(payload)
+    ElMessage.success(`渠道差异已入库：${channelDiffResult.value.batch.batchNo}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '渠道差异入库失败')
+  } finally {
+    channelDiffSubmitting.value = false
+  }
+}
+
+async function reviewChannelDifference(
+  difference: AdminFinanceChannelReconciliationDifference,
+  action: 'resolve' | 'ignore'
+) {
+  const plan = buildChannelReconciliationDifferenceReviewPlan({
+    loading: Boolean(channelDiffReviewingId.value),
+    difference,
+    action,
+    remark: action === 'resolve' ? '财务已确认并处理该渠道差异' : '财务确认无需调整，忽略该渠道差异',
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(plan, '当前渠道差异不可处理'))
+    return
+  }
+
+  channelDiffReviewingId.value = plan.payload.id
+  try {
+    const payload = await reviewAdminFinanceChannelReconciliationDifference(plan.payload)
+    if (channelDiffResult.value) {
+      channelDiffResult.value = {
+        ...channelDiffResult.value,
+        batch: payload.batch,
+        differences: channelDiffResult.value.differences.map((item) =>
+          item.id === payload.difference.id ? payload.difference : item
+        )
+      }
+    }
+    ElMessage.success(action === 'resolve' ? '渠道差异已确认处理' : '渠道差异已忽略')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '渠道差异处理失败')
+  } finally {
+    channelDiffReviewingId.value = ''
+  }
+}
+
+async function createChannelDifferenceAdjustment(difference: AdminFinanceChannelReconciliationDifference) {
+  let confirmed = false
+  try {
+    await ElMessageBox.confirm(
+      `该操作会生成正式财务调整凭证。请确认已完成复核：${difference.transactionId || difference.id}`,
+      '生成渠道对账调整凭证',
+      {
+        type: 'warning',
+        confirmButtonText: '确认生成',
+        cancelButtonText: '取消'
+      }
+    )
+    confirmed = true
+  } catch {
+    return
+  }
+
+  const plan = buildChannelReconciliationAdjustmentPlan({
+    loading: Boolean(channelDiffAdjustingId.value),
+    difference,
+    remark: '财务已按渠道对账差异生成调整凭证',
+    secondConfirmText: confirmed ? CHANNEL_RECONCILIATION_ADJUSTMENT_SECOND_CONFIRM_TEXT : '',
+    permissionSet: authStore.permissionSet
+  })
+
+  if (plan.status !== 'ready') {
+    ElMessage.warning(getFinancePlanWarning(plan, '当前渠道差异不可生成调整凭证'))
+    return
+  }
+
+  channelDiffAdjustingId.value = plan.payload.id
+  try {
+    const payload = await createAdminFinanceChannelReconciliationAdjustment(plan.payload)
+    if (channelDiffResult.value) {
+      channelDiffResult.value = {
+        ...channelDiffResult.value,
+        differences: channelDiffResult.value.differences.map((item) =>
+          item.id === payload.difference.id ? payload.difference : item
+        )
+      }
+    }
+    ElMessage.success(`调整凭证已生成：${payload.posting.postingNo}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '调整凭证生成失败')
+  } finally {
+    channelDiffAdjustingId.value = ''
   }
 }
 
@@ -823,6 +1552,34 @@ async function downloadReconciliationFile() {
 
 function formatAmount(value: number) {
   return `¥${Number.isFinite(value) ? value.toFixed(2) : '0.00'}`
+}
+
+function formatPercent(value: number) {
+  return `${Number.isFinite(value) ? value.toFixed(2) : '0.00'}%`
+}
+
+function formatPaymentChannel(channel: string) {
+  const labels: Record<string, string> = {
+    balance: '余额',
+    wechat: '微信',
+    alipay: '支付宝',
+    bank_transfer: '线下转账',
+    manual_review: '人工审核',
+    supplier_payout: '供应商付款'
+  }
+  return labels[channel] ?? (channel || '--')
+}
+
+function formatIncidentReportType(reportType: string) {
+  const labels: Record<string, string> = {
+    accident: '事故',
+    breakdown: '故障',
+    rescue: '救援',
+    violation: '违章',
+    dispute: '争议',
+    unknown: '未分类'
+  }
+  return labels[reportType] ?? (reportType || '--')
 }
 
 function formatFileSize(value: number) {
@@ -926,6 +1683,19 @@ onMounted(loadAll)
   margin-bottom: 16px;
 }
 
+.diff-panel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.diff-controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(180px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(120px, 1fr));
@@ -947,8 +1717,51 @@ onMounted(loadAll)
   font-size: 12px;
 }
 
+.tax-readiness-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.tax-readiness-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tax-readiness-header h3,
+.tax-readiness-header p {
+  margin: 0;
+}
+
+.tax-readiness-header p {
+  color: rgba(22, 33, 47, 0.58);
+  font-size: 12px;
+}
+
+.tax-readiness-metrics,
+.tax-readiness-missing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tax-readiness-metrics span {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  color: rgba(22, 33, 47, 0.72);
+  font-size: 12px;
+}
+
 @media (max-width: 960px) {
   .export-panel,
+  .diff-controls,
   .summary-grid {
     grid-template-columns: 1fr;
   }

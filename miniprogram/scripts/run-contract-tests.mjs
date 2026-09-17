@@ -38,7 +38,7 @@ async function isBackendReady(origin) {
   }
 }
 
-function reseedBackendIfAvailable(rootDir) {
+function reseedBackendIfAvailable(rootDir, workspaceEnv) {
   if (process.env.MINIPROGRAM_SKIP_BACKEND_SEED === '1') {
     return
   }
@@ -57,7 +57,13 @@ function reseedBackendIfAvailable(rootDir) {
   const seedResult = spawnSync(seedCommand, seedArgs, {
     cwd: backendDir,
     stdio: 'inherit',
-    env: process.env
+    env: {
+      ...workspaceEnv,
+      ...process.env,
+      NODE_ENV: process.env.NODE_ENV || workspaceEnv.NODE_ENV || 'test',
+      DATABASE_URL: process.env.TEST_DATABASE_URL || workspaceEnv.TEST_DATABASE_URL,
+      ALLOW_TEST_DATA_MUTATION: 'true'
+    }
   })
 
   if (seedResult.error) {
@@ -71,6 +77,7 @@ function reseedBackendIfAvailable(rootDir) {
 
 const root = process.cwd()
 const env = parseEnvFile(path.join(root, '.env'))
+const workspaceEnv = parseEnvFile(path.resolve(root, '../.env'))
 const baseUrl = (
   process.env.MINIPROGRAM_TEST_BASE_URL ||
   process.env.VITE_API_BASE_URL ||
@@ -125,7 +132,7 @@ if (!ready) {
 }
 
 for (const contractFile of contractFiles) {
-  reseedBackendIfAvailable(root)
+  reseedBackendIfAvailable(root, workspaceEnv)
 
   const result = spawnSync(process.execPath, ['--test', contractFile], {
     cwd: root,

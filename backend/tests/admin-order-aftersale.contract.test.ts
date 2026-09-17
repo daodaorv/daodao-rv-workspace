@@ -440,7 +440,177 @@ describe('admin order aftersale contract', () => {
     })
   })
 
+  it('lets pc admin create an incident report for an existing order', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/orders/incidents',
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      },
+      payload: {
+        orderIdOrOrderNo: ORDER_NO,
+        reportType: 'rescue',
+        description: '运营接到客户道路救援电话，需要安排救援跟进。',
+        images: [
+          'https://example.com/admin/rescue-1.jpg',
+          ' https://example.com/admin/rescue-2.jpg '
+        ],
+        contactPhone: '13800000000',
+        location: {
+          address: '杭州市滨江区江南大道 200 号',
+          latitude: 30.2085,
+          longitude: 120.2122
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        reportNo: expect.stringMatching(/^IR\d{8}[A-Z0-9]{6}$/),
+        orderId,
+        orderNo: ORDER_NO,
+        reportType: 'rescue',
+        description: '运营接到客户道路救援电话，需要安排救援跟进。',
+        imageUrls: [
+          'https://example.com/admin/rescue-1.jpg',
+          'https://example.com/admin/rescue-2.jpg'
+        ],
+        contactPhone: '13800000000',
+        location: {
+          address: '杭州市滨江区江南大道 200 号',
+          latitude: 30.2085,
+          longitude: 120.2122
+        },
+        status: 'reported',
+        handlingTemplates: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'rescue_followup',
+            label: '救援跟进处理'
+          })
+        ])
+      }
+    })
+
+    const created = await prisma.orderIncidentReport.findUnique({
+      where: { reportNo: response.json().data.reportNo }
+    })
+    expect(created).toMatchObject({
+      orderId,
+      reportType: 'rescue',
+      description: '运营接到客户道路救援电话，需要安排救援跟进。',
+      contactPhone: '13800000000',
+      address: '杭州市滨江区江南大道 200 号',
+      status: 'reported'
+    })
+
+    const statusLog = await prisma.orderStatusLog.findFirst({
+      where: {
+        orderId,
+        message: { contains: '运营新建救援异常单' }
+      }
+    })
+    expect(statusLog).not.toBeNull()
+
+    const auditLog = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'orders',
+        action: 'orders.incident.create',
+        targetType: 'order_incident_report',
+        targetId: created?.id
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(auditLog).toMatchObject({
+      actorId: expect.any(String),
+      reason: '运营接到客户道路救援电话，需要安排救援跟进。'
+    })
+    expect(auditLog?.after).toMatchObject({
+      reportType: 'rescue',
+      orderNo: ORDER_NO
+    })
+  })
+
   it('lists incident reports and creates a mobile fulfillment follow-up task', async () => {
+    const violationIncident = await prisma.orderIncidentReport.create({
+      data: {
+        orderId,
+        reportNo: 'IRADMINVIOLATION001',
+        reportType: 'violation',
+        description: 'Customer reported a traffic violation notice',
+        imageUrls: [],
+        contactPhone: '13800000000',
+        address: 'Hangzhou West Lake Store',
+        status: 'reported'
+      }
+    })
+    await prisma.orderIncidentResolutionLedger.create({
+      data: {
+        resolutionNo: 'RSADMINLIST001',
+        incidentId,
+        reportNo: 'IRADMIN001',
+        orderId,
+        orderNo: ORDER_NO,
+        accountId: customerId,
+        responsibility: 'platform',
+        claimStatus: 'approved',
+        claimAmount: 150000,
+        approvedClaimAmount: 120000,
+        compensationType: 'wallet_credit',
+        compensationAmount: 30000,
+        deductGuaranteeAmount: 5000,
+        resolution: 'Insurance approved part of the repair cost',
+        negotiationSummary: 'Admin list summary fixture',
+        attachments: [],
+        status: 'confirmed'
+      }
+    })
+    const summaryExpense = await prisma.orderIncidentExpenseReview.create({
+      data: {
+        expenseNo: 'EXADMINLIST001',
+        incidentId,
+        reportNo: 'IRADMIN001',
+        orderId,
+        orderNo: ORDER_NO,
+        accountId: customerId,
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor summary',
+        invoiceNo: 'INV-ADMIN-SUMMARY-001',
+        amount: 128000,
+        taxAmount: 7680,
+        description: 'Incident list summary expense fixture',
+        attachments: [],
+        status: 'approved',
+        reviewRemark: 'approved for incident summary',
+        reviewedAt: new Date('2026-05-11T08:30:00.000Z')
+      }
+    })
+    await prisma.orderIncidentVendorSettlementLedger.create({
+      data: {
+        settlementNo: 'VSADMINLIST001',
+        expenseId: summaryExpense.id,
+        expenseNo: 'EXADMINLIST001',
+        incidentId,
+        reportNo: 'IRADMIN001',
+        orderId,
+        orderNo: ORDER_NO,
+        accountId: customerId,
+        expenseType: 'repair_invoice',
+        vendorName: 'Repair vendor summary',
+        invoiceNo: 'INV-ADMIN-SUMMARY-001',
+        payableAmount: 128000,
+        taxAmount: 7680,
+        payeeAccountName: 'Repair vendor summary Co.',
+        payeeAccountNo: '6222000011113333',
+        payeeBankName: 'Hangzhou Bank',
+        settlementRemark: 'confirmed payable for incident summary',
+        attachments: [],
+        status: 'confirmed',
+        operatedAt: new Date('2026-05-11T09:00:00.000Z')
+      }
+    })
+
     const listResponse = await app.inject({
       method: 'GET',
       url: '/api/admin/v1/orders/incidents?status=reported&page=1&pageSize=10',
@@ -465,10 +635,94 @@ describe('admin order aftersale contract', () => {
             }),
             vehicle: expect.objectContaining({
               id: 'vehicle_001'
-            })
+            }),
+            resolutionSummary: expect.objectContaining({
+              total: 1,
+              statusCounts: expect.objectContaining({
+                confirmed: 1
+              }),
+              claimStatusCounts: expect.objectContaining({
+                approved: 1
+              }),
+              claimAmount: 1500,
+              approvedClaimAmount: 1200,
+              compensationAmount: 300,
+              deductGuaranteeAmount: 50
+            }),
+            expenseSummary: expect.objectContaining({
+              total: 1,
+              statusCounts: expect.objectContaining({
+                approved: 1
+              }),
+              amount: 1280,
+              approvedAmount: 1280,
+              taxAmount: 76.8
+            }),
+            vendorSettlementSummary: expect.objectContaining({
+              total: 1,
+              statusCounts: expect.objectContaining({
+                confirmed: 1
+              }),
+              payableAmount: 1280,
+              paidAmount: 0,
+              taxAmount: 76.8
+            }),
+            handlingTemplates: expect.arrayContaining([
+              expect.objectContaining({
+                code: 'breakdown_repair',
+                label: '故障维修处理',
+                taskType: 'repair',
+                vehicleStatus: 'maintenance',
+                operationRecord: expect.objectContaining({
+                  recordType: 'maintenance',
+                  title: 'IRADMIN001 故障维修处理'
+                })
+              })
+            ])
+          }),
+          expect.objectContaining({
+            id: violationIncident.id,
+            reportNo: 'IRADMINVIOLATION001',
+            reportType: 'violation',
+            handlingTemplates: expect.arrayContaining([
+              expect.objectContaining({
+                code: 'violation_followup',
+                label: '违章核查处理',
+                taskType: 'incident_followup',
+                vehicleStatus: 'locked',
+                operationRecord: expect.objectContaining({
+                  recordType: 'inspection',
+                  title: 'IRADMINVIOLATION001 违章核查处理'
+                })
+              })
+            ])
           })
         ]),
         pagination: expect.any(Object)
+      }
+    })
+
+    const focusedListResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/incidents?incidentId=${encodeURIComponent(incidentId)}&page=1&pageSize=10`,
+      headers: {
+        authorization: `Bearer ${adminToken}`
+      }
+    })
+
+    expect(focusedListResponse.statusCode).toBe(200)
+    expect(focusedListResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        incidents: [
+          expect.objectContaining({
+            id: incidentId,
+            reportNo: 'IRADMIN001'
+          })
+        ],
+        pagination: expect.objectContaining({
+          total: 1
+        })
       }
     })
 

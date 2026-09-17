@@ -1,6 +1,8 @@
+import { createOnlinePayment, clientPaymentParams, lockPaymentBusiness, refreshOnlinePayment } from '../../services/online-payment-service.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
+import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
 import {
   createCampsiteBooking,
   generateCampsitePaymentNo,
@@ -53,6 +55,7 @@ const cancelBookingSchema = z.object({
 })
 
 const createPaymentSchema = z.object({
+  authCode: z.string().trim().min(1).max(512).optional(),
   paymentMethod: z.string().trim().min(1),
   amount: z.coerce.number().positive()
 })
@@ -224,6 +227,15 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
   app.post('/v1/campsites/bookings', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
       const body = createBookingSchema.parse(request.body)
+      const riskGate = await evaluateAccountOrderCreationRisk(app.prisma, request.user.sub)
+      if (!riskGate.allowed) {
+        return reply.status(riskGate.statusCode).send({
+          code: riskGate.statusCode,
+          message: riskGate.message,
+          data: null
+        })
+      }
+
       const booking = await app.prisma.$transaction((tx) =>
         createCampsiteBooking(tx, {
           accountId: request.user.sub,
@@ -360,6 +372,10 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
     if (paymentMethod === 'balance') {
       try {
         const payment = await app.prisma.$transaction(async (tx) => {
+          await lockPaymentBusiness(tx, 'campsite', result.booking.id)
+          const activePayment = await tx.campsiteBookingPayment.findFirst({ where: { bookingId: result.booking.id, status: { in: ['pending', 'success'] } } })
+          if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
+
           await applyWalletCampsiteBookingPayment(tx, {
             accountId: result.booking.accountId,
             bookingId: result.booking.id,
@@ -408,34 +424,9 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
       }
     }
 
-    const payment = await app.prisma.campsiteBookingPayment.create({
-      data: {
-        paymentNo: generateCampsitePaymentNo(),
-        bookingId: result.booking.id,
-        orderNo: result.booking.orderNo,
-        paymentMethod,
-        amount: result.booking.actualAmount,
-        status: 'pending',
-        paymentParams: {
-          provider: paymentMethod,
-          mockMode: 'status_refresh',
-          paymentNo: ''
-        }
-      }
-    })
-
-    const paymentParams = {
-      provider: paymentMethod,
-      mockMode: 'status_refresh',
-      paymentNo: payment.paymentNo
-    }
-
-    const updatedPayment = await app.prisma.campsiteBookingPayment.update({
-      where: { id: payment.id },
-      data: {
-        paymentParams
-      }
-    })
+    const updatedPayment = await createOnlinePayment({ business: 'campsite', businessId: result.booking.id,
+      accountId: request.user.sub, provider: paymentMethod, authCode: body.authCode })
+    const paymentParams = clientPaymentParams(updatedPayment.paymentParams)
 
     return success({
       paymentNo: updatedPayment.paymentNo,
@@ -472,6 +463,9 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
       })
     }
 
+    await refreshOnlinePayment(payment)
+    Object.assign(payment, await app.prisma.campsiteBookingPayment.findUniqueOrThrow({ where: { id: payment.id } }))
+
     return success({
       paymentNo: payment.paymentNo,
       orderNo: payment.orderNo,
@@ -479,7 +473,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
       paymentMethod: payment.paymentMethod,
       amount: centsToYuan(payment.amount),
       paidAt: payment.paidAt?.toISOString() ?? null,
-      paymentParams: payment.paymentParams ?? null
+      paymentParams: clientPaymentParams(payment.paymentParams) ?? null
     })
   })
 }

@@ -1,3 +1,5 @@
+import { parseVehicleType } from '../../lib/vehicle-type-schema.js'
+import { normalizeVehicleType, getVehicleTypeLabel, getVehicleTypeFilterValues } from '../../lib/vehicle-types.js'
 import type { Prisma } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -5,6 +7,7 @@ import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 
 const listQuerySchema = z.object({
+  type: z.unknown().transform(value => value === '' ? '' : parseVehicleType(value)).optional(),
   cityId: z.string().optional(),
   storeId: z.string().optional(),
   startDate: z.string().optional(),
@@ -33,13 +36,7 @@ function centsToYuan(value: number) {
   return Number((value / 100).toFixed(2))
 }
 
-function normalizeVehicleType(type: string) {
-  if (type === 'motorhome') {
-    return 'C型房车'
-  }
 
-  return type
-}
 
 function normalizeTransmission(transmission: string) {
   if (transmission === 'automatic') {
@@ -74,7 +71,8 @@ function toVehicleListItem(
     name: vehicle.name,
     brand: vehicle.brand,
     model: vehicle.model,
-    type: normalizeVehicleType(vehicle.type),
+    type: getVehicleTypeLabel(vehicle.type),
+    typeCode: normalizeVehicleType(vehicle.type),
     status: vehicle.status,
     price,
     dailyPrice: price,
@@ -121,6 +119,8 @@ function buildVehicleWhere(input: z.infer<typeof listQuerySchema>) {
   const where: Prisma.VehicleWhereInput = {
     status: 'available'
   }
+
+  if (input.type) where.type = { in: getVehicleTypeFilterValues(input.type) }
 
   if (input.cityId) {
     where.store = {

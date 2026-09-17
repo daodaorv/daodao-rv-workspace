@@ -1,6 +1,11 @@
 import type { PrismaClient } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { seedManualVerificationData } from '../../prisma/manual-verification-seed.js'
+import {
+  getManualVerificationSummary,
+  type ManualVerificationSummary
+} from './manual-test-data-summary.js'
+import { assertTestDataMutationAllowed } from '../lib/test-data-mutation-guard.js'
 
 const BASE_ACCOUNT_PHONES = {
   customer: '13800000000',
@@ -9,20 +14,13 @@ const BASE_ACCOUNT_PHONES = {
   mobileAdmin: '13700000000'
 } as const
 
-const DELETE_MODEL_EXCLUDES = new Set(['ContentPage'])
+const DELETE_MODEL_EXCLUDES = new Set(['ContentPage', 'SystemConfig'])
 const STRING_PREFIX_MARKERS = ['test_', 'TEST-', '[TEST]']
 const STRING_CONTAINS_MARKERS = ['[TEST]', 'manual_verification_seed']
 const JSON_CONTAINS_MARKERS = ['[TEST]', 'manual_verification_seed']
 
 type PrismaDelegate = {
   count(args?: unknown): Promise<number>
-}
-
-export interface ManualVerificationSummary {
-  orders: number
-  payments: number
-  fulfillmentTasks: number
-  accounts: number
 }
 
 export interface ClearManualVerificationSummary {
@@ -152,29 +150,15 @@ async function resolveManualSeedBaseContext(prisma: PrismaClient) {
   }
 }
 
-export async function getManualVerificationSummary(prisma: PrismaClient): Promise<ManualVerificationSummary> {
-  const [orders, payments, fulfillmentTasks, accounts] = await Promise.all([
-    prisma.order.count({ where: { orderNo: { startsWith: 'TEST-ORDER-' } } }),
-    prisma.payment.count({ where: { paymentNo: { startsWith: 'TEST-PAY-' } } }),
-    prisma.fulfillmentTask.count({ where: { taskNo: { startsWith: 'TEST-TASK-' } } }),
-    prisma.account.count({ where: { nickname: { startsWith: '[TEST]' } } })
-  ])
-
-  return {
-    orders,
-    payments,
-    fulfillmentTasks,
-    accounts
-  }
-}
-
 export async function seedManualVerificationTestData(prisma: PrismaClient): Promise<ManualVerificationSummary> {
+  assertTestDataMutationAllowed()
   const base = await resolveManualSeedBaseContext(prisma)
   await seedManualVerificationData(prisma, base)
   return getManualVerificationSummary(prisma)
 }
 
 export async function clearManualVerificationData(prisma: PrismaClient): Promise<ClearManualVerificationSummary> {
+  assertTestDataMutationAllowed()
   const modelByName = new Map(Prisma.dmmf.datamodel.models.map((model) => [model.name, model]))
   const modelCounts: Record<string, number> = {}
   let totalDeleted = 0

@@ -55,6 +55,23 @@
         </div>
       </div>
       <p v-if="testDataResultMessage" class="test-data-panel__result">{{ testDataResultMessage }}</p>
+      <div v-if="testDataDomainSummaries.length" class="test-data-domain-list">
+        <div
+          v-for="domain in testDataDomainSummaries"
+          :key="domain.key"
+          class="test-data-domain-row"
+          :class="{ 'test-data-domain-row--blocked': !domain.ready }"
+        >
+          <div>
+            <strong>{{ domain.label }}</strong>
+            <small>{{ domain.total }} 条</small>
+          </div>
+          <el-tag :type="domain.ready ? 'success' : 'warning'" size="small">
+            {{ domain.ready ? '就绪' : '待补' }}
+          </el-tag>
+          <span v-if="!domain.ready" class="test-data-domain-row__missing">{{ formatDomainMissing(domain) }}</span>
+        </div>
+      </div>
     </section>
 
     <el-tabs v-model="activeTab" class="settings-tabs">
@@ -357,13 +374,13 @@
               <el-switch v-model="contractConfig.autoSign" />
             </el-form-item>
             <el-form-item label="服务商">
-              <el-input v-model="contractConfig.provider" placeholder="如：法大大 / 上上签 / e签宝" />
+              <el-input v-model="contractConfig.provider" placeholder="君子签（junziqian）" />
             </el-form-item>
             <el-form-item label="应用 AppId">
               <el-input v-model="contractConfig.appId" placeholder="请输入电子合同平台 AppId" />
             </el-form-item>
             <el-form-item label="应用密钥" class="form-grid__full">
-              <el-input v-model="contractConfig.appSecret" type="password" show-password placeholder="请输入电子合同平台密钥" />
+              <el-input v-model="contractConfig.appSecret" type="password" show-password placeholder="君子签密钥在后端环境配置，此处无需填写" />
             </el-form-item>
             <el-form-item label="默认模板 ID">
               <el-input v-model="contractConfig.defaultTemplateId" placeholder="请输入默认合同模板 ID" />
@@ -377,6 +394,166 @@
             <el-input v-model="reasonByCategory.contract" type="textarea" :rows="2" placeholder="请填写电子合同配置变更原因" />
             <el-button type="primary" :loading="savingCategory === 'contract'" @click="saveCategory('contract', contractConfig)">
               保存电子合同配置
+            </el-button>
+            <el-button :loading="checkingJunziqian" @click="checkJunziqian">检查君子签沙箱</el-button>
+          </div>
+          <el-alert title="君子签当前仅开放沙箱检查；启用开关和自动签署配置不代表合同已签。密钥仅由后端环境提供。" type="info" :closable="false" />
+          <el-alert v-if="junziqianMessage" :title="junziqianMessage" type="info" :closable="false" />
+        </section>
+      </el-tab-pane>
+
+      <el-tab-pane label="通知渠道" name="notification">
+        <section class="settings-card">
+          <header class="settings-card__header">
+            <div>
+              <h3>{{ notificationSetting.label }}</h3>
+              <p>{{ notificationSetting.description }}</p>
+            </div>
+            <small>{{ formatUpdatedMeta(notificationSetting.updatedAt, notificationSetting.updatedById) }}</small>
+          </header>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>短信渠道</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="启用短信">
+                <el-switch v-model="notificationConfig.smsEnabled" />
+              </el-form-item>
+              <el-form-item label="短信服务商">
+                <el-input v-model="notificationConfig.smsProvider" placeholder="如：阿里云短信 / 腾讯云短信" />
+              </el-form-item>
+              <el-form-item label="短信签名">
+                <el-input v-model="notificationConfig.smsSignName" placeholder="请输入已审核短信签名" />
+              </el-form-item>
+              <el-form-item label="发送接口" class="form-grid__full">
+                <el-input v-model="notificationConfig.smsApiEndpoint" placeholder="请输入短信发送 HTTPS 地址" />
+              </el-form-item>
+              <el-form-item label="回调地址" class="form-grid__full">
+                <el-input v-model="notificationConfig.smsCallbackUrl" placeholder="请输入短信状态回调 HTTPS 地址" />
+              </el-form-item>
+              <el-form-item label="下单模板 ID">
+                <el-input v-model="notificationConfig.smsTemplateOrderCreated" placeholder="请输入订单创建短信模板 ID" />
+              </el-form-item>
+              <el-form-item label="取车提醒模板 ID">
+                <el-input v-model="notificationConfig.smsTemplatePickupReminder" placeholder="请输入取车提醒短信模板 ID" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>微信订阅消息</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="启用订阅消息">
+                <el-switch v-model="notificationConfig.wechatSubscribeEnabled" />
+              </el-form-item>
+              <el-form-item label="小程序 AppId">
+                <el-input v-model="notificationConfig.wechatSubscribeAppId" placeholder="请输入小程序 AppId" />
+              </el-form-item>
+              <el-form-item label="订单状态模板 ID">
+                <el-input v-model="notificationConfig.wechatSubscribeTemplateOrderStatus" placeholder="请输入订单状态订阅模板 ID" />
+              </el-form-item>
+              <el-form-item label="退款进度模板 ID">
+                <el-input v-model="notificationConfig.wechatSubscribeTemplateRefundProgress" placeholder="请输入退款进度订阅模板 ID" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>客服通知</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="启用客服通知">
+                <el-switch v-model="notificationConfig.customerServiceEnabled" />
+              </el-form-item>
+              <el-form-item label="客服账号">
+                <el-input v-model="notificationConfig.customerServiceAccountId" placeholder="请输入客服账号或渠道账号 ID" />
+              </el-form-item>
+              <el-form-item label="通知 Webhook" class="form-grid__full">
+                <el-input v-model="notificationConfig.customerServiceWebhookUrl" placeholder="请输入客服通知 HTTPS Webhook" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <div class="settings-card__footer">
+            <el-input v-model="reasonByCategory.notification" type="textarea" :rows="2" placeholder="请填写通知渠道配置变更原因" />
+            <el-button type="primary" :loading="savingCategory === 'notification'" @click="saveCategory('notification', notificationConfig)">
+              保存通知渠道配置
+            </el-button>
+          </div>
+        </section>
+      </el-tab-pane>
+
+      <el-tab-pane label="车联网" name="telematics">
+        <section class="settings-card">
+          <header class="settings-card__header">
+            <div>
+              <h3>{{ telematicsSetting.label }}</h3>
+              <p>{{ telematicsSetting.description }}</p>
+            </div>
+            <small>{{ formatUpdatedMeta(telematicsSetting.updatedAt, telematicsSetting.updatedById) }}</small>
+          </header>
+
+          <div class="form-grid">
+            <el-form-item label="启用车联网">
+              <el-switch v-model="telematicsConfig.enabled" />
+            </el-form-item>
+            <el-form-item label="服务商">
+              <el-input v-model="telematicsConfig.provider" placeholder="如：移远 / 有方 / 自研 TBox 平台" />
+            </el-form-item>
+            <el-form-item label="API 地址" class="form-grid__full">
+              <el-input v-model="telematicsConfig.apiBaseUrl" placeholder="请输入车联网服务商 HTTPS API 地址" />
+            </el-form-item>
+            <el-form-item label="访问 Key">
+              <el-input v-model="telematicsConfig.apiAccessKey" type="password" show-password placeholder="请输入访问 Key" />
+            </el-form-item>
+            <el-form-item label="访问密钥">
+              <el-input v-model="telematicsConfig.apiAccessSecret" type="password" show-password placeholder="请输入访问密钥" />
+            </el-form-item>
+            <el-form-item label="事件回调地址" class="form-grid__full">
+              <el-input v-model="telematicsConfig.eventCallbackUrl" placeholder="请输入设备事件 HTTPS 回调地址" />
+            </el-form-item>
+            <el-form-item label="回调签名密钥" class="form-grid__full">
+              <el-input v-model="telematicsConfig.eventCallbackSecret" type="password" show-password placeholder="请输入回调签名密钥" />
+            </el-form-item>
+          </div>
+
+          <section class="sub-section">
+            <div class="sub-section__header">
+              <h4>设备能力</h4>
+            </div>
+            <div class="form-grid">
+              <el-form-item label="GPS 轨迹">
+                <el-switch v-model="telematicsConfig.gpsTrackingEnabled" />
+              </el-form-item>
+              <el-form-item label="电子围栏">
+                <el-switch v-model="telematicsConfig.geoFenceEnabled" />
+              </el-form-item>
+              <el-form-item label="里程同步">
+                <el-switch v-model="telematicsConfig.mileageSyncEnabled" />
+              </el-form-item>
+              <el-form-item label="电量告警">
+                <el-switch v-model="telematicsConfig.batteryAlertEnabled" />
+              </el-form-item>
+              <el-form-item label="碰撞告警">
+                <el-switch v-model="telematicsConfig.collisionAlertEnabled" />
+              </el-form-item>
+              <el-form-item label="拖车告警">
+                <el-switch v-model="telematicsConfig.towAlertEnabled" />
+              </el-form-item>
+              <el-form-item label="异常移动告警">
+                <el-switch v-model="telematicsConfig.abnormalMovementAlertEnabled" />
+              </el-form-item>
+            </div>
+          </section>
+
+          <div class="settings-card__footer">
+            <el-input v-model="reasonByCategory.telematics" type="textarea" :rows="2" placeholder="请填写车联网配置变更原因" />
+            <el-button type="primary" :loading="savingCategory === 'telematics'" @click="saveCategory('telematics', telematicsConfig)">
+              保存车联网配置
             </el-button>
           </div>
         </section>
@@ -399,15 +576,18 @@ import {
   ElSelect,
   ElSwitch,
   ElTabPane,
+  ElTag,
   ElTabs
 } from 'element-plus'
-import { clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
+import { checkJunziqianReadiness, clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
 import type {
   AdminStoreServiceFeeRule,
   SystemAlipaySettings,
   SystemContractSettings,
   SystemMapSettings,
+  SystemNotificationSettings,
   SystemPaymentSettings,
+  SystemTelematicsSettings,
   SystemSettingsCategory,
   SystemStoreFeeSettings,
   SystemWechatSettings
@@ -417,16 +597,31 @@ import {
   buildSystemTestDataActionPlan,
   normalizeSystemSettingsPayload,
   normalizeSystemTestDataActionResult,
+  type SystemTestDataDomainReadiness,
   type SystemTestDataAction
 } from '../system-settings-page-logic'
 
 const loading = ref(false)
+const checkingJunziqian = ref(false)
+const junziqianMessage = ref('')
+async function checkJunziqian() {
+  checkingJunziqian.value = true
+  try {
+    const result = await checkJunziqianReadiness()
+    const connectivity = { passed: '通过', failed: '未通过', unchecked: '未检查' }[result.connectivity]
+    const organization = { pending: '审核中', approved: '已通过', rejected: '已驳回', unchecked: '未检查' }[result.organization]
+    junziqianMessage.value = `沙箱鉴权：${connectivity}；企业认证：${organization}。正式签署未启用。${result.errorCode ? '请核对后端配置或供应商服务状态。' : ''}`
+  } catch {
+    junziqianMessage.value = '检查未完成，请确认登录权限、后端服务和君子签环境配置。'
+  } finally { checkingJunziqian.value = false }
+}
 const errorMessage = ref('')
 const activeTab = ref<SystemSettingsCategory>('map')
 const savingCategory = ref('')
 const runningTestDataAction = ref('')
 const testDataReason = ref('')
 const testDataResultMessage = ref('')
+const testDataDomainSummaries = ref<SystemTestDataDomainReadiness[]>([])
 
 const mapSetting = ref(normalizeSystemSettingsPayload({}).map)
 const paymentSetting = ref(normalizeSystemSettingsPayload({}).payment)
@@ -434,6 +629,8 @@ const storeFeeSetting = ref(normalizeSystemSettingsPayload({}).store_fee)
 const wechatSetting = ref(normalizeSystemSettingsPayload({}).wechat)
 const alipaySetting = ref(normalizeSystemSettingsPayload({}).alipay)
 const contractSetting = ref(normalizeSystemSettingsPayload({}).contract)
+const notificationSetting = ref(normalizeSystemSettingsPayload({}).notification)
+const telematicsSetting = ref(normalizeSystemSettingsPayload({}).telematics)
 
 const mapConfig = reactive<SystemMapSettings>({ ...mapSetting.value.config })
 const paymentConfig = reactive<SystemPaymentSettings>({ ...paymentSetting.value.config })
@@ -445,6 +642,8 @@ const storeFeeConfig = reactive<SystemStoreFeeSettings>({
 const wechatConfig = reactive<SystemWechatSettings>({ ...wechatSetting.value.config })
 const alipayConfig = reactive<SystemAlipaySettings>({ ...alipaySetting.value.config })
 const contractConfig = reactive<SystemContractSettings>({ ...contractSetting.value.config })
+const notificationConfig = reactive<SystemNotificationSettings>({ ...notificationSetting.value.config })
+const telematicsConfig = reactive<SystemTelematicsSettings>({ ...telematicsSetting.value.config })
 
 const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   map: '',
@@ -452,7 +651,9 @@ const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   store_fee: '',
   wechat: '',
   alipay: '',
-  contract: ''
+  contract: '',
+  notification: '',
+  telematics: ''
 })
 
 function createEmptyServiceFeeRule(): AdminStoreServiceFeeRule {
@@ -482,6 +683,8 @@ function applyNormalizedSettings(payload: unknown) {
   wechatSetting.value = normalized.wechat
   alipaySetting.value = normalized.alipay
   contractSetting.value = normalized.contract
+  notificationSetting.value = normalized.notification
+  telematicsSetting.value = normalized.telematics
   assignConfig(mapConfig as Record<string, unknown>, { ...normalized.map.config })
   assignConfig(paymentConfig as Record<string, unknown>, { ...normalized.payment.config })
   assignConfig(storeFeeConfig as Record<string, unknown>, {
@@ -492,6 +695,8 @@ function applyNormalizedSettings(payload: unknown) {
   assignConfig(wechatConfig as Record<string, unknown>, { ...normalized.wechat.config })
   assignConfig(alipayConfig as Record<string, unknown>, { ...normalized.alipay.config })
   assignConfig(contractConfig as Record<string, unknown>, { ...normalized.contract.config })
+  assignConfig(notificationConfig as Record<string, unknown>, { ...normalized.notification.config })
+  assignConfig(telematicsConfig as Record<string, unknown>, { ...normalized.telematics.config })
 }
 
 function appendServiceFeeRule() {
@@ -521,6 +726,17 @@ function formatUpdatedMeta(updatedAt?: string | null, updatedById?: string | nul
   }
 
   return `最后更新：${updatedAt}${updatedById ? ` / 操作人 ${updatedById}` : ''}`
+}
+
+function formatDomainMissing(domain: SystemTestDataDomainReadiness) {
+  const missing = Object.entries(domain.missing)
+  if (missing.length === 0) {
+    return ''
+  }
+
+  return missing
+    .map(([key, gap]) => `${key} ${gap.actual}/${gap.expected}`)
+    .join('、')
 }
 
 async function saveCategory(category: SystemSettingsCategory, config: unknown) {
@@ -572,6 +788,7 @@ async function runTestDataAction(action: SystemTestDataAction) {
       : await clearSystemTestData(plan.payload)
     const result = normalizeSystemTestDataActionResult(payload)
     testDataResultMessage.value = result.summaryText
+    testDataDomainSummaries.value = result.domains
     testDataReason.value = ''
     ElMessage.success(result.summaryText)
   } catch (error) {
@@ -669,6 +886,48 @@ onMounted(loadSettings)
   font-size: 13px;
 }
 
+.test-data-domain-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.test-data-domain-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid rgba(22, 33, 47, 0.1);
+  border-radius: 8px;
+  background: rgba(20, 83, 45, 0.04);
+}
+
+.test-data-domain-row--blocked {
+  background: rgba(180, 83, 9, 0.06);
+}
+
+.test-data-domain-row strong,
+.test-data-domain-row small,
+.test-data-domain-row__missing {
+  display: block;
+}
+
+.test-data-domain-row strong {
+  color: #16212f;
+  font-size: 13px;
+}
+
+.test-data-domain-row small,
+.test-data-domain-row__missing {
+  color: rgba(22, 33, 47, 0.6);
+  font-size: 12px;
+}
+
+.test-data-domain-row__missing {
+  grid-column: 1 / -1;
+}
+
 .sub-section {
   display: grid;
   gap: 12px;
@@ -700,6 +959,7 @@ onMounted(loadSettings)
   .toolbar,
   .settings-card__footer,
   .test-data-panel__body,
+  .test-data-domain-list,
   .form-grid {
     grid-template-columns: 1fr;
   }

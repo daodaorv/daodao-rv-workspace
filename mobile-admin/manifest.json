@@ -12,8 +12,8 @@
     "title": "叨叨房车移动管理端"
   },
   "mp-weixin": {
-    "appid": "wx545d8668053b84a8",
-    "libVersion": "3.10.2",
+    "appid": "wx22adb9162e896132",
+    "libVersion": "",
     "usingComponents": true,
     "optimization": {
       "subPackages": true
@@ -21,8 +21,8 @@
     "setting": {
       "urlCheck": false,
       "es6": true,
-      "postcss": true,
-      "minified": true
+      "postcss": false,
+      "minified": false
     }
   },
   "vueVersion": "3"

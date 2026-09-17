@@ -44,8 +44,10 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'campsite.resources.manage', moduleCode: 'campsite', label: '营地资源管理', dataScopeType: 'platform' },
   { actionCode: 'tour.bookings.view', moduleCode: 'tour', label: '旅游订单查看', dataScopeType: 'platform' },
   { actionCode: 'tour.resources.manage', moduleCode: 'tour', label: '旅游资源管理', dataScopeType: 'platform' },
+  { actionCode: 'enterprise.bookings.manage', moduleCode: 'enterprise', label: '企业团建需求管理', dataScopeType: 'platform' },
   { actionCode: 'orders.view', moduleCode: 'orders', label: '订单列表查看', dataScopeType: 'store_or_above' },
   { actionCode: 'orders.detail', moduleCode: 'orders', label: '订单详情查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'orders.archive', moduleCode: 'orders', label: '订单归档', dataScopeType: 'store_or_above' },
   {
     actionCode: 'orders.amount.adjust',
     moduleCode: 'orders',
@@ -70,6 +72,14 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'orders.aftersale.reconciliation.export', moduleCode: 'orders', label: '售后对账导出', dataScopeType: 'platform' },
   { actionCode: 'payment.review', moduleCode: 'orders', label: '线下支付审核', dataScopeType: 'store_or_above' },
   { actionCode: 'users.manage', moduleCode: 'users', label: '用户中心管理', dataScopeType: 'platform' },
+  {
+    actionCode: 'users.risk.block',
+    moduleCode: 'users',
+    label: '阻断用户下单',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
   {
     actionCode: 'vehicles.manage',
     moduleCode: 'vehicles',
@@ -106,8 +116,23 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'finance.invite_rewards.settle', moduleCode: 'finance', label: '邀请奖励结算', dataScopeType: 'platform' },
   { actionCode: 'finance.channel_callbacks.retry', moduleCode: 'finance', label: '生产渠道回调重试', dataScopeType: 'platform' },
   { actionCode: 'finance.reconciliation.export', moduleCode: 'finance', label: '财务对账导出', dataScopeType: 'platform' },
+  {
+    actionCode: 'finance.reconciliation.adjust',
+    moduleCode: 'finance',
+    label: '渠道对账调整凭证',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
   { actionCode: 'wallet.withdrawals.view', moduleCode: 'wallet', label: '提现列表查看', dataScopeType: 'platform' },
-  { actionCode: 'wallet.withdrawals.review', moduleCode: 'wallet', label: '提现审核', dataScopeType: 'platform' },
+  {
+    actionCode: 'wallet.withdrawals.review',
+    moduleCode: 'wallet',
+    label: '提现审核',
+    dataScopeType: 'platform',
+    riskLevel: 'high',
+    requiresSecondConfirm: true
+  },
   { actionCode: 'coupon.templates.view', moduleCode: 'coupon', label: '优惠券模板查看', dataScopeType: 'platform' },
   {
     actionCode: 'coupon.templates.manage',
@@ -193,6 +218,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
       'finance.guarantees.manage',
       'finance.invite_rewards.settle',
       'finance.reconciliation.export',
+      'finance.reconciliation.adjust',
       'wallet.withdrawals.view',
       'wallet.withdrawals.review'
     ]

@@ -13,10 +13,10 @@ const CONTACT_PHONE = '13800000000'
 const PAID_CONTACT_NAME = 'tour-paid-contact'
 const CANCELLED_CONTACT_NAME = 'tour-cancelled-contact'
 const EMERGENCY_CONTACT = 'tour-emergency-contact'
-const INSURANCE_PLAN_ID = 'basic'
-const INSURANCE_PLAN_NAME = 'basic-plan'
-const ADDITIONAL_SERVICE_ID = 'oxygen_pack'
-const ADDITIONAL_SERVICE_NAME = 'oxygen-pack'
+const INSURANCE_PLAN_ID = 'standard'
+const INSURANCE_PLAN_NAME = '高原安心险'
+const ADDITIONAL_SERVICE_ID = 'equipment_pack'
+const ADDITIONAL_SERVICE_NAME = '随车装备包'
 
 function reseedDatabase() {
   const command = process.platform === 'win32' ? 'cmd.exe' : 'npm'
@@ -66,7 +66,15 @@ async function cleanupTourArtifacts() {
 async function resetCustomerBalance(balance = TOUR_TEST_BALANCE) {
   await prisma.account.update({
     where: { phone: CONTACT_PHONE },
-    data: { balance }
+    data: {
+      balance,
+      status: 'active',
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null
+    }
   })
 }
 
@@ -121,6 +129,51 @@ afterAll(async () => {
 })
 
 describe('tour contract', () => {
+  it('blocks tour booking creation for blocked risk accounts before booking side effects', async () => {
+    const { tourId, batchId } = await fetchFirstTourBatch()
+    const customer = await prisma.account.update({
+      where: { phone: CONTACT_PHONE },
+      data: {
+        riskLevel: 'blocked',
+        riskTags: ['blacklist'],
+        riskRemark: '旅游报名风控拦截',
+        riskUpdatedAt: new Date()
+      },
+      select: {
+        id: true
+      }
+    })
+
+    const createBookingResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tours/bookings',
+      headers: {
+        authorization: `Bearer ${customerToken}`
+      },
+      payload: {
+        tourId,
+        batchId,
+        adults: 2,
+        children: 1,
+        contactName: PAID_CONTACT_NAME,
+        contactPhone: CONTACT_PHONE,
+        idCard: '330102199001011234',
+        emergencyContact: EMERGENCY_CONTACT,
+        emergencyPhone: '13900000000',
+        remark: 'backend tour blocked risk booking'
+      }
+    })
+
+    expect(createBookingResponse.statusCode).toBe(403)
+    expect(createBookingResponse.json()).toMatchObject({
+      code: 403,
+      message: '账号已被限制下单，请联系客服处理',
+      data: null
+    })
+
+    await expect(prisma.tourBooking.count({ where: { accountId: customer.id } })).resolves.toBe(0)
+  })
+
   it('lists tours, checks availability, creates a booking, pays and queries it', async () => {
     const listResponse = await app.inject({
       method: 'GET',
@@ -213,7 +266,18 @@ describe('tour contract', () => {
         tourId,
         batchId,
         adults: 2,
-        children: 1
+        children: 1,
+        insurancePlanId: INSURANCE_PLAN_ID,
+        insurancePlanName: INSURANCE_PLAN_NAME,
+        additionalServices: [
+          {
+            id: ADDITIONAL_SERVICE_ID,
+            name: ADDITIONAL_SERVICE_NAME,
+            quantity: 1,
+            perPerson: false,
+            price: 168
+          }
+        ]
       }
     })
 
@@ -225,6 +289,7 @@ describe('tour contract', () => {
         adultFee: expect.any(Number),
         childFee: expect.any(Number),
         insuranceFee: expect.any(Number),
+        servicesFee: 168,
         totalPrice: expect.any(Number),
         breakdown: expect.arrayContaining([
           expect.objectContaining({
@@ -238,9 +303,14 @@ describe('tour contract', () => {
             description: expect.any(String)
           }),
           expect.objectContaining({
-            name: '保险费用',
-            amount: expect.any(Number),
+            name: `保险费用 - ${INSURANCE_PLAN_NAME}`,
+            amount: 360,
             description: expect.any(String)
+          }),
+          expect.objectContaining({
+            name: `附加服务 - ${ADDITIONAL_SERVICE_NAME}`,
+            amount: 168,
+            description: '按单，数量 1'
           })
         ])
       }
@@ -290,9 +360,9 @@ describe('tour contract', () => {
           {
             id: ADDITIONAL_SERVICE_ID,
             name: ADDITIONAL_SERVICE_NAME,
-            quantity: 3,
-            perPerson: true,
-            price: 80
+            quantity: 1,
+            perPerson: false,
+            price: 168
           }
         ]
       }
@@ -344,14 +414,31 @@ describe('tour contract', () => {
         batch: {
           id: batchId
         },
+        insurancePlan: {
+          id: INSURANCE_PLAN_ID,
+          name: INSURANCE_PLAN_NAME,
+          fee: 360
+        },
+        insurancePlanId: INSURANCE_PLAN_ID,
+        insurancePlanName: INSURANCE_PLAN_NAME,
+        additionalServices: [
+          {
+            id: ADDITIONAL_SERVICE_ID,
+            name: ADDITIONAL_SERVICE_NAME,
+            quantity: 1,
+            perPerson: false,
+            price: 168,
+            totalPrice: 168
+          }
+        ],
         totalPrice,
         actualPrice: totalPrice,
         tourFeeDetails: {
           adultFee: expect.any(Number),
           childFee: expect.any(Number),
-          insuranceFee: expect.any(Number),
-          servicesFee: expect.any(Number),
-          couponDiscount: expect.any(Number)
+          insuranceFee: 360,
+          servicesFee: 168,
+          couponDiscount: 0
         }
       }
     })
@@ -456,6 +543,28 @@ describe('tour contract', () => {
       contactPhone: CONTACT_PHONE,
       paymentStatus: 'success',
       paymentMethod: 'balance'
+    })
+    expect(paidBooking).toMatchObject({
+      insurancePlan: {
+        id: INSURANCE_PLAN_ID,
+        name: INSURANCE_PLAN_NAME,
+        fee: 360
+      },
+      insurancePlanId: INSURANCE_PLAN_ID,
+      insurancePlanName: INSURANCE_PLAN_NAME,
+      additionalServices: [
+        {
+          id: ADDITIONAL_SERVICE_ID,
+          name: ADDITIONAL_SERVICE_NAME,
+          quantity: 1,
+          perPerson: false,
+          price: 168,
+          totalPrice: 168
+        }
+      ],
+      insuranceFee: 360,
+      servicesFee: 168,
+      couponDiscount: 0
     })
   })
 

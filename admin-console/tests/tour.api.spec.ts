@@ -62,6 +62,28 @@ describe('tour api', () => {
               guests: 2,
               contactName: 'tour-pending-contact',
               contactPhone: '13800000000',
+              insurancePlan: {
+                id: 'standard',
+                name: '高原安心险',
+                fee: 240
+              },
+              insurancePlanId: 'standard',
+              insurancePlanName: '高原安心险',
+              additionalServices: [
+                {
+                  id: 'equipment_pack',
+                  name: '随车装备包',
+                  quantity: 1,
+                  perPerson: false,
+                  price: 168,
+                  totalPrice: 168
+                }
+              ],
+              adultFee: 9960,
+              childFee: 0,
+              insuranceFee: 240,
+              servicesFee: 168,
+              couponDiscount: 0,
               totalAmount: 12840,
               actualAmount: 12840,
               paymentStatus: 'unpaid',
@@ -92,7 +114,21 @@ describe('tour api', () => {
       orderNo: 'TR202604210001',
       paymentStatus: 'unpaid',
       paymentMethod: '',
-      contactName: 'tour-pending-contact'
+      contactName: 'tour-pending-contact',
+      insurancePlan: {
+        id: 'standard',
+        name: '高原安心险',
+        fee: 240
+      },
+      additionalServices: [
+        {
+          id: 'equipment_pack',
+          name: '随车装备包',
+          totalPrice: 168
+        }
+      ],
+      insuranceFee: 240,
+      servicesFee: 168
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours')
@@ -127,6 +163,28 @@ describe('tour api', () => {
             guests: 3,
             contactName: 'tour-paid-contact',
             contactPhone: '13800000000',
+            insurancePlan: {
+              id: 'premium',
+              name: '全程保障险',
+              fee: 780
+            },
+            insurancePlanId: 'premium',
+            insurancePlanName: '全程保障险',
+            additionalServices: [
+              {
+                id: 'driver_service',
+                name: '专业司机',
+                quantity: 1,
+                perPerson: false,
+                price: 380,
+                totalPrice: 380
+              }
+            ],
+            adultFee: 9960,
+            childFee: 2490,
+            insuranceFee: 780,
+            servicesFee: 380,
+            couponDiscount: 0,
             totalAmount: 12840,
             actualAmount: 12840,
             paymentStatus: 'success',
@@ -155,7 +213,21 @@ describe('tour api', () => {
       batchStatusText: 'Recruiting',
       paymentStatus: 'success',
       paymentMethod: 'balance',
-      contactName: 'tour-paid-contact'
+      contactName: 'tour-paid-contact',
+      insurancePlan: {
+        id: 'premium',
+        name: '全程保障险',
+        fee: 780
+      },
+      additionalServices: [
+        {
+          id: 'driver_service',
+          name: '专业司机',
+          totalPrice: 380
+        }
+      ],
+      insuranceFee: 780,
+      servicesFee: 380
     })
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)

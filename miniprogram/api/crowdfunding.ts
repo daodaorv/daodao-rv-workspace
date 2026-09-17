@@ -18,6 +18,7 @@ import type {
 } from '@/types/crowdfunding'
 import type { PaginatedResponse } from '@/types/common'
 import {
+  buildCrowdfundingParticipationPayload,
   buildCrowdfundingSelfUseBookingPayload,
   buildCrowdfundingWithdrawPayload,
   buildShareForSalePayload,
@@ -69,7 +70,7 @@ export const getCrowdfundingProjectDetail = (id: string) => {
 }
 
 export const participateCrowdfunding = (data: ParticipateCrowdfundingParams) => {
-  return post('/v1/crowdfunding/participate', data)
+  return post('/v1/crowdfunding/participate', buildCrowdfundingParticipationPayload(data))
 }
 
 export const getMyCrowdfundingProjects = () => {

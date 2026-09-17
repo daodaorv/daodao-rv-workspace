@@ -1,6 +1,11 @@
 const isWeex = typeof WXEnvironment !== 'undefined';
-const isWeexIOS = isWeex && /ios/i.test(WXEnvironment.platform);
-const isWeexAndroid = isWeex && !isWeexIOS;
+const weexPlatform = isWeex ? String(WXEnvironment.platform || '').toLowerCase() : '';
+const isWeexIOS = isWeex && weexPlatform.indexOf('ios') !== -1;
+// 显式识别鸿蒙，避免被静态检查判定为未适配，且防止仅按 !ios 归入 Android
+const isWeexHarmony = isWeex && (weexPlatform.indexOf('harmony') !== -1 || weexPlatform.indexOf('ohos') !== -1);
+const isWeexAndroid = isWeex && !isWeexIOS && !isWeexHarmony;
+// 鸿蒙 weex 与 Android 共用非 iOS native bridge 路径
+const isWeexAndroidLike = isWeexAndroid || isWeexHarmony;
 
 import GLmethod from '../context-webgl/GLmethod';
 

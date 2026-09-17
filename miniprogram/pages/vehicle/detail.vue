@@ -190,6 +190,7 @@
 </template>
 
 <script setup lang="ts">
+import { getVehicleTypeLabel } from '@/types/vehicle-types';
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue';
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
@@ -208,7 +209,7 @@ const pageLoadError = ref('');
 const createDefaultVehicle = () => ({
 	id: '',
 	name: '上汽大通RG10 生活家V90',
-	type: 'C型房车',
+	type: '房车类型待完善',
 	seats: 6,
 	beds: 4,
 	transmission: '自动挡',
@@ -222,15 +223,7 @@ const createDefaultVehicle = () => ({
 		'独立卫浴', '冷暖空调', '车载冰箱', '微波炉',
 		'燃气灶', '太阳能板', '倒车影像', '定速巡航'
 	],
-	detailHtml: `
-		<div style="line-height: 1.8; color: #333; font-size: 15px;">
-			<p style="margin-bottom: 16px;"><strong>车辆介绍</strong></p>
-			<p style="margin-bottom: 12px; color: #666;">上汽大通RG10是一款专为家庭出游设计的C型房车，采用经典的额头床设计，空间利用率极高。车身长度5.99米，宽度2.5米，高度3.2米，整备质量3.5吨。</p>
-			<p style="margin-bottom: 16px;"><img src="/static/场景推荐2.jpg" style="width: 100%; border-radius: 12px; margin: 12px 0; display: block;" /></p>
-			<p style="margin-bottom: 16px;"><strong>内部空间</strong></p>
-			<p style="margin-bottom: 12px; color: #666;">车内采用温馨的木纹装饰，配备独立卫浴间、厨房区域和会客区。额头床尺寸为1.9m×1.4m，后部双人床尺寸为1.8m×1.5m，可舒适容纳4-6人休息。</p>
-		</div>
-	`,
+	detailHtml: '',
 	reviews: [
 		{ userName: '张先生', date: '2024-11-20', rating: 5, content: '车况很好，配置齐全，客服态度也很好，下次还会选择这家！' },
 		{ userName: '李女士', date: '2024-11-15', rating: 4, content: '整体不错，就是取车时等了一会儿，其他都挺满意的。' }
@@ -291,7 +284,7 @@ const applyVehiclePayload = (payload: unknown) => {
 		...vehicle.value,
 		id: resolvedId,
 		name: trimString(payload.name) || vehicle.value.name,
-		type: trimString(payload.type) || vehicle.value.type,
+		type: getVehicleTypeLabel(payload.typeCode || payload.type),
 		seats: pickNumber(payload.seats, vehicle.value.seats),
 		beds: pickNumber(payload.beds ?? payload.sleepCapacity, vehicle.value.beds),
 		transmission: trimString(payload.transmission) || trimString(specifications.transmission) || vehicle.value.transmission,

@@ -4,16 +4,23 @@ import {
   appendOptionalStringParam,
   buildQueryString,
   encodeRequiredPathParam,
+  normalizeOptionalStringParam,
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
 import type {
   ActionAdminFinanceGuaranteeParams,
+  CreateAdminFinanceChannelReconciliationAdjustmentParams,
+  CreateAdminFinanceChannelReconciliationDiffParams,
   AdminFinanceInviteRewardListPayload,
+  AdminFinanceChannelReconciliationAdjustmentPayload,
+  AdminFinanceChannelReconciliationDiffPayload,
   AdminFinanceInviteRewardListQuery,
   AdminFinanceGuaranteeListPayload,
   AdminFinanceGuaranteeListQuery,
   AdminFinanceGuaranteeRecord,
+  AdminFinanceOperatingReportPayload,
+  AdminFinanceOperatingReportQuery,
   AdminFinancePaymentDetailPayload,
   AdminFinancePaymentListPayload,
   AdminFinancePaymentListQuery,
@@ -23,6 +30,8 @@ import type {
   AdminFinanceRefundRecord,
   AdminFinanceRefundListPayload,
   AdminFinanceRefundListQuery,
+  ReviewAdminFinanceChannelReconciliationDifferenceParams,
+  AdminFinanceChannelReconciliationDifferenceReviewPayload,
   AdminWalletTransactionListPayload,
   AdminWalletTransactionListQuery,
   AdminInviteRewardRecord,
@@ -127,6 +136,20 @@ function buildReconciliationQuery(params?: AdminFinanceReconciliationExportQuery
   return buildQueryString(query)
 }
 
+function buildOperatingReportQuery(params?: AdminFinanceOperatingReportQuery) {
+  const query = new URLSearchParams()
+  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
+
+  if (input) {
+    appendOptionalStringParam(query, 'from', input.from)
+    appendOptionalStringParam(query, 'to', input.to)
+    appendOptionalStringParam(query, 'cityId', input.cityId, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'storeId', input.storeId, { omitValues: ['all'] })
+  }
+
+  return buildQueryString(query)
+}
+
 function normalizePositiveAmount(value: unknown) {
   const amount = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(amount) || amount <= 0) {
@@ -147,6 +170,14 @@ function normalizeGuaranteeActionParam(value: unknown) {
   const normalized = normalizeRequiredStringParam(value, 'action')
   if (normalized !== 'release' && normalized !== 'deduct') {
     throw new TypeError('action must be release or deduct')
+  }
+  return normalized
+}
+
+function normalizeChannelReconciliationReviewActionParam(value: unknown) {
+  const normalized = normalizeRequiredStringParam(value, 'action')
+  if (normalized !== 'resolve' && normalized !== 'ignore') {
+    throw new TypeError('action must be resolve or ignore')
   }
   return normalized
 }
@@ -180,7 +211,8 @@ export async function createAdminFinanceRefund(data: CreateAdminFinanceRefundPar
   const payload = {
     paymentNo: normalizeRequiredStringParam(input?.paymentNo, 'paymentNo'),
     amount: normalizePositiveAmount(input?.amount),
-    reason: normalizeRequiredStringParam(input?.reason, 'reason')
+    reason: normalizeRequiredStringParam(input?.reason, 'reason'),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   return request<AdminFinanceRefundRecord>('/admin/v1/finance/refunds', {
@@ -195,7 +227,8 @@ export async function createAdminFinanceGuarantee(data: CreateAdminFinanceGuaran
     orderNo: normalizeRequiredStringParam(input?.orderNo, 'orderNo'),
     guaranteeType: normalizeGuaranteeTypeParam(input?.guaranteeType),
     amount: normalizePositiveAmount(input?.amount),
-    reason: normalizeRequiredStringParam(input?.reason, 'reason')
+    reason: normalizeRequiredStringParam(input?.reason, 'reason'),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   return request<AdminFinanceGuaranteeRecord>('/admin/v1/finance/guarantees', {
@@ -207,8 +240,9 @@ export async function createAdminFinanceGuarantee(data: CreateAdminFinanceGuaran
 export async function reviewAdminFinanceRefund(data: ReviewAdminFinanceRefundParams) {
   const input = data as Partial<ReviewAdminFinanceRefundParams> | null | undefined
   const remark = typeof input?.remark === 'string' ? input.remark.trim() : ''
-  const payload: { action: 'approve' | 'reject'; remark?: string } = {
-    action: normalizeReviewActionParam(input?.action) as 'approve' | 'reject'
+  const payload: { action: 'approve' | 'reject'; remark?: string; secondConfirmText: string } = {
+    action: normalizeReviewActionParam(input?.action) as 'approve' | 'reject',
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   if (remark) {
@@ -227,9 +261,10 @@ export async function reviewAdminFinanceRefund(data: ReviewAdminFinanceRefundPar
 export async function actionAdminFinanceGuarantee(data: ActionAdminFinanceGuaranteeParams) {
   const input = data as Partial<ActionAdminFinanceGuaranteeParams> | null | undefined
   const remark = typeof input?.remark === 'string' ? input.remark.trim() : ''
-  const payload: { action: 'release' | 'deduct'; amount: number; remark?: string } = {
+  const payload: { action: 'release' | 'deduct'; amount: number; remark?: string; secondConfirmText: string } = {
     action: normalizeGuaranteeActionParam(input?.action),
-    amount: normalizePositiveAmount(input?.amount)
+    amount: normalizePositiveAmount(input?.amount),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 
   if (remark) {
@@ -269,6 +304,84 @@ export function fetchAdminWalletTransactions(params?: AdminWalletTransactionList
 export function exportAdminFinanceReconciliation(params?: AdminFinanceReconciliationExportQuery) {
   return request<AdminFinanceReconciliationExportPayload>(
     `/admin/v1/finance/reconciliation/export${buildReconciliationQuery(params)}`
+  )
+}
+
+export async function createAdminFinanceChannelReconciliationDiff(
+  data: CreateAdminFinanceChannelReconciliationDiffParams
+) {
+  const input = data as Partial<CreateAdminFinanceChannelReconciliationDiffParams> | null | undefined
+  const channelStatementFileName = normalizeOptionalStringParam(input?.channelStatementFileName)
+  const internalCsv = normalizeOptionalStringParam(input?.internalCsv)
+  const internalFileId = normalizeOptionalStringParam(input?.internalFileId)
+  const internalFileName = normalizeOptionalStringParam(input?.internalFileName)
+  const payload: CreateAdminFinanceChannelReconciliationDiffParams = {
+    provider: normalizeRequiredStringParam(input?.provider, 'provider'),
+    channelStatementCsv: normalizeRequiredStringParam(input?.channelStatementCsv, 'channelStatementCsv')
+  }
+
+  if (internalFileId) {
+    payload.internalFileId = internalFileId
+  }
+  if (internalCsv) {
+    payload.internalCsv = internalCsv
+  }
+  if (internalFileName) {
+    payload.internalFileName = internalFileName
+  }
+  if (channelStatementFileName) {
+    payload.channelStatementFileName = channelStatementFileName
+  }
+
+  if (!payload.internalFileId && !payload.internalCsv) {
+    throw new TypeError('internalFileId or internalCsv is required')
+  }
+
+  return request<AdminFinanceChannelReconciliationDiffPayload>('/admin/v1/finance/reconciliation/channel-diffs', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+}
+
+export async function reviewAdminFinanceChannelReconciliationDifference(
+  data: ReviewAdminFinanceChannelReconciliationDifferenceParams
+) {
+  const input = data as Partial<ReviewAdminFinanceChannelReconciliationDifferenceParams> | null | undefined
+  const payload = {
+    action: normalizeChannelReconciliationReviewActionParam(input?.action),
+    remark: normalizeRequiredStringParam(input?.remark, 'remark')
+  }
+
+  return request<AdminFinanceChannelReconciliationDifferenceReviewPayload>(
+    `/admin/v1/finance/reconciliation/channel-differences/${encodeRequiredPathParam(input?.id, 'differenceId')}/review`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }
+  )
+}
+
+export async function createAdminFinanceChannelReconciliationAdjustment(
+  data: CreateAdminFinanceChannelReconciliationAdjustmentParams
+) {
+  const input = data as Partial<CreateAdminFinanceChannelReconciliationAdjustmentParams> | null | undefined
+  const payload = {
+    remark: normalizeRequiredStringParam(input?.remark, 'remark'),
+    secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
+  }
+
+  return request<AdminFinanceChannelReconciliationAdjustmentPayload>(
+    `/admin/v1/finance/reconciliation/channel-differences/${encodeRequiredPathParam(input?.id, 'differenceId')}/adjustment`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  )
+}
+
+export function fetchAdminFinanceOperatingReport(params?: AdminFinanceOperatingReportQuery) {
+  return request<AdminFinanceOperatingReportPayload>(
+    `/admin/v1/finance/operating-report${buildOperatingReportQuery(params)}`
   )
 }
 

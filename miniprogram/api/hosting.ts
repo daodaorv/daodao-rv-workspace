@@ -40,6 +40,8 @@ export const getHostingVehicles = () => {
 export const submitOldCarApplication = (data: OldCarApplicationData) => {
   return post<HostingOwnerCarApplication>('/v1/hosting/old-car/apply', data).then((response) => response.data)
 }
+export const submitStaticParkingApplication = (data: { planId: string; storeId: string; ownerName: string; contactPhone: string; licensePlate: string; vehicleName: string }) =>
+  post('/v1/hosting/static-parking/apply', data).then((response) => response.data)
 
 export const submitNewCarApplication = (data: NewCarApplicationPayload) => {
   return post<HostingPurchaseApplication>('/v1/hosting/new-car/apply', data).then((response) => response.data)
@@ -87,6 +89,7 @@ export default {
   getHostingIncome,
   getHostingVehicles,
   submitOldCarApplication,
+  submitStaticParkingApplication,
   submitNewCarApplication,
   applySelfUse,
   getIncomeDetail,

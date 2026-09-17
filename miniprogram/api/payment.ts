@@ -5,6 +5,7 @@
 import { get, post } from '@/utils/request'
 
 export interface CreatePaymentParams {
+  authCode?: string
   orderId: string
   orderNo?: string
   paymentMethod: string

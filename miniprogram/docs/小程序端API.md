@@ -1,3 +1,29 @@
+# 小程序端 API
+
+## 统一车辆验收（开发中，默认关闭）
+
+`VITE_UNIFIED_ACCEPTANCE_ENABLED=true`时，租赁订单详情显示本人验收入口`pages/order/acceptance?orderId=...`。后端同样需启用开发开关；正式上线闸门仍未通过。
+
+- GET `/api/v1/orders/:orderId/vehicle-acceptances`：本人订单冻结及已完成的验收节点列表。
+- GET `/api/v1/vehicle-acceptances/:taskId`：冻结内容、版本、哈希及本人`signed`状态。
+- GET同路径`/photos/:assetId`：携带登录授权读取快照引用的私有照片；全部加载后才开放签字。
+- POST同路径`/sign`：`expectedVersion/contentHash/confirmed:true/strokes`；仅签本人customer角色。双方完成后自动推进对应订单任务，打印非前置条件。
+
+移动手写及弱网恢复仍需微信开发者工具与真机验证；不能把源码和接口测试当作正式上线验收。
+
+## 房车业务分类（2026-09-14）
+
+统一字典位于 `types/vehicle-types.ts`。公开车辆及订单车辆返回中文 `type` 与稳定 `typeCode`；停放套餐 `vehicleType` 为标准编码（旧名称兼容归一），按字典显示中文。筛选值使用编码；旧值无法明确归类时显示待完善。完整定义见[跨端共享业务定义](../../跨端共享业务定义.md)。
+
+## 静态停放套餐（2026-09-14）
+
+`GET /api/v1/hosting/static-parking/plans` 返回 `data.plans[]`：`id/name/parkingType/vehicleType/months/packageFee/benefits`。金额单位分，周期 1/3/12 个月。
+`POST /api/v1/hosting/static-parking/apply` 提交 `{planId}`。`GET /api/v1/hosting/static-parking/applications` 查询本人申请；后台审核通过后 `POST /api/v1/hosting/static-parking/:id/pay` 提交 `{method:'balance'}` 进行余额扣款。余额不足不创建成功支付流水。付款成功不代表已签合同或已入场。
+
+## 员工账号申请边界（2026-07-27）
+
+用户小程序不承担内部员工注册或岗位申请，个人中心已移除“员工账号申请”，并停止调用 `/v1/users/staff-applications`。员工候选人应在移动管理端提交注册资料，由 PC 管理端审核并分配岗位。
+
 ## 2026-05-08 DDR-21 后端契约收口说明
 
 本节为当前评价上传、特惠套餐优惠券和地图逆地理编码代理的事实源；若文档与当前实现冲突，以本节和当前代码为准。
@@ -50,6 +76,160 @@
   - `miniprogram/tests/unit/source-hygiene.test.ts`
   - `admin-console/tests/content.api.spec.ts`
   - `backend/tests/admin-content-operations.contract.test.ts`
+
+## 2026-05-29 用户风险与驾驶资格下单闸门说明
+
+本节为用户侧创建订单/预订的风险拦截事实源；若与较早章节冲突，以本节和当前代码为准。
+
+### 用户风险拦截范围
+- `POST /api/v1/orders`
+- `POST /api/v1/special-offers/orders`
+- `POST /api/v1/campsites/bookings`
+- `POST /api/v1/tours/bookings`
+
+### 驾驶证驳回拦截范围
+- `POST /api/v1/orders`
+- `POST /api/v1/special-offers/orders`
+
+### 当前规则
+- PC 管理端用户风险等级为 `blocked` 时，后端在创建订单/预订前返回 403。
+- PC 管理端通过 `/api/admin/v1/users/:id/driver-license/review` 驳回驾驶证后，后端在普通租赁和特惠套餐订单创建前返回 403。
+- PC 管理端将用户风险等级从非 `blocked` 调整为 `blocked` 时，后端要求独立高风险权限 `users.risk.block` 和固定确认语 `确认阻断用户下单`；错误确认语不会改变用户风险等级。
+- 用户风险返回文案：`账号已被限制下单，请联系客服处理`。
+- 驾驶证驳回返回文案：`驾驶证审核未通过，请更新驾驶证资料后再下单`。
+- 拦截必须发生在订单/预订落库、车辆锁创建、优惠券消耗和名额占用之前。
+- `watch`、`restricted` 当前只作为运营观察/限制标记，不自动改变订单状态。
+- 驾驶证 `pending`、`missing` 暂保持现有流程；后续如需强制准入，需先补齐运营规则、真机资料采集和验收口径。
+
+### 拦截响应
+```json
+{
+  "code": 403,
+  "message": "账号已被限制下单，请联系客服处理",
+  "data": null
+}
+```
+
+## 2026-05-29 PC 用户中心隐私脱敏说明
+
+本节记录管理端用户资料脱敏对小程序侧的影响边界；小程序 `/api/v1/*` 用户自有资料接口不因此新增管理端字段。
+
+- PC 管理端 `/api/admin/v1/users` 和 `/api/admin/v1/users/:id` 默认对驾驶证号、驾驶证图片 URL、联系人身份证号和联系人驾驶证资料做脱敏返回。
+- 用户导出只返回 `driverLicenseStatus` 与运营汇总字段，不输出身份证、驾驶证号、驾驶证图片或银行卡等敏感原文。
+- 小程序端继续通过自身用户资料、联系人和订单接口提交真实业务资料；不消费 PC 管理端的脱敏字段，也不能通过小程序端读取管理端原始证件资料。
+- 后续如确需在管理端查看原始证件图片或原始证件号，应单独设计高风险权限、二次确认和审计留痕，不从小程序 API 边界绕开。
+
+## 2026-05-30 普通租赁保险与附加服务契约说明
+
+本节为普通租赁订单保险与附加服务当前事实源；若与历史章节冲突，以本节和当前代码为准。
+
+### 当前最小闭环接口
+
+- `POST /api/v1/orders/calculate-price`
+- `POST /api/v1/orders`
+- `GET /api/v1/orders?page&pageSize&status`
+- `GET /api/v1/orders/{orderIdOrOrderNo}`
+
+### 请求字段
+
+`POST /api/v1/orders/calculate-price` 与 `POST /api/v1/orders` 在既有 `vehicleId`、`pickupStoreId`、`returnStoreId`、`pickupTime`、`returnTime`、`insuranceType`、`couponId` 等字段外，支持：
+
+- `insurancePlanName`：保险方案展示名称，可选
+- `additionalServices[]`：附加服务明细，可选，最多 10 条
+- `additionalServices[].id`：附加服务 ID，必填
+- `additionalServices[].name`：附加服务名称，必填
+- `additionalServices[].quantity`：数量，默认 1
+- `additionalServices[].perDay`：是否按租赁天数计费
+- `additionalServices[].unit`：端侧单位，可选；`天` 会被后端按按天计费处理
+- `additionalServices[].price`：单价，单位元
+
+### 响应字段
+
+普通租赁试算、创建、列表和详情会返回：
+
+- `insuranceType`、`insurancePlanId`、`insurancePlanName`
+- `insurancePlan`：至少包含 `id`、`name`、`fee`
+- `additionalServices[]`：至少包含 `id`、`name`、`quantity`、`perDay`、`price`、`totalPrice`
+- `insuranceFee`：保险费，单位元
+- `serviceFee`：附加服务费，单位元
+
+金额继续使用数据库保存“分”、小程序接口返回“元”的口径。普通租赁字段为 `serviceFee`；营地/旅游字段为 `servicesFee`，两者不要混用。
+
+### 当前范围收口
+
+- 小程序订单确认页会随下单提交当前选择的保险方案名称和附加服务。
+- 小程序订单详情页展示普通租赁保险费、服务费和附加服务名称。
+- PC 管理端订单列表/详情会展示同一保险和附加服务字段，便于运营核对费用组成。
+- 当前只表达订单费用和运营核对字段，不代表真实保险承保、GPS 设备配送、儿童座椅、车载 WiFi、异地还车供应商服务或第三方结算已经完成。
+
+### 当前验证
+
+- `backend/tests/orders.contract.test.ts`
+- `miniprogram/tests/contract/p0-api-contract.test.mjs`
+- `admin-console/tests/order-list-page-flow.spec.ts`
+- `admin-console/tests/order-detail-page-flow.spec.ts`
+- `scripts/test-order-data-verification.test.mjs`
+
+## 2026-05-30 企业团建需求 readiness 契约说明
+
+本节为小程序企业团建需求当前事实源；若与历史章节冲突，以本节和当前代码为准。
+
+### 当前最小闭环接口
+
+- `GET /api/v1/enterprise-bookings?status&page&pageSize`
+- `POST /api/v1/enterprise-bookings`
+- PC 管理端对应台账为 `/api/admin/v1/enterprise-bookings`，小程序端不得调用管理端接口。
+
+### 请求字段
+
+`POST /api/v1/enterprise-bookings` 请求体：
+
+- `companyName`：企业或组织名称，必填
+- `contactName`：联系人，必填
+- `contactPhone`：联系人手机号，必填
+- `contactEmail`：联系人邮箱，可选
+- `businessScenario`：`enterprise_rental`、`team_building`、`event_support`、`long_term_contract`
+- `vehicleCount`：用车数量，正整数
+- `attendeeCount`：出行或活动人数，正整数
+- `startTime`、`endTime`：ISO 时间字符串，结束时间必须晚于开始时间
+- `pickupCity`、`pickupStoreId`、`returnStoreId`：城市与取还门店，可选；传门店时后端校验门店存在
+- `itinerary`：行程或活动说明，可选
+- `budgetAmount`：预算金额，单位元，可选
+- `contractRequired`、`invoiceRequired`、`creditRequired`：是否需要合同、发票、授信
+- `settlementMethod`：`offline_bank_transfer`、`platform_balance`、`monthly_settlement`
+
+### 响应字段
+
+创建和列表均返回企业需求对象：
+
+- `id`、`requestNo`
+- `companyName`、`contactName`、`contactPhone`
+- `businessScenario`、`vehicleCount`、`attendeeCount`
+- `startTime`、`endTime`
+- `pickupCity`、`pickupStoreId`、`pickupStoreName`、`returnStoreId`、`returnStoreName`
+- `budgetAmount`：单位元；数据库内部仍保存分
+- `status`、`statusText`
+- `contractRequired`、`invoiceRequired`、`creditRequired`、`settlementMethod`
+- `contractStatus`、`invoiceStatus`、`creditStatus`、`settlementStatus`
+- `readinessSummary.items[]`：`code`、`label`、`required`、`status`、`statusText`
+- `readinessSummary.requiredTotal`、`readyTotal`、`blockedTotal`、`allRequiredReady`
+- `riskNotes`、`reviewRemark`、`createdAt`、`updatedAt`
+
+### 状态与边界
+
+- 企业需求状态：`pending`、`reviewing`、`approved`、`rejected`、`converted`、`cancelled`
+- 准备度状态：`not_required`、`pending`、`ready`、`blocked`
+- 小程序页面锚点：`pages/business/enterprise/booking.vue`
+- 服务入口锚点：`components/business/ServiceGrid.vue` 的“企业团建”
+- 用户账号风险等级为 `blocked` 时，后端在需求落库前返回 403 `账号已被限制下单，请联系客服处理`
+- 当前接口只表示需求提交、运营审核和合同/发票/授信/对公结算准备度，不代表真实合同签署、发票开具、授信审批、银行到账、对公结算或电子签章已完成。
+
+### 当前验证
+
+- `backend/tests/enterprise-bookings.contract.test.ts`
+- `miniprogram/tests/unit/enterprise.test.ts`
+- `npm --prefix miniprogram run test:ui`
+
 ## 2026-04-17 P1 现行契约覆盖说明
 
 若与当前实现冲突，请优先以本节为准。
@@ -177,6 +357,10 @@
   - `account`
   - `accountName`
 - `POST /api/v1/hosting/withdraw` 返回字段：`id`、`withdrawalNo`、`amount`、`accountType`、`accountInfo`、`status`、`createdAt`
+- `POST /api/admin/v1/wallet/withdrawals/{id}/review` 请求字段：
+  - `action`：`approve` / `reject`
+  - `secondConfirmText`：通过时固定为 `确认通过提现审核`，驳回时固定为 `确认驳回提现审核`
+  - `remark`：可选审核备注
 - 金额字段继续统一返回“元”。
 
 ### 当前链路职责划分
@@ -224,8 +408,14 @@
 - 金额字段继续返回“元”：`purchasePrice`、`suggestedPricePerShare`、`estimatedMonthlyIncome`、`pricePerShare`、`targetAmount`、`myInvestment`、`amount`、`totalInvestment`。
 - 众筹项目状态现行使用 `pending` / `funding` / `success` / `rejected`。
 - 列表排序字段现行使用 `time` / `progress` / `return`。
+- 项目列表和详情返回 `riskDisclosure`：包含 `version=crowdfunding-risk-v1`、`title`、`summary`、`projectSnapshot`、`items`、`suitabilityQuestions` 和 `requiredConfirmText`。小程序认购页必须展示该材料，完成全部适当性问题确认后再提交。
+- `POST /api/v1/crowdfunding/participate` 除 `projectId`、`shareCount`、联系人和可选备注外，必须提交 `riskDisclosureVersion`、`riskConfirmed=true`、`riskConfirmText=我已阅读并理解众筹风险揭示`、`suitabilityAnswers[]`；缺失、版本不匹配、确认语不匹配或任一必答问题未确认时，后端 400 拒绝且不创建订阅、不增加已售份额。
+- 份额详情返回 `exitRuleDisclosure`：包含 `version=crowdfunding-exit-v1`、`title`、`summary`、`projectSnapshot`、`items` 和 `requiredConfirmText=我已阅读并理解众筹份额转让规则`。小程序挂牌页必须展示该材料，用户确认后再提交。
+- `POST /api/v1/crowdfunding/shares/sell` 除 `shareId`、`projectId?`、`shares|quantity` 和 `pricePerShare` 外，必须提交 `exitRuleVersion`、`exitConfirmed=true`、`exitConfirmText=我已阅读并理解众筹份额转让规则`；缺失、版本不匹配或确认语不匹配时，后端 400 拒绝且不创建挂单。
 - 份额交易挂单对象返回 `listing` / `completed` / `cancelled` 及中文 `statusText`；购买仅支持 `paymentMethod=wallet`，非 wallet、余额不足、购买自己挂单、重复购买等仍由 backend 返回 400 中文失败态。
 - 收益记录返回 `amount`、`availableAmount`、`withdrawnAmount`、`pendingWithdrawalAmount`；提现成功创建 `pending` 状态的 `CrowdfundingIncomeWithdrawal` 并冻结可用收益，超额或重复提现返回 400。
+- `my-projects.myIncome`、`my-shares.totalIncome`、份额详情 `totalIncome` 和统计 `totalIncome` 均来自当前登录用户真实 `CrowdfundingIncomeRecord.amount` 聚合；公开份额市场不暴露卖家累计收益，买家受让份额后不继承卖家历史收益摘要。
+- 累计收益摘要表达历史已产生收益，提现只改变 `availableAmount/withdrawnAmount/pendingWithdrawalAmount`，不会把累计收益摘要清零；真实收益分配、监管结算和电子签章仍需后续外部条件。
 - 自用预约成功返回 `bookingNo`、`status=pending`、`days`、`quota`；无份额、日期重叠、月度额度不足或门店无效返回 400。
 - 小程序众筹页现行锚点：
   - `pages/hosting-sub/crowdfunding/index.vue`
@@ -267,7 +457,7 @@
 - 营地预订详情继续复用订单页既有共享字段：`orderNo`、`status`、`statusText`、`vehicleName`、`pickupStoreName`、`returnStoreName`、`paymentSummary`、`totalAmount`、`actualAmount`。
 - 订单页通过 `orderType=campsite` 区分营地链路，不新增第二套支付页或订单详情页。
 - 营地支付方式当前固定为 `balance` / `wechat` / `alipay`，与 `miniprogram/utils/campsite.ts` 保持一致。
-- 管理端营地预订列表共享字段为：`orderNo`、`status`、`statusText`、`campsiteId`、`campsiteName`、`siteTypeId`、`siteTypeName`、`checkInDate`、`checkOutDate`、`guests`、`contactName`、`contactPhone`、`totalAmount`、`actualAmount`、`paymentStatus`、`paymentMethod`、`createdAt`。
+- 管理端营地预订列表共享字段为：`orderNo`、`status`、`statusText`、`campsiteId`、`campsiteName`、`siteTypeId`、`siteTypeName`、`checkInDate`、`checkOutDate`、`guests`、`contactName`、`contactPhone`、`totalAmount`、`actualAmount`、`paymentStatus`、`paymentMethod`、`insurancePlan`、`additionalServices`、`insuranceFee`、`servicesFee`、`createdAt`。
 
 ### 当前范围收口
 - 当前只落地“列表 -> 详情 -> 预订 -> 支付页跳转 -> 订单详情 -> PC 预订工作台”的 MVP。
@@ -5376,8 +5566,8 @@
 
 #### `POST /api/v1/tours/calculate-price`
 - 用途：旅游报名页实时试算
-- 请求字段：`tourId`、`batchId`、`adults`、`children`
-- 返回字段：`adultFee`、`childFee`、`insuranceFee`、`totalPrice`、`breakdown`
+- 请求字段：`tourId`、`batchId`、`adults`、`children`、`insurancePlanId`、`insurancePlanName`、`additionalServices[]`
+- 返回字段：`adultFee`、`childFee`、`insuranceFee`、`servicesFee`、`totalPrice`、`breakdown`
 
 #### `POST /api/v1/tours/check-availability`
 - 用途：旅游报名页校验余位
@@ -5386,12 +5576,12 @@
 
 #### `POST /api/v1/tours/bookings`
 - 用途：创建真实旅游订单
-- 请求字段：`tourId`、`batchId`、`adults`、`children`、`contactName`、`contactPhone`、`idCard`、`emergencyContact`、`emergencyPhone`
-- 当前 MVP 固定使用 `basic` 基础出行险
+- 请求字段：`tourId`、`batchId`、`adults`、`children`、`contactName`、`contactPhone`、`idCard`、`emergencyContact`、`emergencyPhone`、`insurancePlanId`、`insurancePlanName`、`additionalServices[]`
+- 保险与附加服务当前用于订单费用、详情回显和 PC 运营核对，不代表真实外部承保、装备配送、司机服务或清洁服务已经完成
 
 #### `GET /api/v1/tours/bookings/{orderNo}`
 - 用途：旅游订单详情页与支付页读取订单摘要
-- 关键字段：`orderType=tour`、`status`、`batchStatus`、`tour`、`batch`、`paymentSummary`、`tourFeeDetails`
+- 关键字段：`orderType=tour`、`status`、`batchStatus`、`tour`、`batch`、`paymentSummary`、`insurancePlan`、`additionalServices`、`tourFeeDetails`
 
 #### `POST /api/v1/tours/bookings/{orderNo}/cancel`
 - 用途：取消未支付旅游订单
@@ -5438,6 +5628,29 @@
 - PC 管理端：继续通过 `/orders/aftersale` 和 `/api/admin/v1/*` 维护售后台账。
 - 移动管理端：只执行现场节点和现场记录，不处理财务、理赔或供应商付款。
 - 后端：负责把 admin-only 售后台账投影成用户可见的只读脱敏摘要。
+
+## 2026-05-27 用户侧异常申报类型扩展
+
+### 接口
+
+- `POST /api/v1/orders/{orderId}/incidents`
+
+### 当前实现
+
+- 小程序订单异常申报页通过 `miniprogram/api/order.ts#createIncidentReport` 提交真实后端接口，不使用 mock 或假成功态。
+- `reportType` 当前支持：
+  - `accident`：事故申报
+  - `breakdown`：故障申报
+  - `rescue`：救援协助
+  - `violation`：违章核查
+  - `dispute`：费用或责任争议
+- 页面入口展示“交通事故、车辆故障、道路救援、违章处理、费用争议”五类，仍要求描述、现场照片、联系电话和当前位置。
+- 后端订单详情 `aftersaleSummary.incidents.latest.reportType` 与 `aftersaleTimeline[].title` 会按五类返回用户可读标签；小程序展示 helper 会把新类型渲染为“救援处理中、违章处理中、争议处理中”等真实文案。
+
+### 验证
+
+- `npm --prefix backend test -- orders.contract.test.ts -t "expanded incident"`
+- `node --no-warnings --experimental-strip-types --test miniprogram/tests/ui/aftersale-summary.test.ts`
 
 ## 2026-05-06 订单详情售后时间线
 
@@ -5515,10 +5728,12 @@
 以下接口已从占位或 Mock 口径改为真实后端业务，均保持 `/api/v1` 用户端边界：
 
 - `GET /api/v1/crowdfunding/share-market?page&pageSize&projectId`：返回挂牌中份额，响应为 `{ list,total,page,pageSize,hasMore }`，列表项包含 `id/listingNo/projectId/shareId/seller/shares/pricePerShare/referencePrice/priceChange/status/listedAt`。
-- `POST /api/v1/crowdfunding/shares/sell`：请求 `{ shareId, projectId?, shares|quantity, pricePerShare }`，校验当前登录用户持仓、项目状态、已挂牌冻结量；成功返回 `status: "listing"` 的挂单。
+- `GET /api/v1/crowdfunding/shares/{shareId}`：返回当前用户持仓详情，并下发挂牌前 `exitRuleDisclosure`。小程序挂牌页必须使用该材料完成转让规则确认。
+- `POST /api/v1/crowdfunding/shares/sell`：请求 `{ shareId, projectId?, shares|quantity, pricePerShare, exitRuleVersion, exitConfirmed, exitConfirmText }`，校验当前登录用户持仓、项目状态、已挂牌冻结量和转让规则确认；成功返回 `status: "listing"` 的挂单，并返回 `exitRuleVersion/exitConfirmedAt/exitConfirmText`。
 - `POST /api/v1/crowdfunding/shares/{listingId}/buy`：请求 `{ paymentMethod: "wallet" }`，校验挂单仍为 `listing`、不能自买、买家钱包可用余额充足；成交后写买家持仓、卖家钱包流水和卖家可提现收益，同一挂单重复/并发购买只能成功一次。
 - `POST /api/v1/crowdfunding/shares/{listingId}/cancel`：仅卖家可取消 `listing` 状态挂单；重复取消返回 400。
 - `GET /api/v1/crowdfunding/income-records?page&pageSize&projectId`：返回当前用户众筹收益记录，列表项包含 `amount/availableAmount/withdrawnAmount/pendingWithdrawalAmount/type/status/statusText/createdAt`。
+- `GET /api/v1/crowdfunding/my-projects`、`GET /api/v1/crowdfunding/my-shares`、`GET /api/v1/crowdfunding/shares/{shareId}` 和 `GET /api/v1/crowdfunding/statistics`：收益摘要字段来自当前登录用户真实 `CrowdfundingIncomeRecord.amount` 聚合；公开市场不返回卖家累计收益，提现不清零累计收益。
 - `POST /api/v1/crowdfunding/withdraw`：请求 `{ amount, method, account, projectId? }`，按可用众筹收益额度冻结提现金额，成功返回 `withdrawalNo/status: "pending"/availableIncome`；超过可用收益或重复占用额度返回 400。
 - `GET /api/v1/crowdfunding/self-use/available-dates?projectId&shareId`：返回 `{ dates, maxDaysPerMonth, quota, stores }`，`quota.total` 当前为 3 天/月。
 - `POST /api/v1/crowdfunding/self-use/book`：请求 `{ projectId, shareId?, startDate, endDate, storeId?, purpose? }`，校验份额持有人、有效门店、日期不重叠、月度 3 天额度；成功返回 `bookingNo/status: "pending"/days/quota`。

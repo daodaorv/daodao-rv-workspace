@@ -136,13 +136,13 @@ function ensureLogin() {
 
 function getTypeLabel(type: string) {
   const typeMap: Record<string, string> = {
-    GUIDE: '鏀荤暐',
-    EXPERIENCE: '浣撻獙',
-    ACTIVITY: '娲诲姩',
-    QA: '闂瓟'
+    GUIDE: '攻略',
+    EXPERIENCE: '体验',
+    ACTIVITY: '活动',
+    QA: '问答'
   }
 
-  return typeMap[type] || '鍐呭'
+  return typeMap[type] || '内容'
 }
 
 function formatTime(time: string) {
@@ -154,7 +154,7 @@ function formatTime(time: string) {
   const day = 24 * hour
 
   if (diff < minute) {
-    return '鍒氬垰'
+    return '刚刚'
   }
 
   if (diff < hour) {
@@ -166,7 +166,7 @@ function formatTime(time: string) {
   }
 
   if (diff < 7 * day) {
-    return `${Math.floor(diff / day)} 澶╁墠`
+    return `${Math.floor(diff / day)} 天前`
   }
 
   return `${date.getMonth() + 1}-${date.getDate()}`
@@ -219,7 +219,7 @@ onLoad((options) => {
 
   if (!userId.value) {
     uni.showToast({
-      title: '缂哄皯鐢ㄦ埛 ID',
+      title: '缺少用户 ID',
       icon: 'none'
     })
     setTimeout(() => uni.navigateBack(), 800)

@@ -3,26 +3,30 @@
     <section class="toolbar">
       <div>
         <p class="eyebrow">车辆中心</p>
-        <h2>车辆资源台账</h2>
+        <h2>{{ vehicleResourcePageTitle }}</h2>
       </div>
       <div class="toolbar__actions">
-        <el-input v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌 / VIN" @keyup.enter="loadVehicles" />
-        <el-select v-model="statusFilter" placeholder="状态" @change="loadVehicles">
-          <el-option label="全部状态" value="all" />
-          <el-option label="可租" value="available" />
-          <el-option label="维修" value="maintenance" />
-          <el-option label="清洁" value="cleaning" />
-          <el-option label="下线" value="offline" />
-        </el-select>
-        <el-button type="primary" @click="loadVehicles">刷新</el-button>
-        <el-button @click="openModelEditor()">新增车型</el-button>
-        <el-button @click="openVehicleCreate">新增车辆</el-button>
+        <template v-if="isVehicleLibraryView">
+          <el-input v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌 / VIN" @keyup.enter="loadVehicles" />
+          <el-select v-model="statusFilter" placeholder="状态" @change="loadVehicles">
+            <el-option label="全部状态" value="all" />
+            <el-option label="可租" value="available" />
+            <el-option label="维修" value="maintenance" />
+            <el-option label="清洁" value="cleaning" />
+            <el-option label="下线" value="offline" />
+          </el-select>
+          <el-button type="primary" @click="loadVehicles">刷新</el-button>
+          <el-button @click="openVehicleCreate">新增车辆</el-button>
+        </template>
+        <template v-else>
+          <el-button @click="openModelEditor()">新增车型</el-button>
+        </template>
       </div>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
-    <section class="model-panel">
+    <section v-if="isModelLibraryView" id="vehicle-models" ref="modelLibrarySection" class="model-panel">
       <div class="model-panel__header">
         <h3>车型库</h3>
         <div class="model-panel__filters">
@@ -57,47 +61,316 @@
       </el-table>
     </section>
 
-    <el-table v-loading="loading" :data="vehicles" row-key="id" border empty-text="暂无车辆数据">
-      <el-table-column label="车辆" min-width="240">
-        <template #default="{ row }">
-          <strong>{{ row.name }}</strong>
-          <small class="muted">{{ row.brand }} {{ row.model }}</small>
-          <small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.vin || '未录入 VIN' }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="门店" min-width="160">
-        <template #default="{ row }">{{ row.store.name }}</template>
-      </el-table-column>
-      <el-table-column label="来源" min-width="130">
-        <template #default="{ row }">{{ getVehicleSourceTypeLabel(row.sourceType) }}</template>
-      </el-table-column>
-      <el-table-column label="证照" min-width="220">
-        <template #default="{ row }">
-          <span>{{ row.operationCertificateNo || '未录入运营证' }}</span>
-          <small class="muted">保险 {{ row.insuranceStatus || '-' }} / 年检 {{ row.inspectionExpireAt || '-' }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="日租价" min-width="100">
-        <template #default="{ row }">¥{{ row.dailyPrice }}</template>
-      </el-table-column>
-      <el-table-column label="状态" min-width="100">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'available' ? 'success' : 'warning'">{{ row.status }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="摘要" min-width="210">
-        <template #default="{ row }">
-          锁定 {{ row.summary.activeLockCount }} / 订单 {{ row.summary.orderCount }} / 托管 {{ row.summary.hostingBindingCount }}
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" min-width="220" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="loadDetail(row)">详情</el-button>
-          <el-button link type="primary" @click="openProfile(row)">资料</el-button>
-          <el-button link type="warning" :loading="activeVehicleId === row.id" @click="openOperations(row, 'status')">运营处置</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <section v-if="isVehicleLibraryView" class="inventory-panel">
+      <div class="inventory-panel__header">
+        <div>
+          <h3>车辆库存日历</h3>
+          <p class="muted">按门店和日期汇总订单占用、维修预留、运营锁定与可出租天数。</p>
+        </div>
+        <div class="inventory-panel__filters">
+          <el-date-picker
+            v-model="inventoryDateRange"
+            type="daterange"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            value-format="YYYY-MM-DD"
+          />
+          <el-cascader
+            v-model="inventoryStoreSelection"
+            :options="storeTreeOptions"
+            :props="storeCascaderProps"
+            clearable
+            placeholder="全部门店"
+            @change="handleInventoryStoreChange"
+          />
+          <el-button type="primary" :loading="inventoryLoading" @click="loadInventoryCalendar">刷新日历</el-button>
+        </div>
+      </div>
+
+      <div class="inventory-summary">
+        <div>
+          <span>车辆数</span>
+          <strong>{{ inventoryCalendar.summary.vehicleCount }}</strong>
+        </div>
+        <div>
+          <span>可租车日</span>
+          <strong>{{ inventoryCalendar.summary.availableDays }}</strong>
+        </div>
+        <div>
+          <span>订单占用</span>
+          <strong>{{ inventoryCalendar.summary.occupiedDays }}</strong>
+        </div>
+        <div>
+          <span>调拨在途</span>
+          <strong>{{ inventoryCalendar.summary.inTransitDays }}</strong>
+        </div>
+        <div>
+          <span>维修整备</span>
+          <strong>{{ inventoryCalendar.summary.maintenanceDays }}</strong>
+        </div>
+        <div>
+          <span>运营锁定</span>
+          <strong>{{ inventoryCalendar.summary.lockedDays }}</strong>
+        </div>
+        <div>
+          <span>利用率</span>
+          <strong>{{ inventoryCalendar.summary.utilizationRate }}%</strong>
+        </div>
+      </div>
+
+      <div class="inventory-breakdown" v-if="inventoryCalendar.summary.utilizationBreakdown.length > 0">
+        <div
+          v-for="item in inventoryCalendar.summary.utilizationBreakdown"
+          :key="item.status"
+          class="inventory-breakdown__item"
+        >
+          <div class="inventory-breakdown__top">
+            <span>{{ item.label }}</span>
+            <strong>{{ item.percentage }}%</strong>
+          </div>
+          <div class="inventory-breakdown__bar">
+            <span :style="{ width: `${Math.min(Math.max(item.percentage, 0), 100)}%` }" />
+          </div>
+          <small class="muted">{{ item.days }} 个车日</small>
+        </div>
+      </div>
+
+      <div class="inventory-alerts" v-if="inventoryCalendar.summary.storeRiskAlerts.length > 0">
+        <el-alert
+          v-for="alert in inventoryCalendar.summary.storeRiskAlerts"
+          :key="`${alert.storeId}-${alert.code}`"
+          :type="alert.level === 'warning' ? 'warning' : 'info'"
+          :closable="false"
+          :title="alert.message"
+          show-icon
+        >
+          <template #default>
+            <span>{{ alert.storeName || alert.storeId }}：{{ alert.value }}% / 阈值 {{ alert.threshold }}%</span>
+          </template>
+        </el-alert>
+      </div>
+
+      <section
+        v-if="inventoryCalendar.summary.transferFlowSummary.transferCount > 0"
+        class="transfer-flow-panel"
+      >
+        <div class="section-heading section-heading--stacked">
+          <div>
+            <h4>调拨流程状态</h4>
+            <p class="muted">基于当前日历范围内真实调拨记录统计，不自动改变车辆或门店状态。</p>
+          </div>
+          <div class="transfer-flow-kpis">
+            <span>调拨 {{ inventoryCalendar.summary.transferFlowSummary.transferCount }}</span>
+            <span>车辆 {{ inventoryCalendar.summary.transferFlowSummary.vehicleCount }}</span>
+            <span>路线 {{ inventoryCalendar.summary.transferFlowSummary.routeCount }}</span>
+            <span>在途车日 {{ inventoryCalendar.summary.transferFlowSummary.inTransitVehicleDays }}</span>
+          </div>
+        </div>
+        <div
+          v-if="inventoryCalendar.summary.transferFlowSummary.statusBreakdown.length > 0"
+          class="transfer-flow-status"
+        >
+          <el-tag
+            v-for="item in inventoryCalendar.summary.transferFlowSummary.statusBreakdown"
+            :key="item.status"
+            :type="getTransferFlowStatusTagType(item.status)"
+          >
+            {{ item.label }} {{ item.count }} 次 / {{ item.percentage }}%
+          </el-tag>
+        </div>
+        <el-table
+          v-if="inventoryCalendar.summary.transferFlowSummary.routeRecords.length > 0"
+          :data="inventoryCalendar.summary.transferFlowSummary.routeRecords"
+          row-key="routeKey"
+          border
+          size="small"
+          empty-text="暂无调拨路线数据"
+        >
+          <el-table-column label="调拨路线" min-width="220">
+            <template #default="{ row }">
+              <strong>{{ row.routeLabel }}</strong>
+              <small class="muted">最近计划 {{ formatDateTime(row.latestScheduledAt) }} / 完成 {{ formatDateTime(row.latestTransferredAt) }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="调拨 / 车辆 / 在途车日" min-width="150">
+            <template #default="{ row }">{{ row.transferCount }} / {{ row.vehicleCount }} / {{ row.inTransitVehicleDays }}</template>
+          </el-table-column>
+          <el-table-column label="流程状态" min-width="220">
+            <template #default="{ row }">
+              <div class="transfer-flow-status compact">
+                <el-tag
+                  v-for="item in row.statusBreakdown"
+                  :key="`${row.routeKey}-${item.status}`"
+                  size="small"
+                  :type="getTransferFlowStatusTagType(item.status)"
+                >
+                  {{ item.label }} {{ item.count }}
+                </el-tag>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="调拨后状态" min-width="160">
+            <template #default="{ row }">{{ formatStatusCountRecord(row.statusAfterTransferCounts) }}</template>
+          </el-table-column>
+          <el-table-column label="原因" min-width="180">
+            <template #default="{ row }">{{ row.reasons.join('、') || '-' }}</template>
+          </el-table-column>
+        </el-table>
+      </section>
+
+      <el-table
+        v-if="inventoryCalendar.summary.storeBreakdown.length > 0"
+        :data="inventoryCalendar.summary.storeBreakdown"
+        row-key="storeId"
+        border
+        size="small"
+        empty-text="暂无门店利用率数据"
+      >
+        <el-table-column label="门店" min-width="180">
+          <template #default="{ row }">
+            <strong>{{ row.storeName || row.storeId }}</strong>
+            <small class="muted">{{ row.cityName || row.cityId }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="车辆数" prop="vehicleCount" min-width="80" />
+        <el-table-column label="总车日" prop="totalVehicleDays" min-width="80" />
+        <el-table-column label="订单占用" prop="occupiedDays" min-width="90" />
+        <el-table-column label="可租车日" prop="availableDays" min-width="90" />
+        <el-table-column label="调拨/整备/锁定" min-width="130">
+          <template #default="{ row }">
+            {{ row.inTransitDays || 0 }} / {{ row.maintenanceDays }} / {{ row.lockedDays }}
+          </template>
+        </el-table-column>
+        <el-table-column label="利用率" min-width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.utilizationRate > 0 ? 'warning' : 'info'">{{ row.utilizationRate }}%</el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table
+        v-if="inventoryCalendar.summary.vehicleUtilization.length > 0"
+        :data="inventoryCalendar.summary.vehicleUtilization"
+        row-key="vehicleId"
+        border
+        size="small"
+        empty-text="暂无车辆利用率明细"
+      >
+        <el-table-column label="车辆利用率明细" min-width="220">
+          <template #default="{ row }">
+            <strong>{{ row.vehicleName || row.vehicleId }}</strong>
+            <small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.storeName }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="订单占用率" min-width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.utilizationRate > 0 ? 'warning' : 'info'">{{ row.utilizationRate }}%</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="可租率" min-width="100">
+          <template #default="{ row }">{{ row.availableRate }}%</template>
+        </el-table-column>
+        <el-table-column label="非订单占用率" min-width="130">
+          <template #default="{ row }">
+            <el-tag :type="getVehicleUtilizationTagType(row.nonOrderBlockedRate)">{{ row.nonOrderBlockedRate }}%</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="车日构成" min-width="180">
+          <template #default="{ row }">
+            {{ row.occupiedDays }} / {{ row.availableDays }} / {{ row.nonOrderBlockedDays }}
+            <small class="muted">订单 / 可租 / 非订单占用</small>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table
+        v-loading="inventoryLoading"
+        :data="inventoryCalendar.vehicles"
+        row-key="id"
+        border
+        empty-text="暂无库存日历数据"
+      >
+        <el-table-column label="车辆" min-width="220" fixed>
+          <template #default="{ row }">
+            <strong>{{ row.name }}</strong>
+            <small class="muted">{{ row.licensePlate || '-' }} / {{ row.storeName }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column v-for="day in inventoryCalendar.days" :key="day.date" :label="day.date" min-width="130">
+          <template #default="{ row }">
+            <el-tag size="small" :type="getInventoryDayTagType(getInventoryDay(row, day.date)?.status)">
+              {{ getInventoryDayStatusLabel(getInventoryDay(row, day.date)?.status) }}
+            </el-tag>
+            <small class="muted">{{ getInventoryDayHint(getInventoryDay(row, day.date)) }}</small>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <section v-if="isVehicleLibraryView" id="vehicles-library" ref="vehicleLibrarySection" class="vehicle-library-panel">
+      <div class="vehicle-library-panel__header">
+        <div>
+          <h3>车辆库</h3>
+          <p class="muted">车辆实体、车牌 VIN、门店归属、资源状态、锁定与车联网就绪度。</p>
+        </div>
+      </div>
+      <el-table v-loading="loading" :data="vehicles" row-key="id" border empty-text="暂无车辆数据">
+        <el-table-column label="车辆" min-width="240">
+          <template #default="{ row }">
+            <strong>{{ row.name }}</strong>
+            <small class="muted">{{ row.brand }} {{ row.model }}</small>
+            <small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.vin || '未录入 VIN' }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="门店" min-width="160">
+          <template #default="{ row }">{{ row.store.name }}</template>
+        </el-table-column>
+        <el-table-column label="来源" min-width="130">
+          <template #default="{ row }">{{ getVehicleSourceTypeLabel(row.sourceType) }}</template>
+        </el-table-column>
+        <el-table-column label="证照" min-width="220">
+          <template #default="{ row }">
+            <span>{{ row.operationCertificateNo || '未录入运营证' }}</span>
+            <small class="muted">保险 {{ row.insuranceStatus || '-' }} / 年检 {{ row.inspectionExpireAt || '-' }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="日租价" min-width="100">
+          <template #default="{ row }">¥{{ row.dailyPrice }}</template>
+        </el-table-column>
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'available' ? 'success' : 'warning'">{{ row.status }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="车联网" min-width="190">
+          <template #default="{ row }">
+            <el-tag :type="row.summary.telematicsReadiness.ready ? 'success' : 'warning'">
+              {{ row.summary.telematicsReadiness.ready ? '设备就绪' : '待联调' }}
+            </el-tag>
+            <small class="muted">
+              {{ row.telematicsProvider || '未选服务商' }} / {{ row.telematicsDeviceId || '未绑定设备' }}
+            </small>
+          </template>
+        </el-table-column>
+        <el-table-column label="摘要" min-width="210">
+          <template #default="{ row }">
+            <div>锁定 {{ row.summary.activeLockCount }} / 订单 {{ row.summary.orderCount }} / 托管 {{ row.summary.hostingBindingCount }}</div>
+            <small class="muted">
+              里程 {{ row.summary.latestMileage === null ? '暂无' : `${row.summary.latestMileage} 公里` }}
+              <template v-if="row.summary.riskAlerts.length"> / 提示 {{ row.summary.riskAlerts.length }}</template>
+            </small>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="220" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="loadDetail(row)">详情</el-button>
+            <el-button link type="primary" @click="openProfile(row)">资料</el-button>
+            <el-button link type="warning" :loading="activeVehicleId === row.id" @click="openOperations(row, 'status')">运营处置</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
 
     <el-drawer v-model="detailVisible" size="620px" title="车辆详情">
       <div v-if="selectedVehicle" class="drawer-stack">
@@ -105,6 +378,50 @@
           <h3>{{ selectedVehicle.name }}</h3>
           <p class="muted">{{ selectedVehicle.licensePlate || '-' }} / {{ selectedVehicle.vin || '-' }}</p>
           <p class="muted">{{ selectedVehicle.store.cityName }} / {{ selectedVehicle.store.name }}</p>
+        </section>
+        <section v-if="selectedVehicle.summary.riskAlerts.length > 0" class="vehicle-profile-alerts">
+          <h4>档案健康提示</h4>
+          <el-alert
+            v-for="alert in selectedVehicle.summary.riskAlerts"
+            :key="alert.code"
+            :type="getVehicleRiskAlertType(alert.level)"
+            show-icon
+            :closable="false"
+            :title="alert.message"
+          >
+            <template #default>
+              <span>{{ alert.metric }}：{{ alert.value === null || alert.value === '' ? '待补录' : alert.value }}</span>
+            </template>
+          </el-alert>
+        </section>
+        <section class="vehicle-profile-alerts">
+          <h4>车联网准备度</h4>
+          <el-alert
+            :type="selectedVehicle.summary.telematicsReadiness.ready ? 'success' : 'warning'"
+            show-icon
+            :closable="false"
+            :title="selectedVehicle.summary.telematicsReadiness.ready ? '车辆设备绑定与事件样例已就绪' : '车辆设备仍需联调'"
+          >
+            <template #default>
+              <span>
+                {{ selectedVehicle.summary.telematicsReadiness.provider || '未选服务商' }} /
+                {{ selectedVehicle.summary.telematicsReadiness.deviceId || '未绑定设备' }} /
+                {{ selectedVehicle.summary.telematicsReadiness.bindingStatus }}
+              </span>
+            </template>
+          </el-alert>
+          <el-alert
+            v-for="item in selectedVehicle.summary.telematicsReadiness.missing"
+            :key="item.code"
+            type="warning"
+            show-icon
+            :closable="false"
+            :title="item.message"
+          >
+            <template #default>
+              <span>{{ item.metric }}</span>
+            </template>
+          </el-alert>
         </section>
         <section>
           <div class="section-heading">
@@ -216,7 +533,7 @@
           <h4>车辆摘要</h4>
           <div class="vehicle-overview__grid">
             <div>
-              <span class="vehicle-overview__label">车型大类</span>
+              <span class="vehicle-overview__label">房车类型</span>
               <strong>{{ getVehicleTypeLabel(selectedVehicle.type) }}</strong>
             </div>
             <div>
@@ -231,6 +548,14 @@
               <span class="vehicle-overview__label">配置</span>
               <strong>{{ selectedVehicle.seats }} 座 / {{ selectedVehicle.beds }} 床 / {{ selectedVehicle.transmission }}</strong>
             </div>
+            <div>
+              <span class="vehicle-overview__label">最新里程</span>
+              <strong>{{ selectedVehicle.summary.latestMileage === null ? '暂无' : `${selectedVehicle.summary.latestMileage} 公里` }}</strong>
+            </div>
+            <div>
+              <span class="vehicle-overview__label">最近记录</span>
+              <strong>{{ formatDateTime(selectedVehicle.summary.latestOperationAt) }}</strong>
+            </div>
           </div>
         </section>
       </div>
@@ -244,9 +569,9 @@
             <p class="muted">{{ selectedProfileStoreLabel }}</p>
           </div>
           <div>
-            <h4>车型大类</h4>
-            <el-select v-model="profileForm.type">
-              <el-option v-for="option in VEHICLE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+            <h4>房车类型</h4>
+            <el-select v-model="profileForm.type" placeholder="请选择房车类型"><el-option v-if="profileForm.type && !isVehicleType(profileForm.type)" :value="profileForm.type" :label="getVehicleTypeLabel(profileForm.type)" disabled />
+              <el-option-group v-for="group in VEHICLE_TYPE_GROUPS" :key="group.label" :label="group.label"><el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" /></el-option-group>
             </el-select>
           </div>
         </section>
@@ -284,6 +609,18 @@
         <label>年检到期<el-date-picker v-model="profileForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>下次维保<el-date-picker v-model="profileForm.nextMaintenanceAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>资产归属<el-input v-model="profileForm.assetOwner" /></label>
+        <label>车联网服务商<el-input v-model="profileForm.telematicsProvider" placeholder="如：iot_vendor" /></label>
+        <label>设备编号<el-input v-model="profileForm.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
+        <label>绑定状态
+          <el-select v-model="profileForm.telematicsBindingStatus">
+            <el-option label="未绑定" value="unbound" />
+            <el-option label="待验收" value="pending" />
+            <el-option label="已绑定" value="bound" />
+            <el-option label="已暂停" value="suspended" />
+          </el-select>
+        </label>
+        <label>设备激活时间<el-date-picker v-model="profileForm.telematicsActivatedAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss.000Z" /></label>
+        <label>最近事件时间<el-date-picker v-model="profileForm.telematicsLastEventAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss.000Z" /></label>
         <label>封面图上传
           <input ref="profileCoverInput" class="file-input" type="file" accept="image/*" @change="handleProfileCoverUpload" />
         </label>
@@ -720,9 +1057,9 @@
             <p class="muted">{{ modelForm.code || '保存后系统生成' }}</p>
           </div>
           <div>
-            <h4>车型大类</h4>
-            <el-select v-model="modelForm.type">
-              <el-option v-for="option in VEHICLE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+            <h4>房车类型</h4>
+            <el-select v-model="modelForm.type" placeholder="请选择房车类型"><el-option v-if="modelForm.type && !isVehicleType(modelForm.type)" :value="modelForm.type" :label="getVehicleTypeLabel(modelForm.type)" disabled />
+              <el-option-group v-for="group in VEHICLE_TYPE_GROUPS" :key="group.label" :label="group.label"><el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" /></el-option-group>
             </el-select>
           </div>
         </section>
@@ -860,6 +1197,16 @@
         <label>保险到期<el-date-picker v-model="vehicleCreateForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>年检到期<el-date-picker v-model="vehicleCreateForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>资产归属<el-input v-model="vehicleCreateForm.assetOwner" /></label>
+        <label>车联网服务商<el-input v-model="vehicleCreateForm.telematicsProvider" placeholder="如：iot_vendor" /></label>
+        <label>设备编号<el-input v-model="vehicleCreateForm.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
+        <label>绑定状态
+          <el-select v-model="vehicleCreateForm.telematicsBindingStatus">
+            <el-option label="未绑定" value="unbound" />
+            <el-option label="待验收" value="pending" />
+            <el-option label="已绑定" value="bound" />
+            <el-option label="已暂停" value="suspended" />
+          </el-select>
+        </label>
         <label>后台备注<el-input v-model="vehicleCreateForm.adminNotes" type="textarea" :rows="3" /></label>
         <label>入库原因<el-input v-model="vehicleCreateForm.reason" /></label>
       </div>
@@ -872,7 +1219,9 @@
 </template>
 
 <script setup lang="ts">
+import { isVehicleType } from '@/shared/vehicle-types'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -900,6 +1249,7 @@ import {
   createAdminVehicleModel,
   createAdminVehicleLock,
   createAdminVehicleOperationRecord,
+  fetchAdminVehicleInventoryCalendar,
   fetchAdminVehicleModels,
   fetchAdminVehicleDetail,
   fetchAdminVehicles,
@@ -911,8 +1261,16 @@ import {
   updateAdminVehicleProfile,
   updateAdminVehicleStatus
 } from '@/api/vehicles'
-import type { AdminVehicleModelRecord, AdminVehicleRecord, CityItem, StoreItem } from '@/api/types'
+import type {
+  AdminVehicleInventoryCalendarPayload,
+  AdminVehicleInventoryCalendarVehicleDay,
+  AdminVehicleModelRecord,
+  AdminVehicleRecord,
+  CityItem,
+  StoreItem
+} from '@/api/types'
 import {
+  buildAdminVehicleInventoryCalendarQuery,
   buildVehicleCreatePlan,
   buildVehicleLockBatchesFromDates,
   buildVehicleManualLockPlan,
@@ -927,13 +1285,15 @@ import {
   evaluateAdminVehicleLoad,
   getVehicleSourceTypeLabel,
   getVehicleTypeLabel,
-  VEHICLE_TYPE_OPTIONS,
+  VEHICLE_TYPE_GROUPS,
+  normalizeAdminVehicleInventoryCalendarPayload,
   normalizeAdminVehicleListPayload,
   normalizeAdminVehicleModelListPayload,
   normalizeAdminVehicleStatusFilter,
   normalizeRichTextHtml,
   VEHICLE_SOURCE_TYPE_OPTIONS,
   type AdminVehicleCreateForm,
+  type AdminVehicleInventoryCalendarFilterForm,
   type AdminVehicleManualLockForm,
   type AdminVehicleModelForm,
   type AdminVehicleOperationRecordForm,
@@ -962,6 +1322,27 @@ const OPERATION_RECORD_STATUS_OPTIONS = [
   { value: 'completed', label: '已完成' },
   { value: 'cancelled', label: '已取消' }
 ]
+const route = useRoute()
+const modelLibrarySection = ref<HTMLElement | null>(null)
+const vehicleLibrarySection = ref<HTMLElement | null>(null)
+const activeVehicleResourceView = computed(() => getVehicleLibraryTarget())
+const isModelLibraryView = computed(() => activeVehicleResourceView.value === 'models')
+const isVehicleLibraryView = computed(() => activeVehicleResourceView.value === 'vehicles')
+const vehicleResourcePageTitle = computed(() => isModelLibraryView.value ? '车型库' : '车辆库')
+
+function getVehicleLibraryTarget() {
+  if (route.name === 'admin-vehicle-models' || route.query.view === 'models') {
+    return 'models'
+  }
+
+  return 'vehicles'
+}
+
+async function scrollToVehicleLibraryTarget() {
+  await nextTick()
+  const target = getVehicleLibraryTarget() === 'models' ? modelLibrarySection.value : vehicleLibrarySection.value
+  target?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
 
 function parseLineItems(value: string | null | undefined) {
   return (value ?? '')
@@ -986,13 +1367,35 @@ function toOptionLines(preset: string[], custom: string[]) {
   return uniqueItems([...preset, ...custom]).join('\n')
 }
 
+function formatDateInputFromDate(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function addDaysForDateInput(date: Date, days: number) {
+  const next = new Date(date)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
+const defaultInventoryStartDate = formatDateInputFromDate(new Date())
+const defaultInventoryEndDate = formatDateInputFromDate(addDaysForDateInput(new Date(), 13))
+
 const vehicles = ref<AdminVehicleRecord[]>([])
 const vehicleModels = ref<AdminVehicleModelRecord[]>([])
+const inventoryCalendar = ref<AdminVehicleInventoryCalendarPayload>(normalizeAdminVehicleInventoryCalendarPayload({}))
+const inventoryDateRange = ref<string[]>([defaultInventoryStartDate, defaultInventoryEndDate])
+const inventoryStoreSelection = ref<string[]>([])
+const inventoryCityId = ref('')
+const inventoryStoreId = ref('')
 const keyword = ref('')
 const modelKeyword = ref('')
 const statusFilter = ref('all')
 const modelStatusFilter = ref('all')
 const loading = ref(false)
+const inventoryLoading = ref(false)
 const errorMessage = ref('')
 const activeVehicleId = ref('')
 const detailVisible = ref(false)
@@ -1062,6 +1465,11 @@ const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   nextMaintenanceAt: '',
   assetOwner: '',
   adminNotes: '',
+  telematicsProvider: '',
+  telematicsDeviceId: '',
+  telematicsBindingStatus: 'unbound',
+  telematicsActivatedAt: '',
+  telematicsLastEventAt: '',
   reason: ''
 })
 const manualLockForm = ref<AdminVehicleManualLockForm>({
@@ -1531,6 +1939,124 @@ function formatTimeRange(start: string | null | undefined, end: string | null | 
   return `${startDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} - ${endDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
 }
 
+function getInventoryDay(row: { days?: AdminVehicleInventoryCalendarVehicleDay[] }, date: string) {
+  return row.days?.find((day) => day.date === date)
+}
+
+function getInventoryDayStatusLabel(status: string | undefined) {
+  const labels: Record<string, string> = {
+    available: '可出租',
+    occupied: '订单占用',
+    in_transit: '调拨在途',
+    maintenance: '维修整备',
+    locked: '运营锁定',
+    offline: '不可用',
+    in_use: '使用中'
+  }
+
+  return labels[status || ''] ?? '未知'
+}
+
+function getInventoryDayTagType(status: string | undefined) {
+  if (status === 'available') {
+    return 'success'
+  }
+
+  if (status === 'occupied' || status === 'in_use' || status === 'in_transit') {
+    return 'warning'
+  }
+
+  if (status === 'maintenance') {
+    return 'danger'
+  }
+
+  if (status === 'locked') {
+    return 'info'
+  }
+
+  return undefined
+}
+
+function getVehicleUtilizationTagType(rate: number) {
+  if (rate >= 50) {
+    return 'warning'
+  }
+
+  if (rate > 0) {
+    return 'info'
+  }
+
+  return 'success'
+}
+
+function getTransferFlowStatusTagType(status: string | undefined) {
+  if (status === 'extended_in_transit' || status === 'missing_schedule') {
+    return 'warning'
+  }
+
+  if (status === 'early_completed') {
+    return 'success'
+  }
+
+  return 'info'
+}
+
+function getStatusAfterTransferLabel(status: string) {
+  const labels: Record<string, string> = {
+    available: '可租',
+    locked: '锁定',
+    maintenance: '维修',
+    offline: '下线',
+    in_use: '使用中',
+    cleaning: '清洁',
+    not_specified: '未指定'
+  }
+
+  return labels[status] ?? status
+}
+
+function formatStatusCountRecord(value: Record<string, number>) {
+  const entries = Object.entries(value)
+    .filter(([, count]) => count > 0)
+    .sort(([left], [right]) => left.localeCompare(right, 'zh-CN'))
+
+  if (entries.length === 0) {
+    return '-'
+  }
+
+  return entries
+    .map(([status, count]) => `${getStatusAfterTransferLabel(status)} ${count}`)
+    .join('、')
+}
+
+function getVehicleRiskAlertType(level: string | undefined) {
+  if (level === 'warning') {
+    return 'warning'
+  }
+
+  return 'info'
+}
+
+function getInventoryDayHint(day: AdminVehicleInventoryCalendarVehicleDay | undefined) {
+  if (!day) {
+    return ''
+  }
+
+  if (day.orderNos.length > 0) {
+    return day.orderNos.join(' / ')
+  }
+
+  if (day.transferRouteLabels.length > 0) {
+    return day.reasons[0] || day.transferRouteLabels.join(' / ')
+  }
+
+  if (day.lockTypes.length > 0) {
+    return day.reasons[0] || day.lockTypes.join(' / ')
+  }
+
+  return day.source === 'vehicle' ? '' : day.source
+}
+
 function getLockTypeLabel(lockType: string) {
   const labels: Record<string, string> = {
     manual_unavailable: '手动不可售',
@@ -1627,6 +2153,12 @@ function handleVehicleCreateStoreChange(value: unknown) {
   vehicleCreateForm.value.storeId = path[path.length - 1] ?? ''
 }
 
+function handleInventoryStoreChange(value: unknown) {
+  const path = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  inventoryCityId.value = path[0] ?? ''
+  inventoryStoreId.value = path[path.length - 1] ?? ''
+}
+
 async function loadVehicles() {
   if (evaluateAdminVehicleLoad({ loading: loading.value }).status === 'busy') {
     return
@@ -1648,6 +2180,36 @@ async function loadVehicles() {
     errorMessage.value = error instanceof Error ? error.message : '车辆台账加载失败'
   } finally {
     loading.value = false
+  }
+}
+
+async function loadInventoryCalendar() {
+  if (inventoryLoading.value) {
+    return
+  }
+
+  const [startDate = '', endDate = ''] = inventoryDateRange.value
+  const plan = buildAdminVehicleInventoryCalendarQuery({
+    startDate,
+    endDate,
+    cityId: inventoryCityId.value,
+    storeId: inventoryStoreId.value
+  } satisfies AdminVehicleInventoryCalendarFilterForm)
+
+  if (plan.status !== 'ready') {
+    errorMessage.value = plan.message
+    return
+  }
+
+  inventoryLoading.value = true
+  errorMessage.value = ''
+  try {
+    const payload = await fetchAdminVehicleInventoryCalendar(plan.query)
+    inventoryCalendar.value = normalizeAdminVehicleInventoryCalendarPayload(payload)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '库存日历加载失败'
+  } finally {
+    inventoryLoading.value = false
   }
 }
 
@@ -1781,6 +2343,11 @@ function openVehicleCreate() {
     nextMaintenanceAt: '',
     assetOwner: '',
     adminNotes: '',
+    telematicsProvider: '',
+    telematicsDeviceId: '',
+    telematicsBindingStatus: 'unbound',
+    telematicsActivatedAt: '',
+    telematicsLastEventAt: '',
     reason: ''
   }
   vehicleCreateStoreSelection.value = []
@@ -2571,12 +3138,22 @@ watch(stores, () => {
   profileStoreSelection.value = buildStoreSelection(profileForm.value.storeId)
   vehicleCreateStoreSelection.value = buildStoreSelection(vehicleCreateForm.value.storeId)
   transferStoreSelection.value = transferForm.value.toStoreId ? buildStoreSelection(transferForm.value.toStoreId) : []
+  inventoryStoreSelection.value = inventoryStoreId.value ? buildStoreSelection(inventoryStoreId.value) : []
 })
+
+watch(
+  () => [route.name, route.query.view],
+  () => {
+    void scrollToVehicleLibraryTarget()
+  }
+)
 
 onMounted(() => {
   void loadStoreOptions()
   void loadVehicles()
   void loadVehicleModels()
+  void loadInventoryCalendar()
+  void scrollToVehicleLibraryTarget()
 })
 </script>
 
@@ -2594,18 +3171,34 @@ onMounted(() => {
 }
 
 .toolbar__actions {
-  display: grid;
-  grid-template-columns: 280px 140px repeat(3, auto);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
+.toolbar__actions .el-input {
+  width: 280px;
+}
+
+.toolbar__actions .el-select {
+  width: 140px;
+}
+
 .model-panel,
-.model-panel__header {
+.model-panel__header,
+.vehicle-library-panel,
+.vehicle-library-panel__header,
+.inventory-panel,
+.inventory-panel__header {
   display: grid;
   gap: 12px;
 }
 
-.model-panel__header {
+.model-panel__header,
+.vehicle-library-panel__header,
+.inventory-panel__header {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
@@ -2614,6 +3207,115 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 220px 120px auto;
   gap: 10px;
+}
+
+.inventory-panel__filters {
+  display: grid;
+  grid-template-columns: 280px 220px auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.inventory-summary {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inventory-summary > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.inventory-summary span {
+  color: rgba(22, 33, 47, 0.56);
+  font-size: 12px;
+}
+
+.inventory-summary strong {
+  font-size: 20px;
+}
+
+.inventory-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.inventory-breakdown__item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.inventory-breakdown__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.inventory-breakdown__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(22, 33, 47, 0.08);
+}
+
+.inventory-breakdown__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #409eff;
+}
+
+.inventory-alerts {
+  display: grid;
+  gap: 8px;
+}
+
+.transfer-flow-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(22, 33, 47, 0.08);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.02);
+}
+
+.transfer-flow-kpis,
+.transfer-flow-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transfer-flow-kpis {
+  justify-content: flex-end;
+}
+
+.transfer-flow-kpis span {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #fff;
+  color: rgba(22, 33, 47, 0.72);
+  font-size: 12px;
+}
+
+.transfer-flow-status.compact {
+  gap: 6px;
+}
+
+.vehicle-profile-alerts {
+  display: grid;
+  gap: 8px;
 }
 
 .eyebrow {

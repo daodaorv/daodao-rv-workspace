@@ -4,13 +4,13 @@ This workspace is an active four-end implementation repository, not a documentat
 
 Before making changes, read:
 
-- `E:\daodaorv\README.md`
-- `E:\daodaorv\docs\项目现状总览.md`
-- `E:\daodaorv\docs\contract-sync.md`
-- `E:\daodaorv\docs\Codex项目协作手册.md`
-- `E:\daodaorv\跨端共享业务定义.md`
-- `E:\daodaorv\miniprogram\docs\小程序端API.md`
-- `E:\daodaorv\docs\development-environment.md`
+- `E:\codex-xm\daodaorv\README.md`
+- `E:\codex-xm\daodaorv\docs\项目现状总览.md`
+- `E:\codex-xm\daodaorv\docs\contract-sync.md`
+- `E:\codex-xm\daodaorv\docs\Codex项目协作手册.md`
+- `E:\codex-xm\daodaorv\跨端共享业务定义.md`
+- `E:\codex-xm\daodaorv\miniprogram\docs\小程序端API.md`
+- `E:\codex-xm\daodaorv\docs\development-environment.md`
 
 Core rule:
 
@@ -24,7 +24,7 @@ Core rule:
 Default verification before claiming completion:
 
 ```powershell
-cd E:\daodaorv
+cd E:\codex-xm\daodaorv
 npm run lint
 npm run typecheck
 npm test

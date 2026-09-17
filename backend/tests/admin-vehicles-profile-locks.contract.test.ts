@@ -5,6 +5,7 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
+const rangeYear = new Date().getUTCFullYear() + 1
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -56,7 +57,7 @@ async function resetVehicleFixtures() {
         name: '依维柯欧胜 C 型房车',
         brand: '依维柯',
         model: '欧胜 C 型',
-        type: 'motorhome',
+        type: 'motorhome_c',
         status: 'available',
         dailyPrice: 68_000,
         seats: 6,
@@ -95,7 +96,7 @@ async function resetVehicleFixtures() {
 async function listPublicVehiclesForRange() {
   const firstPageResponse = await app.inject({
     method: 'GET',
-    url: '/api/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=2026-08-10&endDate=2026-08-12&page=1&pageSize=50'
+    url: `/api/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=${rangeYear}-08-10&endDate=${rangeYear}-08-12&page=1&pageSize=50`
   })
 
   expect(firstPageResponse.statusCode).toBe(200)
@@ -110,7 +111,7 @@ async function listPublicVehiclesForRange() {
   for (let page = 2; page <= totalPages; page += 1) {
     const response = await app.inject({
       method: 'GET',
-      url: `/api/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=2026-08-10&endDate=2026-08-12&page=${page}&pageSize=50`
+      url: `/api/v1/vehicles?cityId=330100&storeId=store_hz_001&startDate=${rangeYear}-08-10&endDate=${rangeYear}-08-12&page=${page}&pageSize=50`
     })
 
     expect(response.statusCode).toBe(200)
@@ -270,8 +271,8 @@ describe('admin vehicle profile, locks and operation records contract', () => {
       },
       payload: {
         lockType: 'manual_unavailable',
-        startDate: '2026-08-10T00:00:00.000Z',
-        endDate: '2026-08-12T23:59:59.000Z',
+        startDate: `${rangeYear}-08-10T00:00:00.000Z`,
+        endDate: `${rangeYear}-08-12T23:59:59.000Z`,
         reason: 'fleet reserved for inspection'
       }
     })
@@ -297,8 +298,8 @@ describe('admin vehicle profile, locks and operation records contract', () => {
       },
       payload: {
         lockType: 'manual_unavailable',
-        startDate: '2026-08-11T00:00:00.000Z',
-        endDate: '2026-08-13T00:00:00.000Z',
+        startDate: `${rangeYear}-08-11T00:00:00.000Z`,
+        endDate: `${rangeYear}-08-13T00:00:00.000Z`,
         reason: 'overlap should be rejected'
       }
     })

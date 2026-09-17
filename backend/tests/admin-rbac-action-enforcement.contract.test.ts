@@ -1,7 +1,9 @@
 import bcrypt from 'bcryptjs'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.js'
+import { findSystemRoleDefinition, permissionCatalog } from '../src/services/system-role-service.js'
 
 const LIMITED_PHONE = '13955550999'
 const LIMITED_ROLE_CODE = 'contract_limited_admin'
@@ -171,10 +173,10 @@ beforeAll(async () => {
   await ensureLimitedAdminAccount()
   limitedToken = await login(LIMITED_PHONE)
 
-  const seededCustomer = await prisma.account.findUnique({
-    where: { phone: '13800000000' },
-    select: { id: true }
-  })
+    const seededCustomer = await prisma.account.findUnique({
+      where: { phone: '13800000000' },
+      select: { id: true, riskLevel: true, riskTags: true, riskRemark: true }
+    })
   if (!seededCustomer) {
     throw new Error('seeded customer missing')
   }
@@ -187,6 +189,16 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await setLimitedPermissions(['dashboard.view'])
+  await prisma.account.update({
+    where: { id: seededCustomerId },
+    data: {
+      riskLevel: 'normal',
+      riskTags: [],
+      riskRemark: null,
+      riskUpdatedAt: null,
+      riskUpdatedById: null
+    }
+  })
 })
 
 afterAll(async () => {
@@ -196,6 +208,90 @@ afterAll(async () => {
 })
 
 describe('admin rbac backend action enforcement contract', () => {
+  it('catalogs and resolves archive actions to the dedicated order permission before generic rules', () => {
+    expect(permissionCatalog).toContainEqual(expect.objectContaining({
+      actionCode: 'orders.archive',
+      moduleCode: 'orders',
+      dataScopeType: 'store_or_above'
+    }))
+    expect(findSystemRoleDefinition('pc_admin')?.defaultPermissions).toContain('orders.archive')
+    expect(resolveAdminActionCode('POST', '/api/admin/v1/orders/missing-order/archive'))
+      .toBe('orders.archive')
+    expect(resolveAdminActionCode('POST', '/api/admin/v1/orders/missing-order/unarchive'))
+      .toBe('orders.archive')
+    expect(resolveAdminActionCode('POST', '/api/admin/v1/orders/missing-order/cancel'))
+      .toBe('orders.detail')
+  })
+
+  it('blocks archive before business lookup with denial audit and reaches 404 once granted', async () => {
+    await setLimitedPermissions(['dashboard.view', 'orders.detail'])
+    await prisma.adminAuditLog.deleteMany({
+      where: {
+        module: 'system',
+        action: 'system.permission.denied',
+        actorPhone: LIMITED_PHONE,
+        targetType: 'admin_action',
+        targetId: 'orders.archive'
+      }
+    })
+
+    const originalOrderFindFirst = app.prisma.order.findFirst
+    const orderLookupSpy = vi.spyOn(app.prisma.order, 'findFirst').mockRejectedValue(
+      new Error('archive permission must run before business order lookup')
+    )
+
+    try {
+      const deniedResponse = await app.inject({
+        method: 'POST',
+        url: '/api/admin/v1/orders/missing-order/archive',
+        headers: {
+          authorization: `Bearer ${limitedToken}`
+        },
+        payload: {
+          reason: 'rbac archive denial contract'
+        }
+      })
+      expectActionForbidden(deniedResponse)
+      expect(orderLookupSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+      app.prisma.order.findFirst = originalOrderFindFirst
+    }
+
+    const denialAudit = await prisma.adminAuditLog.findFirst({
+      where: {
+        module: 'system',
+        action: 'system.permission.denied',
+        actorPhone: LIMITED_PHONE,
+        targetType: 'admin_action',
+        targetId: 'orders.archive'
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    expect(denialAudit).toMatchObject({
+      actorPhone: LIMITED_PHONE,
+      reason: 'admin action permission required'
+    })
+    expect(denialAudit?.metadata).toMatchObject({
+      actionCode: 'orders.archive'
+    })
+
+    await setLimitedPermissions(['dashboard.view', 'orders.detail', 'orders.archive'])
+
+    for (const action of ['archive', 'unarchive']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/orders/missing-order/${action}`,
+        headers: {
+          authorization: `Bearer ${limitedToken}`
+        },
+        payload: action === 'archive' ? { reason: 'authorized business lookup' } : undefined
+      })
+      expect(response.statusCode).toBe(404)
+      expect(response.json().message).not.toBe('admin action permission required')
+    }
+  })
+
   it('rejects direct admin api calls when the pc admin role lacks the route action', async () => {
     const usersResponse = await app.inject({
       method: 'GET',
@@ -276,6 +372,90 @@ describe('admin rbac backend action enforcement contract', () => {
     })
   })
 
+  it('keeps enterprise booking ledger behind its dedicated admin action', async () => {
+    await setLimitedPermissions(['dashboard.view'])
+
+    const deniedResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/enterprise-bookings?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expectActionForbidden(deniedResponse)
+
+    await setLimitedPermissions(['dashboard.view', 'enterprise.bookings.manage'])
+
+    const allowedResponse = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/enterprise-bookings?page=1&pageSize=10',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+    expect(allowedResponse.statusCode).toBe(200)
+    expect(allowedResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        requests: expect.any(Array),
+        summary: expect.objectContaining({
+          total: expect.any(Number)
+        })
+      }
+    })
+  })
+
+  it('splits user center view from high-risk risk blocking action', async () => {
+    await setLimitedPermissions(['dashboard.view', 'users.manage'])
+
+    const riskBlockForbiddenResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(seededCustomerId)}/risk`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        riskLevel: 'blocked',
+        riskTags: ['rbac_block_test'],
+        riskRemark: 'should be blocked by rbac',
+        reason: 'rbac block test',
+        secondConfirmText: '确认阻断用户下单'
+      }
+    })
+    expectActionForbidden(riskBlockForbiddenResponse)
+
+    const unchangedAccount = await prisma.account.findUniqueOrThrow({
+      where: { id: seededCustomerId }
+    })
+    expect(unchangedAccount.riskLevel).not.toBe('blocked')
+
+    await setLimitedPermissions(['dashboard.view', 'users.manage', 'users.risk.block'])
+
+    const riskBlockAllowedResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/users/${encodeURIComponent(seededCustomerId)}/risk`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        riskLevel: 'blocked',
+        riskTags: ['rbac_block_test'],
+        riskRemark: 'blocked by authorized risk review',
+        reason: 'rbac block authorized',
+        secondConfirmText: '确认阻断用户下单'
+      }
+    })
+    expect(riskBlockAllowedResponse.statusCode).toBe(200)
+    expect(riskBlockAllowedResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        riskLevel: 'blocked',
+        riskTags: ['rbac_block_test'],
+        reason: 'rbac block authorized'
+      }
+    })
+  })
+
   it('splits finance page view from high-risk finance button actions', async () => {
     await setLimitedPermissions(['dashboard.view', 'finance.view'])
 
@@ -297,7 +477,8 @@ describe('admin rbac backend action enforcement contract', () => {
       payload: {
         paymentNo: 'MISSING_PAYMENT_FOR_PERMISSION_TEST',
         amount: 1,
-        reason: '权限测试退款'
+        reason: '权限测试退款',
+        secondConfirmText: '确认创建退款单'
       }
     })
     expectActionForbidden(refundCreateResponse)
@@ -337,11 +518,43 @@ describe('admin rbac backend action enforcement contract', () => {
       payload: {
         paymentNo: 'MISSING_PAYMENT_FOR_PERMISSION_TEST',
         amount: 1,
-        reason: '权限测试退款'
+        reason: '权限测试退款',
+        secondConfirmText: '确认创建退款单'
       }
     })
     expect(businessValidationResponse.statusCode).toBe(404)
     expect(businessValidationResponse.json().message).not.toBe('admin action permission required')
+  })
+
+  it('returns admin order detail with miniprogram-compatible fee breakdown', async () => {
+    await setLimitedPermissions(['dashboard.view', 'orders.view', 'orders.detail'])
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/orders/${encodeURIComponent(seededOrderId)}`,
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      }
+    })
+
+    expect(detailResponse.statusCode).toBe(200)
+    expect(detailResponse.json()).toMatchObject({
+      code: 0,
+      data: {
+        id: seededOrderId,
+        rentalFee: 2300,
+        insuranceFee: 100,
+        serviceFee: 0,
+        depositAmount: 2000,
+        insurancePlanId: 'basic',
+        insurancePlanName: '基础险',
+        insurancePlan: {
+          id: 'basic',
+          name: '基础险',
+          fee: 100
+        }
+      }
+    })
   })
 
   it('keeps order amount adjustment behind a dedicated high-risk action', async () => {
@@ -384,6 +597,44 @@ describe('admin rbac backend action enforcement contract', () => {
     })
   })
 
+  it('keeps channel reconciliation adjustment behind a dedicated high-risk action', async () => {
+    await setLimitedPermissions(['dashboard.view', 'finance.view', 'finance.reconciliation.export'])
+
+    const deniedResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/reconciliation/channel-differences/missing-difference/adjustment',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        remark: '权限测试渠道差异调整',
+        secondConfirmText: '确认生成渠道对账调整凭证'
+      }
+    })
+    expectActionForbidden(deniedResponse)
+
+    await setLimitedPermissions([
+      'dashboard.view',
+      'finance.view',
+      'finance.reconciliation.export',
+      'finance.reconciliation.adjust'
+    ])
+
+    const businessValidationResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/finance/reconciliation/channel-differences/missing-difference/adjustment',
+      headers: {
+        authorization: `Bearer ${limitedToken}`
+      },
+      payload: {
+        remark: '权限测试渠道差异调整',
+        secondConfirmText: '确认生成渠道对账调整凭证'
+      }
+    })
+    expect(businessValidationResponse.statusCode).toBe(404)
+    expect(businessValidationResponse.json().message).not.toBe('admin action permission required')
+  })
+
   it('splits aftersale page view from aftersale mutation and export actions', async () => {
     await setLimitedPermissions(['dashboard.view', 'orders.aftersale.view'])
 
@@ -403,7 +654,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expectActionForbidden(renewalReviewResponse)
@@ -438,7 +690,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expect(businessValidationResponse.statusCode).toBe(404)
@@ -464,7 +717,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expectActionForbidden(reviewResponse)
@@ -478,7 +732,8 @@ describe('admin rbac backend action enforcement contract', () => {
         authorization: `Bearer ${limitedToken}`
       },
       payload: {
-        action: 'approve'
+        action: 'approve',
+        secondConfirmText: '确认通过提现审核'
       }
     })
     expect(businessValidationResponse.statusCode).toBe(404)

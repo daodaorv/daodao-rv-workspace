@@ -17,7 +17,9 @@
     <view class="quick-actions">
       <button class="ghost-btn" size="mini" @click="goToTasks">租赁执行</button>
       <button class="ghost-btn" size="mini" @click="goToWorkbench">工作台</button>
+      <button class="ghost-btn" size="mini" @click="goToStaticParking">静态停放托管</button>
     </view>
+
 
     <view class="card-grid">
       <view v-for="card in cards" :key="card.label" class="card">
@@ -92,6 +94,7 @@
       </view>
 
       <view v-if="canCompleteHostingTask(item.task)" class="asset-intake-form">
+        <picker :range="VEHICLE_TYPE_OPTIONS" range-key="label" @change="updateAssetIntakeDraft(item.task, 'vehicleType', VEHICLE_TYPE_OPTIONS[Number($event.detail.value)].value)"><view class="field">房车类型：{{ getAssetIntakeDraft(item.task).vehicleType ? getVehicleTypeLabel(getAssetIntakeDraft(item.task).vehicleType) : '请选择房车类型（未确认可留待完善）' }}</view></picker>
         <text class="section-title section-title--small">正式采集</text>
         <input
           class="form-input"
@@ -165,8 +168,9 @@
 </template>
 
 <script setup>
+import { VEHICLE_TYPE_OPTIONS, getVehicleTypeLabel } from '../../utils/vehicle-types.mjs'
 import { computed, ref } from 'vue'
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import { onPullDownRefresh, onShow, onLoad } from '@dcloudio/uni-app'
 import {
   fetchOpsTasks,
   getTaskStatusCode,
@@ -205,6 +209,7 @@ const errorText = ref('')
 const lastUpdatedAt = ref('')
 const activeTaskId = ref('')
 const assetIntakeDrafts = ref({})
+onLoad((options) => { if (options?.mode === 'static-parking') goToStaticParking() })
 
 const scopeItems = computed(() => ensureArray(HOSTING_SCOPE_ITEMS, 'hosting.scopeItems'))
 const checklistItems = computed(() => ensureArray(HOSTING_CHECKLIST_ITEMS, 'hosting.checklistItems'))
@@ -299,6 +304,9 @@ const handleRefresh = pageFlow.handleRefresh
 const handleCompleteVerification = pageFlow.handleCompleteVerification
 const goToTasks = pageFlow.goToTasks
 const goToWorkbench = pageFlow.goToWorkbench
+function goToStaticParking() {
+  uni.navigateTo({ url: '/pages/hosting/static-parking' })
+}
 
 onShow(() => {
   void loadPage()
@@ -388,6 +396,19 @@ onPullDownRefresh(() => {
   gap: 16rpx;
   margin-top: 20rpx;
 }
+
+.static-parking-panel {
+  margin-top: 20rpx;
+  padding: 28rpx;
+  background: #fff7ed;
+  border-radius: 24rpx;
+}
+.parking-record { margin-top: 16rpx; padding: 16rpx; background: #f8fafc; border-radius: 12rpx; }
+.record-actions { display:flex; gap:12rpx; margin-top: 10rpx; }
+.parking-prices { display:flex; gap:16rpx; margin:20rpx 0; }
+.price-item { flex:1; padding:20rpx; background:#fff; border-radius:16rpx; }
+.price-name { display:block; color:#9a3412; font-size:24rpx; }
+.price-value { display:block; margin-top:8rpx; color:#c2410c; font-size:28rpx; font-weight:700; }
 
 .ghost-btn {
   background: #eef2ff;

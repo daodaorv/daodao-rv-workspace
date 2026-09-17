@@ -96,7 +96,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue'
-import { sendCode } from '@/api/auth'
+import { resetPassword, sendCode } from '@/api/auth'
 import { validatePhone } from '@/utils/validation'
 import { VALIDATION_MESSAGES } from '@/constants/messages'
 
@@ -150,7 +150,7 @@ const handleSendCode = async () => {
 
 	try {
 		codeSending.value = true
-		await sendCode(formData.value.phone, 'register')
+		await sendCode(formData.value.phone, 'reset_password')
 		uni.showToast({
 			title: '验证码已发送',
 			icon: 'success'
@@ -191,8 +191,11 @@ const handleSubmit = async () => {
 	try {
 		loading.value = true
 
-		// Mock: 模拟重置密码
-		await new Promise((resolve) => setTimeout(resolve, 1000))
+		await resetPassword({
+			phone: formData.value.phone,
+			code: formData.value.code,
+			password: formData.value.newPassword
+		})
 
 		uni.showToast({
 			title: '密码重置成功',

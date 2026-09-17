@@ -1,3 +1,4 @@
+import { registerPaymentNotifications } from './routes/payment-notifications.js'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import Fastify from 'fastify'
@@ -15,6 +16,7 @@ import { registerAdminCampsiteRoutes } from './routes/campsites.js'
 import { registerAdminCommunityRoutes } from './routes/admin-community.js'
 import { registerAdminContentRoutes } from './routes/admin-content.js'
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
+import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
 import { registerAdminMarketingShareInviteRoutes } from './routes/admin-marketing-share-invite.js'
@@ -22,14 +24,18 @@ import { registerAdminMembershipRoutes } from './routes/admin-membership.js'
 import { registerAdminNotificationRoutes } from './routes/admin-notifications.js'
 import { registerAdminSpecialOfferRoutes } from './routes/admin-special-offers.js'
 import { registerAdminSystemRoutes } from './routes/admin-system.js'
+import { registerJunziqianReadinessRoutes } from './routes/junziqian-readiness.js'
+import { registerElectronicContractAdminRoutes, registerElectronicContractUserRoutes, registerElectronicContractCallback, registerElectronicContractOpsRoutes } from './routes/electronic-contracts.js'
 import { registerAdminOrderRoutes } from './routes/admin-orders.js'
 import { registerAdminOrderAftersaleRoutes } from './routes/admin-order-aftersale.js'
 import { registerAdminStoreRoutes } from './routes/admin-stores.js'
 import { registerAdminUserRoutes } from './routes/admin-users.js'
 import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
 import { registerHealthRoutes } from './routes/health.js'
+import { registerCustomerAcceptanceRoutes } from './routes/vehicle-acceptance.js'
 import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
 import { registerAdminHostingOperationsRoutes } from './routes/hosting-operations.js'
+import { registerPublicStaticParkingCustody, registerAdminStaticParkingCustody, registerStaffStaticParkingCustody } from './routes/static-parking-custody.js'
 import { registerAdminFulfillmentRoutes, registerOpsFulfillmentRoutes } from './routes/fulfillment.js'
 import { registerAdminHostingPurchaseApplicationRoutes } from './routes/hosting-purchase-applications.js'
 import { registerAdminHostingSelfUseRequestRoutes } from './routes/hosting-self-use-requests.js'
@@ -43,6 +49,7 @@ import { registerCommunityRoutes } from './routes/v1/community.js'
 import { registerContentRoutes } from './routes/v1/content.js'
 import { registerCouponRoutes } from './routes/v1/coupons.js'
 import { registerCrowdfundingRoutes } from './routes/v1/crowdfunding.js'
+import { registerEnterpriseBookingRoutes } from './routes/v1/enterprise-bookings.js'
 import { registerHostingRoutes } from './routes/v1/hosting.js'
 import { registerHelpRoutes } from './routes/v1/help.js'
 import { registerLogRoutes } from './routes/v1/logs.js'
@@ -93,10 +100,14 @@ export async function buildApp(config: AppConfig) {
   await app.register(prismaPlugin)
   await app.register(responsePlugin)
   await app.register(authPlugin, { jwtSecret: config.jwtSecret })
+  await registerPaymentNotifications(app)
   await registerHealthRoutes(app)
+  await registerElectronicContractCallback(app)
 
   const registerV1Routes = async (instance: FastifyInstance) => {
+    await registerCustomerAcceptanceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
+    await registerElectronicContractUserRoutes(instance)
     await registerUserRoutes(instance)
     await registerStoreRoutes(instance)
     await registerRuleRoutes(instance)
@@ -107,6 +118,7 @@ export async function buildApp(config: AppConfig) {
     await registerMembershipRoutes(instance)
     await registerHostingRoutes(instance)
     await registerCrowdfundingRoutes(instance)
+    await registerEnterpriseBookingRoutes(instance)
     await registerCampsiteRoutes(instance)
     await registerTourRoutes(instance)
     await registerSpecialOfferRoutes(instance)
@@ -122,6 +134,7 @@ export async function buildApp(config: AppConfig) {
     await registerOrderRoutes(instance)
     await registerPaymentRoutes(instance)
     await registerUploadRoutes(instance)
+    await registerPublicStaticParkingCustody(instance)
   }
 
   const registerV1RoutesPlugin: FastifyPluginAsync = async (instance) => {
@@ -137,6 +150,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminOrderAftersaleRoutes(instance)
     await registerAdminFinanceRoutes(instance)
     await registerAdminCrowdfundingProjectRoutes(instance)
+    await registerAdminEnterpriseBookingRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
     await registerAdminContentRoutes(instance)
@@ -147,10 +161,13 @@ export async function buildApp(config: AppConfig) {
     await registerAdminMembershipRoutes(instance)
     await registerAdminSpecialOfferRoutes(instance)
     await registerAdminSystemRoutes(instance)
+    await registerJunziqianReadinessRoutes(instance)
+    await registerElectronicContractAdminRoutes(instance)
     await registerAdminTourRoutes(instance)
     await registerAdminFulfillmentRoutes(instance)
     await registerAdminHostingOwnerCarApplicationRoutes(instance)
     await registerAdminHostingOperationsRoutes(instance)
+    await registerAdminStaticParkingCustody(instance)
     await registerAdminHostingPurchaseApplicationRoutes(instance)
     await registerAdminHostingSelfUseRequestRoutes(instance)
     await registerAdminPaymentReviewRoutes(instance)
@@ -158,7 +175,9 @@ export async function buildApp(config: AppConfig) {
   }
 
   const registerOpsRoutesPlugin: FastifyPluginAsync = async (instance) => {
+    await registerElectronicContractOpsRoutes(instance)
     await registerOpsFulfillmentRoutes(instance)
+    await registerStaffStaticParkingCustody(instance)
   }
 
   await registerV1Routes(app)
