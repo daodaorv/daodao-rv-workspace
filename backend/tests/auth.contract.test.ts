@@ -4,6 +4,19 @@ import { prisma } from '../src/lib/prisma.js'
 import { hashPassword } from '../src/lib/auth.js'
 
 describe('auth contract', () => {
+  it.each(['/v1/auth/login', '/api/v1/auth/login'])('rejects missing login fields on %s without a server error', async (url) => {
+    const app = await buildTestApp()
+    try {
+      for (const payload of [{}, { phone: '00000000000' }, { phone: 'short', password: 'short' }]) {
+        const response = await app.inject({ method: 'POST', url, payload })
+        expect(response.statusCode).toBe(400)
+        expect(response.json()).toEqual({ code: 400, message: '请填写有效的手机号和密码', data: null })
+      }
+    } finally {
+      await app.close()
+    }
+  })
+
   it('returns wrapped send-code response', async () => {
     const app = await buildTestApp()
     const response = await app.inject({

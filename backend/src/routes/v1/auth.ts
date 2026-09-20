@@ -161,7 +161,11 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   })
 
   app.post('/v1/auth/login', async (request, reply) => {
-    const body = loginSchema.parse(request.body)
+    const parsed = loginSchema.safeParse(request.body)
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 400, message: '请填写有效的手机号和密码', data: null })
+    }
+    const body = parsed.data
     const account = await findAccountByPhone(body.phone)
 
     if (!account || !(await verifyPassword(body.password, account.passwordHash))) {
