@@ -13,6 +13,38 @@ const HOUR = 3_600_000
 const DAY = 24 * HOUR
 const SHANGHAI_OFFSET = 8 * HOUR
 
+export interface ParkingDateDetail {
+  date: string
+  occupiedMilliseconds: number
+  chargedDays: number
+  reason: 'within_eight_hours' | 'short_stay' | 'full_day' | 'boundary_over_eight_hours'
+}
+
+/** 保存可核对的北京时间自然日明细；不足24小时的跨日短停只计一次。 */
+export function cooperationParkingDateDetails(enteredAt: string, exitedAt: string): ParkingDateDetail[] {
+  const start = time(enteredAt)
+  const end = time(exitedAt)
+  if (end < start) throw new Error('实际离场时间不能早于入场时间')
+  const firstDay = Math.floor((start + SHANGHAI_OFFSET) / DAY)
+  const lastDay = Math.floor((end + SHANGHAI_OFFSET) / DAY)
+  // 限制异常输入，避免超长日期区间耗尽内存。
+  if (lastDay - firstDay > 36600) throw new Error('停车区间超过100年，请核对实际时间')
+  const duration = end - start
+  const details: ParkingDateDetail[] = []
+  for (let day = firstDay; day <= lastDay; day++) {
+    const occupiedMilliseconds = Math.min(end, (day + 1) * DAY - SHANGHAI_OFFSET) - Math.max(start, day * DAY - SHANGHAI_OFFSET)
+    if (occupiedMilliseconds === 0 && day !== firstDay) continue
+    const shortStay = duration > 8 * HOUR && duration < DAY
+    const fullDay = day > firstDay && day < lastDay
+    const chargedDays = duration < DAY ? (shortStay && day === firstDay ? 1 : 0) : (fullDay || occupiedMilliseconds > 8 * HOUR ? 1 : 0)
+    details.push({
+      date: new Date(day * DAY).toISOString().slice(0, 10), occupiedMilliseconds, chargedDays,
+      reason: shortStay ? 'short_stay' : fullDay ? 'full_day' : chargedDays ? 'boundary_over_eight_hours' : 'within_eight_hours'
+    })
+  }
+  return details
+}
+
 function money(value: number) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('金额必须是非负整数分')
   return value
@@ -36,29 +68,10 @@ export function quoteCooperationParking(input: {
   const start = time(input.enteredAt)
   // 开放区间无最终数量或金额，避免把预计离场或当前时间当作事实。
   if (input.exitedAt === null) return { status: 'accruing' as const, days: null, amountCents: null, ruleVersion: rule.version }
-  const end = time(input.exitedAt)
-  if (end < start) throw new Error('实际离场时间不能早于入场时间')
-  const duration = end - start
-  let days: number
-  if (duration <= 8 * HOUR) days = 0
-  else if (duration < DAY) days = 1
-  else {
-    switch (rule.longStayRule) {
-      case 'calendar_boundary_eight_hours': {
-        const firstDay = Math.floor((start + SHANGHAI_OFFSET) / DAY)
-        const lastDay = Math.floor((end + SHANGHAI_OFFSET) / DAY)
-        const firstDuration = (firstDay + 1) * DAY - SHANGHAI_OFFSET - start
-        const lastDuration = end - (lastDay * DAY - SHANGHAI_OFFSET)
-        days = Math.max(0, lastDay - firstDay - 1)
-          + (firstDuration > 8 * HOUR ? 1 : 0)
-          + (lastDuration > 8 * HOUR ? 1 : 0)
-        break
-      }
-      default:
-        throw new Error('达到24小时后的首尾日规则尚未批准，不能生成正式应收')
-    }
-  }
-  return { status: 'settled' as const, days, amountCents: money(days * rule.parkingDayCents), ruleVersion: rule.version }
+  if (time(input.exitedAt) - start >= DAY && rule.longStayRule !== 'calendar_boundary_eight_hours') throw new Error('达到24小时后的首尾日规则尚未批准，不能生成正式应收')
+  const dateDetails = cooperationParkingDateDetails(input.enteredAt, input.exitedAt)
+  const days = dateDetails.reduce((sum, day) => sum + day.chargedDays, 0)
+  return { status: 'settled' as const, days, amountCents: money(days * rule.parkingDayCents), ruleVersion: rule.version, dateDetails }
 }
 
 export function quoteHandoverPair(input: {

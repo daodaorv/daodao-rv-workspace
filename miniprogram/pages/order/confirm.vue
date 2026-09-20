@@ -503,6 +503,7 @@ const orderType = ref<'normal' | 'special-offer'>('normal');
 const isSpecialOffer = computed(() => orderType.value === 'special-offer');
 const pageReady = ref(false);
 const redirectUrl = ref('/pages/order/confirm');
+const channelCode = ref('');
 
 // 防重复提交状态
 const isSubmitting = ref(false);
@@ -1374,6 +1375,7 @@ const handleCouponSelected = (coupon: any) => {
 };
 
 const setupOrderPage = async (options: any) => {
+	channelCode.value = typeof options?.channelCode === 'string' ? options.channelCode.trim() : '';
 	if (options.type === 'special-offer' && options.offerId) {
 		orderType.value = 'special-offer';
 		await loadSpecialOfferData(options.offerId);
@@ -1612,6 +1614,7 @@ const handleSubmit = async () => {
 					insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
 					selectedServices: [],
 					couponCode: '',
+					channelCode: channelCode.value || undefined,
 					remarks: `租车人：${renterInfo.name}，电话：${renterInfo.phone}`,
 					contactInfo: {
 						name: renterInfo.name,

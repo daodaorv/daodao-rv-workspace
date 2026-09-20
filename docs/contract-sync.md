@@ -1,25 +1,136 @@
 # 跨端契约现状
 
+## 2026-09-20 服务工单退款冲减边界补齐
+
+`POST /api/admin/v1/service-work-orders/:id/commission-refund-adjustment` 现在要求工单已验收完成、退款编号幂等、退款总额不超过工单发布金额，且可分润退款部分不超过冻结收费项中的可分润金额。专项测试覆盖超额退款拒绝、部分退款冲减和重复退款编号幂等。该接口只处理服务工单的分润调整，不代表租赁、营地和旅游真实支付退款已全部接入分润冲减。
+
+## 2026-09-20 服务工单收费快照与分润台账
+
+服务工单发布接口新增 `feeSnapshot`，收费项只使用反向 `excludeFromCommission` 标记，未勾选默认参与；验收分润优先读取工单冻结快照，旧工单在快照为空时兼容读取当前规则。分润台账接口继续只向平台授权人员开放，并返回主体名称、业务线、分润基数、排除金额、退款调整和可结算金额，不返回供应商底价或平台成本。服务工单可作为合作资源绑定对象并校验真实工单存在；导游、路线资源因当前数据模型尚未建立，后端拒绝伪造编号，不能宣称目录已完成。
+
+## 2026-09-20 分润配置入口与工单权限补验
+
+供应商底价编辑改为事务内按ID及 `expectedVersion` 条件更新，冲突返回409；并发新建唯一键冲突也转换为409，不使用upsert覆盖胜出的价格。真实接口测试验证同一版本两笔不同报价仅一笔成功，数据库版本只增加一次，保存价格与成功响应一致。并发新建分支尚未单独压测。
+
+供应商底价保存新增营地/旅游产品存在性与合作方active状态校验，拒绝无效关联且不写入规则；新建持久化不再包含请求专用字段 `expectedVersion`。无效产品、无效合作方真实接口测试通过。有效角色、供应关系范围及并发版本冲突仍待完善，本条不代表这些条件已验证。
+
+供应商底价规则GET/PUT补齐 `finance.view` 动作映射和平台财务数据范围校验；客户及未登录请求分别拒绝403/401。真实接口测试验证客户不能写入规则，平台授权账号可读取；门店财务拒绝路径仍待专项验证。供应商与产品存在性、有效角色和并发版本校验仍未全部完成，不因此宣称底价维护完整交付。
+
+供应商组批在事务内按ID顺序锁定所选应付，归批更新再次限定已批准且未入批次并核对更新条数，避免并发提交覆盖批次归属。真实接口测试并发提交同两笔应付，验证一次200、一次409，随后确认两笔均属于唯一成功批次并完成逐笔付款登记。付款凭证归属、独立复核及真实银行付款仍未完整验收。
+
+供应商批次付款登记修复逐明细实付金额：不再把批次总额写入每一条应付，而按各自 `approvedCents` 登记，并在任一明细状态变化时回滚整笔事务。真实数据库测试使用1234分和5678分两条应付，核对逐条实付及合计6912分、重复登记拒绝。本接口仅登记付款事实，不执行银行转账；未自动修正历史记录，也尚未验证并发组批和付款凭证归属。
+
+方案匹配移除“先取最高版本100条再筛选”的截断，按资源专属、产品线、无范围通用三层依次查询有效已审批方案；同层按版本、创建时间和ID稳定排序。真实数据库回归构造101条较新通用方案，验证旧版本车辆专属方案仍优先，其他车辆回退通用方案。不同方案编号之间的商业优先级和重叠生效期冲突仍需单独治理。
+
+来源基础分成结算服务新增真实数据库验证：1000元可分润租金加50元不参与分润清洁费，经营方案供应方70%、平台30%，来源方额外10%。无推广时分别入账700/100/200元；渠道10%时供应方700、来源方100、渠道100、平台100元。重复调用不重复计提；来源与渠道合计超过平台份额时整笔事务拒绝、不留部分分录。这是冻结快照到分录的服务层验证，尚不证明所有产品线创建订单、来源关系选择、真实支付回调及最终付款均已贯通。
+
+退款分润调整查询现包含 `adjusted` 状态，避免第一次退款后后续退款漏冲减；事务内按ID排序锁定该订单分润行，再读取余额和退款幂等记录。真实数据库测试覆盖连续部分退款、同退款编号并发重试、不同退款并发冲减、剩余额度耗尽，验证调整明细合计等于累计冲减且不超原分润。此验证不覆盖收费项目级退款归属、支付与退款同时发生或真实渠道退款，不能等同于完整退款结算验收。
+
+分润方案保存及审批新增比例总和与主体角色去重校验，复用正式计算器；总和不是100%或同主体同角色重复时返回400，不保存新方案、不批准历史错误草稿。真实数据库测试验证拒绝后审批人、审批时间、生效时间仍为空，并验证70%供应方、10%来源方、20%平台的自定义方案可审批。此处验证方案合法性，不等同于车辆来源关系自动匹配或分润结算全链完成。
+
+非固定价格联调发现数据库旧约束同样限定37500分。新增迁移 `20260920001000_configurable_handover_charge` 改为非负整数金额，保留费用形成时间、完成状态及取还项目约束，未改写历史迁移。完整财务回归改用350元取还费，以保留两笔200元并发收款超额的测试条件；覆盖履约、出账、减免、退款登记、冲销及汇总。迁移仅通过测试流程应用到测试库，未部署生产。
+
+合作取还出账移除“必须等于37500分”的固定判断，改为核对已形成费用与服务订单冻结规则的 `handoverPairCents` 一致；仍要求完成业务及验收节点、存在费用形成时间。允许冻结规则为零元，不伪造收款；规则缺失或金额不一致拒绝出账。新金额匹配单测覆盖0、37500、42000分及不一致/无效快照；非375元完整履约到出账场景仍待补验。
+
+PC分润结算页现在同时检查合作业务与分润两个前端开关，任一关闭时不加载业务数据；开放后按现有权限提供合作方档案、分销渠道码和供应商底价入口。不修改后端开关或账号授权。此项不代表服务收费继承、来源分润、退款结算已完整交付。
+
+现场工单接单的原子更新条件与列表范围对齐：绑定门店账号只能接取本店未分配且已发布的工单，本人整改工单仍可重新接单。未绑定门店现场账号仍沿用原范围，本次未重新定义该类账号权限。真实数据库专项已验证跨店拒绝后状态、执行人及接单时间不变；现有正常执行、整改与验收应付流程通过。发布接口新增门店存在性校验，门店管理账号省略门店时自动使用授权门店，跨店提交拒绝；非平台管理账号缺少门店绑定时拒绝操作。发布范围新增模拟权限单测，尚未完成真实门店管理员发布及页面验收，不能宣称全部工单权限闭环。
+
+## 2026-09-19 分润/分销契约状态校正
+
+本节用于校正下方早期合作服务记录中的历史状态。早期记录中的 `37500` 分和 `1000` 分仍是合作服务规则的历史示例，不是统一分润系统的固定值；当前取还车服务费、停车费和各方分润比例均应读取已批准的版本化规则或收费项配置。
+
+- 合作方、供应商、分销商、车辆来源方、合作门店、导游、路线方和服务执行方统一先录入合作方档案，再通过角色、结算账户、门店和资源绑定建立业务关系。
+- 产品线关联由三层快照组成：分润方案的 `product_line`/资源范围、资源归属关系、订单收费项的 `excludeFromCommission`。订单创建时冻结方案、主体、比例、收费项标记和渠道归因，后续修改不影响历史订单。
+- `GET /api/admin/v1/commission/allocations` 已注册，未登录请求应返回 `401`；开启分润管理开关后才允许平台权限账号查询。曾出现 `Route GET ... not found` 时，应先确认请求命中了当前运行实例并重启/重建后端，不能据此判断源码缺少路由。
+- 营地/旅游供应商底价走内部 `SupplierCostRule` 和供应商应付，不进入客户或公开分润详情；分销渠道码、车辆来源基础分润和普通用户邀请奖励分别冻结归因，不允许支付后改归因。
+- 当前仍未完成的是：各产品线编辑页原生维护收费项的入口、真实支付/退款/供应商付款联调、历史订单抽查、真机/微信开发者工具验收及正式商业参数确认。不得把这些边界写成已生产启用。
+
+## 2026-09-18 合作财务子账单（默认关闭）
+
+后端复用`COOPERATION_MANAGEMENT_ENABLED`，PC复用对应VITE开关。仅PC接口，基础路径`/api/admin/v1/finance/cooperation`；权限分`cooperation.finance.view/manage/review`，逐请求检查有效PC账号及门店范围，现场/客户拒绝访问。新权限仅加入目录，不主动授予既有账号。全部金额字段以`Cents`明确为整数分。
+
+- `GET /unbilled`、`GET /bills`：page/keyword分页，前者为完成且未出账服务，后者账单列表。`GET /bills/:id`含原始snapshot、余额、收款/减免申请及经办/复核资料。
+- `POST /bills`：`{serviceId,expectedVersion,checkedReconciliation:true}`，服务完成且两个验收节点完成才可出账；后端复算停车费，同服务重试返回原账单，拒绝前端金额。snapshot冻结付款主体、规则、停车区间/日明细、验收版本与哈希，不随后续档案变化。
+- `POST /bills/:id/proofs`：multipart私有图片，每张≤5MB，JPG/PNG/WebP，类型头核验；`GET /bills/:id/proofs/:assetId`鉴权读取、不缓存，不暴露公有链接。未提交凭证仅上传人可读，提交后仅有账单权限人员可读。
+- `POST /bills/:id/requests`：共同字段`requestId/expectedVersion/amountCents/reason/assetIds`；kind为waiver或receipt，后者必须有`receiptReference/receivedAt`。流水编号为渠道前缀+唯一流水的字母数字、冒号、下划线或连字符，统一大写；待复核/批准记录间唯一，不支持一笔流水多账分摊。凭证需本人上传且归属账单。申请重试比对完整内容，不改余额。
+- `POST /bills/:id/requests/:requestId/review`：`expectedVersion/approved/note/checkedEvidence:true`，复核人与申请人必须不同。事务锁及余额约束防重复、并发超额；批准才累加paidCents或waivedCents，驳回不改余额。批准记录不能覆盖，无删除或退款冒充接口。
+- `POST /bills/:id/dispute`：`expectedVersion/disputed/reason`，财务复核权限登记或解决异议，异议中不允许批准收款或减免，允许驳回待审申请，历史原因保留审计。
+
+调整续增（2026-09-18）：
+
+- `GET /statements?from=&to=&partnerId=`：按账单创建时间、门店权限及可选合作方汇总账单数、原始费用、净收款、有效减免、待收和异议数；仅聚合已出账服务，不改变账单余额，不支持跨账抵扣。
+
+- `POST /bills/:id/adjustments`：共同字段沿用requestId/expectedVersion/amountCents/reason/assetIds，另必须sourceRequestId。kind为`refund/receipt_reversal/waiver_reversal`；refund额外receiptReference/receivedAt，含义为实际退款流水/时间，时间不得早于原收款或晚于当前。其余调整不得传流水时间。必须关联本账单已批准的receipt或waiver；批准调整总额不得超过原额。待复核和批准退款流水方向内唯一，和收款分别防重，退款接口不执行资金转账。
+- `POST /bills/:id/adjustments/proofs`：同一私有凭证存储和读接口，上传权限为`cooperation.finance.adjustment.manage`，不需要收款管理权限。
+- `POST /bills/:id/adjustments/:requestId/review`：参数与普通复核相同，权限`cooperation.finance.adjustment.review`。批准前锁单重算原记录剩余额；禁止自审、跨单或用普通复核接口绕过。异议中禁止批准，允许驳回。准确重试不重入账；原记录不改写。新增权限仅入目录，不自动给既有业务角色授权。
+
+账单新增累计整数分`refundedCents/reversedReceiptCents/reversedWaiverCents`及派生`netPaidCents=paidCents-refundedCents-reversedReceiptCents`、`netWaivedCents=waivedCents-reversedWaiverCents`；outstandingCents为grossCents减两个净额。各申请返回sourceRequestId，原收款和减免为null。退款或冲销恢复应收，取消费用另走减免。原paidCents/waivedCents保留累计历史，可高于原费用；数据库约束净额非负及不超费用，累计值上限2147483647分，超限审批明确拒绝。
+
+账单派生状态`unpaid/partial/paid/no_payment_due/disputed`按净额计算。原有PC执行页billingStatus同步这五种状态，出账前仍pending_reconciliation；客户/现场接口不返回bill及金额。无需收款可由短停免费或全额批准减免形成，不等同收款。子账单不创建租赁Payment/钱包交易，不自动并入全平台收入统计；跨账汇总、银行退款执行和分润结算未接入。
+
+## 2026-09-18 独立取还一组执行（双开关默认关闭）
+
+新增 `POST /api/admin/v1/cooperation/services/:id/confirm-handover`，参数和确认停车一致，但严格要求服务项目恰为pickup+return。PC/移动 `POST {prefix}/v1/cooperation/parking-services/:id/handover-actions` 参数 `{requestId,expectedVersion,action:pickup|return,confirmedOnSite:true}`，prefix为`/api/admin`或`/api/ops`；路径复用原执行资源，不表示创建停车记录。服务器只允许顺序动作，取车双边验收完成才能开始还车，相同请求重试返回原节点。
+
+原三端执行列表/详情增加 `serviceMode:parking|handover_pair`，PC成组记录包含 `handover:{amountCents,chargedAt,unit:pickup_return_pair,billingStatus}`；未完成金额与时间均null，整组完成37500分且`pending_reconciliation`，现场和客户不返回handover财务对象。任务新增`cooperation_pickup/cooperation_return`，复用统一验收、照片、线上/审核纸签、打印。单据完成事务同时保存唯一服务费用，重复签署不重计；不生成财务收款。混合项目、单边服务、不同签署人转授权尚未开放。停车动作拒绝取还服务单，避免错误生成停车账本。
+
+## 2026-09-18 独立合作停车执行（开发中，双开关默认关闭）
+
+管理侧统一验收读取增加 `disputeReason:string|null`，只返回当前异议版本的原因并沿用任务权限，供PC/移动在订单节点内核查；历史异议不会错误显示为新版本异议。
+
+同时要求合作业务与统一验收开关。PC `POST /api/admin/v1/cooperation/services/:id/confirm-parking` 核验已有客户签署账号、现场员工、委托档案引用及版本，只接受单独停车项目，不修改账号角色。归档引用由经办人核对，不等于电子协议系统已实现。
+
+三端 `GET {prefix}/v1/cooperation/parking-services[/:id]`，prefix 分别为 `/api/admin`、`/api/ops`、`/api`；PC按门店权限、员工按指派、客户按本单签署授权隔离。现场和客户响应不含金额、分润、付款主体。PC管理权限为 `cooperation.services.manage`，嵌入验收仍要求既有履约验收权限。
+
+PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格接收 `{requestId,expectedVersion,action:entry|exit,confirmedPhysicalMovement:true}`，不接收前端时间和金额。实际操作以服务器当前时间记录；同一请求重试不重复生成区间和任务。入场开始计时且最终金额为空；离场关闭区间、按冻结规则计算逐自然日明细，即使验收有异议也不延后截止。没有补录、更正、多次进出或正式账单接口。
+
+任务类型 `cooperation_intake/cooperation_exit` 使用同一验收接口、车况照片、冻结版本、双方线上/纸签复核和打印。通用任务完成入口拒绝绕过该流程。两个任务均完成且实际离场后服务才变为 `completed`，不代表收款。开放区间为 `accruing`，离场待签为 `awaiting_acceptance`，完成后为 `pending_reconciliation`。车牌唯一在场约束用于冲突核验，不替代永久车辆身份。
+
+## 2026-09-18 合作服务预约（开发中，默认关闭）
+
+- 复用合作业务开关；PC `/cooperation/services` 与后端 `cooperation.services.manage` 权限配套。授权门店账号只读取、录入和处理本店预约；合作方、付款方均须在该店有效。
+- `GET /api/admin/v1/cooperation/service-options?keyword=`：有效合作方搜索与适用门店、已批准临时合作规则；不要求获得合作方资料编辑或财务规则编辑权限。
+- `GET /api/admin/v1/cooperation/services`：分页、服务单号/车牌/外部订单号检索；`POST` 创建，必需固定UUID `requestId`。同请求同内容重试返回原单，不同内容复用编号返回409；合作方+来源+外部订单号唯一。仅接受标准车型，不接受手动车架号、金额或实际入离场字段。
+- 付款方是严格联合结构：`{kind:'partner',partnerId}` 或 `{kind:'other',name}`；选择合作方时由服务端保存结算主体名称快照，其他名称不创建账号或档案。下单时冻结合作方和费率版本（含分润主体快照）。
+- `POST /api/admin/v1/cooperation/services/:id/status`：当前仅允许待确认预约撤回/驳回，需 `expectedVersion`、`status` 与至少5字 `reason`，事务加锁、版本保护和审计。协议审核、调度、执行和结算接口尚未实现，不提供虚假确认或完成按钮。
+- `expectedStartAt/expectedEndAt` 为带时区的预约信息，结束可空，不作为停车起止、不生成应收。停车计算模块新增 `dateDetails`（日期、实际占用毫秒、计费天数、原因）；未离场仍返回最终数量/金额为空。逐日计算不是停车账本。
+- 迁移 `20260918000100_cooperation_service_orders` 只应用 `daodao_test`。本批没有移动端或客户侧提交入口，合作方自助提交和全端实际履约仍待开发；不得按完整服务订单验收。
+
+## 2026-09-18 合作方与版本化规则（开发中，默认关闭）
+
+- 后端`COOPERATION_MANAGEMENT_ENABLED=true`及PC`VITE_COOPERATION_MANAGEMENT_ENABLED=true`控制开发入口；正式服务单、停车账本与财务结算尚未接入，不在生产启用。
+- PC合作业务新增合作方档案与收费分润规则两个页面；后端分别使用`cooperation.partners.manage`、`cooperation.rules.manage`独立权限且限定平台范围。未自动修改现有账号角色或授权。
+- 2026-09-19分润核心骨架已接入：合作方、角色、结算账户、车辆/营地/旅游资源绑定、版本化分润方案、收费项反向排除和车辆/营地/旅游订单归属快照已接入；PC 支持合作方录入及关联管理。资源选择器、完整产品线方案配置、推广归因、正式订单核算和供应商应付全链路仍未完成，正式比例、适用收费项、争议期和付款周期确认前不得启用。
+- `/api/admin/v1/cooperation/partners` GET分页查询、POST创建。创建需固定UUID `requestId`，同请求同资料重试返回原档案，不同资料复用编号报冲突。PUT `/:id`仅编辑草稿/驳回，需`expectedVersion`；POST `/:id/status`须版本和原因，按草稿→待审核→有效、驳回、暂停、终止的允许转换执行，状态变化均审计。有效档案不代表协议已激活或车辆可租。
+- 合作方保存结算主体类型/名称、联系人/电话、多门店适用范围、备注与状态。没有删除接口；门店外键Restrict保护引用。
+- `/api/admin/v1/cooperation/rules` GET按业务分页、POST新增草稿版本；`/:id/approve` POST批准，已批准版本不可覆盖。临时合作固定取还整组37500分、日价1000分和首尾8小时口径；代运营须多主体分润合计10000基点；寄售佣金可固定额或比例，停车减免条件必填，付款责任方固定寄售方，拒收合作车辆收费字段。
+- 分润主体仅平台或有效合作方，保存主体名称快照，批准时再次验证主体有效性。版本分配事务串行，重复最新同内容草稿不增加版本。规则配置不直接产生账单、付款、核销或收益计提。
+- 第五项迁移`20260917000500_cooperation_partners_rules`只应用隔离测试库。合作方自助工作台、协议、车辆关联、实际进出场及服务订单仍未完成；不能将本批后台配置视为合作业务上线。
+
 ## 2026-09-17 统一验收基础接口（开发中，默认关闭）
 
-- 后端 `UNIFIED_ACCEPTANCE_ENABLED=true` 才开放新接口；PC、移动端及客户小程序需 `VITE_UNIFIED_ACCEPTANCE_ENABLED=true` 才显示入口。不得在生产启用，纸签复核、归档及真机验收尚未交付。
+- 后端 `UNIFIED_ACCEPTANCE_ENABLED=true` 才开放新接口；PC、移动端及客户小程序需 `VITE_UNIFIED_ACCEPTANCE_ENABLED=true` 才显示入口。不得在生产启用，完整PDF归档及真机验收尚未交付。
 - PC路径 `/api/admin/v1/fulfillment/tasks/:id/acceptance`，移动路径 `/api/ops/v1/tasks/:id/acceptance`：GET读取当前节点身份、草稿、模板和缺项；PUT提交 `{expectedVersion,content}`。订单、车辆和动作由任务推导，客户端不得提交换绑字段。版本0为首次保存，后续乐观版本校验；同操作者同内容原请求重试不重复写入版本。
 - `content`固定模板 `vehicle-acceptance-v1`，包含里程、油电水、五项检查、按部位照片、局部损坏、结论及说明；未检查不等于正常。媒体引用为受控 `assetId`，不是公开URL。
 - 同路径 `/photos` POST上传JPG/PNG/WebP，5MB/张、100张/节点；`/photos/:assetId` GET鉴权读取。媒体保存到上传目录同级 `private-vehicle-acceptance`，不可由 `/uploads/` 获取；备份需要覆盖该私有目录。PC按门店范围、移动按指派范围，客户只能读取本人冻结验收快照引用的照片。
 - `/freeze` POST冻结已完整资料，参数 `expectedVersion`；`/sign` POST提交 `{expectedVersion,contentHash,confirmed:true,strokes}`，管理端只代表staff角色。客户接口 `/api/v1/vehicle-acceptances/:taskId` GET及 `/sign` POST只允许订单本人代表customer角色。签署角色和账号后端确定，不能覆盖已签笔迹。
-- 双方签署在同一事务内完成验收、任务及原订单推进：取车进入使用中并生成还车任务；还车完成订单并进入整备。相同笔迹重试不重复推进。启用开关后，未结束的租赁取还车节点必须完成统一验收，旧完成接口不能绕过；历史已完成任务不补造签字。托管适配及纸签路径仍待实施。待处理异常或拒签不能冻结为正常签署流程。
+- 双方签署在同一事务内完成验收、任务及原订单推进：取车进入使用中并生成还车任务；还车完成订单并进入整备。相同笔迹重试不重复推进。启用开关后，未结束的租赁取还车节点必须完成统一验收，旧完成接口不能绕过；历史已完成任务不补造签字。托管适配仍待实施。待处理异常或拒签不能冻结为正常签署流程。
 - 客户GET `/api/v1/orders/:orderId/vehicle-acceptances`仅返回本人冻结/完成单据；详情返回本人`signed`，员工详情返回`record.staffSigned`，客户端不重复展示已签角色的签字板。客户页面为`pages/order/acceptance`，签字前先加载全部私有照片。
 - 员工GET同路径`/print?format=a4|thermal80&version=N`返回冻结快照的HTML；PC提供隔离预览及浏览器打印。A4嵌入照片和已有笔迹，80mm明确为不含完整照片的交接摘要。禁止草稿、错版本或缺图输出；A4照片总量暂限30MB，超限明确失败。尚不是持久化PDF归档或实体打印验收通过。
 - 客户POST `/api/v1/vehicle-acceptances/:taskId/refuse`提交`expectedVersion/contentHash/reason`，暂停为`disputed`且不推进订单；管理端POST同节点`/reopen`提交`expectedVersion/reason`，仅PC管理员可建立新草稿版本，原签字保留但不计入新版本。已完成节点不能通过该接口回退。
-- 新增三项非破坏性迁移，增加验收、内容版本、角色签署表及争议状态，关联任务为Restrict删除。已在隔离测试库通过；未执行生产迁移。
+- 员工同节点`/paper/photos` POST上传签回图片、GET `/paper/photos/:assetId`查看；与车况照片分开分类并保持私有。GET/POST `/paper`查询及提交签回记录，提交字段为`expectedVersion/contentHash/roles/assetIds/signedAt/originalLocation/pageCount`，每页一图、时间不晚于现在、重复原请求不新增待办。
+- PC管理员POST `/paper/:paperId/review`提交`approved/note/checkedAllPages/checkedSigners/checkedVersion/noHandwrittenChanges`，上传与复核须不同人，通过时四项必须全真。线上签名与已核验纸签共用必要角色完成条件；纸签保留签回页、原件位置、实际签署时间和复核轨迹，不伪造笔迹。支持不同角色混合签署，重复复核不重复推进。PC和移动均接入回传；复核仅PC开放。
+- 客户详情`paperEvidence`返回当前版本已核验纸签目录；GET `/api/v1/vehicle-acceptances/:taskId/paper/:paperId/photos/:assetId`只读取本人订单已核验记录中的页面。不能访问待核验或其他订单的签回照片。
+- 新增四项非破坏性迁移，增加验收、内容版本、角色签署、纸签回传表及争议状态，关联为Restrict删除。已在隔离测试库通过；未执行生产迁移。完整待签PDF、连续页码与不可变归档包仍需补齐。
 - 合作计价及分润仅实现纯计算基础和测试，尚未接入正式账单。金额整数分；整组37500分；短停不超过8小时免费、超过8小时不足24小时1000分。长停按北京时间自然日，中间整日各1天，首尾各自超过8小时计1天；实际离场前不生成最终金额。分润使用万分比及稳定尾差分配。
 
-## 君子签沙箱对接准备（2026-09-17）
+## 君子签沙箱对接准备（2026-09-17，历史实现口径已由下方 PDF 规则校正）
 
 - `POST /api/admin/v1/system/settings/contract/junziqian-check`：管理员登录及`system.settings.manage`权限；只读调用君子签PING和企业审核状态，同一后端实例30秒缓存，拒绝并发重复检查。返回`connectivity/organization/signingEnabled=false/errorCode/environment/checkedAt`，不返回密钥、企业邮箱和供应商原文错误。
 - PC系统设置→电子合同新增“检查君子签沙箱”；凭证仅取后端环境，不由浏览器发送。`enabled/autoSign`旧配置不代表接入闭环，不触发真实签署。
 - `backend/src/services/junziqian-client.ts`只允许沙箱；SHA256请求鉴权、SHA1原文回调验签。旧`lib/junziqian.ts`的15分钟窗口不用于实际回调。
-- 管理员`/api/admin/v1/electronic-contracts`：GET列表、POST冻结创建；`/templates` GET模板；`/:id` GET正文；`/:id/send`和`/:id/sync` POST发起及同步；`/:id/signing-link` POST本人链接；`/:id/file` GET鉴权PDF。须`system.settings.manage`和门店范围。创建限`rental/rental-v1`或`hosting/hosting-operation-v1`，验证真实业务及签署角色；相同业务/模板/版本不可改写。
+- 管理员`/api/admin/v1/electronic-contracts`：GET列表、POST冻结创建；`/templates` GET模板元数据；`/:id` GET模板参数与实例信息；`/:id/send`和`/:id/sync` POST发起及同步；`/:id/signing-link` POST本人链接；`/:id/file` GET鉴权PDF。须`system.settings.manage`和门店范围。创建仅允许已发布的`rental-pdf-v1`、`hosting-pdf-v1`及其他已登记 PDF 模板，验证真实业务及签署角色；相同业务/模板/版本不可改写。
 - 客户`/api/v1/electronic-contracts`及`/:id` GET仅本人；`/:id/signing-link` POST只返回本人链接；`/:id/file` GET仅本人归档PDF。列表不返回证件、链接或私有路径。小程序个人中心新增“我的电子合同”。
 - 现场`GET /api/ops/v1/tasks/:id/electronic-contracts`仅指派员工读取所关联租赁订单的合同摘要，不返回正文、证件及代签链接。
 - `POST /api/integrations/junziqian/callback`接收原始六字段表单，验签后持久化去重才返回`{"success":true}`；不按单方回调直接标记整单完成。后台每30秒查询整单状态；PDF与证据ZIP归档到非公开目录并计算哈希；下载重新校验哈希。归档失败可同步重试。
@@ -28,7 +139,7 @@
 - 本轮验证：君子签专项26项通过，包含真实业务创建、同版冻结、防重发、回调去重、私有PDF/证据包归档及鉴权下载（供应商响应为模拟）。根lint通过；后端全量403项通过、2项失败（支付宝回调500、特惠订单车辆锁计数），不据此宣称全仓测试通过。PC77文件623项通过，移动管理端及小程序测试分别通过。
 - 隔离3012后端使用测试库，健康检查200，真实管理员登录后模板返回5份/可创建2份，合同台账读取正常；临时进程已停止，未升级3001既有容器。浏览器视觉及新入口端到端操作尚未验证。
 - 分端补验：移动管理端`npm test`通过（含真实API冒烟），小程序`npm test`通过（含真实契约检查）。浏览器视觉、微信开发者工具及真机签署未验证。
-- 方案及合同：[统一需求9.19节](后续开发目标与执行计划.md#919-君子签电子合同接入)、[已批准模板](contracts/君子签合同准备包.md)。租赁及托管流程代码已接入；新车、二手车及寄售交易关联仍未完成，真实签署尚未验证，发起默认关闭。
+- 方案及合同：[统一需求9.19节](后续开发目标与执行计划.md#919-君子签电子合同接入)、[已批准模板](contracts/君子签合同准备包.md)。租赁及托管流程代码已接入；新车、二手车及寄售交易关联仍未完成，真实签署尚未验证，发起默认关闭。本节早期出现的`rental-v1`、`hosting-operation-v1`及“HTML正文”均为已废弃历史口径，不得作为实现依据。
 
 ## 房车类型接口（2026-09-14）
 
@@ -1110,3 +1221,20 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。未实现自动关单、渠道退款、公钥自动轮换或完整平台账号绑定。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
 
 材料、配置、Docker 复现和验收边界见[正式支付准备清单](小程序正式支付准备清单.md)；配置检查使用 `npm run payment:online-readiness`。代码对接不等于真实商户联调完成，仍需凭证、公网 HTTPS 回调和两平台真机验收。
+## 2026-09-19 合同与协议统一 PDF 模板
+
+普通租赁及其他电子签业务统一使用 PDF 标准模板。模板正文、格式条款和签署位置由 PDF 模板资产维护，业务系统只自动填充订单号、当事人和执行车辆等必要字段；燃油、里程、车况、照片、损伤和现场签名属于独立车辆验收单，不重复进入合同字段。旧的动态文本模板已废弃，不再作为新合同来源。
+
+PC 管理端在“系统管理→合同与协议模板”统一上传和管理租赁、托管、销售、寄售、用户协议、隐私政策等 PDF 模板。电子合同发起、线上协议展示和后续业务调用必须读取已发布模板版本，并保存模板资产引用和版本信息；模板未配置时不得伪造合同已完成。君子签官方 PDF 模板支持表单域、关键字或坐标定位和 `templateParams` 填充，正式发起仍需企业认证、生产凭证、HTTPS 回调和真实联调。
+
+### 后续对话硬规则
+
+- 禁止新增或恢复 HTML 动态合同正文、HTML 合同模板或 `createHtmlContract`、`renderContract` 适配。
+- 禁止使用旧模板编号`rental-v1`、`hosting-operation-v1`及同类动态文本编号；当前实现以`*-pdf-v1`和系统模板管理页中已发布版本为准。
+- 合同只填充订单号、租客/当事人信息、执行车辆信息等模板声明的必要字段；燃油、里程、车况、照片、损伤、现场签名等事实只进入验收单。
+- 任何新增电子签合同、用户协议或隐私协议，必须先在“系统管理→合同与协议模板”上传并发布 PDF，再由业务代码引用模板编号和版本。未发布模板不得发起签署。
+## 2026-09-20 合作服务车辆来源快照
+
+合作服务预约创建时，后端按标准化车牌查找车辆档案，并读取该车辆当前有效的合作资源绑定；车辆存在时将车辆ID及来源/分销归因快照写入服务规则快照。合作服务出账使用该冻结快照追加来源或分销奖励，奖励在经营分润之外支付并从平台可让渡余额扣除；不存在平台主体、重复主体或超过平台余额时拒绝出账。后续修改车辆绑定不影响历史服务单。当前仅已通过合作服务与停车契约回归，完整“绑定车辆→完成服务→出账→分润”真实端到端场景仍需补验。
+
+额外来源/分销奖励使用整数分最大余数法分配，多个奖励主体的尾差不会因逐项向下取整丢失。

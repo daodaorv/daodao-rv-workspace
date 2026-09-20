@@ -33,6 +33,7 @@ const createBookingSchema = z.object({
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
   remark: z.string().trim().max(200).optional(),
   couponId: z.string().trim().optional(),
+  channelCode: z.string().trim().max(80).optional(),
   contactId: z.string().trim().optional(),
   insurancePlanId: z.string().trim().optional(),
   insurancePlanName: z.string().trim().max(30).optional(),
@@ -248,6 +249,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
           contactPhone: body.contactPhone,
           remark: body.remark,
           couponId: body.couponId,
+          channelCode: body.channelCode,
           contactId: body.contactId,
           insurancePlanId: body.insurancePlanId,
           insurancePlanName: body.insurancePlanName,
@@ -372,7 +374,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
     if (paymentMethod === 'balance') {
       try {
         const payment = await app.prisma.$transaction(async (tx) => {
-          await lockPaymentBusiness(tx, 'campsite', result.booking.id)
+          await lockPaymentBusiness(tx, 'campsite', result.booking.id, true)
           const activePayment = await tx.campsiteBookingPayment.findFirst({ where: { bookingId: result.booking.id, status: { in: ['pending', 'success'] } } })
           if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
 
@@ -415,7 +417,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : '营地预订支付失败'
-        const statusCode = message === '钱包余额不足' ? 400 : 404
+        const statusCode = message === '钱包余额不足' ? 400 : message.includes('支付') ? 409 : 404
         return reply.status(statusCode).send({
           code: statusCode,
           message,

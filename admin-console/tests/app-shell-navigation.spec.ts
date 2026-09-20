@@ -26,7 +26,7 @@ describe('app shell navigation', () => {
   it('filters sidebar entries by current account permissions', () => {
     const visibleItems = buildAuthorizedMenuItems(new Set(['dashboard.view', 'finance.view']))
 
-    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/finance'])
+    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/finance/commission', '/finance'])
     expect(visibleItems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -40,7 +40,7 @@ describe('app shell navigation', () => {
     const visibleGroups = buildAuthorizedMenuGroups(new Set(['dashboard.view', 'finance.view']))
 
     expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'finance'])
-    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance'])
+    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/commission', '/finance'])
   })
 
   it('groups related business pages under parent navigation sections', () => {

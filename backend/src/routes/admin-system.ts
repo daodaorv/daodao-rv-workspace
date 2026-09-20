@@ -33,6 +33,7 @@ import {
   clearManualVerificationData,
   seedManualVerificationTestData
 } from '../services/test-data-service.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const auditExportAlphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const AUDIT_EXPORT_LIMIT = 1000
@@ -753,6 +754,7 @@ export async function createAdminAuditLog(
       metadata: input.metadata
     }
   })
+
 }
 
 
@@ -1146,6 +1148,26 @@ async function reviewStaffAccountApplication(
 }
 
 export async function registerAdminSystemRoutes(app: FastifyInstance) {
+  app.get('/v1/system/contract-templates', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const row = await app.prisma.systemConfig.findUnique({ where: { category: 'contract_templates' } })
+    return success(row?.value ?? { templates: [] })
+  })
+
+  app.post('/v1/system/contract-templates/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = request.query as { id?: string; title?: string; businessType?: string; version?: string }
+    const uploaded = await persistMultipartUpload(app, request, 'contract-templates')
+    const asset = await app.prisma.fileAsset.findUnique({ where: { id: uploaded.id } })
+    if (asset?.mimeType !== 'application/pdf') throw createHttpError(400, '合同模板必须为PDF文件')
+    const template = { id: String(query.id ?? ''), title: String(query.title ?? ''), businessType: String(query.businessType ?? ''), version: Number(query.version ?? 1), fileAssetId: uploaded.id, url: uploaded.url, status: 'draft', updatedAt: new Date().toISOString() }
+    if (!template.id || !template.title || !template.businessType) throw createHttpError(400, '模板编号、名称和业务类型不能为空')
+    const current = await app.prisma.systemConfig.findUnique({ where: { category: 'contract_templates' } })
+    const list = current?.value && typeof current.value === 'object' && Array.isArray((current.value as any).templates) ? (current.value as any).templates : []
+    await app.prisma.systemConfig.upsert({ where: { category: 'contract_templates' }, create: { category: 'contract_templates', value: { templates: [...list.filter((x: any) => x.id !== template.id), template] }, updatedById: request.user.sub }, update: { value: { templates: [...list.filter((x: any) => x.id !== template.id), template] }, updatedById: request.user.sub } })
+    return success(template)
+  })
+
   app.get('/v1/system/approval-flows', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const flows = await listSystemApprovalFlows(app)

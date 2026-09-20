@@ -1,5 +1,5 @@
 import { customAlphabet } from 'nanoid'
-import type { Coupon } from '@prisma/client'
+import type { Coupon, Prisma } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
@@ -20,6 +20,9 @@ import {
   parsePickupDateTime
 } from '../../services/special-offer-service.js'
 import { centsToYuan } from '../../services/wallet-service.js'
+import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
+import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
+import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 
 const orderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -59,6 +62,7 @@ const createSpecialOfferOrderSchema = z.object({
   insuranceType: z.string().trim().optional(),
   selectedServices: z.array(z.string().trim().min(1)).max(10).optional(),
   couponCode: z.string().trim().optional(),
+  channelCode: z.string().trim().optional(),
   remarks: z.string().trim().optional(),
   contactInfo: z.object({
     name: z.string().trim().min(1),
@@ -250,6 +254,12 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const orderNo = generateOrderNo()
+      const commissionPlan = await resolveActiveCommissionPlan(tx, 'vehicle_rental', [
+        { id: 'special_offer', feeType: 'rental_fee', name: '特惠套餐租赁费', amountCents: price.totalAmountCents }
+      ], 'vehicle', offer.vehicleId)
+      const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', offer.vehicleId)
+      const channel = await resolveDistributionChannel(tx, body.channelCode)
+      if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
       const order = await tx.order.create({
         data: {
           orderNo,
@@ -269,6 +279,10 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           contactPhone: body.contactInfo.phone,
           contactIdCard: body.contactInfo.idCard || null,
           contactDriverLicense: body.contactInfo.driverLicense || null
+          ,commissionPlanId: commissionPlan?.planId ?? null,
+          commissionPlanVersion: commissionPlan?.planVersion ?? null,
+          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? undefined,
+          attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })
 

@@ -218,7 +218,7 @@ describe('admin console routes', () => {
     expect(hasActionPermission(new Set(['finance.view']), 'users.manage')).toBe(false)
     expect(canAccessRoute(financeRoute, new Set(['finance.view']))).toBe(true)
     expect(canAccessRoute(usersRoute, new Set(['finance.view']))).toBe(false)
-    expect(getFirstAccessibleRouteLocation(new Set(['finance.view']))).toEqual({ name: 'admin-finance' })
+    expect(getFirstAccessibleRouteLocation(new Set(['finance.view']))).toEqual({ name: 'commission-settlement' })
     expect(getFirstAccessibleRouteLocation(new Set())).toEqual({ name: 'dashboard' })
   })
 })

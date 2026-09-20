@@ -1,0 +1,47 @@
+import { randomUUID } from 'node:crypto'
+import { expect, it } from 'vitest'
+import { prisma } from '../src/lib/prisma.js'
+import { settleOrderCommission } from '../src/services/commission-settlement-service.js'
+
+it.each([0, 1000, 2500])('settles the source independently of promotion (channel basis points: %i)', async channelRate => {
+  const id = `source-distribution-${randomUUID()}`
+  const participants = [
+    { partyId: 'supplier', role: 'supplier', basisPoints: 7000 },
+    { partyId: 'platform', role: 'platform', basisPoints: 3000 }
+  ]
+  const plan = await prisma.commissionPlan.create({ data: {
+    planNo: id, version: 1, businessType: 'vehicle_rental', basisType: 'fee_items', participants,
+    settlementTrigger: 'paid', settlementCycle: 'monthly', refundAdjustmentRule: 'next_period',
+    sourceShareOutsideOperation: true, snapshot: { participants }, createdById: 'test'
+  } })
+  const order = {
+    id, orderNo: id, actualAmount: 105000, commissionPlanId: plan.id,
+    commissionFeeSnapshot: [
+      { id: 'rental', feeType: 'rental', name: '租金', amountCents: 100000 },
+      { id: 'cleaning', feeType: 'cleaning', name: '特殊清洁', amountCents: 5000, excludeFromCommission: true }
+    ],
+    attributionSnapshot: { partners: [
+      { partnerId: 'source', relationRole: 'vehicle_source', basisPoints: 1000 },
+      ...(channelRate ? [{ partnerId: 'channel', relationRole: 'distributor', basisPoints: channelRate }] : [])
+    ] }
+  }
+  const settle = () => prisma.$transaction(tx => settleOrderCommission(tx, order, new Date()))
+  try {
+    if (channelRate > 2000) {
+      await expect(settle()).rejects.toThrow('超过平台可让渡余额')
+      expect(await prisma.commissionAllocation.count({ where: { orderId: id } })).toBe(0)
+      return
+    }
+    await settle()
+    await settle()
+    const rows = await prisma.commissionAllocation.findMany({ where: { orderId: id } })
+    expect(rows).toHaveLength(channelRate ? 4 : 3)
+    const amounts = Object.fromEntries(rows.map(row => [row.partyId, row.amountCents]))
+    expect(amounts).toEqual({ supplier: 70000, source: 10000, platform: 20000 - channelRate * 10, ...(channelRate ? { channel: channelRate * 10 } : {}) })
+    expect(rows.reduce((sum, row) => sum + row.amountCents, 0)).toBe(100000)
+    expect(rows.every(row => row.basisCents === 100000)).toBe(true)
+  } finally {
+    await prisma.commissionAllocation.deleteMany({ where: { orderId: id } })
+    await prisma.commissionPlan.delete({ where: { id: plan.id } })
+  }
+})

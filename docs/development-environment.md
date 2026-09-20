@@ -1,12 +1,52 @@
 # 本地环境与验证
 
+## 合作财务隔离验证（2026-09-18）
+
+续增迁移`20260918000500_cooperation_finance_adjustments`，原累计收款和减免不改写，新增退款/冲销计数及原申请关联约束，数据库按净额限制余额。仅在`daodao_test`执行；不要通过回滚字段删除已审批财务历史。浏览器脚本已覆盖线下退款登记、收款冲销、减免撤销和两人复核，账单截图包含净额与累计数。新增调整权限须单独配置，未修改真实账号。
+
+迁移`20260918000400_cooperation_finance`新增唯一服务账单、申请/复核、余额限制和有效到账流水防重，仅应用隔离库。`private-cooperation-finance`位于上传目录的同级私有目录，新增`daodao-cooperation-finance-private`持久卷映射`/app/storage/private-cooperation-finance`；备份须包含数据库与该卷，不挂公开静态站点。
+
+`scripts/verify-cooperation-finance.mts`固定本地3119/5180及daodao_test，密码读取`COOPERATION_TEST_PASSWORD`。用真实登录/权限，创建并清理本次隔离历史服务及临时复核人员，测试出账、凭证上传读取、独立审核部分收款和减免；截图写到独立临时目录。不要与重置测试库的根测试并行。临时用户及凭证仅用于隔离验证，不改变真实人员权限。
+
+根级lint/typecheck/test、PC构建、真实浏览器与Compose配置验证通过；没有生产迁移、真实收款或容器重建。财务新增权限需按人员职责配置，禁止为绕过双人复核共享账号。此批仅改PC财务及后台接口，现场/客户财务隔离由真实接口测试覆盖，不代表新增真机验收。
+
+## 成组取还隔离验证续增（2026-09-18）
+
+迁移 `20260918000300_cooperation_handover_pair` 为服务单增加单组费用与形成时间，并限制完成状态及375元单位；只应用隔离测试库。既有浏览器脚本设置 `COOPERATION_TEST_HANDOVER=true` 可验证成组预约、委托确认、现场取车节点、未完成不出费用和统一验收入口。完整双角色签署、顺序与重试金额校验在 `backend/tests/cooperation-parking.contract.test.ts` 执行。与停车共用双开关，仍默认关闭。
+
+## 独立合作停车执行验证（2026-09-18）
+
+第七项合作验收迁移 `20260918000200_cooperation_parking_execution` 仅应用本地隔离测试库，增加服务授权、实际区间、任务关联和在场冲突约束。未部署生产。四端需同时启用合作业务及统一验收开关（客户端为对应 `VITE_` 名称），默认均关闭。
+
+隔离浏览器脚本 `scripts/verify-cooperation-services.mts` 设置 `COOPERATION_TEST_PARKING=true` 后增加委托确认、指派、实际入场/离场、金额状态与订单节点联动检查。仅允许本地3119后端、5180管理端及daodao_test库，密码从 `COOPERATION_TEST_PASSWORD` 读取；仅清理脚本自身数据。不要与会重新初始化数据库的根级测试并行运行。
+
+## 合作服务预约隔离验证（2026-09-18）
+
+后端指向本地 `daodao_test` 并在3119运行，开启 `COOPERATION_MANAGEMENT_ENABLED=true`；PC以 `VITE_API_BASE_URL=http://127.0.0.1:3119/api`、`VITE_COOPERATION_MANAGEMENT_ENABLED=true` 在5180运行。禁止把验证脚本指向正式业务库或现有3001业务服务。
+
+`scripts/verify-cooperation-services.mts` 使用已安装Edge执行真实页面验证。设置隔离测试账号密码环境变量 `COOPERATION_TEST_PASSWORD` 后运行 `node --env-file=.env --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-cooperation-services.mts`。脚本要求本地测试库和固定隔离端口，创建带独立编号的测试合作方/规则，验证付款方式切换、预约创建、北京时间及刷新持久化；结束只清理本次编号的测试记录，截图保存在新建临时目录。不要与会重新初始化测试库的根测试同时运行。
+
+本轮根lint/typecheck/test及PC正式构建通过；浏览器验证通过。脚本使用服务端真实用户资料和权限初始化登录状态，不用空权限会话代替真实登录。未做生产迁移、部署或实体设备验证。
+
 ## 统一验收隔离编译验证（2026-09-17）
 
 客户小程序及移动管理端新增签字页面已通过HBuilderX 5.24的微信构建。独立编译须使用安装目录`plugins/node/node.exe`，工作目录为`plugins/uniapp-cli-vite`，调用`node_modules/@dcloudio/vite-plugin-uni/bin/uni.js build -p mp-weixin`；设置`UNI_INPUT_DIR`为目标工程、`UNI_OUTPUT_DIR`为新建临时输出位置。直接使用系统Node或从项目目录调用会出现依赖解析、缓存字节码不兼容，不能据此修改业务依赖。
 
+复现命令：`npm.cmd run verify:acceptance:wechat`。脚本查找已安装HBuilderX及其配套运行时，逐端构建至新建临时目录，并核对客户首页仍为原首页、验收页与签字组件进入产物。可追加`-- miniprogram`或`-- mobile-admin`仅验证一个端。
+
 测试新增验收界面时设置`VITE_UNIFIED_ACCEPTANCE_ENABLED=true`，后端需对应开发开关；所有开关默认关闭。编译验证不代表微信开发者工具交互、真机签字或实体打印完成；原有调试产物不覆盖。
 
+Compose透传`UNIFIED_ACCEPTANCE_ENABLED`和`COOPERATION_MANAGEMENT_ENABLED`，默认均false；车况及纸签私有媒体使用独立持久卷`daodao-acceptance-private`挂载到`/app/storage/private-vehicle-acceptance`，避免重建容器丢失签署证据。数据库备份须与该媒体卷一并保存。本轮仅更新配置，未重建运行容器或执行生产迁移。
+
+`npm.cmd run verify:acceptance:print`使用本机Edge无头浏览器检查A4与80mm预览，检查照片加载、脚本文本转义和横向溢出并保存临时截图；可通过`ACCEPTANCE_TEST_BROWSER`指定已安装的Playwright浏览器通道。本次两种布局已查看截图，无横向裁切；不验证PDF分页或实体打印。
+
 ### 电子合同运行配置
+
+2026-09-18用户修正公网后端域名为`https://zulin.daodaorv.com`。本地根环境已配置完整回调`https://zulin.daodaorv.com/api/integrations/junziqian/callback`，沙箱发起仍关闭；原zuche域名不再作为本项目回调目标。此配置不代表公网已经部署新接口，也不代表君子签签署页面的小程序业务域名已配置。
+
+正确域名同日预检：HTTPS证书有效至2026-12-16；首页200，`/ready`虽200但为SPA页面，不是健康响应；`/api/ready`返回200及`data.status=ready`。回调空表单POST返回404，后端报`Route POST:/integrations/junziqian/callback not found`。现有Nginx的`location ^~ /api/`指向`http://127.0.0.1:3101/`，会移除`/api`；本项目回调需要保留该前缀。修复宜对回调增加精确location保留完整URI，不能盲改全局/api规则影响现有客户端。HTTP首页仍200、不跳HTTPS；配置中497重定向目标也有错误的PowerShell对象字符串，需备份后修正并验证。
+
+生产Docker项目目录`/opt/daodaorv-prod`；`daodaorv-prod-backend`及`daodaorv-prod-postgres`运行中，后端仅映射`127.0.0.1:3101`到3001，数据库无公网端口。合同卷已挂载`/app/storage/private-contracts`。本轮宝塔工具仅开放读取，无配置写入、文件上传、备份执行或容器更新工具；未变更远端、未执行迁移或发布。数据库备份、远端凭证状态和实际签署仍未核验。当前代码硬性限制君子签sandbox，需正式凭证与生产协议适配/测试后方可启用生产签约，不把沙箱密钥投入生产签署。
 
 新增迁移`20260918010000_electronic_contracts`，须先迁移目标数据库再启动当前后端。沙箱凭证仅在忽略的环境文件中配置。`JUNZIQIAN_SIGNING_ENABLED`默认false；启用前须企业审核通过、准备真实测试签署人，并配置`JUNZIQIAN_CALLBACK_URL=https://实际后端域名/api/integrations/junziqian/callback`。小程序需配置君子签签署页面对应业务域名。
 

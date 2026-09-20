@@ -13,6 +13,14 @@ export const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('@/layouts/AppShell.vue'),
     children: [
+      { path:'finance/cooperation',name:'cooperation-finance',component:()=>import('@/modules/cooperation/CooperationFinancePage.vue'),meta:{requiresAuth:true,moduleCode:'finance',actionCode:'cooperation.finance.view',dataScopeType:'store_or_above'} },
+      { path:'finance/commission',name:'commission-settlement',component:()=>import('@/modules/cooperation/CommissionSettlementPage.vue'),meta:{requiresAuth:true,moduleCode:'finance',actionCode:'finance.view',dataScopeType:'platform'} },
+      { path: 'cooperation/partners', name: 'cooperation-partners', component: () => import('@/modules/cooperation/CooperationPartnersPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.partners.manage',dataScopeType:'platform' } },
+      { path: 'cooperation/channel-codes', name: 'cooperation-channel-codes', component: () => import('@/modules/cooperation/DistributionChannelCodesPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.partners.manage',dataScopeType:'platform' } },
+      { path: 'cooperation/supplier-cost-rules', name: 'cooperation-supplier-cost-rules', component: () => import('@/modules/cooperation/SupplierCostRulesPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'finance.view',dataScopeType:'platform' } },
+      { path: 'cooperation/services', name: 'cooperation-services', component: () => import('@/modules/cooperation/CooperationServicesPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.services.manage',dataScopeType:'store' } },
+      { path: 'cooperation/service-work-orders', name: 'cooperation-service-work-orders', component: () => import('@/modules/cooperation/ServiceWorkOrdersPage.vue'), meta: { requiresAuth:true,moduleCode:'fulfillment',actionCode:'fulfillment.dispatch',dataScopeType:'store_or_above' } },
+      { path: 'cooperation/rules', name: 'cooperation-rules', component: () => import('@/modules/cooperation/CooperationRulesPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.rules.manage',dataScopeType:'platform' } },
       {
         path: '',
         name: 'dashboard',
@@ -418,6 +426,11 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'system/contracts', name: 'system-contracts',
         component: () => import('@/modules/system/pages/ElectronicContractsPage.vue'),
+        meta: { requiresAuth: true, moduleCode: 'system', actionCode: 'system.settings.manage', dataScopeType: 'platform' }
+      },
+      {
+        path: 'system/contract-templates', name: 'system-contract-templates',
+        component: () => import('@/modules/system/pages/ContractTemplateManagerPage.vue'),
         meta: { requiresAuth: true, moduleCode: 'system', actionCode: 'system.settings.manage', dataScopeType: 'platform' }
       },
       {

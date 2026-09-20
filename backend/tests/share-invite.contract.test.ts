@@ -286,11 +286,21 @@ describe('share and invite contract', () => {
         productType: 'vehicle',
         productId: 1,
         estimatedPrice: 680,
-        totalEstimate: 81.6,
+        totalEstimate: 0,
         isPlusReward: false,
-        plusRewardAmount: 0
+        plusRewardAmount: 0,
+        configured: false
       }
     })
+
+    const stringResourcePreview = await app.inject({
+      method: 'POST',
+      url: '/api/v1/share/commission/preview',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { productType: 'campsite', productId: 'camp-resource-001', estimatedPrice: 680 }
+    })
+    expect(stringResourcePreview.statusCode, stringResourcePreview.body).toBe(200)
+    expect(stringResourcePreview.json().data).toMatchObject({ productType: 'campsite', productId: 'camp-resource-001', configured: false })
 
     expect(codeResponse.statusCode).toBe(200)
     expect(codeResponse.json()).toMatchObject({

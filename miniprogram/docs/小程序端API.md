@@ -1,5 +1,17 @@
 # 小程序端 API
 
+## 合作财务隔离续增（2026-09-18）
+
+合作账单、减免与线下收款仅PC财务授权人员办理。原客户合作服务与验收接口不返回账单、凭证、已收款或减免金额，不新增客户端收款按钮；移动管理端也不能批准财务申请。验收完成仍表示交接完成，不能作为已付款依据。
+
+## 合作取还成组确认续增（2026-09-18）
+
+合作车辆入口及列表复用停车执行接口，增加 `serviceMode:handover_pair` 和任务 `cooperation_pickup/cooperation_return`，分别显示取车交付/还车接收；客户仍由任务所属服务的签署授权验证，只签自己的节点。取车与还车均用同一验收页面，不展示合作收费或内部利润。双角色确认后才完成节点，整组费用由后台处理，客户页面不办理结算。独立停车和取还组不自动关联。
+
+## 合作停车交接确认（2026-09-18，默认关闭）
+
+客户入口 `pages/order/cooperation`，个人中心仅登录且合作业务、统一验收双开关开启时显示。`GET /api/v1/cooperation/parking-services?page=1` 和同路径 `/:id` 只返回本单被授权客户的服务与验收节点，不含财务数据。停用账号被拒绝。进入 `pages/order/acceptance?taskId=任务ID` 使用现有私有照片读取、签署和异议接口；必须服务绑定的本人，不以手机号参数代替鉴权。现场实际离场不会因客户待签而继续计费；打印不是签署必经步骤。
+
 ## 电子合同（君子签沙箱）
 
 个人中心入口`pages/contracts/index`，签署页面`pages/contracts/sign?id=合同ID`。GET `/api/v1/electronic-contracts`返回本人列表；GET同路径`/:id`返回本人冻结正文；POST `/:id/signing-link`返回`{url}`本人临时签署链接；GET `/:id/file`为鉴权PDF文件流，尚未归档返回409。普通接口使用统一响应信封。列表包含`id/businessType/businessId/templateId/version/title/contentHash/status/archiveStatus/createdAt/updatedAt`，不含签署方证件或私有归档地址。
@@ -14,6 +26,8 @@
 - GET `/api/v1/vehicle-acceptances/:taskId`：冻结内容、版本、哈希及本人`signed`状态。
 - GET同路径`/photos/:assetId`：携带登录授权读取快照引用的私有照片；全部加载后才开放签字。
 - POST同路径`/sign`：`expectedVersion/contentHash/confirmed:true/strokes`；仅签本人customer角色。双方完成后自动推进对应订单任务，打印非前置条件。
+- POST同路径`/refuse`：`expectedVersion/contentHash/reason`；提出异议后暂停确认，资料更正必须新版本重新签署。
+- 详情中的`paperEvidence`列出本人当前版本已核验纸签；GET同路径`/paper/:paperId/photos/:assetId`鉴权查看签回页。管理人员复核纸签可代替该角色线上签署，客户端不能伪造复核状态。
 
 移动手写及弱网恢复仍需微信开发者工具与真机验证；不能把源码和接口测试当作正式上线验收。
 
@@ -41,7 +55,7 @@
 - 响应：`{ code: 0, message: "success", data: { url, thumbnail } }`，资源路径位于 `/uploads/ratings/`。
 
 ### 特惠套餐优惠券抵扣
-- `POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均支持 `couponCode`。
+- `POST /api/v1/special-offers/calculate-price` 与 `POST /api/v1/special-offers/orders` 均支持 `couponCode`；订单请求可选传入 `channelCode`，用于冻结分销渠道归因。
 - `couponCode` 当前按后端 `Coupon.id` 处理，仅允许用户已领取、未使用、未过期且 `applicableProducts` 包含 `special-offer` 的优惠券。
 - 金额边界：数据库仍保存“分”；小程序接口仍返回“元”。`orders` 落库时 `totalAmount` 为优惠前金额，`actualAmount` 为优惠后应付金额，`couponId` 记录实际使用券。
 - 金额响应新增 `originalAmount`，并在使用优惠券时返回 `coupon: { id, name, amount }`。
@@ -5771,6 +5785,13 @@
 - 反馈提交成功后由 PC 管理端 `/api/admin/v1/help/feedback*` 接管客服处理：支持分派客服、状态流转、标签、关联订单/车辆/售后记录、快捷回复、处理记录和基础 SLA。
 - 小程序端可依赖反馈创建响应中的 `id/status/priority/createdAt` 作为提交成功凭证；后续客服管理动作属于 PC 管理端权限 `content.customer_service.manage`。
 
+
+## 分润预览接口（2026-09-19）
+
+- `POST /api/v1/share/commission/preview` 需要登录。
+- 请求体：`productType`、`productId`、`estimatedPrice`；`productId` 同时支持数字和字符串，以兼容车辆、营地和旅游资源编号。
+- 响应的 `configured` 表示是否存在当前生效的分润方案；未配置时 `totalEstimate=0`，不得按客户端或产品类型猜测固定比例。
+- 预览不返回供应商底价、平台运营成本或内部方案快照。
 
 ## 正式小程序支付接入（2026-09-17）
 

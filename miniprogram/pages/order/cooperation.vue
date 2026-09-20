@@ -1,0 +1,24 @@
+<template>
+  <view class="cooperation-page">
+    <text class="title">合作车辆交接确认</text><text v-if="error" class="line">{{ error }}</text>
+    <button :disabled="busy" @tap="load">刷新我的交接</button>
+    <text v-if="!busy && !items.length" class="line">暂无授权给您的合作车辆服务</text>
+    <view v-for="service in items" :key="service.id" class="card"><text class="line">{{ service.serviceNo }} · {{ service.licensePlate }}</text><text class="line">{{ service.vehicleName }} · {{ statuses[service.status] }}</text>
+      <view v-for="task in service.tasks" :key="task.id"><text class="line">{{ actionLabels[task.action] }} · {{ statuses[task.acceptanceStatus] || '工作人员正在准备验收单' }}</text><button v-if="['awaiting_signatures','completed','disputed'].includes(task.acceptanceStatus)" @tap="open(task.id)">查看车况并确认交接</button></view>
+    </view>
+    <button v-if="items.length<total" :disabled="busy" @tap="more">加载更多</button>
+  </view>
+</template>
+<script setup>
+import { ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { get } from '../../utils/request'
+const items=ref([]),total=ref(0),page=ref(1),busy=ref(false),error=ref('')
+const statuses={confirmed:'待现场执行',in_progress:'履约中',completed:'验收完成',awaiting_signatures:'待双方确认',disputed:'异议待处理'}
+const actionLabels={cooperation_intake:'入场接收',cooperation_exit:'离场交付',cooperation_pickup:'取车交付',cooperation_return:'还车接收'}
+async function load(append=false){if(!uni.getStorageSync('token')){uni.navigateTo({url:'/pages/auth/login?redirect='+encodeURIComponent('/pages/order/cooperation')});return}if(busy.value)return;busy.value=true;error.value='';if(!append)page.value=1;try{const response=await get('/v1/cooperation/parking-services',{page:page.value});items.value=append?[...items.value,...response.data.items]:response.data.items;total.value=response.data.total}catch(e){if(append)page.value--;error.value=e.message||'读取失败'}finally{busy.value=false}}
+function more(){if(busy.value)return;page.value++;void load(true)}
+const open=id=>uni.navigateTo({url:'/pages/order/acceptance?taskId='+encodeURIComponent(id)})
+onShow(()=>{if(import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED!=='true'||import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED!=='true'){error.value='合作交接确认尚未启用';return}void load()})
+</script>
+<style scoped>.cooperation-page{padding:24rpx;background:#f5f7fa;color:#17324d}.title{display:block;font-size:36rpx;font-weight:600;margin:24rpx 0}.line{display:block;margin:16rpx 0}.card{padding:24rpx;margin:24rpx 0;background:#fff;border-radius:16rpx}</style>

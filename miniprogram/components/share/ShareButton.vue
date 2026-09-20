@@ -48,7 +48,7 @@ interface Props {
   /** 产品类型 */
   productType: 'vehicle' | 'tour' | 'campsite' | 'plus_member'
   /** 产品ID */
-  productId: number
+  productId: string | number
   /** 预估价格 */
   estimatedPrice: number
   /** 按钮样式类型 */

@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "verify:acceptance:wechat": "node scripts/build-wechat-isolated.mjs",
+    "verify:acceptance:print": "node --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-acceptance-print.mts",
     "contract:check:sandbox": "node --env-file=.env --experimental-strip-types scripts/junziqian-sandbox-check.mjs",
     "docker:compose": "node scripts/docker-compose.mjs",
     "docker:prepare": "node scripts/docker-prepare-backend-base.mjs",

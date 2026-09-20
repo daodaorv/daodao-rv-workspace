@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminAuthorizationContext, ensureAdminStoreScope } from './admin-helpers.js'
-import { contractTemplates, renderContract, templateFields } from '../services/contract-templates.js'
+import { contractTemplates, templateFields } from '../services/contract-templates.js'
 import { contractHash, contractSummary, sendContract, syncContract, archiveRoot } from '../services/electronic-contract-service.js'
 import { JunziqianClient, junziqianConfigFromEnv, verifyJunziqianCallback, type JunziqianCallback, type JunziqianSigner } from '../services/junziqian-client.js'
 
@@ -13,7 +13,7 @@ const signerSchema = z.object({ accountId: z.string().min(1), fullName: z.string
   identityType: z.union([z.literal(1), z.literal(11), z.literal(12)]), identityCard: z.string().trim().min(1).max(40),
   mobile: z.string().regex(/^1\d{10}$/).optional(), email: z.string().email().optional(), searchKey: z.string().trim().min(1).max(60) }).strict()
 const createSchema = z.object({ businessType: z.enum(['rental', 'hosting']), businessId: z.string().min(1),
-  templateId: z.enum(['rental-v1', 'hosting-operation-v1']), version: z.number().int().min(1).max(1000),
+  templateId: z.string().trim().min(1).max(120), version: z.number().int().min(1).max(1000),
   fields: z.record(z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
 
 async function authorized(app: FastifyInstance, req: FastifyRequest, admin: boolean) {
@@ -30,8 +30,7 @@ async function authorized(app: FastifyInstance, req: FastifyRequest, admin: bool
 export async function registerElectronicContractAdminRoutes(app: FastifyInstance) {
   app.get('/v1/electronic-contracts/templates', { preHandler: [app.authenticate] }, async req => {
     await getAdminAuthorizationContext(app, req, 'system.settings.manage')
-    return success(contractTemplates.map(t => ({ id: t.id, title: t.title, fields: templateFields(t.text), text: t.text,
-      available: ['rental-v1', 'hosting-operation-v1'].includes(t.id) })))
+    return success(contractTemplates.map(t => ({ id: t.id, title: t.title, fields: templateFields(t), format: t.format, provider: t.provider, available: true })))
   })
   app.get('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     const auth = await getAdminAuthorizationContext(app, req, 'system.settings.manage')
@@ -43,7 +42,8 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const parsed = createSchema.safeParse(req.body)
     if (!parsed.success) throw createHttpError(400, '合同字段或签署方资料不完整')
     const body = parsed.data
-    if ((body.businessType === 'rental') !== (body.templateId === 'rental-v1')) throw createHttpError(400, '业务与模板不匹配')
+    const template = contractTemplates.find(item => item.id === body.templateId)
+    if (!template || template.businessType !== body.businessType) throw createHttpError(400, '业务与PDF模板不匹配')
     let accountId: string; let storeId: string
     let fixedFields: Record<string, string> = {}
     if (body.businessType === 'rental') {
@@ -71,10 +71,9 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const identities: Record<string, string> = rental ? { lessorName: enterprise.fullName, lessorCreditCode: enterprise.identityCard, renterName: person.fullName, renterIdentity: person.identityCard }
       : { ownerName: person.fullName, ownerIdentity: person.identityCard, operatorName: enterprise.fullName, operatorIdentity: enterprise.identityCard }
     const fields = { ...body.fields, ...fixedFields, ...identities, version: String(body.version), contractNo: `${body.businessType}-${body.businessId}-${body.version}` }
-    let rendered: ReturnType<typeof renderContract>
-    try { rendered = renderContract(body.templateId, fields) } catch (error) { throw createHttpError(400, (error as Error).message) }
-    if (body.signers.some(s => !rendered.html.includes(s.searchKey))) throw createHttpError(400, '合同缺少签署角色关键字')
-    const contentHash = contractHash(rendered.html + JSON.stringify(body.signers))
+    const templateParams = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)]))
+    const pdfPayload = JSON.stringify({ format: 'pdf', templateNo: body.templateId, templateParams })
+    const contentHash = contractHash(pdfPayload + JSON.stringify(body.signers))
     const key = { businessType: body.businessType, businessId: body.businessId, templateId: body.templateId, version: body.version }
     const existing = await app.prisma.electronicContract.findUnique({ where: { businessType_businessId_templateId_version: key } })
     if (existing) {
@@ -82,7 +81,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       return success(contractSummary(existing))
     }
     try {
-      const record = await app.prisma.electronicContract.create({ data: { ...key, accountId, storeId, ...rendered, contentHash,
+      const record = await app.prisma.electronicContract.create({ data: { ...key, accountId, storeId, title: template.title, html: pdfPayload, contentHash,
       signers: body.signers as unknown as Prisma.InputJsonValue, createdBy: req.user.sub,
       events: { create: { eventKey: `created:${crypto.randomUUID()}`, kind: `created:${req.user.sub}`, processed: true } } } })
       return success(contractSummary(record))
@@ -106,7 +105,7 @@ function registerContractViews(app: FastifyInstance, admin: boolean) {
   app.get('/v1/electronic-contracts/:id', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
     const record = await authorized(app, req, admin)
-    return success({ ...contractSummary(record), html: record.html })
+    return success({ ...contractSummary(record), format: 'pdf' })
   })
   app.post('/v1/electronic-contracts/:id/signing-link', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')

@@ -16,6 +16,7 @@ interface SpecialOfferOrderPayload {
   insuranceType?: string
   selectedServices?: string[]
   couponCode?: string
+  channelCode?: string
   remarks?: string
   contactInfo: {
     name: string

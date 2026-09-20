@@ -6,6 +6,7 @@ import { success } from '../lib/response.js'
 import { createFinancialPosting } from '../services/financial-posting-service.js'
 import { retryChannelCallbackJob } from '../services/channel-callback-job-service.js'
 import { buildChannelReconciliationDiff } from '../services/channel-reconciliation-diff-service.js'
+import { applyCommissionRefundAdjustment } from '../services/commission-settlement-service.js'
 import {
   applyWalletInviteRewardSettlement,
   applyWalletPaymentRefund,
@@ -53,8 +54,24 @@ const createRefundSchema = z.object({
   paymentNo: z.string().trim().min(1),
   amount: z.number().positive(),
   reason: z.string().trim().min(1).max(300),
+  feeItems: z.array(z.object({ id: z.string().trim().min(1), feeType: z.string().trim().min(1), name: z.string().trim().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean() }).strict()).max(200).optional(),
   secondConfirmText: z.string().trim().min(1).max(80)
 })
+
+function validateRefundFeeItems(items: Array<{ id: string; feeType: string; name: string; amountCents: number; excludeFromCommission: boolean }> | undefined, amount: number) {
+  if (!items) return { snapshot: [], commissionableCents: null as number | null }
+  const ids = new Set<string>()
+  let total = 0
+  let commissionable = 0
+  for (const item of items) {
+    if (ids.has(item.id)) throw createHttpError(400, '退款收费项重复')
+    ids.add(item.id)
+    total += item.amountCents
+    if (!item.excludeFromCommission) commissionable += item.amountCents
+  }
+  if (total !== amount) throw createHttpError(400, '退款收费项金额合计必须等于退款金额')
+  return { snapshot: items, commissionableCents: commissionable }
+}
 
 const reviewRefundSchema = z.object({
   action: z.enum(['approve', 'reject']),
@@ -2015,6 +2032,7 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         throw createHttpError(400, 'finance refund second confirmation mismatch')
       }
       const amount = yuanToCents(body.amount)
+      const refundFee = validateRefundFeeItems(body.feeItems, amount)
       const payment = await app.prisma.payment.findUnique({
         where: { paymentNo: body.paymentNo },
         include: {
@@ -2048,6 +2066,9 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
             orderNo: payment.orderNo,
             accountId: payment.order.accountId,
             amount,
+            refundFeeSnapshot: refundFee.snapshot as Prisma.InputJsonValue,
+            commissionableAmount: refundFee.commissionableCents,
+            commissionReviewStatus: refundFee.commissionableCents === null ? 'needs_finance_review' : 'ready',
             reason: body.reason,
             status: 'pending'
           },
@@ -2405,6 +2426,15 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           where: { id: lockedRefund.orderId },
           data: { status: 'refunded' }
         })
+
+        const allocations = await tx.commissionAllocation.count({ where: { orderId: lockedRefund.orderId } })
+        const feeSnapshot = Array.isArray(lockedRefund.refundFeeSnapshot) ? lockedRefund.refundFeeSnapshot : []
+        if (allocations > 0 && feeSnapshot.length === 0) {
+          throw createHttpError(409, '退款缺少收费项明细，需财务补录后才能冲减分润')
+        }
+        const commissionableRefundCents = lockedRefund.commissionableAmount ?? lockedRefund.amount
+        await applyCommissionRefundAdjustment(tx, lockedRefund.orderId, lockedRefund.id, lockedRefund.amount, request.user.sub, commissionableRefundCents)
+        await tx.paymentRefund.update({ where: { id: lockedRefund.id }, data: { commissionReviewStatus: 'applied' } })
 
         await tx.orderStatusLog.create({
           data: {

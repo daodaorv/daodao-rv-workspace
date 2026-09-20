@@ -132,6 +132,7 @@ export interface CampsiteBookingParams extends Record<string, unknown> {
   contactPhone: string;
   remark?: string;
   couponId?: string;
+  channelCode?: string;
   contactId?: string;
   insurancePlanId?: string;
   insurancePlanName?: string;

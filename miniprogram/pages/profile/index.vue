@@ -71,6 +71,8 @@
 		</view>
 
 		<!-- 订单状态栏 -->
+    <view v-if="cooperationEnabled && isLogin" class="card-container"><button @tap="navigateTo('/pages/order/cooperation')">合作车辆交接确认</button></view>
+		<!-- 订单状态栏 -->
 		<view class="card-container order-card">
 			<view class="card-header" @tap="navigateToOrders(0)">
 				<text class="card-title">我的订单</text>
@@ -147,6 +149,7 @@ import { resolveAvatarUrl } from '@/utils/image-url';
 
 // 获取系统状态栏高度
 const statusBarHeight = ref(0);
+const cooperationEnabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'&&import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true';
 const windowInfo = getWindowInfo();
 statusBarHeight.value = windowInfo.statusBarHeight || 0;
 

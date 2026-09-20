@@ -1,10 +1,10 @@
 <template>
   <el-button @click="open">统一验收资料</el-button>
-  <el-dialog v-model="visible" title="订单节点验收资料" width="min(760px, 94vw)" :close-on-click-modal="false">
+  <el-dialog v-model="visible" class="acceptance-editor-dialog" append-to-body top="5vh" title="订单节点验收资料" width="min(760px, 94vw)" :close-on-click-modal="false">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <p v-if="loading">正在加载订单节点资料…</p>
     <template v-if="payload && content">
-      <p>{{ payload.taskNo }} · {{ payload.action === 'pickup' ? '取车交付' : payload.action === 'return' ? '还车接收' : '托管接收' }} · 草稿版本 {{ version }}</p>
+      <p>{{ payload.taskNo }} · {{ actionLabels[payload.action] || '车辆交接' }} · 资料版本 {{ version }}</p>
       <el-alert title="保存草稿不完成订单；冻结资料后双方签字，系统自动推进对应订单节点。打印不是必经步骤。" type="info" :closable="false" />
       <el-form label-position="top" :disabled="!payload.editable || saving">
         <div class="acceptance-fields">
@@ -50,17 +50,18 @@
       </template>
       <p v-if="payload.record?.status === 'awaiting_signatures' && payload.record.staffSigned">工作人员已签署，等待客户本人确认。</p>
       <p v-if="payload.record?.status === 'completed'">双方已确认，订单执行节点已完成。</p>
-      <el-alert v-if="payload.record?.status === 'disputed'" title="客户已提出异议，订单节点未完成；请在任务执行记录中查看原因并核实。" type="warning" :closable="false" />
+      <el-alert v-if="payload.record?.status === 'disputed'" :title="'客户异议：'+(payload.disputeReason || '请联系客户核实')+'；订单节点未完成。'" type="warning" :closable="false" />
       <el-button v-if="['awaiting_signatures','disputed'].includes(payload.record?.status || '')" :disabled="saving" @click="reopen">更正资料并重新签署</el-button>
       <template v-if="payload.record && payload.record.status !== 'draft'">
         <el-button :loading="printing" @click="preparePrint('a4')">A4完整验收单</el-button>
         <el-button :loading="printing" @click="preparePrint('thermal80')">80mm热敏交接摘要</el-button>
       </template>
+      <AcceptancePaperPanel v-if="payload.record && payload.record.status !== 'draft'" :path="path()" :version="version" :content-hash="payload.record.contentHash" :status="payload.record.status" @changed="open" />
     </template>
   </el-dialog>
   <el-dialog v-model="previewVisible" title="验收照片" width="min(800px, 94vw)" @closed="clearPreview"><img v-if="previewUrl" :src="previewUrl" alt="车辆验收照片" style="max-width:100%" /></el-dialog>
   <el-dialog v-model="printVisible" title="打印预览（打印不会完成订单）" width="min(900px, 96vw)" @closed="printHtml = ''">
-    <p>请在打印机设置中选择对应纸宽。纸质签署回传与复核尚未开放，当前请在线上完成正式确认。</p>
+    <p>请在打印机设置中选择对应纸宽。纸签需回传全部签字页和附件并由另一位管理人员核验；打印本身不代表完成。</p>
     <el-button :disabled="!printReady" @click="printFrame?.contentWindow?.print()">选择打印机并打印</el-button>
     <iframe ref="printFrame" :srcdoc="printHtml" title="车辆交接打印预览" sandbox="allow-same-origin allow-modals" style="width:100%;height:65vh;border:0" @load="printReady = true" />
   </el-dialog>
@@ -71,6 +72,7 @@ import { ref, onBeforeUnmount } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { request, requestText } from '../../api/http'
 import AcceptanceSignaturePad from './AcceptanceSignaturePad.vue'
+import AcceptancePaperPanel from './AcceptancePaperPanel.vue'
 
 interface Content {
   templateVersion: string
@@ -85,10 +87,12 @@ interface Content {
   remark: string
 }
 interface Payload {
+  disputeReason?: string | null
   taskNo: string; action: string; editable: boolean; template: Content; readiness: string[]
   record: { version: number; content: Content; status: string; contentHash: string; staffSigned: boolean } | null
 }
 const props = defineProps<{ taskId: string }>()
+const actionLabels:Record<string,string>={pickup:'取车交付',return:'还车接收',hosting_verify:'托管接收',cooperation_intake:'合作车辆入场接收',cooperation_exit:'合作车辆离场交付',cooperation_pickup:'合作车辆取车交付',cooperation_return:'合作车辆还车接收'}
 const visible = ref(false), loading = ref(false), saving = ref(false)
 const printing = ref(false), printVisible = ref(false), printReady = ref(false), printHtml = ref(''), printFrame = ref<HTMLIFrameElement | null>(null)
 const photoPosition = ref('front'), previewVisible = ref(false), previewUrl = ref('')
@@ -163,4 +167,5 @@ async function save() {
 
 <style scoped>
 .acceptance-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 12px; }
+:global(.acceptance-editor-dialog .el-dialog__body) { max-height: 78vh; overflow-y: auto; }
 </style>

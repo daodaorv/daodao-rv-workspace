@@ -3,13 +3,18 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { createFinancialPosting } from './financial-posting-service.js'
 import { settleFirstOrderInviteReward } from './invite-reward-service.js'
+import { settleOrderCommission } from './commission-settlement-service.js'
+import { createProductSupplierSettlements } from './supplier-cost-settlement-service.js'
 import { paymentError, prepareOnlinePayment, queryOnlinePayment, type PaymentNotice, type PaymentProvider } from './online-payment-gateway.js'
 
 export type PaymentBusiness = 'order' | 'campsite' | 'tour'
 const businessTables = { order: 'Order', campsite: 'CampsiteBooking', tour: 'TourBooking' } as const
 type Tx = Prisma.TransactionClient
-export async function lockPaymentBusiness(tx: Tx, business: PaymentBusiness, id: string) {
-  await tx.$queryRawUnsafe(`SELECT "id" FROM "${businessTables[business]}" WHERE "id" = $1 FOR UPDATE`, id)
+export async function lockPaymentBusiness(tx: Tx, business: PaymentBusiness, id: string, requirePending = false) {
+  const rows = await tx.$queryRawUnsafe<{ id: string; status: string }[]>(`SELECT "id", "status" FROM "${businessTables[business]}" WHERE "id" = $1 FOR UPDATE`, id)
+  if (requirePending && rows[0]?.status !== (business === 'order' ? 'pending' : 'pending_payment')) {
+    throw paymentError('当前订单状态不可支付', 409)
+  }
 }
 async function getBusiness(tx: Tx, business: PaymentBusiness, id: string) {
   if (business === 'order') return tx.order.findUniqueOrThrow({ where: { id } })
@@ -66,17 +71,25 @@ export async function createOnlinePayment(input: {
           metadata?.appId !== gateway.appId || metadata?.merchantId !== gateway.merchantId || existing.amount !== business.actualAmount) {
         throw paymentError('已有支付单处理中，请先确认原支付结果，不可切换渠道重复付款', 409)
       }
-      return existing
+      return { ...existing, reused: true }
     }
     const data = {
       paymentNo: `ON${randomBytes(15).toString('hex')}`, orderNo: business.orderNo,
       paymentMethod: input.provider, amount: business.actualAmount, status: 'pending',
       paymentParams: { mode: 'online', appId: gateway.appId, merchantId: gateway.merchantId, payerId: gateway.payerId }
     }
-    if (input.business === 'order') return tx.payment.create({ data: { ...data, orderId: business.id } })
-    if (input.business === 'campsite') return tx.campsiteBookingPayment.create({ data: { ...data, bookingId: business.id } })
-    return tx.tourBookingPayment.create({ data: { ...data, bookingId: business.id } })
+    const created = input.business === 'order' ? await tx.payment.create({ data: { ...data, orderId: business.id } })
+      : input.business === 'campsite' ? await tx.campsiteBookingPayment.create({ data: { ...data, bookingId: business.id } })
+        : await tx.tourBookingPayment.create({ data: { ...data, bookingId: business.id } })
+    return { ...created, reused: false }
   })
+  if (payment.reused) {
+    await refreshOnlinePayment(payment)
+    const fresh = input.business === 'order' ? await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })
+      : input.business === 'campsite' ? await prisma.campsiteBookingPayment.findUniqueOrThrow({ where: { id: payment.id } })
+        : await prisma.tourBookingPayment.findUniqueOrThrow({ where: { id: payment.id } })
+    if (fresh.status === 'success') return { ...fresh, paymentParams: null }
+  }
   if (payment.status === 'success') return { ...payment, paymentParams: null }
   // Keep the same merchant payment number on timeout/retry; a timeout does not mean unpaid.
   let client: Record<string, string>
@@ -135,12 +148,19 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'order') {
       await tx.order.update({ where: { id: businessId }, data: { status: 'paid' } })
+      await settleOrderCommission(tx, target, notice.paidAt)
       await tx.orderStatusLog.create({ data: { orderId: businessId, status: 'paid', message: '在线支付到账，待确认订单' } })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     } else if (business === 'campsite') {
       await tx.campsiteBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
+      await settleOrderCommission(tx, target, notice.paidAt)
+      await createProductSupplierSettlements(tx, { resourceType: 'campsite', resourceId: (target as { campsiteId: string }).campsiteId, sourceType: 'campsite', sourceId: businessId, sourceNo: target.orderNo, createdById: target.accountId, supplierCostSnapshot: (target as { supplierCostSnapshot?: unknown }).supplierCostSnapshot })
+      await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     } else {
       await tx.tourBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
+      await settleOrderCommission(tx, target, notice.paidAt)
+      await createProductSupplierSettlements(tx, { resourceType: 'tour', resourceId: (target as { tourId: string }).tourId, sourceType: 'tour', sourceId: businessId, sourceNo: target.orderNo, createdById: target.accountId, supplierCostSnapshot: (target as { supplierCostSnapshot?: unknown }).supplierCostSnapshot })
+      await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     }
   }, { timeout: 4500, maxWait: 1000 })
 }

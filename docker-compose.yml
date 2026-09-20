@@ -33,6 +33,9 @@ services:
       # development/test databases. Pass the explicit opt-in through to the
       # container so the UI actions work against the configured local DB.
       ALLOW_TEST_DATA_MUTATION: ${ALLOW_TEST_DATA_MUTATION:-false}
+      UNIFIED_ACCEPTANCE_ENABLED: ${UNIFIED_ACCEPTANCE_ENABLED:-false}
+      COOPERATION_MANAGEMENT_ENABLED: ${COOPERATION_MANAGEMENT_ENABLED:-false}
+      COMMISSION_MANAGEMENT_ENABLED: ${COMMISSION_MANAGEMENT_ENABLED:-false}
       PORT: 3001
       DATABASE_URL: postgresql://${POSTGRES_USER:-daodao}:${POSTGRES_PASSWORD:-daodao_dev_password}@postgres:5432/${POSTGRES_DB:-daodao_dev}?schema=public
       JWT_SECRET: daodao-dev-jwt-secret
@@ -56,11 +59,15 @@ services:
     volumes:
       - daodao-backend-uploads:/app/storage/uploads
       - daodao-contract-private:/app/storage/private-contracts
+      - daodao-acceptance-private:/app/storage/private-vehicle-acceptance
+      - daodao-cooperation-finance-private:/app/storage/private-cooperation-finance
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
+  daodao-cooperation-finance-private:
+  daodao-acceptance-private:
   daodao-contract-private:
   daodao-postgres-data:
   daodao-backend-uploads:

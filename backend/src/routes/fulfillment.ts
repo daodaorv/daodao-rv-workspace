@@ -480,7 +480,7 @@ function buildTaskWhere(
   query: z.infer<typeof listTasksSchema>,
   baseWhere: Prisma.FulfillmentTaskWhereInput = {}
 ): Prisma.FulfillmentTaskWhereInput {
-  const conditions: Prisma.FulfillmentTaskWhereInput[] = []
+  const conditions: Prisma.FulfillmentTaskWhereInput[] = [{ cooperationServiceId: null }]
   if (hasWhereConditions(baseWhere)) {
     conditions.push(baseWhere)
   }
@@ -608,6 +608,8 @@ async function findTaskOrThrow(taskId: string) {
   if (!task) {
     throw createHttpError(404, 'task not found')
   }
+
+  if (task.cooperationServiceId) throw createHttpError(409, '请从合作服务单执行交接，不能使用租赁任务操作入口')
 
   return task
 }
@@ -834,12 +836,12 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
 
     const [total, pending, accepted, inProgress, completed, unassigned, pendingPaymentReviews, pendingWalletWithdrawals, recentTasks] = await Promise.all([
-      prisma.fulfillmentTask.count(),
-      prisma.fulfillmentTask.count({ where: { status: 'pending' } }),
-      prisma.fulfillmentTask.count({ where: { status: 'accepted' } }),
-      prisma.fulfillmentTask.count({ where: { status: 'in_progress' } }),
-      prisma.fulfillmentTask.count({ where: { status: 'completed' } }),
-      prisma.fulfillmentTask.count({ where: { assigneeId: null, status: { in: OPEN_TASK_STATUSES as unknown as string[] } } }),
+      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null } }),
+      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, status: 'pending' } }),
+      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, status: 'accepted' } }),
+      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, status: 'in_progress' } }),
+      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, status: 'completed' } }),
+      prisma.fulfillmentTask.count({ where: { cooperationServiceId: null, assigneeId: null, status: { in: OPEN_TASK_STATUSES as unknown as string[] } } }),
       prisma.payment.count({
         where: {
           paymentMethod: 'bank_transfer',
@@ -857,6 +859,7 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
         }
       }),
       prisma.fulfillmentTask.findMany({
+        where: { cooperationServiceId: null },
         include: taskInclude,
         orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
         take: 5
@@ -1060,6 +1063,7 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
     ensureOpsUser(request)
 
     const where: Prisma.FulfillmentTaskWhereInput = {
+      cooperationServiceId: null,
       assigneeId: request.user.sub
     }
 

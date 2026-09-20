@@ -115,6 +115,15 @@
           <el-form-item label="取消规则">
             <el-input v-model="resourceForm.cancellationPolicyText" type="textarea" :rows="4" placeholder="条件|结果" />
           </el-form-item>
+          <el-divider content-position="left">分润收费项</el-divider>
+          <el-alert v-if="commissionRuleError" type="error" :closable="false" :title="commissionRuleError" />
+          <el-alert v-if="commissionEnabled" type="info" :closable="false" title="未勾选的收费项默认参与分润；仅勾选‘不参与分润’的项目会从分润基数排除。" />
+          <div v-if="commissionEnabled" class="commission-fee-rules">
+            <div v-for="rule in commissionFeeRules" :key="rule.feeType" class="commission-fee-rule">
+              <span>{{ rule.label }}</span>
+              <el-checkbox v-model="rule.excludeFromCommission" :disabled="commissionRuleSaving" @change="saveCommissionFeeRule(rule)">不参与分润</el-checkbox>
+            </div>
+          </div>
           <div class="drawer-actions">
             <el-button @click="detailVisible = false">关闭</el-button>
             <el-button type="primary" :loading="activeCampsiteId === selectedCampsite.id" @click="saveProfile">
@@ -244,6 +253,7 @@ import {
 } from '@/api/campsite'
 import type { AdminCampsiteDetailPayload, AdminCampsiteRecord, AdminCampsiteSiteTypeRecord } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
+import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import {
   buildCampsiteCalendarLoadPlan,
   buildCampsiteCalendarSavePlan,
@@ -283,6 +293,11 @@ const siteTypeForm = ref(createCampsiteSiteTypeForm(null))
 const imageForm = ref(createCampsiteImageForm())
 const calendarForm = ref(createCampsiteCalendarEditorForm([]))
 const canManageResources = authStore.hasPermission('campsite.resources.manage')
+const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
+const commissionRuleSaving = ref(false)
+const commissionRuleError = ref('')
+const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
+const campsiteFeeLabels: Record<string, string> = { site_fee: '营位费', cleaning_fee: '整理服务费', insurance_fee: '保险费', services_fee: '附加服务费' }
 
 function showPlanMessage(plan: { status: string; message?: string }) {
   if (plan.status === 'forbidden' || plan.status === 'invalid') {
@@ -321,11 +336,35 @@ async function loadDetail(campsite: AdminCampsiteRecord) {
     siteTypeForm.value = createCampsiteSiteTypeForm(selectedSiteType.value)
     imageForm.value = createCampsiteImageForm()
     calendarForm.value = createCampsiteCalendarEditorForm([])
+    commissionRuleError.value = ''
+    commissionFeeRules.value = commissionEnabled ? Object.entries(campsiteFeeLabels).map(([feeType, label]) => ({ id: '', resourceType: 'campsite', resourceId: detail.id, feeType, excludeFromCommission: false, version: 0, status: 'active', label })) : []
+    if (commissionEnabled) {
+      try {
+        const savedRules = await listCommissionFeeRules('campsite', detail.id)
+        commissionFeeRules.value = commissionFeeRules.value.map(rule => ({ ...rule, ...(savedRules.find(item => item.feeType === rule.feeType) ?? {}) }))
+      } catch (error) {
+        commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则加载失败'
+      }
+    }
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '营地详情加载失败'
   } finally {
     activeCampsiteId.value = ''
+  }
+}
+
+async function saveCommissionFeeRule(rule: CommissionFeeRule & { label: string }) {
+  if (!selectedCampsite.value || commissionRuleSaving.value) return
+  commissionRuleSaving.value = true
+  commissionRuleError.value = ''
+  try {
+    const saved = await saveCommissionFeeRuleApi({ resourceType: 'campsite', resourceId: selectedCampsite.value.id, feeType: rule.feeType, excludeFromCommission: rule.excludeFromCommission, ...(rule.version ? { expectedVersion: rule.version } : {}) })
+    Object.assign(rule, saved)
+  } catch (error) {
+    commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则保存失败'
+  } finally {
+    commissionRuleSaving.value = false
   }
 }
 

@@ -8,6 +8,7 @@
 			}
 		},
     { "path": "pages/order/acceptance", "style": { "navigationBarTitleText": "车辆交接验收" } },
+    { "path": "pages/order/cooperation", "style": { "navigationBarTitleText": "合作车辆交接" } },
 		{
 			"path": "pages/community/index",
 			"style": {

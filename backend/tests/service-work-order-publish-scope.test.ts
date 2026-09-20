@@ -1,0 +1,27 @@
+import Fastify from 'fastify'
+import { describe, expect, it, vi } from 'vitest'
+import { registerAdminServiceWorkOrderRoutes } from '../src/routes/admin-service-work-orders.js'
+
+vi.mock('../src/routes/admin-helpers.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/routes/admin-helpers.js')>(),
+  getAdminDataScope: vi.fn(async () => ({ type: 'store', storeId: 'store-a' }))
+}))
+
+describe('service work order publishing scope', () => {
+  it('rejects another store and defaults omitted store to the authorized store', async () => {
+    const app = Fastify()
+    const create = vi.fn().mockImplementation(async ({ data }) => data)
+    app.decorate('authenticate', async (request: any) => { request.user = { sub: 'publisher', userType: 'pc_admin' } })
+    app.decorate('prisma', { store: { findUnique: vi.fn().mockResolvedValue({ id: 'store-a' }) }, serviceWorkOrder: { create } } as any)
+    try {
+      await registerAdminServiceWorkOrderRoutes(app)
+      const payload = { serviceType: 'cleaning', publishedAmountCents: 6000, executorAmountCents: 6000 }
+      const denied = await app.inject({ method: 'POST', url: '/v1/service-work-orders', payload: { ...payload, storeId: 'store-b' } })
+      expect(denied.statusCode).toBe(403)
+      expect(create).not.toHaveBeenCalled()
+      const allowed = await app.inject({ method: 'POST', url: '/v1/service-work-orders', payload })
+      expect(allowed.statusCode).toBe(200)
+      expect(allowed.json().data.storeId).toBe('store-a')
+    } finally { await app.close() }
+  })
+})

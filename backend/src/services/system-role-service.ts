@@ -37,6 +37,15 @@ export interface PermissionSourceRecord {
 }
 
 export const permissionCatalog: SystemPermissionCatalogItem[] = [
+  { actionCode:'cooperation.finance.view',moduleCode:'finance',label:'合作账单查看',dataScopeType:'store_or_above' },
+  { actionCode:'cooperation.finance.adjustment.manage',moduleCode:'finance',label:'合作退款与冲销申请',dataScopeType:'store_or_above',riskLevel:'high' },
+  { actionCode:'cooperation.finance.adjustment.review',moduleCode:'finance',label:'合作退款与冲销独立复核',dataScopeType:'store_or_above',riskLevel:'high',requiresSecondConfirm:true },
+  { actionCode:'cooperation.finance.manage',moduleCode:'finance',label:'合作对账与收款减免申请',dataScopeType:'store_or_above',riskLevel:'high' },
+  { actionCode:'cooperation.finance.review',moduleCode:'finance',label:'合作收款减免独立复核',dataScopeType:'store_or_above',riskLevel:'high',requiresSecondConfirm:true },
+  { actionCode: 'cooperation.partners.manage', moduleCode: 'cooperation', label: '合作方档案管理', dataScopeType: 'platform' },
+  { actionCode: 'cooperation.services.manage', moduleCode: 'cooperation', label: '合作服务预约管理', dataScopeType: 'store' },
+  { actionCode: 'cooperation.rules.manage', moduleCode: 'cooperation', label: '合作业务收费与分润规则', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'commission.manage', moduleCode: 'finance', label: '分润方案与结算管理', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'dashboard.view', moduleCode: 'dashboard', label: '履约工作台', dataScopeType: 'self_or_store' },
   { actionCode: 'stores.view', moduleCode: 'stores', label: '城市门店查看', dataScopeType: 'store_or_above' },
   { actionCode: 'crowdfunding.operations.manage', moduleCode: 'crowdfunding', label: '众筹运营管理', dataScopeType: 'platform' },
@@ -196,6 +205,22 @@ export const roleDefinitions: SystemRoleDefinition[] = [
     type: 'admin',
     description: '移动履约执行角色',
     defaultPermissions: ['ops.fulfillment.view', 'ops.fulfillment.update']
+  },
+  {
+    id: 9,
+    code: 'service_cleaning_executor',
+    name: '整备执行人员',
+    type: 'admin',
+    description: '仅执行整备、清洁和维护工单，不得访问财务审批',
+    defaultPermissions: ['fulfillment.dispatch']
+  },
+  {
+    id: 10,
+    code: 'service_repair_executor',
+    name: '维修执行人员',
+    type: 'admin',
+    description: '仅执行维修工单，不得访问财务审批',
+    defaultPermissions: ['fulfillment.dispatch']
   },
   {
     id: 5,

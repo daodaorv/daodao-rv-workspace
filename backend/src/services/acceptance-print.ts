@@ -18,6 +18,7 @@ export function renderAcceptancePrint(input: {
   const results: Record<string, string> = { normal: '正常', abnormal: '异常', not_applicable: '不适用', unchecked: '未检查' }
   const positions: Record<string, string> = { front: '车头', rear: '车尾', left: '左侧', right: '右侧', interior: '内饰', dashboard: '仪表', equipment: '设备', other: '其他' }
   const comparisons: Record<string, string> = { unverified: '待核实', existing: '已有损坏', new_or_worse: '新增或加重' }
+  const actions: Record<string, string> = { pickup: '取车交付', return: '还车接收', hosting_verify: '托管接收', cooperation_intake: '合作停车入场接收', cooperation_exit: '合作停车离场交付', cooperation_pickup: '合作车辆取车交付', cooperation_return: '合作车辆还车接收' }
   const photo = (id: string | null) => {
     const src = id && input.photos[id]
     if (!src || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(src)) throw new Error('完整验收照片未加载，禁止输出不完整A4单据')
@@ -41,11 +42,11 @@ export function renderAcceptancePrint(input: {
     return `<section class="signature"><strong>${role === 'staff' ? '工作人员' : '客户'}签字</strong>${drawing || '<div class="blank">签字：________________　日期：____________</div>'}</section>`
   }).join('')
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"><title>车辆交接验收单</title><style>
-    @page{size:${thermal ? '80mm auto' : 'A4'};margin:${thermal ? '4mm' : '12mm'}}
-    *{box-sizing:border-box}body{margin:0 auto;max-width:${thermal ? '72mm' : '186mm'};font:12px/1.65 sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}h1{font-size:${thermal ? '18px' : '23px'};text-align:center}h2{font-size:15px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #555;padding:5px;text-align:left}tr,figure,.signature{break-inside:avoid}figure{margin:10px 0}img{max-width:100%;max-height:110mm;object-fit:contain}svg{display:block;width:70mm;max-width:100%;height:28mm}.blank{min-height:22mm;padding-top:8mm}p{margin:5px 0}.hash{font-size:10px}.notice{border:1px solid #333;padding:8px}
+    @page{size:${thermal ? '80mm auto' : 'A4'};margin:${thermal ? '4mm' : '15mm'}}
+    *{box-sizing:border-box}body{margin:0 auto;max-width:${thermal ? '72mm' : '180mm'};font:14px/1.65 sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}h1{font-size:${thermal ? '18px' : '23px'};text-align:center}h2{font-size:15px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #555;padding:5px;text-align:left}tr,figure,.signature{break-inside:avoid}figure{margin:10px 0}img{max-width:100%;max-height:110mm;object-fit:contain}svg{display:block;width:70mm;max-width:100%;height:28mm}.blank{min-height:22mm;padding-top:8mm}p{margin:5px 0}.hash{font-size:11px}.notice{border:1px solid #333;padding:8px}
     </style></head><body><h1>车辆交接${thermal ? '清单（摘要）' : '验收单'}</h1>
     <p class="notice">${thermal ? '80mm热敏摘要，不含完整照片，不能替代完整纸质验收单或电子签署证据。' : '请核对本版本全部内容和附件。纸质签署后需回传完整签字页及附件并完成复核。'}打印不是必经步骤，打印本身不完成订单。</p>
-    <p>任务：${escape(input.taskNo)}　订单：${escape(input.orderNo)}</p><p>车牌：${escape(input.licensePlate || '未登记')}　动作：${input.action === 'pickup' ? '取车交付' : input.action === 'return' ? '还车接收' : '托管接收'}　版本：${input.version}</p><p class="hash">快照校验：${escape(input.contentHash)}</p>
+    <p>任务：${escape(input.taskNo)}　订单：${escape(input.orderNo)}</p><p>车牌：${escape(input.licensePlate || '未登记')}　动作：${escape(actions[input.action] ?? '车辆交接')}　版本：${input.version}</p><p class="hash">快照校验：${escape(input.contentHash)}</p>
     <p>里程：${escape(c.mileage)}公里　油量：${escape(c.fuelPercent ?? '未记录')}　电量：${escape(c.batteryPercent ?? '未记录')}　水量：${escape(c.waterPercent ?? '未记录')}</p>
     <table><thead><tr><th>项目</th><th>结果与说明</th></tr></thead><tbody>${c.checks.map(item => `<tr><td>${escape(ACCEPTANCE_CHECKS.find(check => check.code === item.code)?.label)}</td><td>${escape(results[item.result])} ${escape(item.remark)}</td></tr>`).join('')}</tbody></table>
     <h2>局部损坏（${c.damages.length}项）</h2>${c.damages.map(d => `<section><p>${escape(d.position)}：${escape(d.description)}（${escape(comparisons[d.comparison])}）</p>${thermal ? '' : `<figure>${photo(d.overviewAssetId)}<figcaption>全景定位</figcaption></figure><figure>${photo(d.detailAssetId)}<figcaption>局部特写</figcaption></figure>`}</section>`).join('')}

@@ -352,7 +352,7 @@ const doPayment = async (paymentData: CreatePaymentParams): Promise<PayResult> =
       ? (await createTourPayment(paymentData.orderNo || orderNo.value, {
           paymentMethod: paymentData.paymentMethod as 'balance' | 'wechat' | 'alipay',
           amount: paymentData.amount,
-        authCode: paymentData.authCode
+          authCode: paymentData.authCode
         })).data
       : await createPayment(paymentData)
   const resolvedOrderNo = response.orderNo || paymentData.orderNo || orderNo.value

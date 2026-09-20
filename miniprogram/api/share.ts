@@ -24,6 +24,7 @@ interface CommissionPreview {
   isPlusReward?: boolean
   plusRewardAmount?: number
   totalEstimate: number
+  configured?: boolean
 }
 
 function trimString(value: unknown) {
@@ -44,6 +45,7 @@ function pickRecord(value: unknown): Record<string, unknown> {
 
 function normalizeInviteStats(input: unknown): InviteStats {
   const data = pickRecord(input)
+  const configured = typeof data.configured === 'boolean' ? data.configured : undefined
   return {
     totalInvites: pickNumber(data.totalInvites),
     successfulRegistrations: pickNumber(data.successfulRegistrations),
@@ -166,14 +168,16 @@ function normalizeCommissionPreview(input: unknown): CommissionPreview | null {
   const totalEstimate = pickNumber(data.totalEstimate)
   const plusRewardAmount = pickNumber(data.plusRewardAmount)
 
-  if (totalEstimate <= 0 && plusRewardAmount <= 0) {
+  if (data.configured === false || (totalEstimate <= 0 && plusRewardAmount <= 0)) {
     return null
   }
 
+  const configured = typeof data.configured === 'boolean' ? data.configured : undefined
   return {
     isPlusReward: data.isPlusReward === true,
     plusRewardAmount: plusRewardAmount > 0 ? plusRewardAmount : undefined,
-    totalEstimate
+    totalEstimate,
+    ...(configured === undefined ? {} : { configured })
   }
 }
 
@@ -181,6 +185,9 @@ function normalizeCommissionPreview(input: unknown): CommissionPreview | null {
  * 分享API
  */
 export const shareApi = {
+  getMyCommissionEarnings(params?: { page?: number; pageSize?: number; status?: string }) {
+    return get<{ items: Array<{ id: string; orderId: string; orderNo?: string | null; partyRole: string; amountCents: number; adjustmentCents: number; payableCents: number; status: string; settledAt?: string | null; createdAt: string }>; total: number; page: number; pageSize: number; summary: { amountCents: number; adjustmentCents: number; payableCents: number } }>('/v1/commission/my-earnings', params)
+  },
   /**
    * 记录分享行为
    * @param data 分享数据
@@ -354,7 +361,7 @@ export const shareApi = {
    */
   previewCommission(params: {
     productType: string
-    productId: number
+    productId: string | number
     estimatedPrice: number
   }): Promise<CommissionPreview | null> {
     return post('/v1/share/commission/preview', params)

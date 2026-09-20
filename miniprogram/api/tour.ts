@@ -95,6 +95,7 @@ export interface TourBookingParams extends Record<string, unknown> {
   emergencyPhone: string
   remark?: string
   couponId?: string
+  channelCode?: string
   contactId?: string
   insurancePlanId?: string
   insurancePlanName?: string

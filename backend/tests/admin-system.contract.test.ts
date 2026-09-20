@@ -253,6 +253,17 @@ afterAll(async () => {
 })
 
 describe('admin system rbac audit contract', () => {
+  it('publishes unique specialized service executor roles without finance permissions', () => {
+    const specialized = roleDefinitions.filter((role) => role.code.startsWith('service_'))
+    expect(specialized.map((role) => role.code)).toEqual(['service_cleaning_executor', 'service_repair_executor'])
+    expect(new Set(roleDefinitions.map((role) => role.id)).size).toBe(roleDefinitions.length)
+    for (const role of specialized) {
+      expect(role.defaultPermissions).toContain('fulfillment.dispatch')
+      expect(role.defaultPermissions).not.toContain('finance.view')
+      expect(role.defaultPermissions).not.toContain('commission.manage')
+    }
+  })
+
   it('requires pc admin authentication for system accounts', async () => {
     const response = await app.inject({
       method: 'GET',

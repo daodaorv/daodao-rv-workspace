@@ -6,6 +6,7 @@ import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { settleFirstOrderInviteReward } from '../../services/invite-reward-service.js'
 import { applyWalletOrderPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
+import { settleOrderCommission } from '../../services/commission-settlement-service.js'
 
 const paymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -229,7 +230,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
       try {
         payment = await prisma.$transaction(async (tx) => {
-          await lockPaymentBusiness(tx, 'order', orderResult.order.id)
+          await lockPaymentBusiness(tx, 'order', orderResult.order.id, true)
           const activePayment = await tx.payment.findFirst({ where: { orderId: orderResult.order.id, status: { in: ['pending', 'success'] } } })
           if (activePayment) throw new Error('已有支付单处理中，请先确认原支付结果')
 
@@ -259,6 +260,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
             }
           })
 
+          await settleOrderCommission(tx, orderResult.order, createdPayment.paidAt ?? new Date())
+
           await settleFirstOrderInviteReward(tx, {
             invitedAccountId: orderResult.order.accountId,
             orderId: orderResult.order.id,
@@ -278,7 +281,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : '余额支付失败'
-        const statusCode = message === '钱包余额不足' ? 400 : 404
+        const statusCode = message === '钱包余额不足' ? 400 : message.includes('支付') ? 409 : 404
         return reply.status(statusCode).send({
           code: statusCode,
           message,

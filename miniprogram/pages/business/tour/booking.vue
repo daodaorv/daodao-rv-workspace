@@ -154,6 +154,7 @@ import { buildTourOrderCache, getTourOrderCacheKey } from '@/utils/tour'
 
 const tourId = ref('')
 const batchId = ref('')
+const channelCode = ref('')
 const redirectUrl = ref('/pages/business/tour/booking')
 const submitting = ref(false)
 const agreed = ref(false)
@@ -357,7 +358,8 @@ const refreshPricing = async () => {
       children: form.children,
       insurancePlanId: selectedInsurancePlan.value.id,
       insurancePlanName: selectedInsurancePlan.value.name,
-      additionalServices: selectedAdditionalServices.value
+      additionalServices: selectedAdditionalServices.value,
+      channelCode: channelCode.value || undefined
     })
 
     if (priceResponse.code !== 0 || !priceResponse.data) {
@@ -457,7 +459,8 @@ const submitBooking = async () => {
       remark: form.remark.trim(),
       insurancePlanId: selectedInsurancePlan.value.id,
       insurancePlanName: selectedInsurancePlan.value.name,
-      additionalServices: selectedAdditionalServices.value
+      additionalServices: selectedAdditionalServices.value,
+      channelCode: channelCode.value || undefined
     })
 
     if (response.code !== 0 || !response.data) {
@@ -490,6 +493,7 @@ watch(
 onLoad((options: Record<string, string>) => {
   tourId.value = options.tourId || ''
   batchId.value = options.batchId || ''
+  channelCode.value = typeof options.channelCode === 'string' ? options.channelCode.trim() : ''
   redirectUrl.value = buildRedirectUrl('/pages/business/tour/booking', options || {})
 
   if (!tourId.value || !batchId.value) {

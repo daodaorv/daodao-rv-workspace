@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allocateRevenueCents, quoteCooperationParking, quoteHandoverPair, type CooperationPricingRule } from '../src/services/cooperation-pricing.js'
+import { allocateRevenueCents, cooperationParkingDateDetails, quoteCooperationParking, quoteHandoverPair, type CooperationPricingRule } from '../src/services/cooperation-pricing.js'
 
 const rule: CooperationPricingRule = { version: 'test-v2', approved: true, handoverPairCents: 37500, parkingDayCents: 1000, longStayRule: 'calendar_boundary_eight_hours' }
 const start = '2026-09-01T18:00:00+08:00'
@@ -8,6 +8,21 @@ function parking(hours: number, override = rule) {
 }
 
 describe('合作计费规则边界', () => {
+  it('逐自然日给出首尾减免明细且与总额一致', () => {
+    const quote = quoteCooperationParking({ enteredAt: '2026-09-01T16:00:00+08:00', exitedAt: '2026-09-15T08:00:00+08:00', rule })
+    expect(quote.dateDetails).toHaveLength(15)
+    expect(quote.dateDetails?.[0]).toEqual({ date: '2026-09-01', occupiedMilliseconds: 8 * 3600000, chargedDays: 0, reason: 'within_eight_hours' })
+    expect(quote.dateDetails?.at(-1)).toEqual({ date: '2026-09-15', occupiedMilliseconds: 8 * 3600000, chargedDays: 0, reason: 'within_eight_hours' })
+    expect(quote.dateDetails?.reduce((sum, day) => sum + day.chargedDays, 0)).toBe(quote.days)
+    expect(quote.amountCents).toBe(13000)
+  })
+  it('跨日短停仅计一次、零点离场不产生零时长收费行', () => {
+    const details = cooperationParkingDateDetails('2026-09-01T20:00:00+08:00', '2026-09-02T08:00:00+08:00')
+    expect(details.map(day => day.chargedDays)).toEqual([1, 0])
+    expect(details.every(day => day.reason === 'short_stay')).toBe(true)
+    expect(cooperationParkingDateDetails('2026-09-01T00:00:00+08:00', '2026-09-02T00:00:00+08:00')).toHaveLength(1)
+    expect(() => cooperationParkingDateDetails('1900-01-01T00:00:00Z', '2200-01-01T00:00:00Z')).toThrow('100年')
+  })
   it.each([[0, 0], [8, 0], [8 + 1 / 3600, 1000], [16, 1000], [23.999, 1000]])('%s小时应收%s分', (hours, amount) => {
     expect(parking(hours).amountCents).toBe(amount)
   })

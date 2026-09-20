@@ -13,6 +13,7 @@ export interface AppShellMenuGroup {
 }
 
 export const menuGroups: AppShellMenuGroup[] = [
+  ...(import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true' ? [{ key:'cooperation',label:'合作业务',helper:'合作方、服务预约与收费规则',items:[{to:'/cooperation/partners',label:'合作方档案',helper:'主体、适用门店与状态审核',actionCode:'cooperation.partners.manage'},{to:'/cooperation/channel-codes',label:'分销渠道码',helper:'渠道码、主体与比例配置',actionCode:'cooperation.partners.manage'},{to:'/cooperation/supplier-cost-rules',label:'供应商底价',helper:'营地旅游内部应付报价',actionCode:'finance.view'},{to:'/cooperation/services',label:'合作服务预约',helper:'预约、付款责任方与规则快照',actionCode:'cooperation.services.manage'},{to:'/cooperation/service-work-orders',label:'整备维修工单',helper:'发布、验收、退回整改与执行应付',actionCode:'fulfillment.dispatch'},{to:'/cooperation/rules',label:'收费与分润规则',helper:'按业务类型设置规则版本',actionCode:'cooperation.rules.manage'}] }] : []),
   {
     key: 'workspace',
     label: '工作台',
@@ -60,8 +61,10 @@ export const menuGroups: AppShellMenuGroup[] = [
   {
     key: 'finance',
     label: '财务资金',
-    helper: '收款、审核、提现与流水',
-    items: [
+      helper: '收款、审核、提现与流水',
+      items: [
+        ...(import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'?[{to:'/finance/cooperation',label:'合作对账与收款',helper:'实际费用、收款凭证与减免复核',actionCode:'cooperation.finance.view'}]:[]),
+      { to: '/finance/commission', label: '分润与供应商结算', helper: '分润方案、供应商应付与审批', actionCode: 'finance.view' },
       { to: '/finance', label: '财务中心', helper: '支付单与流水', actionCode: 'finance.view' },
       { to: '/orders/review', label: '支付审核', helper: '跨业务凭证审核', actionCode: 'payment.review' },
       { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流', actionCode: 'wallet.withdrawals.view' }
@@ -132,6 +135,7 @@ export const menuGroups: AppShellMenuGroup[] = [
       { to: '/system/accounts', label: '系统账号', helper: '账号与角色绑定', actionCode: 'system.accounts.manage' },
       { to: '/system/settings', label: '系统配置', helper: '地图、支付与平台参数', actionCode: 'system.settings.manage' },
       { to: '/system/contracts', label: '电子合同', helper: '合同准备、签署与归档', actionCode: 'system.settings.manage' },
+      { to: '/system/contract-templates', label: '合同与协议模板', helper: '统一管理PDF模板', actionCode: 'system.settings.manage' },
       { to: '/system/roles', label: '角色权限', helper: '动作权限配置', actionCode: 'system.roles.manage' },
       { to: '/system/audit-logs', label: '审计日志', helper: '敏感操作追踪', actionCode: 'system.audit.view' }
     ]

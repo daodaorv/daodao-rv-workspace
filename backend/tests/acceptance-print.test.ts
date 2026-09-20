@@ -38,4 +38,11 @@ describe('统一验收打印', () => {
     input.signatures[0]!.strokes[0]![0]!.x = Infinity
     expect(() => renderAcceptancePrint(input)).toThrow('签名数据无效')
   })
+  it('纸签显示核验记录，不伪造电子笔迹或空白已签图', () => {
+    const input=fixture()
+    const html=renderAcceptancePrint({...input,signatures:[{role:'customer',mode:'paper',paperId:'paper-1',signedAt:'2026-09-17T00:00:00Z',strokes:[]}]})
+    expect(html).toContain('纸签已核验')
+    expect(html).toContain('paper-1')
+    expect(html).not.toContain('<svg')
+  })
 })

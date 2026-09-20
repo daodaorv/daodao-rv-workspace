@@ -201,4 +201,58 @@ describe('订单驱动统一验收草稿', () => {
     expect(await prisma.fulfillmentTask.count({where:{orderId}})).toBe(taskCount)
     expect(await prisma.fulfillmentTaskCompletionResult.count({where:{taskId:task.id}})).toBe(1)
   })
+  it('纸签上传不完成订单，独立复核后与员工线上签名共同完成且不会重复推进', async () => {
+    await prisma.order.update({where:{id:orderId},data:{status:'ready'}})
+    const ops=await prisma.account.findUniqueOrThrow({where:{phone:'13700000000'}})
+    await prisma.fulfillmentTask.update({where:{id:unassignedTaskId},data:{assigneeId:ops.id}})
+    const url=`/api/admin/v1/fulfillment/tasks/${unassignedTaskId}/acceptance`
+    const opsUrl=`/api/ops/v1/tasks/${unassignedTaskId}/acceptance`
+    const opsHeaders={authorization:`Bearer ${opsToken}`}
+    const original=await prisma.vehicleAcceptance.findUniqueOrThrow({where:{taskId}})
+    const content=JSON.parse(JSON.stringify(original.content));content.photos=[]
+    for(const position of ['front','rear','left','right','interior','dashboard']){
+      const asset=await prisma.fileAsset.create({data:{kind:acceptanceMediaKind(unassignedTaskId),url:'',path:'test-only-no-physical-file',filename:'paper-case.png',mimeType:'image/png',size:1}})
+      content.photos.push({assetId:asset.id,position,remark:''})
+    }
+    expect((await app.inject({method:'PUT',url,headers:headers(),payload:{expectedVersion:0,content}})).statusCode).toBe(200)
+    expect((await app.inject({method:'POST',url:url+'/freeze',headers:headers(),payload:{expectedVersion:1}})).statusCode).toBe(200)
+    const boundary='paper-case-boundary'
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')
+    const bytes=Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="signed.png"\r\nContent-Type: image/png\r\n\r\n`),png,Buffer.from(`\r\n--${boundary}--\r\n`)])
+    const uploaded=await app.inject({method:'POST',url:opsUrl+'/paper/photos',headers:{...opsHeaders,'content-type':`multipart/form-data; boundary=${boundary}`},payload:bytes})
+    expect(uploaded.statusCode,uploaded.body).toBe(200)
+    const assetId=uploaded.json().data.id
+    expect((await app.inject({method:'POST',url:opsUrl+'/photos',headers:{...opsHeaders,'content-type':`multipart/form-data; boundary=${boundary}`},payload:bytes})).statusCode).toBe(409)
+    const payload={expectedVersion:1,contentHash:acceptanceContentHash(content),roles:['customer'],assetIds:[assetId],signedAt:new Date().toISOString(),originalLocation:'测试门店档案柜01',pageCount:1}
+    expect((await app.inject({method:'POST',url:opsUrl+'/paper',headers:opsHeaders,payload:{...payload,pageCount:2}})).statusCode).toBe(400)
+    const submitted=await app.inject({method:'POST',url:opsUrl+'/paper',headers:opsHeaders,payload})
+    expect(submitted.statusCode,submitted.body).toBe(200)
+    const paperId=submitted.json().data.id
+    expect((await app.inject({method:'POST',url:opsUrl+'/paper',headers:opsHeaders,payload})).json().data.id).toBe(paperId)
+    expect((await prisma.order.findUniqueOrThrow({where:{id:orderId}})).status).toBe('ready')
+    const review={approved:true,note:'全部签回资料已核实',checkedAllPages:true,checkedSigners:true,checkedVersion:true,noHandwrittenChanges:true}
+    const admin=await prisma.account.findUniqueOrThrow({where:{phone:'13900000000'}})
+    await prisma.vehicleAcceptancePaper.update({where:{id:paperId},data:{submittedById:admin.id}})
+    expect((await app.inject({method:'POST',url:url+'/paper/'+paperId+'/review',headers:headers(),payload:review})).statusCode).toBe(403)
+    await prisma.vehicleAcceptancePaper.update({where:{id:paperId},data:{submittedById:ops.id}})
+    expect((await app.inject({method:'POST',url:opsUrl+'/paper/'+paperId+'/review',headers:opsHeaders,payload:review})).statusCode).toBe(403)
+    expect((await app.inject({method:'POST',url:url+'/paper/'+paperId+'/review',headers:headers(),payload:{...review,checkedVersion:false}})).statusCode).toBe(400)
+    expect((await app.inject({method:'POST',url:url+'/paper/'+paperId+'/review',headers:headers(),payload:review})).statusCode).toBe(200)
+    expect((await prisma.order.findUniqueOrThrow({where:{id:orderId}})).status).toBe('ready')
+    const customerHeaders={authorization:`Bearer ${customerToken}`}
+    const customerUrl=`/api/v1/vehicle-acceptances/${unassignedTaskId}`
+    expect((await app.inject({method:'GET',url:customerUrl,headers:customerHeaders})).json().data.paperEvidence[0].id).toBe(paperId)
+    expect((await app.inject({method:'GET',url:customerUrl+'/paper/'+paperId+'/photos/'+assetId,headers:customerHeaders})).rawPayload).toEqual(png)
+    expect((await app.inject({method:'GET',url:`/api/v1/vehicle-acceptances/${taskId}/paper/${paperId}/photos/${assetId}`,headers:customerHeaders})).statusCode).toBe(404)
+    const sign={expectedVersion:1,contentHash:payload.contentHash,confirmed:true,strokes:[Array.from({length:20},(_,i)=>({x:i/20,y:(i%3)/3}))]}
+    expect((await app.inject({method:'POST',url:url+'/sign',headers:headers(),payload:sign})).json().data.status).toBe('completed')
+    expect((await prisma.order.findUniqueOrThrow({where:{id:orderId}})).status).toBe('in_use')
+    const signed=await prisma.vehicleAcceptanceSignature.findMany({where:{acceptance:{taskId:unassignedTaskId}}})
+    expect(signed.find(s=>s.role==='customer')).toMatchObject({mode:'paper',paperId,strokes:[]})
+    expect(signed.find(s=>s.role==='staff')).toMatchObject({mode:'online',paperId:null})
+    const count=await prisma.fulfillmentTask.count({where:{orderId}})
+    expect((await app.inject({method:'POST',url:url+'/paper/'+paperId+'/review',headers:headers(),payload:review})).statusCode).toBe(200)
+    expect(await prisma.fulfillmentTask.count({where:{orderId}})).toBe(count)
+    expect((await app.inject({method:'GET',url:url+'/paper/photos/'+assetId})).statusCode).toBe(401)
+  })
 })

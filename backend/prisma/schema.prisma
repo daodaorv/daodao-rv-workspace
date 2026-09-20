@@ -8,7 +8,10 @@ datasource db {
 }
 
 model Account {
-  electronicContracts ElectronicContract[]
+  cooperationPartner                      CooperationPartner?                  @relation("CooperationPartnerAccount")
+  cooperationSigningServices              CooperationServiceOrder[]             @relation("CooperationSigner")
+  cooperationAssignedServices             CooperationServiceOrder[]             @relation("CooperationAssignee")
+  electronicContracts                     ElectronicContract[]
   id                                      String                                @id @default(cuid())
   phone                                   String                                @unique
   passwordHash                            String
@@ -723,40 +726,45 @@ model CampsiteSiteType {
 }
 
 model CampsiteBooking {
-  id                 String                   @id @default(cuid())
-  orderNo            String                   @unique
-  campsiteId         String
-  siteTypeId         String
-  accountId          String
-  checkInDate        DateTime
-  checkOutDate       DateTime
-  guests             Int
-  contactName        String
-  contactPhone       String
-  remark             String?
-  couponId           String?
-  contactId          String?
-  insurancePlanId    String?
-  insurancePlanName  String?
-  additionalServices Json
-  nights             Int
-  siteFee            Int
-  cleaningFee        Int
-  insuranceFee       Int                      @default(0)
-  servicesFee        Int                      @default(0)
-  couponDiscount     Int                      @default(0)
-  totalAmount        Int
-  actualAmount       Int
-  status             String                   @default("pending_payment")
-  paymentDeadline    DateTime
-  cancelledAt        DateTime?
-  createdAt          DateTime                 @default(now())
-  updatedAt          DateTime                 @updatedAt
-  campsite           Campsite                 @relation(fields: [campsiteId], references: [id], onDelete: Restrict)
-  siteType           CampsiteSiteType         @relation(fields: [siteTypeId], references: [id], onDelete: Restrict)
-  account            Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  payments           CampsiteBookingPayment[]
-  refunds            CampsiteBookingRefund[]
+  id                    String                   @id @default(cuid())
+  orderNo               String                   @unique
+  campsiteId            String
+  siteTypeId            String
+  accountId             String
+  checkInDate           DateTime
+  checkOutDate          DateTime
+  guests                Int
+  contactName           String
+  contactPhone          String
+  remark                String?
+  couponId              String?
+  contactId             String?
+  insurancePlanId       String?
+  insurancePlanName     String?
+  additionalServices    Json
+  nights                Int
+  siteFee               Int
+  cleaningFee           Int
+  insuranceFee          Int                      @default(0)
+  servicesFee           Int                      @default(0)
+  couponDiscount        Int                      @default(0)
+  totalAmount           Int
+  actualAmount          Int
+  commissionPlanId      String?
+  commissionPlanVersion Int?
+  commissionFeeSnapshot Json?
+  attributionSnapshot   Json?
+  supplierCostSnapshot  Json?
+  status                String                   @default("pending_payment")
+  paymentDeadline       DateTime
+  cancelledAt           DateTime?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+  campsite              Campsite                 @relation(fields: [campsiteId], references: [id], onDelete: Restrict)
+  siteType              CampsiteSiteType         @relation(fields: [siteTypeId], references: [id], onDelete: Restrict)
+  account               Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  payments              CampsiteBookingPayment[]
+  refunds               CampsiteBookingRefund[]
 
   @@index([accountId, createdAt])
   @@index([campsiteId, checkInDate, checkOutDate])
@@ -894,42 +902,47 @@ model TourBatchCalendar {
 }
 
 model TourBooking {
-  id                 String               @id @default(cuid())
-  orderNo            String               @unique
-  tourId             String
-  batchId            String
-  accountId          String
-  adults             Int
-  children           Int
-  guests             Int
-  contactName        String
-  contactPhone       String
-  idCard             String
-  emergencyContact   String
-  emergencyPhone     String
-  remark             String?
-  couponId           String?
-  contactId          String?
-  insurancePlanId    String?
-  insurancePlanName  String?
-  additionalServices Json
-  adultFee           Int
-  childFee           Int
-  insuranceFee       Int                  @default(0)
-  servicesFee        Int                  @default(0)
-  couponDiscount     Int                  @default(0)
-  totalAmount        Int
-  actualAmount       Int
-  status             String               @default("pending_payment")
-  paymentDeadline    DateTime
-  cancelledAt        DateTime?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
-  tour               Tour                 @relation(fields: [tourId], references: [id], onDelete: Restrict)
-  batch              TourBatch            @relation(fields: [batchId], references: [id], onDelete: Restrict)
-  account            Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  payments           TourBookingPayment[]
-  refunds            TourBookingRefund[]
+  id                    String               @id @default(cuid())
+  orderNo               String               @unique
+  tourId                String
+  batchId               String
+  accountId             String
+  adults                Int
+  children              Int
+  guests                Int
+  contactName           String
+  contactPhone          String
+  idCard                String
+  emergencyContact      String
+  emergencyPhone        String
+  remark                String?
+  couponId              String?
+  contactId             String?
+  insurancePlanId       String?
+  insurancePlanName     String?
+  additionalServices    Json
+  adultFee              Int
+  childFee              Int
+  insuranceFee          Int                  @default(0)
+  servicesFee           Int                  @default(0)
+  couponDiscount        Int                  @default(0)
+  totalAmount           Int
+  actualAmount          Int
+  commissionPlanId      String?
+  commissionPlanVersion Int?
+  commissionFeeSnapshot Json?
+  attributionSnapshot   Json?
+  supplierCostSnapshot  Json?
+  status                String               @default("pending_payment")
+  paymentDeadline       DateTime
+  cancelledAt           DateTime?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  tour                  Tour                 @relation(fields: [tourId], references: [id], onDelete: Restrict)
+  batch                 TourBatch            @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  account               Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  payments              TourBookingPayment[]
+  refunds               TourBookingRefund[]
 
   @@index([accountId, createdAt])
   @@index([tourId, batchId, createdAt])
@@ -982,10 +995,14 @@ model TourBookingRefund {
 }
 
 model Store {
-  electronicContracts ElectronicContract[]
-  staticParkingOutdoor Boolean @default(false)
-  staticParkingIndoor Boolean @default(false)
-  staticParkingApplications StaticParkingApplication[]
+  cooperationParkingIntervals     CooperationParkingInterval[]
+  cooperationPartners             CooperationPartnerStore[]
+  cooperationServiceOrders        CooperationServiceOrder[]
+  cooperationBills                CooperationBill[]
+  electronicContracts             ElectronicContract[]
+  staticParkingOutdoor            Boolean                      @default(false)
+  staticParkingIndoor             Boolean                      @default(false)
+  staticParkingApplications       StaticParkingApplication[]
   id                              String                       @id
   cityId                          String
   storeType                       String                       @default("direct")
@@ -1204,20 +1221,22 @@ model VehicleOperationRecord {
 }
 
 model VehicleTransferRecord {
-  id                  String    @id @default(cuid())
+  id                  String           @id @default(cuid())
   vehicleId           String
   fromStoreId         String
   toStoreId           String
   statusAfterTransfer String?
   reason              String
   scheduledAt         DateTime?
-  transferredAt       DateTime  @default(now())
+  transferredAt       DateTime         @default(now())
   createdById         String?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-  vehicle             Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
-  fromStore           Store     @relation("VehicleTransferFromStore", fields: [fromStoreId], references: [id], onDelete: Restrict)
-  toStore             Store     @relation("VehicleTransferToStore", fields: [toStoreId], references: [id], onDelete: Restrict)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  batchId             String?
+  batch               SettlementBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  vehicle             Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  fromStore           Store            @relation("VehicleTransferFromStore", fields: [fromStoreId], references: [id], onDelete: Restrict)
+  toStore             Store            @relation("VehicleTransferToStore", fields: [toStoreId], references: [id], onDelete: Restrict)
 
   @@index([vehicleId, transferredAt])
   @@index([fromStoreId, transferredAt])
@@ -1619,6 +1638,11 @@ model Order {
   status                    String
   totalAmount               Int
   actualAmount              Int
+  commissionPlanId          String?
+  commissionPlanVersion     Int?
+  commissionFeeSnapshot     Json?
+  commissionFrozenAt        DateTime?
+  attributionSnapshot       Json?
   insuranceType             String?
   insurancePlanName         String?
   additionalServices        Json                                  @default("[]")
@@ -1916,6 +1940,9 @@ model PaymentRefund {
   orderNo             String
   accountId           String
   amount              Int
+  refundFeeSnapshot   Json               @default("[]")
+  commissionableAmount Int?
+  commissionReviewStatus String           @default("pending")
   reason              String
   status              String             @default("pending")
   reviewRemark        String?
@@ -1934,6 +1961,7 @@ model PaymentRefund {
   @@index([orderId, createdAt])
   @@index([accountId, status, createdAt])
   @@index([status, createdAt])
+  @@index([commissionReviewStatus, createdAt])
 }
 
 model OrderGuaranteeLedger {
@@ -1999,9 +2027,13 @@ model TransferProof {
 }
 
 model FulfillmentTask {
+  cooperationParkingEntry      CooperationParkingInterval?      @relation("CooperationParkingEntry")
+  cooperationParkingExit       CooperationParkingInterval?      @relation("CooperationParkingExit")
   id                           String                           @id @default(cuid())
   taskNo                       String                           @unique
   orderId                      String?
+  cooperationServiceId         String?
+  cooperationService           CooperationServiceOrder?         @relation(fields: [cooperationServiceId], references: [id], onDelete: Restrict)
   hostingOwnerCarApplicationId String?
   taskType                     String
   status                       String                           @default("pending")
@@ -2023,6 +2055,7 @@ model FulfillmentTask {
   acceptance                   VehicleAcceptance?
   incidentReport               OrderIncidentReport?             @relation("IncidentFollowUpTask")
 
+  @@unique([cooperationServiceId, taskType])
   @@index([orderId, taskType])
   @@index([hostingOwnerCarApplicationId, taskType])
   @@index([assigneeId, status, updatedAt])
@@ -2072,72 +2105,312 @@ model FulfillmentTaskCompletionResult {
 }
 
 model VehicleAcceptance {
-  id          String @id @default(cuid())
-  taskId      String @unique
-  version     Int @default(1)
-  status      String @default("draft")
-  content     Json
-  contentHash String?
-  createdById String
-  updatedById String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  task        FulfillmentTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
-  revisions   VehicleAcceptanceRevision[]
-  signatures  VehicleAcceptanceSignature[]
+  id               String                       @id @default(cuid())
+  taskId           String                       @unique
+  version          Int                          @default(1)
+  status           String                       @default("draft")
+  content          Json
+  contentHash      String?
+  createdById      String
+  updatedById      String
+  createdAt        DateTime                     @default(now())
+  updatedAt        DateTime                     @updatedAt
+  task             FulfillmentTask              @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  revisions        VehicleAcceptanceRevision[]
+  signatures       VehicleAcceptanceSignature[]
   paperSubmissions VehicleAcceptancePaper[]
 
   @@index([status, updatedAt])
 }
 
+model CooperationPartner {
+  id                 String                         @id @default(cuid())
+  partnerNo          String                         @unique
+  name               String
+  entityType         String
+  entityName         String
+  contactName        String
+  contactPhone       String
+  status             String                         @default("draft")
+  version            Int                            @default(1)
+  remark             String                         @default("")
+  createdById        String
+  updatedById        String
+  createdAt          DateTime                       @default(now())
+  updatedAt          DateTime                       @updatedAt
+  accountId          String?                        @unique
+  account            Account?                       @relation("CooperationPartnerAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  stores             CooperationPartnerStore[]
+  serviceOrders      CooperationServiceOrder[]
+  roles              CooperationPartnerRole[]
+  settlementAccounts CooperationSettlementAccount[]
+  resourceBindings   CooperationResourceBinding[]
+  channelCodes       DistributionChannelCode[]
+
+  @@index([status, createdAt])
+}
+
+model CooperationPartnerRole {
+  id        String             @id @default(cuid())
+  partnerId String
+  role      String
+  status    String             @default("active")
+  config    Json               @default("{}")
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+  partner   CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@unique([partnerId, role])
+  @@index([role, status])
+}
+
+model CooperationSettlementAccount {
+  id            String             @id @default(cuid())
+  partnerId     String
+  accountType   String
+  accountName   String
+  accountNumber String
+  bankName      String?
+  isDefault     Boolean            @default(false)
+  status        String             @default("active")
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  partner       CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, status])
+}
+
+model DistributionChannelCode {
+  id          String             @id @default(cuid())
+  code        String             @unique
+  partnerId   String
+  basisPoints Int
+  status      String             @default("active")
+  version     Int                @default(1)
+  createdById String
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  partner     CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, status])
+}
+
+model CooperationResourceBinding {
+  id            String             @id @default(cuid())
+  partnerId     String
+  resourceType  String
+  resourceId    String
+  relationRole  String
+  basisPoints   Int?
+  config        Json               @default("{}")
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  status        String             @default("active")
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  partner       CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@unique([partnerId, resourceType, resourceId, relationRole])
+  @@index([resourceType, resourceId, status])
+}
+
+model CooperationPartnerStore {
+  partnerId String
+  storeId   String
+  partner   CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  store     Store              @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@id([partnerId, storeId])
+  @@index([storeId])
+}
+
+model CooperationBusinessRule {
+  id            String                    @id @default(cuid())
+  businessType  String
+  version       Int
+  name          String
+  config        Json
+  status        String                    @default("draft")
+  createdById   String
+  approvedById  String?
+  approvedAt    DateTime?
+  createdAt     DateTime                  @default(now())
+  serviceOrders CooperationServiceOrder[]
+
+  @@unique([businessType, version])
+  @@index([businessType, status, createdAt])
+}
+
+model CooperationServiceOrder {
+  id                  String                      @id
+  serviceNo           String                      @unique
+  partnerId           String
+  ruleId              String
+  storeId             String
+  status              String                      @default("pending")
+  version             Int                         @default(1)
+  signerAccountId     String?
+  assigneeId          String?
+  signer              Account?                    @relation("CooperationSigner", fields: [signerAccountId], references: [id], onDelete: Restrict)
+  assignedStaff       Account?                    @relation("CooperationAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  authorizationRef    String?
+  confirmedAt         DateTime?
+  confirmedById       String?
+  handoverAmountCents Int?
+  handoverChargedAt   DateTime?
+  bill                CooperationBill?
+  source              String                      @default("pc")
+  externalOrderNo     String?
+  vehicleName         String
+  licensePlate        String
+  vehicleType         String
+  contactName         String
+  contactPhone        String
+  services            Json
+  expectedStartAt     DateTime
+  expectedEndAt       DateTime?
+  payer               Json
+  partnerSnapshot     Json
+  ruleSnapshot        Json
+  remark              String                      @default("")
+  createdById         String
+  updatedById         String
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+  partner             CooperationPartner          @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  rule                CooperationBusinessRule     @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  store               Store                       @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  tasks               FulfillmentTask[]
+  parking             CooperationParkingInterval?
+
+  @@unique([partnerId, source, externalOrderNo])
+  @@index([storeId, status, createdAt])
+  @@index([partnerId, createdAt])
+}
+
+model CooperationParkingInterval {
+  id             String                  @id
+  serviceId      String                  @unique
+  licensePlate   String
+  storeId        String
+  enteredAt      DateTime
+  exitedAt       DateTime?
+  entryRequestId String                  @unique
+  exitRequestId  String?                 @unique
+  entryTaskId    String                  @unique
+  exitTaskId     String?                 @unique
+  enteredById    String
+  exitedById     String?
+  days           Int?
+  amountCents    Int?
+  dateDetails    Json?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+  service        CooperationServiceOrder @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  store          Store                   @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  entryTask      FulfillmentTask         @relation("CooperationParkingEntry", fields: [entryTaskId], references: [id], onDelete: Restrict)
+  exitTask       FulfillmentTask?        @relation("CooperationParkingExit", fields: [exitTaskId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, enteredAt])
+}
+
+model CooperationBill {
+  id                   String                   @id
+  billNo               String                   @unique
+  serviceId            String                   @unique
+  storeId              String
+  grossCents           Int
+  waivedCents          Int                      @default(0)
+  paidCents            Int                      @default(0)
+  refundedCents        Int                      @default(0)
+  reversedReceiptCents Int                      @default(0)
+  reversedWaiverCents  Int                      @default(0)
+  version              Int                      @default(1)
+  disputed             Boolean                  @default(false)
+  disputeReason        String?
+  snapshot             Json
+  createdById          String
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+  service              CooperationServiceOrder  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  store                Store                    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  requests             CooperationBillRequest[]
+
+  @@index([storeId, createdAt])
+}
+
+model CooperationBillRequest {
+  id               String                   @id
+  billId           String
+  kind             String
+  status           String                   @default("pending")
+  amountCents      Int
+  reason           String
+  receiptReference String?
+  receivedAt       DateTime?
+  sourceRequestId  String?
+  sourceRequest    CooperationBillRequest?  @relation("BillAdjustments", fields: [sourceRequestId], references: [id], onDelete: Restrict)
+  adjustments      CooperationBillRequest[] @relation("BillAdjustments")
+  assetIds         Json
+  submittedById    String
+  reviewedById     String?
+  reviewNote       String?
+  reviewedAt       DateTime?
+  createdAt        DateTime                 @default(now())
+  bill             CooperationBill          @relation(fields: [billId], references: [id], onDelete: Restrict)
+
+  @@index([billId, createdAt])
+  @@index([sourceRequestId])
+}
+
 model VehicleAcceptanceRevision {
-  id           String @id @default(cuid())
+  id           String            @id @default(cuid())
   acceptanceId String
   version      Int
   content      Json
   contentHash  String
   actorId      String
-  createdAt    DateTime @default(now())
+  createdAt    DateTime          @default(now())
   acceptance   VehicleAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
 
   @@unique([acceptanceId, version])
 }
 
 model VehicleAcceptanceSignature {
-  id           String @id @default(cuid())
+  id           String                  @id @default(cuid())
   acceptanceId String
   version      Int
   contentHash  String
   role         String
   actorId      String
   strokes      Json
-  mode         String @default("online")
+  mode         String                  @default("online")
   paperId      String?
   paper        VehicleAcceptancePaper? @relation(fields: [paperId], references: [id], onDelete: Restrict)
-  createdAt    DateTime @default(now())
-  acceptance   VehicleAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
+  createdAt    DateTime                @default(now())
+  acceptance   VehicleAcceptance       @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
 
   @@unique([acceptanceId, version, role])
 }
 
 model VehicleAcceptancePaper {
-  id           String @id @default(cuid())
-  acceptanceId String
-  version      Int
-  contentHash  String
-  roles        Json
-  assetIds     Json
-  signedAt     DateTime
+  id               String                       @id @default(cuid())
+  acceptanceId     String
+  version          Int
+  contentHash      String
+  roles            Json
+  assetIds         Json
+  signedAt         DateTime
   originalLocation String
-  pageCount    Int
-  status       String @default("pending")
-  submittedById String
-  reviewedById String?
-  reviewNote   String?
-  reviewedAt   DateTime?
-  createdAt    DateTime @default(now())
-  acceptance   VehicleAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
-  signatures   VehicleAcceptanceSignature[]
+  pageCount        Int
+  status           String                       @default("pending")
+  submittedById    String
+  reviewedById     String?
+  reviewNote       String?
+  reviewedAt       DateTime?
+  createdAt        DateTime                     @default(now())
+  acceptance       VehicleAcceptance            @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
+  signatures       VehicleAcceptanceSignature[]
 
   @@index([acceptanceId, version, status])
 }
@@ -2658,6 +2931,203 @@ model InviteRewardLedger {
   @@index([orderId])
 }
 
+model CommissionPlan {
+  id                          String                @id @default(cuid())
+  planNo                      String
+  version                     Int
+  businessType                String
+  status                      String                @default("draft")
+  effectiveFrom               DateTime?
+  effectiveTo                 DateTime?
+  basisType                   String
+  participants                Json
+  applicableFeeTypes          Json                  @default("[]")
+  excludedFeeTypes            Json                  @default("[]")
+  sourceShareOutsideOperation Boolean               @default(false)
+  settlementTrigger           String
+  settlementCycle             String
+  refundAdjustmentRule        String
+  snapshot                    Json
+  createdById                 String
+  approvedById                String?
+  approvedAt                  DateTime?
+  createdAt                   DateTime              @default(now())
+  updatedAt                   DateTime              @updatedAt
+  scopes                      CommissionPlanScope[]
+
+  @@unique([planNo, version])
+  @@index([businessType, status, effectiveFrom])
+}
+
+model CommissionPlanScope {
+  id           String         @id @default(cuid())
+  planId       String
+  resourceType String
+  resourceId   String?
+  role         String?
+  plan         CommissionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  createdAt    DateTime       @default(now())
+
+  @@index([resourceType, resourceId])
+  @@index([planId])
+}
+
+model CommissionFeeRule {
+  id                    String   @id @default(cuid())
+  resourceType          String
+  resourceId            String
+  feeType               String
+  excludeFromCommission Boolean  @default(false)
+  version               Int      @default(1)
+  status                String   @default("active")
+  createdById           String
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([resourceType, resourceId, feeType])
+  @@index([resourceType, resourceId, status])
+}
+
+model CommissionAllocation {
+  id                  String    @id @default(cuid())
+  orderId             String
+  orderNo             String?
+  planId              String
+  planVersion         Int
+  partyId             String
+  partyRole           String
+  basisCents          Int
+  basisPoints         Int
+  amountCents         Int
+  adjustmentCents     Int       @default(0)
+  status              String    @default("estimated")
+  feeSnapshot         Json
+  planSnapshot        Json
+  attributionSnapshot Json?
+  settledAt           DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([orderId, partyId, partyRole])
+  @@index([partyId, status, createdAt])
+  @@index([orderId, createdAt])
+  @@index([planId, planVersion])
+}
+
+model CommissionAdjustment {
+  id              String    @id @default(cuid())
+  allocationId    String
+  orderId         String
+  kind            String
+  amountCents     Int
+  reason          String
+  sourceReference String?
+  status          String    @default("pending")
+  submittedById   String
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([allocationId, status])
+  @@index([orderId, createdAt])
+  @@unique([allocationId, sourceReference])
+}
+
+model SupplierSettlement {
+  id                   String           @id @default(cuid())
+  subjectId            String
+  subjectType          String
+  sourceType           String
+  sourceId             String
+  sourceNo             String?
+  quotedCents          Int?
+  approvedCents        Int
+  paidCents            Int              @default(0)
+  status               String           @default("pending")
+  privateCostSnapshot  Json
+  proofAssetIds        Json             @default("[]")
+  createdById          String
+  reviewedById         String?
+  reviewedAt           DateTime?
+  paidAt               DateTime?
+  paymentReference     String?
+  paymentProofAssetIds Json             @default("[]")
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  batchId              String?
+  batch                SettlementBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@unique([subjectId, sourceType, sourceId])
+  @@index([subjectId, status, createdAt])
+  @@index([sourceType, sourceId])
+}
+
+model SettlementBatch {
+  id                     String                  @id @default(cuid())
+  batchNo                String                  @unique
+  batchType              String
+  status                 String                  @default("draft")
+  totalCents             Int                     @default(0)
+  createdById            String
+  reviewedById           String?
+  reviewedAt             DateTime?
+  paymentReference       String?
+  paymentProofAssetIds   Json                    @default("[]")
+  paidAt                 DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  settlements            SupplierSettlement[]
+  vehicleTransferRecords VehicleTransferRecord[]
+
+  @@index([batchType, status, createdAt])
+}
+
+model SupplierCostRule {
+  id           String   @id @default(cuid())
+  resourceType String
+  resourceId   String
+  supplierId   String
+  feeType      String
+  quotedCents  Int
+  status       String   @default("active")
+  version      Int      @default(1)
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([resourceType, resourceId, supplierId, feeType])
+  @@index([resourceType, resourceId, status])
+}
+
+model ServiceWorkOrder {
+  id                   String    @id @default(cuid())
+  workOrderNo          String    @unique
+  serviceType          String
+  vehicleId            String?
+  storeId              String?
+  sourceId             String?
+  status               String    @default("published")
+  publishedAmountCents Int
+  executorAmountCents  Int
+  platformFeeCents     Int       @default(0)
+  materialAmountCents  Int       @default(0)
+  feeSnapshot          Json      @default("[]")
+  assigneeId           String?
+  acceptedAt           DateTime?
+  completedAt          DateTime?
+  acceptedById         String?
+  evidence             Json      @default("[]")
+  requirementSnapshot  Json
+  createdById          String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([serviceType, status, createdAt])
+  @@index([assigneeId, status, createdAt])
+  @@index([vehicleId, createdAt])
+}
+
 model RatingReview {
   id             String    @id @default(cuid())
   accountId      String
@@ -2694,10 +3164,10 @@ model CommunityFollow {
 }
 
 model StaticParkingPlan {
-  parkingType String @default("outdoor")
-  vehicleType String @default("房车")
-  months Int @default(1)
-  packageFee Int @default(0)
+  parkingType  String                     @default("outdoor")
+  vehicleType  String                     @default("房车")
+  months       Int                        @default(1)
+  packageFee   Int                        @default(0)
   id           String                     @id
   code         String                     @unique
   name         String
@@ -2710,15 +3180,15 @@ model StaticParkingPlan {
 }
 
 model StaticParkingApplication {
-  storeId String?
-  store Store? @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  ownerName String?
-  contactPhone String?
-  licensePlate String?
-  vehicleName String?
-  parkingType String?
-  assigneeId String?
-  vehicle StaticParkingVehicle?
+  storeId        String?
+  store          Store?                 @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  ownerName      String?
+  contactPhone   String?
+  licensePlate   String?
+  vehicleName    String?
+  parkingType    String?
+  assigneeId     String?
+  vehicle        StaticParkingVehicle?
   id             String                 @id
   applicationNo  String                 @unique
   accountId      String
@@ -2785,89 +3255,95 @@ model StaticParkingRefund {
 }
 
 model StaticParkingVehicle {
-  id String @id @default(cuid())
-  applicationId String @unique
-  application StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
-  vin String
-  licensePlate String
-  vehicleName String
-  mileage Int
-  status String @default("parked")
-  checkedInAt DateTime @default(now())
-  checkedOutAt DateTime?
-  inspectorId String
-  records StaticParkingRecord[]
+  id            String                   @id @default(cuid())
+  applicationId String                   @unique
+  application   StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  vin           String
+  licensePlate  String
+  vehicleName   String
+  mileage       Int
+  status        String                   @default("parked")
+  checkedInAt   DateTime                 @default(now())
+  checkedOutAt  DateTime?
+  inspectorId   String
+  records       StaticParkingRecord[]
+
   @@index([status, checkedInAt])
 }
 
 model StaticParkingRecord {
-  id String @id @default(cuid())
-  vehicleId String
-  vehicle StaticParkingVehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  kind String
-  category String
+  id          String                      @id @default(cuid())
+  vehicleId   String
+  vehicle     StaticParkingVehicle        @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  kind        String
+  category    String
   description String
-  occurredAt DateTime
-  media Json
-  status String @default("completed")
-  authorId String
-  createdAt DateTime @default(now())
-  updates StaticParkingRecordUpdate[]
+  occurredAt  DateTime
+  media       Json
+  status      String                      @default("completed")
+  authorId    String
+  createdAt   DateTime                    @default(now())
+  updates     StaticParkingRecordUpdate[]
+
   @@index([vehicleId, occurredAt])
 }
 
 model StaticParkingRecordUpdate {
-  id String @id @default(cuid())
-  recordId String
-  record StaticParkingRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
-  status String
+  id          String              @id @default(cuid())
+  recordId    String
+  record      StaticParkingRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  status      String
   description String
-  media Json
-  authorId String
-  createdAt DateTime @default(now())
+  media       Json
+  authorId    String
+  createdAt   DateTime            @default(now())
+
   @@index([recordId, createdAt])
 }
+
 // Frozen, private electronic contract records. Business relations are resolved before creation.
 model ElectronicContract {
-  id String @id @default(cuid())
-  businessType String
-  businessId String
-  accountId String
-  storeId String
-  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  templateId String
-  version Int
-  title String
-  html String
-  contentHash String
-  signers Json
-  status String @default("draft")
-  environment String @default("sandbox")
-  applyNo String? @unique
-  errorCode String?
-  archiveStatus String @default("pending")
-  archivePath String?
-  archiveHash String?
-  evidencePath String?
-  evidenceHash String?
-  leaseUntil DateTime?
-  createdBy String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  events ElectronicContractEvent[]
+  id            String                    @id @default(cuid())
+  businessType  String
+  businessId    String
+  accountId     String
+  storeId       String
+  account       Account                   @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  store         Store                     @relation(fields: [storeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  templateId    String
+  version       Int
+  title         String
+  html          String
+  contentHash   String
+  signers       Json
+  status        String                    @default("draft")
+  environment   String                    @default("sandbox")
+  applyNo       String?                   @unique
+  errorCode     String?
+  archiveStatus String                    @default("pending")
+  archivePath   String?
+  archiveHash   String?
+  evidencePath  String?
+  evidenceHash  String?
+  leaseUntil    DateTime?
+  createdBy     String
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+  events        ElectronicContractEvent[]
+
   @@unique([businessType, businessId, templateId, version], map: "ElectronicContract_business_version_key")
   @@index([accountId, createdAt])
   @@index([status, updatedAt])
 }
 
 model ElectronicContractEvent {
-  id String @id @default(cuid())
+  id         String             @id @default(cuid())
   contractId String
-  eventKey String @unique
-  kind String
-  processed Boolean @default(false)
-  createdAt DateTime @default(now())
-  contract ElectronicContract @relation(fields: [contractId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  eventKey   String             @unique
+  kind       String
+  processed  Boolean            @default(false)
+  createdAt  DateTime           @default(now())
+  contract   ElectronicContract @relation(fields: [contractId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
   @@index([processed, createdAt])
 }

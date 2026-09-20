@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { env } from '../../config/env.js'
 import { success } from '../../lib/response.js'
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
+import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 
 const shareCodeAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 const shareScenes = ['vehicle', 'special_offer', 'community', 'campsite', 'tour', 'hosting', 'invite'] as const
@@ -66,7 +67,7 @@ const shareHistoryQuerySchema = paginationSchema.extend({
 
 const commissionPreviewSchema = z.object({
   productType: z.string().trim().min(1),
-  productId: z.coerce.number().int().positive(),
+  productId: z.union([z.string().trim().min(1), z.number().int().positive()]),
   estimatedPrice: z.coerce.number().positive()
 })
 
@@ -383,6 +384,66 @@ export async function registerShareRoutes(app: FastifyInstance) {
     })
   })
 
+  app.get('/v1/commission/my-earnings', { preHandler: [app.authenticate] }, async (request) => {
+    const query = z.object({ status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
+    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true } })
+    const partyIds = partner ? [request.user.sub, partner.id] : [request.user.sub]
+    const where = { partyId: { in: partyIds }, ...(query.status ? { status: query.status } : {}) }
+    const [items, total, aggregate] = await Promise.all([
+      app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.commissionAllocation.count({ where }),
+      app.prisma.commissionAllocation.aggregate({ where, _sum: { amountCents: true, adjustmentCents: true } })
+    ])
+    const planIds = [...new Set(items.map(item => item.planId))]
+    const allocationIds = items.map(item => item.id)
+    const [plans, adjustments] = await Promise.all([
+      app.prisma.commissionPlan.findMany({ where: { id: { in: planIds } }, select: { id: true, businessType: true, version: true, settlementCycle: true, refundAdjustmentRule: true } }),
+      app.prisma.commissionAdjustment.findMany({ where: { allocationId: { in: allocationIds }, status: { in: ['pending', 'approved'] } }, orderBy: { createdAt: 'desc' }, select: { id: true, allocationId: true, kind: true, amountCents: true, reason: true, status: true, createdAt: true } })
+    ])
+    const planMap = new Map(plans.map(plan => [plan.id, plan]))
+    const adjustmentMap = new Map<string, typeof adjustments>()
+    for (const adjustment of adjustments) {
+      const current = adjustmentMap.get(adjustment.allocationId) ?? []
+      current.push(adjustment)
+      adjustmentMap.set(adjustment.allocationId, current)
+    }
+    const excludedItems = (feeSnapshot: unknown) => Array.isArray(feeSnapshot)
+      ? feeSnapshot.filter(item => item && typeof item === 'object' && (item as { excludeFromCommission?: unknown }).excludeFromCommission === true).map(item => {
+        const fee = item as { id?: unknown; feeType?: unknown; name?: unknown; amountCents?: unknown }
+        return { id: String(fee.id ?? ''), feeType: String(fee.feeType ?? ''), name: String(fee.name ?? ''), amountCents: Number(fee.amountCents ?? 0) }
+      })
+      : []
+    return success({
+      items: items.map(item => {
+        const plan = planMap.get(item.planId)
+        const fees = excludedItems(item.feeSnapshot)
+        return {
+          id: item.id,
+          orderId: item.orderId,
+          orderNo: item.orderNo,
+          partyRole: item.partyRole,
+          amountCents: item.amountCents,
+          adjustmentCents: item.adjustmentCents,
+          payableCents: Math.max(0, item.amountCents - item.adjustmentCents),
+          status: item.status,
+          businessType: plan?.businessType ?? null,
+          planVersion: plan?.version ?? item.planVersion,
+          settlementCycle: plan?.settlementCycle ?? null,
+          refundAdjustmentRule: plan?.refundAdjustmentRule ?? null,
+          excludedCents: fees.reduce((sum, fee) => sum + fee.amountCents, 0),
+          excludedItems: fees,
+          adjustments: (adjustmentMap.get(item.id) ?? []).map(adjustment => ({ ...adjustment, createdAt: adjustment.createdAt.toISOString() })),
+          settledAt: item.settledAt?.toISOString() ?? null,
+          createdAt: item.createdAt.toISOString()
+        }
+      }),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+      summary: { amountCents: aggregate._sum.amountCents ?? 0, adjustmentCents: aggregate._sum.adjustmentCents ?? 0, payableCents: (aggregate._sum.amountCents ?? 0) - (aggregate._sum.adjustmentCents ?? 0) }
+    })
+  })
+
   app.get('/v1/share/achievements', { preHandler: [app.authenticate] }, async (request) => {
     await ensureAchievementDefinitions(app)
     const [definitions, records] = await Promise.all([
@@ -474,18 +535,24 @@ export async function registerShareRoutes(app: FastifyInstance) {
   app.post('/v1/share/commission/preview', { preHandler: [app.authenticate] }, async (request) => {
     const body = commissionPreviewSchema.parse(request.body)
     const productType = body.productType.toLowerCase()
-    const rate = productType === 'vehicle' ? 0.12 : productType === 'campsite' || productType === 'tour' ? 0.08 : 0.05
-    const totalEstimate = roundCurrency(body.estimatedPrice * rate)
-    const isPlusReward = body.estimatedPrice >= 1000
-    const plusRewardAmount = isPlusReward ? roundCurrency(Math.max(8, body.estimatedPrice * 0.02)) : 0
+    const businessType = productType === 'vehicle' || productType === 'vehicle_rental' ? 'vehicle_rental' : productType
+    const resourceType = businessType === 'vehicle_rental' ? 'vehicle' : businessType
+    const plan = await resolveActiveCommissionPlan(app.prisma, businessType, [{ id: 'preview', feeType: 'rental', name: '预估订单', amountCents: Math.round(body.estimatedPrice * 100) }], resourceType, String(body.productId))
+    const snapshot = (plan?.feeSnapshot ?? []) as Array<{ amountCents: number; excludeFromCommission?: boolean }>
+    const distributableCents = snapshot.filter(item => !item.excludeFromCommission).reduce((sum, item) => sum + item.amountCents, 0)
+    const currentPlan = plan ? await app.prisma.commissionPlan.findUnique({ where: { id: plan.planId }, select: { participants: true } }) : null
+    const participants = Array.isArray(currentPlan?.participants) ? currentPlan.participants as Array<{ role?: string; basisPoints?: number }> : []
+    const rewardBasisPoints = participants.filter(item => item.role !== 'platform').reduce((sum, item) => sum + (typeof item.basisPoints === 'number' ? item.basisPoints : 0), 0)
+    const totalEstimate = plan ? roundCurrency(distributableCents / 100 * rewardBasisPoints / 10000) : 0
 
     return success({
       productType,
       productId: body.productId,
       estimatedPrice: roundCurrency(body.estimatedPrice),
       totalEstimate,
-      isPlusReward,
-      plusRewardAmount
+      isPlusReward: false,
+      plusRewardAmount: 0,
+      configured: Boolean(plan)
     })
   })
 

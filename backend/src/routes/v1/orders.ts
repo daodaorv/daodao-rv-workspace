@@ -8,6 +8,9 @@ import { getCouponAvailability } from '../../services/coupon-service.js'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { ensureAdminActionPermission } from '../admin-helpers.js'
+import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
+import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
+import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 
 const ORDER_STATUS_DEFINITIONS = [
   { code: 'pending', name: '待支付' },
@@ -122,7 +125,8 @@ const createOrderSchema = z.object({
     phone: z.string().min(1),
     idCard: z.string().optional(),
     driverLicense: z.string().optional()
-  }).optional()
+  }).optional(),
+  channelCode: z.string().trim().max(80).optional()
 })
 
 const listOrdersSchema = z.object({
@@ -1727,6 +1731,14 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const orderNo = generateOrderNo()
+      const commissionPlan = await resolveActiveCommissionPlan(tx, 'vehicle_rental', [
+        { id: 'rental_fee', feeType: 'rental_fee', name: '车辆租赁费', amountCents: price.rentalFee },
+        { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: price.insuranceFee },
+        { id: 'service_fee', feeType: 'service_fee', name: '平台服务费', amountCents: price.serviceFee }
+      ], 'vehicle', body.vehicleId)
+      const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', body.vehicleId)
+      const channel = await resolveDistributionChannel(tx, body.channelCode)
+      if (channel) attributionSnapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } })
       const order = await tx.order.create({
         data: {
           orderNo,
@@ -1749,6 +1761,10 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           contactPhone,
           contactIdCard: contact.idCard || null,
           contactDriverLicense: contact.driverLicense || null
+          ,commissionPlanId: commissionPlan?.planId ?? null,
+          commissionPlanVersion: commissionPlan?.planVersion ?? null,
+          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? undefined,
+          attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })
 

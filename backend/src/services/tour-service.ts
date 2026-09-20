@@ -7,6 +7,10 @@ import type {
   TourBookingPayment
 } from '@prisma/client'
 import { centsToYuan, yuanToCents } from './hosting-service.js'
+import { resolveResourceAttribution } from './cooperation-attribution-service.js'
+import { resolveActiveCommissionPlan } from './commission-plan-service.js'
+import { resolveDistributionChannel } from './distribution-channel-service.js'
+import { snapshotSupplierCostRules } from './supplier-cost-settlement-service.js'
 
 const tourOrderNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const tourPaymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -546,6 +550,7 @@ export async function createTourBooking(
     contactId?: string
     insurancePlanId?: string
     insurancePlanName?: string
+    channelCode?: string
     additionalServices?: Array<{
       id: string
       name: string
@@ -606,6 +611,13 @@ export async function createTourBooking(
     additionalServices
   })
 
+  const commissionPlan = await resolveActiveCommissionPlan(tx, 'tour', [
+    { id: 'adult_fee', feeType: 'adult_fee', name: '成人费用', amountCents: amounts.adultFee },
+    { id: 'child_fee', feeType: 'child_fee', name: '儿童费用', amountCents: amounts.childFee },
+    { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: amounts.insuranceFee },
+    { id: 'services_fee', feeType: 'services_fee', name: '服务费', amountCents: amounts.servicesFee }
+  ], 'tour', tour.id)
+  const supplierCostSnapshot = await snapshotSupplierCostRules(tx, 'tour', tour.id)
   const booking = await tx.tourBooking.create({
     data: {
       orderNo: generateTourOrderNo(),
@@ -633,6 +645,11 @@ export async function createTourBooking(
       couponDiscount: amounts.couponDiscount,
       totalAmount: amounts.totalAmount,
       actualAmount: amounts.actualAmount,
+      commissionPlanId: commissionPlan?.planId ?? null,
+      commissionPlanVersion: commissionPlan?.planVersion ?? null,
+      ...(commissionPlan ? { commissionFeeSnapshot: commissionPlan.feeSnapshot } : {}),
+      supplierCostSnapshot: supplierCostSnapshot as unknown as Prisma.InputJsonValue,
+      attributionSnapshot: (await (async () => { const snapshot = await resolveResourceAttribution(tx, 'tour', tour.id); const channel = await resolveDistributionChannel(tx, input.channelCode); if (channel) snapshot.partners.push({ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints, config: { channelCode: channel.code, channelId: channel.id } }); return snapshot })()) as unknown as Prisma.InputJsonValue,
       status: 'pending_payment',
       paymentDeadline: new Date(Date.now() + 15 * 60 * 1000)
     },
@@ -654,9 +671,6 @@ export async function createTourBooking(
 
   return {
     ...booking,
-    batch: {
-      ...booking.batch,
-      currentPeople: booking.batch.currentPeople + guests
-    }
+    batch: { ...batch, currentPeople: batch.currentPeople + guests }
   }
 }

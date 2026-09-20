@@ -36,6 +36,14 @@
     {
       "path": "pages/hosting/static-parking",
       "style": { "navigationBarTitleText": "静态托管现场" }
+    },
+    {
+      "path": "pages/cooperation/index",
+      "style": { "navigationBarTitleText": "合作车辆现场服务" }
+    },
+    {
+      "path": "pages/service-work-orders/index",
+      "style": { "navigationBarTitleText": "整备与维修工单" }
     }
   ],
   "tabBar": {

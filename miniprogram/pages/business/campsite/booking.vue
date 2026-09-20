@@ -346,12 +346,14 @@ const campsiteId = ref('');
 const siteTypeId = ref('');
 const pageReady = ref(false);
 const redirectUrl = ref('/pages/business/campsite/booking');
+const channelCode = ref('');
 let cachedRouteParams: Record<string, any> | null = null;
 let couponListenerRegistered = false;
 
 const setupPage = (options: any) => {
   campsiteId.value = options?.campsiteId || '';
   siteTypeId.value = options?.siteTypeId || '';
+  channelCode.value = typeof options?.channelCode === 'string' ? options.channelCode.trim() : '';
   selectedContactId.value = '';
   loadBookingData();
   if (contactList.value.length) {
@@ -920,6 +922,7 @@ const submitBooking = async () => {
       contactPhone: bookingForm.value.contactPhone,
       remark: bookingForm.value.remark?.trim() || '',
       couponId: selectedCoupon.value?.id,
+      channelCode: channelCode.value || undefined,
       contactId: selectedContactId.value || undefined,
       insurancePlanId: selectedInsurancePlan.value?.id,
       insurancePlanName: selectedInsurancePlan.value?.name,

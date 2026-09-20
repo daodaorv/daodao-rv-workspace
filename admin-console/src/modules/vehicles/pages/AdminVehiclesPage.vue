@@ -695,6 +695,15 @@
         </div>
         <label class="full">后台备注<el-input v-model="profileForm.adminNotes" type="textarea" :rows="3" /></label>
         <label class="full">变更原因<el-input v-model="profileForm.reason" /></label>
+        <div v-if="commissionEnabled" class="full structured-field">
+          <span class="structured-field__label">分润收费项</span>
+          <el-alert type="info" :closable="false" title="未勾选的收费项默认参与分润；仅勾选‘不参与分润’的项目会从分润基数排除。" />
+          <el-alert v-if="commissionRuleError" type="error" :closable="false" :title="commissionRuleError" />
+          <div v-for="rule in commissionFeeRules" :key="rule.feeType" class="commission-fee-rule">
+            <span>{{ rule.label }}</span>
+            <el-checkbox v-model="rule.excludeFromCommission" :disabled="commissionRuleSaving" @change="saveVehicleCommissionFeeRule(rule)">不参与分润</el-checkbox>
+          </div>
+        </div>
         </div>
       </div>
       <div class="drawer-actions">
@@ -1244,6 +1253,7 @@ import {
   ElTag
 } from 'element-plus'
 import { fetchCities, fetchStores } from '@/api/store'
+import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import {
   createAdminVehicle,
   createAdminVehicleModel,
@@ -1450,6 +1460,11 @@ const retireDescriptionRange = ref<Range | null>(null)
 const retireAttachmentInput = ref<HTMLInputElement | null>(null)
 const retireAttachmentUrls = ref<string[]>([])
 const profileForm = ref<AdminVehicleProfileForm>(buildVehicleProfileForm(undefined))
+const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
+const commissionRuleSaving = ref(false)
+const commissionRuleError = ref('')
+const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
+const vehicleFeeLabels: Record<string, string> = { rental_fee: '租赁费', service_fee: '服务费', insurance_fee: '保险费', cleaning_fee: '整备清洁费' }
 const modelForm = ref<AdminVehicleModelForm>(buildVehicleModelForm(undefined))
 const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   modelCatalogId: '',
@@ -2266,8 +2281,34 @@ function openProfile(vehicle: AdminVehicleRecord) {
   profileImageList.value = normalizeImageList(profileForm.value.imagesText)
   syncProfileFeatureState()
   profileStoreSelection.value = buildStoreSelection(profileForm.value.storeId)
+  commissionRuleError.value = ''
+  commissionFeeRules.value = commissionEnabled ? Object.entries(vehicleFeeLabels).map(([feeType, label]) => ({ id: '', resourceType: 'vehicle', resourceId: vehicle.id, feeType, excludeFromCommission: false, version: 0, status: 'active', label })) : []
   profileVisible.value = true
+  if (commissionEnabled) void loadVehicleCommissionFeeRules(vehicle.id)
   void nextTick(() => syncProfileDescriptionEditor())
+}
+
+async function loadVehicleCommissionFeeRules(vehicleId: string) {
+  try {
+    const savedRules = await listCommissionFeeRules('vehicle', vehicleId)
+    commissionFeeRules.value = commissionFeeRules.value.map(rule => ({ ...rule, ...(savedRules.find(item => item.feeType === rule.feeType) ?? {}) }))
+  } catch (error) {
+    commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则加载失败'
+  }
+}
+
+async function saveVehicleCommissionFeeRule(rule: CommissionFeeRule & { label: string }) {
+  if (!selectedVehicle.value || commissionRuleSaving.value) return
+  commissionRuleSaving.value = true
+  commissionRuleError.value = ''
+  try {
+    const saved = await saveCommissionFeeRuleApi({ resourceType: 'vehicle', resourceId: selectedVehicle.value.id, feeType: rule.feeType, excludeFromCommission: rule.excludeFromCommission, ...(rule.version ? { expectedVersion: rule.version } : {}) })
+    Object.assign(rule, saved)
+  } catch (error) {
+    commissionRuleError.value = error instanceof Error ? error.message : '分润收费项规则保存失败'
+  } finally {
+    commissionRuleSaving.value = false
+  }
 }
 
 function syncVehicleStatusForm(vehicle: AdminVehicleRecord) {

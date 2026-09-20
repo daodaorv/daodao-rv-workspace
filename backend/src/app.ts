@@ -17,6 +17,14 @@ import { registerAdminCommunityRoutes } from './routes/admin-community.js'
 import { registerAdminContentRoutes } from './routes/admin-content.js'
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
 import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
+import { registerCooperationManagementRoutes } from './routes/cooperation-management.js'
+import { registerCooperationServiceOrderRoutes } from './routes/cooperation-service-orders.js'
+import { registerCooperationParkingRoutes } from './routes/cooperation-parking.js'
+import { registerCooperationFinanceRoutes } from './routes/cooperation-finance.js'
+import { registerAdminCommissionRoutes } from './routes/admin-commission.js'
+import { registerAdminServiceWorkOrderRoutes } from './routes/admin-service-work-orders.js'
+import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-orders.js'
+import { registerAdminSupplierSettlementRoutes } from './routes/admin-supplier-settlements.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
 import { registerAdminMarketingShareInviteRoutes } from './routes/admin-marketing-share-invite.js'
@@ -105,6 +113,7 @@ export async function buildApp(config: AppConfig) {
   await registerElectronicContractCallback(app)
 
   const registerV1Routes = async (instance: FastifyInstance) => {
+    await registerCooperationParkingRoutes(instance, 'customer')
     await registerCustomerAcceptanceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
     await registerElectronicContractUserRoutes(instance)
@@ -151,6 +160,13 @@ export async function buildApp(config: AppConfig) {
     await registerAdminFinanceRoutes(instance)
     await registerAdminCrowdfundingProjectRoutes(instance)
     await registerAdminEnterpriseBookingRoutes(instance)
+    await registerCooperationManagementRoutes(instance)
+    await registerCooperationServiceOrderRoutes(instance)
+    await registerCooperationParkingRoutes(instance, 'admin')
+    await registerCooperationFinanceRoutes(instance)
+    await registerAdminCommissionRoutes(instance)
+    await registerAdminServiceWorkOrderRoutes(instance)
+    await registerAdminSupplierSettlementRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
     await registerAdminContentRoutes(instance)
@@ -175,8 +191,10 @@ export async function buildApp(config: AppConfig) {
   }
 
   const registerOpsRoutesPlugin: FastifyPluginAsync = async (instance) => {
+    await registerCooperationParkingRoutes(instance, 'ops')
     await registerElectronicContractOpsRoutes(instance)
     await registerOpsFulfillmentRoutes(instance)
+    await registerOpsServiceWorkOrderRoutes(instance)
     await registerStaffStaticParkingCustody(instance)
   }
 

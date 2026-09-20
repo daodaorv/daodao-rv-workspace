@@ -1,0 +1,84 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+
+let app: Awaited<ReturnType<typeof createApp>>, admin = '', customer = ''
+const suffix = randomUUID(), partnerId = 'TEST-SERVICE-P-' + suffix, ruleId = 'TEST-SERVICE-R-' + suffix
+const orderIds: string[] = []
+const previous = process.env.COOPERATION_MANAGEMENT_ENABLED
+const headers = () => ({ authorization: 'Bearer ' + admin })
+const base = '/api/admin/v1/cooperation/services'
+const input = () => ({ requestId: randomUUID(), partnerId, ruleId, storeId: 'store_hz_001', externalOrderNo: '', vehicleName: '测试合作车辆', licensePlate: '浙A临时测试', vehicleType: 'motorhome_c', contactName: '测试经办人', contactPhone: '13800000000', services: ['pickup', 'return', 'parking'], expectedStartAt: '2026-09-01T15:00:00+08:00', expectedEndAt: '2026-09-15T09:00:00+08:00', payer: { kind: 'partner', partnerId }, remark: '隔离测试预约' })
+beforeAll(async () => {
+  process.env.COOPERATION_MANAGEMENT_ENABLED = 'true'
+  app = await createApp()
+  for (const phone of ['13900000000', '13800000000']) {
+    const response = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone, password: 'Passw0rd!' } })
+    expect(response.statusCode).toBe(200)
+    if (phone === '13900000000') admin = response.json().data.token
+    else customer = response.json().data.token
+  }
+  await prisma.cooperationPartner.create({ data: { id: partnerId, partnerNo: partnerId, name: '测试合作方', entityType: 'company', entityName: '测试付款主体', contactName: '测试经办人', contactPhone: '13800000000', status: 'active', createdById: 'test', updatedById: 'test', stores: { create: { storeId: 'store_hz_001' } } } })
+  const last = await prisma.cooperationBusinessRule.findFirst({ where: { businessType: 'temporary' }, orderBy: { version: 'desc' } })
+  await prisma.cooperationBusinessRule.create({ data: { id: ruleId, businessType: 'temporary', version: (last?.version ?? 0) + 1, name: '测试临时合作收费', status: 'approved', createdById: 'test', config: { businessType: 'temporary', handoverPairCents: 37500, parkingDayCents: 1000, longStayRule: 'calendar_boundary_eight_hours', revenueShare: [] } } })
+})
+afterAll(async () => {
+  if (previous === undefined) delete process.env.COOPERATION_MANAGEMENT_ENABLED
+  else process.env.COOPERATION_MANAGEMENT_ENABLED = previous
+  await prisma.adminAuditLog.deleteMany({ where: { targetId: { in: orderIds } } })
+  await prisma.cooperationServiceOrder.deleteMany({ where: { partnerId } })
+  await prisma.cooperationBusinessRule.deleteMany({ where: { id: ruleId } })
+  await prisma.cooperationPartnerStore.deleteMany({ where: { partnerId } })
+  await prisma.cooperationPartner.deleteMany({ where: { id: partnerId } })
+  await app?.close()
+  await prisma.$disconnect()
+})
+
+describe('合作服务预约不虚构停车事实与收入', () => {
+  it('未登录、客户身份和关闭开关不能访问', async () => {
+    expect((await app.inject({ method: 'GET', url: base })).statusCode).toBe(401)
+    expect((await app.inject({ method: 'GET', url: base, headers: { authorization: 'Bearer ' + customer } })).statusCode).toBe(403)
+    delete process.env.COOPERATION_MANAGEMENT_ENABLED
+    expect((await app.inject({ method: 'GET', url: base, headers: headers() })).statusCode).toBe(503)
+    process.env.COOPERATION_MANAGEMENT_ENABLED = 'true'
+  })
+  it('固定快照并发重试只建一次，不接受预计费用和未知车型', async () => {
+    const body = input()
+    expect((await app.inject({ method: 'POST', url: base, headers: headers(), payload: { ...body, amountCents: 15000 } })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'POST', url: base, headers: headers(), payload: { ...body, vehicleType: '自定义车型' } })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'POST', url: base, headers: headers(), payload: { ...body, expectedEndAt: '2026-08-01T00:00:00+08:00' } })).statusCode).toBe(400)
+    const responses = await Promise.all([0, 1].map(() => app.inject({ method: 'POST', url: base, headers: headers(), payload: body })))
+    for (const response of responses) expect(response.statusCode, response.body).toBe(200)
+    const order = responses[0]!.json().data
+    orderIds.push(order.id)
+    expect(responses[1]!.json().data.id).toBe(order.id)
+    expect(order).toMatchObject({ status: 'pending', version: 1, payer: { kind: 'partner', partnerId, name: '测试付款主体' }, ruleSnapshot: { id: ruleId, config: { handoverPairCents: 37500, parkingDayCents: 1000 } } })
+    expect(order).not.toHaveProperty('amountCents')
+    expect(order).not.toHaveProperty('enteredAt')
+    expect((await app.inject({ method: 'POST', url: base, headers: headers(), payload: { ...body, licensePlate: '浙A其他车辆' } })).statusCode).toBe(409)
+    await prisma.cooperationPartner.update({ where: { id: partnerId }, data: { entityName: '更新后的主体' } })
+    expect((await prisma.cooperationServiceOrder.findUniqueOrThrow({ where: { id: order.id } })).payer).toMatchObject({ name: '测试付款主体' })
+  })
+  it('其他付款名称不创建合作方，外部订单不能重复，撤回受版本保护', async () => {
+    const count = await prisma.cooperationPartner.count()
+    const body = { ...input(), externalOrderNo: suffix, payer: { kind: 'other', name: '临时付款责任人' } }
+    const response = await app.inject({ method: 'POST', url: base, headers: headers(), payload: body })
+    expect(response.statusCode, response.body).toBe(200)
+    const order = response.json().data
+    orderIds.push(order.id)
+    expect(await prisma.cooperationPartner.count()).toBe(count)
+    expect(order.payer).toEqual(body.payer)
+    expect((await app.inject({ method: 'POST', url: base, headers: headers(), payload: { ...body, requestId: randomUUID() } })).statusCode).toBe(409)
+    expect((await app.inject({ method: 'POST', url: base + '/' + order.id + '/status', headers: headers(), payload: { expectedVersion: 1, status: 'withdrawn', reason: '合作方取消预约' } })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'POST', url: base + '/' + order.id + '/status', headers: headers(), payload: { expectedVersion: 1, status: 'rejected', reason: '重复处理不得覆盖' } })).statusCode).toBe(409)
+    expect((await app.inject({ method: 'GET', url: base + '?keyword=' + suffix, headers: headers() })).json().data.items).toHaveLength(1)
+  })
+  it('无效付款方、门店、规则以及暂停合作方不能创建新业务', async () => {
+    for (const override of [{ payer: { kind: 'partner', partnerId: 'missing' } }, { storeId: 'missing' }, { ruleId: 'missing' }, { payer: { kind: 'partner', partnerId, name: '夹带其他名称' } }]) {
+      expect((await app.inject({ method: 'POST', url: base, headers: headers(), payload: { ...input(), ...override } })).statusCode).toBe(400)
+    }
+    await prisma.cooperationPartner.update({ where: { id: partnerId }, data: { status: 'paused' } })
+    expect((await app.inject({ method: 'POST', url: base, headers: headers(), payload: input() })).statusCode).toBe(400)
+  })
+})

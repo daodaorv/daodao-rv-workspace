@@ -5,7 +5,7 @@ export const acceptanceSignatureSchema = z.object({
   expectedVersion: z.number().int().positive(),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/),
   confirmed: z.literal(true),
-  strokes: z.array(z.array(point).min(2).max(2000)).min(1).max(100)
+  strokes: z.array(z.array(point).min(1).max(2000)).min(1).max(100)
 }).strict().superRefine((value, context) => {
   const points = value.strokes.flat()
   if (points.length < 12 || points.length > 10000) context.addIssue({ code: 'custom', message: '请手写完整签名' })

@@ -5,6 +5,7 @@ This workspace is an active four-end implementation repository, not a documentat
 Before making changes, read:
 
 - `E:\codex-xm\daodaorv\README.md`
+- `E:\codex-xm\daodaorv\docs\文档索引.md`
 - `E:\codex-xm\daodaorv\docs\项目现状总览.md`
 - `E:\codex-xm\daodaorv\docs\contract-sync.md`
 - `E:\codex-xm\daodaorv\docs\Codex项目协作手册.md`

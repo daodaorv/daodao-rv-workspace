@@ -1,7 +1,7 @@
 <template>
   <section class="contracts">
     <h2>电子合同</h2>
-    <p>当前连接君子签沙箱。先核对正文和当事人，再发起签署；签约不代表付款、交车或过户完成。</p>
+    <p>当前使用已发布 PDF 标准模板。先核对模板参数和当事人，再发起签署；签约不代表付款、交车或过户完成。</p>
     <el-alert v-if="message" :title="message" :closable="false" />
     <el-button @click="load">刷新合同</el-button>
     <el-button @click="editing = !editing">准备合同</el-button>
@@ -34,14 +34,14 @@
       <el-table-column label="签约状态"><template #default="{ row }">{{ statusLabels[row.status] || '待核实' }}</template></el-table-column>
       <el-table-column label="归档"><template #default="{ row }">{{ row.archiveStatus === 'archived' ? '已归档' : row.archiveStatus === 'failed' ? '待重试' : '待归档' }}</template></el-table-column>
       <el-table-column label="操作" width="320"><template #default="{ row }">
-        <el-button text @click="preview(row.id)">查看正文</el-button>
+        <el-button text @click="preview(row.id)">查看模板参数</el-button>
         <el-button v-if="row.status === 'draft'" text :disabled="busy" @click="act(row.id, 'send')">发起沙箱签约</el-button>
         <el-button text :disabled="busy" @click="act(row.id, 'sync')">同步状态</el-button>
         <el-button v-if="['pending','signed'].includes(row.status)" text @click="sign(row.id)">本人签署</el-button>
         <el-button v-if="row.archiveStatus === 'archived'" text @click="download(row.id)">下载合同</el-button>
       </template></el-table-column>
     </el-table>
-    <el-dialog v-model="previewVisible" title="冻结合同正文" width="85%"><iframe title="合同正文" sandbox="" :srcdoc="html" class="preview" /></el-dialog>
+    <el-dialog v-model="previewVisible" title="冻结 PDF 模板参数" width="85%"><pre class="preview">{{ html }}</pre></el-dialog>
   </section>
 </template>
 <script setup lang="ts">
@@ -53,7 +53,7 @@ const authStore = useAuthStore()
 const base = '/admin/v1/electronic-contracts'
 const templates = ref<Array<{ id: string; title: string; available: boolean; fields: string[] }>>([])
 const records = ref<Array<{ id: string; title: string; businessId: string; version: number; status: string; archiveStatus: string }>>([])
-const templateId = ref('rental-v1'), businessId = ref(''), version = ref(1), fields = ref<Record<string,string>>({})
+const templateId = ref('rental-pdf-v1'), businessId = ref(''), version = ref(1), fields = ref<Record<string,string>>({})
 const selected = computed(() => templates.value.find(t => t.id === templateId.value))
 const automaticFields = ['contractNo','version','orderNo','payableAmount','renterName','renterIdentity','vehicleModel','plateNumber','vin','seats','vehicleIdentification','lessorName','lessorCreditCode','ownerName','ownerIdentity','operatorName','operatorIdentity']
 const customer = ref({ accountId: '', fullName: '', identityCard: '', mobile: '' })
@@ -75,7 +75,7 @@ async function create() {
   try {
     const actorId = authStore.profile?.id
     if (!actorId) throw new Error('请刷新登录资料后再创建合同')
-    const rental=templateId.value==='rental-v1'
+    const rental=templateId.value==='rental-pdf-v1'
     await request(base,{method:'POST',body:JSON.stringify({businessType:rental?'rental':'hosting',businessId:businessId.value,templateId:templateId.value,version:version.value,fields:fields.value,
       signers:[{...customer.value,identityType:1,searchKey:rental?'承租方签署处':'委托人签署处'},{...enterprise.value,accountId:actorId,identityType:12,searchKey:rental?'出租方签署处':'运营方签署处'}]})})
     message.value='已冻结合同版本，请查看正文核对后发起'; editing.value=false; await load()
@@ -86,7 +86,7 @@ async function act(id:string, action:string) {
   busy.value=true
   try {await request(`${base}/${id}/${action}`,{method:'POST'});await load();message.value='已更新，请以合同状态为准'} catch(error){message.value=(error as Error).message} finally{busy.value=false}
 }
-async function preview(id:string) {try{html.value=(await request<{html:string}>(`${base}/${id}`)).html;previewVisible.value=true}catch{message.value='正文读取失败'}}
+async function preview(id:string) {try{const result=await request<Record<string, unknown>>(`${base}/${id}`);html.value=JSON.stringify(result,null,2);previewVisible.value=true}catch{message.value='模板参数读取失败'}}
 async function sign(id:string) {try{const result=await request<{url:string}>(`${base}/${id}/signing-link`,{method:'POST'});window.open(result.url,'_blank','noopener,noreferrer')}catch{message.value='当前账号无法获取签署链接'}}
 async function download(id:string){try{const response=await requestText(`${base}/${id}/file`);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='电子合同.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch{message.value='合同尚不可下载'}}
 onMounted(load)

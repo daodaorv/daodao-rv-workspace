@@ -61,6 +61,14 @@
         </view>
       </view>
 
+      <view class="invite-stats-card commission-card">
+        <view class="card-header"><text class="header-title">订单分润收益</text></view>
+        <view class="invite-grid">
+          <view class="invite-item"><text class="invite-value highlight">¥{{ (commissionSummary.amountCents / 100).toFixed(2) }}</text><text class="invite-label">累计分润</text></view>
+          <view class="invite-item"><text class="invite-value">¥{{ (commissionSummary.payableCents / 100).toFixed(2) }}</text><text class="invite-label">待结算分润</text></view>
+        </view>
+      </view>
+
       <!-- 快捷操作 -->
       <view class="quick-actions-card">
         <view class="card-header">
@@ -302,6 +310,7 @@ const {
 
 // 邀请统计
 const inviteStats = ref<InviteStats>(createEmptyInviteStats())
+const commissionSummary = ref({ amountCents: 0, adjustmentCents: 0, payableCents: 0 })
 
 // 奖励规则
 const rewardRules = computed(() => shareRewardRules)
@@ -316,6 +325,16 @@ const loadInviteStats = async () => {
   } catch (error) {
     inviteStats.value = createEmptyInviteStats()
     logger.error('加载邀请统计失败', error)
+  }
+}
+
+const loadCommissionSummary = async () => {
+  try {
+    const res = await shareApi.getMyCommissionEarnings({ page: 1, pageSize: 1 })
+    commissionSummary.value = res.data.summary
+  } catch (error) {
+    commissionSummary.value = { amountCents: 0, adjustmentCents: 0, payableCents: 0 }
+    logger.error('加载订单分润收益失败', error)
   }
 }
 
@@ -347,6 +366,7 @@ const handleRefresh = async () => {
       loadPosterDecoration(),
       refreshStats(),
       loadInviteStats(),
+      loadCommissionSummary(),
       loadRecentRecords()
     ])
     uni.showToast({
@@ -526,6 +546,7 @@ const setupPromotionCenterPage = async (options: any) => {
   pageReady.value = true
   await loadPosterDecoration()
   await initPageData()
+  await loadCommissionSummary()
 }
 
 /**

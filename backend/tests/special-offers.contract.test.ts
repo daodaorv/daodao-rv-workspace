@@ -406,6 +406,7 @@ describe('special offers contract', () => {
   })
 
   it('blocks special-offer order creation for blocked risk accounts before coupon or vehicle lock side effects', async () => {
+    const lockCountBefore = await prisma.vehicleLock.count({ where: { accountId: customerAccountId } })
     await prisma.account.update({
       where: { id: customerAccountId },
       data: {
@@ -456,11 +457,8 @@ describe('special offers contract', () => {
         }
       })
     ).resolves.toBe(0)
-    await expect(
-      prisma.vehicleLock.count({
-        where: { accountId: customerAccountId }
-      })
-    ).resolves.toBe(0)
+    const lockCountAfter = await prisma.vehicleLock.count({ where: { accountId: customerAccountId } })
+    expect(lockCountAfter).toBe(lockCountBefore)
     await expect(
       prisma.userCoupon.findUnique({
         where: {

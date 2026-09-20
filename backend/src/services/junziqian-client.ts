@@ -165,20 +165,20 @@ export class JunziqianClient {
     }))
   }
 
-  /** Internal adapter only. Callers must freeze approved content, authenticate signers and persist idempotency first. */
-  async createHtmlContract(input: { title: string; html: string; signers: JunziqianSigner[]; callbackUrl: string }): Promise<string> {
-    if (!input.title.trim() || input.title.length > 100 || !input.html.trim() || !input.signers.length) throw new JunziqianError('INVALID_CONTRACT')
+  /** PDF API-template发起。模板正文和签字域均由君子签PDF模板维护。 */
+  async createPdfTemplateContract(input: { title: string; templateNo: string; templateParams: Record<string, string>; signers: JunziqianSigner[]; callbackUrl: string }): Promise<string> {
+    if (!input.title.trim() || input.title.length > 100 || !input.templateNo.trim() || !input.signers.length) throw new JunziqianError('INVALID_CONTRACT')
     const callback = new URL(input.callbackUrl)
     if (callback.protocol !== 'https:' || callback.username || callback.password) throw new JunziqianError('INVALID_CALLBACK')
     const identities = new Set<string>()
     for (const signer of input.signers) {
-      if (!signer.fullName.trim() || !signer.identityCard.trim() || !signer.searchKey.trim() || !input.html.includes(signer.searchKey)) throw new JunziqianError('INVALID_SIGNER')
+      if (!signer.fullName.trim() || !signer.identityCard.trim() || !signer.searchKey.trim()) throw new JunziqianError('INVALID_SIGNER')
       if (identities.has(signer.identityCard)) throw new JunziqianError('DUPLICATE_SIGNER')
       identities.add(signer.identityCard)
       if (signer.identityType >= 11 ? !signer.email : !/^1\d{10}$/.test(signer.mobile || '')) throw new JunziqianError('INVALID_SIGNER')
     }
     const data = await this.post('/v2/sign/applySign', {
-      contractName: input.title, htmlContent: input.html, fileType: '3', positionType: '2',
+      contractName: input.title, templateNo: input.templateNo, templateParams: JSON.stringify(input.templateParams), fileType: '4', positionType: '1',
       serverCa: '1', dealType: '0', canRefuse: '1', isArchive: '1', notifyUrl: input.callbackUrl,
       signatories: JSON.stringify(input.signers.map(signer => ({ ...signer, serverCaAuto: 0, noNeedVerify: 0, signLevel: 1 })))
     }, true)

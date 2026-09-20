@@ -18,6 +18,7 @@
         <text class="tip">{{ item.tip }}</text>
       </view>
     </view>
+    <button v-if="cooperationEnabled" @tap="openCooperation">合作车辆现场服务</button>
 
     <view class="panel">
       <view class="panel__header">
@@ -58,6 +59,8 @@ import {
 } from '@/utils/workbench-page-logic.mjs'
 
 const profile = ref(null)
+const cooperationEnabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'&&import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true'
+const openCooperation=()=>uni.navigateTo({url:'/pages/cooperation/index'})
 const loading = ref(false)
 const errorText = ref('')
 const summary = ref({

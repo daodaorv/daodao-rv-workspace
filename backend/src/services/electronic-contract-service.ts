@@ -24,7 +24,10 @@ export async function sendContract(db: PrismaClient, id: string, client = new Ju
   const claimed = await db.electronicContract.updateMany({ where: { id, status: 'draft' }, data: { status: 'sending' } })
   if (!claimed.count) return contractSummary(await db.electronicContract.findUniqueOrThrow({ where: { id } }))
   try {
-    const applyNo = await client.createHtmlContract({ title: record.title, html: record.html,
+    let pdf: { templateNo: string; templateParams: Record<string, string> }
+    try { pdf = JSON.parse(record.html) } catch { throw new Error('合同不是有效的PDF模板参数') }
+    if (!pdf?.templateNo || !pdf?.templateParams) throw new Error('合同不是PDF模板合同')
+    const applyNo = await client.createPdfTemplateContract({ title: record.title, ...pdf,
       signers: signers.map(({ accountId: _accountId, ...signer }) => signer), callbackUrl })
     return contractSummary(await db.electronicContract.update({ where: { id }, data: { applyNo, status: 'pending' } }))
   } catch {

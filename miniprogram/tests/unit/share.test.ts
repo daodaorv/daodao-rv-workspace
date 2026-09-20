@@ -159,6 +159,14 @@ test('shareApi.previewCommission gracefully degrades when endpoint is not availa
   assert.equal(preview, null)
 })
 
+test('shareApi.previewCommission hides an explicitly unconfigured commission plan', async () => {
+  installUniRequestMock((options) => {
+    options.success?.({ statusCode: 200, header: {}, data: { code: 0, message: 'success', data: { configured: false, totalEstimate: 0, plusRewardAmount: 0 } } })
+  })
+  const preview = await shareApi.previewCommission({ productType: 'campsite', productId: 'camp-001', estimatedPrice: 680 })
+  assert.equal(preview, null)
+})
+
 test('shareApi.getInviteRecords and getInviteStats normalize mixed backend payloads', async () => {
   installUniRequestMock((options) => {
     if (options.url.endsWith('/v1/invite/records')) {

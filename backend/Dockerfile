@@ -16,8 +16,9 @@ RUN npx prisma generate
 COPY src ./src
 COPY tests ./tests
 COPY tsconfig.json ./
+COPY tsconfig.build.json ./
 
-RUN npm run build
+RUN npx tsc -p tsconfig.build.json
 
 EXPOSE 3001
 

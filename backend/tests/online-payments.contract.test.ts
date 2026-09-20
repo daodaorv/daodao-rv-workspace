@@ -16,6 +16,8 @@ let accountId: string
 let token: string
 const orderIds: string[] = []
 const orderNos: string[] = []
+const campsiteIds: string[] = []
+const tourIds: string[] = []
 
 async function order() {
   const record = await prisma.order.create({ data: {
@@ -83,10 +85,42 @@ afterAll(async () => {
   await prisma.orderStatusLog.deleteMany({ where: { orderId: { in: orderIds } } })
   await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } })
   await prisma.order.deleteMany({ where: { id: { in: orderIds } } })
+  await prisma.campsiteBookingPayment.deleteMany({ where: { bookingId: { in: campsiteIds } } })
+  await prisma.campsiteBooking.deleteMany({ where: { id: { in: campsiteIds } } })
+  await prisma.tourBookingPayment.deleteMany({ where: { bookingId: { in: tourIds } } })
+  await prisma.tourBooking.deleteMany({ where: { id: { in: tourIds } } })
   await app.close()
 })
 
 describe('正式小程序支付协议与持久化', () => {
+  it.each(['campsite', 'tour'] as const)('%s 正式下单、到账回调和状态回查共享资金规则', async business => {
+    const common = { orderNo: `TEST-ONLINE-${randomUUID()}`, accountId, guests: 1, contactName: '[TEST]在线支付',
+      contactPhone: '13800000000', additionalServices: [], totalAmount: 1234, actualAmount: 1234,
+      status: 'pending_payment', paymentDeadline: new Date(Date.now() + 600000) }
+    let booking: { id: string; orderNo: string }
+    if (business === 'campsite') {
+      const site = await prisma.campsiteSiteType.findFirstOrThrow()
+      booking = await prisma.campsiteBooking.create({ data: { ...common, campsiteId: site.campsiteId, siteTypeId: site.id,
+        checkInDate: new Date('2027-01-01'), checkOutDate: new Date('2027-01-02'), nights: 1, siteFee: 1234, cleaningFee: 0 } })
+      campsiteIds.push(booking.id)
+    } else {
+      const batch = await prisma.tourBatch.findFirstOrThrow()
+      booking = await prisma.tourBooking.create({ data: { ...common, tourId: batch.tourId, batchId: batch.id,
+        adults: 1, children: 0, idCard: 'TEST-ID', emergencyContact: '测试联系人', emergencyPhone: '13800000000', adultFee: 1234, childFee: 0 } })
+      tourIds.push(booking.id)
+    }
+    orderNos.push(booking.orderNo)
+    const path = business === 'tour' ? 'tours' : 'campsites'
+    const response = await app.inject({ method: 'POST', url: `/api/v1/${path}/bookings/${booking.orderNo}/payments`, headers: { authorization: `Bearer ${token}` },
+      payload: { paymentMethod: 'wechat', amount: 12.34, authCode: 'one-time-code' } })
+    expect(response.statusCode).toBe(200)
+    const paymentNo = response.json().data.paymentNo
+    const { raw, headers } = signedWechat(notice(paymentNo))
+    expect((await app.inject({ method: 'POST', url: '/api/v1/payments/notify/wechat', headers, payload: raw })).statusCode).toBe(204)
+    const status = await app.inject({ method: 'GET', url: `/api/v1/${path}/payments/${paymentNo}/status`, headers: { authorization: `Bearer ${token}` } })
+    expect(status.json().data.status).toBe('success')
+    expect(status.json().data.paymentParams).not.toHaveProperty('payerId')
+  })
   it('微信下单使用正确请求签名，且渠道应答必须验签', async () => {
     const responseBody = JSON.stringify({ prepay_id: 'wx-real-format' })
     const timestamp = `${Math.floor(Date.now() / 1000)}`
