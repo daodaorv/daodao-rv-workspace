@@ -61,6 +61,13 @@ jobs:
         run: |
           npm run lint
           npm run typecheck
+          # The API smoke tests require a live, isolated backend and local env files.
+          printf 'NODE_ENV=test\nDATABASE_URL=%s\nTEST_DATABASE_URL=%s\nALLOW_TEST_DATA_MUTATION=true\n' "$TEST_DATABASE_URL" "$TEST_DATABASE_URL" > .env
+          cp .env backend/.env
+          printf 'VITE_API_BASE_URL=http://127.0.0.1:3001/api\n' > mobile-admin/.env
+          (cd backend && NODE_ENV=test DATABASE_URL="$TEST_DATABASE_URL" ALLOW_TEST_DATA_MUTATION=true nohup node node_modules/tsx/dist/cli.mjs src/index.ts > /tmp/ci-backend.log 2>&1 &)
+          trap 'cat /tmp/ci-backend.log | tail -60' ERR
+          export MOBILE_ADMIN_REQUIRE_REAL_API=1
           npm test
 
       - name: Build PC management console
@@ -70,7 +77,8 @@ jobs:
         run: |
           mkdir -p release/frontend release/backend
           cp -a admin-console/dist/. release/frontend/
-          tar --exclude=node_modules --exclude=dist --exclude=storage -czf release/backend.tar.gz backend
+          printf '%s' "$GITHUB_SHA" > release/frontend/version.txt
+          tar --exclude=node_modules --exclude=dist --exclude=storage --exclude='.env' --exclude='._*' -czf release/backend.tar.gz backend
           test -f release/frontend/index.html
           test -d release/frontend/assets
 
