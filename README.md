@@ -12,6 +12,7 @@
 - [Codex 项目协作手册](docs/Codex项目协作手册.md)
 - [GitNexus 代码图谱使用指南](docs/GitNexus代码图谱使用指南.md)
 - [本地环境与验证](docs/development-environment.md)
+- [GitHub 自动发布与宝塔部署](docs/github-actions-baota-deployment.md)
 - [测试数据初始化与验收清单](docs/测试数据初始化与验收清单.md)
 - [小程序图片资产清单与提示词](docs/小程序图片资产清单与提示词.md)
 - [四端用户培训 FAQ](docs/四端用户培训FAQ.md)

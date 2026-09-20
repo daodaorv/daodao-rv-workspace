@@ -1,6 +1,8 @@
 name: Deploy production PC and backend
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm:
@@ -21,8 +23,9 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    if: github.event.inputs.confirm == 'deploy-production'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event.inputs.confirm == 'deploy-production')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: production
     services:
       postgres:
@@ -47,6 +50,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Verify release failure recovery without production access
+        run: python3 deploy/test-server-release.py
+
       - name: Install workspace dependencies
         run: |
           npm ci --prefix backend
@@ -68,6 +74,7 @@ jobs:
           (cd backend && NODE_ENV=test DATABASE_URL="$TEST_DATABASE_URL" ALLOW_TEST_DATA_MUTATION=true nohup node node_modules/tsx/dist/cli.mjs src/index.ts > /tmp/ci-backend.log 2>&1 &)
           trap 'cat /tmp/ci-backend.log | tail -60' ERR
           export MOBILE_ADMIN_REQUIRE_REAL_API=1
+          export MINIPROGRAM_REQUIRE_REAL_API=1
           npm test
 
       - name: Build PC management console
@@ -88,7 +95,7 @@ jobs:
           mv SHA256SUMS release/SHA256SUMS
 
       - name: Configure SSH
-        if: ${{ !inputs.test_only }}
+        if: ${{ github.event_name == 'push' || !inputs.test_only }}
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -99,7 +106,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       - name: Upload release package
-        if: ${{ !inputs.test_only }}
+        if: ${{ github.event_name == 'push' || !inputs.test_only }}
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           PORT: ${{ secrets.DEPLOY_PORT }}
@@ -110,7 +117,7 @@ jobs:
           rsync -az --delete -e "ssh -i ~/.ssh/deploy_key -p ${PORT:-22}" release/ "$USER@$HOST:$ROOT/incoming/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/"
 
       - name: Deploy and verify
-        if: ${{ !inputs.test_only }}
+        if: ${{ github.event_name == 'push' || !inputs.test_only }}
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           PORT: ${{ secrets.DEPLOY_PORT }}
