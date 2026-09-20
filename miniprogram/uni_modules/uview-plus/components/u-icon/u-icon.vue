@@ -12,6 +12,7 @@
 		    :style="[imgStyle, addStyle(customStyle)]"
 		></image>
 		<!-- #ifdef MP-WEIXIN -->
+		<!-- 微信端使用随包 SVG 图标，避免在线字体失败及字体注册超时。 -->
 		<image
 		    v-else-if="customPrefix === 'uicon'"
 		    class="u-icon__svg"
