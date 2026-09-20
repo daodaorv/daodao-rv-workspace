@@ -35,7 +35,7 @@ jobs:
           npm ci --prefix admin-console
           npm ci --prefix mobile-admin
           npm ci --prefix miniprogram
-          npm --prefix backend exec prisma generate
+          npm --prefix backend exec prisma generate -- --schema prisma/schema.prisma
 
       - name: Verify and test
         run: |
