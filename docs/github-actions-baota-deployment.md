@@ -126,3 +126,11 @@ zulin.daodaorv.com
 - [项目现状总览](项目现状总览.md)
 - [跨端契约现状](contract-sync.md)
 - [正式支付准备清单](小程序正式支付准备清单.md)
+
+## CI 独立测试数据库
+
+Actions 每次运行创建临时 PostgreSQL 16 服务，数据库为 `daodaorv_ci_test`，仅通过 runner 的 `127.0.0.1:5432` 访问。`TEST_DATABASE_URL` 仅配置在测试步骤，不读取生产数据库 Secret。公开的 CI 密码只用于该临时服务，任务结束后服务随 runner 销毁。
+
+`npm test` 调用现有 `scripts/run-backend-tests.mjs`，按顺序检查测试库名、执行 `prisma migrate deploy` 初始化表结构、填充测试种子，再运行测试。禁止跳过测试或使用生产连接替代。
+
+手动工作流的 `test_only` 默认是 `true`：执行检查、测试及构建，但跳过 SSH、上传和生产发布。正式发布需显式设置 `test_only=false`，同时输入 `confirm=deploy-production`。
