@@ -30,7 +30,7 @@
 		>{{icon}}</text>
 		<!-- 这里进行空字符串判断，如果仅仅是v-if="label"，可能会出现传递0的时候，结果也无法显示 -->
 		<text
-		    v-if="label !== ''" 
+		    v-if="label !== ''"
 		    class="u-icon__label"
 		    :style="{
 			color: labelColor,
@@ -86,7 +86,7 @@
 			if (!fontUtil.params.loaded) {
 				fontUtil.loadFont();
 			}
-    	},
+        },
 		// #endif
 		data() {
 			return {
