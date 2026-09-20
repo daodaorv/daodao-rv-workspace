@@ -37,7 +37,7 @@ zulin.daodaorv.com
        -> 发布前端版本并切换 current
        -> 备份数据库并执行 prisma migrate deploy
        -> 重建后端容器
-       -> 检查 /api/ready 和首页
+       -> 检查容器 /ready 和首页
        -> 失败自动回滚前端，保留后端失败现场
 ```
 
@@ -65,14 +65,14 @@ zulin.daodaorv.com
 
 ## 4. 服务器发布规则
 
-服务器需要预先安装 Docker Compose、Node 运行时（仅用于迁移/检查时可选）和 `rsync`，并放置 `deploy/server-release.sh` 的受控副本。脚本必须：
+服务器需要预先安装 Docker Compose、Docker 基础镜像 `daodao-backend-base:24-alpine` 和 `rsync`，并放置 `deploy/server-release.sh` 的受控副本。生产 Compose 使用固定镜像 `daodaorv-prod-backend:release`，脚本会从发布源码构建该镜像后再执行迁移。脚本必须：
 
 1. 校验发布包中的 commit、前端 `index.html`、`assets/` 和后端 `package.json`。
 2. 创建前端和后端的带 commit 版本目录。
 3. 备份当前 `current` 指向、Docker Compose 配置、数据库和私有媒体卷。
 4. 先执行 `docker compose config`，失败立即停止。
 5. 执行 `prisma migrate deploy`，禁止使用 `migrate dev` 或 `db push`。
-6. 重建并启动后端，等待 `/api/ready` 返回 `data.status=ready`。
+6. 重建并启动后端，等待容器地址 `/ready` 返回 `status=ready`；公网 `/api/ready` 会被 Nginx 去掉前缀，不作为容器健康检查地址。
 7. 将 Nginx 静态根目录切换到新的前端 `current` 目录，并检查首页返回 200。
 8. 只保留最近若干个发布版本，保留一个明确的上一版本用于回滚。
 
@@ -97,7 +97,7 @@ zulin.daodaorv.com
 
 - GitHub Secrets 已配置且权限最小化。
 - 服务器发布脚本已在维护窗口执行过回滚演练。
-- `/api/ready`、管理端登录、核心列表页和静态资源检查通过。
+- `/ready`、管理端登录、核心列表页和静态资源检查通过。
 - 数据库备份和私有媒体备份已确认可恢复。
 
 回滚顺序：
@@ -112,7 +112,7 @@ zulin.daodaorv.com
 
 - Git commit SHA。
 - 前端首页 HTTP 状态和资源加载结果。
-- `/api/ready` 返回 `status=ready`。
+- 容器 `/ready` 返回 `status=ready`。
 - 管理端登录和一个只读核心页面。
 - 后端容器状态、迁移结果和日志摘要。
 - 发布前后版本目录及回滚点。

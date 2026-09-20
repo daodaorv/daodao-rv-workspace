@@ -24,17 +24,23 @@ cd "$ROOT"
 test -f .env
 docker compose config >/tmp/daodao-compose-config-$RELEASE_SHA.txt
 
-# The production compose file and private .env remain server-owned.
+# Production Compose intentionally keeps the image-only contract and the private
+# .env on the server. Build the release source into the image tag consumed by it.
+BACKEND_BASE_IMAGE="${BACKEND_BASE_IMAGE:-daodao-backend-base:24-alpine}"
+docker image inspect "$BACKEND_BASE_IMAGE" >/dev/null
+docker build --build-arg "BASE_IMAGE=$BACKEND_BASE_IMAGE" \
+  -t daodaorv-prod-backend:release "$RELEASE_DIR"
+
 docker compose run --rm backend npx prisma migrate deploy --schema /app/prisma/schema.prisma
-docker compose up -d --build backend
+docker compose up -d backend
 
 for attempt in $(seq 1 30); do
-  if curl --fail --silent --show-error http://127.0.0.1:3101/api/ready | grep -q 'ready'; then
+  if curl --fail --silent --show-error http://127.0.0.1:3101/ready | grep -q 'ready'; then
     break
   fi
   sleep 2
 done
-curl --fail --silent --show-error http://127.0.0.1:3101/api/ready >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:3101/ready >/dev/null
 
 ln -sfn "$FRONTEND_DIR" "$SITE/current"
 curl --fail --silent --show-error -I "https://${DEPLOY_DOMAIN:-zulin.daodaorv.com}/" >/dev/null
