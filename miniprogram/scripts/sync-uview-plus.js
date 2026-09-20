@@ -106,6 +106,10 @@ try {
 	copyRecursive(source, target);
 	patchHarmonyCompatibility();
 	patchMarkdownMiniProgramSelectors();
+	// Keep the reviewed WeChat SVG implementation reproducible after npm ci.
+	for (const file of ['u-icon.vue', 'util.js']) {
+		fs.copyFileSync(path.join(__dirname, 'uview-overrides', file), path.join(target, 'components', 'u-icon', file));
+	}
 	console.log('[sync-uview-plus] copied uview-plus into uni_modules for easycom resolution.');
 } catch (error) {
 	console.error('[sync-uview-plus] failed to sync uview-plus:', error);

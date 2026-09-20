@@ -71,6 +71,8 @@ jobs:
           npm test
 
       - name: Build PC management console
+        env:
+          VITE_API_BASE_URL: /api
         run: npm run build --prefix admin-console
 
       - name: Assemble release package
@@ -78,9 +80,12 @@ jobs:
           mkdir -p release/frontend release/backend
           cp -a admin-console/dist/. release/frontend/
           printf '%s' "$GITHUB_SHA" > release/frontend/version.txt
-          tar --exclude=node_modules --exclude=dist --exclude=storage --exclude='.env' --exclude='._*' -czf release/backend.tar.gz backend
+          tar --exclude=node_modules --exclude=dist --exclude=storage --exclude='.env*' --exclude='._*' -czf release/backend.tar.gz backend
           test -f release/frontend/index.html
           test -d release/frontend/assets
+          cp deploy/server-release.sh release/server-release.sh
+          (cd release && find . -type f -printf '%P\0' | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
+          mv SHA256SUMS release/SHA256SUMS
 
       - name: Configure SSH
         if: ${{ !inputs.test_only }}
@@ -101,9 +106,8 @@ jobs:
           USER: ${{ secrets.DEPLOY_USER }}
           ROOT: ${{ secrets.DEPLOY_PATH }}
         run: |
-          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" "mkdir -p '$ROOT/incoming/${GITHUB_SHA}'"
-          rsync -az --delete -e "ssh -i ~/.ssh/deploy_key -p ${PORT:-22}" release/ "$USER@$HOST:$ROOT/incoming/${GITHUB_SHA}/"
-          scp -q -i ~/.ssh/deploy_key -P "${PORT:-22}" deploy/server-release.sh "$USER@$HOST:$ROOT/incoming/${GITHUB_SHA}/server-release.sh"
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" "mkdir -p '$ROOT/incoming/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}'"
+          rsync -az --delete -e "ssh -i ~/.ssh/deploy_key -p ${PORT:-22}" release/ "$USER@$HOST:$ROOT/incoming/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/"
 
       - name: Deploy and verify
         if: ${{ !inputs.test_only }}
@@ -115,4 +119,4 @@ jobs:
           SITE: ${{ secrets.ADMIN_SITE_PATH }}
         run: |
           ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" \
-            "RELEASE_SHA='${GITHUB_SHA}' RELEASE_PACKAGE='$ROOT/incoming/${GITHUB_SHA}' DEPLOY_PATH='$ROOT' ADMIN_SITE_PATH='$SITE' bash '$ROOT/incoming/${GITHUB_SHA}/server-release.sh'"
+            "sudo -n /usr/local/sbin/daodaorv-release '${GITHUB_SHA}' '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}'"
