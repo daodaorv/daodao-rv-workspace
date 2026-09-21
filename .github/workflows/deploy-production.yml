@@ -82,6 +82,11 @@ jobs:
           VITE_API_BASE_URL: /api
         run: npm run build --prefix admin-console
 
+      - name: Build mobile and customer H5
+        run: |
+          npm run build:h5 --prefix mobile-admin
+          npm run build:h5 --prefix miniprogram
+
       - name: Assemble release package
         run: |
           mkdir -p release/frontend release/backend
@@ -91,6 +96,12 @@ jobs:
           test -f release/frontend/index.html
           test -d release/frontend/assets
           cp deploy/server-release.sh release/server-release.sh
+          cp deploy/h5-release.sh release/h5-release.sh
+          mkdir -p release/h5/mobile-admin release/h5/miniprogram
+          cp -a mobile-admin/dist/h5/. release/h5/mobile-admin/
+          cp -a miniprogram/dist/h5/. release/h5/miniprogram/
+          printf '%s' "$GITHUB_SHA" > release/h5/mobile-admin/version.txt
+          printf '%s' "$GITHUB_SHA" > release/h5/miniprogram/version.txt
           (cd release && find . -type f -printf '%P\0' | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
           mv SHA256SUMS release/SHA256SUMS
 
@@ -127,3 +138,13 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" \
             "sudo -n /usr/local/sbin/daodaorv-release '${GITHUB_SHA}' '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}'"
+
+      - name: Deploy and verify H5 sites
+        if: ${{ github.event_name == 'push' || !inputs.test_only }}
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/daodaorv-h5-release '${GITHUB_SHA}' '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}'"

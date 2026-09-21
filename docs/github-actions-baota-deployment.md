@@ -108,3 +108,18 @@ Nginx 当前主配置包含 `/opt/daodaorv-prod/nginx-routes.conf`，源文件�
 自动 push 发布已验证成功：[35538827333](https://github.com/daodaorv/daodao-rv-workspace/actions/runs/35538827333)，提交 `6fb94de56cd2bcc4a6919ae9058d1e672bc0e4d5`。无需再手工复制前端或后端到宝塔。
 
 公网负向验收发现登录缺少字段会误返回 500，已修正 `/v1/auth/login` 和 `/api/v1/auth/login` 为中文提示的 400 响应，并增加缺少字段及过短字段回归。专项 7 项认证测试通过，使用本机独立临时 PostgreSQL，未连接生产库。真实生产账号登录验收仍按上述边界单独完成。
+
+## H5 两端自动发布（2026-09-21）
+
+- 移动管理端：`https://ydadmin.daodaorv.com`，代码 `mobile-admin`。
+- 用户端：`https://h5.daodaorv.com`，代码 `miniprogram`。
+
+两端新增 `npm run build:h5 --prefix <目录>`，使用锁文件固定的 uni-app 5.26 / Vue 3 / Vite 编译依赖，无需在 GitHub 安装 HBuilderX。构建输出 `<目录>/dist/h5`，生产 API 固定为对应域名的 `/api`，代理到现有后端并保留完整 API 路径。
+
+同一 main 工作流先完成隔离数据库测试，再构建 PC 和两端 H5。后端/PC 发布成功后调用 `/usr/local/sbin/daodaorv-h5-release`，校验哈希及 commit，把两端同时切换至各自 `releases/<commit>-<run>-<attempt>`；任一公网检查失败则恢复两端旧 current。H5 切换本身不修改数据库、不重启后端。整条工作流仍包含原有后端发布步骤。
+
+站点已通过宝塔原生站点管理接口创建，独立 HTTPS 证书由宝塔 Let's Encrypt 管理。根目录为各域名目录下的 `current`，路由配置源为 `deploy/h5-nginx-routes.conf`，服务器安装在 `/opt/daodaorv-prod/h5-nginx-routes.conf`。支持用户端 history 路由刷新、同源 API、公开上传资源；私有媒体继续由后端鉴权。发布首页和版本文件不缓存。
+
+发布入口源文件为 `deploy/h5-release.sh`。如修改入口，需先审核并通过 Workbench 更新 root 所有的固定副本，再推送 main。沿用现有 production Secrets，无需创建新 GitHub 账号或填写生产数据库连接。
+
+H5 版本目录暂保留用于回滚，需定期检查磁盘。网页发布不代表微信专有能力、地图定位、支付、扫码和真实业务流程已经通过浏览器/真机验收；微信小程序发行继续独立完成。

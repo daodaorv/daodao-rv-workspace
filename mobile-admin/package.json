@@ -14,14 +14,21 @@
     "test:toolchain": "node scripts/toolchain-smoke.mjs",
     "test:unit": "node --test tests/unit/api-logic.test.mjs tests/unit/array-guard.test.mjs tests/unit/request-core.test.mjs tests/unit/session-core.test.mjs tests/unit/scaffold-page-registration.test.mjs tests/unit/patch-runtime-socket.test.mjs tests/unit/onsite-tooling.test.mjs tests/unit/workbench-logic.test.mjs tests/unit/workbench-page-logic.test.mjs tests/unit/workbench-page-flow.test.mjs tests/unit/task-page-logic.test.mjs tests/unit/task-page-flow.test.mjs tests/unit/task-action-logic.test.mjs tests/unit/login-page-logic.test.mjs tests/unit/login-page-flow.test.mjs tests/unit/mine-page-logic.test.mjs tests/unit/mine-page-flow.test.mjs tests/unit/hosting-logic.test.mjs tests/unit/hosting-page-logic.test.mjs tests/unit/hosting-page-flow.test.mjs",
     "test": "node scripts/validate-scaffold.mjs test && npm run test:unit && npm run test:toolchain && node scripts/smoke-check.mjs && node scripts/real-api-smoke.mjs",
-    "test:smoke": "node scripts/validate-scaffold.mjs test:smoke && npm run test:toolchain && node scripts/smoke-check.mjs && node scripts/real-api-smoke.mjs"
+    "test:smoke": "node scripts/validate-scaffold.mjs test:smoke && npm run test:toolchain && node scripts/smoke-check.mjs && node scripts/real-api-smoke.mjs",
+    "build:h5": "node ../scripts/build-h5.mjs mobile-admin"
   },
   "dependencies": {
     "dayjs": "^1.11.13",
-    "uview-plus": "^3.6.18"
+    "uview-plus": "^3.6.18",
+    "vue": "3.4.21",
+    "@dcloudio/uni-app": "3.0.0-5020620260917001",
+    "@dcloudio/uni-h5": "3.0.0-5020620260917001",
+    "pinia": "2.1.7"
   },
   "devDependencies": {
     "@dcloudio/types": "^3.4.29",
-    "sass": "^1.86.3"
+    "sass": "^1.86.3",
+    "@dcloudio/vite-plugin-uni": "3.0.0-5020620260917001",
+    "vite": "5.2.8"
   }
 }
