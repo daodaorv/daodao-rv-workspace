@@ -18,6 +18,8 @@ describe('commission calculation', () => {
     expect(isCommissionPlanApplicable([{ resourceType: 'product_line', resourceId: 'vehicle_rental' }], 'campsite', 'campsite', 'c1')).toBe(false)
     expect(isCommissionPlanApplicable([{ resourceType: 'vehicle', resourceId: 'v1' }], 'vehicle_rental', 'vehicle', 'v1')).toBe(true)
     expect(isCommissionPlanApplicable([{ resourceType: 'vehicle', resourceId: 'v1' }], 'vehicle_rental', 'vehicle', 'v2')).toBe(false)
+    expect(isCommissionPlanApplicable([{ resourceType: 'vehicle', resourceId: 'v1', role: 'supplier' }], 'vehicle_rental', 'vehicle', 'v1', ['supplier'])).toBe(true)
+    expect(isCommissionPlanApplicable([{ resourceType: 'vehicle', resourceId: 'v1', role: 'supplier' }], 'vehicle_rental', 'vehicle', 'v1', ['distributor'])).toBe(false)
   })
   it('defaults fee items to participating unless explicitly excluded', () => {
     expect(calculateExcludedFeeSummary(fees)).toEqual({

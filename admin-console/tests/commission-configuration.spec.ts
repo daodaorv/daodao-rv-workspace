@@ -11,6 +11,6 @@ describe('commission configuration prerequisites', () => {
   it('only exposes links permitted by existing actions', () => {
     expect(commissionConfigurationLinks(new Set())).toEqual([])
     expect(commissionConfigurationLinks(new Set(['finance.view'])).map(item => item.to)).toEqual(['/cooperation/supplier-cost-rules'])
-    expect(commissionConfigurationLinks(new Set(['cooperation.partners.manage'])).map(item => item.to)).toEqual(['/cooperation/partners', '/cooperation/channel-codes'])
+    expect(commissionConfigurationLinks(new Set(['cooperation.partners.manage'])).map(item => item.to)).toEqual(['/cooperation/partners', '/cooperation/directories', '/cooperation/channel-codes'])
   })
 })

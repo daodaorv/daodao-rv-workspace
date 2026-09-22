@@ -32,9 +32,9 @@
         <div class="fields">
           <el-form-item label="车辆所属合作方"><el-select v-model="form.partnerId" filterable remote :remote-method="searchParties" placeholder="搜索有效合作方" @change="selectPartner"><el-option v-for="party in options.partners" :key="party.id" :label="party.name" :value="party.id" /></el-select></el-form-item>
           <el-form-item label="服务门店"><el-select v-model="form.storeId" placeholder="选择合作方适用门店"><el-option v-for="store in allowedStores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
-          <el-form-item label="车辆名称"><el-input v-model="form.vehicleName" maxlength="120" /></el-form-item>
-          <el-form-item label="车牌（现场核验）"><el-input v-model="form.licensePlate" maxlength="30" /></el-form-item>
-          <el-form-item label="标准车型"><el-select v-model="form.vehicleType"><el-option v-for="type in VEHICLE_TYPE_OPTIONS" :key="type.value" :label="type.label" :value="type.value" /></el-select></el-form-item>
+          <el-form-item label="车辆库"><VehicleLibrarySelect v-model="selectedVehicleId" :store="form.storeId" @change="selectLibraryVehicle" /></el-form-item><el-form-item label="车辆名称"><el-input v-model="form.vehicleName" readonly /></el-form-item>
+          <el-form-item label="车牌（现场核验）"><el-input v-model="form.licensePlate" readonly /></el-form-item>
+          <el-form-item label="房车类型"><el-input :model-value="getVehicleTypeLabel(form.vehicleType)" readonly /></el-form-item>
           <el-form-item label="外部订单号（选填）"><el-input v-model="form.externalOrderNo" maxlength="120" /></el-form-item>
           <el-form-item label="联系人"><el-input v-model="form.contactName" maxlength="60" /></el-form-item>
           <el-form-item label="联系电话"><el-input v-model="form.contactPhone" maxlength="11" /></el-form-item>
@@ -55,12 +55,17 @@
   </el-config-provider>
 </template>
 <script setup lang="ts">
+import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
+import type { AdminVehicleRecord } from '@/api/types'
+const selectedVehicleId = ref('')
+function selectLibraryVehicle(vehicle: AdminVehicleRecord | undefined) { form.value.vehicleName = vehicle?.name || ''; form.value.licensePlate = vehicle?.licensePlate || ''; form.value.vehicleType = vehicle?.type || '' }
+
 import { computed,onMounted,ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import CooperationParkingPanel from './CooperationParkingPanel.vue'
 import { confirmCooperationParking,confirmCooperationHandover } from '../../api/cooperation'
-import { VEHICLE_TYPE_OPTIONS } from '../../shared/vehicle-types'
+import { getVehicleTypeLabel } from '../../shared/vehicle-types'
 import { fetchStores } from '../../api/store'
 import { changeCooperationServiceStatus,createCooperationService,fetchCooperationServiceOptions,listCooperationServices,type CooperationServiceInput,type CooperationServiceOptions,type CooperationServiceOrder } from '../../api/cooperation'
 const enabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'
@@ -84,7 +89,7 @@ function search(){page.value=1;void load()}
 let searchVersion=0
 async function searchParties(value:string){const version=++searchVersion;try{const result=await fetchCooperationServiceOptions(value);if(version===searchVersion){const retained=options.value.partners.filter(p=>p.id===form.value.partnerId||p.id===payerPartnerId.value);options.value={...result,partners:[...new Map([...retained,...result.partners].map(p=>[p.id,p])).values()]}}}catch(e){if(version===searchVersion)formError.value=e instanceof Error?e.message:'合作方加载失败'}}
 function selectPartner(){if(!allowedStores.value.some(s=>s.id===form.value.storeId))form.value.storeId='';if(!payerPartnerId.value)payerPartnerId.value=form.value.partnerId}
-async function open(){form.value=blank();payerKind.value='partner';payerPartnerId.value='';payerName.value='';formError.value='';visible.value=true;loadingOptions.value=true;try{const result=await Promise.all([fetchCooperationServiceOptions(),fetchStores()]);options.value=result[0];stores.value=result[1]}catch(e){formError.value=e instanceof Error?e.message:'加载失败'}finally{loadingOptions.value=false}}
+async function open(){selectedVehicleId.value='';form.value=blank();payerKind.value='partner';payerPartnerId.value='';payerName.value='';formError.value='';visible.value=true;loadingOptions.value=true;try{const result=await Promise.all([fetchCooperationServiceOptions(),fetchStores()]);options.value=result[0];stores.value=result[1]}catch(e){formError.value=e instanceof Error?e.message:'加载失败'}finally{loadingOptions.value=false}}
 async function save(){if(saving.value)return;saving.value=true;formError.value='';try{await createCooperationService({...form.value,expectedEndAt:form.value.expectedEndAt||null,payer:payerKind.value==='partner'?{kind:'partner',partnerId:payerPartnerId.value}:{kind:'other',name:payerName.value}});visible.value=false;await load()}catch(e){formError.value=e instanceof Error?e.message:'提交失败，输入已保留'}finally{saving.value=false}}
 async function change(row:CooperationServiceOrder,status:'rejected'|'withdrawn'){try{const result=await ElMessageBox.prompt(`请说明${status==='rejected'?'驳回':'撤回'}预约的原因`,'处理预约',{inputValidator:v=>Boolean(v&&v.trim().length>=5)||'请至少填写5字',confirmButtonText:'确认',cancelButtonText:'取消'});busy.value=true;await changeCooperationServiceStatus(row.id,row.version,status,result.value);await load()}catch(e){if(e!=='cancel'&&e!=='close')error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false}}
 onMounted(load)

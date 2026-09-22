@@ -357,49 +357,8 @@
       </el-tab-pane>
 
       <el-tab-pane label="电子合同" name="contract">
-        <section class="settings-card">
-          <header class="settings-card__header">
-            <div>
-              <h3>{{ contractSetting.label }}</h3>
-              <p>{{ contractSetting.description }}</p>
-            </div>
-            <small>{{ formatUpdatedMeta(contractSetting.updatedAt, contractSetting.updatedById) }}</small>
-          </header>
-
-          <div class="form-grid">
-            <el-form-item label="启用电子合同">
-              <el-switch v-model="contractConfig.enabled" />
-            </el-form-item>
-            <el-form-item label="自动签署">
-              <el-switch v-model="contractConfig.autoSign" />
-            </el-form-item>
-            <el-form-item label="服务商">
-              <el-input v-model="contractConfig.provider" placeholder="君子签（junziqian）" />
-            </el-form-item>
-            <el-form-item label="应用 AppId">
-              <el-input v-model="contractConfig.appId" placeholder="请输入电子合同平台 AppId" />
-            </el-form-item>
-            <el-form-item label="应用密钥" class="form-grid__full">
-              <el-input v-model="contractConfig.appSecret" type="password" show-password placeholder="君子签密钥在后端环境配置，此处无需填写" />
-            </el-form-item>
-            <el-form-item label="默认模板 ID">
-              <el-input v-model="contractConfig.defaultTemplateId" placeholder="请输入默认合同模板 ID" />
-            </el-form-item>
-            <el-form-item label="回调地址" class="form-grid__full">
-              <el-input v-model="contractConfig.callbackUrl" placeholder="请输入电子合同回调地址" />
-            </el-form-item>
-          </div>
-
-          <div class="settings-card__footer">
-            <el-input v-model="reasonByCategory.contract" type="textarea" :rows="2" placeholder="请填写电子合同配置变更原因" />
-            <el-button type="primary" :loading="savingCategory === 'contract'" @click="saveCategory('contract', contractConfig)">
-              保存电子合同配置
-            </el-button>
-            <el-button :loading="checkingJunziqian" @click="checkJunziqian">检查君子签沙箱</el-button>
-          </div>
-          <el-alert title="君子签当前仅开放沙箱检查；启用开关和自动签署配置不代表合同已签。密钥仅由后端环境提供。" type="info" :closable="false" />
-          <el-alert v-if="junziqianMessage" :title="junziqianMessage" type="info" :closable="false" />
-        </section>
+        <p>电子签对接与模板统一在合同与协议中心维护。</p>
+        <router-link to="/system/contract-center?tab=connection">前往合同与协议中心</router-link>
       </el-tab-pane>
 
       <el-tab-pane label="通知渠道" name="notification">
@@ -564,6 +523,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -579,11 +539,10 @@ import {
   ElTag,
   ElTabs
 } from 'element-plus'
-import { checkJunziqianReadiness, clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
+import { clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
 import type {
   AdminStoreServiceFeeRule,
   SystemAlipaySettings,
-  SystemContractSettings,
   SystemMapSettings,
   SystemNotificationSettings,
   SystemPaymentSettings,
@@ -602,21 +561,10 @@ import {
 } from '../system-settings-page-logic'
 
 const loading = ref(false)
-const checkingJunziqian = ref(false)
-const junziqianMessage = ref('')
-async function checkJunziqian() {
-  checkingJunziqian.value = true
-  try {
-    const result = await checkJunziqianReadiness()
-    const connectivity = { passed: '通过', failed: '未通过', unchecked: '未检查' }[result.connectivity]
-    const organization = { pending: '审核中', approved: '已通过', rejected: '已驳回', unchecked: '未检查' }[result.organization]
-    junziqianMessage.value = `沙箱鉴权：${connectivity}；企业认证：${organization}。正式签署未启用。${result.errorCode ? '请核对后端配置或供应商服务状态。' : ''}`
-  } catch {
-    junziqianMessage.value = '检查未完成，请确认登录权限、后端服务和君子签环境配置。'
-  } finally { checkingJunziqian.value = false }
-}
+
 const errorMessage = ref('')
-const activeTab = ref<SystemSettingsCategory>('map')
+const route = useRoute()
+const activeTab = ref<SystemSettingsCategory>(route.query.tab === 'store_fee' ? 'store_fee' : 'map')
 const savingCategory = ref('')
 const runningTestDataAction = ref('')
 const testDataReason = ref('')
@@ -628,7 +576,6 @@ const paymentSetting = ref(normalizeSystemSettingsPayload({}).payment)
 const storeFeeSetting = ref(normalizeSystemSettingsPayload({}).store_fee)
 const wechatSetting = ref(normalizeSystemSettingsPayload({}).wechat)
 const alipaySetting = ref(normalizeSystemSettingsPayload({}).alipay)
-const contractSetting = ref(normalizeSystemSettingsPayload({}).contract)
 const notificationSetting = ref(normalizeSystemSettingsPayload({}).notification)
 const telematicsSetting = ref(normalizeSystemSettingsPayload({}).telematics)
 
@@ -641,7 +588,6 @@ const storeFeeConfig = reactive<SystemStoreFeeSettings>({
 })
 const wechatConfig = reactive<SystemWechatSettings>({ ...wechatSetting.value.config })
 const alipayConfig = reactive<SystemAlipaySettings>({ ...alipaySetting.value.config })
-const contractConfig = reactive<SystemContractSettings>({ ...contractSetting.value.config })
 const notificationConfig = reactive<SystemNotificationSettings>({ ...notificationSetting.value.config })
 const telematicsConfig = reactive<SystemTelematicsSettings>({ ...telematicsSetting.value.config })
 
@@ -682,7 +628,6 @@ function applyNormalizedSettings(payload: unknown) {
   storeFeeSetting.value = normalized.store_fee
   wechatSetting.value = normalized.wechat
   alipaySetting.value = normalized.alipay
-  contractSetting.value = normalized.contract
   notificationSetting.value = normalized.notification
   telematicsSetting.value = normalized.telematics
   assignConfig(mapConfig as Record<string, unknown>, { ...normalized.map.config })
@@ -694,7 +639,6 @@ function applyNormalizedSettings(payload: unknown) {
   })
   assignConfig(wechatConfig as Record<string, unknown>, { ...normalized.wechat.config })
   assignConfig(alipayConfig as Record<string, unknown>, { ...normalized.alipay.config })
-  assignConfig(contractConfig as Record<string, unknown>, { ...normalized.contract.config })
   assignConfig(notificationConfig as Record<string, unknown>, { ...normalized.notification.config })
   assignConfig(telematicsConfig as Record<string, unknown>, { ...normalized.telematics.config })
 }

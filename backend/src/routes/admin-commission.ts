@@ -1,11 +1,21 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { readExcludedCommissionFees } from '../services/commission-fee-snapshot.js'
+import { loadPlatformCommissionBalances } from '../services/platform-commission-balance.js'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
 import { calculateCommissionAllocations, type CommissionFeeItem, type CommissionParticipant } from '../services/commission-calculation.js'
+import { createWalletTransaction } from '../services/wallet-service.js'
+import { isCommissionFeeTypeAllowed, listCommissionFeeCatalog } from '../services/commission-fee-catalog.js'
+import { randomUUID } from 'node:crypto'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { createReadStream, existsSync } from 'node:fs'
+import path from 'node:path'
+import { env } from '../config/env.js'
 
-const participantSchema = z.object({ partyId: z.string().trim().min(1).max(120), role: z.string().trim().min(1).max(80), basisPoints: z.number().int().min(0).max(10000) }).strict()
+const participantRoleSchema = z.enum(['platform', 'partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'])
+const participantSchema = z.object({ partyId: z.string().trim().min(1).max(120), role: participantRoleSchema, basisPoints: z.number().int().min(0).max(10000) }).strict()
 function validateParticipants(value: unknown) {
   const participants = z.array(participantSchema).min(1).max(100).parse(value)
   try {
@@ -14,13 +24,56 @@ function validateParticipants(value: unknown) {
     throw createHttpError(400, error instanceof Error ? error.message : '分润参与方配置无效')
   }
 }
+async function validateParticipantParties(app: FastifyInstance, value: unknown) {
+  const participants = z.array(participantSchema).min(1).max(100).parse(value)
+  const platformRows = participants.filter(item => item.role === 'platform')
+  if (platformRows.length !== 1 || platformRows[0]?.partyId !== 'platform') throw createHttpError(400, '分润方案必须且只能包含一个平台主体')
+  const partnerRows = participants.filter(item => item.role !== 'platform' && item.role !== 'user')
+  const partnerIds = [...new Set(partnerRows.map(item => item.partyId))]
+  const partners = await app.prisma.cooperationPartner.findMany({
+    where: { id: { in: partnerIds }, status: 'active' },
+    select: { id: true, roles: { where: { status: 'active' }, select: { role: true } } }
+  })
+  const partnerRoles = new Map(partners.map(partner => [partner.id, new Set(partner.roles.map(item => item.role))]))
+  const roleMapping: Record<string, string> = { partner: 'operator', supplier: 'supplier', vehicle_source: 'vehicle_source', distributor: 'distributor', store: 'store', service_provider: 'service_provider', guide: 'guide', route_supplier: 'route_supplier' }
+  for (const participant of partnerRows) {
+    if (!partnerRoles.get(participant.partyId)?.has(roleMapping[participant.role]!)) throw createHttpError(400, `分润主体未登记有效的${participant.role}身份`)
+  }
+  const userIds = [...new Set(participants.filter(item => item.role === 'user').map(item => item.partyId))]
+  if (userIds.length > 0 && await app.prisma.account.count({ where: { id: { in: userIds }, status: 'active' } }) !== userIds.length) throw createHttpError(400, '用户分润主体不存在或已停用')
+}
+type PlanScope = { resourceType: string; resourceId: string | null; role: string | null }
+function planScopesOverlap(left: PlanScope[], right: PlanScope[]) {
+  if (left.length === 0 || right.length === 0) return true
+  return left.some(a => right.some(b =>
+    a.resourceType === b.resourceType &&
+    a.resourceId === b.resourceId &&
+    (!a.role || !b.role || a.role === b.role)
+  ))
+}
 const planSchema = z.object({
   planNo: z.string().trim().min(3).max(80), businessType: z.string().trim().min(1).max(80), basisType: z.string().trim().min(1).max(80),
   participants: z.array(participantSchema).min(1).max(100), applicableFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
   excludedFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]), sourceShareOutsideOperation: z.boolean().default(false),
   settlementTrigger: z.string().trim().min(1).max(80), settlementCycle: z.string().trim().min(1).max(80), refundAdjustmentRule: z.string().trim().min(1).max(120),
-  scopes: z.array(z.object({ resourceType: z.string().trim().min(1).max(60), resourceId: z.string().trim().min(1).max(120).optional(), role: z.string().trim().max(60).optional() }).strict()).max(200).default([])
-}).strict()
+  scopes: z.array(z.object({ resourceType: z.enum(['product_line', 'vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1).max(120), role: z.string().trim().max(60).optional() }).strict()).max(200).default([])
+}).strict().superRefine((plan, context) => {
+  const keys = new Set<string>()
+  for (const [index, scope] of plan.scopes.entries()) {
+    const key = `${scope.resourceType}:${scope.resourceId}:${scope.role ?? ''}`
+    if (keys.has(key)) context.addIssue({ code: z.ZodIssueCode.custom, path: ['scopes', index], message: '适用范围不能重复' })
+    keys.add(key)
+    if (scope.resourceType === 'product_line' && scope.resourceId !== plan.businessType) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['scopes', index, 'resourceId'], message: '业务线范围必须与方案业务类型一致' })
+    }
+  }
+})
+function parsePlan(value: unknown) {
+  const parsed = planSchema.safeParse(value)
+  if (!parsed.success) throw createHttpError(400, parsed.error.issues[0]?.message ?? '分润方案内容无效')
+  return parsed.data
+}
+const allocationQuerySchema = z.object({ orderId: z.string().trim().optional(), partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), businessType: z.string().trim().optional(), planId: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) })
 
 async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '分润管理尚未完成上线验收')
@@ -29,12 +82,18 @@ async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
 }
 
 export async function registerAdminCommissionRoutes(app: FastifyInstance) {
+  app.get('/v1/commission/fee-catalog', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const query = z.object({ resourceType: z.enum(['vehicle', 'campsite', 'tour', 'service']) }).parse(request.query)
+    return success(listCommissionFeeCatalog(query.resourceType))
+  })
+
   app.get('/v1/commission/plans', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const query = z.object({ businessType: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
     const where: Prisma.CommissionPlanWhereInput = { ...(query.businessType ? { businessType: query.businessType } : {}), ...(query.status ? { status: query.status } : {}) }
     const [items, total] = await Promise.all([
-      app.prisma.commissionPlan.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.commissionPlan.findMany({ where, include: { scopes: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       app.prisma.commissionPlan.count({ where })
     ])
     return success({ items, total, page: query.page, pageSize: query.pageSize })
@@ -43,12 +102,14 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
   app.get('/v1/commission/fee-rules', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const query = z.object({ resourceType: z.string().trim().min(1), resourceId: z.string().trim().min(1) }).parse(request.query)
+    if (!['vehicle', 'campsite', 'tour', 'service'].includes(query.resourceType)) throw createHttpError(400, `不支持的分润业务线：${query.resourceType}`)
     return success(await app.prisma.commissionFeeRule.findMany({ where: { resourceType: query.resourceType, resourceId: query.resourceId, status: 'active' }, orderBy: { feeType: 'asc' } }))
   })
 
   app.put('/v1/commission/fee-rules', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const body = z.object({ resourceType: z.enum(['vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1), feeType: z.string().trim().min(1).max(80), excludeFromCommission: z.boolean(), expectedVersion: z.number().int().positive().optional() }).strict().parse(request.body)
+    if (!isCommissionFeeTypeAllowed(body.resourceType, body.feeType)) throw createHttpError(400, `收费项不在${body.resourceType}标准目录中：${body.feeType}`)
     const current = await app.prisma.commissionFeeRule.findUnique({ where: { resourceType_resourceId_feeType: { resourceType: body.resourceType, resourceId: body.resourceId, feeType: body.feeType } } })
     if (current && body.expectedVersion !== current.version) throw createHttpError(409, '收费项规则已更新，请刷新后重试')
     const saved = await app.prisma.commissionFeeRule.upsert({
@@ -62,8 +123,9 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
 
   app.post('/v1/commission/plans', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
-    const body = planSchema.parse(request.body)
+    const body = parsePlan(request.body)
     validateParticipants(body.participants)
+    await validateParticipantParties(app, body.participants)
     const last = await app.prisma.commissionPlan.findFirst({ where: { planNo: body.planNo }, orderBy: { version: 'desc' } })
     const version = (last?.version ?? 0) + 1
     const created = await app.prisma.commissionPlan.create({ data: {
@@ -86,19 +148,39 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
   app.post('/v1/commission/plans/:id/approve', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const plan = await app.prisma.commissionPlan.findUnique({ where: { id } })
+    const body = z.object({ reason: z.string().trim().min(5).max(1000) }).strict().parse(request.body)
+    const plan = await app.prisma.commissionPlan.findUnique({ where: { id }, include: { scopes: true } })
     if (!plan || plan.status !== 'draft') throw createHttpError(409, '方案不存在或已审批')
     validateParticipants(plan.participants)
-    const updated = await app.prisma.commissionPlan.updateMany({ where: { id, status: 'draft' }, data: { status: 'approved', approvedById: request.user.sub, approvedAt: new Date(), effectiveFrom: new Date() } })
-    if (updated.count !== 1) throw createHttpError(409, '方案不存在或已审批')
-    return success(await app.prisma.commissionPlan.findUniqueOrThrow({ where: { id } }))
+    await validateParticipantParties(app, plan.participants)
+    const approved = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`commission-plan:${plan.businessType}`}))::text`
+      const now = new Date()
+      const activePlans = await tx.commissionPlan.findMany({
+        where: {
+          id: { not: id }, businessType: plan.businessType, status: 'approved',
+          OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }],
+          AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] }]
+        },
+        include: { scopes: true }
+      })
+      const conflicting = activePlans.find(candidate => candidate.planNo !== plan.planNo && planScopesOverlap(plan.scopes, candidate.scopes))
+      if (conflicting) throw createHttpError(409, `适用范围与已生效方案${conflicting.planNo}重叠，请先调整范围或结束旧方案`)
+      await tx.commissionPlan.updateMany({ where: { planNo: plan.planNo, status: 'approved', id: { not: id } }, data: { effectiveTo: now } })
+      const updated = await tx.commissionPlan.updateMany({ where: { id, status: 'draft' }, data: { status: 'approved', approvedById: request.user.sub, approvedAt: now, effectiveFrom: now } })
+      if (updated.count !== 1) throw createHttpError(409, '方案不存在或已审批')
+      await tx.adminAuditLog.create({ data: { module: 'commission', action: 'commission.plan.approve', actorId: request.user.sub, targetType: 'commission_plan', targetId: id, reason: body.reason, after: { status: 'approved', replacedVersions: activePlans.filter(item => item.planNo === plan.planNo).map(item => item.version) } } })
+      return tx.commissionPlan.findUniqueOrThrow({ where: { id } })
+    })
+    return success(approved)
   })
 
   app.get('/v1/commission/allocations', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
-    const query = z.object({ orderId: z.string().trim().optional(), partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), businessType: z.string().trim().optional(), planId: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
+    const query = allocationQuerySchema.parse(request.query)
     const where: Prisma.CommissionAllocationWhereInput = { ...(query.orderId ? { orderId: query.orderId } : {}), ...(query.partyId ? { partyId: query.partyId } : {}), ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.planId ? { planId: query.planId } : {}), ...(query.businessType ? { plan: { businessType: query.businessType } } : {}), ...(query.status ? { status: query.status } : {}) }
     const [items, total] = await Promise.all([app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }), app.prisma.commissionAllocation.count({ where })])
+    const platformBalances = await loadPlatformCommissionBalances(app.prisma, items)
     const partyIds = [...new Set(items.map(item => item.partyId).filter(id => id !== 'platform'))]
     const planIds = [...new Set(items.map(item => item.planId))]
     const [partners, accounts, plans] = await Promise.all([
@@ -110,10 +192,130 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     for (const account of accounts) names.set(account.id, account.nickname || account.phone)
     const businessTypes = new Map(plans.map(item => [item.id, item.businessType]))
     return success({ items: items.map(item => {
-      const feeSnapshot = Array.isArray(item.feeSnapshot) ? item.feeSnapshot as Array<{ excludeFromCommission?: boolean; amountCents?: number }> : []
-      const excludedCents = feeSnapshot.filter(fee => fee.excludeFromCommission === true).reduce((sum, fee) => sum + (fee.amountCents ?? 0), 0)
-      return { ...item, businessType: businessTypes.get(item.planId) ?? null, partyName: item.partyId === 'platform' ? '平台' : (names.get(item.partyId) ?? item.partyId), excludedCents, payableCents: item.amountCents - item.adjustmentCents }
+      const excludedItems = readExcludedCommissionFees(item.feeSnapshot)
+      const excludedCents = excludedItems.reduce((sum, fee) => sum + fee.amountCents, 0)
+      return { ...item, platformBalance: item.partyId === 'platform' && item.partyRole === 'platform' ? platformBalances.get(item.orderId) ?? null : null, businessType: businessTypes.get(item.planId) ?? null, partyName: item.partyId === 'platform' ? '平台' : (names.get(item.partyId) ?? item.partyId), excludedItems, excludedCents, payableCents: item.partyId === 'platform' || item.partyRole === 'platform' ? 0 : Math.max(0, item.amountCents - item.adjustmentCents) }
     }), total, page: query.page, pageSize: query.pageSize })
+  })
+
+  app.get('/v1/commission/allocations/export', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await platformOnly(app, request)
+    const query = allocationQuerySchema.omit({ page: true, pageSize: true }).parse(request.query)
+    const where: Prisma.CommissionAllocationWhereInput = { ...(query.orderId ? { orderId: query.orderId } : {}), ...(query.partyId ? { partyId: query.partyId } : {}), ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.planId ? { planId: query.planId } : {}), ...(query.businessType ? { plan: { businessType: query.businessType } } : {}), ...(query.status ? { status: query.status } : {}) }
+    const items = await app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 10000 })
+    const platformBalances = await loadPlatformCommissionBalances(app.prisma, items)
+    const partyIds = [...new Set(items.map(item => item.partyId).filter(id => id !== 'platform'))]
+    const planIds = [...new Set(items.map(item => item.planId))]
+    const [partners, accounts, plans] = await Promise.all([
+      app.prisma.cooperationPartner.findMany({ where: { id: { in: partyIds } }, select: { id: true, partnerNo: true, name: true } }),
+      app.prisma.account.findMany({ where: { id: { in: partyIds } }, select: { id: true, nickname: true, phone: true } }),
+      app.prisma.commissionPlan.findMany({ where: { id: { in: planIds } }, select: { id: true, businessType: true } })
+    ])
+    const names = new Map<string, string>(partners.map(item => [item.id, `${item.name}（${item.partnerNo}）`]))
+    for (const account of accounts) names.set(account.id, account.nickname || account.phone)
+    const businessTypes = new Map(plans.map(item => [item.id, item.businessType]))
+    const cell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const rows = [['订单号', '业务线', '分润主体', '主体身份', '分润基数（元）', '分润金额（元）', '退款调整（元）', '可结算（元）', '状态', '创建时间', '结算时间', '平台分佣后余额（元，未扣供应商应付）'], ...items.map(item => [item.orderNo ?? item.orderId, businessTypes.get(item.planId) ?? '', item.partyId === 'platform' ? '平台' : (names.get(item.partyId) ?? item.partyId), item.partyRole, (item.basisCents / 100).toFixed(2), (item.amountCents / 100).toFixed(2), (item.adjustmentCents / 100).toFixed(2), ((item.partyId === 'platform' || item.partyRole === 'platform' ? 0 : Math.max(0, item.amountCents - item.adjustmentCents)) / 100).toFixed(2), item.status, item.createdAt.toISOString(), item.settledAt?.toISOString() ?? '', item.partyId === 'platform' && item.partyRole === 'platform' ? (platformBalances.get(item.orderId) ? (platformBalances.get(item.orderId)!.retainedCents / 100).toFixed(2) : '待核对') : ''])]
+    const csv = '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
+    return reply.type('text/csv; charset=utf-8').header('content-disposition', `attachment; filename="commission-allocations-${new Date().toISOString().slice(0, 10)}.csv"`).send(csv)
+  })
+
+  app.get('/v1/commission/settlement-batches', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const query = z.object({ partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
+    const where = { ...(query.partyId ? { partyId: query.partyId } : {}), ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}) }
+    const [items, total] = await Promise.all([
+      app.prisma.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { _count: { select: { allocations: true } } } }),
+      app.prisma.commissionSettlementBatch.count({ where })
+    ])
+    return success({ items, total, page: query.page, pageSize: query.pageSize })
+  })
+
+  app.get('/v1/commission/settlement-batches/:id', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, include: { allocations: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } })
+    if (!batch) throw createHttpError(404, '分润结算单不存在')
+    return success(batch)
+  })
+
+  app.post('/v1/commission/settlement-batches', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const body = z.object({ allocationIds: z.array(z.string().min(1)).min(1).max(500), periodFrom: z.string().datetime().optional(), periodTo: z.string().datetime().optional() }).strict().parse(request.body)
+    const result = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "CommissionAllocation" WHERE "id" IN (${Prisma.join(body.allocationIds)}) ORDER BY "id" FOR UPDATE`)
+      const allocations = await tx.commissionAllocation.findMany({ where: { id: { in: body.allocationIds } }, orderBy: { id: 'asc' } })
+      if (allocations.length !== body.allocationIds.length || allocations.length === 0) throw createHttpError(409, '存在不存在的分润记录')
+      const first = allocations[0]!
+      if (first.partyId === 'platform' || first.partyRole === 'platform') throw createHttpError(409, '平台经营分录不能生成结算单')
+      if (allocations.some(item => item.status !== 'approved' || item.settlementBatchId || item.partyId !== first.partyId || item.partyRole !== first.partyRole || item.amountCents <= item.adjustmentCents)) throw createHttpError(409, '分润记录状态、主体或可结算金额不一致')
+      const totalCents = allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
+      const batch = await tx.commissionSettlementBatch.create({ data: { statementNo: `CS-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`, partyId: first.partyId, partyRole: first.partyRole, periodFrom: body.periodFrom ? new Date(body.periodFrom) : null, periodTo: body.periodTo ? new Date(body.periodTo) : null, totalCents, createdById: request.user.sub } })
+      await tx.commissionAllocation.updateMany({ where: { id: { in: allocations.map(item => item.id) }, status: 'approved', settlementBatchId: null }, data: { settlementBatchId: batch.id } })
+      return tx.commissionSettlementBatch.findUniqueOrThrow({ where: { id: batch.id }, include: { allocations: true } })
+    })
+    return success(result)
+  })
+
+  app.post('/v1/commission/settlement-batches/:id/review', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const updated = await app.prisma.commissionSettlementBatch.updateMany({ where: { id, status: 'draft' }, data: { status: 'approved', reviewedById: request.user.sub, reviewedAt: new Date() } })
+    if (updated.count !== 1) throw createHttpError(409, '结算单不存在或已复核')
+    return success(await app.prisma.commissionSettlementBatch.findUniqueOrThrow({ where: { id }, include: { allocations: true } }))
+  })
+
+  app.post('/v1/commission/settlement-batches/:id/payment-proofs', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, select: { id: true } })
+    if (!batch) throw createHttpError(404, '分润结算单不存在')
+    const uploaded = await persistMultipartUpload(app, request, `commission-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024 })
+    return success({ id: uploaded.id, mimeType: uploaded.mimeType, url: `/api/admin/v1/commission/settlement-batches/${encodeURIComponent(id)}/payment-proofs/${encodeURIComponent(uploaded.id)}` })
+  })
+
+  app.get('/v1/commission/settlement-batches/:id/payment-proofs/:assetId', { preHandler: [app.authenticate] }, async (request, reply) => {
+    await platformOnly(app, request)
+    const { id, assetId } = z.object({ id: z.string().min(1), assetId: z.string().min(1) }).parse(request.params)
+    const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: `commission-settlement-${id}` } })
+    const batch = await app.prisma.commissionSettlementBatch.findFirst({ where: { id, paymentProofAssetIds: { array_contains: [assetId] } }, select: { id: true } })
+    if (!asset || !batch) throw createHttpError(404, '付款凭证不存在')
+    const uploadRoot = `${path.resolve(env.UPLOAD_BASE_DIR)}${path.sep}`
+    const resolvedAssetPath = path.resolve(asset.path)
+    if (!resolvedAssetPath.startsWith(uploadRoot) || !existsSync(resolvedAssetPath)) throw createHttpError(404, '付款凭证文件不存在')
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(createReadStream(resolvedAssetPath))
+  })
+
+  app.post('/v1/commission/settlement-batches/:id/pay', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = z.object({ paymentReference: z.string().trim().min(3).max(120), paymentProofAssetIds: z.array(z.string().min(1)).max(10).default([]) }).strict().parse(request.body)
+    const result = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "CommissionSettlementBatch" WHERE "id" = ${id} FOR UPDATE`
+      const batch = await tx.commissionSettlementBatch.findUnique({ where: { id }, include: { allocations: true } })
+      if (!batch || batch.status !== 'approved') throw createHttpError(409, '结算单不存在或未复核')
+      if (!batch.allocations.length || batch.allocations.some(item => item.status !== 'approved' || item.settledAt)) throw createHttpError(409, '结算单明细状态异常')
+      const payableTotal = batch.allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
+      if (payableTotal !== batch.totalCents) throw createHttpError(409, '结算单金额与当前明细不一致，请重新生成结算单')
+      if (body.paymentProofAssetIds.length > 0) {
+        const proofs = await tx.fileAsset.findMany({ where: { id: { in: body.paymentProofAssetIds }, kind: `commission-settlement-${id}` }, select: { id: true } })
+        if (proofs.length !== body.paymentProofAssetIds.length) throw createHttpError(400, '付款凭证不存在或不属于当前结算单')
+      }
+      const partner = await tx.cooperationPartner.findUnique({ where: { id: batch.partyId }, select: { accountId: true } })
+      const accountId = partner?.accountId ?? batch.partyId
+      const account = (await tx.$queryRaw<Array<{ id: string; balance: number }>>`SELECT "id", "balance" FROM "Account" WHERE "id" = ${accountId} FOR UPDATE`)[0]
+      if (!account) throw createHttpError(409, '分润主体尚未绑定可收款账号')
+      let balance = account.balance
+      for (const allocation of batch.allocations) {
+        const amount = Math.max(0, allocation.amountCents - allocation.adjustmentCents)
+        balance += amount
+        await tx.commissionAllocation.update({ where: { id: allocation.id }, data: { status: 'settled', settledAt: new Date() } })
+        await createWalletTransaction(tx, { accountId: account.id, type: 'INCOME', source: 'commission', status: 'success', amount, balanceAfter: balance, description: `分润结算单${batch.statementNo}`, relatedType: 'commission_allocation', relatedId: allocation.id })
+      }
+      await tx.account.update({ where: { id: account.id }, data: { balance } })
+      return tx.commissionSettlementBatch.update({ where: { id }, data: { status: 'paid', paymentReference: body.paymentReference, paymentProofAssetIds: body.paymentProofAssetIds as Prisma.InputJsonValue, paidAt: new Date() }, include: { allocations: true } })
+    })
+    return success(result)
   })
 
   app.post('/v1/commission/allocations/:id/approve', { preHandler: [app.authenticate] }, async request => {
@@ -122,5 +324,52 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const updated = await app.prisma.commissionAllocation.updateMany({ where: { id, status: 'pending_review' }, data: { status: 'approved' } })
     if (updated.count !== 1) throw createHttpError(409, '分润记录不存在或已处理')
     return success(await app.prisma.commissionAllocation.findUniqueOrThrow({ where: { id } }))
+  })
+
+  app.post('/v1/commission/allocations/:id/adjustment-review', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = z.object({ approved: z.boolean(), reason: z.string().trim().min(5).max(500) }).strict().parse(request.body)
+    const result = await app.prisma.$transaction(async tx => {
+      const allocation = await tx.commissionAllocation.findUnique({ where: { id } })
+      if (!allocation || allocation.status !== 'adjusted') throw createHttpError(409, '分润记录不是待调整复核状态')
+      await tx.commissionAdjustment.updateMany({
+        where: { allocationId: id, status: { in: ['pending', 'approved'] } },
+        data: { reviewedById: request.user.sub, reviewedAt: new Date(), reason: body.reason, status: body.approved ? 'approved' : 'rejected' }
+      })
+      await tx.adminAuditLog.create({ data: {
+        module: 'commission', action: body.approved ? 'commission.adjustment.approve' : 'commission.adjustment.reject',
+        actorId: request.user.sub, targetType: 'commission_allocation', targetId: id, reason: body.reason,
+        after: { status: body.approved ? 'approved' : 'adjusted', adjustmentCents: allocation.adjustmentCents } as Prisma.InputJsonValue
+      } })
+      return tx.commissionAllocation.update({ where: { id }, data: { status: body.approved ? 'approved' : 'adjusted' } })
+    })
+    return success(result)
+  })
+
+  app.post('/v1/commission/allocations/:id/settle', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const result = await app.prisma.$transaction(async tx => {
+      // Serialize settlement with other settlements and refund adjustments.
+      await tx.$queryRaw`SELECT "id" FROM "CommissionAllocation" WHERE "id" = ${id} FOR UPDATE`
+      const allocation = await tx.commissionAllocation.findUnique({ where: { id } })
+      if (!allocation || allocation.status !== 'approved') throw createHttpError(409, '分润记录未审核、待调整复核或已结算')
+      if (allocation.partyId === 'platform' || allocation.partyRole === 'platform') throw createHttpError(409, '平台经营分录仅用于内部核算，不能结算入钱包')
+      if (allocation.settlementBatchId) throw createHttpError(409, '分润记录已加入结算单，请通过结算单付款')
+      const partner = allocation.partyId === 'platform' ? null : await tx.cooperationPartner.findUnique({ where: { id: allocation.partyId }, select: { accountId: true } })
+      const accountId = partner?.accountId ?? (allocation.partyId === 'platform' ? null : allocation.partyId)
+      if (!accountId) throw createHttpError(409, '分润主体尚未绑定可收款账号')
+      const payableCents = Math.max(0, allocation.amountCents - allocation.adjustmentCents)
+      if (payableCents <= 0) throw createHttpError(409, '分润可结算金额为零')
+      const existing = await tx.walletTransaction.findFirst({ where: { relatedType: 'commission_allocation', relatedId: allocation.id }, select: { id: true } })
+      if (existing) return tx.commissionAllocation.findUniqueOrThrow({ where: { id } })
+      const account = await tx.account.findUnique({ where: { id: accountId }, select: { id: true, balance: true } })
+      if (!account) throw createHttpError(409, '收款账号不存在')
+      const updated = await tx.account.update({ where: { id: account.id }, data: { balance: { increment: payableCents } }, select: { balance: true } })
+      await createWalletTransaction(tx, { accountId: account.id, type: 'INCOME', source: 'commission', status: 'success', amount: payableCents, balanceAfter: updated.balance, description: '订单分润结算入钱包', relatedType: 'commission_allocation', relatedId: allocation.id })
+      return tx.commissionAllocation.update({ where: { id }, data: { status: 'settled', settledAt: new Date() } })
+    })
+    return success(result)
   })
 }

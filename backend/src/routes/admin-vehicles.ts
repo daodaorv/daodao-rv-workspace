@@ -18,7 +18,11 @@ import {
 } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 
+const businessUseSchema = z.enum(['rental', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'hosting', 'static_hosting'])
+
 const listVehiclesQuerySchema = z.object({
+  businessUse: businessUseSchema.optional(),
+  modelCatalogId: z.string().trim().optional(),
   keyword: z.string().trim().optional(),
   storeId: z.string().trim().optional(),
   cityId: z.string().trim().optional(),
@@ -52,6 +56,7 @@ const optionalLongText = z.string().trim().max(20000).nullable().optional()
 const vehicleSourceTypeSchema = z.enum(['self_operated', 'hosting', 'agency', 'partner'])
 
 const updateVehicleProfileSchema = z.object({
+  businessUses: z.array(businessUseSchema).min(1).max(6).optional(),
   storeId: optionalText,
   name: optionalText,
   brand: optionalText,
@@ -256,6 +261,8 @@ type VehicleModelCatalogRecord = Prisma.VehicleModelCatalogGetPayload<object>
 
 function buildVehicleWhere(query: z.infer<typeof listVehiclesQuerySchema>) {
   const where: Prisma.VehicleWhereInput = {}
+  if (query.businessUse) where.businessUses = { array_contains: [query.businessUse] }
+  if (query.modelCatalogId) where.modelCatalogId = query.modelCatalogId
 
   if (query.status) {
     where.status = query.status
@@ -614,6 +621,7 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
   return {
     id: vehicle.id,
     modelCatalogId: vehicle.modelCatalogId,
+    businessUses: vehicle.businessUses,
     storeId: vehicle.storeId,
     name: vehicle.name,
     brand: vehicle.brand,
@@ -769,6 +777,7 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
   return {
     id: vehicle.id,
     modelCatalogId: vehicle.modelCatalogId,
+    businessUses: vehicle.businessUses,
     storeId: vehicle.storeId,
     name: vehicle.name,
     brand: vehicle.brand,
@@ -1758,6 +1767,7 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'licensePlate', body.licensePlate, { nullable: true })
   assignStringField(data, 'vin', body.vin, { nullable: true })
   assignStringField(data, 'sourceType', body.sourceType, { nullable: false })
+  if (body.businessUses) data.businessUses = [...new Set(body.businessUses)]
   assignStringField(data, 'operationCertificateNo', body.operationCertificateNo, { nullable: true })
   assignStringField(data, 'insuranceStatus', body.insuranceStatus, { nullable: true })
   assignStringField(data, 'assetOwner', body.assetOwner, { nullable: true })
@@ -1876,6 +1886,7 @@ function buildVehicleCreateData(
   return {
     id: body.id || `vehicle_${vehicleIdGenerator()}`,
     modelCatalogId: model.id,
+    businessUses: body.businessUses ?? ['rental'],
     storeId: body.storeId,
     name: typeof profileData.name === 'string' ? profileData.name : model.name,
     brand: typeof profileData.brand === 'string' ? profileData.brand : model.brand,
@@ -2050,8 +2061,9 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     })
 
     if (!model) {
-      throw createHttpError(404, 'vehicle model not found')
+      throw createHttpError(404, '车型不存在')
     }
+    if (model.status !== 'active') throw createHttpError(409, '车型已停用，不能新增车辆')
 
     const vehicle = await app.prisma.vehicle.create({
       data: buildVehicleCreateData(body, model),

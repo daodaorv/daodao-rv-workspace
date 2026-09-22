@@ -3,8 +3,8 @@
     <section class="toolbar">
       <div>
         <p class="eyebrow">帮助与反馈</p>
-        <h2>协议版本与反馈工单</h2>
-        <p>接入真实 `/api/admin/v1/help/agreements` 与 `/api/admin/v1/help/feedback`。</p>
+        <h2>历史协议与反馈工单</h2>
+        <p>新协议统一在合同与协议中心管理；此处保留历史记录及反馈工单。</p>
       </div>
       <el-button type="primary" :loading="loading" @click="loadAll">刷新</el-button>
     </section>
@@ -23,7 +23,7 @@
           <el-input v-model="agreementFilters.type" clearable placeholder="协议类型" @keyup.enter="handleAgreementFilter" />
           <el-input v-model="agreementFilters.keyword" clearable placeholder="标题/版本/正文" @keyup.enter="handleAgreementFilter" />
           <el-button :loading="agreementsLoading" @click="handleAgreementFilter">查询</el-button>
-          <el-button type="primary" @click="openAgreementEditor()">新建协议</el-button>
+          <router-link to="/system/contract-center?tab=templates">前往合同与协议中心</router-link>
         </section>
 
         <el-table v-loading="agreementsLoading" :data="agreements" row-key="id" border empty-text="暂无协议版本">
@@ -41,7 +41,7 @@
           </el-table-column>
           <el-table-column label="操作" min-width="100">
             <template #default="{ row }">
-              <el-button link type="primary" :loading="activeAgreementId === row.id" @click="openAgreementEditor(row)">编辑</el-button>
+              <span>历史记录只读</span>
             </template>
           </el-table-column>
         </el-table>
@@ -105,22 +105,7 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-drawer v-model="agreementDrawerVisible" :title="editingAgreementId ? '编辑协议版本' : '新建协议版本'" size="560px">
-      <div class="drawer-form">
-        <div class="grid-two">
-          <label class="field"><span>协议类型</span><el-input v-model="agreementDraft.type" :disabled="Boolean(editingAgreementId)" placeholder="user_terms" /></label>
-          <label class="field"><span>版本</span><el-input v-model="agreementDraft.version" :disabled="Boolean(editingAgreementId)" placeholder="v2026.05" /></label>
-        </div>
-        <label class="field"><span>标题</span><el-input v-model="agreementDraft.title" /></label>
-        <label class="field"><span>摘要</span><el-input v-model="agreementDraft.summary" /></label>
-        <label class="field"><span>正文</span><el-input v-model="agreementDraft.content" type="textarea" :rows="8" /></label>
-        <div class="grid-two">
-          <label class="field"><span>状态</span><el-select v-model="agreementDraft.status"><el-option label="草稿" value="draft" /><el-option label="发布" value="published" /><el-option label="归档" value="archived" /></el-select></label>
-          <label class="field"><span>生效时间 ISO</span><el-input v-model="agreementDraft.effectiveAt" placeholder="2026-05-10T00:00:00.000Z" /></label>
-        </div>
-        <div class="drawer-actions"><el-button @click="agreementDrawerVisible = false">取消</el-button><el-button type="primary" :loading="Boolean(activeAgreementId)" @click="handleSaveAgreement">保存</el-button></div>
-      </div>
-    </el-drawer>
+
 
     <el-drawer v-model="ticketDrawerVisible" title="处理反馈工单" size="620px">
       <div class="drawer-form">
@@ -219,7 +204,7 @@ async function loadTickets() {
 }
 
 async function loadAll() { await Promise.all([loadAgreements(), loadTickets()]) }
-function openAgreementEditor(agreement?: AdminAgreementVersionRecord) { editingAgreementId.value = agreement?.id ?? ''; Object.assign(agreementDraft, createEditableAgreementVersionDraft(agreement ?? null)); agreementDrawerVisible.value = true }
+
 async function openTicketEditor(ticket: AdminFeedbackTicketRecord) {
   editingTicketId.value = ticket.id
   selectedTicket.value = ticket
@@ -237,18 +222,7 @@ async function openTicketEditor(ticket: AdminFeedbackTicketRecord) {
   }
 }
 
-async function handleSaveAgreement() {
-  const plan = buildAgreementVersionSavePlan({ activeAgreementId: activeAgreementId.value, agreementId: editingAgreementId.value, draft: agreementDraft })
-  if (plan.status !== 'ready') { if (plan.status === 'invalid') ElMessage.warning(plan.message); return }
-  activeAgreementId.value = plan.mode === 'update' ? plan.agreementId : plan.payload.version
-  try {
-    if (plan.mode === 'update') await updateAdminAgreementVersion(plan.agreementId, plan.payload)
-    else await createAdminAgreementVersion(plan.payload)
-    agreementDrawerVisible.value = false
-    await loadAgreements()
-    ElMessage.success('协议版本已保存')
-  } catch (error) { ElMessage.error(error instanceof Error ? error.message : '协议版本保存失败') } finally { activeAgreementId.value = '' }
-}
+
 
 async function handleTicket() {
   const plan = buildFeedbackTicketHandlePlan({ activeTicketId: activeTicketId.value, ticketId: editingTicketId.value, draft: ticketDraft })

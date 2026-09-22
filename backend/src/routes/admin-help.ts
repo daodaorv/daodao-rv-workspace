@@ -675,78 +675,12 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
     })
   })
 
-  app.post('/v1/help/agreements', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
-    const body = createAgreementSchema.parse(request.body)
-    const existing = await app.prisma.agreementVersion.findUnique({
-      where: {
-        type_version: {
-          type: body.type,
-          version: body.version
-        }
-      },
-      select: { id: true }
-    })
-    if (existing) {
-      return reply.status(409).send({ code: 409, message: 'agreement version already exists', data: null })
-    }
-
-    const agreement = await app.prisma.agreementVersion.create({
-      data: {
-        type: body.type,
-        version: body.version,
-        title: body.title,
-        summary: body.summary ?? null,
-        content: body.content,
-        status: body.status,
-        effectiveAt: toOptionalDate(body.effectiveAt),
-        publishedAt: body.status === 'published' ? new Date() : null,
-        createdById: request.user.sub,
-        updatedById: request.user.sub
-      }
-    })
-    await writeHelpAuditLog(app, request, {
-      action: 'content.agreement.create',
-      targetType: 'agreement_version',
-      targetId: agreement.id,
-      reason: body.summary,
-      after: toAgreementPayload(agreement)
-    })
-
-    return success(toAgreementPayload(agreement))
-  })
-
-  app.patch('/v1/help/agreements/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
-    ensurePcAdminUser(request)
-    const { id } = request.params as { id: string }
-    const body = updateAgreementSchema.parse(request.body)
-    const existing = await app.prisma.agreementVersion.findUnique({ where: { id } })
-    if (!existing) {
-      return reply.status(404).send({ code: 404, message: 'agreement version not found', data: null })
-    }
-
-    const agreement = await app.prisma.agreementVersion.update({
-      where: { id },
-      data: {
-        ...(body.title ? { title: body.title } : {}),
-        ...(body.summary !== undefined ? { summary: body.summary || null } : {}),
-        ...(body.content ? { content: body.content } : {}),
-        ...(body.status ? { status: body.status } : {}),
-        ...(body.status === 'published' && !existing.publishedAt ? { publishedAt: new Date() } : {}),
-        ...(body.effectiveAt !== undefined ? { effectiveAt: toOptionalDate(body.effectiveAt) } : {}),
-        updatedById: request.user.sub
-      }
-    })
-    await writeHelpAuditLog(app, request, {
-      action: 'content.agreement.update',
-      targetType: 'agreement_version',
-      targetId: agreement.id,
-      before: toAgreementPayload(existing),
-      after: toAgreementPayload(agreement)
-    })
-
-    return success(toAgreementPayload(agreement))
-  })
+  for (const method of ['POST', 'PATCH'] as const) {
+    app.route({method,url:method==='POST'?'/v1/help/agreements':'/v1/help/agreements/:id',preHandler:[app.authenticate],handler:async(request,reply)=>{
+      ensurePcAdminUser(request)
+      return reply.status(410).send({code:410,message:'旧文本协议维护已停用，请到合同与协议中心上传PDF新版本',data:null})
+    }})
+  }
 
   app.get('/v1/help/feedback', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)

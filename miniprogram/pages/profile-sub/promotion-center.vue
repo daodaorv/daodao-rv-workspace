@@ -158,7 +158,7 @@
       <view class="promotion-records-card">
         <view class="card-header">
           <text class="header-title">最近推广记录</text>
-          <view class="header-right" @click="navigateTo('/pages/share/invite-records')">
+          <view class="header-right" @click="navigateTo('/pages/profile-sub/commission-earnings')">
             <text class="more-text">查看全部</text>
             <u-icon name="arrow-right" size="14" color="#909399"></u-icon>
           </view>
@@ -207,7 +207,7 @@
       @copy-code="handleCopyInviteCode"
       @generate-poster="handleGeneratePoster"
       @share-to-friend="handleShareToFriend"
-      @view-records="navigateTo('/pages/share/invite-records')"
+      @view-records="navigateTo('/pages/profile-sub/commission-earnings')"
     />
 
     <!-- 海报预览 -->

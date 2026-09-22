@@ -212,6 +212,7 @@ export async function createAdminFinanceRefund(data: CreateAdminFinanceRefundPar
     paymentNo: normalizeRequiredStringParam(input?.paymentNo, 'paymentNo'),
     amount: normalizePositiveAmount(input?.amount),
     reason: normalizeRequiredStringParam(input?.reason, 'reason'),
+    ...(Array.isArray(input?.feeItems) ? { feeItems: input?.feeItems } : {}),
     secondConfirmText: normalizeRequiredStringParam(input?.secondConfirmText, 'secondConfirmText')
   }
 

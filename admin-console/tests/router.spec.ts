@@ -211,14 +211,16 @@ describe('admin console routes', () => {
   it('evaluates route action permissions and fallback destinations', () => {
     const childRoutes = routes.flatMap((route) => route.children ?? [])
     const financeRoute = childRoutes.find((route) => route.name === 'admin-finance')
+    const commissionRoute = childRoutes.find((route) => route.name === 'commission-settlement')
     const usersRoute = childRoutes.find((route) => route.name === 'admin-users')
 
     expect(getRouteActionCode(financeRoute)).toBe('finance.view')
+    expect(getRouteActionCode(commissionRoute)).toBe('commission.manage')
     expect(hasActionPermission(new Set(['finance.view']), 'finance.view')).toBe(true)
     expect(hasActionPermission(new Set(['finance.view']), 'users.manage')).toBe(false)
     expect(canAccessRoute(financeRoute, new Set(['finance.view']))).toBe(true)
     expect(canAccessRoute(usersRoute, new Set(['finance.view']))).toBe(false)
-    expect(getFirstAccessibleRouteLocation(new Set(['finance.view']))).toEqual({ name: 'commission-settlement' })
+    expect(getFirstAccessibleRouteLocation(new Set(['finance.view']))).toEqual({ name: 'settlement-center' })
     expect(getFirstAccessibleRouteLocation(new Set())).toEqual({ name: 'dashboard' })
   })
 })

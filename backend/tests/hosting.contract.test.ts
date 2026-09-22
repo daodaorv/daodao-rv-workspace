@@ -888,6 +888,37 @@ describe('hosting contract', () => {
       }
     })
 
+    const intakeModel = await prisma.vehicleModelCatalog.findUniqueOrThrow({
+      where: { code: 'maxus-v90-living' }
+    })
+    expect(intakeModel.status).toBe('active')
+
+    // A new asset must not bypass the model catalog, and a rejected intake must not mutate it.
+    for (const modelCatalogId of [undefined, 'missing-hosting-model']) {
+      const rejectedIntake = await app.inject({
+        method: 'PUT',
+        url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/status`,
+        headers: { authorization: `Bearer ${mobileAdminToken}` },
+        payload: {
+          status: 'completed',
+          assetIntake: {
+            ...(modelCatalogId ? { modelCatalogId } : {}),
+            vin: assetVin,
+            licensePlate: 'ZJ-HOC-09',
+            signatureAssetUrl,
+            contractNo,
+            contractFileUrl
+          }
+        }
+      })
+      expect(rejectedIntake.statusCode).toBe(409)
+      expect(rejectedIntake.json().message).toContain('有效车型')
+      expect(await prisma.vehicle.findUnique({ where: { vin: assetVin } })).toBeNull()
+      expect(await prisma.fulfillmentTask.findUniqueOrThrow({
+        where: { id: reviewPayload.fulfillmentTaskId }
+      })).toMatchObject({ status: 'pending' })
+    }
+
     const completeResponse = await app.inject({
       method: 'PUT',
       url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/status`,
@@ -898,6 +929,7 @@ describe('hosting contract', () => {
         status: 'completed',
         note: 'owner-car verification passed',
         assetIntake: {
+          modelCatalogId: intakeModel.id,
           vin: assetVin,
           licensePlate: 'ZJ-HOC-09',
           vehicleName: 'Owner Hosted RV 09',
@@ -991,9 +1023,17 @@ describe('hosting contract', () => {
       where: { vin: assetVin }
     })
     expect(onboardedVehicle).toMatchObject({
-      name: 'Owner Hosted RV 09',
+      modelCatalogId: intakeModel.id,
+      name: intakeModel.name,
+      brand: intakeModel.brand,
+      model: intakeModel.model,
+      type: intakeModel.type,
+      seats: intakeModel.seats,
+      beds: intakeModel.beds,
+      businessUses: expect.arrayContaining(['hosting', 'rental']),
+      dailyPrice: 68000,
       licensePlate: 'ZJ-HOC-09',
-      sourceType: 'owner_hosted',
+      sourceType: 'hosting',
       status: 'available',
       storeId: 'store_hz_001'
     })

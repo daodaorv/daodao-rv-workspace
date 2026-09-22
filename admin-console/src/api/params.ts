@@ -53,6 +53,14 @@ export function buildQueryString(query: URLSearchParams) {
   return queryString ? `?${queryString}` : ''
 }
 
+export function encodeOptionalQuery(params: Record<string, unknown>) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    appendOptionalStringParam(query, key, value)
+  }
+  return query.toString()
+}
+
 export function encodeRequiredPathParam(value: unknown, fieldName: string) {
   return encodeURIComponent(normalizeRequiredStringParam(value, fieldName))
 }

@@ -50,8 +50,8 @@
         </el-form>
         <template v-if="mode==='assign'"><el-select v-model="assigneeId" placeholder="选择核验人员"><el-option v-for="a in eligibleAssignees" :key="a.id" :label="a.nickname" :value="a.id" /></el-select><el-button :loading="busy" @click="assign">确认指派</el-button></template>
         <el-form v-if="mode==='intake'" label-width="100px">
-          <el-form-item label="VIN"><el-input v-model="intake.vin" maxlength="17" /></el-form-item><el-form-item label="车牌"><el-input v-model="intake.licensePlate" /></el-form-item>
-          <el-form-item label="车辆名称"><el-input v-model="intake.vehicleName" /></el-form-item><el-form-item label="里程（公里）"><el-input-number v-model="intake.mileage" :min="0" :precision="0" /></el-form-item>
+          <el-form-item label="VIN"><el-input v-model="intake.vin" readonly maxlength="17" /></el-form-item><el-form-item label="车牌"><el-input v-model="intake.licensePlate" readonly /></el-form-item>
+          <el-form-item label="车辆库"><VehicleLibrarySelect v-model="intakeVehicleId" :store="selected?.storeId || ''" @change="chooseIntakeVehicle" /></el-form-item><el-form-item label="车辆名称"><el-input v-model="intake.vehicleName" readonly /></el-form-item><el-form-item label="里程（公里）"><el-input-number v-model="intake.mileage" :min="0" :precision="0" /></el-form-item>
           <el-form-item label="交车确认人"><el-input v-model="intake.signerName" /></el-form-item><el-form-item label="验车结论"><el-input v-model="intake.description" type="textarea" placeholder="车况、油电水、随车设备及交接情况" /></el-form-item>
         </el-form>
         <template v-if="mode==='records'">
@@ -76,6 +76,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { UploadFile } from 'element-plus'
+import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
+import type { AdminVehicleRecord } from '@/api/types'
+const intakeVehicleId = ref('')
+function chooseIntakeVehicle(vehicle: AdminVehicleRecord | undefined) { intake.value.vin = vehicle?.vin || ''; intake.value.licensePlate = vehicle?.licensePlate || ''; intake.value.vehicleName = vehicle?.name || '' }
 import StaticParkingPackages from './StaticParkingPackages.vue'
 import { parkingRead, parkingWrite, uploadParkingMedia, type ParkingApplication, type ParkingMedia, type ParkingRecord, type ParkingStore } from '@/api/static-parking'
 
@@ -98,7 +102,7 @@ const eligibleAssignees=computed(()=>assignees.value.filter(a=>!a.adminStoreId||
 async function load(){loading.value=true;error.value='';try{[rows.value,stores.value,assignees.value]=await Promise.all([parkingRead<ParkingApplication[]>('/applications'),parkingRead<ParkingStore[]>('/stores'),parkingRead<typeof assignees.value>('/assignees')])}catch(e){error.value=e instanceof Error?e.message:'加载失败'}finally{loading.value=false}}
 async function run(action:()=>Promise<unknown>,close=true){if(busy.value)return;busy.value=true;dialogError.value='';error.value='';try{await action();if(close)dialog.value=false;await load()}catch(e){const message=e instanceof Error?e.message:'操作失败';if(dialog.value)dialogError.value=message;else error.value=message}finally{busy.value=false}}
 function open(a:ParkingApplication,m:string){selected.value=a;mode.value=m;media.value=[];dialogError.value='';dialog.value=true}
-function openIntake(a:ParkingApplication){open(a,'intake');intake.value={vin:'',licensePlate:a.licensePlate||'',vehicleName:a.vehicleName||'',mileage:0,signerName:a.ownerName||'',description:''}}
+function openIntake(a:ParkingApplication){intakeVehicleId.value='';open(a,'intake');intake.value={vin:'',licensePlate:a.licensePlate||'',vehicleName:a.vehicleName||'',mileage:0,signerName:a.ownerName||'',description:''}}
 function openAssign(a:ParkingApplication){open(a,'assign');assigneeId.value=a.assigneeId||''}
 function openDelivery(a:ParkingApplication){open(a,'delivery');delivery.value={storeId:a.storeId||'',ownerName:a.ownerName||'',contactPhone:a.contactPhone||'',licensePlate:a.licensePlate||'',vehicleName:a.vehicleName||''}}
 async function openRecords(a:ParkingApplication){open(a,'records');records.value=[];record.value={kind:'maintenance',category:'cleaning',occurredAt:new Date(),description:''};try{records.value=await parkingRead<ParkingRecord[]>(`/${a.id}/records`)}catch(e){dialogError.value=e instanceof Error?e.message:'记录加载失败'}}

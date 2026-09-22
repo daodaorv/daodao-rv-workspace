@@ -28,6 +28,23 @@ describe('store api', () => {
     )
   })
 
+  it('preserves the same operational configuration in create and edit requests', async () => {
+    const { createAdminStore, updateAdminStoreConfiguration } = await import('@/api/store')
+    fetchMock.mockResolvedValue(createSuccessPayload({ id: 'store-new' }))
+    const configuration = {
+      serviceCapabilities: [{ code: 'pickup', name: '取车交付', enabled: false, description: '' }],
+      notificationReceivers: [{ accountId: 'pc', name: '店长', phone: '13900000000', role: 'pc_admin', channels: ['in_app'] }],
+      defaultAssignees: [{ taskType: 'pickup', assigneeId: 'mobile', assigneeName: '执行员', assigneePhone: '13700000000' }]
+    }
+    await createAdminStore({ cityId: 'city', name: '门店', address: '地址', phone: '123', latitude: 30, longitude: 120,
+      businessHours: '09:00-18:00', ...configuration })
+    await updateAdminStoreConfiguration({ storeId: 'store-new', ...configuration })
+    const createBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))
+    const editBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))
+    expect(createBody).toMatchObject(configuration)
+    expect(editBody).toEqual(configuration)
+  })
+
   it('normalizes store cityId query before request', async () => {
     const { fetchStores } = await import('@/api/store')
 

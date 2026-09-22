@@ -222,6 +222,12 @@ export function createAdminStore(data: CreateAdminStoreParams) {
     facilities: normalizeStringArrayBody(input?.facilities) ?? [],
     services: normalizeStringArrayBody(input?.services) ?? []
   }
+  const serviceCapabilities = normalizeCapabilityArrayBody(input?.serviceCapabilities)
+  const notificationReceivers = normalizeNotificationReceiverArrayBody(input?.notificationReceivers)
+  const defaultAssignees = normalizeDefaultAssigneeArrayBody(input?.defaultAssignees)
+  if (serviceCapabilities) body.serviceCapabilities = serviceCapabilities
+  if (notificationReceivers) body.notificationReceivers = notificationReceivers
+  if (defaultAssignees) body.defaultAssignees = defaultAssignees
   const id = normalizeOptionalStringParam(input?.id)
   if (id) {
     body.id = id

@@ -1731,10 +1731,18 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const orderNo = generateOrderNo()
-      const commissionPlan = await resolveActiveCommissionPlan(tx, 'vehicle_rental', [
+      const commissionFeeItems = [
         { id: 'rental_fee', feeType: 'rental_fee', name: '车辆租赁费', amountCents: price.rentalFee },
         { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: price.insuranceFee },
-        { id: 'service_fee', feeType: 'service_fee', name: '平台服务费', amountCents: price.serviceFee }
+        ...additionalServices.map((service) => ({
+          id: `service_fee:${service.id}`,
+          feeType: 'service_fee',
+          name: service.name,
+          amountCents: yuanToCents(service.totalPrice)
+        }))
+      ]
+      const commissionPlan = await resolveActiveCommissionPlan(tx, 'vehicle_rental', [
+        ...commissionFeeItems
       ], 'vehicle', body.vehicleId)
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', body.vehicleId)
       const channel = await resolveDistributionChannel(tx, body.channelCode)
@@ -1763,7 +1771,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           contactDriverLicense: contact.driverLicense || null
           ,commissionPlanId: commissionPlan?.planId ?? null,
           commissionPlanVersion: commissionPlan?.planVersion ?? null,
-          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? undefined,
+          // Keep the fee-item audit snapshot even when no active plan exists; a missing plan
+          // must prevent allocation, but must not make the original pricing basis unrecoverable.
+          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? commissionFeeItems,
           attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })

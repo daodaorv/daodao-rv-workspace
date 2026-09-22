@@ -135,7 +135,12 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
       endAt.setUTCDate(Math.min(day, lastDay))
       await tx.staticParkingApplication.update({ where: { id }, data: { startAt, endAt } })
       const media = await resolveMedia(tx, body.mediaIds, id, request.user.sub)
-      const vehicle = await tx.staticParkingVehicle.create({ data: { applicationId: id, vin: body.vin, licensePlate: body.licensePlate, vehicleName: body.vehicleName, mileage: body.mileage, inspectorId: request.user.sub } })
+      const libraryVehicle = await tx.vehicle.findUnique({ where: { vin: body.vin } })
+      if (!libraryVehicle?.modelCatalogId) throw createHttpError(409, '请先在车型库、车辆库完成入库，再选择车辆验收入场')
+      if (libraryVehicle.storeId !== a.storeId || libraryVehicle.licensePlate !== body.licensePlate) throw createHttpError(409, '车辆库中的门店或车牌与交付资料不一致')
+      const uses = Array.isArray(libraryVehicle.businessUses) ? libraryVehicle.businessUses.filter((v): v is string => typeof v === 'string') : []
+      await tx.vehicle.update({ where: { id: libraryVehicle.id }, data: { businessUses: [...new Set([...uses, 'static_hosting'])] } })
+      const vehicle = await tx.staticParkingVehicle.create({ data: { libraryVehicleId: libraryVehicle.id, applicationId: id, vin: body.vin, licensePlate: body.licensePlate, vehicleName: libraryVehicle.name, mileage: body.mileage, inspectorId: request.user.sub } })
       await tx.staticParkingRecord.create({ data: { vehicleId: vehicle.id, kind: 'intake', category: 'inspection', description: `${body.description}\n交车确认人：${body.signerName}`, occurredAt: startAt, media, authorId: request.user.sub } })
       await audit(tx, request, 'intake', vehicle.id)
       return vehicle

@@ -140,6 +140,7 @@ const completionResultSchema = z.object({
 }).passthrough()
 
 const assetIntakeSchema = z.object({
+  modelCatalogId: z.string().trim().min(1).optional(),
   vehicleType: vehicleTypeSchema.optional(),
   vin: z.string().trim().min(5).max(40).transform((value) => value.toUpperCase()),
   licensePlate: z.string().trim().min(1).max(40),

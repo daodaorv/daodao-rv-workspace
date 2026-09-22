@@ -42,6 +42,7 @@ export type FulfillmentCompletionResultForWrite = FulfillmentCompletionResultFor
 }
 
 export type FulfillmentAssetIntakeInput = FulfillmentAssetIntakeForAudit & {
+  modelCatalogId?: string
   vin: string
   licensePlate: string
   vehicleType?: string
@@ -423,39 +424,23 @@ export async function syncHostingAssetIntake(
     throw createServiceError(400, 'contractEndDate must be after contractStartDate')
   }
 
+  const existingVehicle = await tx.vehicle.findUnique({ where: { vin: assetIntake.vin } })
+  if (existingVehicle && existingVehicle.storeId !== application.storeId) throw createServiceError(409, '车辆属于其他门店，请先完成车辆调拨')
+  const modelId = assetIntake.modelCatalogId || existingVehicle?.modelCatalogId
+  const catalog = modelId ? await tx.vehicleModelCatalog.findUnique({ where: { id: modelId } }) : null
+  if (!catalog || catalog.status !== 'active') throw createServiceError(409, '请先在车型库建立有效车型并选择车型，或先将车辆入库')
   const vehicleData = {
-    storeId: application.storeId,
-    name: assetIntake.vehicleName ?? `${assetIntake.brand ?? 'Owner'} ${assetIntake.model ?? assetIntake.vin}`,
-    brand: assetIntake.brand ?? 'owner_hosted',
-    model: assetIntake.model ?? 'owner_car',
-    ...(assetIntake.vehicleType ? { type: assetIntake.vehicleType } : {}),
-    status: assetIntake.vehicleStatus ?? 'available',
-    dailyPrice: assetIntake.dailyPriceCents ?? 0,
-    seats: assetIntake.seats ?? 0,
-    beds: assetIntake.beds ?? 0,
-    transmission: assetIntake.transmission ?? 'unknown',
-    fuelType: assetIntake.fuelType ?? 'unknown',
-    description: `owner-car hosting application ${application.applicationNo}`,
-    image: vehicleImage,
-    images: vehicleImages as Prisma.InputJsonValue,
-    features: [] as Prisma.InputJsonValue,
-    tags: ['owner_hosted', 'hosting'] as Prisma.InputJsonValue,
-    licensePlate: assetIntake.licensePlate,
-    vin: assetIntake.vin,
-    sourceType: 'owner_hosted',
-    operationCertificateNo: assetIntake.operationCertificateNo ?? null,
-    insuranceStatus: assetIntake.insuranceStatus ?? null,
-    insuranceExpireAt,
-    inspectionExpireAt,
-    nextMaintenanceAt,
-    assetOwner: application.ownerName
+    modelCatalogId: catalog.id,
+    businessUses: [...new Set([...(Array.isArray(existingVehicle?.businessUses) ? existingVehicle.businessUses.filter((v): v is string => typeof v === 'string') : []), 'hosting', 'rental'])],
+    storeId: application.storeId, name: catalog.name, brand: catalog.brand, model: catalog.model, type: catalog.type,
+    status: assetIntake.vehicleStatus ?? 'available', dailyPrice: assetIntake.dailyPriceCents ?? catalog.defaultDailyPrice,
+    seats: catalog.seats, beds: catalog.beds, transmission: catalog.transmission, fuelType: catalog.fuelType,
+    description: catalog.description, image: vehicleImage, images: vehicleImages as Prisma.InputJsonValue,
+    features: catalog.features as Prisma.InputJsonValue, tags: catalog.tags as Prisma.InputJsonValue,
+    licensePlate: assetIntake.licensePlate, vin: assetIntake.vin, sourceType: 'hosting',
+    operationCertificateNo: assetIntake.operationCertificateNo ?? null, insuranceStatus: assetIntake.insuranceStatus ?? null,
+    insuranceExpireAt, inspectionExpireAt, nextMaintenanceAt, assetOwner: application.ownerName
   }
-
-  const existingVehicle = await tx.vehicle.findUnique({
-    where: {
-      vin: assetIntake.vin
-    }
-  })
   const vehicle = existingVehicle
     ? await tx.vehicle.update({
         where: {
@@ -466,7 +451,6 @@ export async function syncHostingAssetIntake(
     : await tx.vehicle.create({
         data: {
           id: generateHostedVehicleId(),
-          type: assetIntake.vehicleType ?? '',
           ...vehicleData
         }
       })

@@ -62,4 +62,13 @@ export async function requestText(path: string, init?: RequestInit): Promise<Res
   return response
 }
 
+export async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
+  const headers = new Headers(init?.headers || {})
+  const token = getAuthToken()
+  if (token) headers.set('authorization', `Bearer ${token}`)
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
+  if (!response.ok) throw new Error(`request failed: ${response.status}`)
+  return response.blob()
+}
+
 export { API_BASE_URL }

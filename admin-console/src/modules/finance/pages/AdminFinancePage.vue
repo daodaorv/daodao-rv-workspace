@@ -665,6 +665,14 @@
         <el-input v-model="refundForm.paymentNo" placeholder="支付单号" />
         <el-input-number v-model="refundForm.amount" :min="0" :precision="2" :step="10" />
         <el-input v-model="refundForm.reason" type="textarea" :rows="3" placeholder="退款原因" />
+        <el-alert v-if="refundForm.feeItems.length" title="请按原订单收费项填写本次退款金额；不参与分润项目不会冲减分润。" type="info" :closable="false" />
+        <div v-if="refundForm.feeItems.length" class="refund-fee-items">
+          <div v-for="item in refundForm.feeItems" :key="item.id" class="refund-fee-row">
+            <span>{{ item.name }}（{{ item.excludeFromCommission ? '不参与分润' : '参与分润' }}）</span>
+            <el-input-number v-model="item.refundAmount" :min="0" :max="item.orderAmount" :precision="2" :step="1" />
+          </div>
+          <div class="refund-fee-total">收费项退款合计：¥{{ refundFeeTotal.toFixed(2) }} / 退款金额：¥{{ Number(refundForm.amount || 0).toFixed(2) }}</div>
+        </div>
       </div>
       <template #footer>
         <el-button @click="refundDialogVisible = false">取消</el-button>
@@ -915,7 +923,8 @@ const emptyOperatingReport: AdminFinanceOperatingReportPayload = {
   ownerIncomeRecords: []
 }
 const operatingReport = ref<AdminFinanceOperatingReportPayload>(normalizeFinanceOperatingReportPayload(emptyOperatingReport))
-const refundForm = ref({ paymentNo: '', amount: 0, reason: '' })
+const refundForm = ref<{ paymentNo: string; amount: number; reason: string; feeItems: Array<{ id: string; feeType: string; name: string; orderAmount: number; refundAmount: number; excludeFromCommission: boolean }> }>({ paymentNo: '', amount: 0, reason: '', feeItems: [] })
+const refundFeeTotal = computed(() => refundForm.value.feeItems.reduce((sum, item) => sum + Number(item.refundAmount || 0), 0))
 const guaranteeForm = ref<{
   orderNo: string
   guaranteeType: AdminFinanceGuaranteeType
@@ -1057,9 +1066,21 @@ function openRefundDialog(row: AdminFinancePaymentRecord) {
   refundForm.value = {
     paymentNo: row.paymentNo,
     amount: row.amount,
-    reason: ''
+    reason: '',
+    feeItems: normalizeRefundFeeItems(row.order?.commissionFeeSnapshot)
   }
   refundDialogVisible.value = true
+}
+
+function normalizeRefundFeeItems(snapshot: unknown) {
+  if (!Array.isArray(snapshot)) return []
+  return snapshot.flatMap((item, index) => {
+    if (!item || typeof item !== 'object') return []
+    const value = item as Record<string, unknown>
+    const amountCents = typeof value.amountCents === 'number' ? value.amountCents : 0
+    if (!String(value.id ?? '').trim() || amountCents < 0) return []
+    return [{ id: String(value.id), feeType: String(value.feeType ?? `fee_${index}`), name: String(value.name ?? value.feeType ?? '收费项'), orderAmount: amountCents / 100, refundAmount: 0, excludeFromCommission: value.excludeFromCommission === true }]
+  })
 }
 
 function openGuaranteeDialog(orderNo = '') {
@@ -1078,9 +1099,14 @@ function openGuaranteeDialog(orderNo = '') {
 }
 
 async function submitRefund() {
+  if (refundForm.value.feeItems.length && Math.abs(refundFeeTotal.value - Number(refundForm.value.amount || 0)) > 0.001) {
+    ElMessage.warning('收费项退款合计必须等于退款金额')
+    return
+  }
   const basePlan = buildFinanceRefundCreatePlan({
     loading: refundSubmitting.value,
     ...refundForm.value,
+    feeItems: refundForm.value.feeItems.length ? refundForm.value.feeItems.map(item => ({ id: item.id, feeType: item.feeType, name: item.name, amountCents: Math.round(item.refundAmount * 100), excludeFromCommission: item.excludeFromCommission })) : undefined,
     secondConfirmText: FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT,
     permissionSet: authStore.permissionSet
   })
@@ -1109,6 +1135,7 @@ async function submitRefund() {
   const plan = buildFinanceRefundCreatePlan({
     loading: refundSubmitting.value,
     ...refundForm.value,
+    feeItems: refundForm.value.feeItems.length ? refundForm.value.feeItems.map(item => ({ id: item.id, feeType: item.feeType, name: item.name, amountCents: Math.round(item.refundAmount * 100), excludeFromCommission: item.excludeFromCommission })) : undefined,
     secondConfirmText: confirmed ? FINANCE_REFUND_CREATE_SECOND_CONFIRM_TEXT : '',
     permissionSet: authStore.permissionSet
   })

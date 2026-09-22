@@ -8,6 +8,7 @@ interface AdminActionRule {
 }
 
 const adminActionRules: AdminActionRule[] = [
+  { pattern: /^\/v1\/system\/contract-templates(?:\/.*)?$/, actionCode: 'system.settings.manage' },
   { methods:['GET'], pattern:/^\/v1\/finance\/cooperation(?:\/.*)?$/, actionCode:'cooperation.finance.view' },
   { methods:['POST'], pattern:/^\/v1\/finance\/cooperation\/bills\/[^/]+\/adjustments\/[^/]+\/review$/, actionCode:'cooperation.finance.adjustment.review' },
   { methods:['POST'], pattern:/^\/v1\/finance\/cooperation\/bills\/[^/]+\/adjustments(?:\/proofs)?$/, actionCode:'cooperation.finance.adjustment.manage' },
@@ -16,8 +17,9 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/cooperation\/parking-services(?:\/.*)?$/, actionCode: 'cooperation.services.manage' },
   { pattern: /^\/v1\/cooperation\/(?:services(?:\/.*)?|service-options)$/, actionCode: 'cooperation.services.manage' },
   { pattern: /^\/v1\/cooperation\/partners(?:\/.*)?$/, actionCode: 'cooperation.partners.manage' },
+  { pattern: /^\/v1\/cooperation\/service-executors(?:\/.*)?$/, actionCode: 'cooperation.partners.manage' },
   { pattern: /^\/v1\/cooperation\/rules(?:\/.*)?$/, actionCode: 'cooperation.rules.manage' },
-  { pattern: /^\/v1\/commission(?:\/.*)?$/, actionCode: 'cooperation.rules.manage' },
+  { pattern: /^\/v1\/commission(?:\/.*)?$/, actionCode: 'commission.manage' },
   { pattern: /^\/v1\/workbench$/, actionCode: 'dashboard.view' },
   { pattern: /^\/v1\/stores(?:\/.*)?$/, actionCode: 'stores.view' },
   { pattern: /^\/v1\/users(?:\/.*)?$/, actionCode: 'users.manage' },
@@ -67,6 +69,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/supplier-settlements(?:\/.*)?$/, actionCode: 'finance.view' },
   { pattern: /^\/v1\/supplier-cost-rules(?:\/.*)?$/, actionCode: 'finance.view' },
   { pattern: /^\/v1\/settlement-batches(?:\/.*)?$/, actionCode: 'finance.view' },
+  { pattern: /^\/v1\/sales-orders(?:\/.*)?$/, actionCode: 'finance.view' },
   { pattern: /^\/v1\/hosting\/static-parking(?:\/.*)?$/, actionCode: 'hosting.operations.manage' },
   { pattern: /^\/v1\/crowdfunding(?:\/.*)?$/, actionCode: 'crowdfunding.operations.manage' },
   { pattern: /^\/v1\/enterprise-bookings(?:\/.*)?$/, actionCode: 'enterprise.bookings.manage' },

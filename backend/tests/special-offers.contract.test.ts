@@ -391,6 +391,10 @@ describe('special offers contract', () => {
       actualAmount: 152000,
       remarks: expect.stringContaining('[special-offer]offer_hz_qdh_3d')
     })
+    expect(persistedOrder?.commissionFeeSnapshot).toEqual(expect.arrayContaining([
+      expect.objectContaining({ feeType: 'rental_fee', amountCents: 128000 }),
+      expect.objectContaining({ feeType: 'insurance_fee', amountCents: 24000 }),
+    ]))
 
     const createdLock = await prisma.vehicleLock.findFirst({
       where: {

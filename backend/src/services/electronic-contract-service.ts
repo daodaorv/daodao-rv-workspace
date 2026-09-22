@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { PrismaClient, ElectronicContract } from '@prisma/client'
 import { JunziqianClient, junziqianConfigFromEnv, type JunziqianSigner } from './junziqian-client.js'
@@ -17,6 +17,11 @@ export async function sendContract(db: PrismaClient, id: string, client = new Ju
   if (process.env.JUNZIQIAN_SIGNING_ENABLED !== 'true') throw new Error('沙箱合同发起尚未启用')
   const callbackUrl = process.env.JUNZIQIAN_CALLBACK_URL || ''
   if (!/^https:\/\//.test(callbackUrl)) throw new Error('缺少HTTPS回调地址')
+  let pdf: {templateNo:string;templateParams:Record<string,string>;fileAssetId:string;fileHash:string;templateVersion:number}
+  try { pdf=JSON.parse(record.html) } catch { throw new Error('请用已发布PDF模板重新准备合同') }
+  if(!pdf.fileAssetId||!pdf.fileHash||!pdf.templateVersion||!pdf.templateNo||!pdf.templateParams)throw new Error('旧草稿未绑定已发布PDF，请新建合同版本')
+  const asset=await db.fileAsset.findUnique({where:{id:pdf.fileAssetId}})
+  if(!asset||contractHash(await readFile(asset.path))!==pdf.fileHash)throw new Error('冻结PDF文件校验失败')
   const signers = record.signers as unknown as Array<JunziqianSigner & { accountId: string }>
   for (const signer of signers.filter(s => s.identityType >= 11)) {
     if (await client.organizationStatus(signer.email!) !== 1) throw new Error('合同企业认证尚未通过')
@@ -24,9 +29,6 @@ export async function sendContract(db: PrismaClient, id: string, client = new Ju
   const claimed = await db.electronicContract.updateMany({ where: { id, status: 'draft' }, data: { status: 'sending' } })
   if (!claimed.count) return contractSummary(await db.electronicContract.findUniqueOrThrow({ where: { id } }))
   try {
-    let pdf: { templateNo: string; templateParams: Record<string, string> }
-    try { pdf = JSON.parse(record.html) } catch { throw new Error('合同不是有效的PDF模板参数') }
-    if (!pdf?.templateNo || !pdf?.templateParams) throw new Error('合同不是PDF模板合同')
     const applyNo = await client.createPdfTemplateContract({ title: record.title, ...pdf,
       signers: signers.map(({ accountId: _accountId, ...signer }) => signer), callbackUrl })
     return contractSummary(await db.electronicContract.update({ where: { id }, data: { applyNo, status: 'pending' } }))

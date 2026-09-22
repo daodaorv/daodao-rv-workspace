@@ -11,31 +11,63 @@ type OrderCommissionSource = {
   attributionSnapshot?: unknown
 }
 
+function extractFeeItems(snapshot: unknown): unknown[] {
+  if (Array.isArray(snapshot)) return snapshot
+  if (snapshot && typeof snapshot === 'object' && Array.isArray((snapshot as { feeItems?: unknown }).feeItems)) {
+    return (snapshot as { feeItems: unknown[] }).feeItems
+  }
+  return []
+}
+
+function asJsonObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
 export type CommissionBookingSource = OrderCommissionSource
 
 /** 服务工单验收后的平台服务费分润；执行人员和材料/维修费用不进入这里。 */
 export async function settleServiceWorkOrderCommission(
   tx: Prisma.TransactionClient,
-  workOrder: { id: string; workOrderNo: string; platformFeeCents: number; feeSnapshot?: unknown; sourceId: string | null; requirementSnapshot: unknown },
-  settledAt: Date
+  workOrder: { id: string; workOrderNo: string; platformFeeCents: number; feeSnapshot?: unknown; commissionSnapshot?: unknown; sourceId: string | null; requirementSnapshot: unknown },
+  settledAt: Date,
+  sourcePartners: Array<{ partnerId: string; basisPoints: number }> = []
 ) {
-  const snapshotItems = Array.isArray(workOrder.feeSnapshot) ? workOrder.feeSnapshot : []
+  const snapshotItems = extractFeeItems(workOrder.feeSnapshot)
   const feeItems: CommissionFeeItem[] = snapshotItems.length > 0
     ? snapshotItems as CommissionFeeItem[]
     : [{ id: `service-work-order:${workOrder.id}:platform_service_fee`, feeType: 'platform_service_fee', name: '平台服务费', amountCents: workOrder.platformFeeCents }]
-  const resolved = await resolveActiveCommissionPlan(tx, 'service', feeItems, 'service', workOrder.id)
+  const frozen = workOrder.commissionSnapshot as { version: number; plan: { id: string; version: number; participants: unknown; sourceShareOutsideOperation: boolean; snapshot: unknown } | null; sourcePartners: Array<{ partnerId: string; basisPoints: number }> } | null | undefined
+  if (frozen && frozen.version !== 1) throw new Error('服务工单分润快照版本不支持')
+  if (frozen && !frozen.plan) return { created: false, reason: 'commission_plan_missing' as const }
+  const resolved = frozen?.plan ? { planId: frozen.plan.id, feeSnapshot: feeItems } : await resolveActiveCommissionPlan(tx, 'service', feeItems, 'service', workOrder.id)
   if (!resolved) return { created: false, reason: 'commission_plan_missing' as const }
-  const plan = await tx.commissionPlan.findUnique({ where: { id: resolved.planId } })
+  const plan = frozen?.plan ?? await tx.commissionPlan.findUnique({ where: { id: resolved.planId } })
+  if (frozen) sourcePartners = frozen.sourcePartners
   if (!plan) throw new Error('服务工单分润方案不存在，不能入账')
-  const result = calculateCommissionAllocations({
+  const sourceShareOutsideOperation = plan.sourceShareOutsideOperation === true
+  const baseResult = calculateCommissionAllocations({
     feeItems: resolved.feeSnapshot as unknown as CommissionFeeItem[],
     participants: plan.participants as unknown as CommissionParticipant[]
   })
+  const platform = baseResult.allocations.find(item => item.partyId === 'platform' && item.role === 'platform')
+  const extras = sourcePartners.filter(item => item.basisPoints > 0).map(item => ({ partyId: item.partnerId, role: 'vehicle_source', basisPoints: item.basisPoints }))
+  if (extras.length > 0 && !platform) throw new Error('存在车辆来源方分润，但服务方案未配置平台主体')
+  const duplicateBase = new Set(baseResult.allocations.map(item => `${item.partyId}:${item.role}`))
+  if (extras.some(item => duplicateBase.has(`${item.partyId}:${item.role}`))) throw new Error('同一主体的同一分润角色重复')
+  const extraAllocations = extras.map(item => ({ ...item, amountCents: Number(BigInt(baseResult.distributableCents) * BigInt(item.basisPoints) / 10000n) }))
+  const extraCents = extraAllocations.reduce((sum, item) => sum + item.amountCents, 0)
+  if (!sourceShareOutsideOperation && extraCents > (platform?.amountCents ?? 0)) throw new Error('车辆来源方分润超过平台可让渡余额，不能入账')
+  const result = extras.length === 0 ? baseResult : {
+    ...baseResult,
+    allocations: (sourceShareOutsideOperation ? baseResult.allocations : baseResult.allocations.map(item => item.partyId === 'platform' && item.role === 'platform' ? { ...item, amountCents: item.amountCents - extraCents } : item)).concat(extraAllocations)
+  }
   const attributionSnapshot = {
     sourceId: workOrder.sourceId,
     sourceResolution: 'service_work_order_snapshot_only',
-    requirementSnapshot: workOrder.requirementSnapshot
-  } as Prisma.InputJsonValue
+    requirementSnapshot: workOrder.requirementSnapshot,
+    sourcePartners,
+    sourceShareOutsideOperation
+  }
   for (const allocation of result.allocations) {
     await tx.commissionAllocation.upsert({
       where: { orderId_partyId_partyRole: { orderId: workOrder.id, partyId: allocation.partyId, partyRole: allocation.role } },
@@ -52,7 +84,7 @@ export async function settleServiceWorkOrderCommission(
         status: 'pending_review',
         feeSnapshot: result as unknown as Prisma.InputJsonValue,
         planSnapshot: (plan.snapshot ?? {}) as Prisma.InputJsonValue,
-        attributionSnapshot,
+        attributionSnapshot: attributionSnapshot as Prisma.InputJsonValue,
         settledAt
       },
       update: {}
@@ -66,6 +98,7 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
   if (!order.commissionPlanId) return { created: false, reason: 'commission_plan_missing' as const }
   const plan = await tx.commissionPlan.findUnique({ where: { id: order.commissionPlanId } })
   if (!plan) throw new Error('订单分润方案不存在，不能入账')
+  const sourceShareOutsideOperation = plan.sourceShareOutsideOperation === true
   const participants = [...(plan.participants as unknown as CommissionParticipant[])]
   const attribution = order.attributionSnapshot as { partners?: Array<{ partnerId: string; relationRole: string; basisPoints: number }> } | null | undefined
   const extraParticipants = (attribution?.partners ?? [])
@@ -88,11 +121,11 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
   const extraTargetCents = Math.floor(baseResult.distributableCents * extraBasisPoints / 10000)
   for (let index = 0; index < extraTargetCents - extraFloorCents; index++) extraAllocations[index]!.amountCents++
   const extraCents = extraAllocations.reduce((sum, item) => sum + item.amountCents, 0)
-  if (extraCents > (platform?.amountCents ?? 0)) throw new Error('来源或渠道分润超过平台可让渡余额，不能入账')
+  if (!sourceShareOutsideOperation && extraCents > (platform?.amountCents ?? 0)) throw new Error('来源或渠道分润超过平台可让渡余额，不能入账')
   const result = extraParticipants.length === 0 ? baseResult : {
     ...baseResult,
-    allocations: baseResult.allocations
-      .map(allocation => allocation.partyId === 'platform' && allocation.role === 'platform' ? { ...allocation, amountCents: allocation.amountCents - extraCents } : allocation)
+    allocations: (sourceShareOutsideOperation ? baseResult.allocations : baseResult.allocations
+      .map(allocation => allocation.partyId === 'platform' && allocation.role === 'platform' ? { ...allocation, amountCents: allocation.amountCents - extraCents } : allocation))
       .concat(extraAllocations.map(({ remainder: _remainder, ...participant }) => participant))
   }
   const seen = new Set<string>()
@@ -105,7 +138,7 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
       create: {
         orderId: order.id, orderNo: order.orderNo, planId: plan.id, planVersion: plan.version, partyId: allocation.partyId,
         partyRole: allocation.role, basisCents: result.distributableCents, basisPoints: allocation.basisPoints, amountCents: allocation.amountCents,
-        status: 'pending_review', feeSnapshot: result as unknown as Prisma.InputJsonValue, planSnapshot: (plan.snapshot ?? {}) as Prisma.InputJsonValue, attributionSnapshot: (order.attributionSnapshot ?? {}) as Prisma.InputJsonValue,
+        status: 'pending_review', feeSnapshot: result as unknown as Prisma.InputJsonValue, planSnapshot: { ...asJsonObject(plan.snapshot), sourceShareOutsideOperation } as Prisma.InputJsonValue, attributionSnapshot: { ...asJsonObject(order.attributionSnapshot), sourceShareOutsideOperation } as Prisma.InputJsonValue,
         settledAt
       },
       update: {}

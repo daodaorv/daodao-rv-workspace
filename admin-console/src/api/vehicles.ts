@@ -38,6 +38,8 @@ function buildVehicleQuery(params?: AdminVehicleListQuery) {
   const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
 
   if (input) {
+    appendOptionalStringParam(query, 'businessUse', input.businessUse)
+    appendOptionalStringParam(query, 'modelCatalogId', input.modelCatalogId)
     appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalStringParam(query, 'cityId', input.cityId, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'storeId', input.storeId, { omitValues: ['all'] })

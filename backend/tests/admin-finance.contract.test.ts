@@ -1842,7 +1842,7 @@ describe('admin finance contract', () => {
         id: refundId,
         action: 'approve',
         status: 'succeeded',
-        orderStatus: 'refunded',
+        orderStatus: 'paid',
         walletTransaction: expect.objectContaining({
           type: 'INCOME',
           source: 'REFUND',

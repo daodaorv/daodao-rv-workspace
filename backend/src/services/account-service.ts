@@ -71,6 +71,13 @@ export async function updateProfile(
 export async function toUserPayload(account: AccountWithLicense) {
   const roles = normalizeRoleValues(account.roles) as RoleRecord
   const permissions = await resolveRolePermissions(prisma, roles)
+  const partner = await prisma.cooperationPartner.findUnique({
+    where: { accountId: account.id },
+    select: { status: true }
+  })
+  if (partner?.status === 'active' && !permissions.includes('commission.earnings.self')) {
+    permissions.push('commission.earnings.self')
+  }
 
   return {
     id: account.id,

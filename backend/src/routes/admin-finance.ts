@@ -7,6 +7,7 @@ import { createFinancialPosting } from '../services/financial-posting-service.js
 import { retryChannelCallbackJob } from '../services/channel-callback-job-service.js'
 import { buildChannelReconciliationDiff } from '../services/channel-reconciliation-diff-service.js'
 import { applyCommissionRefundAdjustment } from '../services/commission-settlement-service.js'
+import { recoverInviteRewardForRefund, retryInviteRewardRecovery } from '../services/invite-reward-recovery-service.js'
 import {
   applyWalletInviteRewardSettlement,
   applyWalletPaymentRefund,
@@ -2422,9 +2423,17 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           amount: lockedRefund.amount
         })
 
+        const refundedAmount = await tx.paymentRefund.aggregate({
+          where: {
+            paymentId: lockedRefund.paymentId,
+            status: { in: ['pending', 'succeeded'] }
+          },
+          _sum: { amount: true }
+        })
+        const fullyRefunded = (refundedAmount._sum.amount ?? 0) >= lockedRefund.payment.amount
         await tx.order.update({
           where: { id: lockedRefund.orderId },
-          data: { status: 'refunded' }
+          data: { status: fullyRefunded ? 'refunded' : 'paid' }
         })
 
         const allocations = await tx.commissionAllocation.count({ where: { orderId: lockedRefund.orderId } })
@@ -2434,13 +2443,16 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
         }
         const commissionableRefundCents = lockedRefund.commissionableAmount ?? lockedRefund.amount
         await applyCommissionRefundAdjustment(tx, lockedRefund.orderId, lockedRefund.id, lockedRefund.amount, request.user.sub, commissionableRefundCents)
+        await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: lockedRefund.orderId, orderNo: lockedRefund.orderNo, refundReference: lockedRefund.refundNo, refundAmountCents: lockedRefund.amount, paidAmountCents: lockedRefund.payment.amount, actorId: request.user.sub })
         await tx.paymentRefund.update({ where: { id: lockedRefund.id }, data: { commissionReviewStatus: 'applied' } })
 
         await tx.orderStatusLog.create({
           data: {
             orderId: lockedRefund.orderId,
-            status: 'refunded',
-            message: `Payment refund ${lockedRefund.refundNo} approved`
+            status: fullyRefunded ? 'refunded' : 'paid',
+            message: fullyRefunded
+              ? `Payment refund ${lockedRefund.refundNo} approved`
+              : `Payment partial refund ${lockedRefund.refundNo} approved`
           }
         })
 
@@ -2682,6 +2694,24 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
     } catch (error) {
       return sendError(reply, error, 'action guarantee failed')
     }
+  })
+
+  app.get('/v1/finance/invite-reward-recoveries', { preHandler: [app.authenticate] }, async (request) => {
+    await ensurePcAdminUser(request)
+    const query = z.object({ status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
+    const where = query.status ? { status: query.status } : {}
+    const [items, total] = await Promise.all([
+      app.prisma.inviteRewardRecovery.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { rewardLedger: { select: { inviterAccountId: true, invitedAccountId: true } } } }),
+      app.prisma.inviteRewardRecovery.count({ where })
+    ])
+    return success({ items, total, page: query.page, pageSize: query.pageSize })
+  })
+
+  app.post('/v1/finance/invite-reward-recoveries/:id/recover', { preHandler: [app.authenticate] }, async (request) => {
+    await ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const result = await app.prisma.$transaction(tx => retryInviteRewardRecovery(tx, id, request.user.sub))
+    return success(result)
   })
 
   app.get('/v1/finance/wallet-transactions', { preHandler: [app.authenticate] }, async (request) => {

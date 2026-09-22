@@ -22,7 +22,7 @@
         <el-button v-if="detail.serviceMode==='handover_pair' && detail.status==='in_progress' && detail.tasks.some(t=>t.action==='cooperation_pickup'&&t.status==='completed') && !detail.tasks.some(t=>t.action==='cooperation_return')" type="primary" :loading="moving" @click="handover('return')">现场还车，开始接收验收</el-button>
         <el-button v-if="detail.parking && !detail.parking.exitedAt" type="primary" :loading="moving" @click="move('exit')">实际离场，开始交付验收</el-button>
         <el-button :disabled="moving" @click="open(detail.id)">刷新确认结果</el-button>
-        <p v-if="detail.serviceMode==='handover_pair'">取还车一组共375元。{{ detail.handover?.amountCents==null?'整组尚未完成，不形成费用。':billingLabels[detail.handover.billingStatus] }}；减免与已收明细以财务账单为准。</p>
+        <p v-if="detail.serviceMode==='handover_pair'">取还车按预约时冻结的收费规则计费。{{ detail.handover?.amountCents==null?'整组尚未完成，不形成费用。':billingLabels[detail.handover.billingStatus] }}；减免与已收明细以财务账单为准。</p>
         <section v-for="task in detail.tasks" :key="task.id" class="task"><h3>{{ actionLabels[task.action] }} · {{ task.taskNo }}</h3><p>{{ labels[task.acceptanceStatus || task.status] || '待验收' }}</p><VehicleAcceptanceDraft :task-id="task.id" /></section>
         <template v-if="detail.parking">
           <h3>实际停车计费明细</h3><p>{{ billingLabels[detail.parking.billingStatus] }}；{{ detail.parking.days===null?'最终天数及金额待实际离场确定':`${detail.parking.days}天，¥${((detail.parking.amountCents??0)/100).toFixed(2)}` }}</p>

@@ -26,7 +26,7 @@ describe('app shell navigation', () => {
   it('filters sidebar entries by current account permissions', () => {
     const visibleItems = buildAuthorizedMenuItems(new Set(['dashboard.view', 'finance.view']))
 
-    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/finance/commission', '/finance'])
+    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/mall', '/finance/settlements', '/cooperation/supplier-cost-rules', '/finance'])
     expect(visibleItems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -39,8 +39,10 @@ describe('app shell navigation', () => {
   it('filters grouped sidebar entries by current account permissions', () => {
     const visibleGroups = buildAuthorizedMenuGroups(new Set(['dashboard.view', 'finance.view']))
 
-    expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'finance'])
-    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/commission', '/finance'])
+    expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'mall', 'finance'])
+    expect(visibleGroups.find((group) => group.key === 'mall')?.items.map((item) => item.to)).toEqual(['/mall'])
+    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/settlements', '/cooperation/supplier-cost-rules', '/finance'])
+    expect(buildAuthorizedMenuItems(new Set(['commission.manage'])).map((item) => item.to)).toEqual(['/finance/settlements'])
   })
 
   it('groups related business pages under parent navigation sections', () => {
@@ -52,7 +54,15 @@ describe('app shell navigation', () => {
     expect(getMenuGroupKeyByPath('/crowdfunding/projects')).toBe('crowdfunding')
     expect(getMenuGroupKeyByPath('/hosting/operations')).toBe('hosting')
     expect(getMenuGroupKeyByPath('/notifications')).toBe('marketing')
-    expect(getMenuGroupKeyByPath('/enterprise/bookings')).toBe('travel-campsite')
+    expect(getMenuGroupKeyByPath('/enterprise/bookings')).toBe('enterprise')
+  })
+
+  it('keeps product and settlement ownership clear', () => {
+    expect(getMenuGroupKeyByPath('/special-offers')).toBe('leasing')
+    expect(getMenuGroupKeyByPath('/mall')).toBe('mall')
+    expect(getMenuGroupKeyByPath('/cooperation/supplier-cost-rules')).toBe('finance')
+    expect(new Set(menuItems.map(item => item.to)).size).toBe(menuItems.length)
+    expect(menuItems.some(item => item.to === '/finance/sales-orders')).toBe(false)
   })
 
   it('places payment review under finance funds navigation', () => {
@@ -99,6 +109,10 @@ describe('app shell navigation', () => {
 
   it('exposes the campsite bookings entry in the sidebar', () => {
     expectMenuPath('/campsite/bookings')
+  })
+
+  it('exposes the cooperation directory entry in the sidebar', () => {
+    expectMenuPath('/cooperation/directories')
   })
 
   it('exposes the campsite resources entry in the sidebar', () => {

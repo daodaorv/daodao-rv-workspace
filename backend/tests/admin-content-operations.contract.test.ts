@@ -742,50 +742,14 @@ describe('admin help article agreement and feedback contracts', () => {
     ).resolves.toBeTruthy()
   })
 
-  it('creates agreement versions and lists them by type and status', async () => {
-    const createResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/help/agreements',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: {
-        type: TEST_AGREEMENT_TYPE,
-        version: TEST_AGREEMENT_VERSION,
-        title: 'DDR-39 用户协议',
-        summary: 'content ops contract agreement',
-        content: '# DDR-39 用户协议\n\n协议版本内容。',
-        status: 'published',
-        effectiveAt: '2026-05-10T00:00:00.000Z'
-      }
-    })
-
-    expect(createResponse.statusCode).toBe(200)
-    expect(createResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        type: TEST_AGREEMENT_TYPE,
-        version: TEST_AGREEMENT_VERSION,
-        status: 'published',
-        publishedAt: expect.any(String),
-        effectiveAt: '2026-05-10T00:00:00.000Z'
-      }
-    })
-
-    const listResponse = await app.inject({
-      method: 'GET',
-      url: `/api/admin/v1/help/agreements?type=${TEST_AGREEMENT_TYPE}&status=published`,
-      headers: { authorization: `Bearer ${adminToken}` }
-    })
-
-    expect(listResponse.statusCode).toBe(200)
-    expect(listResponse.json().data.agreements).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: TEST_AGREEMENT_TYPE,
-          version: TEST_AGREEMENT_VERSION,
-          title: 'DDR-39 用户协议'
-        })
-      ])
-    )
+  it('rejects retired text agreement writes while retaining historical reads', async () => {
+    for(const method of ['POST','PATCH'] as const){
+      const response=await app.inject({method,url:method==='POST'?'/api/admin/v1/help/agreements':'/api/admin/v1/help/agreements/legacy',headers:{authorization:`Bearer ${adminToken}`},payload:{}})
+      expect(response.statusCode).toBe(410)
+    }
+    const response=await app.inject({url:'/api/admin/v1/help/agreements',headers:{authorization:`Bearer ${adminToken}`}})
+    expect(response.statusCode).toBe(200)
+    expect(Array.isArray(response.json().data.agreements)).toBe(true)
   })
 
   it('accepts user feedback and lets pc admin handle feedback tickets', async () => {

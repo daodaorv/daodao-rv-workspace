@@ -401,6 +401,18 @@
 						"navigationBarTitleText": "推广中心",
 						"enablePullDownRefresh": true
 					}
+				},
+				{
+					"path": "commission-earnings",
+					"style": {
+						"navigationBarTitleText": "分润明细"
+					}
+				},
+				{
+					"path": "cooperation-services",
+					"style": {
+						"navigationBarTitleText": "合作服务预约"
+					}
 				}
 			]
 		},

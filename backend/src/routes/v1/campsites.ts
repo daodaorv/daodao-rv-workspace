@@ -11,6 +11,8 @@ import {
   toCampsiteListItemPayload
 } from '../../services/campsite-service.js'
 import { applyWalletCampsiteBookingPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
+import { settleOrderCommission } from '../../services/commission-settlement-service.js'
+import { createProductSupplierSettlements } from '../../services/supplier-cost-settlement-service.js'
 
 const listCampsitesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -402,6 +404,17 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
             data: {
               status: 'paid'
             }
+          })
+
+          await settleOrderCommission(tx, result.booking, createdPayment.paidAt ?? new Date())
+          await createProductSupplierSettlements(tx, {
+            resourceType: 'campsite',
+            resourceId: result.booking.campsiteId,
+            sourceType: 'campsite',
+            sourceId: result.booking.id,
+            sourceNo: result.booking.orderNo,
+            createdById: result.booking.accountId,
+            supplierCostSnapshot: result.booking.supplierCostSnapshot
           })
 
           return createdPayment

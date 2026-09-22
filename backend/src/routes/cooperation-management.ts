@@ -19,10 +19,35 @@ function payload(record: { stores: Array<{ storeId: string }>; [key: string]: un
   const { stores, ...rest } = record
   return { ...rest, storeIds: stores.map(item => item.storeId) }
 }
+function settlementAccountPayload<T extends { accountNumber: string }>(account: T) {
+  const { accountNumber, ...rest } = account
+  return { ...rest, accountNumber: accountNumber.length > 4 ? `${'*'.repeat(Math.max(0, accountNumber.length - 4))}${accountNumber.slice(-4)}` : accountNumber }
+}
 
 export async function registerCooperationManagementRoutes(app: FastifyInstance) {
   const roleSchema = z.enum(['supplier','distributor','vehicle_source','operator','store','guide','route_supplier','service_provider'])
-  const resourceSchema = z.object({ resourceType: z.enum(['vehicle','campsite','tour','guide','route','store','service']), resourceId: z.string().trim().min(1), relationRole: z.string().trim().min(1).max(60), basisPoints: z.number().int().min(0).max(10000).nullable().optional(), effectiveFrom: z.string().datetime().nullable().optional(), effectiveTo: z.string().datetime().nullable().optional() }).strict()
+  const resourceSchema = z.object({ resourceType: z.enum(['vehicle','campsite','tour','guide','route','store','service']), resourceId: z.string().trim().min(1), relationRole: z.string().trim().min(1).max(60), basisPoints: z.number().int().min(0).max(10000).nullable().optional(), effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(), effectiveTo: z.string().datetime({ offset: true }).nullable().optional() }).strict()
+  app.get('/v1/cooperation/directories', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const query = z.object({ resourceType: z.enum(['guide', 'route']), keyword: z.string().trim().max(120).default('') }).parse(request.query)
+    if (query.resourceType === 'guide') {
+      return success(await app.prisma.guideDirectory.findMany({ where: { status: 'active', ...(query.keyword ? { OR: [{ name: { contains: query.keyword } }, { guideNo: { contains: query.keyword } }] } : {}) }, orderBy: { name: 'asc' }, take: 100 }))
+    }
+    return success(await app.prisma.routeDirectory.findMany({ where: { status: 'active', ...(query.keyword ? { OR: [{ name: { contains: query.keyword } }, { routeNo: { contains: query.keyword } }, { departure: { contains: query.keyword } }, { destination: { contains: query.keyword } }] } : {}) }, orderBy: { name: 'asc' }, take: 100 }))
+  })
+  app.post('/v1/cooperation/directories', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const body = z.discriminatedUnion('resourceType', [
+      z.object({ resourceType: z.literal('guide'), guideNo: z.string().trim().min(2).max(80), name: z.string().trim().min(2).max(120), phone: z.string().trim().max(30).nullable().optional(), remark: z.string().trim().max(500).default('') }).strict(),
+      z.object({ resourceType: z.literal('route'), routeNo: z.string().trim().min(2).max(80), name: z.string().trim().min(2).max(120), departure: z.string().trim().min(1).max(80), destination: z.string().trim().min(1).max(80), remark: z.string().trim().max(500).default('') }).strict()
+    ]).parse(request.body)
+    if (body.resourceType === 'guide') {
+      const { resourceType: _resourceType, ...data } = body
+      return success(await app.prisma.guideDirectory.create({ data: { ...data, createdById: request.user.sub } }))
+    }
+    const { resourceType: _resourceType, ...data } = body
+    return success(await app.prisma.routeDirectory.create({ data: { ...data, createdById: request.user.sub } }))
+  })
   app.get('/v1/cooperation/partners/:id/profile', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
@@ -51,6 +76,8 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ code: z.string().trim().min(3).max(80), basisPoints: z.number().int().min(0).max(10000) }).strict().parse(request.body)
+    const partner = await app.prisma.cooperationPartner.findFirst({ where: { id, status: 'active', roles: { some: { status: 'active', role: { in: ['distributor', 'store'] } } } }, select: { id: true } })
+    if (!partner) throw createHttpError(400, '渠道主体必须是有效分销商或合作门店')
     return success(await app.prisma.distributionChannelCode.create({ data: { ...body, partnerId: id, createdById: request.user.sub } }))
   })
   app.post('/v1/cooperation/partners/:id/roles', { preHandler: [app.authenticate] }, async request => {
@@ -71,18 +98,42 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const items = await app.prisma.cooperationSettlementAccount.findMany({ where: { partnerId: id, status: 'active' }, orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }] })
-    return success({ items: items.map(({ accountNumber, ...item }) => ({ ...item, accountNumber: accountNumber.length > 4 ? `${'*'.repeat(Math.max(0, accountNumber.length - 4))}${accountNumber.slice(-4)}` : accountNumber })) })
+    return success({ items: items.map(settlementAccountPayload) })
   })
   app.post('/v1/cooperation/partners/:id/settlement-accounts', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ accountType: z.enum(['bank','wechat','alipay']), accountName: z.string().trim().min(2).max(120), accountNumber: z.string().trim().min(4).max(120), bankName: z.string().trim().max(120).optional(), isDefault: z.boolean().default(false) }).strict().parse(request.body)
-    return success(await app.prisma.$transaction(async tx => { if (body.isDefault) await tx.cooperationSettlementAccount.updateMany({ where: { partnerId: id, status: 'active' }, data: { isDefault: false } }); return tx.cooperationSettlementAccount.create({ data: { ...body, partnerId: id } }) }))
+    const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, select: { status: true } })
+    if (!partner || !['active', 'pending'].includes(partner.status)) throw createHttpError(404, '合作方不存在或尚未生效')
+    const saved = await app.prisma.$transaction(async tx => { if (body.isDefault) await tx.cooperationSettlementAccount.updateMany({ where: { partnerId: id, status: 'active' }, data: { isDefault: false } }); return tx.cooperationSettlementAccount.create({ data: { ...body, partnerId: id } }) })
+    return success(settlementAccountPayload(saved))
+  })
+  app.put('/v1/cooperation/partners/:id/settlement-accounts/:accountId', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id, accountId } = z.object({ id: z.string().min(1), accountId: z.string().min(1) }).parse(request.params)
+    const body = z.object({ accountType: z.enum(['bank','wechat','alipay']), accountName: z.string().trim().min(2).max(120), accountNumber: z.string().trim().min(4).max(120), bankName: z.string().trim().max(120).optional(), isDefault: z.boolean() }).strict().parse(request.body)
+    const saved = await app.prisma.$transaction(async tx => {
+      const current = await tx.cooperationSettlementAccount.findFirst({ where: { id: accountId, partnerId: id, status: 'active' } })
+      if (!current) throw createHttpError(404, '结算账户不存在或已停用')
+      if (body.isDefault) await tx.cooperationSettlementAccount.updateMany({ where: { partnerId: id, status: 'active', id: { not: accountId } }, data: { isDefault: false } })
+      return tx.cooperationSettlementAccount.update({ where: { id: accountId }, data: body })
+    })
+    return success(settlementAccountPayload(saved))
+  })
+  app.delete('/v1/cooperation/partners/:id/settlement-accounts/:accountId', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id, accountId } = z.object({ id: z.string().min(1), accountId: z.string().min(1) }).parse(request.params)
+    const current = await app.prisma.cooperationSettlementAccount.findFirst({ where: { id: accountId, partnerId: id, status: 'active' } })
+    if (!current) throw createHttpError(404, '结算账户不存在或已停用')
+    await app.prisma.cooperationSettlementAccount.update({ where: { id: accountId }, data: { status: 'inactive', isDefault: false } })
+    return success({ updated: true })
   })
   app.post('/v1/cooperation/partners/:id/resources', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = resourceSchema.parse(request.body)
+    if (body.effectiveFrom && body.effectiveTo && new Date(body.effectiveFrom).getTime() > new Date(body.effectiveTo).getTime()) throw createHttpError(400, '资源关系生效时间不能晚于失效时间')
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, select: { status: true, roles: { where: { status: 'active' }, select: { role: true } } } })
     if (!partner || partner.status === 'terminated') throw createHttpError(404, '合作方不存在或已终止')
     const roles = new Set(partner.roles.map(item => item.role))
@@ -91,8 +142,8 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
       guide: ['guide'], route_supplier: ['route'], supplier: ['vehicle', 'campsite', 'tour', 'guide', 'route', 'service', 'store'],
       distributor: ['vehicle', 'campsite', 'tour', 'store']
     }
-    if (![...roles].some(role => (allowedByRole[role] ?? []).includes(body.resourceType))) throw createHttpError(400, '当前合作方身份不能关联该资源类型')
-    const resourceExists = body.resourceType === 'vehicle' ? await app.prisma.vehicle.count({ where: { id: body.resourceId } }) : body.resourceType === 'campsite' ? await app.prisma.campsite.count({ where: { id: body.resourceId } }) : body.resourceType === 'tour' ? await app.prisma.tour.count({ where: { id: body.resourceId } }) : body.resourceType === 'store' ? await app.prisma.store.count({ where: { id: body.resourceId } }) : body.resourceType === 'service' ? await app.prisma.serviceWorkOrder.count({ where: { id: body.resourceId } }) : 0
+    if (!roles.has(body.relationRole) || !(allowedByRole[body.relationRole] ?? []).includes(body.resourceType)) throw createHttpError(400, '关联身份必须已登记且支持所选资源类型')
+    const resourceExists = body.resourceType === 'vehicle' ? await app.prisma.vehicle.count({ where: { id: body.resourceId } }) : body.resourceType === 'campsite' ? await app.prisma.campsite.count({ where: { id: body.resourceId } }) : body.resourceType === 'tour' ? await app.prisma.tour.count({ where: { id: body.resourceId } }) : body.resourceType === 'store' ? await app.prisma.store.count({ where: { id: body.resourceId } }) : body.resourceType === 'service' ? await app.prisma.serviceWorkOrder.count({ where: { id: body.resourceId } }) : body.resourceType === 'guide' ? await app.prisma.guideDirectory.count({ where: { id: body.resourceId, status: 'active' } }) : await app.prisma.routeDirectory.count({ where: { id: body.resourceId, status: 'active' } })
     if (!resourceExists) throw createHttpError(400, '关联资源不存在')
     return success(await app.prisma.cooperationResourceBinding.upsert({ where: { partnerId_resourceType_resourceId_relationRole: { partnerId: id, resourceType: body.resourceType, resourceId: body.resourceId, relationRole: body.relationRole } }, create: { partnerId: id, resourceType: body.resourceType, resourceId: body.resourceId, relationRole: body.relationRole, basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null }, update: { status: 'active', basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null } }))
   })
@@ -105,7 +156,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
   app.get('/v1/cooperation/rules/parties', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app,request)
     const query=z.object({keyword:z.string().trim().max(120).default('')}).parse(request.query)
-    return success({items:await app.prisma.cooperationPartner.findMany({where:{status:'active',...(query.keyword?{OR:[{name:{contains:query.keyword}},{partnerNo:{contains:query.keyword}}]}:{})},select:{id:true,name:true,partnerNo:true},take:50,orderBy:{name:'asc'}})})
+    return success({items:await app.prisma.cooperationPartner.findMany({where:{status:'active',...(query.keyword?{OR:[{name:{contains:query.keyword}},{partnerNo:{contains:query.keyword}}]}:{})},select:{id:true,name:true,partnerNo:true,roles:{where:{status:'active'},select:{role:true}}},take:50,orderBy:{name:'asc'}}).then(items => items.map(item => ({ ...item, roles: item.roles.map(role => role.role) })))})
   })
   app.get('/v1/cooperation/partners', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)

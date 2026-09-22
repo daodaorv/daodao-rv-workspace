@@ -182,6 +182,7 @@ const gridMenu = ref([
 const listMenu = ref([
   { name: '电子合同', icon: 'file-text', path: '/pages/contracts/index' },
 	{ name: '推广中心', icon: 'share-fill', path: '/pages/profile-sub/promotion-center' },
+	{ name: '合作服务预约', icon: 'calendar', path: '/pages/profile-sub/cooperation-services' },
 	{ name: '常用联系人', icon: 'account-fill', path: '/pages/profile-sub/contacts' },
 	{ name: '地址管理', icon: 'map-fill', path: '/pages/profile-sub/address' },
 	{ name: '联系客服', icon: 'server-man', path: '/pages/business/help/index' },

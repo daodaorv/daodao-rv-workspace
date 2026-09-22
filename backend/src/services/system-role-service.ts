@@ -238,6 +238,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
     description: '支付单、退款、钱包与对账处理角色',
     defaultPermissions: [
       'finance.view',
+      'commission.manage',
       'finance.refunds.create',
       'finance.refunds.review',
       'finance.guarantees.manage',

@@ -1,0 +1,169 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+
+let app: Awaited<ReturnType<typeof createApp>>
+let token = ''
+let orderId = ''
+let commissionPlanId = ''
+let saleVehicleId = ''
+
+beforeAll(async () => {
+  process.env.COMMISSION_MANAGEMENT_ENABLED = 'true'
+  app = await createApp()
+  const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
+  token = login.json().data.token
+  saleVehicleId = (await app.prisma.vehicle.findFirstOrThrow({ where: { modelCatalogId: { not: null } } })).id
+})
+afterAll(async () => { if (orderId) { const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } }); await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } }); await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } }); await app.prisma.commissionAllocation.deleteMany({ where: { orderId } }); await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: orderId } } }); await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId } }); await app.prisma.salesTransactionOrder.delete({ where: { id: orderId } }).catch(() => undefined) }; if (commissionPlanId) await app.prisma.commissionPlan.delete({ where: { id: commissionPlanId } }).catch(() => undefined); await app?.close() })
+
+describe('sales transaction orders', () => {
+  it('requires authentication', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/admin/v1/sales-orders' })).statusCode).toBe(401)
+  })
+  it('creates an independent sales order with frozen fee snapshots', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
+      businessType: 'used_vehicle_sale', resourceId: saleVehicleId, totalAmountCents: 15000000,
+      resourceSnapshot: { title: '测试二手房车', vehicleId: 'vehicle-used-test' },
+      feeSnapshot: [{ id: 'sale-price', feeType: 'sale_price', name: '成交价', amountCents: 15000000, excludeFromCommission: false }],
+      attributionSnapshot: { note: '测试归因由服务端生成' }, supplierSettlementSnapshot: [{ supplierId: 'supplier-test', feeType: 'vehicle_cost', quotedCents: 12000000, ruleVersion: 1 }]
+    } })
+    expect(response.statusCode, response.body).toBe(200)
+    orderId = response.json().data.id
+    expect(response.json().data).toMatchObject({ businessType: 'used_vehicle_sale', status: 'draft', totalAmountCents: 15000000 })
+    expect(response.json().data.feeSnapshot[0]).toMatchObject({ feeType: 'sale_price', excludeFromCommission: false })
+    const detail = await app.inject({ method: 'GET', url: `/api/admin/v1/sales-orders/${orderId}`, headers: { authorization: `Bearer ${token}` } })
+    expect(detail.statusCode).toBe(200)
+    expect(detail.json().data.supplierSettlementSnapshot).toEqual([{ supplierId: 'supplier-test', feeType: 'vehicle_cost', quotedCents: 12000000, ruleVersion: 1 }])
+    const pending = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'pending_payment', message: '订单资料审核通过，进入待支付' } })
+    expect(pending.statusCode, pending.body).toBe(200)
+    expect(pending.json().data.status).toBe('pending_payment')
+    const paymentReference = `SALE-PAY-${Date.now()}`
+    const payment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: paymentReference, amountCents: 5000000, evidence: { channel: 'manual_test' } } })
+    expect(payment.statusCode, payment.body).toBe(200)
+    expect(payment.json().data).toMatchObject({ status: 'pending_payment', paidAmountCents: 5000000 })
+    const duplicatePayment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: paymentReference, amountCents: 1 } })
+    expect(duplicatePayment.statusCode).toBe(409)
+    const finalPaymentReference = `SALE-PAY-FINAL-${Date.now()}`
+    const finalPayment = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: finalPaymentReference, amountCents: 10000000, evidence: { channel: 'manual_test' } } })
+    expect(finalPayment.statusCode, finalPayment.body).toBe(200)
+    expect(finalPayment.json().data).toMatchObject({ status: 'paid', paidAmountCents: 15000000 })
+    const delivery = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/delivery`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-DELIVERY-${Date.now()}`, evidence: { signedBy: '测试买方' } } })
+    expect(delivery.statusCode, delivery.body).toBe(200)
+    expect(delivery.json().data.status).toBe('delivered')
+    const complete = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/complete`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-COMPLETE-${Date.now()}`, evidence: { accepted: true } } })
+    expect(complete.statusCode, complete.body).toBe(200)
+    expect(complete.json().data.status).toBe('completed')
+    const payable = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } } })
+    expect(payable).toHaveLength(1)
+    expect(payable[0]).toMatchObject({ subjectId: 'supplier-test', approvedCents: 12000000, sourceNo: expect.stringContaining('SO-') })
+    const overRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-REFUND-OVER-${Date.now()}`, amountCents: 15000001 } })
+    expect(overRefund.statusCode).toBe(400)
+    const partialRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-REFUND-PART-${Date.now()}`, amountCents: 5000000 } })
+    expect(partialRefund.statusCode, partialRefund.body).toBe(200)
+    expect(partialRefund.json().data).toMatchObject({ status: 'completed', refundedAmountCents: 5000000 })
+    const supplierCredit = await app.prisma.supplierSettlementCredit.findFirst({ where: { settlement: { sourceId: { startsWith: orderId } }, amountCents: 4000000 } })
+    expect(supplierCredit).toMatchObject({ status: 'pending', reason: '销售订单退款产生的供应商退费调整，待财务复核' })
+    const supplierSettlement = await app.prisma.supplierSettlement.findFirstOrThrow({ where: { sourceId: { startsWith: orderId } } })
+    const creditReview = await app.inject({ method: 'POST', url: `/api/admin/v1/supplier-settlements/${supplierSettlement.id}/credits/${supplierCredit!.id}/review`, headers: { authorization: `Bearer ${token}` }, payload: { approved: true, reason: '销售退款已核对，退费调整通过' } })
+    expect(creditReview.statusCode, creditReview.body).toBe(200)
+    expect(creditReview.json().data).toMatchObject({ status: 'approved', amountCents: 4000000 })
+    expect((await app.prisma.supplierSettlement.findUniqueOrThrow({ where: { id: supplierSettlement.id } })).approvedCents).toBe(8000000)
+    const finalRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-REFUND-FINAL-${Date.now()}`, amountCents: 10000000 } })
+    expect(finalRefund.statusCode, finalRefund.body).toBe(200)
+    expect(finalRefund.json().data).toMatchObject({ status: 'refunded', refundedAmountCents: 15000000 })
+    expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${orderId}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'completed', message: '非法跳转' } })).statusCode).toBe(409)
+  })
+  it('rejects unsupported business lines', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: { businessType: 'rental', totalAmountCents: 1, feeSnapshot: [{ id: 'x', feeType: 'x', name: 'x', amountCents: 1 }] } })
+    expect(response.statusCode).toBe(400)
+  })
+  it('freezes an approved plan, creates sale allocations on payment, and adjusts them on refund', async () => {
+    const plan = await app.prisma.commissionPlan.create({ data: {
+      planNo: `TEST-SALES-COMMISSION-${Date.now()}`, version: 1, businessType: 'marketplace', status: 'approved', basisType: 'order_fee_items',
+      participants: [{ partyId: 'platform', role: 'platform', basisPoints: 10000 }], settlementTrigger: 'paid', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional', snapshot: {}, createdById: 'test',
+      scopes: { create: { resourceType: 'product_line', resourceId: 'marketplace' } }
+    } })
+    commissionPlanId = plan.id
+    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
+      businessType: 'marketplace', resourceId: `marketplace-commission-${Date.now()}`, totalAmountCents: 100000,
+      resourceSnapshot: { title: '测试商城商品' }, feeSnapshot: [
+        { id: 'sale-price', feeType: 'sale_price', name: '商品成交价', amountCents: 80000, excludeFromCommission: false },
+        { id: 'service-fee', feeType: 'service_fee', name: '门店服务费', amountCents: 20000, excludeFromCommission: true }
+      ]
+    } })
+    expect(created.statusCode, created.body).toBe(200)
+    const saleOrderId = created.json().data.id as string
+    orderId = saleOrderId
+    const pending = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'pending_payment', message: '测试方案冻结' } })
+    expect(pending.statusCode, pending.body).toBe(200)
+    expect(pending.json().data.commissionPlanId).toBe(plan.id)
+    const paid = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-COMMISSION-PAY-${Date.now()}`, amountCents: 100000, evidence: { channel: 'manual_test' } } })
+    expect(paid.statusCode, paid.body).toBe(200)
+    const allocations = await app.prisma.commissionAllocation.findMany({ where: { orderId: saleOrderId } })
+    expect(allocations).toHaveLength(1)
+    expect(allocations[0]).toMatchObject({ partyId: 'platform', partyRole: 'platform', basisCents: 80000, amountCents: 80000 })
+    const refunded = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${saleOrderId}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-COMMISSION-REFUND-${Date.now()}`, amountCents: 40000 } })
+    expect(refunded.statusCode, refunded.body).toBe(200)
+    const adjusted = await app.prisma.commissionAllocation.findUnique({ where: { id: allocations[0].id } })
+    expect(adjusted).toMatchObject({ adjustmentCents: 40000, status: 'adjusted' })
+    await app.prisma.commissionAdjustment.deleteMany({ where: { orderId: saleOrderId } })
+    await app.prisma.commissionAllocation.deleteMany({ where: { orderId: saleOrderId } })
+    await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: saleOrderId } })
+    await app.prisma.salesTransactionOrder.delete({ where: { id: saleOrderId } })
+    orderId = ''
+  })
+  it('replays an earlier refund when supplier payable is created at completion', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
+      businessType: 'used_vehicle_sale', resourceId: saleVehicleId, totalAmountCents: 1000000,
+      resourceSnapshot: {}, feeSnapshot: [{ id: 'sale-price', feeType: 'sale_price', name: '成交价', amountCents: 1000000, excludeFromCommission: false }],
+      supplierSettlementSnapshot: [{ supplierId: 'supplier-refund-before-complete', feeType: 'vehicle_cost', quotedCents: 800000, ruleVersion: 1 }]
+    } })
+    expect(created.statusCode, created.body).toBe(200)
+    const id = created.json().data.id as string
+    try {
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'pending_payment', message: '进入待支付' } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/payment`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-EARLY-REFUND-PAY-${Date.now()}`, amountCents: 1000000 } })).statusCode).toBe(200)
+      const refundReference = `SALE-EARLY-REFUND-${Date.now()}`
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/refund`, headers: { authorization: `Bearer ${token}` }, payload: { reference: refundReference, amountCents: 250000 } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/delivery`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-EARLY-DELIVERY-${Date.now()}` } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${id}/complete`, headers: { authorization: `Bearer ${token}` }, payload: { reference: `SALE-EARLY-COMPLETE-${Date.now()}` } })).statusCode).toBe(200)
+      const settlement = await app.prisma.supplierSettlement.findFirstOrThrow({ where: { sourceId: { startsWith: id } } })
+      const credit = await app.prisma.supplierSettlementCredit.findUnique({ where: { settlementId_reference: { settlementId: settlement.id, reference: refundReference } } })
+      expect(credit).toMatchObject({ amountCents: 200000, status: 'pending' })
+    } finally {
+      const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: id } }, select: { id: true } })
+      await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } })
+      await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: id } } })
+      await app.prisma.commissionAdjustment.deleteMany({ where: { orderId: id } })
+      await app.prisma.commissionAllocation.deleteMany({ where: { orderId: id } })
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: id } })
+      await app.prisma.salesTransactionOrder.delete({ where: { id } })
+    }
+  })
+  it('rejects untrusted distribution channel attribution', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
+      businessType: 'marketplace', resourceId: 'marketplace-test', totalAmountCents: 10000,
+      resourceSnapshot: {}, attributionSnapshot: { channelCode: `INVALID-${Date.now()}` },
+      feeSnapshot: [{ id: 'sale-price', feeType: 'sale_price', name: '成交价', amountCents: 10000, excludeFromCommission: false }]
+    } })
+    expect(response.statusCode, response.body).toBe(400)
+    expect(response.json().message).toContain('分销渠道码')
+  })
+  it('freezes a valid distribution channel attribution on the server', async () => {
+    const partner = await app.prisma.cooperationPartner.create({ data: { partnerNo: `TEST-SALES-P-${Date.now()}`, name: '销售归因测试分销商', entityType: 'company', entityName: '销售归因测试主体', contactName: '测试', contactPhone: '13700000000', status: 'active', createdById: 'test', updatedById: 'test' } })
+    const role = await app.prisma.cooperationPartnerRole.create({ data: { partnerId: partner.id, role: 'distributor', status: 'active' } })
+    const code = `TEST-SALES-CHANNEL-${Date.now()}`
+    const channel = await app.prisma.distributionChannelCode.create({ data: { code, partnerId: partner.id, basisPoints: 1250, status: 'active', createdById: 'test' } })
+    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
+      businessType: 'marketplace', resourceId: 'marketplace-attribution-test', totalAmountCents: 10000,
+      resourceSnapshot: {}, attributionSnapshot: { channelCode: code }, feeSnapshot: [{ id: 'sale-price', feeType: 'sale_price', name: '成交价', amountCents: 10000, excludeFromCommission: false }]
+    } })
+    expect(created.statusCode, created.body).toBe(200)
+    const createdId = created.json().data.id as string
+    expect(created.json().data.attributionSnapshot).toMatchObject({ source: 'server_resolved', channel: { id: channel.id, partnerId: partner.id, basisPoints: 1250 }, partners: [{ partnerId: partner.id, relationRole: 'distributor', basisPoints: 1250 }] })
+    await app.prisma.salesTransactionOrder.delete({ where: { id: createdId } })
+    await app.prisma.distributionChannelCode.delete({ where: { id: channel.id } })
+    await app.prisma.cooperationPartnerRole.delete({ where: { id: role.id } })
+    await app.prisma.cooperationPartner.delete({ where: { id: partner.id } })
+  })
+})

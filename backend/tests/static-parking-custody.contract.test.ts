@@ -6,7 +6,7 @@ import { prisma } from '../src/lib/prisma.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 const key = randomUUID(), ownerId = `owner-${key}`, workerId = `worker-${key}`, nearId = `near-${key}`, farId = `far-${key}`, offId = `off-${key}`, planId = `plan-${key}`
-let owner = '', worker = '', admin = '', applicationId = '', vehicleId = ''
+let owner = '', worker = '', admin = '', applicationId = '', vehicleId = '', libraryVehicleId = ''
 const api = '/api/v1/hosting/static-parking', pc = '/api/admin/v1/hosting/static-parking', ops = '/api/ops/v1/hosting/static-parking'
 const headers = (token: string) => ({ authorization: `Bearer ${token}` })
 beforeAll(async () => {
@@ -20,6 +20,9 @@ beforeAll(async () => {
   for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'mobile_admin']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, avatar: '', roles: [], userType, balance: 1000000, ...(id === workerId ? { adminStoreId: nearId } : {}) } })
   owner = app.jwt.sign({ sub: ownerId, phone: ownerId, userType: 'customer', roles: [] })
   worker = app.jwt.sign({ sub: workerId, phone: workerId, userType: 'mobile_admin', roles: [] })
+  const catalog = await prisma.vehicleModelCatalog.findFirstOrThrow()
+  libraryVehicleId = `static-library-${key}`
+  await prisma.vehicle.create({ data: { id: libraryVehicleId, modelCatalogId: catalog.id, storeId: nearId, name: catalog.name, brand: catalog.brand, model: catalog.model, type: catalog.type, status: 'offline', dailyPrice: catalog.defaultDailyPrice, seats: catalog.seats, beds: catalog.beds, transmission: catalog.transmission, fuelType: catalog.fuelType, description: catalog.description, image: catalog.image, images: catalog.images as any, features: catalog.features as any, tags: catalog.tags as any, licensePlate: '测B12345', vin: 'LTEST123456789012', sourceType: 'hosting', businessUses: ['static_hosting'] } })
   await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '现场测试季套餐', monthlyFee: 59800, packageFee: 179400, months: 3, vehicleType: '测试车型', parkingType: 'outdoor', benefits: ['月度清洁'] } })
 })
 afterAll(async () => {
@@ -31,6 +34,7 @@ afterAll(async () => {
   await prisma.walletTransaction.deleteMany({ where: { accountId: ownerId } })
   await prisma.adminAuditLog.deleteMany({ where: { targetId: { in: [applicationId, vehicleId, ...recordIds] } } })
   await prisma.account.deleteMany({ where: { id: { in: [ownerId, workerId] } } })
+  await prisma.vehicle.deleteMany({ where: { id: libraryVehicleId } })
   await prisma.store.deleteMany({ where: { id: { in: [nearId, farId, offId] } } })
   await prisma.staticParkingPlan.deleteMany({ where: { id: planId } })
   const files = await prisma.fileAsset.findMany({ where: { kind: `static-parking-${applicationId}` } })
@@ -69,7 +73,7 @@ it('enforces assignment, verified media and paid intake without making a rental 
   const result = await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: { ...intake, mediaIds: [image.json().data.id] } })
   expect(result.statusCode).toBe(200)
   vehicleId = result.json().data.id
-  expect(await prisma.vehicle.count({ where: { vin: intake.vin } })).toBe(0)
+  expect(await prisma.vehicle.count({ where: { vin: intake.vin } })).toBe(1)
   const saved = await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })
   expect(saved.status).toBe('ACTIVE')
   expect(saved.startAt).not.toBeNull()

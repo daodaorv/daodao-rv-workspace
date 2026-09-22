@@ -684,6 +684,7 @@ export function buildFinanceRefundCreatePlan(input: {
   paymentNo: unknown
   amount: unknown
   reason: unknown
+  feeItems?: unknown
   secondConfirmText?: unknown
   permissionSet?: PermissionSet
 }) {
@@ -700,6 +701,7 @@ export function buildFinanceRefundCreatePlan(input: {
   const amount = normalizeNumber(input.amount)
   const reason = normalizeString(input.reason)
   const secondConfirmText = normalizeString(input.secondConfirmText)
+  const feeItems = Array.isArray(input.feeItems) ? input.feeItems : undefined
 
   if (!paymentNo) {
     return { status: 'invalid', reason: 'missing_payment_no' } as const
@@ -720,6 +722,7 @@ export function buildFinanceRefundCreatePlan(input: {
       paymentNo,
       amount,
       reason,
+      ...(feeItems ? { feeItems } : {}),
       secondConfirmText
     }
   } as const

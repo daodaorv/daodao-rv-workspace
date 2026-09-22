@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { readExcludedCommissionFees } from '../../services/commission-fee-snapshot.js'
 import path from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { customAlphabet } from 'nanoid'
@@ -6,6 +7,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { env } from '../../config/env.js'
 import { success } from '../../lib/response.js'
+import { createHttpError } from '../admin-helpers.js'
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
 import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 
@@ -385,14 +387,38 @@ export async function registerShareRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/commission/my-earnings', { preHandler: [app.authenticate] }, async (request) => {
-    const query = z.object({ status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
+    const query = z.object({
+      status: z.string().trim().optional(),
+      partyRole: z.string().trim().optional(),
+      businessType: z.string().trim().min(1).max(40).optional(),
+      from: z.string().trim().optional(),
+      to: z.string().trim().optional(),
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(50).default(20)
+    }).parse(request.query)
+    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
+    const from = query.from ? new Date(query.from) : undefined
+    const to = query.to ? new Date(query.to) : undefined
+    if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw createHttpError(400, '收益账期日期格式无效')
+    if (from && to && from > to) throw createHttpError(400, '收益账期起止日期无效')
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true } })
     const partyIds = partner ? [request.user.sub, partner.id] : [request.user.sub]
-    const where = { partyId: { in: partyIds }, ...(query.status ? { status: query.status } : {}) }
-    const [items, total, aggregate] = await Promise.all([
+    const businessPlans = query.businessType
+      ? await app.prisma.commissionPlan.findMany({ where: { businessType: query.businessType }, select: { id: true } })
+      : null
+    const where = {
+      partyId: { in: partyIds },
+      ...(query.partyRole ? { partyRole: query.partyRole } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(businessPlans ? { planId: { in: businessPlans.map(plan => plan.id) } } : {}),
+      ...((from || to) ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {})
+    }
+    const [items, total, aggregate, withdrawals, walletTransactions] = await Promise.all([
       app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       app.prisma.commissionAllocation.count({ where }),
-      app.prisma.commissionAllocation.aggregate({ where, _sum: { amountCents: true, adjustmentCents: true } })
+      app.prisma.commissionAllocation.aggregate({ where, _sum: { amountCents: true, adjustmentCents: true } }),
+      app.prisma.walletWithdrawal.findMany({ where: { accountId: request.user.sub }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20, select: { id: true, withdrawalNo: true, amount: true, accountType: true, status: true, reviewRemark: true, reviewedAt: true, createdAt: true } }),
+      app.prisma.walletTransaction.findMany({ where: { accountId: request.user.sub, relatedType: 'commission_allocation', type: 'INCOME', status: 'success' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20, select: { id: true, amount: true, balanceAfter: true, relatedId: true, createdAt: true } })
     ])
     const planIds = [...new Set(items.map(item => item.planId))]
     const allocationIds = items.map(item => item.id)
@@ -407,16 +433,10 @@ export async function registerShareRoutes(app: FastifyInstance) {
       current.push(adjustment)
       adjustmentMap.set(adjustment.allocationId, current)
     }
-    const excludedItems = (feeSnapshot: unknown) => Array.isArray(feeSnapshot)
-      ? feeSnapshot.filter(item => item && typeof item === 'object' && (item as { excludeFromCommission?: unknown }).excludeFromCommission === true).map(item => {
-        const fee = item as { id?: unknown; feeType?: unknown; name?: unknown; amountCents?: unknown }
-        return { id: String(fee.id ?? ''), feeType: String(fee.feeType ?? ''), name: String(fee.name ?? ''), amountCents: Number(fee.amountCents ?? 0) }
-      })
-      : []
     return success({
       items: items.map(item => {
         const plan = planMap.get(item.planId)
-        const fees = excludedItems(item.feeSnapshot)
+        const fees = readExcludedCommissionFees(item.feeSnapshot)
         return {
           id: item.id,
           orderId: item.orderId,
@@ -440,8 +460,66 @@ export async function registerShareRoutes(app: FastifyInstance) {
       total,
       page: query.page,
       pageSize: query.pageSize,
-      summary: { amountCents: aggregate._sum.amountCents ?? 0, adjustmentCents: aggregate._sum.adjustmentCents ?? 0, payableCents: (aggregate._sum.amountCents ?? 0) - (aggregate._sum.adjustmentCents ?? 0) }
+      summary: { amountCents: aggregate._sum.amountCents ?? 0, adjustmentCents: aggregate._sum.adjustmentCents ?? 0, payableCents: (aggregate._sum.amountCents ?? 0) - (aggregate._sum.adjustmentCents ?? 0) },
+      settlements: walletTransactions.map(transaction => ({ id: transaction.id, allocationId: transaction.relatedId, amountCents: transaction.amount, balanceAfterCents: transaction.balanceAfter, createdAt: transaction.createdAt.toISOString() })),
+      withdrawals: withdrawals.map(withdrawal => ({ id: withdrawal.id, withdrawalNo: withdrawal.withdrawalNo, amountCents: withdrawal.amount, accountType: withdrawal.accountType, status: withdrawal.status, reviewRemark: withdrawal.reviewRemark, reviewedAt: withdrawal.reviewedAt?.toISOString() ?? null, createdAt: withdrawal.createdAt.toISOString() }))
     })
+  })
+
+  app.get('/v1/commission/my-settlement-batches', { preHandler: [app.authenticate] }, async request => {
+    const query = z.object({ partyRole: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
+    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
+    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
+    if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
+    const where = { partyId: { in: [request.user.sub, partner.id] }, ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}) }
+    const [items, total] = await Promise.all([
+      app.prisma.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, _count: { select: { allocations: true } } } }),
+      app.prisma.commissionSettlementBatch.count({ where })
+    ])
+    return success({ items, total, page: query.page, pageSize: query.pageSize })
+  })
+
+  app.get('/v1/commission/my-settlement-batches/:id', { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
+    if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
+    const batch = await app.prisma.commissionSettlementBatch.findFirst({ where: { id, partyId: { in: [request.user.sub, partner.id] } }, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, allocations: { select: { id: true, orderId: true, orderNo: true, partyRole: true, amountCents: true, adjustmentCents: true, status: true, settledAt: true, createdAt: true } } } })
+    if (!batch) throw createHttpError(404, '结算单不存在')
+    return success(batch)
+  })
+
+  app.get('/v1/commission/my-earnings/export', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const query = z.object({
+      status: z.string().trim().optional(),
+      partyRole: z.string().trim().optional(),
+      businessType: z.string().trim().min(1).max(40).optional(),
+      from: z.string().trim().optional(),
+      to: z.string().trim().optional()
+    }).parse(request.query)
+    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
+    const from = query.from ? new Date(query.from) : undefined
+    const to = query.to ? new Date(query.to) : undefined
+    if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw createHttpError(400, '收益账期日期格式无效')
+    if (from && to && from > to) throw createHttpError(400, '收益账期起止日期无效')
+    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
+    if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
+    const businessPlans = query.businessType
+      ? await app.prisma.commissionPlan.findMany({ where: { businessType: query.businessType }, select: { id: true } })
+      : null
+    const where = {
+      partyId: { in: [request.user.sub, partner.id] },
+      ...(query.partyRole ? { partyRole: query.partyRole } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(businessPlans ? { planId: { in: businessPlans.map(plan => plan.id) } } : {}),
+      ...((from || to) ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {})
+    }
+    const items = await app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 10000 })
+    const plans = await app.prisma.commissionPlan.findMany({ where: { id: { in: [...new Set(items.map(item => item.planId))] } }, select: { id: true, businessType: true } })
+    const businessTypes = new Map(plans.map(plan => [plan.id, plan.businessType]))
+    const cell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const rows = [['订单号', '业务线', '身份', '分润金额（元）', '退款调整（元）', '可结算（元）', '状态', '创建时间', '结算时间'], ...items.map(item => [item.orderNo ?? item.orderId, businessTypes.get(item.planId) ?? '', item.partyRole, (item.amountCents / 100).toFixed(2), (item.adjustmentCents / 100).toFixed(2), (Math.max(0, item.amountCents - item.adjustmentCents) / 100).toFixed(2), item.status, item.createdAt.toISOString(), item.settledAt?.toISOString() ?? ''])]
+    const csv = `\uFEFF${rows.map(row => row.map(cell).join(',')).join('\r\n')}`
+    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="commission-earnings-${new Date().toISOString().slice(0, 10)}.csv"`).send(csv)
   })
 
   app.get('/v1/share/achievements', { preHandler: [app.authenticate] }, async (request) => {

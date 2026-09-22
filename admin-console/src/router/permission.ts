@@ -15,6 +15,8 @@ export function canAccessRoute(route: Pick<RouteRecordRaw, 'meta'> | null | unde
     return true
   }
 
+  const alternatives = route.meta?.anyActionCodes
+  if (Array.isArray(alternatives)) return alternatives.some(code => typeof code === 'string' && permissionSet.has(code))
   return hasActionPermission(permissionSet, getRouteActionCode(route))
 }
 

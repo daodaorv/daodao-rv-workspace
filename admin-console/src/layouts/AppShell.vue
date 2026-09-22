@@ -4,7 +4,7 @@
       <div class="brand-card">
         <p class="brand-card__eyebrow">DAODAO RV</p>
         <strong>运营控制台</strong>
-        <span>围绕真实联调链路，集中处理审核、履约、内容配置和 P2 新业务监控。</span>
+        <span>按业务办理订单、审核与履约，集中管理资源和资金。</span>
       </div>
 
       <nav class="nav" aria-label="PC 管理端导航">
@@ -59,7 +59,7 @@
       </header>
 
       <section class="content__body">
-        <RouterView />
+        <el-config-provider :locale="zhCn"><RouterView /></el-config-provider>
       </section>
     </main>
   </div>
@@ -67,6 +67,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { buildAuthorizedMenuGroups } from './app-shell-navigation'
@@ -109,13 +110,16 @@ function isActiveMenuItem(path: string) {
 }
 
 const titleMap: Record<string, { title: string; section: string }> = {
+  'settlement-center': { title: '对账与结算中心', section: '财务资金' },
+  mall: { title: '房车商城', section: '房车商城' },
+  'partner-earnings': { title: '我的分润', section: '合作方工作台' },
   dashboard: { title: '运营工作台', section: '工作台' },
   'crowdfunding-projects': { title: '众筹运营台账', section: '众筹中心' },
   'campsite-bookings': { title: '营地预订工作台', section: '营地预订' },
   'campsite-resources': { title: '营地与营位配置', section: '营地资源' },
   'tour-bookings': { title: '旅游订单工作台', section: '旅游订单' },
   'tour-resources': { title: '旅游路线与团期配置', section: '旅游资源' },
-  'enterprise-bookings': { title: '企业团建需求台账', section: '营地与旅游' },
+  'enterprise-bookings': { title: '企业租车与团建需求', section: '企业服务' },
   stores: { title: '城市门店', section: '门店网络' },
   'admin-users': { title: '用户与驾驶证审核', section: '用户中心' },
   'admin-vehicle-models': { title: '车型库', section: '车辆资源' },
@@ -125,7 +129,7 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'admin-finance': { title: '支付单与钱包流水', section: '财务资金' },
   'admin-coupons': { title: '优惠券模板与库存', section: '营销与通知' },
   'membership-packages': { title: '会员套餐与权益配置', section: '会员中心' },
-  'special-offers': { title: '特惠租车配置', section: '营销与通知' },
+  'special-offers': { title: '特惠租赁产品', section: '租赁运营' },
   'admin-share-invite': { title: '分享推广与邀请奖励', section: '营销与通知' },
   'admin-notifications': { title: '通知模板与发送记录', section: '通知中心' },
   'community-posts': { title: '社区帖子审核', section: '内容治理' },
@@ -152,7 +156,9 @@ const titleMap: Record<string, { title: string; section: string }> = {
 
 const currentMeta = computed(() => {
   const routeName = String(route.name || '')
-  return titleMap[routeName] ?? { title: '运营控制台', section: '运营管理' }
+  const group = menuGroups.value.find(group => group.items.some(item => item.to === activeMenuPath.value))
+  const item = group?.items.find(item => item.to === activeMenuPath.value)
+  return titleMap[routeName] ?? { title: item?.label ?? '运营控制台', section: group?.label ?? '运营管理' }
 })
 
 const currentTitle = computed(() => currentMeta.value.title)
@@ -247,9 +253,9 @@ function handleLogout() {
 }
 
 .nav__group-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: grid;
+  gap: 4px;
+  flex: 1;
   min-width: 0;
   flex-wrap: nowrap;
 }
@@ -274,6 +280,7 @@ function handleLogout() {
 }
 
 .nav__chevron {
+  flex-shrink: 0;
   transform: rotate(-90deg);
   transition: transform 0.18s ease;
 }
@@ -291,10 +298,9 @@ function handleLogout() {
 }
 
 .nav__child {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
   padding: 8px 10px;
   border-radius: 8px;
   color: rgba(247, 249, 252, 0.88);
@@ -308,7 +314,7 @@ function handleLogout() {
 }
 
 .nav__child-helper {
-  text-align: right;
+  text-align: left;
 }
 
 .nav__child:hover,

@@ -723,8 +723,8 @@ export function createAdminStoreProfileForm(store: AdminStoreRecord | null | und
     serviceAreaRadiusKm: normalizedStore.serviceArea.radiusKm,
     serviceAreaDescription: normalizedStore.serviceArea.description || SERVICE_AREA_DESCRIPTION_TEMPLATE,
     reason: '',
-    facilitiesText: facilities.length ? joinTextList(facilities) : STORE_FACILITIES_TEMPLATE,
-    servicesText: services.length ? joinTextList(services) : STORE_SERVICES_TEMPLATE
+    facilitiesText: joinTextList(facilities),
+    servicesText: joinTextList(services)
   }
 }
 
@@ -876,6 +876,7 @@ export function buildAdminStoreUpdatePlan(options: {
 export function buildAdminStoreCreatePlan(options: {
   activeStoreId: string
   form: Partial<AdminStoreCreateForm> | UnsafeRecord
+  configuration?: AdminStoreConfigurationForm
 }) {
   if (options.activeStoreId) {
     return { status: 'busy' } as const
@@ -913,7 +914,13 @@ export function buildAdminStoreCreatePlan(options: {
     description: normalizeString(form.description) || null,
     facilities: splitTextList(form.facilitiesText),
     services: splitTextList(form.servicesText),
-    serviceArea: buildServiceAreaFromForm(form)
+    ...(Object.prototype.hasOwnProperty.call(form, 'serviceAreaRadiusKm') || Object.prototype.hasOwnProperty.call(form, 'serviceAreaDescription')
+      ? { serviceArea: buildServiceAreaFromForm(form) } : {})
+  }
+  if (options.configuration) {
+    payload.serviceCapabilities = normalizeServiceCapabilities(options.configuration.serviceCapabilities)
+    payload.notificationReceivers = normalizeNotificationReceiverRows(options.configuration.notificationReceivers)
+    payload.defaultAssignees = normalizeDefaultAssigneeRows(options.configuration.defaultAssignees)
   }
   if (id) {
     payload.id = id

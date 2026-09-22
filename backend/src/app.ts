@@ -1,4 +1,6 @@
+import { registerPublishedAgreementRoutes } from './routes/published-agreements.js'
 import { registerPaymentNotifications } from './routes/payment-notifications.js'
+import { isPublicUploadPath } from './lib/public-upload-policy.js'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import Fastify from 'fastify'
@@ -22,8 +24,11 @@ import { registerCooperationServiceOrderRoutes } from './routes/cooperation-serv
 import { registerCooperationParkingRoutes } from './routes/cooperation-parking.js'
 import { registerCooperationFinanceRoutes } from './routes/cooperation-finance.js'
 import { registerAdminCommissionRoutes } from './routes/admin-commission.js'
+import { registerAdminSalesOrderRoutes } from './routes/admin-sales-orders.js'
+import { registerCooperationPartnerServiceRoutes } from './routes/v1/cooperation-partner-services.js'
 import { registerAdminServiceWorkOrderRoutes } from './routes/admin-service-work-orders.js'
 import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-orders.js'
+import { registerAdminServiceExecutorRoutes } from './routes/admin-service-executors.js'
 import { registerAdminSupplierSettlementRoutes } from './routes/admin-supplier-settlements.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
@@ -103,6 +108,7 @@ export async function buildApp(config: AppConfig) {
   await app.register(fastifyStatic, {
     root: path.resolve(config.uploadBaseDir),
     prefix: '/uploads/',
+    allowedPath: isPublicUploadPath,
     decorateReply: false
   })
   await app.register(prismaPlugin)
@@ -116,6 +122,7 @@ export async function buildApp(config: AppConfig) {
     await registerCooperationParkingRoutes(instance, 'customer')
     await registerCustomerAcceptanceRoutes(instance)
     await registerAuthRoutes(instance, { refreshTokenTtlDays: config.refreshTokenTtlDays })
+    await registerPublishedAgreementRoutes(instance)
     await registerElectronicContractUserRoutes(instance)
     await registerUserRoutes(instance)
     await registerStoreRoutes(instance)
@@ -148,6 +155,7 @@ export async function buildApp(config: AppConfig) {
 
   const registerV1RoutesPlugin: FastifyPluginAsync = async (instance) => {
     await registerV1Routes(instance)
+    await registerCooperationPartnerServiceRoutes(instance)
   }
 
   const registerAdminRoutesPlugin: FastifyPluginAsync = async (instance) => {
@@ -165,7 +173,9 @@ export async function buildApp(config: AppConfig) {
     await registerCooperationParkingRoutes(instance, 'admin')
     await registerCooperationFinanceRoutes(instance)
     await registerAdminCommissionRoutes(instance)
+    await registerAdminSalesOrderRoutes(instance)
     await registerAdminServiceWorkOrderRoutes(instance)
+    await registerAdminServiceExecutorRoutes(instance)
     await registerAdminSupplierSettlementRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)

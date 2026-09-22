@@ -315,7 +315,7 @@ const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED ===
 const commissionRuleSaving = ref(false)
 const commissionRuleError = ref('')
 const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
-const tourFeeLabels: Record<string, string> = { tour_fee: '旅游产品费', child_fee: '儿童费用', service_fee: '旅游服务费', insurance_fee: '保险费' }
+const tourFeeLabels: Record<string, string> = { adult_fee: '成人费用', child_fee: '儿童费用', services_fee: '附加服务费', insurance_fee: '保险费' }
 
 function showPlanMessage(plan: { status: string; message?: string }) {
   if (plan.status === 'forbidden' || plan.status === 'invalid') {

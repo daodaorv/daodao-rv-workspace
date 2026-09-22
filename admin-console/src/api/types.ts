@@ -195,7 +195,7 @@ export interface DeleteAdminCityPayload {
   deleted: boolean
 }
 
-export interface CreateAdminStoreParams {
+export interface CreateAdminStoreParams extends Omit<UpdateAdminStoreConfigurationParams, 'storeId'> {
   id?: string
   cityId: string
   storeType?: 'direct' | 'agency' | 'partner' | (string & {})
@@ -967,6 +967,7 @@ export interface AdminUserExportPayload {
 }
 
 export interface AdminVehicleRecord {
+  businessUses?: string[]
   id: string
   modelCatalogId?: string | null
   storeId: string
@@ -1085,6 +1086,8 @@ export interface AdminVehicleOperationRecord {
 }
 
 export interface AdminVehicleListQuery {
+  businessUse?: string
+  modelCatalogId?: string
   keyword?: string
   cityId?: string
   storeId?: string
@@ -1371,6 +1374,7 @@ export interface UpdateAdminVehicleStatusResult {
 }
 
 export interface UpdateAdminVehicleProfileParams {
+  businessUses?: string[]
   vehicleId: string
   storeId?: string
   name?: string
@@ -2104,6 +2108,7 @@ export interface CreateAdminFinanceRefundParams {
   paymentNo: string
   amount: number
   reason: string
+  feeItems?: Array<{ id: string; feeType: string; name: string; amountCents: number; excludeFromCommission: boolean }>
   secondConfirmText: string
 }
 

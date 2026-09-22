@@ -182,7 +182,7 @@
       <el-tab-pane label="收益台账" name="income">
         <div class="toolbar toolbar--inline">
           <el-input v-model="incomeFilters.accountId" clearable placeholder="车主 accountId" />
-          <el-input v-model="incomeFilters.vehicleId" clearable placeholder="车辆 ID" />
+          <VehicleLibrarySelect v-model="incomeFilters.vehicleId" />
           <el-date-picker v-model="incomeFilters.startDate" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" />
           <el-date-picker v-model="incomeFilters.endDate" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" />
           <el-button @click="loadIncomeLedger">查询</el-button>
@@ -237,8 +237,8 @@
         <el-form-item label="车主 accountId">
           <el-input v-model="form.accountId" :disabled="Boolean(editingBindingId)" />
         </el-form-item>
-        <el-form-item label="车辆 ID">
-          <el-input v-model="form.vehicleId" :disabled="Boolean(editingBindingId)" />
+        <el-form-item label="车辆库">
+          <VehicleLibrarySelect v-model="form.vehicleId" :disabled="Boolean(editingBindingId)" @change="vehicle => { if (vehicle) form.plateNumber = vehicle.licensePlate || '' }" />
         </el-form-item>
         <el-form-item label="车牌">
           <el-input v-model="form.plateNumber" />
@@ -304,6 +304,7 @@
 </template>
 
 <script setup lang="ts">
+import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import StaticParkingConsole from './StaticParkingConsole.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'

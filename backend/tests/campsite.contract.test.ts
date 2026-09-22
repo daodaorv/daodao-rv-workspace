@@ -129,6 +129,91 @@ afterAll(async () => {
 })
 
 describe('campsite contract', () => {
+
+  it.each([true, false])('freezes supplier costs for wallet payments (initial cost: %s)', async hasInitialCost => {
+
+    const list = await app.inject({ method: 'GET', url: '/api/v1/campsites' })
+    const campsiteId = list.json().data.list[0].id as string
+    const detail = await app.inject({ method: 'GET', url: `/api/v1/campsites/${campsiteId}` })
+    const resourceId = campsiteId
+    const bookingPayload = { campsiteId, siteTypeId: detail.json().data.siteTypes[0].id,
+      checkInDate: '2026-05-10', checkOutDate: '2026-05-12', guests: 1,
+      contactName: 'supplier-wallet-contract', contactPhone: CONTACT_PHONE }
+
+    const supplierId = `wallet-campsite-${crypto.randomUUID()}`
+    const headers = { authorization: `Bearer ${customerToken}` }
+    try {
+      await prisma.cooperationPartner.create({ data: { id: supplierId, partnerNo: supplierId,
+        name: '底价测试', entityType: 'company', entityName: '底价测试', contactName: '测试', contactPhone: 'test',
+        status: 'active', createdById: 'test', updatedById: 'test', roles: { create: { role: 'supplier' } } } })
+      await prisma.cooperationResourceBinding.create({ data: {
+        partnerId: supplierId, resourceType: 'campsite', resourceId, relationRole: 'supplier'
+      } })
+      if (hasInitialCost) {
+        await prisma.supplierCostRule.create({ data: {
+          resourceType: 'campsite', resourceId, supplierId, feeType: 'wallet_test_cost',
+          quotedCents: 10000, createdById: 'contract-test'
+        } })
+      }
+      const created = await app.inject({
+        method: 'POST', url: '/api/v1/campsites/bookings', headers, payload: bookingPayload
+      })
+      expect(created.statusCode).toBe(200)
+      const { orderNo, orderId, totalPrice, actualPrice } = created.json().data
+      const frozen = await prisma.campsiteBooking.findUniqueOrThrow({ where: { id: orderId } })
+      const snapshot = frozen.supplierCostSnapshot as Array<{ supplierId: string; quotedCents: number }>
+      expect(snapshot.filter(row => row.supplierId === supplierId)).toEqual(
+        hasInitialCost ? [expect.objectContaining({ supplierId, quotedCents: 10000 })] : []
+      )
+      await prisma.supplierCostRule.upsert({
+        where: { resourceType_resourceId_supplierId_feeType: {
+          resourceType: 'campsite', resourceId, supplierId, feeType: 'wallet_test_cost'
+        } },
+        create: { resourceType: 'campsite', resourceId, supplierId, feeType: 'wallet_test_cost',
+          quotedCents: 25000, createdById: 'contract-test' },
+        update: { quotedCents: 25000, version: 2 }
+      })
+      await prisma.cooperationPartnerRole.updateMany({ where: { partnerId: supplierId }, data: { status: 'inactive' } })
+      const blocked = await app.inject({ method: 'POST', url: '/api/v1/campsites/bookings', headers, payload: bookingPayload })
+      expect(blocked.statusCode).toBe(400)
+      expect(blocked.body).toContain('产品合作配置已失效')
+      expect(blocked.body).not.toContain(supplierId)
+      const pay = () => app.inject({
+        method: 'POST', url: `/api/v1/campsites/bookings/${orderNo}/payments`,
+        headers, payload: { paymentMethod: 'balance', amount: actualPrice ?? totalPrice }
+      })
+      const paid = await pay()
+      expect(paid.statusCode).toBe(200)
+      expect(paid.json().data.status).toBe('success')
+      await pay()
+      const rows = await prisma.supplierSettlement.findMany({ where: {
+        subjectId: supplierId, sourceType: 'campsite', sourceNo: orderNo
+      } })
+      expect(rows).toHaveLength(hasInitialCost ? 1 : 0)
+      if (hasInitialCost) expect(rows[0]).toMatchObject({
+        quotedCents: 10000, approvedCents: 10000, paidCents: 0,
+        privateCostSnapshot: expect.objectContaining({ ruleVersion: 1 })
+      })
+      expect(await prisma.campsiteBookingPayment.count({
+        where: { bookingId: orderId, status: 'success' }
+      })).toBe(1)
+      const visible = await app.inject({
+        method: 'GET', url: `/api/v1/campsites/bookings/${orderNo}`, headers
+      })
+      expect(visible.statusCode).toBe(200)
+      for (const response of [created, paid, visible]) {
+        expect(response.body).not.toMatch(/supplierCostSnapshot|privateCostSnapshot|quotedCents/)
+        expect(response.body).not.toContain(supplierId)
+      }
+    } finally {
+      await prisma.supplierSettlement.deleteMany({ where: { subjectId: supplierId } })
+      await prisma.supplierCostRule.deleteMany({ where: { supplierId } })
+      await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: supplierId } })
+      await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: supplierId } })
+      await prisma.cooperationPartner.delete({ where: { id: supplierId } })
+    }
+  })
+
   it('blocks campsite booking creation for blocked risk accounts before booking side effects', async () => {
     const listResponse = await app.inject({
       method: 'GET',

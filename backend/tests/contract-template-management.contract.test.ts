@@ -1,0 +1,44 @@
+import { beforeAll,afterAll,it,expect } from 'vitest'
+import { createApp } from '../src/app.js'
+import { prisma } from '../src/lib/prisma.js'
+import type { Prisma } from '@prisma/client'
+import { readFile,rm } from 'node:fs/promises'
+let app:Awaited<ReturnType<typeof createApp>>, token:string, customer:string, adminId:string
+let previous:Prisma.JsonValue|null=null
+const assets:string[]=[],contracts:string[]=[],orders:string[]=[]
+const version=9220
+beforeAll(async()=>{app=await createApp();previous=(await prisma.systemConfig.findUnique({where:{category:'contract_templates'}}))?.value??null
+for(const phone of ['13900000000','13800000000']){const r=await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone,password:'Passw0rd!'}});if(phone==='13900000000'){token=r.json().data.token;adminId=(await prisma.account.findUniqueOrThrow({where:{phone}})).id}else customer=r.json().data.token}
+})
+afterAll(async()=>{await prisma.electronicContractEvent.deleteMany({where:{contractId:{in:contracts}}});await prisma.electronicContract.deleteMany({where:{id:{in:contracts}}});await prisma.order.deleteMany({where:{id:{in:orders}}});for(const id of assets){const a=await prisma.fileAsset.findUnique({where:{id}});if(a){await rm(a.path,{force:true});await prisma.fileAsset.delete({where:{id}})}}if(previous)await prisma.systemConfig.update({where:{category:'contract_templates'},data:{value:previous as Prisma.InputJsonValue}});else await prisma.systemConfig.deleteMany({where:{category:'contract_templates'}});await app.close()})
+const headers=()=>({authorization:`Bearer ${token}`})
+async function upload(id:string,content='%PDF-1.4\n%%EOF',v=version){const boundary='pdf-boundary';return app.inject({method:'POST',url:`/api/admin/v1/system/contract-templates/upload?id=${id}&version=${v}`,headers:{...headers(),'content-type':`multipart/form-data; boundary=${boundary}`},payload:Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="test.pdf"\r\nContent-Type: application/pdf\r\n\r\n${content}\r\n--${boundary}--\r\n`)})}
+it('拒绝未授权和伪PDF，发布不可改绑，创建引用发布版本并自动取字段',async()=>{
+ expect((await app.inject({url:'/api/admin/v1/system/contract-templates',headers:{authorization:`Bearer ${customer}`}})).statusCode).toBe(403)
+ expect((await upload('rental-pdf-v1','not a pdf')).statusCode).toBe(400)
+ const uploaded=await upload('rental-pdf-v1');expect(uploaded.statusCode).toBe(200);assets.push(uploaded.json().data.fileAssetId)
+ const again=await upload('rental-pdf-v1');if(again.statusCode===200)assets.push(again.json().data.fileAssetId);expect(again.statusCode).toBe(409)
+ const publish=(providerTemplateNo:string)=>app.inject({method:'POST',url:'/api/admin/v1/system/contract-templates/publish',headers:headers(),payload:{id:'rental-pdf-v1',version,providerTemplateNo,confirmed:true}})
+ expect((await publish('')).statusCode).toBe(400)
+ expect((await publish('REMOTE-PDF-9220')).statusCode).toBe(200)
+ expect((await publish('REMOTE-PDF-9220')).statusCode).toBe(200)
+ expect((await publish('CHANGED')).statusCode).toBe(409)
+ const v=await prisma.vehicle.findFirstOrThrow({where:{vin:{not:null},licensePlate:{not:null}}})
+ const owner=await prisma.account.findUniqueOrThrow({where:{phone:'13800000000'}})
+ const order=await prisma.order.create({data:{orderNo:'PDF-'+crypto.randomUUID(),accountId:owner.id,vehicleId:v.id,pickupStoreId:v.storeId,returnStoreId:v.storeId,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),status:'pending_payment',totalAmount:100,actualAmount:100,contactName:'测试承租人',contactPhone:owner.phone!,contactIdCard:'PDF-IDENTITY'}});orders.push(order.id)
+ const body={businessType:'rental',businessId:order.id,templateId:'rental-pdf-v1',templateVersion:version,version:1,fields:{tenantName:'伪造姓名',fuel:'90'},signers:[{accountId:owner.id,fullName:order.contactName,identityType:1,identityCard:'PDF-IDENTITY',mobile:owner.phone,searchKey:'承租方签署处'},{accountId:adminId,fullName:'测试企业',identityType:12,identityCard:'PDF-COMPANY',email:'pdf@example.test',searchKey:'出租方签署处'}]}
+ const create=()=>app.inject({method:'POST',url:'/api/admin/v1/electronic-contracts',headers:headers(),payload:body})
+ const created=await create();expect(created.statusCode).toBe(200);contracts.push(created.json().data.id)
+ const record=await prisma.electronicContract.findUniqueOrThrow({where:{id:contracts[0]}}),frozen=JSON.parse(record.html)
+ expect(frozen.templateNo).toBe('REMOTE-PDF-9220');expect(frozen.templateVersion).toBe(version);expect(frozen.templateParams).toEqual({orderNo:order.orderNo,tenantName:order.contactName,tenantIdentity:'PDF-IDENTITY',vehicleName:v.name,vehiclePlateNumber:v.licensePlate,vehicleVin:v.vin})
+ expect((await create()).json().data.id).toBe(record.id)
+ const file=await app.inject({url:`/api/admin/v1/system/contract-templates/file?id=rental-pdf-v1&version=${version}`,headers:headers()});expect(file.statusCode).toBe(200);expect(file.rawPayload.equals(await readFile((await prisma.fileAsset.findUniqueOrThrow({where:{id:assets[0]}})).path))).toBe(true)
+ body.templateVersion=version-1;expect((await create()).statusCode).toBe(409)
+})
+
+it('阅读协议只公开已发布PDF，电子签模板禁止匿名访问',async()=>{
+ const uploadResult=await upload('privacy-policy-pdf-v1');expect(uploadResult.statusCode).toBe(200);assets.push(uploadResult.json().data.fileAssetId)
+ const response=await app.inject({method:'POST',url:'/api/admin/v1/system/contract-templates/publish',headers:headers(),payload:{id:'privacy-policy-pdf-v1',version,providerTemplateNo:'',confirmed:true}});expect(response.statusCode).toBe(200)
+ const pdf=await app.inject({url:'/api/v1/agreements/privacy_policy/pdf'});expect(pdf.statusCode).toBe(200);expect(pdf.headers['content-type']).toContain('application/pdf')
+ expect((await app.inject({url:'/api/v1/agreements/rental/pdf'})).statusCode).toBe(404)
+})

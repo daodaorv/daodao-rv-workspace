@@ -504,6 +504,19 @@ describe('orders contract', () => {
     })
   })
 
+  it('freezes each vehicle rental fee item for commission calculation', async () => {
+    const created = await createPendingOrder()
+    const stored = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
+    const snapshot = Array.isArray(stored.commissionFeeSnapshot) ? stored.commissionFeeSnapshot as Array<Record<string, unknown>> : []
+
+    expect(snapshot).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'rental_fee', feeType: 'rental_fee', amountCents: expect.any(Number) }),
+      expect.objectContaining({ id: 'insurance_fee', feeType: 'insurance_fee', amountCents: 10000 }),
+      expect.objectContaining({ id: 'service_fee:gps_navigation', feeType: 'service_fee', name: 'GPS导航', amountCents: 4000 })
+    ]))
+    expect(snapshot.filter(item => item.feeType === 'service_fee')).toHaveLength(1)
+  })
+
   it('applies a claimed coupon during price calculation', async () => {
     const response = await app.inject({
       method: 'POST',

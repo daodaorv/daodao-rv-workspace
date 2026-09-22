@@ -185,8 +185,17 @@ function normalizeCommissionPreview(input: unknown): CommissionPreview | null {
  * 分享API
  */
 export const shareApi = {
-  getMyCommissionEarnings(params?: { page?: number; pageSize?: number; status?: string }) {
-    return get<{ items: Array<{ id: string; orderId: string; orderNo?: string | null; partyRole: string; amountCents: number; adjustmentCents: number; payableCents: number; status: string; settledAt?: string | null; createdAt: string }>; total: number; page: number; pageSize: number; summary: { amountCents: number; adjustmentCents: number; payableCents: number } }>('/v1/commission/my-earnings', params)
+  getMyCommissionEarnings(params?: { page?: number; pageSize?: number; status?: string; businessType?: string; from?: string; to?: string }) {
+    const query = new URLSearchParams()
+    Object.entries(params ?? {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        query.set(key, String(value))
+      }
+    })
+    const queryString = query.toString()
+    const url = queryString ? `/v1/commission/my-earnings?${queryString}` : '/v1/commission/my-earnings'
+
+    return get<{ items: Array<{ id: string; orderId: string; orderNo?: string | null; partyRole: string; amountCents: number; adjustmentCents: number; payableCents: number; status: string; settledAt?: string | null; createdAt: string }>; total: number; page: number; pageSize: number; summary: { amountCents: number; adjustmentCents: number; payableCents: number }; settlements: Array<{ id: string; allocationId?: string | null; amountCents: number; balanceAfterCents: number; createdAt: string }>; withdrawals: Array<{ id: string; withdrawalNo: string; amountCents: number; accountType: string; status: string; reviewRemark?: string | null; reviewedAt?: string | null; createdAt: string }> }>(url)
   },
   /**
    * 记录分享行为

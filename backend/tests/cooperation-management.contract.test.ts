@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { afterAll,beforeAll,describe,expect,it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { resolveResourceAttribution } from '../src/services/cooperation-attribution-service.js'
+import { resolveDistributionChannel } from '../src/services/distribution-channel-service.js'
 let app:Awaited<ReturnType<typeof createApp>>,admin='',customer='',partnerId=''
 const prefix='TEST-COOP-'+randomUUID(),rules:string[]=[]
+const bindingIds:string[]=[]
 const previous=process.env.COOPERATION_MANAGEMENT_ENABLED
 const headers=()=>({authorization:'Bearer '+admin})
 const partner={name:prefix,entityType:'company',entityName:'测试结算主体',contactName:'测试经办人',contactPhone:'13800000000',storeIds:['store_hz_001'],remark:'隔离测试'}
@@ -12,7 +15,8 @@ afterAll(async()=>{
   if(previous===undefined)delete process.env.COOPERATION_MANAGEMENT_ENABLED;else process.env.COOPERATION_MANAGEMENT_ENABLED=previous
   await prisma.adminAuditLog.deleteMany({where:{targetId:{in:[partnerId,...rules].filter(Boolean)}}})
   await prisma.cooperationBusinessRule.deleteMany({where:{id:{in:rules}}})
-  if(partnerId){await prisma.cooperationPartnerStore.deleteMany({where:{partnerId}});await prisma.cooperationPartner.delete({where:{id:partnerId}})}
+  if(partnerId) await prisma.distributionChannelCode.deleteMany({where:{partnerId}})
+  if(partnerId){await prisma.cooperationResourceBinding.deleteMany({where:{partnerId}});await prisma.cooperationPartnerRole.deleteMany({where:{partnerId}});await prisma.cooperationSettlementAccount.deleteMany({where:{partnerId}});await prisma.cooperationPartnerStore.deleteMany({where:{partnerId}});await prisma.cooperationPartner.delete({where:{id:partnerId}})}
   await app?.close();await prisma.$disconnect()
 })
 describe('合作方与收费分润规则正式持久化',()=>{
@@ -39,13 +43,45 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect((await app.inject({method:'POST',url:url+'/'+partnerId+'/status',headers:headers(),payload:{expectedVersion:2,status:'pending',reason:'提交合作主体审核'}})).statusCode).toBe(200)
     expect((await app.inject({method:'POST',url:url+'/'+partnerId+'/status',headers:headers(),payload:{expectedVersion:3,status:'active',reason:'主体资料核实通过'}})).statusCode).toBe(200)
     const customerAccount=await prisma.account.findUniqueOrThrow({where:{phone:'13800000000'},select:{id:true}})
+    const customerHeaders = { authorization: 'Bearer ' + customer }
     const bindUrl=url+'/'+partnerId+'/account'
     expect((await app.inject({method:'POST',url:bindUrl,headers:headers(),payload:{accountId:'missing-account'}})).statusCode).toBe(400)
     const bound=await app.inject({method:'POST',url:bindUrl,headers:headers(),payload:{accountId:customerAccount.id}})
     expect(bound.statusCode,bound.body).toBe(200)
+    const settlementUrl=url+'/'+partnerId+'/settlement-accounts'
+    const createdSettlement=await app.inject({method:'POST',url:settlementUrl,headers:headers(),payload:{accountType:'bank',accountName:'测试结算主体',accountNumber:'6222000012345678',bankName:'测试银行',isDefault:true}})
+    expect(createdSettlement.statusCode,createdSettlement.body).toBe(200)
+    expect(createdSettlement.json().data).toMatchObject({isDefault:true,accountNumber:'************5678'})
+    const settlementId=createdSettlement.json().data.id as string
+    const listedSettlements=await app.inject({method:'GET',url:settlementUrl,headers:headers()})
+    expect(listedSettlements.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({id:settlementId,accountNumber:'************5678'})]))
+    const updatedSettlement=await app.inject({method:'PUT',url:settlementUrl+'/'+settlementId,headers:headers(),payload:{accountType:'alipay',accountName:'测试结算主体二',accountNumber:'alipay-9988',bankName:'',isDefault:true}})
+    expect(updatedSettlement.statusCode,updatedSettlement.body).toBe(200)
+    expect(updatedSettlement.json().data).toMatchObject({accountType:'alipay',accountNumber:'*******9988'})
+    expect((await app.inject({method:'DELETE',url:settlementUrl+'/'+settlementId,headers:headers()})).statusCode).toBe(200)
+    expect((await app.inject({method:'GET',url:settlementUrl,headers:headers()})).json().data.items).not.toEqual(expect.arrayContaining([expect.objectContaining({id:settlementId})]))
     expect((await app.inject({method:'GET',url:url+'/'+partnerId+'/profile',headers:headers()})).json().data.accountId).toBe(customerAccount.id)
+    const partnerServiceRule = await app.inject({method:'POST',url:'/api/admin/v1/cooperation/rules',headers:headers(),payload:{name:prefix+'-partner-service',config:{businessType:'temporary',handoverPairCents:42000,parkingDayCents:1000,longStayRule:'calendar_boundary_eight_hours',revenueShare:[{partyId:'platform',basisPoints:10000}]}}})
+    expect(partnerServiceRule.statusCode,partnerServiceRule.body).toBe(200)
+    const partnerServiceRuleId = partnerServiceRule.json().data.id as string
+    rules.push(partnerServiceRuleId)
+    expect((await app.inject({method:'POST',url:'/api/admin/v1/cooperation/rules/'+partnerServiceRuleId+'/approve',headers:headers(),payload:{reason:'合作方自助服务规则核验通过'}})).statusCode).toBe(200)
+    const serviceRequestId = randomUUID()
+    const servicePayload = { requestId: serviceRequestId, storeId: 'store_hz_001', ruleId: partnerServiceRuleId, vehicleName: '自助测试车辆', licensePlate: '浙A12345', vehicleType: 'motorhome_c', contactName: '合作方联系人', contactPhone: '13800000000', services: ['parking'], expectedStartAt: '2026-09-20T10:00:00+08:00', expectedEndAt: null, remark: '合作方自助提交测试' }
+    const partnerService = await app.inject({method:'POST',url:'/api/v1/cooperation/my-services',headers:customerHeaders,payload:servicePayload})
+    expect(partnerService.statusCode,partnerService.body).toBe(200)
+    expect(partnerService.json().data).toMatchObject({source:'partner',partnerId,createdById:customerAccount.id,status:'pending'})
+    const repeatedPartnerService = await app.inject({method:'POST',url:'/api/v1/cooperation/my-services',headers:customerHeaders,payload:servicePayload})
+    expect(repeatedPartnerService.statusCode).toBe(200)
+    const tamperedPartnerService = await app.inject({method:'POST',url:'/api/v1/cooperation/my-services',headers:customerHeaders,payload:{...servicePayload,vehicleName:'篡改车辆'}})
+    expect(tamperedPartnerService.statusCode).toBe(409)
+    const ownServices = await app.inject({method:'GET',url:'/api/v1/cooperation/my-services?pageSize=50',headers:customerHeaders})
+    expect(ownServices.statusCode).toBe(200)
+    expect(ownServices.json().data.options.stores).toEqual(expect.arrayContaining([{ id: 'store_hz_001', name: expect.any(String) }]))
+    expect(ownServices.json().data.options.rules).toEqual(expect.arrayContaining([{ id: partnerServiceRuleId, name: prefix + '-partner-service', version: expect.any(Number) }]))
+    expect(ownServices.json().data.items.some((item: { id: string }) => item.id === partnerService.json().data.id)).toBe(true)
+    await prisma.cooperationServiceOrder.delete({where:{id:partnerService.json().data.id}})
     const earningsOrderId = 'binding-test-' + randomUUID()
-    const customerHeaders = { authorization: 'Bearer ' + customer }
     try {
       await prisma.commissionAllocation.createMany({ data: [partnerId, 'other-' + randomUUID()].map(partyId => ({
         orderId: earningsOrderId, planId: 'binding-test-plan', planVersion: 1, partyId, partyRole: 'distributor',
@@ -82,14 +118,14 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect((await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix,config:{...config,revenueShare:[{partyId:partnerId,basisPoints:9000}]}}})).statusCode).toBe(400)
     expect((await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix,config:{...config,revenueShare:[{partyId:'missing',basisPoints:10000}]}}})).statusCode).toBe(400)
     const first=await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix,config}})
-    expect(first.statusCode,first.body).toBe(200);rules.push(first.json().data.id)
-    expect((await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix,config}})).json().data.id).toBe(rules[0])
-    const approved=await app.inject({method:'POST',url:url+'/'+rules[0]+'/approve',headers:headers(),payload:{reason:'分润比例核实通过'}})
+    expect(first.statusCode,first.body).toBe(200);const managedRuleId=first.json().data.id as string;rules.push(managedRuleId)
+    expect((await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix,config}})).json().data.id).toBe(managedRuleId)
+    const approved=await app.inject({method:'POST',url:url+'/'+managedRuleId+'/approve',headers:headers(),payload:{reason:'分润比例核实通过'}})
     expect(approved.statusCode,approved.body).toBe(200);expect(approved.json().data.status).toBe('approved')
     const second=await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix+'-2',config}})
     expect(second.statusCode).toBe(200);rules.push(second.json().data.id)
     expect(second.json().data.version).toBe(first.json().data.version+1)
-    expect((await prisma.cooperationBusinessRule.findUniqueOrThrow({where:{id:rules[0]}})).config).toMatchObject(config)
+    expect((await prisma.cooperationBusinessRule.findUniqueOrThrow({where:{id:managedRuleId}})).config).toMatchObject(config)
     const temporary={businessType:'temporary',handoverPairCents:42000,parkingDayCents:1500,longStayRule:'calendar_boundary_eight_hours',revenueShare:[{partyId:'platform',basisPoints:10000}]}
     const temporarySaved=await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix+'-temporary',config:temporary}})
     expect(temporarySaved.statusCode,temporarySaved.body).toBe(200)
@@ -99,5 +135,58 @@ describe('合作方与收费分润规则正式持久化',()=>{
     const saved=await app.inject({method:'POST',url,headers:headers(),payload:{name:prefix,config:consignment}})
     expect(saved.statusCode,saved.body).toBe(200);rules.push(saved.json().data.id)
     expect(saved.json().data.config).toMatchObject(consignment)
+  })
+  it('资源关联校验有效期，过期/未生效/停用关系不进入新订单归因',async()=>{
+    const partnerUrl='/api/admin/v1/cooperation/partners/'+partnerId
+    expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role:'vehicle_source'}})).statusCode).toBe(200)
+    const vehicle=await prisma.vehicle.findFirst({select:{id:true}})
+    expect(vehicle).toBeTruthy()
+    const resourceUrl=partnerUrl+'/resources'
+    for (const relationRole of ['supplier','unknown_role']) {
+      const rejected=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole,basisPoints:1000}})
+      expect(rejected.statusCode,rejected.body).toBe(400)
+    }
+    for (const role of ['supplier','operator']) expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role}})).statusCode).toBe(200)
+    const wrongResource=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'store',resourceId:'store_hz_001',relationRole:'vehicle_source',basisPoints:1000}})
+    expect(wrongResource.statusCode,wrongResource.body).toBe(400)
+    const invalid=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'vehicle_source',basisPoints:1000,effectiveFrom:'2026-10-02T00:00:00.000Z',effectiveTo:'2026-10-01T00:00:00.000Z'}})
+    expect(invalid.statusCode,invalid.body).toBe(400)
+    const future=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'supplier',basisPoints:1000,effectiveFrom:'2099-01-01T00:00:00.000Z',effectiveTo:null}})
+    expect(future.statusCode,future.body).toBe(200);bindingIds.push(future.json().data.id)
+    const expired=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'operator',basisPoints:1000,effectiveFrom:'2020-01-01T00:00:00.000Z',effectiveTo:'2020-12-31T23:59:59.000Z'}})
+    expect(expired.statusCode,expired.body).toBe(200);bindingIds.push(expired.json().data.id)
+    const active=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'vehicle_source',basisPoints:1000,effectiveFrom:'2026-01-01T00:00:00.000+08:00',effectiveTo:null}})
+    expect(active.statusCode,active.body).toBe(200);bindingIds.push(active.json().data.id)
+    const beforeDisable=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
+    expect(beforeDisable.partners).toEqual([{partnerId,relationRole:'vehicle_source',basisPoints:1000,config:{}}])
+    expect(beforeDisable.partners).not.toEqual(expect.arrayContaining([{partnerId,relationRole:'supplier',basisPoints:1000,config:{}}]))
+    expect(beforeDisable.partners).not.toEqual(expect.arrayContaining([{partnerId,relationRole:'operator',basisPoints:1000,config:{}}]))
+    await prisma.cooperationPartner.update({where:{id:partnerId},data:{status:'paused'}})
+    const paused=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
+    expect(paused.partners.some(item=>item.partnerId===partnerId)).toBe(false)
+    await prisma.cooperationPartner.update({where:{id:partnerId},data:{status:'active'}})
+    const restored=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
+    expect(restored.partners).toEqual(beforeDisable.partners)
+    expect((await app.inject({method:'DELETE',url:partnerUrl+'/roles/vehicle_source',headers:headers()})).statusCode).toBe(200)
+    const roleDisabled=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
+    expect(roleDisabled.partners).toHaveLength(0)
+    // 停用身份不删除关系或改写已经取出的冻结内容。
+    expect(await prisma.cooperationResourceBinding.count({where:{id:active.json().data.id,status:'active'}})).toBe(1)
+    expect(beforeDisable.partners).toEqual([{partnerId,relationRole:'vehicle_source',basisPoints:1000,config:{}}])
+    expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role:'vehicle_source'}})).statusCode).toBe(200)
+    expect((await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))).partners).toEqual(beforeDisable.partners)
+    expect((await app.inject({method:'DELETE',url:resourceUrl+'/'+active.json().data.id,headers:headers()})).statusCode).toBe(200)
+    const afterDisable=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
+    expect(afterDisable.partners).toHaveLength(0)
+    const channelUrl=partnerUrl+'/channel-codes'
+    const channelPayload={code:prefix+'-channel',basisPoints:1250}
+    expect((await app.inject({method:'POST',url:channelUrl,headers:headers(),payload:channelPayload})).statusCode).toBe(400)
+    expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role:'distributor'}})).statusCode).toBe(200)
+    expect((await app.inject({method:'POST',url:channelUrl,headers:headers(),payload:channelPayload})).statusCode).toBe(200)
+    expect(await prisma.$transaction(tx=>resolveDistributionChannel(tx,channelPayload.code))).toMatchObject({partnerId,basisPoints:1250})
+    expect((await app.inject({method:'DELETE',url:partnerUrl+'/roles/distributor',headers:headers()})).statusCode).toBe(200)
+    expect(await prisma.$transaction(tx=>resolveDistributionChannel(tx,channelPayload.code))).toBeNull()
+    expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role:'store'}})).statusCode).toBe(200)
+    expect(await prisma.$transaction(tx=>resolveDistributionChannel(tx,channelPayload.code))).toMatchObject({partnerId,basisPoints:1250})
   })
 })

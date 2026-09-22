@@ -1,5 +1,18 @@
 # 本地环境与验证
 
+## 2026-09-21 PC菜单治理验证
+
+本轮PC开发服务位于 http://localhost:5174 。后端沿用3001现有Docker实例，未修改后端源码和数据库结构，因此未重建容器。真实Edge回归使用`ADMIN_CONSOLE_E2E_BROWSER_CHANNEL=msedge`及`ADMIN_CONSOLE_E2E_FRONTEND_PORT=5174`，执行`npm --prefix admin-console run test:e2e -- cooperation-commission-settlement.spec.ts`，两项通过。额外检查合作应收期间汇总、商城分类和结算页签无失败请求。
+
+全量顺序为后端测试、PC测试、移动管理端、小程序；首轮PC新增路由测试超时，改为隔离页面加载的路由测试后PC644项通过，再执行后两端通过。测试过程未重启后端。当前GitNexus文档指定CLI路径不存在，不能声称已刷新图谱，本轮用直接代码引用与测试确认影响面。
+
+
+## 合作方资料隔离浏览器验收（2026-09-21）
+
+运行 `node --env-file=.env --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-cooperation-partners.mts`。脚本只允许本地 `TEST_DATABASE_URL` 的 `daodao_test` 库，自行启动3119后端和5180管理端，并使用已安装Edge。需要这两个端口空闲、测试库已迁移及测试管理员种子存在；不可与根测试或其他重置测试库操作并行。密码可由 `COOPERATION_TEST_PASSWORD` 指定，默认只用于隔离种子账号。
+
+验证真实登录、档案录入、提交与审核、身份保存、脱敏结算账户、车辆来源绑定及比例、刷新后读取与数据库核对。账户还覆盖编辑时账号输入为空、完整新账号保存、银行资料刷新持久化、停用后列表移除及数据库软停用。营地和旅游覆盖供应商身份、80%自定义比例、生效/失效时间、刷新后资源关联及数据库保存。结束关闭本次服务，仅清理本次创建的合作方及关联数据。已通过；该脚本不覆盖订单支付、退款、正式对账或真机。
+
 生产 PC 管理端、后端和数据库表结构由 GitHub Actions 发布；操作、隔离测试库、备份和失败恢复以[GitHub 自动发布与宝塔部署](github-actions-baota-deployment.md)为准。本地未提交改动不会发布，小程序继续独立发布。
 
 ## 合作财务隔离验证（2026-09-18）
@@ -428,3 +441,14 @@ npm run telematics:readiness
 重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。未实现自动关单、渠道退款、公钥自动轮换或完整平台账号绑定。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
 
 材料、配置、Docker 复现和验收边界见[正式支付准备清单](小程序正式支付准备清单.md)；配置检查使用 `npm run payment:online-readiness`。代码对接不等于真实商户联调完成，仍需凭证、公网 HTTPS 回调和两平台真机验收。
+## 2026-09-21 合作方浏览器脚本覆盖扩展
+
+新增退回款页面验收要求迁移`20260921000300_supplier_recoveries`。脚本以隔离应付模拟已付款后的应收退费，实际操作图片上传、登记及复核核销，核对核销金额且原付款金额不变；finally清理本次退回款、文件资产及测试图片。该操作不调用银行，不是正式资金验收。最新Edge回归已通过。
+
+运行顺序：先完成Docker重建并等待ready，再执行四端测试，最后运行浏览器脚本。小程序契约会访问3001，不能在全量测试过程中重建/重启后端；本轮曾因此产生ECONNREFUSED，恢复后须补跑受影响的小程序检查。测试和浏览器脚本同样不得并行重种子。
+
+本脚本继续扩展供应商应付调整：隔离准备未付款应付，在PC提交退费依据、复核通过，并核对提交前后应付和实际付款金额。通过后清理调整台账及隔离应付。运行前须已应用`20260921000200_supplier_settlement_credits`迁移；本次根测试、Docker重建和Edge均通过。不实际收款或付款。
+
+`node --env-file=.env --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-cooperation-partners.mts` 现同时覆盖营地/旅游底价新增编辑、数据库金额和版本核对、平台余额展示及禁止入钱包。要求本地隔离`daodao_test`，测试与其他重置测试库脚本串行执行；运行结束清理本次主体、底价和隔离分录。平台分录由脚本创建，仅验证页面展示，不执行真实支付或钱包入账。本轮实际Edge执行通过。
+
+合同与协议中心（2026-09-22）：沿用CONTRACT_PRIVATE_DIR及Docker合同私有卷，templates子目录与数据库一并备份；无新增数据库迁移。专项运行 `npm.cmd --prefix backend test -- contract-template-management.contract.test.ts contract-template-registry.test.ts electronic-contracts.test.ts junziqian-signing-adapter.test.ts` 与 `npm.cmd --prefix admin-console test -- contract-center.spec.ts`。测试发布只发生在隔离测试库，不提交君子签。GitNexus配置路径在本机不存在，不能宣称图谱已重建。

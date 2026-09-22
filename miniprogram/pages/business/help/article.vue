@@ -1,5 +1,6 @@
 <template>
-	<view class="article-page">
+	<view v-if="agreementType" class="article-page"><view class="article-content"><text>{{agreementType==='user_agreement'?'用户协议':'隐私政策'}}</text><text>{{pdfMessage}}</text><button @click="openAgreementPdf">打开PDF协议</button></view></view>
+	<view v-else class="article-page">
 		<!-- 文章头部 -->
 		<view class="article-header">
 			<view class="category-tag">
@@ -82,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+import { API_BASE_URL } from '@/config/api'
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
@@ -89,6 +91,16 @@ import { getHelpArticleDetail, getHelpArticles, markArticleHelpful, type HelpArt
 
 // 文章ID
 const articleId = ref('')
+const agreementType=computed(()=>articleId.value==='help_user_agreement'?'user_agreement':articleId.value==='help_privacy_policy'?'privacy_policy':'')
+const pdfMessage=ref('协议以平台已发布的PDF文件为准。')
+async function openAgreementPdf(){
+ if(!agreementType.value)return
+ uni.downloadFile({url:API_BASE_URL+'/v1/agreements/'+agreementType.value+'/pdf',success(result){
+ if(result.statusCode!==200){pdfMessage.value='协议PDF尚未发布或暂时无法读取，请联系平台。';return}
+ uni.openDocument({filePath:result.tempFilePath,fileType:'pdf',showMenu:true,fail(){pdfMessage.value='PDF打开失败，请重试。'}})
+ },fail(){pdfMessage.value='协议下载失败，请检查网络后重试。'}})
+}
+
 
 // 文章详情
 const article = ref<HelpArticle>({
@@ -183,6 +195,7 @@ const contactService = () => {
 
 // 加载文章详情
 const loadArticle = async () => {
+ if(agreementType.value){await openAgreementPdf();return}
 	try {
 		uni.showLoading({ title: '加载中...' })
 

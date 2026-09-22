@@ -8,7 +8,8 @@ datasource db {
 }
 
 model Account {
-  cooperationPartner                      CooperationPartner?                  @relation("CooperationPartnerAccount")
+  cooperationPartner                      CooperationPartner?                   @relation("CooperationPartnerAccount")
+  serviceExecutorDirectories              ServiceExecutorDirectory[]            @relation("ServiceExecutorAccount")
   cooperationSigningServices              CooperationServiceOrder[]             @relation("CooperationSigner")
   cooperationAssignedServices             CooperationServiceOrder[]             @relation("CooperationAssignee")
   electronicContracts                     ElectronicContract[]
@@ -1000,12 +1001,12 @@ model Store {
   cooperationServiceOrders        CooperationServiceOrder[]
   cooperationBills                CooperationBill[]
   electronicContracts             ElectronicContract[]
-  staticParkingOutdoor            Boolean                      @default(false)
-  staticParkingIndoor             Boolean                      @default(false)
+  staticParkingOutdoor            Boolean                         @default(false)
+  staticParkingIndoor             Boolean                         @default(false)
   staticParkingApplications       StaticParkingApplication[]
-  id                              String                       @id
+  id                              String                          @id
   cityId                          String
-  storeType                       String                       @default("direct")
+  storeType                       String                          @default("direct")
   name                            String
   address                         String
   phone                           String
@@ -1022,30 +1023,31 @@ model Store {
   crossStoreReturnRules           Json?
   notificationReceivers           Json?
   defaultAssignees                Json?
-  status                          String                       @default("active")
+  status                          String                          @default("active")
   serviceArea                     Json?
-  vehicleCount                    Int                          @default(0)
-  rating                          Float                        @default(4.8)
-  reviewCount                     Int                          @default(0)
-  createdAt                       DateTime                     @default(now())
-  updatedAt                       DateTime                     @updatedAt
-  city                            City                         @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  vehicleCount                    Int                             @default(0)
+  rating                          Float                           @default(4.8)
+  reviewCount                     Int                             @default(0)
+  createdAt                       DateTime                        @default(now())
+  updatedAt                       DateTime                        @updatedAt
+  city                            City                            @relation(fields: [cityId], references: [id], onDelete: Restrict)
   vehicles                        Vehicle[]
-  pickupOrders                    Order[]                      @relation("PickupStore")
-  returnOrders                    Order[]                      @relation("ReturnStore")
+  pickupOrders                    Order[]                         @relation("PickupStore")
+  returnOrders                    Order[]                         @relation("ReturnStore")
   hostingOwnerCarApplications     HostingOwnerCarApplication[]
-  pickupHostingSelfUseRequests    HostingSelfUseRequest[]      @relation("HostingSelfUsePickupStore")
-  returnHostingSelfUseRequests    HostingSelfUseRequest[]      @relation("HostingSelfUseReturnStore")
+  pickupHostingSelfUseRequests    HostingSelfUseRequest[]         @relation("HostingSelfUsePickupStore")
+  returnHostingSelfUseRequests    HostingSelfUseRequest[]         @relation("HostingSelfUseReturnStore")
   crowdfundingSelfUseBookings     CrowdfundingSelfUseBooking[]
-  pickupSpecialOfferProducts      SpecialOfferProduct[]        @relation("SpecialOfferPickupStore")
-  returnSpecialOfferProducts      SpecialOfferProduct[]        @relation("SpecialOfferReturnStore")
+  pickupSpecialOfferProducts      SpecialOfferProduct[]           @relation("SpecialOfferPickupStore")
+  returnSpecialOfferProducts      SpecialOfferProduct[]           @relation("SpecialOfferReturnStore")
   operationLogs                   StoreOperationLog[]
-  adminAccounts                   Account[]                    @relation("AccountAdminStoreBinding")
-  vehicleTransfersFrom            VehicleTransferRecord[]      @relation("VehicleTransferFromStore")
-  vehicleTransfersTo              VehicleTransferRecord[]      @relation("VehicleTransferToStore")
-  notificationMessages            NotificationMessage[]        @relation("NotificationMessageStore")
-  pickupEnterpriseBookingRequests EnterpriseBookingRequest[]   @relation("EnterpriseBookingPickupStore")
-  returnEnterpriseBookingRequests EnterpriseBookingRequest[]   @relation("EnterpriseBookingReturnStore")
+  serviceExecutorDirectoryStores  ServiceExecutorDirectoryStore[]
+  adminAccounts                   Account[]                       @relation("AccountAdminStoreBinding")
+  vehicleTransfersFrom            VehicleTransferRecord[]         @relation("VehicleTransferFromStore")
+  vehicleTransfersTo              VehicleTransferRecord[]         @relation("VehicleTransferToStore")
+  notificationMessages            NotificationMessage[]           @relation("NotificationMessageStore")
+  pickupEnterpriseBookingRequests EnterpriseBookingRequest[]      @relation("EnterpriseBookingPickupStore")
+  returnEnterpriseBookingRequests EnterpriseBookingRequest[]      @relation("EnterpriseBookingReturnStore")
 
   @@index([cityId, status])
 }
@@ -1116,6 +1118,7 @@ model StoreOperationLog {
 
 model Vehicle {
   id                      String                   @id
+  businessUses            Json                     @default("[\"rental\"]")
   modelCatalogId          String?
   storeId                 String
   name                    String
@@ -1152,6 +1155,7 @@ model Vehicle {
   reviewCount             Int                      @default(0)
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
+  staticParkingRecords    StaticParkingVehicle[]
   modelCatalog            VehicleModelCatalog?     @relation(fields: [modelCatalogId], references: [id], onDelete: SetNull)
   store                   Store                    @relation(fields: [storeId], references: [id], onDelete: Restrict)
   favorites               VehicleFavorite[]
@@ -1679,6 +1683,51 @@ model Order {
   @@index([archivedAt, createdAt])
 }
 
+model SalesTransactionOrder {
+  id                         String    @id @default(cuid())
+  orderNo                    String    @unique
+  businessType               String
+  status                     String    @default("draft")
+  buyerAccountId             String?
+  ownerPartyId               String?
+  salesPartyId               String?
+  resourceId                 String?
+  resourceSnapshot           Json
+  feeSnapshot                Json
+  attributionSnapshot        Json?
+  supplierSettlementSnapshot Json?
+  totalAmountCents           Int
+  paidAmountCents            Int       @default(0)
+  refundedAmountCents        Int       @default(0)
+  commissionPlanId           String?
+  commissionPlanVersion      Int?
+  commissionFrozenAt         DateTime?
+  createdById                String
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+  financialEvents            SalesTransactionFinancialEvent[]
+
+  @@index([businessType, status, createdAt])
+  @@index([buyerAccountId, createdAt])
+  @@index([ownerPartyId, createdAt])
+  @@index([salesPartyId, createdAt])
+}
+
+model SalesTransactionFinancialEvent {
+  id             String   @id @default(cuid())
+  orderId        String
+  eventType      String
+  reference      String
+  amountCents    Int
+  evidence       Json
+  createdById    String
+  createdAt      DateTime @default(now())
+  order          SalesTransactionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, eventType, reference])
+  @@index([orderId, eventType, createdAt])
+}
+
 model OrderStatusLog {
   id        String   @id @default(cuid())
   orderId   String
@@ -1898,6 +1947,7 @@ model WalletTransaction {
   updatedAt      DateTime        @updatedAt
   account        Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
   paymentRefunds PaymentRefund[] @relation("PaymentRefundWalletTransaction")
+  inviteRewardRecovery InviteRewardRecovery? @relation("InviteRewardRecoveryWalletTransaction")
 
   @@index([accountId, createdAt])
   @@index([accountId, type, createdAt])
@@ -1932,30 +1982,30 @@ model WalletFreezeLedger {
 }
 
 model PaymentRefund {
-  id                  String             @id @default(cuid())
-  refundNo            String             @unique
-  paymentId           String
-  paymentNo           String
-  orderId             String
-  orderNo             String
-  accountId           String
-  amount              Int
-  refundFeeSnapshot   Json               @default("[]")
-  commissionableAmount Int?
-  commissionReviewStatus String           @default("pending")
-  reason              String
-  status              String             @default("pending")
-  reviewRemark        String?
-  reviewedAt          DateTime?
-  reviewedById        String?
-  walletTransactionId String?            @unique
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
-  payment             Payment            @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  order               Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  account             Account            @relation("PaymentRefundApplicant", fields: [accountId], references: [id], onDelete: Cascade)
-  reviewer            Account?           @relation("PaymentRefundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  walletTransaction   WalletTransaction? @relation("PaymentRefundWalletTransaction", fields: [walletTransactionId], references: [id], onDelete: SetNull)
+  id                     String             @id @default(cuid())
+  refundNo               String             @unique
+  paymentId              String
+  paymentNo              String
+  orderId                String
+  orderNo                String
+  accountId              String
+  amount                 Int
+  refundFeeSnapshot      Json               @default("[]")
+  commissionableAmount   Int?
+  commissionReviewStatus String             @default("pending")
+  reason                 String
+  status                 String             @default("pending")
+  reviewRemark           String?
+  reviewedAt             DateTime?
+  reviewedById           String?
+  walletTransactionId    String?            @unique
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  payment                Payment            @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  order                  Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  account                Account            @relation("PaymentRefundApplicant", fields: [accountId], references: [id], onDelete: Cascade)
+  reviewer               Account?           @relation("PaymentRefundReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  walletTransaction      WalletTransaction? @relation("PaymentRefundWalletTransaction", fields: [walletTransactionId], references: [id], onDelete: SetNull)
 
   @@index([paymentId, createdAt])
   @@index([orderId, createdAt])
@@ -2146,6 +2196,7 @@ model CooperationPartner {
   settlementAccounts CooperationSettlementAccount[]
   resourceBindings   CooperationResourceBinding[]
   channelCodes       DistributionChannelCode[]
+  serviceExecutors   ServiceExecutorDirectory[]
 
   @@index([status, createdAt])
 }
@@ -2212,6 +2263,40 @@ model CooperationResourceBinding {
 
   @@unique([partnerId, resourceType, resourceId, relationRole])
   @@index([resourceType, resourceId, status])
+}
+
+model GuideDirectory {
+  id            String    @id @default(cuid())
+  guideNo       String    @unique
+  name          String
+  phone         String?
+  status        String    @default("active")
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  remark        String    @default("")
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, name])
+}
+
+model RouteDirectory {
+  id            String    @id @default(cuid())
+  routeNo       String    @unique
+  name          String
+  departure     String
+  destination   String
+  status        String    @default("active")
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  remark        String    @default("")
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, name])
+  @@index([departure, destination])
 }
 
 model CooperationPartnerStore {
@@ -2922,6 +3007,7 @@ model InviteRewardLedger {
   orderNo          String?
   settledAt        DateTime?
   riskStatus       String    @default("clear")
+  recoveries       InviteRewardRecovery[]
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -2929,6 +3015,35 @@ model InviteRewardLedger {
   @@index([inviterAccountId, createdAt])
   @@index([rewardSource, rewardStatus, createdAt])
   @@index([orderId])
+}
+
+model InviteRewardRecovery {
+  id                         String             @id @default(cuid())
+  rewardLedgerId             String
+  orderType                  String
+  orderId                    String
+  orderNo                    String
+  refundReference            String
+  refundAmountCents          Int
+  orderPaidAmountCents      Int
+  rewardGrantedAmountCents  Int
+  recoverableAmountCents     Int
+  recoveredAmountCents       Int                @default(0)
+  status                     String             @default("pending_recovery")
+  walletTransactionId        String?            @unique
+  reason                     String
+  createdById                String?
+  reviewedById               String?
+  recoveredAt                DateTime?
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+  rewardLedger               InviteRewardLedger @relation(fields: [rewardLedgerId], references: [id], onDelete: Restrict)
+  walletTransaction          WalletTransaction? @relation("InviteRewardRecoveryWalletTransaction", fields: [walletTransactionId], references: [id], onDelete: SetNull)
+
+  @@unique([rewardLedgerId, refundReference])
+  @@index([status, createdAt])
+  @@index([orderType, orderId])
+  @@index([rewardLedgerId, createdAt])
 }
 
 model CommissionPlan {
@@ -2989,7 +3104,7 @@ model CommissionFeeRule {
 }
 
 model CommissionAllocation {
-  id                  String    @id @default(cuid())
+  id                  String                     @id @default(cuid())
   orderId             String
   orderNo             String?
   planId              String
@@ -2999,19 +3114,44 @@ model CommissionAllocation {
   basisCents          Int
   basisPoints         Int
   amountCents         Int
-  adjustmentCents     Int       @default(0)
-  status              String    @default("estimated")
+  adjustmentCents     Int                        @default(0)
+  status              String                     @default("estimated")
   feeSnapshot         Json
   planSnapshot        Json
   attributionSnapshot Json?
   settledAt           DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+  settlementBatchId   String?
+  settlementBatch     CommissionSettlementBatch? @relation(fields: [settlementBatchId], references: [id], onDelete: SetNull)
 
   @@unique([orderId, partyId, partyRole])
   @@index([partyId, status, createdAt])
   @@index([orderId, createdAt])
   @@index([planId, planVersion])
+  @@index([settlementBatchId])
+}
+
+model CommissionSettlementBatch {
+  id                   String                 @id @default(cuid())
+  statementNo          String                 @unique
+  partyId              String
+  partyRole            String
+  periodFrom           DateTime?
+  periodTo             DateTime?
+  totalCents           Int
+  status               String                 @default("draft")
+  createdById          String
+  reviewedById         String?
+  reviewedAt           DateTime?
+  paymentReference     String?
+  paymentProofAssetIds Json                   @default("[]")
+  paidAt               DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  allocations          CommissionAllocation[]
+
+  @@index([partyId, partyRole, status, createdAt])
 }
 
 model CommissionAdjustment {
@@ -3029,13 +3169,13 @@ model CommissionAdjustment {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
+  @@unique([allocationId, sourceReference])
   @@index([allocationId, status])
   @@index([orderId, createdAt])
-  @@unique([allocationId, sourceReference])
 }
 
 model SupplierSettlement {
-  id                   String           @id @default(cuid())
+  id                   String                       @id @default(cuid())
   subjectId            String
   subjectType          String
   sourceType           String
@@ -3043,24 +3183,64 @@ model SupplierSettlement {
   sourceNo             String?
   quotedCents          Int?
   approvedCents        Int
-  paidCents            Int              @default(0)
-  status               String           @default("pending")
+  paidCents            Int                          @default(0)
+  status               String                       @default("pending")
   privateCostSnapshot  Json
-  proofAssetIds        Json             @default("[]")
+  proofAssetIds        Json                         @default("[]")
   createdById          String
   reviewedById         String?
   reviewedAt           DateTime?
   paidAt               DateTime?
   paymentReference     String?
-  paymentProofAssetIds Json             @default("[]")
-  createdAt            DateTime         @default(now())
-  updatedAt            DateTime         @updatedAt
+  paymentProofAssetIds Json                         @default("[]")
+  createdAt            DateTime                     @default(now())
+  updatedAt            DateTime                     @updatedAt
   batchId              String?
-  batch                SettlementBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batch                SettlementBatch?             @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  credits              SupplierSettlementCredit[]
+  recoveries           SupplierSettlementRecovery[]
 
   @@unique([subjectId, sourceType, sourceId])
   @@index([subjectId, status, createdAt])
   @@index([sourceType, sourceId])
+}
+
+model SupplierSettlementCredit {
+  id           String             @id @default(cuid())
+  settlementId String
+  reference    String
+  amountCents  Int
+  reason       String
+  status       String             @default("pending")
+  createdById  String
+  reviewedById String?
+  reviewReason String?
+  reviewedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  settlement   SupplierSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@unique([settlementId, reference])
+  @@index([settlementId, status])
+}
+
+model SupplierSettlementRecovery {
+  id           String             @id @default(cuid())
+  settlementId String
+  reference    String
+  amountCents  Int
+  receivedAt   DateTime
+  proofAssetId String             @unique
+  remark       String
+  status       String             @default("pending")
+  createdById  String
+  reviewedById String?
+  reviewReason String?
+  reviewedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  settlement   SupplierSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@unique([settlementId, reference])
+  @@index([settlementId, status])
 }
 
 model SettlementBatch {
@@ -3101,31 +3281,79 @@ model SupplierCostRule {
 }
 
 model ServiceWorkOrder {
-  id                   String    @id @default(cuid())
-  workOrderNo          String    @unique
+  id                   String                    @id @default(cuid())
+  workOrderNo          String                    @unique
   serviceType          String
   vehicleId            String?
   storeId              String?
   sourceId             String?
-  status               String    @default("published")
+  status               String                    @default("published")
   publishedAmountCents Int
   executorAmountCents  Int
-  platformFeeCents     Int       @default(0)
-  materialAmountCents  Int       @default(0)
-  feeSnapshot          Json      @default("[]")
+  platformFeeCents     Int                       @default(0)
+  materialAmountCents  Int                       @default(0)
+  feeSnapshot          Json                      @default("[]")
   assigneeId           String?
+  executorDirectoryId  String?
+  commissionSnapshot   Json?
   acceptedAt           DateTime?
   completedAt          DateTime?
   acceptedById         String?
-  evidence             Json      @default("[]")
+  evidence             Json                      @default("[]")
   requirementSnapshot  Json
   createdById          String
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  executorDirectory    ServiceExecutorDirectory? @relation(fields: [executorDirectoryId], references: [id], onDelete: SetNull)
 
   @@index([serviceType, status, createdAt])
   @@index([assigneeId, status, createdAt])
+  @@index([executorDirectoryId, status, createdAt])
   @@index([vehicleId, createdAt])
+}
+
+model ServiceExecutorDirectory {
+  id            String                          @id @default(cuid())
+  executorNo    String                          @unique
+  name          String
+  subjectType   String                          @default("account")
+  accountId     String?
+  partnerId     String?
+  status        String                          @default("active")
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  remark        String                          @default("")
+  createdById   String
+  createdAt     DateTime                        @default(now())
+  updatedAt     DateTime                        @updatedAt
+  account       Account?                        @relation("ServiceExecutorAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  partner       CooperationPartner?             @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  types         ServiceExecutorDirectoryType[]
+  stores        ServiceExecutorDirectoryStore[]
+  workOrders    ServiceWorkOrder[]
+
+  @@index([status, name])
+  @@index([accountId, status])
+  @@index([partnerId, status])
+}
+
+model ServiceExecutorDirectoryType {
+  executorDirectoryId String
+  serviceType         String
+  executorDirectory   ServiceExecutorDirectory @relation(fields: [executorDirectoryId], references: [id], onDelete: Cascade)
+
+  @@id([executorDirectoryId, serviceType])
+  @@index([serviceType])
+}
+
+model ServiceExecutorDirectoryStore {
+  executorDirectoryId String
+  storeId             String
+  executorDirectory   ServiceExecutorDirectory @relation(fields: [executorDirectoryId], references: [id], onDelete: Cascade)
+  store               Store                    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([executorDirectoryId, storeId])
+  @@index([storeId])
 }
 
 model RatingReview {
@@ -3255,6 +3483,8 @@ model StaticParkingRefund {
 }
 
 model StaticParkingVehicle {
+  libraryVehicleId String?
+  libraryVehicle Vehicle? @relation(fields: [libraryVehicleId], references: [id], onDelete: Restrict)
   id            String                   @id @default(cuid())
   applicationId String                   @unique
   application   StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
@@ -3268,6 +3498,7 @@ model StaticParkingVehicle {
   inspectorId   String
   records       StaticParkingRecord[]
 
+  @@index([libraryVehicleId])
   @@index([status, checkedInAt])
 }
 

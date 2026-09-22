@@ -1,3 +1,4 @@
+import { readPdfTemplates, buildPdfParameters } from '../services/contract-template-registry.js'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
@@ -13,7 +14,7 @@ const signerSchema = z.object({ accountId: z.string().min(1), fullName: z.string
   identityType: z.union([z.literal(1), z.literal(11), z.literal(12)]), identityCard: z.string().trim().min(1).max(40),
   mobile: z.string().regex(/^1\d{10}$/).optional(), email: z.string().email().optional(), searchKey: z.string().trim().min(1).max(60) }).strict()
 const createSchema = z.object({ businessType: z.enum(['rental', 'hosting']), businessId: z.string().min(1),
-  templateId: z.string().trim().min(1).max(120), version: z.number().int().min(1).max(1000),
+  templateId: z.string().trim().min(1).max(120), version: z.number().int().min(1).max(1000), templateVersion: z.number().int().min(1).max(10000),
   fields: z.record(z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
 
 async function authorized(app: FastifyInstance, req: FastifyRequest, admin: boolean) {
@@ -30,7 +31,8 @@ async function authorized(app: FastifyInstance, req: FastifyRequest, admin: bool
 export async function registerElectronicContractAdminRoutes(app: FastifyInstance) {
   app.get('/v1/electronic-contracts/templates', { preHandler: [app.authenticate] }, async req => {
     await getAdminAuthorizationContext(app, req, 'system.settings.manage')
-    return success(contractTemplates.map(t => ({ id: t.id, title: t.title, fields: templateFields(t), format: t.format, provider: t.provider, available: true })))
+    const versions=await readPdfTemplates(app.prisma)
+    return success(versions.filter(v=>v.status==='published'&&['rental','hosting'].includes(v.businessType)).map(v=>({...v,fields:templateFields(v.id),format:'pdf',available:true})))
   })
   app.get('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     const auth = await getAdminAuthorizationContext(app, req, 'system.settings.manage')
@@ -44,6 +46,8 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const body = parsed.data
     const template = contractTemplates.find(item => item.id === body.templateId)
     if (!template || template.businessType !== body.businessType) throw createHttpError(400, '业务与PDF模板不匹配')
+    const published=(await readPdfTemplates(app.prisma)).find(t=>t.id===body.templateId&&t.version===body.templateVersion&&t.status==='published')
+    if(!published?.providerTemplateNo)throw createHttpError(409,'请先在合同与协议中心发布并绑定PDF模板')
     let accountId: string; let storeId: string
     let fixedFields: Record<string, string> = {}
     if (body.businessType === 'rental') {
@@ -70,9 +74,8 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     if (body.signers.length !== 2 || person.searchKey !== (rental ? '承租方签署处' : '委托人签署处') || enterprise.searchKey !== (rental ? '出租方签署处' : '运营方签署处')) throw createHttpError(400, '签署角色与批准模板不一致')
     const identities: Record<string, string> = rental ? { lessorName: enterprise.fullName, lessorCreditCode: enterprise.identityCard, renterName: person.fullName, renterIdentity: person.identityCard }
       : { ownerName: person.fullName, ownerIdentity: person.identityCard, operatorName: enterprise.fullName, operatorIdentity: enterprise.identityCard }
-    const fields = { ...body.fields, ...fixedFields, ...identities, version: String(body.version), contractNo: `${body.businessType}-${body.businessId}-${body.version}` }
-    const templateParams = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)]))
-    const pdfPayload = JSON.stringify({ format: 'pdf', templateNo: body.templateId, templateParams })
+    const templateParams = buildPdfParameters(template, {...fixedFields,...identities,businessId:body.businessId,tenantName:fixedFields.renterName||'',tenantIdentity:fixedFields.renterIdentity||'',vehicleName:fixedFields.vehicleModel||'',vehiclePlateNumber:fixedFields.plateNumber||'',vehicleVin:fixedFields.vin||''})
+    const pdfPayload = JSON.stringify({ format: 'pdf', templateNo: published.providerTemplateNo, templateVersion:published.version, fileAssetId:published.fileAssetId, fileHash:published.fileHash, templateParams })
     const contentHash = contractHash(pdfPayload + JSON.stringify(body.signers))
     const key = { businessType: body.businessType, businessId: body.businessId, templateId: body.templateId, version: body.version }
     const existing = await app.prisma.electronicContract.findUnique({ where: { businessType_businessId_templateId_version: key } })
@@ -105,7 +108,9 @@ function registerContractViews(app: FastifyInstance, admin: boolean) {
   app.get('/v1/electronic-contracts/:id', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
     const record = await authorized(app, req, admin)
-    return success({ ...contractSummary(record), format: 'pdf' })
+    let templateParameters:unknown=null
+    if(admin){try{templateParameters=JSON.parse(record.html)}catch{/* 历史合同只显示摘要 */}}
+    return success({ ...contractSummary(record), format: 'pdf', ...(admin?{templateParameters}:{}) })
   })
   app.post('/v1/electronic-contracts/:id/signing-link', { preHandler: [app.authenticate] }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store')

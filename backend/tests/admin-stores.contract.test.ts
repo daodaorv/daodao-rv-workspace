@@ -282,6 +282,9 @@ describe('admin stores contract', () => {
           radiusKm: 35,
           description: 'Urban delivery and pickup'
         },
+        serviceCapabilities: [{ code: 'pickup', name: '取车交付', enabled: false }],
+        notificationReceivers: [{ name: '店长', phone: '13900000000', role: 'pc_admin', channels: ['in_app'] }],
+        defaultAssignees: [{ taskType: 'pickup', assigneeId: 'mobile-admin-seed', assigneeName: '执行员', assigneePhone: '13700000000' }],
         reason: 'initial setup'
       }
     })
@@ -290,6 +293,9 @@ describe('admin stores contract', () => {
     const createdStore = createResponse.json().data
     createdCrudStoreId = createdStore.id
     expect(createdStore).toMatchObject({
+      serviceCapabilities: [expect.objectContaining({ code: 'pickup', enabled: false })],
+      notificationReceivers: [expect.objectContaining({ name: '店长', channels: ['in_app'] })],
+      defaultAssignees: [expect.objectContaining({ taskType: 'pickup', assigneeId: 'mobile-admin-seed' })],
       id: expect.stringMatching(/^store_/),
       cityId: createdCrudCityId,
       cityName: 'Test Store CRUD City',

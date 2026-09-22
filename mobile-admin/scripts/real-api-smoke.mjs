@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cleanupOwnerCarTestArtifacts } from '../../scripts/hosting-owner-car-test-cleanup.mjs'
 
-const workspaceEnv = parseEnvFile(path.resolve(process.cwd(), '../.env'))
+const workspaceEnvPath = path.resolve(process.cwd(), '../.env')
+const workspaceEnv = fs.existsSync(workspaceEnvPath) ? parseEnvFile(workspaceEnvPath) : {}
 process.env.NODE_ENV ||= workspaceEnv.NODE_ENV || 'test'
 process.env.TEST_DATABASE_URL ||= workspaceEnv.TEST_DATABASE_URL
 process.env.DATABASE_URL ||= process.env.TEST_DATABASE_URL
@@ -52,6 +53,20 @@ async function requestJson(url, options = {}) {
   }
 
   return payload
+}
+
+async function uploadAcceptancePhoto(url, headers) {
+  const boundary = `----codex-smoke-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+  const payload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="acceptance.png"\r\nContent-Type: image/png\r\n\r\n`),
+    png,
+    Buffer.from(`\r\n--${boundary}--\r\n`)
+  ])
+  const response = await fetch(url, { method: 'POST', headers: { ...headers, 'content-type': `multipart/form-data; boundary=${boundary}` }, body: payload })
+  const result = await response.json().catch(() => null)
+  if (!response.ok || result?.code !== 0 || !result?.data?.id) throw new Error(result?.message ?? `acceptance photo upload failed: ${response.status}`)
+  return result.data.id
 }
 
 async function isBackendReady(origin) {
@@ -721,35 +736,38 @@ try {
     throw new Error('ops workbench response pickup task is not accepted after mobile accept')
   }
 
-  await requestJson(`${normalizedBaseUrl}/ops/v1/tasks/${pickupTaskId}/status`, {
+  const acceptancePath = `${normalizedBaseUrl}/ops/v1/tasks/${pickupTaskId}/acceptance`
+  const photoPositions = ['front', 'rear', 'left', 'right', 'interior', 'dashboard']
+  const acceptancePhotos = []
+  for (const position of photoPositions) {
+    const assetId = await uploadAcceptancePhoto(`${acceptancePath}/photos`, mobileAdminHeaders)
+    acceptancePhotos.push({ assetId, position, remark: '移动管理端冒烟验收照片' })
+  }
+  const acceptanceContent = {
+    templateVersion: 'vehicle-acceptance-v1',
+    mileage: 12000,
+    fuelPercent: 80,
+    batteryPercent: 90,
+    waterPercent: 80,
+    checks: ['exterior', 'tyres', 'interior', 'equipment', 'inventory'].map((code) => ({ code, result: 'normal', remark: '' })),
+    photos: acceptancePhotos,
+    damages: [],
+    conclusion: 'normal',
+    remark: '移动管理端 smoke 完成统一取车验收'
+  }
+  const savedAcceptance = await requestJson(acceptancePath, {
     method: 'PUT',
     headers: mobileAdminHeaders,
-    body: JSON.stringify({
-      status: 'completed',
-      note: 'pickup finished in mobile-admin smoke',
-      completionResult: {
-        resultType: 'mobile_admin_pickup_completion',
-        summary: 'pickup finished in mobile-admin smoke',
-        mileage: 12000,
-        checklist: [
-          {
-            code: 'pickup_vehicle_condition',
-            label: '交付车况',
-            passed: true,
-            remark: '移动管理端冒烟取车验车正常'
-          }
-        ],
-        metrics: {
-          source: 'mobile_admin',
-          fulfillmentTaskType: 'pickup',
-          mileage: 12000,
-          equipmentChecklist: '随车设备齐全'
-        },
-        attachments: ['https://example.com/mobile-admin-smoke-pickup.jpg'],
-        issueReports: []
-      }
-    })
+    body: JSON.stringify({ expectedVersion: 0, content: acceptanceContent })
   })
+  const acceptanceVersion = savedAcceptance?.data?.version
+  const acceptanceRecord = await requestJson(acceptancePath, { headers: mobileAdminHeaders })
+  const acceptanceHash = acceptanceRecord?.data?.record?.contentHash
+  if (!acceptanceVersion || !acceptanceHash || (acceptanceRecord?.data?.readiness ?? []).length) throw new Error('mobile acceptance draft is not ready to freeze')
+  await requestJson(`${acceptancePath}/freeze`, { method: 'POST', headers: mobileAdminHeaders, body: JSON.stringify({ expectedVersion: acceptanceVersion }) })
+  const signature = { expectedVersion: acceptanceVersion, contentHash: acceptanceHash, confirmed: true, strokes: [Array.from({ length: 20 }, (_, index) => ({ x: index / 20, y: (index % 3) / 3 }))] }
+  await requestJson(`${acceptancePath}/sign`, { method: 'POST', headers: mobileAdminHeaders, body: JSON.stringify(signature) })
+  await requestJson(`${normalizedBaseUrl}/v1/vehicle-acceptances/${pickupTaskId}/sign`, { method: 'POST', headers: customerHeaders, body: JSON.stringify(signature) })
 
   const completedOpsWorkbenchPayload = await requestJson(`${normalizedBaseUrl}/ops/v1/workbench`, {
     headers: mobileAdminHeaders
@@ -828,35 +846,26 @@ try {
     })
   }
 
-  await requestJson(`${normalizedBaseUrl}/ops/v1/tasks/${returnTaskId}/status`, {
-    method: 'PUT',
-    headers: mobileAdminHeaders,
-    body: JSON.stringify({
-      status: 'completed',
-      note: 'return finished in mobile-admin smoke',
-      completionResult: {
-        resultType: 'mobile_admin_return_completion',
-        summary: 'return finished in mobile-admin smoke',
-        mileage: 12080,
-        checklist: [
-          {
-            code: 'return_vehicle_condition',
-            label: '还车车况',
-            passed: true,
-            remark: '移动管理端冒烟还车验车正常'
-          }
-        ],
-        metrics: {
-          source: 'mobile_admin',
-          fulfillmentTaskType: 'return',
-          mileage: 12080,
-          equipmentChecklist: '随车设备齐全'
-        },
-        attachments: ['https://example.com/mobile-admin-smoke-return.jpg'],
-        issueReports: []
-      }
-    })
-  })
+  const returnAcceptancePath = `${normalizedBaseUrl}/ops/v1/tasks/${returnTaskId}/acceptance`
+  const returnAcceptancePhotos = []
+  for (const position of ['front', 'rear', 'left', 'right', 'interior', 'dashboard']) {
+    const assetId = await uploadAcceptancePhoto(`${returnAcceptancePath}/photos`, mobileAdminHeaders)
+    returnAcceptancePhotos.push({ assetId, position, remark: '移动管理端冒烟还车验收照片' })
+  }
+  const returnAcceptanceContent = {
+    templateVersion: 'vehicle-acceptance-v1', mileage: 12080, fuelPercent: 80, batteryPercent: 90, waterPercent: 80,
+    checks: ['exterior', 'tyres', 'interior', 'equipment', 'inventory'].map((code) => ({ code, result: 'normal', remark: '' })),
+    photos: returnAcceptancePhotos, damages: [], conclusion: 'normal', remark: '移动管理端 smoke 完成统一还车验收'
+  }
+  const savedReturnAcceptance = await requestJson(returnAcceptancePath, { method: 'PUT', headers: mobileAdminHeaders, body: JSON.stringify({ expectedVersion: 0, content: returnAcceptanceContent }) })
+  const returnAcceptanceRecord = await requestJson(returnAcceptancePath, { headers: mobileAdminHeaders })
+  const returnAcceptanceVersion = savedReturnAcceptance?.data?.version
+  const returnAcceptanceHash = returnAcceptanceRecord?.data?.record?.contentHash
+  if (!returnAcceptanceVersion || !returnAcceptanceHash || (returnAcceptanceRecord?.data?.readiness ?? []).length) throw new Error('mobile return acceptance draft is not ready to freeze')
+  await requestJson(`${returnAcceptancePath}/freeze`, { method: 'POST', headers: mobileAdminHeaders, body: JSON.stringify({ expectedVersion: returnAcceptanceVersion }) })
+  const returnSignature = { expectedVersion: returnAcceptanceVersion, contentHash: returnAcceptanceHash, confirmed: true, strokes: [Array.from({ length: 20 }, (_, index) => ({ x: index / 20, y: (index % 3) / 3 }))] }
+  await requestJson(`${returnAcceptancePath}/sign`, { method: 'POST', headers: mobileAdminHeaders, body: JSON.stringify(returnSignature) })
+  await requestJson(`${normalizedBaseUrl}/v1/vehicle-acceptances/${returnTaskId}/sign`, { method: 'POST', headers: customerHeaders, body: JSON.stringify(returnSignature) })
 
   const completedOrderPayload = await requestJson(`${normalizedBaseUrl}/v1/orders/${encodeURIComponent(orderNo)}`, {
     headers: adminHeaders
@@ -865,6 +874,17 @@ try {
   const finalOrderStatus = getOrderStatusCode(completedOrderPayload?.data)
   if (finalOrderStatus !== 'completed') {
     throw new Error('return completion did not move order to completed')
+  }
+
+  const intakeModelsPayload = await requestJson(
+    `${normalizedBaseUrl}/admin/v1/vehicles/models?status=active&keyword=maxus-v90-living&page=1&pageSize=50`,
+    { headers: adminHeaders }
+  )
+  const intakeModel = intakeModelsPayload?.data?.models?.find(
+    (model) => model.code === 'maxus-v90-living' && model.status === 'active'
+  )
+  if (!intakeModel?.id) {
+    throw new Error('移动管理端冒烟缺少有效的 maxus-v90-living 车型，请先准备隔离测试库种子数据')
   }
 
   const ownerCarApplicationPayload = await requestJson(`${normalizedBaseUrl}/v1/hosting/old-car/apply`, {
@@ -942,6 +962,7 @@ try {
         summary: 'owner-car verification finished in mobile-admin smoke'
       },
       assetIntake: {
+        modelCatalogId: intakeModel.id,
         vin: 'LFV3A24G9P3000001',
         licensePlate: 'ZJ-SMOKE-001',
         signatureAssetUrl: 'https://example.com/mobile-admin-smoke-signature.png',
@@ -974,6 +995,21 @@ try {
     verifiedOwnerCarApplication.assetStatus !== 'onboarded'
   ) {
     throw new Error('owner-car application did not move to verified and onboarded after mobile completion')
+  }
+
+  const onboardedVehiclePayload = await requestJson(
+    `${normalizedBaseUrl}/admin/v1/vehicles/${encodeURIComponent(verifiedOwnerCarApplication.vehicleId)}`,
+    { headers: adminHeaders }
+  )
+  const onboardedVehicle = onboardedVehiclePayload?.data
+  if (
+    onboardedVehicle?.modelCatalogId !== intakeModel.id ||
+    onboardedVehicle.name !== intakeModel.name ||
+    onboardedVehicle.sourceType !== 'hosting' ||
+    !onboardedVehicle.businessUses?.includes('hosting') ||
+    !onboardedVehicle.businessUses?.includes('rental')
+  ) {
+    throw new Error('移动端托管入库结果未与所选车型及托管业务用途保持一致')
   }
 
   output = {

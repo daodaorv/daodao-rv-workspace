@@ -167,6 +167,15 @@ test('shareApi.previewCommission hides an explicitly unconfigured commission pla
   assert.equal(preview, null)
 })
 
+test('shareApi.getMyCommissionEarnings forwards business and accounting-period filters', async () => {
+  installUniRequestMock((options) => {
+    assert.equal(options.url, 'http://127.0.0.1:3001/api/v1/commission/my-earnings?page=1&pageSize=20&businessType=vehicle_rental&from=2026-01-01T00%3A00%3A00.000Z&to=2026-01-31T23%3A59%3A59.999Z')
+    options.success?.({ statusCode: 200, header: {}, data: { code: 0, message: 'success', data: { items: [], total: 0, page: 1, pageSize: 20, summary: { amountCents: 0, adjustmentCents: 0, payableCents: 0 }, settlements: [], withdrawals: [] } } })
+  })
+  const result = await shareApi.getMyCommissionEarnings({ page: 1, pageSize: 20, businessType: 'vehicle_rental', from: '2026-01-01T00:00:00.000Z', to: '2026-01-31T23:59:59.999Z' })
+  assert.equal(result.data.total, 0)
+})
+
 test('shareApi.getInviteRecords and getInviteStats normalize mixed backend payloads', async () => {
   installUniRequestMock((options) => {
     if (options.url.endsWith('/v1/invite/records')) {

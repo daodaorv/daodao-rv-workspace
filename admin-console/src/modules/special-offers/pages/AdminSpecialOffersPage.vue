@@ -87,9 +87,7 @@
             <el-input v-model="draft.routeTo" />
           </el-form-item>
           <el-form-item label="关联车辆">
-            <el-select v-model="draft.vehicleId" filterable placeholder="选择车辆">
-              <el-option v-for="vehicle in vehicleOptions" :key="vehicle.id" :label="vehicle.label" :value="vehicle.id" />
-            </el-select>
+            <VehicleLibrarySelect v-model="draft.vehicleId" @change="vehicle => { if (vehicle) draft.pickupStoreId = vehicle.storeId }" />
           </el-form-item>
           <el-form-item label="取车门店">
             <el-select v-model="draft.pickupStoreId" filterable placeholder="选择门店">
@@ -166,6 +164,7 @@
 </template>
 
 <script setup lang="ts">
+import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
   ElAlert,
@@ -184,8 +183,7 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus'
-import { fetchAdminStores } from '@/api/store'
-import { fetchAdminVehicles } from '@/api/vehicles'
+import { loadSpecialOfferLookups } from '../special-offer-lookups'
 import { fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer } from '@/api/special-offers'
 import type { AdminSpecialOfferRecord, AdminVehicleRecord, StoreItem } from '@/api/types'
 import type { EditableAdminSpecialOfferDraft } from '../special-offer-page-logic'
@@ -235,13 +233,6 @@ function createEmptyDraft(): EditableAdminSpecialOfferDraft {
   }
 }
 
-const vehicleOptions = computed(() =>
-  vehicles.value.map((vehicle) => ({
-    id: vehicle.id,
-    label: `${vehicle.name} · ${vehicle.brand} ${vehicle.model}`
-  }))
-)
-
 const storeOptions = computed(() =>
   stores.value.map((store) => ({
     id: store.id,
@@ -251,13 +242,9 @@ const storeOptions = computed(() =>
 
 async function loadLookups() {
   try {
-    const [vehiclePayload, storePayload] = await Promise.all([
-      fetchAdminVehicles({ page: 1, pageSize: 100 }),
-      fetchAdminStores({ page: 1, pageSize: 100 })
-    ])
-
-    vehicles.value = vehiclePayload.vehicles
-    stores.value = storePayload.stores
+    const lookups = await loadSpecialOfferLookups()
+    vehicles.value = lookups.vehicles
+    stores.value = lookups.stores
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '车辆或门店选项加载失败'
   }

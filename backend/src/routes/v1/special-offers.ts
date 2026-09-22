@@ -254,8 +254,13 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const orderNo = generateOrderNo()
+      const commissionFeeItems = [
+        { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: price.packageFeeCents - price.discountCents },
+        ...(price.insuranceFeeCents > 0 ? [{ id: 'special_offer_insurance', feeType: 'insurance_fee', name: '保险费用', amountCents: price.insuranceFeeCents }] : []),
+        ...(price.serviceFeeCents > 0 ? [{ id: 'special_offer_service', feeType: 'service_fee', name: '附加服务', amountCents: price.serviceFeeCents }] : []),
+      ]
       const commissionPlan = await resolveActiveCommissionPlan(tx, 'vehicle_rental', [
-        { id: 'special_offer', feeType: 'rental_fee', name: '特惠套餐租赁费', amountCents: price.totalAmountCents }
+        ...commissionFeeItems
       ], 'vehicle', offer.vehicleId)
       const attributionSnapshot = await resolveResourceAttribution(tx, 'vehicle', offer.vehicleId)
       const channel = await resolveDistributionChannel(tx, body.channelCode)
@@ -281,7 +286,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           contactDriverLicense: body.contactInfo.driverLicense || null
           ,commissionPlanId: commissionPlan?.planId ?? null,
           commissionPlanVersion: commissionPlan?.planVersion ?? null,
-          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? undefined,
+          commissionFeeSnapshot: commissionPlan?.feeSnapshot ?? commissionFeeItems,
           attributionSnapshot: attributionSnapshot as unknown as Prisma.InputJsonValue
         }
       })

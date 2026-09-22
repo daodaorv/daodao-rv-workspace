@@ -223,6 +223,12 @@ describe('admin rbac backend action enforcement contract', () => {
       .toBe('orders.detail')
   })
 
+  it('maps commission and service executor routes to their dedicated permissions', () => {
+    expect(findSystemRoleDefinition('finance_admin')?.defaultPermissions).toContain('commission.manage')
+    expect(resolveAdminActionCode('GET', '/api/admin/v1/commission/allocations')).toBe('commission.manage')
+    expect(resolveAdminActionCode('GET', '/api/admin/v1/cooperation/service-executors')).toBe('cooperation.partners.manage')
+  })
+
   it('blocks archive before business lookup with denial audit and reaches 404 once granted', async () => {
     await setLimitedPermissions(['dashboard.view', 'orders.detail'])
     await prisma.adminAuditLog.deleteMany({

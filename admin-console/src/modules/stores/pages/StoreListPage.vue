@@ -103,9 +103,9 @@
       @size-change="handlePageSizeChange"
     />
 
-    <el-drawer v-model="detailVisible" size="640px" title="门店配置">
-      <div v-if="selectedStoreDetail" class="drawer-body">
-        <el-descriptions :column="1" border>
+    <el-drawer v-model="editorVisible" size="640px" :title="createVisible ? '新增门店' : '门店配置'">
+      <div v-if="createVisible || selectedStoreDetail" class="drawer-body">
+        <el-descriptions v-if="!createVisible && selectedStoreDetail" :column="1" border>
           <el-descriptions-item label="门店">{{ selectedStoreDetail.name }}</el-descriptions-item>
           <el-descriptions-item label="城市">{{ selectedStoreDetail.cityName }}</el-descriptions-item>
           <el-descriptions-item label="门店类型">{{ getStoreTypeLabel(selectedStoreDetail.storeType) }}</el-descriptions-item>
@@ -116,7 +116,15 @@
           </el-descriptions-item>
         </el-descriptions>
 
-        <el-form label-position="top" class="edit-form">
+        <el-form label-position="top" class="edit-form" :key="createVisible ? 'create' : selectedStoreDetail?.id">
+          <template v-if="createVisible">
+            <el-form-item label="所属城市">
+              <el-select v-model="createForm.cityId">
+                <el-option v-for="city in cityCards" :key="city.display.rowKey" :label="city.display.name" :value="city.city.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="门店名称"><el-input v-model="createForm.name" /></el-form-item>
+          </template>
           <el-form-item label="门店类型">
             <el-select v-model="editForm.storeType">
               <el-option v-for="option in STORE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
@@ -125,7 +133,7 @@
           <el-form-item label="地址">
             <el-input v-model="editForm.address">
               <template #append>
-                <el-button :loading="locatingTarget === 'edit'" @click="geocodeSelectedStoreAddress">定位</el-button>
+                <el-button :loading="Boolean(locatingTarget)" @click="createVisible ? geocodeCreateAddress() : geocodeSelectedStoreAddress()">定位</el-button>
               </template>
             </el-input>
             <small class="field-hint">地址变更后保存会自动重新定位，经纬度不再手工维护。</small>
@@ -134,7 +142,7 @@
             <el-input v-model="editForm.phone" />
           </el-form-item>
           <el-form-item label="营业时间">
-            <el-input v-model="editForm.businessHours" />
+            <StoreBusinessHoursField v-model="editForm.businessHours" />
           </el-form-item>
           <div class="form-grid">
             <el-form-item label="纬度">
@@ -153,22 +161,14 @@
           <el-form-item label="门店说明">
             <el-input v-model="editForm.description" type="textarea" :rows="3" :placeholder="STORE_DESCRIPTION_TEMPLATE" />
           </el-form-item>
-          <div class="form-grid">
-            <el-form-item label="服务半径 km">
-              <el-input-number v-model="editForm.serviceAreaRadiusKm" :min="0" :controls="false" />
-            </el-form-item>
-          </div>
-          <el-form-item label="服务范围说明">
-            <el-input v-model="editForm.serviceAreaDescription" type="textarea" :rows="2" :placeholder="SERVICE_AREA_DESCRIPTION_TEMPLATE" />
-          </el-form-item>
-          <el-form-item label="变更原因">
+          <el-form-item :label="createVisible ? '创建原因' : '变更原因'">
             <el-input v-model="editForm.reason" />
           </el-form-item>
           <el-form-item label="设施配置">
-            <el-input v-model="editForm.facilitiesText" type="textarea" :rows="4" :placeholder="STORE_FACILITIES_TEMPLATE" />
+            <StoreTagsField :key="createVisible ? 'create' : selectedStoreDetail?.id" v-model="editForm.facilitiesText" :presets="STORE_FACILITIES_TEMPLATE" label="设施" />
           </el-form-item>
-          <el-form-item label="服务范围">
-            <el-input v-model="editForm.servicesText" type="textarea" :rows="4" :placeholder="STORE_SERVICES_TEMPLATE" />
+          <el-form-item label="服务项目">
+            <StoreTagsField :key="createVisible ? 'create' : selectedStoreDetail?.id" v-model="editForm.servicesText" :presets="STORE_SERVICES_TEMPLATE" label="服务" />
           </el-form-item>
 
           <h3 class="section-title">运营能力</h3>
@@ -193,7 +193,11 @@
                 <h3>系统统一费用</h3>
                 <p>门店服务费与异地还车费用由系统统一配置，全国门店共用。</p>
               </div>
-              <small>{{ storeFeeSummary.enabledText }}</small>
+              <div>
+                <small>{{ storeFeeSummary.enabledText }}</small>
+                <el-button link type="primary" @click="router.push('/system/settings?tab=store_fee')">配置异地还车及费用</el-button>
+                <el-button link @click="loadStoreConfigurationOptions">刷新费用</el-button>
+              </div>
             </header>
             <el-descriptions :column="2" border size="small">
               <el-descriptions-item label="门店服务费">{{ storeFeeSummary.serviceFeeText }}</el-descriptions-item>
@@ -299,8 +303,8 @@
             </div>
           </section>
 
-          <h3 class="section-title">操作审计</h3>
-          <el-table :data="selectedStoreDetail.auditLogs" size="small" border empty-text="暂无审计记录">
+          <h3 v-if="!createVisible" class="section-title">操作审计</h3>
+          <el-table v-if="!createVisible && selectedStoreDetail" :data="selectedStoreDetail.auditLogs" size="small" border empty-text="暂无审计记录">
             <el-table-column prop="action" label="动作" min-width="130" />
             <el-table-column prop="reason" label="原因" min-width="180" />
             <el-table-column prop="operatorId" label="操作人" min-width="140" />
@@ -308,11 +312,12 @@
           </el-table>
 
           <div class="drawer-actions">
-            <el-button @click="detailVisible = false">关闭</el-button>
-            <el-button type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreProfile">
+            <el-button @click="editorVisible = false">关闭</el-button>
+            <el-button v-if="createVisible" type="primary" :loading="activeStoreId === 'creating'" @click="saveCreatedStore">创建门店</el-button>
+            <el-button v-if="!createVisible && selectedStoreDetail" type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreProfile">
               保存基础资料
             </el-button>
-            <el-button type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreConfiguration">
+            <el-button v-if="!createVisible && selectedStoreDetail" type="primary" :loading="activeStoreId === selectedStoreDetail.id" @click="saveStoreConfiguration">
               保存运营配置
             </el-button>
           </div>
@@ -320,82 +325,17 @@
       </div>
     </el-drawer>
 
-    <el-drawer v-model="createVisible" size="640px" title="新增门店">
-      <el-form label-position="top" class="edit-form">
-        <p class="field-hint">城市 ID 和门店 ID 均由系统自动生成；门店只归属所属城市，异地还车按费用规则计算。</p>
-        <div class="form-grid">
-          <el-form-item label="所属城市">
-            <el-select v-model="createForm.cityId">
-              <el-option v-for="city in cityCards" :key="city.display.rowKey" :label="city.display.name" :value="city.city.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="门店类型">
-            <el-select v-model="createForm.storeType">
-              <el-option v-for="option in STORE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-            </el-select>
-          </el-form-item>
-        </div>
-        <el-form-item label="门店名称">
-          <el-input v-model="createForm.name" />
-        </el-form-item>
-        <el-form-item label="地址">
-          <el-input v-model="createForm.address">
-            <template #append>
-              <el-button :loading="locatingTarget === 'create'" @click="geocodeCreateAddress">定位</el-button>
-            </template>
-          </el-input>
-        </el-form-item>
-        <div class="form-grid">
-          <el-form-item label="联系电话">
-            <el-input v-model="createForm.phone" />
-          </el-form-item>
-          <el-form-item label="营业时间">
-            <el-input v-model="createForm.businessHours" />
-          </el-form-item>
-        </div>
-        <div class="form-grid">
-          <el-form-item label="纬度">
-            <el-input-number v-model="createForm.latitude" :controls="false" disabled />
-          </el-form-item>
-          <el-form-item label="经度">
-            <el-input-number v-model="createForm.longitude" :controls="false" disabled />
-          </el-form-item>
-        </div>
-        <small class="muted">经纬度会在保存前根据地址自动解析，也可以先点“定位”预览。</small>
-        <el-form-item label="开业日期（用于资历展示/运营统计）">
-          <el-date-picker v-model="createForm.openingDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
-        </el-form-item>
-        <el-form-item label="门店说明">
-          <el-input v-model="createForm.description" type="textarea" :rows="3" :placeholder="STORE_DESCRIPTION_TEMPLATE" />
-        </el-form-item>
-        <div class="form-grid">
-          <el-form-item label="服务半径 km">
-            <el-input-number v-model="createForm.serviceAreaRadiusKm" :min="0" :controls="false" />
-          </el-form-item>
-        </div>
-        <el-form-item label="服务范围说明">
-          <el-input v-model="createForm.serviceAreaDescription" type="textarea" :rows="2" :placeholder="SERVICE_AREA_DESCRIPTION_TEMPLATE" />
-        </el-form-item>
-        <el-form-item label="设施配置">
-          <el-input v-model="createForm.facilitiesText" type="textarea" :rows="3" :placeholder="STORE_FACILITIES_TEMPLATE" />
-        </el-form-item>
-        <el-form-item label="服务项目">
-          <el-input v-model="createForm.servicesText" type="textarea" :rows="3" :placeholder="STORE_SERVICES_TEMPLATE" />
-        </el-form-item>
-        <el-form-item label="创建原因">
-          <el-input v-model="createForm.reason" />
-        </el-form-item>
-        <div class="drawer-actions">
-          <el-button @click="createVisible = false">关闭</el-button>
-          <el-button type="primary" :loading="activeStoreId === 'creating'" @click="saveCreatedStore">创建门店</el-button>
-        </div>
-      </el-form>
-    </el-drawer>
+
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+const router = useRouter()
+import StoreBusinessHoursField from './StoreBusinessHoursField.vue'
+import StoreTagsField from './StoreTagsField.vue'
+import { visibleStoreProfile } from '../store-form-fields'
 import {
   ElAlert,
   ElButton,
@@ -452,7 +392,6 @@ import {
   normalizeAdminStorePayload,
   normalizeSelectedCityId,
   normalizeStoreListPayload,
-  SERVICE_AREA_DESCRIPTION_TEMPLATE,
   STORE_TYPE_OPTIONS,
   STORE_DESCRIPTION_TEMPLATE,
   STORE_FACILITIES_TEMPLATE,
@@ -474,9 +413,17 @@ const locatedCreateAddress = ref('')
 const locatedEditAddress = ref('')
 const storeConfigurationOptions = ref<AdminStoreConfigurationOptionsPayload | null>(null)
 const selectedStoreDetail = ref<AdminStoreRecord | null>(null)
-const editForm = ref(createAdminStoreProfileForm(null))
+const savedEditForm = ref(createAdminStoreProfileForm(null))
 const createForm = ref(createAdminStoreCreateForm(null))
 const configForm = ref(createAdminStoreConfigurationForm(null))
+const editForm = computed({
+  get: () => createVisible.value ? createForm.value : savedEditForm.value,
+  set: (value) => { savedEditForm.value = value }
+})
+const editorVisible = computed({
+  get: () => createVisible.value || detailVisible.value,
+  set: (value) => { if (!value) { createVisible.value = false; detailVisible.value = false } }
+})
 const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 
 const cityCards = computed(() =>
@@ -713,7 +660,10 @@ function geocodeSelectedStoreAddress() {
   })
 }
 
-function openCreateDrawer() {
+async function openCreateDrawer() {
+  await loadStoreConfigurationOptions()
+  detailVisible.value = false
+  configForm.value = createAdminStoreConfigurationForm(null)
   createForm.value = createAdminStoreCreateForm(null)
   locatedCreateAddress.value = ''
   createVisible.value = true
@@ -850,9 +800,8 @@ async function loadDetail(store: AdminStoreRecord) {
   errorMessage.value = ''
 
   try {
-    if (!storeConfigurationOptions.value) {
-      await loadStoreConfigurationOptions()
-    }
+    await loadStoreConfigurationOptions()
+    createVisible.value = false
     const detail = normalizeAdminStorePayload(await fetchAdminStoreDetail(store.id))
     selectedStoreDetail.value = detail
     editForm.value = createAdminStoreProfileForm(detail)
@@ -876,7 +825,8 @@ async function saveCreatedStore() {
 
   const plan = buildAdminStoreCreatePlan({
     activeStoreId: activeStoreId.value,
-    form: createForm.value
+    form: visibleStoreProfile(createForm.value),
+    configuration: configForm.value
   })
 
   if (plan.status !== 'ready') {
@@ -963,7 +913,7 @@ async function saveStoreProfile() {
   const plan = buildAdminStoreUpdatePlan({
     activeStoreId: activeStoreId.value,
     storeId: selectedStoreDetail.value?.id,
-    form: editForm.value
+    form: visibleStoreProfile(editForm.value)
   })
 
   if (plan.status !== 'ready') {
@@ -980,7 +930,6 @@ async function saveStoreProfile() {
     const updated = normalizeAdminStorePayload(await updateAdminStoreProfile(plan.payload))
     selectedStoreDetail.value = updated
     editForm.value = createAdminStoreProfileForm(updated)
-    configForm.value = createAdminStoreConfigurationForm(updated)
     locatedEditAddress.value = normalizeAddressInput(updated.address)
     ElMessage.success('门店配置已保存')
     await loadStores(pagination.value.current)
@@ -1008,9 +957,7 @@ async function saveStoreConfiguration() {
   try {
     const updated = normalizeAdminStorePayload(await updateAdminStoreConfiguration(plan.payload))
     selectedStoreDetail.value = updated
-    editForm.value = createAdminStoreProfileForm(updated)
     configForm.value = createAdminStoreConfigurationForm(updated)
-    locatedEditAddress.value = normalizeAddressInput(updated.address)
     ElMessage.success('门店运营配置已保存')
     await loadStores(pagination.value.current)
   } catch (error) {

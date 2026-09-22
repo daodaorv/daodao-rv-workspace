@@ -2,7 +2,7 @@ import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
-let app: Awaited<ReturnType<typeof createApp>>, admin = '', executor = '', workOrderId = '', commissionPlanId = ''
+let app: Awaited<ReturnType<typeof createApp>>, admin = '', executor = '', workOrderId = '', commissionPlanId = '', executorDirectoryId = ''
 beforeAll(async () => {
   app = await createApp()
   for (const phone of ['13900000000', '13700000000']) {
@@ -19,6 +19,7 @@ afterAll(async () => {
     await prisma.serviceWorkOrder.delete({ where: { id: workOrderId } })
   }
   if (commissionPlanId) await prisma.commissionPlan.delete({ where: { id: commissionPlanId } })
+  if (executorDirectoryId) await prisma.serviceExecutorDirectory.delete({ where: { id: executorDirectoryId } })
   await app?.close()
 })
 
@@ -35,10 +36,9 @@ describe('整备维修服务工单', () => {
       const token = app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'mobile_admin', roles: [] })
       const headers = { authorization: `Bearer ${token}` }
       const listed = await app.inject({ method: 'GET', url: '/api/ops/v1/service-work-orders/mine', headers })
-      expect(listed.statusCode).toBe(200)
-      expect(listed.json().data.items.some((item: { id: string }) => item.id === id)).toBe(false)
+      expect(listed.statusCode).toBe(403)
       const claimed = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${id}/accept`, headers })
-      expect(claimed.statusCode, claimed.body).toBe(409)
+      expect(claimed.statusCode, claimed.body).toBe(403)
       const unchanged = await prisma.serviceWorkOrder.findUniqueOrThrow({ where: { id } })
       expect(unchanged.status).toBe('published')
       expect(unchanged.assigneeId).toBeNull()
@@ -50,19 +50,61 @@ describe('整备维修服务工单', () => {
     }
   })
 
+  it('整备执行人员不能看到或接取维修工单', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers: { authorization: `Bearer ${admin}` }, payload: { serviceType: 'repair', storeId: 'store_hz_001', publishedAmountCents: 6000, executorAmountCents: 6000 } })
+    expect(created.statusCode, created.body).toBe(200)
+    const id = created.json().data.id as string
+    const phone = `cleaning-scope-${id}`
+    let accountId = ''
+    try {
+      const account = await prisma.account.create({ data: { phone, passwordHash: 'not-a-login-hash', nickname: '整备权限测试', avatar: '', userType: 'mobile_admin', roles: ['service_cleaning_executor'], adminStore: { connect: { id: 'store_hz_001' } } } })
+      accountId = account.id
+      const token = app.jwt.sign({ sub: account.id, phone, userType: 'mobile_admin', roles: ['service_cleaning_executor'] as any })
+      const headers = { authorization: `Bearer ${token}` }
+      const listed = await app.inject({ method: 'GET', url: '/api/ops/v1/service-work-orders/mine', headers })
+      expect(listed.statusCode).toBe(403)
+      expect((await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${id}/accept`, headers })).statusCode).toBe(403)
+    } finally {
+      await prisma.serviceWorkOrder.delete({ where: { id } })
+      if (accountId) await prisma.account.delete({ where: { id: accountId } })
+    }
+  })
+
   it('执行人员只能接单并提交自己的工单，完成前不生成付款状态', async () => {
     const adminHeaders = { authorization: `Bearer ${admin}` }
     const adminAccount = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000' }, select: { id: true } })
+    const executorAccount = await prisma.account.findFirstOrThrow({ where: { phone: '13700000000' }, select: { id: true } })
+    const executorDirectory = await prisma.serviceExecutorDirectory.create({
+      data: {
+        executorNo: `EXECUTOR-TEST-${Date.now()}`,
+        name: '测试整备执行主体',
+        subjectType: 'account',
+        accountId: executorAccount.id,
+        status: 'active',
+        createdById: adminAccount.id,
+        types: { create: [{ serviceType: 'cleaning' }] },
+        stores: { create: [{ storeId: 'store_hz_001' }] },
+      },
+    })
+    executorDirectoryId = executorDirectory.id
     const plan = await prisma.commissionPlan.create({ data: { planNo: `SERVICE-TEST-${Date.now()}`, version: 1, businessType: 'service', status: 'approved', basisType: 'gross_excluded_fee', participants: [{ partyId: 'platform', role: 'platform', basisPoints: 7000 }, { partyId: 'partner-test', role: 'partner', basisPoints: 3000 }], snapshot: { purpose: 'service work order contract test' }, createdById: adminAccount.id, approvedById: adminAccount.id, approvedAt: new Date(), effectiveFrom: new Date(Date.now() - 60_000), settlementTrigger: 'acceptance', settlementCycle: 'manual', refundAdjustmentRule: 'proportional' } })
     commissionPlanId = plan.id
-    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers: adminHeaders, payload: { serviceType: 'cleaning', storeId: 'store_hz_001', publishedAmountCents: 7000, executorAmountCents: 6000, platformFeeCents: 1000, requirementSnapshot: { copy: '整备车辆' } } })
+    const created = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers: adminHeaders, payload: { serviceType: 'cleaning', storeId: 'store_hz_001', executorDirectoryId: executorDirectory.id, publishedAmountCents: 7000, executorAmountCents: 6000, platformFeeCents: 1000, requirementSnapshot: { copy: '整备车辆' } } })
     expect(created.statusCode, created.body).toBe(200)
     workOrderId = created.json().data.id
+    expect(created.json().data.feeSnapshot).toEqual(expect.arrayContaining([
+      expect.objectContaining({ feeType: 'executor_fee', amountCents: 6000, excludeFromCommission: true }),
+      expect.objectContaining({ feeType: 'platform_service_fee', amountCents: 1000, excludeFromCommission: false }),
+    ]))
+    expect(created.json().data.commissionSnapshot).toMatchObject({version:1,plan:{id:plan.id,version:1},sourcePartners:[]})
+    // 发布后修改方案和收费规则，既有工单仍按发布时的700/300比例结算。
+    await prisma.commissionPlan.update({where:{id:plan.id},data:{status:'draft',participants:[{partyId:'platform',role:'platform',basisPoints:10000}],excludedFeeTypes:['platform_service_fee']}})
     await prisma.commissionFeeRule.create({ data: { resourceType: 'service', resourceId: workOrderId, feeType: 'platform_service_fee', excludeFromCommission: false, createdById: adminAccount.id } })
     const headers = { authorization: `Bearer ${executor}` }
     const list = await app.inject({ method: 'GET', url: '/api/ops/v1/service-work-orders/mine', headers })
     expect(list.statusCode).toBe(200)
     expect(list.json().data.items.some((item: { id: string }) => item.id === workOrderId)).toBe(true)
+    expect(list.json().data.items.find((item: { id: string }) => item.id === workOrderId)).not.toHaveProperty('commissionSnapshot')
     const accepted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/accept`, headers })
     expect(accepted.statusCode).toBe(200)
     const forbiddenUpload = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/evidence/upload`, headers: { authorization: `Bearer ${admin}`, 'content-type': 'multipart/form-data; boundary=boundary' }, payload: '--boundary\r\nContent-Disposition: form-data; name="file"; filename="not-owner.jpg"\r\nContent-Type: image/jpeg\r\n\r\nnot owner\r\n--boundary--\r\n' })
@@ -101,5 +143,23 @@ describe('整备维修服务工单', () => {
     const repeatRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/commission-refund-adjustment`, headers: adminHeaders, payload: { refundId, refundCents: 500, commissionableRefundCents: 400, reason: '重复退款编号幂等' } })
     expect(repeatRefund.statusCode, repeatRefund.body).toBe(200)
     expect(repeatRefund.json().data.created).toBe(false)
+  })
+
+  it('拒绝收费项快照与发布金额不一致，避免分润基数被篡改', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers: { authorization: `Bearer ${admin}` }, payload: {
+      serviceType: 'cleaning', storeId: 'store_hz_001', publishedAmountCents: 7000, executorAmountCents: 6000, platformFeeCents: 1000,
+      feeSnapshot: [{ id: 'only-platform', feeType: 'platform_service_fee', name: '平台服务费', amountCents: 1000, excludeFromCommission: false }],
+    } })
+    expect(response.statusCode, response.body).toBe(400)
+    expect(response.json().message).toContain('收费项快照合计必须等于工单发布金额')
+  })
+
+  it('拒绝不在服务收费项目录中的自定义收费项', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers: { authorization: `Bearer ${admin}` }, payload: {
+      serviceType: 'cleaning', storeId: 'store_hz_001', publishedAmountCents: 1000, executorAmountCents: 0, platformFeeCents: 1000,
+      feeSnapshot: [{ id: 'unsupported', feeType: 'private_cost', name: '内部成本', amountCents: 1000, excludeFromCommission: true }],
+    } })
+    expect(response.statusCode, response.body).toBe(400)
+    expect(response.json().message).toContain('不在标准目录中')
   })
 })

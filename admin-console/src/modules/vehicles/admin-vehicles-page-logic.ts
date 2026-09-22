@@ -299,6 +299,7 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
     vin: normalizeString(source.vin) || null,
+    businessUses: Array.isArray(source.businessUses) ? source.businessUses.filter((v): v is string => typeof v === 'string') : ['rental'],
     sourceType: normalizeVehicleSourceType(source.sourceType),
     operationCertificateNo: normalizeString(source.operationCertificateNo) || null,
     insuranceStatus: normalizeString(source.insuranceStatus) || null,
@@ -624,6 +625,7 @@ export function normalizeAdminVehicleModelListPayload(
 }
 
 export interface AdminVehicleProfileForm {
+  businessUses?: string[]
   storeId: string
   name: string
   brand: string
@@ -712,6 +714,7 @@ export interface AdminVehicleModelForm {
 }
 
 export interface AdminVehicleCreateForm {
+  businessUses?: string[]
   modelCatalogId: string
   storeId: string
   status?: string
@@ -871,6 +874,7 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     vin: vehicle?.vin ?? '',
+    businessUses: vehicle?.businessUses ?? ['rental'],
     sourceType: normalizeVehicleSourceType(vehicle?.sourceType),
     operationCertificateNo: vehicle?.operationCertificateNo ?? '',
     insuranceStatus: vehicle?.insuranceStatus ?? '',
@@ -985,6 +989,7 @@ export function buildVehicleCreatePlan(options: {
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
     vin,
+    businessUses: options.form.businessUses,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),
@@ -1043,6 +1048,7 @@ export function buildVehicleProfileUpdatePlan(options: {
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     vin: normalizeString(options.form.vin),
+    businessUses: options.form.businessUses,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),

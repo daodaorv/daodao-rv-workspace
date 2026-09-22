@@ -674,7 +674,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
 
   app.post('/v1/stores', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
-    const body = createStoreSchema.parse(request.body)
+    const body = createStoreSchema.merge(updateStoreConfigurationSchema).parse(request.body)
     const storeId = body.id || (await generateUniqueStoreId(app))
     const scope = await getAdminDataScope(app, request)
     await ensureCityExists(app, body.cityId)
@@ -704,7 +704,10 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
           facilities: toJsonInput(body.facilities),
           services: toJsonInput(body.services),
           serviceArea: body.serviceArea ? toJsonInput(body.serviceArea) : Prisma.DbNull,
-          status: body.status
+          status: body.status,
+          serviceCapabilities: toJsonInput(body.serviceCapabilities ?? []),
+          notificationReceivers: toJsonInput(body.notificationReceivers ?? []),
+          defaultAssignees: toJsonInput(body.defaultAssignees ?? [])
         }
       })
       const created = await tx.store.findUniqueOrThrow({
