@@ -75,6 +75,8 @@ jobs:
           trap 'cat /tmp/ci-backend.log | tail -60' ERR
           export MOBILE_ADMIN_REQUIRE_REAL_API=1
           export MINIPROGRAM_REQUIRE_REAL_API=1
+          export VITE_COOPERATION_MANAGEMENT_ENABLED=true
+          export VITE_COMMISSION_MANAGEMENT_ENABLED=true
           npm test
 
       - name: Build PC management console
@@ -148,3 +150,4 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" \
             "sudo -n /usr/local/sbin/daodaorv-h5-release '${GITHUB_SHA}' '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}'"
+
