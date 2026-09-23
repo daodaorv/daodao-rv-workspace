@@ -24,12 +24,6 @@
       </view>
       <template v-if="mode === 'register'">
         <view class="field">
-          <text>申请身份</text>
-          <picker :range="identityOptions" range-key="label" @change="handleIdentityChange">
-            <view class="picker-value">{{ identityOptions[identityIndex].label }}</view>
-          </picker>
-        </view>
-        <view class="field">
           <text>意向门店编号</text>
           <input v-model="storeId" placeholder="选填，由管理端复核" />
         </view>
@@ -64,16 +58,9 @@ const password = ref(loginInitialState.password)
 const loading = ref(false)
 const mode = ref('login')
 const applicantName = ref('')
-const identityIndex = ref(0)
 const storeId = ref('')
 const reason = ref('')
 const credentialHint = loginInitialState.credentialHint
-const identityOptions = [
-  { label: '现场履约人员', value: 'fulfillment_operator' },
-  { label: '车辆核验人员', value: 'vehicle_inspector' },
-  { label: '门店服务人员', value: 'store_service' },
-  { label: '其他岗位', value: 'other' }
-]
 
 const pageFlow = createLoginPageFlow({
   state: {
@@ -96,10 +83,6 @@ const pageFlow = createLoginPageFlow({
 
 const goWorkbench = pageFlow.submit
 
-function handleIdentityChange(event) {
-  identityIndex.value = Number(event.detail.value) || 0
-}
-
 async function handleSubmit() {
   if (mode.value === 'login') return goWorkbench()
   if (loading.value) return
@@ -109,7 +92,6 @@ async function handleSubmit() {
       phone: phone.value,
       password: password.value,
       applicantName: applicantName.value,
-      requestedIdentity: identityOptions[identityIndex.value].value,
       storeId: storeId.value,
       reason: reason.value
     })

@@ -9,17 +9,28 @@
     </section>
 
     <section class="panel">
-      <h2>登录管理端</h2>
+      <h2>{{ mode === 'login' ? '登录管理端' : '申请管理端账号' }}</h2>
       <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+      <el-alert v-if="successMessage" type="success" :closable="false" :title="successMessage" />
+      <div class="mode-switch">
+        <el-button text :type="mode === 'login' ? 'primary' : 'info'" @click="mode = 'login'">账号登录</el-button>
+        <el-button text :type="mode === 'register' ? 'primary' : 'info'" @click="mode = 'register'">申请注册</el-button>
+      </div>
       <el-form @submit.prevent="handleSubmit">
+        <el-form-item v-if="mode === 'register'" label="姓名 / 昵称">
+          <el-input v-model="form.applicantName" placeholder="请输入姓名或昵称" />
+        </el-form-item>
         <el-form-item label="手机号">
           <el-input v-model="form.phone" placeholder="13900000000" />
         </el-form-item>
         <el-form-item label="密码">
           <el-input v-model="form.password" type="password" placeholder="请输入密码" show-password />
         </el-form-item>
+        <el-form-item v-if="mode === 'register'" label="申请说明">
+          <el-input v-model="form.reason" type="textarea" placeholder="请说明申请原因，岗位由后台审核时分配" />
+        </el-form-item>
         <el-button type="primary" size="large" class="submit" :loading="loading" @click="handleSubmit">
-          进入工作台
+          {{ mode === 'login' ? '进入工作台' : '提交注册申请' }}
         </el-button>
       </el-form>
     </section>
@@ -31,23 +42,35 @@ import { reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { registerPcAdminApplication } from '@/api/auth'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const loading = ref(false)
 const errorMessage = ref('')
+const successMessage = ref('')
+const mode = ref<'login' | 'register'>('login')
 
 const form = reactive({
   phone: '13900000000',
-  password: 'Passw0rd!'
+  password: 'Passw0rd!',
+  applicantName: '',
+  reason: ''
 })
 
 async function handleSubmit() {
   loading.value = true
   errorMessage.value = ''
+  successMessage.value = ''
 
   try {
+    if (mode.value === 'register') {
+      const result = await registerPcAdminApplication(form)
+      successMessage.value = `${result.message}，申请单号：${result.applicationNo}`
+      mode.value = 'login'
+      return
+    }
     await authStore.login({
       phone: form.phone,
       password: form.password

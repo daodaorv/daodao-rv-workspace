@@ -20,7 +20,7 @@
           <el-option label="冻结" value="frozen" />
         </el-select>
         <el-button type="primary" @click="loadAccounts">刷新</el-button>
-        <el-button type="success" @click="openInviteDrawer">邀请未注册手机号</el-button>
+        <el-button type="success" @click="openInviteDrawer">新增系统账号</el-button>
       </div>
     </section>
 
@@ -332,7 +332,7 @@
       </div>
     </el-drawer>
 
-    <el-drawer v-model="inviteDrawerVisible" size="460px" title="邀请未注册手机号">
+    <el-drawer v-model="inviteDrawerVisible" size="460px" title="新增系统账号">
       <div class="drawer-form">
         <el-input v-model="invitationForm.phone" placeholder="手机号" />
         <el-input v-model="invitationForm.nickname" placeholder="姓名 / 昵称" />

@@ -512,7 +512,6 @@ export function buildMobileAdminRegistrationPayload(payload) {
     phone: normalizeRequiredBodyParam(payload?.phone, 'phone'),
     password: normalizeRequiredBodyParam(payload?.password, 'password'),
     applicantName: normalizeRequiredBodyParam(payload?.applicantName, 'applicantName'),
-    requestedIdentity: normalizeRequiredBodyParam(payload?.requestedIdentity, 'requestedIdentity'),
     storeId: normalizeOptionalStringParam(payload?.storeId),
     reason: normalizeRequiredBodyParam(payload?.reason, 'reason')
   }

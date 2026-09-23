@@ -42,7 +42,8 @@ const mobileAdminRegistrationSchema = z.object({
   phone: z.string().trim().min(11).max(20),
   password: z.string().min(6).max(128),
   applicantName: z.string().trim().min(1).max(60),
-  requestedIdentity: z.enum(['fulfillment_operator', 'vehicle_inspector', 'store_service', 'other']),
+  targetUserType: z.enum(['pc_admin', 'mobile_admin']).default('mobile_admin'),
+  requestedIdentity: z.enum(['fulfillment_operator', 'vehicle_inspector', 'store_service', 'other']).optional(),
   storeId: z.string().trim().max(64).optional(),
   reason: z.string().trim().min(1).max(300)
 })
@@ -196,12 +197,6 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
       return reply.status(409).send({ code: 409, message: '手机号已注册，请直接登录或联系管理员', data: null })
     }
 
-    const identityLabels = {
-      fulfillment_operator: '现场履约人员',
-      vehicle_inspector: '车辆核验人员',
-      store_service: '门店服务人员',
-      other: '其他岗位'
-    } as const
     const inviteCode = await generateUniqueInviteCode()
     const applicationNo = `SAA${new Date().toISOString().slice(0, 10).replaceAll('-', '')}${inviteAlphabet().slice(0, 6)}`
     const result = await app.prisma.$transaction(async (tx) => {
@@ -221,12 +216,12 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
         data: {
           applicationNo,
           accountId: account.id,
-          targetUserType: 'mobile_admin',
-          roleCode: 'mobile_admin',
+          targetUserType: body.targetUserType,
+          roleCode: body.targetUserType,
           applicantName: body.applicantName,
           applicantPhone: body.phone,
           storeId: body.storeId?.trim() || null,
-          reason: `申请身份：${identityLabels[body.requestedIdentity]}；申请说明：${body.reason}`
+          reason: body.reason
         }
       })
       return application

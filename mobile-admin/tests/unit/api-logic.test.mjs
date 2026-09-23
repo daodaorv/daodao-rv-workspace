@@ -26,14 +26,12 @@ test('buildMobileAdminRegistrationPayload sanitizes mobile registration data', (
     phone: ' 13700000000 ',
     password: ' Passw0rd! ',
     applicantName: ' 张师傅 ',
-    requestedIdentity: ' fulfillment_operator ',
     storeId: ' store_hz_001 ',
     reason: ' 有现场交付经验 '
   }), {
     phone: '13700000000',
     password: 'Passw0rd!',
     applicantName: '张师傅',
-    requestedIdentity: 'fulfillment_operator',
     storeId: 'store_hz_001',
     reason: '有现场交付经验'
   })
