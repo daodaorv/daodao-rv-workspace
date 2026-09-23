@@ -5,21 +5,22 @@ import {
   getSessionFromStorage,
   saveSessionToStorage
 } from './session-core.mjs'
+import { storage } from './storage'
 
 export { SESSION_STORAGE_KEY }
 
 export function getSession() {
-  return getSessionFromStorage(uni)
+  return getSessionFromStorage(storage)
 }
 
 export function saveSession(session) {
-  saveSessionToStorage(uni, session)
+  saveSessionToStorage(storage, session)
 }
 
 export function clearSession() {
-  clearSessionFromStorage(uni)
+  clearSessionFromStorage(storage)
 }
 
 export function getAccessToken() {
-  return getAccessTokenFromStorage(uni)
+  return getAccessTokenFromStorage(storage)
 }
