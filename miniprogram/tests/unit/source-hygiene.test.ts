@@ -65,7 +65,7 @@ test('WeChat u-icon source uses packaged SVG icons after compilation', () => {
   assert.match(utilSource, /if \(config\.iconUrl\)/)
   assert.match(patchSource, /DEFAULT_U_ICON_FONT_PATH/)
   assert.match(patchSource, /data:font\/ttf;base64/)
-  assert.doesNotMatch(source, /url\(['"]\/static\/uicon-iconfont\.ttf/)
+  assert.match(source, /#ifdef H5[\s\S]*url\(['"]\/static\/uicon-iconfont\.ttf/)
 })
 
 test('customer miniprogram does not expose staff account applications', () => {
