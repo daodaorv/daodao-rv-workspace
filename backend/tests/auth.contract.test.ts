@@ -242,7 +242,7 @@ describe('auth contract', () => {
       roleCode: 'mobile_admin',
       status: 'pending'
     })
-    expect(application?.reason).toContain('申请身份：车辆核验人员')
+    expect(application?.reason).toBe('有车辆核验经验')
 
     const loginResponse = await app.inject({
       method: 'POST',
