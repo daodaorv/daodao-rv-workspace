@@ -206,7 +206,7 @@
             >
               <div class="form-grid">
                 <el-form-item label="费用编码">
-                  <el-input v-model="rule.code" placeholder="如：basic_service" />
+                  <el-input :model-value="rule.code || '保存时自动生成'" disabled />
                 </el-form-item>
                 <el-form-item label="费用名称">
                   <el-input v-model="rule.name" placeholder="如：基础服务费" />
@@ -215,7 +215,13 @@
                   <el-input-number v-model="rule.amount" :min="0" :controls="false" />
                 </el-form-item>
                 <el-form-item label="计费单位">
-                  <el-input v-model="rule.unit" placeholder="如：per_order" />
+                  <el-select v-model="rule.unit">
+                    <el-option label="每单" value="per_order" />
+                    <el-option label="每天" value="per_day" />
+                    <el-option label="每公里" value="per_km" />
+                    <el-option label="每人" value="per_person" />
+                    <el-option label="固定金额" value="fixed" />
+                  </el-select>
                 </el-form-item>
                 <el-form-item label="启用状态">
                   <el-switch v-model="rule.enabled" />
@@ -651,6 +657,18 @@ function removeServiceFeeRule(index: number) {
   storeFeeConfig.serviceFeeRules.splice(index, 1)
 }
 
+function ensureServiceFeeCodes() {
+  const used = new Set<string>()
+  storeFeeConfig.serviceFeeRules.forEach((rule, index) => {
+    const base = rule.code?.trim() || rule.name?.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'service_fee'
+    let code = base
+    let suffix = 2
+    while (used.has(code)) code = `${base}_${suffix++}`
+    rule.code = code
+    used.add(code)
+  })
+}
+
 async function loadSettings() {
   loading.value = true
   errorMessage.value = ''
@@ -684,6 +702,7 @@ function formatDomainMissing(domain: SystemTestDataDomainReadiness) {
 }
 
 async function saveCategory(category: SystemSettingsCategory, config: unknown) {
+  if (category === 'store_fee') ensureServiceFeeCodes()
   const plan = buildSystemSettingsSavePlan({
     savingCategory: savingCategory.value,
     category,
