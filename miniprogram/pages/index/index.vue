@@ -29,12 +29,13 @@
 
     <view class="content-container">
       <view class="floating-form-wrapper">
-        <BookingForm
+          <BookingForm
           ref="bookingFormRef"
           :initial-location="null"
           @search="handleSearch"
           @open-date-picker="handleOpenDatePicker"
-        />
+          />
+          <view class="rental-rules-entry" @tap="navigateTo('/pages/business/rental-rules/index')"><text>租车须知</text><u-icon name="arrow-right" size="14" color="#999" /></view>
       </view>
 
       <view class="notice-wrapper">
@@ -328,6 +329,7 @@ onPageScroll(({ scrollTop }) => {
 </script>
 
 <style scoped lang="scss">
+.rental-rules-entry{display:flex;align-items:center;justify-content:space-between;margin:18rpx 24rpx 0;padding:20rpx 24rpx;background:#fff;border-radius:16rpx;color:#4e5969;font-size:28rpx}
 .index-page {
   min-height: 100vh;
   background-color: $uni-bg-color;

@@ -67,6 +67,10 @@
 				"navigationStyle": "custom"
 			}
 		}
+		,{
+			"path": "pages/business/rental-rules/index",
+			"style": { "navigationBarTitleText": "租车须知", "navigationStyle": "custom" }
+		}
 	],
 	"subPackages": [
     { "root": "pages/contracts", "pages": [

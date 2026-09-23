@@ -5234,6 +5234,7 @@ export interface RentalRuleSection {
   highlight?: string
   items?: RentalRuleSectionItem[]
   paragraphs?: string[]
+  images?: string[]
 }
 
 export interface RentalRuleDocument {

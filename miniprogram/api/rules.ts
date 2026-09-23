@@ -19,6 +19,7 @@ export interface RentalRuleSection {
     highlight?: string;
     items?: RentalRuleRichItem[];
     paragraphs?: string[];
+    images?: string[];
 }
 
 export interface RentalRuleResponse {

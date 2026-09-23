@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+    <input ref="imageUploadInput" class="hidden-file-input" type="file" accept="image/*" @change="handleImageUpload" />
     <section class="page__hero">
       <div>
         <p class="eyebrow">租车须知</p>
@@ -69,6 +70,7 @@
             <span>摘要</span>
             <el-input v-model="row.item.summary" placeholder="可选，展示简短摘要" />
           </label>
+          <div class="field"><span>图文资源</span><div class="image-list"><div v-for="(image,imageIndex) in row.item.images || []" :key="`${row.display.rowKey}-image-${imageIndex}`" class="image-item"><img :src="image" alt="租车须知配图" /><el-button link type="danger" @click="removeImage(sectionIndex,imageIndex)">移除</el-button></div><el-button size="small" @click="startImageUpload(sectionIndex)">上传图片</el-button></div></div>
 
           <label class="field">
             <span>重点提示</span>
@@ -153,7 +155,7 @@ import {
   ElRadioGroup
 } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
-import { fetchRentalRules, saveRentalRules } from '@/api/content'
+import { fetchRentalRules, saveRentalRules, uploadContentAsset } from '@/api/content'
 import type {
   RentalRuleProductType,
   RentalRuleSection
@@ -181,6 +183,8 @@ const sectionRows = computed(() =>
     display: createRentalRuleSectionDisplay(item, index)
   }))
 )
+const imageUploadInput = ref<HTMLInputElement | null>(null)
+const imageUploadSectionIndex = ref<number | null>(null)
 
 function hydrateDocument(document: Parameters<typeof normalizeRentalRuleDocumentState>[0]) {
   const state = normalizeRentalRuleDocumentState(document)
@@ -239,6 +243,23 @@ function appendParagraph(sectionIndex: number) {
 function removeParagraph(sectionIndex: number, paragraphIndex: number) {
   sections.value[sectionIndex]?.paragraphs?.splice(paragraphIndex, 1)
 }
+function startImageUpload(sectionIndex: number) { imageUploadSectionIndex.value = sectionIndex; imageUploadInput.value?.click() }
+function removeImage(sectionIndex: number, imageIndex: number) { sections.value[sectionIndex]?.images?.splice(imageIndex, 1) }
+async function handleImageUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  const index = imageUploadSectionIndex.value
+  input.value = ''
+  if (!file || index === null) return
+  try {
+    if (file.size > 10 * 1024 * 1024) throw new Error('图片不能超过10MB')
+    const asset = await uploadContentAsset(file)
+    const section = sections.value[index]
+    if (section) { section.images = [...(section.images || []), asset.url] }
+    ElMessage.success('图片已上传，请保存须知')
+  } catch (error) { errorMessage.value = error instanceof Error ? error.message : '图片上传失败' }
+  imageUploadSectionIndex.value = null
+}
 
 async function handleSave() {
   const savePlan = buildRentalRulesSavePlan({
@@ -279,6 +300,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.hidden-file-input{display:none}.image-list{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.image-item{display:flex;flex-direction:column;gap:4px}.image-item img{width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--dd-line)}
 .page {
   display: grid;
   gap: 20px;

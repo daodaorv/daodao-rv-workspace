@@ -52,7 +52,10 @@ export function createEditableRentalRuleSection(section?: UnsafeRentalRuleSectio
       : [],
     paragraphs: Array.isArray(section?.paragraphs)
       ? section.paragraphs.map((paragraph) => normalizeOptionalString(paragraph)).filter(Boolean)
-      : []
+      : [],
+    ...(Array.isArray(section?.images) && section.images.map(normalizeOptionalString).filter(Boolean).length > 0
+      ? { images: section.images.map(normalizeOptionalString).filter(Boolean) }
+      : {})
   }
 }
 
@@ -138,7 +141,10 @@ export function buildRentalRulesSavePlan(state: {
       : [],
     paragraphs: Array.isArray(section.paragraphs)
       ? section.paragraphs.map((paragraph) => trimOptionalString(paragraph)).filter(Boolean)
-      : []
+      : [],
+    ...(Array.isArray(section.images) && section.images.map((image) => trimOptionalString(image)).filter(Boolean).length > 0
+      ? { images: section.images.map((image) => trimOptionalString(image)).filter(Boolean) }
+      : {})
   }))
 
   const invalidSectionIndex = sections.findIndex((section) => !section.id || !section.title)

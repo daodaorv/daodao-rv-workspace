@@ -1,5 +1,9 @@
 # 跨端契约现状
 
+## 2026-09-23 租车须知三页内容
+
+用户端新增 `/pages/business/rental-rules/index`，复用 `/api/v1/rules/rental?productType=vehicle` 的真实规则数据，按“房车指南 / 流程手续 / 预订须知”三页展示；首页租车表单下方提供“租车须知”入口。规则区块支持 `images` 图文资源数组，PC 内容配置页“内容与社区 → 租车须知”沿用原有权限和接口，并可通过内容资源上传接口上传图片后保存。现有订单确认页弹窗继续读取同一数据源，避免重复维护。
+
 ## 2026-09-22 合同与协议中心（当前口径）
 
 PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-center`，按 `tab=templates|records|connection` 展示模板与协议、签署记录、电子签对接。旧 `/system/contracts` 与 `/system/contract-templates` 分别跳转签署记录和模板页签。系统配置中的电子合同页仅保留跳转；帮助与反馈中的旧文本协议仅供历史查询，其 POST/PATCH 写入返回410，不能继续发布文本协议。
