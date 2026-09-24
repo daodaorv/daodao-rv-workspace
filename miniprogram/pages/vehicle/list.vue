@@ -200,7 +200,7 @@ const loadVehicles = async () => {
 			type: getVehicleTypeLabel(item.typeCode || item.type || item.vehicleType),
 			seats: item.seats ?? item.specifications?.seats ?? item.specs?.seats,
 			beds: item.beds ?? item.specifications?.beds ?? item.specs?.beds,
-			price: item.price ?? item.dailyPrice ?? item.actualPrice,
+			price: item.price ?? item.rentalPricing?.finalDailyPrice ?? item.actualPrice,
 			storeId: String(item.storeId || item.store?.id || searchParams.value.pickupStoreId || ''),
 			storeName: item.storeName || item.store?.name || searchParams.value.pickupStore || '门店待确认'
 		})) as VehicleCardData[];

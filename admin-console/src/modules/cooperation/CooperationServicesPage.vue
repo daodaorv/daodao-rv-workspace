@@ -58,7 +58,7 @@
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import type { AdminVehicleRecord } from '@/api/types'
 const selectedVehicleId = ref('')
-function selectLibraryVehicle(vehicle: AdminVehicleRecord | undefined) { form.value.vehicleName = vehicle?.name || ''; form.value.licensePlate = vehicle?.licensePlate || ''; form.value.vehicleType = vehicle?.type || '' }
+function selectLibraryVehicle(vehicle: AdminVehicleRecord | undefined) { form.value.vehicleName = vehicle?.name || ''; form.value.licensePlate = vehicle?.licensePlate || ''; form.value.vehicleType = vehicle?.vehicleType || '' }
 
 import { computed,onMounted,ref } from 'vue'
 import { ElMessageBox } from 'element-plus'

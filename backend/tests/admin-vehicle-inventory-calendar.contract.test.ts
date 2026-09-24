@@ -94,14 +94,6 @@ async function cleanupInventoryCalendarFixtures() {
 async function seedInventoryCalendarFixtures() {
   await cleanupInventoryCalendarFixtures()
 
-  const model = await prisma.vehicleModelCatalog.findFirst({
-    orderBy: { createdAt: 'asc' }
-  })
-
-  if (!model) {
-    throw new Error('seeded vehicle model missing')
-  }
-
   await prisma.city.create({
     data: {
       id: TEST_CITY_ID,
@@ -145,14 +137,13 @@ async function seedInventoryCalendarFixtures() {
     data: [
       {
         id: TEST_VEHICLE_IDS[0],
-        modelCatalogId: model.id,
         storeId: TEST_STORE_ID,
         name: 'Inventory Calendar A',
         brand: 'Daodao',
         model: 'Calendar A',
-        type: 'motorhome',
+        vehicleType: 'motorhome',
         status: 'available',
-        dailyPrice: 68000,
+        rentalBasePriceCents: 68000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',
@@ -168,14 +159,13 @@ async function seedInventoryCalendarFixtures() {
       },
       {
         id: TEST_VEHICLE_IDS[1],
-        modelCatalogId: model.id,
         storeId: TEST_STORE_ID,
         name: 'Inventory Calendar B',
         brand: 'Daodao',
         model: 'Calendar B',
-        type: 'motorhome',
+        vehicleType: 'motorhome',
         status: 'available',
-        dailyPrice: 72000,
+        rentalBasePriceCents: 72000,
         seats: 6,
         beds: 4,
         transmission: 'automatic',
@@ -191,14 +181,13 @@ async function seedInventoryCalendarFixtures() {
       },
       {
         id: TEST_VEHICLE_IDS[2],
-        modelCatalogId: model.id,
         storeId: TEST_TRANSFER_TO_STORE_ID,
         name: 'Inventory Calendar C',
         brand: 'Daodao',
         model: 'Calendar C',
-        type: 'motorhome',
+        vehicleType: 'motorhome',
         status: 'available',
-        dailyPrice: 80000,
+        rentalBasePriceCents: 80000,
         seats: 4,
         beds: 2,
         transmission: 'automatic',

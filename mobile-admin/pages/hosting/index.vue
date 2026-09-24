@@ -94,7 +94,6 @@
       </view>
 
       <view v-if="canCompleteHostingTask(item.task)" class="asset-intake-form">
-        <picker :range="VEHICLE_TYPE_OPTIONS" range-key="label" @change="updateAssetIntakeDraft(item.task, 'vehicleType', VEHICLE_TYPE_OPTIONS[Number($event.detail.value)].value)"><view class="field">房车类型：{{ getAssetIntakeDraft(item.task).vehicleType ? getVehicleTypeLabel(getAssetIntakeDraft(item.task).vehicleType) : '请选择房车类型（未确认可留待完善）' }}</view></picker>
         <text class="section-title section-title--small">正式采集</text>
         <input
           class="form-input"
@@ -168,7 +167,6 @@
 </template>
 
 <script setup>
-import { VEHICLE_TYPE_OPTIONS, getVehicleTypeLabel } from '../../utils/vehicle-types.mjs'
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow, onLoad } from '@dcloudio/uni-app'
 import {

@@ -125,7 +125,7 @@ describe('admin vehicles api', () => {
       sourceType: ' partner ',
       licensePlate: ' 浙A-RV901 ',
       vin: ' LDDRV202605050001 ',
-      dailyPrice: 680,
+      rentalBasePriceCents: 68000,
       insuranceExpireAt: ' 2026-12-31T00:00:00.000Z ',
       telematicsProvider: ' iot_vendor ',
       telematicsDeviceId: ' IMEI-860000000000001 ',
@@ -166,7 +166,7 @@ describe('admin vehicles api', () => {
       sourceType: 'partner',
       licensePlate: '浙A-RV901',
       vin: 'LDDRV202605050001',
-      dailyPrice: 680,
+      rentalBasePriceCents: 68000,
       insuranceExpireAt: '2026-12-31T00:00:00.000Z',
       telematicsProvider: 'iot_vendor',
       telematicsDeviceId: 'IMEI-860000000000001',
@@ -201,46 +201,13 @@ describe('admin vehicles api', () => {
     })
   })
 
-  it('requests model catalog and vehicle create APIs', async () => {
-    const {
-      createAdminVehicle,
-      createAdminVehicleModel,
-      fetchAdminVehicleModels,
-      uploadAdminVehicleAsset,
-      updateAdminVehicleModel
-    } = await import('@/api/vehicles')
-
-    fetchMock
-      .mockResolvedValueOnce(createSuccessPayload({ models: [], pagination: { current: 1, pageSize: 20, total: 0, pages: 0 } }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'model/1', code: 'VM-AB12CD34' }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'model/1', status: 'active' }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
-      .mockResolvedValueOnce(createSuccessPayload({ url: 'https://example.com/uploads/model-cover.png' }))
-
-    await fetchAdminVehicleModels({
-      keyword: ' V90 ',
-      status: ' all ',
-      page: 1,
-      pageSize: '20'
-    } as any)
-    await createAdminVehicleModel({
-      name: ' V90 Plus ',
-      brand: ' 上汽大通 ',
-      model: ' V90 ',
-      type: ' camper_van ',
-      defaultDailyPrice: 899,
-      description: '<p>支持富文本</p><p><img src="https://example.com/model-cover.png"></p>',
-      features: [' 独立卫浴 ', '', '太阳能'],
-      reason: ' create model '
-    } as any)
-    await updateAdminVehicleModel({
-      modelId: ' model/1 ',
-      status: ' active ',
-      tags: [' 高配 '],
-      reason: ' update model '
-    } as any)
+  it('requests independent vehicle creation and media upload', async () => {
+    const { createAdminVehicle, uploadAdminVehicleAsset } = await import('@/api/vehicles')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
+      .mockResolvedValueOnce(createSuccessPayload({ url: 'https://example.com/uploads/vehicle.png' }))
     await createAdminVehicle({
-      modelCatalogId: ' model/1 ',
+      brandModelProfileId: ' profile/1 ',
+      vehicleType: 'motorhome_c', rentalBasePriceCents: 68025, businessForms: ['rental', 'hosting'],
       storeId: ' store_hz_001 ',
       status: ' available ',
       licensePlate: ' 浙A-RV777 ',
@@ -253,29 +220,10 @@ describe('admin vehicles api', () => {
     } as any)
     await uploadAdminVehicleAsset(new File(['cover'], 'cover.png', { type: 'image/png' }))
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/vehicles/models?keyword=V90&page=1&pageSize=20'
-    )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/models')
-    expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
-      name: 'V90 Plus',
-      brand: '上汽大通',
-      model: 'V90',
-      type: 'camper_van',
-      defaultDailyPrice: 899,
-      description: '<p>支持富文本</p><p><img src="https://example.com/model-cover.png"></p>',
-      features: ['独立卫浴', '太阳能'],
-      reason: 'create model'
-    })
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/models/model%2F1')
-    expect(JSON.parse(fetchMock.mock.calls[2]?.[1]?.body as string)).toEqual({
-      status: 'active',
-      tags: ['高配'],
-      reason: 'update model'
-    })
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles')
-    expect(JSON.parse(fetchMock.mock.calls[3]?.[1]?.body as string)).toEqual({
-      modelCatalogId: 'model/1',
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles')
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
+      brandModelProfileId: 'profile/1',
+      vehicleType: 'motorhome_c', rentalBasePriceCents: 68025, businessForms: ['rental', 'hosting'],
       storeId: 'store_hz_001',
       status: 'available',
       licensePlate: '浙A-RV777',
@@ -286,10 +234,10 @@ describe('admin vehicles api', () => {
       telematicsBindingStatus: 'pending',
       reason: 'create vehicle'
     })
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/assets/upload')
-    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[4]?.[1]?.body).toBeInstanceOf(FormData)
-    expect(new Headers(fetchMock.mock.calls[4]?.[1]?.headers).get('content-type')).toBeNull()
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/assets/upload')
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBeInstanceOf(FormData)
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('content-type')).toBeNull()
   })
 
   it('requests vehicle transfer and retire APIs', async () => {
@@ -346,7 +294,7 @@ describe('admin vehicles api', () => {
       .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
 
     await createAdminVehicle({
-      modelCatalogId: ' model/1 ',
+      name: '测试车辆', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000, businessForms: ['rental'],
       storeId: ' store_hz_001 ',
       licensePlate: ' 浙A-RV888 ',
       vin: ' LDDRV202605050888 ',

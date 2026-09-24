@@ -876,16 +876,14 @@ try {
     throw new Error('return completion did not move order to completed')
   }
 
-  const intakeModelsPayload = await requestJson(
-    `${normalizedBaseUrl}/admin/v1/vehicles/models?status=active&keyword=maxus-v90-living&page=1&pageSize=50`,
-    { headers: adminHeaders }
-  )
-  const intakeModel = intakeModelsPayload?.data?.models?.find(
-    (model) => model.code === 'maxus-v90-living' && model.status === 'active'
-  )
-  if (!intakeModel?.id) {
-    throw new Error('移动管理端冒烟缺少有效的 maxus-v90-living 车型，请先准备隔离测试库种子数据')
-  }
+  const intakeVehiclePayload = await requestJson(`${normalizedBaseUrl}/admin/v1/vehicles`, {
+    method: 'POST', headers: adminHeaders, body: JSON.stringify({
+      name: '移动托管冒烟车辆', brand: '冒烟品牌', model: '独立托管车辆', vehicleType: 'motorhome_c',
+      rentalBasePriceCents: 68000, businessForms: ['hosting', 'rental'], storeId: 'store_hz_001',
+      licensePlate: 'ZJ-SMOKE-001', vin: 'LFV3A24G9P3000001', reason: '隔离库托管冒烟入库'
+    })
+  })
+  const intakeVehicle = intakeVehiclePayload.data
 
   const ownerCarApplicationPayload = await requestJson(`${normalizedBaseUrl}/v1/hosting/old-car/apply`, {
     method: 'POST',
@@ -962,7 +960,6 @@ try {
         summary: 'owner-car verification finished in mobile-admin smoke'
       },
       assetIntake: {
-        modelCatalogId: intakeModel.id,
         vin: 'LFV3A24G9P3000001',
         licensePlate: 'ZJ-SMOKE-001',
         signatureAssetUrl: 'https://example.com/mobile-admin-smoke-signature.png',
@@ -1003,13 +1000,13 @@ try {
   )
   const onboardedVehicle = onboardedVehiclePayload?.data
   if (
-    onboardedVehicle?.modelCatalogId !== intakeModel.id ||
-    onboardedVehicle.name !== intakeModel.name ||
+    onboardedVehicle?.id !== intakeVehicle.id ||
+    onboardedVehicle.name !== intakeVehicle.name ||
     onboardedVehicle.sourceType !== 'hosting' ||
-    !onboardedVehicle.businessUses?.includes('hosting') ||
-    !onboardedVehicle.businessUses?.includes('rental')
+    !onboardedVehicle.businessForms?.includes('hosting') ||
+    !onboardedVehicle.businessForms?.includes('rental')
   ) {
-    throw new Error('移动端托管入库结果未与所选车型及托管业务用途保持一致')
+    throw new Error('移动端托管入库结果未与车辆库及托管业务形态保持一致')
   }
 
   output = {

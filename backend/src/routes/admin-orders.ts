@@ -1354,12 +1354,8 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
         throw createHttpError(409, '执行车辆必须属于订单取车门店')
       }
 
-      if (
-        order.vehicle.modelCatalogId &&
-        vehicle.modelCatalogId &&
-        order.vehicle.modelCatalogId !== vehicle.modelCatalogId
-      ) {
-        throw createHttpError(409, '执行车辆必须与用户下单车型一致')
+      if (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
+        throw createHttpError(409, '执行车辆未启用租赁业务形态')
       }
 
       if (vehicle.id !== order.vehicleId && vehicle.status !== 'available') {

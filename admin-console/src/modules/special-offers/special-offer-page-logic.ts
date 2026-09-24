@@ -211,7 +211,7 @@ export function normalizeAdminSpecialOfferPayload(value: unknown): AdminSpecialO
     vehicle: {
       id: normalizeString(vehicle.id),
       name: normalizeString(vehicle.name),
-      type: normalizeString(vehicle.type),
+      vehicleType: normalizeString(vehicle.vehicleType),
       image: normalizeString(vehicle.image),
       images: Array.isArray(vehicle.images)
         ? vehicle.images

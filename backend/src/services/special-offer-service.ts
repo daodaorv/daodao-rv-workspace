@@ -211,7 +211,7 @@ function normalizeInsuranceType(value?: string) {
 
 function buildVehicleSpecifications(vehicle: SpecialOfferVehicleRecord) {
   return [
-    { label: '车型', value: getVehicleTypeLabel(vehicle.type) },
+    { label: '车型', value: getVehicleTypeLabel(vehicle.vehicleType) },
     { label: '座位数', value: `${vehicle.seats}座` },
     { label: '床位数', value: `${vehicle.beds}床` },
     { label: '变速箱', value: vehicle.transmission === 'automatic' ? '自动挡' : vehicle.transmission }
@@ -229,8 +229,8 @@ function toVehiclePayload(vehicle: SpecialOfferVehicleRecord) {
   return {
     id: vehicle.id,
     name: vehicle.name,
-    type: getVehicleTypeLabel(vehicle.type),
-    typeCode: normalizeVehicleType(vehicle.type),
+    type: getVehicleTypeLabel(vehicle.vehicleType),
+    typeCode: normalizeVehicleType(vehicle.vehicleType),
     image: vehicle.image,
     images,
     seats: vehicle.seats,

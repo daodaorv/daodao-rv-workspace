@@ -139,15 +139,15 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
-        path: 'vehicle-models/:modelId/edit',
-        name: 'admin-vehicle-model-editor',
-        component: () => import('@/modules/vehicles/pages/AdminVehiclesPage.vue'),
+        path: 'brand-models',
+        name: 'admin-brand-models',
+        component: () => import('@/modules/vehicles/pages/BrandModelLibraryPage.vue'),
         meta: { requiresAuth: true, moduleCode: 'vehicles', actionCode: 'vehicles.manage', dataScopeType: 'store_or_above' }
       },
       {
         path: 'vehicle-models',
         name: 'admin-vehicle-models',
-        component: () => import('@/modules/vehicles/pages/AdminVehiclesPage.vue'),
+        component: () => import('@/modules/vehicles/pages/VehicleTypeLibraryPage.vue'),
         meta: {
           requiresAuth: true,
           moduleCode: 'vehicles',

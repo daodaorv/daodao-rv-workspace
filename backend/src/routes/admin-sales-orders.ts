@@ -9,6 +9,7 @@ import { applyCommissionRefundAdjustment, settleOrderCommission } from '../servi
 import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
 import { resolveDistributionChannel } from '../services/distribution-channel-service.js'
 import { resolveResourceAttribution } from '../services/cooperation-attribution-service.js'
+import { snapshotVehicleCosts } from '../services/vehicle-cost-service.js'
 
 const businessTypes = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'marketplace', 'accessory'] as const
 const statuses = ['draft', 'pending_payment', 'paid', 'delivered', 'completed', 'cancelled', 'refunded'] as const
@@ -50,10 +51,14 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       let resourceSnapshot: Prisma.InputJsonValue = body.resourceSnapshot as Prisma.InputJsonValue
       if (isVehicleSale) {
         if (!body.resourceId) throw createHttpError(400, '请先从车辆库选择车辆')
-        const vehicle = await tx.vehicle.findUnique({ where: { id: body.resourceId }, include: { modelCatalog: true, store: true } })
-        if (!vehicle) throw createHttpError(400, '车辆不存在，请先在车型库、车辆库完成入库')
-        if (!vehicle.modelCatalog) throw createHttpError(409, '该车辆尚未关联车型库，请先完善车型资料')
-        resourceSnapshot = { vehicleId: vehicle.id, modelCatalogId: vehicle.modelCatalog.id, modelName: vehicle.modelCatalog.name, storeId: vehicle.storeId, storeName: vehicle.store.name, name: vehicle.name, brand: vehicle.modelCatalog.brand, model: vehicle.modelCatalog.model, licensePlate: vehicle.licensePlate, vin: vehicle.vin }
+        const vehicle = await tx.vehicle.findUnique({ where: { id: body.resourceId }, include: { store: true } })
+        if (!vehicle) throw createHttpError(400, '车辆不存在，请先在车辆库完成入库')
+        if (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes(body.businessType)) throw createHttpError(409, '该车辆未启用对应销售业务形态')
+        const costs = await snapshotVehicleCosts(tx, vehicle.id, new Date())
+        const costType = body.businessType === 'consignment_sale' ? 'consignment_settlement' : body.businessType
+        const applicableCost = costs.records.find(record => record.costType === costType)
+        resourceSnapshot = { vehicleId: vehicle.id, vehicleType: vehicle.vehicleType, businessForms: vehicle.businessForms, storeId: vehicle.storeId, storeName: vehicle.store.name, name: vehicle.name, brand: vehicle.brand, model: vehicle.model, licensePlate: vehicle.licensePlate, vin: vehicle.vin,
+          costSnapshot: { capturedAt: costs.capturedAt, costType, status: applicableCost ? 'recorded' : 'missing', record: applicableCost ?? null } }
       }
       const suppliedAttribution = body.attributionSnapshot as { channelCode?: unknown; partners?: unknown } | undefined
       const channelCode = typeof suppliedAttribution?.channelCode === 'string' ? suppliedAttribution.channelCode : undefined

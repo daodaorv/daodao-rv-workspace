@@ -70,7 +70,7 @@ export interface VehicleCardData {
 	tags?: string[]
 	brand?: string
 	// 兼容字段
-	dailyPrice?: number | string
+	rentalPricing?: { finalDailyPrice?: number | string }
 	pricePerDay?: number | string
 	basePrice?: number | string
 	specs?: { seats?: number; beds?: number }
@@ -113,7 +113,7 @@ const seatBedText = computed(() => {
 const displayTransmission = computed(() => props.data.transmission || '自动/手动')
 
 const displayPrice = computed(() => {
-	const p = props.data.price || props.data.dailyPrice || props.data.pricePerDay;
+	const p = props.data.price || props.data.rentalPricing?.finalDailyPrice || props.data.pricePerDay;
 	return Number(p).toFixed(0) || '--';
 })
 

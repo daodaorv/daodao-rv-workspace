@@ -967,16 +967,15 @@ export interface AdminUserExportPayload {
 }
 
 export interface AdminVehicleRecord {
-  businessUses?: string[]
+  businessForms?: string[]
   id: string
-  modelCatalogId?: string | null
   storeId: string
   name: string
   brand: string
   model: string
-  type: string
+  vehicleType: string
   status: string
-  dailyPrice: number
+  rentalBasePriceCents: number
   seats: number
   beds: number
   transmission: string
@@ -1012,7 +1011,6 @@ export interface AdminVehicleRecord {
     phone?: string
     businessHours?: string
   }
-  modelCatalog?: AdminVehicleModelRecord | null
   summary: {
     activeLockCount: number
     orderCount: number
@@ -1086,8 +1084,7 @@ export interface AdminVehicleOperationRecord {
 }
 
 export interface AdminVehicleListQuery {
-  businessUse?: string
-  modelCatalogId?: string
+  businessForm?: string
   keyword?: string
   cityId?: string
   storeId?: string
@@ -1288,7 +1285,7 @@ export interface AdminVehicleInventoryCalendarVehicle {
   storeName: string
   cityId: string
   cityName?: string
-  dailyPrice: number
+  rentalBasePriceCents: number
   days: AdminVehicleInventoryCalendarVehicleDay[]
 }
 
@@ -1298,61 +1295,6 @@ export interface AdminVehicleInventoryCalendarPayload {
   summary: AdminVehicleInventoryCalendarSummary
   days: AdminVehicleInventoryCalendarDay[]
   vehicles: AdminVehicleInventoryCalendarVehicle[]
-}
-
-export interface AdminVehicleModelRecord {
-  id: string
-  code: string
-  name: string
-  brand: string
-  model: string
-  type: string
-  defaultDailyPrice: number
-  seats: number
-  beds: number
-  transmission: string
-  fuelType: string
-  description?: string
-  image?: string
-  images: string[]
-  features: string[]
-  tags: string[]
-  status: string
-  createdAt: string
-  updatedAt?: string
-}
-
-export interface AdminVehicleModelListQuery {
-  keyword?: string
-  status?: string
-  page?: number
-  pageSize?: number
-}
-
-export interface AdminVehicleModelListPayload {
-  models: AdminVehicleModelRecord[]
-  pagination: PaginationPayload
-}
-
-export interface UpsertAdminVehicleModelParams {
-  modelId?: string
-  code?: string
-  name?: string
-  brand?: string
-  model?: string
-  type?: string
-  defaultDailyPrice?: number
-  seats?: number
-  beds?: number
-  transmission?: string
-  fuelType?: string
-  description?: string
-  image?: string
-  images?: string[]
-  features?: string[]
-  tags?: string[]
-  status?: string
-  reason?: string
 }
 
 export interface AdminUploadAssetPayload {
@@ -1374,14 +1316,14 @@ export interface UpdateAdminVehicleStatusResult {
 }
 
 export interface UpdateAdminVehicleProfileParams {
-  businessUses?: string[]
+  businessForms?: string[]
   vehicleId: string
   storeId?: string
   name?: string
   brand?: string
   model?: string
-  type?: string
-  dailyPrice?: number
+  vehicleType?: string
+  rentalBasePriceCents?: number
   seats?: number
   beds?: number
   transmission?: string
@@ -1458,8 +1400,13 @@ export interface RetireAdminVehicleResult {
   operationRecord: AdminVehicleOperationRecord
 }
 
-export interface CreateAdminVehicleParams extends Omit<UpdateAdminVehicleProfileParams, 'vehicleId'> {
-  modelCatalogId: string
+export interface CreateAdminVehicleParams extends Omit<UpdateAdminVehicleProfileParams, 'vehicleId' | 'rentalBasePriceCents'> {
+  name: string
+  brand: string
+  model: string
+  vehicleType: string
+  rentalBasePriceCents: number
+  brandModelProfileId?: string
   storeId: string
   licensePlate: string
   vin: string
@@ -3863,7 +3810,7 @@ export interface AdminSpecialOfferVehicleSpecification {
 export interface AdminSpecialOfferVehicleRecord {
   id: string
   name: string
-  type: string
+  vehicleType: string
   image: string
   images: string[]
   seats: number
@@ -5362,15 +5309,7 @@ export interface FulfillmentTaskCompletionResultInput {
 export interface FulfillmentTaskAssetIntakeInput {
   vin: string
   licensePlate: string
-  vehicleName?: string
-  brand?: string
-  model?: string
-  vehicleStatus?: 'available' | 'maintenance' | 'inactive'
-  dailyPriceCents?: number
-  seats?: number
-  beds?: number
-  transmission?: string
-  fuelType?: string
+  vehicleStatus?: 'available' | 'maintenance' | 'offline'
   image?: string
   photos?: string[]
   signatureAssetUrl: string

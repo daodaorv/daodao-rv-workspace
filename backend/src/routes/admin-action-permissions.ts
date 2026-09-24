@@ -8,6 +8,9 @@ interface AdminActionRule {
 }
 
 const adminActionRules: AdminActionRule[] = [
+  { pattern: /^\/v1\/rental-price-rules(?:\/.*)?$/, actionCode: 'vehicles.manage' },
+  { pattern: /^\/v1\/brand-models(?:\/.*)?$/, actionCode: 'vehicles.manage' },
+  { pattern: /^\/v1\/vehicles\/[^/]+\/costs(?:\/.*)?$/, actionCode: 'finance.view' },
   { pattern: /^\/v1\/system\/contract-templates(?:\/.*)?$/, actionCode: 'system.settings.manage' },
   { methods:['GET'], pattern:/^\/v1\/finance\/cooperation(?:\/.*)?$/, actionCode:'cooperation.finance.view' },
   { methods:['POST'], pattern:/^\/v1\/finance\/cooperation\/bills\/[^/]+\/adjustments\/[^/]+\/review$/, actionCode:'cooperation.finance.adjustment.review' },

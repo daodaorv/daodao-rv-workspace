@@ -1,4 +1,3 @@
-import { normalizeVehicleType, isVehicleType } from './vehicle-types.mjs'
 import { getTaskStatusCode } from './api-logic.mjs'
 
 const HOSTING_SELF_USE_PREFIX = 'hosting-self-use:'
@@ -284,7 +283,6 @@ export function createHostingAssetIntakeDraft(task, input = {}) {
   const defaultLicensePlate = normalizeChecklistString(task?.licensePlate)
 
   return {
-    vehicleType: normalizeVehicleType(source.vehicleType),
     vin: normalizeVin(source.vin),
     licensePlate: normalizeChecklistString(source.licensePlate) || defaultLicensePlate,
     signerName: normalizeChecklistString(source.signerName) || defaultSignerName,
@@ -368,10 +366,8 @@ export function buildHostingVerifyCompleteAction(task, intakeDraft, options = {}
       ...(normalizedDraft.note ? { note: normalizedDraft.note } : {})
     },
     assetIntake: {
-      ...(isVehicleType(normalizedDraft.vehicleType) ? { vehicleType: normalizedDraft.vehicleType } : {}),
       vin: normalizedDraft.vin,
       licensePlate: normalizedDraft.licensePlate,
-      ...(normalizeChecklistString(task?.vehicleName) ? { vehicleName: normalizeChecklistString(task.vehicleName) } : {}),
       signatureAssetUrl: normalizedDraft.signatureImage,
       contractNo: normalizedDraft.contractArchiveNo,
       contractFileUrl: normalizedDraft.contractFileUrl,

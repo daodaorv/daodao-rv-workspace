@@ -304,7 +304,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(typeof vehicle.image, 'string')
       assert.ok(Array.isArray(vehicle.images))
       assert.ok(Array.isArray(vehicle.features))
-      assert.equal(typeof vehicle.dailyPrice, 'number')
+      assert.equal(typeof vehicle.rentalPricing?.finalDailyPrice, 'number')
       assert.equal(typeof vehicle.storeId, 'string')
       assert.equal(typeof vehicle.storeName, 'string')
 

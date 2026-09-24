@@ -225,6 +225,7 @@
           <span>{{ activeVerificationApplication?.ownerName || '--' }} / {{ activeVerificationApplication?.phone || '--' }}</span>
         </div>
 
+        <el-alert title="请先在车辆库完成录入并勾选托管业务形态；核验时按 VIN 和车牌关联具体车辆。车辆品牌、配置和租赁价格统一在车辆库维护。" type="info" :closable="false" />
         <el-form :model="verificationDraft" label-position="top" class="verify-form">
           <el-form-item label="VIN">
             <el-input data-testid="owner-car-verification-vin" v-model="verificationDraft.vin" placeholder="请输入车辆 VIN" />
@@ -232,39 +233,15 @@
           <el-form-item label="车牌号">
             <el-input data-testid="owner-car-verification-license-plate" v-model="verificationDraft.licensePlate" placeholder="请输入车牌号" />
           </el-form-item>
-          <el-form-item label="车辆名称">
-            <el-input data-testid="owner-car-verification-vehicle-name" v-model="verificationDraft.vehicleName" placeholder="例如：张三的托管房车" />
-          </el-form-item>
           <el-form-item label="车辆状态">
             <el-select v-model="verificationDraft.vehicleStatus">
               <el-option label="可用" value="available" />
               <el-option label="维护中" value="maintenance" />
-              <el-option label="暂不可用" value="inactive" />
+              <el-option label="暂不可用" value="offline" />
             </el-select>
-          </el-form-item>
-          <el-form-item label="品牌">
-            <el-input data-testid="owner-car-verification-brand" v-model="verificationDraft.brand" placeholder="选填" />
-          </el-form-item>
-          <el-form-item label="型号">
-            <el-input data-testid="owner-car-verification-model" v-model="verificationDraft.model" placeholder="选填" />
-          </el-form-item>
-          <el-form-item label="日租金（元）">
-            <el-input data-testid="owner-car-verification-daily-price" v-model="verificationDraft.dailyPriceYuan" placeholder="选填，例如 699" />
           </el-form-item>
           <el-form-item label="车主分成（%）">
             <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" placeholder="选填，0-100" />
-          </el-form-item>
-          <el-form-item label="座位数">
-            <el-input data-testid="owner-car-verification-seats" v-model="verificationDraft.seats" placeholder="选填" />
-          </el-form-item>
-          <el-form-item label="床位数">
-            <el-input data-testid="owner-car-verification-beds" v-model="verificationDraft.beds" placeholder="选填" />
-          </el-form-item>
-          <el-form-item label="变速箱">
-            <el-input data-testid="owner-car-verification-transmission" v-model="verificationDraft.transmission" placeholder="选填" />
-          </el-form-item>
-          <el-form-item label="能源类型">
-            <el-input data-testid="owner-car-verification-fuel-type" v-model="verificationDraft.fuelType" placeholder="选填" />
           </el-form-item>
           <el-form-item label="签名凭证 URL">
             <el-input data-testid="owner-car-verification-signature-url" v-model="verificationDraft.signatureAssetUrl" placeholder="请输入签名凭证 URL" />

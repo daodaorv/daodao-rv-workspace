@@ -17,12 +17,12 @@ import {
   toIsoString
 } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
+import { resolveBrandModel } from '../services/brand-model-service.js'
 
-const businessUseSchema = z.enum(['rental', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'hosting', 'static_hosting'])
+const businessFormSchema = z.enum(['rental', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'hosting', 'static_hosting'])
 
 const listVehiclesQuerySchema = z.object({
-  businessUse: businessUseSchema.optional(),
-  modelCatalogId: z.string().trim().optional(),
+  businessForm: businessFormSchema.optional(),
   keyword: z.string().trim().optional(),
   storeId: z.string().trim().optional(),
   cityId: z.string().trim().optional(),
@@ -38,13 +38,6 @@ const inventoryCalendarQuerySchema = z.object({
   cityId: z.string().trim().optional()
 })
 
-const listVehicleModelsQuerySchema = z.object({
-  keyword: z.string().trim().optional(),
-  status: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(20)
-})
-
 const updateVehicleStatusSchema = z.object({
   status: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning', 'retired']),
   reason: z.string().trim().max(200).optional()
@@ -56,13 +49,13 @@ const optionalLongText = z.string().trim().max(20000).nullable().optional()
 const vehicleSourceTypeSchema = z.enum(['self_operated', 'hosting', 'agency', 'partner'])
 
 const updateVehicleProfileSchema = z.object({
-  businessUses: z.array(businessUseSchema).min(1).max(6).optional(),
+  businessForms: z.array(businessFormSchema).min(1).max(6).optional(),
   storeId: optionalText,
   name: optionalText,
   brand: optionalText,
   model: optionalText,
-  type: vehicleTypeSchema.optional(),
-  dailyPrice: z.coerce.number().min(0).optional(),
+  vehicleType: vehicleTypeSchema.optional(),
+  rentalBasePriceCents: z.number().int().min(0).max(2147483647).optional(),
   seats: z.coerce.number().int().min(0).optional(),
   beds: z.coerce.number().int().min(0).optional(),
   transmission: optionalText,
@@ -128,57 +121,33 @@ const retireVehicleSchema = z.object({
   attachments: z.array(z.string().trim()).default([])
 })
 
-const vehicleModelMutationSchema = z.object({
-  code: optionalText,
-  name: optionalText,
-  brand: optionalText,
-  model: optionalText,
-  type: vehicleTypeSchema.optional(),
-  defaultDailyPrice: z.coerce.number().min(0).optional(),
-  seats: z.coerce.number().int().min(0).optional(),
-  beds: z.coerce.number().int().min(0).optional(),
-  transmission: optionalText,
-  fuelType: optionalText,
-  description: optionalLongText,
-  image: optionalText,
-  images: z.array(z.string().trim()).optional(),
-  features: z.array(z.string().trim()).optional(),
-  tags: z.array(z.string().trim()).optional(),
-  status: optionalText,
-  reason: z.string().trim().max(200).optional()
-})
-
 const createVehicleSchema = updateVehicleProfileSchema.extend({
   id: optionalText,
-  modelCatalogId: z.string().trim().min(1),
+  brandModelProfileId: z.string().trim().min(1).optional(),
+  name: z.string().trim().min(1),
+  brand: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+  vehicleType: vehicleTypeSchema,
+  rentalBasePriceCents: z.number().int().min(0).max(2147483647),
+  seats: z.coerce.number().int().min(0).optional(),
+  beds: z.coerce.number().int().min(0).optional(),
+  transmission: optionalText, fuelType: optionalText, description: optionalLongText, image: optionalText,
+  images: z.array(z.string().trim()).optional(), features: z.array(z.string().trim()).optional(), tags: z.array(z.string().trim()).optional(),
+  sourceType: vehicleSourceTypeSchema.optional(), operationCertificateNo: optionalText, insuranceStatus: optionalText,
+  insuranceExpireAt: optionalText, inspectionExpireAt: optionalText, nextMaintenanceAt: optionalText, assetOwner: optionalText, adminNotes: optionalText,
+  telematicsProvider: optionalText, telematicsDeviceId: optionalText, telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
+  telematicsActivatedAt: optionalText, telematicsLastEventAt: optionalText,
+  businessForms: z.array(businessFormSchema).min(1).max(6),
   storeId: z.string().trim().min(1),
   licensePlate: z.string().trim().min(1),
   vin: z.string().trim().min(1),
   status: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning']).default('offline'),
   reason: z.string().trim().min(1).max(200)
-})
+}).strict()
 
 const vehicleIdGenerator = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
-const vehicleModelCodeGenerator = customAlphabet('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 8)
-
-async function generateVehicleModelCode(app: FastifyInstance) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const code = `VM-${vehicleModelCodeGenerator()}`
-    const existing = await app.prisma.vehicleModelCatalog.findUnique({
-      where: { code },
-      select: { id: true }
-    })
-
-    if (!existing) {
-      return code
-    }
-  }
-
-  throw createHttpError(500, 'failed to generate vehicle model code')
-}
 
 const vehicleInclude = {
-  modelCatalog: true,
   store: {
     include: {
       city: true
@@ -257,12 +226,9 @@ type InventoryCalendarTransfer = Prisma.VehicleTransferRecordGetPayload<{
   }
 }>
 
-type VehicleModelCatalogRecord = Prisma.VehicleModelCatalogGetPayload<object>
-
 function buildVehicleWhere(query: z.infer<typeof listVehiclesQuerySchema>) {
   const where: Prisma.VehicleWhereInput = {}
-  if (query.businessUse) where.businessUses = { array_contains: [query.businessUse] }
-  if (query.modelCatalogId) where.modelCatalogId = query.modelCatalogId
+  if (query.businessForm) where.businessForms = { array_contains: [query.businessForm] }
 
   if (query.status) {
     where.status = query.status
@@ -286,25 +252,6 @@ function buildVehicleWhere(query: z.infer<typeof listVehiclesQuerySchema>) {
       { model: { contains: query.keyword } },
       { licensePlate: { contains: query.keyword } },
       { vin: { contains: query.keyword } }
-    ]
-  }
-
-  return where
-}
-
-function buildVehicleModelWhere(query: z.infer<typeof listVehicleModelsQuerySchema>) {
-  const where: Prisma.VehicleModelCatalogWhereInput = {}
-
-  if (query.status) {
-    where.status = query.status
-  }
-
-  if (query.keyword) {
-    where.OR = [
-      { code: { contains: query.keyword } },
-      { name: { contains: query.keyword } },
-      { brand: { contains: query.keyword } },
-      { model: { contains: query.keyword } }
     ]
   }
 
@@ -620,14 +567,13 @@ function buildVehicleProfileRiskAlerts(
 function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
   return {
     id: vehicle.id,
-    modelCatalogId: vehicle.modelCatalogId,
-    businessUses: vehicle.businessUses,
+    businessForms: vehicle.businessForms,
     storeId: vehicle.storeId,
     name: vehicle.name,
     brand: vehicle.brand,
     model: vehicle.model,
     status: vehicle.status,
-    dailyPrice: centsToYuan(vehicle.dailyPrice),
+    rentalBasePriceCents: vehicle.rentalBasePriceCents,
     licensePlate: vehicle.licensePlate,
     vin: vehicle.vin,
     sourceType: vehicle.sourceType,
@@ -643,31 +589,6 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
     telematicsBindingStatus: vehicle.telematicsBindingStatus,
     telematicsActivatedAt: toIsoString(vehicle.telematicsActivatedAt),
     telematicsLastEventAt: toIsoString(vehicle.telematicsLastEventAt)
-  }
-}
-
-function toVehicleModelPayload(model: VehicleModelCatalogRecord) {
-  return {
-    id: model.id,
-    code: model.code,
-    name: model.name,
-    brand: model.brand,
-    model: model.model,
-    type: normalizeVehicleType(model.type),
-    typeLabel: getVehicleTypeLabel(model.type),
-    defaultDailyPrice: centsToYuan(model.defaultDailyPrice),
-    seats: model.seats,
-    beds: model.beds,
-    transmission: model.transmission,
-    fuelType: model.fuelType,
-    description: model.description,
-    image: model.image,
-    images: normalizeJsonArray(model.images),
-    features: normalizeJsonArray(model.features),
-    tags: normalizeJsonArray(model.tags),
-    status: model.status,
-    createdAt: model.createdAt.toISOString(),
-    updatedAt: model.updatedAt.toISOString()
   }
 }
 
@@ -776,16 +697,15 @@ function toTransferRecordPayload(record: {
 async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelations) {
   return {
     id: vehicle.id,
-    modelCatalogId: vehicle.modelCatalogId,
-    businessUses: vehicle.businessUses,
+    businessForms: vehicle.businessForms,
     storeId: vehicle.storeId,
     name: vehicle.name,
     brand: vehicle.brand,
     model: vehicle.model,
-    type: normalizeVehicleType(vehicle.type),
-    typeLabel: getVehicleTypeLabel(vehicle.type),
+    vehicleType: normalizeVehicleType(vehicle.vehicleType),
+    typeLabel: getVehicleTypeLabel(vehicle.vehicleType),
     status: vehicle.status,
-    dailyPrice: centsToYuan(vehicle.dailyPrice),
+    rentalBasePriceCents: vehicle.rentalBasePriceCents,
     seats: vehicle.seats,
     beds: vehicle.beds,
     transmission: vehicle.transmission,
@@ -821,7 +741,6 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
       phone: vehicle.store.phone,
       businessHours: vehicle.store.businessHours
     },
-    modelCatalog: vehicle.modelCatalog ? toVehicleModelPayload(vehicle.modelCatalog) : null,
     hostingBindings: vehicle.hostingBindings.map((binding) => ({
       id: binding.id,
       accountId: binding.accountId,
@@ -1699,7 +1618,7 @@ async function buildVehicleInventoryCalendarPayload(
       storeName: vehicle.store.name,
       cityId: vehicle.store.cityId,
       cityName: vehicle.store.city.name,
-      dailyPrice: centsToYuan(vehicle.dailyPrice),
+      rentalBasePriceCents: vehicle.rentalBasePriceCents,
       days
     }
   })
@@ -1759,7 +1678,7 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'name', body.name, { nullable: false })
   assignStringField(data, 'brand', body.brand, { nullable: false })
   assignStringField(data, 'model', body.model, { nullable: false })
-  assignStringField(data, 'type', body.type, { nullable: false })
+  assignStringField(data, 'vehicleType', body.vehicleType, { nullable: false })
   assignStringField(data, 'transmission', body.transmission, { nullable: false })
   assignStringField(data, 'fuelType', body.fuelType, { nullable: false })
   assignStringField(data, 'description', body.description, { nullable: false })
@@ -1767,7 +1686,7 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'licensePlate', body.licensePlate, { nullable: true })
   assignStringField(data, 'vin', body.vin, { nullable: true })
   assignStringField(data, 'sourceType', body.sourceType, { nullable: false })
-  if (body.businessUses) data.businessUses = [...new Set(body.businessUses)]
+  if (body.businessForms) data.businessForms = [...new Set(body.businessForms)]
   assignStringField(data, 'operationCertificateNo', body.operationCertificateNo, { nullable: true })
   assignStringField(data, 'insuranceStatus', body.insuranceStatus, { nullable: true })
   assignStringField(data, 'assetOwner', body.assetOwner, { nullable: true })
@@ -1781,8 +1700,8 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignDateField(data, 'telematicsActivatedAt', body.telematicsActivatedAt)
   assignDateField(data, 'telematicsLastEventAt', body.telematicsLastEventAt)
 
-  if (body.dailyPrice !== undefined) {
-    data.dailyPrice = yuanToCents(body.dailyPrice)
+  if (body.rentalBasePriceCents !== undefined) {
+    data.rentalBasePriceCents = body.rentalBasePriceCents
   }
 
   if (body.seats !== undefined) {
@@ -1811,98 +1730,26 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   return data
 }
 
-function buildVehicleModelMutationData(body: z.infer<typeof vehicleModelMutationSchema>, options: { create: boolean }) {
-  const data: Prisma.VehicleModelCatalogUncheckedCreateInput | Prisma.VehicleModelCatalogUncheckedUpdateInput = {}
-
-  if (!options.create) {
-    assignStringField(data, 'code', body.code, { nullable: false })
-  }
-  assignStringField(data, 'name', body.name, { nullable: false })
-  assignStringField(data, 'brand', body.brand, { nullable: false })
-  assignStringField(data, 'model', body.model, { nullable: false })
-  assignStringField(data, 'type', body.type, { nullable: false })
-  assignStringField(data, 'transmission', body.transmission, { nullable: false })
-  assignStringField(data, 'fuelType', body.fuelType, { nullable: false })
-  assignStringField(data, 'description', body.description, { nullable: false })
-  assignStringField(data, 'image', body.image, { nullable: false })
-  assignStringField(data, 'status', body.status, { nullable: false })
-
-  if (body.defaultDailyPrice !== undefined) {
-    data.defaultDailyPrice = yuanToCents(body.defaultDailyPrice)
-  }
-
-  if (body.seats !== undefined) {
-    data.seats = body.seats
-  }
-
-  if (body.beds !== undefined) {
-    data.beds = body.beds
-  }
-
-  const images = normalizeStringArray(body.images)
-  if (images) {
-    data.images = images
-  }
-
-  const features = normalizeStringArray(body.features)
-  if (features) {
-    data.features = features
-  }
-
-  const tags = normalizeStringArray(body.tags)
-  if (tags) {
-    data.tags = tags
-  }
-
-  if (options.create) {
-    const missingRequired = ['name', 'brand', 'model', 'defaultDailyPrice'].filter((field) => data[field as keyof typeof data] === undefined)
-    if (missingRequired.length > 0) {
-      throw createHttpError(400, `vehicle model missing required fields: ${missingRequired.join(', ')}`)
-    }
-
-    if (!isVehicleType(data.type)) throw createHttpError(400, '请选择房车类型')
-    data.seats ??= 0
-    data.beds ??= 0
-    data.transmission ??= 'automatic'
-    data.fuelType ??= 'diesel'
-    data.description ??= ''
-    data.image ??= ''
-    data.images ??= []
-    data.features ??= []
-    data.tags ??= []
-    data.status ??= 'active'
-  }
-
-  return data
-}
-
-function buildVehicleCreateData(
-  body: z.infer<typeof createVehicleSchema>,
-  model: VehicleModelCatalogRecord
-): Prisma.VehicleUncheckedCreateInput {
-  const profileData = buildVehicleProfileUpdateData(body)
-  if (!isVehicleType(normalizeVehicleType(profileData.type ?? model.type))) throw createHttpError(400, '请先完善车型模板的房车类型')
-
+function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Prisma.VehicleUncheckedCreateInput {
   return {
     id: body.id || `vehicle_${vehicleIdGenerator()}`,
-    modelCatalogId: model.id,
-    businessUses: body.businessUses ?? ['rental'],
+    businessForms: [...new Set(body.businessForms)],
     storeId: body.storeId,
-    name: typeof profileData.name === 'string' ? profileData.name : model.name,
-    brand: typeof profileData.brand === 'string' ? profileData.brand : model.brand,
-    model: typeof profileData.model === 'string' ? profileData.model : model.model,
-    type: normalizeVehicleType(typeof profileData.type === 'string' ? profileData.type : model.type),
+    name: body.name,
+    brand: body.brand,
+    model: body.model,
+    vehicleType: body.vehicleType,
     status: body.status,
-    dailyPrice: typeof profileData.dailyPrice === 'number' ? profileData.dailyPrice : model.defaultDailyPrice,
-    seats: typeof profileData.seats === 'number' ? profileData.seats : model.seats,
-    beds: typeof profileData.beds === 'number' ? profileData.beds : model.beds,
-    transmission: typeof profileData.transmission === 'string' ? profileData.transmission : model.transmission,
-    fuelType: typeof profileData.fuelType === 'string' ? profileData.fuelType : model.fuelType,
-    description: typeof profileData.description === 'string' ? profileData.description : model.description,
-    image: typeof profileData.image === 'string' ? profileData.image : model.image,
-    images: (profileData.images ?? normalizeJsonArray(model.images)) as Prisma.InputJsonValue,
-    features: (profileData.features ?? normalizeJsonArray(model.features)) as Prisma.InputJsonValue,
-    tags: (profileData.tags ?? normalizeJsonArray(model.tags)) as Prisma.InputJsonValue,
+    rentalBasePriceCents: body.rentalBasePriceCents,
+    seats: body.seats ?? 0,
+    beds: body.beds ?? 0,
+    transmission: body.transmission ?? '',
+    fuelType: body.fuelType ?? '',
+    description: body.description ?? '',
+    image: body.image ?? body.images?.[0] ?? '',
+    images: body.images ?? [],
+    features: body.features ?? [],
+    tags: body.tags ?? [],
     licensePlate: body.licensePlate,
     vin: body.vin,
     sourceType: body.sourceType || 'self_operated',
@@ -1930,89 +1777,6 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       url: uploaded.url,
       publicPath: uploaded.publicPath
     })
-  })
-
-  app.get('/v1/vehicles/models', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const query = listVehicleModelsQuerySchema.parse(request.query)
-    const where = buildVehicleModelWhere(query)
-    const skip = (query.page - 1) * query.pageSize
-
-    const [total, models] = await Promise.all([
-      app.prisma.vehicleModelCatalog.count({ where }),
-      app.prisma.vehicleModelCatalog.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        skip,
-        take: query.pageSize
-      })
-    ])
-
-    return success({
-      models: models.map(toVehicleModelPayload),
-      pagination: buildPagination({
-        page: query.page,
-        pageSize: query.pageSize,
-        total
-      })
-    })
-  })
-
-  app.post('/v1/vehicles/models', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const body = vehicleModelMutationSchema.parse(request.body)
-    const data = buildVehicleModelMutationData(body, { create: true }) as Prisma.VehicleModelCatalogUncheckedCreateInput
-    data.code = await generateVehicleModelCode(app)
-
-    const model = await app.prisma.vehicleModelCatalog.create({
-      data
-    })
-
-    await createVehicleAuditLog(app, request, {
-      action: 'vehicles.model.create',
-      targetType: 'vehicle_model',
-      targetId: model.id,
-      reason: body.reason,
-      after: toVehicleModelPayload(model) as Prisma.InputJsonValue,
-      metadata: { code: model.code } as Prisma.InputJsonValue
-    })
-
-    return success(toVehicleModelPayload(model))
-  })
-
-  app.patch('/v1/vehicles/models/:modelId', { preHandler: [app.authenticate] }, async (request) => {
-    ensurePcAdminUser(request)
-    const { modelId } = request.params as { modelId: string }
-    const body = vehicleModelMutationSchema.parse(request.body)
-    const before = await app.prisma.vehicleModelCatalog.findUnique({
-      where: { id: modelId }
-    })
-
-    if (!before) {
-      throw createHttpError(404, 'vehicle model not found')
-    }
-
-    const data = buildVehicleModelMutationData(body, { create: false }) as Prisma.VehicleModelCatalogUncheckedUpdateInput
-    if (Object.keys(data).length === 0) {
-      throw createHttpError(400, 'vehicle model update payload is empty')
-    }
-
-    const updated = await app.prisma.vehicleModelCatalog.update({
-      where: { id: modelId },
-      data
-    })
-
-    await createVehicleAuditLog(app, request, {
-      action: 'vehicles.model.update',
-      targetType: 'vehicle_model',
-      targetId: modelId,
-      reason: body.reason,
-      before: toVehicleModelPayload(before) as Prisma.InputJsonValue,
-      after: toVehicleModelPayload(updated) as Prisma.InputJsonValue,
-      metadata: { code: updated.code } as Prisma.InputJsonValue
-    })
-
-    return success(toVehicleModelPayload(updated))
   })
 
   app.get('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
@@ -2056,26 +1820,28 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       organizationId: store.cityId
     })
 
-    const model = await app.prisma.vehicleModelCatalog.findUnique({
-      where: { id: body.modelCatalogId }
+    const vehicle = await app.prisma.$transaction(async tx => {
+      const profile = body.brandModelProfileId
+        ? await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
+        : await resolveBrandModel(tx, {
+            brand: body.brand, model: body.model, vehicleType: body.vehicleType,
+            images: body.images ?? [], seats: body.seats ?? 0, beds: body.beds ?? 0,
+            transmission: body.transmission ?? '', fuelType: body.fuelType ?? '',
+            features: body.features ?? [], description: body.description ?? ''
+          })
+      if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
+      const normalizeIdentity = (value: string) => value.normalize('NFKC').trim().toLowerCase()
+      if (body.brandModelProfileId && (normalizeIdentity(profile.brand) !== normalizeIdentity(body.brand) || normalizeIdentity(profile.model) !== normalizeIdentity(body.model))) {
+        throw createHttpError(409, '车辆品牌型号与所选资料不一致，请重新选择或清除资料关联')
+      }
+      return tx.vehicle.create({ data: { ...buildVehicleCreateData(body), brandModelProfileId: profile.id }, include: vehicleInclude })
     })
-
-    if (!model) {
-      throw createHttpError(404, '车型不存在')
-    }
-    if (model.status !== 'active') throw createHttpError(409, '车型已停用，不能新增车辆')
-
-    const vehicle = await app.prisma.vehicle.create({
-      data: buildVehicleCreateData(body, model),
-      include: vehicleInclude
-    })
-
     await createVehicleAuditLog(app, request, {
       action: 'vehicles.create',
       targetId: vehicle.id,
       reason: body.reason,
       after: toAuditVehicleSnapshot(vehicle) as Prisma.InputJsonValue,
-      metadata: { modelCatalogId: model.id, modelCode: model.code } as Prisma.InputJsonValue
+      metadata: { brandModelProfileId: vehicle.brandModelProfileId } as Prisma.InputJsonValue
     })
 
     return success(await toVehicleListItem(app, vehicle))

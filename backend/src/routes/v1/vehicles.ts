@@ -61,7 +61,7 @@ function toVehicleListItem(
     }
   }>
 ) {
-  const price = centsToYuan(vehicle.dailyPrice)
+  const price = centsToYuan(vehicle.rentalBasePriceCents)
   const images = Array.isArray(vehicle.images) ? vehicle.images : []
   const features = Array.isArray(vehicle.features) ? vehicle.features : []
   const tags = Array.isArray(vehicle.tags) ? vehicle.tags : []
@@ -71,12 +71,18 @@ function toVehicleListItem(
     name: vehicle.name,
     brand: vehicle.brand,
     model: vehicle.model,
-    type: getVehicleTypeLabel(vehicle.type),
-    typeCode: normalizeVehicleType(vehicle.type),
+    type: getVehicleTypeLabel(vehicle.vehicleType),
+    typeCode: normalizeVehicleType(vehicle.vehicleType),
     status: vehicle.status,
     price,
-    dailyPrice: price,
     basePrice: price,
+    rentalPricing: {
+      basePrice: price,
+      cityAdjustment: 0,
+      seasonAdjustment: 0,
+      customAdjustment: 0,
+      finalDailyPrice: price
+    },
     image: vehicle.image,
     images,
     seats: vehicle.seats,
@@ -117,10 +123,11 @@ function buildVehicleDetailHtml(vehicle: ReturnType<typeof toVehicleListItem>) {
 function buildVehicleWhere(input: z.infer<typeof listQuerySchema>) {
   const now = new Date()
   const where: Prisma.VehicleWhereInput = {
-    status: 'available'
+    status: 'available',
+    businessForms: { array_contains: ['rental'] }
   }
 
-  if (input.type) where.type = { in: getVehicleTypeFilterValues(input.type) }
+  if (input.type) where.vehicleType = { in: getVehicleTypeFilterValues(input.type) }
 
   if (input.cityId) {
     where.store = {
@@ -173,6 +180,10 @@ async function ensureVehicleLockable(vehicleId: string, startDate: Date, endDate
     return { ok: false as const, statusCode: 404, message: '车辆不存在' }
   }
 
+  if (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
+    return { ok: false as const, statusCode: 409, message: '该车辆未开放租赁业务' }
+  }
+
   if (vehicle.status !== 'available') {
     return { ok: false as const, statusCode: 409, message: '车辆当前不可锁定' }
   }
@@ -217,7 +228,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
             }
           }
         },
-        orderBy: [{ storeId: 'asc' }, { dailyPrice: 'asc' }, { createdAt: 'desc' }],
+        orderBy: [{ storeId: 'asc' }, { rentalBasePriceCents: 'asc' }, { createdAt: 'desc' }],
         skip,
         take: query.pageSize
       })
@@ -244,7 +255,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       }
     })
 
-    if (!vehicle) {
+    if (!vehicle || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
       return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
     }
 
@@ -291,7 +302,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
       where: { id: params.id }
     })
 
-    if (!vehicle) {
+    if (!vehicle || !Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('rental')) {
       return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
     }
 
@@ -328,10 +339,10 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
 
     const [total, favorites] = await Promise.all([
       prisma.vehicleFavorite.count({
-        where: { accountId: request.user.sub }
+        where: { accountId: request.user.sub, vehicle: { businessForms: { array_contains: ['rental'] } } }
       }),
       prisma.vehicleFavorite.findMany({
-        where: { accountId: request.user.sub },
+        where: { accountId: request.user.sub, vehicle: { businessForms: { array_contains: ['rental'] } } },
         include: {
           vehicle: {
             include: {

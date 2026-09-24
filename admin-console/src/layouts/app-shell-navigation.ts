@@ -59,7 +59,8 @@ export const menuGroups: AppShellMenuGroup[] = [
     ...(cooperationEnabled ? [{ to: '/cooperation/service-executors', label: '服务执行目录', helper: '整备、维修执行主体与服务范围', actionCode: 'cooperation.partners.manage' }] : []),
   ] },
   { key: 'vehicles', label: '车辆资源', helper: '车型模板与车辆资源状态', items: [
-    { to: '/vehicle-models', label: '车型库', helper: '车型模板与配置', actionCode: 'vehicles.manage' },
+    { to: '/brand-models', label: '品牌库', helper: '品牌型号资料与录入参考', actionCode: 'vehicles.manage' },
+    { to: '/vehicle-models', label: '车型库', helper: '车辆分类字典', actionCode: 'vehicles.manage' },
     { to: '/vehicles', label: '车辆库', helper: '车辆台账、资源状态与锁定', actionCode: 'vehicles.manage' },
   ] },
   { key: 'stores', label: '门店网络', helper: '城市、门店与服务网络', items: [

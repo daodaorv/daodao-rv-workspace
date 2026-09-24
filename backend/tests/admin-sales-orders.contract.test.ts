@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
+import { randomUUID } from 'node:crypto'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
@@ -12,9 +13,14 @@ beforeAll(async () => {
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
-  saleVehicleId = (await app.prisma.vehicle.findFirstOrThrow({ where: { modelCatalogId: { not: null } } })).id
+  const template = await app.prisma.vehicle.findFirstOrThrow()
+  saleVehicleId = `sales-fixture-${randomUUID()}`
+  await app.prisma.vehicle.create({ data: { ...template, id: saleVehicleId,
+    brandModelProfileId: null, licensePlate: null, vin: null,
+    telematicsDeviceId: null, businessForms: ['used_vehicle_sale'], images: [], features: [], tags: [] } })
+  await app.prisma.vehicleCostRecord.create({ data: { vehicleId: saleVehicleId, costType: 'used_vehicle_sale', amountCents: 9000000, effectiveFrom: new Date('2020-01-01T00:00:00Z'), source: '测试成本凭据', remark: '验证销售成本快照' } })
 })
-afterAll(async () => { if (orderId) { const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } }); await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } }); await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } }); await app.prisma.commissionAllocation.deleteMany({ where: { orderId } }); await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: orderId } } }); await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId } }); await app.prisma.salesTransactionOrder.delete({ where: { id: orderId } }).catch(() => undefined) }; if (commissionPlanId) await app.prisma.commissionPlan.delete({ where: { id: commissionPlanId } }).catch(() => undefined); await app?.close() })
+afterAll(async () => { if (orderId) { const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } }); await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } }); await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } }); await app.prisma.commissionAllocation.deleteMany({ where: { orderId } }); await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: orderId } } }); await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId } }); await app.prisma.salesTransactionOrder.delete({ where: { id: orderId } }).catch(() => undefined) }; if (commissionPlanId) await app.prisma.commissionPlan.delete({ where: { id: commissionPlanId } }).catch(() => undefined); if (saleVehicleId) await app.prisma.vehicle.deleteMany({ where: { id: saleVehicleId } }); await app?.close() })
 
 describe('sales transaction orders', () => {
   it('requires authentication', async () => {
@@ -31,6 +37,9 @@ describe('sales transaction orders', () => {
     orderId = response.json().data.id
     expect(response.json().data).toMatchObject({ businessType: 'used_vehicle_sale', status: 'draft', totalAmountCents: 15000000 })
     expect(response.json().data.feeSnapshot[0]).toMatchObject({ feeType: 'sale_price', excludeFromCommission: false })
+    expect(response.json().data.resourceSnapshot.vehicleId).toBe(saleVehicleId)
+    expect(response.json().data.resourceSnapshot.modelCatalogId).toBeUndefined()
+    expect(response.json().data.resourceSnapshot.costSnapshot).toMatchObject({ status: 'recorded', costType: 'used_vehicle_sale', record: { amountCents: 9000000 } })
     const detail = await app.inject({ method: 'GET', url: `/api/admin/v1/sales-orders/${orderId}`, headers: { authorization: `Bearer ${token}` } })
     expect(detail.statusCode).toBe(200)
     expect(detail.json().data.supplierSettlementSnapshot).toEqual([{ supplierId: 'supplier-test', feeType: 'vehicle_cost', quotedCents: 12000000, ruleVersion: 1 }])

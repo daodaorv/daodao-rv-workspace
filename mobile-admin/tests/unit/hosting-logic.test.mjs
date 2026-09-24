@@ -247,7 +247,6 @@ test('hosting asset intake draft normalizes and validates formal fields', () => 
   )
 
   assert.deepEqual(draft, {
-    vehicleType: '',
     vin: 'LFV3A24G9P3000001',
     licensePlate: '默认车牌',
     signerName: '默认签字人',

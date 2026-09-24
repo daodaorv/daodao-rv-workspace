@@ -14,7 +14,7 @@ const BASE_ACCOUNT_PHONES = {
   mobileAdmin: '13700000000'
 } as const
 
-const DELETE_MODEL_EXCLUDES = new Set(['ContentPage', 'SystemConfig'])
+const DELETE_MODEL_EXCLUDES = new Set(['ContentPage', 'SystemConfig', 'VehicleMasterDataArchive'])
 const STRING_PREFIX_MARKERS = ['test_', 'TEST-', '[TEST]']
 const STRING_CONTAINS_MARKERS = ['[TEST]', 'manual_verification_seed']
 const JSON_CONTAINS_MARKERS = ['[TEST]', 'manual_verification_seed']
@@ -71,7 +71,12 @@ function buildDeleteWhereSql(model: (typeof Prisma.dmmf.datamodel.models)[number
 
     const columnName = field.dbName ?? field.name
     if (field.type === 'String') {
-      conditions.push(...buildStringFieldConditions(columnName))
+      if (field.isList) {
+        const elementConditions = buildStringFieldConditions('marked_value').join(' OR ')
+        conditions.push(`EXISTS (SELECT 1 FROM unnest(${quoteIdent(columnName)}) AS marked_values(marked_value) WHERE ${elementConditions})`)
+      } else {
+        conditions.push(...buildStringFieldConditions(columnName))
+      }
     } else if (field.type === 'Json') {
       conditions.push(...buildJsonFieldConditions(columnName))
     }

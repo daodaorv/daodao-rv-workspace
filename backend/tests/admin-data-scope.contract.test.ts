@@ -88,25 +88,16 @@ async function cleanupVehicleFixture() {
 }
 
 async function ensureCrossStoreVehicleFixture() {
-  const model = await prisma.vehicleModelCatalog.findFirst({
-    orderBy: { createdAt: 'asc' }
-  })
-
-  if (!model) {
-    throw new Error('seeded vehicle model missing')
-  }
-
   await prisma.vehicle.create({
     data: {
       id: CROSS_STORE_VEHICLE_ID,
-      modelCatalogId: model.id,
       storeId: 'store_hz_002',
       name: '数据范围测试杭州二店房车',
       brand: 'Scope Test',
       model: 'HZ2',
-      type: 'rv',
+      vehicleType: 'rv',
       status: 'available',
-      dailyPrice: 88000,
+      rentalBasePriceCents: 88000,
       seats: 4,
       beds: 2,
       transmission: 'auto',

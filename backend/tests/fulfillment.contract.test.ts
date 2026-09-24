@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, afterEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -505,6 +505,8 @@ function getTaskStatusCode(task: Record<string, unknown> | undefined) {
 }
 
 beforeAll(async () => {
+  // These cases cover the evidence-based task flow; unified dual-sign acceptance has its own contracts.
+  vi.stubEnv('UNIFIED_ACCEPTANCE_ENABLED', 'false')
   app = await createApp()
   await app.ready()
 
@@ -546,6 +548,7 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
+  vi.unstubAllEnvs()
   await cleanupTestOrders()
   await cleanupWalletArtifacts(customerAccountId)
   await resetWalletBalance(customerAccountId)

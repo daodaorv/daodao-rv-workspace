@@ -888,36 +888,32 @@ describe('hosting contract', () => {
       }
     })
 
-    const intakeModel = await prisma.vehicleModelCatalog.findUniqueOrThrow({
-      where: { code: 'maxus-v90-living' }
+    const intakePayload = { vin: assetVin, licensePlate: 'ZJ-HOC-09', signatureAssetUrl, contractNo, contractFileUrl }
+    const rejectIntake = async (extra: Record<string, unknown> = {}) => app.inject({
+      method: 'PUT', url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/status`,
+      headers: { authorization: `Bearer ${mobileAdminToken}` },
+      payload: { status: 'completed', assetIntake: { ...intakePayload, ...extra } }
     })
-    expect(intakeModel.status).toBe('active')
-
-    // A new asset must not bypass the model catalog, and a rejected intake must not mutate it.
-    for (const modelCatalogId of [undefined, 'missing-hosting-model']) {
-      const rejectedIntake = await app.inject({
-        method: 'PUT',
-        url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/status`,
-        headers: { authorization: `Bearer ${mobileAdminToken}` },
-        payload: {
-          status: 'completed',
-          assetIntake: {
-            ...(modelCatalogId ? { modelCatalogId } : {}),
-            vin: assetVin,
-            licensePlate: 'ZJ-HOC-09',
-            signatureAssetUrl,
-            contractNo,
-            contractFileUrl
-          }
-        }
-      })
-      expect(rejectedIntake.statusCode).toBe(409)
-      expect(rejectedIntake.json().message).toContain('有效车型')
-      expect(await prisma.vehicle.findUnique({ where: { vin: assetVin } })).toBeNull()
-      expect(await prisma.fulfillmentTask.findUniqueOrThrow({
-        where: { id: reviewPayload.fulfillmentTaskId }
-      })).toMatchObject({ status: 'pending' })
-    }
+    const missingVehicle = await rejectIntake()
+    expect(missingVehicle.statusCode).toBe(409)
+    expect(missingVehicle.json().message).toContain('车辆库')
+    expect(await prisma.vehicle.findUnique({ where: { vin: assetVin } })).toBeNull()
+    const masterResponse = await app.inject({ method: 'POST', url: '/api/admin/v1/vehicles',
+      headers: { authorization: `Bearer ${adminToken}` }, payload: {
+        name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c',
+        rentalBasePriceCents: 68000, businessForms: ['consignment_sale'], storeId: 'store_hz_001',
+        licensePlate: 'ZJ-HOC-09', vin: assetVin, seats: 4, beds: 2, status: 'available',
+        images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'], reason: '托管验收前车辆入库'
+      } })
+    expect(masterResponse.statusCode, masterResponse.body).toBe(200)
+    const masterVehicleId = masterResponse.json().data.id
+    expect((await rejectIntake()).statusCode).toBe(409)
+    await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { businessForms: ['consignment_sale', 'hosting'] } })
+    expect((await rejectIntake({ licensePlate: '其他车牌' })).statusCode).toBe(409)
+    // Old template parameters and on-site price edits are explicitly rejected.
+    expect((await rejectIntake({ modelCatalogId: 'obsolete' })).statusCode).toBe(400)
+    expect((await rejectIntake({ dailyPriceCents: 1 })).statusCode).toBe(400)
+    expect(await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: reviewPayload.fulfillmentTaskId } })).toMatchObject({ status: 'pending' })
 
     const completeResponse = await app.inject({
       method: 'PUT',
@@ -929,17 +925,8 @@ describe('hosting contract', () => {
         status: 'completed',
         note: 'owner-car verification passed',
         assetIntake: {
-          modelCatalogId: intakeModel.id,
           vin: assetVin,
           licensePlate: 'ZJ-HOC-09',
-          vehicleName: 'Owner Hosted RV 09',
-          brand: 'MAXUS',
-          model: 'V90',
-          dailyPriceCents: 68000,
-          seats: 4,
-          beds: 2,
-          transmission: 'automatic',
-          fuelType: 'diesel',
           image: 'https://example.com/uploads/asset-cover.jpg',
           photos: ['https://example.com/uploads/asset-cover.jpg'],
           signatureAssetUrl,
@@ -1023,19 +1010,11 @@ describe('hosting contract', () => {
       where: { vin: assetVin }
     })
     expect(onboardedVehicle).toMatchObject({
-      modelCatalogId: intakeModel.id,
-      name: intakeModel.name,
-      brand: intakeModel.brand,
-      model: intakeModel.model,
-      type: intakeModel.type,
-      seats: intakeModel.seats,
-      beds: intakeModel.beds,
-      businessUses: expect.arrayContaining(['hosting', 'rental']),
-      dailyPrice: 68000,
-      licensePlate: 'ZJ-HOC-09',
-      sourceType: 'hosting',
-      status: 'available',
-      storeId: 'store_hz_001'
+      id: masterVehicleId, name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90',
+      vehicleType: 'motorhome_c', seats: 4, beds: 2,
+      businessForms: ['consignment_sale', 'hosting'], rentalBasePriceCents: 68000,
+      images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'],
+      licensePlate: 'ZJ-HOC-09', sourceType: 'hosting', status: 'available', storeId: 'store_hz_001'
     })
 
     const onboardedBinding = await prisma.hostingVehicleBinding.findUniqueOrThrow({

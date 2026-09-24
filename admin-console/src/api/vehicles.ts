@@ -13,9 +13,6 @@ import type {
   AdminVehicleInventoryCalendarPayload,
   AdminVehicleInventoryCalendarQuery,
   AdminUploadAssetPayload,
-  AdminVehicleModelListPayload,
-  AdminVehicleModelListQuery,
-  AdminVehicleModelRecord,
   AdminVehicleRecord,
   AdminVehicleTransferRecord,
   AdminVehicleLockRecord,
@@ -27,7 +24,6 @@ import type {
   RetireAdminVehicleParams,
   RetireAdminVehicleResult,
   TransferAdminVehicleParams,
-  UpsertAdminVehicleModelParams,
   UpdateAdminVehicleProfileParams,
   UpdateAdminVehicleStatusParams,
   UpdateAdminVehicleStatusResult
@@ -38,25 +34,10 @@ function buildVehicleQuery(params?: AdminVehicleListQuery) {
   const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
 
   if (input) {
-    appendOptionalStringParam(query, 'businessUse', input.businessUse)
-    appendOptionalStringParam(query, 'modelCatalogId', input.modelCatalogId)
+    appendOptionalStringParam(query, 'businessForm', input.businessForm)
     appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalStringParam(query, 'cityId', input.cityId, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'storeId', input.storeId, { omitValues: ['all'] })
-    appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
-    appendOptionalPositiveIntegerParam(query, 'page', input.page)
-    appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
-  }
-
-  return buildQueryString(query)
-}
-
-function buildVehicleModelQuery(params?: AdminVehicleModelListQuery) {
-  const query = new URLSearchParams()
-  const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
-
-  if (input) {
-    appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
@@ -87,10 +68,6 @@ export function fetchAdminVehicleInventoryCalendar(params: AdminVehicleInventory
   return request<AdminVehicleInventoryCalendarPayload>(
     `/admin/v1/vehicles/inventory-calendar${buildVehicleInventoryCalendarQuery(params)}`
   )
-}
-
-export function fetchAdminVehicleModels(params?: AdminVehicleModelListQuery) {
-  return request<AdminVehicleModelListPayload>(`/admin/v1/vehicles/models${buildVehicleModelQuery(params)}`)
 }
 
 export function uploadAdminVehicleAsset(file: File) {
@@ -135,54 +112,12 @@ function appendOptionalBodyStringArray(body: Record<string, unknown>, key: strin
   }
 }
 
-function buildVehicleModelBody(data: UpsertAdminVehicleModelParams) {
-  const input = data as Partial<UpsertAdminVehicleModelParams> | null | undefined
-  const body: Record<string, unknown> = {}
-
-  appendOptionalBodyString(body, 'name', input?.name)
-  appendOptionalBodyString(body, 'brand', input?.brand)
-  appendOptionalBodyString(body, 'model', input?.model)
-  appendOptionalBodyString(body, 'type', input?.type)
-  appendOptionalBodyNumber(body, 'defaultDailyPrice', input?.defaultDailyPrice)
-  appendOptionalBodyNumber(body, 'seats', input?.seats)
-  appendOptionalBodyNumber(body, 'beds', input?.beds)
-  appendOptionalBodyString(body, 'transmission', input?.transmission)
-  appendOptionalBodyString(body, 'fuelType', input?.fuelType)
-  appendOptionalBodyString(body, 'description', input?.description)
-  appendOptionalBodyString(body, 'image', input?.image)
-  appendOptionalBodyStringArray(body, 'images', input?.images)
-  appendOptionalBodyStringArray(body, 'features', input?.features)
-  appendOptionalBodyStringArray(body, 'tags', input?.tags)
-  appendOptionalBodyString(body, 'status', input?.status)
-  appendOptionalBodyString(body, 'reason', input?.reason)
-
-  return body
-}
-
-export function createAdminVehicleModel(data: UpsertAdminVehicleModelParams) {
-  return request<AdminVehicleModelRecord>('/admin/v1/vehicles/models', {
-    method: 'POST',
-    body: JSON.stringify(buildVehicleModelBody(data))
-  })
-}
-
-export function updateAdminVehicleModel(data: UpsertAdminVehicleModelParams & { modelId: string }) {
-  const input = data as Partial<UpsertAdminVehicleModelParams & { modelId: string }> | null | undefined
-
-  return request<AdminVehicleModelRecord>(
-    `/admin/v1/vehicles/models/${encodeRequiredPathParam(input?.modelId, 'modelId')}`,
-    {
-      method: 'PATCH',
-      body: JSON.stringify(buildVehicleModelBody(data))
-    }
-  )
-}
-
 export function createAdminVehicle(data: CreateAdminVehicleParams) {
   const input = data as Partial<CreateAdminVehicleParams> | null | undefined
   const body: Record<string, unknown> = {}
 
-  appendOptionalBodyString(body, 'modelCatalogId', input?.modelCatalogId)
+  appendOptionalBodyString(body, 'brandModelProfileId', input?.brandModelProfileId)
+  appendOptionalBodyStringArray(body, 'businessForms', input?.businessForms)
   appendOptionalBodyString(body, 'storeId', input?.storeId)
   appendOptionalBodyString(body, 'status', input?.status)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
@@ -204,8 +139,8 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyString(body, 'name', input?.name)
   appendOptionalBodyString(body, 'brand', input?.brand)
   appendOptionalBodyString(body, 'model', input?.model)
-  appendOptionalBodyString(body, 'type', input?.type)
-  appendOptionalBodyNumber(body, 'dailyPrice', input?.dailyPrice)
+  appendOptionalBodyString(body, 'vehicleType', input?.vehicleType)
+  appendOptionalBodyNumber(body, 'rentalBasePriceCents', input?.rentalBasePriceCents)
   appendOptionalBodyNumber(body, 'seats', input?.seats)
   appendOptionalBodyNumber(body, 'beds', input?.beds)
   appendOptionalBodyString(body, 'transmission', input?.transmission)
@@ -226,12 +161,13 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   const input = data as Partial<UpdateAdminVehicleProfileParams> | null | undefined
   const body: Record<string, unknown> = {}
 
+  appendOptionalBodyStringArray(body, 'businessForms', input?.businessForms)
   appendOptionalBodyString(body, 'storeId', input?.storeId)
   appendOptionalBodyString(body, 'name', input?.name)
   appendOptionalBodyString(body, 'brand', input?.brand)
   appendOptionalBodyString(body, 'model', input?.model)
-  appendOptionalBodyString(body, 'type', input?.type)
-  appendOptionalBodyNumber(body, 'dailyPrice', input?.dailyPrice)
+  appendOptionalBodyString(body, 'vehicleType', input?.vehicleType)
+  appendOptionalBodyNumber(body, 'rentalBasePriceCents', input?.rentalBasePriceCents)
   appendOptionalBodyNumber(body, 'seats', input?.seats)
   appendOptionalBodyNumber(body, 'beds', input?.beds)
   appendOptionalBodyString(body, 'transmission', input?.transmission)

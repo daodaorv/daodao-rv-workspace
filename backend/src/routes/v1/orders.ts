@@ -1,3 +1,5 @@
+import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
+import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../../lib/vehicle-types.js'
 import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
@@ -561,13 +563,19 @@ function toVehiclePayload(vehicle: OrderWithRelations['vehicle']) {
     name: vehicle.name,
     brand: vehicle.brand,
     model: vehicle.model,
-    type: getVehicleTypeLabel(vehicle.type),
-    typeCode: normalizeVehicleType(vehicle.type),
+    type: getVehicleTypeLabel(vehicle.vehicleType),
+    typeCode: normalizeVehicleType(vehicle.vehicleType),
     image: vehicle.image,
     images,
     features,
-    price: centsToYuan(vehicle.dailyPrice),
-    dailyPrice: centsToYuan(vehicle.dailyPrice),
+    price: centsToYuan(vehicle.rentalBasePriceCents),
+    rentalPricing: {
+      basePrice: centsToYuan(vehicle.rentalBasePriceCents),
+      cityAdjustment: 0,
+      seasonAdjustment: 0,
+      customAdjustment: 0,
+      finalDailyPrice: centsToYuan(vehicle.rentalBasePriceCents)
+    },
     specifications: {
       seats: vehicle.seats,
       fuelType: vehicle.fuelType,
@@ -603,7 +611,7 @@ function toOrderPayload(order: OrderWithRelations) {
         actualAmount: order.actualAmount
       }
     : calculateOrderPrice({
-        vehicleDailyPrice: order.vehicle.dailyPrice,
+        rentalFeeCents: 0,
         pickupTime: order.pickupTime,
         returnTime: order.returnTime,
         insuranceType: rentalInsuranceType || undefined,
@@ -612,9 +620,19 @@ function toOrderPayload(order: OrderWithRelations) {
   const rentalServiceFee = order.hostingSelfUseRequest
     ? price.serviceFee
     : (order.serviceFee > 0 ? order.serviceFee : calculateRentalAdditionalServicesFee(storedAdditionalServices))
+  const frozenPricing = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
+    ? order.pricingSnapshot as { rentalFeeCents?: number; rentalFee?: number; rentalPricing?: unknown }
+    : null
+  const frozenRentalFee = typeof frozenPricing?.rentalFeeCents === 'number'
+    ? frozenPricing.rentalFeeCents
+    : typeof frozenPricing?.rentalFee === 'number'
+      ? frozenPricing.rentalFee
+      : null
   const rentalFee = order.hostingSelfUseRequest
     ? price.rentalFee
-    : Math.max(0, order.totalAmount - price.insuranceFee - rentalServiceFee)
+    : frozenRentalFee !== null
+      ? frozenRentalFee
+      : Math.max(0, order.totalAmount - price.insuranceFee - rentalServiceFee)
   const insurancePlanId = rentalInsuranceType || order.insuranceType || null
   const insurancePlan = insurancePlanId || insurancePlanName || price.insuranceFee > 0
     ? {
@@ -1340,8 +1358,7 @@ async function buildAftersaleSummaryByOrderId(orderIds: string[]) {
 }
 
 async function findVehicleOrThrow(vehicleId: string) {
-  return prisma.vehicle.findUnique({
-    where: { id: vehicleId },
+  return prisma.vehicle.findFirst({ where: { id: vehicleId, businessForms: { array_contains: ['rental'] } },
     include: {
       store: {
         include: {
@@ -1484,7 +1501,7 @@ async function assertCustomerOrderOwner(
 }
 
 function calculateOrderPrice(input: {
-  vehicleDailyPrice: number
+  rentalFeeCents: number
   pickupTime: Date
   returnTime: Date
   insuranceType?: string
@@ -1492,7 +1509,7 @@ function calculateOrderPrice(input: {
   couponDiscountCents?: number
 }) {
   const rentalDays = getRentalDays(input.pickupTime, input.returnTime)
-  const rentalFee = input.vehicleDailyPrice * rentalDays
+  const rentalFee = input.rentalFeeCents
   const insuranceType = normalizeInsuranceType(input.insuranceType)
   const insuranceFee = (insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
   const serviceFee = calculateRentalAdditionalServicesFee(input.additionalServices ?? [])
@@ -1536,15 +1553,6 @@ function generateIncidentReportNo() {
   return `IR${y}${m}${d}${orderNoAlphabet()}`
 }
 
-function resolveDailyPrice(order: OrderWithRelations) {
-  const rentalDays = getRentalDays(order.pickupTime, order.returnTime)
-  if (rentalDays <= 0) {
-    return 0
-  }
-
-  return Math.round(order.totalAmount / rentalDays)
-}
-
 function canRequestRenewal(order: OrderWithRelations) {
   return ['confirmed', 'ready', 'in_use'].includes(order.status)
 }
@@ -1576,8 +1584,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const rentalDays = getRentalDays(pickupTime, returnTime)
     const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
 
+    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: vehicle.id, pickupTime, returnTime })
     const basePrice = calculateOrderPrice({
-      vehicleDailyPrice: vehicle.dailyPrice,
+      rentalFeeCents: rentalQuote.rentalFeeCents,
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
@@ -1601,7 +1610,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     }
 
     const price = calculateOrderPrice({
-      vehicleDailyPrice: vehicle.dailyPrice,
+      rentalFeeCents: rentalQuote.rentalFeeCents,
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
@@ -1610,6 +1619,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
 
     return success({
+      rentalPricing: rentalQuote,
       rentalFee: centsToYuan(price.rentalFee),
       insuranceFee: centsToYuan(price.insuranceFee),
       serviceFee: centsToYuan(price.serviceFee),
@@ -1693,8 +1703,9 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const rentalDays = getRentalDays(pickupTime, returnTime)
     const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
 
+    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: vehicle.id, pickupTime, returnTime })
     const basePrice = calculateOrderPrice({
-      vehicleDailyPrice: vehicle.dailyPrice,
+      rentalFeeCents: rentalQuote.rentalFeeCents,
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
@@ -1719,7 +1730,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     }
 
     const price = calculateOrderPrice({
-      vehicleDailyPrice: vehicle.dailyPrice,
+      rentalFeeCents: rentalQuote.rentalFeeCents,
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
@@ -1730,6 +1741,11 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const insurancePlanName = getInsurancePlanName(insuranceType, body.insurancePlanName)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
+      const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: vehicle.id, pickupTime, returnTime })
+      if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) {
+        throw Object.assign(new Error('车辆价格已变化，请重新确认报价'), { statusCode: 409 })
+      }
+      const vehicleCostSnapshot = await snapshotVehicleCosts(tx, vehicle.id, new Date())
       const orderNo = generateOrderNo()
       const commissionFeeItems = [
         { id: 'rental_fee', feeType: 'rental_fee', name: '车辆租赁费', amountCents: price.rentalFee },
@@ -1758,6 +1774,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           returnTime,
           status: 'pending',
           totalAmount: price.totalAmount,
+          pricingSnapshot: frozenQuote,
+          vehicleCostSnapshot,
           actualAmount: price.actualAmount,
           insuranceType: insuranceType || null,
           insurancePlanName: insurancePlanName || null,
@@ -2085,12 +2103,14 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     const originalReturnTime = result.order.returnTime
     const newReturnTime = new Date(originalReturnTime.getTime() + body.days * 24 * 60 * 60 * 1000)
-    const dailyPrice = resolveDailyPrice(result.order)
-    const totalAmount = dailyPrice * body.days
+    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
+    const dailyPrice = Math.round(rentalQuote.rentalFeeCents / body.days)
+    const totalAmount = rentalQuote.rentalFeeCents
 
     return success({
       orderId: result.order.id,
       orderNo: result.order.orderNo,
+      rentalPricing: rentalQuote,
       requestedDays: body.days,
       originalReturnTime: originalReturnTime.toISOString(),
       newReturnTime: newReturnTime.toISOString(),
@@ -2114,14 +2134,20 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     const originalReturnTime = result.order.returnTime
     const newReturnTime = new Date(originalReturnTime.getTime() + body.days * 24 * 60 * 60 * 1000)
-    const dailyPrice = resolveDailyPrice(result.order)
-    const totalAmount = dailyPrice * body.days
+    const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
+    const dailyPrice = Math.round(rentalQuote.rentalFeeCents / body.days)
+    const totalAmount = rentalQuote.rentalFeeCents
 
     const renewal = await prisma.$transaction(async (tx) => {
+      const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
+      if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) throw Object.assign(new Error('续租价格已变化，请重新确认'), { statusCode: 409 })
+      const vehicleCostSnapshot = await snapshotVehicleCosts(tx, result.order.vehicleId, new Date())
       const created = await tx.orderExtensionRequest.create({
         data: {
           orderId: result.order.id,
           extensionNo: generateExtensionNo(),
+          pricingSnapshot: frozenQuote,
+          vehicleCostSnapshot,
           requestedDays: body.days,
           originalReturnTime,
           newReturnTime,
@@ -2144,6 +2170,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     return success({
       extensionId: renewal.id,
+      rentalPricing: renewal.pricingSnapshot,
       extensionNo: renewal.extensionNo,
       orderId: result.order.id,
       orderNo: result.order.orderNo,

@@ -13,8 +13,6 @@ import type {
   AdminVehicleInventoryCalendarVehicleDay,
   AdminVehicleInventoryCalendarVehicleUtilizationItem,
   AdminVehicleLockRecord,
-  AdminVehicleModelListPayload,
-  AdminVehicleModelRecord,
   AdminVehicleOperationRecord,
   AdminVehicleProfileRiskAlert,
   AdminVehicleRecord,
@@ -26,7 +24,6 @@ import type {
   PaginationPayload,
   RetireAdminVehicleParams,
   TransferAdminVehicleParams,
-  UpsertAdminVehicleModelParams,
   UpdateAdminVehicleProfileParams
 } from '@/api/types'
 
@@ -247,32 +244,6 @@ function normalizeAdminVehicleTelematicsReadiness(value: unknown): AdminVehicleT
   }
 }
 
-export function normalizeAdminVehicleModelPayload(value: unknown): AdminVehicleModelRecord {
-  const source = isRecord(value) ? value : {}
-
-  return {
-    id: normalizeString(source.id),
-    code: normalizeString(source.code),
-    name: normalizeString(source.name),
-    brand: normalizeString(source.brand),
-    model: normalizeString(source.model),
-    type: normalizeString(source.type),
-    defaultDailyPrice: normalizeNumber(source.defaultDailyPrice),
-    seats: normalizeNumber(source.seats),
-    beds: normalizeNumber(source.beds),
-    transmission: normalizeString(source.transmission),
-    fuelType: normalizeString(source.fuelType),
-    description: normalizeString(source.description),
-    image: normalizeString(source.image),
-    images: normalizeStringArray(source.images),
-    features: normalizeStringArray(source.features),
-    tags: normalizeStringArray(source.tags),
-    status: normalizeString(source.status),
-    createdAt: normalizeString(source.createdAt),
-    updatedAt: normalizeString(source.updatedAt)
-  }
-}
-
 export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord {
   const source = isRecord(value) ? value : {}
   const store = isRecord(source.store) ? source.store : {}
@@ -280,14 +251,13 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
 
   return {
     id: normalizeString(source.id),
-    modelCatalogId: normalizeString(source.modelCatalogId) || null,
     storeId: normalizeString(source.storeId),
     name: normalizeString(source.name),
     brand: normalizeString(source.brand),
     model: normalizeString(source.model),
-    type: normalizeString(source.type),
+    vehicleType: normalizeString(source.vehicleType),
     status: normalizeString(source.status),
-    dailyPrice: normalizeNumber(source.dailyPrice),
+    rentalBasePriceCents: normalizeNumber(source.rentalBasePriceCents),
     seats: normalizeNumber(source.seats),
     beds: normalizeNumber(source.beds),
     transmission: normalizeString(source.transmission),
@@ -299,7 +269,7 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
     vin: normalizeString(source.vin) || null,
-    businessUses: Array.isArray(source.businessUses) ? source.businessUses.filter((v): v is string => typeof v === 'string') : ['rental'],
+    businessForms: Array.isArray(source.businessForms) ? source.businessForms.filter((v): v is string => typeof v === 'string') : [],
     sourceType: normalizeVehicleSourceType(source.sourceType),
     operationCertificateNo: normalizeString(source.operationCertificateNo) || null,
     insuranceStatus: normalizeString(source.insuranceStatus) || null,
@@ -324,7 +294,6 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
       phone: normalizeString(store.phone),
       businessHours: normalizeString(store.businessHours)
     },
-    modelCatalog: source.modelCatalog ? normalizeAdminVehicleModelPayload(source.modelCatalog) : null,
     summary: {
       activeLockCount: normalizeNumber(summary.activeLockCount),
       orderCount: normalizeNumber(summary.orderCount),
@@ -589,7 +558,7 @@ function normalizeAdminVehicleInventoryCalendarVehicle(value: unknown): AdminVeh
     storeName: normalizeString(source.storeName),
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
-    dailyPrice: normalizeNumber(source.dailyPrice),
+    rentalBasePriceCents: normalizeNumber(source.rentalBasePriceCents),
     days: normalizeRecordArray(source.days, normalizeAdminVehicleInventoryCalendarVehicleDay)
   }
 }
@@ -609,29 +578,14 @@ export function normalizeAdminVehicleInventoryCalendarPayload(
   }
 }
 
-export function normalizeAdminVehicleModelListPayload(
-  payload: Partial<AdminVehicleModelListPayload> | unknown,
-  fallbackPagination: PaginationPayload
-) {
-  const source = isRecord(payload) ? payload : {}
-  const models = Array.isArray(source.models)
-    ? source.models.map(normalizeAdminVehicleModelPayload).filter((model) => Boolean(model.id))
-    : []
-
-  return {
-    models,
-    pagination: normalizePagination(source.pagination, fallbackPagination, models.length)
-  }
-}
-
 export interface AdminVehicleProfileForm {
-  businessUses?: string[]
+  businessForms?: string[]
   storeId: string
   name: string
   brand: string
   model: string
-  type: string
-  dailyPrice: number
+  vehicleType: string
+  rentalBasePrice: number
   seats: number
   beds: number
   transmission: string
@@ -693,29 +647,21 @@ export interface AdminVehicleRetireForm {
   attachmentsText?: string
 }
 
-export interface AdminVehicleModelForm {
-  code: string
+export interface AdminVehicleCreateForm {
+  businessForms?: string[]
   name: string
   brand: string
   model: string
-  type: string
-  defaultDailyPrice: number
+  vehicleType: string
+  rentalBasePrice: number
   seats: number
   beds: number
   transmission: string
   fuelType: string
   description: string
-  image: string
-  imagesText: string
-  featuresText: string
-  tagsText: string
-  status: string
-  reason: string
-}
-
-export interface AdminVehicleCreateForm {
-  businessUses?: string[]
-  modelCatalogId: string
+  images: string[]
+  features: string[]
+  brandModelProfileId?: string
   storeId: string
   status?: string
   licensePlate: string
@@ -861,8 +807,8 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     name: vehicle?.name ?? '',
     brand: vehicle?.brand ?? '',
     model: vehicle?.model ?? '',
-    type: normalizeVehicleType(vehicle?.type),
-    dailyPrice: vehicle?.dailyPrice ?? 0,
+    vehicleType: normalizeVehicleType(vehicle?.vehicleType),
+    rentalBasePrice: (vehicle?.rentalBasePriceCents ?? 0) / 100,
     seats: vehicle?.seats ?? 0,
     beds: vehicle?.beds ?? 0,
     transmission: vehicle?.transmission ?? '',
@@ -874,7 +820,7 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     vin: vehicle?.vin ?? '',
-    businessUses: vehicle?.businessUses ?? ['rental'],
+    businessForms: vehicle?.businessForms ?? [],
     sourceType: normalizeVehicleSourceType(vehicle?.sourceType),
     operationCertificateNo: vehicle?.operationCertificateNo ?? '',
     insuranceStatus: vehicle?.insuranceStatus ?? '',
@@ -892,79 +838,6 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
   }
 }
 
-export function buildVehicleModelForm(model: AdminVehicleModelRecord | undefined): AdminVehicleModelForm {
-  return {
-    code: model?.code ?? '',
-    name: model?.name ?? '',
-    brand: model?.brand ?? '',
-    model: model?.model ?? '',
-    type: normalizeVehicleType(model?.type),
-    defaultDailyPrice: model?.defaultDailyPrice ?? 0,
-    seats: model?.seats ?? 0,
-    beds: model?.beds ?? 0,
-    transmission: model?.transmission ?? 'automatic',
-    fuelType: model?.fuelType ?? 'diesel',
-    description: model?.description ?? '',
-    image: model?.image ?? '',
-    imagesText: normalizeStringArray(model?.images).join('\n'),
-    featuresText: normalizeStringArray(model?.features).join('\n'),
-    tagsText: normalizeStringArray(model?.tags).join('\n'),
-    status: model?.status ?? 'active',
-    reason: ''
-  }
-}
-
-export function buildVehicleModelPlan(options: {
-  activeVehicleId: string
-  modelId: string | undefined
-  form: AdminVehicleModelForm
-}) {
-  if (options.activeVehicleId) {
-    return { status: 'busy' } as const
-  }
-
-  const defaultDailyPrice = normalizeNumber(options.form.defaultDailyPrice)
-  const name = normalizeString(options.form.name)
-  const brand = normalizeString(options.form.brand)
-
-  if (!name || !brand || defaultDailyPrice < 0) {
-    return { status: 'invalid', message: 'invalid vehicle model form' } as const
-  }
-
-  if (!options.modelId && !isVehicleType(normalizeVehicleType(options.form.type))) {
-    return { status: 'invalid', message: '请选择房车类型' } as const
-  }
-
-  const payload: UpsertAdminVehicleModelParams = {
-    name,
-    brand,
-    model: normalizeString(options.form.model),
-    ...(isVehicleType(normalizeVehicleType(options.form.type)) ? { type: normalizeVehicleType(options.form.type) } : {}),
-    defaultDailyPrice,
-    seats: normalizeNumber(options.form.seats),
-    beds: normalizeNumber(options.form.beds),
-    transmission: normalizeString(options.form.transmission) || 'automatic',
-    fuelType: normalizeString(options.form.fuelType) || 'diesel',
-    description: normalizeRichTextHtml(options.form.description),
-    image: normalizeString(options.form.image),
-    images: linesToStrings(options.form.imagesText),
-    features: linesToStrings(options.form.featuresText),
-    tags: linesToStrings(options.form.tagsText),
-    status: normalizeString(options.form.status) || 'active',
-    reason: normalizeString(options.form.reason)
-  }
-
-  const cleaned = Object.fromEntries(
-    Object.entries(payload).filter(([, value]) => Array.isArray(value) ? value.length > 0 : value !== '' && value !== undefined)
-  ) as UpsertAdminVehicleModelParams
-
-  return {
-    status: 'ready',
-    modelId: normalizeString(options.modelId),
-    payload: cleaned
-  } as const
-}
-
 export function buildVehicleCreatePlan(options: {
   activeVehicleId: string
   form: AdminVehicleCreateForm
@@ -973,23 +846,32 @@ export function buildVehicleCreatePlan(options: {
     return { status: 'busy' } as const
   }
 
-  const modelCatalogId = normalizeString(options.form.modelCatalogId)
+  const name = normalizeString(options.form.name)
+  const brand = normalizeString(options.form.brand)
+  const model = normalizeString(options.form.model)
+  const vehicleType = normalizeString(options.form.vehicleType)
+  const rentalBasePriceCents = Math.round(options.form.rentalBasePrice * 100)
   const storeId = normalizeString(options.form.storeId)
   const licensePlate = normalizeString(options.form.licensePlate)
   const vin = normalizeString(options.form.vin)
   const reason = normalizeString(options.form.reason)
 
-  if (!modelCatalogId || !storeId || !licensePlate || !vin || !reason) {
+  if (!name || !brand || !model || !vehicleType || !Number.isSafeInteger(rentalBasePriceCents) || rentalBasePriceCents < 0 || !options.form.businessForms?.length || !storeId || !licensePlate || !vin || !reason) {
     return { status: 'invalid', message: 'invalid vehicle create form' } as const
   }
 
   const payload: CreateAdminVehicleParams = {
-    modelCatalogId,
+    name, brand, model, vehicleType, rentalBasePriceCents,
+    brandModelProfileId: options.form.brandModelProfileId,
+    seats: options.form.seats, beds: options.form.beds,
+    transmission: options.form.transmission, fuelType: options.form.fuelType,
+    description: options.form.description,
+    images: [...options.form.images], features: [...options.form.features],
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
     vin,
-    businessUses: options.form.businessUses,
+    businessForms: options.form.businessForms,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),
@@ -1035,8 +917,8 @@ export function buildVehicleProfileUpdatePlan(options: {
     name: normalizeString(options.form.name),
     brand: normalizeString(options.form.brand),
     model: normalizeString(options.form.model),
-    ...(isVehicleType(normalizeVehicleType(options.form.type)) ? { type: normalizeVehicleType(options.form.type) } : {}),
-    dailyPrice: normalizeNumber(options.form.dailyPrice),
+    ...(isVehicleType(normalizeVehicleType(options.form.vehicleType)) ? { vehicleType: normalizeVehicleType(options.form.vehicleType) } : {}),
+    rentalBasePriceCents: Math.round(normalizeNumber(options.form.rentalBasePrice) * 100),
     seats: normalizeNumber(options.form.seats),
     beds: normalizeNumber(options.form.beds),
     transmission: normalizeString(options.form.transmission),
@@ -1048,7 +930,7 @@ export function buildVehicleProfileUpdatePlan(options: {
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     vin: normalizeString(options.form.vin),
-    businessUses: options.form.businessUses,
+    businessForms: options.form.businessForms,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),

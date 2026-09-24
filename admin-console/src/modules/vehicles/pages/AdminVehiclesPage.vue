@@ -1,15 +1,14 @@
 <template>
   <div class="page">
-    <section v-if="!isModelEditorPage" class="toolbar">
+    <section class="toolbar">
       <div>
         <p class="eyebrow">车辆中心</p>
-        <h2>{{ vehicleResourcePageTitle }}</h2>
+        <h2>车辆库</h2>
       </div>
       <div class="toolbar__actions">
-        <template v-if="isVehicleLibraryView">
+        <template>
           <el-select v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
-          <el-select v-model="libraryModelFilter" clearable filterable placeholder="全部车型" @change="loadVehicles"><el-option v-for="item in vehicleModels" :key="item.id" :value="item.id" :label="item.name" /></el-select>
-          <el-select v-model="businessUseFilter" clearable placeholder="全部业务用途" @change="loadVehicles"><el-option v-for="item in businessUses" :key="item.value" :value="item.value" :label="item.label" /></el-select>
+          <el-select v-model="businessFormFilter" clearable placeholder="全部业务形态" @change="loadVehicles"><el-option v-for="item in businessForms" :key="item.value" :value="item.value" :label="item.label" /></el-select>
           <el-input v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌 / VIN" @keyup.enter="loadVehicles" />
           <el-select v-model="statusFilter" placeholder="状态" @change="loadVehicles">
             <el-option label="全部状态" value="all" />
@@ -22,50 +21,13 @@
           <el-button type="primary" @click="loadVehicles">刷新</el-button>
           <el-button @click="openVehicleCreate">新增车辆</el-button>
         </template>
-        <template v-else>
-          <el-button @click="openModelEditor()">新增车型</el-button>
-        </template>
+
       </div>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
-    <section v-if="isModelLibraryView && !isModelEditorPage" id="vehicle-models" ref="modelLibrarySection" class="model-panel">
-      <div class="model-panel__header">
-        <h3>车型库</h3>
-        <div class="model-panel__filters">
-          <el-input v-model="modelKeyword" clearable placeholder="车型 / 品牌" @keyup.enter="loadVehicleModels" />
-          <el-select v-model="modelStatusFilter" @change="loadVehicleModels">
-            <el-option label="全部状态" value="all" />
-            <el-option label="启用" value="active" />
-            <el-option label="停用" value="disabled" />
-          </el-select>
-          <el-button @click="loadVehicleModels">刷新</el-button>
-        </div>
-      </div>
-      <el-table :data="filteredVehicleModels" row-key="id" border empty-text="暂无车型模板">
-        <el-table-column label="车型" min-width="220">
-          <template #default="{ row }">
-            <strong>{{ row.name }}</strong>
-            <small class="muted">{{ row.brand }} {{ row.model }} / {{ row.code }}</small>
-          </template>
-        </el-table-column>
-        <el-table-column label="默认日租价" min-width="110">
-          <template #default="{ row }">¥{{ row.defaultDailyPrice }}</template>
-        </el-table-column>
-        <el-table-column label="配置" min-width="160">
-          <template #default="{ row }">{{ row.seats }} 座 / {{ row.beds }} 床 / {{ row.transmission }}</template>
-        </el-table-column>
-        <el-table-column label="状态" prop="status" min-width="100" />
-        <el-table-column label="操作" min-width="100">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openModelEditor(row)">编辑</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </section>
-
-    <section v-if="isVehicleLibraryView" class="inventory-panel">
+    <section class="inventory-panel">
       <div class="inventory-panel__header">
         <div>
           <h3>车辆库存日历</h3>
@@ -312,7 +274,7 @@
       </el-table>
     </section>
 
-    <section v-if="isVehicleLibraryView" id="vehicles-library" ref="vehicleLibrarySection" class="vehicle-library-panel">
+    <section id="vehicles-library" ref="vehicleLibrarySection" class="vehicle-library-panel">
       <div class="vehicle-library-panel__header">
         <div>
           <h3>车辆库</h3>
@@ -340,7 +302,7 @@
           </template>
         </el-table-column>
         <el-table-column label="日租价" min-width="100">
-          <template #default="{ row }">¥{{ row.dailyPrice }}</template>
+          <template #default="{ row }">¥{{ (row.rentalBasePriceCents / 100).toFixed(2) }}</template>
         </el-table-column>
         <el-table-column label="状态" min-width="100">
           <template #default="{ row }">
@@ -378,6 +340,7 @@
 
     <el-drawer v-model="detailVisible" size="620px" title="车辆详情">
       <div v-if="selectedVehicle" class="drawer-stack">
+        <VehicleCostPanel :key="selectedVehicle.id" :vehicle-id="selectedVehicle.id" />
         <section>
           <h3>{{ selectedVehicle.name }}</h3>
           <p class="muted">{{ selectedVehicle.licensePlate || '-' }} / {{ selectedVehicle.vin || '-' }}</p>
@@ -538,7 +501,7 @@
           <div class="vehicle-overview__grid">
             <div>
               <span class="vehicle-overview__label">房车类型</span>
-              <strong>{{ getVehicleTypeLabel(selectedVehicle.type) }}</strong>
+            <strong>{{ getVehicleTypeLabel(selectedVehicle.vehicleType) }}</strong>
             </div>
             <div>
               <span class="vehicle-overview__label">车辆来源</span>
@@ -546,7 +509,7 @@
             </div>
             <div>
               <span class="vehicle-overview__label">日租价</span>
-              <strong>¥{{ selectedVehicle.dailyPrice }}</strong>
+              <strong>¥{{ (selectedVehicle.rentalBasePriceCents / 100).toFixed(2) }}</strong>
             </div>
             <div>
               <span class="vehicle-overview__label">配置</span>
@@ -574,7 +537,7 @@
           </div>
           <div>
             <h4>房车类型</h4>
-            <el-select v-model="profileForm.type" placeholder="请选择房车类型"><el-option v-if="profileForm.type && !isVehicleType(profileForm.type)" :value="profileForm.type" :label="getVehicleTypeLabel(profileForm.type)" disabled />
+            <el-select v-model="profileForm.vehicleType" placeholder="请选择房车类型"><el-option v-if="profileForm.vehicleType && !isVehicleType(profileForm.vehicleType)" :value="profileForm.vehicleType" :label="getVehicleTypeLabel(profileForm.vehicleType)" disabled />
               <el-option-group v-for="group in VEHICLE_TYPE_GROUPS" :key="group.label" :label="group.label"><el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" /></el-option-group>
             </el-select>
           </div>
@@ -595,14 +558,14 @@
         <label>车辆名称<el-input v-model="profileForm.name" /></label>
         <label>品牌<el-input v-model="profileForm.brand" /></label>
         <label>型号<el-input v-model="profileForm.model" /></label>
-        <label>日租价<el-input-number v-model="profileForm.dailyPrice" :min="0" /></label>
+        <label>租赁基础价（元/日）<el-input-number v-model="profileForm.rentalBasePrice" :min="0" /></label>
         <label>座位<el-input-number v-model="profileForm.seats" :min="0" /></label>
         <label>床位<el-input-number v-model="profileForm.beds" :min="0" /></label>
         <label>变速箱<el-input v-model="profileForm.transmission" /></label>
         <label>燃料<el-input v-model="profileForm.fuelType" /></label>
         <label>车牌<el-input v-model="profileForm.licensePlate" /></label>
         <label>VIN<el-input v-model="profileForm.vin" /></label>
-        <label>业务用途<el-select v-model="profileForm.businessUses" multiple><el-option v-for="item in businessUses" :key="item.value" :value="item.value" :label="item.label" /></el-select></label>
+        <label>业务形态<el-checkbox-group v-model="profileForm.businessForms"><el-checkbox v-for="item in businessForms" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
         <label>来源
           <el-select v-model="profileForm.sourceType">
             <el-option v-for="option in VEHICLE_SOURCE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
@@ -1066,126 +1029,30 @@
       </div>
     </el-drawer>
 
-    <section v-if="isModelEditorPage && modelVisible" class="model-editor-page">
-      <header class="model-panel__header"><h2>{{ editingModelId ? '修改车型' : '新增车型' }}</h2><el-button @click="closeModelEditor">返回车型库</el-button></header>
-      <div class="drawer-stack">
-        <section class="model-hint">
-          <div>
-            <h4>编码</h4>
-            <p class="muted">{{ modelForm.code || '保存后系统生成' }}</p>
-          </div>
-          <div>
-            <h4>房车类型</h4>
-            <el-select v-model="modelForm.type" placeholder="请选择房车类型"><el-option v-if="modelForm.type && !isVehicleType(modelForm.type)" :value="modelForm.type" :label="getVehicleTypeLabel(modelForm.type)" disabled />
-              <el-option-group v-for="group in VEHICLE_TYPE_GROUPS" :key="group.label" :label="group.label"><el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" /></el-option-group>
-            </el-select>
-          </div>
-        </section>
-        <div class="form-grid">
-          <label>名称<el-input v-model="modelForm.name" /></label>
-          <label>品牌<el-input v-model="modelForm.brand" /></label>
-          <label>型号<el-input v-model="modelForm.model" /></label>
-          <label>默认日租价<el-input-number v-model="modelForm.defaultDailyPrice" :min="0" /></label>
-          <label>座位<el-input-number v-model="modelForm.seats" :min="0" /></label>
-          <label>床位<el-input-number v-model="modelForm.beds" :min="0" /></label>
-          <label>变速箱<el-input v-model="modelForm.transmission" /></label>
-          <label>燃料<el-input v-model="modelForm.fuelType" /></label>
-          <label>状态
-            <el-select v-model="modelForm.status">
-              <el-option label="启用" value="active" />
-              <el-option label="停用" value="disabled" />
-            </el-select>
-          </label>
-          <label>封面图上传
-            <input ref="modelCoverInput" class="file-input" type="file" accept="image/*" @change="handleModelCoverUpload" />
-          </label>
-          <div class="full asset-preview" v-if="modelForm.image">
-            <img :src="modelForm.image" alt="封面图预览" />
-            <div class="asset-preview__actions">
-              <el-button link type="primary" @click="replaceModelImage">替换</el-button>
-              <el-button link type="danger" @click="modelForm.image = ''">移除</el-button>
-            </div>
-          </div>
-          <label class="full">描述富文本
-            <div class="rich-editor">
-              <div class="rich-editor__toolbar">
-              <small>图片可多选上传，插入后可拖动调整位置。</small>
-                <el-button size="small" @mousedown.prevent @click="applyRichText('bold')">B</el-button>
-                <el-button size="small" @mousedown.prevent @click="applyRichText('italic')">I</el-button>
-                <el-button size="small" @mousedown.prevent @click="applyRichText('insertUnorderedList')">• 列表</el-button>
-                <el-button size="small" @mousedown.prevent @click="triggerModelEditorUpload('image')">图片</el-button>
-                <el-button size="small" @mousedown.prevent @click="triggerModelEditorUpload('video')">视频</el-button>
-                <el-button size="small" @mousedown.prevent @click="clearModelDescription">清空</el-button>
-              </div>
-              <div
-                ref="modelDescriptionEditor"
-                class="rich-editor__content"
-                contenteditable="true"
-                @dragstart="richImageDrag.start" @dragover="richImageDrag.over" @drop="richImageDrag.drop($event, syncModelDescription)" @dragend="richImageDrag.end"
-              @input="syncModelDescription"
-                @blur="syncModelDescription"
-                @keyup="saveModelDescriptionSelection"
-                @mouseup="saveModelDescriptionSelection"
-                @focus="saveModelDescriptionSelection"
-              ></div>
-              <input ref="modelEditorImageInput" class="hidden-file-input" type="file" accept="image/*" multiple @change="handleModelEditorUpload" />
-              <input ref="modelEditorVideoInput" class="hidden-file-input" type="file" accept="video/*" @change="handleModelEditorUpload" />
-            </div>
-          </label>
-          <label class="full">图片库
-            <input class="file-input" type="file" accept="image/*" multiple @change="handleModelImagesUpload" />
-            <div class="asset-gallery">
-              <div v-for="(image, index) in modelImageList" :key="`${image}-${index}`" class="asset-gallery__item" draggable="true" @dragstart="startModelImageDrag(index)" @dragend="modelImageDragIndex = null" @dragover.prevent @drop="dropModelImage(index)">
-                <img :src="image" alt="车型图片" />
-                <div class="asset-gallery__actions">
-                  <el-button link type="primary" @click="setModelCover(image)">设为封面</el-button>
-                  <el-button link type="danger" @click="removeModelImage(index)">删除</el-button>
-                </div>
-              </div>
-            </div>
-          </label>
-          <div class="full structured-field">
-            <span class="structured-field__label">配置</span>
-            <el-checkbox-group v-model="modelFeatureSelections" @change="syncModelFeatureText">
-              <el-checkbox v-for="option in VEHICLE_FEATURE_OPTIONS" :key="option" :label="option">{{ option }}</el-checkbox>
-            </el-checkbox-group>
-            <div class="structured-field__custom">
-              <el-input v-model="modelFeatureDraft" placeholder="输入自定义配置后回车或点击添加" @keyup.enter="addModelFeature" />
-              <el-button @click="addModelFeature">添加配置</el-button>
-            </div>
-            <div v-if="modelFeatureCustomItems.length" class="tag-list">
-              <el-tag v-for="item in modelFeatureCustomItems" :key="item" closable @close="removeModelFeature(item)">{{ item }}</el-tag>
-            </div>
-          </div>
-          <div class="full structured-field">
-            <span class="structured-field__label">标签</span>
-            <el-checkbox-group v-model="modelTagSelections" @change="syncModelTagText">
-              <el-checkbox v-for="option in VEHICLE_TAG_OPTIONS" :key="option" :label="option">{{ option }}</el-checkbox>
-            </el-checkbox-group>
-            <div class="structured-field__custom">
-              <el-input v-model="modelTagDraft" placeholder="输入自定义标签后回车或点击添加" @keyup.enter="addModelTag" />
-              <el-button @click="addModelTag">添加标签</el-button>
-            </div>
-            <div v-if="modelTagCustomItems.length" class="tag-list">
-              <el-tag v-for="item in modelTagCustomItems" :key="item" closable @close="removeModelTag(item)">{{ item }}</el-tag>
-            </div>
-          </div>
-          <label class="full">变更原因<el-input v-model="modelForm.reason" /></label>
-        </div>
-      </div>
-      <div class="drawer-actions">
-        <el-button @click="closeModelEditor">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeVehicleId)" @click="handleModelSubmit">保存</el-button>
-      </div>
-    </section>
-
     <el-drawer v-model="vehicleCreateVisible" size="560px" title="新增车辆">
       <div class="form-grid single">
-        <label>车型模板
-          <el-select v-model="vehicleCreateForm.modelCatalogId" filterable>
-            <el-option v-for="model in vehicleModels.filter(item => item.status === 'active')" :key="model.id" :label="`${model.brand} ${model.name}`" :value="model.id" />
+        <label>调用品牌资料（选填）
+          <el-select v-model="vehicleCreateForm.brandModelProfileId" filterable remote clearable :remote-method="searchIntakeProfiles" :loading="intakeProfilesLoading" placeholder="输入品牌或型号查询；也可直接填写下方资料" @change="applyIntakeProfile">
+            <el-option v-for="profile in intakeProfiles" :key="profile.id" :value="profile.id" :label="`${profile.brand} ${profile.model}`" />
           </el-select>
         </label>
+        <label>车辆名称<el-input v-model="vehicleCreateForm.name" /></label>
+        <label>品牌<el-input v-model="vehicleCreateForm.brand" /></label>
+        <label>型号<el-input v-model="vehicleCreateForm.model" /></label>
+        <label>车型
+          <el-select v-model="vehicleCreateForm.vehicleType">
+            <el-option v-for="item in intakeVehicleTypes" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+        </label>
+        <label>租赁基础价（元/日）<el-input-number v-model="vehicleCreateForm.rentalBasePrice" :min="0" :precision="2" /></label>
+        <label>座位数<el-input-number v-model="vehicleCreateForm.seats" :min="1" :precision="0" /></label>
+        <label>卧位数<el-input-number v-model="vehicleCreateForm.beds" :min="0" :precision="0" /></label>
+        <label>变速箱<el-input v-model="vehicleCreateForm.transmission" /></label>
+        <label>燃料类型<el-input v-model="vehicleCreateForm.fuelType" /></label>
+        <label>配置<el-select v-model="vehicleCreateForm.features" multiple filterable allow-create default-first-option /></label>
+        <label>车辆说明<el-input v-model="vehicleCreateForm.description" type="textarea" /></label>
+        <label>车辆图片<input type="file" accept="image/*" multiple :disabled="intakeUploading" @change="uploadIntakeImages" /></label>
+        <div v-for="(src, index) in vehicleCreateForm.images" :key="index"><img :src="src" alt="车辆图片" style="width:120px;height:90px;object-fit:cover" /><el-button @click="vehicleCreateForm.images.splice(index, 1)">移除</el-button></div>
         <label>所属门店
           <el-cascader
             v-model="vehicleCreateStoreSelection"
@@ -1207,7 +1074,7 @@
         </label>
         <label>车牌<el-input v-model="vehicleCreateForm.licensePlate" /></label>
         <label>VIN<el-input v-model="vehicleCreateForm.vin" /></label>
-        <label>业务用途<el-select v-model="vehicleCreateForm.businessUses" multiple><el-option v-for="item in businessUses" :key="item.value" :value="item.value" :label="item.label" /></el-select></label>
+        <label>业务形态<el-checkbox-group v-model="vehicleCreateForm.businessForms"><el-checkbox v-for="item in businessForms" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
         <label>来源
           <el-select v-model="vehicleCreateForm.sourceType">
             <el-option v-for="option in VEHICLE_SOURCE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
@@ -1240,11 +1107,12 @@
 </template>
 
 <script setup lang="ts">
+import { request } from '@/api/http'
+import VehicleCostPanel from '../components/VehicleCostPanel.vue'
 import { createRichImageDrag } from '../rich-image-drag'
 const richImageDrag = createRichImageDrag()
-import { isVehicleType } from '@/shared/vehicle-types'
+import { isVehicleType, VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -1270,25 +1138,25 @@ import { fetchCities, fetchStores } from '@/api/store'
 import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import {
   createAdminVehicle,
-  createAdminVehicleModel,
+
   createAdminVehicleLock,
   createAdminVehicleOperationRecord,
   fetchAdminVehicleInventoryCalendar,
-  fetchAdminVehicleModels,
+
   fetchAdminVehicleDetail,
   fetchAdminVehicles,
   releaseAdminVehicleLock,
   retireAdminVehicle,
   transferAdminVehicle,
   uploadAdminVehicleAsset,
-  updateAdminVehicleModel,
+
   updateAdminVehicleProfile,
   updateAdminVehicleStatus
 } from '@/api/vehicles'
 import type {
   AdminVehicleInventoryCalendarPayload,
   AdminVehicleInventoryCalendarVehicleDay,
-  AdminVehicleModelRecord,
+
   AdminVehicleRecord,
   CityItem,
   StoreItem
@@ -1298,8 +1166,7 @@ import {
   buildVehicleCreatePlan,
   buildVehicleLockBatchesFromDates,
   buildVehicleManualLockPlan,
-  buildVehicleModelForm,
-  buildVehicleModelPlan,
+
   buildVehicleOperationRecordPlan,
   buildVehicleProfileForm,
   buildVehicleProfileUpdatePlan,
@@ -1318,7 +1185,7 @@ import {
   type AdminVehicleCreateForm,
   type AdminVehicleInventoryCalendarFilterForm,
   type AdminVehicleManualLockForm,
-  type AdminVehicleModelForm,
+
   type AdminVehicleOperationRecordForm,
   type AdminVehicleProfileForm,
   type AdminVehicleRetireForm,
@@ -1345,29 +1212,7 @@ const OPERATION_RECORD_STATUS_OPTIONS = [
   { value: 'completed', label: '已完成' },
   { value: 'cancelled', label: '已取消' }
 ]
-const route = useRoute()
-const router = useRouter()
-const isModelEditorPage = computed(() => route.name === 'admin-vehicle-model-editor')
-const modelLibrarySection = ref<HTMLElement | null>(null)
 const vehicleLibrarySection = ref<HTMLElement | null>(null)
-const activeVehicleResourceView = computed(() => getVehicleLibraryTarget())
-const isModelLibraryView = computed(() => activeVehicleResourceView.value === 'models')
-const isVehicleLibraryView = computed(() => activeVehicleResourceView.value === 'vehicles')
-const vehicleResourcePageTitle = computed(() => isModelLibraryView.value ? '车型库' : '车辆库')
-
-function getVehicleLibraryTarget() {
-  if ((route.name === 'admin-vehicle-models' || isModelEditorPage.value) || route.query.view === 'models') {
-    return 'models'
-  }
-
-  return 'vehicles'
-}
-
-async function scrollToVehicleLibraryTarget() {
-  await nextTick()
-  const target = getVehicleLibraryTarget() === 'models' ? modelLibrarySection.value : vehicleLibrarySection.value
-  target?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-}
 
 function parseLineItems(value: string | null | undefined) {
   return (value ?? '')
@@ -1409,24 +1254,16 @@ const defaultInventoryStartDate = formatDateInputFromDate(new Date())
 const defaultInventoryEndDate = formatDateInputFromDate(addDaysForDateInput(new Date(), 13))
 
 const vehicles = ref<AdminVehicleRecord[]>([])
-const businessUseFilter = ref('')
+const businessFormFilter = ref('')
 const libraryStoreFilter = ref('')
-const libraryModelFilter = ref('')
-const businessUses = [{value:'rental',label:'租赁'},{value:'new_vehicle_sale',label:'新车销售'},{value:'used_vehicle_sale',label:'二手车销售'},{value:'consignment_sale',label:'寄售'},{value:'hosting',label:'托管'},{value:'static_hosting',label:'静态托管'}]
-const vehicleModels = ref<AdminVehicleModelRecord[]>([])
-const filteredVehicleModels = computed(() => vehicleModels.value.filter(item =>
-  (modelStatusFilter.value === 'all' || item.status === modelStatusFilter.value) &&
-  (!modelKeyword.value || `${item.name} ${item.brand} ${item.model} ${item.code}`.toLowerCase().includes(modelKeyword.value.toLowerCase()))
-))
+const businessForms = [{value:'rental',label:'租赁'},{value:'new_vehicle_sale',label:'新车销售'},{value:'used_vehicle_sale',label:'二手车销售'},{value:'consignment_sale',label:'寄售'},{value:'hosting',label:'托管'},{value:'static_hosting',label:'静态托管'}]
 const inventoryCalendar = ref<AdminVehicleInventoryCalendarPayload>(normalizeAdminVehicleInventoryCalendarPayload({}))
 const inventoryDateRange = ref<string[]>([defaultInventoryStartDate, defaultInventoryEndDate])
 const inventoryStoreSelection = ref<string[]>([])
 const inventoryCityId = ref('')
 const inventoryStoreId = ref('')
 const keyword = ref('')
-const modelKeyword = ref('')
 const statusFilter = ref('all')
-const modelStatusFilter = ref('all')
 const loading = ref(false)
 const inventoryLoading = ref(false)
 const errorMessage = ref('')
@@ -1438,10 +1275,8 @@ const manualLockVisible = ref(false)
 const operationRecordVisible = ref(false)
 const transferVisible = ref(false)
 const retireVisible = ref(false)
-const modelVisible = ref(false)
 const vehicleCreateVisible = ref(false)
 const selectedVehicle = ref<AdminVehicleRecord | null>(null)
-const editingModelId = ref('')
 const operationsTab = ref<VehicleActionTab>('status')
 const cities = ref<CityItem[]>([])
 const stores = ref<StoreItem[]>([])
@@ -1452,19 +1287,6 @@ const selectedLockDate = ref('')
 const lockCalendarDisplayDate = ref(new Date())
 const lockEditingEnabled = ref(false)
 const pendingLockDates = ref<string[]>([])
-const modelCoverInput = ref<HTMLInputElement | null>(null)
-const modelDescriptionEditor = ref<HTMLElement | null>(null)
-const modelEditorImageInput = ref<HTMLInputElement | null>(null)
-const modelEditorVideoInput = ref<HTMLInputElement | null>(null)
-const modelDescriptionRange = ref<Range | null>(null)
-const modelImageList = ref<string[]>([])
-const modelImageDragIndex = ref<number | null>(null)
-const modelFeatureSelections = ref<string[]>([])
-const modelFeatureCustomItems = ref<string[]>([])
-const modelFeatureDraft = ref('')
-const modelTagSelections = ref<string[]>([])
-const modelTagCustomItems = ref<string[]>([])
-const modelTagDraft = ref('')
 const profileCoverInput = ref<HTMLInputElement | null>(null)
 const profileDescriptionEditor = ref<HTMLElement | null>(null)
 const profileEditorImageInput = ref<HTMLInputElement | null>(null)
@@ -1490,9 +1312,58 @@ const commissionRuleSaving = ref(false)
 const commissionRuleError = ref('')
 const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
 const vehicleFeeLabels: Record<string, string> = { rental_fee: '租赁费', service_fee: '服务费', insurance_fee: '保险费', cleaning_fee: '整备清洁费', repair_fee: '维修费' }
-const modelForm = ref<AdminVehicleModelForm>(buildVehicleModelForm(undefined))
+interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; images: string[]; features: string[]; status: string }
+const intakeProfiles = ref<IntakeProfile[]>([])
+const intakeProfilesLoading = ref(false)
+const intakeUploading = ref(false)
+let intakeSearchVersion = 0
+async function searchIntakeProfiles(keyword: string) {
+  const version = ++intakeSearchVersion
+  intakeProfilesLoading.value = true
+  try {
+    const profiles: IntakeProfile[] = []
+    let page = 1, pages = 1
+    do {
+      const data = await request<{ items: IntakeProfile[]; pagination: { pages: number } }>(`/admin/v1/brand-models?page=${page}&pageSize=50&keyword=${encodeURIComponent(keyword)}`)
+      if (version !== intakeSearchVersion) return
+      profiles.push(...data.items.filter(item => item.status === 'active'))
+      pages = data.pagination.pages
+      page++
+    } while (page <= pages)
+    intakeProfiles.value = profiles
+  } catch (error) {
+    if (version === intakeSearchVersion) ElMessage.error(error instanceof Error ? error.message : '品牌资料查询失败')
+  } finally {
+    if (version === intakeSearchVersion) intakeProfilesLoading.value = false
+  }
+}
+function applyIntakeProfile(id: string) {
+  const profile = intakeProfiles.value.find(item => item.id === id)
+  if (!profile) return
+  Object.assign(vehicleCreateForm.value, {
+    name: `${profile.brand} ${profile.model}`, brand: profile.brand, model: profile.model,
+    vehicleType: profile.vehicleType, seats: profile.seats, beds: profile.beds,
+    transmission: profile.transmission, fuelType: profile.fuelType, description: profile.description,
+    images: [...profile.images], features: [...profile.features]
+  })
+}
+async function uploadIntakeImages(event: Event) {
+  const input = event.target as HTMLInputElement
+  const draft = vehicleCreateForm.value
+  intakeUploading.value = true
+  try {
+    for (const file of Array.from(input.files ?? [])) {
+      const asset = await uploadAdminVehicleAsset(file)
+      draft.images.push(asset.url)
+    }
+  } catch (error) { ElMessage.error(error instanceof Error ? error.message : '图片上传失败') }
+  finally { intakeUploading.value = false; input.value = '' }
+}
+const intakeVehicleTypes = VEHICLE_TYPE_OPTIONS
 const vehicleCreateForm = ref<AdminVehicleCreateForm>({
-  modelCatalogId: '',
+  businessForms: ['rental'],
+  name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
+    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [],
   storeId: '',
   status: 'offline',
   licensePlate: '',
@@ -1705,29 +1576,12 @@ function syncProfileFeatureState() {
   profileTagCustomItems.value = tagState.custom
 }
 
-function syncModelFeatureState() {
-  const featureState = splitPresetAndCustomItems(modelForm.value.featuresText, VEHICLE_FEATURE_OPTIONS)
-  modelFeatureSelections.value = featureState.preset
-  modelFeatureCustomItems.value = featureState.custom
-  const tagState = splitPresetAndCustomItems(modelForm.value.tagsText, VEHICLE_TAG_OPTIONS)
-  modelTagSelections.value = tagState.preset
-  modelTagCustomItems.value = tagState.custom
-}
-
 function syncProfileFeatureText() {
   profileForm.value.featuresText = toOptionLines(profileFeatureSelections.value, profileFeatureCustomItems.value)
 }
 
 function syncProfileTagText() {
   profileForm.value.tagsText = toOptionLines(profileTagSelections.value, profileTagCustomItems.value)
-}
-
-function syncModelFeatureText() {
-  modelForm.value.featuresText = toOptionLines(modelFeatureSelections.value, modelFeatureCustomItems.value)
-}
-
-function syncModelTagText() {
-  modelForm.value.tagsText = toOptionLines(modelTagSelections.value, modelTagCustomItems.value)
 }
 
 function addDraftItem(target: { draft: typeof profileFeatureDraft; items: typeof profileFeatureCustomItems; sync: () => void }) {
@@ -1754,28 +1608,12 @@ function addProfileTag() {
   addDraftItem({ draft: profileTagDraft, items: profileTagCustomItems, sync: syncProfileTagText })
 }
 
-function addModelFeature() {
-  addDraftItem({ draft: modelFeatureDraft, items: modelFeatureCustomItems, sync: syncModelFeatureText })
-}
-
-function addModelTag() {
-  addDraftItem({ draft: modelTagDraft, items: modelTagCustomItems, sync: syncModelTagText })
-}
-
 function removeProfileFeature(value: string) {
   removeCustomItem(profileFeatureCustomItems, value, syncProfileFeatureText)
 }
 
 function removeProfileTag(value: string) {
   removeCustomItem(profileTagCustomItems, value, syncProfileTagText)
-}
-
-function removeModelFeature(value: string) {
-  removeCustomItem(modelFeatureCustomItems, value, syncModelFeatureText)
-}
-
-function removeModelTag(value: string) {
-  removeCustomItem(modelTagCustomItems, value, syncModelTagText)
 }
 
 function resetLockEditor() {
@@ -2208,8 +2046,7 @@ async function loadVehicles() {
   try {
     const payload = await fetchAdminVehicles({
       storeId: libraryStoreFilter.value || undefined,
-      modelCatalogId: libraryModelFilter.value || undefined,
-      businessUse: businessUseFilter.value || undefined,
+      businessForm: businessFormFilter.value || undefined,
       keyword: keyword.value,
       status: normalizeAdminVehicleStatusFilter(statusFilter.value),
       page: 1,
@@ -2252,23 +2089,6 @@ async function loadInventoryCalendar() {
     errorMessage.value = error instanceof Error ? error.message : '库存日历加载失败'
   } finally {
     inventoryLoading.value = false
-  }
-}
-
-async function loadVehicleModels() {
-  try {
-    const models: AdminVehicleModelRecord[] = []
-    let page = 1
-    while (true) {
-      const payload = await fetchAdminVehicleModels({ page, pageSize: 50 })
-      models.push(...payload.models)
-      if (!payload.models.length || page * 50 >= payload.pagination.total) break
-      page += 1
-    }
-    vehicleModels.value = models
-
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '车型库加载失败'
   }
 }
 
@@ -2388,33 +2208,15 @@ function openRetire(vehicle: AdminVehicleRecord) {
   void openOperations(vehicle, 'retire')
 }
 
-function openModelEditor(model?: AdminVehicleModelRecord) {
-  void router.push({ name: 'admin-vehicle-model-editor', params: { modelId: model?.id ?? 'new' } })
-}
-function closeModelEditor() { void router.push('/vehicle-models') }
-async function initializeModelEditor() {
-  if (!isModelEditorPage.value) { modelVisible.value = false; return }
-  await loadVehicleModels()
-  const id = String(route.params.modelId)
-  const model = id === 'new' ? undefined : vehicleModels.value.find(item => item.id === id)
-  if (id !== 'new' && !model) { errorMessage.value = '车型不存在或无权访问'; modelVisible.value = false; return }
-
-  editingModelId.value = model?.id ?? ''
-  modelForm.value = buildVehicleModelForm(model)
-  modelImageList.value = [...(model?.images ?? [])]
-  syncModelFeatureState()
-  modelVisible.value = true
-  void nextTick(() => syncModelDescriptionEditor())
-}
-
 function openVehicleCreate() {
   vehicleCreateForm.value = {
-    modelCatalogId: '',
+    name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
+    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [],
     storeId: '',
     status: 'offline',
     licensePlate: '',
     vin: '',
-    businessUses: ['rental'],
+    businessForms: ['rental'],
     sourceType: 'self_operated',
     operationCertificateNo: '',
     insuranceStatus: '',
@@ -2463,40 +2265,8 @@ async function handleProfileSubmit() {
   }
 }
 
-async function handleModelSubmit() {
-  syncModelDescription()
-  syncModelFeatureText()
-  syncModelTagText()
-  modelForm.value.imagesText = modelImageList.value.join('\n')
-  const plan = buildVehicleModelPlan({
-    activeVehicleId: activeVehicleId.value,
-    modelId: editingModelId.value,
-    form: modelForm.value
-  })
-
-  if (plan.status !== 'ready') {
-    ElMessage.warning('车型模板表单未完成')
-    return
-  }
-
-  activeVehicleId.value = plan.modelId || 'vehicle-model'
-  try {
-    if (plan.modelId) {
-      await updateAdminVehicleModel({ modelId: plan.modelId, ...plan.payload })
-    } else {
-      await createAdminVehicleModel(plan.payload)
-    }
-    ElMessage.success('车型模板已保存')
-    await loadVehicleModels()
-    closeModelEditor()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '车型模板保存失败'
-  } finally {
-    activeVehicleId.value = ''
-  }
-}
-
 async function handleVehicleCreateSubmit() {
+  if (intakeUploading.value) { ElMessage.warning('请等待图片上传完成'); return }
   const plan = buildVehicleCreatePlan({
     activeVehicleId: activeVehicleId.value,
     form: vehicleCreateForm.value
@@ -2744,76 +2514,9 @@ async function handleReleaseLock(lockId: string) {
   }
 }
 
-function syncModelDescriptionEditor() {
-  if (!modelDescriptionEditor.value) {
-    return
-  }
-
-  if (modelDescriptionEditor.value.innerHTML !== modelForm.value.description) {
-    modelDescriptionEditor.value.innerHTML = modelForm.value.description || '<p><br></p>'
-  }
-}
-
-function syncModelDescription() {
-  if (!modelDescriptionEditor.value) {
-    return
-  }
-
-  modelForm.value.description = normalizeRichTextHtml(modelDescriptionEditor.value.innerHTML)
-}
-
-function saveModelDescriptionSelection() {
-  if (!modelDescriptionEditor.value) {
-    return
-  }
-
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0) {
-    return
-  }
-
-  const range = selection.getRangeAt(0)
-  if (!modelDescriptionEditor.value.contains(range.commonAncestorContainer)) {
-    return
-  }
-
-  modelDescriptionRange.value = range.cloneRange()
-}
-
-function restoreModelDescriptionSelection() {
-  if (!modelDescriptionEditor.value) {
-    return
-  }
-
-  modelDescriptionEditor.value.focus()
-  const selection = window.getSelection()
-  if (!selection) {
-    return
-  }
-
-  selection.removeAllRanges()
-  if (modelDescriptionRange.value) {
-    selection.addRange(modelDescriptionRange.value)
-    return
-  }
-
-  const range = document.createRange()
-  range.selectNodeContents(modelDescriptionEditor.value)
-  range.collapse(false)
-  selection.addRange(range)
-  modelDescriptionRange.value = range.cloneRange()
-}
-
-function applyRichText(command: string) {
-  restoreModelDescriptionSelection()
-  document.execCommand(command, false)
-  saveModelDescriptionSelection()
-  syncModelDescription()
-}
-
 function insertHtmlAtCursor(options: {
   editor: HTMLElement | null
-  rangeRef: typeof modelDescriptionRange
+  rangeRef: typeof profileDescriptionRange
   html: string
   onSync: () => void
 }) {
@@ -2863,112 +2566,9 @@ function insertHtmlAtCursor(options: {
   onSync()
 }
 
-function clearModelDescription() {
-  modelForm.value.description = ''
-  modelDescriptionRange.value = null
-  if (modelDescriptionEditor.value) {
-    modelDescriptionEditor.value.innerHTML = '<p><br></p>'
-  }
-}
-
-async function uploadModelAsset(file: File) {
+async function uploadVehicleAsset(file: File) {
   const uploaded = await uploadAdminVehicleAsset(file)
   return uploaded.url
-}
-
-async function handleModelCoverUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) {
-    return
-  }
-
-  try {
-    modelForm.value.image = await uploadModelAsset(file)
-    ElMessage.success('封面图已上传')
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '封面图上传失败'
-  }
-}
-
-function replaceModelImage() {
-  modelCoverInput.value?.click()
-}
-
-async function handleModelImagesUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
-  if (files.length === 0) {
-    return
-  }
-
-  try {
-    const uploaded = await Promise.all(files.map((file) => uploadModelAsset(file)))
-    modelImageList.value = [...modelImageList.value, ...uploaded]
-    modelForm.value.imagesText = modelImageList.value.join('\n')
-    ElMessage.success('车型图片已上传')
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '车型图片上传失败'
-  }
-}
-
-function setModelCover(image: string) {
-  modelForm.value.image = image
-}
-
-function removeModelImage(index: number) {
-  modelImageList.value.splice(index, 1)
-  modelForm.value.imagesText = modelImageList.value.join('\n')
-}
-
-function startModelImageDrag(index: number) { modelImageDragIndex.value = index }
-function dropModelImage(index: number) {
-  const from = modelImageDragIndex.value
-  modelImageDragIndex.value = null
-  if (from === null || from === index) return
-  const [image] = modelImageList.value.splice(from, 1)
-  modelImageList.value.splice(index, 0, image)
-  modelForm.value.imagesText = modelImageList.value.join('\n')
-}
-
-async function handleModelEditorUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  const isVideo = input.accept.includes('video')
-  input.value = ''
-
-  if (files.length === 0) {
-    return
-  }
-
-  try {
-    for (const file of files) {
-    const url = await uploadModelAsset(file)
-    insertHtmlAtCursor({
-      editor: modelDescriptionEditor.value,
-      rangeRef: modelDescriptionRange,
-      html: isVideo
-        ? `<p><video controls src="${url}"></video></p>`
-        : `<p><img src="${url}" alt="" /></p>`,
-      onSync: syncModelDescription
-    })
-    }
-    ElMessage.success(`已插入 ${files.length} 个${isVideo ? '视频' : '图片'}`)
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '素材上传失败'
-  }
-}
-
-function triggerModelEditorUpload(kind: 'image' | 'video') {
-  saveModelDescriptionSelection()
-  if (kind === 'image') {
-    modelEditorImageInput.value?.click()
-    return
-  }
-
-  modelEditorVideoInput.value?.click()
 }
 
 function syncProfileDescriptionEditor() {
@@ -3055,7 +2655,7 @@ async function handleProfileCoverUpload(event: Event) {
   }
 
   try {
-    profileForm.value.image = await uploadModelAsset(file)
+    profileForm.value.image = await uploadVehicleAsset(file)
     ElMessage.success('车辆封面图已上传')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '车辆封面图上传失败'
@@ -3079,7 +2679,7 @@ async function handleProfileImagesUpload(event: Event) {
   }
 
   try {
-    const uploaded = await Promise.all(files.map((file) => uploadModelAsset(file)))
+    const uploaded = await Promise.all(files.map((file) => uploadVehicleAsset(file)))
     profileImageList.value = [...profileImageList.value, ...uploaded]
     profileForm.value.imagesText = profileImageList.value.join('\n')
     ElMessage.success('车辆图片已上传')
@@ -3119,7 +2719,7 @@ async function handleProfileEditorUpload(event: Event) {
 
   try {
     for (const file of files) {
-    const url = await uploadModelAsset(file)
+    const url = await uploadVehicleAsset(file)
     insertHtmlAtCursor({
       editor: profileDescriptionEditor.value,
       rangeRef: profileDescriptionRange,
@@ -3162,7 +2762,7 @@ async function handleOperationAttachmentUpload(event: Event) {
   }
 
   try {
-    const uploaded = await Promise.all(files.map((file) => uploadModelAsset(file)))
+    const uploaded = await Promise.all(files.map((file) => uploadVehicleAsset(file)))
     operationAttachmentUrls.value = uniqueItems([...operationAttachmentUrls.value, ...uploaded])
     operationRecordForm.value.attachmentsText = operationAttachmentUrls.value.join('\n')
     ElMessage.success('运营附件已上传')
@@ -3189,7 +2789,7 @@ async function handleRetireAttachmentUpload(event: Event) {
   }
 
   try {
-    const uploaded = await Promise.all(files.map((file) => uploadModelAsset(file)))
+    const uploaded = await Promise.all(files.map((file) => uploadVehicleAsset(file)))
     retireAttachmentUrls.value = uniqueItems([...retireAttachmentUrls.value, ...uploaded])
     retireForm.value.attachmentsText = retireAttachmentUrls.value.join('\n')
     ElMessage.success('归档附件已上传')
@@ -3202,15 +2802,6 @@ function removeRetireAttachment(url: string) {
   retireAttachmentUrls.value = retireAttachmentUrls.value.filter((item) => item !== url)
   retireForm.value.attachmentsText = retireAttachmentUrls.value.join('\n')
 }
-
-watch(modelVisible, (visible) => {
-  if (!visible) {
-    modelDescriptionRange.value = null
-    return
-  }
-
-  void nextTick(() => syncModelDescriptionEditor())
-})
 
 watch(profileVisible, (visible) => {
   if (!visible) {
@@ -3245,22 +2836,10 @@ watch(stores, () => {
   inventoryStoreSelection.value = inventoryStoreId.value ? buildStoreSelection(inventoryStoreId.value) : []
 })
 
-watch(() => route.params.modelId, () => { void initializeModelEditor() })
-
-watch(
-  () => [route.name, route.query.view],
-  () => {
-    void scrollToVehicleLibraryTarget()
-  }
-)
-
 onMounted(() => {
   void loadStoreOptions()
   void loadVehicles()
-  void loadVehicleModels()
-  void initializeModelEditor()
   void loadInventoryCalendar()
-  void scrollToVehicleLibraryTarget()
 })
 </script>
 

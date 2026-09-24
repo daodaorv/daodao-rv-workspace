@@ -32,6 +32,7 @@
         <text class="label">续租日均价</text>
         <text class="value">￥{{ orderInfo.dailyPrice }}</text>
       </view>
+      <view v-if="quoteError" class="tip quote-error">{{ quoteError }}</view>
       <view class="price-row total">
         <text class="label">续租费用</text>
         <text class="amount">￥{{ totalPrice }}</text>
@@ -75,6 +76,7 @@ const days = ref(1)
 const submitting = ref(false)
 
 const totalPrice = ref(0)
+const quoteError = ref('')
 
 const newReturnTimeText = computed(() => {
   if (!orderInfo.value.returnTime) return '--'
@@ -86,16 +88,20 @@ const newReturnTimeText = computed(() => {
 
 const refreshRenewalQuote = async () => {
   if (!orderInfo.value.orderId) {
-    totalPrice.value = Number((days.value * (orderInfo.value.dailyPrice || 0)).toFixed(2))
+    quoteError.value = '缺少订单信息，暂时无法计算续租价格'
+    totalPrice.value = 0
     return
   }
 
   try {
     const result = await calculateRenewal(orderInfo.value.orderId, days.value)
     totalPrice.value = result.totalAmount
+    orderInfo.value.dailyPrice = result.dailyPrice
+    quoteError.value = ''
   } catch (error) {
     logger.error('计算续租费用失败', error)
-    totalPrice.value = Number((days.value * (orderInfo.value.dailyPrice || 0)).toFixed(2))
+    totalPrice.value = 0
+    quoteError.value = '续租价格暂时无法获取，请稍后重试'
   }
 }
 
@@ -124,7 +130,7 @@ const goToPayment = async () => {
     return
   }
 
-  if (totalPrice.value <= 0) {
+  if (quoteError.value || totalPrice.value <= 0) {
     uni.showToast({ title: '续租费用异常', icon: 'none' })
     return
   }
@@ -182,11 +188,11 @@ const loadOrderInfo = async (orderId?: string) => {
 }
 
 const resolveDailyPrice = (payload: any) => {
-  if (typeof payload?.vehicle?.dailyPrice === 'number') {
-    return payload.vehicle.dailyPrice
+  if (typeof payload?.rentalPricing?.finalDailyPrice === 'number') {
+    return payload.rentalPricing.finalDailyPrice
   }
-  if (typeof payload?.dailyPrice === 'number') {
-    return payload.dailyPrice
+  if (typeof payload?.vehicle?.rentalPricing?.finalDailyPrice === 'number') {
+    return payload.vehicle.rentalPricing.finalDailyPrice
   }
   if (typeof payload?.amount?.dailyPrice === 'number') {
     return payload.amount.dailyPrice
@@ -376,6 +382,10 @@ const formatDateTime = (value?: string) => {
   padding: $uni-spacing-sm $uni-spacing-md;
   background-color: rgba(255, 159, 41, 0.08);
   border-radius: $uni-radius-sm;
+}
+
+.quote-error {
+  color: $uni-color-error;
 }
 
 .bottom-actions {

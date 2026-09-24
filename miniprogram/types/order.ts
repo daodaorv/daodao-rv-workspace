@@ -218,6 +218,13 @@ export interface OrderRecord {
   couponId?: string
   remarks?: string
   rentalFee?: number
+  rentalPricing?: {
+    basePrice?: number
+    cityAdjustment?: number
+    seasonAdjustment?: number
+    customAdjustment?: number
+    finalDailyPrice?: number
+  } | null
   insuranceFee?: number
   serviceFee?: number
   depositAmount?: number

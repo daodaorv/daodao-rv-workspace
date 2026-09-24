@@ -51,7 +51,7 @@
         <template v-if="mode==='assign'"><el-select v-model="assigneeId" placeholder="选择核验人员"><el-option v-for="a in eligibleAssignees" :key="a.id" :label="a.nickname" :value="a.id" /></el-select><el-button :loading="busy" @click="assign">确认指派</el-button></template>
         <el-form v-if="mode==='intake'" label-width="100px">
           <el-form-item label="VIN"><el-input v-model="intake.vin" readonly maxlength="17" /></el-form-item><el-form-item label="车牌"><el-input v-model="intake.licensePlate" readonly /></el-form-item>
-          <el-form-item label="车辆库"><VehicleLibrarySelect v-model="intakeVehicleId" :store="selected?.storeId || ''" @change="chooseIntakeVehicle" /></el-form-item><el-form-item label="车辆名称"><el-input v-model="intake.vehicleName" readonly /></el-form-item><el-form-item label="里程（公里）"><el-input-number v-model="intake.mileage" :min="0" :precision="0" /></el-form-item>
+          <el-form-item label="车辆库"><VehicleLibrarySelect business-form="static_hosting" v-model="intakeVehicleId" :store="selected?.storeId || ''" @change="chooseIntakeVehicle" /></el-form-item><el-form-item label="车辆名称"><el-input v-model="intake.vehicleName" readonly /></el-form-item><el-form-item label="里程（公里）"><el-input-number v-model="intake.mileage" :min="0" :precision="0" /></el-form-item>
           <el-form-item label="交车确认人"><el-input v-model="intake.signerName" /></el-form-item><el-form-item label="验车结论"><el-input v-model="intake.description" type="textarea" placeholder="车况、油电水、随车设备及交接情况" /></el-form-item>
         </el-form>
         <template v-if="mode==='records'">

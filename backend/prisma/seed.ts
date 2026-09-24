@@ -2265,107 +2265,16 @@ async function main() {
     }
   })
 
-  await prisma.vehicleModelCatalog.upsert({
-    where: { code: 'iveco-ousheng-c' },
-    update: {
-      name: '依维柯欧胜 C 型房车',
-      brand: '依维柯',
-      model: '欧胜 C 型',
-      type: 'motorhome_c',
-      defaultDailyPrice: 68_000,
-      seats: 6,
-      beds: 4,
-      transmission: 'automatic',
-      fuelType: 'diesel',
-      description: '适合家庭出游的 C 型房车。',
-      image: 'https://example.com/vehicle/1-cover.jpg',
-      images: asJson([
-        'https://example.com/vehicle/1-cover.jpg',
-        'https://example.com/vehicle/1-gallery.jpg'
-      ]),
-      features: asJson(['独立卫浴', '冷暖空调', '车载冰箱']),
-      tags: asJson(['热门', '新车']),
-      status: 'active'
-    },
-    create: {
-      code: 'iveco-ousheng-c',
-      name: '依维柯欧胜 C 型房车',
-      brand: '依维柯',
-      model: '欧胜 C 型',
-      type: 'motorhome_c',
-      defaultDailyPrice: 68_000,
-      seats: 6,
-      beds: 4,
-      transmission: 'automatic',
-      fuelType: 'diesel',
-      description: '适合家庭出游的 C 型房车。',
-      image: 'https://example.com/vehicle/1-cover.jpg',
-      images: asJson([
-        'https://example.com/vehicle/1-cover.jpg',
-        'https://example.com/vehicle/1-gallery.jpg'
-      ]),
-      features: asJson(['独立卫浴', '冷暖空调', '车载冰箱']),
-      tags: asJson(['热门', '新车']),
-      status: 'active'
-    }
-  })
-
-  await prisma.vehicleModelCatalog.upsert({
-    where: { code: 'maxus-v90-living' },
-    update: {
-      name: '上汽大通生活家 V90',
-      brand: '上汽大通',
-      model: '生活家 V90',
-      type: '',
-      defaultDailyPrice: 72_000,
-      seats: 6,
-      beds: 4,
-      transmission: 'automatic',
-      fuelType: 'diesel',
-      description: '适合跨城出游的旗舰房车。',
-      image: 'https://example.com/vehicle/2-cover.jpg',
-      images: asJson([
-        'https://example.com/vehicle/2-cover.jpg',
-        'https://example.com/vehicle/2-gallery.jpg'
-      ]),
-      features: asJson(['倒车影像', '车载逆变器', '太阳能面板']),
-      tags: asJson(['高配', '长租推荐']),
-      status: 'active'
-    },
-    create: {
-      code: 'maxus-v90-living',
-      name: '上汽大通生活家 V90',
-      brand: '上汽大通',
-      model: '生活家 V90',
-      type: '',
-      defaultDailyPrice: 72_000,
-      seats: 6,
-      beds: 4,
-      transmission: 'automatic',
-      fuelType: 'diesel',
-      description: '适合跨城出游的旗舰房车。',
-      image: 'https://example.com/vehicle/2-cover.jpg',
-      images: asJson([
-        'https://example.com/vehicle/2-cover.jpg',
-        'https://example.com/vehicle/2-gallery.jpg'
-      ]),
-      features: asJson(['倒车影像', '车载逆变器', '太阳能面板']),
-      tags: asJson(['高配', '长租推荐']),
-      status: 'active'
-    }
-  })
-
   await prisma.vehicle.upsert({
     where: { id: 'vehicle_001' },
     update: {
-      modelCatalogId: (await prisma.vehicleModelCatalog.findUniqueOrThrow({ where: { code: 'iveco-ousheng-c' } })).id,
       storeId: 'store_hz_001',
       name: '依维柯欧胜 C 型房车',
       brand: '依维柯',
       model: '欧胜 C 型',
-      type: 'motorhome_c',
+      vehicleType: 'motorhome_c',
       status: 'available',
-      dailyPrice: 68_000,
+      rentalBasePriceCents: 68_000,
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2391,14 +2300,13 @@ async function main() {
     },
     create: {
       id: 'vehicle_001',
-      modelCatalogId: (await prisma.vehicleModelCatalog.findUniqueOrThrow({ where: { code: 'iveco-ousheng-c' } })).id,
       storeId: 'store_hz_001',
       name: '依维柯欧胜 C 型房车',
       brand: '依维柯',
       model: '欧胜 C 型',
-      type: 'motorhome_c',
+      vehicleType: 'motorhome_c',
       status: 'available',
-      dailyPrice: 68_000,
+      rentalBasePriceCents: 68_000,
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2427,14 +2335,13 @@ async function main() {
   await prisma.vehicle.upsert({
     where: { id: 'vehicle_002' },
     update: {
-      modelCatalogId: (await prisma.vehicleModelCatalog.findUniqueOrThrow({ where: { code: 'maxus-v90-living' } })).id,
       storeId: 'store_sh_001',
       name: '上汽大通生活家 V90',
       brand: '上汽大通',
       model: '生活家 V90',
-      type: '',
+      vehicleType: '',
       status: 'available',
-      dailyPrice: 72_000,
+      rentalBasePriceCents: 72_000,
       seats: 6,
       beds: 4,
       transmission: 'automatic',
@@ -2460,14 +2367,13 @@ async function main() {
     },
     create: {
       id: 'vehicle_002',
-      modelCatalogId: (await prisma.vehicleModelCatalog.findUniqueOrThrow({ where: { code: 'maxus-v90-living' } })).id,
       storeId: 'store_sh_001',
       name: '上汽大通生活家 V90',
       brand: '上汽大通',
       model: '生活家 V90',
-      type: '',
+      vehicleType: '',
       status: 'available',
-      dailyPrice: 72_000,
+      rentalBasePriceCents: 72_000,
       seats: 6,
       beds: 4,
       transmission: 'automatic',

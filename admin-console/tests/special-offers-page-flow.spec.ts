@@ -39,7 +39,7 @@ describe('special offers page flow', () => {
               vehicle: {
                 id: ' vehicle_002 ',
                 name: ' 宽体房车 ',
-                type: ' motorhome ',
+                vehicleType: ' motorhome ',
                 image: ' /vehicle.jpg ',
                 images: ['/vehicle.jpg', ''],
                 seats: 4,
@@ -110,7 +110,7 @@ describe('special offers page flow', () => {
           vehicle: {
             id: 'vehicle_002',
             name: '宽体房车',
-            type: 'motorhome',
+        vehicleType: 'motorhome',
             image: '/vehicle.jpg',
             images: ['/vehicle.jpg'],
             seats: 4,
@@ -183,7 +183,7 @@ describe('special offers page flow', () => {
       vehicle: {
         id: ' vehicle_002 ',
         name: ' 宽体房车 ',
-        type: ' motorhome ',
+        vehicleType: ' motorhome ',
         image: ' /vehicle.jpg ',
         images: ['/vehicle.jpg'],
         seats: 4,

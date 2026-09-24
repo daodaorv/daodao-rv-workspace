@@ -1,4 +1,3 @@
-import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
@@ -140,19 +139,9 @@ const completionResultSchema = z.object({
 }).passthrough()
 
 const assetIntakeSchema = z.object({
-  modelCatalogId: z.string().trim().min(1).optional(),
-  vehicleType: vehicleTypeSchema.optional(),
   vin: z.string().trim().min(5).max(40).transform((value) => value.toUpperCase()),
   licensePlate: z.string().trim().min(1).max(40),
-  vehicleName: z.string().trim().min(1).max(120).optional(),
-  brand: z.string().trim().min(1).max(80).optional(),
-  model: z.string().trim().min(1).max(80).optional(),
-  vehicleStatus: z.enum(['available', 'maintenance', 'inactive']).default('available'),
-  dailyPriceCents: z.coerce.number().int().min(0).optional(),
-  seats: z.coerce.number().int().min(0).optional(),
-  beds: z.coerce.number().int().min(0).optional(),
-  transmission: z.string().trim().min(1).max(40).optional(),
-  fuelType: z.string().trim().min(1).max(40).optional(),
+  vehicleStatus: z.enum(['available', 'maintenance', 'offline']).optional(),
   image: urlStringSchema.optional(),
   photos: z.array(urlStringSchema).default([]),
   signatureAssetUrl: urlStringSchema,
@@ -167,7 +156,7 @@ const assetIntakeSchema = z.object({
   insuranceExpireAt: z.string().trim().min(1).optional(),
   inspectionExpireAt: z.string().trim().min(1).optional(),
   nextMaintenanceAt: z.string().trim().min(1).optional()
-})
+}).strict()
 
 const updateTaskStatusSchema = z.object({
   status: z.enum(['accepted', 'in_progress', 'completed', 'cancelled']),
@@ -444,8 +433,8 @@ function toTaskPayload(task: TaskWithRelations) {
     orderStatus: buildOrderStatusPayload(orderTask.order.status),
     vehicleId: orderTask.order.vehicleId,
     vehicleName: orderTask.order.vehicle.name,
-    vehicleType: normalizeVehicleType(orderTask.order.vehicle.type),
-    vehicleTypeLabel: getVehicleTypeLabel(orderTask.order.vehicle.type),
+    vehicleType: normalizeVehicleType(orderTask.order.vehicle.vehicleType),
+    vehicleTypeLabel: getVehicleTypeLabel(orderTask.order.vehicle.vehicleType),
     storeId: store.id,
     storeName: store.name,
     pickupTime: orderTask.order.pickupTime.toISOString(),
@@ -697,7 +686,9 @@ async function updateTaskStatusForActor(
   request: { user: { sub: string; userType: string; phone?: string }; body: unknown },
   taskId: string
 ) {
-  const body = updateTaskStatusSchema.parse(request.body)
+  const parsed = updateTaskStatusSchema.safeParse(request.body)
+  if (!parsed.success) throw createHttpError(400, '核验提交格式不正确，请检查必填资料；车辆配置和价格请在车辆库维护')
+  const body = parsed.data
   const task = await findTaskOrThrow(taskId)
 
   assertTaskAccessibleForActor(task, request.user)

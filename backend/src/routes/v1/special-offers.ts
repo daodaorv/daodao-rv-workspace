@@ -1,3 +1,5 @@
+import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
+import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
 import { customAlphabet } from 'nanoid'
 import type { Coupon, Prisma } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
@@ -253,6 +255,7 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
+      const pricingSnapshot = await loadVehicleRentalQuote(tx, { vehicleId: offer.vehicleId, pickupTime, returnTime })
       const orderNo = generateOrderNo()
       const commissionFeeItems = [
         { id: 'special_offer_package', feeType: 'rental_fee', name: '特惠套餐费用', amountCents: price.packageFeeCents - price.discountCents },
@@ -276,6 +279,8 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
           returnTime,
           status: 'pending',
           totalAmount: price.originalAmountCents,
+          pricingSnapshot,
+          vehicleCostSnapshot: await snapshotVehicleCosts(tx, offer.vehicleId, new Date()),
           actualAmount: price.totalAmountCents,
           insuranceType: price.insuranceType ?? null,
           couponId: couponResolution?.coupon.id ?? null,

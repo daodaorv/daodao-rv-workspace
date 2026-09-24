@@ -4,7 +4,6 @@ import type { Prisma } from '@prisma/client'
 export type FulfillmentTaskNextStatus = 'accepted' | 'in_progress' | 'completed' | 'cancelled'
 export type FulfillmentOperatorSource = 'admin_console' | 'mobile_admin' | 'system'
 
-const assetIdAlphabet = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
 const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
 export const FULFILLMENT_STATUS_TRANSITIONS: Record<FulfillmentTaskNextStatus, readonly string[]> = {
@@ -42,19 +41,9 @@ export type FulfillmentCompletionResultForWrite = FulfillmentCompletionResultFor
 }
 
 export type FulfillmentAssetIntakeInput = FulfillmentAssetIntakeForAudit & {
-  modelCatalogId?: string
   vin: string
   licensePlate: string
-  vehicleType?: string
-  vehicleName?: string
-  brand?: string
-  model?: string
   vehicleStatus?: string
-  dailyPriceCents?: number
-  seats?: number
-  beds?: number
-  transmission?: string
-  fuelType?: string
   contractNo: string
   contractSignedAt?: string
   contractStartDate?: string
@@ -157,10 +146,6 @@ function countUniqueEvidenceAttachments(
   addEvidenceUrl(urls, assetIntake?.contractFileUrl)
 
   return urls.size
-}
-
-function generateHostedVehicleId() {
-  return `vehicle_hosted_${assetIdAlphabet()}`
 }
 
 function generateFulfillmentTaskNo() {
@@ -405,14 +390,6 @@ export async function syncHostingAssetIntake(
   }
 
   const application = task.hostingOwnerCarApplication
-  const applicationPhotos = toStringArray(application.photos)
-  const intakePhotos = [...(assetIntake.photos ?? [])]
-  const vehicleImages = intakePhotos.length > 0
-    ? intakePhotos
-    : applicationPhotos.length > 0
-      ? applicationPhotos
-      : [assetIntake.image ?? application.licenseImage]
-  const vehicleImage = assetIntake.image ?? vehicleImages[0] ?? application.licenseImage
   const contractSignedAt = parseAssetDate(assetIntake.contractSignedAt, 'contractSignedAt') ?? new Date()
   const contractStartDate = parseAssetDate(assetIntake.contractStartDate, 'contractStartDate')
   const contractEndDate = parseAssetDate(assetIntake.contractEndDate, 'contractEndDate')
@@ -424,36 +401,33 @@ export async function syncHostingAssetIntake(
     throw createServiceError(400, 'contractEndDate must be after contractStartDate')
   }
 
+  // The VIN identifies an existing master vehicle; verification must not manufacture another asset.
   const existingVehicle = await tx.vehicle.findUnique({ where: { vin: assetIntake.vin } })
-  if (existingVehicle && existingVehicle.storeId !== application.storeId) throw createServiceError(409, '车辆属于其他门店，请先完成车辆调拨')
-  const modelId = assetIntake.modelCatalogId || existingVehicle?.modelCatalogId
-  const catalog = modelId ? await tx.vehicleModelCatalog.findUnique({ where: { id: modelId } }) : null
-  if (!catalog || catalog.status !== 'active') throw createServiceError(409, '请先在车型库建立有效车型并选择车型，或先将车辆入库')
-  const vehicleData = {
-    modelCatalogId: catalog.id,
-    businessUses: [...new Set([...(Array.isArray(existingVehicle?.businessUses) ? existingVehicle.businessUses.filter((v): v is string => typeof v === 'string') : []), 'hosting', 'rental'])],
-    storeId: application.storeId, name: catalog.name, brand: catalog.brand, model: catalog.model, type: catalog.type,
-    status: assetIntake.vehicleStatus ?? 'available', dailyPrice: assetIntake.dailyPriceCents ?? catalog.defaultDailyPrice,
-    seats: catalog.seats, beds: catalog.beds, transmission: catalog.transmission, fuelType: catalog.fuelType,
-    description: catalog.description, image: vehicleImage, images: vehicleImages as Prisma.InputJsonValue,
-    features: catalog.features as Prisma.InputJsonValue, tags: catalog.tags as Prisma.InputJsonValue,
-    licensePlate: assetIntake.licensePlate, vin: assetIntake.vin, sourceType: 'hosting',
-    operationCertificateNo: assetIntake.operationCertificateNo ?? null, insuranceStatus: assetIntake.insuranceStatus ?? null,
-    insuranceExpireAt, inspectionExpireAt, nextMaintenanceAt, assetOwner: application.ownerName
+  if (!existingVehicle) throw createServiceError(409, '请先在车辆库录入该 VIN 对应的车辆，并勾选托管业务形态')
+  await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${existingVehicle.id} FOR UPDATE`
+  const currentVehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: existingVehicle.id } })
+  if (currentVehicle.storeId !== application.storeId) throw createServiceError(409, '车辆属于其他门店，请先完成车辆调拨')
+  if (currentVehicle.licensePlate !== assetIntake.licensePlate) throw createServiceError(409, '车牌与车辆库不一致，请先核对车辆资料')
+  if (currentVehicle.status === 'retired') throw createServiceError(409, '已退役车辆不能办理托管入场')
+  if (!Array.isArray(currentVehicle.businessForms) || !currentVehicle.businessForms.includes('hosting')) {
+    throw createServiceError(409, '请先在车辆库为该车辆勾选托管业务形态')
   }
-  const vehicle = existingVehicle
-    ? await tx.vehicle.update({
-        where: {
-          id: existingVehicle.id
-        },
-        data: vehicleData
-      })
-    : await tx.vehicle.create({
-        data: {
-          id: generateHostedVehicleId(),
-          ...vehicleData
-        }
-      })
+  const otherOwner = await tx.hostingVehicleBinding.findFirst({ where: {
+    vehicleId: currentVehicle.id, status: 'active', accountId: { not: application.accountId }
+  } })
+  if (otherOwner) throw createServiceError(409, '该车辆已有其他车主的有效托管绑定，请先核对归属')
+  const vehicle = await tx.vehicle.update({
+    where: { id: currentVehicle.id },
+    data: {
+      ...(assetIntake.vehicleStatus ? { status: assetIntake.vehicleStatus } : {}),
+      sourceType: 'hosting', assetOwner: application.ownerName,
+      ...(assetIntake.operationCertificateNo !== undefined ? { operationCertificateNo: assetIntake.operationCertificateNo } : {}),
+      ...(assetIntake.insuranceStatus !== undefined ? { insuranceStatus: assetIntake.insuranceStatus } : {}),
+      ...(assetIntake.insuranceExpireAt !== undefined ? { insuranceExpireAt } : {}),
+      ...(assetIntake.inspectionExpireAt !== undefined ? { inspectionExpireAt } : {}),
+      ...(assetIntake.nextMaintenanceAt !== undefined ? { nextMaintenanceAt } : {})
+    }
+  })
 
   const binding = await tx.hostingVehicleBinding.upsert({
     where: {

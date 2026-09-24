@@ -49,7 +49,7 @@
           <view class="specs-row">
             <view class="spec-item">
               <u-icon name="car" size="14" color="#909399"></u-icon>
-              <text class="spec-text">{{ vehicle.type || '房车' }}</text>
+              <text class="spec-text">{{ vehicle.vehicleType || '房车' }}</text>
             </view>
             <view class="spec-divider"></view>
             <view class="spec-item">
@@ -105,7 +105,7 @@ const normalizeFavoriteVehicle = (item: any): FavoriteVehicle => {
   const seats = source.seats ?? source.specs?.seats ?? source.capacity?.seats ?? 4
   const beds = source.beds ?? source.specs?.beds ?? source.capacity?.beds ?? 2
   const images = source.images || source.gallery || []
-  const price = source.price ?? source.pricePerDay ?? source.dailyPrice ?? 0
+  const price = source.price ?? source.pricePerDay ?? source.rentalPricing?.finalDailyPrice ?? 0
 
   return {
     id: source.id || item?.vehicleId || `favorite-${Date.now()}`,

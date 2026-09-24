@@ -12,8 +12,8 @@ beforeAll(async () => {
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
   const template = await prisma.vehicle.findFirstOrThrow()
-  for (const [suffix, type] of [['new', 'motorhome_t'], ['alias', 'T型房车'], ['broad', 'motorhome']]) {
-    await prisma.vehicle.create({ data: { ...template, businessUses: ['rental'], images: [], features: [], tags: [], id: `${prefix}-${suffix}`, type, vin: null, licensePlate: null, status: 'available' } })
+  for (const [suffix, type] of [['new', 'motorhome_a'], ['alias', 'A型房车'], ['broad', 'motorhome']]) {
+    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], tags: [], id: `${prefix}-${suffix}`, vehicleType: type, vin: null, licensePlate: null, status: 'available' } })
   }
 })
 afterAll(async () => {
@@ -26,30 +26,30 @@ afterAll(async () => {
 it('preserves unclassified vehicles during price edits and validates explicit classification changes', async () => {
   const url = `/api/admin/v1/vehicles/${prefix}-broad/profile`
   const headers = { authorization: `Bearer ${token}` }
-  const priceEdit = await app.inject({ method: 'PATCH', url, headers, payload: { dailyPrice: 650, reason: '测试调整价格' } })
+  const priceEdit = await app.inject({ method: 'PATCH', url, headers, payload: { rentalBasePriceCents: 65000, reason: '测试调整价格' } })
   expect(priceEdit.statusCode).toBe(200)
-  expect((await prisma.vehicle.findUniqueOrThrow({ where: { id: `${prefix}-broad` } })).type).toBe('motorhome')
-  const invalid = await app.inject({ method: 'PATCH', url, headers, payload: { type: '皮卡', reason: '测试拒绝模糊分类' } })
+  expect((await prisma.vehicle.findUniqueOrThrow({ where: { id: `${prefix}-broad` } })).vehicleType).toBe('motorhome')
+  const invalid = await app.inject({ method: 'PATCH', url, headers, payload: { vehicleType: '皮卡', reason: '测试拒绝模糊分类' } })
   expect(invalid.statusCode).toBe(400)
-  const valid = await app.inject({ method: 'PATCH', url, headers, payload: { type: '宿营车', reason: '测试明确分类' } })
+  const valid = await app.inject({ method: 'PATCH', url, headers, payload: { vehicleType: 'D 型拖挂', reason: '测试明确分类' } })
   expect(valid.statusCode).toBe(200)
-  expect((await prisma.vehicle.findUniqueOrThrow({ where: { id: `${prefix}-broad` } })).type).toBe('camping_vehicle')
+  expect((await prisma.vehicle.findUniqueOrThrow({ where: { id: `${prefix}-broad` } })).vehicleType).toBe('trailer_d')
 })
 
 it('filters by the precise type across codes and explicit legacy aliases without guessing broad categories', async () => {
-  const response = await app.inject({ method: 'GET', url: '/api/v1/vehicles?type=motorhome_t&pageSize=50' })
+  const response = await app.inject({ method: 'GET', url: '/api/v1/vehicles?type=motorhome_a&pageSize=50' })
   expect(response.statusCode).toBe(200)
   const data = response.json().data
   expect(data.list).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: `${prefix}-new`, type: '自行式T型', typeCode: 'motorhome_t' }),
-    expect.objectContaining({ id: `${prefix}-alias`, type: '自行式T型', typeCode: 'motorhome_t' })
+    expect.objectContaining({ id: `${prefix}-new`, type: 'A 型车', typeCode: 'motorhome_a' }),
+    expect.objectContaining({ id: `${prefix}-alias`, type: 'A 型车', typeCode: 'motorhome_a' })
   ]))
   expect(data.list.some((item: { id: string }) => item.id === `${prefix}-broad`)).toBe(false)
   const invalid = await app.inject({ method: 'GET', url: '/api/v1/vehicles?type=not-a-type' })
   expect(invalid.statusCode).toBe(400)
 })
 
-it('round trips all 12 package types using stable codes', async () => {
+it('round trips all 7 package types using stable codes', async () => {
   for (const option of VEHICLE_TYPE_OPTIONS) {
     const response = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: { authorization: `Bearer ${token}` }, payload: {
       name: `${prefix}-${option.value}`, vehicleType: option.value, parkingType: 'outdoor', months: 1, packageFee: 10000, active: true, benefits: []
@@ -58,5 +58,5 @@ it('round trips all 12 package types using stable codes', async () => {
     expect(response.json().data.vehicleType).toBe(option.value)
   }
   const response = await app.inject({ method: 'GET', url: '/api/v1/hosting/static-parking/plans' })
-  expect(response.json().data.plans.filter((plan: { name: string }) => plan.name.startsWith(prefix))).toHaveLength(12)
+  expect(response.json().data.plans.filter((plan: { name: string }) => plan.name.startsWith(prefix))).toHaveLength(7)
 })

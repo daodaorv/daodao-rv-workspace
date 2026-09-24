@@ -110,7 +110,7 @@ describe('admin vehicles contract', () => {
             storeId: 'store_hz_001',
             sourceType: 'self_operated',
             status: 'available',
-            dailyPrice: expect.any(Number),
+            rentalBasePriceCents: expect.any(Number),
             store: expect.objectContaining({
               id: 'store_hz_001',
               cityId: '330100'

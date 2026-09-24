@@ -1338,7 +1338,7 @@ const loadSpecialOfferData = async (offerId: string) => {
 
 		orderData.value.vehicleId = detail.vehicle.id || '';
 		orderData.value.vehicleName = detail.vehicle.name || '待确认车型';
-		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.type);
+		orderData.value.vehicleType = getVehicleTypeLabel(detail.vehicle.vehicleType || detail.vehicle.typeCode);
 		orderData.value.vehicleImage = resolveVehicleImageUrl(detail.vehicle.image || detail.vehicle.images?.[0]);
 		orderData.value.seats = detail.vehicle.seats || 0;
 		orderData.value.beds = detail.vehicle.beds || 0;
@@ -1392,11 +1392,11 @@ const setupOrderPage = async (options: any) => {
 
 			// 更新车辆信息
 			orderData.value.vehicleName = vehicle.name;
-			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.type);
+			orderData.value.vehicleType = getVehicleTypeLabel(vehicle.vehicleType || vehicle.typeCode);
 			orderData.value.vehicleImage = resolveVehicleImageUrl(vehicle.image || vehicle.images?.[0]);
 			orderData.value.seats = vehicle.seats;
 			orderData.value.beds = vehicle.beds;
-			orderData.value.dailyPrice = vehicle.price;
+			orderData.value.dailyPrice = vehicle.rentalPricing?.finalDailyPrice ?? vehicle.price;
 
 			// 更新取还车信息（使用搜索参数中的真实数据）
 			orderData.value.pickupLocation = `${searchParams.pickupStore} - ${searchParams.pickupCity}`;

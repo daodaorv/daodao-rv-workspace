@@ -59,7 +59,7 @@ async function resetVehicleFixtures() {
         model: '欧胜 C 型',
         type: 'motorhome_c',
         status: 'available',
-        dailyPrice: 68_000,
+        rentalBasePriceCents: 68_000,
         seats: 6,
         beds: 4,
         transmission: 'automatic',

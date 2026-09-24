@@ -63,7 +63,7 @@
 						<view class="spec-icon bg-blue">
 							<u-icon name="car-fill" size="20" color="#2196F3"></u-icon>
 						</view>
-						<text class="spec-val">{{ vehicle.type }}</text>
+						<text class="spec-val">{{ vehicle.vehicleType || '房车' }}</text>
 						<text class="spec-label">车型</text>
 					</view>
 					<view class="spec-box">
@@ -288,7 +288,7 @@ const applyVehiclePayload = (payload: unknown) => {
 		seats: pickNumber(payload.seats, vehicle.value.seats),
 		beds: pickNumber(payload.beds ?? payload.sleepCapacity, vehicle.value.beds),
 		transmission: trimString(payload.transmission) || trimString(specifications.transmission) || vehicle.value.transmission,
-		price: pickNumber(payload.price ?? payload.dailyPrice ?? payload.basePrice, vehicle.value.price),
+		price: pickNumber(payload.price ?? payload.rentalPricing?.finalDailyPrice ?? payload.basePrice, vehicle.value.price),
 		tags: pickStringArray(payload.tags, vehicle.value.tags),
 		rating: pickNumber(ratingInfo.average ?? payload.rating, vehicle.value.rating),
 		storeName: trimString(payload.storeName) || trimString(store.name) || vehicle.value.storeName,

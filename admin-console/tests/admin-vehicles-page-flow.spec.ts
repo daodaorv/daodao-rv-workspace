@@ -4,8 +4,6 @@ import {
   buildAdminVehicleInventoryCalendarQuery,
   buildVehicleLockBatchesFromDates,
   buildVehicleManualLockPlan,
-  buildVehicleModelForm,
-  buildVehicleModelPlan,
   buildVehicleOperationRecordPlan,
   buildVehicleProfileForm,
   buildVehicleProfileUpdatePlan,
@@ -17,7 +15,6 @@ import {
   getVehicleTypeLabel,
   normalizeAdminVehicleListPayload,
   normalizeAdminVehicleInventoryCalendarPayload,
-  normalizeAdminVehicleModelListPayload,
   normalizeRichTextHtml,
   normalizeVehicleSourceType,
   normalizeVehicleType,
@@ -44,7 +41,7 @@ describe('admin vehicles page flow', () => {
             model: ' Model ',
             type: ' motorhome ',
             status: ' available ',
-            dailyPrice: 1200,
+            rentalBasePriceCents: 120000,
             seats: 4,
             beds: 2,
             transmission: ' automatic ',
@@ -432,7 +429,7 @@ describe('admin vehicles page flow', () => {
             model: ' Model ',
             type: ' motorhome ',
             status: ' available ',
-            dailyPrice: 680,
+            rentalBasePriceCents: 68000,
             seats: 6,
             beds: 4,
             transmission: ' automatic ',
@@ -658,92 +655,12 @@ describe('admin vehicles page flow', () => {
     })).toMatchObject({ status: 'invalid' })
   })
 
-  it('normalizes model catalogs and builds model and vehicle create plans', () => {
-    const models = normalizeAdminVehicleModelListPayload(
-      {
-        models: [
-          {
-            id: ' model-1 ',
-            code: ' model-v90 ',
-            name: ' V90 Plus ',
-            brand: ' 上汽大通 ',
-            model: ' V90 ',
-            defaultDailyPrice: 899,
-            seats: 6,
-            beds: 4,
-            status: ' active ',
-            features: [' 独立卫浴 ', ''],
-            tags: [' 高配 '],
-            createdAt: '2026-05-05T00:00:00.000Z'
-          }
-        ],
-        pagination: {
-          current: 1,
-          pageSize: 20,
-          total: 1,
-          pages: 1
-        }
-      },
-      { current: 1, pageSize: 20, total: 0, pages: 0 }
-    )
-
-    expect(models.models[0]).toMatchObject({
-      id: 'model-1',
-      code: 'model-v90',
-      name: 'V90 Plus',
-      features: ['独立卫浴'],
-      tags: ['高配']
-    })
-    expect(normalizeVehicleType(' trailer ')).toBe('trailer')
-    expect(getVehicleTypeLabel('camper_van')).toBe('露营车（待完善）')
-    expect(normalizeRichTextHtml('<p><strong>车型亮点</strong></p><p><img src="https://example.com/model.jpg"></p>'))
-      .toBe('<p><strong>车型亮点</strong></p><p><img src="https://example.com/model.jpg"></p>')
-    expect(normalizeRichTextHtml('<p><br></p>')).toBe('')
-
-    const modelForm = buildVehicleModelForm(models.models[0])
-    expect(modelForm.featuresText).toBe('独立卫浴')
-    expect(modelForm.tagsText).toBe('高配')
-    expect(buildVehicleModelPlan({
-      activeVehicleId: '',
-      modelId: '',
-      form: {
-        ...modelForm,
-        name: ' V90 Plus ',
-        brand: ' 上汽大通 ',
-        type: ' camping_vehicle ',
-        defaultDailyPrice: 899,
-        description: '<p>车型亮点</p><p><video controls src="https://example.com/model.mp4"></video></p>',
-        featuresText: ' 独立卫浴 \n 太阳能 ',
-        reason: ' 新增车型 '
-      }
-    })).toEqual({
-      status: 'ready',
-      modelId: '',
-      payload: expect.objectContaining({
-        name: 'V90 Plus',
-        brand: '上汽大通',
-        defaultDailyPrice: 899,
-        features: ['独立卫浴', '太阳能'],
-        type: 'camping_vehicle',
-        description: '<p>车型亮点</p><p><video controls src="https://example.com/model.mp4"></video></p>',
-        reason: '新增车型'
-      })
-    })
-
-    expect(buildVehicleModelPlan({
-      activeVehicleId: '',
-      modelId: '',
-      form: {
-        ...modelForm,
-        name: '',
-        defaultDailyPrice: -1
-      }
-    })).toMatchObject({ status: 'invalid' })
-
+  it('builds independent vehicle create plans', () => {
     expect(buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        modelCatalogId: ' model-1 ',
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680.25,
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [], businessForms: ['rental', 'hosting'],
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
@@ -758,7 +675,8 @@ describe('admin vehicles page flow', () => {
     })).toEqual({
       status: 'ready',
       payload: {
-        modelCatalogId: 'model-1',
+        name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePriceCents: 68025,
+        seats: 6, beds: 5, images: [], features: [], businessForms: ['rental', 'hosting'],
         storeId: 'store_hz_001',
         status: 'available',
         licensePlate: '浙A-RV777',
@@ -775,7 +693,7 @@ describe('admin vehicles page flow', () => {
     expect(buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        modelCatalogId: '',
+        name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0, seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [],
         storeId: '',
         licensePlate: '',
         vin: '',
@@ -796,7 +714,7 @@ describe('admin vehicles page flow', () => {
             model: ' Model ',
             type: ' motorhome ',
             status: ' available ',
-            dailyPrice: 680,
+            rentalBasePriceCents: 68000,
             seats: 6,
             beds: 4,
             transmission: ' automatic ',

@@ -457,6 +457,32 @@ afterAll(async () => {
 })
 
 describe('orders contract', () => {
+  it('freezes daily rental adjustments and quotes renewal dates independently', async () => {
+    const rule = await prisma.vehicleRentalPriceRule.create({ data: {
+      name: '订单快照专项测试', kind: 'custom', amountCents: 10000, priority: 9999,
+      startDate: '2026-04-20', endDate: '2026-04-20', vehicleIds: ['vehicle_001'],
+      reason: '测试跨日计价', createdById: customerAccountId
+    } })
+    try {
+      const created = await createPendingOrder()
+      const before = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
+      const snapshot = before.pricingSnapshot as { rentalFeeCents: number; days: Array<{ finalDailyPriceCents: number }> }
+      expect(snapshot.rentalFeeCents).toBe(146000)
+      expect(snapshot.days.map(day => day.finalDailyPriceCents)).toEqual([78000, 68000])
+      await prisma.vehicleRentalPriceRule.update({ where: { id: rule.id }, data: { amountCents: 30000, endDate: '2026-04-30', version: { increment: 1 } } })
+      await prisma.order.update({ where: { id: created.id }, data: { status: 'confirmed' } })
+      const response = await app.inject({ method: 'POST', url: `/api/v1/orders/${created.id}/renewal`, headers: { authorization: `Bearer ${accessToken}` }, payload: { days: 2 } })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.json().data.totalAmount).toBe(1960)
+      const extension = await prisma.orderExtensionRequest.findUniqueOrThrow({ where: { id: response.json().data.extensionId } })
+      expect((extension.pricingSnapshot as { rentalFeeCents: number }).rentalFeeCents).toBe(196000)
+      const after = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })
+      expect(after.pricingSnapshot).toEqual(before.pricingSnapshot)
+      expect(after.totalAmount).toBe(before.totalAmount)
+    } finally {
+      await prisma.vehicleRentalPriceRule.delete({ where: { id: rule.id } })
+    }
+  })
   it('calculates order price using miniprogram-compatible payload', async () => {
     const response = await app.inject({
       method: 'POST',

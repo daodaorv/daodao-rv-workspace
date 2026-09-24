@@ -12,15 +12,7 @@ export type HostingOwnerCarReviewAction = 'approve' | 'reject'
 export type HostingOwnerCarVerificationDraft = {
   vin: string
   licensePlate: string
-  vehicleName: string
-  brand: string
-  model: string
   vehicleStatus: FulfillmentTaskAssetIntakeInput['vehicleStatus']
-  dailyPriceYuan: string
-  seats: string
-  beds: string
-  transmission: string
-  fuelType: string
   photoUrls: string
   signatureAssetUrl: string
   contractNo: string
@@ -50,7 +42,6 @@ export type HostingOwnerCarVerificationPlan =
         | 'missing_contract_no'
         | 'missing_contract_file'
         | 'missing_summary'
-        | 'invalid_daily_price'
         | 'invalid_revenue_share'
       message: string
     }
@@ -119,34 +110,6 @@ function normalizeUrlListText(value: unknown) {
     .split(/\r?\n|,/)
     .map((item) => item.trim())
     .filter(Boolean)
-}
-
-function normalizeOptionalIntegerText(value: unknown) {
-  if (typeof value !== 'string') {
-    return undefined
-  }
-
-  const normalized = value.trim()
-  if (!normalized) {
-    return undefined
-  }
-
-  const parsed = Number(normalized)
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
-}
-
-function normalizeOptionalMoneyToCents(value: unknown) {
-  if (typeof value !== 'string') {
-    return undefined
-  }
-
-  const normalized = value.trim()
-  if (!normalized) {
-    return undefined
-  }
-
-  const parsed = Number(normalized)
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : NaN
 }
 
 function normalizeOptionalPercent(value: unknown) {
@@ -319,15 +282,7 @@ export function buildDefaultHostingOwnerCarVerificationDraft(
   return {
     vin: application?.vin ?? '',
     licensePlate: '',
-    vehicleName: application?.ownerName ? `${application.ownerName}的托管房车` : '',
-    brand: '',
-    model: '',
     vehicleStatus: 'available',
-    dailyPriceYuan: '',
-    seats: '',
-    beds: '',
-    transmission: '',
-    fuelType: '',
     photoUrls: Array.isArray(application?.photos) ? application.photos.join('\n') : '',
     signatureAssetUrl: application?.signatureAssetUrl ?? '',
     contractNo: application?.contractNo ?? '',
@@ -427,15 +382,6 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     }
   }
 
-  const dailyPriceCents = normalizeOptionalMoneyToCents(options.draft.dailyPriceYuan)
-  if (Number.isNaN(dailyPriceCents)) {
-    return {
-      status: 'invalid',
-      reason: 'invalid_daily_price',
-      message: '日租金必须是大于等于 0 的数字'
-    }
-  }
-
   const revenueSharePercent = normalizeOptionalPercent(options.draft.revenueSharePercent)
   if (Number.isNaN(revenueSharePercent)) {
     return {
@@ -455,11 +401,6 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
   }
 
   const optionalStringFields = {
-    vehicleName: options.draft.vehicleName,
-    brand: options.draft.brand,
-    model: options.draft.model,
-    transmission: options.draft.transmission,
-    fuelType: options.draft.fuelType,
     contractSignedAt: options.draft.contractSignedAt,
     contractStartDate: options.draft.contractStartDate,
     contractEndDate: options.draft.contractEndDate,
@@ -481,20 +422,6 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
   if (photos.length > 0) {
     assetIntake.photos = photos
     assetIntake.image = photos[0]
-  }
-
-  const seats = normalizeOptionalIntegerText(options.draft.seats)
-  if (seats !== undefined) {
-    assetIntake.seats = seats
-  }
-
-  const beds = normalizeOptionalIntegerText(options.draft.beds)
-  if (beds !== undefined) {
-    assetIntake.beds = beds
-  }
-
-  if (dailyPriceCents !== undefined) {
-    assetIntake.dailyPriceCents = dailyPriceCents
   }
 
   if (revenueSharePercent !== undefined) {

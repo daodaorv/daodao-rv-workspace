@@ -20,9 +20,9 @@ beforeAll(async () => {
   for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'mobile_admin']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, avatar: '', roles: [], userType, balance: 1000000, ...(id === workerId ? { adminStoreId: nearId } : {}) } })
   owner = app.jwt.sign({ sub: ownerId, phone: ownerId, userType: 'customer', roles: [] })
   worker = app.jwt.sign({ sub: workerId, phone: workerId, userType: 'mobile_admin', roles: [] })
-  const catalog = await prisma.vehicleModelCatalog.findFirstOrThrow()
+  const catalog = await prisma.vehicle.findFirstOrThrow()
   libraryVehicleId = `static-library-${key}`
-  await prisma.vehicle.create({ data: { id: libraryVehicleId, modelCatalogId: catalog.id, storeId: nearId, name: catalog.name, brand: catalog.brand, model: catalog.model, type: catalog.type, status: 'offline', dailyPrice: catalog.defaultDailyPrice, seats: catalog.seats, beds: catalog.beds, transmission: catalog.transmission, fuelType: catalog.fuelType, description: catalog.description, image: catalog.image, images: catalog.images as any, features: catalog.features as any, tags: catalog.tags as any, licensePlate: '测B12345', vin: 'LTEST123456789012', sourceType: 'hosting', businessUses: ['static_hosting'] } })
+  await prisma.vehicle.create({ data: { id: libraryVehicleId, storeId: nearId, name: catalog.name, brand: catalog.brand, model: catalog.model, vehicleType: catalog.vehicleType, status: 'offline', rentalBasePriceCents: catalog.rentalBasePriceCents, seats: catalog.seats, beds: catalog.beds, transmission: catalog.transmission, fuelType: catalog.fuelType, description: catalog.description, image: catalog.image, images: catalog.images as any, features: catalog.features as any, tags: catalog.tags as any, licensePlate: '测B12345', vin: 'LTEST123456789012', sourceType: 'hosting', businessForms: ['static_hosting'] } })
   await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '现场测试季套餐', monthlyFee: 59800, packageFee: 179400, months: 3, vehicleType: '测试车型', parkingType: 'outdoor', benefits: ['月度清洁'] } })
 })
 afterAll(async () => {

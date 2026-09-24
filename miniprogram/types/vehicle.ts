@@ -36,8 +36,7 @@ export interface VehicleDetail {
   model: string
   /** 车辆图片 */
   images: string[]
-  /** 日租金 */
-  dailyPrice: number
+  rentalPricing?: RentalPricing
   /** 车辆规格 */
   specifications: VehicleSpecifications
   /** 车辆描述 */
@@ -64,14 +63,21 @@ export interface VehicleListItem {
   brand: string
   /** 封面图 */
   coverImage: string
-  /** 日租金 */
-  dailyPrice: number
+  rentalPricing?: RentalPricing
   /** 座位数 */
   seats: number
   /** 评分 */
   rating?: number
   /** 可用状态 */
   isAvailable: boolean
+}
+
+export interface RentalPricing {
+  basePrice: number
+  cityAdjustment: number
+  seasonAdjustment: number
+  customAdjustment: number
+  finalDailyPrice: number
 }
 
 /**
