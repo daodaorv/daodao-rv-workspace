@@ -51,7 +51,9 @@ jobs:
           node-version: 24
 
       - name: Verify release failure recovery without production access
-        run: python3 deploy/test-server-release.py
+        run: |
+          python3 deploy/test-server-release.py
+          node --test deploy/test-wechat-nginx-route.mjs
 
       - name: Install workspace dependencies
         run: |
