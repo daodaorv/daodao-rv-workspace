@@ -3113,6 +3113,8 @@ export interface AdminConversationMessage {
   authorAccountId?: string | null
   authorAccount?: { id: string; phone: string; nickname: string } | null
   content: string
+  externalMessageId?: string | null
+  sendStatus?: 'pending' | 'sent' | 'failed' | null
   metadata: Record<string, unknown>
   createdAt: string
 }

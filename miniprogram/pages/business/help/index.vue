@@ -54,6 +54,13 @@
 				<text class="service-hours">每日 09:00 - 21:00</text>
 			</view>
 			<view class="service-grid">
+				<!-- #ifdef MP-WEIXIN -->
+				<button class="service-item service-contact" open-type="contact">
+					<view class="service-icon"><u-icon name="chat" size="28" color="#FF9F29" /></view>
+					<view class="service-info"><text class="service-title">在线客服</text><text class="service-desc">微信客服文本咨询</text></view>
+					<u-icon name="arrow-right" size="16" color="#CCCCCC" />
+				</button>
+				<!-- #endif -->
 				<view
 					v-for="item in serviceEntries"
 					:key="item.id"
@@ -184,6 +191,7 @@ const searchKeyword = ref('')
 // 客服服务入口
 const servicePhone = '400-123-4567'
 const serviceEntries = ref<ServiceEntry[]>([
+	// #ifndef MP-WEIXIN
 	{
 		id: 'chat',
 		title: '在线客服',
@@ -191,6 +199,7 @@ const serviceEntries = ref<ServiceEntry[]>([
 		icon: 'chat',
 		action: 'chat'
 	},
+	// #endif
 	{
 		id: 'phone',
 		title: '电话客服',
@@ -473,6 +482,16 @@ onMounted(() => {
 				color: $uni-text-color-placeholder;
 			}
 		}
+	}
+	.service-contact {
+		width: 100%;
+		margin: 0;
+		background: transparent;
+		border: 0;
+		border-radius: 0;
+		text-align: left;
+		line-height: normal;
+		&::after { border: 0; }
 	}
 }
 

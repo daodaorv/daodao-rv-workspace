@@ -27,7 +27,8 @@ describe('unified reception page flow', () => {
 
   it('keeps the three-column operational surface and explicit simulation boundary visible', () => {
     expect(pageSource).toContain('grid-template-columns: minmax(250px, 300px) minmax(420px, 1fr) minmax(300px, 360px)')
-    expect(pageSource).toContain('模拟回复不会发送到微信或支付宝')
+    expect(pageSource).toContain('模拟来源的回复仍只写入本地会话')
+    expect(pageSource).toContain('微信已受理')
     expect(pageSource).toContain('发送模拟回复')
     expect(pageSource).toContain('查看订单详情')
     expect(pageSource).toContain('确认需求')

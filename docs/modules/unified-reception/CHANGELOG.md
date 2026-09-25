@@ -2,6 +2,54 @@
 
 本文只记录统一接待模块已经进入代码、迁移、契约或正式项目文档的变动。规划中的微信、支付宝真实渠道接入不提前记为已交付。
 
+## v0.3.3-probe - 2026-09-25
+
+- 后端回调同时注册完整 `/api/integrations/wechat/customer-message` 与现有公网代理去前缀后的 `/integrations/wechat/customer-message`，并测试两者的签名挑战及文本入站；可沿用现网 `/api/` 代理，不再把手工安装 Nginx 精确 location 作为上线前提。
+- `deploy/nginx-routes.conf` 的精确 location 留作后续可选配置；未安装时现有代理仍可转发。实际公网挑战、平台提交和真机收发仍未验收。
+
+## v0.3.2-probe - 2026-09-25
+
+- 同一小程序 AppID 的出站客服消息优先使用专用 `WECHAT_CUSTOMER_APP_SECRET`，未设置时复用既有 `WECHAT_MINIPROGRAM_APP_SECRET`；不重置、不复制密钥到仓库。部署前仍须确认两处 AppID 对应同一小程序。
+- 数据库契约测试改为只配置既有密钥变量，并断言获取 access token 时实际使用该变量。此测试不代表生产环境已有该密钥或真实发送成功。
+
+## v0.3.1-probe - 2026-09-25
+
+- 依据已登录小程序后台截图，确认 AppID 与仓库一致，消息推送配置表单可打开、尚未提交；页面默认 XML，当前探针要求 JSON 明文。只读观察不代表消息推送已启用。
+- 为微信回调新增 Nginx 精确路由，保留 `/api/integrations/wechat/customer-message` 完整路径，并加入发布 CI 静态回归检查。
+- 现有发布流程仅从 `main` 自动部署，且 Nginx include 不随应用发布包自动安装。分支代码与路由未部署，未配置微信后台，不得把计划地址当作已可填写地址。
+- 真机验收仍需：受控部署后核验公网签名挑战、平台配置变更影响、微信小程序产物与双向真机消息。没有读取或重置 AppSecret。
+
+## v0.3.0-probe - 2026-09-25
+
+### 版本定位
+
+单一微信小程序文本客服消息探针。代码与数据库契约进入 feature branch，真实微信真机闭环尚未验收，因此仍为 probe 状态。
+
+### 变动
+
+- 新增微信客服消息 GET 验证与 POST 文本接收，签名校验、OpenID 映射、开放会话复用及平台 `MsgId` 幂等。
+- 现有后台回复 API 对 `wechat` 来源调用微信客服文本接口，记录 `pending / sent / failed`；接口受理不等同真机送达。
+- `ConversationMessage` 新增可空 `externalMessageId`、`sendStatus`；migration 为 `20260925150000_wechat_customer_message_probe`。没有增加客服模型，也没有修改订单或支付。
+- 微信小程序帮助页“在线客服”改为原生客服入口；PC 页面仅调整真实微信与模拟来源的回复提示和发送状态显示。
+- 环境变量示例补充三个微信客服探针配置；密钥不进入仓库。
+
+### 本版本同步文档
+
+- `docs/modules/unified-reception/V0.3-WECHAT-PROBE.md`
+- `docs/modules/unified-reception/CHANGELOG.md`
+- `docs/contract-sync.md`
+
+### 验证与边界
+
+- 隔离 PostgreSQL 实际应用 121 个 migration，微信与原会话数据库契约 8 项通过，后端和 PC 类型检查、PC 构建通过；小程序既有 UI 测试 137 项通过。
+- 本机 uni CLI 返回成功但只生成 H5 产物，未生成 `.wxml`，不能据此认定微信小程序构建通过；需 HBuilderX/微信开发者工具复验。
+- 真机尚未验证。当前只确认小程序 AppID；缺 AppSecret、消息推送 Token/权限、公网回调与开发者工具配置。测试账号管理员需完成平台配置后执行真机六步验收。
+- 仅支持 JSON 明文文本；XML 或加密模式、支付宝及其他消息类型不在本探针内。
+
+### 回滚
+
+- 停用微信消息推送回调并撤销本分支应用代码；可空新列可保留，不影响 V0.2 旧消息。若必须回滚 schema，先确认没有真实入站或发送状态记录，再删除唯一索引与两列。
+
 ## v0.2.1 - 2026-09-25
 
 - 修正开发/测试专用关联订单：保持订单上下文可见，但演示订单改为待支付、实付 0；再次运行 seed 会修正旧演示订单。避免 `vehicle_001` 的 3400 元演示金额被现有托管经营收入汇总计入。

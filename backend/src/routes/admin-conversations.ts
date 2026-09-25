@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { buildPagination, createHttpError, ensurePcAdminUser } from './admin-helpers.js'
+import { sendFailureMetadata, sendWechatText, WechatCustomerError } from '../services/wechat-customer-channel.js'
 
 const listSchema = z.object({
   status: z.enum(['open', 'closed']).optional(),
@@ -130,9 +131,14 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
     const existing = await requireConversation(app, id)
     if (existing.status === 'closed') throw createHttpError(409, 'closed conversation cannot be replied to')
     const now = new Date()
+    const isWechat = existing.customerIdentity.channel === 'wechat'
     const message = await app.prisma.$transaction(async (tx) => {
       const created = await tx.conversationMessage.create({
-        data: { conversationId: id, direction: 'outbound', authorType: 'admin', authorAccountId: request.user.sub, content: body.content }
+        data: {
+          conversationId: id, direction: 'outbound', authorType: 'admin',
+          authorAccountId: request.user.sub, content: body.content,
+          ...(isWechat ? { sendStatus: 'pending', metadata: { channel: 'wechat' } } : {})
+        }
       })
       await tx.conversation.update({ where: { id }, data: { lastMessageAt: now } })
       await tx.adminAuditLog.create({ data: {
@@ -142,7 +148,21 @@ export async function registerAdminConversationRoutes(app: FastifyInstance) {
       } })
       return created
     })
-    return success(message)
+    if (!isWechat) return success(message)
+    try {
+      await sendWechatText(existing.customerIdentity.externalId, body.content)
+      const sent = await app.prisma.conversationMessage.update({
+        where: { id: message.id }, data: { sendStatus: 'sent' }
+      })
+      return success(sent)
+    } catch (error) {
+      await app.prisma.conversationMessage.update({
+        where: { id: message.id },
+        data: { sendStatus: error instanceof WechatCustomerError ? 'failed' : 'pending', metadata: sendFailureMetadata(error) }
+      })
+      request.log.error({ err: error, messageId: message.id }, 'WeChat customer reply failed')
+      throw createHttpError(502, '微信发送未确认成功，请查看消息状态，勿直接重复发送')
+    }
   })
 
   app.post('/v1/conversations/:id/close', { preHandler: [app.authenticate] }, async (request) => {
