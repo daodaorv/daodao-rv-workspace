@@ -33,7 +33,7 @@ async function cleanup() {
 beforeAll(async () => {
   process.env.WECHAT_CUSTOMER_CALLBACK_TOKEN = 'contract-callback-token'
   process.env.WECHAT_CUSTOMER_APP_ID = 'wx_contract_app'
-  process.env.WECHAT_CUSTOMER_APP_SECRET = 'contract-secret'
+  process.env.WECHAT_MINIPROGRAM_APP_SECRET = 'contract-secret'
   app = await createApp()
   await app.ready()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
@@ -48,7 +48,7 @@ afterAll(async () => {
   await app.close()
   delete process.env.WECHAT_CUSTOMER_CALLBACK_TOKEN
   delete process.env.WECHAT_CUSTOMER_APP_ID
-  delete process.env.WECHAT_CUSTOMER_APP_SECRET
+  delete process.env.WECHAT_MINIPROGRAM_APP_SECRET
 })
 
 describe('WeChat customer text probe', () => {
@@ -95,6 +95,7 @@ describe('WeChat customer text probe', () => {
     const sent = await app.inject({ method: 'POST', url: `/api/admin/v1/conversations/${conversation.id}/replies`, headers, payload: { content: '有的，请问几个人？' } })
     expect(sent.statusCode).toBe(200)
     expect(sent.json().data.sendStatus).toBe('sent')
+    expect(new URL(requests.find((item) => item.url.includes('/cgi-bin/token'))!.url).searchParams.get('secret')).toBe('contract-secret')
     expect(JSON.parse(requests.find((item) => item.url.includes('/message/custom/send'))!.body!)).toMatchObject({
       touser: openId, msgtype: 'text', text: { content: '有的，请问几个人？' }
     })

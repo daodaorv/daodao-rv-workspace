@@ -86,7 +86,11 @@ export async function receiveWechatText(app: FastifyInstance, event: WechatTextE
 
 async function accessToken() {
   const appId = required('WECHAT_CUSTOMER_APP_ID')
-  const secret = required('WECHAT_CUSTOMER_APP_SECRET')
+  // The existing mini program may already use this secret for JSAPI login/payment.
+  // A customer-service override is only needed when that deployment uses a different app.
+  const secret = process.env.WECHAT_CUSTOMER_APP_SECRET?.trim()
+    || process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim()
+  if (!secret) throw new WechatCustomerError(503, 'WeChat mini program AppSecret is not configured')
   if (cachedToken?.appId === appId && cachedToken.expiresAt > Date.now()) return cachedToken.value
   const url = new URL('/cgi-bin/token', API_ORIGIN)
   url.search = new URLSearchParams({ grant_type: 'client_credential', appid: appId, secret }).toString()
