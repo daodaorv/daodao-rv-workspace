@@ -18,6 +18,7 @@ Core rule:
 - The WeChat mini-program is the business anchor.
 - Keep backend, admin-console, mobile-admin, and miniprogram contracts synchronized.
 - Every completed node must have real backend integration, relevant frontend integration, automated tests, Docker/local reproducibility where applicable, and documentation updates.
+- Every documentation update must add or update a concrete feature/module-level version record at `docs/modules/<module>/CHANGELOG.md`. One delivery batch may use one entry, but it must name the version, date, changed documents, code/schema/API changes, verification evidence, compatibility boundaries, and rollback notes.
 - This repo keeps result docs only; temporary planning notes should be collapsed back into the retained result-doc set before completion.
 - Do not overwrite unrelated dirty files. This workspace often contains large in-progress cross-end changes.
 - User-facing, operator-facing, and field-worker-facing UI copy must stay in Chinese.
