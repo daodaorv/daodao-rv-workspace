@@ -93,6 +93,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/community\/(?:comments|reports)(?:\/.*)?$/, actionCode: 'community.reports.handle' },
   { pattern: /^\/v1\/content(?:\/.*)?$/, actionCode: 'content.page_decoration.manage' },
   { pattern: /^\/v1\/help\/feedback(?:\/.*)?$/, actionCode: 'content.customer_service.manage' },
+  { pattern: /^\/v1\/conversations(?:\/.*)?$/, actionCode: 'content.customer_service.manage' },
   { pattern: /^\/v1\/help(?:\/.*)?$/, actionCode: 'content.help_articles.manage' },
   { pattern: /^\/v1\/hosting\/purchase-applications(?:\/.*)?$/, actionCode: 'hosting.purchase.review' },
   { pattern: /^\/v1\/hosting\/owner-car-applications(?:\/.*)?$/, actionCode: 'hosting.owner_car.review' },

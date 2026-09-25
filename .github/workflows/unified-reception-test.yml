@@ -1,0 +1,72 @@
+name: Unified reception fast checks
+
+on:
+  pull_request:
+    paths:
+      - 'admin-console/src/api/**'
+      - 'admin-console/src/modules/customer-service/**'
+      - 'admin-console/src/router/**'
+      - 'admin-console/src/layouts/**'
+      - 'admin-console/tests/unified-reception*'
+      - 'admin-console/tests/router.spec.ts'
+      - 'admin-console/tests/app-shell-navigation.spec.ts'
+      - 'backend/prisma/**'
+      - 'backend/src/routes/**'
+      - 'backend/tests/unified-reception*'
+      - 'backend/tests/wechat-customer-message*'
+      - 'backend/package.json'
+      - 'backend/package-lock.json'
+      - 'admin-console/package.json'
+      - 'admin-console/package-lock.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/unified-reception-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unified-reception-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_ephemeral_only
+          POSTGRES_DB: daodaorv_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d daodaorv_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
+      TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
+      ALLOW_TEST_DATA_MUTATION: 'true'
+      NODE_ENV: test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install targeted workspace dependencies
+        run: |
+          npm ci --prefix backend
+          npm ci --prefix admin-console
+          npm --prefix backend exec prisma generate -- --schema backend/prisma/schema.prisma
+
+      - name: Run unified reception fast checks
+        run: npm run check:reception

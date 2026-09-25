@@ -248,6 +248,12 @@ describe('app shell navigation', () => {
     expectMenuPath('/content/help-operations')
   })
 
+  it('exposes the unified reception entry in the existing content area', () => {
+    expectMenuPath('/customer-service/reception')
+    expect(getMenuGroupKeyByPath('/customer-service/reception')).toBe('content-community')
+    expect(appShellSource).toContain("'unified-reception'")
+  })
+
   it('maps the help article management route to a page title', () => {
     expect(appShellSource).toContain("'content-help'")
   })

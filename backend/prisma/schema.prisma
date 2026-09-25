@@ -113,6 +113,10 @@ model Account {
   shareRecords                            ShareRecord[]
   ratingReviews                           RatingReview[]
   notificationMessages                    NotificationMessage[]                 @relation("NotificationMessageRecipient")
+  customerIdentities                      CustomerIdentity[]                    @relation("CustomerIdentityAccount")
+  authoredConversationMessages            ConversationMessage[]                 @relation("ConversationMessageAuthor")
+  closedConversations                     Conversation[]                        @relation("ConversationClosedBy")
+  updatedInquiries                        Inquiry[]                             @relation("InquiryUpdatedBy")
   staffAccountApplications                StaffAccountApplication[]             @relation("StaffAccountApplicationApplicant")
   reviewedStaffAccountApplications        StaffAccountApplication[]             @relation("StaffAccountApplicationReviewer")
 
@@ -151,6 +155,82 @@ model AdminAuditLog {
   @@index([module, action, createdAt])
   @@index([actorId, createdAt])
   @@index([targetType, targetId, createdAt])
+}
+
+model CustomerIdentity {
+  id            String         @id @default(cuid())
+  channel       String
+  externalId    String
+  accountId     String?
+  displayName   String?
+  phone         String?
+  metadata      Json           @default("{}")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  account       Account?       @relation("CustomerIdentityAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  conversations Conversation[]
+
+  @@unique([channel, externalId])
+  @@index([accountId, createdAt])
+  @@index([phone, createdAt])
+}
+
+model Conversation {
+  id                 String                @id @default(cuid())
+  customerIdentityId String
+  linkedOrderId      String?
+  subject            String?
+  status             String                @default("open")
+  lastMessageAt      DateTime?
+  closedAt           DateTime?
+  closedById         String?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  customerIdentity   CustomerIdentity      @relation(fields: [customerIdentityId], references: [id], onDelete: Restrict)
+  linkedOrder        Order?                @relation(fields: [linkedOrderId], references: [id], onDelete: SetNull)
+  closedBy           Account?              @relation("ConversationClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  messages           ConversationMessage[]
+  inquiry            Inquiry?
+
+  @@index([status, lastMessageAt, createdAt])
+  @@index([customerIdentityId, createdAt])
+  @@index([linkedOrderId, createdAt])
+  @@index([closedById, closedAt])
+}
+
+model ConversationMessage {
+  id              String       @id @default(cuid())
+  conversationId  String
+  direction       String
+  authorType      String
+  authorAccountId String?
+  content         String
+  externalMessageId String?      @unique
+  sendStatus      String?
+  metadata        Json         @default("{}")
+  createdAt       DateTime     @default(now())
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  authorAccount   Account?     @relation("ConversationMessageAuthor", fields: [authorAccountId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([authorAccountId, createdAt])
+}
+
+model Inquiry {
+  id             String       @id @default(cuid())
+  conversationId String       @unique
+  type           String       @default("general")
+  status         String       @default("collecting")
+  summary        String?
+  details        Json         @default("{}")
+  updatedById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  updatedBy      Account?     @relation("InquiryUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([status, updatedAt])
+  @@index([updatedById, updatedAt])
 }
 
 model SystemConfig {
@@ -1711,6 +1791,7 @@ model Order {
   incidentResolutionLedgers OrderIncidentResolutionLedger[]
   incidentExpenseReviews    OrderIncidentExpenseReview[]
   incidentVendorSettlements OrderIncidentVendorSettlementLedger[]
+  conversations             Conversation[]
 
   @@index([accountId, customerHiddenAt, createdAt])
   @@index([archivedAt, createdAt])
