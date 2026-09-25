@@ -2,6 +2,7 @@ import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
+import * as XLSX from 'xlsx'
 import { success } from '../lib/response.js'
 import { ensurePcAdminUser, createHttpError } from './admin-helpers.js'
 
@@ -67,9 +68,12 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
   app.post('/v1/brand-models/import-csv', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const upload = await request.file()
-    if (!upload) throw createHttpError(400, '请上传 CSV 文件')
-    const text = (await upload.toBuffer()).toString('utf8').replace(/^\uFEFF/, '')
-    const rows = parseCsv(text)
+    if (!upload) throw createHttpError(400, '请上传 CSV 或 XLSX 文件')
+    const buffer = await upload.toBuffer()
+    const filename = upload.filename.toLowerCase()
+    const rows = filename.endsWith('.xlsx') || filename.endsWith('.xls')
+      ? parseWorkbook(buffer)
+      : parseCsv(buffer.toString('utf8').replace(/^\uFEFF/, ''))
     if (rows.length < 2) throw createHttpError(400, 'CSV 至少需要表头和一行数据')
     const headers = rows[0]
     const required = ['品牌', '型号', '车型']
@@ -107,4 +111,13 @@ function parseCsv(input: string) {
     for (let i = 0; i < line.length; i += 1) { const char = line[i]; if (char === '"' && line[i + 1] === '"') { current += '"'; i += 1 } else if (char === '"') quoted = !quoted; else if (char === ',' && !quoted) { result.push(current.trim()); current = '' } else current += char }
     result.push(current.trim()); return result
   })
+}
+
+function parseWorkbook(input: Buffer) {
+  const workbook = XLSX.read(input, { type: 'buffer', cellDates: false })
+  const sheet = workbook.Sheets[workbook.SheetNames[0]]
+  if (!sheet) return []
+  return XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: '' })
+    .map(row => row.map(value => String(value ?? '').trim()))
+    .filter(row => row.some(value => value !== ''))
 }

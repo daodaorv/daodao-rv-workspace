@@ -34,6 +34,7 @@
     "fastify": "^5.3.3",
     "fastify-plugin": "^5.0.1",
     "nanoid": "^5.1.5",
+    "xlsx": "^0.18.5",
     "zod": "^3.24.3"
   },
   "devDependencies": {

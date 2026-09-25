@@ -2,7 +2,7 @@
   <section class="brand-page">
     <h2>品牌库</h2>
     <p>维护品牌型号的通用资料，供录入车辆时调用。已录入车辆的资料独立保存。</p>
-    <div class="toolbar"><el-input v-model="keyword" clearable placeholder="品牌或型号" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button><el-button type="primary" @click="edit()">新增品牌型号</el-button><label class="import-button"><el-button>批量导入 CSV</el-button><input type="file" accept=".csv,text/csv" @change="importCsv" /></label></div>
+    <div class="toolbar"><el-input v-model="keyword" clearable placeholder="品牌或型号" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button><el-button type="primary" @click="edit()">新增品牌型号</el-button><label class="import-button"><el-button>批量导入 CSV/XLSX</el-button><input type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="importCsv" /></label></div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="items" row-key="id">
       <el-table-column prop="brand" label="品牌" /><el-table-column prop="model" label="型号" />
