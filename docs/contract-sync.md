@@ -1,5 +1,25 @@
 # 跨端契约现状
 
+## 2026-09-25 统一接待 V0.2 PC 消费契约
+
+- PC 页面入口：`内容与社区 → 统一接待`，路由 `/customer-service/reception`。
+- 页面继续消费下方 V0.1 的 6 个后台接口；没有新增渠道侧接口，也没有修改响应契约。
+- 列表固定查询 `status=open`；回复写入 `ConversationMessage(direction=outbound, authorType=admin)`，界面明确标记为本地模拟回复。
+- Inquiry 表单把城市、日期、人数、车型偏好写入既有 `details` JSON；确认时把状态更新为 `confirmed`。
+- 关联订单仅跳转现有 `/orders/{orderNo}` 详情页；不触发订单创建、状态变更或支付行为。
+- development/test seed 使用 `manual`、`wechat_demo`、`alipay_demo` 三种演示来源；`wechat_demo` 和 `alipay_demo` 不是正式渠道枚举或渠道已接入的证明。
+
+## 2026-09-25 统一接待 MVP 后台契约
+
+- `GET /api/admin/v1/conversations`：按 `status/channel/keyword/page/pageSize` 查询会话。
+- `GET /api/admin/v1/conversations/{id}`：读取会话、客户身份、可空订单上下文、咨询信息和消息时间线。
+- `GET /api/admin/v1/conversations/{id}/context`：读取客户、订单和咨询上下文。
+- `POST /api/admin/v1/conversations/{id}/replies`：写入后台人工回复；已关闭会话返回 409。
+- `POST /api/admin/v1/conversations/{id}/close`：关闭会话，重复关闭幂等成功。
+- `PATCH /api/admin/v1/conversations/{id}/inquiry`：创建或更新最小咨询需求。
+- 上述接口只对 PC 管理员开放，并复用 `content.customer_service.manage`；写操作进入 `AdminAuditLog`。
+- 本节点不新增小程序或渠道侧接口，不接收微信/支付宝回调，不改变订单、支付、履约和既有 `UserFeedbackTicket` 契约。
+
 ## 2026-09-23 租车须知三页内容
 
 用户端新增 `/pages/business/rental-rules/index`，复用 `/api/v1/rules/rental?productType=vehicle` 的真实规则数据，按“房车指南 / 流程手续 / 预订须知”三页展示；首页租车表单下方提供“租车须知”入口。规则区块支持 `images` 图文资源数组，PC 内容配置页“内容与社区 → 租车须知”沿用原有权限和接口，并可通过内容资源上传接口上传图片后保存。现有订单确认页弹窗继续读取同一数据源，避免重复维护。
