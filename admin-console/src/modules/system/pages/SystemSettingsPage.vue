@@ -88,9 +88,10 @@
           <div class="form-grid">
             <el-form-item label="服务商">
               <el-select v-model="mapConfig.provider">
-                <el-option label="高德地图" value="amap" />
+                <el-option label="高德地图（历史配置）" value="amap" />
                 <el-option label="腾讯地图" value="tencent" />
               </el-select>
+              <small class="muted">选择腾讯地图并填写对应 Key；历史配置不会自动覆盖。</small>
             </el-form-item>
             <el-form-item label="默认区域提示">
               <el-input v-model="mapConfig.regionHint" placeholder="如：杭州 / 中国" />
@@ -98,8 +99,11 @@
             <el-form-item label="WebService Key" class="form-grid__full">
               <el-input v-model="mapConfig.webServiceKey" type="password" show-password placeholder="请输入地图服务 WebService Key" />
             </el-form-item>
+            <el-form-item label="JavaScript API Key" class="form-grid__full">
+              <el-input v-model="mapConfig.javascriptApiKey" type="password" show-password placeholder="用于 PC 门店地图预览，域名白名单限制" />
+            </el-form-item>
             <el-form-item label="安全密钥" class="form-grid__full">
-              <el-input v-model="mapConfig.securityJsCode" type="password" show-password placeholder="可选：高德安全密钥或前端配套参数" />
+              <el-input v-model="mapConfig.securityJsCode" type="password" show-password placeholder="仅保留历史高德安全参数；腾讯签名校验暂未接入" />
             </el-form-item>
             <el-form-item label="启用地址解析" class="form-grid__full">
               <el-switch v-model="mapConfig.geocodeEnabled" />

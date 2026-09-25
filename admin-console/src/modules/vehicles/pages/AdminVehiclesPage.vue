@@ -1312,7 +1312,7 @@ const commissionRuleSaving = ref(false)
 const commissionRuleError = ref('')
 const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
 const vehicleFeeLabels: Record<string, string> = { rental_fee: '租赁费', service_fee: '服务费', insurance_fee: '保险费', cleaning_fee: '整备清洁费', repair_fee: '维修费' }
-interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; images: string[]; features: string[]; status: string }
+interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; images: string[]; features: string[]; parameters?: Record<string, unknown>; configurations?: string[]; status: string }
 const intakeProfiles = ref<IntakeProfile[]>([])
 const intakeProfilesLoading = ref(false)
 const intakeUploading = ref(false)
@@ -1344,7 +1344,7 @@ function applyIntakeProfile(id: string) {
     name: `${profile.brand} ${profile.model}`, brand: profile.brand, model: profile.model,
     vehicleType: profile.vehicleType, seats: profile.seats, beds: profile.beds,
     transmission: profile.transmission, fuelType: profile.fuelType, description: profile.description,
-    images: [...profile.images], features: [...profile.features]
+    images: [...profile.images], features: [...profile.features], parameters: profile.parameters ?? {}, configurations: [...(profile.configurations ?? profile.features)]
   })
 }
 async function uploadIntakeImages(event: Event) {
@@ -1363,7 +1363,7 @@ const intakeVehicleTypes = VEHICLE_TYPE_OPTIONS
 const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   businessForms: ['rental'],
   name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
-    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [],
+    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parameters: {}, configurations: [],
   storeId: '',
   status: 'offline',
   licensePlate: '',

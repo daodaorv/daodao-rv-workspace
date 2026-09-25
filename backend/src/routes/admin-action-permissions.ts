@@ -8,6 +8,7 @@ interface AdminActionRule {
 }
 
 const adminActionRules: AdminActionRule[] = [
+  { methods: ['GET'], pattern: /^\/v1\/system\/settings\/map\/client-config$/, actionCode: 'stores.view' },
   { pattern: /^\/v1\/rental-price-rules(?:\/.*)?$/, actionCode: 'vehicles.manage' },
   { pattern: /^\/v1\/brand-models(?:\/.*)?$/, actionCode: 'vehicles.manage' },
   { pattern: /^\/v1\/vehicles\/[^/]+\/costs(?:\/.*)?$/, actionCode: 'finance.view' },

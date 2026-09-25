@@ -64,6 +64,8 @@ const updateVehicleProfileSchema = z.object({
   image: optionalText,
   images: z.array(z.string().trim()).optional(),
   features: z.array(z.string().trim()).optional(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  configurations: z.array(z.string().trim()).optional(),
   tags: z.array(z.string().trim()).optional(),
   licensePlate: optionalText,
   vin: optionalText,
@@ -133,6 +135,7 @@ const createVehicleSchema = updateVehicleProfileSchema.extend({
   beds: z.coerce.number().int().min(0).optional(),
   transmission: optionalText, fuelType: optionalText, description: optionalLongText, image: optionalText,
   images: z.array(z.string().trim()).optional(), features: z.array(z.string().trim()).optional(), tags: z.array(z.string().trim()).optional(),
+  parameters: z.record(z.string(), z.unknown()).optional(), configurations: z.array(z.string().trim()).optional(),
   sourceType: vehicleSourceTypeSchema.optional(), operationCertificateNo: optionalText, insuranceStatus: optionalText,
   insuranceExpireAt: optionalText, inspectionExpireAt: optionalText, nextMaintenanceAt: optionalText, assetOwner: optionalText, adminNotes: optionalText,
   telematicsProvider: optionalText, telematicsDeviceId: optionalText, telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
@@ -1727,6 +1730,9 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
     data.tags = tags
   }
 
+  if (body.parameters !== undefined) data.parameters = body.parameters as Prisma.InputJsonValue
+  if (body.configurations !== undefined) data.configurations = normalizeStringArray(body.configurations) ?? []
+
   return data
 }
 
@@ -1749,6 +1755,8 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
     image: body.image ?? body.images?.[0] ?? '',
     images: body.images ?? [],
     features: body.features ?? [],
+    parameters: body.parameters as Prisma.InputJsonValue ?? {},
+    configurations: body.configurations ?? [],
     tags: body.tags ?? [],
     licensePlate: body.licensePlate,
     vin: body.vin,
@@ -1827,7 +1835,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
             brand: body.brand, model: body.model, vehicleType: body.vehicleType,
             images: body.images ?? [], seats: body.seats ?? 0, beds: body.beds ?? 0,
             transmission: body.transmission ?? '', fuelType: body.fuelType ?? '',
-            features: body.features ?? [], description: body.description ?? ''
+            features: body.features ?? [], description: body.description ?? '', parameters: body.parameters ?? {}, configurations: body.configurations ?? []
           })
       if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
       const normalizeIdentity = (value: string) => value.normalize('NFKC').trim().toLowerCase()

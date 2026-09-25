@@ -466,6 +466,10 @@ export function updateSystemSetting(data: UpdateSystemSettingParams) {
   )
 }
 
+export function fetchMapClientConfig() {
+  return request<{ provider: 'amap' | 'tencent'; javascriptApiKey: string }>('/admin/v1/system/settings/map/client-config')
+}
+
 export function seedSystemTestData(data: SystemTestDataActionParams) {
   const input = data as Partial<SystemTestDataActionParams> | null | undefined
 

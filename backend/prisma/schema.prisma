@@ -1135,6 +1135,8 @@ model Vehicle {
   image                   String
   images                  Json
   features                Json
+  parameters              Json?
+  configurations          Json?
   tags                    Json
   licensePlate            String?                  @unique
   vin                     String?                  @unique
@@ -1187,6 +1189,9 @@ model BrandModelProfile {
   fuelType     String    @default("")
   transmission String    @default("")
   features     Json
+  parameters   Json?
+  configurations Json?
+  source       Json?
   description  String    @default("")
   status       String    @default("active")
   confirmedAt  DateTime?

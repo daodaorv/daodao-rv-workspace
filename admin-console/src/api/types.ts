@@ -5698,6 +5698,7 @@ export interface SystemMapSettings {
   provider: 'amap' | 'tencent'
   geocodeEnabled: boolean
   webServiceKey: string
+  javascriptApiKey: string
   securityJsCode: string
   regionHint: string
 }

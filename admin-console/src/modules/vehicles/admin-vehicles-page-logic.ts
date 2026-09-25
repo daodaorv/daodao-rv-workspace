@@ -661,6 +661,8 @@ export interface AdminVehicleCreateForm {
   description: string
   images: string[]
   features: string[]
+  parameters?: Record<string, unknown>
+  configurations?: string[]
   brandModelProfileId?: string
   storeId: string
   status?: string

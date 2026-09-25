@@ -28,6 +28,7 @@ import {
   isSystemSettingsCategory,
   listSystemSettingPayloads,
   redactSystemSettingConfig,
+  resolveMapRuntimeSettings,
   upsertSystemSetting
 } from '../services/system-settings-service.js'
 import {
@@ -1879,6 +1880,12 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
     return success({
       settings: await listSystemSettingPayloads(app.prisma)
     })
+  })
+
+  app.get('/v1/system/settings/map/client-config', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const settings = await resolveMapRuntimeSettings(app.prisma)
+    return success({ provider: settings.provider, javascriptApiKey: settings.javascriptApiKey })
   })
 
   app.post('/v1/system/test-data/seed', { preHandler: [app.authenticate] }, async (request) => {

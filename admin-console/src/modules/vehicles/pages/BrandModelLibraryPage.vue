@@ -2,7 +2,7 @@
   <section class="brand-page">
     <h2>品牌库</h2>
     <p>维护品牌型号的通用资料，供录入车辆时调用。已录入车辆的资料独立保存。</p>
-    <div class="toolbar"><el-input v-model="keyword" clearable placeholder="品牌或型号" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button><el-button type="primary" @click="edit()">新增品牌型号</el-button></div>
+    <div class="toolbar"><el-input v-model="keyword" clearable placeholder="品牌或型号" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button><el-button type="primary" @click="edit()">新增品牌型号</el-button><label class="import-button"><el-button>批量导入 CSV</el-button><input type="file" accept=".csv,text/csv" @change="importCsv" /></label></div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="items" row-key="id">
       <el-table-column prop="brand" label="品牌" /><el-table-column prop="model" label="型号" />
@@ -39,10 +39,10 @@ import { onMounted, ref } from 'vue'
 import { request } from '@/api/http'
 import { uploadAdminVehicleAsset } from '@/api/vehicles'
 
-interface Profile { id?: string; brand: string; model: string; vehicleType: string; images: string[]; seats: number; beds: number; dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }; fuelType: string; transmission: string; features: string[]; description: string; status: string }
+interface Profile { id?: string; brand: string; model: string; vehicleType: string; images: string[]; seats: number; beds: number; dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }; fuelType: string; transmission: string; features: string[]; configurations?: string[]; parameters?: Record<string, unknown>; description: string; status: string }
 const typeLabels: Record<string, string> = Object.fromEntries(VEHICLE_TYPE_OPTIONS.map(item => [item.value, item.label]))
 const dimensions = [{ key: 'lengthMm', label: '车长（毫米）' }, { key: 'widthMm', label: '车宽（毫米）' }, { key: 'heightMm', label: '车高（毫米）' }] as const
-const empty = (): Profile => ({ brand: '', model: '', vehicleType: '', images: [], seats: 0, beds: 0, dimensions: {}, fuelType: '', transmission: '', features: [], description: '', status: 'active' })
+const empty = (): Profile => ({ brand: '', model: '', vehicleType: '', images: [], seats: 0, beds: 0, dimensions: {}, fuelType: '', transmission: '', features: [], configurations: [], parameters: {}, description: '', status: 'active' })
 const items = ref<Profile[]>([]), draft = ref(empty()), keyword = ref(''), page = ref(1), total = ref(0)
 const visible = ref(false), loading = ref(false), saving = ref(false), uploading = ref(false), error = ref(''), formError = ref('')
 async function load(next = page.value) {
@@ -51,7 +51,7 @@ async function load(next = page.value) {
   catch (e) { error.value = e instanceof Error ? e.message : '品牌库加载失败' } finally { loading.value = false }
 }
 function edit(row?: Profile) {
-  draft.value = row ? { ...empty(), id: row.id, brand: row.brand, model: row.model, vehicleType: row.vehicleType, images: [...row.images], seats: row.seats, beds: row.beds, dimensions: { ...row.dimensions }, fuelType: row.fuelType, transmission: row.transmission, features: [...row.features], description: row.description, status: row.status } : empty()
+  draft.value = row ? { ...empty(), id: row.id, brand: row.brand, model: row.model, vehicleType: row.vehicleType, images: [...row.images], seats: row.seats, beds: row.beds, dimensions: { ...row.dimensions }, fuelType: row.fuelType, transmission: row.transmission, features: [...row.features], configurations: [...(row.configurations ?? row.features)], parameters: { ...(row.parameters ?? {}) }, description: row.description, status: row.status } : empty()
   formError.value = ''; visible.value = true
 }
 async function upload(event: Event) {
@@ -66,8 +66,13 @@ async function save() {
   try { const { id, ...body } = draft.value; await request(`/admin/v1/brand-models${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(body) }); visible.value = false; await load() }
   catch (e) { formError.value = e instanceof Error ? e.message : '保存失败' } finally { saving.value = false }
 }
+async function importCsv(event: Event) {
+  const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file) return
+  try { const form = new FormData(); form.append('file', file); await request('/admin/v1/brand-models/import-csv', { method: 'POST', body: form }); await load(1) }
+  catch (e) { error.value = e instanceof Error ? e.message : '批量导入失败' } finally { input.value = '' }
+}
 onMounted(() => load())
 </script>
 <style scoped>
-.brand-page{padding:24px}.toolbar{display:flex;gap:12px;margin:16px 0}.toolbar .el-input{max-width:320px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}.images{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.images>div{display:grid;gap:6px}.images img{width:120px;height:90px;object-fit:cover}@media(max-width:600px){.fields{grid-template-columns:1fr}}
+.brand-page{padding:24px}.toolbar{display:flex;gap:12px;margin:16px 0}.toolbar .el-input{max-width:320px}.import-button{position:relative;display:inline-flex;overflow:hidden}.import-button input{position:absolute;inset:0;opacity:0;cursor:pointer}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}.images{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.images>div{display:grid;gap:6px}.images img{width:120px;height:90px;object-fit:cover}@media(max-width:600px){.fields{grid-template-columns:1fr}}
 </style>

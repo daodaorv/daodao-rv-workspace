@@ -13,7 +13,7 @@ beforeAll(async () => {
   token = login.json().data.token
   const template = await prisma.vehicle.findFirstOrThrow()
   for (const [suffix, type] of [['new', 'motorhome_a'], ['alias', 'A型房车'], ['broad', 'motorhome']]) {
-    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], tags: [], id: `${prefix}-${suffix}`, vehicleType: type, vin: null, licensePlate: null, status: 'available' } })
+    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], parameters: {}, configurations: [], tags: [], id: `${prefix}-${suffix}`, vehicleType: type, vin: null, licensePlate: null, status: 'available' } })
   }
 })
 afterAll(async () => {

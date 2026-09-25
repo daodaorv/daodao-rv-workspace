@@ -156,9 +156,10 @@ function normalizeMapConfig(value: unknown): SystemMapSettings {
   const input = isRecord(value) ? value : {}
 
   return {
-    provider: text(input.provider) === 'tencent' ? 'tencent' : 'amap',
+    provider: text(input.provider) === 'amap' ? 'amap' : 'tencent',
     geocodeEnabled: booleanValue(input.geocodeEnabled, true),
     webServiceKey: text(input.webServiceKey),
+    javascriptApiKey: text(input.javascriptApiKey),
     securityJsCode: text(input.securityJsCode),
     regionHint: text(input.regionHint) || '中国'
   }

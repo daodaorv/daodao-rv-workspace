@@ -81,7 +81,7 @@ function numberValue(value: unknown) {
 }
 
 function normalizeProvider(value: unknown): MapProvider {
-  return text(value) === 'tencent' ? 'tencent' : 'amap'
+  return text(value) === 'amap' ? 'amap' : 'tencent'
 }
 
 function normalizeAmapCity(value: string | string[] | undefined) {

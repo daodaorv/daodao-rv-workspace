@@ -103,7 +103,7 @@
       @size-change="handlePageSizeChange"
     />
 
-    <el-drawer v-model="editorVisible" size="640px" :title="createVisible ? '新增门店' : '门店配置'">
+    <el-drawer v-model="editorVisible" size="640px" :title="createVisible ? '新增门店' : '门店配置'" @opened="renderStoreMap(editForm)" @close="disposeStoreMap">
       <div v-if="createVisible || selectedStoreDetail" class="drawer-body">
         <el-descriptions v-if="!createVisible && selectedStoreDetail" :column="1" border>
           <el-descriptions-item label="门店">{{ selectedStoreDetail.name }}</el-descriptions-item>
@@ -136,7 +136,7 @@
                 <el-button :loading="Boolean(locatingTarget)" @click="createVisible ? geocodeCreateAddress() : geocodeSelectedStoreAddress()">定位</el-button>
               </template>
             </el-input>
-            <small class="field-hint">地址变更后保存会自动重新定位，经纬度不再手工维护。</small>
+            <small class="field-hint">地址变更后请重新定位并核对地图，可点击地图修正门店入口位置。</small>
           </el-form-item>
           <el-form-item label="联系电话">
             <el-input v-model="editForm.phone" />
@@ -153,8 +153,19 @@
             </el-form-item>
           </div>
           <div class="coordinate-actions">
-            <small class="muted">经纬度由门店地址解析生成，避免手工录入偏移。</small>
+            <small class="muted">{{ coordinateSource }}</small>
           </div>
+          <section class="store-map-preview">
+            <div class="store-map-preview__header">
+              <strong>地图位置核对</strong>
+              <small class="muted">点击地图可微调门店坐标</small>
+            </div>
+            <div ref="mapContainer" class="store-map-preview__canvas">
+              <span v-if="!hasCoordinates(editForm)" class="muted">填写地址并点击“定位”后显示地图</span>
+            </div>
+            <el-alert v-if="mapError" :title="mapError" type="warning" :closable="false" />
+            <el-button v-if="mapError" @click="renderStoreMap(editForm)">重试地图</el-button>
+          </section>
           <el-form-item label="开业日期（用于资历展示/运营统计）">
             <el-date-picker v-model="editForm.openingDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
           </el-form-item>
@@ -330,7 +341,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 const router = useRouter()
 import StoreBusinessHoursField from './StoreBusinessHoursField.vue'
@@ -371,6 +382,7 @@ import {
   updateAdminStoreProfile,
   updateAdminStoreStatus
 } from '@/api/store'
+import { fetchMapClientConfig } from '@/api/system'
 import type { AdminStoreConfigurationOptionsPayload, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types'
 import {
   buildAdminCityDeletePlan,
@@ -411,6 +423,14 @@ const detailVisible = ref(false)
 const createVisible = ref(false)
 const locatedCreateAddress = ref('')
 const locatedEditAddress = ref('')
+const mapContainer = ref<HTMLElement | null>(null)
+const mapError = ref('')
+const coordinateSource = ref('坐标来源：已保存位置')
+let mapGeneration = 0
+let renderSequence = 0
+let storeMap: any = null
+let storeMapMarker: any = null
+let mapScriptPromise: Promise<void> | null = null
 const storeConfigurationOptions = ref<AdminStoreConfigurationOptionsPayload | null>(null)
 const selectedStoreDetail = ref<AdminStoreRecord | null>(null)
 const savedEditForm = ref(createAdminStoreProfileForm(null))
@@ -593,7 +613,85 @@ function readGeocodeCoordinates(payload: LocationGeocodePayload) {
 }
 
 function hasCoordinates(form: { latitude: number; longitude: number }) {
-  return Number.isFinite(form.latitude) && Number.isFinite(form.longitude) && (form.latitude !== 0 || form.longitude !== 0)
+  return Number.isFinite(form.latitude) && Math.abs(form.latitude) <= 90 && Number.isFinite(form.longitude) && Math.abs(form.longitude) <= 180 && (form.latitude !== 0 || form.longitude !== 0)
+}
+
+function disposeStoreMap() {
+  mapGeneration++
+  renderSequence++
+  storeMapMarker?.setMap(null)
+  storeMap?.destroy()
+  storeMapMarker = null
+  storeMap = null
+  mapError.value = ''
+}
+
+onBeforeUnmount(disposeStoreMap)
+
+function loadTencentMapScript(key: string) {
+  if ((window as any).TMap) return Promise.resolve()
+  if (mapScriptPromise) return mapScriptPromise
+  mapScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = `https://map.qq.com/api/gljs?v=1.exp&key=${encodeURIComponent(key)}`
+    const fail = () => {
+      clearTimeout(timer)
+      script.remove()
+      mapScriptPromise = null
+      reject(new Error('腾讯地图加载失败，请检查网络和系统配置中的浏览器 Key 后重试'))
+    }
+    const timer = setTimeout(fail, 15000)
+    script.onload = () => {
+      clearTimeout(timer)
+      if (!(window as any).TMap) { fail(); return }
+      resolve()
+    }
+    script.onerror = fail
+    document.head.appendChild(script)
+  })
+  return mapScriptPromise
+}
+
+async function renderStoreMap(form: { latitude: number; longitude: number }) {
+  if (!editorVisible.value || !hasCoordinates(form) || !mapContainer.value) return
+  const sequence = ++renderSequence
+  const generation = mapGeneration
+  mapError.value = ''
+  try {
+    const config = await fetchMapClientConfig()
+    if (config.provider !== 'tencent' || !config.javascriptApiKey) {
+      throw new Error('请先在系统配置中填写腾讯地图 JavaScript API Key')
+    }
+    await loadTencentMapScript(config.javascriptApiKey)
+    await nextTick()
+    if (sequence !== renderSequence || generation !== mapGeneration || !editorVisible.value || !mapContainer.value) return
+    const TMap = (window as any).TMap
+    const center = new TMap.LatLng(form.latitude, form.longitude)
+    if (!storeMap) {
+      storeMap = new TMap.Map(mapContainer.value, { center, zoom: 16 })
+      storeMap.on('click', (event: any) => {
+        if (!editorVisible.value || locatingTarget.value || activeStoreId.value) return
+        const location = event.latLng
+        const next = { latitude: Number(location.lat.toFixed(6)), longitude: Number(location.lng.toFixed(6)) }
+        if (!hasCoordinates(next) || !editForm.value.address.trim()) return
+        if (createVisible.value) {
+          createForm.value = { ...createForm.value, ...next }
+          locatedCreateAddress.value = normalizeAddressInput(createForm.value.address)
+        } else {
+          savedEditForm.value = { ...savedEditForm.value, ...next }
+          locatedEditAddress.value = normalizeAddressInput(savedEditForm.value.address)
+        }
+        coordinateSource.value = '坐标来源：人工选点'
+        storeMapMarker?.setGeometries([{ id: 'store', position: new TMap.LatLng(next.latitude, next.longitude) }])
+      })
+    } else {
+      storeMap.setCenter(center)
+    }
+    storeMapMarker?.setMap(null)
+    storeMapMarker = new TMap.MultiMarker({ map: storeMap, geometries: [{ id: 'store', position: center }] })
+  } catch (error) {
+    if (sequence === renderSequence && generation === mapGeneration) mapError.value = error instanceof Error ? error.message : '地图预览加载失败'
+  }
 }
 
 async function geocodeStoreAddress(options: {
@@ -602,6 +700,9 @@ async function geocodeStoreAddress(options: {
   cityName?: string
   assign: (coordinates: { latitude: number; longitude: number }, address: string) => void
 }) {
+  if (locatingTarget.value) return false
+  const generation = mapGeneration
+  const targetForm = options.target === 'create' ? createForm.value : savedEditForm.value
   const address = normalizeAddressInput(options.address)
   if (!address) {
     ElMessage.warning('请先填写门店地址')
@@ -617,7 +718,10 @@ async function geocodeStoreAddress(options: {
       cityName: options.cityName
     })
     const coordinates = readGeocodeCoordinates(payload)
+    if (generation !== mapGeneration || targetForm !== (options.target === 'create' ? createForm.value : savedEditForm.value) || normalizeAddressInput(targetForm.address) !== address) return false
+    if (!hasCoordinates(coordinates)) throw new Error('地址定位返回无效坐标，请补充详细地址后重试')
     options.assign(coordinates, address)
+    coordinateSource.value = '坐标来源：地址解析'
     ElMessage.success('已根据地址填写经纬度')
     return true
   } catch (error) {
@@ -639,6 +743,7 @@ function geocodeCreateAddress() {
       createForm.value.latitude = coordinates.latitude
       createForm.value.longitude = coordinates.longitude
       locatedCreateAddress.value = address
+      void nextTick(() => renderStoreMap(createForm.value))
     }
   })
 }
@@ -656,11 +761,14 @@ function geocodeSelectedStoreAddress() {
       editForm.value.latitude = coordinates.latitude
       editForm.value.longitude = coordinates.longitude
       locatedEditAddress.value = address
+      void nextTick(() => renderStoreMap(editForm.value))
     }
   })
 }
 
 async function openCreateDrawer() {
+  disposeStoreMap()
+  coordinateSource.value = '坐标来源：待定位'
   await loadStoreConfigurationOptions()
   detailVisible.value = false
   configForm.value = createAdminStoreConfigurationForm(null)
@@ -796,6 +904,8 @@ async function deleteCityByConfirm(city: CityItem) {
 }
 
 async function loadDetail(store: AdminStoreRecord) {
+  disposeStoreMap()
+  coordinateSource.value = '坐标来源：已保存位置'
   activeStoreId.value = store.id
   errorMessage.value = ''
 
@@ -808,6 +918,8 @@ async function loadDetail(store: AdminStoreRecord) {
     configForm.value = createAdminStoreConfigurationForm(detail)
     locatedEditAddress.value = normalizeAddressInput(detail.address)
     detailVisible.value = true
+    await nextTick()
+    void renderStoreMap(editForm.value)
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '门店配置详情加载失败'
   } finally {
@@ -816,6 +928,7 @@ async function loadDetail(store: AdminStoreRecord) {
 }
 
 async function saveCreatedStore() {
+  if (locatingTarget.value || activeStoreId.value) return
   if (!hasCoordinates(createForm.value) || normalizeAddressInput(createForm.value.address) !== locatedCreateAddress.value) {
     const located = await geocodeCreateAddress()
     if (!located) {
@@ -899,6 +1012,7 @@ async function changeStoreStatus(store: AdminStoreRecord) {
 }
 
 async function saveStoreProfile() {
+  if (locatingTarget.value || activeStoreId.value) return
   if (!selectedStoreDetail.value) {
     return
   }
@@ -1136,6 +1250,27 @@ onMounted(async () => {
 .coordinate-actions {
   margin: 0;
   color: rgba(22, 33, 47, 0.6);
+}
+
+.store-map-preview {
+  display: grid;
+  gap: 8px;
+}
+
+.store-map-preview__header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.store-map-preview__canvas {
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--dd-line);
+  border-radius: 8px;
+  background: rgba(22, 33, 47, 0.04);
 }
 
 .edit-form :deep(.el-select) {

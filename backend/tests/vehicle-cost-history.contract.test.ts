@@ -6,7 +6,7 @@ import { createVehicleCost, reviseVehicleCost, snapshotVehicleCosts } from '../s
 it('serializes cost revisions, preserves old amounts and resolves effective date boundaries', async () => {
   const template = await prisma.vehicle.findFirstOrThrow()
   const vehicleId = `cost-history-${randomUUID()}`
-  await prisma.vehicle.create({ data: { ...template, id: vehicleId, vin: null, licensePlate: null, telematicsDeviceId: null, businessForms: ['rental'], images: [], features: [], tags: [] } })
+  await prisma.vehicle.create({ data: { ...template, id: vehicleId, vin: null, licensePlate: null, telematicsDeviceId: null, businessForms: ['rental'], images: [], features: [], parameters: {}, configurations: [], tags: [] } })
   try {
     const input = { costType: 'rental_daily' as const, amountCents: 20000, effectiveFrom: new Date('2026-01-01T00:00:00Z'), effectiveTo: null, source: '财务核算', remark: '首次成本' }
     const initial = await prisma.$transaction(tx => createVehicleCost(tx, vehicleId, 'test-admin', input))

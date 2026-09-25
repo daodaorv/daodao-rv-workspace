@@ -11,6 +11,8 @@ export interface BrandModelInput {
   fuelType: string
   transmission: string
   features: string[]
+  parameters?: Record<string, unknown>
+  configurations?: string[]
   description: string
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
 }
@@ -31,6 +33,7 @@ export async function resolveBrandModel(tx: Prisma.TransactionClient, input: Bra
     brand, model, vehicleType: input.vehicleType, images: [...input.images],
     seats: input.seats, beds: input.beds, fuelType: input.fuelType,
     transmission: input.transmission, features: [...input.features],
+    parameters: input.parameters as Prisma.InputJsonValue ?? {}, configurations: input.configurations ?? [],
     description: input.description, dimensions: input.dimensions ?? {}, status: 'active'
   } })
 }

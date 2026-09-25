@@ -135,4 +135,18 @@ describe('http request', () => {
 
     await expect(request('/v1/orders/order-1')).rejects.toThrow('invalid status')
   })
+
+  it('refreshes an expired access token and retries the original request', async () => {
+    const { request } = await import('@/api/http')
+    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'expired', refreshToken: 'refresh-1', profile: null }))
+    fetchMock
+      .mockResolvedValueOnce(createResponse({ code: 401, message: 'Authorization token expired', data: null }, { ok: false, status: 401 }))
+      .mockResolvedValueOnce(createResponse({ code: 0, message: 'success', data: { token: 'fresh', refreshToken: 'refresh-2' } }))
+      .mockResolvedValueOnce(createResponse({ code: 0, message: 'success', data: { ok: true } }))
+
+    await expect(request('/v1/stores/cities')).resolves.toEqual({ ok: true })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('authorization')).toBe('Bearer fresh')
+    expect(JSON.parse(localStorage.getItem('daodao-admin-auth') || '{}').refreshToken).toBe('refresh-2')
+  })
 })

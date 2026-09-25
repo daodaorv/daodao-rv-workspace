@@ -2,9 +2,10 @@ import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 
 const amapMapSettingsSchema = z.object({
-  provider: z.enum(['amap', 'tencent']).default('amap'),
+  provider: z.enum(['amap', 'tencent']).default('tencent'),
   geocodeEnabled: z.boolean().default(true),
   webServiceKey: z.string().trim().default(''),
+  javascriptApiKey: z.string().trim().default(''),
   securityJsCode: z.string().trim().default(''),
   regionHint: z.string().trim().max(40).default('中国')
 })
