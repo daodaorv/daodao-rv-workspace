@@ -1162,12 +1162,12 @@ async function seedUnifiedReceptionDemo(customerId: string, pcAdminId: string) {
 
   await prisma.order.upsert({
     where: { orderNo: 'DDRECEPTIONDEMO001' },
-    update: {},
+    update: { status: 'pending_payment', actualAmount: 0 },
     create: {
       id: 'order_unified_reception_demo', orderNo: 'DDRECEPTIONDEMO001', accountId: customerId,
       vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_002',
       pickupTime: new Date('2026-10-01T02:00:00.000Z'), returnTime: new Date('2026-10-06T02:00:00.000Z'),
-      status: 'confirmed', totalAmount: 340000, actualAmount: 340000,
+      status: 'pending_payment', totalAmount: 340000, actualAmount: 0,
       contactName: '演示客户', contactPhone: '13800000000', remarks: '[TEST] 统一接待关联订单'
     }
   })
