@@ -9,12 +9,12 @@ const originalFetch = globalThis.fetch
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 
-function callbackUrl(overrides: Record<string, string> = {}) {
+function callbackUrl(overrides: Record<string, string> = {}, path = '/api/integrations/wechat/customer-message') {
   const timestamp = String(Math.floor(Date.now() / 1000))
   const nonce = 'contract-nonce'
   const signature = createHash('sha1').update(['contract-callback-token', timestamp, nonce].sort().join('')).digest('hex')
   const query = new URLSearchParams({ timestamp, nonce, signature, ...overrides })
-  return `/api/integrations/wechat/customer-message?${query}`
+  return `${path}?${query}`
 }
 
 function event(messageId: string, content: string) {
@@ -56,6 +56,9 @@ describe('WeChat customer text probe', () => {
     const valid = await app.inject({ method: 'GET', url: `${callbackUrl()}&echostr=probe-ready` })
     expect(valid.statusCode).toBe(200)
     expect(valid.body).toBe('probe-ready')
+    const proxied = await app.inject({ method: 'GET', url: `${callbackUrl({}, '/integrations/wechat/customer-message')}&echostr=proxy-ready` })
+    expect(proxied.statusCode).toBe(200)
+    expect(proxied.body).toBe('proxy-ready')
     expect((await app.inject({ method: 'GET', url: `${callbackUrl({ signature: '0'.repeat(40) })}&echostr=no` })).statusCode).toBe(401)
   })
 
@@ -66,7 +69,7 @@ describe('WeChat customer text probe', () => {
     expect(first.statusCode).toBe(200)
     expect(first.body).toBe('success')
     expect((await send(event('9007199254740993', '周六还有车吗？'))).statusCode).toBe(200)
-    expect((await send(event('9007199254740994', '两个人'))).statusCode).toBe(200)
+    expect((await app.inject({ method: 'POST', url: callbackUrl({}, '/integrations/wechat/customer-message'), headers: { 'content-type': 'application/json' }, payload: event('9007199254740994', '两个人') })).statusCode).toBe(200)
     const messages = await prisma.conversationMessage.findMany({ where: { externalMessageId: { startsWith: 'wechat:900719925474099' } } })
     expect(messages).toHaveLength(2)
     expect(messages.find((item) => item.externalMessageId === externalId)?.content).toBe('周六还有车吗？')

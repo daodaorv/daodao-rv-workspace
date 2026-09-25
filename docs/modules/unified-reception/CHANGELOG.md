@@ -2,6 +2,11 @@
 
 本文只记录统一接待模块已经进入代码、迁移、契约或正式项目文档的变动。规划中的微信、支付宝真实渠道接入不提前记为已交付。
 
+## v0.3.3-probe - 2026-09-25
+
+- 后端回调同时注册完整 `/api/integrations/wechat/customer-message` 与现有公网代理去前缀后的 `/integrations/wechat/customer-message`，并测试两者的签名挑战及文本入站；可沿用现网 `/api/` 代理，不再把手工安装 Nginx 精确 location 作为上线前提。
+- `deploy/nginx-routes.conf` 的精确 location 留作后续可选配置；未安装时现有代理仍可转发。实际公网挑战、平台提交和真机收发仍未验收。
+
 ## v0.3.2-probe - 2026-09-25
 
 - 同一小程序 AppID 的出站客服消息优先使用专用 `WECHAT_CUSTOMER_APP_SECRET`，未设置时复用既有 `WECHAT_MINIPROGRAM_APP_SECRET`；不重置、不复制密钥到仓库。部署前仍须确认两处 AppID 对应同一小程序。
