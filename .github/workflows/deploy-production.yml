@@ -145,7 +145,13 @@ jobs:
           USER: ${{ secrets.DEPLOY_USER }}
           ROOT: ${{ secrets.DEPLOY_PATH }}
           SITE: ${{ secrets.ADMIN_SITE_PATH }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: |
+          ID_B64=$(printf '%s' "$OSS_ACCESS_KEY_ID" | base64 -w0)
+          SECRET_B64=$(printf '%s' "$OSS_ACCESS_KEY_SECRET" | base64 -w0)
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" \
+            "sudo -n bash -c 'cd /opt/daodaorv-prod && touch .env && sed -i -e \"/^OSS_ACCESS_KEY_ID=/d\" -e \"/^OSS_ACCESS_KEY_SECRET=/d\" -e \"/^OSS_ENDPOINT=/d\" -e \"/^OSS_REGION=/d\" -e \"/^OSS_BUCKET=/d\" -e \"/^OSS_MEDIA_BASE_URL=/d\" .env && printf \"OSS_ACCESS_KEY_ID=%s\\nOSS_ACCESS_KEY_SECRET=%s\\nOSS_ENDPOINT=https://oss-cn-shenzhen.aliyuncs.com\\nOSS_REGION=cn-shenzhen\\nOSS_BUCKET=daodaorv-media-prod\\nOSS_MEDIA_BASE_URL=https://media.daodaorv.com\\n\" \"$(printf %s $ID_B64 | base64 -d)\" \"$(printf %s $SECRET_B64 | base64 -d)\" >> .env'"
           ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" "$USER@$HOST" \
             "sudo -n /usr/local/sbin/daodaorv-release '${GITHUB_SHA}' '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}'"
 

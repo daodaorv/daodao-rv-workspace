@@ -12,6 +12,12 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   UPLOAD_BASE_DIR: z.string().default('./storage/uploads'),
   PUBLIC_BASE_URL: z.string().url().default('http://127.0.0.1:3001'),
+  OSS_ENDPOINT: z.string().default(''),
+  OSS_REGION: z.string().default('cn-shenzhen'),
+  OSS_BUCKET: z.string().default('daodaorv-media-prod'),
+  OSS_ACCESS_KEY_ID: z.string().default(''),
+  OSS_ACCESS_KEY_SECRET: z.string().default(''),
+  OSS_MEDIA_BASE_URL: z.string().url().default('https://media.daodaorv.com'),
   TENCENT_MAP_WEBSERVICE_KEY: z.string().default(''),
   CHANNEL_CALLBACK_SECRETS: z.string().default('')
 })

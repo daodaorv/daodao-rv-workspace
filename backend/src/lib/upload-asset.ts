@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
+import OSS from 'ali-oss'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
 
@@ -37,16 +38,25 @@ export async function persistMultipartUpload(
       : buffer.toString('ascii', 4, 8) === 'ftyp'
     if (!valid) throw createBadRequest('文件内容与图片或视频类型不符')
   }
-  await writeFile(absolutePath, buffer)
-
   const publicPath = `/uploads/${kind}/${filename}`
-  const url = `${env.PUBLIC_BASE_URL}${publicPath}`
+  const useOss = Boolean(env.OSS_ENDPOINT && env.OSS_ACCESS_KEY_ID && env.OSS_ACCESS_KEY_SECRET && (options?.mediaOnly || kind === 'vehicle-models' || kind === 'community' || kind === 'ratings'))
+  let url = `${env.PUBLIC_BASE_URL}${publicPath}`
+  let storedPath = absolutePath
+  if (useOss) {
+    const client = new OSS({ region: env.OSS_REGION, endpoint: env.OSS_ENDPOINT, accessKeyId: env.OSS_ACCESS_KEY_ID, accessKeySecret: env.OSS_ACCESS_KEY_SECRET, bucket: env.OSS_BUCKET, secure: true })
+    const objectKey = `${kind}/${filename}`
+    await client.put(objectKey, buffer, { mime: part.mimetype })
+    storedPath = objectKey
+    url = `${env.OSS_MEDIA_BASE_URL}/${objectKey}`
+  } else {
+    await writeFile(absolutePath, buffer)
+  }
 
   const asset = await app.prisma.fileAsset.create({
     data: {
       kind,
       url,
-      path: absolutePath,
+      path: storedPath,
       filename: part.filename,
       mimeType: part.mimetype,
       size: buffer.length,
