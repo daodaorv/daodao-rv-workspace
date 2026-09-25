@@ -32,6 +32,7 @@ import { registerAdminServiceExecutorRoutes } from './routes/admin-service-execu
 import { registerAdminSupplierSettlementRoutes } from './routes/admin-supplier-settlements.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
+import { registerAdminConversationRoutes } from './routes/admin-conversations.js'
 import { registerAdminMarketingShareInviteRoutes } from './routes/admin-marketing-share-invite.js'
 import { registerAdminMembershipRoutes } from './routes/admin-membership.js'
 import { registerAdminNotificationRoutes } from './routes/admin-notifications.js'
@@ -188,6 +189,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminContentRoutes(instance)
     await registerAdminCouponRoutes(instance)
     await registerAdminHelpRoutes(instance)
+    await registerAdminConversationRoutes(instance)
     await registerAdminMarketingShareInviteRoutes(instance)
     await registerAdminNotificationRoutes(instance)
     await registerAdminMembershipRoutes(instance)
