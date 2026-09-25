@@ -148,6 +148,7 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'content-rental-rules': { title: '租车须知配置', section: '内容配置' },
   'content-help': { title: '帮助中心文章管理', section: '内容配置' },
   'content-help-operations': { title: '协议版本与客服工单', section: '内容配置' },
+  'unified-reception': { title: '统一接待', section: '内容与社区' },
   'system-accounts': { title: '系统账号与角色绑定', section: '系统管理' },
   'system-settings': { title: '系统基础配置', section: '系统管理' },
   'system-roles': { title: '角色权限配置', section: '系统管理' },

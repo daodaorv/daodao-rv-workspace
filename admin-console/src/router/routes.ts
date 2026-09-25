@@ -371,6 +371,17 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
+        path: 'customer-service/reception',
+        name: 'unified-reception',
+        component: () => import('@/modules/customer-service/pages/UnifiedReceptionPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'content',
+          actionCode: 'content.customer_service.manage',
+          dataScopeType: 'platform'
+        }
+      },
+      {
         path: 'content/home',
         name: 'content-home',
         component: () => import('@/modules/content/pages/HomeContentPage.vue'),

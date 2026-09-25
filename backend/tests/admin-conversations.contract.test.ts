@@ -63,7 +63,7 @@ describe('unified reception conversation contract', () => {
 
   it('lists conversations and returns detail plus context without changing the order domain', async () => {
     const headers = { authorization: `Bearer ${adminToken}` }
-    const list = await app.inject({ method: 'GET', url: '/api/admin/v1/conversations?status=open&channel=manual&keyword=国庆', headers })
+    const list = await app.inject({ method: 'GET', url: '/api/admin/v1/conversations?status=open&channel=manual&keyword=统一接待测试客户', headers })
     expect(list.statusCode).toBe(200)
     expect(list.json().data.conversations).toHaveLength(1)
     expect(list.json().data.conversations[0]).toMatchObject({ id: CONVERSATION_ID, status: 'open' })

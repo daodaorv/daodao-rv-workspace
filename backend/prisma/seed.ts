@@ -1156,6 +1156,73 @@ async function syncWalletSeed(accountId: string) {
   })
 }
 
+async function seedUnifiedReceptionDemo(customerId: string, pcAdminId: string) {
+  const runtime = process.env.NODE_ENV ?? 'development'
+  if (!['development', 'test'].includes(runtime)) return
+
+  await prisma.order.upsert({
+    where: { orderNo: 'DDRECEPTIONDEMO001' },
+    update: {},
+    create: {
+      id: 'order_unified_reception_demo', orderNo: 'DDRECEPTIONDEMO001', accountId: customerId,
+      vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_002',
+      pickupTime: new Date('2026-10-01T02:00:00.000Z'), returnTime: new Date('2026-10-06T02:00:00.000Z'),
+      status: 'confirmed', totalAmount: 340000, actualAmount: 340000,
+      contactName: '演示客户', contactPhone: '13800000000', remarks: '[TEST] 统一接待关联订单'
+    }
+  })
+
+  const identityDefinitions = [
+    { id: 'reception_identity_manual', channel: 'manual', externalId: 'manual-demo-001', displayName: '陈先生' },
+    { id: 'reception_identity_wechat', channel: 'wechat_demo', externalId: 'wechat-demo-001', displayName: '林女士' },
+    { id: 'reception_identity_alipay', channel: 'alipay_demo', externalId: 'alipay-demo-001', displayName: '周先生' }
+  ]
+  for (const identity of identityDefinitions) {
+    await prisma.customerIdentity.upsert({
+      where: { id: identity.id },
+      update: { ...identity, accountId: customerId, phone: '13800000000', metadata: asJson({ simulated: true, seed: 'unified-reception-v0.2' }) },
+      create: { ...identity, accountId: customerId, phone: '13800000000', metadata: asJson({ simulated: true, seed: 'unified-reception-v0.2' }) }
+    })
+  }
+
+  const conversations = [
+    { id: 'reception_conversation_rental', customerIdentityId: 'reception_identity_manual', linkedOrderId: 'order_unified_reception_demo', subject: '国庆杭州到千岛湖租车', at: new Date('2026-09-25T02:10:00.000Z') },
+    { id: 'reception_conversation_wechat_demo', customerIdentityId: 'reception_identity_wechat', linkedOrderId: null, subject: '亲子出游车型咨询', at: new Date('2026-09-25T03:20:00.000Z') },
+    { id: 'reception_conversation_alipay_demo', customerIdentityId: 'reception_identity_alipay', linkedOrderId: null, subject: '上海门店取车咨询', at: new Date('2026-09-25T04:30:00.000Z') }
+  ]
+  for (const item of conversations) {
+    await prisma.conversation.upsert({
+      where: { id: item.id },
+      update: { customerIdentityId: item.customerIdentityId, linkedOrderId: item.linkedOrderId, subject: item.subject, status: 'open', lastMessageAt: item.at, closedAt: null, closedById: null },
+      create: {
+        id: item.id,
+        customerIdentityId: item.customerIdentityId,
+        linkedOrderId: item.linkedOrderId,
+        subject: item.subject,
+        status: 'open',
+        lastMessageAt: item.at
+      }
+    })
+  }
+
+  const messages = [
+    { id: 'reception_message_rental_1', conversationId: 'reception_conversation_rental', direction: 'inbound', authorType: 'customer', authorAccountId: customerId, content: '国庆想从杭州开到千岛湖，一家四口，需要能做饭的车型。', createdAt: new Date('2026-09-25T02:00:00.000Z') },
+    { id: 'reception_message_rental_2', conversationId: 'reception_conversation_rental', direction: 'outbound', authorType: 'admin', authorAccountId: pcAdminId, content: '您好，已经看到您的需求，请问计划使用几天？', createdAt: new Date('2026-09-25T02:05:00.000Z') },
+    { id: 'reception_message_rental_3', conversationId: 'reception_conversation_rental', direction: 'inbound', authorType: 'customer', authorAccountId: customerId, content: '计划 10 月 1 日到 6 日，共 5 天。', createdAt: new Date('2026-09-25T02:10:00.000Z') },
+    { id: 'reception_message_wechat_1', conversationId: 'reception_conversation_wechat_demo', direction: 'inbound', authorType: 'customer', authorAccountId: customerId, content: '两个大人带两个孩子，哪种车型比较合适？', createdAt: new Date('2026-09-25T03:20:00.000Z') },
+    { id: 'reception_message_alipay_1', conversationId: 'reception_conversation_alipay_demo', direction: 'inbound', authorType: 'customer', authorAccountId: customerId, content: '上海虹桥门店最早几点可以取车？', createdAt: new Date('2026-09-25T04:30:00.000Z') }
+  ]
+  for (const message of messages) {
+    await prisma.conversationMessage.upsert({ where: { id: message.id }, update: message, create: { ...message, metadata: asJson({ simulated: true }) } })
+  }
+
+  await prisma.inquiry.upsert({
+    where: { conversationId: 'reception_conversation_rental' },
+    update: { type: 'rental', status: 'collecting', summary: '杭州至千岛湖，一家四口国庆租车 5 天', details: asJson({ city: '杭州', startDate: '2026-10-01', endDate: '2026-10-06', travelers: '4', vehiclePreference: '可做饭、适合亲子' }), updatedById: pcAdminId },
+    create: { conversationId: 'reception_conversation_rental', type: 'rental', status: 'collecting', summary: '杭州至千岛湖，一家四口国庆租车 5 天', details: asJson({ city: '杭州', startDate: '2026-10-01', endDate: '2026-10-06', travelers: '4', vehiclePreference: '可做饭、适合亲子' }), updatedById: pcAdminId }
+  })
+}
+
 async function seedHostingModels() {
   const models = [
     {
@@ -2427,6 +2494,7 @@ async function main() {
     adminId: pcAdmin.id,
     mobileAdminId: mobileAdmin.id
   })
+  await seedUnifiedReceptionDemo(customer.id, pcAdmin.id)
 
   void customer
 }

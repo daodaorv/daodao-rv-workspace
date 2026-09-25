@@ -148,6 +148,15 @@ describe('admin console routes', () => {
           path: 'content/help'
         }),
         expect.objectContaining({
+          name: 'unified-reception',
+          path: 'customer-service/reception',
+          meta: expect.objectContaining({
+            moduleCode: 'content',
+            actionCode: 'content.customer_service.manage',
+            dataScopeType: 'platform'
+          })
+        }),
+        expect.objectContaining({
           name: 'content-help-operations',
           path: 'content/help-operations',
           meta: expect.objectContaining({

@@ -1,5 +1,14 @@
 # 跨端契约现状
 
+## 2026-09-25 统一接待 V0.2 PC 消费契约
+
+- PC 页面入口：`内容与社区 → 统一接待`，路由 `/customer-service/reception`。
+- 页面继续消费下方 V0.1 的 6 个后台接口；没有新增渠道侧接口，也没有修改响应契约。
+- 列表固定查询 `status=open`；回复写入 `ConversationMessage(direction=outbound, authorType=admin)`，界面明确标记为本地模拟回复。
+- Inquiry 表单把城市、日期、人数、车型偏好写入既有 `details` JSON；确认时把状态更新为 `confirmed`。
+- 关联订单仅跳转现有 `/orders/{orderNo}` 详情页；不触发订单创建、状态变更或支付行为。
+- development/test seed 使用 `manual`、`wechat_demo`、`alipay_demo` 三种演示来源；`wechat_demo` 和 `alipay_demo` 不是正式渠道枚举或渠道已接入的证明。
+
 ## 2026-09-25 统一接待 MVP 后台契约
 
 - `GET /api/admin/v1/conversations`：按 `status/channel/keyword/page/pageSize` 查询会话。
