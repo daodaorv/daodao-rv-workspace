@@ -1,7 +1,7 @@
 <template>
   <div class="reception-page">
     <header class="page-header">
-      <div><p class="eyebrow">统一接待 V0.2</p><h2>统一接待</h2><p>当前仅演示后台人工接待，模拟回复不会发送到微信或支付宝。</p></div>
+      <div><p class="eyebrow">统一接待 V0.3</p><h2>统一接待</h2><p>微信真实消息探针；模拟来源的回复仍只写入本地会话。</p></div>
       <div class="header-actions"><el-input v-model="keyword" clearable placeholder="搜索客户、订单或消息" @keyup.enter="loadConversations" /><el-button :loading="listLoading" @click="loadConversations">刷新</el-button></div>
     </header>
 
@@ -26,14 +26,14 @@
           <div class="panel-title message-title"><div><strong>{{ selectedConversation.subject || '会话详情' }}</strong><small>{{ selectedConversation.customerIdentity.displayName || selectedConversation.customerIdentity.phone }}</small></div><el-button type="danger" plain :disabled="selectedConversation.status === 'closed'" @click="closeConversation">关闭会话</el-button></div>
           <div ref="messageStream" v-loading="detailLoading" class="message-stream">
             <article v-for="message in selectedConversation.messages || []" :key="message.id" class="message" :class="message.direction">
-              <small>{{ message.direction === 'outbound' ? (message.authorAccount?.nickname || '后台客服') : '客户' }} · {{ formatDate(message.createdAt) }}</small>
+              <small>{{ message.direction === 'outbound' ? (message.authorAccount?.nickname || '后台客服') : '客户' }} · {{ formatDate(message.createdAt) }}<template v-if="message.sendStatus"> · {{ message.sendStatus === 'sent' ? '微信已受理' : message.sendStatus === 'failed' ? '发送失败' : '发送结果待确认' }}</template></small>
               <p>{{ message.content }}</p>
             </article>
           </div>
           <div class="reply-box">
-            <el-alert type="info" :closable="false" title="模拟人工回复：仅写入本地会话消息，不代表渠道发送成功。" />
+            <el-alert type="info" :closable="false" :title="isWechat ? '微信回复将调用客服消息接口；已受理不等于真机已收到。' : '模拟人工回复：仅写入本地会话消息，不代表渠道发送成功。'" />
             <el-input v-model="replyText" type="textarea" :rows="3" maxlength="5000" show-word-limit :disabled="!canReply(selectedConversation)" placeholder="输入人工回复内容" />
-            <el-button type="primary" :loading="replying" :disabled="!canReply(selectedConversation) || !replyText.trim()" @click="sendReply">发送模拟回复</el-button>
+            <el-button type="primary" :loading="replying" :disabled="!canReply(selectedConversation) || !replyText.trim()" @click="sendReply">{{ isWechat ? '发送微信回复' : '发送模拟回复' }}</el-button>
           </div>
         </template>
         <el-empty v-else description="请从左侧选择一个开放会话" />
@@ -62,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { closeAdminConversation, fetchAdminConversationDetail, fetchAdminConversations, replyAdminConversation, updateAdminConversationInquiry } from '@/api/conversations'
 import type { AdminConversationRecord } from '@/api/types'
@@ -70,6 +70,7 @@ import { buildInquiryPayload, canReply, channelLabel, createInquiryDraft, type I
 
 const conversations = ref<AdminConversationRecord[]>([])
 const selectedConversation = ref<AdminConversationRecord | null>(null)
+const isWechat = computed(() => selectedConversation.value?.customerIdentity.channel === 'wechat')
 const selectedId = ref('')
 const keyword = ref('')
 const replyText = ref('')
@@ -105,8 +106,8 @@ async function selectConversation(id: string) {
 async function sendReply() {
   if (!selectedConversation.value || !replyText.value.trim()) return
   replying.value = true
-  try { await replyAdminConversation(selectedConversation.value.id, replyText.value); replyText.value = ''; await selectConversation(selectedConversation.value.id); ElMessage.success('模拟回复已写入会话') }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : '回复失败') } finally { replying.value = false }
+  try { await replyAdminConversation(selectedConversation.value.id, replyText.value); replyText.value = ''; await selectConversation(selectedConversation.value.id); ElMessage.success(isWechat.value ? '微信接口已受理，请在真机确认送达' : '模拟回复已写入会话') }
+  catch (error) { await selectConversation(selectedConversation.value.id); ElMessage.error(error instanceof Error ? error.message : '回复失败') } finally { replying.value = false }
 }
 
 async function saveInquiry(confirm: boolean) {

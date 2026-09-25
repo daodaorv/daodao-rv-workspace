@@ -13,6 +13,7 @@ on:
       - 'backend/prisma/**'
       - 'backend/src/routes/**'
       - 'backend/tests/unified-reception*'
+      - 'backend/tests/wechat-customer-message*'
       - 'backend/package.json'
       - 'backend/package-lock.json'
       - 'admin-console/package.json'

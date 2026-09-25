@@ -1,5 +1,12 @@
 # 跨端契约现状
 
+## 2026-09-25 统一接待 V0.3 微信文本探针契约
+
+- 微信端帮助页“在线客服”使用原生客服会话入口；测试小程序消息推送选择 JSON 明文，回调 `GET/POST /api/integrations/wechat/customer-message`。
+- 回调 GET 验证签名并回显 `echostr`；POST 只处理 `MsgType=text`，以平台 `MsgId` 唯一入库，映射 `CustomerIdentity(channel=wechat, externalId=OpenID)`，复用开放 `Conversation`。
+- 现有 `POST /api/admin/v1/conversations/{id}/replies` 对真实 `wechat` 来源发送文本；回复消息的 `sendStatus` 为 `pending / sent / failed`。`sent` 表示微信 API 受理，真机收件另行验收。
+- V0.2 的模拟来源维持本地写入语义；微信渠道凭证仅在服务端环境变量中配置。真机闭环未完成，详见 `docs/modules/unified-reception/V0.3-WECHAT-PROBE.md`。
+
 ## 2026-09-25 统一接待 V0.2 PC 消费契约
 
 - PC 页面入口：`内容与社区 → 统一接待`，路由 `/customer-service/reception`。
