@@ -113,6 +113,7 @@ describe('app shell navigation', () => {
 
   it('exposes the cooperation directory entry in the sidebar', () => {
     expectMenuPath('/cooperation/directories')
+    expect(menuItems.find(item => item.to === '/cooperation/directories')?.label).toBe('导游与线路合作目录')
   })
 
   it('exposes the campsite resources entry in the sidebar', () => {

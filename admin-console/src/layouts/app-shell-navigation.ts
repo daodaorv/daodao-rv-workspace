@@ -27,12 +27,12 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/orders/aftersale', label: '订单售后', helper: '续租与异常单', actionCode: 'orders.aftersale.view' },
     { to: '/fulfillment/tasks', label: '履约记录汇总', helper: '订单节点汇总与异常兜底', actionCode: 'fulfillment.dispatch' },
   ] },
-  { key: 'travel-campsite', label: '营地与旅游', helper: '资源、预订、报名及旅游合作资料', items: [
+  { key: 'travel-campsite', label: '营地与旅游', helper: '营地资源、旅游产品与订单履约', items: [
     { to: '/campsite/bookings', label: '营地预订', helper: '确认预订、入住离营与退款', actionCode: 'campsite.bookings.view' },
     { to: '/campsite/resources', label: '营地资源', helper: '营地与营位配置', actionCode: 'campsite.resources.manage' },
     { to: '/tour/bookings', label: '旅游订单', helper: '成团确认、出发完成与退款', actionCode: 'tour.bookings.view' },
-    { to: '/tour/resources', label: '旅游资源', helper: '路线与团期配置', actionCode: 'tour.resources.manage' },
-    ...(cooperationEnabled ? [{ to: '/cooperation/directories', label: '导游与路线目录', helper: '旅游合作资源与订单关联基础资料', actionCode: 'cooperation.partners.manage' }] : []),
+    { to: '/tour/resources', label: '旅游产品', helper: '可售线路、价格与团期配置', actionCode: 'tour.resources.manage' },
+    ...(cooperationEnabled ? [{ to: '/cooperation/directories', label: '导游与线路合作目录', helper: '导游及合作线路资料，不是可售旅游产品', actionCode: 'cooperation.partners.manage' }] : []),
   ] },
   { key: 'enterprise', label: '企业服务', helper: '企业租车、团建与长期用车需求', items: [
     { to: '/enterprise/bookings', label: '企业租车与团建', helper: '合同、发票、授信与对公结算准备度', actionCode: 'enterprise.bookings.manage' },
@@ -68,7 +68,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'cooperation', label: '合作方与渠道', helper: '主体身份、资源关联与分销渠道', items: [
     ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案（供应商/分销商/门店）', helper: '先录入主体，再维护身份、账户和产品资源关联', actionCode: 'cooperation.partners.manage' }] : []),
-    ...(cooperationEnabled ? [{ to: '/cooperation/channel-codes', label: '分销渠道码', helper: '渠道码、主体与比例配置', actionCode: 'cooperation.partners.manage' }] : []),
+    ...(cooperationEnabled ? [{ to: '/cooperation/channel-codes', label: '分销渠道码', helper: '推广归因码与渠道分成规则', actionCode: 'cooperation.partners.manage' }] : []),
   ] },
   { key: 'finance', label: '财务资金', helper: '收付款、分润、供应商应付与审核', items: [
     { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润结算和供应商应付', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view', ...(commissionEnabled ? ['commission.manage'] : [])] : [])] },

@@ -3,7 +3,7 @@
     <section class="toolbar">
       <div>
         <p class="eyebrow">旅游资源</p>
-        <h2>路线与团期配置</h2>
+        <h2>可售旅游产品与团期</h2>
       </div>
       <div class="toolbar__actions">
         <el-input v-model="keyword" clearable placeholder="路线 / 目的地" @keyup.enter="loadResources" />
@@ -15,6 +15,7 @@
         <el-button type="primary" @click="loadResources">刷新</el-button>
       </div>
     </section>
+    <el-alert class="resource-scope" type="info" :closable="false" title="此处维护面向游客销售的旅游产品、价格、图片和团期。合作导游及合作线路资料请到“导游与线路合作目录”；目录资料不会自动生成或同步为可售产品。" />
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
