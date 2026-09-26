@@ -19,10 +19,53 @@ export async function snapshotSupplierCostRules(
   resourceId: string
 ) {
   const rules = await tx.supplierCostRule.findMany({ where: { resourceType, resourceId, status: 'active' }, orderBy: [{ supplierId: 'asc' }, { feeType: 'asc' }] })
-  if (!await hasActiveSupplierBinding(tx, resourceType, resourceId, [...new Set(rules.map(rule => rule.supplierId))])) {
-    throw new Error('产品合作配置已失效，请联系平台确认后预订')
+  if (rules.length > 0) {
+    if (!await hasActiveSupplierBinding(tx, resourceType, resourceId, [...new Set(rules.map(rule => rule.supplierId))])) {
+      throw new Error('产品合作配置已失效，请联系平台确认后预订')
+    }
+    return rules.map(rule => ({ supplierId: rule.supplierId, feeType: rule.feeType, quotedCents: rule.quotedCents, ruleVersion: rule.version }))
   }
-  return rules.map(rule => ({ supplierId: rule.supplierId, feeType: rule.feeType, quotedCents: rule.quotedCents, ruleVersion: rule.version }))
+
+  // 旅游产品的新供应关系直接引用合作方供应产品目录。旧的 SupplierCostRule
+  // 仍优先读取，保证历史线路和存量订单不会因目录迁移而改变结算结果。
+  if (resourceType !== 'tour') return []
+  const now = new Date()
+  const lines = await tx.tourSupplierLine.findMany({
+    where: {
+      tourId: resourceId,
+      status: 'active',
+      AND: [
+        { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+        { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }
+      ],
+      supplierProduct: {
+        status: 'active',
+        partner: { status: 'active', roles: { some: { role: 'supplier', status: 'active' } } },
+        AND: [
+          { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+          { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }
+        ]
+      }
+    },
+    include: { supplierProduct: { select: { partnerId: true, serviceType: true, pricingUnit: true, adultCostCents: true, childCostCents: true, fixedCostCents: true } } },
+    orderBy: [{ supplierProductId: 'asc' }, { role: 'asc' }]
+  })
+
+  if (!lines.length) return []
+  return lines.flatMap(line => {
+    const rule = line.costRule && typeof line.costRule === 'object' && !Array.isArray(line.costRule)
+      ? line.costRule as Record<string, unknown>
+      : {}
+    const quotedCents = Number.isFinite(Number(rule.quotedCents))
+      ? Math.max(0, Math.round(Number(rule.quotedCents)))
+      : line.supplierProduct.pricingUnit === 'per_person'
+        ? Math.max(0, line.supplierProduct.adultCostCents)
+        : Math.max(0, line.supplierProduct.fixedCostCents || line.supplierProduct.adultCostCents)
+    const feeType = typeof rule.feeType === 'string' && rule.feeType.trim()
+      ? rule.feeType.trim()
+      : `supplier_${line.role}`
+    return [{ supplierId: line.supplierProduct.partnerId, feeType, quotedCents, ruleVersion: 1 }]
+  })
 }
 
 export async function createProductSupplierSettlements(
