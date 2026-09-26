@@ -31,7 +31,8 @@ import type {
   UpdateAdminTourProfileParams,
   AdminTourRecord,
   CreateAdminTourParams,
-  AdminTourSupplierLine
+  AdminTourSupplierLine,
+  CreateAdminTourSupplierLineParams
 } from './types'
 
 function buildTourQuery(params?: AdminTourListQuery) {
@@ -174,6 +175,14 @@ export function createAdminTour(data: CreateAdminTourParams) {
 
 export function fetchAdminTourSuppliers(tourId: string) {
   return request<AdminTourSupplierLine[]>(`/admin/v1/tours/${encodeRequiredPathParam(tourId, 'tourId')}/suppliers`)
+}
+
+export function saveAdminTourSupplierLine(data: CreateAdminTourSupplierLineParams) {
+  return request<AdminTourSupplierLine>(`/admin/v1/tours/${encodeRequiredPathParam(data.tourId, 'tourId')}/suppliers`, { method: 'POST', body: JSON.stringify({ supplierProductId: data.supplierProductId, role: data.role, costRule: data.costRule ?? {}, basisPoints: data.basisPoints ?? null }) })
+}
+
+export function removeAdminTourSupplierLine(tourId: string, lineId: string) {
+  return request<AdminTourSupplierLine>(`/admin/v1/tours/${encodeRequiredPathParam(tourId, 'tourId')}/suppliers/${encodeRequiredPathParam(lineId, 'lineId')}`, { method: 'DELETE' })
 }
 
 export function fetchAdminTourDetail(tourId: string) {

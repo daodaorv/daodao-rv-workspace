@@ -4997,6 +4997,14 @@ export interface AdminTourSupplierLine {
   }
 }
 
+export interface CreateAdminTourSupplierLineParams {
+  tourId: string
+  supplierProductId: string
+  role: string
+  costRule?: Record<string, unknown>
+  basisPoints?: number | null
+}
+
 export interface UpdateAdminTourProfileParams {
   tourId: string
   supplierType?: AdminResourceSupplierType

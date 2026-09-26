@@ -164,6 +164,33 @@
           </div>
         </el-form>
 
+        <section class="supplier-lines">
+          <el-divider content-position="left">供应方与供应产品</el-divider>
+          <el-alert type="info" :closable="false" title="供应方必须来自合作方供应产品目录，不能手工填写名称或编码。" />
+          <div class="supplier-line-editor">
+            <el-select v-model="supplierPartnerId" filterable placeholder="选择合作方" @change="loadSupplierProducts">
+              <el-option v-for="partner in supplierPartners" :key="partner.id" :label="`${partner.name}（${partner.partnerNo}）`" :value="partner.id" />
+            </el-select>
+            <el-select v-model="supplierProductId" filterable placeholder="选择供应产品">
+              <el-option v-for="product in supplierProducts" :key="product.id" :label="`${product.name}（${product.code}）`" :value="product.id" />
+            </el-select>
+            <el-select v-model="supplierRole" placeholder="供应角色">
+              <el-option label="路线地接" value="route_supplier" />
+              <el-option label="导游服务" value="guide" />
+              <el-option label="营地供应" value="campsite" />
+              <el-option label="车辆供应" value="vehicle" />
+              <el-option label="其他服务" value="service" />
+            </el-select>
+            <el-button type="primary" :disabled="!supplierProductId" @click="saveSupplierLine">添加供应方</el-button>
+          </div>
+          <el-table :data="supplierLines" size="small" empty-text="暂无供应方">
+            <el-table-column label="合作方"><template #default="{ row }">{{ row.supplierProduct?.partner?.name || '--' }}</template></el-table-column>
+            <el-table-column label="供应产品"><template #default="{ row }">{{ row.supplierProduct?.name || row.supplierProductId }}</template></el-table-column>
+            <el-table-column prop="role" label="角色" />
+            <el-table-column label="操作"><template #default="{ row }"><el-button link type="danger" @click="removeSupplierLine(row.id)">停用</el-button></template></el-table-column>
+          </el-table>
+        </section>
+
         <section class="batches">
           <el-alert type="info" :closable="false" title="图片、团期日历价库存、路线保存会写入后台审计日志，可在系统审计中按 tour 模块追踪。" />
           <h3>图片管理</h3>
@@ -285,6 +312,9 @@ import {
   fetchAdminTourBatchCalendar,
   fetchAdminTourDetail,
   fetchAdminTours,
+  fetchAdminTourSuppliers,
+  saveAdminTourSupplierLine,
+  removeAdminTourSupplierLine,
   reorderAdminTourImages,
   updateAdminTourBatch,
   updateAdminTourBatchCalendar,
@@ -292,6 +322,7 @@ import {
   , createAdminTour
 } from '@/api/tour'
 import type { AdminTourBatchRecord, AdminTourDetailPayload, AdminTourRecord } from '@/api/types'
+import { listPartners, listPartnerSupplierProducts, type CooperationSupplierProduct } from '@/api/cooperation'
 import { useAuthStore } from '@/stores/auth'
 import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import { formatAmount } from '@/modules/orders/order-utils'
@@ -328,6 +359,12 @@ const activeBatchId = ref('')
 const activeImageKey = ref('')
 const activeCalendarBatchId = ref('')
 const selectedTour = ref<AdminTourDetailPayload | null>(null)
+const supplierLines = ref<Awaited<ReturnType<typeof fetchAdminTourSuppliers>>>([])
+const supplierPartners = ref<Array<{ id: string; name: string; partnerNo: string }>>([])
+const supplierProducts = ref<CooperationSupplierProduct[]>([])
+const supplierPartnerId = ref('')
+const supplierProductId = ref('')
+const supplierRole = ref('route_supplier')
 const createVisible = ref(false)
 const creating = ref(false)
 const createForm = ref({ title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: 'https://media.daodaorv.com/tour/pending-cover.jpg' })
@@ -396,6 +433,12 @@ async function loadDetail(tour: AdminTourRecord) {
     batchForm.value = createTourBatchForm(selectedBatch.value)
     imageForm.value = createTourImageForm()
     calendarForm.value = createTourCalendarEditorForm([])
+    supplierLines.value = await fetchAdminTourSuppliers(detail.id)
+    const partnerPayload = await listPartners('', 1)
+    supplierPartners.value = partnerPayload.items.filter((item) => item.status === 'active').map((item) => ({ id: item.id, name: item.name, partnerNo: item.partnerNo }))
+    supplierPartnerId.value = ''
+    supplierProductId.value = ''
+    supplierProducts.value = []
     commissionRuleError.value = ''
     commissionFeeRules.value = commissionEnabled ? Object.entries(tourFeeLabels).map(([feeType, label]) => ({ id: '', resourceType: 'tour', resourceId: detail.id, feeType, excludeFromCommission: false, version: 0, status: 'active', label })) : []
     if (commissionEnabled) {
@@ -411,6 +454,33 @@ async function loadDetail(tour: AdminTourRecord) {
     errorMessage.value = error instanceof Error ? error.message : '旅游详情加载失败'
   } finally {
     activeTourId.value = ''
+  }
+}
+
+async function loadSupplierProducts() {
+  supplierProductId.value = ''
+  supplierProducts.value = supplierPartnerId.value ? await listPartnerSupplierProducts(supplierPartnerId.value, '', 'active') : []
+}
+
+async function saveSupplierLine() {
+  if (!selectedTour.value || !supplierProductId.value) return
+  try {
+    await saveAdminTourSupplierLine({ tourId: selectedTour.value.id, supplierProductId: supplierProductId.value, role: supplierRole.value })
+    supplierLines.value = await fetchAdminTourSuppliers(selectedTour.value.id)
+    ElMessage.success('供应方已添加')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '供应方添加失败'
+  }
+}
+
+async function removeSupplierLine(lineId: string) {
+  if (!selectedTour.value) return
+  try {
+    await removeAdminTourSupplierLine(selectedTour.value.id, lineId)
+    supplierLines.value = await fetchAdminTourSuppliers(selectedTour.value.id)
+    ElMessage.success('供应关系已停用')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '供应关系停用失败'
   }
 }
 
