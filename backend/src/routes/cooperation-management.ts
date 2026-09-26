@@ -27,6 +27,51 @@ function settlementAccountPayload<T extends { accountNumber: string }>(account: 
 export async function registerCooperationManagementRoutes(app: FastifyInstance) {
   const roleSchema = z.enum(['supplier','distributor','vehicle_source','operator','store','guide','route_supplier','service_provider'])
   const resourceSchema = z.object({ resourceType: z.enum(['vehicle','campsite','tour','guide','route','store','service']), resourceId: z.string().trim().min(1), relationRole: z.string().trim().min(1).max(60), basisPoints: z.number().int().min(0).max(10000).nullable().optional(), effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(), effectiveTo: z.string().datetime({ offset: true }).nullable().optional() }).strict()
+  const supplierProductSchema = z.object({
+    code: z.string().trim().min(2).max(80),
+    name: z.string().trim().min(2).max(160),
+    serviceType: z.string().trim().min(1).max(60),
+    businessType: z.enum(['tour', 'campsite', 'vehicle', 'service']),
+    pricingUnit: z.enum(['per_person', 'per_child', 'per_day', 'per_group', 'fixed']),
+    adultCostCents: z.number().int().min(0).default(0),
+    childCostCents: z.number().int().min(0).default(0),
+    fixedCostCents: z.number().int().min(0).default(0),
+    settlementMethod: z.string().trim().min(1).max(40).default('offline_bank_transfer'),
+    assetIds: z.array(z.string().trim().min(1)).max(50).default([]),
+    status: z.enum(['active', 'inactive']).default('active'),
+    effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+    effectiveTo: z.string().datetime({ offset: true }).nullable().optional()
+  }).strict()
+  const supplierProductPatchSchema = supplierProductSchema.partial()
+  app.get('/v1/cooperation/partners/:id/supplier-products', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const query = z.object({ keyword: z.string().trim().max(120).default(''), status: z.enum(['active', 'inactive', 'all']).default('active') }).parse(request.query)
+    return success(await app.prisma.cooperationSupplierProduct.findMany({
+      where: { partnerId: id, ...(query.status === 'all' ? {} : { status: query.status }), ...(query.keyword ? { OR: [{ name: { contains: query.keyword } }, { code: { contains: query.keyword } }] } : {}) },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }]
+    }))
+  })
+  app.post('/v1/cooperation/partners/:id/supplier-products', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = supplierProductSchema.parse(request.body)
+    const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, select: { id: true, status: true } })
+    if (!partner || !['active', 'pending'].includes(partner.status)) throw createHttpError(404, '合作方不存在或尚未生效')
+    if (body.effectiveFrom && body.effectiveTo && new Date(body.effectiveFrom) > new Date(body.effectiveTo)) throw createHttpError(400, '供应产品生效时间不能晚于失效时间')
+    return success(await app.prisma.cooperationSupplierProduct.create({ data: { ...body, partnerId: id, assetIds: body.assetIds as Prisma.InputJsonValue, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null } }))
+  })
+  app.patch('/v1/cooperation/partners/:id/supplier-products/:productId', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id, productId } = z.object({ id: z.string().min(1), productId: z.string().min(1) }).parse(request.params)
+    const body = supplierProductPatchSchema.parse(request.body)
+    const current = await app.prisma.cooperationSupplierProduct.findFirst({ where: { id: productId, partnerId: id } })
+    if (!current) throw createHttpError(404, '供应产品不存在')
+    const effectiveFrom = body.effectiveFrom === undefined ? current.effectiveFrom : body.effectiveFrom ? new Date(body.effectiveFrom) : null
+    const effectiveTo = body.effectiveTo === undefined ? current.effectiveTo : body.effectiveTo ? new Date(body.effectiveTo) : null
+    if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) throw createHttpError(400, '供应产品生效时间不能晚于失效时间')
+    return success(await app.prisma.cooperationSupplierProduct.update({ where: { id: productId }, data: { ...body, ...(body.assetIds ? { assetIds: body.assetIds as Prisma.InputJsonValue } : {}), effectiveFrom, effectiveTo } }))
+  })
   app.get('/v1/cooperation/directories', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const query = z.object({ resourceType: z.enum(['guide', 'route']), keyword: z.string().trim().max(120).default('') }).parse(request.query)

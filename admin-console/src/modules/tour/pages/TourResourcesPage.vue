@@ -12,12 +12,32 @@
           <el-option label="上架" value="active" />
           <el-option label="下架" value="inactive" />
         </el-select>
-        <el-button type="primary" @click="loadResources">刷新</el-button>
+        <el-button type="primary" @click="openCreateTour">新增旅游产品</el-button>
+        <el-button @click="loadResources">刷新</el-button>
       </div>
     </section>
     <el-alert class="resource-scope" type="info" :closable="false" title="此处维护面向游客销售的旅游产品、价格、图片和团期。合作导游及合作线路资料请到“导游与线路合作目录”；目录资料不会自动生成或同步为可售产品。" />
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+
+    <el-dialog v-model="createVisible" title="新增旅游产品" width="620px">
+      <el-form label-position="top">
+        <div class="form-grid">
+          <el-form-item label="产品名称"><el-input v-model="createForm.title" /></el-form-item>
+          <el-form-item label="目的地"><el-input v-model="createForm.destination" /></el-form-item>
+          <el-form-item label="天数"><el-input-number v-model="createForm.days" :min="1" /></el-form-item>
+          <el-form-item label="成人价"><el-input-number v-model="createForm.pricePerPerson" :min="0" /></el-form-item>
+          <el-form-item label="儿童价"><el-input-number v-model="createForm.childPrice" :min="0" /></el-form-item>
+          <el-form-item label="最小成团"><el-input-number v-model="createForm.minPeople" :min="1" /></el-form-item>
+          <el-form-item label="路线容量"><el-input-number v-model="createForm.maxPeople" :min="1" /></el-form-item>
+          <el-form-item label="封面图片地址"><el-input v-model="createForm.coverImage" placeholder="临时兼容字段，后续改为媒体选择" /></el-form-item>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="createTour">保存</el-button>
+      </template>
+    </el-dialog>
 
     <el-table v-loading="loading" :data="resources" row-key="id" border empty-text="暂无旅游路线">
       <el-table-column label="路线" min-width="260">
@@ -246,6 +266,7 @@ import {
   ElAlert,
   ElButton,
   ElDrawer,
+  ElDialog,
   ElForm,
   ElFormItem,
   ElInput,
@@ -268,6 +289,7 @@ import {
   updateAdminTourBatch,
   updateAdminTourBatchCalendar,
   updateAdminTourProfile
+  , createAdminTour
 } from '@/api/tour'
 import type { AdminTourBatchRecord, AdminTourDetailPayload, AdminTourRecord } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
@@ -306,6 +328,9 @@ const activeBatchId = ref('')
 const activeImageKey = ref('')
 const activeCalendarBatchId = ref('')
 const selectedTour = ref<AdminTourDetailPayload | null>(null)
+const createVisible = ref(false)
+const creating = ref(false)
+const createForm = ref({ title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: 'https://media.daodaorv.com/tour/pending-cover.jpg' })
 const selectedBatch = ref<AdminTourBatchRecord | null>(null)
 const resourceForm = ref(createTourResourceForm(null))
 const batchForm = ref(createTourBatchForm(null))
@@ -386,6 +411,33 @@ async function loadDetail(tour: AdminTourRecord) {
     errorMessage.value = error instanceof Error ? error.message : '旅游详情加载失败'
   } finally {
     activeTourId.value = ''
+  }
+}
+
+function openCreateTour() {
+  createForm.value = { title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: 'https://media.daodaorv.com/tour/pending-cover.jpg' }
+  createVisible.value = true
+}
+
+async function createTour() {
+  if (!createForm.value.title.trim() || !createForm.value.destination.trim()) {
+    ElMessage.warning('请填写产品名称和目的地')
+    return
+  }
+  if (createForm.value.maxPeople < createForm.value.minPeople) {
+    ElMessage.warning('路线容量不能小于最小成团人数')
+    return
+  }
+  creating.value = true
+  try {
+    await createAdminTour({ ...createForm.value, images: [createForm.value.coverImage], tags: [], itinerary: [], priceIncludes: [], priceExcludes: [], bookingNotices: [], cancellationPolicy: [], status: 'inactive' })
+    ElMessage.success('旅游产品已创建，请继续配置供应方和团期')
+    createVisible.value = false
+    await loadResources()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '旅游产品创建失败'
+  } finally {
+    creating.value = false
   }
 }
 

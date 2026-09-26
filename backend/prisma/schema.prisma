@@ -199,18 +199,18 @@ model Conversation {
 }
 
 model ConversationMessage {
-  id              String       @id @default(cuid())
-  conversationId  String
-  direction       String
-  authorType      String
-  authorAccountId String?
-  content         String
+  id                String       @id @default(cuid())
+  conversationId    String
+  direction         String
+  authorType        String
+  authorAccountId   String?
+  content           String
   externalMessageId String?      @unique
-  sendStatus      String?
-  metadata        Json         @default("{}")
-  createdAt       DateTime     @default(now())
-  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  authorAccount   Account?     @relation("ConversationMessageAuthor", fields: [authorAccountId], references: [id], onDelete: SetNull)
+  sendStatus        String?
+  metadata          Json         @default("{}")
+  createdAt         DateTime     @default(now())
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  authorAccount     Account?     @relation("ConversationMessageAuthor", fields: [authorAccountId], references: [id], onDelete: SetNull)
 
   @@index([conversationId, createdAt])
   @@index([authorAccountId, createdAt])
@@ -914,8 +914,8 @@ model CampsiteBookingRefund {
 }
 
 model Tour {
-  id                   String        @id
-  supplierType         String        @default("direct")
+  id                   String             @id
+  supplierType         String             @default("direct")
   supplierName         String?
   supplierContactName  String?
   supplierContactPhone String?
@@ -931,19 +931,20 @@ model Tour {
   destination          String
   pricePerPerson       Int
   childPrice           Int
-  isHot                Boolean       @default(false)
+  isHot                Boolean            @default(false)
   announcement         String?
   itinerary            Json
   priceIncludes        Json
   priceExcludes        Json
   bookingNotices       Json
   cancellationPolicy   Json
-  sort                 Int           @default(0)
-  status               String        @default("active")
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  sort                 Int                @default(0)
+  status               String             @default("active")
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
   batches              TourBatch[]
   bookings             TourBooking[]
+  supplierLines        TourSupplierLine[]
 
   @@index([status, isHot, sort])
 }
@@ -1258,26 +1259,26 @@ model Vehicle {
 }
 
 model BrandModelProfile {
-  id           String    @id @default(cuid())
-  brand        String
-  model        String
-  vehicleType  String
-  images       Json
-  seats        Int       @default(0)
-  beds         Int       @default(0)
-  dimensions   Json      @default("{}")
-  fuelType     String    @default("")
-  transmission String    @default("")
-  features     Json
-  parameters   Json?
+  id             String    @id @default(cuid())
+  brand          String
+  model          String
+  vehicleType    String
+  images         Json
+  seats          Int       @default(0)
+  beds           Int       @default(0)
+  dimensions     Json      @default("{}")
+  fuelType       String    @default("")
+  transmission   String    @default("")
+  features       Json
+  parameters     Json?
   configurations Json?
-  source       Json?
-  description  String    @default("")
-  status       String    @default("active")
-  confirmedAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  vehicles     Vehicle[]
+  source         Json?
+  description    String    @default("")
+  status         String    @default("active")
+  confirmedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  vehicles       Vehicle[]
 
   @@index([brand, model])
   @@index([vehicleType, status])
@@ -1852,20 +1853,20 @@ model OrderStatusLog {
 }
 
 model OrderExtensionRequest {
-  pricingSnapshot    Json?
+  pricingSnapshot     Json?
   vehicleCostSnapshot Json?
-  id                 String   @id @default(cuid())
-  orderId            String
-  extensionNo        String   @unique
-  requestedDays      Int
-  originalReturnTime DateTime
-  newReturnTime      DateTime
-  dailyPrice         Int
-  totalAmount        Int
-  status             String   @default("pending_payment")
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-  order              Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  id                  String   @id @default(cuid())
+  orderId             String
+  extensionNo         String   @unique
+  requestedDays       Int
+  originalReturnTime  DateTime
+  newReturnTime       DateTime
+  dailyPrice          Int
+  totalAmount         Int
+  status              String   @default("pending_payment")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  order               Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   @@index([orderId, createdAt])
   @@index([status, createdAt])
@@ -2313,6 +2314,7 @@ model CooperationPartner {
   resourceBindings   CooperationResourceBinding[]
   channelCodes       DistributionChannelCode[]
   serviceExecutors   ServiceExecutorDirectory[]
+  supplierProducts   CooperationSupplierProduct[]
 
   @@index([status, createdAt])
 }
@@ -2379,6 +2381,52 @@ model CooperationResourceBinding {
 
   @@unique([partnerId, resourceType, resourceId, relationRole])
   @@index([resourceType, resourceId, status])
+}
+
+model CooperationSupplierProduct {
+  id               String             @id @default(cuid())
+  partnerId        String
+  code             String
+  name             String
+  serviceType      String
+  businessType     String
+  pricingUnit      String
+  adultCostCents   Int                @default(0)
+  childCostCents   Int                @default(0)
+  fixedCostCents   Int                @default(0)
+  settlementMethod String             @default("offline_bank_transfer")
+  assetIds         Json               @default("[]")
+  status           String             @default("active")
+  effectiveFrom    DateTime?
+  effectiveTo      DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  partner          CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  tourLines        TourSupplierLine[]
+
+  @@unique([partnerId, code])
+  @@index([businessType, serviceType, status])
+  @@index([partnerId, status])
+}
+
+model TourSupplierLine {
+  id                String                     @id @default(cuid())
+  tourId            String
+  supplierProductId String
+  role              String
+  costRule          Json                       @default("{}")
+  basisPoints       Int?
+  effectiveFrom     DateTime?
+  effectiveTo       DateTime?
+  status            String                     @default("active")
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  tour              Tour                       @relation(fields: [tourId], references: [id], onDelete: Cascade)
+  supplierProduct   CooperationSupplierProduct @relation(fields: [supplierProductId], references: [id], onDelete: Restrict)
+
+  @@unique([tourId, supplierProductId, role])
+  @@index([tourId, status])
+  @@index([supplierProductId, status])
 }
 
 model GuideDirectory {

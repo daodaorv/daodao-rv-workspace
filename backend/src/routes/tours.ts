@@ -1,5 +1,6 @@
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import {
@@ -52,6 +53,37 @@ const updateTourSchema = z.object({
   bookingNotices: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
   cancellationPolicy: z.array(cancellationPolicySchema).max(20).optional()
 })
+
+const createTourSchema = z.object({
+  id: z.string().trim().min(3).max(80).optional(),
+  title: z.string().trim().min(2).max(160),
+  destination: z.string().trim().min(1).max(160),
+  coverImage: z.string().trim().url().max(300),
+  images: z.array(z.string().trim().url().max(300)).min(1).max(20),
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).default([]),
+  days: z.number().int().min(1).max(90),
+  minPeople: z.number().int().min(1).max(1000),
+  maxPeople: z.number().int().min(1).max(1000),
+  pricePerPerson: z.number().min(0),
+  childPrice: z.number().min(0),
+  announcement: z.string().trim().max(300).nullable().optional(),
+  itinerary: z.array(z.unknown()).default([]),
+  priceIncludes: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+  priceExcludes: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+  bookingNotices: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
+  cancellationPolicy: z.array(cancellationPolicySchema).max(20).default([]),
+  status: z.enum(['active', 'inactive']).default('inactive')
+}).strict()
+
+const tourSupplierLineSchema = z.object({
+  supplierProductId: z.string().trim().min(1),
+  role: z.string().trim().min(1).max(60),
+  costRule: z.record(z.unknown()).default({}),
+  basisPoints: z.number().int().min(0).max(10000).nullable().optional(),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  effectiveTo: z.string().datetime({ offset: true }).nullable().optional(),
+  status: z.enum(['active', 'inactive']).default('active')
+}).strict()
 
 const updateTourBatchSchema = z.object({
   departureDate: z.string().trim().optional(),
@@ -197,6 +229,70 @@ function parseDepartureDate(value: string) {
 }
 
 export async function registerAdminTourRoutes(app: FastifyInstance) {
+  app.post('/v1/tours', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') {
+      return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    }
+    const body = createTourSchema.parse(request.body)
+    if (body.maxPeople < body.minPeople) return reply.status(400).send({ code: 400, message: 'maxPeople must be greater than or equal to minPeople', data: null })
+    const id = body.id ?? `tour_${customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 12)()}`
+    const created = await app.prisma.tour.create({
+      data: {
+        id,
+        title: body.title,
+        destination: body.destination,
+        coverImage: body.coverImage,
+        images: body.images,
+        tags: body.tags,
+        days: body.days,
+        minPeople: body.minPeople,
+        maxPeople: body.maxPeople,
+        pricePerPerson: yuanToCents(body.pricePerPerson),
+        childPrice: yuanToCents(body.childPrice),
+        announcement: body.announcement ?? null,
+        itinerary: body.itinerary as Prisma.InputJsonValue,
+        priceIncludes: body.priceIncludes,
+        priceExcludes: body.priceExcludes,
+        bookingNotices: body.bookingNotices,
+        cancellationPolicy: body.cancellationPolicy,
+        status: body.status
+      },
+      include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+    })
+    await createAdminAuditLog(app, { ...getActor(request), module: 'tour', action: 'tour.create', targetType: 'tour', targetId: id, after: { title: body.title, status: body.status } })
+    return success(toAdminTourDetailPayload(created as Parameters<typeof toAdminTourDetailPayload>[0]))
+  })
+
+  app.get('/v1/tours/:id/suppliers', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    return success(await app.prisma.tourSupplierLine.findMany({ where: { tourId: id }, include: { supplierProduct: { include: { partner: { select: { id: true, partnerNo: true, name: true } } } } }, orderBy: { createdAt: 'asc' } }))
+  })
+
+  app.post('/v1/tours/:id/suppliers', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = tourSupplierLineSchema.parse(request.body)
+    const tour = await app.prisma.tour.findUnique({ where: { id }, select: { id: true } })
+    if (!tour) return reply.status(404).send({ code: 404, message: 'tour not found', data: null })
+    const product = await app.prisma.cooperationSupplierProduct.findUnique({ where: { id: body.supplierProductId }, select: { id: true, businessType: true, status: true } })
+    if (!product || product.businessType !== 'tour' || product.status !== 'active') return reply.status(400).send({ code: 400, message: '供应产品不存在、未启用或不适用于旅游', data: null })
+    if (body.effectiveFrom && body.effectiveTo && new Date(body.effectiveFrom) > new Date(body.effectiveTo)) return reply.status(400).send({ code: 400, message: '供应关系生效时间不能晚于失效时间', data: null })
+    return success(await app.prisma.tourSupplierLine.upsert({
+      where: { tourId_supplierProductId_role: { tourId: id, supplierProductId: body.supplierProductId, role: body.role } },
+      create: { tourId: id, supplierProductId: body.supplierProductId, role: body.role, costRule: body.costRule as Prisma.InputJsonValue, basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, status: body.status },
+      update: { costRule: body.costRule as Prisma.InputJsonValue, basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, status: body.status }
+    }))
+  })
+
+  app.delete('/v1/tours/:id/suppliers/:lineId', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    const { id, lineId } = z.object({ id: z.string().min(1), lineId: z.string().min(1) }).parse(request.params)
+    const line = await app.prisma.tourSupplierLine.findFirst({ where: { id: lineId, tourId: id } })
+    if (!line) return reply.status(404).send({ code: 404, message: '供应关系不存在', data: null })
+    return success(await app.prisma.tourSupplierLine.update({ where: { id: lineId }, data: { status: 'inactive' } }))
+  })
+
   app.get('/v1/tours', { preHandler: [app.authenticate] }, async (request, reply) => {
     if (request.user.userType !== 'pc_admin') {
       return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })

@@ -4962,6 +4962,41 @@ export interface AdminTourListQuery {
   keyword?: string
 }
 
+export interface CreateAdminTourParams {
+  title: string
+  destination: string
+  coverImage: string
+  images: string[]
+  tags?: string[]
+  days: number
+  minPeople: number
+  maxPeople: number
+  pricePerPerson: number
+  childPrice: number
+  announcement?: string | null
+  itinerary?: unknown[]
+  priceIncludes?: string[]
+  priceExcludes?: string[]
+  bookingNotices?: string[]
+  cancellationPolicy?: AdminTourCancellationPolicy[]
+  status?: 'active' | 'inactive'
+}
+
+export interface AdminTourSupplierLine {
+  id: string
+  tourId: string
+  supplierProductId: string
+  role: string
+  basisPoints: number | null
+  status: string
+  supplierProduct?: {
+    id: string
+    code: string
+    name: string
+    partner?: { id: string; partnerNo: string; name: string }
+  }
+}
+
 export interface UpdateAdminTourProfileParams {
   tourId: string
   supplierType?: AdminResourceSupplierType

@@ -29,7 +29,9 @@ import type {
   UpdateAdminTourBookingStatusParams,
   UpdateAdminTourBookingStatusResult,
   UpdateAdminTourProfileParams,
-  AdminTourRecord
+  AdminTourRecord,
+  CreateAdminTourParams,
+  AdminTourSupplierLine
 } from './types'
 
 function buildTourQuery(params?: AdminTourListQuery) {
@@ -164,6 +166,14 @@ function normalizeDepartureDateBody(value: unknown) {
 
 export function fetchAdminTours(params?: AdminTourListQuery) {
   return request<AdminTourRecord[]>(`/admin/v1/tours${buildTourQuery(params)}`)
+}
+
+export function createAdminTour(data: CreateAdminTourParams) {
+  return request<AdminTourDetailPayload>('/admin/v1/tours', { method: 'POST', body: JSON.stringify(data) })
+}
+
+export function fetchAdminTourSuppliers(tourId: string) {
+  return request<AdminTourSupplierLine[]>(`/admin/v1/tours/${encodeRequiredPathParam(tourId, 'tourId')}/suppliers`)
 }
 
 export function fetchAdminTourDetail(tourId: string) {
