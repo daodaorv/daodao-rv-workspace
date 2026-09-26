@@ -238,24 +238,29 @@ export async function claimCoupon(
     throw new Error('您已领取过该优惠券')
   }
 
-  const claimed = await tx.userCoupon.create({
-    data: {
-      accountId: input.accountId,
-      couponId: input.couponId,
-      status: 'available'
-    }
-  })
-
-  await tx.coupon.update({
-    where: { id: input.couponId },
+  const reserved = await tx.coupon.updateMany({
+    where: {
+      id: input.couponId,
+      status: 'active',
+      claimedCount: { lt: tx.coupon.fields.stock }
+    },
     data: {
       claimedCount: {
         increment: 1
       }
     }
   })
+  if (reserved.count !== 1) {
+    throw new Error('优惠券已领完')
+  }
 
-  return claimed
+  return tx.userCoupon.create({
+    data: {
+      accountId: input.accountId,
+      couponId: input.couponId,
+      status: 'available'
+    }
+  })
 }
 
 export async function getCouponAvailability(
