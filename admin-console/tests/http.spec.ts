@@ -149,4 +149,13 @@ describe('http request', () => {
     expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('authorization')).toBe('Bearer fresh')
     expect(JSON.parse(localStorage.getItem('daodao-admin-auth') || '{}').refreshToken).toBe('refresh-2')
   })
+
+  it('clears an expired session and returns a Chinese re-login error when refresh is unavailable', async () => {
+    const { request } = await import('@/api/http')
+    localStorage.setItem('daodao-admin-auth', JSON.stringify({ token: 'expired', profile: null }))
+    fetchMock.mockResolvedValueOnce(createResponse({ code: 401, message: 'No Authorization was found in request.headers', data: null }, { ok: false, status: 401 }))
+
+    await expect(request('/admin/v1/system/settings')).rejects.toThrow('登录状态已失效，请重新登录')
+    expect(localStorage.getItem('daodao-admin-auth')).toBeNull()
+  })
 })

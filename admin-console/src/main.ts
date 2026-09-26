@@ -19,6 +19,12 @@ authStore.hydrate()
 
 app.mount('#app')
 
+window.addEventListener('daodao-admin-auth-expired', () => {
+  const currentRoute = router.currentRoute.value
+  if (!currentRoute.meta.requiresAuth) return
+  router.replace({ name: 'login', query: { redirect: currentRoute.fullPath } }).catch(() => undefined)
+})
+
 function redirectToLoginIfProtectedRoute() {
   const currentRoute = router.currentRoute.value
   if (!currentRoute.meta.requiresAuth) {
