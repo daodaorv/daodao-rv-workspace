@@ -68,7 +68,6 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'cooperation', label: '合作方与渠道', helper: '主体身份、资源关联与分销渠道', items: [
     ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案（供应商/分销商/门店）', helper: '先录入主体，再维护身份、账户和产品资源关联', actionCode: 'cooperation.partners.manage' }] : []),
-    ...(cooperationEnabled ? [{ to: '/cooperation/channel-codes', label: '分销渠道码', helper: '推广归因码与渠道分成规则', actionCode: 'cooperation.partners.manage' }] : []),
   ] },
   { key: 'finance', label: '财务资金', helper: '收付款、分润、供应商应付与审核', items: [
     { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润结算和供应商应付', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view', ...(commissionEnabled ? ['commission.manage'] : [])] : [])] },

@@ -226,6 +226,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
         return existing
       }
       const record=await tx.cooperationPartner.create({data:{id,...data,partnerNo:'CP'+randomUUID().replaceAll('-','').slice(0,16).toUpperCase(),createdById:request.user.sub,updatedById:request.user.sub,stores:{create:storeIds.map(storeId=>({storeId}))}},include:{stores:true}})
+      await tx.distributionChannelCode.create({ data: { code: `P-${record.partnerNo}`, partnerId: record.id, basisPoints: 0, status: 'active', createdById: request.user.sub } })
       await tx.adminAuditLog.create({data:{module:'cooperation',action:'cooperation.partner.create',actorId:request.user.sub,targetType:'cooperation_partner',targetId:record.id,after:payload(record) as Prisma.InputJsonValue}})
       return record
     })
