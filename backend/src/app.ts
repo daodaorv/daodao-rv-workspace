@@ -17,6 +17,7 @@ import { registerAdminCrowdfundingProjectRoutes } from './routes/crowdfunding-pr
 import { registerAdminCampsiteRoutes } from './routes/campsites.js'
 import { registerAdminCommunityRoutes } from './routes/admin-community.js'
 import { registerAdminContentRoutes } from './routes/admin-content.js'
+import { registerAdminMediaLibraryRoutes } from './routes/admin-media-library.js'
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
 import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
 import { registerCooperationManagementRoutes } from './routes/cooperation-management.js'
@@ -189,6 +190,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
     await registerAdminContentRoutes(instance)
+    await registerAdminMediaLibraryRoutes(instance)
     await registerAdminCouponRoutes(instance)
     await registerAdminHelpRoutes(instance)
     await registerAdminConversationRoutes(instance)
