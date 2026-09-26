@@ -225,6 +225,11 @@
                     <el-option label="每公里" value="per_km" />
                     <el-option label="每人" value="per_person" />
                     <el-option label="固定金额" value="fixed" />
+                    <el-option
+                      v-if="rule.unit && !['per_order', 'per_day', 'per_km', 'per_person', 'fixed'].includes(rule.unit)"
+                      label="历史计费单位（需核对）"
+                      :value="rule.unit"
+                    />
                   </el-select>
                 </el-form-item>
                 <el-form-item label="启用状态">
@@ -252,6 +257,11 @@
                 <el-select v-model="storeFeeConfig.crossStoreReturnRules.pricingMode">
                   <el-option label="固定金额" value="fixed" />
                   <el-option label="按距离" value="distance" />
+                  <el-option
+                    v-if="storeFeeConfig.crossStoreReturnRules.pricingMode && !['fixed', 'distance'].includes(storeFeeConfig.crossStoreReturnRules.pricingMode)"
+                    label="历史计费方式（需核对）"
+                    :value="storeFeeConfig.crossStoreReturnRules.pricingMode"
+                  />
                 </el-select>
               </el-form-item>
               <el-form-item label="基础费用">

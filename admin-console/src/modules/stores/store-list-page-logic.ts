@@ -730,20 +730,39 @@ export function createAdminStoreProfileForm(store: AdminStoreRecord | null | und
 
 export function createSystemStoreFeeSummaryDisplay(storeFee: unknown): SystemStoreFeeSummaryDisplay {
   const normalized = isPlainRecord(storeFee) ? storeFee : {}
+  const enabled = normalizeBoolean(normalized.enabled, true)
+  const unitLabels: Record<string, string> = {
+    per_order: '单',
+    per_day: '天',
+    per_km: '公里',
+    per_person: '人'
+  }
   const serviceFeeRules = Array.isArray(normalized.serviceFeeRules)
     ? normalized.serviceFeeRules
         .filter(isPlainRecord)
-        .map((item) => `${normalizeString(item.name) || normalizeString(item.code)} ${normalizeNumber(item.amount)}元/${normalizeString(item.unit) || 'per_order'}`)
+        .filter((item) => normalizeBoolean(item.enabled, true))
+        .map((item) => {
+          const unit = normalizeString(item.unit) || 'per_order'
+          const amount = `${normalizeNumber(item.amount)}元`
+          const price = unit === 'fixed' ? `${amount}（固定金额）` : `${amount}/${unitLabels[unit] || (/[\u4e00-\u9fff]/.test(unit) ? unit : '其他单位')}`
+          return `${normalizeString(item.name) || normalizeString(item.code)} ${price}`
+        })
         .filter(Boolean)
     : []
   const crossStoreReturnRules = isPlainRecord(normalized.crossStoreReturnRules) ? normalized.crossStoreReturnRules : {}
+  const pricingMode = normalizeString(crossStoreReturnRules.pricingMode) || 'fixed'
+  const crossStoreReturnText = !enabled || !normalizeBoolean(crossStoreReturnRules.enabled)
+    ? '未启用'
+    : pricingMode === 'distance'
+      ? `按距离计费：基础费 ${normalizeNumber(crossStoreReturnRules.baseFee)}元，前 ${normalizeNumber(crossStoreReturnRules.freeDistanceKm)}公里免费，超出部分 ${normalizeNumber(crossStoreReturnRules.perKmFee)}元/公里`
+      : pricingMode === 'fixed'
+        ? `固定金额：${normalizeNumber(crossStoreReturnRules.baseFee)}元`
+        : '其他计费方式，请到系统门店费用核对'
 
   return {
-    enabledText: normalizeBoolean(normalized.enabled, true) ? '启用' : '停用',
-    serviceFeeText: serviceFeeRules.length ? serviceFeeRules.join(' / ') : '--',
-    crossStoreReturnText: normalizeBoolean(crossStoreReturnRules.enabled)
-      ? `支持 ${normalizeString(crossStoreReturnRules.pricingMode) || 'fixed'} / 基础 ${normalizeNumber(crossStoreReturnRules.baseFee)}元 / 免费 ${normalizeNumber(crossStoreReturnRules.freeDistanceKm)}km`
-      : '不支持',
+    enabledText: enabled ? '启用' : '停用',
+    serviceFeeText: enabled && serviceFeeRules.length ? serviceFeeRules.join(' / ') : '暂无启用费用',
+    crossStoreReturnText,
     description: normalizeString(normalized.description)
   }
 }

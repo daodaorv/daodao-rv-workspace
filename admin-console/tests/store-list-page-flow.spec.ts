@@ -565,9 +565,37 @@ describe('store list page flow guards', () => {
       })
     ).toEqual({
       enabledText: '启用',
-      serviceFeeText: '基础服务费 88元/per_order',
-      crossStoreReturnText: '支持 fixed / 基础 180元 / 免费 20km',
+      serviceFeeText: '基础服务费 88元/单',
+      crossStoreReturnText: '固定金额：180元',
       description: '全国统一费用'
+    })
+    expect(createSystemStoreFeeSummaryDisplay({
+      enabled: true,
+      serviceFeeRules: [
+        { name: '门店服务费', amount: 150, unit: 'per_order', enabled: true },
+        { name: '停用费用', amount: 20, unit: 'per_day', enabled: false },
+        { name: '打包费', amount: 30, unit: 'fixed', enabled: true }
+      ],
+      crossStoreReturnRules: { enabled: true, pricingMode: 'distance', baseFee: 30, freeDistanceKm: 10, perKmFee: 2 }
+    })).toMatchObject({
+      serviceFeeText: '门店服务费 150元/单 / 打包费 30元（固定金额）',
+      crossStoreReturnText: '按距离计费：基础费 30元，前 10公里免费，超出部分 2元/公里'
+    })
+    expect(createSystemStoreFeeSummaryDisplay({
+      enabled: false,
+      serviceFeeRules: [{ name: '门店服务费', amount: 150, unit: 'per_order' }],
+      crossStoreReturnRules: { enabled: true, pricingMode: 'distance' }
+    })).toMatchObject({
+      enabledText: '停用',
+      serviceFeeText: '暂无启用费用',
+      crossStoreReturnText: '未启用'
+    })
+    expect(createSystemStoreFeeSummaryDisplay({
+      serviceFeeRules: [{ name: '历史费用', amount: 12, unit: 'legacy_unit' }],
+      crossStoreReturnRules: { enabled: true, pricingMode: 'legacy_mode' }
+    })).toMatchObject({
+      serviceFeeText: '历史费用 12元/其他单位',
+      crossStoreReturnText: '其他计费方式，请到系统门店费用核对'
     })
   })
 
