@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notifyWecomReception, receptionMarkdown } from '../src/services/wecom-reception-notifier.js'
 import { registerWechatCustomerMessageRoutes } from '../src/routes/wechat-customer-message.js'
+import * as attention from '../src/services/operator-attention.js'
 
-const notice = { messageId: 'm1', conversationId: 'c1', customerIdentityId: 'identity1', content: 'V0.4测试消息', createdAt: new Date('2026-09-27T06:32:00Z') }
+const notice = { channel: 'wechat', messageId: 'm1', conversationId: 'c1', customerIdentityId: 'identity1', content: 'V0.4测试消息', createdAt: new Date('2026-09-27T06:32:00Z') }
 const configure = () => {
   vi.stubEnv('WECOM_RECEPTION_BOT_WEBHOOK_URL', 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=test-only')
   vi.stubEnv('PUBLIC_BASE_URL', 'https://reception.example.test')
@@ -76,6 +77,7 @@ describe('WeCom reception notification', () => {
 
   it('acks after commit without waiting for WeCom, and skips duplicate events and rollbacks', async () => {
     configure(); vi.stubEnv('WECHAT_CUSTOMER_CALLBACK_TOKEN', 'test-callback')
+    const notify = vi.spyOn(attention, 'notifyInboundAttention')
     let committed = false, stored: unknown = null, failCommit = false
     let complete!: (response: Response) => void
     const fetch = vi.fn(() => { expect(committed).toBe(true); return new Promise<Response>((resolve) => { complete = resolve }) })
@@ -103,12 +105,18 @@ describe('WeCom reception notification', () => {
     try {
       expect((await send()).body).toBe('success')
       expect(fetch).toHaveBeenCalledTimes(1)
+      expect(tx.conversationMessage.create).toHaveBeenCalledTimes(1)
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(notify).toHaveBeenCalledWith(notice, app.log)
       expect((await send()).body).toBe('success')
       expect(fetch).toHaveBeenCalledTimes(1)
+      expect(tx.conversationMessage.create).toHaveBeenCalledTimes(1)
+      expect(notify).toHaveBeenCalledTimes(1)
       complete(new Response('{"errcode":45009}'))
       stored = null; failCommit = true
       expect((await send()).statusCode).toBe(500)
       expect(fetch).toHaveBeenCalledTimes(1)
+      expect(notify).toHaveBeenCalledTimes(1)
     } finally { await app.close() }
   })
 })

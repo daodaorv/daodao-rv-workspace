@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto'
 
-export type ReceptionNotice = {
-  messageId: string
-  conversationId: string
-  customerIdentityId: string
-  content: string
-  createdAt: Date
-}
+import type { AttentionLogger, ReceptionInboundNotice } from './reception-inbound-notice.js'
 
-type NoticeLogger = { warn: (fields: Record<string, unknown>, message: string) => void }
+const channelDisplays = new Map([
+  ['wechat', { name: '微信', prefix: 'W' }],
+  ['alipay', { name: '支付宝', prefix: 'A' }],
+  ['douyin', { name: '抖音', prefix: 'D' }],
+  ['web', { name: '网页', prefix: 'B' }]
+])
+const channelDisplay = (channel: string) => channelDisplays.get(channel) ?? { name: '其他渠道', prefix: 'C' }
 
 // Customer text is data, never robot markdown, mentions, or arbitrary links.
 function summary(text: string) {
@@ -16,7 +16,8 @@ function summary(text: string) {
     .slice(0, 240).join('')
 }
 
-export function receptionMarkdown(notice: ReceptionNotice, base: URL) {
+export function receptionMarkdown(notice: ReceptionInboundNotice, base: URL) {
+  const display = channelDisplay(notice.channel)
   const link = new URL('/customer-service/reception', base.origin)
   link.searchParams.set('conversation', notice.conversationId)
   const visitor = createHash('sha256').update(notice.customerIdentityId).digest('hex').slice(0, 10).toUpperCase()
@@ -24,11 +25,11 @@ export function receptionMarkdown(notice: ReceptionNotice, base: URL) {
     timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hour12: false
   }).format(notice.createdAt)
-  return `🔔 叨叨房车 · 新客户咨询\n\n渠道：微信\n客户：微信 #W${visitor}\n消息：${summary(notice.content)}\n时间：${time}（北京时间）\n\n[打开接待](${link.href})`
+  return `🔔 叨叨房车 · 新客户咨询\n\n渠道：${display.name}\n客户：${display.name} #${display.prefix}${visitor}\n消息：${summary(notice.content)}\n时间：${time}（北京时间）\n\n[打开接待](${link.href})`
 }
 
 /** Best effort only. No raw exceptions/response text: they can contain the webhook key. */
-export async function notifyWecomReception(notice: ReceptionNotice, log: NoticeLogger): Promise<void> {
+export async function notifyWecomReception(notice: ReceptionInboundNotice, log: AttentionLogger): Promise<void> {
   const configured = process.env.WECOM_RECEPTION_BOT_WEBHOOK_URL?.trim()
   if (!configured) return
   const report = (reason: string, extra: Record<string, unknown> = {}) => {

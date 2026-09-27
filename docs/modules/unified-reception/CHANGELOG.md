@@ -2,6 +2,15 @@
 
 本文只记录统一接待模块已经进入代码、迁移、契约或正式项目文档的变动。规划中的微信、支付宝真实渠道接入不提前记为已交付。
 
+## v0.4.1-attention-decoupling - 2026-09-28
+
+- 从微信 adapter 提取通用文本入站事务到 `conversation-inbound.ts`，提交后生成 `ReceptionInboundNotice` 并进入 `operator-attention.ts`；微信不再引用 WeCom notifier。
+- WeCom 消费渠道无关 notice，集中映射微信/W、支付宝/A、抖音/D、网页/B，未知渠道使用通用名称/C；未来渠道无需复制通知逻辑。本轮不接入新的真实客户渠道。
+- 保持微信锁、去重、落库、回调返回、best-effort 通知及环境变量不变；Web polling 没有修改。没有 API/schema/migration 变更。
+- 更新 `V0.4-AMBIENT-RECEPTION.md`、定向测试入口和 CI 路径。增加非微信 Attention→WeCom 测试、异常隔离与微信 Attention 调用次数断言，保留真实 PostgreSQL 失败不回滚契约。
+- 本地后端 17 项测试和 TypeScript 检查通过；真实 PostgreSQL 契约与前端回归由现有 PR #5 CI 执行，具体结果记录在 PR。未操作生产、未合并。
+- 回滚：回退本次代码提交恢复 v0.4.0 直接通知结构；无需变动数据库、微信凭据和 Webhook 配置。手机双场景仍待授权部署后验收。
+
 ## v0.4.0-ambient - 2026-09-27
 
 - 入站事务成功提交后，使用新增可选私有变量 `WECOM_RECEPTION_BOT_WEBHOOK_URL` 异步通知企微群机器人；失败不影响回调与落库，复用现有去重结果避免重放重复通知。

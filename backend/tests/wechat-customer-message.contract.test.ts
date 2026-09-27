@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import * as attention from '../src/services/operator-attention.js'
 
 const openId = 'v03_contract_openid'
 const externalId = 'wechat:9007199254740993'
@@ -53,6 +54,7 @@ afterAll(async () => {
 
 describe('WeChat customer text probe', () => {
   it('notifies once after real database commit; notification rejection does not roll back or repeat on replay', async () => {
+    const notify = vi.spyOn(attention, 'notifyInboundAttention')
     process.env.WECOM_RECEPTION_BOT_WEBHOOK_URL = 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=contract-only'
     const oldBase = process.env.PUBLIC_BASE_URL
     process.env.PUBLIC_BASE_URL = 'https://reception.example.test'
@@ -72,10 +74,13 @@ describe('WeChat customer text probe', () => {
       await vi.mocked(fetch).mock.results[0]!.value
       expect((await send()).body).toBe('success')
       expect(fetch).toHaveBeenCalledTimes(1)
+      expect(notify).toHaveBeenCalledTimes(1)
       const stored = await prisma.conversationMessage.findUniqueOrThrow({ where: { externalMessageId: 'wechat:9007199254740996' } })
       expect(stored.conversationId).toBe(notifiedId)
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ channel: 'wechat', messageId: stored.id, conversationId: stored.conversationId }), app.log)
       await prisma.conversationMessage.delete({ where: { id: stored.id } })
     } finally {
+      notify.mockRestore()
       globalThis.fetch = originalFetch
       delete process.env.WECOM_RECEPTION_BOT_WEBHOOK_URL
       process.env.PUBLIC_BASE_URL = oldBase
