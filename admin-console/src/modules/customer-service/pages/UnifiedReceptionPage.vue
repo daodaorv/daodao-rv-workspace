@@ -1,11 +1,12 @@
 <template>
   <div class="reception-page">
     <header class="page-header">
-      <div><p class="eyebrow">统一接待 V0.3</p><h2>统一接待</h2><p>微信真实消息探针；模拟来源的回复仍只写入本地会话。</p></div>
+      <div><p class="eyebrow">统一接待 V0.4</p><h2>统一接待</h2><p>微信真实消息自动更新；模拟来源的回复仍只写入本地会话。</p></div>
       <div class="header-actions"><el-input v-model="keyword" clearable placeholder="搜索客户、订单或消息" @keyup.enter="loadConversations" /><el-button :loading="listLoading" @click="loadConversations">刷新</el-button></div>
     </header>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+    <el-alert v-if="syncError" type="warning" :closable="false" title="自动更新暂时中断，正在重试；请确认网络和登录状态。" />
 
     <main class="inbox-shell">
       <aside class="conversation-panel">
@@ -62,11 +63,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { closeAdminConversation, fetchAdminConversationDetail, fetchAdminConversations, replyAdminConversation, updateAdminConversationInquiry } from '@/api/conversations'
 import type { AdminConversationRecord } from '@/api/types'
 import { buildInquiryPayload, canReply, channelLabel, createInquiryDraft, type InquiryDraft } from '../unified-reception-page-logic'
+import { startReceptionPolling } from '../reception-polling'
+
+const route = useRoute()
+const router = useRouter()
+const syncError = ref(false)
+let disposed = false
+let listRevision = 0
+let detailRevision = 0
+let stopPolling: (() => void) | undefined
+const requestedId = () => typeof route.query.conversation === 'string' ? route.query.conversation : ''
 
 const conversations = ref<AdminConversationRecord[]>([])
 const selectedConversation = ref<AdminConversationRecord | null>(null)
@@ -88,42 +100,102 @@ function syncInquiry() { Object.assign(inquiryDraft, createInquiryDraft(selected
 async function scrollMessages() { await nextTick(); if (messageStream.value) messageStream.value.scrollTop = messageStream.value.scrollHeight }
 
 async function loadConversations() {
+  const revision = ++listRevision
   listLoading.value = true; errorMessage.value = ''
   try {
     const data = await fetchAdminConversations({ status: 'open', keyword: keyword.value, page: 1, pageSize: pagination.pageSize })
+    if (disposed || revision !== listRevision) return
     conversations.value = data.conversations; Object.assign(pagination, data.pagination)
-    if (!selectedId.value && conversations.value[0]) await selectConversation(conversations.value[0].id)
+    if (requestedId() && requestedId() !== selectedId.value) await selectConversation(requestedId())
+    else if (!selectedId.value && conversations.value[0]) await selectConversation(conversations.value[0].id)
   } catch (error) { errorMessage.value = error instanceof Error ? error.message : '开放会话加载失败' } finally { listLoading.value = false }
 }
 
 async function selectConversation(id: string) {
+  const revision = ++detailRevision
+  const changed = selectedId.value !== id
   selectedId.value = id; detailLoading.value = true
-  try { selectedConversation.value = await fetchAdminConversationDetail(id); syncInquiry(); await scrollMessages() }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : '会话详情加载失败') }
-  finally { detailLoading.value = false }
+  if (changed) { selectedConversation.value = null; replyText.value = ''; syncInquiry() }
+  try {
+    const data = await fetchAdminConversationDetail(id)
+    if (disposed || revision !== detailRevision) return
+    selectedConversation.value = data; syncInquiry(); await scrollMessages()
+    if (requestedId() !== id) void router.replace({ query: { ...route.query, conversation: id } })
+  }
+  catch (error) { if (!disposed && revision === detailRevision) ElMessage.error(error instanceof Error ? error.message : '会话详情加载失败') }
+  finally { if (revision === detailRevision) detailLoading.value = false }
+}
+
+async function pollReception(signal: AbortSignal) {
+  if (listLoading.value || detailLoading.value || replying.value || savingInquiry.value || closing.value) return
+  const listVersion = listRevision, detailVersion = detailRevision
+  const id = selectedId.value, search = keyword.value
+  const [list, detail] = await Promise.all([
+    fetchAdminConversations({ status: 'open', keyword: search, page: 1, pageSize: pagination.pageSize }, signal),
+    id ? fetchAdminConversationDetail(id, signal) : Promise.resolve(null)
+  ])
+  if (disposed || signal.aborted) return
+  syncError.value = false
+  if (listVersion === listRevision && search === keyword.value) {
+    conversations.value = list.conversations; Object.assign(pagination, list.pagination)
+  }
+  if (detail && id === selectedId.value && detailVersion === detailRevision && !replying.value && !savingInquiry.value && !closing.value) {
+    const stream = messageStream.value
+    const atBottom = !stream || stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60
+    const previousLast = selectedConversation.value?.messages?.at(-1)?.id
+    selectedConversation.value = detail
+    // Do not call syncInquiry(): local unsaved fields and reply text belong to the operator.
+    if (atBottom && previousLast !== detail.messages?.at(-1)?.id) await scrollMessages()
+  } else if (!id && !selectedId.value && !requestedId() && list.conversations[0]) {
+    await selectConversation(list.conversations[0].id)
+  }
 }
 
 async function sendReply() {
   if (!selectedConversation.value || !replyText.value.trim()) return
+  const id = selectedConversation.value.id
+  const content = replyText.value
+  const wechat = isWechat.value
+  ++detailRevision
   replying.value = true
-  try { await replyAdminConversation(selectedConversation.value.id, replyText.value); replyText.value = ''; await selectConversation(selectedConversation.value.id); ElMessage.success(isWechat.value ? '微信接口已受理，请在真机确认送达' : '模拟回复已写入会话') }
-  catch (error) { await selectConversation(selectedConversation.value.id); ElMessage.error(error instanceof Error ? error.message : '回复失败') } finally { replying.value = false }
+  try { await replyAdminConversation(id, content); if (selectedId.value === id) { if (replyText.value === content) replyText.value = ''; await refreshMessagesAfterReply(id) }; ElMessage.success(wechat ? '微信接口已受理，请在真机确认送达' : '模拟回复已写入会话') }
+  catch (error) { if (selectedId.value === id) await refreshMessagesAfterReply(id); ElMessage.error(error instanceof Error ? error.message : '回复失败') } finally { replying.value = false }
+}
+
+async function refreshMessagesAfterReply(id: string) {
+  const revision = ++detailRevision
+  try { const detail = await fetchAdminConversationDetail(id); if (!disposed && revision === detailRevision && selectedId.value === id) { selectedConversation.value = detail; await scrollMessages() } }
+  catch { syncError.value = true }
 }
 
 async function saveInquiry(confirm: boolean) {
   if (!selectedConversation.value) return
+  const id = selectedConversation.value.id
+  ++detailRevision
   savingInquiry.value = true
-  try { await updateAdminConversationInquiry(selectedConversation.value.id, buildInquiryPayload(inquiryDraft, confirm)); await selectConversation(selectedConversation.value.id); ElMessage.success(confirm ? '咨询需求已确认' : '咨询需求已保存') }
+  try { await updateAdminConversationInquiry(id, buildInquiryPayload(inquiryDraft, confirm)); if (selectedId.value === id) await selectConversation(id); ElMessage.success(confirm ? '咨询需求已确认' : '咨询需求已保存') }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '咨询需求保存失败') } finally { savingInquiry.value = false }
 }
 
+const closing = ref(false)
 async function closeConversation() {
   if (!selectedConversation.value) return
-  try { await ElMessageBox.confirm('关闭后将不能继续回复，是否确认关闭？', '关闭会话', { type: 'warning', confirmButtonText: '确认关闭', cancelButtonText: '取消' }); await closeAdminConversation(selectedConversation.value.id, 'PC 统一接待人工关闭'); selectedConversation.value = null; selectedId.value = ''; await loadConversations(); ElMessage.success('会话已关闭') }
+  const id = selectedConversation.value.id
+  closing.value = true; ++detailRevision
+  try { await ElMessageBox.confirm('关闭后将不能继续回复，是否确认关闭？', '关闭会话', { type: 'warning', confirmButtonText: '确认关闭', cancelButtonText: '取消' }); await closeAdminConversation(id, 'PC 统一接待人工关闭'); if (selectedId.value === id) { selectedConversation.value = null; selectedId.value = ''; await router.replace({ query: { ...route.query, conversation: undefined } }) }; await loadConversations(); ElMessage.success('会话已关闭') }
   catch (error) { if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '关闭会话失败') }
+  finally { closing.value = false }
 }
 
-onMounted(loadConversations)
+watch(() => route.query.conversation, () => { if (requestedId() && requestedId() !== selectedId.value) void selectConversation(requestedId()) })
+onMounted(async () => {
+  // Load the requested conversation independently of the open-list's search/page/status.
+  if (requestedId()) await selectConversation(requestedId())
+  if (disposed) return
+  await loadConversations()
+  if (!disposed) stopPolling = startReceptionPolling(pollReception, () => { syncError.value = true })
+})
+onBeforeUnmount(() => { disposed = true; ++listRevision; ++detailRevision; stopPolling?.() })
 </script>
 
 <style scoped>

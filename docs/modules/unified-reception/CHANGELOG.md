@@ -2,6 +2,17 @@
 
 本文只记录统一接待模块已经进入代码、迁移、契约或正式项目文档的变动。规划中的微信、支付宝真实渠道接入不提前记为已交付。
 
+## v0.4.0-ambient - 2026-09-27
+
+- 入站事务成功提交后，使用新增可选私有变量 `WECOM_RECEPTION_BOT_WEBHOOK_URL` 异步通知企微群机器人；失败不影响回调与落库，复用现有去重结果避免重放重复通知。
+- PC 接待支持 `?conversation=<id>` 直达，复用现有列表/详情 API 自动轮询，后台降频、失败退避、卸载取消、保护草稿和阅读位置。不新增同步 API，不把快照读取称为后端增量查询。
+- 更新 `backend/.env.example`、开发 Compose、接待 CI 测试入口；新增结果文档 `V0.4-AMBIENT-RECEPTION.md`，记录配置、平台依据、通知与轮询边界、部署和验收步骤。
+- 不改 Prisma/schema/migration、订单、支付、小程序；不引入 AI、队列、SSE/WebSocket、浏览器通知或声音。
+- 本地验证：PC 相关 17 项测试（含 5 项真实 Vue 挂载测试）、前后端 TypeScript 检查、PC Vite production build 通过；后端通知测试 11 项（含 4 秒超时、callback 不等待通知及去重/回滚隔离）。`git diff --check` 通过。构建仍提示既有大 chunk；依赖安装报告既有安全告警，未扩大范围升级。
+- 本机无可用 PostgreSQL 测试服务，数据库契约通过 PR CI 的隔离 PostgreSQL 执行，结果随 PR 检查记录；不把 mock 事务测试当作真实数据库验收。首次借用旧分支依赖导致缺包/Prisma 类型不一致，已改为独立 backend `npm ci` 和 Prisma generate，随后类型检查通过。
+- 真实企微手机 A/B 场景尚未验收。无生产变更，无合并。
+- 回滚：私有 webhook 留空可关闭提醒（需按授权流程使环境生效）；回退本版前后端关闭自动同步。无数据库回滚。既有微信凭据与回调配置无需变动。
+
 ## v0.3.3-probe - 2026-09-25
 
 - 后端回调同时注册完整 `/api/integrations/wechat/customer-message` 与现有公网代理去前缀后的 `/integrations/wechat/customer-message`，并测试两者的签名挑战及文本入站；可沿用现网 `/api/` 代理，不再把手工安装 Nginx 精确 location 作为上线前提。

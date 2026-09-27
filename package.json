@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "verify:acceptance:wechat": "node scripts/build-wechat-isolated.mjs",
-    "check:reception": "npm run typecheck --prefix backend && npm run typecheck --prefix admin-console && npm run test --prefix backend -- admin-conversations.contract.test.ts unified-reception-seed.contract.test.ts wechat-customer-message.contract.test.ts && npm run test --prefix admin-console -- unified-reception.api.spec.ts unified-reception-page-flow.spec.ts router.spec.ts",
+    "check:reception": "npm run typecheck --prefix backend && npm run typecheck --prefix admin-console && npm run test --prefix backend -- admin-conversations.contract.test.ts unified-reception-seed.contract.test.ts wechat-customer-message.contract.test.ts wecom-reception-notifier.test.ts && npm run test --prefix admin-console -- unified-reception.api.spec.ts unified-reception-page-flow.spec.ts unified-reception-polling.spec.ts unified-reception-live.spec.ts router.spec.ts",
     "check:full": "npm run lint && npm run typecheck && npm test && npm run build --prefix admin-console",
     "verify:acceptance:print": "node --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-acceptance-print.mts",
     "contract:check:sandbox": "node --env-file=.env --experimental-strip-types scripts/junziqian-sandbox-check.mjs",

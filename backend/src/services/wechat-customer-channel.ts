@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from '@prisma/client'
+import { notifyWecomReception } from './wecom-reception-notifier.js'
 
 const API_ORIGIN = 'https://api.weixin.qq.com'
 let cachedToken: { appId: string; value: string; expiresAt: number } | undefined
@@ -57,10 +58,10 @@ export function parseWechatTextEvent(raw: string): WechatTextEvent | null {
 
 export async function receiveWechatText(app: FastifyInstance, event: WechatTextEvent) {
   const externalMessageId = `wechat:${event.messageId}`
-  return app.prisma.$transaction(async (tx) => {
+  const result = await app.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wechat:${event.openId}`}))`
     const duplicate = await tx.conversationMessage.findUnique({ where: { externalMessageId } })
-    if (duplicate) return { duplicate: true, messageId: duplicate.id }
+    if (duplicate) return { duplicate: true as const, messageId: duplicate.id }
     const identity = await tx.customerIdentity.upsert({
       where: { channel_externalId: { channel: 'wechat', externalId: event.openId } },
       create: { channel: 'wechat', externalId: event.openId },
@@ -80,8 +81,19 @@ export async function receiveWechatText(app: FastifyInstance, event: WechatTextE
       }
     })
     await tx.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
-    return { duplicate: false, messageId: message.id }
+    return { duplicate: false as const, messageId: message.id, notice: {
+      messageId: message.id, conversationId: conversation.id, customerIdentityId: identity.id,
+      content: message.content, createdAt: message.createdAt
+    } }
   }, { timeout: 4000 })
+  // The transaction has COMMITTED. Never await the external attention channel in a callback.
+  // A duplicate WeChat event does not retry a notification, even if the first delivery failed.
+  if (!result.duplicate) {
+    void notifyWecomReception(result.notice, app.log).catch(() => {
+      app.log.warn({ messageId: result.messageId, reason: 'notifier_internal_error' }, '企微接待提醒未送达')
+    })
+  }
+  return { duplicate: result.duplicate, messageId: result.messageId }
 }
 
 async function accessToken() {

@@ -12,6 +12,9 @@ on:
       - 'admin-console/tests/app-shell-navigation.spec.ts'
       - 'backend/prisma/**'
       - 'backend/src/routes/**'
+      - 'backend/src/services/wechat-customer-channel.ts'
+      - 'backend/src/services/wecom-reception-notifier.ts'
+      - 'backend/tests/wecom-reception*'
       - 'backend/tests/unified-reception*'
       - 'backend/tests/wechat-customer-message*'
       - 'backend/package.json'
@@ -53,6 +56,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
       ALLOW_TEST_DATA_MUTATION: 'true'
       NODE_ENV: test
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Check out source
         uses: actions/checkout@v4
