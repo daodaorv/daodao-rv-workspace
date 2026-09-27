@@ -50,6 +50,7 @@ import { registerAdminVehicleRoutes } from './routes/admin-vehicles.js'
 import { registerAdminBrandModelRoutes } from './routes/admin-brand-models.js'
 import { registerAdminVehicleCostRoutes } from './routes/admin-vehicle-costs.js'
 import { registerAdminRentalPricingRoutes } from './routes/admin-rental-pricing.js'
+import { registerAdminValueFeeRoutes } from './routes/admin-value-fees.js'
 import { registerHealthRoutes } from './routes/health.js'
 import { registerCustomerAcceptanceRoutes } from './routes/vehicle-acceptance.js'
 import { registerAdminHostingOwnerCarApplicationRoutes } from './routes/hosting-owner-car-applications.js'
@@ -173,6 +174,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminBrandModelRoutes(instance)
     await registerAdminVehicleCostRoutes(instance)
     await registerAdminRentalPricingRoutes(instance)
+    await registerAdminValueFeeRoutes(instance)
     await registerAdminOrderRoutes(instance)
     await registerAdminOrderAftersaleRoutes(instance)
     await registerAdminFinanceRoutes(instance)
