@@ -1,0 +1,94 @@
+<template>
+  <div class="page value-fee-page">
+    <section class="toolbar">
+      <div>
+        <p class="eyebrow">费用与增值</p>
+        <h2>增值费用中心</h2>
+        <p class="muted">所有客户增值费用在此维护；优惠券、分润、售后成本和产品套餐保持独立。</p>
+      </div>
+      <div class="toolbar__actions">
+        <el-input v-model="filters.keyword" clearable placeholder="费用名称 / 编码" @keyup.enter="load" />
+        <el-select v-model="filters.businessLine" placeholder="业务线" @change="load">
+          <el-option label="全部业务线" value="all" />
+          <el-option label="租车" value="rental" />
+          <el-option label="营地" value="campsite" />
+          <el-option label="旅游" value="tour" />
+          <el-option label="合作服务" value="cooperation" />
+          <el-option label="托管" value="hosting" />
+        </el-select>
+        <el-select v-model="filters.status" placeholder="状态" @change="load">
+          <el-option label="全部状态" value="all" />
+          <el-option label="启用" value="active" />
+          <el-option label="停用" value="inactive" />
+        </el-select>
+        <el-button type="primary" @click="openCreate">新增费用</el-button>
+      </div>
+    </section>
+
+    <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+    <el-table v-loading="loading" :data="items" row-key="id" border empty-text="暂无增值费用">
+      <el-table-column prop="code" label="编码" min-width="180" />
+      <el-table-column label="费用名称" min-width="190"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.description }}</small></template></el-table-column>
+      <el-table-column label="业务线" width="110"><template #default="{ row }">{{ businessLineLabel(row.businessLine) }}</template></el-table-column>
+      <el-table-column label="计费方式" width="120"><template #default="{ row }">{{ pricingUnitLabel(row.pricingUnit) }}</template></el-table-column>
+      <el-table-column label="现价" width="120"><template #default="{ row }">￥{{ (row.priceCents / 100).toFixed(2) }}</template></el-table-column>
+      <el-table-column label="适用范围" min-width="180"><template #default="{ row }">{{ scopeLabel(row) }}</template></el-table-column>
+      <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="row.status === 'active' ? 'success' : 'info'">{{ row.status === 'active' ? '启用' : '停用' }}</el-tag></template></el-table-column>
+      <el-table-column label="操作" width="150"><template #default="{ row }"><el-button link type="primary" @click="openEdit(row)">编辑</el-button><el-button v-if="row.status === 'active'" link type="danger" @click="disable(row)">停用</el-button></template></el-table-column>
+    </el-table>
+    <el-pagination v-model:current-page="filters.page" v-model:page-size="filters.pageSize" layout="total, prev, pager, next, sizes" :total="total" @current-change="load" @size-change="load" />
+
+    <el-drawer v-model="drawerVisible" size="560px" :title="editing ? '编辑增值费用' : '新增增值费用'">
+      <el-form label-width="105px">
+        <el-form-item label="费用编码"><el-input v-model="draft.code" disabled placeholder="保存时自动生成" /></el-form-item>
+        <el-form-item label="费用名称" required><el-input v-model="draft.name" /></el-form-item>
+        <el-form-item label="业务线" required><el-select v-model="draft.businessLine"><el-option label="租车" value="rental" /><el-option label="营地" value="campsite" /><el-option label="旅游" value="tour" /><el-option label="合作服务" value="cooperation" /><el-option label="托管" value="hosting" /></el-select></el-form-item>
+        <el-form-item label="费用类型" required><el-input v-model="draft.feeType" placeholder="如 insurance / store_service" /></el-form-item>
+        <el-form-item label="计费方式" required><el-select v-model="draft.pricingUnit"><el-option v-for="(label, value) in pricingUnitLabels" :key="value" :label="label" :value="value" /></el-select></el-form-item>
+        <el-form-item label="费用金额" required><el-input-number v-model="draft.priceYuan" :min="0" :precision="2" /></el-form-item>
+        <el-form-item label="适用范围"><el-select v-model="draft.scopeType"><el-option label="全平台" value="platform" /><el-option label="指定门店" value="store" /><el-option label="指定资源" value="resource" /></el-select></el-form-item>
+        <el-form-item v-if="draft.scopeType === 'store'" label="门店 ID"><el-input v-model="storeIdsText" placeholder="多个门店 ID 用逗号分隔" /></el-form-item>
+        <el-form-item v-if="draft.pricingUnit === 'per_day'" label="最长天数"><el-input-number v-model="draft.maxDays" :min="1" /></el-form-item>
+        <el-form-item label="必选"><el-switch v-model="draft.required" /></el-form-item>
+        <el-form-item label="默认选中"><el-switch v-model="draft.defaultSelected" /></el-form-item>
+        <el-form-item label="费用说明"><el-input v-model="draft.description" type="textarea" :rows="4" /></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="drawerVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+    </el-drawer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { createValueFee, disableValueFee, fetchValueFees, updateValueFee, type ValueFeeItem } from '@/api/value-fees'
+import { pricingUnitLabel, pricingUnitLabels } from '../value-fee-page-logic'
+
+const items = ref<ValueFeeItem[]>([])
+const total = ref(0)
+const loading = ref(false)
+const saving = ref(false)
+const errorMessage = ref('')
+const drawerVisible = ref(false)
+const editing = ref<ValueFeeItem | null>(null)
+const filters = reactive({ keyword: '', businessLine: 'all', status: 'active', page: 1, pageSize: 20 })
+const draft = reactive({ code: '', name: '', businessLine: 'rental', feeType: 'additional_service', pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {} as Record<string, unknown>, description: '', required: false, defaultSelected: false, maxDays: null as number | null, sort: 0 })
+const storeIdsText = ref('')
+
+const businessLineLabel = (value: string) => ({ rental: '租车', campsite: '营地', tour: '旅游', cooperation: '合作服务', hosting: '托管' }[value] || value)
+const scopeLabel = (row: ValueFeeItem) => row.scopeType === 'platform' ? '全平台' : row.scopeType === 'store' ? `指定门店 ${(row.scope.storeIds as string[] | undefined)?.length || 0} 个` : '指定资源'
+
+async function load() { loading.value = true; errorMessage.value = ''; try { const result = await fetchValueFees(filters); items.value = result.items; total.value = result.pagination.total } catch (error) { errorMessage.value = error instanceof Error ? error.message : '费用加载失败' } finally { loading.value = false } }
+function resetDraft(row?: ValueFeeItem) { Object.assign(draft, row ? { ...row, priceYuan: row.priceCents / 100, code: row.code, scope: row.scope } : { code: '', name: '', businessLine: 'rental', feeType: 'additional_service', pricingUnit: 'per_order', priceYuan: 0, scopeType: 'platform', scope: {}, description: '', required: false, defaultSelected: false, maxDays: null, sort: 0 }); storeIdsText.value = row?.scope?.storeIds instanceof Array ? (row.scope.storeIds as string[]).join(',') : '' }
+function openCreate() { editing.value = null; resetDraft(); drawerVisible.value = true }
+function openEdit(row: ValueFeeItem) { editing.value = row; resetDraft(row); drawerVisible.value = true }
+async function save() { saving.value = true; try { const scope = draft.scopeType === 'store' ? { storeIds: storeIdsText.value.split(',').map(value => value.trim()).filter(Boolean) } : draft.scope; const payload = { ...draft, scope, priceYuan: Number(draft.priceYuan) }; const result = editing.value ? await updateValueFee(editing.value.id, editing.value.version, payload) : await createValueFee(payload); ElMessage.success(editing.value ? '增值费用已更新' : '增值费用已创建'); drawerVisible.value = false; await load(); return result } catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败') } finally { saving.value = false } }
+async function disable(row: ValueFeeItem) { try { await ElMessageBox.confirm(`停用“${row.name}”后，新订单不可再选择，历史快照不受影响。`, '确认停用', { type: 'warning' }); await disableValueFee(row.id, row.version, '统一增值费用中心停用'); ElMessage.success('费用已停用'); await load() } catch (error) { if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '停用失败') } }
+onMounted(load)
+</script>
+
+<style scoped>
+.value-fee-page { display: flex; flex-direction: column; gap: 16px; }
+.value-fee-page .muted { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
+.value-fee-page .el-pagination { justify-content: flex-end; }
+</style>
