@@ -1,4 +1,5 @@
 /** Opt-in A/B/C evaluation over synthetic Golden Set only. Never used by production services. */
+import 'dotenv/config'
 import { readFileSync } from 'node:fs'
 import { callAIShadow } from '../src/services/ai-shadow-provider.js'
 import { validateAndAttachEvidence } from '../src/services/ai-shadow-contract.js'
