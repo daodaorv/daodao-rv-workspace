@@ -888,6 +888,35 @@ async function seedCommunityContent(accounts: {
     }
   })
 
+  for (const recommendation of [
+    {
+      slot: 'home_top',
+      postId: postIds[0],
+      title: '首页攻略推荐',
+      reason: '新手租车高频阅读内容',
+      sort: 1,
+      active: true,
+      startsAt: new Date('2026-05-17T08:00:00.000Z'),
+      endsAt: null
+    },
+    {
+      slot: 'community_featured',
+      postId: postIds[1],
+      title: '社区精选体验',
+      reason: '亲子出行体验内容推荐',
+      sort: 2,
+      active: true,
+      startsAt: new Date('2026-05-17T08:10:00.000Z'),
+      endsAt: null
+    }
+  ]) {
+    await prisma.communityRecommendation.upsert({
+      where: { slot_postId: { slot: recommendation.slot, postId: recommendation.postId } },
+      update: recommendation,
+      create: recommendation
+    })
+  }
+
   await prisma.communityComment.create({
     data: {
       id: commentIds[0],

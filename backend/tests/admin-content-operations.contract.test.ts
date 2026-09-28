@@ -610,7 +610,7 @@ describe('admin community topic and recommendation contracts', () => {
       url: '/api/admin/v1/community/recommendations',
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
-        slot: 'home_featured',
+        slot: 'community_featured',
         postId: TEST_POST_ID,
         title: ' content ops recommendation ',
         reason: '运营精选',
@@ -623,7 +623,7 @@ describe('admin community topic and recommendation contracts', () => {
     expect(createResponse.json()).toMatchObject({
       code: 0,
       data: {
-        slot: 'home_featured',
+        slot: 'community_featured',
         postId: TEST_POST_ID,
         title: 'content ops recommendation',
         active: true,

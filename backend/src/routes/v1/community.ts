@@ -369,6 +369,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       const now = new Date()
       const activeRecommendations = await prisma.communityRecommendation.findMany({
         where: {
+          slot: 'community_featured',
           active: true,
           AND: [
             { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
