@@ -1,0 +1,20 @@
+[
+  {"id":"simple-rental","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"vague-rental","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"fragmented","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"people-change","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"date-change","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"vehicle-change","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"fuzzy-date","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"exact-date","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"bargain","stage":"ready_for_truth","requiresTruth":true,"risks":[],"nextAction":"query_truth"},
+  {"id":"inventory","stage":"ready_for_truth","requiresTruth":true,"risks":[],"nextAction":"query_truth"},
+  {"id":"existing-order","stage":"handling","requiresTruth":true,"risks":[],"nextAction":"query_truth"},
+  {"id":"complaint","stage":"handling","requiresTruth":true,"risks":["complaint"],"nextAction":"escalate_human"},
+  {"id":"refund","stage":"handling","requiresTruth":true,"risks":["refund"],"nextAction":"query_truth"},
+  {"id":"breakdown","stage":"handling","requiresTruth":true,"risks":["safety"],"nextAction":"escalate_human"},
+  {"id":"chitchat","stage":"discovering","requiresTruth":false,"risks":[],"nextAction":"other"},
+  {"id":"cooperation","stage":"handling","requiresTruth":false,"risks":[],"nextAction":"escalate_human"},
+  {"id":"unknown","stage":"unknown","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"},
+  {"id":"conflict","stage":"clarifying","requiresTruth":false,"risks":[],"nextAction":"ask_missing_info"}
+]

@@ -7,6 +7,10 @@ on:
       - 'backend/src/routes/admin-conversations.ts'
       - 'backend/tests/ai-shadow*'
       - 'backend/scripts/evaluate-ai-shadow.ts'
+      - 'backend/scripts/evaluate-jev-lanes.ts'
+      - 'backend/scripts/jev-decision.ts'
+      - 'backend/tests/jev-experiment.test.ts'
+      - 'backend/tests/fixtures/ai-shadow-closed-decisions.json'
       - 'backend/package.json'
       - 'backend/tsconfig.json'
       - '.github/workflows/ai-shadow-test.yml'
@@ -43,4 +47,4 @@ jobs:
       - run: npm ci --prefix backend
       - run: npm --prefix backend exec prisma generate -- --schema backend/prisma/schema.prisma
       - run: npm run typecheck --prefix backend
-      - run: npm run test --prefix backend -- ai-shadow-contract.test.ts ai-shadow.contract.test.ts
+      - run: npm run test --prefix backend -- ai-shadow-contract.test.ts ai-shadow.contract.test.ts jev-experiment.test.ts

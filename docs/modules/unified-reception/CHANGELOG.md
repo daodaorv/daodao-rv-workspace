@@ -4,6 +4,7 @@
 
 ## v0.5.0-ai-shadow-contract - 2026-09-28（开发分支，未发布）
 
+- 追加非生产 Jev 对照实验：复用 18 条合成 Golden cases，单独标注意图/阶段/Truth/风险/下一动作。实验 adapter 只做闭集决策，A/B/C 评测脚本不会写数据库，也不进入客户入站、Attention 或 AI Shadow 生产链路。模型凭据未提供，真实对照结果未运行，不凭概念选择 Hybrid。
 - 新增按需、只读的 Customer Understanding Contract v1；消息证据先以临时序号交模型，服务端验证后映射 `ConversationMessage.id`。显式事实必须有原文片段；推断、冲突、已取代值与缺失值明确区分。
 - 增加 `AIShadowAnalysis` 及迁移，保存快照游标、Contract/Prompt 版本、状态、结果、模型、延迟、token 与固定失败码。旧快照不会被当作最新会话分析。Inquiry、客户消息与订单均不由 AI 修改。
 - 增加仅 PC 管理员可访问的 GET `/api/admin/v1/conversations/:id/ai-shadow` 与 POST `/api/admin/v1/conversations/:id/ai-shadow/analyze`。未配置时返回 unavailable；不在入站事件或 Attention 链路自动调用模型。
