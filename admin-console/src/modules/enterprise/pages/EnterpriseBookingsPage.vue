@@ -147,10 +147,10 @@
           </el-form-item>
         </div>
         <el-form-item label="开始时间">
-          <el-input v-model="createDraft.startTime" placeholder="2026-08-01T09:00:00.000Z" />
+          <el-date-picker v-model="createDraft.startTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" placeholder="选择开始时间" style="width:100%" />
         </el-form-item>
         <el-form-item label="结束时间">
-          <el-input v-model="createDraft.endTime" placeholder="2026-08-03T18:00:00.000Z" />
+          <el-date-picker v-model="createDraft.endTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" placeholder="选择结束时间" style="width:100%" />
         </el-form-item>
         <el-form-item label="预算金额">
           <el-input-number v-model="createDraft.budgetAmount" :min="0" :precision="2" :step="1000" />

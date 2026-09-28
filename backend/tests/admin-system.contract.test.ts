@@ -27,7 +27,6 @@ let originalSystemSettings: Array<{
   value: unknown
   updatedById: string | null
 }> = []
-const staffApplicantPhones = ['13855550101', '13855550102', '13855550103', '13855550104', '13855550105']
 
 function getRolePermissionFixture(roleCode: string) {
   const definition = roleDefinitions.find((role) => role.code === roleCode)
@@ -97,74 +96,6 @@ async function restoreRolePermissionFixtures() {
   }
 }
 
-async function cleanupStaffApplicationFixtures() {
-  const accounts = await prisma.account.findMany({
-    where: {
-      phone: {
-        in: staffApplicantPhones
-      }
-    },
-    select: {
-      id: true
-    }
-  })
-  const accountIds = accounts.map((account) => account.id)
-
-  if (accountIds.length > 0) {
-    const quotedIds = accountIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(',')
-    await prisma.$executeRawUnsafe(`DELETE FROM "StaffAccountApplication" WHERE "accountId" IN (${quotedIds})`).catch(() => undefined)
-    await prisma.session.deleteMany({
-      where: {
-        accountId: {
-          in: accountIds
-        }
-      }
-    })
-    await prisma.adminAuditLog.deleteMany({
-      where: {
-        module: 'system',
-        action: 'system.account_application.review',
-        targetId: {
-          in: accountIds
-        }
-      }
-    })
-    await prisma.account.deleteMany({
-      where: {
-        id: {
-          in: accountIds
-        }
-      }
-    })
-  }
-}
-
-async function cleanupApprovalFlowFixtures() {
-  await prisma.$executeRawUnsafe('DELETE FROM "ApprovalFlowInstanceNode" WHERE "instanceId" IN (SELECT "id" FROM "ApprovalFlowInstance" WHERE "businessId" = \'DDR30-BIZ-001\')').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "ApprovalFlowInstance" WHERE "businessId" = \'DDR30-BIZ-001\'').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "ApprovalFlowNode" WHERE "flowId" IN (SELECT "id" FROM "ApprovalFlow" WHERE "roleCode" = \'mobile_admin\')').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "ApprovalFlow" WHERE "roleCode" = \'mobile_admin\'').catch(() => undefined)
-  await prisma.adminAuditLog.deleteMany({
-    where: {
-      module: 'system',
-      action: {
-        in: [
-          'system.approval_flow.update',
-          'system.approval_flow_instance.create',
-          'system.approval_flow_node.review'
-        ]
-      },
-      reason: {
-        in: [
-          'DDR30 complex flow contract',
-          'DDR30 create instance contract',
-          'DDR30 first signer approves SLA node'
-        ]
-      }
-    }
-  })
-}
-
 async function restoreSystemSettingFixtures() {
   await prisma.systemConfig.deleteMany({
     where: {
@@ -183,21 +114,6 @@ async function restoreSystemSettingFixtures() {
       }
     })
   }
-}
-
-async function registerStaffApplicant(phone: string) {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/register',
-    payload: {
-      phone,
-      password: 'Passw0rd!',
-      nickname: `员工申请${phone.slice(-2)}`
-    }
-  })
-
-  expect(response.statusCode).toBe(200)
-  return response.json().data.token as string
 }
 
 beforeAll(async () => {
@@ -236,13 +152,9 @@ beforeEach(async () => {
   await restoreRolePermissionFixtures()
   await resetMobileAdminState()
   await restoreSystemSettingFixtures()
-  await cleanupStaffApplicationFixtures()
-  await cleanupApprovalFlowFixtures()
 })
 
 afterEach(async () => {
-  await cleanupApprovalFlowFixtures()
-  await cleanupStaffApplicationFixtures()
   await restoreSystemSettingFixtures()
   await resetMobileAdminState()
   await restoreRolePermissionFixtures()
@@ -317,6 +229,18 @@ describe('admin system rbac audit contract', () => {
           pages: expect.any(Number)
         }
       }
+    })
+
+    const migratedStoreFeeUpdate = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/v1/system/settings/store_fee',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { config: {}, reason: '费用迁移验证' }
+    })
+    expect(migratedStoreFeeUpdate.statusCode).toBe(410)
+    expect(migratedStoreFeeUpdate.json()).toMatchObject({
+      code: 410,
+      message: '门店服务费与异地还车费已迁移到增值费用中心'
     })
 
     const updateResponse = await app.inject({
@@ -474,15 +398,6 @@ describe('admin system rbac audit contract', () => {
         reason: 'contract test permissions'
       }
     })
-
-    const approvalFlowResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/system/approval-flows',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-    expect(approvalFlowResponse.statusCode).toBe(200)
 
     const roleListAfterNarrowingResponse = await app.inject({
       method: 'GET',
@@ -1035,7 +950,7 @@ describe('admin system rbac audit contract', () => {
     const seedSummary = seedResponse.json().data.summary
     expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
     expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
-    expect(seedSummary.domainsTotal).toBe(16)
+    expect(seedSummary.domainsTotal).toBe(15)
     expect(seedSummary.domainsReady).toBe(seedSummary.domainsTotal)
     expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(170)
 
@@ -1130,8 +1045,6 @@ describe('admin system rbac audit contract', () => {
     })
     expect(domainByKey.get('operationalAnalytics')?.checks.inventoryCalendarTransfers).toBeGreaterThanOrEqual(1)
     expect(domainByKey.get('operationalAnalytics')?.checks.attributedSuccessfulPayments).toBeGreaterThanOrEqual(1)
-    expect(domainByKey.get('governance')).toMatchObject({ label: '审批权限与审计', ready: true })
-
     const manualOrderCount = await prisma.order.count({
       where: {
         orderNo: {
@@ -1354,579 +1267,4 @@ describe('admin system rbac audit contract', () => {
     expect(exportPayload.data.csvText).not.toContain('tax-secret.pdf')
   })
 
-  it('reviews staff account applications and upgrades approved applicants', async () => {
-    const submitResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/mobile-admin-register',
-      payload: {
-        applicantName: '移动员工申请人',
-        phone: staffApplicantPhones[0],
-        password: 'Passw0rd!',
-        requestedIdentity: 'fulfillment_operator',
-        reason: '申请处理现场执行记录'
-      }
-    })
-
-    expect(submitResponse.statusCode).toBe(200)
-    const submittedApplication = submitResponse.json().data
-    expect(submittedApplication).toMatchObject({
-      id: expect.any(String),
-      applicationNo: expect.stringMatching(/^SAA\d{8}[A-Z0-9]{6}$/),
-      status: 'pending',
-      targetUserType: 'mobile_admin',
-      roleCode: 'mobile_admin',
-      applicantPhone: staffApplicantPhones[0]
-    })
-
-    const adminListResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/system/account-applications?status=pending&targetUserType=mobile_admin&page=1&pageSize=10',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-    expect(adminListResponse.statusCode).toBe(200)
-    expect(adminListResponse.json().data.applications).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: submittedApplication.id,
-          applicant: expect.objectContaining({
-            phone: staffApplicantPhones[0]
-          })
-        })
-      ])
-    )
-
-    const forbiddenListResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/system/account-applications',
-      headers: {
-        authorization: `Bearer ${customerToken}`
-      }
-    })
-    expect(forbiddenListResponse.statusCode).toBe(403)
-
-    const approveResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/system/account-applications/${encodeURIComponent(submittedApplication.id)}/review`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'approve',
-        remark: '资料齐全，允许进入移动管理端'
-      }
-    })
-    expect(approveResponse.statusCode).toBe(200)
-    expect(approveResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        id: submittedApplication.id,
-        status: 'approved',
-        reviewRemark: '资料齐全，允许进入移动管理端',
-        account: {
-          phone: staffApplicantPhones[0],
-          userType: 'mobile_admin',
-          roles: [
-            expect.objectContaining({
-              code: 'mobile_admin'
-            })
-          ]
-        }
-      }
-    })
-
-    const loginResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: {
-        phone: staffApplicantPhones[0],
-        password: 'Passw0rd!'
-      }
-    })
-    expect(loginResponse.statusCode).toBe(200)
-    expect(loginResponse.json().data.user).toMatchObject({
-      phone: staffApplicantPhones[0],
-      userType: 'mobile_admin',
-      roles: [
-        expect.objectContaining({
-          code: 'mobile_admin'
-        })
-      ]
-    })
-
-    const opsWorkbenchResponse = await app.inject({
-      method: 'GET',
-      url: '/api/ops/v1/workbench',
-      headers: {
-        authorization: `Bearer ${loginResponse.json().data.token}`
-      }
-    })
-    expect(opsWorkbenchResponse.statusCode).toBe(200)
-
-    const rejectSubmitResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/mobile-admin-register',
-      payload: {
-        applicantName: '门店员工申请人',
-        phone: staffApplicantPhones[1],
-        password: 'Passw0rd!',
-        requestedIdentity: 'store_service',
-        storeId: 'store_hz_001',
-        reason: '申请门店运营后台权限'
-      }
-    })
-    expect(rejectSubmitResponse.statusCode).toBe(200)
-
-    const rejectResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/system/account-applications/${encodeURIComponent(rejectSubmitResponse.json().data.id)}/review`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'reject',
-        remark: '门店资料不完整'
-      }
-    })
-    expect(rejectResponse.statusCode).toBe(200)
-    expect(rejectResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        status: 'rejected',
-        reviewRemark: '门店资料不完整',
-        account: {
-          phone: staffApplicantPhones[1],
-          userType: 'customer',
-          roles: [
-            expect.objectContaining({
-              code: 'normal'
-            })
-          ]
-        }
-      }
-    })
-
-    const auditLogs = await prisma.adminAuditLog.findMany({
-      where: {
-        module: 'system',
-        action: 'system.account_application.review',
-        targetType: 'staff_account_application'
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
-    })
-    expect(auditLogs).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          targetId: submittedApplication.id,
-          reason: '资料齐全，允许进入移动管理端'
-        }),
-        expect.objectContaining({
-          targetId: rejectSubmitResponse.json().data.id,
-          reason: '门店资料不完整'
-        })
-      ])
-    )
-  })
-  it('configures approval flows, invites unregistered staff, resets passwords, and bulk reviews applications', async () => {
-    const flowListResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/system/approval-flows',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-    expect(flowListResponse.statusCode).toBe(200)
-    expect(flowListResponse.json().data.flows).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          roleCode: 'store_operator',
-          targetUserType: 'pc_admin',
-          steps: expect.arrayContaining([
-            expect.objectContaining({ stepCode: 'store_binding_review' })
-          ])
-        })
-      ])
-    )
-
-    const updateFlowResponse = await app.inject({
-      method: 'PUT',
-      url: '/api/admin/v1/system/approval-flows/store_operator',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        enabled: true,
-        steps: [
-          { stepCode: 'store_binding_review', stepName: '门店绑定复核', approverRoleCode: 'pc_admin', required: true },
-          { stepCode: 'permission_review', stepName: '权限模板复核', approverRoleCode: 'pc_admin', required: true }
-        ],
-        reason: '门店账号需要双节点复核'
-      }
-    })
-    expect(updateFlowResponse.statusCode).toBe(200)
-    expect(updateFlowResponse.json().data).toMatchObject({
-      roleCode: 'store_operator',
-      enabled: true,
-      steps: [
-        expect.objectContaining({ stepCode: 'store_binding_review', stepName: '门店绑定复核' }),
-        expect.objectContaining({ stepCode: 'permission_review', stepName: '权限模板复核' })
-      ]
-    })
-
-    const inviteResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/system/account-invitations',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        phone: staffApplicantPhones[2],
-        nickname: '杭州门店运营',
-        targetUserType: 'pc_admin',
-        roleCode: 'store_operator',
-        storeId: 'store_hz_001',
-        password: 'IssuePass9!',
-        reason: '未注册手机号邀请门店运营入驻'
-      }
-    })
-    expect(inviteResponse.statusCode).toBe(200)
-    expect(inviteResponse.json().data).toMatchObject({
-      issuedPassword: 'IssuePass9!',
-      account: expect.objectContaining({
-        phone: staffApplicantPhones[2],
-        userType: 'pc_admin',
-        adminStoreId: 'store_hz_001',
-        roles: [expect.objectContaining({ code: 'store_operator' })]
-      })
-    })
-
-    const invitedLoginResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: {
-        phone: staffApplicantPhones[2],
-        password: 'IssuePass9!'
-      }
-    })
-    expect(invitedLoginResponse.statusCode).toBe(200)
-
-    const resetResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/system/accounts/${encodeURIComponent(inviteResponse.json().data.account.id)}/password-reset`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        password: 'ResetPass9!',
-        reason: '离职交接后重置门店运营密码'
-      }
-    })
-    expect(resetResponse.statusCode).toBe(200)
-    expect(resetResponse.json().data).toMatchObject({
-      accountId: inviteResponse.json().data.account.id,
-      issuedPassword: 'ResetPass9!',
-      sessionInvalidatedCount: expect.any(Number)
-    })
-
-    const oldPasswordLoginResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: {
-        phone: staffApplicantPhones[2],
-        password: 'IssuePass9!'
-      }
-    })
-    expect(oldPasswordLoginResponse.statusCode).toBe(401)
-
-    const resetPasswordLoginResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: {
-        phone: staffApplicantPhones[2],
-        password: 'ResetPass9!'
-      }
-    })
-    expect(resetPasswordLoginResponse.statusCode).toBe(200)
-
-    const submittedApplications = [] as Array<{ id: string }>
-    for (const [index, phone] of staffApplicantPhones.slice(3, 5).entries()) {
-      const submitResponse = await app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/mobile-admin-register',
-        payload: {
-          applicantName: `批量审核员工${index + 1}`,
-          phone,
-          password: 'Passw0rd!',
-          requestedIdentity: 'fulfillment_operator',
-          reason: '申请移动管理端任务处理权限'
-        }
-      })
-      expect(submitResponse.statusCode).toBe(200)
-      submittedApplications.push(submitResponse.json().data)
-    }
-
-    const bulkReviewResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/system/account-applications/bulk-review',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        applicationIds: submittedApplications.map((application) => application.id),
-        action: 'approve',
-        remark: '批量通过移动管理端账号申请'
-      }
-    })
-    expect(bulkReviewResponse.statusCode).toBe(200)
-    expect(bulkReviewResponse.json().data).toMatchObject({
-      reviewed: [
-        expect.objectContaining({ id: submittedApplications[0].id, status: 'approved' }),
-        expect.objectContaining({ id: submittedApplications[1].id, status: 'approved' })
-      ],
-      failed: []
-    })
-
-    const auditLogs = await prisma.adminAuditLog.findMany({
-      where: {
-        module: 'system',
-        action: {
-          in: [
-            'system.approval_flow.update',
-            'system.account_invitation.create',
-            'system.account.password.reset',
-            'system.account_application.review'
-          ]
-        }
-      }
-    })
-    expect(auditLogs).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ action: 'system.approval_flow.update', targetId: 'store_operator' }),
-        expect.objectContaining({ action: 'system.account_invitation.create', reason: '未注册手机号邀请门店运营入驻' }),
-        expect.objectContaining({ action: 'system.account.password.reset', reason: '离职交接后重置门店运营密码' }),
-        expect.objectContaining({ action: 'system.account_application.review', reason: '批量通过移动管理端账号申请' })
-      ])
-    )
-  })
-
-  it('persists complex approval flows with countersign nodes, SLA and instances', async () => {
-    const updateResponse = await app.inject({
-      method: 'PUT',
-      url: '/api/admin/v1/system/approval-flows/mobile_admin',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        enabled: true,
-        consensusType: 'all',
-        slaHours: 48,
-        escalationRoleCode: 'pc_admin',
-        steps: [
-          {
-            stepCode: 'identity_committee',
-            stepName: 'Identity committee review',
-            approverRoleCode: 'pc_admin',
-            approverRoleCodes: ['pc_admin', 'mobile_admin'],
-            required: true,
-            requiredApprovals: 2,
-            consensusType: 'quorum',
-            slaHours: 12
-          },
-          {
-            stepCode: 'ops_final_review',
-            stepName: 'Operations final review',
-            approverRoleCode: 'pc_admin',
-            approverRoleCodes: ['pc_admin'],
-            required: true,
-            requiredApprovals: 1,
-            consensusType: 'all',
-            slaHours: 24
-          }
-        ],
-        reason: 'DDR30 complex flow contract'
-      }
-    })
-
-    expect(updateResponse.statusCode).toBe(200)
-    const updatedFlow = updateResponse.json().data
-    expect(updateResponse.json().data).toMatchObject({
-      id: expect.any(String),
-      roleCode: 'mobile_admin',
-      targetUserType: 'mobile_admin',
-      enabled: true,
-      version: expect.any(Number),
-      consensusType: 'all',
-      slaHours: 48,
-      escalationRoleCode: 'pc_admin',
-      steps: [
-        expect.objectContaining({
-          stepCode: 'identity_committee',
-          approverRoleCode: 'pc_admin',
-          approverRoleCodes: ['pc_admin', 'mobile_admin'],
-          requiredApprovals: 2,
-          consensusType: 'quorum',
-          slaHours: 12,
-          sequence: 1
-        }),
-        expect.objectContaining({
-          stepCode: 'ops_final_review',
-          approverRoleCodes: ['pc_admin'],
-          requiredApprovals: 1,
-          slaHours: 24,
-          sequence: 2
-        })
-      ]
-    })
-
-    const listResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/system/approval-flows',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-
-    expect(listResponse.statusCode).toBe(200)
-    expect(listResponse.json().data.flows).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          roleCode: 'mobile_admin',
-          version: updatedFlow.version,
-          slaHours: 48,
-          steps: expect.arrayContaining([
-            expect.objectContaining({ stepCode: 'identity_committee', requiredApprovals: 2 })
-          ])
-        })
-      ])
-    )
-
-    const instanceResponse = await app.inject({
-      method: 'POST',
-      url: '/api/admin/v1/system/approval-flows/mobile_admin/instances',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        businessType: 'staff_account_application',
-        businessId: 'DDR30-BIZ-001',
-        reason: 'DDR30 create instance contract',
-        metadata: {
-          applicantPhone: '139DDR30001'
-        }
-      }
-    })
-
-    expect(instanceResponse.statusCode).toBe(200)
-    expect(instanceResponse.json().data).toMatchObject({
-      id: expect.any(String),
-      roleCode: 'mobile_admin',
-      flowVersion: updatedFlow.version,
-      businessType: 'staff_account_application',
-      businessId: 'DDR30-BIZ-001',
-      status: 'pending',
-      slaDueAt: expect.any(String),
-      nodes: [
-        expect.objectContaining({
-          id: expect.any(String),
-          stepCode: 'identity_committee',
-          approverRoleCodes: ['pc_admin', 'mobile_admin'],
-          requiredApprovals: 2,
-          status: 'pending',
-          dueAt: expect.any(String),
-          approvals: []
-        }),
-        expect.objectContaining({
-          stepCode: 'ops_final_review',
-          requiredApprovals: 1,
-          status: 'pending',
-          dueAt: expect.any(String)
-        })
-      ]
-    })
-
-    const instance = instanceResponse.json().data as { id: string; nodes: Array<{ id: string }> }
-    const approvalResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/system/approval-flows/instances/${encodeURIComponent(instance.id)}/nodes/${encodeURIComponent(instance.nodes[0].id)}/approvals`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'approve',
-        remark: 'DDR30 first signer approves SLA node'
-      }
-    })
-
-    expect(approvalResponse.statusCode).toBe(200)
-    expect(approvalResponse.json().data).toMatchObject({
-      id: instance.id,
-      status: 'pending',
-      nodes: [
-        expect.objectContaining({
-          id: instance.nodes[0].id,
-          status: 'pending',
-          approvalCount: 1,
-          requiredApprovals: 2,
-          approvals: [
-            expect.objectContaining({
-              action: 'approve',
-              actorId: expect.any(String),
-              remark: 'DDR30 first signer approves SLA node',
-              reviewedAt: expect.any(String)
-            })
-          ]
-        }),
-        expect.objectContaining({ status: 'pending' })
-      ]
-    })
-
-    const instancesResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/system/approval-flows/mobile_admin/instances?businessType=staff_account_application&businessId=DDR30-BIZ-001&page=1&pageSize=10',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-
-    expect(instancesResponse.statusCode).toBe(200)
-    expect(instancesResponse.json().data).toMatchObject({
-      instances: [
-        expect.objectContaining({
-          id: instance.id,
-          status: 'pending',
-          nodes: expect.arrayContaining([
-            expect.objectContaining({ stepCode: 'identity_committee', approvalCount: 1 })
-          ])
-        })
-      ],
-      pagination: {
-        current: 1,
-        pageSize: 10,
-        total: 1,
-        pages: 1
-      }
-    })
-
-    const auditCount = await prisma.adminAuditLog.count({
-      where: {
-        module: 'system',
-        action: {
-          in: [
-            'system.approval_flow.update',
-            'system.approval_flow_instance.create',
-            'system.approval_flow_node.review'
-          ]
-        },
-        reason: {
-          in: [
-            'DDR30 complex flow contract',
-            'DDR30 create instance contract',
-            'DDR30 first signer approves SLA node'
-          ]
-        }
-      }
-    })
-    expect(auditCount).toBe(3)
-  })
 })

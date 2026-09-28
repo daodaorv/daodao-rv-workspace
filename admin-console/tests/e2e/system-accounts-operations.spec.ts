@@ -63,25 +63,10 @@ async function login() {
   })
 }
 
-test('system account operations page shows approval, invitation, password, and bulk review flows', async ({ page }) => {
+test('system account operations page shows invitation, password, and registration review flows', async ({ page }) => {
   test.setTimeout(60_000)
   const adminSession = await login()
   const uniquePhone = `138${String(Date.now()).slice(-8)}`
-
-  await requestJson(`${API_BASE_URL}/admin/v1/system/approval-flows/store_operator`, {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${adminSession.token}`
-    },
-    body: JSON.stringify({
-      enabled: true,
-      steps: [
-        { stepCode: 'store_binding_review', stepName: '门店绑定复核', approverRoleCode: 'pc_admin', required: true },
-        { stepCode: 'permission_review', stepName: '权限模板复核', approverRoleCode: 'pc_admin', required: true }
-      ],
-      reason: 'playwright 系统账号审批流配置'
-    })
-  })
 
   const invitation = await requestJson<InviteSystemAccountResult>(`${API_BASE_URL}/admin/v1/system/account-invitations`, {
     method: 'POST',
@@ -127,11 +112,7 @@ test('system account operations page shows approval, invitation, password, and b
   await page.goto('/system/accounts')
 
   await expect(page.getByRole('heading', { name: '账号状态与角色绑定' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '审批流配置与展示' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '节点会签与 SLA 看板' })).toBeVisible()
   await expect(page.getByRole('button', { name: '邀请未注册手机号' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '配置双节点审批' }).first()).toBeVisible()
-  await expect(page.getByText('暂无审批实例，员工账号申请提交后会自动生成真实审批链路')).toBeVisible()
   await expect(page.getByRole('button', { name: '批量通过' })).toBeVisible()
   await expect(page.getByRole('button', { name: '批量驳回' })).toBeVisible()
 

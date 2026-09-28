@@ -81,6 +81,17 @@ export interface TourDetail {
   priceExcludes: string[]
   bookingNotices: string[]
   cancellationPolicy: CancellationPolicy[]
+  fees: TourFeeCatalogItem[]
+}
+
+export interface TourFeeCatalogItem {
+  id: string
+  name: string
+  description: string
+  feeType: string
+  pricingUnit: string
+  price: number
+  excludeFromCommission: boolean
 }
 
 export interface TourBookingParams extends Record<string, unknown> {

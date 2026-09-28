@@ -18,7 +18,7 @@ export interface RentalRuleSection {
     summary?: string;
     highlight?: string;
     items?: RentalRuleRichItem[];
-    paragraphs?: string[];
+    content?: string;
     images?: string[];
 }
 

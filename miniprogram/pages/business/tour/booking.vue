@@ -166,7 +166,8 @@ const tour = reactive({
   duration: 0,
   bookingNotices: [] as string[],
   pricePerPerson: 0,
-  childPrice: 0
+  childPrice: 0,
+  fees: [] as Array<{ id: string; name: string; description: string; feeType: string; pricingUnit: string; price: number; excludeFromCommission: boolean }>
 })
 
 const batch = reactive({
@@ -187,57 +188,15 @@ const form = reactive({
   remark: ''
 })
 
-const insurancePlans = ref([
-  {
-    id: 'basic',
-    name: '基础出行险',
-    price: 50,
-    description: '覆盖常规旅途意外和基础医疗补偿'
-  },
-  {
-    id: 'standard',
-    name: '高原安心险',
-    price: 120,
-    description: '增加高原反应、紧急救援和行程中断保障'
-  },
-  {
-    id: 'premium',
-    name: '全程保障险',
-    price: 260,
-    description: '覆盖高风险户外活动、救援转运和行李损失'
-  }
-])
+const insurancePlans = computed(() => tour.fees
+  .filter((fee) => fee.feeType === 'insurance_fee')
+  .map((fee) => ({ ...fee, price: fee.price, description: fee.description || '以旅游产品费用目录说明为准' })))
 
 const selectedInsurance = ref(0)
 
-const selectedInsurancePlan = computed(() => insurancePlans.value[selectedInsurance.value] || insurancePlans.value[0])
+const selectedInsurancePlan = computed(() => insurancePlans.value[selectedInsurance.value] || insurancePlans.value[0] || { id: '', name: '不购买保险', price: 0, description: '' })
 
-const additionalServices = ref([
-  {
-    id: 'equipment_pack',
-    name: '随车装备包',
-    price: 168,
-    description: '露营桌椅、照明灯、户外电源和常用工具',
-    perPerson: false,
-    selected: false
-  },
-  {
-    id: 'driver_service',
-    name: '专业司机',
-    price: 380,
-    description: '每日司机服务准备度，实际排班由运营确认',
-    perPerson: false,
-    selected: false
-  },
-  {
-    id: 'cleaning_pack',
-    name: '行程清洁包',
-    price: 68,
-    description: '途中基础清洁用品和还车前清洁准备',
-    perPerson: true,
-    selected: false
-  }
-])
+const additionalServices = ref<Array<{ id: string; name: string; price: number; description: string; perPerson: boolean; selected: boolean }>>([])
 
 const selectedAdditionalServices = computed(() =>
   additionalServices.value
@@ -315,6 +274,10 @@ const loadBookingContext = async () => {
     tour.bookingNotices = detail.bookingNotices || []
     tour.pricePerPerson = detail.pricePerPerson
     tour.childPrice = detail.childPrice
+    tour.fees = detail.fees || []
+    additionalServices.value = tour.fees
+      .filter((fee) => fee.feeType === 'services_fee')
+      .map((fee) => ({ id: fee.id, name: fee.name, price: fee.price, description: fee.description || '以旅游产品费用目录说明为准', perPerson: fee.pricingUnit === 'per_person' || fee.pricingUnit === 'per_child', selected: false }))
 
     batch.id = selectedBatch.id
     batch.departureDate = selectedBatch.departureDate

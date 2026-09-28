@@ -4,11 +4,21 @@ import { nanoid } from 'nanoid'
 import OSS from 'ali-oss'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
+import { createOssClient, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
 
 function createBadRequest(message: string) {
   const error = new Error(message) as Error & { statusCode: number }
   error.statusCode = 400
   return error
+}
+
+function relativeAssetPath(value: unknown, filename: string) {
+  const raw = typeof value === 'string' && value.trim() ? value.trim() : filename
+  const normalized = raw.replaceAll('\\', '/')
+  if (normalized.startsWith('/') || normalized.split('/').some(segment => segment === '..')) throw createBadRequest('文件夹路径无效')
+  const segments = normalized.split('/').filter(segment => segment && segment !== '.')
+  if (!segments.length) throw createBadRequest('文件夹路径无效')
+  return segments.join('/')
 }
 
 export async function persistMultipartUpload(
@@ -29,6 +39,11 @@ export async function persistMultipartUpload(
   if (options?.mediaOnly && !extensions[part.mimetype]) throw createBadRequest('仅支持 JPG、PNG、WebP 图片及 MP4、MOV 视频')
   const extension = options?.mediaOnly ? extensions[part.mimetype] : path.extname(part.filename) || '.jpg'
   const filename = `${Date.now()}-${nanoid(8)}${extension}`
+  const relativePathField = part.fields?.relativePath
+  const relativePathValue = relativePathField && !Array.isArray(relativePathField) && relativePathField.type === 'field' ? relativePathField.value : undefined
+  const relativePath = relativeAssetPath(relativePathValue, part.filename)
+  const relativeDirectory = path.posix.dirname(relativePath)
+  const objectSuffix = relativeDirectory === '.' ? `${kind}/${filename}` : `${kind}/${relativeDirectory}/${filename}`
   const absolutePath = path.join(directory, filename)
   const buffer = await part.toBuffer()
   if (options?.mediaOnly) {
@@ -39,15 +54,28 @@ export async function persistMultipartUpload(
     if (!valid) throw createBadRequest('文件内容与图片或视频类型不符')
   }
   const publicPath = `/uploads/${kind}/${filename}`
-  const useOss = Boolean(env.OSS_ENDPOINT && env.OSS_ACCESS_KEY_ID && env.OSS_ACCESS_KEY_SECRET && (options?.mediaOnly || kind === 'vehicle-models' || kind === 'community' || kind === 'ratings'))
+  const ossConfig = await resolveOssConfig(app.prisma)
+  const useOss = Boolean(ossConfig.enabled && ossConfig.endpoint && ossConfig.accessKeyId && ossConfig.accessKeySecret && ossConfig.bucket && (options?.mediaOnly || kind === 'vehicle-models' || kind === 'community' || kind === 'ratings'))
   let url = `${env.PUBLIC_BASE_URL}${publicPath}`
   let storedPath = absolutePath
+  let storageProvider = 'local'
+  let mirrorStatus = 'not_configured'
+  let objectKey: string | null = null
   if (useOss) {
-    const client = new OSS({ region: env.OSS_REGION, endpoint: env.OSS_ENDPOINT, accessKeyId: env.OSS_ACCESS_KEY_ID, accessKeySecret: env.OSS_ACCESS_KEY_SECRET, bucket: env.OSS_BUCKET, secure: true })
-    const objectKey = `${kind}/${filename}`
-    await client.put(objectKey, buffer, { mime: part.mimetype })
-    storedPath = objectKey
-    url = `${env.OSS_MEDIA_BASE_URL}/${objectKey}`
+    const client = createOssClient(ossConfig)
+    objectKey = ossObjectKey(ossConfig, objectSuffix)
+    try {
+      if (!client) throw new Error('OSS 配置不完整')
+      await client.put(objectKey, buffer, { mime: part.mimetype })
+      storedPath = objectKey
+      url = `${ossConfig.mediaBaseUrl}/${objectKey}`
+      storageProvider = 'oss'
+      mirrorStatus = 'synced'
+    } catch {
+      // OSS 短暂不可用时保留本地文件和可追踪的待同步状态。
+      await writeFile(absolutePath, buffer)
+      mirrorStatus = 'pending'
+    }
   } else {
     await writeFile(absolutePath, buffer)
   }
@@ -58,9 +86,13 @@ export async function persistMultipartUpload(
       url,
       path: storedPath,
       filename: part.filename,
+      relativePath,
       mimeType: part.mimetype,
       size: buffer.length,
-      uploadedBy: request.user?.sub
+      uploadedBy: request.user?.sub,
+      storageProvider,
+      mirrorStatus,
+      objectKey
     }
   })
 

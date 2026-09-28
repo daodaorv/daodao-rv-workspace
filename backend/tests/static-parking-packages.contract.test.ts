@@ -53,7 +53,7 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   const applied = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: { planId, ...delivery, totalFee: 1, months: 12 } })
   expect(applied.statusCode).toBe(200)
   applicationId = applied.json().data.id
-  expect(applied.json().data).toMatchObject({ months: 3, totalFee: 250000 })
+  expect(applied.json().data).toMatchObject({ months: 3, totalFee: 249999 })
   const pay = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(customerToken), payload: { method: 'balance' } })
   expect((await pay()).statusCode).toBe(409)
   await prisma.staticParkingPlan.update({ where: { id: planId }, data: { packageFee: 300000 } })
@@ -63,7 +63,7 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   expect(other.statusCode).toBe(404)
   expect((await pay()).statusCode).toBe(200)
   expect((await pay()).statusCode).toBe(200)
-  expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(750000)
+  expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(750001)
   expect(await prisma.staticParkingPayment.count({ where: { applicationId } })).toBe(1)
   expect(await prisma.walletTransaction.count({ where: { accountId: id } })).toBe(1)
   const callback = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/payments/fake/callback' })

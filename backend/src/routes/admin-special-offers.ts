@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, ensurePcAdminUser } from './admin-helpers.js'
@@ -59,6 +60,17 @@ const updateSpecialOfferSchema = z
   .refine((data) => Object.keys(data).length > 0, {
     message: 'at least one special offer field is required'
   })
+
+const createSpecialOfferSchema = updateSpecialOfferSchema.innerType().extend({
+  routeKey: z.string().trim().min(1).max(40), routeFrom: z.string().trim().min(1).max(40), routeTo: z.string().trim().min(1).max(40),
+  vehicleId: z.string().trim().min(1), pickupStoreId: z.string().trim().min(1), returnStoreId: z.string().trim().min(1),
+  packagePrice: z.coerce.number().int().min(0), originalPrice: z.coerce.number().int().min(0), rentalDays: z.coerce.number().int().min(1).max(30),
+  totalQuota: z.coerce.number().int().min(0), availableStartDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/), availableEndDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
+  announcement: z.string().trim().min(1).max(200),
+  packageIncludes: z.array(packageIncludeSchema).max(20).default([]),
+  bookingNotices: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
+  cancellationPolicy: z.array(cancellationPolicySchema).max(20).default([])
+})
 
 async function ensureSpecialOfferReferences(app: FastifyInstance, body: z.infer<typeof updateSpecialOfferSchema>) {
   const [vehicle, pickupStore, returnStore] = await Promise.all([
@@ -128,6 +140,17 @@ export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
 
     const bookedCount = await countSpecialOfferOrders(app.prisma, id)
     return success(toAdminSpecialOfferPayload(offer, bookedCount))
+  })
+
+  app.post('/v1/special-offers', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const body = createSpecialOfferSchema.parse(request.body)
+    await ensureSpecialOfferReferences(app, body)
+    const created = await app.prisma.specialOfferProduct.create({
+      data: { id: `offer_${randomUUID()}`, ...toSpecialOfferUpdateData(body) } as Prisma.SpecialOfferProductCreateInput,
+      include: { vehicle: { include: { store: { include: { city: true } } } }, pickupStore: true, returnStore: true }
+    })
+    return success(toAdminSpecialOfferPayload(created, 0))
   })
 
   app.patch('/v1/special-offers/:id', { preHandler: [app.authenticate] }, async (request, reply) => {

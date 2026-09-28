@@ -206,8 +206,8 @@
               </div>
               <div>
                 <small>{{ storeFeeSummary.enabledText }}</small>
-                <el-button link type="primary" @click="router.push('/system/settings?tab=store_fee')">配置异地还车及费用</el-button>
-                <el-button link @click="loadStoreConfigurationOptions">刷新费用</el-button>
+                <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
+                <el-button link @click="loadStoreConfigurationOptions">刷新摘要</el-button>
               </div>
             </header>
             <el-descriptions :column="2" border size="small">

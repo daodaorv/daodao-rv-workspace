@@ -11,14 +11,11 @@ async function executorDirectories(
   serviceType?: string,
   storeId?: string,
 ) {
-  const now = new Date();
   return app.prisma.serviceExecutorDirectory.findMany({
     where: {
       status: "active",
       OR: [{ accountId }, { partner: { accountId } }],
       AND: [
-        { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
-        { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] },
         ...(serviceType ? [{ types: { some: { serviceType } } }] : []),
         ...(storeId
           ? [

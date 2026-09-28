@@ -1,0 +1,17 @@
+{
+  "scope": "project",
+  "indexing": {
+    "mode": "structural",
+    "autoIndex": false,
+    "watchFiles": true,
+    "requireProjectMarker": true
+  },
+  "debug": {
+    "enabled": true,
+    "logLevel": "info",
+    "metrics": true
+  },
+  "mcp": {
+    "stallTimeoutMs": 300000
+  }
+}

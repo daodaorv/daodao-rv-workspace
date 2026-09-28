@@ -507,16 +507,6 @@ export function buildLoginPayload(payload) {
   }
 }
 
-export function buildMobileAdminRegistrationPayload(payload) {
-  return {
-    phone: normalizeRequiredBodyParam(payload?.phone, 'phone'),
-    password: normalizeRequiredBodyParam(payload?.password, 'password'),
-    applicantName: normalizeRequiredBodyParam(payload?.applicantName, 'applicantName'),
-    storeId: normalizeOptionalStringParam(payload?.storeId),
-    reason: normalizeRequiredBodyParam(payload?.reason, 'reason')
-  }
-}
-
 export function buildOrderDetailPath(orderIdOrOrderNo) {
   return `/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}`
 }

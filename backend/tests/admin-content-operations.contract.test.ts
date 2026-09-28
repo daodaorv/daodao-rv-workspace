@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -650,6 +651,23 @@ describe('admin community topic and recommendation contracts', () => {
     )
 
     const recommendationId = createResponse.json().data.id as string
+    const futureRecommendation = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/community/recommendations/${encodeURIComponent(recommendationId)}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { startsAt: '2099-01-01T00:00:00.000Z' }
+    })
+    expect(futureRecommendation.statusCode).toBe(200)
+
+    const hiddenUntilStart = await app.inject({
+      method: 'GET',
+      url: '/api/v1/community/posts?featured=true&page=1&pageSize=10'
+    })
+    expect(hiddenUntilStart.statusCode).toBe(200)
+    expect(hiddenUntilStart.json().data.list).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: TEST_POST_ID })])
+    )
+
     const deleteResponse = await app.inject({
       method: 'DELETE',
       url: `/api/admin/v1/community/recommendations/${encodeURIComponent(recommendationId)}`,
@@ -664,6 +682,11 @@ describe('admin community topic and recommendation contracts', () => {
         deleted: true
       }
     })
+  })
+
+  it('uses the dedicated community operations permission for topic and recommendation routes', async () => {
+    expect(resolveAdminActionCode('GET', '/api/admin/v1/community/topics')).toBe('community.operations.manage')
+    expect(resolveAdminActionCode('PATCH', '/api/admin/v1/community/recommendations/rec_001')).toBe('community.operations.manage')
   })
 })
 

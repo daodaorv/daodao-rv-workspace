@@ -210,6 +210,32 @@ describe('help articles page flow', () => {
     expect(
       buildHelpArticleUpdatePlan({
         activeArticleId: '',
+        allowCreate: true,
+        articleId: '',
+        categoryId: 'category_001',
+        title: '标题',
+        summary: '摘要',
+        content: '正文',
+        isHot: false,
+        status: 'hidden',
+        sort: 1
+      })
+    ).toEqual({
+      status: 'ready',
+      articleId: '',
+      payload: {
+        categoryId: 'category_001',
+        title: '标题',
+        summary: '摘要',
+        content: '正文',
+        isHot: false,
+        status: 'hidden',
+        sort: 1
+      }
+    })
+    expect(
+      buildHelpArticleUpdatePlan({
+        activeArticleId: '',
         articleId: 'article_001',
         categoryId: '',
         title: '标题',

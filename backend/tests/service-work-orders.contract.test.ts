@@ -76,7 +76,6 @@ describe('整备维修服务工单', () => {
     const executorAccount = await prisma.account.findFirstOrThrow({ where: { phone: '13700000000' }, select: { id: true } })
     const executorDirectory = await prisma.serviceExecutorDirectory.create({
       data: {
-        executorNo: `EXECUTOR-TEST-${Date.now()}`,
         name: '测试整备执行主体',
         subjectType: 'account',
         accountId: executorAccount.id,

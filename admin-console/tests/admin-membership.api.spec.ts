@@ -126,6 +126,19 @@ describe('admin membership api', () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/membership/benefits')
   })
 
+  it('creates membership packages and benefits through admin endpoints', async () => {
+    const { createAdminMembershipBenefit, createAdminMembershipPackage } = await import('@/api/membership')
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'benefit_new' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'package_new' }))
+    await createAdminMembershipBenefit({ name: '折扣', description: '说明', icon: 'discount', type: 'DISCOUNT' })
+    await createAdminMembershipPackage({ name: '年卡', price: 99, originalPrice: 199, durationMonths: 12, autoRenewDescription: '支持续费', benefitIds: ['benefit_new'] })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/membership/benefits')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/membership/packages')
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+  })
+
   it('rejects malformed membership params before request', async () => {
     const { updateAdminMembershipBenefit, updateAdminMembershipPackage } = await import('@/api/membership')
 

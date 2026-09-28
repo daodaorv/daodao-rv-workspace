@@ -16,7 +16,7 @@
         <el-button @click="loadResources">刷新</el-button>
       </div>
     </section>
-    <el-alert class="resource-scope" type="info" :closable="false" title="此处维护面向游客销售的旅游产品、价格、图片和团期。合作导游及合作线路资料请到“导游与线路合作目录”；目录资料不会自动生成或同步为可售产品。" />
+    <el-alert class="resource-scope" type="info" :closable="false" title="此处维护面向游客销售的旅游产品、价格、图片和团期；供应商成本请在合作方供应产品目录维护并随订单冻结。" />
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
@@ -30,7 +30,7 @@
           <el-form-item label="儿童价"><el-input-number v-model="createForm.childPrice" :min="0" /></el-form-item>
           <el-form-item label="最小成团"><el-input-number v-model="createForm.minPeople" :min="1" /></el-form-item>
           <el-form-item label="路线容量"><el-input-number v-model="createForm.maxPeople" :min="1" /></el-form-item>
-          <el-form-item label="封面图片地址"><el-input v-model="createForm.coverImage" placeholder="临时兼容字段，后续改为媒体选择" /></el-form-item>
+          <el-form-item label="封面图片"><el-select v-model="createForm.coverImage" filterable placeholder="从媒体资源中心选择图片"><el-option v-for="asset in mediaAssets" :key="asset.id" :label="asset.filename" :value="asset.url" /></el-select></el-form-item>
         </div>
       </el-form>
       <template #footer>
@@ -90,20 +90,9 @@
                 <el-option v-for="option in TOUR_SUPPLIER_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
               </el-select>
             </el-form-item>
-            <el-form-item label="供应商名称">
-              <el-input v-model="resourceForm.supplierName" />
-            </el-form-item>
-            <el-form-item label="联系人">
-              <el-input v-model="resourceForm.supplierContactName" />
-            </el-form-item>
-            <el-form-item label="联系电话">
-              <el-input v-model="resourceForm.supplierContactPhone" />
-            </el-form-item>
-            <el-form-item label="供应产品">
-              <el-input v-model="resourceForm.supplierProductName" />
-            </el-form-item>
-            <el-form-item label="产品编码">
-              <el-input v-model="resourceForm.supplierProductCode" />
+            <el-form-item label="历史供应信息" class="legacy-supplier-fields">
+              <el-alert type="warning" :closable="false" title="旧版手工供应商字段仅作历史展示，新配置请在下方选择合作方供应产品。" />
+              <div class="legacy-supplier-summary">{{ resourceForm.supplierName || '未记录供应商' }} · {{ resourceForm.supplierProductName || '未记录供应产品' }}{{ resourceForm.supplierProductCode ? `（${resourceForm.supplierProductCode}）` : '' }}</div>
             </el-form-item>
           </div>
           <div class="form-grid">
@@ -147,6 +136,9 @@
           <el-form-item label="取消规则">
             <el-input v-model="resourceForm.cancellationPolicyText" type="textarea" :rows="4" placeholder="条件|结果" />
           </el-form-item>
+          <el-divider content-position="left">保险与附加服务</el-divider>
+          <el-alert type="info" :closable="false" title="保险与附加服务已统一迁移到增值费用中心；本页面只显示已关联费用。" />
+          <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
           <el-divider content-position="left">分润收费项</el-divider>
           <el-alert v-if="commissionRuleError" type="error" :closable="false" :title="commissionRuleError" />
           <el-alert v-if="commissionEnabled" type="info" :closable="false" title="未勾选的收费项默认参与分润；仅勾选‘不参与分润’的项目会从分润基数排除。" />
@@ -175,8 +167,6 @@
               <el-option v-for="product in supplierProducts" :key="product.id" :label="`${product.name}（${product.code}）`" :value="product.id" />
             </el-select>
             <el-select v-model="supplierRole" placeholder="供应角色">
-              <el-option label="路线地接" value="route_supplier" />
-              <el-option label="导游服务" value="guide" />
               <el-option label="营地供应" value="campsite" />
               <el-option label="车辆供应" value="vehicle" />
               <el-option label="其他服务" value="service" />
@@ -195,8 +185,10 @@
           <el-alert type="info" :closable="false" title="图片、团期日历价库存、路线保存会写入后台审计日志，可在系统审计中按 tour 模块追踪。" />
           <h3>图片管理</h3>
           <el-form label-position="top" class="batch-form">
-            <el-form-item label="新增图片地址">
-              <el-input v-model="imageForm.url" placeholder="https://..." />
+            <el-form-item label="选择媒体图片">
+              <el-select v-model="imageForm.url" filterable clearable placeholder="从媒体资源中心选择图片">
+                <el-option v-for="asset in mediaAssets" :key="asset.id" :label="asset.filename" :value="asset.url" />
+              </el-select>
             </el-form-item>
             <el-form-item label="插入位置">
               <el-input-number v-model="imageForm.sort" :min="0" :step="1" />
@@ -289,6 +281,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -318,13 +311,14 @@ import {
   reorderAdminTourImages,
   updateAdminTourBatch,
   updateAdminTourBatchCalendar,
-  updateAdminTourProfile
-  , createAdminTour
+  updateAdminTourProfile,
+  createAdminTour
 } from '@/api/tour'
 import type { AdminTourBatchRecord, AdminTourDetailPayload, AdminTourRecord } from '@/api/types'
 import { listPartners, listPartnerSupplierProducts, type CooperationSupplierProduct } from '@/api/cooperation'
 import { useAuthStore } from '@/stores/auth'
 import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
+import { listMediaAssets, type MediaAsset } from '@/api/media-library'
 import { formatAmount } from '@/modules/orders/order-utils'
 import {
   buildTourBatchUpdatePlan,
@@ -348,6 +342,7 @@ import {
 } from '../tour-resources-page-logic'
 
 const authStore = useAuthStore()
+const router = useRouter()
 const resources = ref<AdminTourRecord[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
@@ -364,10 +359,11 @@ const supplierPartners = ref<Array<{ id: string; name: string; partnerNo: string
 const supplierProducts = ref<CooperationSupplierProduct[]>([])
 const supplierPartnerId = ref('')
 const supplierProductId = ref('')
-const supplierRole = ref('route_supplier')
+const supplierRole = ref('service')
+const mediaAssets = ref<MediaAsset[]>([])
 const createVisible = ref(false)
 const creating = ref(false)
-const createForm = ref({ title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: 'https://media.daodaorv.com/tour/pending-cover.jpg' })
+const createForm = ref({ title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: '' })
 const selectedBatch = ref<AdminTourBatchRecord | null>(null)
 const resourceForm = ref(createTourResourceForm(null))
 const batchForm = ref(createTourBatchForm(null))
@@ -434,6 +430,7 @@ async function loadDetail(tour: AdminTourRecord) {
     imageForm.value = createTourImageForm()
     calendarForm.value = createTourCalendarEditorForm([])
     supplierLines.value = await fetchAdminTourSuppliers(detail.id)
+    mediaAssets.value = (await listMediaAssets({ kind: 'media-library', page: 1, pageSize: 50 })).items.filter(item => item.mimeType.startsWith('image/'))
     const partnerPayload = await listPartners('', 1)
     supplierPartners.value = partnerPayload.items.filter((item) => item.status === 'active').map((item) => ({ id: item.id, name: item.name, partnerNo: item.partnerNo }))
     supplierPartnerId.value = ''
@@ -484,14 +481,15 @@ async function removeSupplierLine(lineId: string) {
   }
 }
 
-function openCreateTour() {
-  createForm.value = { title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: 'https://media.daodaorv.com/tour/pending-cover.jpg' }
+async function openCreateTour() {
+  try { mediaAssets.value = (await listMediaAssets({ kind: 'media-library', page: 1, pageSize: 50 })).items.filter(item => item.mimeType.startsWith('image/')) } catch { mediaAssets.value = [] }
+  createForm.value = { title: '', destination: '', days: 1, minPeople: 1, maxPeople: 10, pricePerPerson: 0, childPrice: 0, coverImage: '' }
   createVisible.value = true
 }
 
 async function createTour() {
-  if (!createForm.value.title.trim() || !createForm.value.destination.trim()) {
-    ElMessage.warning('请填写产品名称和目的地')
+  if (!createForm.value.title.trim() || !createForm.value.destination.trim() || !createForm.value.coverImage.trim()) {
+    ElMessage.warning('请填写产品名称、目的地并选择封面图片')
     return
   }
   if (createForm.value.maxPeople < createForm.value.minPeople) {

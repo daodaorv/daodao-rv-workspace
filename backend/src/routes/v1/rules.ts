@@ -17,8 +17,8 @@ const rentalRuleSectionSchema = z.object({
   summary: z.string().trim().min(1).max(200).optional(),
   highlight: z.string().trim().min(1).max(120).optional(),
   items: z.array(rentalRuleItemSchema).optional().default([]),
-  paragraphs: z.array(z.string().trim().min(1).max(200)).optional().default([])
-  ,images: z.array(z.string().trim().url().max(500)).optional().default([])
+  content: z.string().trim().max(4000).optional(),
+  images: z.array(z.string().trim().url().max(500)).optional().default([])
 })
 
 const rentalRuleDocumentSchema = z.object({

@@ -213,45 +213,4 @@ describe('auth contract', () => {
     await app.close()
   })
 
-  it('creates a pending mobile-admin registration for PC review and blocks login before approval', async () => {
-    const app = await buildTestApp()
-    const phone = '13700009981'
-    await prisma.account.deleteMany({ where: { phone } })
-
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/mobile-admin-register',
-      payload: {
-        phone,
-        password: 'Passw0rd!',
-        applicantName: '移动端申请人',
-        requestedIdentity: 'vehicle_inspector',
-        storeId: 'store_hz_001',
-        reason: '有车辆核验经验'
-      }
-    })
-
-    expect(response.statusCode).toBe(200)
-    expect(response.json()).toMatchObject({
-      code: 0,
-      data: { status: 'pending', applicationNo: expect.stringMatching(/^SAA\d{8}/) }
-    })
-    const application = await prisma.staffAccountApplication.findFirst({ where: { applicantPhone: phone } })
-    expect(application).toMatchObject({
-      targetUserType: 'mobile_admin',
-      roleCode: 'mobile_admin',
-      status: 'pending'
-    })
-    expect(application?.reason).toBe('有车辆核验经验')
-
-    const loginResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: { phone, password: 'Passw0rd!' }
-    })
-    expect(loginResponse.statusCode).toBe(403)
-
-    await prisma.account.deleteMany({ where: { phone } })
-    await app.close()
-  })
 })

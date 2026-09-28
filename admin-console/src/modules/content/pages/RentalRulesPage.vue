@@ -1,6 +1,5 @@
 <template>
   <div class="page">
-    <input ref="imageUploadInput" class="hidden-file-input" type="file" accept="image/*" @change="handleImageUpload" />
     <section class="page__hero">
       <div>
         <p class="eyebrow">租车须知</p>
@@ -37,110 +36,25 @@
 
     <section class="card">
       <div class="card__header">
-        <div>
-          <h3>规则区块</h3>
-          <p>最小录入字段：区块 ID、标题、摘要、重点提示、步骤项、补充段落。</p>
-        </div>
-        <el-button @click="appendSection">新增区块</el-button>
+        <div><h3>须知文章</h3><p>每条须知只维护标题和正文，保存时会保留已有的步骤、图片等历史内容。</p></div>
+        <el-button type="primary" @click="appendSection">新增须知</el-button>
       </div>
-
-      <div v-if="sections.length" class="list">
-        <article
-          v-for="(row, sectionIndex) in sectionRows"
-          :key="row.display.rowKey"
-          class="item"
-        >
-          <div class="item__header">
-            <strong>{{ row.display.title }}</strong>
-            <el-button link type="danger" @click="removeSection(sectionIndex)">删除</el-button>
-          </div>
-
-          <div class="grid-two">
-            <label class="field">
-              <span>区块 ID</span>
-              <el-input v-model="row.item.id" placeholder="例如 取车须知" />
-            </label>
-            <label class="field">
-              <span>标题</span>
-              <el-input v-model="row.item.title" placeholder="例如 取还车流程" />
-            </label>
-          </div>
-
-          <label class="field">
-            <span>摘要</span>
-            <el-input v-model="row.item.summary" placeholder="可选，展示简短摘要" />
-          </label>
-          <div class="field"><span>图文资源</span><div class="image-list"><div v-for="(image,imageIndex) in row.item.images || []" :key="`${row.display.rowKey}-image-${imageIndex}`" class="image-item"><img :src="image" alt="租车须知配图" /><el-button link type="danger" @click="removeImage(sectionIndex,imageIndex)">移除</el-button></div><el-button size="small" @click="startImageUpload(sectionIndex)">上传图片</el-button></div></div>
-
-          <label class="field">
-            <span>重点提示</span>
-            <el-input v-model="row.item.highlight" placeholder="可选，展示醒目提醒" />
-          </label>
-
-          <div class="nested-card">
-            <div class="nested-card__header">
-              <strong>步骤项</strong>
-              <el-button size="small" @click="appendItem(sectionIndex)">新增步骤</el-button>
-            </div>
-
-            <div v-if="row.item.items?.length" class="nested-list">
-              <div
-                v-for="(item, itemIndex) in row.item.items"
-                :key="createRentalRuleItemDisplay(item, sectionIndex, itemIndex).rowKey"
-                class="nested-item"
-              >
-                <strong>{{ createRentalRuleItemDisplay(item, sectionIndex, itemIndex).title }}</strong>
-                <div class="grid-two">
-                  <label class="field">
-                    <span>步骤标题</span>
-                    <el-input v-model="item.title" placeholder="例如 到店核验" />
-                  </label>
-                  <label class="field">
-                    <span>步骤说明</span>
-                    <el-input v-model="item.description" placeholder="例如 携带身份证与驾驶证到店核验" />
-                  </label>
-                </div>
-                <div class="nested-actions">
-                  <el-button link type="danger" @click="removeItem(sectionIndex, itemIndex)">删除步骤</el-button>
-                </div>
-              </div>
-            </div>
-            <el-empty v-else description="暂无步骤项" :image-size="60" />
-          </div>
-
-          <div class="nested-card">
-            <div class="nested-card__header">
-              <strong>补充段落</strong>
-              <el-button size="small" @click="appendParagraph(sectionIndex)">新增段落</el-button>
-            </div>
-
-            <div v-if="row.item.paragraphs?.length" class="nested-list">
-              <div
-                v-for="(_paragraph, paragraphIndex) in row.item.paragraphs"
-                :key="createRentalRuleParagraphDisplay(_paragraph, sectionIndex, paragraphIndex).rowKey"
-                class="nested-item"
-              >
-                <label class="field">
-                  <span>{{ createRentalRuleParagraphDisplay(_paragraph, sectionIndex, paragraphIndex).title }}</span>
-                  <el-input
-                    v-model="row.item.paragraphs![paragraphIndex]"
-                    type="textarea"
-                    :rows="2"
-                    placeholder="例如 如需延时请先联系门店。"
-                  />
-                </label>
-                <div class="nested-actions">
-                  <el-button link type="danger" @click="removeParagraph(sectionIndex, paragraphIndex)">删除段落</el-button>
-                </div>
-              </div>
-            </div>
-            <el-empty v-else description="暂无补充段落" :image-size="60" />
-          </div>
+      <div v-if="sections.length" class="article-list">
+        <article v-for="(row, index) in sectionRows" :key="row.display.rowKey" class="article-row">
+          <div><strong>{{ row.display.title }}</strong><p>{{ row.item.content || row.item.summary || '暂无正文' }}</p></div>
+          <div class="row-actions"><el-button @click="editSection(index)">编辑</el-button><el-button link type="danger" @click="removeSection(index)">删除</el-button></div>
         </article>
       </div>
-
-      <el-empty v-else description="暂无规则区块，点击“新增区块”开始配置" />
+      <el-empty v-else description="暂无须知，点击“新增须知”开始录入" />
     </section>
+
+    <el-drawer v-model="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'" size="560px">
+      <div v-if="editingIndex !== null" class="drawer-form">
+        <label class="field"><span>标题</span><el-input v-model="sections[editingIndex].title" maxlength="60" show-word-limit placeholder="例如：取还车流程" /></label>
+        <label class="field"><span>正文</span><el-input v-model="sections[editingIndex].content" type="textarea" :rows="16" maxlength="4000" show-word-limit placeholder="请输入须知正文" /></label>
+        <div class="drawer-actions"><el-button @click="closeEditor">取消</el-button><el-button type="primary" @click="closeEditor">完成</el-button></div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -152,20 +66,18 @@ import {
   ElInput,
   ElMessage,
   ElRadioButton,
-  ElRadioGroup
+  ElRadioGroup,
+  ElDrawer
 } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
-import { fetchRentalRules, saveRentalRules, uploadContentAsset } from '@/api/content'
+import { fetchRentalRules, saveRentalRules } from '@/api/content'
 import type {
   RentalRuleProductType,
   RentalRuleSection
 } from '@/api/types'
 import {
   buildRentalRulesSavePlan,
-  createEditableRentalRuleItem,
   createEditableRentalRuleSection,
-  createRentalRuleItemDisplay,
-  createRentalRuleParagraphDisplay,
   createRentalRuleSectionDisplay,
   evaluateRentalRulesLoad,
   normalizeRentalRuleDocumentState
@@ -183,8 +95,8 @@ const sectionRows = computed(() =>
     display: createRentalRuleSectionDisplay(item, index)
   }))
 )
-const imageUploadInput = ref<HTMLInputElement | null>(null)
-const imageUploadSectionIndex = ref<number | null>(null)
+const editorVisible = ref(false)
+const editingIndex = ref<number | null>(null)
 
 function hydrateDocument(document: Parameters<typeof normalizeRentalRuleDocumentState>[0]) {
   const state = normalizeRentalRuleDocumentState(document)
@@ -221,45 +133,28 @@ function handleProductTypeChange() {
 }
 
 function appendSection() {
-  sections.value.push(createEditableRentalRuleSection())
+  sections.value.push({ ...createEditableRentalRuleSection(), id: `section-${Date.now()}` })
+  editingIndex.value = sections.value.length - 1
+  editorVisible.value = true
+}
+
+function editSection(index: number) { editingIndex.value = index; editorVisible.value = true }
+
+function closeEditor() {
+  if (editingIndex.value !== null) {
+    const section = sections.value[editingIndex.value]
+    if (section && !section.title.trim() && !section.content?.trim()) {
+      sections.value.splice(editingIndex.value, 1)
+    }
+  }
+  editorVisible.value = false
+  editingIndex.value = null
 }
 
 function removeSection(index: number) {
   sections.value.splice(index, 1)
 }
 
-function appendItem(sectionIndex: number) {
-  sections.value[sectionIndex]?.items?.push(createEditableRentalRuleItem())
-}
-
-function removeItem(sectionIndex: number, itemIndex: number) {
-  sections.value[sectionIndex]?.items?.splice(itemIndex, 1)
-}
-
-function appendParagraph(sectionIndex: number) {
-  sections.value[sectionIndex]?.paragraphs?.push('')
-}
-
-function removeParagraph(sectionIndex: number, paragraphIndex: number) {
-  sections.value[sectionIndex]?.paragraphs?.splice(paragraphIndex, 1)
-}
-function startImageUpload(sectionIndex: number) { imageUploadSectionIndex.value = sectionIndex; imageUploadInput.value?.click() }
-function removeImage(sectionIndex: number, imageIndex: number) { sections.value[sectionIndex]?.images?.splice(imageIndex, 1) }
-async function handleImageUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  const index = imageUploadSectionIndex.value
-  input.value = ''
-  if (!file || index === null) return
-  try {
-    if (file.size > 10 * 1024 * 1024) throw new Error('图片不能超过10MB')
-    const asset = await uploadContentAsset(file)
-    const section = sections.value[index]
-    if (section) { section.images = [...(section.images || []), asset.url] }
-    ElMessage.success('图片已上传，请保存须知')
-  } catch (error) { errorMessage.value = error instanceof Error ? error.message : '图片上传失败' }
-  imageUploadSectionIndex.value = null
-}
 
 async function handleSave() {
   const savePlan = buildRentalRulesSavePlan({

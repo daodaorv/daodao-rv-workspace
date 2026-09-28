@@ -5,6 +5,7 @@ import type {
   SystemContractSettings,
   SystemMapSettings,
   SystemNotificationSettings,
+  SystemOssSettings,
   SystemPaymentSettings,
   SystemSettingRecord,
   SystemSettingsCategory,
@@ -23,6 +24,7 @@ type CategoryConfigMap = {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  oss: SystemOssSettings
   notification: SystemNotificationSettings
   telematics: SystemTelematicsSettings
 }
@@ -143,6 +145,7 @@ function normalizeCategory(value: unknown): SystemSettingsCategory | '' {
     category === 'wechat' ||
     category === 'alipay' ||
     category === 'contract' ||
+    category === 'oss' ||
     category === 'notification' ||
     category === 'telematics'
   ) {
@@ -265,6 +268,11 @@ function normalizeContractConfig(value: unknown): SystemContractSettings {
   }
 }
 
+function normalizeOssConfig(value: unknown): SystemOssSettings {
+  const input = isRecord(value) ? value : {}
+  return { enabled: booleanValue(input.enabled), endpoint: text(input.endpoint), region: text(input.region) || 'cn-shenzhen', bucket: text(input.bucket), accessKeyId: text(input.accessKeyId), accessKeySecret: text(input.accessKeySecret), mediaBaseUrl: text(input.mediaBaseUrl), pathPrefix: text(input.pathPrefix) }
+}
+
 function normalizeNotificationConfig(value: unknown): SystemNotificationSettings {
   const input = isRecord(value) ? value : {}
 
@@ -329,6 +337,9 @@ function normalizeConfig(category: SystemSettingsCategory, value: unknown): Cate
   if (category === 'telematics') {
     return normalizeTelematicsConfig(value) as CategoryConfigMap[typeof category]
   }
+  if (category === 'oss') {
+    return normalizeOssConfig(value) as CategoryConfigMap[typeof category]
+  }
 
   return normalizeContractConfig(value) as CategoryConfigMap[typeof category]
 }
@@ -364,6 +375,11 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
       label: '电子合同',
       description: '电子合同平台账号、模板与签署回调配置',
       sensitiveFields: ['appSecret']
+    },
+    oss: {
+      label: 'OSS 对象存储',
+      description: '媒体资源中心使用的对象存储连接与路径配置',
+      sensitiveFields: ['accessKeySecret']
     },
     notification: {
       label: '通知渠道',
@@ -411,7 +427,7 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     })
   }
 
-  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification', 'telematics']
+  const orderedCategories: SystemSettingsCategory[] = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'oss', 'notification', 'telematics']
   const settings = orderedCategories.map((category) => byCategory.get(category) ?? createDefaultRecord(category))
 
   return {
@@ -422,6 +438,7 @@ export function normalizeSystemSettingsPayload(payload: unknown) {
     wechat: settings.find((item) => item.category === 'wechat') as SystemSettingRecord<'wechat'>,
     alipay: settings.find((item) => item.category === 'alipay') as SystemSettingRecord<'alipay'>,
     contract: settings.find((item) => item.category === 'contract') as SystemSettingRecord<'contract'>,
+    oss: settings.find((item) => item.category === 'oss') as SystemSettingRecord<'oss'>,
     notification: settings.find((item) => item.category === 'notification') as SystemSettingRecord<'notification'>,
     telematics: settings.find((item) => item.category === 'telematics') as SystemSettingRecord<'telematics'>
   }

@@ -305,9 +305,9 @@ test('tour booking page exposes real insurance and add-on choices', () => {
 
   assert.equal(source.includes('旅游 MVP 当前统一使用基础出行险'), false)
   assert.match(source, /insurancePlans/)
-  assert.match(source, /equipment_pack/)
-  assert.match(source, /driver_service/)
-  assert.match(source, /cleaning_pack/)
+  assert.match(source, /tour\.fees/)
+  assert.match(source, /fee\.feeType === 'insurance_fee'/)
+  assert.match(source, /fee\.feeType === 'services_fee'/)
   assert.match(source, /保险与附加服务只表达订单费用和运营准备/)
   assert.match(source, /additionalServices:\s*selectedAdditionalServices\.value/)
 })

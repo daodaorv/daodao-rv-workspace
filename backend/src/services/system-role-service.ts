@@ -160,6 +160,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'marketing.share_invite.manage', moduleCode: 'marketing', label: '分享推广管理', dataScopeType: 'platform' },
   { actionCode: 'notifications.manage', moduleCode: 'notifications', label: '通知中心管理', dataScopeType: 'platform' },
   { actionCode: 'community.posts.review', moduleCode: 'community', label: '社区帖子审核', dataScopeType: 'platform' },
+  { actionCode: 'community.operations.manage', moduleCode: 'community', label: '社区运营管理', dataScopeType: 'platform' },
   { actionCode: 'community.reports.handle', moduleCode: 'community', label: '评论举报处理', dataScopeType: 'platform' },
   { actionCode: 'hosting.purchase.review', moduleCode: 'hosting', label: '托管购车审核', dataScopeType: 'platform' },
   { actionCode: 'hosting.owner_car.review', moduleCode: 'hosting', label: '自有车托管审核', dataScopeType: 'platform' },
@@ -259,7 +260,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
     name: '内容运营',
     type: 'admin',
     description: '内容配置、帮助文章和社区治理角色',
-    defaultPermissions: ['content.home', 'content.page_decoration.manage', 'content.help_articles.manage', 'content.customer_service.manage', 'community.posts.review']
+    defaultPermissions: ['content.home', 'content.page_decoration.manage', 'content.help_articles.manage', 'content.customer_service.manage', 'community.posts.review', 'community.operations.manage']
   },
   {
     id: 1,

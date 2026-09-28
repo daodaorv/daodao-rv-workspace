@@ -159,6 +159,20 @@ export function normalizeTourDetail(input: unknown) {
     bookingNotices: pickStringArray(record.bookingNotices),
     cancellationPolicy: Array.isArray(record.cancellationPolicy)
       ? record.cancellationPolicy.map((item) => normalizeCancellationPolicy(item))
+      : [],
+    fees: Array.isArray(record.fees)
+      ? record.fees
+          .filter((item): item is LooseRecord => Boolean(item && typeof item === 'object'))
+          .map((item) => ({
+            id: trimString(item.id),
+            name: trimString(item.name),
+            description: trimString(item.description),
+            feeType: trimString(item.feeType),
+            pricingUnit: trimString(item.pricingUnit),
+            price: pickNumber(item.price),
+            excludeFromCommission: Boolean(item.excludeFromCommission)
+          }))
+          .filter((item) => item.id && item.name)
       : []
   }
 }

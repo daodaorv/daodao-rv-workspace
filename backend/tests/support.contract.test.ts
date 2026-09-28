@@ -124,7 +124,7 @@ describe('support contract', () => {
                 description: '核验订单、身份证和驾驶证'
               }
             ],
-            paragraphs: ['逾时请先联系门店。']
+            content: '逾时请先联系门店。'
           }
         ]
       }

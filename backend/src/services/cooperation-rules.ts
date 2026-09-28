@@ -16,7 +16,8 @@ export const cooperationRuleSchema = z.discriminatedUnion('businessType', [
 export const partnerInputSchema = z.object({
   name: z.string().trim().min(2).max(120), entityType: z.enum(['company', 'individual']), entityName: z.string().trim().min(2).max(120),
   contactName: z.string().trim().min(1).max(60), contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
-  storeIds: z.array(z.string().min(1)).min(1).max(100).refine(ids => new Set(ids).size === ids.length, '门店不能重复'), remark: z.string().trim().max(1000).default('')
+  storeScopeMode: z.enum(['all_stores', 'selected_stores']).default('selected_stores'),
+  storeIds: z.array(z.string().min(1)).max(100).refine(ids => new Set(ids).size === ids.length, '门店不能重复'), remark: z.string().trim().max(1000).default('')
 }).strict()
 
 export const partnerTransitions: Record<string, readonly string[]> = {

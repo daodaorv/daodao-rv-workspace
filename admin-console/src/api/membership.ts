@@ -25,6 +25,8 @@ import type {
   AdminMembershipUserEntitlementsPayload,
   AdminMembershipUserEntitlementsQuery,
   CreateAdminMembershipRefundParams,
+  CreateAdminMembershipBenefitParams,
+  CreateAdminMembershipPackageParams,
   ReviewAdminMembershipRefundParams,
   UpdateAdminMembershipBenefitParams,
   UpdateAdminMembershipPackageParams
@@ -299,6 +301,10 @@ export function fetchAdminMembershipPackages(params?: AdminMembershipPackageList
   return request<AdminMembershipPackageListPayload>(`/admin/v1/membership/packages${buildPackageQuery(params)}`)
 }
 
+export function createAdminMembershipPackage(params: CreateAdminMembershipPackageParams) {
+  return request<AdminMembershipPackageRecord>('/admin/v1/membership/packages', { method: 'POST', body: JSON.stringify(params) })
+}
+
 export function updateAdminMembershipPackage(packageId: string, params: UpdateAdminMembershipPackageParams) {
   return request<AdminMembershipPackageRecord>(
     `/admin/v1/membership/packages/${encodeRequiredPathParam(packageId, 'packageId')}`,
@@ -311,6 +317,10 @@ export function updateAdminMembershipPackage(packageId: string, params: UpdateAd
 
 export function fetchAdminMembershipBenefits(params?: AdminMembershipBenefitListQuery) {
   return request<AdminMembershipBenefitListPayload>(`/admin/v1/membership/benefits${buildBenefitQuery(params)}`)
+}
+
+export function createAdminMembershipBenefit(params: CreateAdminMembershipBenefitParams) {
+  return request<AdminMembershipBenefitRecord>('/admin/v1/membership/benefits', { method: 'POST', body: JSON.stringify(params) })
 }
 
 export function updateAdminMembershipBenefit(benefitId: string, params: UpdateAdminMembershipBenefitParams) {

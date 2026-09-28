@@ -89,7 +89,7 @@ const adminActionRules: AdminActionRule[] = [
   { pattern: /^\/v1\/notifications(?:\/.*)?$/, actionCode: 'notifications.manage' },
   { pattern: /^\/v1\/community\/posts(?:\/.*)?$/, actionCode: 'community.posts.review' },
 
-  { pattern: /^\/v1\/community\/(?:topics|recommendations)(?:\/.*)?$/, actionCode: 'community.posts.review' },
+  { pattern: /^\/v1\/community\/(?:topics|recommendations)(?:\/.*)?$/, actionCode: 'community.operations.manage' },
   { pattern: /^\/v1\/community\/(?:comments|reports)(?:\/.*)?$/, actionCode: 'community.reports.handle' },
   { pattern: /^\/v1\/content(?:\/.*)?$/, actionCode: 'content.page_decoration.manage' },
   { pattern: /^\/v1\/media-library(?:\/.*)?$/, actionCode: 'content.page_decoration.manage' },

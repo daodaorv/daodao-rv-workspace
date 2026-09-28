@@ -5,7 +5,6 @@ export type ServiceExecutorSubjectType = 'account' | 'partner'
 
 export interface ServiceExecutorDirectory {
   id: string
-  executorNo: string
   name: string
   subjectType: ServiceExecutorSubjectType
   accountId: string | null
@@ -13,22 +12,17 @@ export interface ServiceExecutorDirectory {
   account?: { id: string; phone: string; nickname: string } | null
   partner?: { id: string; partnerNo: string; name: string } | null
   status: 'active' | 'inactive'
-  effectiveFrom: string | null
-  effectiveTo: string | null
   remark: string
   serviceTypes: ServiceExecutorType[]
   storeIds: string[]
 }
 
 export interface ServiceExecutorInput {
-  executorNo: string
   name: string
   subjectType: ServiceExecutorSubjectType
   accountId?: string | null
   partnerId?: string | null
   status: 'active' | 'inactive'
-  effectiveFrom?: string | null
-  effectiveTo?: string | null
   serviceTypes: ServiceExecutorType[]
   storeIds: string[]
   remark: string

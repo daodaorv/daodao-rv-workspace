@@ -28,7 +28,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
     const [items, total, stores, rules] = await Promise.all([
       app.prisma.cooperationServiceOrder.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, select: { id: true, serviceNo: true, storeId: true, vehicleName: true, licensePlate: true, vehicleType: true, services: true, expectedStartAt: true, expectedEndAt: true, status: true, version: true, createdAt: true } }),
       app.prisma.cooperationServiceOrder.count({ where }),
-      app.prisma.store.findMany({ where: { id: { in: partner.stores.map(item => item.storeId) } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      app.prisma.store.findMany({ where: partner.storeScopeMode === 'all_stores' ? {} : { id: { in: partner.stores.map(item => item.storeId) } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
       app.prisma.cooperationBusinessRule.findMany({ where: { businessType: 'temporary', status: 'approved' }, select: { id: true, name: true, version: true, config: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] })
     ])
     const visibleRules = rules.filter(rule => {
@@ -44,7 +44,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, include: { stores: { select: { storeId: true } } } })
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const body = inputSchema.parse(request.body)
-    if (!partner.stores.some(store => store.storeId === body.storeId)) throw createHttpError(403, '只能提交合作方适用门店的服务')
+    if (partner.storeScopeMode !== 'all_stores' && !partner.stores.some(store => store.storeId === body.storeId)) throw createHttpError(403, '只能提交合作方适用门店的服务')
     const id = `cs-${body.requestId}`
     return success(await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))::text`

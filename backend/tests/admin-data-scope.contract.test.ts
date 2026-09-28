@@ -68,7 +68,6 @@ async function cleanupStoreOperatorFixture() {
   }
 
   await prisma.session.deleteMany({ where: { accountId: account.id } })
-  await prisma.staffAccountApplication.deleteMany({ where: { accountId: account.id } })
   await prisma.account.delete({ where: { id: account.id } })
 }
 

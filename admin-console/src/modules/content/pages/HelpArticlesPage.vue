@@ -7,6 +7,7 @@
         <p class="hero-copy">维护小程序帮助中心、协议政策与热门问题，发布状态会实时影响用户侧可见内容。</p>
       </div>
       <div class="page__actions">
+        <el-button type="primary" :disabled="categories.length === 0" @click="openNewArticle">新增文章</el-button>
         <el-button :loading="loading" @click="loadAll">刷新</el-button>
       </div>
     </section>
@@ -132,30 +133,10 @@
           <el-input v-model="articleDraft.title" />
         </label>
         <label class="field">
-          <span>摘要</span>
-          <el-input v-model="articleDraft.summary" />
-        </label>
-        <label class="field">
           <span>正文</span>
-          <el-input v-model="articleDraft.content" type="textarea" :rows="10" />
+          <el-input v-model="articleDraft.content" type="textarea" :rows="16" maxlength="20000" show-word-limit placeholder="请输入帮助文章正文" />
         </label>
-        <div class="grid-two">
-          <label class="field">
-            <span>状态</span>
-            <el-select v-model="articleDraft.status">
-              <el-option label="已发布" value="published" />
-              <el-option label="已隐藏" value="hidden" />
-            </el-select>
-          </label>
-          <label class="field">
-            <span>排序</span>
-            <el-input-number v-model="articleDraft.sort" :min="0" />
-          </label>
-        </div>
-        <label class="switch-row">
-          <span>热门文章</span>
-          <el-switch v-model="articleDraft.isHot" />
-        </label>
+        <label class="field"><span>发布状态</span><el-select v-model="articleDraft.status"><el-option label="已发布" value="published" /><el-option label="已隐藏" value="hidden" /></el-select></label>
         <div class="drawer-actions">
           <el-button @click="articleDrawerVisible = false">取消</el-button>
           <el-button type="primary" :loading="savingArticleId === selectedArticle.id" @click="handleSaveArticle">
@@ -211,6 +192,7 @@ import {
 } from 'element-plus'
 import { onMounted, ref } from 'vue'
 import {
+  createAdminHelpArticle,
   fetchAdminHelpArticleDetail,
   fetchAdminHelpArticles,
   fetchAdminHelpCategories,
@@ -311,6 +293,13 @@ function handlePageSizeChange() {
   void loadArticles()
 }
 
+function openNewArticle() {
+  const categoryId = categories.value[0]?.id ?? ''
+  selectedArticle.value = null
+  articleDraft.value = createEditableHelpArticleDraft({ categoryId, status: 'hidden' })
+  articleDrawerVisible.value = true
+}
+
 async function openArticle(article: AdminHelpArticleRecord) {
   savingArticleId.value = article.id
   errorMessage.value = ''
@@ -332,6 +321,7 @@ async function openArticle(article: AdminHelpArticleRecord) {
 async function handleSaveArticle() {
   const savePlan = buildHelpArticleUpdatePlan({
     activeArticleId: savingArticleId.value,
+    allowCreate: !selectedArticle.value,
     articleId: selectedArticle.value?.id,
     ...articleDraft.value
   })
@@ -349,7 +339,9 @@ async function handleSaveArticle() {
   errorMessage.value = ''
 
   try {
-    const updated = await updateAdminHelpArticle(savePlan.articleId, savePlan.payload)
+    const updated = savePlan.articleId
+      ? await updateAdminHelpArticle(savePlan.articleId, savePlan.payload)
+      : await createAdminHelpArticle({ categoryId: articleDraft.value.categoryId, title: articleDraft.value.title, summary: articleDraft.value.summary, content: articleDraft.value.content, isHot: articleDraft.value.isHot, status: articleDraft.value.status, sort: articleDraft.value.sort })
     selectedArticle.value = updated
     articleDraft.value = createEditableHelpArticleDraft(updated)
     articleDrawerVisible.value = false

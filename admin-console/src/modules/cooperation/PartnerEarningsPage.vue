@@ -24,8 +24,6 @@
           <el-option label="新车销售" value="new_vehicle_sale" />
           <el-option label="二手车销售" value="used_vehicle_sale" />
           <el-option label="寄售销售" value="consignment_sale" />
-          <el-option label="商城" value="marketplace" />
-          <el-option label="配件" value="accessory" />
         </el-select>
       </el-form-item>
       <el-form-item label="收益身份">
@@ -77,7 +75,7 @@ const emptyPayload=():MyCommissionEarningsPayload=>({items:[],total:0,page:1,pag
 const payload=ref(emptyPayload()), loading=ref(false), exporting=ref(false), error=ref(''), page=ref(1), period=ref<string[]>([])
 const statements=ref<MyCommissionSettlementBatch[]>([]), statementsLoading=ref(false)
 const query=reactive({businessType:'',status:'',partyRole:''})
-const businessLabels:Record<string,string>={vehicle_rental:'车辆租赁',campsite:'营地',tour:'旅游',service:'服务',new_vehicle_sale:'新车销售',used_vehicle_sale:'二手车销售',consignment_sale:'寄售销售',marketplace:'商城',accessory:'配件'}
+const businessLabels:Record<string,string>={vehicle_rental:'车辆租赁',campsite:'营地',tour:'旅游',service:'服务',new_vehicle_sale:'新车销售',used_vehicle_sale:'二手车销售',consignment_sale:'寄售销售'}
 const roleLabels:Record<string,string>={partner:'合作商',supplier:'供应商',vehicle_source:'车辆来源方',distributor:'分销商',store:'合作门店',service_provider:'服务执行方',user:'用户'}
 const statusLabels:Record<string,string>={pending_review:'待审核',approved:'已审核',adjusted:'调整复核',settled:'已结算'}
 const money=(cents:number)=>`¥${(Number(cents||0)/100).toFixed(2)}`

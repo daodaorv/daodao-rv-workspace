@@ -6,6 +6,7 @@
         <h2>续租与异常单</h2>
       </div>
       <div class="toolbar-actions">
+        <el-input v-model="orderIdFilter" clearable placeholder="订单 ID" @keyup.enter="loadAll" />
         <el-button :loading="exporting" :disabled="!canRunAftersaleAction('orders.aftersale.reconciliation.export')" @click="handleReconciliationExport">导出对账</el-button>
         <el-button type="primary" plain :disabled="!canRunAftersaleAction('orders.aftersale.incidents.handle')" @click="openIncidentCreateDrawer">新建异常单</el-button>
         <el-button type="primary" @click="loadAll">刷新</el-button>
@@ -658,6 +659,7 @@ import {
 } from '../aftersale-page-logic'
 
 const renewals = ref<AdminRenewalRecord[]>([])
+const orderIdFilter = ref('')
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
@@ -1094,12 +1096,13 @@ async function loadAll() {
   errorMessage.value = ''
   try {
     const focusedIncidentId = getFocusedIncidentId()
+    const orderId = orderIdFilter.value.trim() || undefined
     const [renewalPayload, incidentPayload, resolutionPayload, expensePayload, vendorSettlementPayload] = await Promise.all([
       fetchAdminRenewalRequests({ page: 1, pageSize: 20 }),
-      fetchAdminIncidentReports({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
-      fetchAdminIncidentResolutionLedgers({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
-      fetchAdminIncidentExpenseReviews({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 }),
-      fetchAdminIncidentVendorSettlements({ incidentId: focusedIncidentId || undefined, page: 1, pageSize: 20 })
+      fetchAdminIncidentReports({ incidentId: focusedIncidentId || undefined, orderId, page: 1, pageSize: 20 }),
+      fetchAdminIncidentResolutionLedgers({ incidentId: focusedIncidentId || undefined, orderId, page: 1, pageSize: 20 }),
+      fetchAdminIncidentExpenseReviews({ incidentId: focusedIncidentId || undefined, orderId, page: 1, pageSize: 20 }),
+      fetchAdminIncidentVendorSettlements({ incidentId: focusedIncidentId || undefined, orderId, page: 1, pageSize: 20 })
     ])
     const normalizedRenewals = normalizeRenewalListPayload(renewalPayload, renewalPagination.value)
     const normalizedIncidents = normalizeIncidentListPayload(incidentPayload, incidentPagination.value)

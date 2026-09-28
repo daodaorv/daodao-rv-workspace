@@ -126,6 +126,14 @@ describe('campsite api', () => {
     expect(headers.get('authorization')).toBe('Bearer token-campsite')
   })
 
+  it('creates a campsite with coordinates and core resource fields', async () => {
+    const { createAdminCampsite } = await import('@/api/campsite')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'campsite_new' }))
+    await createAdminCampsite({ name: '新营地', type: '房车营地', address: '杭州', latitude: 30.2, longitude: 120.1, coverImage: 'https://example.com/camp.jpg', minPrice: 288, description: '营地说明' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+  })
+
   it('returns campsite booking list with status traceability fields', async () => {
     const { fetchAdminCampsiteBookings } = await import('@/api/campsite')
 

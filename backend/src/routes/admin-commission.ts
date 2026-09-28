@@ -14,7 +14,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { env } from '../config/env.js'
 
-const participantRoleSchema = z.enum(['platform', 'partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'])
+const participantRoleSchema = z.enum(['platform', 'partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'])
 const participantSchema = z.object({ partyId: z.string().trim().min(1).max(120), role: participantRoleSchema, basisPoints: z.number().int().min(0).max(10000) }).strict()
 function validateParticipants(value: unknown) {
   const participants = z.array(participantSchema).min(1).max(100).parse(value)
@@ -35,7 +35,7 @@ async function validateParticipantParties(app: FastifyInstance, value: unknown) 
     select: { id: true, roles: { where: { status: 'active' }, select: { role: true } } }
   })
   const partnerRoles = new Map(partners.map(partner => [partner.id, new Set(partner.roles.map(item => item.role))]))
-  const roleMapping: Record<string, string> = { partner: 'operator', supplier: 'supplier', vehicle_source: 'vehicle_source', distributor: 'distributor', store: 'store', service_provider: 'service_provider', guide: 'guide', route_supplier: 'route_supplier' }
+  const roleMapping: Record<string, string> = { partner: 'operator', supplier: 'supplier', vehicle_source: 'vehicle_source', distributor: 'distributor', store: 'store', service_provider: 'service_provider' }
   for (const participant of partnerRows) {
     if (!partnerRoles.get(participant.partyId)?.has(roleMapping[participant.role]!)) throw createHttpError(400, `分润主体未登记有效的${participant.role}身份`)
   }
@@ -54,7 +54,7 @@ function planScopesOverlap(left: PlanScope[], right: PlanScope[]) {
 const planSchema = z.object({
   planNo: z.string().trim().min(3).max(80), businessType: z.string().trim().min(1).max(80), basisType: z.string().trim().min(1).max(80),
   participants: z.array(participantSchema).min(1).max(100), applicableFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
-  excludedFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]), sourceShareOutsideOperation: z.boolean().default(false),
+  excludedFeeTypes: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
   settlementTrigger: z.string().trim().min(1).max(80), settlementCycle: z.string().trim().min(1).max(80), refundAdjustmentRule: z.string().trim().min(1).max(120),
   scopes: z.array(z.object({ resourceType: z.enum(['product_line', 'vehicle', 'campsite', 'tour', 'service']), resourceId: z.string().trim().min(1).max(120), role: z.string().trim().max(60).optional() }).strict()).max(200).default([])
 }).strict().superRefine((plan, context) => {
@@ -74,6 +74,7 @@ function parsePlan(value: unknown) {
   return parsed.data
 }
 const allocationQuerySchema = z.object({ orderId: z.string().trim().optional(), partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), businessType: z.string().trim().optional(), planId: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) })
+function dateEndExclusive(value?: string) { if (!value) return undefined; const date = new Date(`${value}T00:00:00.000Z`); date.setUTCDate(date.getUTCDate() + 1); return date }
 
 async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
   if (process.env.COMMISSION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '分润管理尚未完成上线验收')
@@ -131,7 +132,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const created = await app.prisma.commissionPlan.create({ data: {
       planNo: body.planNo, version, businessType: body.businessType, basisType: body.basisType,
       participants: body.participants as Prisma.InputJsonValue, applicableFeeTypes: body.applicableFeeTypes, excludedFeeTypes: body.excludedFeeTypes,
-      sourceShareOutsideOperation: body.sourceShareOutsideOperation, settlementTrigger: body.settlementTrigger, settlementCycle: body.settlementCycle,
+      settlementTrigger: body.settlementTrigger, settlementCycle: body.settlementCycle,
       refundAdjustmentRule: body.refundAdjustmentRule, snapshot: body as unknown as Prisma.InputJsonValue, createdById: request.user.sub,
       scopes: { create: body.scopes.map(scope => ({ resourceType: scope.resourceType, resourceId: scope.resourceId ?? null, role: scope.role ?? null })) }
     } })
@@ -222,10 +223,10 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
 
   app.get('/v1/commission/settlement-batches', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
-    const query = z.object({ partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
-    const where = { ...(query.partyId ? { partyId: query.partyId } : {}), ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}) }
+    const query = z.object({ partyId: z.string().trim().optional(), partyRole: z.string().trim().optional(), status: z.string().trim().optional(), from: z.string().date().optional(), to: z.string().date().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query)
+    const where = { ...(query.partyId ? { partyId: query.partyId } : {}), ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}), ...((query.from || query.to) ? { createdAt: { ...(query.from ? { gte: new Date(`${query.from}T00:00:00.000Z`) } : {}), ...(query.to ? { lt: dateEndExclusive(query.to) } : {}) } } : {}) }
     const [items, total] = await Promise.all([
-      app.prisma.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { _count: { select: { allocations: true } } } }),
+        app.prisma.commissionSettlementBatch.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { _count: { select: { allocations: true } }, settlementAccount: { select: { id: true, accountType: true, accountName: true, accountNumber: true, bankName: true, status: true } } } }),
       app.prisma.commissionSettlementBatch.count({ where })
     ])
     return success({ items, total, page: query.page, pageSize: query.pageSize })
@@ -234,7 +235,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
   app.get('/v1/commission/settlement-batches/:id', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, include: { allocations: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } })
+    const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, include: { settlementAccount: { select: { id: true, accountType: true, accountName: true, accountNumber: true, bankName: true, status: true } }, allocations: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } })
     if (!batch) throw createHttpError(404, '分润结算单不存在')
     return success(batch)
   })
@@ -249,8 +250,10 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       const first = allocations[0]!
       if (first.partyId === 'platform' || first.partyRole === 'platform') throw createHttpError(409, '平台经营分录不能生成结算单')
       if (allocations.some(item => item.status !== 'approved' || item.settlementBatchId || item.partyId !== first.partyId || item.partyRole !== first.partyRole || item.amountCents <= item.adjustmentCents)) throw createHttpError(409, '分润记录状态、主体或可结算金额不一致')
-      const totalCents = allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
-      const batch = await tx.commissionSettlementBatch.create({ data: { statementNo: `CS-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`, partyId: first.partyId, partyRole: first.partyRole, periodFrom: body.periodFrom ? new Date(body.periodFrom) : null, periodTo: body.periodTo ? new Date(body.periodTo) : null, totalCents, createdById: request.user.sub } })
+       const totalCents = allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
+       const partner = await tx.cooperationPartner.findUnique({ where: { id: first.partyId }, select: { id: true, settlementAccounts: { where: { status: 'active', isDefault: true }, take: 1, select: { id: true } } } })
+       if (partner && !partner.settlementAccounts[0]) throw createHttpError(409, '合作方尚未配置有效的默认结算账户')
+       const batch = await tx.commissionSettlementBatch.create({ data: { statementNo: `CS-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`, partyId: first.partyId, partyRole: first.partyRole, periodFrom: body.periodFrom ? new Date(body.periodFrom) : null, periodTo: body.periodTo ? new Date(body.periodTo) : null, totalCents, settlementAccountId: partner?.settlementAccounts[0]?.id ?? null, createdById: request.user.sub } })
       await tx.commissionAllocation.updateMany({ where: { id: { in: allocations.map(item => item.id) }, status: 'approved', settlementBatchId: null }, data: { settlementBatchId: batch.id } })
       return tx.commissionSettlementBatch.findUniqueOrThrow({ where: { id: batch.id }, include: { allocations: true } })
     })
@@ -301,7 +304,13 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
         const proofs = await tx.fileAsset.findMany({ where: { id: { in: body.paymentProofAssetIds }, kind: `commission-settlement-${id}` }, select: { id: true } })
         if (proofs.length !== body.paymentProofAssetIds.length) throw createHttpError(400, '付款凭证不存在或不属于当前结算单')
       }
-      const partner = await tx.cooperationPartner.findUnique({ where: { id: batch.partyId }, select: { accountId: true } })
+       const partner = await tx.cooperationPartner.findUnique({ where: { id: batch.partyId }, select: { accountId: true } })
+       if (batch.settlementAccountId) {
+         const settlementAccount = await tx.cooperationSettlementAccount.findFirst({ where: { id: batch.settlementAccountId, partnerId: batch.partyId, status: 'active' }, select: { id: true } })
+         if (!settlementAccount) throw createHttpError(409, '结算账户已停用或不属于当前合作方，请重新生成结算单')
+       } else if (partner) {
+         throw createHttpError(409, '结算单未绑定合作方结算账户，请重新生成结算单')
+       }
       const accountId = partner?.accountId ?? batch.partyId
       const account = (await tx.$queryRaw<Array<{ id: string; balance: number }>>`SELECT "id", "balance" FROM "Account" WHERE "id" = ${accountId} FOR UPDATE`)[0]
       if (!account) throw createHttpError(409, '分润主体尚未绑定可收款账号')

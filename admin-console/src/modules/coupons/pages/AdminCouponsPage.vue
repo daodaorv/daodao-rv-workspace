@@ -24,6 +24,7 @@
           <el-option label="已作废" value="voided" />
         </el-select>
         <el-input v-model="lifecycleReason" clearable placeholder="生命周期操作原因" />
+        <el-button type="primary" @click="openCreateCoupon">新增优惠券</el-button>
         <el-button type="primary" :loading="loading" @click="loadCoupons">查询</el-button>
       </div>
     </section>
@@ -147,6 +148,26 @@
         </template>
       </section>
     </el-drawer>
+
+    <el-drawer v-model="couponDrawerVisible" size="620px" title="新增优惠券">
+      <el-form label-width="100px" class="drawer-form">
+        <el-form-item label="名称"><el-input v-model="couponDraft.name" /></el-form-item>
+        <el-form-item label="类型"><el-select v-model="couponDraft.type"><el-option label="满减券" value="discount" /><el-option label="会员券" value="membership" /></el-select></el-form-item>
+        <div class="grid-two">
+          <el-form-item label="面额"><el-input-number v-model="couponDraft.amount" :min="0" :precision="2" /></el-form-item>
+          <el-form-item label="使用门槛"><el-input-number v-model="couponDraft.minAmount" :min="0" :precision="2" /></el-form-item>
+          <el-form-item label="库存"><el-input-number v-model="couponDraft.stock" :min="0" /></el-form-item>
+          <el-form-item label="每人限领"><el-input-number v-model="couponDraft.limitPerUser" :min="1" /></el-form-item>
+        </div>
+        <el-form-item label="适用范围"><el-input v-model="couponDraft.scope" /></el-form-item>
+        <el-form-item label="品类编码"><el-input v-model="couponDraft.categoryCode" /></el-form-item>
+        <el-form-item label="品类名称"><el-input v-model="couponDraft.categoryName" /></el-form-item>
+        <el-form-item label="适用商品"><el-input v-model="couponDraft.applicableProductsText" placeholder="每行一个商品类型" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item label="说明"><el-input v-model="couponDraft.description" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item label="可用时间"><el-date-picker v-model="couponDraft.validRange" type="datetimerange" value-format="YYYY-MM-DDTHH:mm:ss[Z]" /></el-form-item>
+        <div class="drawer-actions"><el-button @click="couponDrawerVisible = false">取消</el-button><el-button type="primary" :loading="creatingCoupon" @click="saveNewCoupon">保存草稿</el-button></div>
+      </el-form>
+    </el-drawer>
   </div>
 </template>
 
@@ -158,7 +179,10 @@ import {
   ElDescriptions,
   ElDescriptionsItem,
   ElDivider,
+  ElDatePicker,
   ElDrawer,
+  ElForm,
+  ElFormItem,
   ElInput,
   ElInputNumber,
   ElMessage,
@@ -170,6 +194,7 @@ import {
 } from 'element-plus'
 import {
   fetchAdminCouponDetail,
+  createAdminCoupon,
   fetchAdminCouponOperationSummary,
   fetchAdminCoupons,
   previewAdminCoupon,
@@ -210,8 +235,36 @@ const operationSummary = ref<AdminCouponOperationSummaryPayload | null>(null)
 const previewResult = ref<AdminCouponPreviewPayload | null>(null)
 const selectedCouponForPreview = ref<AdminCouponRecord>()
 const previewDraft = reactive({ orderAmount: 350, productType: 'vehicle' })
+const couponDrawerVisible = ref(false)
+const creatingCoupon = ref(false)
+const couponDraft = reactive({ name: '', type: 'discount', amount: 0, minAmount: 0, scope: '全品类', stock: 0, limitPerUser: 1, categoryCode: 'discount', categoryName: '满减券', applicableProductsText: '', description: '', validRange: [] as string[] })
 const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const canManageLifecycle = computed(() => authStore.hasPermission('coupon.templates.manage'))
+
+function openCreateCoupon() {
+  Object.assign(couponDraft, { name: '', type: 'discount', amount: 0, minAmount: 0, scope: '全品类', stock: 0, limitPerUser: 1, categoryCode: 'discount', categoryName: '满减券', applicableProductsText: '', description: '', validRange: [] })
+  couponDrawerVisible.value = true
+}
+
+async function saveNewCoupon() {
+  if (creatingCoupon.value) return
+  if (!couponDraft.name.trim() || !couponDraft.scope.trim() || !couponDraft.categoryCode.trim() || !couponDraft.categoryName.trim()) {
+    errorMessage.value = '请填写优惠券名称、适用范围和品类'
+    return
+  }
+  creatingCoupon.value = true
+  errorMessage.value = ''
+  try {
+    await createAdminCoupon({ name: couponDraft.name, type: couponDraft.type, amount: Math.round(couponDraft.amount * 100), minAmount: Math.round(couponDraft.minAmount * 100), scope: couponDraft.scope, stock: couponDraft.stock, limitPerUser: couponDraft.limitPerUser, categoryCode: couponDraft.categoryCode, categoryName: couponDraft.categoryName, applicableProducts: couponDraft.applicableProductsText.split(/\r?\n/).map(item => item.trim()).filter(Boolean), description: couponDraft.description, ...(couponDraft.validRange.length === 2 ? { validFrom: couponDraft.validRange[0], validTo: couponDraft.validRange[1] } : {}) })
+    couponDrawerVisible.value = false
+    ElMessage.success('优惠券草稿已创建')
+    await loadCoupons()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '优惠券创建失败'
+  } finally {
+    creatingCoupon.value = false
+  }
+}
 
 function formatValidity(coupon: AdminCouponRecord) {
   const start = coupon.validFrom ? coupon.validFrom.slice(0, 10) : ''

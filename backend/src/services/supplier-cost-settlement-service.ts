@@ -18,19 +18,19 @@ export async function snapshotSupplierCostRules(
   resourceType: 'campsite' | 'tour',
   resourceId: string
 ) {
-  const rules = await tx.supplierCostRule.findMany({ where: { resourceType, resourceId, status: 'active' }, orderBy: [{ supplierId: 'asc' }, { feeType: 'asc' }] })
-  if (rules.length > 0) {
-    if (!await hasActiveSupplierBinding(tx, resourceType, resourceId, [...new Set(rules.map(rule => rule.supplierId))])) {
-      throw new Error('产品合作配置已失效，请联系平台确认后预订')
-    }
-    return rules.map(rule => ({ supplierId: rule.supplierId, feeType: rule.feeType, quotedCents: rule.quotedCents, ruleVersion: rule.version }))
-  }
-
-  // 旅游产品的新供应关系直接引用合作方供应产品目录。旧的 SupplierCostRule
-  // 仍优先读取，保证历史线路和存量订单不会因目录迁移而改变结算结果。
-  if (resourceType !== 'tour') return []
   const now = new Date()
-  const lines = await tx.tourSupplierLine.findMany({
+  const configuredBindings = await tx.cooperationResourceBinding.findMany({
+    where: { resourceType, resourceId, relationRole: 'supplier', status: 'active' },
+    select: { partnerId: true }
+  })
+  if (configuredBindings.length && !await hasActiveSupplierBinding(tx, resourceType, resourceId, [...new Set(configuredBindings.map(binding => binding.partnerId))])) {
+    throw new Error('产品合作配置已失效，请联系平台确认后预订')
+  }
+  const configuredLineCount = resourceType === 'tour'
+    ? await tx.tourSupplierLine.count({ where: { tourId: resourceId } })
+    : await tx.campsiteSupplierLine.count({ where: { campsiteId: resourceId } })
+  const lines = resourceType === 'tour'
+    ? await tx.tourSupplierLine.findMany({
     where: {
       tourId: resourceId,
       status: 'active',
@@ -50,8 +50,31 @@ export async function snapshotSupplierCostRules(
     include: { supplierProduct: { select: { partnerId: true, serviceType: true, pricingUnit: true, adultCostCents: true, childCostCents: true, fixedCostCents: true } } },
     orderBy: [{ supplierProductId: 'asc' }, { role: 'asc' }]
   })
+    : await tx.campsiteSupplierLine.findMany({
+      where: {
+        campsiteId: resourceId,
+        status: 'active',
+        AND: [
+          { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+          { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }
+        ],
+        supplierProduct: {
+          status: 'active',
+          partner: { status: 'active', roles: { some: { role: 'supplier', status: 'active' } } },
+          AND: [
+            { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+            { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }
+          ]
+        }
+      },
+      include: { supplierProduct: { select: { partnerId: true, serviceType: true, pricingUnit: true, adultCostCents: true, childCostCents: true, fixedCostCents: true } } },
+      orderBy: [{ supplierProductId: 'asc' }, { role: 'asc' }]
+    })
 
-  if (!lines.length) return []
+  if (!lines.length) {
+    if (configuredLineCount > 0) throw new Error('产品供应关系已停用或已过期，请联系平台确认后预订')
+    return []
+  }
   return lines.flatMap(line => {
     const rule = line.costRule && typeof line.costRule === 'object' && !Array.isArray(line.costRule)
       ? line.costRule as Record<string, unknown>
@@ -74,7 +97,7 @@ export async function createProductSupplierSettlements(
 ) {
   const rules = input.supplierCostSnapshot
     ? (input.supplierCostSnapshot as Array<{ supplierId: string; feeType: string; quotedCents: number; ruleVersion: number }>).map(rule => ({ ...rule, id: `${rule.supplierId}:${rule.feeType}`, version: rule.ruleVersion }))
-    : await tx.supplierCostRule.findMany({ where: { resourceType: input.resourceType, resourceId: input.resourceId, status: 'active' } })
+    : []
   const inserted = await tx.supplierSettlement.createMany({
     skipDuplicates: true,
     data: rules.map(rule => ({

@@ -34,6 +34,7 @@ const reviewRenewalSchema = z.object({
 
 const listIncidentsQuerySchema = z.object({
   incidentId: z.string().trim().optional(),
+  orderId: z.string().trim().optional(),
   status: z.string().trim().optional(),
   reportType: z.string().trim().optional(),
   reportNo: z.string().trim().optional(),
@@ -94,6 +95,7 @@ const listIncidentResolutionsQuerySchema = z.object({
   status: z.string().trim().optional(),
   responsibility: z.string().trim().optional(),
   claimStatus: z.string().trim().optional(),
+  orderId: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   accountId: z.string().trim().optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -141,6 +143,7 @@ const listIncidentExpensesQuerySchema = z.object({
   incidentId: z.string().trim().optional(),
   status: z.string().trim().optional(),
   expenseType: z.string().trim().optional(),
+  orderId: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   vendorName: z.string().trim().optional(),
   accountId: z.string().trim().optional(),
@@ -175,6 +178,7 @@ const listIncidentVendorSettlementsQuerySchema = z.object({
   incidentId: z.string().trim().optional(),
   status: z.string().trim().optional(),
   expenseType: z.string().trim().optional(),
+  orderId: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   vendorName: z.string().trim().optional(),
   accountId: z.string().trim().optional(),
@@ -220,6 +224,7 @@ const incidentReconciliationExportQuerySchema = z.object({
   to: z.string().trim().optional(),
   status: z.string().trim().optional(),
   expenseType: z.string().trim().optional(),
+  orderId: z.string().trim().optional(),
   orderNo: z.string().trim().optional(),
   vendorName: z.string().trim().optional()
 })
@@ -698,6 +703,9 @@ function buildIncidentResolutionWhere(query: z.infer<typeof listIncidentResoluti
   if (query.claimStatus) {
     where.claimStatus = query.claimStatus
   }
+  if (query.orderId) {
+    where.orderId = query.orderId
+  }
   if (query.orderNo) {
     where.orderNo = {
       contains: query.orderNo
@@ -721,6 +729,9 @@ function buildIncidentExpenseWhere(query: z.infer<typeof listIncidentExpensesQue
   }
   if (query.expenseType) {
     where.expenseType = query.expenseType
+  }
+  if (query.orderId) {
+    where.orderId = query.orderId
   }
   if (query.orderNo) {
     where.orderNo = {
@@ -754,6 +765,9 @@ function buildIncidentVendorSettlementWhere(query: z.infer<typeof listIncidentVe
   if (query.expenseType) {
     where.expenseType = query.expenseType
   }
+  if (query.orderId) {
+    where.orderId = query.orderId
+  }
   if (query.orderNo) {
     where.orderNo = {
       contains: query.orderNo
@@ -778,7 +792,7 @@ function shouldApplyQueryValue(value?: string) {
 function buildIncidentReconciliationQueryMetadata(query: z.infer<typeof incidentReconciliationExportQuerySchema>) {
   const metadata: Record<string, string> = {}
 
-  for (const key of ['from', 'to', 'status', 'expenseType', 'orderNo', 'vendorName'] as const) {
+  for (const key of ['from', 'to', 'status', 'expenseType', 'orderId', 'orderNo', 'vendorName'] as const) {
     const value = query[key]
     if (shouldApplyQueryValue(value)) {
       metadata[key] = value as string
@@ -795,6 +809,7 @@ function buildIncidentReconciliationWhere(
   const baseWhere = {
     ...(shouldApplyQueryValue(query.status) ? { status: query.status } : {}),
     ...(shouldApplyQueryValue(query.expenseType) ? { expenseType: query.expenseType } : {}),
+    ...(shouldApplyQueryValue(query.orderId) ? { orderId: query.orderId } : {}),
     ...(shouldApplyQueryValue(query.orderNo) ? { orderNo: { contains: query.orderNo } } : {}),
     ...(shouldApplyQueryValue(query.vendorName) ? { vendorName: { contains: query.vendorName } } : {}),
     ...(createdAt ? { createdAt } : {})
@@ -1484,6 +1499,9 @@ export async function registerAdminOrderAftersaleRoutes(app: FastifyInstance) {
     }
     if (query.reportType) {
       where.reportType = query.reportType
+    }
+    if (query.orderId) {
+      where.orderId = query.orderId
     }
     if (query.reportNo) {
       where.reportNo = query.reportNo

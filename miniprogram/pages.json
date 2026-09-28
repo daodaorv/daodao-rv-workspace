@@ -7,8 +7,6 @@
 				"navigationStyle": "custom"
 			}
 		},
-    { "path": "pages/order/acceptance", "style": { "navigationBarTitleText": "车辆交接验收" } },
-    { "path": "pages/order/cooperation", "style": { "navigationBarTitleText": "合作车辆交接" } },
 		{
 			"path": "pages/community/index",
 			"style": {
@@ -67,10 +65,7 @@
 				"navigationStyle": "custom"
 			}
 		}
-		,{
-			"path": "pages/business/rental-rules/index",
-			"style": { "navigationBarTitleText": "租车须知", "navigationStyle": "custom" }
-		}
+
 	],
 	"subPackages": [
     { "root": "pages/contracts", "pages": [
@@ -312,6 +307,18 @@
 					"path": "transfer-pay",
 					"style": {
 						"navigationBarTitleText": "转账支付"
+					}
+				},
+				{
+					"path": "acceptance",
+					"style": {
+						"navigationBarTitleText": "车辆交接验收"
+					}
+				},
+				{
+					"path": "cooperation",
+					"style": {
+						"navigationBarTitleText": "合作车辆交接"
 					}
 				}
 			]
@@ -555,6 +562,13 @@
 					"path": "store/detail",
 					"style": {
 						"navigationBarTitleText": "门店详情"
+					}
+				},
+				{
+					"path": "rental-rules/index",
+					"style": {
+						"navigationBarTitleText": "租车须知",
+						"navigationStyle": "custom"
 					}
 				}
 			]

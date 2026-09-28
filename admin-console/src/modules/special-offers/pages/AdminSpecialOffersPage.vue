@@ -12,11 +12,17 @@
           <el-option label="启用" value="active" />
           <el-option label="停用" value="inactive" />
         </el-select>
-        <el-button type="primary" @click="loadSpecialOffers">刷新</el-button>
+        <el-button type="primary" @click="openCreateEditor">新增套餐</el-button>
+        <el-button @click="loadSpecialOffers">刷新</el-button>
       </div>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+    <el-alert type="info" :closable="false" title="特惠套餐只维护套餐基础价；保险、服务费和异地还车等客户增值费用统一在增值费用中心维护。">
+      <template #default>
+        <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
+      </template>
+    </el-alert>
 
     <el-table v-loading="loading" :data="specialOffers" row-key="id" border empty-text="暂无特惠套餐数据">
       <el-table-column label="套餐 / 线路" min-width="240">
@@ -74,7 +80,7 @@
       <pre class="detail-json">{{ selectedOfferDetailJson }}</pre>
     </el-drawer>
 
-    <el-drawer v-model="editorVisible" size="880px" title="编辑特惠套餐">
+    <el-drawer v-model="editorVisible" size="880px" :title="editingOfferId ? '编辑特惠套餐' : '新增特惠套餐'">
       <el-form label-width="110px" class="editor-form">
         <div class="editor-grid">
           <el-form-item label="线路编码">
@@ -166,6 +172,7 @@
 <script setup lang="ts">
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -184,7 +191,7 @@ import {
   ElTag
 } from 'element-plus'
 import { loadSpecialOfferLookups } from '../special-offer-lookups'
-import { fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer } from '@/api/special-offers'
+import { createAdminSpecialOffer, fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer } from '@/api/special-offers'
 import type { AdminSpecialOfferRecord, AdminVehicleRecord, StoreItem } from '@/api/types'
 import type { EditableAdminSpecialOfferDraft } from '../special-offer-page-logic'
 import {
@@ -201,6 +208,7 @@ const stores = ref<StoreItem[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
 const loading = ref(false)
+const router = useRouter()
 const errorMessage = ref('')
 const activeOfferId = ref('')
 const editingOfferId = ref('')
@@ -296,6 +304,12 @@ function openEditor(offer: AdminSpecialOfferRecord) {
   editorVisible.value = true
 }
 
+function openCreateEditor() {
+  editingOfferId.value = ''
+  draft.value = createEmptyDraft()
+  editorVisible.value = true
+}
+
 async function handleActiveToggle(offer: AdminSpecialOfferRecord) {
   if (activeOfferId.value) {
     return
@@ -318,6 +332,7 @@ async function handleActiveToggle(offer: AdminSpecialOfferRecord) {
 async function saveSpecialOffer() {
   const plan = buildAdminSpecialOfferUpdatePlan({
     activeOfferId: activeOfferId.value,
+    allowCreate: !editingOfferId.value,
     offerId: editingOfferId.value,
     routeKey: draft.value.routeKey,
     routeFrom: draft.value.routeFrom,
@@ -349,7 +364,11 @@ async function saveSpecialOffer() {
 
   activeOfferId.value = plan.offerId
   try {
-    await updateAdminSpecialOffer(plan.offerId, plan.payload)
+    if (!plan.offerId) {
+      await createAdminSpecialOffer(plan.payload)
+    } else {
+      await updateAdminSpecialOffer(plan.offerId, plan.payload)
+    }
     ElMessage.success('特惠套餐配置已保存')
     editorVisible.value = false
     editingOfferId.value = ''

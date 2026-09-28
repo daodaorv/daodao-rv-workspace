@@ -1,0 +1,3 @@
+ALTER TABLE "StaticParkingPlan" ADD COLUMN "baseMonthlyFee" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "StaticParkingPlan" ADD COLUMN "vehicleMultiplierBps" INTEGER NOT NULL DEFAULT 10000;
+ALTER TABLE "StaticParkingPlan" ADD COLUMN "periodDiscountBps" INTEGER NOT NULL DEFAULT 10000;

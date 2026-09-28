@@ -38,9 +38,9 @@ it('验收使用冻结来源比例与排除项目，忽略当前来源关系', a
       { id: 'service', feeType: 'platform_service_fee', name: '服务费', amountCents: 1000 },
       { id: 'excluded', feeType: 'cleaning', name: '额外清洁费', amountCents: 500, excludeFromCommission: true }
     ],
-    commissionSnapshot: { version: 1, plan: { id: 'original', version: 1, participants: [{ partyId: 'platform', role: 'platform', basisPoints: 10000 }], sourceShareOutsideOperation: true, snapshot: {} }, sourcePartners: [{partnerId:'original-source',basisPoints:1000}] }
+    commissionSnapshot: { version: 1, plan: { id: 'original', version: 1, participants: [{ partyId: 'platform', role: 'platform', basisPoints: 10000 }], snapshot: {} }, sourcePartners: [{partnerId:'original-source',basisPoints:1000}] }
   }, new Date(), [{partnerId:'replacement-source',basisPoints:9000}])
   const rows = upsert.mock.calls.map(([args]) => args.create)
-  expect(rows.map(row => [row.partyId,row.amountCents])).toEqual([['platform',1000],['original-source',100]])
+  expect(rows.map(row => [row.partyId,row.amountCents])).toEqual([['platform',900],['original-source',100]])
   expect(rows.every(row => row.planId === 'original' && row.basisCents === 1000)).toBe(true)
 })

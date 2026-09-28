@@ -16,10 +16,13 @@ export interface AppShellMenuGroup {
 const cooperationEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true'
 const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
 
-// 唯一菜单定义：按业务域归属，旧地址只在路由中保留兼容。
+// 唯一菜单定义：按当前业务事实源归属。
 export const menuGroups: AppShellMenuGroup[] = [
   { key: 'workspace', label: '工作台', helper: '待办、风险与快捷入口', items: [
     { to: '/', label: '运营工作台', helper: '全局待办与关键风险', actionCode: 'dashboard.view' },
+  ] },
+  { key: 'value-fees', label: '费用与增值', helper: '所有客户增值费用统一配置', items: [
+    { to: '/value-fees', label: '增值费用中心', helper: '保险、附加服务、门店服务与异地还车费用', actionCode: 'value-fees.view' },
   ] },
   { key: 'leasing', label: '租赁运营', helper: '普通租赁、特惠产品与订单履约', items: [
     { to: '/orders', label: '租赁订单', helper: '支付确认、取还车节点与订单流转', actionCode: 'orders.view' },
@@ -32,7 +35,6 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/campsite/resources', label: '营地资源', helper: '营地与营位配置', actionCode: 'campsite.resources.manage' },
     { to: '/tour/bookings', label: '旅游订单', helper: '成团确认、出发完成与退款', actionCode: 'tour.bookings.view' },
     { to: '/tour/resources', label: '旅游产品', helper: '可售线路、价格与团期配置', actionCode: 'tour.resources.manage' },
-    ...(cooperationEnabled ? [{ to: '/cooperation/directories', label: '导游与线路合作目录', helper: '导游及合作线路资料，不是可售旅游产品', actionCode: 'cooperation.partners.manage' }] : []),
   ] },
   { key: 'enterprise', label: '企业服务', helper: '企业租车、团建与长期用车需求', items: [
     { to: '/enterprise/bookings', label: '企业租车与团建', helper: '合同、发票、授信与对公结算准备度', actionCode: 'enterprise.bookings.manage' },
@@ -71,7 +73,6 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'finance', label: '财务资金', helper: '收付款、分润、供应商应付与审核', items: [
     { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润结算和供应商应付', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view', ...(commissionEnabled ? ['commission.manage'] : [])] : [])] },
-    ...(cooperationEnabled ? [{ to: '/cooperation/supplier-cost-rules', label: '供应商底价', helper: '营地旅游内部应付报价，不进入对外分润', actionCode: 'finance.view' }] : []),
     { to: '/finance', label: '财务中心', helper: '支付单与流水', actionCode: 'finance.view' },
     { to: '/orders/review', label: '支付审核', helper: '跨业务凭证审核', actionCode: 'payment.review' },
     { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流', actionCode: 'wallet.withdrawals.view' },
@@ -91,10 +92,9 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/content/home', label: '页面装修', helper: '首页与业务页资源统一管理', actionCode: 'content.page_decoration.manage' },
     { to: '/content/rental-rules', label: '租车须知', helper: '文档配置', actionCode: 'content.rental_rules' },
     { to: '/content/help', label: '帮助文章', helper: '分类与协议', actionCode: 'content.help_articles.manage' },
-    { to: '/content/help-operations', label: '帮助运营', helper: '协议与反馈', actionCode: 'content.customer_service.manage' },
     { to: '/community/posts', label: '社区审核', helper: '帖子审核与精选', actionCode: 'community.posts.review' },
     { to: '/community/reports', label: '评论举报', helper: '评论治理与举报处理', actionCode: 'community.reports.handle' },
-    { to: '/community/operations', label: '社区运营', helper: '话题与推荐位', actionCode: 'community.posts.review' },
+    { to: '/community/operations', label: '社区运营', helper: '话题与推荐位', actionCode: 'community.operations.manage' },
   ] },
   { key: 'system', label: '系统管理', helper: '账号、配置、合同、角色与审计', items: [
     { to: '/system/accounts', label: '系统账号', helper: '账号与角色绑定', actionCode: 'system.accounts.manage' },

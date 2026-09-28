@@ -23,27 +23,13 @@ import {
   normalizeRequiredStringParam
 } from './params'
 import type {
-  BulkReviewSystemAccountApplicationsParams,
-  BulkReviewSystemAccountApplicationsResult,
-  CreateSystemApprovalFlowInstanceParams,
   InviteSystemAccountParams,
   InviteSystemAccountResult,
-  ReviewSystemApprovalFlowInstanceNodeParams,
-  ReviewSystemAccountApplicationParams,
-  ReviewSystemAccountApplicationResult,
   ResetSystemAccountPasswordParams,
   ResetSystemAccountPasswordResult,
-  SystemAccountApplicationListPayload,
-  SystemAccountApplicationListQuery,
   SystemAccountListPayload,
   SystemAccountListQuery,
   SystemAccountPermissionExplanationPayload,
-  SystemApprovalConsensusType,
-  SystemApprovalFlowInstanceListPayload,
-  SystemApprovalFlowInstanceListQuery,
-  SystemApprovalFlowInstanceRecord,
-  SystemApprovalFlowListPayload,
-  SystemApprovalFlowStep,
   SystemAuditLogExportPayload,
   SystemAuditLogListPayload,
   SystemAuditLogListQuery,
@@ -55,8 +41,6 @@ import type {
   SystemTestDataSeedResult,
   SystemRoleListPayload,
   UpdateSystemSettingParams,
-  UpdateSystemApprovalFlowParams,
-  UpdateSystemApprovalFlowResult,
   UpdateSystemAccountRolesParams,
   UpdateSystemAccountRolesResult,
   UpdateSystemAccountStatusParams,
@@ -98,18 +82,6 @@ function buildAccountQuery(params?: SystemAccountListQuery) {
 }
 
 function buildAuditQuery(params?: SystemAuditLogListQuery) {
-  const query = new URLSearchParams()
-  appendSystemQuery(query, params as Record<string, unknown> | undefined)
-  return buildQueryString(query)
-}
-
-function buildAccountApplicationQuery(params?: SystemAccountApplicationListQuery) {
-  const query = new URLSearchParams()
-  appendSystemQuery(query, params as Record<string, unknown> | undefined)
-  return buildQueryString(query)
-}
-
-function buildApprovalFlowInstanceQuery(params?: SystemApprovalFlowInstanceListQuery) {
   const query = new URLSearchParams()
   appendSystemQuery(query, params as Record<string, unknown> | undefined)
   return buildQueryString(query)
@@ -176,87 +148,6 @@ function normalizePermissionList(value: unknown) {
   return permissions
 }
 
-function normalizeConsensusType(value: unknown): SystemApprovalConsensusType {
-  const normalized = normalizeOptionalStringParam(value)
-  return normalized === 'any' || normalized === 'quorum' ? normalized : 'all'
-}
-
-function normalizeStringList(value: unknown) {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  const items: string[] = []
-  const seen = new Set<string>()
-  for (const item of value) {
-    const normalized = normalizeOptionalStringParam(item)
-    if (!normalized || seen.has(normalized)) {
-      continue
-    }
-    seen.add(normalized)
-    items.push(normalized)
-  }
-  return items
-}
-
-function normalizeApprovalFlowSteps(value: unknown): SystemApprovalFlowStep[] {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  const steps: SystemApprovalFlowStep[] = []
-  const seen = new Set<string>()
-
-  for (const item of value) {
-    const input = item as Partial<SystemApprovalFlowStep> | null | undefined
-    const stepCode = normalizeOptionalStringParam(input?.stepCode)
-    const stepName = normalizeOptionalStringParam(input?.stepName)
-    const approverRoleCodes = normalizeStringList([input?.approverRoleCode, ...(input?.approverRoleCodes ?? [])])
-
-    if (!stepCode || !stepName || approverRoleCodes.length === 0 || seen.has(stepCode)) {
-      continue
-    }
-
-    const consensusType = normalizeConsensusType(input?.consensusType)
-    const requiredApprovals = normalizeOptionalPositiveIntegerParam(input?.requiredApprovals)
-      ?? (consensusType === 'all' ? approverRoleCodes.length : 1)
-
-    seen.add(stepCode)
-    steps.push({
-      stepCode,
-      stepName,
-      approverRoleCode: approverRoleCodes[0],
-      approverRoleCodes,
-      required: input?.required !== false,
-      requiredApprovals,
-      consensusType,
-      slaHours: normalizeOptionalPositiveIntegerParam(input?.slaHours) ?? null,
-      sequence: normalizeOptionalPositiveIntegerParam(input?.sequence) ?? steps.length + 1
-    })
-  }
-
-  return steps.sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0))
-}
-
-function normalizeApplicationIds(value: unknown) {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  const ids: string[] = []
-  const seen = new Set<string>()
-
-  for (const item of value) {
-    const id = normalizeOptionalStringParam(item)
-    if (!id || seen.has(id)) {
-      continue
-    }
-    seen.add(id)
-    ids.push(id)
-  }
-
-  return ids
-}
 export function fetchSystemAccounts(params?: SystemAccountListQuery) {
   return request<SystemAccountListPayload>(`/admin/v1/system/accounts${buildAccountQuery(params)}`)
 }
@@ -302,91 +193,6 @@ export function updateSystemAccountRoles(data: UpdateSystemAccountRolesParams) {
   )
 }
 
-export function fetchSystemAccountApplications(params?: SystemAccountApplicationListQuery) {
-  return request<SystemAccountApplicationListPayload>(
-    `/admin/v1/system/account-applications${buildAccountApplicationQuery(params)}`
-  )
-}
-
-export function reviewSystemAccountApplication(data: ReviewSystemAccountApplicationParams) {
-  const input = data as Partial<ReviewSystemAccountApplicationParams> | null | undefined
-  const action = normalizeReviewActionParam(input?.action)
-
-  return request<ReviewSystemAccountApplicationResult>(
-    `/admin/v1/system/account-applications/${encodeRequiredPathParam(input?.applicationId, 'applicationId')}/review`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        action,
-        remark: normalizeRequiredStringParam(input?.remark, 'remark')
-      })
-    }
-  )
-}
-
-export function fetchSystemApprovalFlows() {
-  return request<SystemApprovalFlowListPayload>('/admin/v1/system/approval-flows')
-}
-
-export function updateSystemApprovalFlow(data: UpdateSystemApprovalFlowParams) {
-  const input = data as Partial<UpdateSystemApprovalFlowParams> | null | undefined
-  const steps = normalizeApprovalFlowSteps(input?.steps)
-  if (steps.length === 0) {
-    throw new TypeError('steps are required')
-  }
-
-  return request<UpdateSystemApprovalFlowResult>(
-    `/admin/v1/system/approval-flows/${encodeRequiredPathParam(input?.roleCode, 'roleCode')}`,
-    {
-      method: 'PUT',
-      body: JSON.stringify({
-        enabled: input?.enabled !== false,
-        consensusType: normalizeConsensusType(input?.consensusType),
-        slaHours: normalizeOptionalPositiveIntegerParam(input?.slaHours) ?? null,
-        escalationRoleCode: normalizeOptionalStringParam(input?.escalationRoleCode) ?? null,
-        steps,
-        reason: normalizeRequiredStringParam(input?.reason, 'reason')
-      })
-    }
-  )
-}
-
-export function fetchSystemApprovalFlowInstances(roleCode: string, params?: SystemApprovalFlowInstanceListQuery) {
-  return request<SystemApprovalFlowInstanceListPayload>(
-    `/admin/v1/system/approval-flows/${encodeRequiredPathParam(roleCode, 'roleCode')}/instances${buildApprovalFlowInstanceQuery(params)}`
-  )
-}
-
-export function createSystemApprovalFlowInstance(data: CreateSystemApprovalFlowInstanceParams) {
-  const input = data as Partial<CreateSystemApprovalFlowInstanceParams> | null | undefined
-  return request<SystemApprovalFlowInstanceRecord>(
-    `/admin/v1/system/approval-flows/${encodeRequiredPathParam(input?.roleCode, 'roleCode')}/instances`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        businessType: normalizeRequiredStringParam(input?.businessType, 'businessType'),
-        businessId: normalizeRequiredStringParam(input?.businessId, 'businessId'),
-        reason: normalizeRequiredStringParam(input?.reason, 'reason'),
-        metadata: input?.metadata && typeof input.metadata === 'object' ? input.metadata : undefined
-      })
-    }
-  )
-}
-
-export function reviewSystemApprovalFlowInstanceNode(data: ReviewSystemApprovalFlowInstanceNodeParams) {
-  const input = data as Partial<ReviewSystemApprovalFlowInstanceNodeParams> | null | undefined
-  return request<SystemApprovalFlowInstanceRecord>(
-    `/admin/v1/system/approval-flows/instances/${encodeRequiredPathParam(input?.instanceId, 'instanceId')}/nodes/${encodeRequiredPathParam(input?.nodeId, 'nodeId')}/approvals`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        action: normalizeReviewActionParam(input?.action),
-        remark: normalizeRequiredStringParam(input?.remark, 'remark')
-      })
-    }
-  )
-}
-
 export function inviteSystemAccount(data: InviteSystemAccountParams) {
   const input = data as Partial<InviteSystemAccountParams> | null | undefined
   const body = {
@@ -420,22 +226,6 @@ export function resetSystemAccountPassword(data: ResetSystemAccountPasswordParam
   )
 }
 
-export function bulkReviewSystemAccountApplications(data: BulkReviewSystemAccountApplicationsParams) {
-  const input = data as Partial<BulkReviewSystemAccountApplicationsParams> | null | undefined
-  const applicationIds = normalizeApplicationIds(input?.applicationIds)
-  if (applicationIds.length === 0) {
-    throw new TypeError('applicationIds are required')
-  }
-
-  return request<BulkReviewSystemAccountApplicationsResult>('/admin/v1/system/account-applications/bulk-review', {
-    method: 'POST',
-    body: JSON.stringify({
-      applicationIds,
-      action: normalizeReviewActionParam(input?.action),
-      remark: normalizeRequiredStringParam(input?.remark, 'remark')
-    })
-  })
-}
 export function fetchSystemRoles() {
   return request<SystemRoleListPayload>('/admin/v1/system/roles')
 }

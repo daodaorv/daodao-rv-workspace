@@ -10,7 +10,7 @@
         <text v-if="section.summary" class="summary">{{ section.summary }}</text>
         <image v-for="(image,index) in section.images || []" :key="`${section.id}-${index}`" class="section-image" :src="image" mode="widthFix" />
         <view v-for="(item,index) in section.items || []" :key="`${section.id}-${index}`" class="item"><text class="item-title">{{ item.title }}</text><text class="item-desc">{{ item.description }}</text></view>
-        <text v-for="(paragraph,index) in section.paragraphs || []" :key="`${section.id}-p-${index}`" class="paragraph">{{ paragraph }}</text>
+        <rich-text v-if="section.content" class="paragraph" :nodes="section.content" />
       </view>
     </scroll-view>
   </view>

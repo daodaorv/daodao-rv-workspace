@@ -16,6 +16,14 @@ function isEnabledFlag(value) {
 export function normalizeLoginErrorMessage(error) {
   const rawMessage = typeof error?.message === 'string' ? error.message.trim() : ''
 
+  if (error?.statusCode === 401 || /^(phone|username) or password invalid$/i.test(rawMessage)) {
+    return '手机号或密码错误，请使用已分配的移动管理端账号'
+  }
+
+  if (error?.statusCode === 403 || /账号尚未通过审核或已停用/.test(rawMessage)) {
+    return '账号尚未通过审核或已停用，请联系管理员'
+  }
+
   if (!rawMessage || /login failed/i.test(rawMessage)) {
     return '登录失败，请检查账号密码或网络连接'
   }

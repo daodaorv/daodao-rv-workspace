@@ -70,6 +70,27 @@ export async function listValueFees(prisma: Prisma.TransactionClient | PrismaCli
   return { items: items.map(toValueFeePayload), total, page: input.page, pageSize: input.pageSize, pages: Math.ceil(total / input.pageSize) }
 }
 
+export async function findActiveValueFeeByCode(
+  prisma: Prisma.TransactionClient | PrismaClient,
+  code: string,
+  businessLine?: string
+) {
+  return prisma.valueFee.findFirst({
+    where: {
+      code,
+      status: 'active',
+      ...(businessLine ? { businessLine } : {})
+    }
+  })
+}
+
+export function calculateValueFeeAmount(item: Pick<ValueFee, 'priceCents' | 'pricingUnit'>, quantity: number) {
+  const normalizedQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1
+  return item.pricingUnit === 'per_day' || item.pricingUnit === 'per_person' || item.pricingUnit === 'per_km'
+    ? Math.round(item.priceCents * normalizedQuantity)
+    : item.priceCents
+}
+
 export function assertValueFeeVersion(current: Pick<ValueFee, 'version'>, expectedVersion: number) {
   if (current.version !== expectedVersion) throw createHttpError(409, '费用配置已更新，请刷新后重试')
 }

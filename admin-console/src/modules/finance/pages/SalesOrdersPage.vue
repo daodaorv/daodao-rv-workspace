@@ -1,7 +1,7 @@
 <template>
   <section class="sales-page">
     <header class="page-header"><div><h2>商城交易管理</h2><p>按新车、二手车、寄售和配件管理销售交易；收付款及分润统一进入财务台账。</p></div><el-button :loading="loading" @click="load">刷新</el-button></header>
-    <el-alert title="当前已接入销售订单登记。新车/二手车上架、寄售接车授权与车主结算、配件商品库存和发货尚待接入，暂不能在此发布商品。" type="info" :closable="false" />
+    <el-alert title="当前已接入车辆销售交易登记；商品上架、库存和发货流程尚未接入。" type="info" :closable="false" />
     <el-tabs :model-value="query.businessType || 'all'" @update:model-value="selectBusiness">
       <el-tab-pane label="全部交易" name="all" />
       <el-tab-pane v-for="item in businessTypes" :key="item.value" :label="item.label" :name="item.value" />
@@ -20,8 +20,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { changeSalesOrderStatus, createSalesOrder, listSalesOrders, recordSalesPayment, recordSalesRefund, type SalesBusinessType, type SalesOrder, type SalesOrderStatus } from '../../../api/sales-orders'
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
-const isVehicleSale = computed(() => ['new_vehicle_sale','used_vehicle_sale','consignment_sale'].includes(form.businessType))
-const businessTypes:Array<{value:SalesBusinessType;label:string}>=[{value:'new_vehicle_sale',label:'新车销售'},{value:'used_vehicle_sale',label:'二手车销售'},{value:'consignment_sale',label:'寄售成交'},{value:'marketplace',label:'商城商品'},{value:'accessory',label:'配件'}]
+const isVehicleSale = computed(() => true)
+const businessTypes:Array<{value:SalesBusinessType;label:string}>=[{value:'new_vehicle_sale',label:'新车销售'},{value:'used_vehicle_sale',label:'二手车销售'},{value:'consignment_sale',label:'寄售成交'}]
 const statusOptions:Array<{value:SalesOrderStatus;label:string}>=[{value:'draft',label:'草稿'},{value:'pending_payment',label:'待支付'},{value:'paid',label:'已支付'},{value:'delivered',label:'已交付'},{value:'completed',label:'已完成'},{value:'cancelled',label:'已取消'},{value:'refunded',label:'已退款'}]
 const route = useRoute(), router = useRouter(), page = ref(1), total = ref(0)
 const rows=ref<SalesOrder[]>([]),loading=ref(false),saving=ref(false),error=ref(''),createVisible=ref(false),query=reactive<{businessType?:SalesBusinessType;status?:SalesOrderStatus;keyword:string}>({keyword:''}),form=reactive({businessType:'new_vehicle_sale' as SalesBusinessType,resourceId:'',channelCode:'',totalYuan:0,feeName:'成交价'})

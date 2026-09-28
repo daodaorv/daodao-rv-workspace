@@ -2,7 +2,7 @@
 export type ContractTemplateBusinessType = 'rental' | 'hosting' | 'new_vehicle_sale' | 'used_vehicle_sale' | 'consignment' | 'user_agreement' | 'privacy_policy'
 export interface ContractTemplateDefinition { id: string; title: string; businessType: ContractTemplateBusinessType; requiredFields: string[]; provider: 'junziqian'; format: 'pdf'; text?: '' }
 export const contractTemplates: ContractTemplateDefinition[] = [
-  { id: 'rental-pdf-v1', title: '房车租赁合同（PDF）', businessType: 'rental', requiredFields: ['orderNo', 'tenantName', 'tenantIdentity', 'vehicleName', 'vehiclePlateNumber', 'vehicleVin'], provider: 'junziqian', format: 'pdf', text: '' },
+  { id: 'rental-pdf-v1', title: '房车租赁合同（PDF）', businessType: 'rental', requiredFields: ['orderNo', 'tenantName', 'tenantIdentity', 'vehiclePlateNumber', 'rentalPeriod'], provider: 'junziqian', format: 'pdf', text: '' },
   { id: 'hosting-pdf-v1', title: '房车托管协议（PDF）', businessType: 'hosting', requiredFields: ['businessId', 'ownerName', 'vehicleIdentification'], provider: 'junziqian', format: 'pdf' },
   { id: 'new-vehicle-sale-pdf-v1', title: '新车买卖合同（PDF）', businessType: 'new_vehicle_sale', requiredFields: ['businessId', 'buyerName', 'vehicleIdentification'], provider: 'junziqian', format: 'pdf' },
   { id: 'used-vehicle-sale-pdf-v1', title: '二手房车买卖合同（PDF）', businessType: 'used_vehicle_sale', requiredFields: ['businessId', 'buyerName', 'vehicleIdentification'], provider: 'junziqian', format: 'pdf' },

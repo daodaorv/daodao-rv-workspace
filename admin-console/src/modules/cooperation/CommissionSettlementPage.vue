@@ -17,7 +17,7 @@
         ><nav aria-label="分润基础资料" class="commission-links">
           <router-link v-for="item in configurationLinks" :key="item.to" :to="item.to">{{ item.label }}</router-link>
         </nav><el-alert
-          title="供应商底价仅在平台财务台账可见；订单分润只使用收费项目快照中未勾选‘不参与分润’的金额。"
+          title="供应商成本只保留在平台财务台账；订单分润只使用收费项目快照中未勾选‘不参与分润’的金额。"
           :closable="false"
         /><el-tabs v-model="tab">
           <el-tab-pane v-if="mode === 'commission'" label="分润方案" name="plans"
@@ -98,7 +98,7 @@
             ><el-form inline class="allocation-filters">
               <el-form-item label="业务线"><el-select v-model="allocationQuery.businessType" clearable placeholder="全部">
                 <el-option label="车辆租赁" value="vehicle_rental" /><el-option label="营地" value="campsite" /><el-option label="旅游" value="tour" /><el-option label="服务" value="service" />
-                <el-option label="新车销售" value="new_vehicle_sale" /><el-option label="二手车销售" value="used_vehicle_sale" /><el-option label="寄售销售" value="consignment_sale" /><el-option label="商城" value="marketplace" /><el-option label="配件" value="accessory" />
+                <el-option label="新车销售" value="new_vehicle_sale" /><el-option label="二手车销售" value="used_vehicle_sale" /><el-option label="寄售销售" value="consignment_sale" />
               </el-select></el-form-item>
               <el-form-item label="身份"><el-select v-model="allocationQuery.partyRole" clearable placeholder="全部"><el-option label="合作商" value="partner" /><el-option label="供应商" value="supplier" /><el-option label="车辆来源方" value="vehicle_source" /><el-option label="分销商" value="distributor" /><el-option label="合作门店" value="store" /><el-option label="用户" value="user" /></el-select></el-form-item>
               <el-form-item label="状态"><el-select v-model="allocationQuery.status" clearable placeholder="全部"><el-option label="待审核" value="pending_review" /><el-option label="已审核" value="approved" /><el-option label="已结算" value="settled" /><el-option label="已调整" value="adjusted" /></el-select></el-form-item>
@@ -135,7 +135,7 @@
             ></el-tab-pane
           >
           <el-tab-pane v-if="mode === 'suppliers'" label="供应商应付" name="suppliers"
-            ><el-button @click="loadSettlements">刷新</el-button
+            ><el-form inline><el-form-item label="来源类型"><el-select v-model="supplierQuery.sourceType" clearable placeholder="全部"><el-option label="旅游" value="tour"/><el-option label="营地" value="campsite"/><el-option label="维修" value="repair"/><el-option label="保养" value="maintenance"/></el-select></el-form-item><el-form-item label="来源单号"><el-input v-model="supplierQuery.sourceNo" clearable placeholder="订单号"/></el-form-item><el-form-item label="状态"><el-select v-model="supplierQuery.status" clearable placeholder="全部"><el-option label="待审核" value="pending"/><el-option label="已审核" value="approved"/><el-option label="已付款" value="paid"/></el-select></el-form-item><el-button type="primary" @click="loadSettlements">查询</el-button></el-form><el-button @click="loadSettlements">刷新</el-button
             ><el-button type="primary" @click="createBatch"
               >将已审核应付生成结算批次</el-button
             ><el-table :data="settlements" empty-text="暂无应付"
@@ -156,7 +156,7 @@
               ><el-table-column prop="batchNo" label="批次号" /><el-table-column
                 prop="totalCents"
                 label="批次金额"
-              /><el-table-column label="状态"><template #default="s">{{ batchStatusText(s.row.status) }}</template></el-table-column><el-table-column
+              /><el-table-column label="结算账户"><template #default="s">{{ s.row.settlementAccount ? `${s.row.settlementAccount.accountName}（${s.row.settlementAccount.accountType}）` : '历史兼容/待补录' }}</template></el-table-column><el-table-column label="状态"><template #default="s">{{ batchStatusText(s.row.status) }}</template></el-table-column><el-table-column
                 label="操作"
                 min-width="260"
                 ><template #default="s"
@@ -190,6 +190,7 @@
             <el-descriptions-item label="批次号">{{ selectedBatch.batchNo }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ batchStatusText(selectedBatch.status) }}</el-descriptions-item>
             <el-descriptions-item label="批次金额">¥{{ (selectedBatch.totalCents / 100).toFixed(2) }}</el-descriptions-item>
+            <el-descriptions-item label="结算账户">{{ selectedBatch.settlementAccountId ? '已绑定（' + selectedBatch.settlementAccountId + '）' : '历史兼容/待补录' }}</el-descriptions-item>
           </el-descriptions>
           <el-table v-if="selectedBatch" :data="selectedBatch.settlements" empty-text="暂无明细">
             <el-table-column prop="subjectName" label="合作方" /><el-table-column prop="sourceType" label="业务来源" /><el-table-column prop="sourceNo" label="来源单号" /><el-table-column label="应付金额"><template #default="scope">¥{{ (scope.row.approvedCents / 100).toFixed(2) }}</template></el-table-column><el-table-column prop="status" label="状态" />
@@ -219,8 +220,8 @@
                   ><el-select v-model="participant.partyId" placeholder="选择已登记对应身份的合作方" filterable
                     ><el-option v-for="item in eligibleParties(participant.role)" :key="item.id" :label="item.name + '（' + item.partnerNo + '）'" :value="item.id" /></el-select
                   ><el-select v-model="participant.role" class="participant-role" placeholder="身份" @change="ensureParticipantMatchesRole(participant)"
-                  ><el-option label="合作商" value="partner" /><el-option label="供应商" value="supplier" /><el-option label="服务执行方" value="service_provider" /><el-option label="车辆来源方" value="vehicle_source" /><el-option label="分销商" value="distributor" /><el-option label="合作门店" value="store" /><el-option label="导游" value="guide" /><el-option label="路线方" value="route_supplier" /></el-select
-                  ><el-input-number v-model="participant.basisPoints" :min="0" :max="10000" :step="100" />
+                  ><el-option label="合作商" value="partner" /><el-option label="供应商" value="supplier" /><el-option label="服务执行方" value="service_provider" /><el-option label="车辆来源方" value="vehicle_source" /><el-option label="分销商" value="distributor" /><el-option label="合作门店" value="store" /></el-select
+                  ><el-input-number v-model="participant.basisPoints" :min="0" :max="10000" :step="100" /><span class="field-help">分成比例（%）：{{ (participant.basisPoints / 100).toFixed(2) }}</span>
                   <el-button link type="danger" :disabled="participants.length <= 1" @click="participants.splice(index, 1)">删除</el-button
                 ></div
                 ><el-button size="small" @click="participants.push({ partyId: '', role: 'partner', basisPoints: 0 })">添加分润主体</el-button
@@ -231,17 +232,14 @@
                   ><el-option label="业务线" value="product_line" /><el-option label="车辆" value="vehicle" /><el-option label="营地" value="campsite" /><el-option label="旅游产品" value="tour" /><el-option label="服务工单" value="service" /></el-select
                 ><VehicleLibrarySelect v-if="scope.resourceType === 'vehicle'" v-model="scope.resourceId" /><el-select v-else v-model="scope.resourceId" filterable placeholder="选择具体范围"
                   ><el-option v-for="item in planScopeOptions[scope.resourceType] || []" :key="item.id" :label="item.label" :value="item.id" /></el-select
-                ><el-select v-model="scope.role" clearable placeholder="全部身份"><el-option label="合作商" value="partner" /><el-option label="供应商" value="supplier" /><el-option label="服务执行方" value="service_provider" /><el-option label="车辆来源方" value="vehicle_source" /><el-option label="分销商" value="distributor" /><el-option label="合作门店" value="store" /><el-option label="导游" value="guide" /><el-option label="路线方" value="route_supplier" /></el-select
+                ><el-select v-model="scope.role" clearable placeholder="全部身份"><el-option label="合作商" value="partner" /><el-option label="供应商" value="supplier" /><el-option label="服务执行方" value="service_provider" /><el-option label="车辆来源方" value="vehicle_source" /><el-option label="分销商" value="distributor" /><el-option label="合作门店" value="store" /></el-select
                 ><el-button link type="danger" :disabled="planScopes.length <= 1" @click="planScopes.splice(index, 1)">删除</el-button></div
                 ><el-button size="small" @click="addPlanScope">添加适用范围</el-button></div></el-form-item
-            ><el-form-item label="平台比例（基点）"
+            ><el-form-item label="平台分成比例（%）"
               ><el-input-number
                 v-model="platformPoints"
                 :min="0"
                 :max="10000" /></el-form-item
-            ><el-form-item label="来源方基础分润"
-              ><el-checkbox v-model="plan.sourceShareOutsideOperation">在经营方分润之外另行支付</el-checkbox
-              ><div class="field-help">勾选后，车辆来源方按本方案比例单独计提，不从合作商经营分润比例中抵扣。</div></el-form-item
             ><el-divider content-position="left">审批前金额试算</el-divider
             ><el-form-item label="试算收费项"><div class="preview-fees"><div v-for="item in previewFeeItems" :key="item.id" class="preview-fee-row"
               ><el-input v-model="item.name" placeholder="收费项名称" /><el-input-number v-model="item.amountYuan" :min="0" :precision="2" :step="10" /><span>元</span><el-checkbox v-model="item.excludeFromCommission">不参与分润</el-checkbox></div
@@ -338,10 +336,10 @@ const previewFeeItems = ref([
 ]);
 const previewResult = ref<Awaited<ReturnType<typeof previewCommission>> | null>(null);
 const allocationQuery = ref({ businessType: "", partyRole: "", status: "" });
+const supplierQuery = ref({ sourceType: "", sourceNo: "", status: "" });
 const plan = ref({
     planNo: "",
     businessType: "vehicle_rental",
-    sourceShareOutsideOperation: false,
   }),
   participants = ref<Array<{ partyId: string; role: string; basisPoints: number }>>([{ partyId: "", role: "partner", basisPoints: 3000 }]),
   parties = ref<Array<{ id: string; name: string; partnerNo: string; roles: string[] }>>([]);
@@ -391,7 +389,7 @@ const loadPlans = async () => {
 };
 const openNewPlan = async () => {
   copiedPlanVersion.value = null;
-  plan.value = { planNo: "", businessType: "vehicle_rental", sourceShareOutsideOperation: false };
+  plan.value = { planNo: "", businessType: "vehicle_rental" };
   planTerms.value = { basisType: "fee_items", applicableFeeTypes: [], excludedFeeTypes: [], settlementTrigger: "completed_after_dispute", settlementCycle: "monthly", refundAdjustmentRule: "next_period" };
   platformPoints.value = 7000;
   participants.value = [{ partyId: "", role: "partner", basisPoints: 3000 }];
@@ -405,7 +403,7 @@ const openNewPlan = async () => {
 const copyPlan = async (source: CommissionPlan) => {
   const platform = source.participants.find((item) => item.role === "platform");
   copiedPlanVersion.value = source.version;
-  plan.value = { planNo: source.planNo, businessType: source.businessType, sourceShareOutsideOperation: source.sourceShareOutsideOperation };
+  plan.value = { planNo: source.planNo, businessType: source.businessType };
   planTerms.value = {
     basisType: source.basisType,
     applicableFeeTypes: [...source.applicableFeeTypes],
@@ -467,14 +465,14 @@ async function reviewCredit(id:string,approved:boolean) {
 }
 const loadSettlements = async () => {
   try {
-    settlements.value = (await listSupplierSettlements()).items;
+    settlements.value = (await listSupplierSettlements({ sourceType: supplierQuery.value.sourceType || undefined, sourceNo: supplierQuery.value.sourceNo || undefined, status: supplierQuery.value.status || undefined, page: 1 })).items;
   } catch (e) {
     error.value = message(e);
   }
 };
 const loadBatches = async () => {
   try {
-    batches.value = await listSettlementBatches();
+    batches.value = await listSettlementBatches({ status: supplierQuery.value.status || undefined });
   } catch (e) {
     error.value = message(e);
   }

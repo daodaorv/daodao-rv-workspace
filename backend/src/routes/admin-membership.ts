@@ -125,6 +125,33 @@ const updateBenefitSchema = z
     message: 'at least one membership benefit field is required'
   })
 
+const createPackageSchema = z.object({
+  id: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(40),
+  price: z.coerce.number().int().nonnegative(),
+  originalPrice: z.coerce.number().int().nonnegative(),
+  durationMonths: z.coerce.number().int().min(1).max(60),
+  isRecommended: z.boolean().default(false),
+  active: z.boolean().default(true),
+  autoRenewEnabled: z.boolean().default(true),
+  autoRenewDescription: z.string().trim().min(1).max(120),
+  sort: z.coerce.number().int().min(0).default(0),
+  benefitIds: z.array(z.string().trim().min(1)).min(1)
+})
+
+const createBenefitSchema = z.object({
+  id: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(40),
+  description: z.string().trim().min(1).max(120),
+  icon: z.string().trim().min(1).max(40),
+  type: z.enum(['DISCOUNT', 'COUPON', 'FREE_SERVICE', 'PRIORITY_BOOKING', 'DEPOSIT_WAIVER', 'DEDICATED_SUPPORT']),
+  value: z.string().trim().max(120).optional(),
+  grantQuantity: z.coerce.number().int().min(1).max(999).default(1),
+  validityDays: z.coerce.number().int().min(1).max(3650).optional(),
+  active: z.boolean().default(true),
+  sort: z.coerce.number().int().min(0).default(0)
+})
+
 function generateMembershipRefundNo() {
   const now = new Date()
   const y = now.getFullYear()
@@ -269,6 +296,31 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     })
   })
 
+  app.post('/v1/membership/packages', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const body = createPackageSchema.parse(request.body)
+    const benefitIds = await ensureBenefitIdsExist(app, body.benefitIds)
+    const created = await app.prisma.membershipPackage.create({
+      data: {
+        id: body.id ?? `membership_package_${Date.now()}`,
+        name: body.name,
+        price: body.price,
+        originalPrice: body.originalPrice,
+        durationMonths: body.durationMonths,
+        isRecommended: body.isRecommended,
+        active: body.active,
+        autoRenewEnabled: body.autoRenewEnabled,
+        autoRenewDescription: body.autoRenewDescription,
+        sort: body.sort,
+        packageBenefits: { create: benefitIds.map((benefitId, sort) => ({ benefitId, sort })) }
+      },
+      include: { packageBenefits: { include: { benefit: true } }, _count: { select: { packageBenefits: true } } }
+    })
+    const payload = toAdminMembershipPackagePayload(created)
+    await createAdminAuditLog(app, { module: 'membership', action: 'membership.package.create', actorId: request.user.sub, targetType: 'membership_package', targetId: created.id, after: payload as Prisma.InputJsonValue })
+    return success(payload)
+  })
+
   app.patch('/v1/membership/packages/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
@@ -352,6 +404,18 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     return success({
       benefits
     })
+  })
+
+  app.post('/v1/membership/benefits', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const body = createBenefitSchema.parse(request.body)
+    const created = await app.prisma.membershipBenefit.create({
+      data: { id: body.id ?? `membership_benefit_${Date.now()}`, name: body.name, description: body.description, icon: body.icon, type: body.type, value: body.value, grantQuantity: body.grantQuantity, validityDays: body.validityDays, active: body.active, sort: body.sort },
+      include: { _count: { select: { packageBenefits: true } } }
+    })
+    const payload = toAdminMembershipBenefitPayload(created)
+    await createAdminAuditLog(app, { module: 'membership', action: 'membership.benefit.create', actorId: request.user.sub, targetType: 'membership_benefit', targetId: created.id, after: payload as Prisma.InputJsonValue })
+    return success(payload)
   })
 
   app.get('/v1/membership/user-entitlements', { preHandler: [app.authenticate] }, async (request, reply) => {

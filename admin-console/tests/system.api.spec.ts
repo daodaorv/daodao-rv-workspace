@@ -167,45 +167,6 @@ describe('admin system api', () => {
     )
   })
 
-  it('requests and reviews staff account applications with sanitized params', async () => {
-    const {
-      fetchSystemAccountApplications,
-      reviewSystemAccountApplication
-    } = await import('@/api/system')
-
-    fetchMock
-      .mockResolvedValueOnce(createSuccessPayload({ applications: [], pagination: { current: 2, pageSize: 10, total: 0, pages: 0 } }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'application/1', status: 'approved' }))
-
-    await fetchSystemAccountApplications({
-      status: ' pending ',
-      targetUserType: ' mobile_admin ',
-      roleCode: ' mobile_admin ',
-      keyword: ' 138 ',
-      page: '2',
-      pageSize: 10
-    } as any)
-    await reviewSystemAccountApplication({
-      applicationId: ' application/1 ',
-      action: ' approve ',
-      remark: ' allow ops access '
-    } as any)
-
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/account-applications?keyword=138&status=pending&targetUserType=mobile_admin&roleCode=mobile_admin&page=2&pageSize=10'
-    )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/account-applications/application%2F1/review'
-    )
-    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
-      JSON.stringify({
-        action: 'approve',
-        remark: 'allow ops access'
-      })
-    )
-  })
-
   it('requests and updates system settings with explicit category routes', async () => {
     const { fetchSystemSetting, fetchSystemSettings, updateSystemSetting } = await import('@/api/system')
 
@@ -395,7 +356,7 @@ describe('admin system api', () => {
   })
 
   it('rejects malformed system action params before request', async () => {
-    const { reviewSystemAccountApplication, updateSystemAccountStatus, updateSystemRolePermissions } = await import('@/api/system')
+    const { updateSystemAccountStatus, updateSystemRolePermissions } = await import('@/api/system')
 
     await expect(
       Promise.resolve().then(() =>
@@ -416,161 +377,6 @@ describe('admin system api', () => {
       )
     ).rejects.toThrow('roleCode is required')
 
-    await expect(
-      Promise.resolve().then(() =>
-        reviewSystemAccountApplication({
-          applicationId: 'application-1',
-          action: 'hold',
-          remark: 'x'
-        } as any)
-      )
-    ).rejects.toThrow('action must be approve or reject')
-
     expect(fetchMock).not.toHaveBeenCalled()
-  })
-  it('requests approval flows, invitations, password reset, and bulk review with sanitized bodies', async () => {
-    const {
-      bulkReviewSystemAccountApplications,
-      createSystemApprovalFlowInstance,
-      fetchSystemApprovalFlows,
-      fetchSystemApprovalFlowInstances,
-      inviteSystemAccount,
-      resetSystemAccountPassword,
-      reviewSystemApprovalFlowInstanceNode,
-      updateSystemApprovalFlow
-    } = await import('@/api/system')
-
-    fetchMock
-      .mockResolvedValueOnce(createSuccessPayload({ flows: [] }))
-      .mockResolvedValueOnce(createSuccessPayload({ roleCode: 'store_operator', steps: [] }))
-      .mockResolvedValueOnce(createSuccessPayload({ instances: [], pagination: { current: 1, pageSize: 10, total: 0, pages: 0 } }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'instance-1', status: 'pending', nodes: [] }))
-      .mockResolvedValueOnce(createSuccessPayload({ id: 'instance-1', status: 'approved', nodes: [] }))
-      .mockResolvedValueOnce(createSuccessPayload({ account: { id: 'account-1' }, issuedPassword: 'IssuePass9!' }))
-      .mockResolvedValueOnce(createSuccessPayload({ accountId: 'account-1', issuedPassword: 'ResetPass9!' }))
-      .mockResolvedValueOnce(createSuccessPayload({ reviewed: [], failed: [] }))
-
-    await fetchSystemApprovalFlows()
-    await updateSystemApprovalFlow({
-      roleCode: ' store_operator ',
-      enabled: true,
-      consensusType: ' quorum ',
-      slaHours: '48',
-      escalationRoleCode: ' pc_admin ',
-      steps: [
-        {
-          stepCode: ' store_binding_review ',
-          stepName: ' 门店绑定复核 ',
-          approverRoleCodes: [' pc_admin ', ' finance_admin '],
-          requiredApprovals: '2',
-          consensusType: ' quorum ',
-          slaHours: '12',
-          required: true
-        },
-        { stepCode: ' ', stepName: '空', approverRoleCode: 'pc_admin', required: true }
-      ],
-      reason: ' 双节点复核 '
-    } as any)
-    await fetchSystemApprovalFlowInstances(' store_operator ', { status: ' pending ', businessType: ' staff_account ', page: 1, pageSize: 10 } as any)
-    await createSystemApprovalFlowInstance({
-      roleCode: ' store_operator ',
-      businessType: ' staff_account ',
-      businessId: ' app-1 ',
-      reason: ' 创建实例 ',
-      metadata: { source: 'system_accounts_page' }
-    } as any)
-    await reviewSystemApprovalFlowInstanceNode({
-      instanceId: ' instance-1 ',
-      nodeId: ' node-1 ',
-      action: ' approve ',
-      remark: ' 同意 '
-    } as any)
-    await inviteSystemAccount({
-      phone: ' 13855550103 ',
-      nickname: ' 门店运营 ',
-      targetUserType: ' pc_admin ',
-      roleCode: ' store_operator ',
-      storeId: ' store_hz_001 ',
-      password: ' IssuePass9! ',
-      reason: ' 邀请门店运营 '
-    } as any)
-    await resetSystemAccountPassword({
-      accountId: ' account/1 ',
-      password: ' ResetPass9! ',
-      reason: ' 重置密码 '
-    } as any)
-    await bulkReviewSystemAccountApplications({
-      applicationIds: [' app/1 ', ' ', ' app/2 ', 'app/1'],
-      action: ' approve ',
-      remark: ' 批量通过 '
-    } as any)
-
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/approval-flows')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/approval-flows/store_operator'
-    )
-    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PUT')
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
-      JSON.stringify({
-        enabled: true,
-        consensusType: 'quorum',
-        slaHours: 48,
-        escalationRoleCode: 'pc_admin',
-        steps: [
-          {
-            stepCode: 'store_binding_review',
-            stepName: '门店绑定复核',
-            approverRoleCode: 'pc_admin',
-            approverRoleCodes: ['pc_admin', 'finance_admin'],
-            required: true,
-            requiredApprovals: 2,
-            consensusType: 'quorum',
-            slaHours: 12,
-            sequence: 1
-          }
-        ],
-        reason: '双节点复核'
-      })
-    )
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/approval-flows/store_operator/instances?status=pending&businessType=staff_account&page=1&pageSize=10'
-    )
-    expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/approval-flows/store_operator/instances'
-    )
-    expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
-      JSON.stringify({ businessType: 'staff_account', businessId: 'app-1', reason: '创建实例', metadata: { source: 'system_accounts_page' } })
-    )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/approval-flows/instances/instance-1/nodes/node-1/approvals'
-    )
-    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: '同意' }))
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/system/account-invitations')
-    expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(
-      JSON.stringify({
-        phone: '13855550103',
-        nickname: '门店运营',
-        targetUserType: 'pc_admin',
-        roleCode: 'store_operator',
-        storeId: 'store_hz_001',
-        password: 'IssuePass9!',
-        reason: '邀请门店运营'
-      })
-    )
-    expect(fetchMock.mock.calls[6]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/accounts/account%2F1/password-reset'
-    )
-    expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ password: 'ResetPass9!', reason: '重置密码' }))
-    expect(fetchMock.mock.calls[7]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/system/account-applications/bulk-review'
-    )
-    expect(fetchMock.mock.calls[7]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[7]?.[1]?.body).toBe(
-      JSON.stringify({ applicationIds: ['app/1', 'app/2'], action: 'approve', remark: '批量通过' })
-    )
   })
 })

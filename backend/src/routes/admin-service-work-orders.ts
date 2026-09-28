@@ -38,7 +38,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
     const storeId = body.storeId || (scope.type !== 'platform' ? scope.storeId : undefined)
     if (scope.type !== 'platform' && storeId !== scope.storeId) throw createHttpError(403, '只能向所属门店发布工单')
     if (storeId && !await app.prisma.store.findUnique({ where: { id: storeId }, select: { id: true } })) throw createHttpError(400, '所选门店不存在')
-    if (body.executorDirectoryId) { const now = new Date(); const directory = await app.prisma.serviceExecutorDirectory.findUnique({ where: { id: body.executorDirectoryId }, include: { types: true, stores: true } }); if (!directory || directory.status !== 'active' || (directory.effectiveFrom && directory.effectiveFrom > now) || (directory.effectiveTo && directory.effectiveTo < now)) throw createHttpError(400, '所选服务执行主体当前不可用'); if (!directory.types.some(item => item.serviceType === body.serviceType)) throw createHttpError(400, '执行主体不支持当前服务类型'); if (directory.stores.length > 0 && (!storeId || !directory.stores.some(item => item.storeId === storeId))) throw createHttpError(400, '执行主体不在当前门店范围内') }
+    if (body.executorDirectoryId) { const directory = await app.prisma.serviceExecutorDirectory.findUnique({ where: { id: body.executorDirectoryId }, include: { types: true, stores: true } }); if (!directory || directory.status !== 'active') throw createHttpError(400, '所选服务执行主体当前不可用'); if (!directory.types.some(item => item.serviceType === body.serviceType)) throw createHttpError(400, '执行主体不支持当前服务类型'); if (directory.stores.length > 0 && (!storeId || !directory.stores.some(item => item.storeId === storeId))) throw createHttpError(400, '执行主体不在当前门店范围内') }
     const workOrderNo = `SW-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`
     if (body.executorAmountCents + body.platformFeeCents + body.materialAmountCents > body.publishedAmountCents) throw createHttpError(400, '执行应付、平台服务费和材料费合计不能超过工单发布金额')
     const feeSnapshot = body.feeSnapshot ?? [
@@ -60,7 +60,7 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
       const attribution = body.vehicleId ? await resolveResourceAttribution(tx, 'vehicle', body.vehicleId) : { partners: [] }
       const commissionSnapshot = {
         version: 1,
-        plan: plan ? { id: plan.id, version: plan.version, participants: plan.participants, sourceShareOutsideOperation: plan.sourceShareOutsideOperation, snapshot: plan.snapshot } : null,
+        plan: plan ? { id: plan.id, version: plan.version, participants: plan.participants, snapshot: plan.snapshot } : null,
         sourcePartners: attribution.partners.filter(item => item.relationRole === 'vehicle_source' && item.basisPoints !== null).map(item => ({ partnerId: item.partnerId, basisPoints: item.basisPoints }))
       }
       return tx.serviceWorkOrder.create({ data: { id, workOrderNo, ...body, feeSnapshot: resolved?.feeSnapshot ?? feeSnapshot as Prisma.InputJsonValue, commissionSnapshot: commissionSnapshot as Prisma.InputJsonValue, storeId, requirementSnapshot: body.requirementSnapshot as Prisma.InputJsonValue, createdById: request.user.sub } })

@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination, centsToYuan, ensurePcAdminUser } from './admin-helpers.js'
+import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { getCouponApplicableProducts } from '../services/coupon-service.js'
 
@@ -24,6 +24,30 @@ const updateCouponStatusSchema = z.object({
 
 const copyCouponSchema = z.object({
   reason: z.string().trim().max(200).optional()
+})
+
+const createCouponSchema = z.object({
+  id: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(120),
+  type: z.string().trim().min(1).max(40),
+  amount: z.coerce.number().int().nonnegative(),
+  minAmount: z.coerce.number().int().nonnegative().default(0),
+  scope: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(300).optional(),
+  stackRule: z.string().trim().max(300).optional(),
+  specialLimit: z.string().trim().max(300).optional(),
+  price: z.coerce.number().int().nonnegative().default(0),
+  stock: z.coerce.number().int().nonnegative().default(0),
+  limitPerUser: z.coerce.number().int().positive().default(1),
+  validFrom: z.string().datetime().optional(),
+  validTo: z.string().datetime().optional(),
+  badge: z.string().trim().max(40).optional(),
+  isNew: z.boolean().default(false),
+  isVip: z.boolean().default(false),
+  isHot: z.boolean().default(false),
+  categoryCode: z.string().trim().min(1).max(40),
+  categoryName: z.string().trim().min(1).max(80),
+  applicableProducts: z.array(z.string().trim().min(1).max(80)).max(50).default([])
 })
 
 const previewCouponQuerySchema = z.object({
@@ -310,6 +334,43 @@ export async function registerAdminCouponRoutes(app: FastifyInstance) {
     }
 
     return success(await buildCouponOperationSummary(app, coupon))
+  })
+
+  app.post('/v1/coupons', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const body = createCouponSchema.parse(request.body)
+    if (body.validFrom && body.validTo && new Date(body.validTo) < new Date(body.validFrom)) {
+      throw createHttpError(400, '优惠券结束时间不能早于开始时间')
+    }
+    const created = await app.prisma.coupon.create({
+      data: {
+        id: body.id ?? `coupon_${randomUUID().replaceAll('-', '')}`,
+        name: body.name,
+        type: body.type,
+        amount: body.amount,
+        minAmount: body.minAmount,
+        scope: body.scope,
+        description: body.description,
+        stackRule: body.stackRule,
+        specialLimit: body.specialLimit,
+        price: body.price,
+        stock: body.stock,
+        limitPerUser: body.limitPerUser,
+        validFrom: body.validFrom ? new Date(body.validFrom) : undefined,
+        validTo: body.validTo ? new Date(body.validTo) : undefined,
+        badge: body.badge,
+        isNew: body.isNew,
+        isVip: body.isVip,
+        isHot: body.isHot,
+        categoryCode: body.categoryCode,
+        categoryName: body.categoryName,
+        applicableProducts: body.applicableProducts,
+        status: 'draft'
+      },
+      include: couponInclude
+    })
+    await createAdminAuditLog(app, { ...getActor(request), module: 'coupon', action: 'coupon.template.create', targetType: 'coupon', targetId: created.id, after: toCouponPayload(created) })
+    return success(toCouponPayload(created))
   })
 
   app.post('/v1/coupons/:id/copy', { preHandler: [app.authenticate] }, async (request, reply) => {

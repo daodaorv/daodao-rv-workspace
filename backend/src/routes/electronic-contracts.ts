@@ -54,8 +54,13 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       const order = await app.prisma.order.findUnique({ where: { id: body.businessId }, include: { vehicle: true } })
       if (!order || ['cancelled', 'refunded'].includes(order.status)) throw createHttpError(400, '租赁订单不存在或已取消')
       accountId = order.accountId; storeId = order.pickupStoreId
+      const formatRentalTime = (value: Date) => new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).format(value)
+      const rentalPeriod = `${formatRentalTime(order.pickupTime)} 至 ${formatRentalTime(order.returnTime)}（北京时间）`
       fixedFields = { orderNo: order.orderNo, payableAmount: (order.actualAmount / 100).toFixed(2), renterName: order.contactName,
-        renterIdentity: order.contactIdCard || '', vehicleModel: order.vehicle.name, plateNumber: order.vehicle.licensePlate || '', vin: order.vehicle.vin || '', seats: String(order.vehicle.seats) }
+        renterIdentity: order.contactIdCard || '', plateNumber: order.vehicle.licensePlate || '', rentalPeriod }
       const customer = body.signers.find(s => s.accountId === accountId)
       if (!order.contactIdCard || customer?.identityCard !== order.contactIdCard || customer.fullName !== order.contactName || customer.mobile !== order.contactPhone) throw createHttpError(400, '签署人须与订单实际承租人一致，请先核验订单联系人')
     } else {
@@ -74,7 +79,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     if (body.signers.length !== 2 || person.searchKey !== (rental ? '承租方签署处' : '委托人签署处') || enterprise.searchKey !== (rental ? '出租方签署处' : '运营方签署处')) throw createHttpError(400, '签署角色与批准模板不一致')
     const identities: Record<string, string> = rental ? { lessorName: enterprise.fullName, lessorCreditCode: enterprise.identityCard, renterName: person.fullName, renterIdentity: person.identityCard }
       : { ownerName: person.fullName, ownerIdentity: person.identityCard, operatorName: enterprise.fullName, operatorIdentity: enterprise.identityCard }
-    const templateParams = buildPdfParameters(template, {...fixedFields,...identities,businessId:body.businessId,tenantName:fixedFields.renterName||'',tenantIdentity:fixedFields.renterIdentity||'',vehicleName:fixedFields.vehicleModel||'',vehiclePlateNumber:fixedFields.plateNumber||'',vehicleVin:fixedFields.vin||''})
+    const templateParams = buildPdfParameters(template, {...fixedFields,...identities,businessId:body.businessId,tenantName:fixedFields.renterName||'',tenantIdentity:fixedFields.renterIdentity||'',vehiclePlateNumber:fixedFields.plateNumber||''})
     const pdfPayload = JSON.stringify({ format: 'pdf', templateNo: published.providerTemplateNo, templateVersion:published.version, fileAssetId:published.fileAssetId, fileHash:published.fileHash, templateParams })
     const contentHash = contractHash(pdfPayload + JSON.stringify(body.signers))
     const key = { businessType: body.businessType, businessId: body.businessId, templateId: body.templateId, version: body.version }

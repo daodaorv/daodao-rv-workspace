@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { valueFeeCreateSchema, normalizeValueFeeCode, toValueFeePayload } from '../src/services/value-fee-service.js'
+import { calculateValueFeeAmount, valueFeeCreateSchema, normalizeValueFeeCode, toValueFeePayload } from '../src/services/value-fee-service.js'
 
 describe('统一增值费用目录契约', () => {
   it('normalizes a structured fee and generates a stable code when missing', () => {
@@ -30,5 +30,10 @@ describe('统一增值费用目录契约', () => {
       name: '错误费用', businessLine: 'rental', feeType: 'other', pricingUnit: 'per_month', priceCents: -1,
       scopeType: 'platform', scope: {}, required: false, defaultSelected: false, maxDays: null, description: ''
     })).toThrow()
+  })
+
+  it('calculates quantity-based fees from the shared catalog unit', () => {
+    expect(calculateValueFeeAmount({ priceCents: 5000, pricingUnit: 'per_day' }, 3)).toBe(15000)
+    expect(calculateValueFeeAmount({ priceCents: 8000, pricingUnit: 'per_order' }, 3)).toBe(8000)
   })
 })

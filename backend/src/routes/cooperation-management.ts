@@ -25,8 +25,8 @@ function settlementAccountPayload<T extends { accountNumber: string }>(account: 
 }
 
 export async function registerCooperationManagementRoutes(app: FastifyInstance) {
-  const roleSchema = z.enum(['supplier','distributor','vehicle_source','operator','store','guide','route_supplier','service_provider'])
-  const resourceSchema = z.object({ resourceType: z.enum(['vehicle','campsite','tour','guide','route','store','service']), resourceId: z.string().trim().min(1), relationRole: z.string().trim().min(1).max(60), basisPoints: z.number().int().min(0).max(10000).nullable().optional(), effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(), effectiveTo: z.string().datetime({ offset: true }).nullable().optional() }).strict()
+  const roleSchema = z.enum(['supplier','distributor','vehicle_source','operator','store','service_provider'])
+  const resourceSchema = z.object({ resourceType: z.enum(['vehicle','campsite','tour','store','service']), resourceId: z.string().trim().min(1), relationRole: z.string().trim().min(1).max(60), basisPoints: z.number().int().min(0).max(10000).nullable().optional(), effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(), effectiveTo: z.string().datetime({ offset: true }).nullable().optional() }).strict()
   const supplierProductSchema = z.object({
     code: z.string().trim().min(2).max(80),
     name: z.string().trim().min(2).max(160),
@@ -36,7 +36,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     adultCostCents: z.number().int().min(0).default(0),
     childCostCents: z.number().int().min(0).default(0),
     fixedCostCents: z.number().int().min(0).default(0),
-    settlementMethod: z.string().trim().min(1).max(40).default('offline_bank_transfer'),
+    settlementMethod: z.enum(['offline_bank_transfer', 'platform_balance', 'monthly_settlement']).default('offline_bank_transfer'),
     assetIds: z.array(z.string().trim().min(1)).max(50).default([]),
     status: z.enum(['active', 'inactive']).default('active'),
     effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
@@ -71,27 +71,6 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const effectiveTo = body.effectiveTo === undefined ? current.effectiveTo : body.effectiveTo ? new Date(body.effectiveTo) : null
     if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) throw createHttpError(400, '供应产品生效时间不能晚于失效时间')
     return success(await app.prisma.cooperationSupplierProduct.update({ where: { id: productId }, data: { ...body, ...(body.assetIds ? { assetIds: body.assetIds as Prisma.InputJsonValue } : {}), effectiveFrom, effectiveTo } }))
-  })
-  app.get('/v1/cooperation/directories', { preHandler: [app.authenticate] }, async request => {
-    await platformOnly(app, request)
-    const query = z.object({ resourceType: z.enum(['guide', 'route']), keyword: z.string().trim().max(120).default('') }).parse(request.query)
-    if (query.resourceType === 'guide') {
-      return success(await app.prisma.guideDirectory.findMany({ where: { status: 'active', ...(query.keyword ? { OR: [{ name: { contains: query.keyword } }, { guideNo: { contains: query.keyword } }] } : {}) }, orderBy: { name: 'asc' }, take: 100 }))
-    }
-    return success(await app.prisma.routeDirectory.findMany({ where: { status: 'active', ...(query.keyword ? { OR: [{ name: { contains: query.keyword } }, { routeNo: { contains: query.keyword } }, { departure: { contains: query.keyword } }, { destination: { contains: query.keyword } }] } : {}) }, orderBy: { name: 'asc' }, take: 100 }))
-  })
-  app.post('/v1/cooperation/directories', { preHandler: [app.authenticate] }, async request => {
-    await platformOnly(app, request)
-    const body = z.discriminatedUnion('resourceType', [
-      z.object({ resourceType: z.literal('guide'), guideNo: z.string().trim().min(2).max(80), name: z.string().trim().min(2).max(120), phone: z.string().trim().max(30).nullable().optional(), remark: z.string().trim().max(500).default('') }).strict(),
-      z.object({ resourceType: z.literal('route'), routeNo: z.string().trim().min(2).max(80), name: z.string().trim().min(2).max(120), departure: z.string().trim().min(1).max(80), destination: z.string().trim().min(1).max(80), remark: z.string().trim().max(500).default('') }).strict()
-    ]).parse(request.body)
-    if (body.resourceType === 'guide') {
-      const { resourceType: _resourceType, ...data } = body
-      return success(await app.prisma.guideDirectory.create({ data: { ...data, createdById: request.user.sub } }))
-    }
-    const { resourceType: _resourceType, ...data } = body
-    return success(await app.prisma.routeDirectory.create({ data: { ...data, createdById: request.user.sub } }))
   })
   app.get('/v1/cooperation/partners/:id/profile', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
@@ -184,11 +163,11 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const roles = new Set(partner.roles.map(item => item.role))
     const allowedByRole: Record<string, string[]> = {
       vehicle_source: ['vehicle'], operator: ['vehicle'], store: ['store'], service_provider: ['service'],
-      guide: ['guide'], route_supplier: ['route'], supplier: ['vehicle', 'campsite', 'tour', 'guide', 'route', 'service', 'store'],
+      supplier: ['vehicle', 'campsite', 'tour', 'service', 'store'],
       distributor: ['vehicle', 'campsite', 'tour', 'store']
     }
     if (!roles.has(body.relationRole) || !(allowedByRole[body.relationRole] ?? []).includes(body.resourceType)) throw createHttpError(400, '关联身份必须已登记且支持所选资源类型')
-    const resourceExists = body.resourceType === 'vehicle' ? await app.prisma.vehicle.count({ where: { id: body.resourceId } }) : body.resourceType === 'campsite' ? await app.prisma.campsite.count({ where: { id: body.resourceId } }) : body.resourceType === 'tour' ? await app.prisma.tour.count({ where: { id: body.resourceId } }) : body.resourceType === 'store' ? await app.prisma.store.count({ where: { id: body.resourceId } }) : body.resourceType === 'service' ? await app.prisma.serviceWorkOrder.count({ where: { id: body.resourceId } }) : body.resourceType === 'guide' ? await app.prisma.guideDirectory.count({ where: { id: body.resourceId, status: 'active' } }) : await app.prisma.routeDirectory.count({ where: { id: body.resourceId, status: 'active' } })
+    const resourceExists = body.resourceType === 'vehicle' ? await app.prisma.vehicle.count({ where: { id: body.resourceId } }) : body.resourceType === 'campsite' ? await app.prisma.campsite.count({ where: { id: body.resourceId } }) : body.resourceType === 'tour' ? await app.prisma.tour.count({ where: { id: body.resourceId } }) : body.resourceType === 'store' ? await app.prisma.store.count({ where: { id: body.resourceId } }) : await app.prisma.serviceWorkOrder.count({ where: { id: body.resourceId } })
     if (!resourceExists) throw createHttpError(400, '关联资源不存在')
     return success(await app.prisma.cooperationResourceBinding.upsert({ where: { partnerId_resourceType_resourceId_relationRole: { partnerId: id, resourceType: body.resourceType, resourceId: body.resourceId, relationRole: body.relationRole } }, create: { partnerId: id, resourceType: body.resourceType, resourceId: body.resourceId, relationRole: body.relationRole, basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null }, update: { status: 'active', basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null } }))
   })
@@ -215,6 +194,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const parsed=partnerInputSchema.extend({requestId:z.string().uuid()}).safeParse(request.body)
     if(!parsed.success)throw createHttpError(400,'请完整填写合作方主体、联系人与适用门店')
     const {storeIds,requestId,...data}=parsed.data
+    if (data.storeScopeMode === 'selected_stores' && storeIds.length === 0) throw createHttpError(400, '请选择至少一个适用门店')
     await validateStores(app,storeIds)
     const saved=await app.prisma.$transaction(async tx=>{
       const id='cp-'+requestId
@@ -225,7 +205,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
         if(!same)throw createHttpError(409,'该提交编号已用于其他资料，请刷新核对')
         return existing
       }
-      const record=await tx.cooperationPartner.create({data:{id,...data,partnerNo:'CP'+randomUUID().replaceAll('-','').slice(0,16).toUpperCase(),createdById:request.user.sub,updatedById:request.user.sub,stores:{create:storeIds.map(storeId=>({storeId}))}},include:{stores:true}})
+      const record=await tx.cooperationPartner.create({data:{id,...data,partnerNo:'CP'+randomUUID().replaceAll('-','').slice(0,16).toUpperCase(),createdById:request.user.sub,updatedById:request.user.sub,stores:{create:data.storeScopeMode === 'all_stores' ? [] : storeIds.map(storeId=>({storeId}))}},include:{stores:true}})
       await tx.distributionChannelCode.create({ data: { code: `P-${record.partnerNo}`, partnerId: record.id, basisPoints: 0, status: 'active', createdById: request.user.sub } })
       await tx.adminAuditLog.create({data:{module:'cooperation',action:'cooperation.partner.create',actorId:request.user.sub,targetType:'cooperation_partner',targetId:record.id,after:payload(record) as Prisma.InputJsonValue}})
       return record
@@ -238,6 +218,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const parsed=partnerInputSchema.extend({expectedVersion:z.number().int().positive()}).safeParse(request.body)
     if(!parsed.success)throw createHttpError(400,'合作方资料或版本无效')
     const {storeIds,expectedVersion,...data}=parsed.data
+    if (data.storeScopeMode === 'selected_stores' && storeIds.length === 0) throw createHttpError(400, '请选择至少一个适用门店')
     await validateStores(app,storeIds)
     return success(payload(await app.prisma.$transaction(async tx=>{
       await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
@@ -246,7 +227,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
       if(record.version!==expectedVersion)throw createHttpError(409,'合作方资料已更新，请刷新后重试')
       if(!['draft','rejected'].includes(record.status))throw createHttpError(409,'仅草稿或驳回资料可编辑，已生效主体不得直接改写')
       await tx.cooperationPartnerStore.deleteMany({where:{partnerId:id}})
-      const saved=await tx.cooperationPartner.update({where:{id},data:{...data,version:{increment:1},updatedById:request.user.sub,stores:{create:storeIds.map(storeId=>({storeId}))}},include:{stores:true}})
+      const saved=await tx.cooperationPartner.update({where:{id},data:{...data,version:{increment:1},updatedById:request.user.sub,stores:{create:data.storeScopeMode === 'all_stores' ? [] : storeIds.map(storeId=>({storeId}))}},include:{stores:true}})
       await tx.adminAuditLog.create({data:{module:'cooperation',action:'cooperation.partner.update',actorId:request.user.sub,targetType:'cooperation_partner',targetId:id,before:payload(record) as Prisma.InputJsonValue,after:payload(saved) as Prisma.InputJsonValue}})
       return saved
     })))

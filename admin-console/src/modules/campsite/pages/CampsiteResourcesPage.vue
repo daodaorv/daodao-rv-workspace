@@ -12,11 +12,17 @@
           <el-option label="上架" value="active" />
           <el-option label="下架" value="inactive" />
         </el-select>
-        <el-button type="primary" @click="loadResources">刷新</el-button>
+        <el-button type="primary" @click="openCreateCampsite">新增营地</el-button>
+        <el-button @click="loadResources">刷新</el-button>
       </div>
     </section>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+    <el-alert type="info" :closable="false" title="客户增值费用（保险、服务费、异地还车费等）统一在增值费用中心维护；本页面的分润收费项仅用于财务分润规则。">
+      <template #default>
+        <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
+      </template>
+    </el-alert>
 
     <el-table v-loading="loading" :data="resources" row-key="id" border empty-text="暂无营地资源">
       <el-table-column label="营地" min-width="240">
@@ -219,6 +225,20 @@
         </section>
       </div>
     </el-drawer>
+
+    <el-drawer v-model="createVisible" size="520px" title="新增营地">
+      <el-form label-position="top" class="edit-form">
+        <el-form-item label="营地名称"><el-input v-model="createForm.name" /></el-form-item>
+        <el-form-item label="营地类型"><el-input v-model="createForm.type" placeholder="房车营地" /></el-form-item>
+        <el-form-item label="地址"><el-input v-model="createForm.address" /></el-form-item>
+        <div class="form-grid"><el-form-item label="纬度"><el-input-number v-model="createForm.latitude" :min="-90" :max="90" :precision="6" /></el-form-item><el-form-item label="经度"><el-input-number v-model="createForm.longitude" :min="-180" :max="180" :precision="6" /></el-form-item></div>
+        <el-form-item label="封面图片"><el-input v-model="createForm.coverImage" placeholder="https://..." /></el-form-item>
+        <el-form-item label="起价"><el-input-number v-model="createForm.minPrice" :min="0" :precision="2" /></el-form-item>
+        <el-form-item label="描述"><el-input v-model="createForm.description" type="textarea" :rows="4" /></el-form-item>
+        <el-form-item label="状态"><el-select v-model="createForm.status"><el-option label="下架" value="inactive" /><el-option label="上架" value="active" /></el-select></el-form-item>
+        <div class="drawer-actions"><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="creatingCampsite" @click="saveNewCampsite">保存营地</el-button></div>
+      </el-form>
+    </el-drawer>
   </div>
 </template>
 
@@ -242,6 +262,7 @@ import {
 } from 'element-plus'
 import {
   addAdminCampsiteImage,
+  createAdminCampsite,
   deleteAdminCampsiteImage,
   fetchAdminCampsiteDetail,
   fetchAdminCampsiteSiteCalendar,
@@ -253,6 +274,7 @@ import {
 } from '@/api/campsite'
 import type { AdminCampsiteDetailPayload, AdminCampsiteRecord, AdminCampsiteSiteTypeRecord } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
+import { useRouter } from 'vue-router'
 import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'
 import {
   buildCampsiteCalendarLoadPlan,
@@ -276,12 +298,15 @@ import {
 } from '../campsite-resources-page-logic'
 
 const authStore = useAuthStore()
+const router = useRouter()
 const resources = ref<AdminCampsiteRecord[]>([])
 const keyword = ref('')
 const statusFilter = ref('all')
 const loading = ref(false)
 const errorMessage = ref('')
 const detailVisible = ref(false)
+const createVisible = ref(false)
+const creatingCampsite = ref(false)
 const activeCampsiteId = ref('')
 const activeSiteTypeId = ref('')
 const activeImageKey = ref('')
@@ -289,6 +314,7 @@ const activeCalendarSiteTypeId = ref('')
 const selectedCampsite = ref<AdminCampsiteDetailPayload | null>(null)
 const selectedSiteType = ref<AdminCampsiteSiteTypeRecord | null>(null)
 const resourceForm = ref(createCampsiteResourceForm(null))
+const createForm = ref({ name: '', type: '房车营地', address: '', latitude: 0, longitude: 0, coverImage: '', minPrice: 0, description: '', status: 'inactive' as 'active' | 'inactive' })
 const siteTypeForm = ref(createCampsiteSiteTypeForm(null))
 const imageForm = ref(createCampsiteImageForm())
 const calendarForm = ref(createCampsiteCalendarEditorForm([]))
@@ -298,6 +324,31 @@ const commissionRuleSaving = ref(false)
 const commissionRuleError = ref('')
 const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
 const campsiteFeeLabels: Record<string, string> = { site_fee: '营位费', cleaning_fee: '整理服务费', insurance_fee: '保险费', services_fee: '附加服务费' }
+
+function openCreateCampsite() {
+  createForm.value = { name: '', type: '房车营地', address: '', latitude: 0, longitude: 0, coverImage: '', minPrice: 0, description: '', status: 'inactive' }
+  createVisible.value = true
+}
+
+async function saveNewCampsite() {
+  if (creatingCampsite.value) return
+  const form = createForm.value
+  if (!form.name.trim() || !form.type.trim() || !form.address.trim() || !form.coverImage.trim() || !form.description.trim()) {
+    ElMessage.warning('请填写营地名称、类型、地址、封面和描述')
+    return
+  }
+  creatingCampsite.value = true
+  try {
+    await createAdminCampsite({ ...form, name: form.name.trim(), type: form.type.trim(), address: form.address.trim(), coverImage: form.coverImage.trim(), description: form.description.trim() })
+    ElMessage.success('营地已创建，请继续配置营位')
+    createVisible.value = false
+    await loadResources()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地创建失败'
+  } finally {
+    creatingCampsite.value = false
+  }
+}
 
 function showPlanMessage(plan: { status: string; message?: string }) {
   if (plan.status === 'forbidden' || plan.status === 'invalid') {

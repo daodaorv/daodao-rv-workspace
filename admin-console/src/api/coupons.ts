@@ -14,11 +14,17 @@ import type {
   AdminCouponOperationSummaryPayload,
   AdminCouponPreviewParams,
   AdminCouponPreviewPayload,
+  AdminCouponRecord,
   CopyAdminCouponParams,
   CopyAdminCouponResult,
+  CreateAdminCouponParams,
   UpdateAdminCouponStatusParams,
   UpdateAdminCouponStatusResult
 } from './types'
+
+export function createAdminCoupon(params: CreateAdminCouponParams) {
+  return request<AdminCouponRecord>('/admin/v1/coupons', { method: 'POST', body: JSON.stringify(params) })
+}
 
 function buildCouponQuery(params?: AdminCouponListQuery) {
   const query = new URLSearchParams()

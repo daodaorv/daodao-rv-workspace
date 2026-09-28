@@ -82,7 +82,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         if (service.status !== 'pending' || service.version !== parsed.data.expectedVersion) throw createHttpError(409, '预约已更新，请刷新核对')
         if (!(mode === 'parking' ? isParkingOnly(service.services) : isHandoverPair(service.services))) throw createHttpError(409, '请选择对应的独立停车或完整取还车一组服务；混合项目尚未开放执行')
         await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${service.partnerId} FOR UPDATE`
-        if (!await tx.cooperationPartner.findFirst({ where: { id: service.partnerId, status: 'active', stores: { some: { storeId: service.storeId } } } })) throw createHttpError(409, '合作方已暂停或不再适用该门店，不能确认新业务')
+        if (!await tx.cooperationPartner.findFirst({ where: { id: service.partnerId, status: 'active', OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: service.storeId } } }] } })) throw createHttpError(409, '合作方已暂停或不再适用该门店，不能确认新业务')
         const signer = await tx.account.findFirst({ where: { phone: parsed.data.signerPhone, userType: 'customer', status: 'active' } })
         const staff = await tx.account.findFirst({ where: { phone: parsed.data.assigneePhone, userType: 'mobile_admin', status: 'active' } })
         if (!signer || !staff || (staff.adminStoreId && staff.adminStoreId !== service.storeId)) throw createHttpError(400, '签署人或现场员工账号不可用，或员工不属于该门店')

@@ -38,16 +38,6 @@ const loginWithCodeSchema = z.object({
   code: z.string().optional()
 })
 
-const mobileAdminRegistrationSchema = z.object({
-  phone: z.string().trim().min(11).max(20),
-  password: z.string().min(6).max(128),
-  applicantName: z.string().trim().min(1).max(60),
-  targetUserType: z.enum(['pc_admin', 'mobile_admin']).default('mobile_admin'),
-  requestedIdentity: z.enum(['fulfillment_operator', 'vehicle_inspector', 'store_service', 'other']).optional(),
-  storeId: z.string().trim().max(64).optional(),
-  reason: z.string().trim().min(1).max(300)
-})
-
 const resetPasswordSchema = z.object({
   phone: z.string().min(11),
   code: z.string().min(4),
@@ -188,54 +178,6 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     }
 
     return issueSession(app, body.phone, options.refreshTokenTtlDays)
-  })
-
-  app.post('/v1/auth/mobile-admin-register', async (request, reply) => {
-    const body = mobileAdminRegistrationSchema.parse(request.body)
-    const existing = await findAccountByPhone(body.phone)
-    if (existing) {
-      return reply.status(409).send({ code: 409, message: '手机号已注册，请直接登录或联系管理员', data: null })
-    }
-
-    const inviteCode = await generateUniqueInviteCode()
-    const applicationNo = `SAA${new Date().toISOString().slice(0, 10).replaceAll('-', '')}${inviteAlphabet().slice(0, 6)}`
-    const result = await app.prisma.$transaction(async (tx) => {
-      const account = await tx.account.create({
-        data: {
-          phone: body.phone,
-          passwordHash: await hashPassword(body.password),
-          nickname: body.applicantName,
-          avatar: 'https://example.com/avatar/default.png',
-          userType: 'customer',
-          status: 'pending',
-          roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }],
-          inviteCode
-        }
-      })
-      const application = await tx.staffAccountApplication.create({
-        data: {
-          applicationNo,
-          accountId: account.id,
-          targetUserType: body.targetUserType,
-          roleCode: body.targetUserType,
-          applicantName: body.applicantName,
-          applicantPhone: body.phone,
-          storeId: body.storeId?.trim() || null,
-          reason: body.reason
-        }
-      })
-      return application
-    })
-
-    return success({
-      id: result.id,
-      applicationNo: result.applicationNo,
-      status: result.status,
-      targetUserType: result.targetUserType,
-      roleCode: result.roleCode,
-      applicantPhone: result.applicantPhone,
-      message: '注册资料已提交，请等待管理端审核并分配岗位'
-    })
   })
 
   app.post('/v1/auth/reset-password', async (request, reply) => {

@@ -757,7 +757,7 @@ export function createSystemStoreFeeSummaryDisplay(storeFee: unknown): SystemSto
       ? `按距离计费：基础费 ${normalizeNumber(crossStoreReturnRules.baseFee)}元，前 ${normalizeNumber(crossStoreReturnRules.freeDistanceKm)}公里免费，超出部分 ${normalizeNumber(crossStoreReturnRules.perKmFee)}元/公里`
       : pricingMode === 'fixed'
         ? `固定金额：${normalizeNumber(crossStoreReturnRules.baseFee)}元`
-        : '其他计费方式，请到系统门店费用核对'
+        : '其他计费方式，请到增值费用中心核对'
 
   return {
     enabledText: enabled ? '启用' : '停用',

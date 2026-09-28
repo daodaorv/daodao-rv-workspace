@@ -4,13 +4,6 @@ import type { Prisma, PrismaClient, Store } from '@prisma/client'
 export const SPECIAL_OFFER_REMARK_PREFIX = '[special-offer]'
 export const SPECIAL_OFFER_ACTIVE_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
 
-const INSURANCE_FEE_CENTS_PER_DAY: Record<string, number> = {
-  basic: 5_000,
-  standard: 8_000,
-  full: 12_000,
-  comprehensive: 12_000
-}
-
 type SpecialOfferVehicleRecord = Prisma.VehicleGetPayload<{
   include: {
     store: {
@@ -192,7 +185,7 @@ export function getDateString(date: Date) {
   return date.toISOString().slice(0, 10)
 }
 
-function normalizeInsuranceType(value?: string) {
+export function normalizeInsuranceType(value?: string) {
   const normalized = toTrimmedString(value).toLowerCase()
   if (!normalized) {
     return undefined
@@ -383,10 +376,11 @@ export function toAdminSpecialOfferPayload(offer: SpecialOfferProductRecord, boo
 export function calculateSpecialOfferPrice(
   offer: SpecialOfferProductRecord,
   insuranceType?: string,
-  couponDiscountCents = 0
+  couponDiscountCents = 0,
+  insuranceFeePerDayCents?: number
 ) {
   const normalizedInsuranceType = normalizeInsuranceType(insuranceType)
-  const insuranceFeeCents = (normalizedInsuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[normalizedInsuranceType] ?? 0) : 0) * offer.rentalDays
+  const insuranceFeeCents = (normalizedInsuranceType ? (insuranceFeePerDayCents ?? 0) : 0) * offer.rentalDays
   const serviceFeeCents = 0
   const originalAmountCents = offer.packagePriceCents + insuranceFeeCents + serviceFeeCents
   const discountCents = Math.min(Math.max(0, couponDiscountCents), originalAmountCents)

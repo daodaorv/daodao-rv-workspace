@@ -10,14 +10,11 @@ const types = z
   .max(4);
 const input = z
   .object({
-    executorNo: z.string().trim().min(2).max(80),
     name: z.string().trim().min(2).max(120),
     subjectType: z.enum(["account", "partner"]),
     accountId: z.string().trim().nullable().optional(),
     partnerId: z.string().trim().nullable().optional(),
     status: z.enum(["active", "inactive"]).default("active"),
-    effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
-    effectiveTo: z.string().datetime({ offset: true }).nullable().optional(),
     serviceTypes: types,
     storeIds: z.array(z.string().trim().min(1)).max(100).default([]),
     remark: z.string().trim().max(500).default(""),
@@ -58,12 +55,6 @@ async function validateSubject(
       throw createHttpError(400, "合作方主体不能同时绑定账号");
   }
   if (
-    data.effectiveFrom &&
-    data.effectiveTo &&
-    Date.parse(data.effectiveTo) < Date.parse(data.effectiveFrom)
-  )
-    throw createHttpError(400, "失效时间不能早于生效时间");
-  if (
     data.storeIds.length &&
     (await app.prisma.store.count({ where: { id: { in: data.storeIds } } })) !==
       data.storeIds.length
@@ -98,7 +89,6 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
           ...(q.keyword
             ? {
                 OR: [
-                  { executorNo: { contains: q.keyword } },
                   { name: { contains: q.keyword } },
                 ],
               }
@@ -122,25 +112,13 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
       await platformOnly(app, request);
       const body = input.parse(request.body);
       await validateSubject(app, body);
-      if (
-        await app.prisma.serviceExecutorDirectory.findUnique({
-          where: { executorNo: body.executorNo },
-          select: { id: true },
-        })
-      )
-        throw createHttpError(409, "执行目录编号已存在");
       const row = await app.prisma.serviceExecutorDirectory.create({
         data: {
-          executorNo: body.executorNo,
           name: body.name,
           subjectType: body.subjectType,
           accountId: body.accountId ?? null,
           partnerId: body.partnerId ?? null,
           status: body.status,
-          effectiveFrom: body.effectiveFrom
-            ? new Date(body.effectiveFrom)
-            : null,
-          effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null,
           remark: body.remark,
           createdById: request.user.sub,
           types: {
@@ -177,11 +155,6 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
         },
       });
       if (!existing) throw createHttpError(404, "执行目录不存在");
-      const duplicate = await app.prisma.serviceExecutorDirectory.findFirst({
-        where: { executorNo: body.executorNo, NOT: { id } },
-        select: { id: true },
-      });
-      if (duplicate) throw createHttpError(409, "执行目录编号已存在");
       if (
         existing._count.workOrders > 0 &&
         (existing.subjectType !== body.subjectType ||
@@ -202,16 +175,11 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
         return tx.serviceExecutorDirectory.update({
           where: { id },
           data: {
-            executorNo: body.executorNo,
             name: body.name,
             subjectType: body.subjectType,
             accountId: body.accountId ?? null,
             partnerId: body.partnerId ?? null,
             status: body.status,
-            effectiveFrom: body.effectiveFrom
-              ? new Date(body.effectiveFrom)
-              : null,
-            effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null,
             remark: body.remark,
             types: {
               create: body.serviceTypes.map((serviceType) => ({ serviceType })),

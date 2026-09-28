@@ -595,7 +595,7 @@ describe('store list page flow guards', () => {
       crossStoreReturnRules: { enabled: true, pricingMode: 'legacy_mode' }
     })).toMatchObject({
       serviceFeeText: '历史费用 12元/其他单位',
-      crossStoreReturnText: '其他计费方式，请到系统门店费用核对'
+      crossStoreReturnText: '其他计费方式，请到增值费用中心核对'
     })
   })
 

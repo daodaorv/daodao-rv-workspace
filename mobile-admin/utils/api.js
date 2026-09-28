@@ -3,7 +3,6 @@ import {
   buildFulfillmentTaskStatusPayload,
   buildFulfillmentTaskStatusPath,
   buildLoginPayload,
-  buildMobileAdminRegistrationPayload,
   buildOpsTaskListQueryParams,
   buildOrderCancelPayload,
   buildOrderCancelPath,
@@ -19,7 +18,6 @@ export {
   buildFulfillmentTaskStatusPayload,
   buildFulfillmentTaskStatusPath,
   buildLoginPayload,
-  buildMobileAdminRegistrationPayload,
   buildOpsTaskListQueryParams,
   buildOrderCancelPayload,
   buildOrderCancelPath,
@@ -36,10 +34,6 @@ export {
 
 export function loginWithPassword(payload) {
   return post('/v1/auth/login', buildLoginPayload(payload))
-}
-
-export function registerMobileAdmin(payload) {
-  return post('/v1/auth/mobile-admin-register', buildMobileAdminRegistrationPayload(payload))
 }
 
 export function fetchProfile() {

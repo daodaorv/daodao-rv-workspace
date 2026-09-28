@@ -2366,6 +2366,15 @@ model ValueFee {
   @@index([sourceType, sourceId])
 }
 
+model ValueFeeMigrationIssue {
+  id         String   @id
+  sourceType String
+  sourceId   String
+  reason     String
+  payload    Json
+  createdAt  DateTime @default(now())
+}
+
 model CooperationPartnerStore {
   partnerId String
   storeId   String

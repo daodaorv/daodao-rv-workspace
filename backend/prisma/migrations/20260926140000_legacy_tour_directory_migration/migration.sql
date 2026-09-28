@@ -1,0 +1,2 @@
+-- Historical migration marker. The directory migration was completed by the
+-- current schema and its follow-up cleanup migration.

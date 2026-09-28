@@ -13,7 +13,8 @@
             <el-option label="启用" value="active" />
             <el-option label="停用" value="inactive" />
           </el-select>
-          <el-button type="primary" @click="loadMembershipData">刷新</el-button>
+          <el-button type="primary" @click="openNewPackage">新增套餐</el-button>
+          <el-button @click="loadMembershipData">刷新</el-button>
         </div>
       </div>
 
@@ -90,6 +91,7 @@
             <el-option label="启用" value="active" />
             <el-option label="停用" value="inactive" />
           </el-select>
+          <el-button type="primary" @click="openNewBenefit">新增权益</el-button>
           <el-button @click="loadMembershipData">刷新</el-button>
         </div>
       </div>
@@ -432,7 +434,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="packageDrawerVisible" size="520px" title="编辑会员套餐">
+    <el-drawer v-model="packageDrawerVisible" size="520px" :title="editingPackageId ? '编辑会员套餐' : '新增会员套餐'">
       <el-form label-width="110px" class="editor-form">
         <el-form-item label="套餐编号">
           <strong>{{ editingPackageId }}</strong>
@@ -483,7 +485,7 @@
       </el-form>
     </el-drawer>
 
-    <el-drawer v-model="benefitDrawerVisible" size="520px" title="编辑会员权益">
+    <el-drawer v-model="benefitDrawerVisible" size="520px" :title="editingBenefitId ? '编辑会员权益' : '新增会员权益'">
       <el-form label-width="110px" class="editor-form">
         <el-form-item label="权益编号">
           <strong>{{ editingBenefitId }}</strong>
@@ -554,6 +556,8 @@ import {
 } from 'element-plus'
 import {
   adjustAdminMembershipGrowth,
+  createAdminMembershipBenefit,
+  createAdminMembershipPackage,
   consumeAdminMembershipEntitlement,
   createAdminMembershipRefund,
   fetchAdminMembershipBenefits,
@@ -854,13 +858,43 @@ function openPackageEditor(packageRecord: AdminMembershipPackageRecord) {
   packageDrawerVisible.value = true
 }
 
+function openNewPackage() {
+  editingPackageId.value = ''
+  packageDraft.value = createEmptyPackageDraft()
+  packageDrawerVisible.value = true
+}
+
 function openBenefitEditor(benefitRecord: AdminMembershipBenefitRecord) {
   editingBenefitId.value = benefitRecord.id
   benefitDraft.value = createEditableAdminMembershipBenefitDraft(benefitRecord)
   benefitDrawerVisible.value = true
 }
 
+function openNewBenefit() {
+  editingBenefitId.value = ''
+  benefitDraft.value = createEmptyBenefitDraft()
+  benefitDrawerVisible.value = true
+}
+
 async function savePackage() {
+  if (!editingPackageId.value) {
+    if (!packageDraft.value.name.trim() || !packageDraft.value.autoRenewDescription.trim() || packageDraft.value.benefitIds.length === 0) {
+      ElMessage.warning('请填写套餐名称、续费说明并选择权益')
+      return
+    }
+    activePackageId.value = 'creating'
+    try {
+      await createAdminMembershipPackage(packageDraft.value)
+      ElMessage.success('会员套餐已创建')
+      packageDrawerVisible.value = false
+      await loadMembershipData()
+    } catch (error) {
+      errorMessage.value = error instanceof Error ? error.message : '会员套餐创建失败'
+    } finally {
+      activePackageId.value = ''
+    }
+    return
+  }
   const plan = buildAdminMembershipPackageUpdatePlan({
     activePackageId: activePackageId.value,
     packageId: editingPackageId.value,
@@ -886,6 +920,24 @@ async function savePackage() {
 }
 
 async function saveBenefit() {
+  if (!editingBenefitId.value) {
+    if (!benefitDraft.value.name.trim() || !benefitDraft.value.description.trim() || !benefitDraft.value.icon.trim()) {
+      ElMessage.warning('请填写权益名称、说明和图标')
+      return
+    }
+    activeBenefitId.value = 'creating'
+    try {
+      await createAdminMembershipBenefit({ ...benefitDraft.value, ...(benefitDraft.value.validityDays > 0 ? { validityDays: benefitDraft.value.validityDays } : {}) })
+      ElMessage.success('会员权益已创建')
+      benefitDrawerVisible.value = false
+      await loadMembershipData()
+    } catch (error) {
+      errorMessage.value = error instanceof Error ? error.message : '会员权益创建失败'
+    } finally {
+      activeBenefitId.value = ''
+    }
+    return
+  }
   const plan = buildAdminMembershipBenefitUpdatePlan({
     activeBenefitId: activeBenefitId.value,
     benefitId: editingBenefitId.value,

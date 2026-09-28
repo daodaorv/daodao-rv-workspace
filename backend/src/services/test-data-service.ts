@@ -121,7 +121,14 @@ function buildDeletionModelOrder() {
     }
   }
 
-  return sorted.length === models.length ? sorted : models
+  const ordered = sorted.length === models.length ? sorted : models
+  const scopeIndex = ordered.indexOf('CommissionPlanScope')
+  const planIndex = ordered.indexOf('CommissionPlan')
+  if (scopeIndex >= 0 && planIndex >= 0 && scopeIndex > planIndex) {
+    ordered.splice(scopeIndex, 1)
+    ordered.splice(ordered.indexOf('CommissionPlan'), 0, 'CommissionPlanScope')
+  }
+  return ordered
 }
 
 async function resolveManualSeedBaseContext(prisma: PrismaClient) {

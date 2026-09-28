@@ -9,7 +9,8 @@ import {
   generateTourPaymentNo,
   toTourBookingPayload,
   toTourDetailPayload,
-  toTourListItemPayload
+  toTourListItemPayload,
+  resolveCatalogServiceItems
 } from '../../services/tour-service.js'
 import { applyWalletTourBookingPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
 import { settleOrderCommission } from '../../services/commission-settlement-service.js'
@@ -152,6 +153,10 @@ async function findActiveTourWithBatches(app: FastifyInstance, id: string) {
         orderBy: {
           departureDate: 'asc'
         }
+      },
+      feeItems: {
+        where: { status: 'active' },
+        orderBy: { createdAt: 'asc' }
       }
     }
   })
@@ -352,7 +357,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
         }
       },
       include: {
-        tour: true
+        tour: { include: { feeItems: true } }
       }
     })
 
@@ -364,15 +369,17 @@ export async function registerTourRoutes(app: FastifyInstance) {
       })
     }
 
+    const pricedServices = resolveCatalogServiceItems(body.additionalServices ?? [], batch.tour.feeItems)
     const amounts = calculateTourBookingAmounts({
       pricePerPerson: batch.tour.pricePerPerson,
       childPrice: batch.tour.childPrice,
       adults: body.adults,
       children: body.children,
       insurancePlanId: body.insurancePlanId ?? 'basic',
-      additionalServices: body.additionalServices
+      additionalServices: pricedServices,
+      feeItems: batch.tour.feeItems
     })
-    const insurancePlanName = body.insurancePlanName || '基础出行险'
+    const insurancePlanName = batch.tour.feeItems.find(item => item.code === body.insurancePlanId && item.feeType === 'insurance_fee')?.name ?? body.insurancePlanName ?? '保险费'
 
     return success({
       adultFee: centsToYuan(amounts.adultFee),
@@ -396,7 +403,7 @@ export async function registerTourRoutes(app: FastifyInstance) {
           amount: centsToYuan(amounts.insuranceFee),
           description: `${body.insurancePlanId ?? 'basic'}，共 ${body.adults + body.children} 人`
         },
-        ...((body.additionalServices ?? []).map((service) => {
+        ...(pricedServices.map((service) => {
           const quantity = Number(service.quantity ?? 0)
           return {
             name: `附加服务 - ${service.name}`,

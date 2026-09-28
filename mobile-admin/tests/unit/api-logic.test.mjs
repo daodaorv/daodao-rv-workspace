@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  buildMobileAdminRegistrationPayload,
   buildFulfillmentTaskStatusPayload,
   buildFulfillmentTaskStatusPath,
   buildLoginPayload,
@@ -20,22 +19,6 @@ import {
   getTaskTypeName,
   normalizeOpsTaskPayload
 } from '../../utils/api-logic.mjs'
-
-test('buildMobileAdminRegistrationPayload sanitizes mobile registration data', () => {
-  assert.deepEqual(buildMobileAdminRegistrationPayload({
-    phone: ' 13700000000 ',
-    password: ' Passw0rd! ',
-    applicantName: ' 张师傅 ',
-    storeId: ' store_hz_001 ',
-    reason: ' 有现场交付经验 '
-  }), {
-    phone: '13700000000',
-    password: 'Passw0rd!',
-    applicantName: '张师傅',
-    storeId: 'store_hz_001',
-    reason: '有现场交付经验'
-  })
-})
 
 test('order and task helpers map canonical status objects and fallback labels', () => {
   assert.equal(getOrderStatusCode('ready'), 'ready')

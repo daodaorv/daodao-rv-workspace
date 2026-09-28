@@ -167,6 +167,7 @@ export function createEditableHelpCategoryDraft(category: unknown): EditableHelp
 
 export function buildHelpArticleUpdatePlan(options: {
   activeArticleId: string
+  allowCreate?: boolean
   articleId: unknown
   categoryId: unknown
   title: unknown
@@ -181,7 +182,7 @@ export function buildHelpArticleUpdatePlan(options: {
   }
 
   const articleId = normalizeString(options.articleId)
-  if (!articleId) {
+  if (!articleId && !options.allowCreate) {
     return { status: 'invalid', message: 'missing article id' } as const
   }
 

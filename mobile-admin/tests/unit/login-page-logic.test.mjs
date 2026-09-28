@@ -60,6 +60,14 @@ test('createLoginInitialState does not expose partial or disabled credential hin
 test('normalizeLoginErrorMessage keeps login page user-facing errors in Chinese', () => {
   assert.equal(normalizeLoginErrorMessage(new Error('Login failed')), '登录失败，请检查账号密码或网络连接')
   assert.equal(
+    normalizeLoginErrorMessage(Object.assign(new Error('phone or password invalid'), { statusCode: 401 })),
+    '手机号或密码错误，请使用已分配的移动管理端账号'
+  )
+  assert.equal(
+    normalizeLoginErrorMessage(Object.assign(new Error('账号尚未通过审核或已停用'), { statusCode: 403 })),
+    '账号尚未通过审核或已停用，请联系管理员'
+  )
+  assert.equal(
     normalizeLoginErrorMessage(new Error('request:fail abort statusCode:-1 Failed to connect to /127.0.0.1:3001')),
     '网络连接失败，请确认本地后端已启动并重新登录'
   )

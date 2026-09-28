@@ -148,12 +148,10 @@ describe('tour contract', () => {
       await prisma.cooperationResourceBinding.create({ data: {
         partnerId: supplierId, resourceType: 'tour', resourceId, relationRole: 'supplier'
       } })
-      if (hasInitialCost) {
-        await prisma.supplierCostRule.create({ data: {
-          resourceType: 'tour', resourceId, supplierId, feeType: 'wallet_test_cost',
-          quotedCents: 10000, createdById: 'contract-test'
-        } })
-      }
+      const product = hasInitialCost ? await prisma.cooperationSupplierProduct.create({ data: {
+        partnerId: supplierId, code: `wallet-tour-${crypto.randomUUID()}`, name: '底价测试产品', serviceType: 'tour', businessType: 'tour', pricingUnit: 'fixed', fixedCostCents: 10000
+      } }) : null
+      if (product) await prisma.tourSupplierLine.create({ data: { tourId: resourceId, supplierProductId: product.id, role: 'service', costRule: { feeType: 'wallet_test_cost', quotedCents: 10000 } } })
       const created = await app.inject({
         method: 'POST', url: '/api/v1/tours/bookings', headers, payload: bookingPayload
       })
@@ -164,14 +162,6 @@ describe('tour contract', () => {
       expect(snapshot.filter(row => row.supplierId === supplierId)).toEqual(
         hasInitialCost ? [expect.objectContaining({ supplierId, quotedCents: 10000 })] : []
       )
-      await prisma.supplierCostRule.upsert({
-        where: { resourceType_resourceId_supplierId_feeType: {
-          resourceType: 'tour', resourceId, supplierId, feeType: 'wallet_test_cost'
-        } },
-        create: { resourceType: 'tour', resourceId, supplierId, feeType: 'wallet_test_cost',
-          quotedCents: 25000, createdById: 'contract-test' },
-        update: { quotedCents: 25000, version: 2 }
-      })
       await prisma.cooperationPartnerRole.updateMany({ where: { partnerId: supplierId }, data: { status: 'inactive' } })
       const blocked = await app.inject({ method: 'POST', url: '/api/v1/tours/bookings', headers, payload: bookingPayload })
       expect(blocked.statusCode).toBe(400)
@@ -206,7 +196,8 @@ describe('tour contract', () => {
       }
     } finally {
       await prisma.supplierSettlement.deleteMany({ where: { subjectId: supplierId } })
-      await prisma.supplierCostRule.deleteMany({ where: { supplierId } })
+      await prisma.tourSupplierLine.deleteMany({ where: { tourId: resourceId, supplierProduct: { partnerId: supplierId } } })
+      await prisma.cooperationSupplierProduct.deleteMany({ where: { partnerId: supplierId } })
       await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: supplierId } })
       await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: supplierId } })
       await prisma.cooperationPartner.delete({ where: { id: supplierId } })

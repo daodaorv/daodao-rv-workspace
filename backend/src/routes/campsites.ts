@@ -61,6 +61,21 @@ const updateCampsiteSchema = z.object({
   cancellationPolicy: z.array(cancellationPolicySchema).max(20).optional()
 })
 
+const createCampsiteSchema = z.object({
+  id: z.string().trim().min(1).max(120).optional(),
+  cityId: z.string().trim().min(1).optional(),
+  name: z.string().trim().min(1).max(80),
+  type: z.string().trim().min(1).max(40),
+  address: z.string().trim().min(1).max(200),
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
+  coverImage: z.string().trim().url().max(300),
+  minPrice: z.coerce.number().min(0),
+  description: z.string().trim().min(1).max(1000),
+  status: z.enum(['active', 'inactive']).default('inactive'),
+  isHot: z.boolean().default(false)
+})
+
 const updateSiteTypeSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().min(1).max(300).optional(),
@@ -294,6 +309,39 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
         pages: total === 0 ? 0 : Math.ceil(total / query.pageSize)
       }
     })
+  })
+
+  app.post('/v1/campsites', { preHandler: [app.authenticate] }, async request => {
+    if (request.user.userType !== 'pc_admin') {
+      throw createHttpError(403, 'pc admin permission required')
+    }
+    const body = createCampsiteSchema.parse(request.body)
+    const created = await app.prisma.campsite.create({
+      data: {
+        id: body.id ?? `campsite_${Date.now()}`,
+        ...(body.cityId ? { city: { connect: { id: body.cityId } } } : {}),
+        name: body.name,
+        type: body.type,
+        address: body.address,
+        latitude: body.latitude,
+        longitude: body.longitude,
+        coverImage: body.coverImage,
+        minPrice: yuanToCents(body.minPrice),
+        description: body.description,
+        status: body.status,
+        isHot: body.isHot,
+        images: [body.coverImage],
+        tags: [],
+        features: [],
+        facilities: [],
+        checkInNotices: [],
+        cancellationPolicy: [],
+        reviews: []
+      },
+      include: { city: { select: { id: true, name: true } }, siteTypes: true, _count: { select: { bookings: true } } }
+    })
+    await createAdminAuditLog(app, { ...getActor(request), module: 'campsite', action: 'campsite.create', targetType: 'campsite', targetId: created.id, after: toAdminCampsiteDetailPayload(created) })
+    return success(toAdminCampsiteDetailPayload(created))
   })
 
   app.get('/v1/campsites/:id', { preHandler: [app.authenticate] }, async (request, reply) => {

@@ -63,20 +63,6 @@ export async function loginWithPassword(params: LoginParams): Promise<LoginPaylo
   }
 }
 
-export async function registerPcAdminApplication(params: {
-  phone: string
-  password: string
-  applicantName: string
-  storeId?: string
-  reason: string
-}) {
-  const data = await request<any>('/v1/auth/mobile-admin-register', {
-    method: 'POST',
-    body: JSON.stringify({ ...params, targetUserType: 'pc_admin' })
-  })
-  return data as { applicationNo: string; message: string }
-}
-
 export async function fetchProfile(): Promise<UserProfile> {
   const data = await request<any>('/v1/users/profile')
   return normalizeProfile(data)

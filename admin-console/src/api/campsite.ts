@@ -20,6 +20,7 @@ import type {
   AdminCampsiteSiteCalendarQuery,
   AdminCampsiteListQuery,
   AdminCampsiteRecord,
+  CreateAdminCampsiteParams,
   CreateAdminCampsiteBookingRefundParams,
   DeleteAdminCampsiteImageParams,
   ReorderAdminCampsiteImagesParams,
@@ -167,6 +168,10 @@ function appendOptionalNullableStringBody(body: Record<string, unknown>, key: st
 
 export function fetchAdminCampsites(params?: AdminCampsiteListQuery) {
   return request<AdminCampsiteRecord[]>(`/admin/v1/campsites${buildCampsiteQuery(params)}`)
+}
+
+export function createAdminCampsite(params: CreateAdminCampsiteParams) {
+  return request<AdminCampsiteDetailPayload>('/admin/v1/campsites', { method: 'POST', body: JSON.stringify(params) })
 }
 
 export function fetchAdminCampsiteDetail(campsiteId: string) {

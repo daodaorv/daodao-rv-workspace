@@ -62,6 +62,7 @@ function buildIncidentQuery(params?: AdminIncidentListQuery) {
 
   if (input) {
     appendOptionalStringParam(query, 'incidentId', input.incidentId, { omitValues: ['all'] })
+    appendOptionalStringParam(query, 'orderId', input.orderId)
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'reportType', input.reportType, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'reportNo', input.reportNo)
@@ -82,6 +83,7 @@ function buildIncidentResolutionQuery(params?: AdminIncidentResolutionListQuery)
     appendOptionalStringParam(query, 'responsibility', input.responsibility, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'claimStatus', input.claimStatus, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'orderNo', input.orderNo)
+    appendOptionalStringParam(query, 'orderId', input.orderId)
     appendOptionalStringParam(query, 'accountId', input.accountId)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
     appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
@@ -99,6 +101,7 @@ function buildIncidentExpenseQuery(params?: AdminIncidentExpenseListQuery) {
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'expenseType', input.expenseType, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'orderNo', input.orderNo)
+    appendOptionalStringParam(query, 'orderId', input.orderId)
     appendOptionalStringParam(query, 'vendorName', input.vendorName)
     appendOptionalStringParam(query, 'accountId', input.accountId)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
@@ -118,6 +121,7 @@ function buildIncidentVendorSettlementQuery(params?: AdminIncidentVendorSettleme
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'expenseType', input.expenseType, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'orderNo', input.orderNo)
+    appendOptionalStringParam(query, 'orderId', input.orderId)
     appendOptionalStringParam(query, 'vendorName', input.vendorName)
     appendOptionalStringParam(query, 'accountId', input.accountId)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
@@ -137,6 +141,7 @@ function buildIncidentReconciliationExportQuery(params?: AdminIncidentReconcilia
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'expenseType', input.expenseType, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'orderNo', input.orderNo)
+    appendOptionalStringParam(query, 'orderId', input.orderId)
     appendOptionalStringParam(query, 'vendorName', input.vendorName)
   }
 

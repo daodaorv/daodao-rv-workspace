@@ -318,7 +318,7 @@ async function seedRentalRules() {
               description: '按门店清单完成油量、污水箱和外观检查。'
             }
           ],
-          paragraphs: ['如需延时或异地还车，请先联系门店确认。']
+          content: '如需延时或异地还车，请先联系门店确认。'
         },
         {
           id: 'liability',
@@ -330,7 +330,7 @@ async function seedRentalRules() {
               description: '租赁期间产生的违章、通行费由实际用车人承担。'
             }
           ],
-          paragraphs: ['发生事故或突发情况时，请第一时间联系平台与门店。']
+          content: '发生事故或突发情况时，请第一时间联系平台与门店。'
         }
       ])
     },
@@ -353,7 +353,7 @@ async function seedRentalRules() {
               description: '按门店清单完成油量、污水箱和外观检查。'
             }
           ],
-          paragraphs: ['如需延时或异地还车，请先联系门店确认。']
+          content: '如需延时或异地还车，请先联系门店确认。'
         },
         {
           id: 'liability',
@@ -365,7 +365,7 @@ async function seedRentalRules() {
               description: '租赁期间产生的违章、通行费由实际用车人承担。'
             }
           ],
-          paragraphs: ['发生事故或突发情况时，请第一时间联系平台与门店。']
+          content: '发生事故或突发情况时，请第一时间联系平台与门店。'
         }
       ])
     }
@@ -387,7 +387,7 @@ async function seedRentalRules() {
               description: '套餐仅支持指定车型、日期和门店，不支持拆分使用。'
             }
           ],
-          paragraphs: ['套餐库存紧张时，以支付成功时间为准锁定名额。']
+          content: '套餐库存紧张时，以支付成功时间为准锁定名额。'
         }
       ])
     },
@@ -406,7 +406,7 @@ async function seedRentalRules() {
               description: '套餐仅支持指定车型、日期和门店，不支持拆分使用。'
             }
           ],
-          paragraphs: ['套餐库存紧张时，以支付成功时间为准锁定名额。']
+          content: '套餐库存紧张时，以支付成功时间为准锁定名额。'
         }
       ])
     }
@@ -2151,6 +2151,38 @@ async function main() {
   }
 
   await resetPublicSchema()
+  await prisma.valueFee.createMany({
+    data: [
+      ['basic', '基础险', 5000],
+      ['standard', '标准险', 8000],
+      ['full', '全险', 12000],
+      ['comprehensive', '全险', 12000],
+      ['premium', '高级险', 12000]
+    ].map(([code, name, priceCents]) => ({
+      id: `fee_rental_insurance_${code}`,
+      code: `rental-insurance-${code}`,
+      name: String(name),
+      description: '测试环境默认租车保险目录项',
+      businessLine: 'rental',
+      feeType: 'insurance',
+      pricingUnit: 'per_day',
+      priceCents: Number(priceCents),
+      scopeType: 'platform',
+      scope: {},
+      sourceType: 'seed',
+      sourceId: `rental.insurance.${code}`
+    })).concat([
+      {
+        id: 'fee_hosting_service', code: 'hosting-service-fee', name: '托管服务费', description: '测试环境默认托管服务费', businessLine: 'hosting', feeType: 'service', pricingUnit: 'per_order', priceCents: 30000, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.service'
+      },
+      {
+        id: 'fee_hosting_cross_city', code: 'hosting-cross-city-fee', name: '托管异地还车费', description: '测试环境默认托管异地还车费', businessLine: 'hosting', feeType: 'cross_city_return', pricingUnit: 'fixed', priceCents: 0, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'hosting.cross_city'
+      },
+      {
+        id: 'fee_rental_service_gps_navigation', code: 'rental-service-gps-navigation', name: 'GPS导航', description: '测试环境默认租车附加服务', businessLine: 'rental', feeType: 'service', pricingUnit: 'per_day', priceCents: 2000, scopeType: 'platform', scope: {}, sourceType: 'seed', sourceId: 'rental.service.gps_navigation'
+      }
+    ])
+  })
 
   const [customer, communityAuthor, pcAdmin, mobileAdmin] = await Promise.all([
     upsertAccount({

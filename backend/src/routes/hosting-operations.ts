@@ -766,11 +766,13 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       id: z.string().optional(), name: z.string().trim().min(1).max(80),
       parkingType: z.enum(['outdoor', 'indoor']), vehicleType: vehicleTypeSchema,
       months: z.union([z.literal(1), z.literal(3), z.literal(12)]),
-      packageFee: z.number().int().positive().max(100000000), active: z.boolean(),
+      baseMonthlyFee: z.number().int().positive().max(100000000).optional(), vehicleMultiplierBps: z.number().int().min(1).max(100000).default(10000), periodDiscountBps: z.number().int().min(1).max(100000).default(10000), packageFee: z.number().int().positive().max(100000000).optional(), active: z.boolean(),
       benefits: z.array(z.string().trim().min(1).max(100)).max(20)
     }).parse(request.body)
     const { id, ...data } = body
-    const values = { ...data, monthlyFee: Math.round(body.packageFee / body.months) }
+    const baseMonthlyFee = body.baseMonthlyFee ?? Math.round((body.packageFee ?? 0) / body.months)
+    const packageFee = Math.round(baseMonthlyFee * body.vehicleMultiplierBps / 10000 * body.months * body.periodDiscountBps / 10000)
+    const values = { ...data, baseMonthlyFee, packageFee, monthlyFee: Math.round(packageFee / body.months) }
     return success(id
       ? await app.prisma.staticParkingPlan.update({ where: { id }, data: values })
       : await app.prisma.staticParkingPlan.create({ data: { ...values, id: crypto.randomUUID(), code: crypto.randomUUID() } }))

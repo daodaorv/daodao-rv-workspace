@@ -26,7 +26,7 @@ describe('app shell navigation', () => {
   it('filters sidebar entries by current account permissions', () => {
     const visibleItems = buildAuthorizedMenuItems(new Set(['dashboard.view', 'finance.view']))
 
-    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/mall', '/finance/settlements', '/cooperation/supplier-cost-rules', '/finance'])
+    expect(visibleItems.map((item) => item.to)).toEqual(['/', '/mall', '/finance/settlements', '/finance'])
     expect(visibleItems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -41,7 +41,7 @@ describe('app shell navigation', () => {
 
     expect(visibleGroups.map((group) => group.key)).toEqual(['workspace', 'mall', 'finance'])
     expect(visibleGroups.find((group) => group.key === 'mall')?.items.map((item) => item.to)).toEqual(['/mall'])
-    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/settlements', '/cooperation/supplier-cost-rules', '/finance'])
+    expect(visibleGroups.find((group) => group.key === 'finance')?.items.map((item) => item.to)).toEqual(['/finance/settlements', '/finance'])
     expect(buildAuthorizedMenuItems(new Set(['commission.manage'])).map((item) => item.to)).toEqual(['/finance/settlements'])
   })
 
@@ -60,7 +60,7 @@ describe('app shell navigation', () => {
   it('keeps product and settlement ownership clear', () => {
     expect(getMenuGroupKeyByPath('/special-offers')).toBe('leasing')
     expect(getMenuGroupKeyByPath('/mall')).toBe('mall')
-    expect(getMenuGroupKeyByPath('/cooperation/supplier-cost-rules')).toBe('finance')
+    expect(getMenuGroupKeyByPath('/cooperation/supplier-cost-rules')).toBeUndefined()
     expect(new Set(menuItems.map(item => item.to)).size).toBe(menuItems.length)
     expect(menuItems.some(item => item.to === '/finance/sales-orders')).toBe(false)
   })
@@ -111,9 +111,8 @@ describe('app shell navigation', () => {
     expectMenuPath('/campsite/bookings')
   })
 
-  it('exposes the cooperation directory entry in the sidebar', () => {
-    expectMenuPath('/cooperation/directories')
-    expect(menuItems.find(item => item.to === '/cooperation/directories')?.label).toBe('导游与线路合作目录')
+  it('removes the deprecated cooperation directory entry from the sidebar', () => {
+    expect(menuItems.some(item => item.to === '/cooperation/directories')).toBe(false)
   })
 
   it('exposes the campsite resources entry in the sidebar', () => {
@@ -245,8 +244,8 @@ describe('app shell navigation', () => {
     expectMenuPath('/content/help')
   })
 
-  it('exposes the help operations entry in the sidebar', () => {
-    expectMenuPath('/content/help-operations')
+  it('removes the duplicate help operations entry from the sidebar', () => {
+    expect(menuItems.some(item => item.to === '/content/help-operations')).toBe(false)
   })
 
   it('exposes the unified reception entry in the existing content area', () => {
@@ -259,8 +258,8 @@ describe('app shell navigation', () => {
     expect(appShellSource).toContain("'content-help'")
   })
 
-  it('maps the help operations route to a page title', () => {
-    expect(appShellSource).toContain("'content-help-operations'")
+  it('does not advertise a duplicate help operations title', () => {
+    expect(appShellSource).not.toContain("'content-help-operations'")
   })
 
   it('exposes the system management entries in the sidebar', () => {

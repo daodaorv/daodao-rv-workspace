@@ -77,6 +77,17 @@ const contractSettingsSchema = z.object({
   autoSign: z.boolean().default(false)
 })
 
+const ossSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  endpoint: z.string().trim().max(200).default(''),
+  region: z.string().trim().max(80).default('cn-shenzhen'),
+  bucket: z.string().trim().max(120).default(''),
+  accessKeyId: z.string().trim().max(120).default(''),
+  accessKeySecret: z.string().trim().max(240).default(''),
+  mediaBaseUrl: z.string().trim().max(240).default(''),
+  pathPrefix: z.string().trim().max(120).default('')
+})
+
 const notificationSettingsSchema = z.object({
   smsEnabled: z.boolean().default(false),
   smsProvider: z.string().trim().max(80).default(''),
@@ -117,10 +128,11 @@ export type SystemStoreFeeSettings = z.infer<typeof storeFeeSettingsSchema>
 export type SystemWechatSettings = z.infer<typeof wechatSettingsSchema>
 export type SystemAlipaySettings = z.infer<typeof alipaySettingsSchema>
 export type SystemContractSettings = z.infer<typeof contractSettingsSchema>
+export type SystemOssSettings = z.infer<typeof ossSettingsSchema>
 export type SystemNotificationSettings = z.infer<typeof notificationSettingsSchema>
 export type SystemTelematicsSettings = z.infer<typeof telematicsSettingsSchema>
 
-export const systemSettingsCategories = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'notification', 'telematics'] as const
+export const systemSettingsCategories = ['map', 'payment', 'store_fee', 'wechat', 'alipay', 'contract', 'oss', 'notification', 'telematics'] as const
 
 export interface SystemSettingsConfigMap {
   map: SystemMapSettings
@@ -129,6 +141,7 @@ export interface SystemSettingsConfigMap {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  oss: SystemOssSettings
   notification: SystemNotificationSettings
   telematics: SystemTelematicsSettings
 }
@@ -199,6 +212,13 @@ const systemSettingDefinitions: {
     description: '电子合同平台账号、模板与签署回调配置',
     sensitiveFields: ['appSecret'],
     schema: contractSettingsSchema
+  },
+  oss: {
+    category: 'oss',
+    label: 'OSS 对象存储',
+    description: '媒体资源中心使用的对象存储连接与路径配置',
+    sensitiveFields: ['accessKeySecret'],
+    schema: ossSettingsSchema
   },
   notification: {
     category: 'notification',
@@ -339,6 +359,13 @@ export async function upsertSystemSetting<C extends SystemSettingsCategory>(
   updatedById: string
 ) {
   const normalizedConfig = normalizeSystemSettingConfig(category, config)
+  const existing = await client.systemConfig.findUnique({ where: { category } })
+  const sensitiveFields = getSystemSettingDefinition(category).sensitiveFields
+  for (const field of sensitiveFields) {
+    if ((normalizedConfig as Record<string, unknown>)[field] === '[REDACTED]' && existing?.value && typeof existing.value === 'object') {
+      ;(normalizedConfig as Record<string, unknown>)[field] = (existing.value as Record<string, unknown>)[field] ?? ''
+    }
+  }
 
   const record = await client.systemConfig.upsert({
     where: { category },

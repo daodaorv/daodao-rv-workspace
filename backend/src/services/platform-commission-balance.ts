@@ -9,10 +9,9 @@ export interface PlatformCommissionBalance {
 
 /** 平台分佣后余额，不含供应商应付、不可分润收费及其他运营成本。 */
 export function calculatePlatformCommissionBalance(platform: Allocation, allocations: Allocation[]): PlatformCommissionBalance | null {
-  const snapshot = platform.attributionSnapshot as { sourceShareOutsideOperation?: boolean; partners?: Array<{ partnerId: string; relationRole: string; basisPoints: number }>; sourcePartners?: Array<{ partnerId: string; basisPoints: number }> } | null
-  if (typeof snapshot?.sourceShareOutsideOperation !== 'boolean') return null
+  const snapshot = platform.attributionSnapshot as { partners?: Array<{ partnerId: string; relationRole: string; basisPoints: number }>; sourcePartners?: Array<{ partnerId: string; basisPoints: number }> } | null
+  if (!snapshot) return null
   const operatingCents = platform.amountCents - platform.adjustmentCents
-  if (!snapshot.sourceShareOutsideOperation) return { operatingCents, extraCommissionCents: 0, retainedCents: operatingCents }
   if (!Array.isArray(snapshot.partners) && !Array.isArray(snapshot.sourcePartners)) return null
   const extras = (snapshot.partners ?? []).filter(item => ['vehicle_source', 'distributor'].includes(item.relationRole) && item.basisPoints > 0)
     .map(item => ({ partyId: item.partnerId, partyRole: item.relationRole }))

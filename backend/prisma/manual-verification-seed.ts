@@ -34,9 +34,9 @@ interface ManualSeedAccounts {
   rentalUserBId: string
   communityUserId: string
   investorUserId: string
-  mobileApplicantId: string
-  storeApplicantId: string
-  financeApplicantId: string
+  mobileOperatorId: string
+  storeMobileOperatorId: string
+  financeOperatorId: string
   financeAdminId: string
   contentAdminId: string
   storeOperatorId: string
@@ -218,25 +218,25 @@ async function seedManualAccounts(prisma: PrismaClient): Promise<ManualSeedAccou
     inviteCode: 'TESTI001'
   })
 
-  const mobileApplicant = await upsertAccount(prisma, {
+  const mobileOperator = await upsertAccount(prisma, {
     phone: '13800010005',
-    nickname: `${TEST_MARK} Mobile Applicant`,
+    nickname: `${TEST_MARK} Mobile Operator`,
     userType: 'customer',
     roles: json([requireRole('normal')]),
     balance: 200_000
   })
 
-  const storeApplicant = await upsertAccount(prisma, {
+  const storeMobileOperator = await upsertAccount(prisma, {
     phone: '13800010006',
-    nickname: `${TEST_MARK} Store Applicant`,
+    nickname: `${TEST_MARK} Store Operator`,
     userType: 'customer',
     roles: json([requireRole('normal')]),
     balance: 200_000
   })
 
-  const financeApplicant = await upsertAccount(prisma, {
+  const financeOperator = await upsertAccount(prisma, {
     phone: '13800010007',
-    nickname: `${TEST_MARK} Finance Applicant`,
+    nickname: `${TEST_MARK} Finance Operator`,
     userType: 'customer',
     roles: json([requireRole('normal')]),
     balance: 200_000
@@ -272,9 +272,9 @@ async function seedManualAccounts(prisma: PrismaClient): Promise<ManualSeedAccou
     rentalUserBId: rentalUserB.id,
     communityUserId: communityUser.id,
     investorUserId: investorUser.id,
-    mobileApplicantId: mobileApplicant.id,
-    storeApplicantId: storeApplicant.id,
-    financeApplicantId: financeApplicant.id,
+    mobileOperatorId: mobileOperator.id,
+    storeMobileOperatorId: storeMobileOperator.id,
+    financeOperatorId: financeOperator.id,
     financeAdminId: financeAdmin.id,
     contentAdminId: contentAdmin.id,
     storeOperatorId: storeOperator.id
@@ -5698,364 +5698,6 @@ async function seedSystemAndMarketingOperationalData(
     })
   }
 
-  const approvalFlows = [
-    {
-      id: 'test_approval_flow_mobile_admin',
-      roleCode: 'mobile_admin',
-      roleName: requireRole('mobile_admin').name,
-      targetUserType: 'mobile_admin',
-      enabled: true,
-      version: 1,
-      consensusType: 'all',
-      slaHours: 24,
-      escalationRoleCode: 'pc_admin',
-      createdById: base.pcAdminId,
-      updatedById: base.pcAdminId
-    },
-    {
-      id: 'test_approval_flow_store_operator',
-      roleCode: 'store_operator',
-      roleName: requireRole('store_operator').name,
-      targetUserType: 'pc_admin',
-      enabled: true,
-      version: 1,
-      consensusType: 'all',
-      slaHours: 24,
-      escalationRoleCode: 'pc_admin',
-      createdById: base.pcAdminId,
-      updatedById: base.pcAdminId
-    },
-    {
-      id: 'test_approval_flow_finance_admin',
-      roleCode: 'finance_admin',
-      roleName: requireRole('finance_admin').name,
-      targetUserType: 'pc_admin',
-      enabled: true,
-      version: 1,
-      consensusType: 'all',
-      slaHours: 48,
-      escalationRoleCode: 'pc_admin',
-      createdById: base.pcAdminId,
-      updatedById: base.pcAdminId
-    },
-    {
-      id: 'test_approval_flow_content_admin',
-      roleCode: 'content_admin',
-      roleName: requireRole('content_admin').name,
-      targetUserType: 'pc_admin',
-      enabled: true,
-      version: 1,
-      consensusType: 'all',
-      slaHours: 24,
-      escalationRoleCode: 'pc_admin',
-      createdById: base.pcAdminId,
-      updatedById: base.pcAdminId
-    }
-  ] as const
-
-  for (const flow of approvalFlows) {
-    await prisma.approvalFlow.upsert({
-      where: { roleCode: flow.roleCode },
-      update: flow,
-      create: flow
-    })
-  }
-
-  const flowNodes = [
-    {
-      id: 'test_approval_flow_node_mobile_001',
-      flowId: 'test_approval_flow_mobile_admin',
-      stepCode: 'identity_review',
-      stepName: 'Identity Review',
-      sequence: 1,
-      approverRoleCode: 'pc_admin',
-      approverRoleCodes: json(['pc_admin']),
-      required: true,
-      requiredApprovals: 1,
-      consensusType: 'all',
-      slaHours: 24
-    },
-    {
-      id: 'test_approval_flow_node_store_001',
-      flowId: 'test_approval_flow_store_operator',
-      stepCode: 'store_binding_review',
-      stepName: 'Store Binding Review',
-      sequence: 1,
-      approverRoleCode: 'pc_admin',
-      approverRoleCodes: json(['pc_admin']),
-      required: true,
-      requiredApprovals: 1,
-      consensusType: 'all',
-      slaHours: 24
-    },
-    {
-      id: 'test_approval_flow_node_finance_001',
-      flowId: 'test_approval_flow_finance_admin',
-      stepCode: 'finance_role_review',
-      stepName: 'Finance Role Review',
-      sequence: 1,
-      approverRoleCode: 'pc_admin',
-      approverRoleCodes: json(['pc_admin']),
-      required: true,
-      requiredApprovals: 1,
-      consensusType: 'all',
-      slaHours: 48
-    },
-    {
-      id: 'test_approval_flow_node_content_001',
-      flowId: 'test_approval_flow_content_admin',
-      stepCode: 'content_role_review',
-      stepName: 'Content Role Review',
-      sequence: 1,
-      approverRoleCode: 'pc_admin',
-      approverRoleCodes: json(['pc_admin']),
-      required: true,
-      requiredApprovals: 1,
-      consensusType: 'all',
-      slaHours: 24
-    }
-  ] as const
-
-  for (const node of flowNodes) {
-    await prisma.approvalFlowNode.deleteMany({
-      where: {
-        flowId: node.flowId,
-        stepCode: node.stepCode,
-        NOT: {
-          id: node.id
-        }
-      }
-    })
-    await prisma.approvalFlowNode.upsert({
-      where: { id: node.id },
-      update: node,
-      create: node
-    })
-  }
-
-  const applications = [
-    {
-      id: 'test_staff_application_mobile_pending',
-      applicationNo: 'TEST-STAFF-001',
-      accountId: accounts.mobileApplicantId,
-      targetUserType: 'mobile_admin',
-      roleCode: 'mobile_admin',
-      applicantName: `${TEST_MARK} Mobile Applicant`,
-      applicantPhone: '13800010005',
-      storeId: null,
-      identityDocumentNo: 'TESTSTAFFID0001',
-      identityDocumentFront: testUrl('system/mobile-applicant-id-front.jpg'),
-      identityDocumentBack: testUrl('system/mobile-applicant-id-back.jpg'),
-      businessLicenseImage: null,
-      reason: `${TEST_MARK} field fulfillment onboarding application`,
-      status: 'pending',
-      reviewRemark: null,
-      reviewedAt: null,
-      reviewedById: null
-    },
-    {
-      id: 'test_staff_application_store_approved',
-      applicationNo: 'TEST-STAFF-002',
-      accountId: accounts.storeApplicantId,
-      targetUserType: 'pc_admin',
-      roleCode: 'store_operator',
-      applicantName: `${TEST_MARK} Store Applicant`,
-      applicantPhone: '13800010006',
-      storeId: 'store_hz_001',
-      identityDocumentNo: 'TESTSTAFFID0002',
-      identityDocumentFront: testUrl('system/store-applicant-id-front.jpg'),
-      identityDocumentBack: testUrl('system/store-applicant-id-back.jpg'),
-      businessLicenseImage: testUrl('system/store-applicant-license.jpg'),
-      reason: `${TEST_MARK} store operator application`,
-      status: 'approved',
-      reviewRemark: `${TEST_MARK} approved and bound to Hangzhou store`,
-      reviewedAt: date('2026-05-16T16:00:00.000Z'),
-      reviewedById: base.pcAdminId
-    },
-    {
-      id: 'test_staff_application_finance_rejected',
-      applicationNo: 'TEST-STAFF-003',
-      accountId: accounts.financeApplicantId,
-      targetUserType: 'pc_admin',
-      roleCode: 'finance_admin',
-      applicantName: `${TEST_MARK} Finance Applicant`,
-      applicantPhone: '13800010007',
-      storeId: null,
-      identityDocumentNo: 'TESTSTAFFID0003',
-      identityDocumentFront: testUrl('system/finance-applicant-id-front.jpg'),
-      identityDocumentBack: testUrl('system/finance-applicant-id-back.jpg'),
-      businessLicenseImage: null,
-      reason: `${TEST_MARK} finance reviewer application`,
-      status: 'rejected',
-      reviewRemark: `${TEST_MARK} missing audit experience proof`,
-      reviewedAt: date('2026-05-16T18:00:00.000Z'),
-      reviewedById: base.pcAdminId
-    }
-  ] as const
-
-  for (const application of applications) {
-    await prisma.staffAccountApplication.upsert({
-      where: { id: application.id },
-      update: application,
-      create: application
-    })
-  }
-
-  const approvalInstances = [
-    {
-      id: 'test_approval_instance_mobile_pending',
-      flowId: 'test_approval_flow_mobile_admin',
-      roleCode: 'mobile_admin',
-      roleName: requireRole('mobile_admin').name,
-      targetUserType: 'mobile_admin',
-      flowVersion: 1,
-      businessType: 'staff_account_application',
-      businessId: 'test_staff_application_mobile_pending',
-      status: 'pending',
-      startedById: base.pcAdminId,
-      completedAt: null,
-      slaDueAt: date('2026-05-18T10:00:00.000Z'),
-      metadata: json({ applicationNo: 'TEST-STAFF-001' })
-    },
-    {
-      id: 'test_approval_instance_store_approved',
-      flowId: 'test_approval_flow_store_operator',
-      roleCode: 'store_operator',
-      roleName: requireRole('store_operator').name,
-      targetUserType: 'pc_admin',
-      flowVersion: 1,
-      businessType: 'staff_account_application',
-      businessId: 'test_staff_application_store_approved',
-      status: 'approved',
-      startedById: base.pcAdminId,
-      completedAt: date('2026-05-16T16:00:00.000Z'),
-      slaDueAt: date('2026-05-17T16:00:00.000Z'),
-      metadata: json({ applicationNo: 'TEST-STAFF-002' })
-    },
-    {
-      id: 'test_approval_instance_finance_rejected',
-      flowId: 'test_approval_flow_finance_admin',
-      roleCode: 'finance_admin',
-      roleName: requireRole('finance_admin').name,
-      targetUserType: 'pc_admin',
-      flowVersion: 1,
-      businessType: 'staff_account_application',
-      businessId: 'test_staff_application_finance_rejected',
-      status: 'rejected',
-      startedById: base.pcAdminId,
-      completedAt: date('2026-05-16T18:00:00.000Z'),
-      slaDueAt: date('2026-05-18T18:00:00.000Z'),
-      metadata: json({ applicationNo: 'TEST-STAFF-003' })
-    }
-  ] as const
-
-  for (const instance of approvalInstances) {
-    await prisma.approvalFlowInstance.upsert({
-      where: { id: instance.id },
-      update: instance,
-      create: instance
-    })
-  }
-
-  const instanceNodes = [
-    {
-      id: 'test_approval_instance_node_mobile_001',
-      instanceId: 'test_approval_instance_mobile_pending',
-      flowNodeId: 'test_approval_flow_node_mobile_001',
-      stepCode: 'identity_review',
-      stepName: 'Identity Review',
-      sequence: 1,
-      approverRoleCode: 'pc_admin',
-      approverRoleCodes: json(['pc_admin']),
-      required: true,
-      requiredApprovals: 1,
-      consensusType: 'all',
-      slaHours: 24,
-      status: 'pending',
-      approvalCount: 0,
-      rejectedCount: 0,
-      dueAt: date('2026-05-18T10:00:00.000Z'),
-      completedAt: null
-    },
-    {
-      id: 'test_approval_instance_node_store_001',
-      instanceId: 'test_approval_instance_store_approved',
-      flowNodeId: 'test_approval_flow_node_store_001',
-      stepCode: 'store_binding_review',
-      stepName: 'Store Binding Review',
-      sequence: 1,
-      approverRoleCode: 'pc_admin',
-      approverRoleCodes: json(['pc_admin']),
-      required: true,
-      requiredApprovals: 1,
-      consensusType: 'all',
-      slaHours: 24,
-      status: 'approved',
-      approvalCount: 1,
-      rejectedCount: 0,
-      dueAt: date('2026-05-17T16:00:00.000Z'),
-      completedAt: date('2026-05-16T16:00:00.000Z')
-    },
-    {
-      id: 'test_approval_instance_node_finance_001',
-      instanceId: 'test_approval_instance_finance_rejected',
-      flowNodeId: 'test_approval_flow_node_finance_001',
-      stepCode: 'finance_role_review',
-      stepName: 'Finance Role Review',
-      sequence: 1,
-      approverRoleCode: 'pc_admin',
-      approverRoleCodes: json(['pc_admin']),
-      required: true,
-      requiredApprovals: 1,
-      consensusType: 'all',
-      slaHours: 48,
-      status: 'rejected',
-      approvalCount: 0,
-      rejectedCount: 1,
-      dueAt: date('2026-05-18T18:00:00.000Z'),
-      completedAt: date('2026-05-16T18:00:00.000Z')
-    }
-  ] as const
-
-  for (const node of instanceNodes) {
-    await prisma.approvalFlowInstanceNode.upsert({
-      where: { id: node.id },
-      update: node,
-      create: node
-    })
-  }
-
-  const instanceApprovals = [
-    {
-      id: 'test_approval_action_store_001',
-      instanceId: 'test_approval_instance_store_approved',
-      instanceNodeId: 'test_approval_instance_node_store_001',
-      action: 'approve',
-      actorId: base.pcAdminId,
-      actorPhone: BASE_ACCOUNT_PHONES.pcAdmin,
-      actorName: `${TEST_MARK} PC Admin`,
-      remark: `${TEST_MARK} approved store operator application`
-    },
-    {
-      id: 'test_approval_action_finance_001',
-      instanceId: 'test_approval_instance_finance_rejected',
-      instanceNodeId: 'test_approval_instance_node_finance_001',
-      action: 'reject',
-      actorId: base.pcAdminId,
-      actorPhone: BASE_ACCOUNT_PHONES.pcAdmin,
-      actorName: `${TEST_MARK} PC Admin`,
-      remark: `${TEST_MARK} rejected finance applicant`
-    }
-  ] as const
-
-  for (const action of instanceApprovals) {
-    await prisma.approvalFlowInstanceApproval.upsert({
-      where: { id: action.id },
-      update: action,
-      create: action
-    })
-  }
-
   const notifications = [
     {
       id: 'test_notification_unread',
@@ -6275,7 +5917,7 @@ async function seedSystemAndMarketingOperationalData(
     {
       id: 'test_invite_reward_frozen',
       inviterAccountId: accounts.communityUserId,
-      invitedAccountId: accounts.mobileApplicantId,
+      invitedAccountId: accounts.mobileOperatorId,
       rewardAmount: 500,
       rewardStatus: 'frozen',
       rewardSource: 'manual_risk_review',
@@ -6290,7 +5932,7 @@ async function seedSystemAndMarketingOperationalData(
     {
       id: 'test_invite_reward_revoked',
       inviterAccountId: accounts.communityUserId,
-      invitedAccountId: accounts.storeApplicantId,
+      invitedAccountId: accounts.storeMobileOperatorId,
       rewardAmount: 0,
       rewardStatus: 'revoked',
       rewardSource: 'manual_revoke',
@@ -6371,7 +6013,7 @@ async function seedSystemAndMarketingOperationalData(
       actorPhone: BASE_ACCOUNT_PHONES.pcAdmin,
       actorName: `${TEST_MARK} PC Admin`,
       targetType: 'account',
-      targetId: accounts.mobileApplicantId,
+      targetId: accounts.mobileOperatorId,
       reason: `${TEST_MARK} 停用测试账号样例`,
       before: json({ status: 'active' }),
       after: json({ status: 'disabled' }),

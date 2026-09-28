@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">社区运营</p>
         <h2>话题标签与推荐位</h2>
-        <p>接入真实 `/api/admin/v1/community/topics` 与 `/api/admin/v1/community/recommendations`。</p>
+        <p>管理社区话题标签和各业务场景的内容推荐位。</p>
       </div>
       <el-button type="primary" :loading="loading" @click="loadAll">刷新</el-button>
     </section>

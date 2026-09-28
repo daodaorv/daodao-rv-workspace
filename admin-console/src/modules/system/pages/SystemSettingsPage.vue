@@ -173,125 +173,6 @@
         </section>
       </el-tab-pane>
 
-      <el-tab-pane label="门店费用" name="store_fee">
-        <section class="settings-card">
-          <header class="settings-card__header">
-            <div>
-              <h3>{{ storeFeeSetting.label }}</h3>
-              <p>{{ storeFeeSetting.description }}</p>
-            </div>
-            <small>{{ formatUpdatedMeta(storeFeeSetting.updatedAt, storeFeeSetting.updatedById) }}</small>
-          </header>
-
-          <div class="form-grid">
-            <el-form-item label="启用统一门店费用">
-              <el-switch v-model="storeFeeConfig.enabled" />
-            </el-form-item>
-            <el-form-item label="费用总说明" class="form-grid__full">
-              <el-input
-                v-model="storeFeeConfig.description"
-                type="textarea"
-                :rows="2"
-                placeholder="用于说明全国门店统一适用的服务费、异地还车费等增值费用规则。"
-              />
-            </el-form-item>
-          </div>
-
-          <section class="sub-section">
-            <div class="sub-section__header">
-              <h4>门店服务费</h4>
-              <el-button type="primary" plain @click="appendServiceFeeRule">新增费用项</el-button>
-            </div>
-
-            <div
-              v-for="(rule, index) in storeFeeConfig.serviceFeeRules"
-              :key="`${rule.code || 'rule'}-${index}`"
-              class="repeat-card"
-            >
-              <div class="form-grid">
-                <el-form-item label="费用编码">
-                  <el-input :model-value="rule.code || '保存时自动生成'" disabled />
-                </el-form-item>
-                <el-form-item label="费用名称">
-                  <el-input v-model="rule.name" placeholder="如：基础服务费" />
-                </el-form-item>
-                <el-form-item label="金额">
-                  <el-input-number v-model="rule.amount" :min="0" :controls="false" />
-                </el-form-item>
-                <el-form-item label="计费单位">
-                  <el-select v-model="rule.unit">
-                    <el-option label="每单" value="per_order" />
-                    <el-option label="每天" value="per_day" />
-                    <el-option label="每公里" value="per_km" />
-                    <el-option label="每人" value="per_person" />
-                    <el-option label="固定金额" value="fixed" />
-                    <el-option
-                      v-if="rule.unit && !['per_order', 'per_day', 'per_km', 'per_person', 'fixed'].includes(rule.unit)"
-                      label="历史计费单位（需核对）"
-                      :value="rule.unit"
-                    />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="启用状态">
-                  <el-switch v-model="rule.enabled" />
-                </el-form-item>
-                <el-form-item label="规则说明" class="form-grid__full">
-                  <el-input v-model="rule.description" type="textarea" :rows="2" placeholder="填写该费用项的适用场景。" />
-                </el-form-item>
-              </div>
-              <div class="inline-actions">
-                <el-button link type="danger" @click="removeServiceFeeRule(index)">删除费用项</el-button>
-              </div>
-            </div>
-          </section>
-
-          <section class="sub-section">
-            <div class="sub-section__header">
-              <h4>异地还车费用</h4>
-            </div>
-            <div class="form-grid">
-              <el-form-item label="启用异地还车">
-                <el-switch v-model="storeFeeConfig.crossStoreReturnRules.enabled" />
-              </el-form-item>
-              <el-form-item label="计费方式">
-                <el-select v-model="storeFeeConfig.crossStoreReturnRules.pricingMode">
-                  <el-option label="固定金额" value="fixed" />
-                  <el-option label="按距离" value="distance" />
-                  <el-option
-                    v-if="storeFeeConfig.crossStoreReturnRules.pricingMode && !['fixed', 'distance'].includes(storeFeeConfig.crossStoreReturnRules.pricingMode)"
-                    label="历史计费方式（需核对）"
-                    :value="storeFeeConfig.crossStoreReturnRules.pricingMode"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="基础费用">
-                <el-input-number v-model="storeFeeConfig.crossStoreReturnRules.baseFee" :min="0" :controls="false" />
-              </el-form-item>
-              <el-form-item label="每公里费用">
-                <el-input-number v-model="storeFeeConfig.crossStoreReturnRules.perKmFee" :min="0" :controls="false" />
-              </el-form-item>
-              <el-form-item label="免费距离（km）">
-                <el-input-number v-model="storeFeeConfig.crossStoreReturnRules.freeDistanceKm" :min="0" :controls="false" />
-              </el-form-item>
-              <el-form-item label="规则说明" class="form-grid__full">
-                <el-input
-                  v-model="storeFeeConfig.crossStoreReturnRules.description"
-                  type="textarea"
-                  :rows="2"
-                  placeholder="说明异地还车费的适用规则和计费方式。"
-                />
-              </el-form-item>
-            </div>
-          </section>
-
-          <div class="settings-card__footer">
-            <el-input v-model="reasonByCategory.store_fee" type="textarea" :rows="2" placeholder="请填写门店费用配置变更原因" />
-            <el-button type="primary" :loading="savingCategory === 'store_fee'" @click="saveCategory('store_fee', storeFeeConfig)">
-              保存门店费用配置
-            </el-button>
-          </div>
-        </section>
-      </el-tab-pane>
 
       <el-tab-pane label="微信配置" name="wechat">
         <section class="settings-card">
@@ -376,9 +257,30 @@
         </section>
       </el-tab-pane>
 
-      <el-tab-pane label="电子合同" name="contract">
-        <p>电子签对接与模板统一在合同与协议中心维护。</p>
-        <router-link to="/system/contract-center?tab=connection">前往合同与协议中心</router-link>
+      <el-tab-pane label="OSS 对象存储" name="oss">
+        <section class="settings-card">
+          <header class="settings-card__header">
+            <div>
+              <h3>{{ ossSetting.label }}</h3>
+              <p>媒体中心的凭证只在系统管理维护；媒体中心提供快速跳转、连接测试和对象目录查看。</p>
+            </div>
+            <small>{{ formatUpdatedMeta(ossSetting.updatedAt, ossSetting.updatedById) }}</small>
+          </header>
+          <div class="form-grid">
+            <el-form-item label="启用 OSS"><el-switch v-model="ossConfig.enabled" /></el-form-item>
+            <el-form-item label="地域"><el-input v-model="ossConfig.region" placeholder="如：cn-shenzhen" /></el-form-item>
+            <el-form-item label="Endpoint" class="form-grid__full"><el-input v-model="ossConfig.endpoint" placeholder="如：https://oss-cn-shenzhen.aliyuncs.com" /></el-form-item>
+            <el-form-item label="Bucket"><el-input v-model="ossConfig.bucket" placeholder="请输入 Bucket 名称" /></el-form-item>
+            <el-form-item label="访问 Key ID"><el-input v-model="ossConfig.accessKeyId" placeholder="请输入 AccessKey ID" /></el-form-item>
+            <el-form-item label="访问密钥"><el-input v-model="ossConfig.accessKeySecret" type="password" show-password placeholder="已配置时留空即可保留原密钥" /></el-form-item>
+            <el-form-item label="媒体访问基址" class="form-grid__full"><el-input v-model="ossConfig.mediaBaseUrl" placeholder="如：https://media.example.com" /></el-form-item>
+            <el-form-item label="对象路径前缀"><el-input v-model="ossConfig.pathPrefix" placeholder="如：media" /></el-form-item>
+          </div>
+          <div class="settings-card__footer">
+            <el-input v-model="reasonByCategory.oss" type="textarea" :rows="2" placeholder="请填写 OSS 配置变更原因" />
+            <el-button type="primary" :loading="savingCategory === 'oss'" @click="saveCategory('oss', ossConfig)">保存 OSS 配置</el-button>
+          </div>
+        </section>
       </el-tab-pane>
 
       <el-tab-pane label="通知渠道" name="notification">
@@ -561,14 +463,13 @@ import {
 } from 'element-plus'
 import { clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
 import type {
-  AdminStoreServiceFeeRule,
   SystemAlipaySettings,
   SystemMapSettings,
   SystemNotificationSettings,
+  SystemOssSettings,
   SystemPaymentSettings,
   SystemTelematicsSettings,
   SystemSettingsCategory,
-  SystemStoreFeeSettings,
   SystemWechatSettings
 } from '@/api/types'
 import {
@@ -584,7 +485,7 @@ const loading = ref(false)
 
 const errorMessage = ref('')
 const route = useRoute()
-const activeTab = ref<SystemSettingsCategory>(route.query.tab === 'store_fee' ? 'store_fee' : 'map')
+const activeTab = ref<SystemSettingsCategory>(route.query.tab === 'oss' ? String(route.query.tab) as SystemSettingsCategory : 'map')
 const savingCategory = ref('')
 const runningTestDataAction = ref('')
 const testDataReason = ref('')
@@ -593,22 +494,18 @@ const testDataDomainSummaries = ref<SystemTestDataDomainReadiness[]>([])
 
 const mapSetting = ref(normalizeSystemSettingsPayload({}).map)
 const paymentSetting = ref(normalizeSystemSettingsPayload({}).payment)
-const storeFeeSetting = ref(normalizeSystemSettingsPayload({}).store_fee)
 const wechatSetting = ref(normalizeSystemSettingsPayload({}).wechat)
 const alipaySetting = ref(normalizeSystemSettingsPayload({}).alipay)
 const notificationSetting = ref(normalizeSystemSettingsPayload({}).notification)
+const ossSetting = ref(normalizeSystemSettingsPayload({}).oss)
 const telematicsSetting = ref(normalizeSystemSettingsPayload({}).telematics)
 
 const mapConfig = reactive<SystemMapSettings>({ ...mapSetting.value.config })
 const paymentConfig = reactive<SystemPaymentSettings>({ ...paymentSetting.value.config })
-const storeFeeConfig = reactive<SystemStoreFeeSettings>({
-  ...storeFeeSetting.value.config,
-  serviceFeeRules: storeFeeSetting.value.config.serviceFeeRules.map((item) => ({ ...item })),
-  crossStoreReturnRules: { ...storeFeeSetting.value.config.crossStoreReturnRules }
-})
 const wechatConfig = reactive<SystemWechatSettings>({ ...wechatSetting.value.config })
 const alipayConfig = reactive<SystemAlipaySettings>({ ...alipaySetting.value.config })
 const notificationConfig = reactive<SystemNotificationSettings>({ ...notificationSetting.value.config })
+const ossConfig = reactive<SystemOssSettings>({ ...ossSetting.value.config })
 const telematicsConfig = reactive<SystemTelematicsSettings>({ ...telematicsSetting.value.config })
 
 const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
@@ -618,20 +515,10 @@ const reasonByCategory = reactive<Record<SystemSettingsCategory, string>>({
   wechat: '',
   alipay: '',
   contract: '',
+  oss: '',
   notification: '',
   telematics: ''
 })
-
-function createEmptyServiceFeeRule(): AdminStoreServiceFeeRule {
-  return {
-    code: '',
-    name: '',
-    amount: 0,
-    unit: 'per_order',
-    enabled: true,
-    description: ''
-  }
-}
 
 function assignConfig<T extends Record<string, unknown>>(target: T, source: T) {
   for (const key of Object.keys(target) as Array<keyof T>) {
@@ -645,42 +532,18 @@ function applyNormalizedSettings(payload: unknown) {
   const normalized = normalizeSystemSettingsPayload(payload)
   mapSetting.value = normalized.map
   paymentSetting.value = normalized.payment
-  storeFeeSetting.value = normalized.store_fee
   wechatSetting.value = normalized.wechat
   alipaySetting.value = normalized.alipay
   notificationSetting.value = normalized.notification
+  ossSetting.value = normalized.oss
   telematicsSetting.value = normalized.telematics
   assignConfig(mapConfig as Record<string, unknown>, { ...normalized.map.config })
   assignConfig(paymentConfig as Record<string, unknown>, { ...normalized.payment.config })
-  assignConfig(storeFeeConfig as Record<string, unknown>, {
-    ...normalized.store_fee.config,
-    serviceFeeRules: normalized.store_fee.config.serviceFeeRules.map((item) => ({ ...item })),
-    crossStoreReturnRules: { ...normalized.store_fee.config.crossStoreReturnRules }
-  })
   assignConfig(wechatConfig as Record<string, unknown>, { ...normalized.wechat.config })
   assignConfig(alipayConfig as Record<string, unknown>, { ...normalized.alipay.config })
   assignConfig(notificationConfig as Record<string, unknown>, { ...normalized.notification.config })
+  assignConfig(ossConfig as Record<string, unknown>, { ...normalized.oss.config })
   assignConfig(telematicsConfig as Record<string, unknown>, { ...normalized.telematics.config })
-}
-
-function appendServiceFeeRule() {
-  storeFeeConfig.serviceFeeRules.push(createEmptyServiceFeeRule())
-}
-
-function removeServiceFeeRule(index: number) {
-  storeFeeConfig.serviceFeeRules.splice(index, 1)
-}
-
-function ensureServiceFeeCodes() {
-  const used = new Set<string>()
-  storeFeeConfig.serviceFeeRules.forEach((rule, index) => {
-    const base = rule.code?.trim() || rule.name?.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'service_fee'
-    let code = base
-    let suffix = 2
-    while (used.has(code)) code = `${base}_${suffix++}`
-    rule.code = code
-    used.add(code)
-  })
 }
 
 async function loadSettings() {
@@ -716,7 +579,6 @@ function formatDomainMissing(domain: SystemTestDataDomainReadiness) {
 }
 
 async function saveCategory(category: SystemSettingsCategory, config: unknown) {
-  if (category === 'store_fee') ensureServiceFeeCodes()
   const plan = buildSystemSettingsSavePlan({
     savingCategory: savingCategory.value,
     category,

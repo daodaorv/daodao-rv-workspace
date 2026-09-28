@@ -429,18 +429,7 @@
 									<text class="item-desc">{{ item.description }}</text>
 								</view>
 							</view>
-							<view
-								v-if="section.paragraphs && section.paragraphs.length"
-								class="notice-paragraphs"
-							>
-								<text
-									v-for="(paragraph, idx) in section.paragraphs"
-									:key="idx"
-									class="paragraph-text"
-								>
-									{{ paragraph }}
-								</text>
-							</view>
+							<rich-text v-if="section.content" class="notice-paragraphs" :nodes="section.content" />
 						</view>
 						<view class="notice-meta" v-if="rentalNotice.version">
 							<text>规则版本：{{ rentalNotice.version }}</text>

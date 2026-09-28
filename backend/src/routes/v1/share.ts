@@ -396,7 +396,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
       page: z.coerce.number().int().min(1).default(1),
       pageSize: z.coerce.number().int().min(1).max(50).default(20)
     }).parse(request.query)
-    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
+    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
     const from = query.from ? new Date(query.from) : undefined
     const to = query.to ? new Date(query.to) : undefined
     if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw createHttpError(400, '收益账期日期格式无效')
@@ -468,7 +468,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
 
   app.get('/v1/commission/my-settlement-batches', { preHandler: [app.authenticate] }, async request => {
     const query = z.object({ partyRole: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
-    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
+    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const where = { partyId: { in: [request.user.sub, partner.id] }, ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}) }
@@ -496,7 +496,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
       from: z.string().trim().optional(),
       to: z.string().trim().optional()
     }).parse(request.query)
-    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'guide', 'route_supplier', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
+    if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
     const from = query.from ? new Date(query.from) : undefined
     const to = query.to ? new Date(query.to) : undefined
     if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw createHttpError(400, '收益账期日期格式无效')

@@ -93,7 +93,7 @@
             ><el-option
               v-for="item in availableExecutors"
               :key="item.id"
-              :label="`${item.name}（${item.executorNo}）`"
+              :label="item.name"
               :value="item.id" /></el-select></el-form-item
         ><el-form-item label="车辆库"
           ><VehicleLibrarySelect v-model="form.vehicleId" /></el-form-item
@@ -127,7 +127,7 @@
             >不参与分润</el-checkbox
           ></el-form-item
         ><el-alert
-          title="未勾选的收费项默认参与分润；供应商底价、维修成本等内部应付不得通过客户分润详情反推。"
+          title="未勾选的收费项默认参与分润；服务材料和执行成本只进入内部应付快照，不展示给客户。"
           type="info"
           :closable="false" /><el-form-item label="工作要求"
           ><el-input

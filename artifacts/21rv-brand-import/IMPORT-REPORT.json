@@ -1,0 +1,16 @@
+{
+  "source": "C:\\Users\\daodaorv\\.sclaw\\workspace\\21rv\\21rv_在售全量_完整详情.xlsx",
+  "total": 2086,
+  "ready": 2083,
+  "review": 3,
+  "brands_ready": 236,
+  "category_counts": {
+    "trailer_a": 487,
+    "trailer_c": 13,
+    "trailer_d": 15,
+    "motorhome_a": 49,
+    "motorhome_b": 405,
+    "motorhome_c": 1114
+  },
+  "note": "图片列留空，当前原表仅含外部源URL/本地路径，未自动抓取或上传OSS；review包含项目无对应车型分类的记录。"
+}

@@ -4,7 +4,6 @@ import {
   createEditableRentalRuleItem,
   createEditableRentalRuleSection,
   createRentalRuleItemDisplay,
-  createRentalRuleParagraphDisplay,
   createRentalRuleSectionDisplay,
   evaluateRentalRulesLoad,
   normalizeRentalRuleDocumentState
@@ -40,7 +39,7 @@ describe('rental rules page flow guards', () => {
                 description: '携带身份证与驾驶证'
               }
             ],
-            paragraphs: ['如需延时请先联系门店。']
+            content: '如需延时请先联系门店。'
           }
         ]
       } as any)
@@ -58,7 +57,7 @@ describe('rental rules page flow guards', () => {
               description: '携带身份证与驾驶证'
             }
           ],
-          paragraphs: ['如需延时请先联系门店。']
+          content: '如需延时请先联系门店。'
         }
       ]
     })
@@ -74,7 +73,7 @@ describe('rental rules page flow guards', () => {
             id: 'pickup',
             title: '取还车流程',
             items: 'not-items',
-            paragraphs: [123, '  有效段落  ', null]
+            content: '  有效内容  '
           }
         ]
       } as any)
@@ -87,7 +86,7 @@ describe('rental rules page flow guards', () => {
           summary: '',
           highlight: '',
           items: [],
-          paragraphs: ['有效段落']
+          content: '有效内容'
         }
       ]
     })
@@ -111,7 +110,7 @@ describe('rental rules page flow guards', () => {
       summary: '',
       highlight: '',
       items: [],
-      paragraphs: []
+      content: ''
     })
     expect(createEditableRentalRuleItem()).toEqual({
       title: '',
@@ -139,7 +138,7 @@ describe('rental rules page flow guards', () => {
                 description: ' Check identity and driving license '
               }
             ],
-            paragraphs: ['  ', ' Contact store before delay ', 123]
+            content: ' Contact store before delay '
           }
         ]
       } as any)
@@ -157,13 +156,13 @@ describe('rental rules page flow guards', () => {
               description: 'Check identity and driving license'
             }
           ],
-          paragraphs: ['Contact store before delay']
+          content: 'Contact store before delay'
         }
       ]
     })
   })
 
-  it('creates safe display rows for rule sections, items and paragraphs', () => {
+  it('creates safe display rows for rule sections and items', () => {
     expect(createRentalRuleSectionDisplay({ id: ' pickup ', title: ' Pickup Flow ' }, 2)).toEqual({
       rowKey: 'section-pickup',
       title: 'Pickup Flow'
@@ -193,10 +192,6 @@ describe('rental rules page flow guards', () => {
       title: 'Step 1'
     })
 
-    expect(createRentalRuleParagraphDisplay(' Contact store ', 2, 4)).toEqual({
-      rowKey: 'section-3-paragraph-5',
-      title: 'Paragraph 5'
-    })
   })
 
   it('returns busy before save side effects when a save is already active', () => {
@@ -238,7 +233,7 @@ describe('rental rules page flow guards', () => {
             id: 'pickup',
             title: '   ',
             items: [],
-            paragraphs: []
+            content: ''
           }
         ]
       })
@@ -265,7 +260,7 @@ describe('rental rules page flow guards', () => {
                 description: '   '
               }
             ],
-            paragraphs: []
+            content: ''
           }
         ]
       })
@@ -276,7 +271,7 @@ describe('rental rules page flow guards', () => {
     })
   })
 
-  it('builds a trimmed rental rule document and drops blank paragraphs', () => {
+  it('builds a trimmed rental rule document with single rich content', () => {
     expect(
       buildRentalRulesSavePlan({
         saving: false,
@@ -294,7 +289,7 @@ describe('rental rules page flow guards', () => {
                 description: ' 携带身份证与驾驶证 '
               }
             ],
-            paragraphs: ['  ', ' 如需延时请先联系门店。 ']
+            content: ' 如需延时请先联系门店。 '
           }
         ]
       })
@@ -315,7 +310,7 @@ describe('rental rules page flow guards', () => {
                 description: '携带身份证与驾驶证'
               }
             ],
-            paragraphs: ['如需延时请先联系门店。']
+            content: '如需延时请先联系门店。'
           }
         ]
       }

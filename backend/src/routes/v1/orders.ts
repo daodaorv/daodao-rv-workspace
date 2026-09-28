@@ -13,6 +13,7 @@ import { ensureAdminActionPermission } from '../admin-helpers.js'
 import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
+import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
 
 const ORDER_STATUS_DEFINITIONS = [
   { code: 'pending', name: '待支付' },
@@ -261,6 +262,17 @@ function normalizeRentalAdditionalServices(value: unknown, rentalDays: number): 
 
 function calculateRentalAdditionalServicesFee(additionalServices: RentalAdditionalService[]) {
   return additionalServices.reduce((sum, item) => sum + yuanToCents(item.totalPrice), 0)
+}
+
+async function resolveRentalAdditionalServices(additionalServices: RentalAdditionalService[], rentalDays: number) {
+  const resolved = await Promise.all(additionalServices.map(async (item) => {
+    const fee = await findActiveValueFeeByCode(prisma, `rental-service-${item.id.replaceAll('_', '-')}`, 'rental')
+    if (!fee) throw new Error(`附加服务未在增值费用中心配置：${item.id}`)
+    const perDay = fee.pricingUnit === 'per_day'
+    const billableQuantity = perDay ? item.quantity * rentalDays : item.quantity
+    return { ...item, perDay, price: fee.priceCents / 100, totalPrice: Number(((fee.priceCents / 100) * billableQuantity).toFixed(2)) }
+  }))
+  return resolved
 }
 
 function normalizeStoredRentalAdditionalServices(value: unknown): RentalAdditionalService[] {
@@ -1507,11 +1519,12 @@ function calculateOrderPrice(input: {
   insuranceType?: string
   additionalServices?: RentalAdditionalService[]
   couponDiscountCents?: number
+  insuranceFeePerDayCents?: number
 }) {
   const rentalDays = getRentalDays(input.pickupTime, input.returnTime)
   const rentalFee = input.rentalFeeCents
   const insuranceType = normalizeInsuranceType(input.insuranceType)
-  const insuranceFee = (insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
+  const insuranceFee = (insuranceType ? (input.insuranceFeePerDayCents ?? INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
   const serviceFee = calculateRentalAdditionalServicesFee(input.additionalServices ?? [])
   const totalAmount = rentalFee + insuranceFee + serviceFee
   const couponDiscount = Math.max(0, input.couponDiscountCents ?? 0)
@@ -1527,6 +1540,14 @@ function calculateOrderPrice(input: {
     totalAmount,
     actualAmount
   }
+}
+
+async function resolveRentalInsuranceRate(insuranceType?: string) {
+  const normalized = normalizeInsuranceType(insuranceType)
+  if (!normalized) return undefined
+  const fee = await findActiveValueFeeByCode(prisma, `rental-insurance-${normalized}`, 'rental')
+  if (!fee) throw new Error(`保险费用未在增值费用中心配置：${normalized}`)
+  return fee.priceCents
 }
 
 function generateOrderNo() {
@@ -1582,7 +1603,18 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     let couponDiscountCents = 0
     const rentalDays = getRentalDays(pickupTime, returnTime)
-    const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
+    let additionalServices: RentalAdditionalService[]
+    try {
+      additionalServices = await resolveRentalAdditionalServices(normalizeRentalAdditionalServices(body.additionalServices, rentalDays), rentalDays)
+    } catch (error) {
+      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '附加服务未配置', data: null })
+    }
+    let insuranceFeePerDayCents: number | undefined
+    try {
+      insuranceFeePerDayCents = await resolveRentalInsuranceRate(body.insuranceType)
+    } catch (error) {
+      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
+    }
 
     const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: vehicle.id, pickupTime, returnTime })
     const basePrice = calculateOrderPrice({
@@ -1590,7 +1622,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
-      additionalServices
+      additionalServices,
+      insuranceFeePerDayCents
     })
 
     if (body.couponId) {
@@ -1615,7 +1648,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       returnTime,
       insuranceType: body.insuranceType,
       additionalServices,
-      couponDiscountCents
+      couponDiscountCents,
+      insuranceFeePerDayCents
     })
 
     return success({
@@ -1701,7 +1735,18 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const contactPhone = contact.phone
 
     const rentalDays = getRentalDays(pickupTime, returnTime)
-    const additionalServices = normalizeRentalAdditionalServices(body.additionalServices, rentalDays)
+    let additionalServices: RentalAdditionalService[]
+    try {
+      additionalServices = await resolveRentalAdditionalServices(normalizeRentalAdditionalServices(body.additionalServices, rentalDays), rentalDays)
+    } catch (error) {
+      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '附加服务未配置', data: null })
+    }
+    let insuranceFeePerDayCents: number | undefined
+    try {
+      insuranceFeePerDayCents = await resolveRentalInsuranceRate(body.insuranceType)
+    } catch (error) {
+      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
+    }
 
     const rentalQuote = await loadVehicleRentalQuote(prisma, { vehicleId: vehicle.id, pickupTime, returnTime })
     const basePrice = calculateOrderPrice({
@@ -1709,7 +1754,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       pickupTime,
       returnTime,
       insuranceType: body.insuranceType,
-      additionalServices
+      additionalServices,
+      insuranceFeePerDayCents
     })
 
     let couponDiscountCents = 0
@@ -1735,7 +1781,8 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       returnTime,
       insuranceType: body.insuranceType,
       additionalServices,
-      couponDiscountCents
+      couponDiscountCents,
+      insuranceFeePerDayCents
     })
     const insuranceType = normalizeInsuranceType(body.insuranceType) || body.insuranceType?.trim() || ''
     const insurancePlanName = getInsurancePlanName(insuranceType, body.insurancePlanName)

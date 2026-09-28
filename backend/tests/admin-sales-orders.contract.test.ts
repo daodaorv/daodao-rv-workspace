@@ -88,13 +88,13 @@ describe('sales transaction orders', () => {
   })
   it('freezes an approved plan, creates sale allocations on payment, and adjusts them on refund', async () => {
     const plan = await app.prisma.commissionPlan.create({ data: {
-      planNo: `TEST-SALES-COMMISSION-${Date.now()}`, version: 1, businessType: 'marketplace', status: 'approved', basisType: 'order_fee_items',
+      planNo: `TEST-SALES-COMMISSION-${Date.now()}`, version: 1, businessType: 'used_vehicle_sale', status: 'approved', basisType: 'order_fee_items',
       participants: [{ partyId: 'platform', role: 'platform', basisPoints: 10000 }], settlementTrigger: 'paid', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional', snapshot: {}, createdById: 'test',
-      scopes: { create: { resourceType: 'product_line', resourceId: 'marketplace' } }
+      scopes: { create: { resourceType: 'product_line', resourceId: 'used_vehicle_sale' } }
     } })
     commissionPlanId = plan.id
     const created = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
-      businessType: 'marketplace', resourceId: `marketplace-commission-${Date.now()}`, totalAmountCents: 100000,
+      businessType: 'used_vehicle_sale', resourceId: saleVehicleId, totalAmountCents: 100000,
       resourceSnapshot: { title: '测试商城商品' }, feeSnapshot: [
         { id: 'sale-price', feeType: 'sale_price', name: '商品成交价', amountCents: 80000, excludeFromCommission: false },
         { id: 'service-fee', feeType: 'service_fee', name: '门店服务费', amountCents: 20000, excludeFromCommission: true }
@@ -151,7 +151,7 @@ describe('sales transaction orders', () => {
   })
   it('rejects untrusted distribution channel attribution', async () => {
     const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
-      businessType: 'marketplace', resourceId: 'marketplace-test', totalAmountCents: 10000,
+      businessType: 'used_vehicle_sale', resourceId: saleVehicleId, totalAmountCents: 10000,
       resourceSnapshot: {}, attributionSnapshot: { channelCode: `INVALID-${Date.now()}` },
       feeSnapshot: [{ id: 'sale-price', feeType: 'sale_price', name: '成交价', amountCents: 10000, excludeFromCommission: false }]
     } })
@@ -164,7 +164,7 @@ describe('sales transaction orders', () => {
     const code = `TEST-SALES-CHANNEL-${Date.now()}`
     const channel = await app.prisma.distributionChannelCode.create({ data: { code, partnerId: partner.id, basisPoints: 1250, status: 'active', createdById: 'test' } })
     const created = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
-      businessType: 'marketplace', resourceId: 'marketplace-attribution-test', totalAmountCents: 10000,
+      businessType: 'used_vehicle_sale', resourceId: saleVehicleId, totalAmountCents: 10000,
       resourceSnapshot: {}, attributionSnapshot: { channelCode: code }, feeSnapshot: [{ id: 'sale-price', feeType: 'sale_price', name: '成交价', amountCents: 10000, excludeFromCommission: false }]
     } })
     expect(created.statusCode, created.body).toBe(200)

@@ -50,9 +50,7 @@ export function createEditableRentalRuleSection(section?: UnsafeRentalRuleSectio
           .filter(isPlainRecord)
           .map((item) => createEditableRentalRuleItem(item as UnsafeRentalRuleSectionItem))
       : [],
-    paragraphs: Array.isArray(section?.paragraphs)
-      ? section.paragraphs.map((paragraph) => normalizeOptionalString(paragraph)).filter(Boolean)
-      : [],
+    content: normalizeOptionalString(section?.content),
     ...(Array.isArray(section?.images) && section.images.map(normalizeOptionalString).filter(Boolean).length > 0
       ? { images: section.images.map(normalizeOptionalString).filter(Boolean) }
       : {})
@@ -95,17 +93,6 @@ export function createRentalRuleItemDisplay(
   }
 }
 
-export function createRentalRuleParagraphDisplay(
-  _paragraph: unknown,
-  sectionIndex: number,
-  paragraphIndex: number
-): RentalRuleEditorDisplay {
-  return {
-    rowKey: `section-${sectionIndex + 1}-paragraph-${paragraphIndex + 1}`,
-    title: `Paragraph ${paragraphIndex + 1}`
-  }
-}
-
 export function buildRentalRulesSavePlan(state: {
   saving: boolean
   productType: RentalRuleProductType
@@ -139,9 +126,7 @@ export function buildRentalRulesSavePlan(state: {
           description: trimOptionalString((item as UnsafeRentalRuleSectionItem).description)
         }))
       : [],
-    paragraphs: Array.isArray(section.paragraphs)
-      ? section.paragraphs.map((paragraph) => trimOptionalString(paragraph)).filter(Boolean)
-      : [],
+    content: trimOptionalString(section.content),
     ...(Array.isArray(section.images) && section.images.map((image) => trimOptionalString(image)).filter(Boolean).length > 0
       ? { images: section.images.map((image) => trimOptionalString(image)).filter(Boolean) }
       : {})
@@ -178,7 +163,7 @@ export function buildRentalRulesSavePlan(state: {
         summary: section.summary || undefined,
         highlight: section.highlight || undefined,
         items: section.items,
-        paragraphs: section.paragraphs
+        content: section.content || undefined,
       }))
     }
   } as const

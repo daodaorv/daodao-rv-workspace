@@ -4,7 +4,8 @@ import type {
   Tour,
   TourBatch,
   TourBooking,
-  TourBookingPayment
+  TourBookingPayment,
+  TourFeeCatalogItem
 } from '@prisma/client'
 import { centsToYuan, yuanToCents } from './hosting-service.js'
 import { resolveResourceAttribution } from './cooperation-attribution-service.js'
@@ -67,6 +68,7 @@ type AdditionalServicePayload = {
 
 type TourRecord = Tour & {
   batches?: TourBatch[]
+  feeItems?: TourFeeCatalogItem[]
   _count?: {
     bookings?: number
   }
@@ -121,17 +123,27 @@ function getBatchStatusText(status: string) {
   return TOUR_BATCH_STATUS_TEXT[status] ?? status
 }
 
-function calculateInsuranceFee(insurancePlanId: string | null | undefined, guests: number) {
+export function isTourFeeActiveAt(item: Pick<TourFeeCatalogItem, 'status' | 'effectiveFrom' | 'effectiveTo'>, at = new Date()) {
+  if (item.status !== 'active') return false
+  if (item.effectiveFrom && item.effectiveFrom > at) return false
+  if (item.effectiveTo && item.effectiveTo < at) return false
+  return true
+}
+
+function calculateInsuranceFee(insurancePlanId: string | null | undefined, guests: number, children = 0, feeItems?: TourFeeCatalogItem[]) {
   if (!insurancePlanId) {
     return 0
   }
 
-  const plan = INSURANCE_PLAN_MAP[insurancePlanId]
-  if (!plan) {
-    return 0
+  const catalogItem = feeItems?.find((item) => isTourFeeActiveAt(item) && (item.code === insurancePlanId || item.id === insurancePlanId))
+  if (catalogItem) {
+    if (catalogItem.pricingUnit === 'per_child') return catalogItem.priceCents * children
+    if (catalogItem.pricingUnit === 'per_order' || catalogItem.pricingUnit === 'fixed') return catalogItem.priceCents
+    return catalogItem.priceCents * guests
   }
-
-  return plan.perPerson ? plan.price * guests : plan.price
+  if (feeItems?.some((item) => isTourFeeActiveAt(item) && item.feeType === 'insurance_fee')) return 0
+  const plan = INSURANCE_PLAN_MAP[insurancePlanId]
+  return plan ? (plan.perPerson ? plan.price * guests : plan.price) : 0
 }
 
 function calculateAdditionalServicesFee(
@@ -165,6 +177,24 @@ function normalizeAdditionalServices(value: unknown) {
       price: typeof item.price === 'number' ? item.price : Number(item.price ?? 0)
     }))
     .filter((item) => item.id && item.name && item.quantity > 0)
+}
+
+export function resolveCatalogServiceItems(
+  value: Array<{ id: string; name: string; quantity: number; perPerson?: boolean; price?: number }>,
+  feeItems?: TourFeeCatalogItem[]
+) {
+  const catalog = feeItems?.filter((item) => isTourFeeActiveAt(item) && item.feeType === 'services_fee') ?? []
+  if (!catalog.length) return value
+  return value.flatMap((item) => {
+    const catalogItem = catalog.find((candidate) => candidate.code === item.id || candidate.id === item.id)
+    if (!catalogItem) return []
+    return [{
+      ...item,
+      name: catalogItem.name,
+      perPerson: catalogItem.pricingUnit === 'per_person' || catalogItem.pricingUnit === 'per_child',
+      price: centsToYuan(catalogItem.priceCents)
+    }]
+  })
 }
 
 function toAdditionalServicesPayload(value: unknown): AdditionalServicePayload[] {
@@ -302,7 +332,16 @@ export function toTourDetailPayload(
     priceIncludes: pickStringArray(tour.priceIncludes),
     priceExcludes: pickStringArray(tour.priceExcludes),
     bookingNotices: pickStringArray(tour.bookingNotices),
-    cancellationPolicy: toCancellationPolicyPayload(tour.cancellationPolicy)
+    cancellationPolicy: toCancellationPolicyPayload(tour.cancellationPolicy),
+    fees: (tour.feeItems ?? []).filter((item) => isTourFeeActiveAt(item)).map((item) => ({
+      id: item.code,
+      name: item.name,
+      description: item.description ?? '',
+      feeType: item.feeType,
+      pricingUnit: item.pricingUnit,
+      price: centsToYuan(item.priceCents),
+      excludeFromCommission: item.excludeFromCommission
+    }))
   }
 }
 
@@ -511,12 +550,14 @@ export function calculateTourBookingAmounts(input: {
     perPerson?: boolean
     price?: number
   }>
+  feeItems?: TourFeeCatalogItem[]
 }) {
   const adultFee = input.pricePerPerson * input.adults
   const childFee = input.childPrice * input.children
   const guests = input.adults + input.children
-  const insuranceFee = calculateInsuranceFee(input.insurancePlanId, guests)
-  const servicesFee = calculateAdditionalServicesFee(input.additionalServices ?? [])
+  const insuranceFee = calculateInsuranceFee(input.insurancePlanId, guests, input.children, input.feeItems)
+  const services = resolveCatalogServiceItems(input.additionalServices ?? [], input.feeItems)
+  const servicesFee = calculateAdditionalServicesFee(services)
   const couponDiscount = 0
   const totalAmount = adultFee + childFee + insuranceFee + servicesFee
   const actualAmount = Math.max(0, totalAmount - couponDiscount)
@@ -573,8 +614,9 @@ export async function createTourBooking(
     tx.tour.findFirst({
       where: {
         id: input.tourId,
-        status: 'active'
-      }
+      status: 'active'
+      },
+      include: { feeItems: true }
     }),
     tx.tourBatch.findFirst({
       where: {
@@ -602,21 +644,28 @@ export async function createTourBooking(
   }
 
   const additionalServices = normalizeAdditionalServices(input.additionalServices)
+  const pricedAdditionalServices = resolveCatalogServiceItems(additionalServices, tour.feeItems)
   const amounts = calculateTourBookingAmounts({
     pricePerPerson: tour.pricePerPerson,
     childPrice: tour.childPrice,
     adults: input.adults,
     children: input.children,
     insurancePlanId: input.insurancePlanId,
-    additionalServices
+    additionalServices: pricedAdditionalServices,
+    feeItems: tour.feeItems
   })
 
-  const commissionPlan = await resolveActiveCommissionPlan(tx, 'tour', [
-    { id: 'adult_fee', feeType: 'adult_fee', name: '成人费用', amountCents: amounts.adultFee },
-    { id: 'child_fee', feeType: 'child_fee', name: '儿童费用', amountCents: amounts.childFee },
-    { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: amounts.insuranceFee },
-    { id: 'services_fee', feeType: 'services_fee', name: '服务费', amountCents: amounts.servicesFee }
-  ], 'tour', tour.id)
+  const selectedInsurance = tour.feeItems.find(item => isTourFeeActiveAt(item) && item.feeType === 'insurance_fee' && (item.code === input.insurancePlanId || item.id === input.insurancePlanId))
+  const commissionFeeItems = [
+    { id: 'adult_fee', feeType: 'adult_fee', name: '成人费用', amountCents: amounts.adultFee, excludeFromCommission: tour.feeItems.some(item => item.feeType === 'adult_fee' && item.excludeFromCommission) },
+    { id: 'child_fee', feeType: 'child_fee', name: '儿童费用', amountCents: amounts.childFee, excludeFromCommission: tour.feeItems.some(item => item.feeType === 'child_fee' && item.excludeFromCommission) },
+    { id: 'insurance_fee', feeType: 'insurance_fee', name: selectedInsurance?.name ?? input.insurancePlanName ?? '保险费', amountCents: amounts.insuranceFee, excludeFromCommission: selectedInsurance?.excludeFromCommission ?? false },
+    ...pricedAdditionalServices.map((item) => {
+      const catalogItem = tour.feeItems.find(fee => isTourFeeActiveAt(fee) && fee.feeType === 'services_fee' && (fee.code === item.id || fee.id === item.id))
+      return { id: item.id, feeType: 'services_fee', name: item.name, amountCents: yuanToCents(item.price) * item.quantity, excludeFromCommission: catalogItem?.excludeFromCommission ?? false }
+    })
+  ]
+  const commissionPlan = await resolveActiveCommissionPlan(tx, 'tour', commissionFeeItems, 'tour', tour.id)
   const supplierCostSnapshot = await snapshotSupplierCostRules(tx, 'tour', tour.id)
   const booking = await tx.tourBooking.create({
     data: {
@@ -636,8 +685,8 @@ export async function createTourBooking(
       couponId: input.couponId ?? null,
       contactId: input.contactId ?? null,
       insurancePlanId: input.insurancePlanId ?? null,
-      insurancePlanName: input.insurancePlanName ?? null,
-      additionalServices,
+      insurancePlanName: selectedInsurance?.name ?? input.insurancePlanName ?? null,
+      additionalServices: pricedAdditionalServices,
       adultFee: amounts.adultFee,
       childFee: amounts.childFee,
       insuranceFee: amounts.insuranceFee,

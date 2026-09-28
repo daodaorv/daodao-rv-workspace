@@ -316,6 +316,7 @@ export function createEditableAdminSpecialOfferDraft(offerRecord: unknown): Edit
 
 export function buildAdminSpecialOfferUpdatePlan(options: {
   activeOfferId: string
+  allowCreate?: boolean
   offerId: unknown
   routeKey: unknown
   routeFrom: unknown
@@ -341,7 +342,7 @@ export function buildAdminSpecialOfferUpdatePlan(options: {
   }
 
   const offerId = normalizeString(options.offerId)
-  if (!offerId) {
+  if (!offerId && !options.allowCreate) {
     return { status: 'invalid', message: 'missing special offer id' } as const
   }
 

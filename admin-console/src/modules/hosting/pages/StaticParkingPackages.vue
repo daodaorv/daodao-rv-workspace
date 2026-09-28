@@ -20,17 +20,17 @@
 import { ref, computed, onMounted } from 'vue'
 import { VEHICLE_TYPE_GROUPS, getVehicleTypeLabel, normalizeVehicleType, isVehicleType } from '@/shared/vehicle-types'
 import { request } from '@/api/http'
-type Plan = { id?: string; name: string; parkingType: string; vehicleType: string; months: number; packageFee: number; active: boolean; benefits: string[] }
+type Plan = { id?: string; name: string; parkingType: string; vehicleType: string; months: number; baseMonthlyFee: number; vehicleMultiplierBps: number; periodDiscountBps: number; packageFee: number; active: boolean; benefits: string[] }
 type Application = { id: string; applicationNo: string; totalFee: number; status: string; paymentStatus: string; plan: Plan }
 const base='/admin/v1/hosting/static-parking'
-const empty=():Plan=>({ name:'', parkingType:'outdoor', vehicleType:'', months:1, packageFee:59800, active:true, benefits:['24h监控','月度清洁','电瓶养护','水电补给','会员权益'] })
+const empty=():Plan=>({ name:'', parkingType:'outdoor', vehicleType:'', months:1, baseMonthlyFee:59800, vehicleMultiplierBps:10000, periodDiscountBps:10000, packageFee:59800, active:true, benefits:['24h监控','月度清洁','电瓶养护','水电补给','会员权益'] })
 const draft=ref<Plan>(empty()), monthlyPrice=ref(598), quarterDiscount=ref(10), yearDiscount=ref(20), plans=ref<Plan[]>([]), applications=ref<Application[]>([]), error=ref(''), saving=ref(false)
 const quarterPrice = computed(()=>monthlyPrice.value*3*(1-quarterDiscount.value/100)), yearPrice = computed(()=>monthlyPrice.value*12*(1-yearDiscount.value/100))
 const labels:Record<string,string>={PENDING_REVIEW:'待审核',APPROVED:'已通过',REJECTED:'已驳回',ACTIVE:'托管中'}
 function reset(){draft.value=empty();monthlyPrice.value=598;quarterDiscount.value=10;yearDiscount.value=20}
-function edit(plan:Plan){draft.value={...plan,vehicleType:normalizeVehicleType(plan.vehicleType)};monthlyPrice.value=plan.packageFee/100/plan.months}
+function edit(plan:Plan){draft.value={...plan,vehicleType:normalizeVehicleType(plan.vehicleType)};monthlyPrice.value=plan.baseMonthlyFee/100}
 async function load(){try{plans.value=await request<Plan[]>(`${base}/plans`);applications.value=await request<Application[]>(`${base}/applications`)}catch(e){error.value=e instanceof Error?e.message:'加载失败'}}
-async function save(){if(!isVehicleType(draft.value.vehicleType)){error.value='请选择有效的房车类型';return}saving.value=true;error.value='';try{for(const item of [{months:1,fee:monthlyPrice.value},{months:3,fee:quarterPrice.value},{months:12,fee:yearPrice.value}]) await request(`${base}/plans`,{method:'POST',body:JSON.stringify({...draft.value,name:`${getVehicleTypeLabel(draft.value.vehicleType)}·${item.months===1?'月':item.months===3?'季':'年'}套餐`,months:item.months,packageFee:Math.round(item.fee*100)})});reset();await load()}catch(e){error.value=e instanceof Error?e.message:'保存失败'}finally{saving.value=false}}
+async function save(){if(!isVehicleType(draft.value.vehicleType)){error.value='请选择有效的房车类型';return}saving.value=true;error.value='';try{for(const item of [{months:1,discount:10000},{months:3,discount:Math.round(quarterPrice.value/monthlyPrice.value*10000)},{months:12,discount:Math.round(yearPrice.value/monthlyPrice.value*10000)}]) await request(`${base}/plans`,{method:'POST',body:JSON.stringify({...draft.value,name:`${getVehicleTypeLabel(draft.value.vehicleType)}·${item.months===1?'月':item.months===3?'季':'年'}套餐`,months:item.months,baseMonthlyFee:Math.round(monthlyPrice.value*100),vehicleMultiplierBps:10000,periodDiscountBps:item.discount})});reset();await load()}catch(e){error.value=e instanceof Error?e.message:'保存失败'}finally{saving.value=false}}
 async function review(id:string,decision:string){saving.value=true;try{await request(`${base}/${id}/review`,{method:'POST',body:JSON.stringify({decision})});await load()}catch(e){error.value=e instanceof Error?e.message:'审核失败'}finally{saving.value=false}}
 onMounted(load)
 </script>

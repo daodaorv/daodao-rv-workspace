@@ -179,19 +179,6 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
       attributedSuccessfulPayments: 1
     }
   },
-  {
-    key: 'governance',
-    label: '审批权限与审计',
-    minimum: {
-      staffApplications: 3,
-      approvalFlows: 4,
-      approvalFlowNodes: 2,
-      approvalFlowInstances: 3,
-      approvalFlowInstanceNodes: 3,
-      approvalFlowInstanceApprovals: 2,
-      auditLogs: 10
-    }
-  }
 ]
 
 function createDomainSummary(
@@ -306,13 +293,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     invitedActiveAccounts,
     attributedPaidOrders,
     attributedSuccessfulPayments,
-    staffApplications,
-    approvalFlows,
-    approvalFlowNodes,
-    approvalFlowInstances,
-    approvalFlowInstanceNodes,
-    approvalFlowInstanceApprovals,
-    auditLogs
   ] = await Promise.all([
     prisma.systemConfig.count({ where: { category: { in: [...systemSettingsCategories] } } }),
     prisma.account.count({ where: { nickname: { startsWith: '[TEST]' } } }),
@@ -470,13 +450,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
         }
       }
     }),
-    prisma.staffAccountApplication.count({ where: { applicationNo: { startsWith: 'TEST-STAFF-' } } }),
-    prisma.approvalFlow.count({ where: { id: { startsWith: 'test_approval_flow_' } } }),
-    prisma.approvalFlowNode.count({ where: { id: { startsWith: 'test_approval_flow_node_' } } }),
-    prisma.approvalFlowInstance.count({ where: { id: { startsWith: 'test_approval_instance_' } } }),
-    prisma.approvalFlowInstanceNode.count({ where: { id: { startsWith: 'test_approval_instance_node_' } } }),
-    prisma.approvalFlowInstanceApproval.count({ where: { id: { startsWith: 'test_approval_action_' } } }),
-    prisma.adminAuditLog.count({ where: { id: { startsWith: 'test_audit_log_' } } })
   ])
 
   const domains = [
@@ -584,15 +557,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       attributedPaidOrders,
       attributedSuccessfulPayments
     }),
-    createDomainSummary(getDomainRequirement('governance'), {
-      staffApplications,
-      approvalFlows,
-      approvalFlowNodes,
-      approvalFlowInstances,
-      approvalFlowInstanceNodes,
-      approvalFlowInstanceApprovals,
-      auditLogs
-    })
   ]
 
   return {

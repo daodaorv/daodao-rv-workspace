@@ -19,8 +19,10 @@ import {
   getPublicSpecialOfferDetail,
   isSpecialOfferWithinRange,
   listPublicSpecialOffers,
+  normalizeInsuranceType,
   parsePickupDateTime
 } from '../../services/special-offer-service.js'
+import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
 import { centsToYuan } from '../../services/wallet-service.js'
 import { resolveActiveCommissionPlan } from '../../services/commission-plan-service.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
@@ -111,6 +113,14 @@ function toAmountPayload(price: ReturnType<typeof calculateSpecialOfferPrice>) {
   }
 }
 
+async function resolveSpecialOfferInsuranceRate(insuranceType?: string) {
+  const normalized = normalizeInsuranceType(insuranceType)
+  if (!normalized) return undefined
+  const fee = await findActiveValueFeeByCode(prisma, `rental-insurance-${normalized}`, 'rental')
+  if (!fee) throw new Error(`保险费用未在增值费用中心配置：${normalized}`)
+  return fee.priceCents
+}
+
 async function resolveSpecialOfferCoupon(
   accountId: string,
   couponCode: string | undefined,
@@ -195,13 +205,19 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 409, message: availability?.message ?? '该日期已无可用名额', data: null })
     }
 
-    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType)
+    let insuranceFeePerDayCents: number | undefined
+    try {
+      insuranceFeePerDayCents = await resolveSpecialOfferInsuranceRate(body.insuranceType)
+    } catch (error) {
+      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
+    }
+    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType, 0, insuranceFeePerDayCents)
     const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
     if (couponResolution && 'error' in couponResolution) {
       return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
     }
 
-    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0)
+    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0, insuranceFeePerDayCents)
 
     return success({
       ...toAmountPayload(price),
@@ -246,13 +262,19 @@ export async function registerSpecialOfferRoutes(app: FastifyInstance) {
     }
 
     const returnTime = addDays(pickupTime, offer.rentalDays)
-    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType)
+    let insuranceFeePerDayCents: number | undefined
+    try {
+      insuranceFeePerDayCents = await resolveSpecialOfferInsuranceRate(body.insuranceType)
+    } catch (error) {
+      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
+    }
+    const basePrice = calculateSpecialOfferPrice(offer, body.insuranceType, 0, insuranceFeePerDayCents)
     const couponResolution = await resolveSpecialOfferCoupon(request.user.sub, body.couponCode, basePrice.originalAmountCents)
     if (couponResolution && 'error' in couponResolution) {
       return reply.status(400).send({ code: 400, message: couponResolution.error, data: null })
     }
 
-    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0)
+    const price = calculateSpecialOfferPrice(offer, body.insuranceType, couponResolution?.discountCents ?? 0, insuranceFeePerDayCents)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
       const pricingSnapshot = await loadVehicleRentalQuote(tx, { vehicleId: offer.vehicleId, pickupTime, returnTime })

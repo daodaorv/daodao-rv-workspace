@@ -26,6 +26,11 @@
     />
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
+    <el-alert type="info" :closable="false" title="本页只审核托管自用申请并查看已冻结结果；服务费、保险费和异地费的目录配置统一在增值费用中心维护。">
+      <template #default>
+        <el-button link type="primary" @click="router.push('/value-fees')">进入增值费用中心</el-button>
+      </template>
+    </el-alert>
 
     <el-table v-loading="loading" :data="applications" border empty-text="暂无托管自用申请">
       <el-table-column prop="applicationNo" label="申请单号" min-width="180" />
@@ -140,6 +145,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -169,6 +175,7 @@ import {
 
 const applications = ref<HostingSelfUseRequestRecord[]>([])
 const loading = ref(false)
+const router = useRouter()
 const errorMessage = ref('')
 const statusFilter = ref<HostingSelfUseRequestStatus | ''>('pending')
 const activeApplicationId = ref('')

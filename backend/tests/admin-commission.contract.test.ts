@@ -52,7 +52,7 @@ describe('admin commission plans', () => {
     const headers = { authorization: `Bearer ${token}` }
     try {
       await prisma.commissionAllocation.createMany({ data: [
-        { orderId, planId: 'test-balance', planVersion: 1, partyId: 'platform', partyRole: 'platform', basisCents: 100000, basisPoints: 3000, amountCents: 30000, status: 'approved', feeSnapshot: {}, planSnapshot: {}, attributionSnapshot: { sourceShareOutsideOperation: true, partners: [{ partnerId: sourcePartnerId, relationRole: 'vehicle_source', basisPoints: 1000 }] } },
+        { orderId, planId: 'test-balance', planVersion: 1, partyId: 'platform', partyRole: 'platform', basisCents: 100000, basisPoints: 3000, amountCents: 30000, status: 'approved', feeSnapshot: {}, planSnapshot: {}, attributionSnapshot: { partners: [{ partnerId: sourcePartnerId, relationRole: 'vehicle_source', basisPoints: 1000 }] } },
         { orderId, planId: 'test-balance', planVersion: 1, partyId: sourcePartnerId, partyRole: 'vehicle_source', basisCents: 100000, basisPoints: 1000, amountCents: 10000, status: 'pending_review', feeSnapshot: {}, planSnapshot: {} }
       ] })
       const query = `orderId=${orderId}&partyId=platform&status=approved`
@@ -67,84 +67,6 @@ describe('admin commission plans', () => {
       expect(adjusted.json().data.items[0].platformBalance.retainedCents).toBe(25000)
     } finally { await prisma.commissionAllocation.deleteMany({ where: { orderId } }) }
   })
-  it('does not overwrite supplier prices during concurrent versioned edits', async () => {
-    const key = `TEST-COST-${Date.now()}`
-    const supplier = await prisma.cooperationPartner.create({ data: { partnerNo: key, name: key, entityType: 'company', entityName: key, contactName: '测试', contactPhone: 'test', status: 'active', createdById: 'test', updatedById: 'test' } })
-    try {
-      await prisma.cooperationPartnerRole.create({ data: { partnerId: supplier.id, role: 'supplier' } })
-      const campsite = await prisma.campsite.findFirstOrThrow({ select: { id: true } })
-      await prisma.cooperationResourceBinding.create({ data: { partnerId: supplier.id, resourceType: 'campsite', resourceId: campsite.id, relationRole: 'supplier' } })
-      const payload = { resourceType: 'campsite', resourceId: campsite.id, supplierId: supplier.id, feeType: 'site_fee', quotedCents: 10000 }
-      const save = (body: object) => app.inject({ method: 'PUT', url: '/api/admin/v1/supplier-cost-rules', headers: { authorization: `Bearer ${token}` }, payload: body })
-      const created = await save(payload)
-      expect(created.statusCode, created.body).toBe(200)
-      const results = await Promise.all([11000, 12000].map(quotedCents => save({ ...payload, quotedCents, expectedVersion: 1 })))
-      expect(results.map(result => result.statusCode).sort()).toEqual([200, 409])
-      const saved = await prisma.supplierCostRule.findUniqueOrThrow({ where: { id: created.json().data.id } })
-      expect(saved.version).toBe(2)
-      expect(saved.quotedCents).toBe(results.find(result => result.statusCode === 200)!.json().data.quotedCents)
-    } finally {
-      await prisma.supplierCostRule.deleteMany({ where: { supplierId: supplier.id } })
-      await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: supplier.id } })
-      await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: supplier.id } })
-      await prisma.cooperationPartner.delete({ where: { id: supplier.id } })
-    }
-  })
-
-  it('rejects cost rules pointing to missing products or suppliers', async () => {
-    const supplierId = `missing-${Date.now()}`
-    const body = { resourceType: 'campsite', resourceId: supplierId, supplierId, feeType: 'site_fee', quotedCents: 10000 }
-    const save = (payload: typeof body) => app.inject({ method: 'PUT', url: '/api/admin/v1/supplier-cost-rules', headers: { authorization: `Bearer ${token}` }, payload })
-    expect((await save(body)).statusCode).toBe(400)
-    const campsite = await prisma.campsite.findFirstOrThrow({ select: { id: true } })
-    expect((await save({ ...body, resourceId: campsite.id })).statusCode).toBe(400)
-    expect(await prisma.supplierCostRule.count({ where: { supplierId } })).toBe(0)
-  })
-
-  it('requires an active supplier identity for cost options and writes', async () => {
-    const headers = { authorization: `Bearer ${token}` }
-    const campsite = await prisma.campsite.findFirstOrThrow({ select: { id: true } })
-    const save = (supplierId: string) => app.inject({ method: 'PUT', url: '/api/admin/v1/supplier-cost-rules', headers,
-      payload: { resourceType: 'campsite', resourceId: campsite.id, supplierId, feeType: 'identity_test', quotedCents: 10000 } })
-    const options = () => app.inject({ method: 'GET', url: '/api/admin/v1/supplier-cost-rules/suppliers?keyword=' + encodeURIComponent('测试'), headers })
-    try {
-      expect((await save(sourcePartnerId)).statusCode).toBe(400)
-      expect((await options()).json().data.items.map((item: { id: string }) => item.id)).toContain(supplierPartnerId)
-      expect((await options()).json().data.items.map((item: { id: string }) => item.id)).not.toContain(sourcePartnerId)
-      await prisma.cooperationPartnerRole.updateMany({ where: { partnerId: supplierPartnerId }, data: { status: 'inactive' } })
-      expect((await save(supplierPartnerId)).statusCode).toBe(400)
-      expect((await options()).json().data.items.map((item: { id: string }) => item.id)).not.toContain(supplierPartnerId)
-      expect(await prisma.supplierCostRule.count({ where: { supplierId: supplierPartnerId, feeType: 'identity_test' } })).toBe(0)
-      await prisma.cooperationPartnerRole.updateMany({ where: { partnerId: supplierPartnerId }, data: { status: 'active' } })
-      expect((await save(supplierPartnerId)).statusCode).toBe(400)
-      const binding = await prisma.cooperationResourceBinding.create({ data: { partnerId: supplierPartnerId, resourceType: 'campsite', resourceId: campsite.id, relationRole: 'supplier', effectiveFrom: new Date('2099-01-01') } })
-      expect((await save(supplierPartnerId)).statusCode).toBe(400)
-      await prisma.cooperationResourceBinding.update({ where: { id: binding.id }, data: { effectiveFrom: null, effectiveTo: new Date('2000-01-01') } })
-      expect((await save(supplierPartnerId)).statusCode).toBe(400)
-      await prisma.cooperationResourceBinding.update({ where: { id: binding.id }, data: { effectiveTo: null } })
-      expect((await save(supplierPartnerId)).statusCode).toBe(200)
-      expect((await app.inject({ method: 'GET', url: '/api/admin/v1/supplier-cost-rules/suppliers' })).statusCode).toBe(401)
-    } finally {
-      await prisma.cooperationPartnerRole.updateMany({ where: { partnerId: supplierPartnerId }, data: { status: 'active' } })
-      await prisma.supplierCostRule.deleteMany({ where: { supplierId: supplierPartnerId, feeType: 'identity_test' } })
-      await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: supplierPartnerId, resourceType: 'campsite', resourceId: campsite.id, relationRole: 'supplier' } })
-    }
-  })
-
-  it('protects supplier costs from unauthenticated and customer requests', async () => {
-    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13800000000', password: 'Passw0rd!' } })
-    expect(login.statusCode).toBe(200)
-    const customerHeaders = { authorization: `Bearer ${login.json().data.token}` }
-    const url = '/api/admin/v1/supplier-cost-rules'
-    expect((await app.inject({ method: 'GET', url: `${url}?resourceType=campsite&resourceId=test` })).statusCode).toBe(401)
-    expect((await app.inject({ method: 'GET', url: `${url}?resourceType=campsite&resourceId=test`, headers: customerHeaders })).statusCode).toBe(403)
-    const supplierId = `blocked-cost-${Date.now()}`
-    const response = await app.inject({ method: 'PUT', url, headers: customerHeaders, payload: { resourceType: 'campsite', resourceId: 'test', supplierId, feeType: 'site_fee', quotedCents: 10000 } })
-    expect(response.statusCode, response.body).toBe(403)
-    expect(await prisma.supplierCostRule.count({ where: { supplierId } })).toBe(0)
-    expect((await app.inject({ method: 'GET', url: `${url}?resourceType=campsite&resourceId=test`, headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(200)
-  })
-
   it('rejects legacy invalid drafts without activating them and approves balanced plans', async () => {
     const participantCases = [
       [{ partyId: 'platform', role: 'platform', basisPoints: 9000 }],
@@ -320,7 +242,6 @@ describe('admin commission plans', () => {
         ],
         applicableFeeTypes: ['camp_slot'],
         excludedFeeTypes: ['camp_service_fee'],
-        sourceShareOutsideOperation: false,
         settlementTrigger: 'completed_after_dispute',
         settlementCycle: 'monthly',
         refundAdjustmentRule: 'next_period'

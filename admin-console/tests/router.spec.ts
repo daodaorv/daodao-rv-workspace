@@ -93,7 +93,7 @@ describe('admin console routes', () => {
           path: 'community/operations',
           meta: expect.objectContaining({
             moduleCode: 'community',
-            actionCode: 'community.posts.review',
+            actionCode: 'community.operations.manage',
             dataScopeType: 'platform'
           })
         }),
@@ -150,15 +150,6 @@ describe('admin console routes', () => {
         expect.objectContaining({
           name: 'unified-reception',
           path: 'customer-service/reception',
-          meta: expect.objectContaining({
-            moduleCode: 'content',
-            actionCode: 'content.customer_service.manage',
-            dataScopeType: 'platform'
-          })
-        }),
-        expect.objectContaining({
-          name: 'content-help-operations',
-          path: 'content/help-operations',
           meta: expect.objectContaining({
             moduleCode: 'content',
             actionCode: 'content.customer_service.manage',

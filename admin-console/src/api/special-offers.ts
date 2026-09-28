@@ -11,6 +11,7 @@ import type {
   AdminSpecialOfferListPayload,
   AdminSpecialOfferListQuery,
   AdminSpecialOfferRecord,
+  CreateAdminSpecialOfferParams,
   UpdateAdminSpecialOfferParams
 } from './types'
 
@@ -154,4 +155,11 @@ export function updateAdminSpecialOffer(offerId: string, params: UpdateAdminSpec
       body: JSON.stringify(buildSpecialOfferUpdatePayload(params))
     }
   )
+}
+
+export function createAdminSpecialOffer(params: CreateAdminSpecialOfferParams | UpdateAdminSpecialOfferParams) {
+  return request<AdminSpecialOfferDetailPayload>('/admin/v1/special-offers', {
+    method: 'POST',
+    body: JSON.stringify(buildSpecialOfferUpdatePayload(params))
+  })
 }

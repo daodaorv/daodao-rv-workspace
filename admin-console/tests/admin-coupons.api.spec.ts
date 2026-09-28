@@ -90,6 +90,14 @@ describe('admin coupons api', () => {
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(JSON.stringify({ reason: '复制端午活动' }))
   })
 
+  it('creates a coupon draft through the admin endpoint', async () => {
+    const { createAdminCoupon } = await import('@/api/coupons')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'coupon_new', status: 'draft' }))
+    await createAdminCoupon({ name: '新券', type: 'discount', amount: 5000, scope: '房车', categoryCode: 'discount', categoryName: '满减券' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/coupons')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+  })
+
   it('rejects malformed coupon params before request', async () => {
     const { fetchAdminCouponDetail, updateAdminCouponStatus, copyAdminCoupon } = await import('@/api/coupons')
 

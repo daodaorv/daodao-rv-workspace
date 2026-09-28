@@ -25,6 +25,7 @@ import {
   toHostingVehicleDetailPayload,
   toHostingVehicleSummaryPayload
 } from '../../services/hosting-self-use-service.js'
+import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
 
 const phoneSchema = z.string().trim().regex(/^1[3-9]\d{9}$/)
@@ -499,6 +500,16 @@ export async function registerHostingRoutes(app: FastifyInstance) {
         return sendError(reply, 400, 'invalid self-use time range')
       }
 
+      const insuranceFee = body.insurancePlan
+        ? await findActiveValueFeeByCode(app.prisma, `rental-insurance-${body.insurancePlan}`, 'rental')
+        : null
+      const hostingServiceFee = await findActiveValueFeeByCode(app.prisma, 'hosting-service-fee', 'hosting')
+      const hostingCrossCityFee = await findActiveValueFeeByCode(app.prisma, 'hosting-cross-city-fee', 'hosting')
+      const resolvedInsuranceFee = insuranceFee ? insuranceFee.priceCents / 100 * ((returnTime.getTime() - pickupTime.getTime()) / 86400000) : body.insuranceFee
+      const resolvedServiceFee = hostingServiceFee ? hostingServiceFee.priceCents / 100 : body.serviceFee
+      const resolvedCrossCityFee = body.differentLocation && hostingCrossCityFee ? hostingCrossCityFee.priceCents / 100 : body.crossCityFee
+      const resolvedTotalFee = Number((resolvedServiceFee + resolvedInsuranceFee + resolvedCrossCityFee).toFixed(2))
+
       const application = await app.prisma.$transaction((tx) =>
         createHostingSelfUseRequest(tx, {
           accountId: request.user.sub,
@@ -509,10 +520,10 @@ export async function registerHostingRoutes(app: FastifyInstance) {
           returnTime,
           insurancePlan: body.insurancePlan,
           differentLocation: body.differentLocation,
-          serviceFee: body.serviceFee,
-          insuranceFee: body.insuranceFee,
-          crossCityFee: body.crossCityFee,
-          totalFee: body.totalFee
+          serviceFee: resolvedServiceFee,
+          insuranceFee: resolvedInsuranceFee,
+          crossCityFee: resolvedCrossCityFee,
+          totalFee: resolvedTotalFee
         })
       )
 

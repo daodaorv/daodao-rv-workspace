@@ -28,17 +28,17 @@ async function scopeFor(app: FastifyInstance, request: FastifyRequest) {
   if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
   return getAdminDataScope(app, request)
 }
-
 /** 预约信息不产生停车事实、租赁订单或应收。后续确认必须经过协议和资源核验。 */
 export async function registerCooperationServiceOrderRoutes(app: FastifyInstance) {
   app.get('/v1/cooperation/service-options', { preHandler: [app.authenticate] }, async request => {
     const scope = await scopeFor(app, request)
     const query = z.object({ keyword: z.string().trim().max(120).default('') }).parse(request.query)
     const [partners, rules] = await Promise.all([
-      app.prisma.cooperationPartner.findMany({ where: { status: 'active', ...(scope.type !== 'platform' ? { stores: { some: { storeId: scope.storeId ?? '__denied__' } } } : {}), ...(query.keyword ? { OR: [{ name: { contains: query.keyword } }, { partnerNo: { contains: query.keyword } }] } : {}) }, select: { id: true, name: true, partnerNo: true, stores: { select: { storeId: true } } }, take: 50, orderBy: { name: 'asc' } }),
+      app.prisma.cooperationPartner.findMany({ where: { status: 'active', ...(scope.type !== 'platform' ? { OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: scope.storeId ?? '__denied__' } } }] } : {}), ...(query.keyword ? { AND: [{ OR: [{ name: { contains: query.keyword } }, { partnerNo: { contains: query.keyword } }] }] } : {}) }, select: { id: true, name: true, partnerNo: true, storeScopeMode: true, stores: { select: { storeId: true } } }, take: 50, orderBy: { name: 'asc' } }),
       app.prisma.cooperationBusinessRule.findMany({ where: { businessType: 'temporary', status: 'approved' }, select: { id: true, name: true, version: true }, orderBy: { version: 'desc' }, take: 50 })
     ])
-    return success({ partners: partners.map(({ stores, ...partner }) => ({ ...partner, storeIds: stores.map(store => store.storeId) })), rules })
+    const allStoreIds = partners.some(partner => partner.storeScopeMode === 'all_stores') ? (await app.prisma.store.findMany({ select: { id: true } })).map(store => store.id) : []
+    return success({ partners: partners.map(({ stores, ...partner }) => ({ ...partner, storeIds: partner.storeScopeMode === 'all_stores' ? allStoreIds : stores.map(store => store.storeId) })), rules })
   })
   app.get('/v1/cooperation/services', { preHandler: [app.authenticate] }, async request => {
     const scope = await scopeFor(app, request)
@@ -71,7 +71,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
         // 与合作方暂停操作使用同一行锁，阻止审核并发时继续录入新业务。
         const partyIds = [...new Set([body.partnerId, ...(payer.kind === 'partner' ? [payer.partnerId] : [])])].sort()
         for (const partyId of partyIds) await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${partyId} FOR UPDATE`
-        const partners = await tx.cooperationPartner.findMany({ where: { id: { in: partyIds }, status: 'active', stores: { some: { storeId: body.storeId } } } })
+        const partners = await tx.cooperationPartner.findMany({ where: { id: { in: partyIds }, status: 'active', OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: body.storeId } } }] } })
         if (partners.length !== partyIds.length) throw createHttpError(400, '合作方或付款方不在该门店的有效授权范围')
         const partner = partners.find(item => item.id === body.partnerId)!
         const rule = await tx.cooperationBusinessRule.findFirst({ where: { id: body.ruleId, businessType: 'temporary', status: 'approved' } })

@@ -1,6 +1,7 @@
 import { customAlphabet } from 'nanoid'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
+import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import {
@@ -84,6 +85,22 @@ const tourSupplierLineSchema = z.object({
   effectiveTo: z.string().datetime({ offset: true }).nullable().optional(),
   status: z.enum(['active', 'inactive']).default('active')
 }).strict()
+
+const tourFeeItemSchema = z.object({
+  code: z.string().trim().min(2).max(80),
+  feeType: z.enum(['insurance_fee', 'services_fee', 'adult_fee', 'child_fee']),
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(300).nullable().optional(),
+  pricingUnit: z.enum(['per_person', 'per_child', 'per_order', 'fixed']),
+  priceCents: z.number().int().min(0).max(100000000),
+  supplierProductId: z.string().trim().min(1).nullable().optional(),
+  excludeFromCommission: z.boolean().default(false),
+  status: z.enum(['active', 'inactive']).default('active'),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  effectiveTo: z.string().datetime({ offset: true }).nullable().optional()
+}).strict()
+
+const tourFeeItemPatchSchema = tourFeeItemSchema.partial()
 
 const updateTourBatchSchema = z.object({
   departureDate: z.string().trim().optional(),
@@ -213,6 +230,17 @@ function toTourRefundPayload(refund: {
   }
 }
 
+async function syncTourImageReferences(prisma: Prisma.TransactionClient | PrismaClient, tourId: string, images: string[], coverImage: string) {
+  const urls = [...new Set([...images, coverImage])]
+  const assets = await prisma.fileAsset.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } })
+  await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'tour', ownerId: tourId } })
+  const data = assets.flatMap(asset => [
+    ...(images.includes(asset.url) ? [{ assetId: asset.id, ownerType: 'tour', ownerId: tourId, field: 'images' }] : []),
+    ...(asset.url === coverImage ? [{ assetId: asset.id, ownerType: 'tour', ownerId: tourId, field: 'coverImage' }] : [])
+  ])
+  if (data.length) await prisma.fileAssetReference.createMany({ data, skipDuplicates: true })
+}
+
 function commissionableRefundCents(snapshot: unknown, refundCents: number) {
   const items = snapshot && typeof snapshot === 'object' && Array.isArray((snapshot as { feeItems?: unknown }).feeItems)
     ? (snapshot as { feeItems: Array<{ amountCents?: unknown; excludeFromCommission?: unknown }> }).feeItems
@@ -259,6 +287,7 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
       },
       include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
     })
+    await syncTourImageReferences(app.prisma, id, body.images, body.coverImage)
     await createAdminAuditLog(app, { ...getActor(request), module: 'tour', action: 'tour.create', targetType: 'tour', targetId: id, after: { title: body.title, status: body.status } })
     return success(toAdminTourDetailPayload(created as Parameters<typeof toAdminTourDetailPayload>[0]))
   })
@@ -268,6 +297,12 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     return success(await app.prisma.tourSupplierLine.findMany({ where: { tourId: id }, include: { supplierProduct: { include: { partner: { select: { id: true, partnerNo: true, name: true } } } } }, orderBy: { createdAt: 'asc' } }))
   })
+
+  const migratedTourFees = async (_request: FastifyRequest, reply: FastifyReply) => {
+    return reply.status(410).send({ code: 410, message: '旅游费用已迁移到增值费用中心', data: null })
+  }
+  app.all('/v1/tours/:id/fees', { preHandler: [app.authenticate] }, migratedTourFees)
+  app.all('/v1/tours/:id/fees/:feeId', { preHandler: [app.authenticate] }, migratedTourFees)
 
   app.post('/v1/tours/:id/suppliers', { preHandler: [app.authenticate] }, async (request, reply) => {
     if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
@@ -536,13 +571,14 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
 
     const beforeImages = pickImages(tour.images)
     const nextImages = insertImage(beforeImages, body.url, body.sort)
-    const updated = await app.prisma.tour.update({
-      where: { id },
-      data: { images: nextImages },
-      include: {
-        batches: { orderBy: { departureDate: 'asc' } },
-        _count: { select: { bookings: true } }
-      }
+    const updated = await app.prisma.$transaction(async tx => {
+      const saved = await tx.tour.update({
+        where: { id },
+        data: { images: nextImages },
+        include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+      })
+      await syncTourImageReferences(tx, id, nextImages, tour.coverImage)
+      return saved
     })
 
     await createAdminAuditLog(app, {
@@ -578,13 +614,14 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '图片排序包含不存在的图片', data: null })
     }
 
-    const updated = await app.prisma.tour.update({
-      where: { id },
-      data: { images: body.images },
-      include: {
-        batches: { orderBy: { departureDate: 'asc' } },
-        _count: { select: { bookings: true } }
-      }
+    const updated = await app.prisma.$transaction(async tx => {
+      const saved = await tx.tour.update({
+        where: { id },
+        data: { images: body.images },
+        include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+      })
+      await syncTourImageReferences(tx, id, body.images, tour.coverImage)
+      return saved
     })
 
     await createAdminAuditLog(app, {
@@ -618,13 +655,14 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
 
     const beforeImages = pickImages(tour.images)
     const nextImages = beforeImages.filter((item) => item !== body.url)
-    const updated = await app.prisma.tour.update({
-      where: { id },
-      data: { images: nextImages },
-      include: {
-        batches: { orderBy: { departureDate: 'asc' } },
-        _count: { select: { bookings: true } }
-      }
+    const updated = await app.prisma.$transaction(async tx => {
+      const saved = await tx.tour.update({
+        where: { id },
+        data: { images: nextImages },
+        include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+      })
+      await tx.fileAssetReference.deleteMany({ where: { ownerType: 'tour', ownerId: id, field: 'images', asset: { url: body.url } } })
+      return saved
     })
 
     await createAdminAuditLog(app, {

@@ -11,7 +11,7 @@ import { resolveDistributionChannel } from '../services/distribution-channel-ser
 import { resolveResourceAttribution } from '../services/cooperation-attribution-service.js'
 import { snapshotVehicleCosts } from '../services/vehicle-cost-service.js'
 
-const businessTypes = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'marketplace', 'accessory'] as const
+const businessTypes = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'] as const
 const statuses = ['draft', 'pending_payment', 'paid', 'delivered', 'completed', 'cancelled', 'refunded'] as const
 const createSchema = z.object({
   businessType: z.enum(businessTypes), buyerAccountId: z.string().trim().optional(), ownerPartyId: z.string().trim().optional(), salesPartyId: z.string().trim().optional(), resourceId: z.string().trim().optional(),

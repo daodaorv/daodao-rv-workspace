@@ -1619,6 +1619,7 @@ export interface AdminIncidentResolutionListQuery {
   status?: string
   responsibility?: string
   claimStatus?: string
+  orderId?: string
   orderNo?: string
   accountId?: string
   page?: number
@@ -1728,6 +1729,7 @@ export interface AdminIncidentExpenseListQuery {
   incidentId?: string
   status?: string
   expenseType?: string
+  orderId?: string
   orderNo?: string
   vendorName?: string
   accountId?: string
@@ -1819,6 +1821,7 @@ export interface AdminIncidentVendorSettlementListQuery {
   incidentId?: string
   status?: string
   expenseType?: string
+  orderId?: string
   orderNo?: string
   vendorName?: string
   accountId?: string
@@ -1886,6 +1889,7 @@ export interface AdminIncidentReconciliationExportQuery {
   to?: string
   status?: string
   expenseType?: string
+  orderId?: string
   orderNo?: string
   vendorName?: string
 }
@@ -1944,6 +1948,7 @@ export interface AdminIncidentListPayload {
 
 export interface AdminIncidentListQuery {
   incidentId?: string
+  orderId?: string
   status?: string
   reportType?: string
   reportNo?: string
@@ -2611,6 +2616,29 @@ export interface CopyAdminCouponParams {
 
 export interface CopyAdminCouponResult extends AdminCouponRecord {}
 
+export interface CreateAdminCouponParams {
+  name: string
+  type: string
+  amount: number
+  minAmount?: number
+  scope: string
+  description?: string
+  stackRule?: string
+  specialLimit?: string
+  price?: number
+  stock?: number
+  limitPerUser?: number
+  validFrom?: string
+  validTo?: string
+  badge?: string
+  isNew?: boolean
+  isVip?: boolean
+  isHot?: boolean
+  categoryCode: string
+  categoryName: string
+  applicableProducts?: string[]
+}
+
 export type AdminCommunityPostType = 'GUIDE' | 'EXPERIENCE' | 'ACTIVITY' | 'QA' | (string & {})
 export type AdminCommunityPostStatus = 'PENDING' | 'PUBLISHED' | 'REJECTED' | (string & {})
 export type AdminCommunityCommentStatus = 'PUBLISHED' | 'HIDDEN' | (string & {})
@@ -3192,6 +3220,8 @@ export interface UpdateAdminMembershipBenefitParams {
   sort?: number
 }
 
+export type CreateAdminMembershipBenefitParams = Omit<UpdateAdminMembershipBenefitParams, 'type'> & { name: string; description: string; icon: string; type: AdminMembershipBenefitType }
+
 export interface AdminMembershipPackageBenefitRecord {
   id: string
   name: string
@@ -3239,6 +3269,8 @@ export interface UpdateAdminMembershipPackageParams {
   sort?: number
   benefitIds?: string[]
 }
+
+export type CreateAdminMembershipPackageParams = Required<Pick<UpdateAdminMembershipPackageParams, 'name' | 'price' | 'originalPrice' | 'durationMonths' | 'autoRenewDescription' | 'benefitIds'>> & Omit<UpdateAdminMembershipPackageParams, 'name' | 'price' | 'originalPrice' | 'durationMonths' | 'autoRenewDescription' | 'benefitIds'>
 
 export interface AdminMembershipEntitlementAccountSummary {
   id: string
@@ -4955,11 +4987,57 @@ export interface AdminTourDetailPayload extends AdminTourRecord {
   bookingNotices: string[]
   cancellationPolicy: AdminTourCancellationPolicy[]
   batches: AdminTourBatchRecord[]
+  fees?: AdminTourFeeItem[]
 }
 
 export interface AdminTourListQuery {
   status?: string
   keyword?: string
+}
+
+export interface CreateAdminCampsiteParams {
+  name: string
+  type: string
+  address: string
+  latitude: number
+  longitude: number
+  coverImage: string
+  minPrice: number
+  description: string
+  cityId?: string
+  status?: 'active' | 'inactive'
+  isHot?: boolean
+}
+
+export type CreateAdminSpecialOfferParams = UpdateAdminSpecialOfferParams & {
+  routeKey: string
+  routeFrom: string
+  routeTo: string
+  vehicleId: string
+  pickupStoreId: string
+  returnStoreId: string
+  packagePrice: number
+  originalPrice: number
+  rentalDays: number
+  totalQuota: number
+  availableStartDate: string
+  availableEndDate: string
+}
+
+export interface AdminTourFeeItem {
+  id: string
+  tourId: string
+  code: string
+  feeType: 'insurance_fee' | 'services_fee' | 'adult_fee' | 'child_fee' | string
+  name: string
+  description?: string | null
+  pricingUnit: 'per_person' | 'per_child' | 'per_order' | 'fixed' | string
+  priceCents: number
+  supplierProductId?: string | null
+  excludeFromCommission: boolean
+  status: string
+  effectiveFrom?: string | null
+  effectiveTo?: string | null
 }
 
 export interface CreateAdminTourParams {
@@ -5302,7 +5380,7 @@ export interface RentalRuleSection {
   summary?: string
   highlight?: string
   items?: RentalRuleSectionItem[]
-  paragraphs?: string[]
+  content?: string
   images?: string[]
 }
 
@@ -5584,196 +5662,6 @@ export interface UpdateSystemAccountRolesResult {
   updatedAt?: string
 }
 
-export type SystemAccountApplicationStatus = 'pending' | 'approved' | 'rejected' | (string & {})
-export type SystemAccountApplicationReviewAction = 'approve' | 'reject'
-
-export interface SystemAccountApplicationApplicant {
-  id: string
-  phone: string
-  nickname: string
-  avatar?: string
-  userType: string
-  status: string
-  roles?: UserRole[]
-  adminStoreId?: string | null
-  adminOrganizationId?: string | null
-}
-
-export interface SystemAccountApplicationRecord {
-  id: string
-  applicationNo: string
-  accountId: string
-  targetUserType: string
-  roleCode: string
-  applicantName: string
-  applicantPhone: string
-  storeId?: string | null
-  identityDocumentNo?: string | null
-  identityDocumentFront?: string | null
-  identityDocumentBack?: string | null
-  businessLicenseImage?: string | null
-  reason: string
-  status: SystemAccountApplicationStatus
-  reviewRemark?: string | null
-  reviewedAt?: string | null
-  reviewedById?: string | null
-  applicant?: SystemAccountApplicationApplicant | null
-  reviewer?: {
-    id: string
-    phone?: string | null
-    nickname?: string | null
-  } | null
-  createdAt: string
-  updatedAt?: string
-}
-
-export interface SystemAccountApplicationListQuery {
-  keyword?: string
-  status?: string
-  targetUserType?: string
-  roleCode?: string
-  page?: number
-  pageSize?: number
-}
-
-export interface SystemAccountApplicationListPayload {
-  applications: SystemAccountApplicationRecord[]
-  pagination: PaginationPayload
-}
-
-export interface ReviewSystemAccountApplicationParams {
-  applicationId: string
-  action: SystemAccountApplicationReviewAction
-  remark: string
-}
-
-export interface ReviewSystemAccountApplicationResult extends SystemAccountApplicationRecord {
-  account?: SystemAccountApplicationApplicant | null
-}
-
-
-export type SystemApprovalConsensusType = 'all' | 'any' | 'quorum' | (string & {})
-export type SystemApprovalInstanceStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | (string & {})
-
-export interface SystemApprovalFlowStep {
-  id?: string | null
-  stepCode: string
-  stepName: string
-  approverRoleCode: string
-  approverRoleCodes?: string[]
-  required: boolean
-  requiredApprovals?: number
-  consensusType?: SystemApprovalConsensusType
-  slaHours?: number | null
-  sequence?: number
-}
-
-export interface SystemApprovalFlowRecord {
-  id?: string | null
-  roleCode: string
-  roleName: string
-  targetUserType: string
-  enabled: boolean
-  version?: number
-  consensusType?: SystemApprovalConsensusType
-  slaHours?: number | null
-  escalationRoleCode?: string | null
-  steps: SystemApprovalFlowStep[]
-  updatedAt?: string | null
-}
-
-export interface SystemApprovalFlowListPayload {
-  flows: SystemApprovalFlowRecord[]
-}
-
-export interface UpdateSystemApprovalFlowParams {
-  roleCode: string
-  enabled: boolean
-  consensusType?: SystemApprovalConsensusType
-  slaHours?: number | string | null
-  escalationRoleCode?: string | null
-  steps: SystemApprovalFlowStep[]
-  reason: string
-}
-
-export interface UpdateSystemApprovalFlowResult extends SystemApprovalFlowRecord {}
-
-export interface SystemApprovalFlowInstanceApprovalRecord {
-  id: string
-  action: 'approve' | 'reject' | (string & {})
-  actorId?: string | null
-  actorPhone?: string | null
-  actorName?: string | null
-  remark?: string | null
-  reviewedAt?: string | null
-}
-
-export interface SystemApprovalFlowInstanceNodeRecord {
-  id: string
-  flowNodeId?: string | null
-  stepCode: string
-  stepName: string
-  sequence: number
-  approverRoleCode: string
-  approverRoleCodes: string[]
-  required: boolean
-  requiredApprovals: number
-  consensusType: SystemApprovalConsensusType
-  slaHours: number | null
-  status: SystemApprovalInstanceStatus
-  approvalCount: number
-  rejectedCount: number
-  dueAt?: string | null
-  completedAt?: string | null
-  approvals: SystemApprovalFlowInstanceApprovalRecord[]
-}
-
-export interface SystemApprovalFlowInstanceRecord {
-  id: string
-  flowId?: string | null
-  roleCode: string
-  roleName: string
-  targetUserType: string
-  flowVersion: number
-  businessType: string
-  businessId: string
-  status: SystemApprovalInstanceStatus
-  slaDueAt?: string | null
-  completedAt?: string | null
-  metadata?: Record<string, unknown> | null
-  createdAt: string
-  updatedAt: string
-  nodes: SystemApprovalFlowInstanceNodeRecord[]
-}
-
-export interface SystemApprovalFlowInstanceListQuery {
-  status?: SystemApprovalInstanceStatus
-  businessType?: string
-  businessId?: string
-  page?: number
-  pageSize?: number
-}
-
-export interface SystemApprovalFlowInstanceListPayload {
-  instances: SystemApprovalFlowInstanceRecord[]
-  pagination: PaginationPayload
-}
-
-export interface CreateSystemApprovalFlowInstanceParams {
-  roleCode: string
-  businessType: string
-  businessId: string
-  reason: string
-  metadata?: Record<string, unknown>
-}
-
-export interface ReviewSystemApprovalFlowInstanceNodeParams {
-  instanceId: string
-  nodeId: string
-  action: 'approve' | 'reject'
-  remark: string
-}
-
 export interface InviteSystemAccountParams {
   phone: string
   nickname: string
@@ -5803,18 +5691,7 @@ export interface ResetSystemAccountPasswordResult {
   updatedAt?: string
 }
 
-export interface BulkReviewSystemAccountApplicationsParams {
-  applicationIds: string[]
-  action: SystemAccountApplicationReviewAction
-  remark: string
-}
-
-export interface BulkReviewSystemAccountApplicationsResult {
-  reviewed: SystemAccountApplicationRecord[]
-  failed: Array<{ applicationId: string; message: string }>
-}
-
-export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract' | 'notification' | 'telematics'
+export type SystemSettingsCategory = 'map' | 'payment' | 'store_fee' | 'wechat' | 'alipay' | 'contract' | 'oss' | 'notification' | 'telematics'
 
 export interface SystemMapSettings {
   provider: 'amap' | 'tencent'
@@ -5871,6 +5748,17 @@ export interface SystemContractSettings {
   autoSign: boolean
 }
 
+export interface SystemOssSettings {
+  enabled: boolean
+  endpoint: string
+  region: string
+  bucket: string
+  accessKeyId: string
+  accessKeySecret: string
+  mediaBaseUrl: string
+  pathPrefix: string
+}
+
 export interface SystemNotificationSettings {
   smsEnabled: boolean
   smsProvider: string
@@ -5912,6 +5800,7 @@ export interface SystemSettingsConfigMap {
   wechat: SystemWechatSettings
   alipay: SystemAlipaySettings
   contract: SystemContractSettings
+  oss: SystemOssSettings
   notification: SystemNotificationSettings
   telematics: SystemTelematicsSettings
 }
