@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from '@prisma/client'
+import { receiveConversationInbound } from './conversation-inbound.js'
 
 const API_ORIGIN = 'https://api.weixin.qq.com'
 let cachedToken: { appId: string; value: string; expiresAt: number } | undefined
@@ -56,32 +57,10 @@ export function parseWechatTextEvent(raw: string): WechatTextEvent | null {
 }
 
 export async function receiveWechatText(app: FastifyInstance, event: WechatTextEvent) {
-  const externalMessageId = `wechat:${event.messageId}`
-  return app.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wechat:${event.openId}`}))`
-    const duplicate = await tx.conversationMessage.findUnique({ where: { externalMessageId } })
-    if (duplicate) return { duplicate: true, messageId: duplicate.id }
-    const identity = await tx.customerIdentity.upsert({
-      where: { channel_externalId: { channel: 'wechat', externalId: event.openId } },
-      create: { channel: 'wechat', externalId: event.openId },
-      update: {}
-    })
-    const open = await tx.conversation.findFirst({
-      where: { customerIdentityId: identity.id, status: 'open' },
-      orderBy: { createdAt: 'desc' }
-    })
-    const conversation = open ?? await tx.conversation.create({
-      data: { customerIdentityId: identity.id, subject: '微信客服文本咨询' }
-    })
-    const message = await tx.conversationMessage.create({
-      data: {
-        conversationId: conversation.id, direction: 'inbound', authorType: 'customer',
-        content: event.content, externalMessageId, metadata: { channel: 'wechat' }
-      }
-    })
-    await tx.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
-    return { duplicate: false, messageId: message.id }
-  }, { timeout: 4000 })
+  return receiveConversationInbound(app, {
+    channel: 'wechat', externalCustomerId: event.openId, externalMessageId: event.messageId,
+    subject: '微信客服文本咨询', content: event.content
+  })
 }
 
 async function accessToken() {

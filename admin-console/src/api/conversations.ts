@@ -14,7 +14,7 @@ function id(value: string) {
   return encodeURIComponent(normalized)
 }
 
-export function fetchAdminConversations(params: { status?: string; channel?: string; keyword?: string; page?: number; pageSize?: number } = {}) {
+export function fetchAdminConversations(params: { status?: string; channel?: string; keyword?: string; page?: number; pageSize?: number } = {}, signal?: AbortSignal) {
   const query = new URLSearchParams()
   if (params.status?.trim()) query.set('status', params.status.trim())
   if (params.channel?.trim()) query.set('channel', params.channel.trim())
@@ -22,11 +22,11 @@ export function fetchAdminConversations(params: { status?: string; channel?: str
   if (params.page) query.set('page', String(params.page))
   if (params.pageSize) query.set('pageSize', String(params.pageSize))
   const suffix = query.size ? `?${query.toString()}` : ''
-  return request<AdminConversationListPayload>(`/admin/v1/conversations${suffix}`)
+  return request<AdminConversationListPayload>(`/admin/v1/conversations${suffix}`, { signal })
 }
 
-export function fetchAdminConversationDetail(conversationId: string) {
-  return request<AdminConversationRecord>(`/admin/v1/conversations/${id(conversationId)}`)
+export function fetchAdminConversationDetail(conversationId: string, signal?: AbortSignal) {
+  return request<AdminConversationRecord>(`/admin/v1/conversations/${id(conversationId)}`, { signal })
 }
 
 export function fetchAdminConversationContext(conversationId: string) {

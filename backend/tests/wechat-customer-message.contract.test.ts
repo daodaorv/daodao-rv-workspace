@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import * as attention from '../src/services/operator-attention.js'
 
 const openId = 'v03_contract_openid'
 const externalId = 'wechat:9007199254740993'
@@ -52,6 +53,39 @@ afterAll(async () => {
 })
 
 describe('WeChat customer text probe', () => {
+  it('notifies once after real database commit; notification rejection does not roll back or repeat on replay', async () => {
+    const notify = vi.spyOn(attention, 'notifyInboundAttention')
+    process.env.WECOM_RECEPTION_BOT_WEBHOOK_URL = 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=contract-only'
+    const oldBase = process.env.PUBLIC_BASE_URL
+    process.env.PUBLIC_BASE_URL = 'https://reception.example.test'
+    let notifiedId = ''
+    const fetch = vi.fn(async (_input, init) => {
+      const markdown = JSON.parse(String(init?.body)).markdown.content as string
+      notifiedId = new URL(markdown.match(/\[打开接待\]\(([^)]+)\)/)![1]!).searchParams.get('conversation')!
+      // A separate DB read must already see the committed customer message.
+      expect(await prisma.conversationMessage.count({ where: { externalMessageId: 'wechat:9007199254740996' } })).toBe(1)
+      return new Response('{"errcode":45009}', { status: 200 })
+    }) as typeof globalThis.fetch
+    globalThis.fetch = fetch
+    try {
+      const send = () => app.inject({ method: 'POST', url: callbackUrl(), headers: { 'content-type': 'application/json' }, payload: event('9007199254740996', 'V0.4测试消息') })
+      expect((await send()).body).toBe('success')
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+      await vi.mocked(fetch).mock.results[0]!.value
+      expect((await send()).body).toBe('success')
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(notify).toHaveBeenCalledTimes(1)
+      const stored = await prisma.conversationMessage.findUniqueOrThrow({ where: { externalMessageId: 'wechat:9007199254740996' } })
+      expect(stored.conversationId).toBe(notifiedId)
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ channel: 'wechat', messageId: stored.id, conversationId: stored.conversationId }), app.log)
+      await prisma.conversationMessage.delete({ where: { id: stored.id } })
+    } finally {
+      notify.mockRestore()
+      globalThis.fetch = originalFetch
+      delete process.env.WECOM_RECEPTION_BOT_WEBHOOK_URL
+      process.env.PUBLIC_BASE_URL = oldBase
+    }
+  })
   it('verifies the callback challenge and rejects invalid signatures', async () => {
     const valid = await app.inject({ method: 'GET', url: `${callbackUrl()}&echostr=probe-ready` })
     expect(valid.statusCode).toBe(200)
