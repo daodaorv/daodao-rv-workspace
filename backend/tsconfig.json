@@ -14,6 +14,6 @@
     "resolveJsonModule": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.d.ts", "tests/**/*.ts", "prisma/**/*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.d.ts", "tests/**/*.ts", "prisma/**/*.ts", "scripts/evaluate-ai-shadow.ts"],
   "exclude": ["dist", "node_modules", "src/modules/**"]
 }

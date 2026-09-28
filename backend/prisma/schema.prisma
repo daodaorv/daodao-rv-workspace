@@ -190,6 +190,7 @@ model Conversation {
   linkedOrder        Order?                @relation(fields: [linkedOrderId], references: [id], onDelete: SetNull)
   closedBy           Account?              @relation("ConversationClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
   messages           ConversationMessage[]
+  aiShadowAnalyses    AIShadowAnalysis[]
   inquiry            Inquiry?
 
   @@index([status, lastMessageAt, createdAt])
@@ -214,6 +215,26 @@ model ConversationMessage {
 
   @@index([conversationId, createdAt])
   @@index([authorAccountId, createdAt])
+}
+
+model AIShadowAnalysis {
+  id               String       @id @default(cuid())
+  conversationId   String
+  analysisVersion  String
+  throughMessageId String
+  status           String
+  result           Json?
+  model            String?
+  promptVersion    String
+  latencyMs        Int?
+  inputTokens      Int?
+  outputTokens     Int?
+  errorCode        String?
+  createdAt        DateTime     @default(now())
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, analysisVersion, createdAt])
+  @@index([conversationId, throughMessageId, status])
 }
 
 model Inquiry {

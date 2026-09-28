@@ -2,6 +2,14 @@
 
 本文只记录统一接待模块已经进入代码、迁移、契约或正式项目文档的变动。规划中的微信、支付宝真实渠道接入不提前记为已交付。
 
+## v0.5.0-ai-shadow-contract - 2026-09-28（开发分支，未发布）
+
+- 新增按需、只读的 Customer Understanding Contract v1；消息证据先以临时序号交模型，服务端验证后映射 `ConversationMessage.id`。显式事实必须有原文片段；推断、冲突、已取代值与缺失值明确区分。
+- 增加 `AIShadowAnalysis` 及迁移，保存快照游标、Contract/Prompt 版本、状态、结果、模型、延迟、token 与固定失败码。旧快照不会被当作最新会话分析。Inquiry、客户消息与订单均不由 AI 修改。
+- 增加仅 PC 管理员可访问的 GET `/api/admin/v1/conversations/:id/ai-shadow` 与 POST `/api/admin/v1/conversations/:id/ai-shadow/analyze`。未配置时返回 unavailable；不在入站事件或 Attention 链路自动调用模型。
+- OpenAI-compatible Chat API 配置仅在 backend 私有环境。Golden Set 包含 18 个合成/脱敏场景；确定性契约与数据库隔离测试进 CI，真实模型评测需私有凭据后独立执行。评测未运行前不声称模型效果通过。
+- 兼容/回滚：旧接待 API 与 V0.4 路径未改；关闭 `AI_SHADOW_ENABLED` 禁止新分析，历史记录保留。回退代码前先确认数据库迁移保留策略，不自动删除分析历史。未合并、未部署。
+
 ## v0.4.1-attention-decoupling - 2026-09-28
 
 - 从微信 adapter 提取通用文本入站事务到 `conversation-inbound.ts`，提交后生成 `ReceptionInboundNotice` 并进入 `operator-attention.ts`；微信不再引用 WeCom notifier。

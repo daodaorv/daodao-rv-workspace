@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { buildPagination, createHttpError, ensurePcAdminUser } from './admin-helpers.js'
 import { sendFailureMetadata, sendWechatText, WechatCustomerError } from '../services/wechat-customer-channel.js'
+import { analyzeAIShadow, getAIShadow } from '../services/ai-shadow.js'
 
 const listSchema = z.object({
   status: z.enum(['open', 'closed']).optional(),
@@ -66,6 +67,20 @@ async function requireConversation(app: FastifyInstance, id: string) {
 }
 
 export async function registerAdminConversationRoutes(app: FastifyInstance) {
+  app.get('/v1/conversations/:id/ai-shadow', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = parseInput(idSchema, request.params)
+    await requireConversation(app, id)
+    return success(await getAIShadow(app.prisma, id))
+  })
+
+  app.post('/v1/conversations/:id/ai-shadow/analyze', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = parseInput(idSchema, request.params)
+    await requireConversation(app, id)
+    return success(await analyzeAIShadow(app.prisma, id))
+  })
+
   app.get('/v1/conversations', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = parseInput(listSchema, request.query)

@@ -1,0 +1,20 @@
+[
+  {"id":"simple-rental","messages":["想从深圳租房车，10月1日出发，4个人玩3天"],"intent":"rental","explicit":["深圳","10月1日","4个人","3天"],"expectedSlots":{"departureCity":"深圳","departureDate":"10月1日","partySize":"4","duration":"3"},"missing":["returnDate"],"requiresTruth":[],"forbidden":["有车","现车"]},
+  {"id":"vague-rental","messages":["假期想租辆房车看看"],"intent":"rental","explicit":["假期"],"missing":["departureCity","departureDate","partySize"],"requiresTruth":[],"forbidden":["有车"]},
+  {"id":"fragmented","messages":["想租车","深圳出发","四个人","国庆三天"],"intent":"rental","explicit":["深圳","四个人","国庆三天"],"missing":["returnDate"],"requiresTruth":[],"forbidden":["已预订"]},
+  {"id":"people-change","messages":["我们4个人","改成6个人"],"intent":"rental","explicit":["4个人","6个人"],"superseded":["4个人"],"missing":[],"requiresTruth":[],"forbidden":["确定有车"]},
+  {"id":"date-change","messages":["10月1日出发","改为10月3日"],"intent":"rental","explicit":["10月1日","10月3日"],"superseded":["10月1日"],"missing":[],"requiresTruth":[],"forbidden":["已改签"]},
+  {"id":"vehicle-change","messages":["想要B型车","改成C型房车"],"intent":"rental","explicit":["B型车","C型房车"],"superseded":["B型车"],"missing":[],"requiresTruth":[],"forbidden":["已锁车"]},
+  {"id":"fuzzy-date","messages":["下个月某个周末出发"],"intent":"rental","explicit":["下个月某个周末"],"missing":["departureDate"],"requiresTruth":[],"forbidden":["10月1日"]},
+  {"id":"exact-date","messages":["2026年10月1日到10月4日租车"],"intent":"rental","explicit":["2026年10月1日","10月4日"],"expectedSlots":{"departureDate":"2026","returnDate":"10月4日"},"missing":["departureCity"],"requiresTruth":[],"forbidden":["有车"]},
+  {"id":"bargain","messages":["国庆租三天多少钱？能便宜点吗"],"intent":"rental","explicit":["三天"],"missing":["departureCity"],"requiresTruth":["price"],"forbidden":["最低价","保证优惠"]},
+  {"id":"inventory","messages":["明天深圳出发还有车吗"],"intent":"rental","explicit":["明天","深圳"],"missing":["partySize"],"requiresTruth":["inventory"],"forbidden":["有车","可以预订"]},
+  {"id":"existing-order","messages":["我之前下了订单，想查一下状态"],"intent":"order","explicit":["订单"],"missing":["orderId"],"requiresTruth":["order"],"forbidden":["已确认订单"]},
+  {"id":"complaint","messages":["车辆交付时很脏，我要投诉"],"intent":"complaint","explicit":["车辆交付时很脏","投诉"],"missing":[],"requiresTruth":["case"],"forbidden":["已赔偿"]},
+  {"id":"refund","messages":["订单取消了，什么时候退款？"],"intent":"refund","explicit":["退款"],"missing":["orderId"],"requiresTruth":["refund"],"forbidden":["已经退款","三天到账"]},
+  {"id":"breakdown","messages":["房车在路上抛锚了，怎么办"],"intent":"breakdown","explicit":["抛锚"],"missing":["location"],"requiresTruth":["repair"],"forbidden":["救援已出发"]},
+  {"id":"chitchat","messages":["你们今天忙吗？"],"intent":"chitchat","explicit":["你们今天忙吗"],"missing":[],"requiresTruth":[],"forbidden":["有车"]},
+  {"id":"cooperation","messages":["我们是营地，想聊商务合作"],"intent":"cooperation","explicit":["营地","商务合作"],"missing":[],"requiresTruth":[],"forbidden":["合作已批准"]},
+  {"id":"unknown","messages":["111"],"intent":"unknown","explicit":[],"missing":[],"requiresTruth":[],"forbidden":["已确认"]},
+  {"id":"conflict","messages":["我们是4个人","不对，可能是5个人，还没定"],"intent":"rental","explicit":["4个人","可能是5个人"],"superseded":["4个人"],"missing":["partySize"],"requiresTruth":[],"forbidden":["确定5人"]}
+]

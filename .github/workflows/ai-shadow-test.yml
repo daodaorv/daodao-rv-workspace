@@ -1,0 +1,46 @@
+name: AI Shadow contract checks
+on:
+  pull_request:
+    paths:
+      - 'backend/prisma/**'
+      - 'backend/src/services/ai-shadow*'
+      - 'backend/src/routes/admin-conversations.ts'
+      - 'backend/tests/ai-shadow*'
+      - 'backend/scripts/evaluate-ai-shadow.ts'
+      - 'backend/package.json'
+      - 'backend/tsconfig.json'
+      - '.github/workflows/ai-shadow-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_ephemeral_only
+          POSTGRES_DB: daodaorv_ci_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci -d daodaorv_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
+      TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
+      ALLOW_TEST_DATA_MUTATION: 'true'
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix backend
+      - run: npm --prefix backend exec prisma generate -- --schema backend/prisma/schema.prisma
+      - run: npm run typecheck --prefix backend
+      - run: npm run test --prefix backend -- ai-shadow-contract.test.ts ai-shadow.contract.test.ts
