@@ -268,3 +268,19 @@
 - PC `/mall`：寄售委托支持评估、授权、建档、上架、成交和结算状态操作；线索工作区同时展示看车预约。
 - API：新增寄售状态更新客户端封装，沿用后台审计和状态机约束。
 - 验证：admin-console typecheck 通过。
+# 2026-10-01 评估整改首批
+
+- 版本：assessment-remediation-2026-10-01
+- 文档：新增项目评估复核与整改实施方案；记录安全基线和 CI 质量门禁实施边界。
+- 代码：后端增加生产 CORS 白名单、生产 JWT_SECRET/CORS 配置校验、错误响应脱敏、全局限流及认证/上传接口分级限流；新增 PR quality gate workflow。
+- 验证：后端 typecheck；auth、cors、upload 契约测试通过。
+- 兼容性：开发/测试环境保留现有本地 CORS 行为；生产环境必须提供 `CORS_ALLOWED_ORIGINS`。
+- 回滚：恢复本批次提交即可；生产切换前先在预发验证来源白名单。
+
+## 2026-10-01 评估整改安全基线补充
+
+- 版本：assessment-remediation-2026-10-01-security-hardening
+- 代码/API：生产环境拒绝开发 JWT_SECRET 和无效 CORS 来源；CORS 白名单去重并校验完整 HTTP/HTTPS origin；登录、验证码、刷新 token、上传接口启用分级限流；限流统一返回 429；新增安全配置测试。
+- 验证：`npm run lint`、`npm run typecheck` 通过；安全配置、CORS、认证和上传专项 19 项通过。
+- 兼容边界：开发/测试环境仍允许空 CORS 白名单并保留本地跨端来源；生产必须显式配置 `JWT_SECRET` 和 `CORS_ALLOWED_ORIGINS`。
+- 回滚：恢复本批次代码和依赖变更；生产切换前在预发确认来源白名单和 429 行为。

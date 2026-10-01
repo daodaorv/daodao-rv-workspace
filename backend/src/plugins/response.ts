@@ -10,11 +10,15 @@ export default fp(async (app) => {
       'statusCode' in error &&
       typeof error.statusCode === "number"
         ? error.statusCode
+        : typeof error === 'object' && error !== null && 'code' in error && String(error.code) === '429'
+          ? 429
         : 500
-    const message =
-      error.message
-        ? error.message
-        : 'internal server error'
+    const isClientError = statusCode >= 400 && statusCode < 500
+    const message = isClientError && error.message
+      ? error.message
+      : statusCode === 429
+        ? '请求过于频繁，请稍后再试'
+        : '服务器处理请求失败'
 
     reply.status(statusCode).send({
       code: statusCode,

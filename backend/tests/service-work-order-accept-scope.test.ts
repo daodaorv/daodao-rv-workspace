@@ -18,7 +18,7 @@ describe("service work order atomic acceptance scope", () => {
         roles: ["service_cleaning_executor"],
       };
     });
-    app.decorate("prisma", {
+    const prisma = {
       account: {
         findUnique: vi.fn().mockResolvedValue({ adminStoreId: "store-a" }),
       },
@@ -26,7 +26,9 @@ describe("service work order atomic acceptance scope", () => {
         findMany: vi.fn().mockResolvedValue([{ id: "directory-a" }]),
       },
       serviceWorkOrder: { findUnique, updateMany },
-    } as any);
+    } as any;
+    prisma.$transaction = vi.fn(async (callback: any) => callback(prisma));
+    app.decorate("prisma", prisma);
     try {
       await registerOpsServiceWorkOrderRoutes(app);
       const response = await app.inject({

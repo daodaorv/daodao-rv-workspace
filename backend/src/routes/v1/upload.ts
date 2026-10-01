@@ -8,10 +8,10 @@ export async function registerUploadRoutes(app: FastifyInstance) {
     return ok({ url: uploaded.url })
   }
 
-  app.post('/v1/upload/avatar', { preHandler: app.authenticate }, async (request) =>
+  app.post('/v1/upload/avatar', { preHandler: app.authenticate, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) =>
     handleUpload(request, 'avatar')
   )
-  app.post('/v1/upload/driver-license', { preHandler: app.authenticate }, async (request) =>
+  app.post('/v1/upload/driver-license', { preHandler: app.authenticate, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) =>
     handleUpload(request, 'driver-license')
   )
   app.post('/v1/upload/identity-document', { preHandler: app.authenticate }, async (request) =>

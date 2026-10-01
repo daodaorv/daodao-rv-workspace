@@ -6,7 +6,9 @@ export const COOPERATION_PARKING_TASKS = ['cooperation_intake', 'cooperation_exi
 export const isCooperationParkingTask = (type: string) => (COOPERATION_PARKING_TASKS as readonly string[]).includes(type)
 
 const snapshotSchema = z.object({ id: z.string(), version: z.number().int().positive(), config: z.object({ businessType: z.literal('temporary'), handoverPairCents: z.number().int().nonnegative(), parkingDayCents: z.number().int().nonnegative(), longStayRule: z.literal('calendar_boundary_eight_hours') }) })
-export const isHandoverPair = (services: Prisma.JsonValue) => Array.isArray(services) && services.length === 2 && services.includes('pickup') && services.includes('return')
+// 统一服务目录会把旧的 pickup/return 明细归一为 handover；同时保留旧快照形态，
+// 这样既能识别新建订单，也不会把停车与取还车混合单误判为可执行的一组服务。
+export const isHandoverPair = (services: Prisma.JsonValue) => Array.isArray(services) && ((services.length === 1 && services[0] === 'handover') || (services.length === 2 && services.includes('pickup') && services.includes('return')))
 export const isParkingOnly = (services: Prisma.JsonValue) => Array.isArray(services) && services.length === 1 && services[0] === 'parking'
 export function matchesFrozenHandoverAmount(snapshot: Prisma.JsonValue, amountCents: number | null) {
   const result = snapshotSchema.safeParse(snapshot)

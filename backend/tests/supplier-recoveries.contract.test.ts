@@ -20,7 +20,8 @@ it('requires private proof and review before reducing receivables, with concurre
     expect(response.statusCode,response.body).toBe(200)
     const asset=await prisma.fileAsset.findUniqueOrThrow({where:{id:response.json().data.id}})
     assets.push(asset)
-    expect((await app.inject({method:'GET',url:new URL(asset.url).pathname})).statusCode).toBe(404)
+    expect(asset.url).toBe('')
+    expect((await app.inject({method:'GET',url:`${base}/recovery-proofs/${asset.id}`})).statusCode).toBe(401)
     return asset.id
   }
   const submit=(payload:object)=>app.inject({method:'POST',url:`${base}/recoveries`,headers,payload})

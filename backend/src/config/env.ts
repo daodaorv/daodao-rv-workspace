@@ -7,6 +7,7 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3001),
   JWT_SECRET: z.string().min(16).default('dev_access_secret_replace_me'),
+  CORS_ALLOWED_ORIGINS: z.string().default(''),
   JWT_EXPIRES_IN: z.string().default('1h'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().default(30),
   DATABASE_URL: z.string().min(1),

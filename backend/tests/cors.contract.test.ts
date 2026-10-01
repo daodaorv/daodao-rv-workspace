@@ -32,4 +32,16 @@ describe('cors contract', () => {
     expect(response.headers['access-control-allow-methods']).toContain('PUT')
     expect(response.headers['access-control-allow-methods']).toContain('DELETE')
   })
+
+  it('limits repeated login attempts', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 11 }, () => app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { phone: '13800000000', password: 'wrong-password' }
+      }))
+    )
+
+    expect(responses.some((response) => response.statusCode === 429)).toBe(true)
+  })
 })

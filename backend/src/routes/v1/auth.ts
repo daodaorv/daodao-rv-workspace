@@ -105,7 +105,7 @@ async function generateUniqueInviteCode() {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance, options: { refreshTokenTtlDays: number }) {
-  app.post('/v1/auth/send-code', async (request) => {
+  app.post('/v1/auth/send-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const body = sendCodeSchema.parse(request.body)
     return success({ codeId: `code_${body.phone}`, expireIn: 300, success: true })
   })
@@ -151,7 +151,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     return issueSession(app, body.phone, options.refreshTokenTtlDays, true)
   })
 
-  app.post('/v1/auth/login', async (request, reply) => {
+  app.post('/v1/auth/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const parsed = loginSchema.safeParse(request.body)
     if (!parsed.success) {
       return reply.status(400).send({ code: 400, message: '请填写有效的手机号和密码', data: null })
@@ -169,7 +169,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     return issueSession(app, body.phone, options.refreshTokenTtlDays)
   })
 
-  app.post('/v1/auth/login-with-code', async (request, reply) => {
+  app.post('/v1/auth/login-with-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const body = loginWithCodeSchema.parse(request.body)
     const account = await findAccountByPhone(body.phone)
 
@@ -245,7 +245,7 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     return issueSession(app, body.username, options.refreshTokenTtlDays)
   })
 
-  app.post('/v1/auth/refresh-token', async (request, reply) => {
+  app.post('/v1/auth/refresh-token', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const body = refreshTokenSchema.parse(request.body)
     const session = await rotateSession(app, body.refreshToken, options.refreshTokenTtlDays)
 

@@ -1,0 +1,81 @@
+name: Pull request quality gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-gate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_ephemeral_only
+          POSTGRES_DB: daodaorv_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d daodaorv_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
+      TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
+      ALLOW_TEST_DATA_MUTATION: 'true'
+      NODE_ENV: test
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            admin-console/package-lock.json
+            mobile-admin/package-lock.json
+            miniprogram/package-lock.json
+      - name: Install dependencies
+        run: |
+          npm ci --prefix backend
+          npm ci --prefix admin-console
+          npm ci --prefix mobile-admin
+          npm ci --prefix miniprogram
+          npm --prefix backend exec prisma generate -- --schema backend/prisma/schema.prisma
+      - name: Static checks
+        run: |
+          npm run lint
+          npm run typecheck
+      - name: Backend tests
+        run: npm --prefix backend test
+      - name: Admin console tests and build
+        run: |
+          npm --prefix admin-console test
+          npm --prefix admin-console run build
+      - name: Start backend for real API checks
+        shell: bash
+        run: |
+          printf 'NODE_ENV=test\nDATABASE_URL=%s\nTEST_DATABASE_URL=%s\nALLOW_TEST_DATA_MUTATION=true\n' "$TEST_DATABASE_URL" "$TEST_DATABASE_URL" > .env
+          cp .env backend/.env
+          (cd backend && nohup node node_modules/tsx/dist/cli.mjs src/index.ts > /tmp/ci-backend.log 2>&1 &)
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3001/ready >/dev/null; then break; fi
+            if [ "$attempt" = 30 ]; then cat /tmp/ci-backend.log; exit 1; fi
+            sleep 1
+          done
+      - name: Mobile and miniprogram tests
+        run: |
+          MOBILE_ADMIN_REQUIRE_REAL_API=1 npm --prefix mobile-admin test
+          MINIPROGRAM_REQUIRE_REAL_API=1 npm --prefix miniprogram test

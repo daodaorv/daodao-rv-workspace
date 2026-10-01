@@ -6,6 +6,7 @@ import path from 'node:path'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify'
 import cors from '@fastify/cors'
+import rateLimit from '@fastify/rate-limit'
 import multipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
 import { getConfig } from './config.js'
@@ -102,9 +103,22 @@ export async function buildApp(config: AppConfig) {
   })
 
   await app.register(cors, {
-    origin: true,
+    origin: config.corsAllowedOrigins.length > 0
+      ? config.corsAllowedOrigins
+      : config.nodeEnv !== 'production',
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+  })
+
+  await app.register(rateLimit, {
+    global: false,
+    timeWindow: '1 minute',
+    errorResponseBuilder: () => ({
+      statusCode: 429,
+      code: 429,
+      message: '请求过于频繁，请稍后再试',
+      data: null
+    })
   })
 
   mkdirSync(path.resolve(config.uploadBaseDir), { recursive: true })

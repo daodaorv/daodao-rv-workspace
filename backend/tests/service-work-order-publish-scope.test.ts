@@ -12,8 +12,9 @@ describe('service work order publishing scope', () => {
     const app = Fastify()
     const create = vi.fn().mockImplementation(async ({ data }) => data)
     app.decorate('authenticate', async (request: any) => { request.user = { sub: 'publisher', userType: 'pc_admin' } })
-    const tx = { serviceWorkOrder: { create }, commissionPlan: { findMany: vi.fn().mockResolvedValue([]) } }
-    app.decorate('prisma', { store: { findUnique: vi.fn().mockResolvedValue({ id: 'store-a' }) }, $transaction: vi.fn(async callback => callback(tx)) } as any)
+    const catalogItem = { serviceCode: 'cleaning', category: 'fulfillment', version: 1, status: 'active' }
+    const tx = { serviceWorkOrder: { create }, commissionPlan: { findMany: vi.fn().mockResolvedValue([]) }, serviceCatalogItem: { findUnique: vi.fn().mockResolvedValue(catalogItem) } }
+    app.decorate('prisma', { store: { findUnique: vi.fn().mockResolvedValue({ id: 'store-a' }) }, serviceCatalogItem: { findUnique: vi.fn().mockResolvedValue(catalogItem) }, $transaction: vi.fn(async callback => callback(tx)) } as any)
     try {
       await registerAdminServiceWorkOrderRoutes(app)
       const payload = { serviceType: 'cleaning', publishedAmountCents: 6000, executorAmountCents: 6000 }

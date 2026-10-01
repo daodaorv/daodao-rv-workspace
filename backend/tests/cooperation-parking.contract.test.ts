@@ -7,7 +7,7 @@ import { acceptanceContentHash, emptyAcceptanceContent } from '../src/services/v
 import { acceptanceMediaKind, acceptancePaperKind } from '../src/services/acceptance-media.js'
 import { financeMediaKind } from '../src/services/cooperation-finance-media.js'
 
-const mark = 'TEST-PARK-' + randomUUID(), partnerId = mark + '-P', ruleId = mark + '-R'
+const mark = 'TEST-PARK-' + randomUUID(), partnerId = mark + '-P', ruleId = mark + '-R', quoteId = mark + '-Q', handoverQuoteId = mark + '-HQ'
 const testPlate = '浙A' + randomUUID().replaceAll('-', '').slice(0, 5).toUpperCase()
 const previous = { cooperation: process.env.COOPERATION_MANAGEMENT_ENABLED, acceptance: process.env.UNIFIED_ACCEPTANCE_ENABLED }
 let app: Awaited<ReturnType<typeof createApp>>, admin = '', ops = '', customer = '', serviceId = '', intakeId = '', exitId = '', entryRequestId = '', exitRequestId = ''
@@ -22,7 +22,7 @@ let intakeSign: { expectedVersion: number; contentHash: string; confirmed: boole
 const headers = (token = admin) => ({ authorization: 'Bearer ' + token })
 const api = '/api/admin/v1/cooperation', opsApi = '/api/ops/v1/cooperation', userApi = '/api/v1/cooperation'
 async function createService(selectedServices: string[] = ['parking']) {
-  const response = await app.inject({ method: 'POST', url: api + '/services', headers: headers(), payload: { requestId: randomUUID(), partnerId, ruleId, storeId: 'store_hz_001', vehicleName: '停车闭环测试房车', licensePlate: testPlate, vehicleType: 'motorhome_c', contactName: '测试联系人', contactPhone: '13800000000', services: selectedServices, expectedStartAt: '2026-09-01T15:00:00+08:00', expectedEndAt: '2026-09-15T09:00:00+08:00', payer: { kind: 'partner', partnerId } } })
+  const response = await app.inject({ method: 'POST', url: api + '/services', headers: headers(), payload: { requestId: randomUUID(), partnerId, ruleId, quoteId: selectedServices.some(service => ['handover', 'pickup', 'return'].includes(service)) ? handoverQuoteId : quoteId, storeId: 'store_hz_001', vehicleName: '停车闭环测试房车', licensePlate: testPlate, vehicleType: 'motorhome_c', contactName: '测试联系人', contactPhone: '13800000000', services: selectedServices, expectedStartAt: '2026-10-02T15:00:00+08:00', expectedEndAt: '2026-10-16T09:00:00+08:00', payer: { kind: 'partner', partnerId } } })
   expect(response.statusCode, response.body).toBe(200)
   services.push(response.json().data.id)
   return response.json().data
@@ -61,8 +61,11 @@ beforeAll(async () => {
   const storeAccount=await prisma.account.create({data:{phone:mark+'-store',passwordHash:adminAccount.passwordHash,nickname:'隔离异店财务',avatar:'',userType:'pc_admin',adminStoreId:otherStore.id,roles:[{id:99,code:financeRole,name:'隔离门店财务',type:'admin'}]}})
   storeFinanceId=storeAccount.id;storeFinance=app.jwt.sign({sub:storeFinanceId,phone:storeAccount.phone,userType:'pc_admin',roles:storeAccount.roles as any})
   await prisma.cooperationPartner.create({ data: { id: partnerId, partnerNo: partnerId, name: '停车测试合作方', entityType: 'company', entityName: '停车测试主体', contactName: '测试联系人', contactPhone: '13800000000', status: 'active', createdById: 'test', updatedById: 'test', stores: { create: { storeId: 'store_hz_001' } } } })
+  await prisma.cooperationPartnerServiceCapability.createMany({ data: ['svc_parking', 'svc_handover'].map(serviceCatalogItemId => ({ partnerId, serviceCatalogItemId, storeScopeMode: 'selected_stores', configSnapshot: { storeIds: ['store_hz_001'] }, status: 'active' })) })
+  await prisma.cooperationPartnerServiceQuote.create({ data: { id: handoverQuoteId, partnerId, serviceCatalogItemId: 'svc_handover', version: 1, storeScopeMode: 'selected_stores', storeIdsSnapshot: ['store_hz_001'], priceCents: 35000, pricingUnit: 'per_service', status: 'approved', reviewedAt: new Date(), createdById: 'test' } })
   const last = await prisma.cooperationBusinessRule.findFirst({ where: { businessType: 'temporary' }, orderBy: { version: 'desc' } })
   await prisma.cooperationBusinessRule.create({ data: { id: ruleId, version: (last?.version ?? 0) + 1, businessType: 'temporary', status: 'approved', name: '停车测试收费', createdById: 'test', config: { businessType: 'temporary', handoverPairCents: 35000, parkingDayCents: 1000, longStayRule: 'calendar_boundary_eight_hours', revenueShare: [] } } })
+  await prisma.cooperationPartnerServiceQuote.create({ data: { id: quoteId, partnerId, serviceCatalogItemId: 'svc_parking', version: 1, storeScopeMode: 'selected_stores', storeIdsSnapshot: ['store_hz_001'], priceCents: 1000, pricingUnit: 'per_day', status: 'approved', reviewedAt: new Date(), createdById: 'test' } })
 })
 afterAll(async () => {
   for (const [name, value] of [['COOPERATION_MANAGEMENT_ENABLED', previous.cooperation], ['UNIFIED_ACCEPTANCE_ENABLED', previous.acceptance]]) { if (value === undefined) delete process.env[name!]; else process.env[name!] = value }
@@ -89,6 +92,8 @@ afterAll(async () => {
   await prisma.adminAuditLog.deleteMany({ where: { targetId: { in: services } } })
   await prisma.cooperationServiceOrder.deleteMany({ where: { id: { in: services } } })
   await prisma.cooperationBusinessRule.delete({ where: { id: ruleId } })
+  await prisma.cooperationPartnerServiceQuote.deleteMany({ where: { partnerId } })
+  await prisma.cooperationPartnerServiceCapability.deleteMany({ where: { partnerId } })
   await prisma.cooperationPartnerStore.deleteMany({ where: { partnerId } }); await prisma.cooperationPartner.delete({ where: { id: partnerId } })
   await prisma.account.deleteMany({where:{id:{in:[reviewerId,storeFinanceId]}}})
   await prisma.adminRolePermission.deleteMany({where:{roleCode:financeRole}})
