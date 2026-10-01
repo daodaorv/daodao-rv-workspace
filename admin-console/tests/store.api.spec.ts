@@ -32,6 +32,7 @@ describe('store api', () => {
     const { createAdminStore, updateAdminStoreConfiguration } = await import('@/api/store')
     fetchMock.mockResolvedValue(createSuccessPayload({ id: 'store-new' }))
     const configuration = {
+      mallViewingCapacity: 2,
       serviceCapabilities: [{ code: 'pickup', name: '取车交付', enabled: false, description: '' }],
       notificationReceivers: [{ accountId: 'pc', name: '店长', phone: '13900000000', role: 'pc_admin', channels: ['in_app'] }],
       defaultAssignees: [{ taskType: 'pickup', assigneeId: 'mobile', assigneeName: '执行员', assigneePhone: '13700000000' }]

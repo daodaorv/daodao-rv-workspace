@@ -1,5 +1,15 @@
 # 小程序端 API
 
+## 商城咨询与统一接待关联（2026-10-01）
+
+`POST /api/v1/mall/leads`继续接收可选listingId/message，服务端根据登录Account核验身份、复用已绑定CustomerIdentity并创建统一Conversation/Inquiry。销售线索与接待需求分别管理状态，公开响应仍为线索白名单，不暴露内部客户身份、Inquiry或负责人引用。此接口只记录入站需求，不等于已发送外部消息或实现客户查看回复。版本记录：商城V0.27-reception-identity-links。
+
+## 商城展示版本读取（2026-10-01）
+
+`GET /api/v1/mall/listings`及`GET /api/v1/mall/listings/:id`保持原字段白名单，title/media/publicSnapshot/quote取已发布展示版本。后台新版待审或审核通过未发布时，小程序仍读取旧公开版本；驳回不影响旧版本。主动下架与锁定/成交仍遵循车源状态，不输出内部版本审核人、原因及敏感快照。
+
+旧车源未完成显式版本迁移时仍按原字段读取；后续统一版本化需核验原报价关系，不按名称回填。当前后端版本契约测试通过，微信开发者工具/真机尚未对此增量验收。版本记录：`docs/modules/mall/CHANGELOG.md` V0.21-display-revisions。
+
 ## 合作财务隔离续增（2026-09-18）
 
 合作账单、减免与线下收款仅PC财务授权人员办理。原客户合作服务与验收接口不返回账单、凭证、已收款或减免金额，不新增客户端收款按钮；移动管理端也不能批准财务申请。验收完成仍表示交接完成，不能作为已付款依据。
@@ -5820,8 +5830,18 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 
 ## 房车商城一期基础接口（2026-10-01）
 
+- `POST /api/v1/mall/me/viewing-appointments/:id/cancel`：取消本人待确认/已确认看车预约，重复取消幂等成功；他人预约返回404，其他状态返回409。
+- 看车预约创建支持可选`leadId`；指定时必须属于本人、同车源且未结束，否则返回403/400/409。未指定时后端在同一事务创建真实接待及销售线索。新预约返回`leadId`；创建、本人列表、取消仅返回编号、线索/车源/门店引用、时间、状态及时间戳，不返回账号或联系人JSON。历史预约的leadId可以为空，不按姓名或账号推测回填。
+- `GET /api/v1/mall/listings/:id/viewing-slots`返回`storeId/timezone=Asia/Shanghai/items[{id,startsAt,endsAt,capacity,remaining}]`，按门店营业时间生成未来7个自然日60分钟时段、至少提前2小时。未知/跨日营业时间或无有效门店409，下架车源404。剩余容量不是锁位保证。
+- 时段容量来自统一Store.mallViewingCapacity（默认1，1—50整数），PC门店新增/修改配置使用既有门店接口维护；同门店所有车源共享。降低到已有有效预约重叠峰值以下409，不取消/覆盖预约。商城页面只读配置，不维护另一份容量开关。
+- 新预约输入为`listingId/slotId/idempotencyKey/contact`及可选`leadId/storeId`；不再接受自由`startsAt/endsAt`。幂等键8—100字符，按账号和预约创建动作隔离；相同键及内容返回原预约最新状态，同键不同内容409，客户端网络失败重试须保留原键。时段不属于门店400、已过期/营业时间变化/容量已满409。返回额外`slotId`，不输出幂等键/摘要；容量跨同门店车源共享，取消释放。历史预约slotId可空。
+- 管理端`POST /api/admin/v1/mall/viewing-appointments/:id/confirm|reschedule|result|cancel`使用`expectedVersion/reason`，改期增加`slotId`，结果增加`status=completed|no_show`。mall.appointments.manage准入且限定门店；陈旧版本/终态/容量冲突409；改期失败保持原预约，成功回到待确认。到店结果须已确认且到开始时间，未到店须结束后。小程序通过本人进度读取管理端更新，不调用管理接口。
+- 看车预约门店由车源决定，客户端传入不同门店返回400；创建在同一数据库事务内按门店序列化重叠检查与写入，当前容量1。营业时段、可配置容量和时段生成尚未交付。
+
 - `GET /api/v1/mall/listings`：公开已上架新车现车、新车预售和二手车车源，支持 `listingType`、`storeId`、`page`、`pageSize`；不返回 VIN、完整车牌、车主联系方式、成本和佣金底价。
 - `GET /api/v1/mall/listings/:id`：公开车源详情和当前发布报价。
 - 登录后可调用 `POST /api/v1/mall/leads`、`POST /api/v1/mall/viewing-appointments`、`POST /api/v1/mall/sell-applications` 提交咨询、看车预约和卖车资料。
 - `GET /api/v1/mall/me/leads`、`GET /api/v1/mall/me/viewing-appointments`、`GET /api/v1/mall/me/sell-applications` 返回本人进度。
 - 当前阶段已提供公开读模型和提交入口；后台上架审核、寄售评估签约与销售锁车工作区仍需后续阶段完成。
+
+> 商城后台寄售授权凭证必须引用按委托隔离的受控私有 FileAsset；公开 API 不返回凭证地址。

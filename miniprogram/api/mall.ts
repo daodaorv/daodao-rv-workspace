@@ -16,7 +16,10 @@ export const getMallListings = (params: { listingType?: string; storeId?: string
 export const getMallListing = (id: string) => get<MallListing>(`/v1/mall/listings/${encodeURIComponent(id)}`).then((response) => response.data)
 
 export const submitMallLead = (data: { listingId?: string; message?: string }) => post('/v1/mall/leads', data).then((response) => response.data)
-export const submitViewingAppointment = (data: { listingId:string; startsAt:string; endsAt:string; storeId?:string; contact:Record<string,unknown> }) => post('/v1/mall/viewing-appointments', data).then((response) => response.data)
+export type MallViewingSlot = { id: string; startsAt: string; endsAt: string; capacity: number; remaining: number }
+export const getMallViewingSlots = (id: string) => get<{ storeId: string; timezone: string; items: MallViewingSlot[] }>(`/v1/mall/listings/${encodeURIComponent(id)}/viewing-slots`).then(response => response.data)
+export const submitViewingAppointment = (data: { listingId:string; leadId?:string; slotId:string; idempotencyKey:string; storeId?:string; contact:Record<string,unknown> }) => post('/v1/mall/viewing-appointments', data).then((response) => response.data)
+export const cancelViewingAppointment = (id: string) => post(`/v1/mall/me/viewing-appointments/${encodeURIComponent(id)}/cancel`, {}).then(response => response.data)
 export const getMyMallProgress = () => Promise.all([get('/v1/mall/me/leads'), get('/v1/mall/me/viewing-appointments'), get('/v1/mall/me/sell-applications')]).then(([leads, appointments, applications]) => ({ leads: leads.data, appointments: appointments.data, applications: applications.data }))
 
 export const submitSellApplication = (data: { vehicleId?: string; brandModelText?: string; contact: Record<string, unknown>; vehicleInfo: Record<string, unknown>; imageUrls?: string[]; storeId?: string }) =>

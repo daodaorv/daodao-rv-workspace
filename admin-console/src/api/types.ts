@@ -150,6 +150,7 @@ export interface AdminStoreConfigurationOptionsPayload {
 }
 
 export interface AdminStoreRecord extends StoreItem {
+  mallViewingCapacity?: number
   status: AdminStoreStatus
   openingDate: string
   description: string
@@ -240,6 +241,7 @@ export interface UpdateAdminStoreProfileParams {
 }
 
 export interface UpdateAdminStoreConfigurationParams {
+  mallViewingCapacity?: number
   storeId: string
   serviceCapabilities?: AdminStoreServiceCapability[]
   notificationReceivers?: AdminStoreNotificationReceiver[]

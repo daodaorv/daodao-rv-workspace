@@ -113,7 +113,6 @@ describe('owner-car hosting seed fixtures', () => {
         'crowdfunding.operations.manage',
         'hosting.purchase.review',
         'hosting.owner_car.review',
-        'hosting.self_use.review',
         'payment.review',
         'wallet.withdrawals.review',
         'system.accounts.manage',

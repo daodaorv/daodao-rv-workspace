@@ -195,17 +195,6 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
   })
   assert.ok(Array.isArray(incomePayload.data.list))
 
-  const availabilityPayload = await requestJson(
-    `/v1/crowdfunding/self-use/available-dates?projectId=${createPayload.data.id}&shareId=${heldShare.id}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
-  )
-  assert.ok(Array.isArray(availabilityPayload.data.dates))
-  assert.equal(typeof availabilityPayload.data.maxDaysPerMonth, 'number')
-
   const sellPayload = await requestJson('/v1/crowdfunding/shares/sell', {
     method: 'POST',
     headers: {
@@ -353,25 +342,6 @@ test('miniprogram P2 crowdfunding contract stays aligned with backend', async ()
   assert.equal(withdrawPayload.data.status, 'pending')
   assert.equal(withdrawPayload.data.availableIncome, 1.5)
 
-  const selfUseBookPayload = await requestJson('/v1/crowdfunding/self-use/book', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`
-    },
-    body: JSON.stringify({
-      projectId: createPayload.data.id,
-      shareId: heldShare.id,
-      startDate: '2026-05-20',
-      endDate: '2026-05-22',
-      storeId: availabilityPayload.data.stores[0]?.id,
-      purpose: 'contract self use'
-    })
-  })
-  assert.equal(selfUseBookPayload.data.projectId, createPayload.data.id)
-  assert.equal(selfUseBookPayload.data.shareId, heldShare.id)
-  assert.equal(selfUseBookPayload.data.status, 'pending')
-  assert.equal(selfUseBookPayload.data.days, 3)
-  assert.equal(typeof selfUseBookPayload.data.quota.remaining, 'number')
   const statsPayload = await requestJson('/v1/crowdfunding/statistics', {
     headers: {
       Authorization: `Bearer ${token}`

@@ -32,6 +32,14 @@ import {
 } from '@/modules/stores/store-list-page-logic'
 
 describe('store list page flow guards', () => {
+  it('看车容量使用门店配置表单并保留当前值', () => {
+    expect(createAdminStoreConfigurationForm(null).mallViewingCapacity).toBe(1)
+    const form = createAdminStoreConfigurationForm({ mallViewingCapacity: 3 } as never)
+    expect(form.mallViewingCapacity).toBe(3)
+    const plan = buildAdminStoreConfigurationUpdatePlan({ storeId: 'store-test', form, activeStoreId: '' })
+    expect(plan.status).toBe('ready')
+    if (plan.status === 'ready') expect(plan.payload.mallViewingCapacity).toBe(3)
+  })
   it('returns busy before loading side effects when the page is already loading', () => {
     expect(evaluateStoreListLoad({ loading: true })).toEqual({
       status: 'busy'
@@ -714,6 +722,7 @@ describe('store list page flow guards', () => {
         ]
       })
     ).toEqual({
+      mallViewingCapacity: 1,
       serviceCapabilities: [
         {
           code: 'pickup',

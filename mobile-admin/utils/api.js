@@ -80,6 +80,11 @@ export function updateFulfillmentTaskStatus(taskId, status, note, completionResu
   return put(buildFulfillmentTaskStatusPath(taskId), buildFulfillmentTaskStatusPayload(status, note, completionResult, assetIntake))
 }
 
+export const fetchMallAppointments = (page = 1) => get('/ops/v1/mall/appointments', { page, pageSize: 20 })
+export const recordMallViewingResult = (id, data) => post(`/ops/v1/mall/appointments/${encodeURIComponent(id)}/result`, data)
+export const fetchMallDeliveries = (page = 1) => get('/ops/v1/mall/deliveries', { page, pageSize: 20 })
+export const completeMallDelivery = (id, data) => post(`/ops/v1/mall/deliveries/${encodeURIComponent(id)}/complete`, data)
+
 export function fetchStaticParkingRecords(params = {}) {
   return get('/ops/v1/static-parking', params)
 }

@@ -19,6 +19,7 @@
       </view>
     </view>
     <button v-if="cooperationEnabled" @tap="openCooperation">合作车辆现场服务</button>
+    <button @tap="openMall">看车接待任务</button>`r`n    <button @tap="openDeliveries">销售交付任务</button>
 
     <view class="panel">
       <view class="panel__header">
@@ -61,6 +62,8 @@ import {
 const profile = ref(null)
 const cooperationEnabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'&&import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true'
 const openCooperation=()=>uni.navigateTo({url:'/pages/cooperation/index'})
+const openMall=()=>uni.navigateTo({url:'/pages/mall/appointments'})
+const openDeliveries=()=>uni.navigateTo({url:'/pages/mall/deliveries'})
 const loading = ref(false)
 const errorText = ref('')
 const summary = ref({
@@ -253,3 +256,4 @@ onShow(() => {
   color: #166534;
 }
 </style>
+

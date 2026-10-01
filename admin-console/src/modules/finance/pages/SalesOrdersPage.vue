@@ -1,20 +1,26 @@
 <template>
   <section class="sales-page">
-    <header class="page-header"><div><h2>商城交易管理</h2><p>按新车、二手车、寄售和配件管理销售交易；收付款及分润统一进入财务台账。</p></div><el-button :loading="loading" @click="load">刷新</el-button></header>
+    <header class="page-header"><div><h2>商城交易管理</h2><p>按新车、二手车、寄售管理销售交易；收付款及分润统一进入财务台账。</p></div><el-button :loading="loading||appointmentLoading||listingLoading||leadLoading||consignmentLoading" @click="refreshWorkspace">刷新</el-button></header>
     <el-alert title="当前已接入车辆销售交易登记和车源上架审核；配件库存、物流和维修服务仍未开放。" type="info" :closable="false" />
     <el-tabs v-model="workspace">
-      <el-tab-pane label="销售交易" name="orders" />
-      <el-tab-pane label="车源与上架" name="listings" />
-      <el-tab-pane label="寄售委托" name="consignment" />
-      <el-tab-pane label="线索与看车" name="leads" />
+      <el-tab-pane v-if="mallAuth.hasPermission('finance.view')" label="销售交易" name="orders" />
+      <el-tab-pane v-if="mallAuth.hasPermission('mall.listings.view')" label="车源与上架" name="listings" />
+      <el-tab-pane v-if="mallAuth.hasPermission('finance.view')" label="寄售委托" name="consignment" />
+      <el-tab-pane v-if="mallAuth.hasPermission('mall.leads.manage')" label="线索与看车" name="leads" />
+      <el-tab-pane v-if="mallAuth.hasPermission('mall.appointments.manage')" label="看车预约" name="appointments" />
     </el-tabs>
-    <template v-if="workspace==='listings'">
-      <el-form inline><el-select v-model="listingStatus" clearable placeholder="上架状态"><el-option v-for="item in listingStatusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-select v-model="listingType" clearable placeholder="车源类型"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select><el-button type="primary" @click="loadListings">查询</el-button><el-button @click="listingVisible=true">新建车源</el-button></el-form>
-      <el-table v-loading="listingLoading" :data="listings"><el-table-column prop="title" label="展示标题" min-width="220"/><el-table-column prop="listingType" label="类型" width="110"/><el-table-column prop="status" label="状态" width="120"/><el-table-column label="车辆关联" min-width="220"><template #default="{row}">{{ row.vehicleId || (row.brandModelProfileId ? '车型预售：'+row.brandModelProfileId : '未关联') }}</template></el-table-column><el-table-column label="操作" width="220"><template #default="{row}"><el-button v-if="row.status==='draft'" link @click="listingStatusChange(row,'pending_review')">提交审核</el-button><el-button v-if="row.status==='pending_review'" link type="primary" @click="listingStatusChange(row,'approved')">审核通过</el-button><el-button v-if="row.status==='approved'" link type="success" @click="listingStatusChange(row,'published')">上架</el-button><el-button v-if="row.status==='published'" link type="warning" @click="listingStatusChange(row,'off_shelf')">下架</el-button></template></el-table-column></el-table>
+    <template v-if="workspace==='appointments'">
+      <el-form inline><el-select v-model="appointmentStatus" clearable placeholder="预约状态"><el-option v-for="option in appointmentStatuses" :key="option.value" :label="option.label" :value="option.value"/></el-select><el-button :loading="appointmentLoading" @click="appointmentPage=1;loadAppointments()">查询 / 刷新</el-button></el-form>
+      <el-table :data="appointmentRows" v-loading="appointmentLoading"><el-table-column prop="id" label="预约编号"/><el-table-column label="状态"><template #default="{row}">{{ appointmentStatuses.find(option=>option.value===row.status)?.label||row.status }}</template></el-table-column><el-table-column prop="startsAt" label="开始时间"/><el-table-column prop="endsAt" label="结束时间"/><el-table-column label="接待操作" min-width="220"><template #default="{row}"><MallAppointmentActions :appointment="row" @changed="loadAppointments"/></template></el-table-column></el-table>
+      <el-pagination v-model:current-page="appointmentPage" :page-size="20" :total="appointmentTotal" layout="prev,pager,next,total" @current-change="loadAppointments"/>
+    </template>
+    <template v-else-if="workspace==='listings'">
+      <el-form inline><el-select v-model="listingStatus" clearable placeholder="上架状态"><el-option v-for="item in listingStatusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-select v-model="listingType" clearable placeholder="车源类型"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select><el-button type="primary" @click="loadListings">查询</el-button><el-button v-if="mallAuth.hasPermission('mall.listings.edit')" @click="listingVisible=true">新建车源</el-button></el-form>
+      <el-table v-loading="listingLoading" :data="listings"><el-table-column prop="title" label="展示标题" min-width="220"/><el-table-column prop="listingType" label="类型" width="110"/><el-table-column prop="status" label="状态" width="120"/><el-table-column label="车辆关联" min-width="220"><template #default="{row}">{{ row.vehicleId || (row.brandModelProfileId ? '车型预售：'+row.brandModelProfileId : '未关联') }}</template></el-table-column><el-table-column label="操作" min-width="360"><template #default="{row}"><el-button v-if="['draft','off_shelf','published'].includes(row.status) && !row.pendingRevision && mallAuth.hasPermission('mall.listings.edit')" link @click="openRevision(row)">更新展示资料</el-button><el-button v-if="row.pendingRevision?.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link @click="reviewRevision(row,'approved')">新版审核通过</el-button><el-button v-if="row.pendingRevision?.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link @click="reviewRevision(row,'rejected')">驳回新版</el-button><el-button v-if="row.pendingRevision?.status==='approved' && mallAuth.hasPermission('mall.listings.publish')" link @click="publishRevision(row)">发布新版</el-button><el-button v-if="row.status==='draft' && mallAuth.hasPermission('mall.listings.edit')" link @click="listingStatusChange(row,'pending_review')">提交审核</el-button><el-button v-if="row.status==='off_shelf' && mallAuth.hasPermission('mall.listings.edit')" link @click="listingStatusChange(row,'pending_review')">重新审核</el-button><el-button v-if="row.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link type="primary" @click="listingStatusChange(row,'approved')">审核通过</el-button><el-button v-if="row.status==='pending_review' && mallAuth.hasPermission('mall.listings.review')" link type="danger" @click="listingStatusChange(row,'draft')">驳回</el-button><el-button v-if="row.status==='approved' && mallAuth.hasPermission('mall.listings.publish')" link type="success" @click="listingStatusChange(row,'published')">上架</el-button><el-button v-if="row.status==='published' && mallAuth.hasPermission('mall.listings.publish')" link type="warning" @click="listingStatusChange(row,'off_shelf')">下架</el-button></template></el-table-column></el-table>
       <el-pagination v-model:current-page="listingPage" :page-size="20" :total="listingTotal" layout="prev,pager,next,total" @current-change="loadListings" />
     </template>
-    <template v-else-if="workspace==='consignment'"><el-button :loading="consignmentLoading" @click="loadConsignments">刷新</el-button><el-table v-loading="consignmentLoading" :data="consignments"><el-table-column prop="id" label="委托编号"/><el-table-column prop="ownerAccountId" label="车主账号"/><el-table-column prop="vehicleId" label="车辆"/><el-table-column prop="status" label="状态"/><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="操作" min-width="360"><template #default="{row}"><el-button v-for="next in nextMandateStatuses(row.status)" :key="next.value" link @click="advanceMandate(row,next.value,next.label)">{{ next.label }}</el-button></template></el-table-column></el-table></template>
-    <template v-else-if="workspace==='leads'"><el-button :loading="leadLoading" @click="loadLeads">刷新</el-button><el-table v-loading="leadLoading" :data="leads"><el-table-column prop="accountId" label="客户账号"/><el-table-column prop="listingId" label="车源"/><el-table-column prop="status" label="线索状态"/><el-table-column prop="message" label="客户留言"/><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="看车预约" min-width="260"><template #default="{row}">{{ appointments.filter(item=>item.accountId===row.accountId).map(item=>item.startsAt).join('、') || '暂无' }}</template></el-table-column></el-table></template>
+    <template v-else-if="workspace==='consignment'"><el-button :loading="consignmentLoading" @click="loadConsignments">刷新</el-button><el-table v-loading="consignmentLoading" :data="consignments"><el-table-column prop="id" label="委托编号"/><el-table-column prop="ownerAccountId" label="车主账号"/><el-table-column prop="vehicleId" label="车辆"/><el-table-column prop="status" label="状态"/><el-table-column label="结算状态"><template #default="{row}">{{ String(row.settlement?.status || '未申请') }}</template></el-table-column><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="操作" min-width="520"><template #default="{row}"><el-button v-for="next in nextMandateStatuses(row.status)" :key="next.value" link @click="advanceMandate(row,next.value,next.label)">{{ next.label }}</el-button><el-button v-if="row.status==='sold'" link type="primary" @click="submitSettlement(row)">申请结算</el-button><el-button v-if="row.status==='settlement_pending' && row.settlement?.status==='pending_review'" link type="warning" @click="reviewSettlement(row)">复核结算</el-button><el-button v-if="row.status==='settlement_pending' && row.settlement?.status==='approved'" link type="success" @click="recordSettlementPayment(row)">登记付款</el-button></template></el-table-column></el-table></template>
+    <template v-else-if="workspace==='leads'"><el-button :loading="leadLoading" @click="loadLeads">刷新</el-button><el-table v-loading="leadLoading" :data="leads"><el-table-column prop="accountId" label="客户账号"/><el-table-column prop="listingId" label="车源"/><el-table-column prop="status" label="线索状态"/><el-table-column prop="message" label="客户留言"/><el-table-column prop="createdAt" label="提交时间"/><el-table-column label="接待跟进"><template #default="{row}"><MallLeadActions v-if="mallAuth.hasPermission('mall.leads.manage')" :lead="row" @changed="loadLeads" /></template></el-table-column><el-table-column label="看车预约" min-width="260"><template #default="{row}">{{ appointments.filter(item=>item.leadId===row.id).map(item=>item.startsAt).join('、') || '暂无' }}</template></el-table-column></el-table></template>
     <template v-else>
     <el-tabs :model-value="query.businessType || 'all'" @update:model-value="selectBusiness">
       <el-tab-pane label="全部交易" name="all" />
@@ -23,33 +29,93 @@
     <p v-if="query.businessType === 'consignment_sale'">寄售成交款、车主应付、平台佣金分别核算；本表金额为订单款，不代表平台收入或车主已到账。</p>
     <el-form inline><el-select v-model="query.status" clearable placeholder="状态"><el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value"/></el-select><el-input v-model="query.keyword" clearable placeholder="订单号或资源编号"/><el-button type="primary" @click="search">查询</el-button><el-button @click="openCreate">新建订单</el-button></el-form>
     <el-alert v-if="error" type="error" :title="error" :closable="false"/>
-    <el-table v-loading="loading" :data="rows"><el-table-column prop="orderNo" label="订单号" min-width="250"/><el-table-column label="业务线" width="110"><template #default="{row}">{{ labelOf(businessTypes,row.businessType) }}</template></el-table-column><el-table-column label="金额" width="120"><template #default="{row}">¥{{ (row.totalAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="已支付/已退款" width="150"><template #default="{row}">¥{{ (row.paidAmountCents/100).toFixed(2) }} / ¥{{ (row.refundedAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="状态" width="110"><template #default="{row}">{{ labelOf(statusOptions,row.status) }}</template></el-table-column><el-table-column label="操作" width="300"><template #default="{row}"><el-button v-if="row.status==='draft'" link @click="move(row,'pending_payment')">进入待支付</el-button><el-button v-if="['pending_payment','paid'].includes(row.status) && row.paidAmountCents<row.totalAmountCents" link type="primary" @click="recordPayment(row)">登记支付</el-button><el-button v-if="['paid','delivered','completed'].includes(row.status) && row.refundedAmountCents<row.paidAmountCents" link type="warning" @click="recordRefund(row)">登记退款</el-button><el-button v-if="['draft','pending_payment'].includes(row.status)" link type="danger" @click="move(row,'cancelled')">取消</el-button></template></el-table-column></el-table>
+    <el-table v-loading="loading" :data="rows"><el-table-column prop="orderNo" label="订单号" min-width="250"/><el-table-column label="业务线" width="110"><template #default="{row}">{{ labelOf(businessTypes,row.businessType) }}</template></el-table-column><el-table-column label="金额" width="120"><template #default="{row}">¥{{ (row.totalAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="已支付/已退款" width="150"><template #default="{row}">¥{{ (row.paidAmountCents/100).toFixed(2) }} / ¥{{ (row.refundedAmountCents/100).toFixed(2) }}</template></el-table-column><el-table-column label="状态" width="110"><template #default="{row}">{{ labelOf(statusOptions,row.status) }}</template></el-table-column><el-table-column label="操作" width="300"><template #default="{row}"><el-button v-if="row.saleMode==='preorder' && !row.vehicleId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" @click="openVehicleLink(row)">关联交付车辆</el-button><el-button v-if="row.resourceId && ['draft','pending_payment','paid'].includes(row.status)" link type="primary" :disabled="!!reserving" @click="reserve(row)">锁定车辆</el-button><el-button v-if="row.status==='draft'" link @click="move(row,'pending_payment')">进入待支付</el-button><el-button v-if="['pending_payment','paid'].includes(row.status) && row.paidAmountCents<row.totalAmountCents" link type="primary" @click="recordPayment(row)">登记支付</el-button><el-button v-if="['paid','delivered','completed'].includes(row.status) && row.refundedAmountCents<row.paidAmountCents" link type="warning" @click="recordRefund(row)">登记退款</el-button><el-button v-if="['draft','pending_payment'].includes(row.status)" link type="danger" @click="move(row,'cancelled')">取消</el-button></template></el-table-column></el-table>
     <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev,pager,next,total" @current-change="load" />
     <el-dialog v-model="createVisible" title="新建销售交易订单" width="620px"><el-form label-width="110px"><el-form-item label="业务线"><el-select v-model="form.businessType"><el-option v-for="item in businessTypes" :key="item.value" :label="item.label" :value="item.value"/></el-select></el-form-item><el-form-item v-if="form.businessType==='new_vehicle_sale'" label="成交模式"><el-radio-group v-model="form.saleMode"><el-radio label="stock">现车</el-radio><el-radio label="preorder">车型预售</el-radio></el-radio-group></el-form-item><el-form-item v-if="isVehicleSale" label="车辆库"><VehicleLibrarySelect v-if="form.saleMode==='stock' || form.businessType!=='new_vehicle_sale'" v-model="form.resourceId" /><el-input v-else v-model="form.brandModelProfileId" placeholder="车型资料 ID" /></el-form-item><el-form-item label="分销渠道码"><el-input v-model="form.channelCode" placeholder="可选，使用已配置渠道码"/></el-form-item><el-form-item label="成交金额（元）"><el-input-number v-model="form.totalYuan" :min="0" :precision="2"/></el-form-item><el-form-item label="收费项名称"><el-input v-model="form.feeName"/></el-form-item><el-alert title="车型预售不创建虚构车辆；交付车辆确定后再关联真实 Vehicle。" type="info" :closable="false"/></el-form><template #footer><el-button @click="createVisible=false">取消</el-button><el-button type="primary" :loading="saving" @click="create">保存</el-button></template></el-dialog>
     </template>
     <el-dialog v-model="listingVisible" title="新建商城车源" width="620px"><el-form label-width="110px"><el-form-item label="车源类型"><el-select v-model="listingForm.listingType"><el-option label="新车现车" value="new_stock"/><el-option label="新车预售" value="new_preorder"/><el-option label="二手车" value="used"/></el-select></el-form-item><el-form-item label="展示标题"><el-input v-model="listingForm.title"/></el-form-item><el-form-item v-if="listingForm.listingType!=='new_preorder'" label="车辆 ID"><el-input v-model="listingForm.vehicleId" placeholder="必须是已有车辆"/></el-form-item><el-form-item v-else label="车型资料 ID"><el-input v-model="listingForm.brandModelProfileId"/></el-form-item><el-form-item label="报价（元）"><el-input-number v-model="listingForm.quoteYuan" :min="0" :precision="2"/></el-form-item></el-form><template #footer><el-button @click="listingVisible=false">取消</el-button><el-button type="primary" @click="createListing">保存草稿</el-button></template></el-dialog>
+    <el-dialog v-model="revisionVisible" title="更新展示资料" width="620px">
+      <el-form label-width="110px">
+        <el-form-item label="展示标题"><el-input v-model="revisionForm.title" maxlength="120" /></el-form-item>
+        <el-form-item label="车源描述"><el-input v-model="revisionForm.description" type="textarea" /></el-form-item>
+        <el-form-item label="报价（元）"><el-input-number v-model="revisionForm.quoteYuan" :min="0.01" :precision="2" /></el-form-item>
+        <el-form-item label="定金（元）"><el-input-number v-model="revisionForm.depositYuan" :min="0" :precision="2" /></el-form-item>
+        <el-form-item label="更新原因"><el-input v-model="revisionForm.reason" type="textarea" maxlength="300" /></el-form-item>
+        <el-alert title="新版审核与发布期间原公开资料继续展示；图片及其他资料保留。" type="info" :closable="false" />
+      </el-form>
+      <template #footer><el-button @click="revisionVisible=false">返回</el-button><el-button type="primary" :loading="revisionSaving" @click="saveRevision">提交新版</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="vehicleLinkVisible" title="关联预售交付车辆" width="620px">
+      <el-form label-width="110px">
+        <el-form-item label="销售订单">{{ vehicleLinkOrder?.orderNo }}</el-form-item>
+        <el-form-item label="交付车辆"><VehicleLibrarySelect v-model="vehicleLinkForm.vehicleId" /></el-form-item>
+        <el-form-item label="核对说明"><el-input v-model="vehicleLinkForm.reason" type="textarea" maxlength="300" placeholder="请填写车辆身份、车型及交付资料核对结果" /></el-form-item>
+        <el-alert title="需选择已登记真实VIN且与预售车型资料一致的车辆。保存后请锁车；换车需单独审核。" type="info" :closable="false" />
+      </el-form>
+      <template #footer><el-button @click="vehicleLinkVisible=false">返回</el-button><el-button type="primary" :loading="vehicleLinkSaving" @click="saveVehicleLink">确认关联</el-button></template>
+    </el-dialog>
   </section>
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { changeSalesOrderStatus, createSalesOrder, listSalesOrders, recordSalesPayment, recordSalesRefund, listConsignmentMandates, changeConsignmentMandateStatus, listMallLeads, listMallAppointments, type SalesBusinessType, type SalesOrder, type SalesOrderStatus, type ConsignmentMandate } from '../../../api/sales-orders'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { linkPreorderVehicle, reserveSalesVehicle, changeSalesOrderStatus, createSalesOrder, listSalesOrders, recordSalesPayment, recordSalesRefund, listConsignmentMandates, changeConsignmentMandateStatus, submitConsignmentSettlement, reviewConsignmentSettlement, recordConsignmentSettlementPayment, listMallLeads, listMallAppointments, type SalesBusinessType, type SalesOrder, type SalesOrderStatus, type ConsignmentMandate } from '../../../api/sales-orders'
+import MallLeadActions from '../components/MallLeadActions.vue'
+import MallAppointmentActions from '../components/MallAppointmentActions.vue'
+import type { MallViewingAppointment } from '@/api/sales-orders'
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
+import { nextMandateStatuses } from '../mall-mandate-actions'
+import { useAuthStore } from '@/stores/auth'
+import { createMallListingRevision, createMallListingQuote, reviewMallListingRevision, publishMallListingRevision } from '../../../api/sales-orders'
 import { listMallListings, createMallListing, changeMallListingStatus, type MallListing, type MallListingStatus, type MallListingType } from '../../../api/sales-orders'
 const workspace=ref('orders'), listings=ref<MallListing[]>([]), listingStatus=ref<MallListingStatus>(), listingType=ref<MallListingType>(), listingPage=ref(1), listingTotal=ref(0), listingLoading=ref(false), listingVisible=ref(false)
+const appointmentRows=ref<MallViewingAppointment[]>([]),appointmentStatus=ref(''),appointmentPage=ref(1),appointmentTotal=ref(0),appointmentLoading=ref(false)
+const appointmentStatuses=[{value:'requested',label:'待确认'},{value:'confirmed',label:'已确认'},{value:'completed',label:'已完成看车'},{value:'no_show',label:'未到店'},{value:'cancelled',label:'已取消'}]
+async function loadAppointments(){appointmentLoading.value=true;try{const result=await listMallAppointments({status:appointmentStatus.value||undefined,page:String(appointmentPage.value),pageSize:'20'});appointmentRows.value=result.items;appointmentTotal.value=result.total}catch(e){ElMessage.error(e instanceof Error?e.message:'预约加载失败')}finally{appointmentLoading.value=false}}
 const listingStatusOptions=[{value:'draft',label:'草稿'},{value:'pending_review',label:'待审核'},{value:'approved',label:'已通过'},{value:'published',label:'已上架'},{value:'off_shelf',label:'已下架'}]
 const listingForm=reactive({listingType:'new_stock' as MallListingType,title:'',vehicleId:'',brandModelProfileId:'',quoteYuan:0})
-const consignments=ref<ConsignmentMandate[]>([]), consignmentLoading=ref(false), leads=ref<Array<{id:string;accountId:string;listingId?:string|null;status:string;message?:string|null;createdAt:string}>>([]), appointments=ref<Array<{id:string;accountId:string;listingId:string;status:string;startsAt:string;endsAt:string}>>([]), leadLoading=ref(false)
+const mallAuth = useAuthStore()
+if (!mallAuth.hasPermission('finance.view')) workspace.value = mallAuth.hasPermission('mall.listings.view') ? 'listings' : mallAuth.hasPermission('mall.leads.manage') ? 'leads' : 'appointments'
+const revisionVisible = ref(false), revisionSaving = ref(false), revisionListing = ref<MallListing>()
+const revisionForm = reactive({ title: '', description: '', reason: '', quoteYuan: 0, depositYuan: 0 })
+function openRevision(row: MallListing) { revisionListing.value = row; revisionForm.title = row.title; revisionForm.description = String(row.publicSnapshot.description ?? ''); revisionForm.reason = ''; revisionForm.quoteYuan = (row.currentQuote?.amountCents ?? 0) / 100; revisionForm.depositYuan = (row.currentQuote?.depositCents ?? 0) / 100; revisionVisible.value = true }
+async function saveRevision() {
+  if (!revisionListing.value || revisionSaving.value) return
+  if (!revisionForm.title.trim() || !revisionForm.reason.trim()) { ElMessage.warning('请填写展示标题及更新原因'); return }
+  revisionSaving.value = true
+  try {
+    let expectedVersion = revisionListing.value.updatedAt
+    let quoteId: string | undefined
+    const amountCents = Math.round(revisionForm.quoteYuan * 100), depositCents = Math.round(revisionForm.depositYuan * 100)
+    if (amountCents <= 0 || depositCents > amountCents) { ElMessage.warning('报价须大于零且定金不能超过报价'); return }
+    if (amountCents !== revisionListing.value.currentQuote?.amountCents || depositCents !== (revisionListing.value.currentQuote?.depositCents ?? 0)) {
+      const quote = await createMallListingQuote(revisionListing.value.id, { amountCents, depositCents, reason: revisionForm.reason.trim() })
+      quoteId = quote.id; expectedVersion = quote.listingUpdatedAt
+    }
+    await createMallListingRevision(revisionListing.value.id, { title: revisionForm.title.trim(), publicSnapshot: { ...revisionListing.value.publicSnapshot, description: revisionForm.description }, quoteId, expectedVersion, reason: revisionForm.reason.trim() }); revisionVisible.value = false; await loadListings(); ElMessage.success('新版资料已提交，原公开版本继续展示')
+  } catch(e) { ElMessage.error(e instanceof Error ? e.message : '新版提交失败') } finally { revisionSaving.value = false }
+}
+async function reviewRevision(row: MallListing, decision: 'approved' | 'rejected') {
+  if (!row.pendingRevision) return
+  try { const result = await ElMessageBox.prompt('请填写审核结果说明', decision === 'approved' ? '审核新版资料' : '驳回新版资料', { inputValidator: (value: string) => !!value?.trim() || '请填写说明' }); await reviewMallListingRevision(row.id, row.pendingRevision.id, decision, result.value.trim()); await loadListings() } catch(e) { if (e !== 'cancel' && e !== 'close') ElMessage.error(e instanceof Error ? e.message : '审核失败') }
+}
+async function publishRevision(row: MallListing) {
+  if (!row.pendingRevision) return
+  try { const result = await ElMessageBox.prompt('发布后消费者将看到新版资料，请填写发布说明', '发布新版资料', { inputValidator: (value: string) => !!value?.trim() || '请填写说明' }); await publishMallListingRevision(row.id, row.pendingRevision.id, result.value.trim()); await loadListings() } catch(e) { if (e !== 'cancel' && e !== 'close') ElMessage.error(e instanceof Error ? e.message : '发布失败') }
+}
+const consignments=ref<ConsignmentMandate[]>([]), consignmentLoading=ref(false), leads=ref<Array<{id:string;accountId:string;listingId?:string|null;status:string;message?:string|null;createdAt:string}>>([]), appointments=ref<Array<{id:string;leadId?:string|null;accountId:string;listingId:string;status:string;startsAt:string;endsAt:string}>>([]), leadLoading=ref(false)
 async function loadListings(){listingLoading.value=true;try{const result=await listMallListings({status:listingStatus.value,listingType:listingType.value,page:String(listingPage.value),pageSize:'20'});listings.value=result.items;listingTotal.value=result.total}catch(e){error.value=e instanceof Error?e.message:'车源加载失败'}finally{listingLoading.value=false}}
-async function listingStatusChange(row:MallListing,status:MallListingStatus){try{await changeMallListingStatus(row.id,status,'运营审核商城车源');await loadListings()}catch(e){error.value=e instanceof Error?e.message:'状态更新失败'}}
+async function listingStatusChange(row:MallListing,status:MallListingStatus){try{const result=await ElMessageBox.prompt('请填写审核或操作原因','车源状态更新',{confirmButtonText:'确认',cancelButtonText:'返回',inputValidator:(value:string)=>!!value?.trim()||'请填写原因'});await changeMallListingStatus(row.id,status,result.value.trim());await loadListings()}catch(e){if(e!=='cancel'&&e!=='close')error.value=e instanceof Error?e.message:'状态更新失败'}}
 async function createListing(){try{await createMallListing({listingType:listingForm.listingType,title:listingForm.title,vehicleId:listingForm.vehicleId||undefined,brandModelProfileId:listingForm.brandModelProfileId||undefined,quoteAmountCents:Math.round(listingForm.quoteYuan*100),media:[],publicSnapshot:{}});listingVisible.value=false;await loadListings()}catch(e){error.value=e instanceof Error?e.message:'创建失败'}}
 watch(workspace,value=>{if(value==='listings')void loadListings()})
 async function loadConsignments(){consignmentLoading.value=true;try{consignments.value=(await listConsignmentMandates({page:'1',pageSize:'50'})).items}catch(e){error.value=e instanceof Error?e.message:'寄售委托加载失败'}finally{consignmentLoading.value=false}}
-function nextMandateStatuses(status:string){const map:Record<string,Array<{value:string;label:string}>>={submitted:[{value:'evaluating',label:'开始评估'},{value:'rejected',label:'驳回'}],evaluating:[{value:'pending_authorization',label:'请求授权'}],pending_authorization:[{value:'authorized',label:'授权通过'}],authorized:[{value:'vehicle_linked',label:'完成建档'}],vehicle_linked:[{value:'listed',label:'生成上架'}],listed:[{value:'sold',label:'标记成交'}],sold:[{value:'settlement_pending',label:'进入结算'}],settlement_pending:[{value:'settled',label:'结算完成'}]};return map[status]??[]}
-async function advanceMandate(row:ConsignmentMandate,status:string,label:string){try{await changeConsignmentMandateStatus(row.id,status,"后台操作：" + label);await loadConsignments()}catch(e){error.value=e instanceof Error?e.message:'寄售状态更新失败'}}
-async function loadLeads(){leadLoading.value=true;try{const [leadResult,appointmentResult]=await Promise.all([listMallLeads({page:'1',pageSize:'50'}),listMallAppointments({page:'1',pageSize:'50'})]);leads.value=leadResult.items;appointments.value=appointmentResult.items}catch(e){error.value=e instanceof Error?e.message:'线索加载失败'}finally{leadLoading.value=false}}
-watch(workspace,value=>{if(value==='consignment')void loadConsignments();if(value==='leads')void loadLeads()})
+async function advanceMandate(row:ConsignmentMandate,status:string,label:string){try{const result=await ElMessageBox.prompt('请填写核对结果或操作原因',label,{confirmButtonText:'确认',cancelButtonText:'返回',inputValidator:(value:string)=>!!value?.trim()||'请填写原因'});await changeConsignmentMandateStatus(row.id,status,result.value.trim());await loadConsignments()}catch(e){if(e!=='cancel'&&e!=='close')error.value=e instanceof Error?e.message:'寄售状态更新失败'}}
+async function submitSettlement(row:ConsignmentMandate){try{const result=await ElMessageBox.prompt('填写佣金比例（基点），例如 1000 表示 10%','申请寄售结算',{inputValidator:value=>/^\d+$/.test(value)||'请输入整数基点'});const expense=window.prompt('请输入约定费用（元）','0');await submitConsignmentSettlement(row.id,{commissionPercentBps:Number(result.value),expenseCents:Math.round(Number(expense||0)*100),reason:'PC寄售结算申请'});await loadConsignments()}catch(e){if(e!=='cancel'&&e!=='close')error.value=e instanceof Error?e.message:'结算申请失败'}}
+async function reviewSettlement(row:ConsignmentMandate){try{const result=await ElMessageBox.prompt('请填写结算复核说明','复核寄售结算',{inputValidator:value=>!!value?.trim()||'请填写复核说明'});await reviewConsignmentSettlement(row.id,{approved:true,reason:result.value.trim()});await loadConsignments()}catch(e){if(e!=='cancel'&&e!=='close')error.value=e instanceof Error?e.message:'结算复核失败'}}
+async function recordSettlementPayment(row:ConsignmentMandate){try{const reference=window.prompt('请输入实际付款流水号');const assetId=window.prompt('请输入受控付款凭证 ID');if(!reference||!assetId)return;await recordConsignmentSettlementPayment(row.id,{paymentReference:reference,paymentProofAssetId:assetId,reason:'PC登记寄售付款事实'});await loadConsignments()}catch(e){error.value=e instanceof Error?e.message:'付款登记失败'}}
+async function loadLeads(){leadLoading.value=true;try{const [leadResult,appointmentResult]=await Promise.all([listMallLeads({page:'1',pageSize:'50'}),mallAuth.hasPermission('mall.appointments.manage') ? listMallAppointments({page:'1',pageSize:'50'}) : Promise.resolve({items:[],total:0})]);leads.value=leadResult.items;appointments.value=appointmentResult.items}catch(e){error.value=e instanceof Error?e.message:'线索加载失败'}finally{leadLoading.value=false}}
+watch(workspace,value=>{if(value==='appointments')void loadAppointments();if(value==='consignment')void loadConsignments();if(value==='leads')void loadLeads()})
 const isVehicleSale = computed(() => true)
 const businessTypes:Array<{value:SalesBusinessType;label:string}>=[{value:'new_vehicle_sale',label:'新车销售'},{value:'used_vehicle_sale',label:'二手车销售'},{value:'consignment_sale',label:'寄售成交'}]
 const statusOptions:Array<{value:SalesOrderStatus;label:string}>=[{value:'draft',label:'草稿'},{value:'pending_payment',label:'待支付'},{value:'paid',label:'已支付'},{value:'delivered',label:'已交付'},{value:'completed',label:'已完成'},{value:'cancelled',label:'已取消'},{value:'refunded',label:'已退款'}]
@@ -58,6 +124,30 @@ const rows=ref<SalesOrder[]>([]),loading=ref(false),saving=ref(false),error=ref(
 const labelOf=(items:Array<{value:string;label:string}>,value:string)=>items.find(item=>item.value===value)?.label??value
 async function load(){loading.value=true;error.value='';try{const result=await listSalesOrders({...query,businessType:query.businessType||undefined,status:query.status||undefined,keyword:query.keyword||undefined,page:String(page.value),pageSize:'20'});rows.value=result.items;total.value=result.total}catch(e){error.value=e instanceof Error?e.message:'销售订单加载失败'}finally{loading.value=false}}
 async function create(){if(saving.value)return;if(!(form.businessType==='new_vehicle_sale' && form.saleMode==='preorder') && !form.resourceId){ElMessage.warning('请从车辆库选择车辆');return;}saving.value=true;try{await createSalesOrder({businessType:form.businessType,saleMode:form.businessType==='new_vehicle_sale'?form.saleMode:'stock',brandModelProfileId:form.businessType==='new_vehicle_sale' && form.saleMode==='preorder'?form.brandModelProfileId:undefined,resourceId:form.businessType==='new_vehicle_sale' && form.saleMode==='preorder'?undefined:form.resourceId||undefined,totalAmountCents:Math.round(form.totalYuan*100),resourceSnapshot:{resourceId:form.resourceId},attributionSnapshot:form.channelCode.trim()?{channelCode:form.channelCode.trim()}:{},feeSnapshot:[{id:'sale-total',feeType:'sale_total',name:form.feeName||'成交价',amountCents:Math.round(form.totalYuan*100),excludeFromCommission:false}]});createVisible.value=false;ElMessage.success('销售订单已创建');await load()}catch(e){error.value=e instanceof Error?e.message:'销售订单创建失败'}finally{saving.value=false}}
+const vehicleLinkVisible = ref(false), vehicleLinkSaving = ref(false), vehicleLinkOrder = ref<SalesOrder>()
+const vehicleLinkForm = reactive({ vehicleId: '', reason: '' })
+function openVehicleLink(row: SalesOrder) { vehicleLinkOrder.value = row; vehicleLinkForm.vehicleId = ''; vehicleLinkForm.reason = ''; vehicleLinkVisible.value = true }
+async function saveVehicleLink() {
+  if (vehicleLinkSaving.value || !vehicleLinkOrder.value) return
+  if (!vehicleLinkForm.vehicleId || !vehicleLinkForm.reason.trim()) { ElMessage.warning('请选择车辆并填写核对说明'); return }
+  vehicleLinkSaving.value = true
+  try { await linkPreorderVehicle(vehicleLinkOrder.value.id, { vehicleId: vehicleLinkForm.vehicleId, reason: vehicleLinkForm.reason.trim() }); vehicleLinkVisible.value = false; ElMessage.success('交付车辆已关联，请继续锁车'); await load() }
+  catch (e) { ElMessage.error(e instanceof Error ? e.message : '关联失败，请重试') }
+  finally { vehicleLinkSaving.value = false }
+}
+const reserving = ref('')
+async function reserve(row: SalesOrder) {
+  if (reserving.value) return
+  try {
+    await ElMessageBox.confirm('确认锁定该订单的真实车辆？默认占用24小时，已有收款的占用需人工处理。', '锁定车辆', { confirmButtonText: '确认锁车', cancelButtonText: '返回', type: 'warning' })
+    reserving.value = row.id
+    const result = await reserveSalesVehicle(row.id)
+    ElMessage.success(`车辆已锁定，到期时间：${new Date(result.expiresAt).toLocaleString('zh-CN')}`)
+    await load()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') error.value = e instanceof Error ? e.message : '锁车失败，请刷新后重试'
+  } finally { reserving.value = '' }
+}
 async function move(row:SalesOrder,status:SalesOrderStatus){try{await changeSalesOrderStatus(row.id,status,status==='cancelled'?'运营取消销售订单':'资料审核通过，进入待支付');ElMessage.success('状态已更新');await load()}catch(e){error.value=e instanceof Error?e.message:'状态更新失败'}}
 async function recordPayment(row:SalesOrder){try{const reference=window.prompt('请输入支付流水号');if(!reference)return;const amount=window.prompt(`请输入本次支付金额（元），剩余 ${(row.totalAmountCents-row.paidAmountCents)/100}`);if(!amount)return;await recordSalesPayment(row.id,{reference,amountCents:Math.round(Number(amount)*100),evidence:{source:'admin'}});ElMessage.success('支付已登记');await load()}catch(e){error.value=e instanceof Error?e.message:'支付登记失败'}}
 async function recordRefund(row:SalesOrder){try{const reference=window.prompt('请输入退款流水号');if(!reference)return;const amount=window.prompt(`请输入本次退款金额（元），可退 ${(row.paidAmountCents-row.refundedAmountCents)/100}`);if(!amount)return;await recordSalesRefund(row.id,{reference,amountCents:Math.round(Number(amount)*100),evidence:{source:'admin'}});ElMessage.success('退款已登记');await load()}catch(e){error.value=e instanceof Error?e.message:'退款登记失败'}}
@@ -67,12 +157,11 @@ function openCreate(){form.resourceId='';form.businessType=query.businessType ||
 function selectBusiness(value:string|number){void router.replace({path:'/mall',query:value==='all'?{}:{businessType:String(value)}})}
 watch(() => route.query.businessType, value => {
   query.businessType = businessTypes.find(item => item.value === value)?.value
-  search()
+  if (mallAuth.hasPermission('finance.view')) search()
+  else if (mallAuth.hasPermission('mall.listings.view')) void loadListings()
+  else if (mallAuth.hasPermission('mall.leads.manage')) void loadLeads()
+  else if (mallAuth.hasPermission('mall.appointments.manage')) void loadAppointments()
 }, {immediate:true})
+function refreshWorkspace(){if(workspace.value==='appointments')void loadAppointments();else if(workspace.value==='listings')void loadListings();else if(workspace.value==='leads')void loadLeads();else if(workspace.value==='consignment')void loadConsignments();else void load()}
 </script>
 <style scoped>.sales-page{display:grid;gap:18px;padding:24px}.page-header{display:flex;justify-content:space-between;align-items:flex-start}.page-header h2,.page-header p{margin:0}.page-header p{margin-top:8px;color:var(--dd-muted)}.el-form{gap:10px}.el-select{width:180px}.el-input{width:240px}</style>
-
-
-
-
-

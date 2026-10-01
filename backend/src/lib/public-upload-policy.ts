@@ -3,5 +3,5 @@ export function isPublicUploadPath(pathname: string) {
   let decoded: string
   try { decoded = decodeURIComponent(pathname) } catch { return false }
   const segments = decoded.replaceAll('\\', '/').toLowerCase().split('/')
-  return !segments.some(segment => segment.startsWith('supplier-settlement-') || segment.startsWith('supplier-recovery-'))
+  return !segments.some(segment => segment.startsWith('supplier-settlement-') || segment.startsWith('supplier-recovery-') || segment.startsWith('mall-consignment-') || segment.startsWith('mall-transfer-'))
 }

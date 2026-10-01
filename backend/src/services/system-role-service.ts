@@ -37,6 +37,15 @@ export interface PermissionSourceRecord {
 }
 
 export const permissionCatalog: SystemPermissionCatalogItem[] = [
+  { actionCode: 'mall.leads.manage', moduleCode: 'mall', label: '商城销售线索接待与分配', dataScopeType: 'store_or_above' },
+  { actionCode: 'mall.appointments.manage', moduleCode: 'mall', label: '商城看车预约接待', dataScopeType: 'store_or_above' },
+  { actionCode: 'mall.listings.view', moduleCode: 'mall', label: '商城车源查看', dataScopeType: 'store_or_above' },
+  { actionCode: 'mall.listings.edit', moduleCode: 'mall', label: '商城车源及报价维护', dataScopeType: 'store_or_above' },
+  { actionCode: 'mall.listings.review', moduleCode: 'mall', label: '商城车源独立审核', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'mall.listings.publish', moduleCode: 'mall', label: '商城车源发布与下架', dataScopeType: 'store_or_above', riskLevel: 'high' },
+  { actionCode: 'mall.settlements.submit', moduleCode: 'mall', label: '商城寄售结算申请', dataScopeType: 'platform', riskLevel: 'high' },
+  { actionCode: 'mall.settlements.review', moduleCode: 'mall', label: '商城寄售结算复核', dataScopeType: 'platform', riskLevel: 'high', requiresSecondConfirm: true },
+  { actionCode: 'mall.settlements.payment-record', moduleCode: 'mall', label: '商城寄售付款凭证登记', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode:'cooperation.finance.view',moduleCode:'finance',label:'合作账单查看',dataScopeType:'store_or_above' },
   { actionCode:'cooperation.finance.adjustment.manage',moduleCode:'finance',label:'合作退款与冲销申请',dataScopeType:'store_or_above',riskLevel:'high' },
   { actionCode:'cooperation.finance.adjustment.review',moduleCode:'finance',label:'合作退款与冲销独立复核',dataScopeType:'store_or_above',riskLevel:'high',requiresSecondConfirm:true },

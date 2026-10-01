@@ -184,6 +184,7 @@
           </el-form-item>
 
           <h3 class="section-title">运营能力</h3>
+          <el-form-item label="看车接待容量"><el-input-number v-model="configForm.mallViewingCapacity" :min="1" :max="50" :precision="0"/><span class="empty-hint">每个60分钟时段可同时接待的预约数，同门店车源共享。</span></el-form-item>
           <el-form-item label="服务能力">
             <div class="capability-grid">
               <div

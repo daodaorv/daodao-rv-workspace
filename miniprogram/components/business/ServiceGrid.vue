@@ -27,7 +27,7 @@ interface Service {
 
 const services = ref<Service[]>([
 	{ id: '1', name: '特惠租车', icon: 'gift-fill', path: '/pages/business/special-offer/list' },
-	{ id: '3', name: '托管中心', icon: 'home-fill', path: '/pages/hosting/index', isTabBar: true },
+	{ id: '3', name: '托管中心', icon: 'home-fill', path: '/pages/hosting/index' },
 	{ id: '4', name: '营地预订', icon: 'map-fill', path: '/pages/business/campsite/list' },
 	{ id: '5', name: '房车旅游', icon: 'car-fill', path: '/pages/business/tour/list' },
 	{ id: '6', name: '企业团建', icon: 'order', path: '/pages/business/enterprise/booking' }

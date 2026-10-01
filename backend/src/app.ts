@@ -30,6 +30,7 @@ import { registerAdminMallRoutes } from './routes/admin-mall.js'
 import { registerCooperationPartnerServiceRoutes } from './routes/v1/cooperation-partner-services.js'
 import { registerAdminServiceWorkOrderRoutes } from './routes/admin-service-work-orders.js'
 import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-orders.js'
+import { registerOpsMallRoutes } from './routes/ops-mall.js'
 import { registerAdminServiceExecutorRoutes } from './routes/admin-service-executors.js'
 import { registerAdminServiceCatalogRoutes } from './routes/admin-service-catalog.js'
 import { registerAdminSupplierSettlementRoutes } from './routes/admin-supplier-settlements.js'
@@ -223,6 +224,7 @@ export async function buildApp(config: AppConfig) {
     await registerElectronicContractOpsRoutes(instance)
     await registerOpsFulfillmentRoutes(instance)
     await registerOpsServiceWorkOrderRoutes(instance)
+    await registerOpsMallRoutes(instance)
     await registerStaffStaticParkingCustody(instance)
   }
 

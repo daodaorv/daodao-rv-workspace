@@ -27,7 +27,7 @@ const error = ref('')
 const entries = [
   { title: '新车', desc: '现车与车型预售', action: () => load('new_stock') },
   { title: '二手车', desc: '车况透明可预约', action: () => load('used') },
-  { title: '卖车寄售', desc: '提交资料获取评估', action: () => uni.navigateTo({ url: '/pages/mall/sell' }) },
+  { title: '卖车寄售', desc: '提交资料获取评估', action: () => uni.navigateTo({ url: '/pages/mall-sub/sell' }) },
   { title: '预约看车', desc: '提交咨询后安排', action: () => uni.showToast({ title: '请先选择车源', icon: 'none' }) },
   { title: '配件与维修', desc: '即将开放', action: () => uni.showToast({ title: '该功能即将开放', icon: 'none' }) }
 ]
@@ -36,7 +36,7 @@ async function load(listingType?: string) {
   loading.value = true; error.value = ''
   try { items.value = (await getMallListings({ listingType, page: 1, pageSize: 20 })).items } catch (e) { error.value = e instanceof Error ? e.message : '车源加载失败' } finally { loading.value = false }
 }
-function openListing(id: string) { uni.navigateTo({ url: `/pages/mall/detail?id=${encodeURIComponent(id)}` }) }
+function openListing(id: string) { uni.navigateTo({ url: `/pages/mall-sub/detail?id=${encodeURIComponent(id)}` }) }
 function typeLabel(type: MallListing['listingType']) { return type === 'new_stock' ? '新车现车' : type === 'new_preorder' ? '新车预售' : '二手车' }
 function firstImage(media: unknown) { return Array.isArray(media) && typeof media[0] === 'string' ? media[0] : '' }
 onMounted(() => { void load() })

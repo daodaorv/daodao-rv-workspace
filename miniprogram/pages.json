@@ -26,18 +26,6 @@
 			"style": { "navigationBarTitleText": "房车商城" }
 		},
 		{
-			"path": "pages/mall/detail",
-			"style": { "navigationBarTitleText": "车源详情" }
-		},
-		{
-			"path": "pages/mall/sell",
-			"style": { "navigationBarTitleText": "卖车寄售" }
-		},
-		{
-			"path": "pages/mall/progress",
-			"style": { "navigationBarTitleText": "商城进度" }
-		},
-		{
 			"path": "pages/profile/index",
 			"style": {
 				"navigationBarTitleText": "我的",

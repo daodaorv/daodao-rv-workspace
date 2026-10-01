@@ -228,6 +228,7 @@ export function createAdminStore(data: CreateAdminStoreParams) {
   if (serviceCapabilities) body.serviceCapabilities = serviceCapabilities
   if (notificationReceivers) body.notificationReceivers = notificationReceivers
   if (defaultAssignees) body.defaultAssignees = defaultAssignees
+  if (input?.mallViewingCapacity !== undefined) body.mallViewingCapacity = input.mallViewingCapacity
   const id = normalizeOptionalStringParam(input?.id)
   if (id) {
     body.id = id
@@ -334,6 +335,7 @@ export function updateAdminStoreStatus(data: UpdateAdminStoreStatusParams) {
 export function updateAdminStoreConfiguration(data: UpdateAdminStoreConfigurationParams) {
   const input = data as Partial<UpdateAdminStoreConfigurationParams> | null | undefined
   const body: Partial<Omit<UpdateAdminStoreConfigurationParams, 'storeId'>> = {}
+  if (input?.mallViewingCapacity !== undefined) body.mallViewingCapacity = input.mallViewingCapacity
 
   const serviceCapabilities = normalizeCapabilityArrayBody(input?.serviceCapabilities)
   if (serviceCapabilities) {

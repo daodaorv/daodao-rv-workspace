@@ -5,6 +5,7 @@ import OSS from 'ali-oss'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
 import { createOssClient, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
+import { isPublicUploadPath } from './public-upload-policy.js'
 
 function createBadRequest(message: string) {
   const error = new Error(message) as Error & { statusCode: number }
@@ -55,8 +56,9 @@ export async function persistMultipartUpload(
   }
   const publicPath = `/uploads/${kind}/${filename}`
   const ossConfig = await resolveOssConfig(app.prisma)
-  const useOss = Boolean(ossConfig.enabled && ossConfig.endpoint && ossConfig.accessKeyId && ossConfig.accessKeySecret && ossConfig.bucket && (options?.mediaOnly || kind === 'vehicle-models' || kind === 'community' || kind === 'ratings'))
-  let url = `${env.PUBLIC_BASE_URL}${publicPath}`
+  const isPublic = isPublicUploadPath(`${kind}/${filename}`)
+  const useOss = Boolean(isPublic && ossConfig.enabled && ossConfig.endpoint && ossConfig.accessKeyId && ossConfig.accessKeySecret && ossConfig.bucket && (options?.mediaOnly || kind === 'vehicle-models' || kind === 'community' || kind === 'ratings'))
+  let url = isPublic ? `${env.PUBLIC_BASE_URL}${publicPath}` : ''
   let storedPath = absolutePath
   let storageProvider = 'local'
   let mirrorStatus = 'not_configured'

@@ -65,15 +65,6 @@ async function uploadAsset(url, headers, filename, content, extraFormData = {}) 
   return payload.data.url
 }
 
-function formatDateTime(offsetDays, hour = '10') {
-  const date = new Date()
-  date.setDate(date.getDate() + offsetDays)
-  const yyyy = date.getFullYear()
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}T${hour}:00:00+08:00`
-}
-
 test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
   const token = await login()
   const adminToken = await login('13900000000')
@@ -178,57 +169,6 @@ test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
   assert.equal(hostingVehicleDetailPayload.data.id, hostingVehicle.id)
   assert.ok(Array.isArray(hostingVehicleDetailPayload.data.blockedRanges))
   assert.equal(typeof hostingVehicleDetailPayload.data.defaultStoreId, 'string')
-
-  const selfUsePayload = await requestJson('/v1/hosting/self-use/apply', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      vehicleId: hostingVehicle.id,
-      pickupStoreId: hostingVehicle.defaultStoreId || 'store_hz_001',
-      returnStoreId: hostingVehicle.defaultStoreId || 'store_hz_001',
-      pickupTime: formatDateTime(40, '10'),
-      returnTime: formatDateTime(42, '10'),
-      insurancePlan: 'basic',
-      differentLocation: false,
-      serviceFee: 300,
-      insuranceFee: 100,
-      crossCityFee: 0,
-      totalFee: 400
-    })
-  })
-
-  assert.equal(selfUsePayload.data.vehicleId, hostingVehicle.id)
-  assert.equal(selfUsePayload.data.status, 'pending')
-  assert.equal(typeof selfUsePayload.data.applicationNo, 'string')
-
-  const pendingSelfUsePayload = await requestJson('/admin/v1/hosting/self-use-requests?status=pending&page=1&pageSize=20', {
-    headers: {
-      Authorization: `Bearer ${adminToken}`
-    }
-  })
-  assert.ok(Array.isArray(pendingSelfUsePayload.data.applications))
-  assert.ok(pendingSelfUsePayload.data.applications.some((item) => item.id === selfUsePayload.data.id))
-
-  const reviewedSelfUsePayload = await requestJson(
-    `/admin/v1/hosting/self-use-requests/${selfUsePayload.data.id}/review`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminToken}`
-      },
-      body: JSON.stringify({
-        action: 'approve',
-        remark: 'contract approve self-use'
-      })
-    }
-  )
-
-  assert.equal(reviewedSelfUsePayload.data.id, selfUsePayload.data.id)
-  assert.equal(reviewedSelfUsePayload.data.status, 'approved')
-  assert.equal(reviewedSelfUsePayload.data.reviewRemark, 'contract approve self-use')
-  assert.equal(typeof reviewedSelfUsePayload.data.orderNo, 'string')
-  assert.equal(typeof reviewedSelfUsePayload.data.fulfillmentTaskId, 'string')
-
   const licenseImage = await uploadAsset(
     '/v1/upload/driver-license',
     headers,

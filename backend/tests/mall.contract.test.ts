@@ -5,19 +5,345 @@ import { randomUUID } from 'node:crypto'
 let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
 let listingId = ''
+let reviewerToken = ''
+let reviewerId = ''
+let viewingSlots: Array<{ id: string; startsAt: string }> = []
 
 beforeAll(async () => {
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
+  const reviewer = await app.prisma.account.create({ data: { phone: `mall-review-${randomUUID()}`, passwordHash: 'unused-test-password', nickname: '商城独立审核测试人员', avatar: '', userType: 'pc_admin', roles: [{ id: 2, code: 'pc_admin', name: 'PC管理员', type: 'admin' }] } })
+  reviewerId = reviewer.id
+  reviewerToken = app.jwt.sign({ sub: reviewer.id, phone: reviewer.phone, userType: 'pc_admin', roles: [{ id: 2, code: 'pc_admin', name: 'PC管理员', type: 'admin' }] })
   listingId = `mall-test-${randomUUID()}`
-  await app.prisma.salesListing.create({ data: { id: listingId, listingType: 'new_preorder', status: 'published', title: '测试预售房车', publicSnapshot: { description: '测试车源' }, media: [], createdById: 'test' } })
+  const store = await app.prisma.store.findFirstOrThrow()
+  await app.prisma.salesListing.create({ data: { id: listingId, storeId: store.id, listingType: 'new_preorder', status: 'published', title: '测试预售房车', publicSnapshot: { description: '测试车源', vin: 'PRIVATE-VIN', ownerPhone: 'PRIVATE-PHONE', cost: 123, commissionFloor: 456 }, media: [{ url: '/public/car.jpg', ownerPhone: 'PRIVATE-PHONE' }], createdById: 'test' } })
   const quote = await app.prisma.salesListingQuote.create({ data: { listingId, version: 1, amountCents: 12000000, snapshot: { amountCents: 12000000 }, status: 'published', createdById: 'test' } })
   await app.prisma.salesListing.update({ where: { id: listingId }, data: { currentQuoteId: quote.id } })
+  const slots = await app.inject({ method: 'GET', url: `/api/v1/mall/listings/${listingId}/viewing-slots` })
+  expect(slots.statusCode, slots.body).toBe(200)
+  viewingSlots = slots.json().data.items
 })
-afterAll(async () => { await app.prisma.salesListingQuote.deleteMany({ where: { listingId } }); await app.prisma.salesListing.deleteMany({ where: { id: listingId } }); await app?.close() })
+afterAll(async () => { if (!app) return; await app.prisma.vehicleViewingAppointment.deleteMany({ where: { listingId } }); await app.prisma.salesLead.deleteMany({ where: { listingId } }); await app.prisma.salesListingQuote.deleteMany({ where: { listingId } }); await app.prisma.salesListing.deleteMany({ where: { id: listingId } }); if (reviewerId) await app.prisma.account.delete({ where: { id: reviewerId } }); await app.close() })
 
 describe('mall public contracts', () => {
+  it('requires a controlled private asset for consignment authorization', async () => {
+    const store = await app.prisma.store.findFirstOrThrow()
+    const owner = await app.prisma.account.create({ data: { phone: `mall-owner-${randomUUID()}`, passwordHash: 'unused', nickname: '寄售车主', avatar: '', userType: 'user', roles: [] } })
+    const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, storeId: store.id, status: 'pending_authorization', evaluation: {}, authorization: {}, settlement: {} } })
+    const headers = { authorization: `Bearer ${token}` }
+    try {
+      const external = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`, headers, payload: { status: 'authorized', message: '外链不应作为授权凭证', authorization: { method: 'manual_document', reference: 'AUTH-EXT', evidenceUrl: 'https://example.com/authorization.pdf', validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '销售及过户' } } })
+      expect(external.statusCode, external.body).toBe(400)
+      const asset = await app.prisma.fileAsset.create({ data: { kind: `mall-consignment-authorization-${mandate.id}`, url: '', path: 'private/test.pdf', filename: 'authorization.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: 'another-user' } })
+      const wrongOwner = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`, headers, payload: { status: 'authorized', message: '非本委托凭证', authorization: { method: 'manual_document', reference: 'AUTH-WRONG', evidenceAssetId: asset.id, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '销售及过户' } } })
+      expect(wrongOwner.statusCode, wrongOwner.body).toBe(403)
+    } finally {
+      await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-consignment-authorization-${mandate.id}` } })
+      await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } })
+      await app.prisma.account.delete({ where: { id: owner.id } })
+    }
+  })
+  it('calculates, reviews and records consignment settlement evidence with separated duties', async () => {
+    const owner = await app.prisma.account.create({ data: { phone: `mall-settlement-owner-${randomUUID()}`, passwordHash: 'unused', nickname: '结算车主', avatar: '', userType: 'user', roles: [] } })
+    const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'sold', evaluation: {}, authorization: { reviewedById: reviewerId }, settlement: {} } })
+    const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `CONSIGN-SETTLE-${randomUUID()}`, businessType: 'consignment_sale', consignmentMandateId: mandate.id, totalAmountCents: 100000, paidAmountCents: 100000, status: 'delivered', resourceSnapshot: {}, feeSnapshot: [], createdById: 'test' } })
+    try {
+      const submit = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement`, headers: { authorization: `Bearer ${token}` }, payload: { commissionPercentBps: 1000, expenseCents: 5000, minimumOwnerCents: 80000, reason: '按已交付订单计算车主应付' } })
+      expect(submit.statusCode, submit.body).toBe(200)
+      expect(submit.json().data.settlement.ownerCents).toBe(85000)
+      const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers: { authorization: `Bearer ${token}` }, payload: { approved: true, reason: '申请人不得复核' } })
+      expect(selfReview.statusCode).toBe(403)
+      const review = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/review`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { approved: true, reason: '已核对成交、佣金和费用' } })
+      expect(review.statusCode, review.body).toBe(200)
+      const payer = (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id
+      const asset = await app.prisma.fileAsset.create({ data: { kind: `mall-consignment-settlement-${mandate.id}`, url: '', path: 'private/settlement.jpg', filename: 'settlement.jpg', mimeType: 'image/jpeg', size: 12, uploadedBy: payer } })
+      const selfPayment = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/payment-record`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: asset.id, reason: '复核人不能登记付款' } })
+      expect(selfPayment.statusCode).toBe(403)
+      const paid = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/settlement/payment-record`, headers: { authorization: `Bearer ${token}` }, payload: { paymentReference: `PAY-${randomUUID()}`, paymentProofAssetId: asset.id, reason: '登记线下付款凭证' } })
+      expect(paid.statusCode, paid.body).toBe(200)
+      expect(paid.json().data.status).toBe('settled')
+      await app.prisma.fileAsset.delete({ where: { id: asset.id } })
+    } finally {
+      await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId: order.id } })
+      await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } })
+      await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } })
+      await app.prisma.account.delete({ where: { id: owner.id } })
+    }
+  })
+  it('links appointments to the exact lead and rolls back conflicting reception creation', async () => {
+    const account = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const lead = await app.prisma.salesLead.create({ data: { accountId: account.id, listingId } })
+    const unrelated = await app.prisma.salesLead.create({ data: { accountId: account.id } })
+    const payload = { listingId, slotId: viewingSlots[12].id, idempotencyKey: randomUUID(), contact: { name: '看车客户' } }
+    const headers = { authorization: `Bearer ${token}` }
+    try {
+      const wrong = await app.inject({ method: 'POST', url: '/api/v1/mall/viewing-appointments', headers, payload: { ...payload, leadId: unrelated.id } })
+      expect(wrong.statusCode, wrong.body).toBe(400)
+      const response = await app.inject({ method: 'POST', url: '/api/v1/mall/viewing-appointments', headers, payload: { ...payload, leadId: lead.id } })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.json().data.leadId).toBe(lead.id)
+      expect(response.json().data.accountId).toBeUndefined()
+      expect(response.json().data.contact).toBeUndefined()
+      const progress = await app.inject({ method: 'GET', url: '/api/v1/mall/me/viewing-appointments', headers })
+      const publicRecord = progress.json().data.find((item: any) => item.id === response.json().data.id)
+      expect(publicRecord.leadId).toBe(lead.id)
+      expect(publicRecord.contact).toBeUndefined()
+      const before = await app.prisma.salesLead.count({ where: { accountId: account.id } })
+      const conversationsBefore = await app.prisma.conversation.count()
+      const conflict = await app.inject({ method: 'POST', url: '/api/v1/mall/viewing-appointments', headers, payload: { ...payload, idempotencyKey: randomUUID() } })
+      expect(conflict.statusCode, conflict.body).toBe(409)
+      expect(await app.prisma.salesLead.count({ where: { accountId: account.id } })).toBe(before)
+      expect(await app.prisma.conversation.count()).toBe(conversationsBefore)
+      await app.prisma.vehicleViewingAppointment.delete({ where: { id: response.json().data.id } })
+      const automatic = await app.inject({ method: 'POST', url: '/api/v1/mall/viewing-appointments', headers, payload: { ...payload, idempotencyKey: randomUUID() } })
+      expect(automatic.statusCode, automatic.body).toBe(200)
+      const created = await app.prisma.salesLead.findUniqueOrThrow({ where: { id: automatic.json().data.leadId } })
+      expect(created).toMatchObject({ accountId: account.id, listingId })
+      expect(created.inquiryId).toBeTruthy()
+      expect(created.customerIdentityId).toBeTruthy()
+    } finally {
+      await app.prisma.vehicleViewingAppointment.deleteMany({ where: { listingId, slotId: payload.slotId } })
+      await app.prisma.salesLead.deleteMany({ where: { id: { in: [lead.id, unrelated.id] } } })
+    }
+  })
+  it('rejects viewing appointments linked to another customer sales lead', async () => {
+    const lead = await app.prisma.salesLead.create({ data: { accountId: reviewerId, listingId } })
+    try {
+      const response = await app.inject({ method: 'POST', url: '/api/v1/mall/viewing-appointments', headers: { authorization: `Bearer ${token}` }, payload: { listingId, leadId: lead.id, slotId: viewingSlots[12].id, idempotencyKey: randomUUID(), contact: { name: '预约客户' } } })
+      expect(response.statusCode, response.body).toBe(403)
+    } finally { await app.prisma.salesLead.delete({ where: { id: lead.id } }) }
+  })
+  it('does not expose internal sales assignees in current-user lead progress', async () => {
+    const account = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const lead = await app.prisma.salesLead.create({ data: { accountId: account.id, listingId, assigneeId: reviewerId, message: '咨询车源' } })
+    try {
+      const response = await app.inject({ method: 'GET', url: '/api/v1/mall/me/leads', headers: { authorization: `Bearer ${token}` } })
+      expect(response.statusCode).toBe(200)
+      const result = response.json().data.find((item: any) => item.id === lead.id)
+      expect(result).toMatchObject({ id: lead.id, status: 'new', message: '咨询车源' })
+      expect(result.assigneeId).toBeUndefined()
+      expect(result.accountId).toBeUndefined()
+    } finally { await app.prisma.salesLead.delete({ where: { id: lead.id } }) }
+  })
+  it('keeps the old public price while a replacement quote is reviewed with its display revision', async () => {
+    const original = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId }, include: { currentQuote: true } })
+    const response = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/quotes`, headers: { authorization: `Bearer ${token}` }, payload: { amountCents: 12500000, reason: '报价重新核定' } })
+    expect(response.statusCode, response.body).toBe(200)
+    const quoteId = response.json().data.id
+    try {
+      const read = () => app.inject({ method: 'GET', url: `/api/v1/mall/listings/${listingId}` })
+      expect((await read()).json().data.quote.amountCents).toBe(12000000)
+      const listing = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })
+      const revisionResponse = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions`, headers: { authorization: `Bearer ${token}` }, payload: { title: listing.title, quoteId, expectedVersion: listing.updatedAt.toISOString(), reason: '提交新版报价及资料' } })
+      expect(revisionResponse.statusCode, revisionResponse.body).toBe(200)
+      const revisionId = revisionResponse.json().data.id
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions/${revisionId}/review`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { decision: 'approved', reason: '报价复核通过' } })).statusCode).toBe(200)
+      expect((await read()).json().data.quote.amountCents).toBe(12000000)
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/publish`, headers: { authorization: `Bearer ${token}` }, payload: { revisionId, reason: '发布新版价格' } })).statusCode).toBe(200)
+      expect((await read()).json().data.quote.amountCents).toBe(12500000)
+      expect(await app.prisma.salesListingQuote.findUniqueOrThrow({ where: { id: original.currentQuoteId! } })).toEqual(original.currentQuote)
+    } finally {
+      await app.prisma.salesListing.update({ where: { id: listingId }, data: { currentQuoteId: original.currentQuoteId, publishedRevisionId: null, pendingRevisionId: null } })
+      await app.prisma.salesListingRevision.deleteMany({ where: { listingId } })
+      await app.prisma.salesListingQuote.delete({ where: { id: quoteId } })
+    }
+  })
+  it('limits authorized store listing operators to their own store for reads and mutations', async () => {
+    const stores = await app.prisma.store.findMany({ take: 2 })
+    const roleCode = `mall-store-${randomUUID()}`
+    const permission = await app.prisma.adminRolePermission.create({ data: { roleCode, roleName: '测试门店车源人员', permissions: ['mall.listings.view', 'mall.listings.edit'] } })
+    const account = await app.prisma.account.create({ data: { phone: `mall-store-${randomUUID()}`, passwordHash: 'unused', nickname: '门店车源测试', avatar: '', userType: 'pc_admin', adminStoreId: stores[0].id, roles: [{ id: 30, code: roleCode, name: '测试门店车源人员', type: 'admin' }] } })
+    const own = await app.prisma.salesListing.create({ data: { listingType: 'new_preorder', title: '本店车源', storeId: stores[0].id, media: [], publicSnapshot: {}, createdById: reviewerId } })
+    const other = await app.prisma.salesListing.create({ data: { listingType: 'new_preorder', title: '他店车源', storeId: stores[1].id, media: [], publicSnapshot: {}, createdById: reviewerId } })
+    const storeToken = app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'pc_admin', roles: [{ id: 30, code: roleCode, name: '测试门店车源人员', type: 'admin' }] })
+    const headers = { authorization: `Bearer ${storeToken}` }
+    try {
+      const list = await app.inject({ method: 'GET', url: '/api/admin/v1/mall/listings', headers })
+      expect(list.statusCode, list.body).toBe(200)
+      expect(list.json().data.items.map((item: any) => item.id)).toContain(own.id)
+      expect(list.json().data.items.map((item: any) => item.id)).not.toContain(other.id)
+      const edit = (item: typeof own) => app.inject({ method: 'PATCH', url: `/api/admin/v1/mall/listings/${item.id}`, headers, payload: { title: '资料更新', updatedAt: item.updatedAt.toISOString(), reason: '门店资料维护' } })
+      expect((await edit(other)).statusCode).toBe(403)
+      expect((await edit(own)).statusCode).toBe(200)
+      for (const [suffix, payload] of [
+        ['status', { status: 'pending_review', message: '跨门店审核提交' }],
+        ['quotes', { amountCents: 10000, reason: '跨门店报价' }],
+        ['revisions', { title: '跨门店资料', expectedVersion: other.updatedAt.toISOString(), reason: '跨门店编辑' }],
+      ] as const) {
+        expect((await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${other.id}/${suffix}`, headers, payload })).statusCode).toBe(403)
+      }
+      expect((await app.inject({ method: 'POST', url: '/api/admin/v1/mall/listings', headers, payload: { listingType: 'new_preorder', title: '跨门店创建', storeId: stores[1].id } })).statusCode).toBe(403)
+    } finally {
+      await app.prisma.salesListing.deleteMany({ where: { id: { in: [own.id, other.id] } } })
+      await app.prisma.account.delete({ where: { id: account.id } })
+      await app.prisma.adminRolePermission.delete({ where: { roleCode: permission.roleCode } })
+    }
+  })
+  it('does not grant listing edit access to a finance-only account from stale token roles', async () => {
+    const reviewer = await app.prisma.account.findUniqueOrThrow({ where: { id: reviewerId } })
+    try {
+      await app.prisma.account.update({ where: { id: reviewerId }, data: { roles: [{ id: 6, code: 'finance_admin', name: '财务管理员', type: 'admin' }] } })
+      const response = await app.inject({ method: 'POST', url: '/api/admin/v1/mall/listings', headers: { authorization: `Bearer ${reviewerToken}` }, payload: { listingType: 'new_preorder', title: '越权编辑尝试' } })
+      expect(response.statusCode).toBe(403)
+    } finally { await app.prisma.account.update({ where: { id: reviewerId }, data: { roles: reviewer.roles as any } }) }
+  })
+  it('preserves the published display while a replacement revision is reviewed and switches only after approval', async () => {
+    const listing = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })
+    const create = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions`, headers: { authorization: `Bearer ${token}` }, payload: { title: '新版已核验车况', publicSnapshot: { description: '新版描述' }, expectedVersion: listing.updatedAt.toISOString(), reason: '补充车况' } })
+    expect(create.statusCode, create.body).toBe(200)
+    const revisionId = create.json().data.id
+    try {
+      const read = () => app.inject({ method: 'GET', url: `/api/v1/mall/listings/${listingId}` })
+      expect((await read()).json().data.title).toBe(listing.title)
+      const publish = () => app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/publish`, headers: { authorization: `Bearer ${token}` }, payload: { revisionId, reason: '发布核对资料' } })
+      expect((await publish()).statusCode).toBe(409)
+      const selfReview = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions/${revisionId}/review`, headers: { authorization: `Bearer ${token}` }, payload: { decision: 'approved', reason: '自行审核' } })
+      expect(selfReview.statusCode).toBe(403)
+      const review = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions/${revisionId}/review`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { decision: 'approved', reason: '资料核对通过' } })
+      expect(review.statusCode, review.body).toBe(200)
+      expect((await read()).json().data.title).toBe(listing.title)
+      expect((await publish()).statusCode).toBe(200)
+      expect((await read()).json().data.title).toBe('新版已核验车况')
+      expect((await read()).json().data.publicSnapshot.description).toBe('新版描述')
+      expect((await read()).json().data.quote.amountCents).toBe(12000000)
+    } finally {
+      await app.prisma.salesListing.update({ where: { id: listingId }, data: { publishedRevisionId: null, pendingRevisionId: null, title: listing.title, media: listing.media as any, publicSnapshot: listing.publicSnapshot as any } })
+      await app.prisma.salesListingRevision.deleteMany({ where: { listingId } })
+    }
+  })
+  it('permits draft alternatives but only one effective listing per vehicle under concurrent review submission', async () => {
+    const vehicle = await app.prisma.vehicle.findFirstOrThrow()
+    const drafts = await Promise.all([1, 2].map(index => app.prisma.salesListing.create({ data: { listingType: 'used', vehicleId: vehicle.id, title: `并发上架-${index}`, media: [], publicSnapshot: {}, createdById: 'test' } })))
+    try {
+      const responses = await Promise.all(drafts.map(item => app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${item.id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'pending_review', message: '核对真实车源并提交审核' } })))
+      expect(responses.map(item => item.statusCode).sort()).toEqual([200, 409])
+      expect(await app.prisma.salesListing.count({ where: { id: { in: drafts.map(item => item.id) }, status: 'pending_review' } })).toBe(1)
+      const active = await app.prisma.salesListing.findFirstOrThrow({ where: { id: { in: drafts.map(item => item.id) }, status: 'pending_review' } })
+      const other = drafts.find(item => item.id !== active.id)!
+      await expect(app.prisma.salesListing.update({ where: { id: other.id }, data: { status: 'published' } })).rejects.toMatchObject({ code: 'P2002' })
+      await app.prisma.salesListing.update({ where: { id: active.id }, data: { status: 'off_shelf' } })
+      const retry = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${other.id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'pending_review', message: '原上架已撤回' } })
+      expect(retry.statusCode, retry.body).toBe(200)
+    } finally { await app.prisma.salesListing.deleteMany({ where: { id: { in: drafts.map(item => item.id) } } }) }
+  })
+  it('rejects stale revision submission, keeps the old display after rejection and cannot republish a sold vehicle', async () => {
+    const listing = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })
+    const create = (expectedVersion: string) => app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions`, headers: { authorization: `Bearer ${token}` }, payload: { title: '待审核更新', expectedVersion, reason: '修订资料' } })
+    expect((await create(new Date(0).toISOString())).statusCode).toBe(409)
+    const response = await create(listing.updatedAt.toISOString())
+    expect(response.statusCode, response.body).toBe(200)
+    const revisionId = response.json().data.id
+    try {
+      const rejected = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/revisions/${revisionId}/review`, headers: { authorization: `Bearer ${reviewerToken}` }, payload: { decision: 'rejected', reason: '证据不充分' } })
+      expect(rejected.statusCode).toBe(200)
+      expect((await app.inject({ method: 'GET', url: `/api/v1/mall/listings/${listingId}` })).json().data.title).toBe(listing.title)
+      await app.prisma.salesListingRevision.update({ where: { id: revisionId }, data: { status: 'approved' } })
+      await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: 'sold', pendingRevisionId: revisionId } })
+      const publish = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/publish`, headers: { authorization: `Bearer ${token}` }, payload: { revisionId, reason: '尝试重新发布成交车辆' } })
+      expect(publish.statusCode).toBe(409)
+      expect((await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })).status).toBe('sold')
+    } finally {
+      await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: listing.status, pendingRevisionId: null } })
+      await app.prisma.salesListingRevision.deleteMany({ where: { listingId } })
+    }
+  })
+  it('does not permit inventing consignment sale or payment completion via status changes', async () => {
+    const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: (await app.prisma.account.findFirstOrThrow()).id, status: 'listed', evaluation: {}, authorization: {}, settlement: {} } })
+    try {
+      const update = (status: string) => app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status, message: '尝试绕过交易证据' } })
+      expect((await update('sold')).statusCode).toBe(409)
+      await app.prisma.consignmentMandate.update({ where: { id: mandate.id }, data: { status: 'settlement_pending' } })
+      expect((await update('settled')).statusCode).toBe(409)
+    } finally { await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } }) }
+  })
+  it('rejects publishing a consignment listing with expired authorization without changing its quote', async () => {
+    const original = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId }, include: { currentQuote: true } })
+    const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: (await app.prisma.account.findFirstOrThrow()).id, status: 'vehicle_linked', evaluation: {}, authorization: { reviewedById: 'test', validUntil: new Date(0).toISOString() }, settlement: {} } })
+    try {
+      await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: 'approved', sourceType: 'consignment', consignmentMandateId: mandate.id } })
+      const response = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'published', message: '发布前复核授权' } })
+      expect(response.statusCode).toBe(409)
+      expect((await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })).status).toBe('approved')
+      expect(await app.prisma.salesListingQuote.findUniqueOrThrow({ where: { id: original.currentQuoteId! } })).toEqual(original.currentQuote)
+    } finally {
+      await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: original.status, sourceType: original.sourceType, consignmentMandateId: original.consignmentMandateId } })
+      await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } })
+    }
+  })
+  it('rejects consignment source without a valid mandate instead of creating an untraceable listing', async () => {
+    const vehicle = await app.prisma.vehicle.findFirstOrThrow()
+    const title = `未授权寄售-${randomUUID()}`
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/mall/listings', headers: { authorization: `Bearer ${token}` }, payload: { listingType: 'used', sourceType: 'consignment', vehicleId: vehicle.id, title } })
+    expect(response.statusCode).toBe(400)
+    expect(await app.prisma.salesListing.count({ where: { title } })).toBe(0)
+  })
+  it('rejects nonexistent consignment owner identities without writing a mandate', async () => {
+    const ownerAccountId = `missing-${randomUUID()}`
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/mall/consignment-mandates', headers: { authorization: `Bearer ${token}` }, payload: { ownerAccountId } })
+    expect(response.statusCode).toBe(400)
+    expect(await app.prisma.consignmentMandate.count({ where: { ownerAccountId } })).toBe(0)
+  })
+  it('requires authorization evidence and records its reviewer on a consignment mandate', async () => {
+    const owner = await app.prisma.account.findFirstOrThrow()
+    const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'pending_authorization', evaluation: {}, authorization: {}, settlement: {} } })
+    const evidence = await app.prisma.fileAsset.create({ data: { kind: `mall-consignment-authorization-${mandate.id}`, url: '', path: 'private/test-document.pdf', filename: 'test-document.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: owner.id } })
+    try {
+      const authorize = (authorization?: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'authorized', message: '核对纸质委托协议', authorization } })
+      expect((await authorize()).statusCode).toBe(400)
+      const response = await authorize({ method: 'manual_document', reference: 'TEST-MANDATE', evidenceAssetId: evidence.id, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '展示及销售接待' })
+      expect(response.statusCode, response.body).toBe(403)
+      const validEvidence = await app.prisma.fileAsset.update({ where: { id: evidence.id }, data: { uploadedBy: (await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id } })
+      const valid = await authorize({ method: 'manual_document', reference: 'TEST-MANDATE-VALID', evidenceAssetId: validEvidence.id, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '展示及销售接待' })
+      expect(valid.statusCode, valid.body).toBe(200)
+      expect(valid.json().data.authorization.reviewedById).toBeTruthy()
+      expect((await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status: 'vehicle_linked', message: '尝试跳过车辆关联' } })).statusCode).toBe(409)
+    } finally { await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-consignment-authorization-${mandate.id}` } }); await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } }) }
+  })
+  it('does not allow generic listing status changes to invent a reservation or sale', async () => {
+    for (const status of ['reserved', 'sold', 'delivered']) {
+      const response = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/status`, headers: { authorization: `Bearer ${token}` }, payload: { status, message: '尝试绕过销售交易事实' } })
+      expect(response.statusCode).toBe(409)
+    }
+    expect((await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })).status).toBe('published')
+  })
+  it('creates unique concurrent quote versions without changing the published historical quote', async () => {
+    const original = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId }, include: { currentQuote: true } })
+    await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: 'off_shelf' } })
+    try {
+      const createQuote = (amountCents: number) => app.inject({ method: 'POST', url: `/api/admin/v1/mall/listings/${listingId}/quotes`, headers: { authorization: `Bearer ${token}` }, payload: { amountCents, reason: '重新评估销售报价' } })
+      const responses = await Promise.all([createQuote(13000000), createQuote(14000000)])
+      expect(responses.map(item => item.statusCode)).toEqual([200, 200])
+      expect(responses.map(item => item.json().data.version).sort()).toEqual([2, 3])
+      expect((await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })).status).toBe('draft')
+      expect(await app.prisma.salesListingQuote.findUniqueOrThrow({ where: { id: original.currentQuoteId! } })).toEqual(original.currentQuote)
+    } finally {
+      await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: 'published', currentQuoteId: original.currentQuoteId } })
+    }
+  })
+  it('prevents editing a published listing and requires review after editing an off-shelf listing', async () => {
+    const current = await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })
+    const edit = (updatedAt: Date) => app.inject({ method: 'PATCH', url: `/api/admin/v1/mall/listings/${listingId}`, headers: { authorization: `Bearer ${token}` }, payload: { title: '已核对车况', updatedAt: updatedAt.toISOString(), reason: '车况资料更新' } })
+    expect((await edit(current.updatedAt)).statusCode).toBe(409)
+    const off = await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: 'off_shelf' } })
+    const response = await edit(off.updatedAt)
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().data.status).toBe('draft')
+    expect(response.json().data.media).toEqual(off.media)
+    expect((await edit(off.updatedAt)).statusCode).toBe(409)
+    await app.prisma.salesListing.update({ where: { id: listingId }, data: { status: 'published', title: current.title } })
+  })
+  it('routes authorized admin mall requests through the existing action permission gate', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/admin/v1/mall/listings', headers: { authorization: `Bearer ${token}` } })
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().data.items.some((item: { id: string }) => item.id === listingId)).toBe(true)
+  })
+  it('rejects mismatched sales resources without reserving the listing', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: { businessType: 'used_vehicle_sale', resourceId: 'unrelated-vehicle', listingId, totalAmountCents: 12000000, feeSnapshot: [{ id: 'sale', feeType: 'sale_price', name: '成交价', amountCents: 12000000 }] } })
+    expect(response.statusCode).toBe(400)
+    expect((await app.prisma.salesListing.findUniqueOrThrow({ where: { id: listingId } })).status).toBe('published')
+  })
   it('returns a whitelisted published listing', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/v1/mall/listings' })
     expect(response.statusCode).toBe(200)
@@ -29,5 +355,29 @@ describe('mall public contracts', () => {
     const response = await app.inject({ method: 'POST', url: '/api/v1/mall/leads', headers: { authorization: `Bearer ${token}` }, payload: { listingId, message: '希望周末看车' } })
     expect(response.statusCode).toBe(200)
     expect(response.json().data.listingId).toBe(listingId)
+  })
+  it('does not expose internal snapshot or media fields on list or detail', async () => {
+    for (const url of ['/api/v1/mall/listings', `/api/v1/mall/listings/${listingId}`]) {
+      const response = await app.inject({ method: 'GET', url })
+      expect(response.statusCode).toBe(200)
+      const serialized = response.body
+      expect(serialized).not.toContain('PRIVATE-VIN')
+      expect(serialized).not.toContain('PRIVATE-PHONE')
+      expect(serialized).not.toContain('commissionFloor')
+      expect(serialized).not.toContain('"cost"')
+    }
+  })
+  it('rejects a client supplied store different from the listing', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/v1/mall/viewing-appointments', headers: { authorization: `Bearer ${token}` }, payload: { listingId, storeId: 'wrong-store', slotId: viewingSlots[18].id, idempotencyKey: randomUUID(), contact: {} } })
+    expect(response.statusCode).toBe(400)
+  })
+  it('serializes concurrent overlapping bookings and allows cancellation followed by rebooking', async () => {
+    const payload = { listingId, slotId: viewingSlots[18].id, idempotencyKey: randomUUID(), contact: {} }
+    const book = () => app.inject({ method: 'POST', url: '/api/v1/mall/viewing-appointments', headers: { authorization: `Bearer ${token}` }, payload: { ...payload, idempotencyKey: randomUUID() } })
+    const responses = await Promise.all([book(), book()])
+    expect(responses.map(response => response.statusCode).sort()).toEqual([200, 409])
+    const appointment = responses.find(response => response.statusCode === 200)!.json().data
+    expect((await app.inject({ method: 'POST', url: `/api/v1/mall/me/viewing-appointments/${appointment.id}/cancel`, headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(200)
+    expect((await book()).statusCode).toBe(200)
   })
 })

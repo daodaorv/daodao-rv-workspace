@@ -2,7 +2,10 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { success } from '../../lib/response.js'
+import { createMallInquiry, createMallInquiryInTransaction } from '../../services/mall-reception-service.js'
 import { createHttpError } from '../admin-helpers.js'
+import { listViewingSlots, validateViewingSlot } from '../../services/mall-viewing-slot-service.js'
+import { mallRequestDigest } from '../../services/mall-request-digest.js'
 
 const listingQuery = z.object({
   listingType: z.enum(['new_stock', 'new_preorder', 'used']).optional(),
@@ -11,15 +14,35 @@ const listingQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
+const publicSnapshotSchema = z.object({
+  description: z.string().optional(),
+  brand: z.string().optional(),
+  model: z.string().optional(),
+  configuration: z.string().optional(),
+  conditionSummary: z.string().optional(),
+  mileage: z.number().nonnegative().optional(),
+  registrationYear: z.number().int().optional()
+})
+
+const publicMedia = (value: unknown) => Array.isArray(value) ? value.flatMap<string | { url: string; alt?: string }>(entry => {
+  if (typeof entry === 'string') return [entry]
+  const result = z.object({ url: z.string(), alt: z.string().optional() }).safeParse(entry)
+  return result.success ? [result.data] : []
+}) : []
+
+const publicLead = (lead: { id: string; listingId: string | null; message: string | null; status: string; createdAt: Date; updatedAt: Date }) => ({ id: lead.id, listingId: lead.listingId, message: lead.message, status: lead.status, createdAt: lead.createdAt, updatedAt: lead.updatedAt })
+
+const publicAppointment = (item: { id: string; slotId: string | null; leadId: string | null; listingId: string; storeId: string | null; startsAt: Date; endsAt: Date; status: string; createdAt: Date; updatedAt: Date }) => ({ id: item.id, slotId: item.slotId, leadId: item.leadId, listingId: item.listingId, storeId: item.storeId, startsAt: item.startsAt, endsAt: item.endsAt, status: item.status, createdAt: item.createdAt, updatedAt: item.updatedAt })
+
 const publicListing = (item: any) => ({
   id: item.id,
   listingType: item.listingType,
-  title: item.title,
+  title: item.publishedRevision?.title ?? item.title,
   storeId: item.storeId,
-  publicSnapshot: item.publicSnapshot,
-  media: item.media,
-  quote: item.currentQuote && item.currentQuote.status === 'published'
-    ? { amountCents: item.currentQuote.amountCents, depositCents: item.currentQuote.depositCents, validUntil: item.currentQuote.validUntil }
+  publicSnapshot: publicSnapshotSchema.safeParse(item.publishedRevision?.publicSnapshot ?? item.publicSnapshot).data ?? {},
+  media: publicMedia(item.publishedRevision?.media ?? item.media),
+  quote: (item.publishedRevision?.quote ?? item.currentQuote) && (item.publishedRevision?.quote ?? item.currentQuote).status === 'published'
+    ? { amountCents: (item.publishedRevision?.quote ?? item.currentQuote).amountCents, depositCents: (item.publishedRevision?.quote ?? item.currentQuote).depositCents, validUntil: (item.publishedRevision?.quote ?? item.currentQuote).validUntil }
     : null
 })
 
@@ -34,7 +57,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
     const [items, total] = await Promise.all([
       app.prisma.salesListing.findMany({
         where,
-        include: { currentQuote: true } as never,
+        include: { currentQuote: true, publishedRevision: { include: { quote: true } } } as never,
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize
@@ -46,38 +69,71 @@ export async function registerMallRoutes(app: FastifyInstance) {
 
   app.get('/v1/mall/listings/:id', async request => {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const item = await app.prisma.salesListing.findFirst({ where: { id, status: 'published' }, include: { currentQuote: true } as never })
+    const item = await app.prisma.salesListing.findFirst({ where: { id, status: 'published' }, include: { currentQuote: true, publishedRevision: { include: { quote: true } } } as never })
     if (!item) throw createHttpError(404, '商城车源不存在或已下架')
     return success(publicListing(item))
   })
 
   app.post('/v1/mall/leads', { preHandler: [app.authenticate] }, async request => {
     const body = z.object({ listingId: z.string().trim().min(1).optional(), message: z.string().trim().max(500).optional() }).strict().parse(request.body)
-    if (body.listingId) {
-      const listing = await app.prisma.salesListing.findFirst({ where: { id: body.listingId, status: 'published' }, select: { id: true } })
-      if (!listing) throw createHttpError(404, '商城车源不存在或已下架')
-    }
-    const lead = await app.prisma.salesLead.create({ data: { accountId: request.user.sub, listingId: body.listingId, message: body.message ?? null } })
-    return success(lead)
+    const lead = await createMallInquiry(app.prisma, { accountId: request.user.sub, listingId: body.listingId, message: body.message })
+    return success(publicLead(lead))
   })
 
   app.get('/v1/mall/me/leads', { preHandler: [app.authenticate] }, async request => {
-    return success(await app.prisma.salesLead.findMany({ where: { accountId: request.user.sub }, orderBy: { createdAt: 'desc' } }))
+    return success((await app.prisma.salesLead.findMany({ where: { accountId: request.user.sub }, orderBy: { createdAt: 'desc' } })).map(publicLead))
+  })
+
+  app.get('/v1/mall/listings/:id/viewing-slots', async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    return success(await listViewingSlots(app.prisma, id))
   })
 
   app.post('/v1/mall/viewing-appointments', { preHandler: [app.authenticate] }, async request => {
-    const body = z.object({ listingId: z.string().trim().min(1), storeId: z.string().trim().min(1).optional(), startsAt: z.coerce.date(), endsAt: z.coerce.date(), contact: z.record(z.unknown()) }).strict().parse(request.body)
-    if (body.endsAt <= body.startsAt) throw createHttpError(400, '看车结束时间必须晚于开始时间')
-    const listing = await app.prisma.salesListing.findFirst({ where: { id: body.listingId, status: 'published' }, select: { id: true } })
-    if (!listing) throw createHttpError(404, '商城车源不存在或已下架')
-    const conflict = await app.prisma.vehicleViewingAppointment.findFirst({ where: { listingId: body.listingId, status: { in: ['requested', 'confirmed'] }, startsAt: { lt: body.endsAt }, endsAt: { gt: body.startsAt } }, select: { id: true } })
-    if (conflict) throw createHttpError(409, '该车源当前时段已有预约，请选择其他时间')
-    const appointment = await app.prisma.vehicleViewingAppointment.create({ data: { accountId: request.user.sub, listingId: body.listingId, storeId: body.storeId, startsAt: body.startsAt, endsAt: body.endsAt, contact: body.contact as Prisma.InputJsonValue } })
-    return success(appointment)
+    const parsed = z.object({ listingId: z.string().trim().min(1), slotId: z.string().trim().min(1), idempotencyKey: z.string().trim().min(8).max(100), leadId: z.string().trim().min(1).optional(), storeId: z.string().trim().min(1).optional(), contact: z.record(z.unknown()) }).strict().safeParse(request.body)
+    if (!parsed.success) throw createHttpError(400, '预约资料不完整，请刷新页面后重试')
+    const body = parsed.data
+    const requestDigest = mallRequestDigest({ listingId: body.listingId, slotId: body.slotId, leadId: body.leadId ?? null, storeId: body.storeId ?? null, contact: body.contact })
+    const appointment = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-booking:${request.user.sub}:${body.idempotencyKey}`}, 0))`
+      const existing = await tx.vehicleViewingAppointment.findUnique({ where: { accountId_idempotencyKey: { accountId: request.user.sub, idempotencyKey: body.idempotencyKey } } })
+      if (existing) {
+        if (existing.requestDigest !== requestDigest) throw createHttpError(409, '该预约请求标识已用于其他内容，请重新提交')
+        return existing
+      }
+      const listing = await tx.salesListing.findFirst({ where: { id: body.listingId, status: 'published' }, select: { id: true, storeId: true } })
+      if (!listing) throw createHttpError(404, '商城车源不存在或已下架')
+      if (body.storeId && body.storeId !== listing.storeId) throw createHttpError(400, '请预约车源所在门店')
+      const existingLead = body.leadId ? await tx.salesLead.findUnique({ where: { id: body.leadId } }) : null
+      if (body.leadId && (!existingLead || existingLead.accountId !== request.user.sub)) throw createHttpError(403, '不能预约其他客户的销售线索')
+      if (existingLead && existingLead.listingId !== listing.id) throw createHttpError(400, '销售线索与预约车源不一致')
+      if (existingLead && ['won', 'lost'].includes(existingLead.status)) throw createHttpError(409, '该销售线索已结束，请重新发起咨询')
+      // Serialize overlapping requests across every listing at the same store.
+      const resource = `mall-viewing:${listing.storeId ?? listing.id}`
+      await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${resource}, 0))`
+      const current = await tx.salesListing.findFirst({ where: { id: listing.id, status: 'published', storeId: listing.storeId }, select: { id: true } })
+      if (!current) throw createHttpError(409, '车源状态已变化，请刷新后重新预约')
+      const { store, slot } = await validateViewingSlot(tx, body.slotId, listing.id)
+      const occupied = await tx.vehicleViewingAppointment.count({ where: { storeId: store.id, status: { in: ['requested', 'confirmed'] }, startsAt: { lt: slot.endsAt }, endsAt: { gt: slot.startsAt } } })
+      if (occupied >= store.mallViewingCapacity) throw createHttpError(409, '该门店当前时段预约已满，请选择其他时间')
+      const lead = existingLead ?? await createMallInquiryInTransaction(tx, { accountId: request.user.sub, listingId: listing.id, message: '客户预约看车' })
+      return tx.vehicleViewingAppointment.create({ data: { accountId: request.user.sub, idempotencyKey: body.idempotencyKey, requestDigest, leadId: lead.id, slotId: slot.id, listingId: listing.id, storeId: store.id, startsAt: slot.startsAt, endsAt: slot.endsAt, contact: body.contact as Prisma.InputJsonValue } })
+    })
+    return success(publicAppointment(appointment))
   })
 
   app.get('/v1/mall/me/viewing-appointments', { preHandler: [app.authenticate] }, async request => {
-    return success(await app.prisma.vehicleViewingAppointment.findMany({ where: { accountId: request.user.sub }, orderBy: { startsAt: 'desc' } }))
+    return success((await app.prisma.vehicleViewingAppointment.findMany({ where: { accountId: request.user.sub }, orderBy: { startsAt: 'desc' } })).map(publicAppointment))
+  })
+
+  app.post('/v1/mall/me/viewing-appointments/:id/cancel', { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const appointment = await app.prisma.vehicleViewingAppointment.findFirst({ where: { id, accountId: request.user.sub } })
+    if (!appointment) throw createHttpError(404, '看车预约不存在')
+    if (appointment.status === 'cancelled') return success(publicAppointment(appointment))
+    const result = await app.prisma.vehicleViewingAppointment.updateMany({ where: { id, accountId: request.user.sub, status: { in: ['requested', 'confirmed'] } }, data: { status: 'cancelled' } })
+    if (!result.count) throw createHttpError(409, '当前预约状态不允许取消')
+    return success(publicAppointment(await app.prisma.vehicleViewingAppointment.findUniqueOrThrow({ where: { id } })))
   })
 
   app.post('/v1/mall/sell-applications', { preHandler: [app.authenticate] }, async request => {

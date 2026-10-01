@@ -1514,3 +1514,13 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - 新增后台接口 `GET/POST/PATCH /api/admin/v1/value-fees` 与 `POST /api/admin/v1/value-fees/:id/disable`，权限为 `value-fees.view/create/update/disable`。金额数据库保存分，PC 表单展示元；停用不删除历史快照。
 - 迁移无法识别的旧费用写入 `ValueFeeMigrationIssue`，禁止静默丢弃；发布前必须核对台账和隔离库迁移结果。
 - 租车普通订单和特惠套餐创建/报价会按保险编码读取活动 `ValueFee`，托管自用申请会优先读取统一目录中的保险、服务费和异地费并冻结到申请结果；目录缺失时拒绝报价，不再静默采用客户端金额。
+
+### 商城过户凭证（2026-10-01）
+销售二手/寄售订单的过户资料通过 /api/admin/v1/sales-orders/:id/transfer-evidence/upload 上传为订单隔离的私有 FileAsset，再由 /transfer-evidence 登记；接口校验订单状态、业务类型、凭证 kind 与上传者，不接受任意外链或客户端伪造凭证。该登记仅表示资料已登记，不等于过户已审核或银行付款完成。
+
+### 商城寄售结算（2026-10-01）
+寄售委托结算使用 /api/admin/v1/mall/consignment-mandates/:id/settlement 计算冻结明细，/settlement/review 独立复核，/settlement/payment-evidence/upload 与 /settlement/payment-record 登记受控付款凭证和付款事实。接口校验状态、职责分离、凭证归属及幂等边界；不新增商城钱包或银行自动出款。
+
+### PC寄售结算工作区（2026-10-01）
+/mall寄售委托页签显示结算状态，并按权限提供申请结算、独立复核和付款事实登记动作。页面不接受任意公开凭证 URL，付款登记使用受控凭证 ID。
+

@@ -13,7 +13,7 @@ import { JunziqianClient, junziqianConfigFromEnv, verifyJunziqianCallback, type 
 const signerSchema = z.object({ accountId: z.string().min(1), fullName: z.string().trim().min(1).max(50),
   identityType: z.union([z.literal(1), z.literal(11), z.literal(12)]), identityCard: z.string().trim().min(1).max(40),
   mobile: z.string().regex(/^1\d{10}$/).optional(), email: z.string().email().optional(), searchKey: z.string().trim().min(1).max(60) }).strict()
-const createSchema = z.object({ businessType: z.enum(['rental', 'hosting']), businessId: z.string().min(1),
+const createSchema = z.object({ businessType: z.enum(['rental', 'hosting', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment']), businessId: z.string().min(1),
   templateId: z.string().trim().min(1).max(120), version: z.number().int().min(1).max(1000), templateVersion: z.number().int().min(1).max(10000),
   fields: z.record(z.string().max(8000)), signers: z.array(signerSchema).min(2).max(6) }).strict()
 
@@ -32,7 +32,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
   app.get('/v1/electronic-contracts/templates', { preHandler: [app.authenticate] }, async req => {
     await getAdminAuthorizationContext(app, req, 'system.settings.manage')
     const versions=await readPdfTemplates(app.prisma)
-    return success(versions.filter(v=>v.status==='published'&&['rental','hosting'].includes(v.businessType)).map(v=>({...v,fields:templateFields(v.id),format:'pdf',available:true})))
+    return success(versions.filter(v=>v.status==='published'&&['rental','hosting','new_vehicle_sale','used_vehicle_sale','consignment'].includes(v.businessType)).map(v=>({...v,fields:templateFields(v.id),format:'pdf',available:true})))
   })
   app.get('/v1/electronic-contracts', { preHandler: [app.authenticate] }, async req => {
     const auth = await getAdminAuthorizationContext(app, req, 'system.settings.manage')
@@ -63,12 +63,34 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
         renterIdentity: order.contactIdCard || '', plateNumber: order.vehicle.licensePlate || '', rentalPeriod }
       const customer = body.signers.find(s => s.accountId === accountId)
       if (!order.contactIdCard || customer?.identityCard !== order.contactIdCard || customer.fullName !== order.contactName || customer.mobile !== order.contactPhone) throw createHttpError(400, '签署人须与订单实际承租人一致，请先核验订单联系人')
-    } else {
+    } else if (body.businessType === 'hosting') {
       const binding = await app.prisma.hostingVehicleBinding.findUnique({ where: { id: body.businessId }, include: { vehicle: true } })
       if (!binding) throw createHttpError(400, '托管车辆绑定不存在')
       accountId = binding.accountId; storeId = binding.vehicle.storeId
       fixedFields = { vehicleIdentification: `${binding.vehicle.name} / ${binding.plateNumber} / ${binding.vehicle.vin || 'VIN待核验'}` }
       if (!binding.vehicle.vin) throw createHttpError(400, '车辆VIN尚未核验')
+    } else if (body.businessType === 'consignment') {
+      const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id: body.businessId } })
+      if (!mandate || !['authorized', 'vehicle_linked', 'listed', 'sold', 'settlement_pending', 'settled'].includes(mandate.status)) throw createHttpError(400, '寄售委托不存在或尚未完成授权')
+      const authorization = mandate.authorization as { evidenceAssetId?: string; signedContractId?: string } | null
+      if (!authorization?.evidenceAssetId && !authorization?.signedContractId) throw createHttpError(400, '寄售委托缺少有效授权凭证')
+      const vehicle = mandate.vehicleId ? await app.prisma.vehicle.findUnique({ where: { id: mandate.vehicleId } }) : null
+      if (!vehicle) throw createHttpError(400, '寄售委托尚未关联真实车辆')
+      accountId = mandate.ownerAccountId
+      storeId = mandate.storeId || vehicle.storeId
+      fixedFields = { vehicleIdentification: `${vehicle.name} / ${vehicle.licensePlate || '车牌待核验'} / ${vehicle.vin || 'VIN待核验'}` }
+    } else {
+      const order = await app.prisma.salesTransactionOrder.findUnique({ where: { id: body.businessId } })
+      if (!order || order.businessType !== body.businessType || ['cancelled', 'refunded'].includes(order.status)) throw createHttpError(400, '销售订单不存在、业务类型不匹配或已取消')
+      if (!order.buyerAccountId) throw createHttpError(400, '销售订单缺少买方账号')
+      const vehicle = order.vehicleId ? await app.prisma.vehicle.findUnique({ where: { id: order.vehicleId } }) : null
+      if (body.businessType === 'used_vehicle_sale' && !vehicle) throw createHttpError(400, '二手车合同必须关联真实车辆')
+      const model = order.brandModelProfileId ? await app.prisma.brandModelProfile.findUnique({ where: { id: order.brandModelProfileId } }) : null
+      if (!vehicle && body.businessType === 'new_vehicle_sale' && order.saleMode !== 'preorder') throw createHttpError(400, '新车现车合同必须关联真实车辆')
+      accountId = order.buyerAccountId
+      storeId = vehicle?.storeId || (order.resourceSnapshot as { storeId?: string } | null)?.storeId || ''
+      if (!storeId) throw createHttpError(400, '销售订单缺少门店关系')
+      fixedFields = { buyerName: (body.signers.find(s => s.accountId === accountId)?.fullName || ''), vehicleIdentification: vehicle ? `${vehicle.name} / ${vehicle.licensePlate || '车牌待核验'} / ${vehicle.vin || 'VIN待核验'}` : `${model?.model || '车型预售'} / 预售车辆待交付` }
     }
     await ensureAdminStoreScope(app, req, auth.dataScope, { actionCode: 'system.settings.manage', targetType: 'contract_business', targetId: body.businessId, storeId })
     if (new Set(body.signers.map(s => s.identityCard)).size !== body.signers.length || new Set(body.signers.map(s => s.accountId)).size !== body.signers.length) throw createHttpError(400, '签署身份不能重复')
@@ -76,9 +98,14 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const person = body.signers.find(s => s.identityType === 1)!
     const enterprise = body.signers.find(s => s.identityType >= 11)!
     const rental = body.businessType === 'rental'
-    if (body.signers.length !== 2 || person.searchKey !== (rental ? '承租方签署处' : '委托人签署处') || enterprise.searchKey !== (rental ? '出租方签署处' : '运营方签署处')) throw createHttpError(400, '签署角色与批准模板不一致')
+    const ownerFlow = body.businessType === 'hosting' || body.businessType === 'consignment'
+    const buyerFlow = body.businessType === 'new_vehicle_sale' || body.businessType === 'used_vehicle_sale'
+    const expectedPersonRole = rental ? '承租方签署处' : ownerFlow ? '委托人签署处' : '买方签署处'
+    const expectedEnterpriseRole = rental ? '出租方签署处' : ownerFlow ? '运营方签署处' : '卖方签署处'
+    if (body.signers.length !== 2 || person.searchKey !== expectedPersonRole || enterprise.searchKey !== expectedEnterpriseRole) throw createHttpError(400, '签署角色与批准模板不一致')
     const identities: Record<string, string> = rental ? { lessorName: enterprise.fullName, lessorCreditCode: enterprise.identityCard, renterName: person.fullName, renterIdentity: person.identityCard }
-      : { ownerName: person.fullName, ownerIdentity: person.identityCard, operatorName: enterprise.fullName, operatorIdentity: enterprise.identityCard }
+      : ownerFlow ? { ownerName: person.fullName, ownerIdentity: person.identityCard, operatorName: enterprise.fullName, operatorIdentity: enterprise.identityCard }
+      : { buyerName: person.fullName, buyerIdentity: person.identityCard, sellerName: enterprise.fullName, sellerIdentity: enterprise.identityCard }
     const templateParams = buildPdfParameters(template, {...fixedFields,...identities,businessId:body.businessId,tenantName:fixedFields.renterName||'',tenantIdentity:fixedFields.renterIdentity||'',vehiclePlateNumber:fixedFields.plateNumber||''})
     const pdfPayload = JSON.stringify({ format: 'pdf', templateNo: published.providerTemplateNo, templateVersion:published.version, fileAssetId:published.fileAssetId, fileHash:published.fileHash, templateParams })
     const contentHash = contractHash(pdfPayload + JSON.stringify(body.signers))

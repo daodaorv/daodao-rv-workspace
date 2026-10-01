@@ -11,6 +11,11 @@ afterAll(async()=>{await app.close()})
 it('rejects alternate encodings and Windows separators without blocking public product media',()=>{
   for(const path of ['supplier-settlement-a/image.png','/SUPPLIER-SETTLEMENT-a/image.png','supplier%2Dsettlement-a/image.png','supplier-settlement-a\\image.png','supplier-recovery-a/image.png']) expect(isPublicUploadPath(path)).toBe(false)
   expect(isPublicUploadPath('vehicle-models/image.png')).toBe(true)
+  for (const kind of ['mall-consignment-authorization-a', 'mall-consignment-settlement-a', 'mall-transfer-a']) {
+    expect(isPublicUploadPath(`${kind}/proof.png`)).toBe(false)
+    expect(isPublicUploadPath(`${kind.toUpperCase()}\\proof.png`)).toBe(false)
+    expect(isPublicUploadPath(`${kind.replaceAll('-', '%2D')}/proof.png`)).toBe(false)
+  }
 })
 
 it('denies public payment proof URLs but permits the authorized bound proof endpoint',async()=>{
@@ -27,7 +32,9 @@ it('denies public payment proof URLs but permits the authorized bound proof endp
     assetId=response.json().data.id
     const asset=await prisma.fileAsset.findUniqueOrThrow({where:{id:assetId}})
     assetPath=asset.path
-    const publicUrl=new URL(asset.url).pathname
+    expect(asset.url).toBe('')
+    expect(asset.storageProvider).toBe('local')
+    const publicUrl=`/uploads/${asset.kind}/${asset.path.replaceAll('\\', '/').split('/').at(-1)}`
     expect((await app.inject({method:'GET',url:publicUrl})).statusCode).toBe(404)
     expect((await app.inject({method:'GET',url:publicUrl.replace('supplier-settlement','supplier%2Dsettlement')})).statusCode).toBe(404)
     const protectedUrl=response.json().data.url

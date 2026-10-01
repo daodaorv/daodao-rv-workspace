@@ -118,6 +118,7 @@ const updateStoreSchema = z.object({
 })
 
 const updateStoreConfigurationSchema = z.object({
+  mallViewingCapacity: z.number().int().min(1).max(50).optional(),
   serviceCapabilities: z.array(serviceCapabilitySchema).max(20).optional(),
   notificationReceivers: z.array(notificationReceiverSchema).max(20).optional(),
   defaultAssignees: z.array(defaultAssigneeSchema).max(20).optional(),
@@ -355,8 +356,9 @@ function normalizeDefaultAssignees(value: unknown) {
   })
 }
 
-function normalizeStoreConfiguration(store: Pick<StoreWithRelations, 'serviceCapabilities' | 'serviceFeeRules' | 'crossStoreReturnRules' | 'notificationReceivers' | 'defaultAssignees'>) {
+function normalizeStoreConfiguration(store: Pick<StoreWithRelations, 'mallViewingCapacity' | 'serviceCapabilities' | 'serviceFeeRules' | 'crossStoreReturnRules' | 'notificationReceivers' | 'defaultAssignees'>) {
   return {
+    mallViewingCapacity: store.mallViewingCapacity,
     serviceCapabilities: normalizeServiceCapabilities(store.serviceCapabilities),
     serviceFeeRules: normalizeServiceFeeRules(store.serviceFeeRules),
     crossStoreReturnRules: normalizeCrossStoreReturnRules(store.crossStoreReturnRules),
@@ -704,7 +706,8 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
           status: body.status,
           serviceCapabilities: toJsonInput(body.serviceCapabilities ?? []),
           notificationReceivers: toJsonInput(body.notificationReceivers ?? []),
-          defaultAssignees: toJsonInput(body.defaultAssignees ?? [])
+          defaultAssignees: toJsonInput(body.defaultAssignees ?? []),
+          mallViewingCapacity: body.mallViewingCapacity ?? 1
         }
       })
       const created = await tx.store.findUniqueOrThrow({
@@ -827,15 +830,28 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
       storeId: previous.id,
       organizationId: previous.cityId
     })
-    const body = updateStoreConfigurationSchema.parse(request.body)
+    const parsed = updateStoreConfigurationSchema.safeParse(request.body)
+    if (!parsed.success) throw createHttpError(400, '门店配置无效，看车容量需为1至50的整数')
+    const body = parsed.data
 
     const updated = await app.prisma.$transaction(async (tx) => {
+      if (body.mallViewingCapacity !== undefined) {
+        await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-viewing:${id}`}, 0))`
+        const appointments = await tx.vehicleViewingAppointment.findMany({ where: { storeId: id, status: { in: ['requested', 'confirmed'] }, endsAt: { gt: new Date() } }, select: { startsAt: true, endsAt: true } })
+        const events = appointments.flatMap(item => [{ time: item.startsAt.getTime(), delta: 1 }, { time: item.endsAt.getTime(), delta: -1 }]).sort((left, right) => left.time - right.time || left.delta - right.delta)
+        let occupied = 0
+        for (const event of events) {
+          occupied += event.delta
+          if (occupied > body.mallViewingCapacity) throw createHttpError(409, '看车容量不能低于已有有效预约的同时占用数量，请先协调预约')
+        }
+      }
       const next = await tx.store.update({
         where: { id },
         data: {
           ...(body.serviceCapabilities !== undefined ? { serviceCapabilities: toJsonInput(body.serviceCapabilities) } : {}),
           ...(body.notificationReceivers !== undefined ? { notificationReceivers: toJsonInput(body.notificationReceivers) } : {}),
-          ...(body.defaultAssignees !== undefined ? { defaultAssignees: toJsonInput(body.defaultAssignees) } : {})
+          ...(body.defaultAssignees !== undefined ? { defaultAssignees: toJsonInput(body.defaultAssignees) } : {}),
+          ...(body.mallViewingCapacity !== undefined ? { mallViewingCapacity: body.mallViewingCapacity } : {})
         },
         include: storeInclude
       })

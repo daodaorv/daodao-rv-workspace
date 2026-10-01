@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { applyCommissionRefundAdjustment, settleOrderCommission } from '../services/commission-settlement-service.js'
 import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
@@ -50,14 +51,33 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const order = await app.prisma.$transaction(async tx => {
       const isVehicleSale = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'].includes(body.businessType)
       let resourceSnapshot: Prisma.InputJsonValue = body.resourceSnapshot as Prisma.InputJsonValue
+      let listingSnapshot: Record<string, unknown> = {}
+      let resolvedQuoteId = body.quoteId
+      if (body.businessType === 'consignment_sale') {
+        if (!body.listingId || !body.consignmentMandateId) throw createHttpError(400, '寄售成交必须关联上架车源及授权委托')
+        await tx.$queryRaw`SELECT "id" FROM "SalesListing" WHERE "id" = ${body.listingId} FOR UPDATE`
+        await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${body.consignmentMandateId} FOR UPDATE`
+        const mandate = await tx.consignmentMandate.findUnique({ where: { id: body.consignmentMandateId } })
+        if (!mandate || mandate.status !== 'listed' || mandate.vehicleId !== body.resourceId) throw createHttpError(409, '寄售委托状态或车辆关系不满足成交条件')
+        const authorization = mandate.authorization as Record<string, unknown>
+        if (!authorization.reviewedById || typeof authorization.validUntil !== 'string' || !Number.isFinite(Date.parse(authorization.validUntil)) || Date.parse(authorization.validUntil) <= Date.now()) throw createHttpError(409, '寄售授权已失效，请先复核委托')
+        listingSnapshot = { consignmentSnapshot: { mandateId: mandate.id, ownerAccountId: mandate.ownerAccountId, storeId: mandate.storeId, authorization: mandate.authorization, settlement: mandate.settlement, capturedAt: new Date().toISOString() } }
+      }
       if (body.listingId) {
         const listing = await tx.salesListing.findUnique({ where: { id: body.listingId }, include: { currentQuote: true } })
         if (!listing || listing.status !== 'published') throw createHttpError(409, '车源不存在、未上架或已被锁定')
+        const expectedType = body.saleMode === 'preorder' ? 'new_preorder' : body.businessType === 'new_vehicle_sale' ? 'new_stock' : 'used'
+        if (listing.listingType !== expectedType) throw createHttpError(400, '销售业务与车源类型不匹配')
+        if (body.saleMode === 'preorder' ? listing.brandModelProfileId !== body.brandModelProfileId : listing.vehicleId !== body.resourceId) throw createHttpError(400, '销售资源与上架车源不匹配')
+        if (!listing.currentQuote || listing.currentQuote.status !== 'published' || (listing.currentQuote.validUntil && listing.currentQuote.validUntil <= new Date())) throw createHttpError(409, '车源报价未发布或已过期')
+        if (body.totalAmountCents !== listing.currentQuote.amountCents) throw createHttpError(400, '成交金额与当前报价不匹配，请先完成报价审核')
+        if (listing.consignmentMandateId !== (body.consignmentMandateId ?? null)) throw createHttpError(400, '销售委托与车源不匹配')
         if (body.businessType === 'consignment_sale' && !body.consignmentMandateId) throw createHttpError(400, '寄售成交必须关联寄售委托')
         if (body.quoteId && (!listing.currentQuote || listing.currentQuote.id !== body.quoteId)) throw createHttpError(409, '报价版本与车源不匹配')
         const locked = await tx.salesListing.updateMany({ where: { id: listing.id, status: 'published' }, data: { status: 'reserved' } })
         if (locked.count !== 1) throw createHttpError(409, '车源刚刚被其他订单锁定，请刷新后重试')
-        resourceSnapshot = { ...(body.resourceSnapshot as Record<string, unknown>), listingId: listing.id, listingType: listing.listingType, title: listing.title, quoteId: body.quoteId ?? listing.currentQuote?.id ?? null }
+        resolvedQuoteId = listing.currentQuote.id
+        listingSnapshot = { ...listingSnapshot, listingId: listing.id, listingType: listing.listingType, title: listing.title, quoteId: resolvedQuoteId, quoteVersion: listing.currentQuote.version, quoteSnapshot: listing.currentQuote.snapshot }
       }
       if (body.saleMode === 'preorder') {
         if (body.businessType !== 'new_vehicle_sale') throw createHttpError(400, '只有新车销售支持车型预售')
@@ -88,7 +108,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
         ...(channel ? [{ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints }] : [])
       ]
       const attributionSnapshot = { source: 'server_resolved', partners, channel: channel ? { id: channel.id, code: channel.code, partnerId: channel.partnerId, basisPoints: channel.basisPoints } : null, resource: resourceAttribution, requested: body.attributionSnapshot ?? null }
-      return tx.salesTransactionOrder.create({ data: { ...body, orderNo: `SO-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`, resourceSnapshot, feeSnapshot: body.feeSnapshot as Prisma.InputJsonValue, attributionSnapshot: attributionSnapshot as Prisma.InputJsonValue, supplierSettlementSnapshot: body.supplierSettlementSnapshot as Prisma.InputJsonValue | undefined, createdById: request.user.sub } })
+      return tx.salesTransactionOrder.create({ data: { ...body, quoteId: resolvedQuoteId, vehicleId: body.saleMode === 'stock' ? body.resourceId : null, orderNo: `SO-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`, resourceSnapshot: { ...(resourceSnapshot as Record<string, unknown>), ...listingSnapshot } as Prisma.InputJsonValue, feeSnapshot: body.feeSnapshot as Prisma.InputJsonValue, attributionSnapshot: attributionSnapshot as Prisma.InputJsonValue, supplierSettlementSnapshot: body.supplierSettlementSnapshot as Prisma.InputJsonValue | undefined, createdById: request.user.sub } })
     })
     return success(order)
   })
@@ -114,8 +134,62 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       }
       const updatedCount = await tx.salesTransactionOrder.updateMany({ where: { id: order.id, status: order.status }, data })
       if (updatedCount.count !== 1) throw createHttpError(409, '销售订单已被其他操作更新，请刷新后重试')
+      if (body.status === 'cancelled') {
+        if (order.vehicleId) await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
+        const releasedAt = new Date()
+        const released = await tx.vehicleSalesReservation.updateMany({ where: { orderId: order.id, status: 'active' }, data: { status: 'released', releasedAt } })
+        if (order.listingId) await tx.salesListing.updateMany({ where: { id: order.listingId, status: 'reserved' }, data: { status: 'off_shelf' } })
+        if (released.count) await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.vehicle.release', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.message, after: { releasedCount: released.count, releasedAt: releasedAt.toISOString() } } })
+      }
       const updated = await tx.salesTransactionOrder.findUniqueOrThrow({ where: { id: order.id } })
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.status.change', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.message, before: { status: order.status }, after: { status: body.status } } })
+      return updated
+    })
+    return success(result)
+  })
+  app.post('/v1/sales-orders/:id/reserve', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const reservation = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} FOR UPDATE`
+      const order = await tx.salesTransactionOrder.findUnique({ where: { id } })
+      if (!order) throw createHttpError(404, '销售交易订单不存在')
+      if (!['draft', 'pending_payment', 'paid'].includes(order.status)) throw createHttpError(409, '当前订单不能锁车')
+      if (!order.vehicleId) throw createHttpError(409, '请先关联真实交付车辆，车型预售不能占用实车')
+      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
+      const existing = await tx.vehicleSalesReservation.findFirst({ where: { vehicleId: order.vehicleId, status: { in: ['active', 'sold'] } } })
+      if (existing) {
+        if (existing.orderId === order.id) return existing
+        throw createHttpError(409, '该车辆已被其他销售订单锁定或成交')
+      }
+      const result = await tx.vehicleSalesReservation.create({ data: { vehicleId: order.vehicleId, orderId: order.id, listingId: order.listingId, expiresAt: new Date(Date.now() + 86400000) } })
+      await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.vehicle.reserve', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, after: { reservationId: result.id, vehicleId: order.vehicleId, expiresAt: result.expiresAt.toISOString() } } })
+      return result
+    })
+    return success(reservation)
+  })
+  app.post('/v1/sales-orders/:id/vehicle', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = z.object({ vehicleId: z.string().trim().min(1), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const result = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} FOR UPDATE`
+      const order = await tx.salesTransactionOrder.findUnique({ where: { id } })
+      if (!order) throw createHttpError(404, '销售交易订单不存在')
+      if (order.saleMode !== 'preorder' || order.businessType !== 'new_vehicle_sale' || !['draft', 'pending_payment', 'paid'].includes(order.status)) throw createHttpError(409, '当前订单不允许关联预售交付车辆')
+      if (order.vehicleId) {
+        if (order.vehicleId === body.vehicleId) return order
+        throw createHttpError(409, '订单已关联实车，变更车辆需单独审核')
+      }
+      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${body.vehicleId} FOR UPDATE`
+      const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId }, include: { store: true } })
+      if (!vehicle || !vehicle.vin?.trim()) throw createHttpError(400, '请关联已登记真实VIN的交付车辆')
+      if (!order.brandModelProfileId || vehicle.brandModelProfileId !== order.brandModelProfileId) throw createHttpError(400, '交付车辆与预售车型资料不一致')
+      if (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('new_vehicle_sale')) throw createHttpError(409, '该车辆未启用新车销售业务')
+      if (await tx.vehicleSalesReservation.findFirst({ where: { vehicleId: vehicle.id, status: { in: ['active', 'sold'] } }, select: { id: true } })) throw createHttpError(409, '交付车辆已被其他订单占用或成交')
+      const original = order.resourceSnapshot as Record<string, unknown>
+      const updated = await tx.salesTransactionOrder.update({ where: { id: order.id }, data: { vehicleId: vehicle.id, resourceId: vehicle.id, resourceSnapshot: { ...original, preorderSnapshot: original, deliveryVehicle: { vehicleId: vehicle.id, brandModelProfileId: vehicle.brandModelProfileId, vin: vehicle.vin, licensePlate: vehicle.licensePlate, storeId: vehicle.storeId, storeName: vehicle.store.name, capturedAt: new Date().toISOString() } } as Prisma.InputJsonValue } })
+      await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.preorder.vehicle.link', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reason, after: { vehicleId: vehicle.id } } })
       return updated
     })
     return success(result)
@@ -177,6 +251,32 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     })
     return success(result)
   })
+  app.post('/v1/sales-orders/:id/transfer-evidence', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = z.object({ reference: z.string().trim().min(3).max(120), assetIds: z.array(z.string().trim().min(1)).min(1).max(10), transferredAt: z.coerce.date(), remark: z.string().trim().min(1).max(500) }).strict().parse(request.body)
+    const result = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
+      const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
+      if (!order) throw createHttpError(404, '销售交易订单不存在')
+      if (!['used_vehicle_sale', 'consignment_sale'].includes(order.businessType)) throw createHttpError(409, '当前销售类型无需登记过户凭证')
+      if (!['paid', 'delivered'].includes(order.status)) throw createHttpError(409, '订单必须已支付后才能登记过户凭证')
+      const assets = await tx.fileAsset.findMany({ where: { id: { in: [...new Set(body.assetIds)] }, kind: `mall-transfer-${order.id}`, uploadedBy: request.user.sub }, select: { id: true } })
+      if (assets.length !== new Set(body.assetIds).size) throw createHttpError(403, '过户凭证不存在、未受控或不属于当前订单')
+      try { await tx.salesTransactionFinancialEvent.create({ data: { orderId: order.id, eventType: 'transfer_evidence', reference: body.reference, amountCents: 0, evidence: { assetIds: body.assetIds, transferredAt: body.transferredAt.toISOString(), remark: body.remark } as Prisma.InputJsonValue, createdById: request.user.sub } }) } catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw createHttpError(409, '过户凭证已登记'); throw error }
+      await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.transfer_evidence.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { assetIds: body.assetIds, transferredAt: body.transferredAt.toISOString() } } })
+      return { orderId: order.id, reference: body.reference, assetIds: body.assetIds, transferredAt: body.transferredAt.toISOString() }
+    })
+    return success(result)
+  })
+  app.post('/v1/sales-orders/:id/transfer-evidence/upload', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const order = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { id: true } })
+    if (!order) throw createHttpError(404, '销售交易订单不存在')
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024 })
+    return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
+  })
   app.post('/v1/sales-orders/:id/delivery', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
@@ -186,6 +286,19 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (order.status !== 'paid' || order.paidAmountCents <= order.refundedAmountCents) throw createHttpError(409, '订单必须在已支付且未全额退款后才能登记交付')
+      if (order.vehicleId) {
+        await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
+        const reservation = await tx.vehicleSalesReservation.findFirst({ where: { vehicleId: order.vehicleId, status: { in: ['active', 'sold'] } } })
+        if (reservation && reservation.orderId !== order.id) throw createHttpError(409, '车辆已被其他销售订单占用，不能登记交付')
+        if (order.listingId && !reservation) throw createHttpError(409, '请先锁定交付车辆再登记交付')
+        if (reservation) await tx.vehicleSalesReservation.update({ where: { id: reservation.id }, data: { status: 'sold' } })
+      } else if (order.saleMode === 'preorder') throw createHttpError(409, '预售订单必须先关联真实交付车辆')
+      if (order.listingId) await tx.salesListing.updateMany({ where: { id: order.listingId, status: 'reserved' }, data: { status: 'delivered' } })
+      if (order.consignmentMandateId) {
+        await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${order.consignmentMandateId} FOR UPDATE`
+        const changed = await tx.consignmentMandate.updateMany({ where: { id: order.consignmentMandateId, status: 'listed', vehicleId: order.vehicleId }, data: { status: 'sold' } })
+        if (changed.count !== 1) throw createHttpError(409, '寄售委托状态已变化，请复核后交付')
+      }
       try { await tx.salesTransactionFinancialEvent.create({ data: { orderId: order.id, eventType: 'delivery', reference: body.reference, amountCents: 0, evidence: body.evidence as Prisma.InputJsonValue, createdById: request.user.sub } }) } catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw createHttpError(409, '交付凭据已登记'); throw error }
       const updated = await tx.salesTransactionOrder.update({ where: { id: order.id }, data: { status: 'delivered' } })
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.delivery.record', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reference, after: { status: 'delivered' } } })

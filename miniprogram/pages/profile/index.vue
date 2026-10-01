@@ -180,6 +180,9 @@ const gridMenu = ref([
 ]);
 
 const listMenu = ref([
+  { name: '托管中心', icon: 'home-fill', path: '/pages/hosting/index' },
+  { name: '我的托管车辆', icon: 'car-fill', path: '/pages/hosting-sub/vehicle-list/index' },
+  { name: '托管收益', icon: 'rmb-circle-fill', path: '/pages/hosting-sub/income/index' },
   { name: '电子合同', icon: 'file-text', path: '/pages/contracts/index' },
 	{ name: '推广中心', icon: 'share-fill', path: '/pages/profile-sub/promotion-center' },
 	{ name: '合作服务预约', icon: 'calendar', path: '/pages/profile-sub/cooperation-services' },

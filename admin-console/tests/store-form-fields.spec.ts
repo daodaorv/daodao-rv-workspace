@@ -81,7 +81,7 @@ it('新增和编辑提交不写入已移除的服务范围字段', () => {
 })
 
 it('新增和编辑运营配置使用相同规范化规则', () => {
-  const configuration = { serviceCapabilities: [{ code: 'pickup', name: '取车', enabled: false }],
+  const configuration = { mallViewingCapacity: 2, serviceCapabilities: [{ code: 'pickup', name: '取车', enabled: false }],
     notificationReceivers: [], defaultAssignees: [] }
   const create = buildAdminStoreCreatePlan({ activeStoreId: '',
     form: { cityId: 'city', name: '门店', address: '地址', phone: '123', latitude: 30, longitude: 120, businessHours: '09:00-18:00' }, configuration })
@@ -89,6 +89,8 @@ it('新增和编辑运营配置使用相同规范化规则', () => {
   expect(create.status).toBe('ready')
   expect(edit.status).toBe('ready')
   if (create.status === 'ready' && edit.status === 'ready') {
+    expect(create.payload.mallViewingCapacity).toBe(2)
+    expect(edit.payload.mallViewingCapacity).toBe(2)
     expect(create.payload.serviceCapabilities).toEqual(edit.payload.serviceCapabilities)
     expect(create.payload.notificationReceivers).toEqual(edit.payload.notificationReceivers)
     expect(create.payload.defaultAssignees).toEqual(edit.payload.defaultAssignees)

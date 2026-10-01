@@ -82,6 +82,7 @@ export const STORE_TYPE_OPTIONS = [
 export type AdminStoreServiceCapabilityForm = AdminStoreServiceCapability
 
 export type AdminStoreConfigurationForm = {
+  mallViewingCapacity: number
   serviceCapabilities: AdminStoreServiceCapabilityForm[]
   notificationReceivers: AdminStoreNotificationReceiverForm[]
   defaultAssignees: AdminStoreDefaultAssigneeForm[]
@@ -392,6 +393,7 @@ export function normalizeAdminStoreConfiguration(value: unknown) {
   const source = isPlainRecord(value) ? value : {}
 
   return {
+    mallViewingCapacity: typeof source.mallViewingCapacity === 'number' && Number.isInteger(source.mallViewingCapacity) && source.mallViewingCapacity >= 1 && source.mallViewingCapacity <= 50 ? source.mallViewingCapacity : 1,
     serviceCapabilities: normalizeServiceCapabilities(source.serviceCapabilities),
     serviceFeeRules: normalizeServiceFeeRules(source.serviceFeeRules),
     crossStoreReturnRules: normalizeCrossStoreReturnRules(source.crossStoreReturnRules),
@@ -785,6 +787,7 @@ export function createAdminStoreCreateForm(store: AdminStoreRecord | null | unde
 export function createAdminStoreConfigurationForm(store: AdminStoreRecord | null | undefined): AdminStoreConfigurationForm {
   if (!store) {
     return {
+      mallViewingCapacity: 1,
       serviceCapabilities: createCapabilitySelectionCatalog(),
       notificationReceivers: [],
       defaultAssignees: []
@@ -794,6 +797,7 @@ export function createAdminStoreConfigurationForm(store: AdminStoreRecord | null
   const normalizedStore = normalizeAdminStorePayload(store)
 
   return {
+    mallViewingCapacity: normalizedStore.mallViewingCapacity ?? 1,
     serviceCapabilities: mergeServiceCapabilitySelections(normalizedStore.serviceCapabilities),
     notificationReceivers: normalizedStore.notificationReceivers.map((item) => ({
       accountId: normalizeString(item.accountId),
@@ -934,6 +938,7 @@ export function buildAdminStoreCreatePlan(options: {
       ? { serviceArea: buildServiceAreaFromForm(form) } : {})
   }
   if (options.configuration) {
+    payload.mallViewingCapacity = options.configuration.mallViewingCapacity
     payload.serviceCapabilities = normalizeServiceCapabilities(options.configuration.serviceCapabilities)
     payload.notificationReceivers = normalizeNotificationReceiverRows(options.configuration.notificationReceivers)
     payload.defaultAssignees = normalizeDefaultAssigneeRows(options.configuration.defaultAssignees)
@@ -1011,6 +1016,7 @@ export function buildAdminStoreConfigurationUpdatePlan(options: {
   const form = isPlainRecord(options.form) ? options.form : {}
   const payload: UpdateAdminStoreConfigurationParams = {
     storeId,
+    ...(form.mallViewingCapacity !== undefined ? { mallViewingCapacity: Number(form.mallViewingCapacity) } : {}),
     serviceCapabilities: normalizeServiceCapabilities(form.serviceCapabilities),
     notificationReceivers: normalizeNotificationReceiverRows(form.notificationReceivers),
     defaultAssignees: normalizeDefaultAssigneeRows(form.defaultAssignees)

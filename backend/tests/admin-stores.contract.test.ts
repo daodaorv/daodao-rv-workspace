@@ -164,6 +164,18 @@ afterAll(async () => {
 })
 
 describe('admin stores contract', () => {
+  it('saves viewing capacity in canonical store configuration and preserves it when omitted', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const url = `/api/admin/v1/stores/${STORE_ID}/configuration`
+    const update = await app.inject({ method: 'PATCH', url, headers, payload: { mallViewingCapacity: 2, reason: '看车接待容量调整' } })
+    expect(update.statusCode, update.body).toBe(200)
+    expect(update.json().data.mallViewingCapacity).toBe(2)
+    const omitted = await app.inject({ method: 'PATCH', url, headers, payload: { reason: '保留当前容量' } })
+    expect(omitted.json().data.mallViewingCapacity).toBe(2)
+    expect((await app.inject({ method: 'PATCH', url, headers, payload: { mallViewingCapacity: 0 } })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'PATCH', url, headers, payload: { mallViewingCapacity: 1.5 } })).statusCode).toBe(400)
+    await app.inject({ method: 'PATCH', url, headers, payload: { mallViewingCapacity: 1 } })
+  })
   it('updates and deletes cities with dependency protection', async () => {
     const createResponse = await app.inject({
       method: 'POST',
