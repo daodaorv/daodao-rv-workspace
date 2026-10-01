@@ -598,9 +598,6 @@ export function normalizeOrderListSummary(value: unknown): OrderListSummaryState
 
 export function getOrderPrimaryActionLabel(order: OrderRecord) {
   const status = getOrderStatusCode(order)
-  if (order.hostingSelfUseRequest) {
-    return '回托管中心'
-  }
   if (status === 'pending') {
     return order.paymentSummary?.reviewStatus === 'pending' ? '确认付款' : '等待付款'
   }
@@ -621,9 +618,6 @@ export function getOrderPrimaryActionLabel(order: OrderRecord) {
 
 export function getOrderNextStepText(order: OrderRecord) {
   const status = getOrderStatusCode(order)
-  if (order.hostingSelfUseRequest) {
-    return '托管自用订单不在普通租赁流转里处理'
-  }
   if (isOrderArchived(order)) {
     return '订单已归档，后续只处理售后、理赔或复盘记录'
   }
@@ -682,19 +676,6 @@ function normalizeOrderAdditionalServices(value: unknown): NonNullable<OrderReco
       totalPrice: normalizeNumber(item.totalPrice)
     }))
     .filter((item) => Boolean(item.id && item.name && item.quantity > 0))
-}
-
-function normalizeHostingSelfUseRequestSummary(value: unknown) {
-  if (!isPlainRecord(value)) {
-    return undefined
-  }
-
-  return {
-    applicationNo: normalizeString(value.applicationNo),
-    serviceFee: normalizeNumber(value.serviceFee),
-    insuranceFee: normalizeNumber(value.insuranceFee),
-    crossCityFee: normalizeNumber(value.crossCityFee)
-  }
 }
 
 function normalizeTimelineMeta(value: unknown): Record<string, string | number | null> | undefined {
@@ -824,7 +805,6 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     return null
   }
 
-  const hostingSelfUseRequest = normalizeHostingSelfUseRequestSummary(value.hostingSelfUseRequest)
   const aftersaleSummary = normalizeAftersaleSummary(value.aftersaleSummary)
   const aftersaleTimeline = normalizeAftersaleTimeline(value.aftersaleTimeline)
   const archiveCapabilities = isPlainRecord(value.archiveCapabilities)
@@ -880,7 +860,6 @@ export function normalizeOrderRecord(value: unknown): OrderRecord | null {
     latestTransferProofReviewedAt: normalizeNullableString(value.latestTransferProofReviewedAt),
     latestTransferProofReviewRemark: normalizeNullableString(value.latestTransferProofReviewRemark),
     transferProofs: normalizeTransferProofs(value.transferProofs),
-    ...(hostingSelfUseRequest ? { hostingSelfUseRequest } : {}),
     ...(aftersaleSummary ? { aftersaleSummary } : {}),
     ...(aftersaleTimeline.length > 0 ? { aftersaleTimeline } : {})
   }
@@ -961,21 +940,6 @@ export function buildOrderFulfillmentNavigationPlan(order: OrderRecord) {
     return {
       status: 'invalid',
       message: '缺少订单标识'
-    } as const
-  }
-
-  if (order.hostingSelfUseRequest) {
-    const hostingSelfUseRequest = order.hostingSelfUseRequest
-    return {
-      status: 'ready',
-      route: {
-        name: 'hosting-self-use-requests',
-        query: {
-          orderNo: orderNo || orderId || undefined,
-          applicationNo: hostingSelfUseRequest.applicationNo,
-          source: 'order'
-        }
-      }
     } as const
   }
 

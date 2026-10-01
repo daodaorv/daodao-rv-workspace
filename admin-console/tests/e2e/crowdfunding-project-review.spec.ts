@@ -174,7 +174,7 @@ test('crowdfunding project review page keeps approved project visible after relo
   )
 
   try {
-    await page.goto('/crowdfunding/projects')
+    await page.goto('/hosting/crowdfunding')
 
     const row = page.locator('tr').filter({ hasText: project.projectNo }).first()
     await expect(row).toBeVisible()
@@ -245,7 +245,7 @@ test('crowdfunding project review page keeps rejected project visible after relo
   )
 
   try {
-    await page.goto('/crowdfunding/projects')
+    await page.goto('/hosting/crowdfunding')
 
     const row = page.locator('tr').filter({ hasText: project.projectNo }).first()
     await expect(row).toBeVisible()

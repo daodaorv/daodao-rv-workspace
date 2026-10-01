@@ -1,5 +1,6 @@
 import { customAlphabet } from 'nanoid'
 import type { Prisma } from '@prisma/client'
+import { finalizeDailyRentalCoupon } from './coupon-service.js'
 
 export type FulfillmentTaskNextStatus = 'accepted' | 'in_progress' | 'completed' | 'cancelled'
 export type FulfillmentOperatorSource = 'admin_console' | 'mobile_admin' | 'system'
@@ -83,6 +84,8 @@ type OrderForFulfillmentTask = {
   status: string
   vehicleId: string
   returnTime: Date
+  pricingSnapshot?: Prisma.JsonValue | null
+  couponId?: string | null
 }
 
 export type FulfillmentTaskForOrderSync = {
@@ -580,6 +583,13 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
         releasedAt: new Date()
       }
     })
+    const pricing = orderTask.order.pricingSnapshot as { rentalDays?: number; dailyRentalRedeemedDays?: number } | null
+    const coupon = orderTask.order.couponId
+      ? await tx.coupon.findUnique({ where: { id: orderTask.order.couponId }, select: { couponKind: true, unit: true } })
+      : null
+    if (coupon?.couponKind === 'daily_rental_day' && coupon.unit === 'day') {
+      await finalizeDailyRentalCoupon(tx, { orderId: orderTask.order.id, days: pricing?.dailyRentalRedeemedDays ?? 0 })
+    }
     await createOrReuseOrderTask(tx, {
       orderId: orderTask.order.id,
       taskType: 'cleaning',

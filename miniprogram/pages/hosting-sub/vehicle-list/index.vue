@@ -58,7 +58,6 @@
           </view>
 
           <view class="action-row">
-            <button class="ghost-btn" @tap.stop="applySelfUse(vehicle.id)">{{ copy.selfUse }}</button>
             <button class="primary-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ copy.viewDetail }}</button>
           </view>
         </view>
@@ -86,7 +85,6 @@ const copy = {
   todayIncomeLabel: '今日收益',
   monthIncomeLabel: '本月收益',
   totalIncomeLabel: '累计收益',
-  selfUse: '申请自用',
   viewDetail: '查看详情'
 }
 
@@ -132,12 +130,6 @@ function goToHostingCenter() {
 function goToVehicleDetail(vehicleId: string) {
   uni.navigateTo({
     url: `/pages/hosting-sub/vehicle-detail/index?id=${vehicleId}`
-  })
-}
-
-function applySelfUse(vehicleId: string) {
-  uni.navigateTo({
-    url: `/pages/hosting-sub/self-use/index?vehicleId=${vehicleId}`
   })
 }
 

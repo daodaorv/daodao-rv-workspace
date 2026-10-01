@@ -16,7 +16,7 @@ describe('admin console routes', () => {
       expect.arrayContaining([
         expect.objectContaining({
           name: 'crowdfunding-projects',
-          path: 'crowdfunding/projects'
+          path: 'hosting/crowdfunding'
         }),
         expect.objectContaining({
           name: 'campsite-bookings',

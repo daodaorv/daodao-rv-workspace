@@ -5806,3 +5806,22 @@
 # 2026-09-28 统一增值费用中心边界
 
 PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车保险/服务费/异地还车费及营地、旅游附加服务。小程序端继续读取后端返回的费用目录和订单冻结快照，不维护费用价格；优惠券、分润规则、售后成本、静态停放套餐、会员套餐不并入该目录。
+# 2026-09-30 合作服务统一工单字段续增
+
+合作方服务目录接口只返回当前合作方拥有、有效期内且客户可见的服务项目。合作预约历史输入 `pickup`/`return` 仅作为兼容值，服务端保存的统一服务编码为 `handover`；新客户端应直接提交 `handover`。
+
+合作服务列表响应增加 `workOrderId`、`workOrderNo`、`workOrderStatus`、`workOrderServiceCode` 和验收摘要字段。小程序只展示服务进度和是否完成验收，不返回执行应付、供应商底价、分润或结算审核字段。
+# 合作方报价审核与服务预约
+
+- `GET /api/v1/cooperation/my-service-quotes`：读取当前合作方报价及平台审核状态。
+- `POST /api/v1/cooperation/my-service-quotes`：提交服务编码、适用门店、报价金额和计价单位，初始状态为 `pending_review`。
+- `GET /api/v1/cooperation/my-services`：返回已审核报价选项；不再返回历史合作收费规则作为新订单依据。
+- `POST /api/v1/cooperation/my-services`：必须提交 `quoteId`。服务端只接受当前合作方、当前服务、当前门店和有效期内的 `approved` 报价，并将报价快照写入服务订单。
+
+## 房车商城一期基础接口（2026-10-01）
+
+- `GET /api/v1/mall/listings`：公开已上架新车现车、新车预售和二手车车源，支持 `listingType`、`storeId`、`page`、`pageSize`；不返回 VIN、完整车牌、车主联系方式、成本和佣金底价。
+- `GET /api/v1/mall/listings/:id`：公开车源详情和当前发布报价。
+- 登录后可调用 `POST /api/v1/mall/leads`、`POST /api/v1/mall/viewing-appointments`、`POST /api/v1/mall/sell-applications` 提交咨询、看车预约和卖车资料。
+- `GET /api/v1/mall/me/leads`、`GET /api/v1/mall/me/viewing-appointments`、`GET /api/v1/mall/me/sell-applications` 返回本人进度。
+- 当前阶段已提供公开读模型和提交入口；后台上架审核、寄售评估签约与销售锁车工作区仍需后续阶段完成。

@@ -549,20 +549,6 @@ function buildOrderWhere(input: {
       status: {
         notIn: EXCLUDED_HOSTING_INCOME_ORDER_STATUSES as unknown as string[]
       }
-    },
-    {
-      OR: [
-        {
-          remarks: null
-        },
-        {
-          remarks: {
-            not: {
-              contains: 'hosting-self-use:'
-            }
-          }
-        }
-      ]
     }
   ]
 

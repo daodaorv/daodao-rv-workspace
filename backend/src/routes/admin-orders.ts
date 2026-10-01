@@ -131,14 +131,6 @@ type AdminOrderWithRelations = Prisma.OrderGetPayload<{
       }
     }
     incidentReports: true
-    hostingSelfUseRequest: {
-      select: {
-        applicationNo: true
-        serviceFee: true
-        insuranceFee: true
-        crossCityFee: true
-      }
-    }
   }
 }>
 
@@ -431,15 +423,6 @@ function calculateRentalAdditionalServicesFee(additionalServices: RentalAddition
 }
 
 function calculateAdminOrderPrice(order: AdminOrderWithRelations) {
-  if (order.hostingSelfUseRequest) {
-    return {
-      rentalFee: 0,
-      insuranceFee: order.hostingSelfUseRequest.insuranceFee,
-      serviceFee: order.hostingSelfUseRequest.serviceFee + order.hostingSelfUseRequest.crossCityFee,
-      depositAmount: 0
-    }
-  }
-
   const rentalDays = getRentalDays(order.pickupTime, order.returnTime)
   const insuranceType = normalizeInsuranceType(order.insuranceType)
   const insuranceFee = (insuranceType ? (INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
@@ -563,14 +546,6 @@ function toAdminOrderPayload(order: AdminOrderWithRelations) {
         latest: order.incidentReports[0] ?? null
       }
     },
-    hostingSelfUseRequest: order.hostingSelfUseRequest
-      ? {
-          applicationNo: order.hostingSelfUseRequest.applicationNo,
-          serviceFee: centsToYuan(order.hostingSelfUseRequest.serviceFee),
-          insuranceFee: centsToYuan(order.hostingSelfUseRequest.insuranceFee),
-          crossCityFee: centsToYuan(order.hostingSelfUseRequest.crossCityFee)
-        }
-      : undefined
   }
 }
 
@@ -643,14 +618,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
         }
       },
       incidentReports: true,
-      hostingSelfUseRequest: {
-        select: {
-          applicationNo: true,
-          serviceFee: true,
-          insuranceFee: true,
-          crossCityFee: true
-        }
-      }
+
     } satisfies Prisma.OrderInclude
 
     const [
@@ -833,14 +801,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
           }
         },
         incidentReports: true,
-        hostingSelfUseRequest: {
-          select: {
-            applicationNo: true,
-            serviceFee: true,
-            insuranceFee: true,
-            crossCityFee: true
-          }
-        }
+
       }
     })
 

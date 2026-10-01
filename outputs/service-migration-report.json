@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-09-29T18:52:51.496Z",
+  "counts": {
+    "catalog": 8,
+    "capabilities": 0,
+    "executors": 0,
+    "executorTypes": 0,
+    "workOrders": 0,
+    "cooperationOrders": 0,
+    "incidents": 0,
+    "linkedTasks": 0
+  },
+  "unresolved": {
+    "executorTypesWithoutCatalog": 0
+  },
+  "risk": "no_unresolved_executor_catalog_links",
+  "note": "目录关系已由最终迁移设为非空外键；真实环境仍需在迁移前报告中核对未知服务类型、重复关系及来源快照。"
+}

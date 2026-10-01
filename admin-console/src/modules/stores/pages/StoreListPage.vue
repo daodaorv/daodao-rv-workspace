@@ -36,7 +36,7 @@
     <el-table v-loading="loading" :data="storeRows" row-key="display.rowKey" border empty-text="暂无门店数据">
       <el-table-column label="门店" min-width="220">
         <template #default="{ row }">
-          <strong>{{ row.display.name }}</strong>
+            <strong class="store-name-link" role="button" tabindex="0" @click="openStoreDetailWithVehicles(row.store)" @keydown.enter="openStoreDetailWithVehicles(row.store)">{{ row.display.name }}</strong>
           <small class="muted">{{ row.display.address }}</small>
         </template>
       </el-table-column>
@@ -67,7 +67,7 @@
       <el-table-column label="运营摘要" min-width="260">
         <template #default="{ row }">
           车辆 {{ row.display.vehicleCount }} / 取车 {{ row.display.pickupOrderCount }} / 还车 {{ row.display.returnOrderCount }}
-          <small class="muted">{{ row.display.storeType }} / 托管 {{ row.display.hostingApplicationCount }} / 自用 {{ row.display.selfUseRequestCount }}</small>
+          <small class="muted">{{ row.display.storeType }} / 托管 {{ row.display.hostingApplicationCount }}</small>
         </template>
       </el-table-column>
       <el-table-column label="开业日期" min-width="120">
@@ -83,6 +83,7 @@
       <el-table-column label="操作" min-width="170" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="loadDetail(row.store)">配置</el-button>
+          <el-button link type="primary" @click="openStoreDetailWithVehicles(row.store)">车辆</el-button>
           <el-button link :type="row.display.status === 'disabled' ? 'success' : 'warning'" @click="changeStoreStatus(row.store)">
             {{ row.display.status === 'disabled' ? '启用' : '停用' }}
           </el-button>
@@ -336,6 +337,35 @@
       </div>
     </el-drawer>
 
+    <el-drawer v-model="storeVehiclesVisible" size="720px" title="门店车辆">
+      <div class="drawer-actions">
+        <el-button type="primary" @click="openStoreVehicleCreate">新增车辆</el-button>
+      </div>
+      <el-alert v-if="storeVehiclesError" type="error" :closable="false" :title="storeVehiclesError" />
+      <el-table v-loading="storeVehiclesLoading" :data="storeVehicles" border empty-text="该门店暂无车辆">
+        <el-table-column label="车辆" min-width="220"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.vin || '未录入 VIN' }}</small></template></el-table-column>
+        <el-table-column label="业务形态" min-width="150"><template #default="{ row }">{{ (row.businessForms || []).join('、') || '-' }}</template></el-table-column>
+        <el-table-column label="状态" prop="status" min-width="100" />
+        <el-table-column label="操作" width="100"><template #default="{ row }"><el-button link type="primary" @click="openStoreVehicleEdit(row)">编辑</el-button></template></el-table-column>
+      </el-table>
+    </el-drawer>
+
+    <el-drawer v-model="storeVehicleEditVisible" size="520px" title="编辑门店车辆">
+      <el-form label-position="top">
+        <el-form-item label="车辆名称"><el-input v-model="storeVehicleEditForm.name" /></el-form-item>
+        <el-form-item label="品牌"><el-input v-model="storeVehicleEditForm.brand" /></el-form-item>
+        <el-form-item label="型号"><el-input v-model="storeVehicleEditForm.model" /></el-form-item>
+        <el-form-item label="车牌"><el-input v-model="storeVehicleEditForm.licensePlate" /></el-form-item>
+        <el-form-item label="VIN"><el-input v-model="storeVehicleEditForm.vin" /></el-form-item>
+        <el-form-item label="初始里程（公里）"><el-input-number v-model="storeVehicleEditForm.mileage" :min="0" :precision="0" /></el-form-item>
+        <el-form-item label="状态"><el-select v-model="storeVehicleEditForm.status"><el-option label="可租" value="available" /><el-option label="下线" value="offline" /><el-option label="维修" value="maintenance" /><el-option label="清洁" value="cleaning" /><el-option label="锁定" value="locked" /></el-select></el-form-item>
+        <el-form-item label="保险状态"><el-checkbox v-model="storeVehicleEditForm.insured" true-value="insured" false-value="uninsured">在保</el-checkbox></el-form-item>
+        <el-form-item label="保险到期"><el-date-picker v-model="storeVehicleEditForm.insuranceExpireAt" value-format="YYYY-MM-DD" :disabled="storeVehicleEditForm.insured !== 'insured'" /></el-form-item>
+        <el-form-item label="车联网设备绑定状态"><el-select v-model="storeVehicleEditForm.telematicsBindingStatus"><el-option label="未绑定" value="unbound" /><el-option label="待验收" value="pending" /><el-option label="已绑定" value="bound" /><el-option label="已暂停" value="suspended" /></el-select><small class="field-hint">指 GPS/车联网设备与平台车辆档案的绑定状态。</small></el-form-item>
+      </el-form>
+      <div class="drawer-actions"><el-button @click="storeVehicleEditVisible = false">取消</el-button><el-button type="primary" :loading="storeVehicleEditSaving" @click="saveStoreVehicleEdit">保存</el-button></div>
+    </el-drawer>
+
 
   </div>
 </template>
@@ -383,6 +413,7 @@ import {
   updateAdminStoreStatus
 } from '@/api/store'
 import { fetchMapClientConfig } from '@/api/system'
+import { fetchAdminVehicles, updateAdminVehicleProfile, updateAdminVehicleStatus } from '@/api/vehicles'
 import type { AdminStoreConfigurationOptionsPayload, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types'
 import {
   buildAdminCityDeletePlan,
@@ -465,6 +496,60 @@ const storeRows = computed(() =>
     config: createAdminStoreConfigurationSummaryDisplay(store)
   }))
 )
+const storeVehiclesVisible = ref(false)
+const storeVehiclesLoading = ref(false)
+const storeVehiclesError = ref('')
+const storeVehicles = ref<any[]>([])
+const storeVehiclesStoreId = ref('')
+const storeVehicleEditVisible = ref(false)
+const storeVehicleEditSaving = ref(false)
+const storeVehicleEditForm = ref<any>({ id: '', name: '', brand: '', model: '', licensePlate: '', vin: '', mileage: undefined, status: 'available', insured: 'uninsured', insuranceExpireAt: '', telematicsBindingStatus: 'unbound' })
+
+async function openStoreVehicles(store: { id: string; name: string }) {
+  storeVehiclesStoreId.value = store.id
+  storeVehiclesVisible.value = true
+  storeVehiclesLoading.value = true
+  storeVehiclesError.value = ''
+  try {
+    const result = await fetchAdminVehicles({ storeId: store.id, page: 1, pageSize: 50 })
+    storeVehicles.value = result.vehicles
+  } catch (error) {
+    storeVehiclesError.value = error instanceof Error ? error.message : '门店车辆加载失败'
+  } finally {
+    storeVehiclesLoading.value = false
+  }
+}
+
+async function openStoreDetailWithVehicles(store: any) {
+  await loadDetail(store)
+  await openStoreVehicles(store)
+}
+
+function openStoreVehicleCreate() {
+  if (!storeVehiclesStoreId.value) return
+  router.push(`/vehicles?create=1&storeId=${encodeURIComponent(storeVehiclesStoreId.value)}`)
+}
+
+function openStoreVehicleEdit(vehicle: any) {
+  storeVehicleEditForm.value = { id: vehicle.id, name: vehicle.name || '', brand: vehicle.brand || '', model: vehicle.model || '', licensePlate: vehicle.licensePlate || '', vin: vehicle.vin || '', mileage: vehicle.mileage, status: vehicle.status || 'available', insured: vehicle.insuranceStatus === 'insured' ? 'insured' : 'uninsured', insuranceExpireAt: vehicle.insuranceExpireAt || '', telematicsBindingStatus: vehicle.telematicsBindingStatus || 'unbound' }
+  storeVehicleEditVisible.value = true
+}
+
+async function saveStoreVehicleEdit() {
+  const form = storeVehicleEditForm.value
+  if (!form.id) return
+  storeVehicleEditSaving.value = true
+  try {
+    await updateAdminVehicleProfile({ vehicleId: form.id, name: form.name, brand: form.brand, model: form.model, licensePlate: form.licensePlate, vin: form.vin, mileage: form.mileage, insuranceStatus: form.insured, insuranceExpireAt: form.insuranceExpireAt, telematicsBindingStatus: form.telematicsBindingStatus })
+    await updateAdminVehicleStatus({ vehicleId: form.id, status: form.status })
+    storeVehicleEditVisible.value = false
+    if (storeVehiclesStoreId.value) await openStoreVehicles({ id: storeVehiclesStoreId.value, name: '' })
+  } catch (error) {
+    storeVehiclesError.value = error instanceof Error ? error.message : '车辆保存失败'
+  } finally {
+    storeVehicleEditSaving.value = false
+  }
+}
 
 function createEmptyNotificationReceiver() {
   return {

@@ -87,6 +87,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         const staff = await tx.account.findFirst({ where: { phone: parsed.data.assigneePhone, userType: 'mobile_admin', status: 'active' } })
         if (!signer || !staff || (staff.adminStoreId && staff.adminStoreId !== service.storeId)) throw createHttpError(400, '签署人或现场员工账号不可用，或员工不属于该门店')
         const saved = await tx.cooperationServiceOrder.update({ where: { id }, data: { status: 'confirmed', signerAccountId: signer.id, assigneeId: staff.id, authorizationRef: parsed.data.authorizationRef, confirmedAt: new Date(), confirmedById: request.user.sub, updatedById: request.user.sub, version: { increment: 1 } }, include })
+        if (service.workOrderId) await tx.serviceWorkOrder.update({ where: { id: service.workOrderId }, data: { status: 'published', assigneeId: staff.id } })
         await tx.adminAuditLog.create({ data: { module: 'cooperation', action: `cooperation.${mode}.confirm`, actorId: request.user.sub, targetType: 'cooperation_service', targetId: id, reason: parsed.data.authorizationRef, after: { signerAccountId: signer.id, assigneeId: staff.id, version: saved.version, checkedAuthorization: true } } })
         return payload(saved, audience)
       }))

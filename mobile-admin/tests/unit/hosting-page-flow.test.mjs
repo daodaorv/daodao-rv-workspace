@@ -129,7 +129,7 @@ test('hosting page flow loads and summarizes hosting-only tasks', async () => {
               id: 'hosting-return',
               taskType: 'return',
               status: 'completed',
-              remarks: 'hosting-self-use:HSU001'
+              remarks: 'hosting-owner-car:HSU001'
             }
           ],
       pagination: {

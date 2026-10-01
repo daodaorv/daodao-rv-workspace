@@ -117,7 +117,7 @@ async function createReviewedCrowdfundingProject(input: { totalShares?: number; 
     payload: {
       modelId,
       title: `份额流转项目 ${Date.now()}`,
-      description: '用于众筹份额流转、自用预约和收益提现契约测试',
+      description: '用于众筹份额流转和收益提现契约测试',
       totalShares,
       pricePerShare: 2.5,
       durationDays: 30,
@@ -1140,101 +1140,21 @@ describe('crowdfunding contract', () => {
     })
   })
 
-  it('books crowdfunding self-use within quota and rejects duplicate or over-quota bookings', async () => {
-    const { projectId, shareId } = await createReviewedCrowdfundingProject()
-
+  it('rejects retired crowdfunding self-use endpoints', async () => {
     const availabilityResponse = await app.inject({
       method: 'GET',
-      url: `/api/v1/crowdfunding/self-use/available-dates?projectId=${projectId}&shareId=${shareId}`,
-      headers: {
-        authorization: `Bearer ${customerToken}`
-      }
+      url: '/api/v1/crowdfunding/self-use/available-dates?projectId=retired&shareId=retired',
+      headers: { authorization: `Bearer ${customerToken}` }
     })
-
-    expect(availabilityResponse.statusCode).toBe(200)
-    expect(availabilityResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        dates: expect.any(Array),
-        maxDaysPerMonth: 3,
-        quota: {
-          total: 3,
-          used: 0,
-          remaining: 3
-        },
-        stores: expect.arrayContaining([
-          expect.objectContaining({
-            id: expect.any(String),
-            name: expect.any(String)
-          })
-        ])
-      }
-    })
-
-    const storeId = availabilityResponse.json().data.stores[0].id as string
-    const bookingPayload = {
-      projectId,
-      shareId,
-      startDate: '2030-06-01',
-      endDate: '2030-06-02',
-      storeId,
-      purpose: 'family trip'
-    }
+    expect(availabilityResponse.statusCode).toBe(410)
 
     const bookingResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/crowdfunding/self-use/book',
-      headers: {
-        authorization: `Bearer ${customerToken}`
-      },
-      payload: bookingPayload
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { projectId: 'retired', shareId: 'retired', startDate: '2030-06-01', endDate: '2030-06-02' }
     })
-
-    expect(bookingResponse.statusCode).toBe(200)
-    expect(bookingResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        id: expect.any(String),
-        bookingNo: expect.any(String),
-        projectId,
-        shareId,
-        days: 2,
-        status: 'pending',
-        quota: {
-          total: 3,
-          used: 2,
-          remaining: 1
-        }
-      }
-    })
-
-    const duplicateBookingResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/crowdfunding/self-use/book',
-      headers: {
-        authorization: `Bearer ${customerToken}`
-      },
-      payload: bookingPayload
-    })
-    expect(duplicateBookingResponse.statusCode).toBe(400)
-
-    const overQuotaResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/crowdfunding/self-use/book',
-      headers: {
-        authorization: `Bearer ${customerToken}`
-      },
-      payload: {
-        projectId,
-        shareId,
-        startDate: '2030-06-03',
-        endDate: '2030-06-05',
-        storeId,
-        purpose: 'over quota trip'
-      }
-    })
-    expect(overQuotaResponse.statusCode).toBe(400)
+    expect(bookingResponse.statusCode).toBe(410)
+    expect(bookingResponse.json()).toMatchObject({ code: 410, data: null })
   })
 })

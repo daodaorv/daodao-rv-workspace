@@ -51,7 +51,7 @@ describe('app shell navigation', () => {
     expect(getMenuGroupKeyByPath('/fulfillment/tasks')).toBe('leasing')
     expect(getMenuGroupKeyByPath('/vehicles')).toBe('vehicles')
     expect(getMenuGroupKeyByPath('/stores')).toBe('stores')
-    expect(getMenuGroupKeyByPath('/crowdfunding/projects')).toBe('crowdfunding')
+    expect(getMenuGroupKeyByPath('/hosting/crowdfunding')).toBe('hosting')
     expect(getMenuGroupKeyByPath('/hosting/operations')).toBe('hosting')
     expect(getMenuGroupKeyByPath('/notifications')).toBe('marketing')
     expect(getMenuGroupKeyByPath('/enterprise/bookings')).toBe('enterprise')
@@ -63,6 +63,13 @@ describe('app shell navigation', () => {
     expect(getMenuGroupKeyByPath('/cooperation/supplier-cost-rules')).toBeUndefined()
     expect(new Set(menuItems.map(item => item.to)).size).toBe(menuItems.length)
     expect(menuItems.some(item => item.to === '/finance/sales-orders')).toBe(false)
+  })
+
+  it('shows commission configuration only through the finance settlement center', () => {
+    const commissionMenus = menuItems.filter(item => item.to === '/finance/commission' || item.to === '/finance/settlements')
+    expect(commissionMenus.map(item => item.to)).toEqual(['/finance/settlements'])
+    expect(getMenuGroupKeyByPath('/finance/settlements')).toBe('finance')
+    expect(menuGroups.find(group => group.key === 'cooperation-services')?.items.map(item => item.to)).not.toContain('/finance/commission')
   })
 
   it('places payment review under finance funds navigation', () => {
@@ -104,7 +111,7 @@ describe('app shell navigation', () => {
   })
 
   it('exposes the crowdfunding project review entry in the sidebar', () => {
-    expectMenuPath('/crowdfunding/projects')
+    expectMenuPath('/hosting/crowdfunding')
   })
 
   it('exposes the campsite bookings entry in the sidebar', () => {
@@ -129,6 +136,7 @@ describe('app shell navigation', () => {
 
   it('maps the crowdfunding route to a page title', () => {
     expect(appShellSource).toContain("'crowdfunding-projects'")
+    expect(appShellSource).toContain("section: '托管中心'")
   })
 
   it('maps the campsite bookings route to a page title', () => {
@@ -198,11 +206,12 @@ describe('app shell navigation', () => {
     expectMenuPath('/notifications')
   })
 
-  it('separates vehicle, store, hosting, and crowdfunding domains into their own business groups', () => {
+  it('keeps vehicle, store, and hosting entries in their owning business groups', () => {
     expect(getMenuGroupKeyByPath('/vehicles')).toBe('vehicles')
     expect(getMenuGroupKeyByPath('/stores')).toBe('stores')
     expect(getMenuGroupKeyByPath('/hosting/purchase-applications')).toBe('hosting')
-    expect(getMenuGroupKeyByPath('/crowdfunding/projects')).toBe('crowdfunding')
+    expect(getMenuGroupKeyByPath('/hosting/crowdfunding')).toBe('hosting')
+    expect(menuItems.some(item => item.to === '/crowdfunding/projects')).toBe(false)
   })
 
   it('maps the newly closed admin gap routes to page titles', () => {

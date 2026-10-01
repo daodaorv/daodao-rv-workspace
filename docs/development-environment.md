@@ -2,7 +2,7 @@
 
 ## 2026-09-21 PC菜单治理验证
 
-本轮PC开发服务位于 http://localhost:5174 。后端沿用3001现有Docker实例，未修改后端源码和数据库结构，因此未重建容器。真实Edge回归使用`ADMIN_CONSOLE_E2E_BROWSER_CHANNEL=msedge`及`ADMIN_CONSOLE_E2E_FRONTEND_PORT=5174`，执行`npm --prefix admin-console run test:e2e -- cooperation-commission-settlement.spec.ts`，两项通过。额外检查合作应收期间汇总、商城分类和结算页签无失败请求。
+PC 管理端固定使用 http://localhost:5175；用户 H5 固定使用 http://localhost:5174；移动管理端 H5 固定使用 http://localhost:5173。后端固定使用 http://127.0.0.1:3001。真实 Edge 回归使用 `ADMIN_CONSOLE_E2E_BROWSER_CHANNEL=msedge` 及 `ADMIN_CONSOLE_E2E_FRONTEND_PORT=5175`。
 
 全量顺序为后端测试、PC测试、移动管理端、小程序；首轮PC新增路由测试超时，改为隔离页面加载的路由测试后PC644项通过，再执行后两端通过。测试过程未重启后端。当前GitNexus文档指定CLI路径不存在，不能声称已刷新图谱，本轮用直接代码引用与测试确认影响面。
 
@@ -274,7 +274,7 @@ npm run desktop:workflow
 - `desktop:mini -- miniprogram patrol --connect-only --auto-port 9420` 已验证会真实 `reLaunch` 小程序端核心页面：`pages/index/index`、`pages/vehicle/list`、`pages/community/index`、`pages/hosting/index`、`pages/profile/index`、`pages/auth/login`，报告写入 `output/mini-automator/miniprogram/patrol-report.json`。
 - `desktop:mini -- mobile-admin patrol --connect-only --auto-port 9421` 已验证会真实 `reLaunch` 移动管理端核心页面：`pages/login/index`、`pages/workbench/index`、`pages/tasks/index`、`pages/hosting/index`、`pages/mine/index`，报告写入 `output/mini-automator/mobile-admin/patrol-report.json`。
 - `desktop:workflow` 先检查，再运行仓库测试、PC 浏览器 E2E、微信开发者工具预览，并对小程序端和移动管理端执行 `desktop:mini` 页面巡检。
-- 在 Codex in-app Browser 做 PC 管理端本地视觉验收时，优先打开 `http://localhost:5173/`；部分浏览器安全/拦截策略会对 `http://127.0.0.1:5173/` 返回 `ERR_BLOCKED_BY_CLIENT`，但同一 Vite 服务通过 `localhost` 可正常加载。后端 API 基址仍可按环境配置继续使用 `http://127.0.0.1:3001/api`。
+- 在 Codex in-app Browser 做 PC 管理端本地视觉验收时，优先打开 `http://localhost:5175/`。用户 H5 打开 `http://localhost:5174/`，移动管理端 H5 打开 `http://localhost:5173/`；后端 API 基址仍使用 `http://127.0.0.1:3001/api`。
 - 临时交互式浏览器操作可使用已安装的 `agent-browser`：先 `agent-browser open <url>`，再 `agent-browser snapshot -i` 获取元素引用，随后 `click`、`fill`、`screenshot`。批量巡检仍优先用仓库脚本。
 - 这套入口依赖本机已安装的 HBuilderX、微信开发者工具 CLI、`agent-browser`、`miniprogram-automator` 和仓库现有 Playwright 依赖，不会替代真机拍照、扫码、定位和人工审核。
 

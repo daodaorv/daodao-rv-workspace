@@ -1,6 +1,5 @@
 import { getTaskStatusCode } from './api-logic.mjs'
 
-const HOSTING_SELF_USE_PREFIX = 'hosting-self-use:'
 const HOSTING_OWNER_CAR_PREFIX = 'hosting-owner-car:'
 const OPEN_TASK_STATUSES = ['pending', 'accepted', 'in_progress']
 
@@ -15,7 +14,7 @@ export function normalizeHostingViewCode(activeView = 'all') {
 }
 
 export const HOSTING_SCOPE_ITEMS = [
-  '当前托管范围覆盖托管自用取车、托管自用还车和自有车现场核验。',
+  '当前托管范围只覆盖自有车现场核验；普通租赁取还车属于租赁履约任务。',
   '自有车托管申请仍由 PC 管理端审核，本页只处理审核后生成的托管现场任务。',
   '现场核验完成时必须采集 VIN、电子签字、合同归档和车辆入库结果。'
 ]
@@ -156,7 +155,7 @@ export function isHostingTask(task) {
   }
 
   const remarks = typeof task?.remarks === 'string' ? task.remarks.trim() : ''
-  return remarks.startsWith(HOSTING_SELF_USE_PREFIX) || remarks.startsWith(HOSTING_OWNER_CAR_PREFIX)
+  return remarks.startsWith(HOSTING_OWNER_CAR_PREFIX)
 }
 
 export function getHostingApplicationNo(task) {
@@ -172,10 +171,6 @@ export function getHostingApplicationNo(task) {
   const remarks = typeof task?.remarks === 'string' ? task.remarks.trim() : ''
   if (remarks.startsWith(HOSTING_OWNER_CAR_PREFIX)) {
     return remarks.slice(HOSTING_OWNER_CAR_PREFIX.length).trim()
-  }
-
-  if (remarks.startsWith(HOSTING_SELF_USE_PREFIX)) {
-    return remarks.slice(HOSTING_SELF_USE_PREFIX.length).trim()
   }
 
   return ''
@@ -250,7 +245,7 @@ export function createHostingCards(summary) {
 
 export function createHostingEmptyStateText(activeView, activeViewName) {
   if (activeView === 'all') {
-    return '当前暂无托管现场任务，托管自用或自有车核验任务生成后会显示在这里。'
+    return '当前暂无托管现场任务，自有车核验任务生成后会显示在这里。'
   }
 
   return `当前没有${activeViewName}托管任务。`
@@ -262,11 +257,11 @@ export function getHostingTaskScopeLabel(task) {
   }
 
   if (task?.taskType === 'pickup') {
-    return '托管自用取车'
+    return '托管取车现场任务'
   }
 
   if (task?.taskType === 'return') {
-    return '托管自用还车'
+    return '托管还车现场任务'
   }
 
   return '托管现场任务'

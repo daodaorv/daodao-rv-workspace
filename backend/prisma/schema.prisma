@@ -12,6 +12,7 @@ model Account {
   serviceExecutorDirectories              ServiceExecutorDirectory[]            @relation("ServiceExecutorAccount")
   cooperationSigningServices              CooperationServiceOrder[]             @relation("CooperationSigner")
   cooperationAssignedServices             CooperationServiceOrder[]             @relation("CooperationAssignee")
+  reviewedCooperationServiceQuotes         CooperationPartnerServiceQuote[]     @relation("CooperationQuoteReviewer")
   electronicContracts                     ElectronicContract[]
   id                                      String                                @id @default(cuid())
   phone                                   String                                @unique
@@ -89,8 +90,6 @@ model Account {
   hostingOwnerCarApplications             HostingOwnerCarApplication[]          @relation("HostingOwnerCarApplicationApplicant")
   reviewedHostingOwnerCarApplications     HostingOwnerCarApplication[]          @relation("HostingOwnerCarApplicationReviewer")
   hostingVehicleBindings                  HostingVehicleBinding[]               @relation("HostingVehicleBindingOwner")
-  hostingSelfUseRequests                  HostingSelfUseRequest[]               @relation("HostingSelfUseRequestApplicant")
-  reviewedHostingSelfUseRequests          HostingSelfUseRequest[]               @relation("HostingSelfUseRequestReviewer")
   initiatedCrowdfundingProjects           CrowdfundingProject[]                 @relation("CrowdfundingProjectInitiator")
   reviewedCrowdfundingProjects            CrowdfundingProject[]                 @relation("CrowdfundingProjectReviewer")
   crowdfundingSubscriptions               CrowdfundingSubscription[]
@@ -98,7 +97,6 @@ model Account {
   boughtCrowdfundingShareListings         CrowdfundingShareListing[]            @relation("CrowdfundingShareListingBuyer")
   crowdfundingIncomeRecords               CrowdfundingIncomeRecord[]
   crowdfundingIncomeWithdrawals           CrowdfundingIncomeWithdrawal[]
-  crowdfundingSelfUseBookings             CrowdfundingSelfUseBooking[]
   campsiteBookings                        CampsiteBooking[]
   reviewedCampsiteBookingRefunds          CampsiteBookingRefund[]               @relation("CampsiteBookingRefundReviewer")
   campsiteBookingRefunds                  CampsiteBookingRefund[]               @relation("CampsiteBookingRefundApplicant")
@@ -444,6 +442,7 @@ model MembershipEntitlement {
   @@index([benefitId, status])
   @@index([packageId, issuedAt])
   @@index([sourceType, sourceId])
+  @@unique([sourceType, sourceId])
 }
 
 model MembershipEntitlementEvent {
@@ -975,9 +974,6 @@ model Store {
   pickupOrders                    Order[]                         @relation("PickupStore")
   returnOrders                    Order[]                         @relation("ReturnStore")
   hostingOwnerCarApplications     HostingOwnerCarApplication[]
-  pickupHostingSelfUseRequests    HostingSelfUseRequest[]         @relation("HostingSelfUsePickupStore")
-  returnHostingSelfUseRequests    HostingSelfUseRequest[]         @relation("HostingSelfUseReturnStore")
-  crowdfundingSelfUseBookings     CrowdfundingSelfUseBooking[]
   pickupSpecialOfferProducts      SpecialOfferProduct[]           @relation("SpecialOfferPickupStore")
   returnSpecialOfferProducts      SpecialOfferProduct[]           @relation("SpecialOfferReturnStore")
   operationLogs                   StoreOperationLog[]
@@ -1104,7 +1100,6 @@ model Vehicle {
   locks                   VehicleLock[]
   orders                  Order[]
   hostingBindings         HostingVehicleBinding[]
-  hostingSelfUseRequests  HostingSelfUseRequest[]
   specialOfferProducts    SpecialOfferProduct[]
   operationRecords        VehicleOperationRecord[]
   transferRecords         VehicleTransferRecord[]
@@ -1339,50 +1334,10 @@ model HostingVehicleBinding {
   updatedAt           DateTime                @updatedAt
   account             Account                 @relation("HostingVehicleBindingOwner", fields: [accountId], references: [id], onDelete: Cascade)
   vehicle             Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  selfUseRequests     HostingSelfUseRequest[]
 
   @@unique([accountId, vehicleId])
   @@index([accountId, status, createdAt])
   @@index([vehicleId, createdAt])
-}
-
-model HostingSelfUseRequest {
-  id                String                @id @default(cuid())
-  applicationNo     String                @unique
-  accountId         String
-  bindingId         String
-  vehicleId         String
-  pickupStoreId     String
-  returnStoreId     String
-  pickupTime        DateTime
-  returnTime        DateTime
-  insurancePlan     String?
-  differentLocation Boolean               @default(false)
-  serviceFee        Int                   @default(0)
-  insuranceFee      Int                   @default(0)
-  crossCityFee      Int                   @default(0)
-  totalFee          Int
-  status            String                @default("pending")
-  reviewRemark      String?
-  reviewedAt        DateTime?
-  reviewedById      String?
-  orderId           String?               @unique
-  createdAt         DateTime              @default(now())
-  updatedAt         DateTime              @updatedAt
-  account           Account               @relation("HostingSelfUseRequestApplicant", fields: [accountId], references: [id], onDelete: Cascade)
-  binding           HostingVehicleBinding @relation(fields: [bindingId], references: [id], onDelete: Restrict)
-  vehicle           Vehicle               @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  pickupStore       Store                 @relation("HostingSelfUsePickupStore", fields: [pickupStoreId], references: [id], onDelete: Restrict)
-  returnStore       Store                 @relation("HostingSelfUseReturnStore", fields: [returnStoreId], references: [id], onDelete: Restrict)
-  reviewer          Account?              @relation("HostingSelfUseRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  order             Order?                @relation("HostingSelfUseRequestOrder", fields: [orderId], references: [id], onDelete: Restrict)
-
-  @@index([accountId, createdAt])
-  @@index([bindingId, createdAt])
-  @@index([vehicleId, createdAt])
-  @@index([status, createdAt])
-  @@index([pickupStoreId, createdAt])
-  @@index([returnStoreId, createdAt])
 }
 
 model CrowdfundingModel {
@@ -1438,7 +1393,6 @@ model CrowdfundingProject {
   subscriptions          CrowdfundingSubscription[]
   shareListings          CrowdfundingShareListing[]
   incomeRecords          CrowdfundingIncomeRecord[]
-  selfUseBookings        CrowdfundingSelfUseBooking[]
 
   @@index([modelId, createdAt])
   @@index([initiatorId, createdAt])
@@ -1464,7 +1418,6 @@ model CrowdfundingSubscription {
   project               CrowdfundingProject          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   account               Account                      @relation(fields: [accountId], references: [id], onDelete: Cascade)
   shareListings         CrowdfundingShareListing[]
-  selfUseBookings       CrowdfundingSelfUseBooking[]
 
   @@index([accountId, createdAt])
   @@index([projectId, createdAt])
@@ -1545,30 +1498,6 @@ model CrowdfundingIncomeWithdrawal {
   @@index([accountId, status, createdAt])
 }
 
-model CrowdfundingSelfUseBooking {
-  id        String                   @id @default(cuid())
-  bookingNo String                   @unique
-  accountId String
-  projectId String
-  shareId   String
-  storeId   String
-  startDate DateTime
-  endDate   DateTime
-  days      Int
-  purpose   String?
-  status    String                   @default("pending")
-  createdAt DateTime                 @default(now())
-  updatedAt DateTime                 @updatedAt
-  account   Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  project   CrowdfundingProject      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  share     CrowdfundingSubscription @relation(fields: [shareId], references: [id], onDelete: Cascade)
-  store     Store                    @relation(fields: [storeId], references: [id], onDelete: Restrict)
-
-  @@index([accountId, projectId, status, startDate])
-  @@index([shareId, status, startDate])
-  @@index([storeId, status, startDate])
-}
-
 model VehicleFavorite {
   id        String   @id @default(cuid())
   accountId String
@@ -1645,7 +1574,6 @@ model Order {
   guaranteeLedgers          OrderGuaranteeLedger[]
   statusLogs                OrderStatusLog[]
   fulfillmentTasks          FulfillmentTask[]
-  hostingSelfUseRequest     HostingSelfUseRequest?                @relation("HostingSelfUseRequestOrder")
   extensionRequests         OrderExtensionRequest[]
   incidentReports           OrderIncidentReport[]
   incidentResolutionLedgers OrderIncidentResolutionLedger[]
@@ -1670,6 +1598,12 @@ model SalesTransactionOrder {
   feeSnapshot                Json
   attributionSnapshot        Json?
   supplierSettlementSnapshot Json?
+  listingId                 String?
+  quoteId                   String?
+  vehicleId                 String?
+  brandModelProfileId      String?
+  consignmentMandateId     String?
+  saleMode                 String?
   totalAmountCents           Int
   paidAmountCents            Int                              @default(0)
   refundedAmountCents        Int                              @default(0)
@@ -1685,6 +1619,112 @@ model SalesTransactionOrder {
   @@index([buyerAccountId, createdAt])
   @@index([ownerPartyId, createdAt])
   @@index([salesPartyId, createdAt])
+  @@index([listingId, createdAt])
+  @@index([vehicleId, status])
+}
+
+model SalesListing {
+  id                    String   @id @default(cuid())
+  listingType           String
+  status                String   @default("draft")
+  title                 String
+  brandModelProfileId   String?
+  vehicleId             String?
+  storeId               String?
+  sourceType            String?
+  consignmentMandateId  String?
+  currentQuoteId        String?  @unique
+  media                 Json
+  publicSnapshot        Json
+  createdById            String
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  currentQuote           SalesListingQuote? @relation("CurrentQuote", fields: [currentQuoteId], references: [id])
+  quotes                 SalesListingQuote[] @relation("ListingQuotes")
+
+  @@index([listingType, status, createdAt])
+  @@index([vehicleId, status])
+  @@index([storeId, status, createdAt])
+}
+
+model SalesListingQuote {
+  id          String   @id @default(cuid())
+  listingId   String
+  version     Int
+  amountCents Int
+  depositCents Int?
+  validUntil  DateTime?
+  snapshot    Json
+  status      String   @default("draft")
+  createdById String
+  createdAt   DateTime @default(now())
+  listing     SalesListing @relation("ListingQuotes", fields: [listingId], references: [id], onDelete: Restrict)
+  currentFor  SalesListing? @relation("CurrentQuote")
+
+  @@unique([listingId, version])
+  @@index([listingId, status])
+}
+
+model ConsignmentMandate {
+  id            String   @id @default(cuid())
+  status        String   @default("submitted")
+  ownerAccountId String
+  vehicleId     String?
+  storeId       String?
+  evaluation    Json
+  authorization Json
+  settlement    Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([ownerAccountId, createdAt])
+  @@index([vehicleId, status])
+}
+
+model SalesLead {
+  id         String   @id @default(cuid())
+  accountId  String
+  listingId  String?
+  message    String?
+  status     String   @default("new")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([accountId, createdAt])
+  @@index([listingId, status, createdAt])
+}
+
+model VehicleViewingAppointment {
+  id         String   @id @default(cuid())
+  accountId  String
+  listingId  String
+  storeId    String?
+  startsAt   DateTime
+  endsAt     DateTime
+  contact    Json
+  status     String   @default("requested")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([accountId, createdAt])
+  @@index([listingId, startsAt, status])
+}
+
+model VehicleSaleApplication {
+  id             String   @id @default(cuid())
+  accountId      String
+  vehicleId      String?
+  brandModelText String?
+  contact        Json
+  vehicleInfo    Json
+  imageUrls      Json
+  storeId        String?
+  status         String   @default("submitted")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
 }
 
 model SalesTransactionFinancialEvent {
@@ -1753,6 +1793,7 @@ model OrderIncidentReport {
   resolutionLedgers OrderIncidentResolutionLedger[]
   expenseReviews    OrderIncidentExpenseReview[]
   vendorSettlements OrderIncidentVendorSettlementLedger[]
+  serviceWorkOrders ServiceWorkOrder[]                 @relation("IncidentServiceWorkOrders")
 
   @@index([orderId, createdAt])
   @@index([reportType, status, createdAt])
@@ -2059,7 +2100,9 @@ model FulfillmentTask {
   taskNo                       String                           @unique
   orderId                      String?
   cooperationServiceId         String?
+  serviceWorkOrderId           String?
   cooperationService           CooperationServiceOrder?         @relation(fields: [cooperationServiceId], references: [id], onDelete: Restrict)
+  serviceWorkOrder             ServiceWorkOrder?                @relation(fields: [serviceWorkOrderId], references: [id], onDelete: SetNull)
   hostingOwnerCarApplicationId String?
   taskType                     String
   status                       String                           @default("pending")
@@ -2084,6 +2127,7 @@ model FulfillmentTask {
   @@unique([cooperationServiceId, taskType])
   @@index([orderId, taskType])
   @@index([hostingOwnerCarApplicationId, taskType])
+  @@index([serviceWorkOrderId, taskType])
   @@index([assigneeId, status, updatedAt])
 }
 
@@ -2175,6 +2219,8 @@ model CooperationPartner {
   channelCodes       DistributionChannelCode[]
   serviceExecutors   ServiceExecutorDirectory[]
   supplierProducts   CooperationSupplierProduct[]
+  serviceCapabilities CooperationPartnerServiceCapability[]
+  serviceQuotes      CooperationPartnerServiceQuote[]
 
   @@index([status, createdAt])
 }
@@ -2209,6 +2255,35 @@ model CooperationSettlementAccount {
   supplierBatches   SettlementBatch[] @relation("SupplierSettlementAccount")
 
   @@index([partnerId, status])
+}
+
+model CooperationPartnerServiceQuote {
+  id                String                     @id @default(cuid())
+  partnerId         String
+  serviceCatalogItemId String
+  version           Int                        @default(1)
+  storeScopeMode    String                     @default("selected_stores")
+  storeIdsSnapshot  Json                       @default("[]")
+  priceCents        Int
+  pricingUnit       String                     @default("per_service")
+  status            String                     @default("draft")
+  validFrom         DateTime?
+  validTo           DateTime?
+  submittedAt       DateTime?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  reviewReason      String?
+  createdById       String
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  partner           CooperationPartner         @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  serviceCatalogItem ServiceCatalogItem        @relation(fields: [serviceCatalogItemId], references: [id], onDelete: Restrict)
+  reviewedBy        Account?                   @relation("CooperationQuoteReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  serviceOrders      CooperationServiceOrder[]
+
+  @@unique([partnerId, serviceCatalogItemId, version])
+  @@index([partnerId, status, updatedAt])
+  @@index([serviceCatalogItemId, status, validFrom, validTo])
 }
 
 model DistributionChannelCode {
@@ -2406,7 +2481,8 @@ model CooperationServiceOrder {
   id                  String                      @id
   serviceNo           String                      @unique
   partnerId           String
-  ruleId              String
+  ruleId              String?
+  quoteId             String?
   storeId             String
   status              String                      @default("pending")
   version             Int                         @default(1)
@@ -2434,19 +2510,64 @@ model CooperationServiceOrder {
   partnerSnapshot     Json
   ruleSnapshot        Json
   remark              String                      @default("")
+  serviceCode         String?
+  serviceCatalogVersion Int?
+  workOrderId         String?
   createdById         String
   updatedById         String
   createdAt           DateTime                    @default(now())
   updatedAt           DateTime                    @updatedAt
   partner             CooperationPartner          @relation(fields: [partnerId], references: [id], onDelete: Restrict)
-  rule                CooperationBusinessRule     @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  rule                CooperationBusinessRule?   @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  quote              CooperationPartnerServiceQuote? @relation(fields: [quoteId], references: [id], onDelete: SetNull)
   store               Store                       @relation(fields: [storeId], references: [id], onDelete: Restrict)
   tasks               FulfillmentTask[]
+  workOrder           ServiceWorkOrder?          @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
   parking             CooperationParkingInterval?
 
   @@unique([partnerId, source, externalOrderNo])
   @@index([storeId, status, createdAt])
   @@index([partnerId, createdAt])
+  @@index([serviceCode, status, createdAt])
+}
+
+model ServiceCatalogItem {
+  id                String                                  @id @default(cuid())
+  serviceCode       String                                  @unique
+  name              String
+  category          String                                  @default("fulfillment")
+  businessLines     Json                                    @default("[]")
+  requiresExecutor  Boolean                                 @default(true)
+  customerVisible   Boolean                                 @default(false)
+  status            String                                  @default("active")
+  version           Int                                     @default(1)
+  createdAt         DateTime                                @default(now())
+  updatedAt         DateTime                                @updatedAt
+  partnerCapabilities CooperationPartnerServiceCapability[]
+  executorTypes     ServiceExecutorDirectoryType[]
+  partnerQuotes     CooperationPartnerServiceQuote[]
+
+  @@index([category, status])
+  @@index([customerVisible, status])
+}
+
+model CooperationPartnerServiceCapability {
+  id                  String            @id @default(cuid())
+  partnerId           String
+  serviceCatalogItemId String
+  storeScopeMode      String            @default("selected_stores")
+  configSnapshot      Json              @default("{}")
+  status              String            @default("active")
+  validFrom           DateTime?
+  validTo             DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  partner             CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  serviceCatalogItem  ServiceCatalogItem @relation(fields: [serviceCatalogItemId], references: [id], onDelete: Restrict)
+
+  @@unique([partnerId, serviceCatalogItemId])
+  @@index([serviceCatalogItemId, status])
+  @@index([partnerId, status])
 }
 
 model CooperationParkingInterval {
@@ -2651,6 +2772,9 @@ model Coupon {
   id                 String             @id
   name               String
   type               String
+  couponKind         String             @default("amount_discount")
+  unit               String             @default("amount")
+  quantity           Int                @default(1)
   amount             Int
   minAmount          Int                @default(0)
   scope              String
@@ -2685,6 +2809,8 @@ model UserCoupon {
   accountId String
   couponId  String
   status    String    @default("available")
+  remainingUnits Int  @default(1)
+  reservedUnits Int    @default(0)
   claimedAt DateTime  @default(now())
   usedAt    DateTime?
   orderId   String?
@@ -3378,9 +3504,13 @@ model ServiceWorkOrder {
   id                   String                    @id @default(cuid())
   workOrderNo          String                    @unique
   serviceType          String
+  serviceCode          String?
   vehicleId            String?
   storeId              String?
   sourceId             String?
+  sourceType           String?                   @default("manual")
+  sourceNo             String?
+  serviceCatalogVersion Int?
   status               String                    @default("published")
   publishedAmountCents Int
   executorAmountCents  Int
@@ -3399,11 +3529,20 @@ model ServiceWorkOrder {
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @updatedAt
   executorDirectory    ServiceExecutorDirectory? @relation(fields: [executorDirectoryId], references: [id], onDelete: SetNull)
+  fulfillmentTasks     FulfillmentTask[]
+  cooperationServiceOrders CooperationServiceOrder[]
+  incidentReport       OrderIncidentReport? @relation("IncidentServiceWorkOrders", fields: [incidentReportId], references: [id], onDelete: SetNull)
+  incidentReportId     String?
+  executorSnapshot     Json?
+  acceptanceSnapshot   Json?
 
   @@index([serviceType, status, createdAt])
   @@index([assigneeId, status, createdAt])
   @@index([executorDirectoryId, status, createdAt])
   @@index([vehicleId, createdAt])
+  @@index([sourceType, sourceId])
+  @@index([serviceCode, status, createdAt])
+  @@index([incidentReportId, createdAt])
 }
 
 model ServiceExecutorDirectory {
@@ -3430,11 +3569,12 @@ model ServiceExecutorDirectory {
 
 model ServiceExecutorDirectoryType {
   executorDirectoryId String
-  serviceType         String
+  serviceCatalogItemId String
   executorDirectory   ServiceExecutorDirectory @relation(fields: [executorDirectoryId], references: [id], onDelete: Cascade)
+  serviceCatalogItem   ServiceCatalogItem      @relation(fields: [serviceCatalogItemId], references: [id], onDelete: Restrict)
 
-  @@id([executorDirectoryId, serviceType])
-  @@index([serviceType])
+  @@id([executorDirectoryId, serviceCatalogItemId])
+  @@index([serviceCatalogItemId])
 }
 
 model ServiceExecutorDirectoryStore {

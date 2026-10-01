@@ -5,7 +5,7 @@ describe('合作业务PC接口',()=>{
   it('合作预约保留提交编号与付款方式，预计时间不转换成金额',async()=>{
     const fetch=vi.fn().mockImplementation(()=>Promise.resolve(new Response(JSON.stringify({code:0,data:{id:'s1'}}),{status:200})))
     vi.stubGlobal('fetch',fetch)
-    await createCooperationService({requestId:'stable-id',partnerId:'p1',ruleId:'r1',storeId:'store1',externalOrderNo:'',vehicleName:'测试车',licensePlate:'浙A12345',vehicleType:'motorhome_c',contactName:'测试联系人',contactPhone:'13800000000',services:['parking'],expectedStartAt:'2026-09-18T10:00:00+08:00',expectedEndAt:null,payer:{kind:'other',name:'临时付款人'},remark:''})
+    await createCooperationService({requestId:'stable-id',partnerId:'p1',quoteId:'q1',ruleId:'r1',storeId:'store1',externalOrderNo:'',vehicleName:'测试车',licensePlate:'浙A12345',vehicleType:'motorhome_c',contactName:'测试联系人',contactPhone:'13800000000',services:['parking'],expectedStartAt:'2026-09-18T10:00:00+08:00',expectedEndAt:null,payer:{kind:'other',name:'临时付款人'},remark:''})
     const body=JSON.parse(fetch.mock.calls[0]![1].body)
     expect(body).toMatchObject({requestId:'stable-id',expectedEndAt:null,payer:{kind:'other',name:'临时付款人'}})
     expect(body).not.toHaveProperty('amountCents');expect(body.payer).not.toHaveProperty('partnerId')

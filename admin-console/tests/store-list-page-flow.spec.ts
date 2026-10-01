@@ -357,8 +357,7 @@ describe('store list page flow guards', () => {
                 vehicleCount: 5,
                 pickupOrderCount: 2,
                 returnOrderCount: 3,
-                hostingApplicationCount: 1,
-                selfUseRequestCount: 4
+                hostingApplicationCount: 1
               },
               createdAt: '2026-05-04T00:00:00.000Z',
               updatedAt: '2026-05-05T00:00:00.000Z'
@@ -381,8 +380,7 @@ describe('store list page flow guards', () => {
           storeType: 'partner',
           openingDate: '2026-04-01',
           summary: {
-            pickupOrderCount: 2,
-            selfUseRequestCount: 4
+            pickupOrderCount: 2
           },
           facilities: ['停车场', '充电桩'],
           services: ['取还车', '托管核验'],
@@ -487,8 +485,7 @@ describe('store list page flow guards', () => {
         vehicleCount: 6,
         pickupOrderCount: 1,
         returnOrderCount: 2,
-        hostingApplicationCount: 3,
-        selfUseRequestCount: 4
+        hostingApplicationCount: 3
       }
     })
 
@@ -499,8 +496,7 @@ describe('store list page flow guards', () => {
       cityName: '深圳',
       facilitiesText: '停车场 / 交付区',
       servicesText: '取还车 / 救援咨询',
-      pickupOrderCount: 1,
-      selfUseRequestCount: 4
+      pickupOrderCount: 1
     })
     expect(createAdminStoreProfileForm(store)).toEqual({
       address: '科技园',

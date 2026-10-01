@@ -348,28 +348,6 @@ describe('order detail page flow guards', () => {
     })
   })
 
-  it('keeps hosting self-use summary fields when normalizing detail payloads', () => {
-    expect(
-      normalizeOrderDetailPayload(
-        createOrder({
-          hostingSelfUseRequest: {
-            applicationNo: 'TEST-HSU-001',
-            serviceFee: 120,
-            insuranceFee: 30,
-            crossCityFee: 80
-          }
-        })
-      )
-    ).toMatchObject({
-      hostingSelfUseRequest: {
-        applicationNo: 'TEST-HSU-001',
-        serviceFee: 120,
-        insuranceFee: 30,
-        crossCityFee: 80
-      }
-    })
-  })
-
   it('keeps archived time, reason, and backend actor snapshot id in detail payloads', () => {
     expect(
       normalizeOrderDetailPayload(
@@ -421,24 +399,6 @@ describe('order detail page flow guards', () => {
         page: 1,
         pageSize: 20
       }
-    })
-  })
-
-  it('marks hosting self-use order details as handled by hosting center', () => {
-    const detail = createOrder({
-      orderNo: 'DD202604270889',
-      hostingSelfUseRequest: {
-        applicationNo: 'TEST-HSU-889',
-        serviceFee: 120,
-        insuranceFee: 30,
-        crossCityFee: 50
-      }
-    })
-
-    expect(shouldUseHostingFulfillmentLane(detail)).toBe(true)
-    expect(buildOrderDetailFulfillmentQuery(detail)).toEqual({
-      status: 'hosting',
-      message: '托管自用订单请回托管中心处理'
     })
   })
 

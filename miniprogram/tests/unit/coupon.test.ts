@@ -63,6 +63,12 @@ test('normalizeCouponListPayload accepts nested list payloads and coerces coupon
     badge: '',
     limitPerUser: 1,
     applicableProducts: ['vehicle'],
+    couponKind: 'amount_discount',
+    unit: 'amount',
+    quantity: 1,
+    remainingUnits: 1,
+    reservedUnits: 0,
+    usableDays: undefined,
     status: 'available',
     usedDate: undefined,
     orderId: undefined
@@ -135,4 +141,16 @@ test('normalizeCouponListParams clamps pageSize to backend pagination contract',
     pageSize: 20
   })
   assert.equal(normalizeCouponListParams(undefined), undefined)
+})
+
+
+test('normalizes daily rental coupons as usable days instead of amount money', () => {
+  const coupon = normalizeUserCouponItem({
+    id: 'DAY1', name: '日租抵用券', couponKind: 'daily_rental_day', unit: 'day',
+    quantity: 3, remainingUnits: 2, reservedUnits: 1, type: 'daily', amount: 0
+  })
+  assert.equal(coupon.couponKind, 'daily_rental_day')
+  assert.equal(coupon.unit, 'day')
+  assert.equal(coupon.usableDays, 1)
+  assert.equal(coupon.remainingUnits, 2)
 })

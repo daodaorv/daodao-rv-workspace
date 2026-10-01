@@ -136,6 +136,7 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyString(body, 'telematicsActivatedAt', input?.telematicsActivatedAt)
   appendOptionalBodyString(body, 'telematicsLastEventAt', input?.telematicsLastEventAt)
   appendOptionalBodyString(body, 'reason', input?.reason)
+  appendOptionalBodyNumber(body, 'mileage', input?.mileage)
   appendOptionalBodyString(body, 'name', input?.name)
   appendOptionalBodyString(body, 'brand', input?.brand)
   appendOptionalBodyString(body, 'model', input?.model)
@@ -193,6 +194,7 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   appendOptionalBodyString(body, 'telematicsActivatedAt', input?.telematicsActivatedAt)
   appendOptionalBodyString(body, 'telematicsLastEventAt', input?.telematicsLastEventAt)
   appendOptionalBodyString(body, 'reason', input?.reason)
+  appendOptionalBodyNumber(body, 'mileage', input?.mileage)
 
   return request<AdminVehicleRecord>(
     `/admin/v1/vehicles/${encodeRequiredPathParam(input?.vehicleId, 'vehicleId')}/profile`,

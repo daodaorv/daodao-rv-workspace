@@ -235,7 +235,7 @@ export function buildOrderLifecycleStep(detail: OrderRecord | null | undefined):
 }
 
 export function shouldUseHostingFulfillmentLane(detail: OrderRecord | null | undefined) {
-  return Boolean(detail?.hostingSelfUseRequest)
+  return false
 }
 
 export function buildOrderDetailFulfillmentQuery(detail: OrderRecord | null | undefined) {
@@ -243,13 +243,6 @@ export function buildOrderDetailFulfillmentQuery(detail: OrderRecord | null | un
     return {
       status: 'invalid',
       message: '缺少订单详情'
-    } as const
-  }
-
-  if (shouldUseHostingFulfillmentLane(detail)) {
-    return {
-      status: 'hosting',
-      message: '托管自用订单请回托管中心处理'
     } as const
   }
 

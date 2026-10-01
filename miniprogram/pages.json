@@ -22,6 +22,22 @@
 			}
 		},
 		{
+			"path": "pages/mall/index",
+			"style": { "navigationBarTitleText": "房车商城" }
+		},
+		{
+			"path": "pages/mall/detail",
+			"style": { "navigationBarTitleText": "车源详情" }
+		},
+		{
+			"path": "pages/mall/sell",
+			"style": { "navigationBarTitleText": "卖车寄售" }
+		},
+		{
+			"path": "pages/mall/progress",
+			"style": { "navigationBarTitleText": "商城进度" }
+		},
+		{
 			"path": "pages/profile/index",
 			"style": {
 				"navigationBarTitleText": "我的",
@@ -121,12 +137,6 @@
 					"path": "new-car/index",
 					"style": {
 						"navigationBarTitleText": "购车托管"
-					}
-				},
-				{
-					"path": "self-use/index",
-					"style": {
-						"navigationBarTitleText": "车主自用申请"
 					}
 				},
 				{
@@ -244,12 +254,6 @@
 					"path": "crowdfunding/income-detail",
 					"style": {
 						"navigationBarTitleText": "众筹收益明细"
-					}
-				},
-				{
-					"path": "crowdfunding/self-use-booking",
-					"style": {
-						"navigationBarTitleText": "自用预约"
 					}
 				}
 			]
@@ -593,8 +597,8 @@
 				"selectedIconPath": "/static/tabbar/community-active.png"
 			},
 			{
-				"pagePath": "pages/hosting/index",
-				"text": "托管中心",
+				"pagePath": "pages/mall/index",
+				"text": "房车商城",
 				"iconPath": "/static/tabbar/hosting.png",
 				"selectedIconPath": "/static/tabbar/hosting-active.png"
 			},

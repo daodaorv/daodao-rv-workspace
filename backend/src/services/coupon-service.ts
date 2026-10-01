@@ -27,7 +27,7 @@ const APPLICABLE_PRODUCT_LABELS: Record<string, string> = {
 type CouponProductType = 'vehicle' | 'campsite' | 'tour' | 'special-offer'
 
 export type CouponRecord = Coupon & {
-  userCoupons?: Array<Pick<UserCoupon, 'id' | 'status' | 'claimedAt' | 'usedAt' | 'orderId' | 'orderNo'>>
+  userCoupons?: Array<Pick<UserCoupon, 'id' | 'status' | 'claimedAt' | 'usedAt' | 'orderId' | 'orderNo' | 'remainingUnits' | 'reservedUnits'>>
 }
 
 function pickJsonStringArray(value: Prisma.JsonValue): string[] {
@@ -108,7 +108,7 @@ export function toCouponPayload(
   coupon: CouponRecord,
   options?: {
     claimed?: boolean
-    userCoupon?: Pick<UserCoupon, 'id' | 'status' | 'claimedAt' | 'usedAt' | 'orderId' | 'orderNo'> | null
+    userCoupon?: Pick<UserCoupon, 'id' | 'status' | 'claimedAt' | 'usedAt' | 'orderId' | 'orderNo' | 'remainingUnits' | 'reservedUnits'> | null
   }
 ) {
   const userCoupon = options?.userCoupon ?? coupon.userCoupons?.[0] ?? null
@@ -142,7 +142,15 @@ export function toCouponPayload(
     applicableProducts: getCouponApplicableProducts(coupon),
     status,
     usedDate: userCoupon?.usedAt ? userCoupon.usedAt.toISOString().slice(0, 10) : undefined,
-    orderId: userCoupon?.orderNo ?? userCoupon?.orderId ?? undefined
+    orderId: userCoupon?.orderNo ?? userCoupon?.orderId ?? undefined,
+    couponKind: coupon.couponKind,
+    unit: coupon.unit,
+    quantity: coupon.quantity,
+    remainingUnits: userCoupon?.remainingUnits ?? 1,
+    reservedUnits: userCoupon?.reservedUnits ?? 0,
+    usableDays: coupon.couponKind === 'daily_rental_day' && coupon.unit === 'day'
+      ? Math.max(0, userCoupon?.remainingUnits ?? 1)
+      : undefined
   }
 }
 
@@ -180,6 +188,9 @@ export function matchesCouponFilters(
   }
 
   const status = resolveCouponStatus(coupon, input.userCoupon)
+  if (coupon.couponKind === 'daily_rental_day' && coupon.unit === 'day' && ((input.userCoupon as Pick<UserCoupon, 'remainingUnits'> | null | undefined)?.remainingUnits ?? 0) <= 0) {
+    return false
+  }
   if (!input.includeClaimed && status !== 'available') {
     return false
   }
@@ -258,9 +269,54 @@ export async function claimCoupon(
     data: {
       accountId: input.accountId,
       couponId: input.couponId,
-      status: 'available'
+      status: 'available',
+      remainingUnits: 1,
+      reservedUnits: 0
     }
   })
+}
+
+/** Atomically reserves day units for an order. It never touches amount coupons. */
+export async function reserveDailyRentalCoupon(
+  tx: Prisma.TransactionClient,
+  input: { accountId: string; couponId: string; days: number; orderId: string; orderNo: string }
+) {
+  if (!Number.isSafeInteger(input.days) || input.days <= 0) throw new Error('日租抵用券使用天数无效')
+  const result = await tx.userCoupon.updateMany({
+    where: {
+      accountId: input.accountId,
+      couponId: input.couponId,
+      status: 'available',
+      coupon: { couponKind: 'daily_rental_day', unit: 'day' },
+      remainingUnits: { gte: input.days }
+    },
+    data: { remainingUnits: { decrement: input.days }, reservedUnits: { increment: input.days }, orderId: input.orderId, orderNo: input.orderNo }
+  })
+  if (result.count !== 1) throw new Error('日租抵用券不足或不可用')
+  return { reservedDays: input.days }
+}
+
+export async function releaseDailyRentalCoupon(tx: Prisma.TransactionClient, input: { orderId: string; days: number }) {
+  if (!Number.isSafeInteger(input.days) || input.days <= 0) throw new Error('日租抵用券返还天数无效')
+  const result = await tx.userCoupon.updateMany({
+    where: { orderId: input.orderId, reservedUnits: { gte: input.days } },
+    data: { remainingUnits: { increment: input.days }, reservedUnits: { decrement: input.days }, orderId: null, orderNo: null }
+  })
+  return result.count
+}
+
+export async function finalizeDailyRentalCoupon(tx: Prisma.TransactionClient, input: { orderId: string; days: number }) {
+  if (!Number.isSafeInteger(input.days) || input.days <= 0) throw new Error('日租抵用券核销天数无效')
+  const updated = await tx.userCoupon.updateMany({
+    where: { orderId: input.orderId, reservedUnits: { gte: input.days } },
+    data: { reservedUnits: { decrement: input.days }, status: 'available' }
+  })
+  if (updated.count !== 1) return 0
+  const row = await tx.userCoupon.findFirst({ where: { orderId: input.orderId } })
+  if (row && row.remainingUnits === 0 && row.reservedUnits === 0) {
+    await tx.userCoupon.update({ where: { id: row.id }, data: { status: 'used', usedAt: new Date(), orderId: null, orderNo: null } })
+  }
+  return updated.count
 }
 
 export async function getCouponAvailability(
@@ -303,6 +359,9 @@ export async function getCouponAvailability(
   }
 
   const status = resolveCouponStatus(coupon, userCoupon)
+  if (coupon.couponKind === 'daily_rental_day' && coupon.unit === 'day' && (userCoupon?.remainingUnits ?? 0) <= 0) {
+    return { available: false, reason: '日租抵用券可用天数不足' }
+  }
   if (status === 'used') {
     return {
       available: false,

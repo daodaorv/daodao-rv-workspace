@@ -1,16 +1,15 @@
 <template>
   <div class="page">
     <section class="toolbar">
-      <div>
-        <p class="eyebrow">车辆中心</p>
-        <h2>车辆库</h2>
+      <div class="toolbar__context">
+        <p class="muted">{{ calendarOnly ? '按门店和日期查看车辆占用、维修与锁定情况。' : '统一管理平台车辆台账、状态和调度。' }}</p>
       </div>
       <div class="toolbar__actions">
         <template>
-          <el-select v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
-          <el-select v-model="businessFormFilter" clearable placeholder="全部业务形态" @change="loadVehicles"><el-option v-for="item in businessForms" :key="item.value" :value="item.value" :label="item.label" /></el-select>
-          <el-input v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌 / VIN" @keyup.enter="loadVehicles" />
-          <el-select v-model="statusFilter" placeholder="状态" @change="loadVehicles">
+          <el-select v-if="!calendarOnly" v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
+          <el-select v-if="!calendarOnly" v-model="businessFormFilter" clearable placeholder="全部业务形态" @change="loadVehicles"><el-option v-for="item in businessForms" :key="item.value" :value="item.value" :label="item.label" /></el-select>
+          <el-input v-if="!calendarOnly" v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌 / VIN" @keyup.enter="loadVehicles" />
+          <el-select v-if="!calendarOnly" v-model="statusFilter" placeholder="状态" @change="loadVehicles">
             <el-option label="全部状态" value="all" />
             <el-option label="可租" value="available" />
             <el-option label="维修" value="maintenance" />
@@ -19,7 +18,7 @@
             <el-option label="下线" value="offline" />
           </el-select>
           <el-button type="primary" @click="loadVehicles">刷新</el-button>
-          <el-button @click="openVehicleCreate">新增车辆</el-button>
+          <el-button v-if="!calendarOnly" type="primary" @click="() => openVehicleCreate()">新增车辆</el-button>
         </template>
 
       </div>
@@ -27,7 +26,7 @@
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
 
-    <section class="inventory-panel">
+    <section v-if="calendarOnly" class="inventory-panel inventory-panel--calendar-only">
       <div class="inventory-panel__header">
         <div>
           <h3>车辆库存日历</h3>
@@ -274,12 +273,13 @@
       </el-table>
     </section>
 
-    <section id="vehicles-library" ref="vehicleLibrarySection" class="vehicle-library-panel">
+    <section v-if="!calendarOnly" id="vehicles-library" ref="vehicleLibrarySection" class="vehicle-library-panel">
       <div class="vehicle-library-panel__header">
         <div>
           <h3>车辆库</h3>
           <p class="muted">车辆实体、车牌 VIN、门店归属、资源状态、锁定与车联网就绪度。</p>
         </div>
+        <el-button type="primary" @click="openVehicleCreate()">新增车辆</el-button>
       </div>
       <el-table v-loading="loading" :data="vehicles" row-key="id" border empty-text="暂无车辆数据">
         <el-table-column label="车辆" min-width="240">
@@ -1049,7 +1049,12 @@
         <label>卧位数<el-input-number v-model="vehicleCreateForm.beds" :min="0" :precision="0" /></label>
         <label>变速箱<el-input v-model="vehicleCreateForm.transmission" /></label>
         <label>燃料类型<el-input v-model="vehicleCreateForm.fuelType" /></label>
-        <label>配置<el-select v-model="vehicleCreateForm.features" multiple filterable allow-create default-first-option /></label>
+        <label>配置
+          <el-checkbox-group v-model="vehicleCreateForm.features">
+            <el-checkbox v-for="option in VEHICLE_FEATURE_OPTIONS" :key="option" :label="option">{{ option }}</el-checkbox>
+          </el-checkbox-group>
+          <el-input v-model="vehicleCreateFeatureDraft" placeholder="输入自定义配置后回车添加" @keyup.enter="addVehicleCreateFeature" />
+        </label>
         <label>车辆说明<el-input v-model="vehicleCreateForm.description" type="textarea" /></label>
         <label>车辆图片<input type="file" accept="image/*" multiple :disabled="intakeUploading" @change="uploadIntakeImages" /></label>
         <div v-for="(src, index) in vehicleCreateForm.images" :key="index"><img :src="src" alt="车辆图片" style="width:120px;height:90px;object-fit:cover" /><el-button @click="vehicleCreateForm.images.splice(index, 1)">移除</el-button></div>
@@ -1081,19 +1086,24 @@
           </el-select>
         </label>
         <label>运营证号<el-input v-model="vehicleCreateForm.operationCertificateNo" /></label>
-        <label>保险状态<el-input v-model="vehicleCreateForm.insuranceStatus" /></label>
-        <label>保险到期<el-date-picker v-model="vehicleCreateForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
+        <label>保险状态
+          <el-checkbox v-model="vehicleCreateForm.insuranceStatus" true-value="insured" false-value="uninsured">在保</el-checkbox>
+          <small class="field-hint">未勾选表示不在保；在保时请填写保险到期日期。</small>
+        </label>
+        <label>保险到期<el-date-picker v-model="vehicleCreateForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" :disabled="vehicleCreateForm.insuranceStatus !== 'insured'" /></label>
+        <label>初始里程（公里）<el-input-number v-model="vehicleCreateForm.mileage" :min="0" :precision="0" /></label>
         <label>年检到期<el-date-picker v-model="vehicleCreateForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>资产归属<el-input v-model="vehicleCreateForm.assetOwner" /></label>
         <label>车联网服务商<el-input v-model="vehicleCreateForm.telematicsProvider" placeholder="如：iot_vendor" /></label>
         <label>设备编号<el-input v-model="vehicleCreateForm.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
-        <label>绑定状态
+        <label>车联网设备绑定状态
           <el-select v-model="vehicleCreateForm.telematicsBindingStatus">
             <el-option label="未绑定" value="unbound" />
             <el-option label="待验收" value="pending" />
             <el-option label="已绑定" value="bound" />
             <el-option label="已暂停" value="suspended" />
           </el-select>
+          <small class="field-hint">指车辆 GPS/车联网设备与平台车辆档案的绑定状态，不是保险或车辆归属状态。</small>
         </label>
         <label>后台备注<el-input v-model="vehicleCreateForm.adminNotes" type="textarea" :rows="3" /></label>
         <label>入库原因<el-input v-model="vehicleCreateForm.reason" /></label>
@@ -1113,6 +1123,7 @@ import { createRichImageDrag } from '../rich-image-drag'
 const richImageDrag = createRichImageDrag()
 import { isVehicleType, VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ElAlert,
   ElButton,
@@ -1213,6 +1224,8 @@ const OPERATION_RECORD_STATUS_OPTIONS = [
   { value: 'cancelled', label: '已取消' }
 ]
 const vehicleLibrarySection = ref<HTMLElement | null>(null)
+const route = useRoute()
+const calendarOnly = computed(() => route.name === 'admin-vehicle-calendar')
 
 function parseLineItems(value: string | null | undefined) {
   return (value ?? '')
@@ -1383,6 +1396,13 @@ const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   telematicsLastEventAt: '',
   reason: ''
 })
+const vehicleCreateFeatureDraft = ref('')
+
+function addVehicleCreateFeature() {
+  const value = vehicleCreateFeatureDraft.value.trim()
+  if (value && !vehicleCreateForm.value.features.includes(value)) vehicleCreateForm.value.features.push(value)
+  vehicleCreateFeatureDraft.value = ''
+}
 const manualLockForm = ref<AdminVehicleManualLockForm>({
   lockType: 'manual_unavailable',
   startDate: '',
@@ -2208,7 +2228,7 @@ function openRetire(vehicle: AdminVehicleRecord) {
   void openOperations(vehicle, 'retire')
 }
 
-function openVehicleCreate() {
+function openVehicleCreate(storeId = '') {
   vehicleCreateForm.value = {
     name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
     seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [],
@@ -2223,6 +2243,7 @@ function openVehicleCreate() {
     insuranceExpireAt: '',
     inspectionExpireAt: '',
     nextMaintenanceAt: '',
+    mileage: undefined,
     assetOwner: '',
     adminNotes: '',
     telematicsProvider: '',
@@ -2232,7 +2253,8 @@ function openVehicleCreate() {
     telematicsLastEventAt: '',
     reason: ''
   }
-  vehicleCreateStoreSelection.value = []
+  vehicleCreateForm.value.storeId = storeId
+  vehicleCreateStoreSelection.value = storeId ? buildStoreSelection(storeId) : []
   vehicleCreateVisible.value = true
 }
 
@@ -2840,6 +2862,9 @@ onMounted(() => {
   void loadStoreOptions()
   void loadVehicles()
   void loadInventoryCalendar()
+  if (route.query.create === '1') {
+    void nextTick(() => openVehicleCreate(typeof route.query.storeId === 'string' ? route.query.storeId : ''))
+  }
 })
 </script>
 

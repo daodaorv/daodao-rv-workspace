@@ -8,6 +8,22 @@ assertTestDataMutationAllowed()
 const prisma = new PrismaClient()
 const defaultAvatar = 'https://example.com/avatar/default.png'
 
+async function seedServiceCatalog() {
+  const items = [
+    ['svc_cleaning', 'cleaning', '整备清洁', 'fulfillment', ['rental', 'cooperation', 'aftersale'], false],
+    ['svc_repair', 'repair', '维修', 'fulfillment', ['rental', 'cooperation', 'aftersale'], false],
+    ['svc_maintenance', 'maintenance', '维护', 'fulfillment', ['rental', 'cooperation', 'aftersale'], false],
+    ['svc_inspection', 'inspection', '检查', 'fulfillment', ['rental', 'cooperation', 'aftersale'], false],
+    ['svc_parking', 'parking', '停车', 'cooperation', ['cooperation'], true],
+    ['svc_handover', 'handover', '取还车一组', 'cooperation', ['cooperation'], true],
+    ['svc_rescue', 'rescue', '道路救援', 'aftersale', ['rental', 'aftersale'], false],
+    ['svc_incident_followup', 'incident_followup', '异常跟进', 'aftersale', ['rental', 'aftersale'], false],
+  ] as const
+  for (const [id, serviceCode, name, category, businessLines, customerVisible] of items) {
+    await prisma.serviceCatalogItem.upsert({ where: { serviceCode }, update: { name, category, businessLines: asJson(businessLines), customerVisible, status: 'active' }, create: { id, serviceCode, name, category, businessLines: asJson(businessLines), customerVisible, requiresExecutor: true, status: 'active', version: 1 } })
+  }
+}
+
 function asJson(value: Prisma.InputJsonValue) {
   return value
 }
@@ -2548,6 +2564,7 @@ async function main() {
   await seedInviteRewardRules()
   await seedNotificationTemplates()
   await seedSystemRolePermissions()
+  await seedServiceCatalog()
   await syncWalletSeed(customer.id)
   await syncWalletSeed(communityAuthor.id)
   await seedCommunityContent({

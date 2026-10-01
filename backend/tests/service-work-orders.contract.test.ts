@@ -74,6 +74,7 @@ describe('整备维修服务工单', () => {
     const adminHeaders = { authorization: `Bearer ${admin}` }
     const adminAccount = await prisma.account.findFirstOrThrow({ where: { phone: '13900000000' }, select: { id: true } })
     const executorAccount = await prisma.account.findFirstOrThrow({ where: { phone: '13700000000' }, select: { id: true } })
+    const cleaningCatalog = await prisma.serviceCatalogItem.findUniqueOrThrow({ where: { serviceCode: 'cleaning' }, select: { id: true } })
     const executorDirectory = await prisma.serviceExecutorDirectory.create({
       data: {
         name: '测试整备执行主体',
@@ -81,7 +82,7 @@ describe('整备维修服务工单', () => {
         accountId: executorAccount.id,
         status: 'active',
         createdById: adminAccount.id,
-        types: { create: [{ serviceType: 'cleaning' }] },
+        types: { create: [{ serviceCatalogItemId: cleaningCatalog.id }] },
         stores: { create: [{ storeId: 'store_hz_001' }] },
       },
     })
@@ -104,6 +105,7 @@ describe('整备维修服务工单', () => {
     expect(list.statusCode).toBe(200)
     expect(list.json().data.items.some((item: { id: string }) => item.id === workOrderId)).toBe(true)
     expect(list.json().data.items.find((item: { id: string }) => item.id === workOrderId)).not.toHaveProperty('commissionSnapshot')
+    expect(list.json().data.items.find((item: { id: string }) => item.id === workOrderId)).toMatchObject({ serviceCode: 'cleaning', sourceType: 'manual' })
     const accepted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/accept`, headers })
     expect(accepted.statusCode).toBe(200)
     const forbiddenUpload = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/evidence/upload`, headers: { authorization: `Bearer ${admin}`, 'content-type': 'multipart/form-data; boundary=boundary' }, payload: '--boundary\r\nContent-Disposition: form-data; name="file"; filename="not-owner.jpg"\r\nContent-Type: image/jpeg\r\n\r\nnot owner\r\n--boundary--\r\n' })
@@ -117,7 +119,7 @@ describe('整备维修服务工单', () => {
     const returned = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/return`, headers: adminHeaders, payload: { note: '请补充车内清洁照片并重新处理' } })
     expect(returned.statusCode).toBe(200)
     expect(returned.json().data.status).toBe('returned_for_rework')
-    const reaccepted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/accept`, headers })
+    const reaccepted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/rework-accept`, headers })
     expect(reaccepted.statusCode).toBe(200)
     const recompleted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { evidence: [upload.json().data.url] } })
     expect(recompleted.statusCode).toBe(200)
@@ -133,6 +135,22 @@ describe('整备维修服务工单', () => {
     expect(allocations.every(item => item.basisCents === 1000)).toBe(true)
     const repeat = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/approve`, headers: adminHeaders, payload: { note: '重复验收幂等检查' } })
     expect(repeat.statusCode).toBe(200)
+    expect(
+      await prisma.adminAuditLog.count({
+        where: {
+          targetId: workOrderId,
+          action: {
+            in: [
+              'service_work_order.accept',
+              'service_work_order.rework_accept',
+              'service_work_order.complete',
+              'service_work_order.return',
+              'service_work_order.approve',
+            ],
+          },
+        },
+      }),
+    ).toBeGreaterThanOrEqual(5)
     expect(await prisma.commissionAllocation.count({ where: { orderId: workOrderId } })).toBe(2)
     const overRefund = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/commission-refund-adjustment`, headers: adminHeaders, payload: { refundId: `refund-over-${Date.now()}`, refundCents: 7001, reason: '超额退款边界' } })
     expect(overRefund.statusCode, overRefund.body).toBe(400)

@@ -4,6 +4,7 @@
   "description": "叨叨房车租赁小程序",
   "main": "main.js",
   "scripts": {
+    "dev:h5": "node ../scripts/serve-h5.mjs miniprogram",
     "test": "npm run test:ui && npm run test:contract",
     "patch:mp-weixin": "node scripts/patch-mp-weixin-runtime.mjs",
     "watch:mp-weixin-patch": "node scripts/watch-mp-weixin-runtime.mjs",

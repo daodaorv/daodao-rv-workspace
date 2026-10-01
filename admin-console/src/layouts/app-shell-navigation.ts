@@ -45,34 +45,26 @@ export const menuGroups: AppShellMenuGroup[] = [
   { key: 'hosting', label: '托管中心', helper: '托管申请、审核与资产运营', items: [
     { to: '/hosting/purchase-applications', label: '托管购车', helper: '申请审核', actionCode: 'hosting.purchase.review' },
     { to: '/hosting/owner-car-applications', label: '自有车托管', helper: '申请审核', actionCode: 'hosting.owner_car.review' },
-    { to: '/hosting/self-use-requests', label: '托管自用', helper: '订单审核', actionCode: 'hosting.self_use.review' },
     { to: '/hosting/operations', label: '托管运营', helper: '车辆合同与收益', actionCode: 'hosting.operations.manage' },
     { to: '/hosting/static-parking', label: '静态停放托管', helper: '车型套餐与申请审核', actionCode: 'hosting.operations.manage' },
+    { to: '/hosting/crowdfunding', label: '众筹运营', helper: '托管车辆项目、认购与份额', actionCode: 'crowdfunding.operations.manage' },
   ] },
-  { key: 'crowdfunding', label: '众筹中心', helper: '众筹项目、认购与份额运营', items: [
-    { to: '/crowdfunding/projects', label: '众筹运营', helper: '车型项目与份额', actionCode: 'crowdfunding.operations.manage' },
-  ] },
-  { key: 'cooperation-services', label: '合作服务', helper: '合作预约、停车及成组取还', items: [
-    ...(cooperationEnabled ? [{ to: '/cooperation/services', label: '合作服务预约', helper: '预约、付款责任方与规则快照', actionCode: 'cooperation.services.manage' }] : []),
-    ...(cooperationEnabled ? [{ to: '/cooperation/rules', label: '历史合作收费规则', helper: '取还车、代运营、寄售合作规则；分润方案请到财务资金配置', actionCode: 'cooperation.rules.manage' }] : []),
-  ] },
-  { key: 'service-fulfillment', label: '履约与售后服务', helper: '整备维修工单与服务执行资源', items: [
-    ...(cooperationEnabled ? [{ to: '/cooperation/service-work-orders', label: '整备维修工单', helper: '发布、验收、退回整改与执行应付', actionCode: 'fulfillment.dispatch' }] : []),
-    ...(cooperationEnabled ? [{ to: '/cooperation/service-executors', label: '服务执行目录', helper: '整备、维修执行主体与服务范围', actionCode: 'cooperation.partners.manage' }] : []),
+  { key: 'cooperation-services', label: '合作与服务', helper: '合作方、服务目录、服务订单与履约', items: [
+    ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案', helper: '主体身份、资源关联、结算账户和服务能力', actionCode: 'cooperation.partners.manage' }] : []),
+    ...(cooperationEnabled ? [{ to: '/cooperation/service-catalog', label: '平台服务项目目录', helper: '维护服务项目、业务类别和适用业务线', actionCode: 'cooperation.services.manage' }] : []),
+    ...(cooperationEnabled ? [{ to: '/cooperation/service-center', label: '服务中心', helper: '服务预约、统一履约工单和验收状态', actionCode: 'cooperation.services.manage' }] : []),
   ] },
   { key: 'vehicles', label: '车辆资源', helper: '车型模板与车辆资源状态', items: [
     { to: '/brand-models', label: '品牌库', helper: '品牌型号资料与录入参考', actionCode: 'vehicles.manage' },
     { to: '/vehicle-models', label: '车型库', helper: '车辆分类字典', actionCode: 'vehicles.manage' },
     { to: '/vehicles', label: '车辆库', helper: '车辆台账、资源状态与锁定', actionCode: 'vehicles.manage' },
+    { to: '/vehicle-calendar', label: '车辆使用日历', helper: '订单占用、调拨、整备和利用率', actionCode: 'vehicles.manage' },
   ] },
   { key: 'stores', label: '门店网络', helper: '城市、门店与服务网络', items: [
     { to: '/stores', label: '城市门店', helper: '门店与资源配置', actionCode: 'stores.view' },
   ] },
-  { key: 'cooperation', label: '合作方与渠道', helper: '主体身份、资源关联与分销渠道', items: [
-    ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案（供应商/分销商/门店）', helper: '先录入主体，再维护身份、账户和产品资源关联', actionCode: 'cooperation.partners.manage' }] : []),
-  ] },
   { key: 'finance', label: '财务资金', helper: '收付款、分润、供应商应付与审核', items: [
-    { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润结算和供应商应付', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view', ...(commissionEnabled ? ['commission.manage'] : [])] : [])] },
+    { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润方案与结算、供应商应付分账处理', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view', ...(commissionEnabled ? ['commission.manage'] : [])] : [])] },
     { to: '/finance', label: '财务中心', helper: '支付单与流水', actionCode: 'finance.view' },
     { to: '/orders/review', label: '支付审核', helper: '跨业务凭证审核', actionCode: 'payment.review' },
     { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流', actionCode: 'wallet.withdrawals.view' },

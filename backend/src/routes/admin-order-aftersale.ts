@@ -10,6 +10,7 @@ import { processVendorPaymentCallback } from '../services/vendor-payment-callbac
 import { createWalletTransaction } from '../services/wallet-service.js'
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
+import { ensureUnifiedServiceWorkOrder } from '../services/service-work-order-service.js'
 
 const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const incidentReportNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -262,6 +263,7 @@ const incidentInclude = {
     }
   },
   followUpTask: true,
+  serviceWorkOrders: { select: { id: true, workOrderNo: true, serviceCode: true, status: true, sourceNo: true } },
   operationRecord: true
 } satisfies Prisma.OrderIncidentReportInclude
 
@@ -1095,6 +1097,7 @@ function toIncidentPayload(incident: IncidentWithRelations, summary?: IncidentAf
     status: incident.status,
     handlingTemplates: buildIncidentHandlingTemplates(incident),
     followUpTask: toFollowUpTaskPayload(incident.followUpTask),
+    serviceWorkOrders: incident.serviceWorkOrders.map(workOrder => ({ id: workOrder.id, workOrderNo: workOrder.workOrderNo, serviceCode: workOrder.serviceCode, status: workOrder.status, sourceNo: workOrder.sourceNo })),
     operationRecord: toOperationRecordPayload(incident.operationRecord),
     customer: toCustomerSummary(incident.order),
     vehicle: toVehicleSummary(incident.order),
@@ -1655,6 +1658,21 @@ export async function registerAdminOrderAftersaleRoutes(app: FastifyInstance) {
               }
             })
           : null
+
+      if (task) {
+        const workOrder = await ensureUnifiedServiceWorkOrder(tx, {
+          serviceCode: taskType,
+          sourceType: 'order_incident_report',
+          sourceId: incident.id,
+          sourceNo: incident.reportNo,
+          incidentReportId: incident.id,
+          vehicleId: incident.order.vehicleId,
+          createdById: request.user.sub,
+          status: 'published',
+          requirementSnapshot: { incidentId: incident.id, taskType, remark: body.remark ?? null }
+        })
+        await tx.fulfillmentTask.update({ where: { id: task.id }, data: { serviceWorkOrderId: workOrder.id } })
+      }
 
       const operationRecord = body.operationRecord
         ? await tx.vehicleOperationRecord.create({

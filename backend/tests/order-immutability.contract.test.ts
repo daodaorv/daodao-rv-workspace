@@ -9,7 +9,6 @@ const ACCOUNT_DELETE_ACCOUNT_ID = `${FIXTURE_PREFIX}ACCOUNT_ACCOUNT_DELETE`
 
 const TARGET_FOREIGN_KEYS = [
   { name: 'Order_accountId_fkey', sourceTable: 'Order', sourceColumn: 'accountId', targetTable: 'Account' },
-  { name: 'HostingSelfUseRequest_orderId_fkey', sourceTable: 'HostingSelfUseRequest', sourceColumn: 'orderId', targetTable: 'Order' },
   { name: 'OrderStatusLog_orderId_fkey', sourceTable: 'OrderStatusLog', sourceColumn: 'orderId', targetTable: 'Order' },
   { name: 'OrderExtensionRequest_orderId_fkey', sourceTable: 'OrderExtensionRequest', sourceColumn: 'orderId', targetTable: 'Order' },
   { name: 'OrderIncidentReport_orderId_fkey', sourceTable: 'OrderIncidentReport', sourceColumn: 'orderId', targetTable: 'Order' },
@@ -171,16 +170,6 @@ async function cleanupFixtures() {
         orderId: {
           in: orderIds
         }
-      }
-    })
-    await prisma.hostingSelfUseRequest.updateMany({
-      where: {
-        orderId: {
-          in: orderIds
-        }
-      },
-      data: {
-        orderId: null
       }
     })
     await prisma.order.deleteMany({

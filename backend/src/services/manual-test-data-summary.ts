@@ -110,7 +110,6 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
       hostingPurchaseApplications: 3,
       hostingOwnerCarApplications: 3,
       hostingVehicleBindings: 1,
-      hostingSelfUseRequests: 3,
       hostingVerifyTasks: 1
     }
   },
@@ -256,7 +255,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     hostingPurchaseApplications,
     hostingOwnerCarApplications,
     hostingVehicleBindings,
-    hostingSelfUseRequests,
     hostingVerifyTasks,
     crowdfundingProjects,
     crowdfundingSubscriptions,
@@ -377,14 +375,13 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     prisma.hostingPurchaseApplication.count({ where: { applicationNo: { startsWith: 'TEST-HPA-' } } }),
     prisma.hostingOwnerCarApplication.count({ where: { applicationNo: { startsWith: 'TEST-HOC-' } } }),
     prisma.hostingVehicleBinding.count({ where: { contractNo: { startsWith: 'TEST-HOST-CONTRACT-' } } }),
-    prisma.hostingSelfUseRequest.count({ where: { applicationNo: { startsWith: 'TEST-HSU-' } } }),
     prisma.fulfillmentTask.count({ where: { taskNo: 'TEST-TASK-014', taskType: 'hosting_verify' } }),
     prisma.crowdfundingProject.count({ where: { projectNo: { startsWith: 'TEST-CF-' } } }),
     prisma.crowdfundingSubscription.count({ where: { subscriptionNo: { startsWith: 'TEST-CFS-' } } }),
     prisma.crowdfundingShareListing.count({ where: { listingNo: { startsWith: 'TEST-CFL-' } } }),
     prisma.crowdfundingIncomeRecord.count({ where: { incomeNo: { startsWith: 'TEST-CFI-' } } }),
     prisma.crowdfundingIncomeWithdrawal.count({ where: { withdrawalNo: { startsWith: 'TEST-CFW-' } } }),
-    prisma.crowdfundingSelfUseBooking.count({ where: { bookingNo: { startsWith: 'TEST-CFSU-' } } }),
+    Promise.resolve(0), // removed legacy crowdfunding reservation entity
     prisma.campsiteBooking.count({ where: { orderNo: { startsWith: 'TEST-CAMP-ORDER-' } } }),
     prisma.campsiteBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-CAMP-PAY-' } } }),
     prisma.campsiteBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-CAMP-REFUND-' } } }),
@@ -509,7 +506,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       hostingPurchaseApplications,
       hostingOwnerCarApplications,
       hostingVehicleBindings,
-      hostingSelfUseRequests,
       hostingVerifyTasks
     }),
     createDomainSummary(getDomainRequirement('crowdfunding'), {

@@ -61,11 +61,15 @@
 					</view>
 
 					<view class="coupon-left">
-						<view class="coupon-amount">
+						<view v-if="coupon.couponKind === 'daily_rental_day'" class="coupon-amount coupon-days">
+							<text class="amount-value">{{ coupon.usableDays ?? coupon.remainingUnits }}</text>
+							<text class="amount-unit">天</text>
+						</view>
+						<view v-else class="coupon-amount">
 							<text class="amount-symbol">¥</text>
 							<text class="amount-value">{{ coupon.amount }}</text>
 						</view>
-						<text class="coupon-condition">满{{ coupon.minAmount }}元可用</text>
+						<text class="coupon-condition">{{ coupon.couponKind === 'daily_rental_day' ? `可抵扣${coupon.usableDays ?? coupon.remainingUnits}个租赁日` : `满${coupon.minAmount}元可用` }}</text>
 					</view>
 					<view class="coupon-right">
 						<text class="coupon-name">{{ coupon.name }}</text>

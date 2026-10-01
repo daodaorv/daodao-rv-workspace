@@ -129,7 +129,6 @@
                 {{ getOrderStatusName(row) }}
               </el-tag>
               <el-tag v-if="row.archivedAt" type="info" effect="plain">已归档</el-tag>
-              <span v-if="row.hostingSelfUseRequest">托管自用</span>
               <span v-else>普通租赁</span>
             </div>
           </template>

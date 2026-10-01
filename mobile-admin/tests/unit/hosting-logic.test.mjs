@@ -21,7 +21,7 @@ const hostingPickupTask = {
   id: 'task-hosting-pickup',
   taskType: 'pickup',
   status: 'pending',
-  remarks: 'hosting-self-use:HSU202604230001'
+  remarks: 'hosting-owner-car:HSU202604230001'
 }
 
 const hostingReturnTask = {
@@ -31,7 +31,7 @@ const hostingReturnTask = {
     code: 'completed',
     name: '已完成'
   },
-  remarks: 'hosting-self-use:HSU202604230002'
+  remarks: 'hosting-owner-car:HSU202604230002'
 }
 
 const hostingVerifyTask = {
@@ -46,14 +46,14 @@ const hostingAcceptedTask = {
   id: 'task-hosting-accepted',
   taskType: 'pickup',
   status: 'accepted',
-  remarks: 'hosting-self-use:HSU202604230003'
+  remarks: 'hosting-owner-car:HSU202604230003'
 }
 
 const hostingCancelledTask = {
   id: 'task-hosting-cancelled',
   taskType: 'return',
   status: 'cancelled',
-  remarks: 'hosting-self-use:HSU202604230004'
+  remarks: 'hosting-owner-car:HSU202604230004'
 }
 
 const normalTask = {
@@ -63,7 +63,7 @@ const normalTask = {
   remarks: 'standard-order'
 }
 
-test('isHostingTask and getHostingApplicationNo match self-use and owner-car verification tasks', () => {
+test('isHostingTask and getHostingApplicationNo match owner-car verification tasks', () => {
   assert.equal(isHostingTask(hostingPickupTask), true)
   assert.equal(isHostingTask(hostingVerifyTask), true)
   assert.equal(isHostingTask(normalTask), false)
@@ -179,12 +179,12 @@ test('createHostingSummary and cards report totals for hosting-only tasks', () =
 test('formatHostingTime, task scope labels, and empty states stay stable', () => {
   assert.equal(formatHostingTime('2026-04-23T08:30:45.000Z'), '2026-04-23 08:30')
   assert.equal(formatHostingTime(''), '--')
-  assert.equal(getHostingTaskScopeLabel(hostingPickupTask), '托管自用取车')
-  assert.equal(getHostingTaskScopeLabel(hostingReturnTask), '托管自用还车')
+  assert.equal(getHostingTaskScopeLabel(hostingPickupTask), '托管取车现场任务')
+  assert.equal(getHostingTaskScopeLabel(hostingReturnTask), '托管还车现场任务')
   assert.equal(getHostingTaskScopeLabel(hostingVerifyTask), '自有车现场核验')
   assert.equal(
     createHostingEmptyStateText('all', 'All'),
-    '当前暂无托管现场任务，托管自用或自有车核验任务生成后会显示在这里。'
+    '当前暂无托管现场任务，自有车核验任务生成后会显示在这里。'
   )
   assert.equal(createHostingEmptyStateText('open', '待处理'), '当前没有待处理托管任务。')
 })
@@ -295,7 +295,7 @@ test('hosting verification checklist prefers backend structured checklist and fa
 test('hosting application number helpers tolerate missing and padded identity fields', () => {
   assert.equal(getHostingApplicationNo({ taskType: 'hosting_verify' }), '')
   assert.equal(getHostingApplicationNo({ taskType: 'hosting_verify', applicationNo: ' HOC001 ' }), 'HOC001')
-  assert.equal(getHostingApplicationNo({ taskType: 'pickup', remarks: 'hosting-self-use: HSU001 ' }), 'HSU001')
+  assert.equal(getHostingApplicationNo({ taskType: 'pickup', remarks: 'hosting-owner-car: HSU001 ' }), 'HSU001')
   assert.equal(
     getHostingApplicationNo({ taskType: 'hosting_verify', remarks: 'hosting-owner-car: HOC002 ' }),
     'HOC002'

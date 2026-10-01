@@ -14,16 +14,12 @@ import type {
   HostingIncomeLedgerQuery,
   HostingPurchaseApplicationListPayload,
   HostingPurchaseApplicationListQuery,
-  HostingSelfUseRequestListPayload,
-  HostingSelfUseRequestListQuery,
   HostingVehicleBindingListPayload,
   HostingVehicleBindingListQuery,
   ReviewHostingOwnerCarApplicationParams,
   ReviewHostingOwnerCarApplicationResult,
   ReviewHostingPurchaseApplicationParams,
   ReviewHostingPurchaseApplicationResult,
-  ReviewHostingSelfUseRequestParams,
-  ReviewHostingSelfUseRequestResult,
   SubmitHostingVehicleBindingParams,
   HostingVehicleBindingRecord
   ,StaticParkingApplicationListPayload, StaticParkingLedgerPayload, StaticParkingReviewParams, StaticParkingRenewParams, StaticParkingRefundParams
@@ -33,7 +29,6 @@ function buildApplicationQuery(
   params?:
     | HostingPurchaseApplicationListQuery
     | HostingOwnerCarApplicationListQuery
-    | HostingSelfUseRequestListQuery
 ) {
   const query = new URLSearchParams()
   const input = params && typeof params === 'object' ? params as Record<string, unknown> : null
@@ -130,12 +125,10 @@ function buildHostingVehicleBindingBody(data: Partial<SubmitHostingVehicleBindin
 function buildReviewBody(data:
   | ReviewHostingPurchaseApplicationParams
   | ReviewHostingOwnerCarApplicationParams
-  | ReviewHostingSelfUseRequestParams
 ) {
   const input = data as Partial<
     ReviewHostingPurchaseApplicationParams
     | ReviewHostingOwnerCarApplicationParams
-    | ReviewHostingSelfUseRequestParams
   > | null | undefined
   const remark = normalizeOptionalStringParam(input?.remark)
   const body: { action: string; remark?: string } = {
@@ -205,22 +198,6 @@ export function fetchHostingOwnerCarApplications(params?: HostingOwnerCarApplica
 export function reviewHostingOwnerCarApplication(data: ReviewHostingOwnerCarApplicationParams) {
   return request<ReviewHostingOwnerCarApplicationResult>(
     `/admin/v1/hosting/owner-car-applications/${encodeRequiredPathParam(data?.id, 'id')}/review`,
-    {
-      method: 'POST',
-      body: JSON.stringify(buildReviewBody(data))
-    }
-  )
-}
-
-export function fetchHostingSelfUseRequests(params?: HostingSelfUseRequestListQuery) {
-  return request<HostingSelfUseRequestListPayload>(
-    `/admin/v1/hosting/self-use-requests${buildApplicationQuery(params)}`
-  )
-}
-
-export function reviewHostingSelfUseRequest(data: ReviewHostingSelfUseRequestParams) {
-  return request<ReviewHostingSelfUseRequestResult>(
-    `/admin/v1/hosting/self-use-requests/${encodeRequiredPathParam(data?.id, 'id')}/review`,
     {
       method: 'POST',
       body: JSON.stringify(buildReviewBody(data))

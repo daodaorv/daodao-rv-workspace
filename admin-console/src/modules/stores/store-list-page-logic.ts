@@ -45,7 +45,6 @@ export type AdminStoreTableRowDisplay = StoreTableRowDisplay & {
   pickupOrderCount: number
   returnOrderCount: number
   hostingApplicationCount: number
-  selfUseRequestCount: number
   facilitiesText: string
   servicesText: string
   updatedAt: string
@@ -126,7 +125,7 @@ export type AdminCityDeletePlan =
 
 export const STORE_DESCRIPTION_TEMPLATE = [
   '门店定位：城市核心交付与还车服务点。',
-  '服务对象：个人租车、托管车辆核验、自用预约取还车。',
+  '服务对象：个人租车、托管车辆核验和车辆运营服务。',
   '运营重点：按预约时段完成交付讲解、车辆检查、异常上报和客服协同。'
 ].join('\n')
 
@@ -536,7 +535,6 @@ function normalizeAdminStoreSummary(value: unknown): AdminStoreSummary {
     pickupOrderCount: normalizeNumber(source.pickupOrderCount),
     returnOrderCount: normalizeNumber(source.returnOrderCount),
     hostingApplicationCount: normalizeNumber(source.hostingApplicationCount),
-    selfUseRequestCount: normalizeNumber(source.selfUseRequestCount)
   }
 }
 
@@ -670,7 +668,6 @@ export function createAdminStoreTableRowDisplay(store: AdminStoreRecord): AdminS
     pickupOrderCount: normalizedStore.summary.pickupOrderCount,
     returnOrderCount: normalizedStore.summary.returnOrderCount,
     hostingApplicationCount: normalizedStore.summary.hostingApplicationCount,
-    selfUseRequestCount: normalizedStore.summary.selfUseRequestCount,
     facilitiesText: normalizedStore.facilities?.length ? normalizedStore.facilities.join(' / ') : '--',
     servicesText: normalizedStore.services?.length ? normalizedStore.services.join(' / ') : '--',
     updatedAt: normalizedStore.updatedAt

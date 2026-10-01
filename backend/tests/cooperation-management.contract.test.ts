@@ -5,7 +5,7 @@ import { prisma } from '../src/lib/prisma.js'
 import { resolveResourceAttribution } from '../src/services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../src/services/distribution-channel-service.js'
 let app:Awaited<ReturnType<typeof createApp>>,admin='',customer='',partnerId=''
-const prefix='TEST-COOP-'+randomUUID(),rules:string[]=[]
+const prefix='TEST-COOP-'+randomUUID(),rules:string[]=[],quotes:string[]=[]
 const bindingIds:string[]=[]
 const previous=process.env.COOPERATION_MANAGEMENT_ENABLED
 const headers=()=>({authorization:'Bearer '+admin})
@@ -14,6 +14,9 @@ beforeAll(async()=>{process.env.COOPERATION_MANAGEMENT_ENABLED='true';app=await 
 afterAll(async()=>{
   if(previous===undefined)delete process.env.COOPERATION_MANAGEMENT_ENABLED;else process.env.COOPERATION_MANAGEMENT_ENABLED=previous
   await prisma.adminAuditLog.deleteMany({where:{targetId:{in:[partnerId,...rules].filter(Boolean)}}})
+  if (quotes.length) await prisma.cooperationPartnerServiceQuote.deleteMany({where:{id:{in:quotes}}})
+  await prisma.cooperationServiceOrder.deleteMany({where:{partnerId}})
+  await prisma.cooperationPartnerServiceCapability.deleteMany({where:{partnerId}})
   await prisma.cooperationBusinessRule.deleteMany({where:{id:{in:rules}}})
   if(partnerId) await prisma.distributionChannelCode.deleteMany({where:{partnerId}})
   if(partnerId){await prisma.cooperationResourceBinding.deleteMany({where:{partnerId}});await prisma.cooperationPartnerRole.deleteMany({where:{partnerId}});await prisma.cooperationSettlementAccount.deleteMany({where:{partnerId}});await prisma.cooperationPartnerStore.deleteMany({where:{partnerId}});await prisma.cooperationPartner.delete({where:{id:partnerId}})}
@@ -66,8 +69,13 @@ describe('合作方与收费分润规则正式持久化',()=>{
     const partnerServiceRuleId = partnerServiceRule.json().data.id as string
     rules.push(partnerServiceRuleId)
     expect((await app.inject({method:'POST',url:'/api/admin/v1/cooperation/rules/'+partnerServiceRuleId+'/approve',headers:headers(),payload:{reason:'合作方自助服务规则核验通过'}})).statusCode).toBe(200)
+    expect((await app.inject({method:'POST',url:'/api/admin/v1/cooperation/partners/'+partnerId+'/service-capabilities',headers:headers(),payload:{serviceCode:'parking',storeScopeMode:'selected_stores',configSnapshot:{storeIds:['store_hz_001']}}})).statusCode).toBe(200)
+    const quoteDraft = await app.inject({method:'POST',url:'/api/admin/v1/cooperation/partners/'+partnerId+'/service-quotes',headers:headers(),payload:{serviceCode:'parking',storeScopeMode:'selected_stores',storeIds:['store_hz_001'],priceCents:1000,pricingUnit:'per_day'}})
+    expect(quoteDraft.statusCode,quoteDraft.body).toBe(200)
+    const quoteId = quoteDraft.json().data.id as string; quotes.push(quoteId)
+    expect((await app.inject({method:'POST',url:'/api/admin/v1/cooperation/partners/'+partnerId+'/service-quotes/'+quoteId+'/review',headers:headers(),payload:{decision:'approve',reason:'报价核验通过'}})).statusCode).toBe(200)
     const serviceRequestId = randomUUID()
-    const servicePayload = { requestId: serviceRequestId, storeId: 'store_hz_001', ruleId: partnerServiceRuleId, vehicleName: '自助测试车辆', licensePlate: '浙A12345', vehicleType: 'motorhome_c', contactName: '合作方联系人', contactPhone: '13800000000', services: ['parking'], expectedStartAt: '2026-09-20T10:00:00+08:00', expectedEndAt: null, remark: '合作方自助提交测试' }
+    const servicePayload = { requestId: serviceRequestId, storeId: 'store_hz_001', quoteId, vehicleName: '自助测试车辆', licensePlate: '浙A12345', vehicleType: 'motorhome_c', contactName: '合作方联系人', contactPhone: '13800000000', services: ['parking'], expectedStartAt: '2026-09-20T10:00:00+08:00', expectedEndAt: null, remark: '合作方自助提交测试' }
     const partnerService = await app.inject({method:'POST',url:'/api/v1/cooperation/my-services',headers:customerHeaders,payload:servicePayload})
     expect(partnerService.statusCode,partnerService.body).toBe(200)
     expect(partnerService.json().data).toMatchObject({source:'partner',partnerId,createdById:customerAccount.id,status:'pending'})
@@ -78,7 +86,7 @@ describe('合作方与收费分润规则正式持久化',()=>{
     const ownServices = await app.inject({method:'GET',url:'/api/v1/cooperation/my-services?pageSize=50',headers:customerHeaders})
     expect(ownServices.statusCode).toBe(200)
     expect(ownServices.json().data.options.stores).toEqual(expect.arrayContaining([{ id: 'store_hz_001', name: expect.any(String) }]))
-    expect(ownServices.json().data.options.rules).toEqual(expect.arrayContaining([{ id: partnerServiceRuleId, name: prefix + '-partner-service', version: expect.any(Number) }]))
+    expect(ownServices.json().data.options.quotes).toEqual(expect.arrayContaining([expect.objectContaining({ id: quoteId, status: 'approved' })]))
     expect(ownServices.json().data.items.some((item: { id: string }) => item.id === partnerService.json().data.id)).toBe(true)
     await prisma.cooperationServiceOrder.delete({where:{id:partnerService.json().data.id}})
     const earningsOrderId = 'binding-test-' + randomUUID()

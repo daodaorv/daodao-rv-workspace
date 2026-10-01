@@ -61,7 +61,6 @@
             {{ getOrderStatusName(detail) }}
           </el-tag>
           <el-tag v-if="detail.archivedAt" type="info" effect="plain">已归档</el-tag>
-          <el-tag v-if="detail.hostingSelfUseRequest" type="warning">托管自用</el-tag>
           <strong>{{ detail.vehicleName || detail.vehicle?.name || '--' }}</strong>
           <span>{{ formatAmount(detail.actualAmount) }}</span>
         </div>
@@ -113,9 +112,6 @@
           </el-descriptions-item>
           <el-descriptions-item label="备注" :span="2">
             {{ detail.remarks || '无' }}
-          </el-descriptions-item>
-          <el-descriptions-item v-if="detail.hostingSelfUseRequest" label="托管自用申请" :span="2">
-            {{ detail.hostingSelfUseRequest.applicationNo }}
           </el-descriptions-item>
         </el-descriptions>
 
@@ -175,16 +171,7 @@
             :title="fulfillmentMessage"
           />
 
-          <template v-if="fulfillmentQueryPlan.status === 'hosting'">
-            <div class="hosting-handoff-card">
-              <div>
-                <strong>当前订单属于托管自用链路</strong>
-                <p>车辆调度、审核和执行都继续留在托管中心完成，不再和普通租赁履约混在一起。</p>
-              </div>
-              <el-button type="primary" @click="openHostingCenter">前往托管中心</el-button>
-            </div>
-          </template>
-          <template v-else-if="fulfillmentQueryPlan.status === 'ready'">
+          <template v-if="fulfillmentQueryPlan.status === 'ready'">
             <div class="fulfillment-panel">
               <article v-if="canAssignOrderFulfillment" class="fulfillment-form-card">
                 <div class="fulfillment-form-card__header">
@@ -879,7 +866,7 @@ const fulfillmentQueryPlan = computed(() => buildOrderDetailFulfillmentQuery(det
 const lifecycleStep = computed(() => buildOrderLifecycleStep(detail.value))
 const canAssignOrderFulfillment = computed(() => {
   const status = typeof detail.value?.status === 'string' ? detail.value.status : detail.value?.status?.code
-  return Boolean(detail.value && ['confirmed', 'ready'].includes(status || '') && !detail.value.hostingSelfUseRequest)
+  return Boolean(detail.value && ['confirmed', 'ready'].includes(status || ''))
 })
 const activeFulfillmentTaskFocus = computed(() => parseTaskFocusQuery(route.query))
 const fulfillmentTaskRows = computed(() =>
@@ -1308,16 +1295,6 @@ async function loadFulfillmentPanel() {
     return 'invalid'
   }
 
-  if (queryPlan.status === 'hosting') {
-    fulfillmentLoadCoordinator.invalidate()
-    fulfillmentLoading.value = false
-    clearFulfillmentPanelData()
-    fulfillmentMessage.value = queryPlan.message
-    fulfillmentMessageType.value = 'warning'
-    resetFulfillmentDraftForOrder(currentDetail.orderNo || '')
-    return 'hosting'
-  }
-
   const snapshot = createOrderDetailFulfillmentSnapshot(currentDetail)
   fulfillmentLoading.value = true
   fulfillmentMessage.value = ''
@@ -1526,20 +1503,6 @@ function handleAdvanceFulfillmentTask(
 
 function confirmCompleteFulfillmentTask(task: FulfillmentTaskRecord) {
   return runFulfillmentTaskAction(task, 'completed', 'complete')
-}
-
-function openHostingCenter() {
-  const applicationNo = detail.value?.hostingSelfUseRequest?.applicationNo || undefined
-  const orderNo = detail.value?.orderNo || undefined
-
-  router.push({
-    name: 'hosting-self-use-requests',
-    query: {
-      source: 'order-detail',
-      applicationNo,
-      orderNo
-    }
-  })
 }
 
 function buildOrderDecisionFollowUp(result: ReviewAdminOrderDecisionResult) {

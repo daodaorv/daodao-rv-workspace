@@ -14,6 +14,7 @@ import { snapshotVehicleCosts } from '../services/vehicle-cost-service.js'
 const businessTypes = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'] as const
 const statuses = ['draft', 'pending_payment', 'paid', 'delivered', 'completed', 'cancelled', 'refunded'] as const
 const createSchema = z.object({
+  saleMode: z.enum(['stock', 'preorder']).default('stock'), brandModelProfileId: z.string().trim().min(1).optional(), listingId: z.string().trim().min(1).optional(), quoteId: z.string().trim().min(1).optional(), consignmentMandateId: z.string().trim().min(1).optional(),
   businessType: z.enum(businessTypes), buyerAccountId: z.string().trim().optional(), ownerPartyId: z.string().trim().optional(), salesPartyId: z.string().trim().optional(), resourceId: z.string().trim().optional(),
   resourceSnapshot: z.record(z.unknown()).default({}), feeSnapshot: z.array(z.object({ id: z.string().min(1), feeType: z.string().min(1), name: z.string().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).min(1).max(100), attributionSnapshot: z.record(z.unknown()).optional(), supplierSettlementSnapshot: z.union([z.record(z.unknown()), z.array(z.object({ supplierId: z.string().min(1), feeType: z.string().min(1).optional(), quotedCents: z.number().int().positive(), ruleVersion: z.number().int().positive().optional() }).strict())]).optional(), totalAmountCents: z.number().int().nonnegative().max(2147483647)
 }).strict()
@@ -49,7 +50,23 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const order = await app.prisma.$transaction(async tx => {
       const isVehicleSale = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'].includes(body.businessType)
       let resourceSnapshot: Prisma.InputJsonValue = body.resourceSnapshot as Prisma.InputJsonValue
-      if (isVehicleSale) {
+      if (body.listingId) {
+        const listing = await tx.salesListing.findUnique({ where: { id: body.listingId }, include: { currentQuote: true } })
+        if (!listing || listing.status !== 'published') throw createHttpError(409, '车源不存在、未上架或已被锁定')
+        if (body.businessType === 'consignment_sale' && !body.consignmentMandateId) throw createHttpError(400, '寄售成交必须关联寄售委托')
+        if (body.quoteId && (!listing.currentQuote || listing.currentQuote.id !== body.quoteId)) throw createHttpError(409, '报价版本与车源不匹配')
+        const locked = await tx.salesListing.updateMany({ where: { id: listing.id, status: 'published' }, data: { status: 'reserved' } })
+        if (locked.count !== 1) throw createHttpError(409, '车源刚刚被其他订单锁定，请刷新后重试')
+        resourceSnapshot = { ...(body.resourceSnapshot as Record<string, unknown>), listingId: listing.id, listingType: listing.listingType, title: listing.title, quoteId: body.quoteId ?? listing.currentQuote?.id ?? null }
+      }
+      if (body.saleMode === 'preorder') {
+        if (body.businessType !== 'new_vehicle_sale') throw createHttpError(400, '只有新车销售支持车型预售')
+        if (body.resourceId) throw createHttpError(400, '车型预售请勿填写车辆编号')
+        if (!body.brandModelProfileId) throw createHttpError(400, '请选择预售车型资料')
+        const profile = await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
+        if (!profile || profile.status !== 'active') throw createHttpError(400, '预售车型不存在或已停用')
+        resourceSnapshot = { brandModelProfileId: profile.id, brand: profile.brand, model: profile.model, vehicleType: profile.vehicleType, saleMode: 'preorder' }
+      } else if (isVehicleSale) {
         if (!body.resourceId) throw createHttpError(400, '请先从车辆库选择车辆')
         const vehicle = await tx.vehicle.findUnique({ where: { id: body.resourceId }, include: { store: true } })
         if (!vehicle) throw createHttpError(400, '车辆不存在，请先在车辆库完成入库')

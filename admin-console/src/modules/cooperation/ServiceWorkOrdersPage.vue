@@ -1,6 +1,6 @@
 <template>
   <section class="page">
-    <h1>整备维修工单</h1>
+    <h1>统一服务工单</h1>
     <el-alert
       title="执行人员应付仅在管理端验收通过后生成；不合格工单必须退回整改。"
       type="info"
@@ -20,14 +20,16 @@
           value="returned_for_rework" /></el-select
       ><el-button @click="load">刷新</el-button
       ><el-button type="primary" @click="createVisible = true"
-        >发布整备/维修工单</el-button
+        >发布服务工单</el-button
       >
     </div>
     <el-table :data="items" v-loading="loading" empty-text="暂无服务工单">
       <el-table-column prop="workOrderNo" label="工单号" min-width="190" />
-      <el-table-column prop="serviceType" label="类型" width="110" />
-      <el-table-column prop="status" label="状态" width="150" />
-      <el-table-column prop="assigneeId" label="执行人员" min-width="180" />
+      <el-table-column label="服务项目" width="150"><template #default="{ row }">{{ serviceName(row.serviceCode || row.serviceType) }}</template></el-table-column>
+      <el-table-column label="来源业务" width="170"><template #default="{ row }">{{ sourceLabels[row.sourceType || ''] || '人工发布' }}</template></el-table-column>
+      <el-table-column label="来源编号" min-width="170"><template #default="{ row }">{{ row.sourceNo || '无' }}</template></el-table-column>
+      <el-table-column label="状态" width="150"><template #default="{ row }">{{ statusLabels[row.status] || row.status }}</template></el-table-column>
+      <el-table-column label="执行人员" min-width="180"><template #default="{ row }">{{ executorName(row.executorDirectoryId) }}</template></el-table-column>
       <el-table-column label="执行应付" width="120"
         ><template #default="{ row }"
           >¥{{ (row.executorAmountCents / 100).toFixed(2) }}</template
@@ -70,21 +72,13 @@
       layout="prev, pager, next, total"
       @current-change="load"
     />
-    <el-dialog v-model="createVisible" title="发布整备/维修工单" width="560px">
+    <el-dialog v-model="createVisible" title="发布服务工单" width="560px">
       <el-form label-position="top"
-        ><el-form-item label="服务类型"
+        ><el-form-item label="服务项目"
           ><el-select v-model="form.serviceType"
-            ><el-option label="整备清洁" value="cleaning" /><el-option
-              label="维修"
-              value="repair" /><el-option
-              label="维护"
-              value="maintenance" /><el-option
-              label="检查"
-              value="inspection" /></el-select></el-form-item
-        ><el-form-item label="门店编号"
-          ><el-input
-            v-model="form.storeId"
-            placeholder="可选，门店账号只能看到所属门店工单" /></el-form-item
+            ><el-option v-for="item in catalogItems" :key="item.serviceCode" :label="item.name" :value="item.serviceCode" /></el-select></el-form-item
+        ><el-form-item label="服务门店"
+          ><el-select v-model="form.storeId" clearable filterable placeholder="选择服务门店" style="width:100%"><el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item
         ><el-form-item label="执行主体"
           ><el-select
             v-model="form.executorDirectoryId"
@@ -166,6 +160,7 @@
 <script setup lang="ts">
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 import { computed, onMounted, ref, watch } from "vue";
+import { useRoute } from 'vue-router'
 import { ElMessageBox } from "element-plus";
 import {
   listCommissionFeeRules,
@@ -183,6 +178,7 @@ import {
   listServiceExecutors,
   type ServiceExecutorDirectory,
 } from "../../api/service-executors";
+import { listServiceCatalog, type ServiceCatalogItem } from "../../api/service-catalog";
 const items = ref<ServiceWorkOrder[]>([]),
   loading = ref(false),
   status = ref(""),
@@ -196,7 +192,14 @@ const items = ref<ServiceWorkOrder[]>([]),
   selectedRuleWorkOrder = ref<ServiceWorkOrder>(),
   ruleExclude = ref(false),
   ruleVersion = ref(0);
+const route = useRoute()
 const executors = ref<ServiceExecutorDirectory[]>([]);
+const catalogItems = ref<ServiceCatalogItem[]>([]);
+const stores = ref<Array<{ id: string; name: string }>>([]);
+const statusLabels: Record<string, string> = { draft: '草稿', pending_source: '待生成执行', published: '待接单', accepted: '已接单', pending_acceptance: '待验收', returned_for_rework: '整改中', completed: '已完成', cancelled: '已取消' };
+const sourceLabels: Record<string, string> = { manual: '人工发布', cooperation_service_order: '合作服务预约', order_incident_report: '售后异常', fulfillment_task: '履约任务' };
+const serviceName = (code: string) => catalogItems.value.find(item => item.serviceCode === code)?.name || ({ cleaning: '整备清洁', repair: '维修', maintenance: '维护', inspection: '检查', handover: '取还车服务', parking: '停车服务' }[code] || code);
+const executorName = (id?: string | null) => executors.value.find(item => item.id === id)?.name || (id ? '已绑定执行主体' : '未指派');
 const form = ref({
   serviceType: "cleaning",
   storeId: "",
@@ -223,7 +226,7 @@ const availableExecutors = computed(() =>
 );
 async function loadExecutors() {
   try {
-    executors.value = await listServiceExecutors({ status: "active" });
+  executors.value = await listServiceExecutors({ status: "active" });
   } catch (e) {
     error.value = e instanceof Error ? e.message : "执行主体加载失败";
   }
@@ -369,7 +372,12 @@ async function returnForRework(row: ServiceWorkOrder) {
   }
 }
 onMounted(async () => {
-  await Promise.all([load(), loadExecutors()]);
+  const catalog = await listServiceCatalog({ status: 'active' });
+  catalogItems.value = catalog.filter(item => item.requiresExecutor);
+  const { fetchAdminStores } = await import('../../api/store');
+  const [, , storeResult] = await Promise.all([load(), loadExecutors(), fetchAdminStores({ page: 1, pageSize: 50 })]);
+  stores.value = storeResult.stores;
+  if (route.query.create === '1') createVisible.value = true
 });
 </script>
 <style scoped>

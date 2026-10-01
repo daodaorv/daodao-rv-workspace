@@ -38,7 +38,6 @@
       </view>
     </view>
 
-    <button class="action-btn" @click="applySelfUse">申请自用</button>
   </view>
 </template>
 
@@ -128,20 +127,6 @@ const loadVehicleDetail = async (id: string) => {
   } finally {
     loading.value = false;
   }
-};
-
-const applySelfUse = () => {
-  if (!vehicle.value.id || pageLoadError.value) {
-    uni.showToast({
-      title: pageLoadError.value || '车辆信息不完整',
-      icon: 'none'
-    });
-    return;
-  }
-
-  uni.navigateTo({
-    url: `/pages/hosting-sub/self-use/index?vehicleId=${vehicle.value.id}`
-  });
 };
 
 onLoad(async (options: any) => {

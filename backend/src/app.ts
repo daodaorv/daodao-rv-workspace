@@ -26,10 +26,12 @@ import { registerCooperationParkingRoutes } from './routes/cooperation-parking.j
 import { registerCooperationFinanceRoutes } from './routes/cooperation-finance.js'
 import { registerAdminCommissionRoutes } from './routes/admin-commission.js'
 import { registerAdminSalesOrderRoutes } from './routes/admin-sales-orders.js'
+import { registerAdminMallRoutes } from './routes/admin-mall.js'
 import { registerCooperationPartnerServiceRoutes } from './routes/v1/cooperation-partner-services.js'
 import { registerAdminServiceWorkOrderRoutes } from './routes/admin-service-work-orders.js'
 import { registerOpsServiceWorkOrderRoutes } from './routes/ops-service-work-orders.js'
 import { registerAdminServiceExecutorRoutes } from './routes/admin-service-executors.js'
+import { registerAdminServiceCatalogRoutes } from './routes/admin-service-catalog.js'
 import { registerAdminSupplierSettlementRoutes } from './routes/admin-supplier-settlements.js'
 import { registerAdminFinanceRoutes } from './routes/admin-finance.js'
 import { registerAdminHelpRoutes } from './routes/admin-help.js'
@@ -58,7 +60,6 @@ import { registerAdminHostingOperationsRoutes } from './routes/hosting-operation
 import { registerPublicStaticParkingCustody, registerAdminStaticParkingCustody, registerStaffStaticParkingCustody } from './routes/static-parking-custody.js'
 import { registerAdminFulfillmentRoutes, registerOpsFulfillmentRoutes } from './routes/fulfillment.js'
 import { registerAdminHostingPurchaseApplicationRoutes } from './routes/hosting-purchase-applications.js'
-import { registerAdminHostingSelfUseRequestRoutes } from './routes/hosting-self-use-requests.js'
 import { registerAdminPaymentReviewRoutes } from './routes/payment-review.js'
 import { registerAdminTourRoutes } from './routes/tours.js'
 import { registerAdminWalletWithdrawalRoutes } from './routes/wallet-withdrawals.js'
@@ -89,6 +90,7 @@ import { registerUploadRoutes } from './routes/v1/upload.js'
 import { registerUserRoutes } from './routes/v1/users.js'
 import { registerVehicleRoutes } from './routes/v1/vehicles.js'
 import { registerWalletRoutes } from './routes/v1/wallet.js'
+import { registerMallRoutes } from './routes/v1/mall.js'
 import type { AppConfig } from './config.js'
 
 export async function buildApp(config: AppConfig) {
@@ -139,6 +141,7 @@ export async function buildApp(config: AppConfig) {
     await registerVehicleRoutes(instance)
     await registerCouponRoutes(instance)
     await registerWalletRoutes(instance)
+    await registerMallRoutes(instance)
     await registerMembershipRoutes(instance)
     await registerHostingRoutes(instance)
     await registerCrowdfundingRoutes(instance)
@@ -186,8 +189,10 @@ export async function buildApp(config: AppConfig) {
     await registerCooperationFinanceRoutes(instance)
     await registerAdminCommissionRoutes(instance)
     await registerAdminSalesOrderRoutes(instance)
+    await registerAdminMallRoutes(instance)
     await registerAdminServiceWorkOrderRoutes(instance)
     await registerAdminServiceExecutorRoutes(instance)
+    await registerAdminServiceCatalogRoutes(instance)
     await registerAdminSupplierSettlementRoutes(instance)
     await registerAdminCampsiteRoutes(instance)
     await registerAdminCommunityRoutes(instance)
@@ -209,7 +214,6 @@ export async function buildApp(config: AppConfig) {
     await registerAdminHostingOperationsRoutes(instance)
     await registerAdminStaticParkingCustody(instance)
     await registerAdminHostingPurchaseApplicationRoutes(instance)
-    await registerAdminHostingSelfUseRequestRoutes(instance)
     await registerAdminPaymentReviewRoutes(instance)
     await registerAdminWalletWithdrawalRoutes(instance)
   }

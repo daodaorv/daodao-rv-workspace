@@ -8,6 +8,7 @@ import { retryChannelCallbackJob } from '../services/channel-callback-job-servic
 import { buildChannelReconciliationDiff } from '../services/channel-reconciliation-diff-service.js'
 import { applyCommissionRefundAdjustment } from '../services/commission-settlement-service.js'
 import { recoverInviteRewardForRefund, retryInviteRewardRecovery } from '../services/invite-reward-recovery-service.js'
+import { releaseDailyRentalCoupon } from '../services/coupon-service.js'
 import {
   applyWalletInviteRewardSettlement,
   applyWalletPaymentRefund,
@@ -2435,6 +2436,17 @@ export async function registerAdminFinanceRoutes(app: FastifyInstance) {
           where: { id: lockedRefund.orderId },
           data: { status: fullyRefunded ? 'refunded' : 'paid' }
         })
+        if (fullyRefunded) {
+          const dailyCoupon = lockedRefund.order.couponId
+            ? await tx.coupon.findUnique({ where: { id: lockedRefund.order.couponId }, select: { couponKind: true, unit: true } })
+            : null
+          const pricing = lockedRefund.order.pricingSnapshot && typeof lockedRefund.order.pricingSnapshot === 'object' && !Array.isArray(lockedRefund.order.pricingSnapshot)
+            ? lockedRefund.order.pricingSnapshot as { dailyRentalRedeemedDays?: number }
+            : null
+          if (dailyCoupon?.couponKind === 'daily_rental_day' && dailyCoupon.unit === 'day' && (pricing?.dailyRentalRedeemedDays ?? 0) > 0) {
+            await releaseDailyRentalCoupon(tx, { orderId: lockedRefund.orderId, days: pricing?.dailyRentalRedeemedDays ?? 0 })
+          }
+        }
 
         const allocations = await tx.commissionAllocation.count({ where: { orderId: lockedRefund.orderId } })
         const feeSnapshot = Array.isArray(lockedRefund.refundFeeSnapshot) ? lockedRefund.refundFeeSnapshot : []

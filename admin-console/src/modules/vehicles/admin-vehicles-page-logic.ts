@@ -611,6 +611,7 @@ export interface AdminVehicleProfileForm {
   telematicsActivatedAt: string
   telematicsLastEventAt: string
   reason: string
+  mileage?: number
 }
 
 export interface AdminVehicleManualLockForm {
@@ -682,6 +683,7 @@ export interface AdminVehicleCreateForm {
   telematicsActivatedAt?: string
   telematicsLastEventAt?: string
   reason: string
+  mileage?: number
 }
 
 export interface AdminVehicleInventoryCalendarFilterForm {

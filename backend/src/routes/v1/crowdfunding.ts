@@ -10,11 +10,9 @@ import {
   cancelCrowdfundingShareListing,
   createCrowdfundingIncomeWithdrawal,
   createCrowdfundingProject,
-  createCrowdfundingSelfUseBooking,
   createCrowdfundingShareListing,
   createCrowdfundingSubscription,
   getCrowdfundingIncomeTotalsByProject,
-  getCrowdfundingSelfUseAvailability,
   listCrowdfundingIncomeRecords,
   listCrowdfundingShareMarket,
   toCrowdfundingModelDetailPayload,
@@ -100,20 +98,6 @@ const withdrawSchema = z.object({
   method: z.string().trim().min(1).max(30),
   account: z.string().trim().min(1).max(100),
   projectId: z.string().trim().min(1).optional()
-})
-
-const selfUseAvailabilityQuerySchema = z.object({
-  projectId: z.string().trim().min(1).optional(),
-  shareId: z.string().trim().min(1).optional()
-})
-
-const selfUseBookSchema = z.object({
-  projectId: z.string().trim().min(1),
-  shareId: z.string().trim().min(1).optional(),
-  startDate: z.string().trim().min(1),
-  endDate: z.string().trim().min(1),
-  storeId: z.string().trim().min(1).optional(),
-  purpose: z.string().trim().max(200).optional()
 })
 
 function buildProjectOrderBy(sortBy: 'time' | 'progress' | 'return') {
@@ -621,42 +605,12 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post('/v1/crowdfunding/self-use/book', { preHandler: [app.authenticate] }, async (request, reply) => {
-    try {
-      const body = selfUseBookSchema.parse(request.body)
-      const startDate = new Date(body.startDate)
-      const endDate = new Date(body.endDate)
-      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-        return reply.status(400).send({ code: 400, message: 'invalid self-use date', data: null })
-      }
+  app.post('/v1/crowdfunding/self-use/book', { preHandler: [app.authenticate] }, async (_request, reply) =>
+    reply.status(410).send({ code: 410, message: '众筹车辆自用预约已取消，请使用普通租赁订单和日租抵用券', data: null })
+  )
 
-      const booking = await app.prisma.$transaction((tx) =>
-        createCrowdfundingSelfUseBooking(tx, {
-          accountId: request.user.sub,
-          projectId: body.projectId,
-          shareId: body.shareId,
-          startDate,
-          endDate,
-          storeId: body.storeId,
-          purpose: body.purpose
-        })
-      )
+  app.get('/v1/crowdfunding/self-use/available-dates', { preHandler: [app.authenticate] }, async (_request, reply) =>
+    reply.status(410).send({ code: 410, message: '众筹车辆自用预约已取消，请使用普通租赁订单和日租抵用券', data: null })
+  )
 
-      return success(booking)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'failed to book crowdfunding self-use'
-      return reply.status(400).send({ code: 400, message, data: null })
-    }
-  })
-
-  app.get('/v1/crowdfunding/self-use/available-dates', { preHandler: [app.authenticate] }, async (request) => {
-    const query = selfUseAvailabilityQuerySchema.parse(request.query)
-    return success(
-      await getCrowdfundingSelfUseAvailability({
-        accountId: request.user.sub,
-        projectId: query.projectId,
-        shareId: query.shareId
-      })
-    )
-  })
 }

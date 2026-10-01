@@ -1,0 +1,23 @@
+import { get, post } from '@/utils/request'
+
+export type MallListing = {
+  id: string
+  listingType: 'new_stock' | 'new_preorder' | 'used'
+  title: string
+  storeId?: string | null
+  publicSnapshot: Record<string, unknown>
+  media: unknown
+  quote?: { amountCents: number; depositCents?: number | null; validUntil?: string | null } | null
+}
+
+export const getMallListings = (params: { listingType?: string; storeId?: string; page?: number; pageSize?: number } = {}) =>
+  get<{ items: MallListing[]; total: number; page: number; pageSize: number }>('/v1/mall/listings', params).then((response) => response.data)
+
+export const getMallListing = (id: string) => get<MallListing>(`/v1/mall/listings/${encodeURIComponent(id)}`).then((response) => response.data)
+
+export const submitMallLead = (data: { listingId?: string; message?: string }) => post('/v1/mall/leads', data).then((response) => response.data)
+export const submitViewingAppointment = (data: { listingId:string; startsAt:string; endsAt:string; storeId?:string; contact:Record<string,unknown> }) => post('/v1/mall/viewing-appointments', data).then((response) => response.data)
+export const getMyMallProgress = () => Promise.all([get('/v1/mall/me/leads'), get('/v1/mall/me/viewing-appointments'), get('/v1/mall/me/sell-applications')]).then(([leads, appointments, applications]) => ({ leads: leads.data, appointments: appointments.data, applications: applications.data }))
+
+export const submitSellApplication = (data: { vehicleId?: string; brandModelText?: string; contact: Record<string, unknown>; vehicleInfo: Record<string, unknown>; imageUrls?: string[]; storeId?: string }) =>
+  post('/v1/mall/sell-applications', data).then((response) => response.data)

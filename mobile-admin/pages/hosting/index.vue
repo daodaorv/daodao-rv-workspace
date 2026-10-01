@@ -5,7 +5,7 @@
         <text class="hero-kicker">托管现场</text>
         <text class="hero-title">托管现场记录</text>
         <text class="hero-subtitle">
-          当前处理托管自用取还车记录，以及自有车托管现场核验记录。
+          当前处理自有车托管现场核验记录；普通租赁取还车统一进入租赁履约任务。
         </text>
         <text v-if="lastUpdatedAt" class="hero-subtitle">更新于 {{ lastUpdatedAt }}</text>
       </view>

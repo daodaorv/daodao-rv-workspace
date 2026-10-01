@@ -152,7 +152,8 @@
     <el-drawer v-model="couponDrawerVisible" size="620px" title="新增优惠券">
       <el-form label-width="100px" class="drawer-form">
         <el-form-item label="名称"><el-input v-model="couponDraft.name" /></el-form-item>
-        <el-form-item label="类型"><el-select v-model="couponDraft.type"><el-option label="满减券" value="discount" /><el-option label="会员券" value="membership" /></el-select></el-form-item>
+            <el-form-item label="类型"><el-select v-model="couponDraft.type"><el-option label="满减券" value="discount" /><el-option label="会员券" value="membership" /><el-option label="日租抵用券" value="daily_rental_day" /></el-select></el-form-item>
+            <el-form-item v-if="couponDraft.type === 'daily_rental_day'" label="抵扣规则"><span>每张券抵扣 1 个租赁日</span></el-form-item>
         <div class="grid-two">
           <el-form-item label="面额"><el-input-number v-model="couponDraft.amount" :min="0" :precision="2" /></el-form-item>
           <el-form-item label="使用门槛"><el-input-number v-model="couponDraft.minAmount" :min="0" :precision="2" /></el-form-item>
@@ -237,12 +238,12 @@ const selectedCouponForPreview = ref<AdminCouponRecord>()
 const previewDraft = reactive({ orderAmount: 350, productType: 'vehicle' })
 const couponDrawerVisible = ref(false)
 const creatingCoupon = ref(false)
-const couponDraft = reactive({ name: '', type: 'discount', amount: 0, minAmount: 0, scope: '全品类', stock: 0, limitPerUser: 1, categoryCode: 'discount', categoryName: '满减券', applicableProductsText: '', description: '', validRange: [] as string[] })
+const couponDraft = reactive({ name: '', type: 'discount', amount: 0, minAmount: 0, quantity: 1, scope: '全品类', stock: 0, limitPerUser: 1, categoryCode: 'discount', categoryName: '满减券', applicableProductsText: '', description: '', validRange: [] as string[] })
 const pagination = ref({ current: 1, pageSize: 20, total: 0, pages: 0 })
 const canManageLifecycle = computed(() => authStore.hasPermission('coupon.templates.manage'))
 
 function openCreateCoupon() {
-  Object.assign(couponDraft, { name: '', type: 'discount', amount: 0, minAmount: 0, scope: '全品类', stock: 0, limitPerUser: 1, categoryCode: 'discount', categoryName: '满减券', applicableProductsText: '', description: '', validRange: [] })
+  Object.assign(couponDraft, { name: '', type: 'discount', amount: 0, minAmount: 0, quantity: 1, scope: '全品类', stock: 0, limitPerUser: 1, categoryCode: 'discount', categoryName: '满减券', applicableProductsText: '', description: '', validRange: [] })
   couponDrawerVisible.value = true
 }
 
@@ -255,7 +256,7 @@ async function saveNewCoupon() {
   creatingCoupon.value = true
   errorMessage.value = ''
   try {
-    await createAdminCoupon({ name: couponDraft.name, type: couponDraft.type, amount: Math.round(couponDraft.amount * 100), minAmount: Math.round(couponDraft.minAmount * 100), scope: couponDraft.scope, stock: couponDraft.stock, limitPerUser: couponDraft.limitPerUser, categoryCode: couponDraft.categoryCode, categoryName: couponDraft.categoryName, applicableProducts: couponDraft.applicableProductsText.split(/\r?\n/).map(item => item.trim()).filter(Boolean), description: couponDraft.description, ...(couponDraft.validRange.length === 2 ? { validFrom: couponDraft.validRange[0], validTo: couponDraft.validRange[1] } : {}) })
+    await createAdminCoupon({ name: couponDraft.name, type: couponDraft.type, couponKind: couponDraft.type === 'daily_rental_day' ? 'daily_rental_day' : 'amount_discount', unit: couponDraft.type === 'daily_rental_day' ? 'day' : 'amount', quantity: couponDraft.type === 'daily_rental_day' ? 1 : couponDraft.quantity, amount: Math.round(couponDraft.amount * 100), minAmount: Math.round(couponDraft.minAmount * 100), scope: couponDraft.scope, stock: couponDraft.stock, limitPerUser: couponDraft.limitPerUser, categoryCode: couponDraft.type === 'daily_rental_day' ? 'daily' : couponDraft.categoryCode, categoryName: couponDraft.type === 'daily_rental_day' ? '日租抵扣' : couponDraft.categoryName, applicableProducts: couponDraft.applicableProductsText.split(/\r?\n/).map(item => item.trim()).filter(Boolean), description: couponDraft.description, ...(couponDraft.validRange.length === 2 ? { validFrom: couponDraft.validRange[0], validTo: couponDraft.validRange[1] } : {}) })
     couponDrawerVisible.value = false
     ElMessage.success('优惠券草稿已创建')
     await loadCoupons()

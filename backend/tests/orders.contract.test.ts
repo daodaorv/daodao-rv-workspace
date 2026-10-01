@@ -129,17 +129,6 @@ async function cleanupOrdersForAccount(accountId: string) {
     const orderIds = orders.map((order) => order.id)
     const orderNos = orders.map((order) => order.orderNo)
 
-    await prisma.hostingSelfUseRequest.updateMany({
-      where: {
-        orderId: {
-          in: orderIds
-        }
-      },
-      data: {
-        orderId: null
-      }
-    })
-
     await prisma.orderIncidentReport.deleteMany({
       where: {
         orderId: {

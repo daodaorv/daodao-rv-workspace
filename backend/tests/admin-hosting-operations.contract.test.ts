@@ -378,7 +378,7 @@ describe('admin hosting operations contract', () => {
     expect(auditCount).toBeGreaterThanOrEqual(2)
   })
 
-  it('lists hosting income ledger across owned vehicles and excludes self-use orders', async () => {
+  it('lists hosting income ledger across owned vehicles', async () => {
     await createAdminBinding()
 
     const now = new Date()
@@ -414,7 +414,7 @@ describe('admin hosting operations contract', () => {
       actualAmount: 50_000,
       pickupTime: monthStart,
       returnTime: monthEnd,
-      remarks: 'hosting-self-use:HSUADMINOPS'
+      remarks: 'hosting-owner-order:HSUADMINOPS'
     })
 
     const response = await app.inject({
@@ -430,9 +430,9 @@ describe('admin hosting operations contract', () => {
       code: 0,
       data: {
         summary: {
-          totalIncome: 2000,
+          totalIncome: 2500,
           todayPending: 1200,
-          monthEstimate: 2000
+          monthEstimate: 2500
         },
         incomeRecords: expect.arrayContaining([
           expect.objectContaining({
@@ -447,18 +447,11 @@ describe('admin hosting operations contract', () => {
         pagination: {
           current: 1,
           pageSize: 20,
-          total: 2,
+          total: 3,
           pages: 1
         }
       }
     })
-    expect(response.json().data.incomeRecords).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          orderNo: expect.stringContaining('C')
-        })
-      ])
-    )
   })
 
   it('returns asset operation summary from real bindings, contracts and income orders', async () => {
@@ -515,7 +508,7 @@ describe('admin hosting operations contract', () => {
       actualAmount: 30_000,
       pickupTime: incomeStart,
       returnTime: incomeEnd,
-      remarks: 'hosting-self-use:AHOP-SELF-USE'
+      remarks: 'hosting-owner-order:AHOP-OWNER-ORDER'
     })
 
     const response = await app.inject({
@@ -540,9 +533,9 @@ describe('admin hosting operations contract', () => {
           contractExpiringSoonCount: 1,
           contractMissingCount: 1,
           assetRiskCount: 2,
-          totalIncome: 900,
-          monthEstimate: 900,
-          averageIncomePerActiveVehicle: 900,
+          totalIncome: 1200,
+          monthEstimate: 1200,
+          averageIncomePerActiveVehicle: 1200,
           assetRiskRecords: expect.arrayContaining([
             expect.objectContaining({
               vehicleId: 'vehicle_002',
@@ -563,12 +556,5 @@ describe('admin hosting operations contract', () => {
         }
       }
     })
-    expect(response.json().data.assetOperationSummary.assetRiskRecords).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          message: expect.stringContaining('hosting-self-use')
-        })
-      ])
-    )
   })
 })

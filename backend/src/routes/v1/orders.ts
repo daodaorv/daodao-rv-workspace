@@ -6,7 +6,8 @@ import { customAlphabet } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { evaluateAccountOrderCreationRisk } from '../../services/account-risk-service.js'
-import { getCouponAvailability } from '../../services/coupon-service.js'
+import { getCouponAvailability, releaseDailyRentalCoupon, reserveDailyRentalCoupon } from '../../services/coupon-service.js'
+import { calculateDailyRentalRedemption } from '../../services/daily-rental-coupon.js'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { ensureAdminActionPermission } from '../admin-helpers.js'
@@ -192,14 +193,7 @@ type OrderWithRelations = Prisma.OrderGetPayload<{
     }
     pickupStore: true
     returnStore: true
-    hostingSelfUseRequest: {
-      select: {
-        applicationNo: true
-        serviceFee: true
-        insuranceFee: true
-        crossCityFee: true
-      }
-    }
+
   }
 }>
 
@@ -613,25 +607,14 @@ function toOrderPayload(order: OrderWithRelations) {
   const storedAdditionalServices = normalizeStoredRentalAdditionalServices(order.additionalServices)
   const rentalInsuranceType = normalizeInsuranceType(order.insuranceType)
   const insurancePlanName = getInsurancePlanName(order.insuranceType, order.insurancePlanName)
-  const price = order.hostingSelfUseRequest
-    ? {
-        rentalFee: 0,
-        insuranceFee: order.hostingSelfUseRequest.insuranceFee,
-        serviceFee: order.hostingSelfUseRequest.serviceFee + order.hostingSelfUseRequest.crossCityFee,
-        depositAmount: 0,
-        totalAmount: order.totalAmount,
-        actualAmount: order.actualAmount
-      }
-    : calculateOrderPrice({
+  const price = calculateOrderPrice({
         rentalFeeCents: 0,
         pickupTime: order.pickupTime,
         returnTime: order.returnTime,
         insuranceType: rentalInsuranceType || undefined,
         additionalServices: storedAdditionalServices
       })
-  const rentalServiceFee = order.hostingSelfUseRequest
-    ? price.serviceFee
-    : (order.serviceFee > 0 ? order.serviceFee : calculateRentalAdditionalServicesFee(storedAdditionalServices))
+  const rentalServiceFee = order.serviceFee > 0 ? order.serviceFee : calculateRentalAdditionalServicesFee(storedAdditionalServices)
   const frozenPricing = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
     ? order.pricingSnapshot as { rentalFeeCents?: number; rentalFee?: number; rentalPricing?: unknown }
     : null
@@ -640,9 +623,7 @@ function toOrderPayload(order: OrderWithRelations) {
     : typeof frozenPricing?.rentalFee === 'number'
       ? frozenPricing.rentalFee
       : null
-  const rentalFee = order.hostingSelfUseRequest
-    ? price.rentalFee
-    : frozenRentalFee !== null
+  const rentalFee = frozenRentalFee !== null
       ? frozenRentalFee
       : Math.max(0, order.totalAmount - price.insuranceFee - rentalServiceFee)
   const insurancePlanId = rentalInsuranceType || order.insuranceType || null
@@ -685,14 +666,6 @@ function toOrderPayload(order: OrderWithRelations) {
     depositAmount: centsToYuan(price.depositAmount),
     totalAmount: centsToYuan(order.totalAmount),
     actualAmount: centsToYuan(order.actualAmount),
-    hostingSelfUseRequest: order.hostingSelfUseRequest
-      ? {
-          applicationNo: order.hostingSelfUseRequest.applicationNo,
-          serviceFee: centsToYuan(order.hostingSelfUseRequest.serviceFee),
-          insuranceFee: centsToYuan(order.hostingSelfUseRequest.insuranceFee),
-          crossCityFee: centsToYuan(order.hostingSelfUseRequest.crossCityFee)
-        }
-      : null,
     contactName: order.contactName,
     contactPhone: order.contactPhone,
     contactIdCard: order.contactIdCard,
@@ -1441,14 +1414,7 @@ async function assertOrderAccess(
       },
       pickupStore: true,
       returnStore: true,
-      hostingSelfUseRequest: {
-        select: {
-          applicationNo: true,
-          serviceFee: true,
-          insuranceFee: true,
-          crossCityFee: true
-        }
-      }
+
     }
   })
 
@@ -1639,7 +1605,13 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       }
 
       const coupon = await prisma.coupon.findUnique({ where: { id: body.couponId } })
-      couponDiscountCents = coupon?.amount ?? 0
+      if (coupon?.couponKind === 'daily_rental_day' && coupon.unit === 'day') {
+        const userCoupon = await prisma.userCoupon.findUnique({ where: { accountId_couponId: { accountId: request.user.sub, couponId: body.couponId } } })
+        const redemption = calculateDailyRentalRedemption(rentalQuote.days.map(day => day.finalDailyPriceCents), userCoupon?.remainingUnits ?? 0)
+        couponDiscountCents = redemption.discountCents
+      } else {
+        couponDiscountCents = coupon?.amount ?? 0
+      }
     }
 
     const price = calculateOrderPrice({
@@ -1759,6 +1731,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
 
     let couponDiscountCents = 0
+    let dailyRentalRedeemedDays = 0
     if (body.couponId) {
       const availability = await getCouponAvailability(prisma, {
         accountId: request.user.sub,
@@ -1772,7 +1745,14 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       }
 
       const coupon = await prisma.coupon.findUnique({ where: { id: body.couponId } })
-      couponDiscountCents = coupon?.amount ?? 0
+      if (coupon?.couponKind === 'daily_rental_day' && coupon.unit === 'day') {
+        const userCoupon = await prisma.userCoupon.findUnique({ where: { accountId_couponId: { accountId: request.user.sub, couponId: body.couponId } } })
+        const redemption = calculateDailyRentalRedemption(rentalQuote.days.map(day => day.finalDailyPriceCents), userCoupon?.remainingUnits ?? 0)
+        couponDiscountCents = redemption.discountCents
+        dailyRentalRedeemedDays = redemption.redeemedDays
+      } else {
+        couponDiscountCents = coupon?.amount ?? 0
+      }
     }
 
     const price = calculateOrderPrice({
@@ -1821,7 +1801,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           returnTime,
           status: 'pending',
           totalAmount: price.totalAmount,
-          pricingSnapshot: frozenQuote,
+          pricingSnapshot: { ...frozenQuote, dailyRentalRedeemedDays },
           vehicleCostSnapshot,
           actualAmount: price.actualAmount,
           insuranceType: insuranceType || null,
@@ -1852,7 +1832,11 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       })
 
       if (body.couponId) {
-        await tx.userCoupon.updateMany({
+        const couponForReservation = await tx.coupon.findUnique({ where: { id: body.couponId } })
+        if (couponForReservation?.couponKind === 'daily_rental_day' && couponForReservation.unit === 'day') {
+          await reserveDailyRentalCoupon(tx, { accountId: request.user.sub, couponId: body.couponId, days: dailyRentalRedeemedDays, orderId: order.id, orderNo })
+        } else {
+          await tx.userCoupon.updateMany({
           where: {
             accountId: request.user.sub,
             couponId: body.couponId,
@@ -1865,6 +1849,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
             orderNo
           }
         })
+        }
       }
 
       await tx.vehicleLock.create({
@@ -1892,14 +1877,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           },
           pickupStore: true,
           returnStore: true,
-          hostingSelfUseRequest: {
-            select: {
-              applicationNo: true,
-              serviceFee: true,
-              insuranceFee: true,
-              crossCityFee: true
-            }
-          }
+
         }
       })
     })
@@ -1934,14 +1912,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           },
           pickupStore: true,
           returnStore: true,
-          hostingSelfUseRequest: {
-            select: {
-              applicationNo: true,
-              serviceFee: true,
-              insuranceFee: true,
-              crossCityFee: true
-            }
-          }
+
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -2116,6 +2087,14 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           releasedAt: new Date()
         }
       })
+
+      const dailyCoupon = result.order.couponId
+        ? await tx.coupon.findUnique({ where: { id: result.order.couponId }, select: { couponKind: true, unit: true } })
+        : null
+      if (dailyCoupon?.couponKind === 'daily_rental_day' && dailyCoupon.unit === 'day') {
+        const frozenPricing = result.order.pricingSnapshot as { rentalDays?: number; dailyRentalRedeemedDays?: number } | null
+        await releaseDailyRentalCoupon(tx, { orderId: result.order.id, days: frozenPricing?.dailyRentalRedeemedDays ?? 0 })
+      }
     })
 
     return success({

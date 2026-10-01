@@ -14,17 +14,15 @@ import {
   yuanToCents
 } from '../../services/hosting-service.js'
 import {
-  createHostingSelfUseRequest,
   getHostingIncomeDetail,
   getHostingIncomeSummary,
   getHostingVehicleIncomeMap,
   hasActiveHostingReservation,
   listHostingVehicleBlockedRanges,
   toHostingIncomeSummaryPayload,
-  toHostingSelfUseRequestPayload,
   toHostingVehicleDetailPayload,
   toHostingVehicleSummaryPayload
-} from '../../services/hosting-self-use-service.js'
+} from '../../services/hosting-income-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
 
@@ -61,20 +59,6 @@ const hostingStoreQuerySchema = z.object({
   cityId: z.string().trim().min(1).optional()
 })
 
-const selfUseApplySchema = z.object({
-  vehicleId: z.string().trim().min(1),
-  pickupStoreId: z.string().trim().min(1),
-  returnStoreId: z.string().trim().min(1),
-  pickupTime: z.string().trim().min(1),
-  returnTime: z.string().trim().min(1),
-  insurancePlan: z.enum(['basic', 'standard', 'comprehensive']).optional(),
-  differentLocation: z.boolean().default(false),
-  serviceFee: z.number().min(0),
-  insuranceFee: z.number().min(0),
-  crossCityFee: z.number().min(0),
-  totalFee: z.number().min(0)
-})
-
 const hostingIncomeDetailQuerySchema = z.object({
   vehicleId: z.string().trim().min(1).optional(),
   startDate: z.string().trim().min(1).optional(),
@@ -109,18 +93,6 @@ function mapPurchaseErrorStatus(message: string) {
 function mapOwnerCarErrorStatus(message: string) {
   if (message === 'account not found' || message === 'city not found' || message === 'store not found') {
     return 404
-  }
-
-  return 400
-}
-
-function mapSelfUseErrorStatus(message: string) {
-  if (message === 'hosting vehicle binding not found' || message === 'store not found') {
-    return 404
-  }
-
-  if (message === 'hosting self-use window unavailable') {
-    return 409
   }
 
   return 400
@@ -490,53 +462,6 @@ export async function registerHostingRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post('/v1/hosting/self-use/apply', { preHandler: [app.authenticate] }, async (request, reply) => {
-    try {
-      const body = selfUseApplySchema.parse(request.body)
-      const pickupTime = parseDateInput(body.pickupTime)
-      const returnTime = parseDateInput(body.returnTime)
-
-      if (!pickupTime || !returnTime || returnTime <= pickupTime) {
-        return sendError(reply, 400, 'invalid self-use time range')
-      }
-
-      const insuranceFee = body.insurancePlan
-        ? await findActiveValueFeeByCode(app.prisma, `rental-insurance-${body.insurancePlan}`, 'rental')
-        : null
-      const hostingServiceFee = await findActiveValueFeeByCode(app.prisma, 'hosting-service-fee', 'hosting')
-      const hostingCrossCityFee = await findActiveValueFeeByCode(app.prisma, 'hosting-cross-city-fee', 'hosting')
-      const resolvedInsuranceFee = insuranceFee ? insuranceFee.priceCents / 100 * ((returnTime.getTime() - pickupTime.getTime()) / 86400000) : body.insuranceFee
-      const resolvedServiceFee = hostingServiceFee ? hostingServiceFee.priceCents / 100 : body.serviceFee
-      const resolvedCrossCityFee = body.differentLocation && hostingCrossCityFee ? hostingCrossCityFee.priceCents / 100 : body.crossCityFee
-      const resolvedTotalFee = Number((resolvedServiceFee + resolvedInsuranceFee + resolvedCrossCityFee).toFixed(2))
-
-      const application = await app.prisma.$transaction((tx) =>
-        createHostingSelfUseRequest(tx, {
-          accountId: request.user.sub,
-          vehicleId: body.vehicleId,
-          pickupStoreId: body.pickupStoreId,
-          returnStoreId: body.returnStoreId,
-          pickupTime,
-          returnTime,
-          insurancePlan: body.insurancePlan,
-          differentLocation: body.differentLocation,
-          serviceFee: resolvedServiceFee,
-          insuranceFee: resolvedInsuranceFee,
-          crossCityFee: resolvedCrossCityFee,
-          totalFee: resolvedTotalFee
-        })
-      )
-
-      if (!application) {
-        return sendError(reply, 500, 'failed to create self-use application')
-      }
-
-      return success(toHostingSelfUseRequestPayload(application))
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'failed to submit self-use application'
-      return sendError(reply, mapSelfUseErrorStatus(message), message)
-    }
-  })
 
   app.post('/v1/hosting/withdraw', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {

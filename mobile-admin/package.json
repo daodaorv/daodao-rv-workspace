@@ -8,6 +8,7 @@
     "patch:mp-weixin": "node scripts/patch-runtime-socket.mjs",
     "watch:mp-weixin-patch": "node scripts/watch-mp-weixin-runtime.mjs",
     "dev": "node scripts/validate-scaffold.mjs dev && node scripts/patch-runtime-socket.mjs && node scripts/hbuilder-hint.mjs dev",
+    "dev:h5": "node ../scripts/serve-h5.mjs mobile-admin",
     "build": "node scripts/validate-scaffold.mjs build && node scripts/patch-runtime-socket.mjs && node scripts/hbuilder-hint.mjs build",
     "lint": "node scripts/validate-scaffold.mjs lint",
     "typecheck": "node scripts/validate-scaffold.mjs typecheck",

@@ -140,9 +140,7 @@ const storeInclude = {
       vehicles: true,
       pickupOrders: true,
       returnOrders: true,
-      hostingOwnerCarApplications: true,
-      pickupHostingSelfUseRequests: true,
-      returnHostingSelfUseRequests: true
+      hostingOwnerCarApplications: true
     }
   }
 } satisfies Prisma.StoreInclude
@@ -468,8 +466,7 @@ function toStorePayload(store: StoreWithRelations) {
       vehicleCount: store._count.vehicles,
       pickupOrderCount: store._count.pickupOrders,
       returnOrderCount: store._count.returnOrders,
-      hostingApplicationCount: store._count.hostingOwnerCarApplications,
-      selfUseRequestCount: store._count.pickupHostingSelfUseRequests + store._count.returnHostingSelfUseRequests
+    hostingApplicationCount: store._count.hostingOwnerCarApplications
     },
     createdAt: store.createdAt.toISOString(),
     updatedAt: store.updatedAt.toISOString()

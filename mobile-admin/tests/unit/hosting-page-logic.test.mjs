@@ -113,7 +113,7 @@ test('loadAllOpsTasks filters and normalizes task payloads from every page', asy
             taskNo: ' TK2 ',
             taskType: ' return ',
             status: ' completed ',
-            remarks: ' hosting-self-use:HSU001 '
+            remarks: ' hosting-owner-car:HSU001 '
           }
         ],
         pagination: {
@@ -141,7 +141,7 @@ test('loadAllOpsTasks filters and normalizes task payloads from every page', asy
       taskNo: 'TK2',
       taskType: 'return',
       status: 'completed',
-      remarks: 'hosting-self-use:HSU001'
+      remarks: 'hosting-owner-car:HSU001'
     }
   ])
 })
@@ -159,7 +159,7 @@ test('createHostingTaskCardDisplay normalizes hosting task summary fields for re
     contactPhone: ' 13800000000 ',
     dueAt: '2026-04-22T08:30:45.000Z',
     updatedAt: '2026-04-22T10:11:12.000Z',
-    remarks: ' hosting-self-use: HSU001 ',
+    remarks: ' hosting-owner-car: HSU001 ',
     checklist: [{ code: ' exterior ', label: ' 外观核验 ', required: true }]
   })
 
@@ -217,7 +217,7 @@ test('hosting task busy guard compares normalized task ids', () => {
   assert.equal(isHostingTaskBusy('', { id: ' task-1 ' }), false)
 })
 
-test('loadHostingPageData keeps only hosting self-use tasks and returns a summary', async () => {
+test('loadHostingPageData keeps only hosting tasks and returns a summary', async () => {
   const result = await loadHostingPageData({
     async fetchOpsTasks({ page, pageSize }) {
       assert.equal(pageSize, 50)
@@ -229,7 +229,7 @@ test('loadHostingPageData keeps only hosting self-use tasks and returns a summar
               id: 'hosting-1',
               taskType: 'pickup',
               status: 'pending',
-              remarks: 'hosting-self-use:HSU001'
+              remarks: 'hosting-owner-car:HSU001'
             },
             {
               id: 'plain-1',
@@ -257,7 +257,7 @@ test('loadHostingPageData keeps only hosting self-use tasks and returns a summar
             id: 'hosting-2',
             taskType: 'return',
             status: 'completed',
-            remarks: 'hosting-self-use:HSU002'
+            remarks: 'hosting-owner-car:HSU002'
           }
         ],
         pagination: {
@@ -278,7 +278,7 @@ test('loadHostingPageData keeps only hosting self-use tasks and returns a summar
         id: 'hosting-1',
         taskType: 'pickup',
         status: 'pending',
-        remarks: 'hosting-self-use:HSU001'
+        remarks: 'hosting-owner-car:HSU001'
       },
       {
         id: 'hosting-verify-1',
@@ -291,7 +291,7 @@ test('loadHostingPageData keeps only hosting self-use tasks and returns a summar
         id: 'hosting-2',
         taskType: 'return',
         status: 'completed',
-        remarks: 'hosting-self-use:HSU002'
+        remarks: 'hosting-owner-car:HSU002'
       }
     ],
     summary: {

@@ -108,7 +108,6 @@
             </view>
 
             <view class="vehicle-actions">
-              <button class="ghost-small-btn" @tap.stop="applySelfUse(vehicle)">{{ copy.selfUse }}</button>
               <button class="primary-small-btn" @tap.stop="goToVehicleDetail(vehicle.id)">{{ copy.viewDetail }}</button>
             </view>
           </view>
@@ -185,7 +184,6 @@ const copy = {
   todayIncomeLabel: '今日收益',
   monthIncomeLabel: '本月收益',
   totalIncomeShortLabel: '累计收益',
-  selfUse: '申请自用',
   viewDetail: '查看详情',
   serviceSectionTitle: '托管服务',
   shareTitle: '分享服务',
@@ -399,12 +397,6 @@ function handleWithdraw() {
 function viewAllVehicles() {
   uni.navigateTo({
     url: '/pages/hosting-sub/vehicle-list/index'
-  })
-}
-
-function applySelfUse(vehicle: HostingVehicleSummary) {
-  uni.navigateTo({
-    url: `/pages/hosting-sub/self-use/index?vehicleId=${vehicle.id}`
   })
 }
 

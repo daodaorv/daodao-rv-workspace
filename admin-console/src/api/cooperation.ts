@@ -7,14 +7,14 @@ export interface CooperationRule {id:string;businessType:'temporary'|'managed'|'
 const base='/admin/v1/cooperation'
 export type CooperationPayer = {kind:'partner';partnerId:string} | {kind:'other';name:string}
 export interface CooperationServiceInput {
-  requestId:string;partnerId:string;ruleId:string;storeId:string;externalOrderNo:string;
+  requestId:string;partnerId:string;quoteId:string;ruleId?:string;storeId:string;externalOrderNo:string;
   vehicleName:string;licensePlate:string;vehicleType:string;contactName:string;contactPhone:string;
-  services:Array<'pickup'|'return'|'parking'>;expectedStartAt:string;expectedEndAt:string|null;payer:CooperationPayer;remark:string
+  services:Array<'handover'|'pickup'|'return'|'parking'>;expectedStartAt:string;expectedEndAt:string|null;payer:CooperationPayer;remark:string
 }
 export interface CooperationServiceOrder extends Omit<CooperationServiceInput,'requestId'|'payer'> {
-  id:string;serviceNo:string;status:string;version:number;payer:{kind:'partner'|'other';partnerId?:string;name:string};partnerSnapshot:{name:string};createdAt:string
+  id:string;serviceNo:string;serviceCode?:string|null;serviceCatalogVersion?:number|null;workOrderId?:string|null;workOrderNo?:string|null;workOrderStatus?:string|null;acceptanceSnapshot?:unknown;version:number;payer:{kind:'partner'|'other';partnerId?:string;name:string};partnerSnapshot:{name:string};createdAt:string
 }
-export interface CooperationServiceOptions { partners:Array<{id:string;name:string;partnerNo:string;storeIds:string[]}>;rules:Array<{id:string;name:string;version:number}> }
+export interface CooperationServiceOptions { partners:Array<{id:string;name:string;partnerNo:string;storeIds:string[]}>;quotes:Array<{id:string;partnerId:string;serviceCode:string;serviceName:string;version:number;priceCents:number;pricingUnit:string;storeIds:string[]}>;stores:Array<{id:string;name:string}> }
 export const fetchCooperationServiceOptions=(keyword='')=>request<CooperationServiceOptions>(`${base}/service-options?keyword=${encodeURIComponent(keyword)}`)
 export const listCooperationServices=(keyword='',page=1)=>request<{items:CooperationServiceOrder[];total:number}>(`${base}/services?keyword=${encodeURIComponent(keyword)}&page=${page}`)
 export const createCooperationService=(input:CooperationServiceInput)=>request<CooperationServiceOrder>(`${base}/services`,{method:'POST',body:JSON.stringify(input)})
@@ -38,7 +38,9 @@ export type PartnerRole='supplier'|'distributor'|'vehicle_source'|'operator'|'st
 export interface CooperationSettlementAccount { id:string; accountType:'bank'|'wechat'|'alipay'; accountName:string; accountNumber:string; bankName?:string|null; isDefault:boolean; status:string }
 export interface CooperationResourceBinding { id:string;resourceType:string;resourceId:string;relationRole:string;basisPoints:number|null;effectiveFrom:string|null;effectiveTo:string|null;status:string }
 export interface CooperationSupplierProduct { id:string;partnerId:string;code:string;name:string;serviceType:string;businessType:string;pricingUnit:string;adultCostCents:number;childCostCents:number;fixedCostCents:number;settlementMethod:string;assetIds:string[];status:string;effectiveFrom:string|null;effectiveTo:string|null }
-export interface CooperationProfile extends CooperationPartner { accountId?:string|null; roles:Array<{id:string;role:PartnerRole;status:string}>; settlementAccounts:CooperationSettlementAccount[]; resourceBindings:CooperationResourceBinding[] }
+export interface CooperationServiceCapability { id:string; partnerId:string; serviceCatalogItemId:string; storeScopeMode:'all_stores'|'selected_stores'; status:'active'|'inactive'; validFrom:string|null; validTo:string|null; serviceCatalogItem:{id:string;serviceCode:string;name:string;category:string;businessLines:string[];customerVisible:boolean} }
+export interface CooperationServiceQuote { id:string; partnerId:string; serviceCatalogItemId:string; version:number; storeScopeMode:'all_stores'|'selected_stores'; storeIdsSnapshot:string[]; priceCents:number; pricingUnit:'per_service'|'per_day'|'per_hour'|'per_item'|'fixed'; status:'draft'|'pending_review'|'approved'|'rejected'|'inactive'; validFrom:string|null; validTo:string|null; reviewedAt?:string|null; reviewReason?:string|null; serviceCatalogItem:{id:string;serviceCode:string;name:string;category:string;businessLines:string[];customerVisible:boolean} }
+export interface CooperationProfile extends CooperationPartner { accountId?:string|null; roles:Array<{id:string;role:PartnerRole;status:string}>; settlementAccounts:CooperationSettlementAccount[]; resourceBindings:CooperationResourceBinding[]; serviceCapabilities:CooperationServiceCapability[]; serviceQuotes?: CooperationServiceQuote[] }
 export const getPartnerProfile=(id:string)=>request<CooperationProfile>(`${base}/partners/${encodeURIComponent(id)}/profile`)
 export const listPartnerSupplierProducts=(id:string,keyword='',status='active')=>request<CooperationSupplierProduct[]>(`${base}/partners/${encodeURIComponent(id)}/supplier-products?keyword=${encodeURIComponent(keyword)}&status=${encodeURIComponent(status)}`)
 export const createPartnerSupplierProduct=(id:string,body:Omit<CooperationSupplierProduct,'id'|'partnerId'|'effectiveFrom'|'effectiveTo'>&{effectiveFrom?:string|null;effectiveTo?:string|null})=>request<CooperationSupplierProduct>(`${base}/partners/${encodeURIComponent(id)}/supplier-products`,{method:'POST',body:JSON.stringify(body)})
@@ -51,6 +53,11 @@ export const updatePartnerSettlementAccount=(id:string,accountId:string,body:Rec
 export const removePartnerSettlementAccount=(id:string,accountId:string)=>request<{updated:boolean}>(`${base}/partners/${encodeURIComponent(id)}/settlement-accounts/${encodeURIComponent(accountId)}`,{method:'DELETE'})
 export const savePartnerResource=(id:string,body:{resourceType:string;resourceId:string;relationRole:string;basisPoints:number|null;effectiveFrom:string|null;effectiveTo:string|null})=>request<Record<string,unknown>>(`${base}/partners/${encodeURIComponent(id)}/resources`,{method:'POST',body:JSON.stringify(body)})
 export const removePartnerResource=(id:string,bindingId:string)=>request<{updated:boolean}>(`${base}/partners/${encodeURIComponent(id)}/resources/${encodeURIComponent(bindingId)}`,{method:'DELETE'})
+export const savePartnerServiceCapability=(id:string,body:{serviceCode:string;storeScopeMode:'all_stores'|'selected_stores';configSnapshot?:Record<string,unknown>;status?:'active'|'inactive';validFrom?:string|null;validTo?:string|null})=>request<CooperationServiceCapability>(`${base}/partners/${encodeURIComponent(id)}/service-capabilities`,{method:'POST',body:JSON.stringify(body)})
+export const removePartnerServiceCapability=(id:string,capabilityId:string)=>request<{updated:boolean}>(`${base}/partners/${encodeURIComponent(id)}/service-capabilities/${encodeURIComponent(capabilityId)}`,{method:'DELETE'})
+export const listPartnerServiceQuotes=(id:string,status?:CooperationServiceQuote['status'])=>request<CooperationServiceQuote[]>(`${base}/partners/${encodeURIComponent(id)}/service-quotes${status?`?status=${encodeURIComponent(status)}`:''}`)
+export const createPartnerServiceQuote=(id:string,body:{serviceCode:string;storeScopeMode:'all_stores'|'selected_stores';storeIds:string[];priceCents:number;pricingUnit:CooperationServiceQuote['pricingUnit'];validFrom?:string|null;validTo?:string|null})=>request<CooperationServiceQuote>(`${base}/partners/${encodeURIComponent(id)}/service-quotes`,{method:'POST',body:JSON.stringify(body)})
+export const reviewPartnerServiceQuote=(id:string,quoteId:string,decision:'approve'|'reject'|'inactive',reason:string)=>request<CooperationServiceQuote>(`${base}/partners/${encodeURIComponent(id)}/service-quotes/${encodeURIComponent(quoteId)}/review`,{method:'POST',body:JSON.stringify({decision,reason})})
 export const listCooperationParties=(keyword='')=>request<{items:Array<{id:string;name:string;partnerNo:string;roles:string[]}>}>(`${base}/rules/parties?keyword=${encodeURIComponent(keyword)}`)
 export interface DistributionChannelCode { id:string; code:string; partnerId:string; basisPoints:number; status:string; version:number }
 export const listPartnerChannelCodes=(id:string)=>request<DistributionChannelCode[]>(`${base}/partners/${encodeURIComponent(id)}/channel-codes`)

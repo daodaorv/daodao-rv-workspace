@@ -11,7 +11,6 @@ describe('统一增值费用中心入口治理', () => {
     const store = read('src/modules/stores/pages/StoreListPage.vue')
     const campsite = read('src/modules/campsite/pages/CampsiteResourcesPage.vue')
     const specialOffers = read('src/modules/special-offers/pages/AdminSpecialOffersPage.vue')
-    const hosting = read('src/modules/hosting/pages/HostingSelfUseReviewPage.vue')
 
     expect(system).not.toContain('label="门店费用"')
     expect(system).not.toContain('appendServiceFeeRule')
@@ -20,6 +19,5 @@ describe('统一增值费用中心入口治理', () => {
     expect(store).toContain("/value-fees")
     expect(campsite).toContain("router.push('/value-fees')")
     expect(specialOffers).toContain("router.push('/value-fees')")
-    expect(hosting).toContain("router.push('/value-fees')")
   })
 })

@@ -59,4 +59,4 @@ if (process.platform === 'win32') {
   start('hbuilderx-mobile-admin', 'open', ['-a', '/Applications/HBuilderX.app', mobileAdminPath])
 }
 
-console.log('dev services requested: backend http://127.0.0.1:3001, admin-console http://127.0.0.1:5173')
+console.log('dev services requested: backend http://127.0.0.1:3001, admin-console http://127.0.0.1:5175')

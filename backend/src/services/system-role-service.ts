@@ -164,7 +164,6 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
   { actionCode: 'community.reports.handle', moduleCode: 'community', label: '评论举报处理', dataScopeType: 'platform' },
   { actionCode: 'hosting.purchase.review', moduleCode: 'hosting', label: '托管购车审核', dataScopeType: 'platform' },
   { actionCode: 'hosting.owner_car.review', moduleCode: 'hosting', label: '自有车托管审核', dataScopeType: 'platform' },
-  { actionCode: 'hosting.self_use.review', moduleCode: 'hosting', label: '托管自用审核', dataScopeType: 'platform' },
   { actionCode: 'hosting.operations.manage', moduleCode: 'hosting', label: '托管运营管理', dataScopeType: 'platform' },
   { actionCode: 'fulfillment.dispatch', moduleCode: 'fulfillment', label: '现场执行记录', dataScopeType: 'store_or_above' },
   { actionCode: 'content.home', moduleCode: 'content', label: '首页内容配置', dataScopeType: 'store_or_above' },

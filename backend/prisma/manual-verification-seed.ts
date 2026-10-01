@@ -60,7 +60,7 @@ interface ManualSeedOrders {
   completedOrderId: string
   cancelledOrderId: string
   refundedOrderId: string
-  hostingSelfUseOrderId: string
+  hostedOwnerOrderId: string
   paymentReviewApproveOrderId: string
   paymentReviewRejectOrderId: string
 }
@@ -1582,7 +1582,7 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
     completedOrderId: 'test_order_completed',
     cancelledOrderId: 'test_order_cancelled',
     refundedOrderId: 'test_order_refunded',
-    hostingSelfUseOrderId: 'test_order_hosting_self_use',
+    hostedOwnerOrderId: 'test_order_hosting_self_use',
     paymentReviewApproveOrderId: 'test_order_payment_review_approve',
     paymentReviewRejectOrderId: 'test_order_payment_review_reject'
   }
@@ -1772,7 +1772,7 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
       contactDriverLicense: 'TESTDRV000000000009'
     },
     {
-      id: orders.hostingSelfUseOrderId,
+      id: orders.hostedOwnerOrderId,
       orderNo: 'TEST-ORDER-010',
       accountId: accounts.investorUserId,
       vehicleId: resources.hostedVehicleId,
@@ -1784,8 +1784,8 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
       totalAmount: 18_000,
       actualAmount: 18_000,
       insuranceType: 'basic',
-      remarks: `${TEST_MARK} hosted owner self-use order linked to TEST-HSU-002`,
-      contactName: `${TEST_MARK} Self-use Owner`,
+      remarks: `${TEST_MARK} hosted owner order sample`,
+      contactName: `${TEST_MARK} Hosted Owner`,
       contactPhone: '13800010004',
       contactIdCard: 'TESTID000000000010',
       contactDriverLicense: 'TESTDRV000000000010'
@@ -1848,7 +1848,7 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
     { id: 'test_order_log_007', orderId: orders.completedOrderId, status: 'completed', message: `${TEST_MARK} return completed` },
     { id: 'test_order_log_008', orderId: orders.cancelledOrderId, status: 'cancelled', message: `${TEST_MARK} cancelled before payment` },
     { id: 'test_order_log_009', orderId: orders.refundedOrderId, status: 'refunded', message: `${TEST_MARK} refund completed` },
-    { id: 'test_order_log_010', orderId: orders.hostingSelfUseOrderId, status: 'confirmed', message: `${TEST_MARK} hosted self-use review approved from TEST-HSU-002` },
+    { id: 'test_order_log_010', orderId: orders.hostedOwnerOrderId, status: 'confirmed', message: `${TEST_MARK} hosted owner order confirmed` },
     { id: 'test_order_log_011', orderId: orders.paymentReviewApproveOrderId, status: 'paid', message: `${TEST_MARK} transfer proof submitted and waiting for finance approval` },
     { id: 'test_order_log_012', orderId: orders.paymentReviewRejectOrderId, status: 'paid', message: `${TEST_MARK} transfer proof submitted and waiting for finance rejection sample` }
   ] as const
@@ -1953,7 +1953,7 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
     {
       id: 'test_payment_010',
       paymentNo: 'TEST-PAY-010',
-      orderId: orders.hostingSelfUseOrderId,
+      orderId: orders.hostedOwnerOrderId,
       orderNo: 'TEST-ORDER-010',
       paymentMethod: 'wallet',
       amount: 18_000,
@@ -2093,9 +2093,9 @@ async function seedOrdersFinanceAndFulfillmentOperationalData(
       status: 'success',
       amount: 18_000,
       balanceAfter: 2_582_000,
-      description: `${TEST_MARK} wallet payment for hosted self-use order TEST-ORDER-010`,
+      description: `${TEST_MARK} wallet payment for hosted owner order TEST-ORDER-010`,
       relatedType: 'order',
-      relatedId: orders.hostingSelfUseOrderId
+      relatedId: orders.hostedOwnerOrderId
     },
     {
       id: 'test_wallet_tx_005',
@@ -3842,82 +3842,6 @@ async function seedHostingOperationalData(
     }
   })
 
-  const selfUseRequests = [
-    {
-      id: 'test_hosting_self_use_pending',
-      applicationNo: 'TEST-HSU-001',
-      accountId: accounts.investorUserId,
-      bindingId: 'test_hosting_binding_hosted_001',
-      vehicleId: resources.hostedVehicleId,
-      pickupStoreId: 'store_hz_002',
-      returnStoreId: 'store_hz_002',
-      pickupTime: date('2026-06-10T09:00:00.000Z'),
-      returnTime: date('2026-06-12T09:00:00.000Z'),
-      insurancePlan: 'basic',
-      differentLocation: false,
-      serviceFee: 6_000,
-      insuranceFee: 4_000,
-      crossCityFee: 0,
-      totalFee: 10_000,
-      status: 'pending',
-      reviewRemark: null,
-      reviewedAt: null,
-      reviewedById: null,
-      orderId: null
-    },
-    {
-      id: 'test_hosting_self_use_approved',
-      applicationNo: 'TEST-HSU-002',
-      accountId: accounts.investorUserId,
-      bindingId: 'test_hosting_binding_hosted_001',
-      vehicleId: resources.hostedVehicleId,
-      pickupStoreId: 'store_hz_002',
-      returnStoreId: 'store_hz_002',
-      pickupTime: date('2026-06-24T09:00:00.000Z'),
-      returnTime: date('2026-06-26T09:00:00.000Z'),
-      insurancePlan: 'basic',
-      differentLocation: false,
-      serviceFee: 10_000,
-      insuranceFee: 8_000,
-      crossCityFee: 0,
-      totalFee: 18_000,
-      status: 'approved',
-      reviewRemark: `${TEST_MARK} self-use approved and routed to TEST-ORDER-010`,
-      reviewedAt: date('2026-05-26T09:30:00.000Z'),
-      reviewedById: base.pcAdminId,
-      orderId: orders.hostingSelfUseOrderId
-    },
-    {
-      id: 'test_hosting_self_use_rejected',
-      applicationNo: 'TEST-HSU-003',
-      accountId: accounts.investorUserId,
-      bindingId: 'test_hosting_binding_hosted_001',
-      vehicleId: resources.hostedVehicleId,
-      pickupStoreId: 'store_hz_002',
-      returnStoreId: resources.partnerStoreId,
-      pickupTime: date('2026-07-03T09:00:00.000Z'),
-      returnTime: date('2026-07-06T09:00:00.000Z'),
-      insurancePlan: 'premium',
-      differentLocation: true,
-      serviceFee: 10_000,
-      insuranceFee: 12_000,
-      crossCityFee: 8_000,
-      totalFee: 30_000,
-      status: 'rejected',
-      reviewRemark: `${TEST_MARK} overlaps with peak holiday dispatch`,
-      reviewedAt: date('2026-05-27T11:00:00.000Z'),
-      reviewedById: base.pcAdminId,
-      orderId: null
-    }
-  ] as const
-
-  for (const request of selfUseRequests) {
-    await prisma.hostingSelfUseRequest.upsert({
-      where: { id: request.id },
-      update: request,
-      create: request
-    })
-  }
 }
 
 async function seedCrowdfundingOperationalData(prisma: PrismaClient, accounts: ManualSeedAccounts) {
@@ -4230,35 +4154,6 @@ async function seedCrowdfundingOperationalData(prisma: PrismaClient, accounts: M
       amount: 18_000,
       method: 'bank',
       accountInfo: 'bank-test-rental-b',
-      status: 'pending'
-    }
-  })
-
-  await prisma.crowdfundingSelfUseBooking.upsert({
-    where: { id: 'test_crowdfunding_self_use_booking_pending' },
-    update: {
-      bookingNo: 'TEST-CFSU-001',
-      accountId: accounts.investorUserId,
-      projectId: 'test_crowdfunding_project_success',
-      shareId: 'test_crowdfunding_subscription_003',
-      storeId: 'store_hz_001',
-      startDate: date('2026-07-05T00:00:00.000Z'),
-      endDate: date('2026-07-08T00:00:00.000Z'),
-      days: 3,
-      purpose: `${TEST_MARK} investor self-use booking sample`,
-      status: 'pending'
-    },
-    create: {
-      id: 'test_crowdfunding_self_use_booking_pending',
-      bookingNo: 'TEST-CFSU-001',
-      accountId: accounts.investorUserId,
-      projectId: 'test_crowdfunding_project_success',
-      shareId: 'test_crowdfunding_subscription_003',
-      storeId: 'store_hz_001',
-      startDate: date('2026-07-05T00:00:00.000Z'),
-      endDate: date('2026-07-08T00:00:00.000Z'),
-      days: 3,
-      purpose: `${TEST_MARK} investor self-use booking sample`,
       status: 'pending'
     }
   })

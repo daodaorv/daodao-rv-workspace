@@ -14,9 +14,6 @@ const subscriptionNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVW
 const listingNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const incomeNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const incomeWithdrawalNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
-const selfUseBookingNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
-const CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH = 3
-const ACTIVE_SELF_USE_BOOKING_STATUSES = ['pending', 'approved', 'confirmed'] as const
 export const CROWDFUNDING_RISK_DISCLOSURE_VERSION = 'crowdfunding-risk-v1'
 export const CROWDFUNDING_RISK_CONFIRM_TEXT = '我已阅读并理解众筹风险揭示'
 export const CROWDFUNDING_EXIT_RULE_VERSION = 'crowdfunding-exit-v1'
@@ -110,8 +107,6 @@ type CrowdfundingShareListingRecord = Prisma.CrowdfundingShareListingGetPayload<
 
 type CrowdfundingIncomeRecordPayload = Prisma.CrowdfundingIncomeRecordGetPayload<Record<string, never>>
 
-type CrowdfundingSelfUseBookingRecord = Prisma.CrowdfundingSelfUseBookingGetPayload<Record<string, never>>
-
 type CrowdfundingIncomeSummaryOptions = {
   incomeByProjectId?: Map<string, number>
 }
@@ -160,10 +155,6 @@ function generateIncomeNo() {
 
 function generateIncomeWithdrawalNo() {
   return generateDatedNo('CFW', incomeWithdrawalNoAlphabet)
-}
-
-function generateSelfUseBookingNo() {
-  return generateDatedNo('CFU', selfUseBookingNoAlphabet)
 }
 
 function pickStringArray(value: unknown) {
@@ -221,9 +212,9 @@ function buildCrowdfundingRiskDisclosure(project: CrowdfundingProjectRecord | Cr
     items: [
       `项目目标募集金额为 ¥${targetAmount}，单份金额为 ¥${pricePerShare}，最终收益以车辆真实运营、订单、维修和费用结算为准。`,
       '预估月收益和年化收益率仅为测算结果，不代表平台、发起人或车辆经营方承诺固定收益。',
-      '车辆可能发生空置、维修、事故、保险理赔、政策限制、门店调度变化等情况，可能影响收益和自用权益。',
+      '车辆可能发生空置、维修、事故、保险理赔、政策限制、门店调度变化等情况，可能影响收益。',
       '份额退出依赖项目规则、二级转让撮合和买方支付结果，平台不承诺随时退出、原价退出或固定回购。',
-      '项目审核、募集成功、收益结算、自用预约和争议处理以平台当前合同、订单、财务和履约记录为准。'
+      '项目审核、募集成功、收益结算和争议处理以平台当前合同、订单、财务和履约记录为准。'
     ],
     suitabilityQuestions: CROWDFUNDING_SUITABILITY_QUESTIONS.map((item) => ({
       ...item
@@ -248,8 +239,8 @@ export function buildCrowdfundingExitRuleDisclosure(project: CrowdfundingProject
     },
     items: [
       '挂牌仅代表向份额市场提交转让意向，不保证成交时间、成交价格或一定有买方承接。',
-      '挂单期间对应份额会计入已挂牌冻结量，不能重复挂牌；可用自用权益和后续收益以实际持有份额为准。',
-      '成交后该部分份额对应的后续收益权和自用权益转移给买方，卖方不再享有该部分后续权益。',
+      '挂单期间对应份额会计入已挂牌冻结量，不能重复挂牌；后续收益权以实际持有份额为准。',
+      '成交后该部分份额对应的后续收益权转移给买方，卖方不再享有该部分后续权益。',
       '当前仅支持买方使用钱包余额支付；成交后资金进入卖方钱包，提现仍按钱包和财务审核规则处理。',
       '未成交挂单可由卖方取消；已成交挂单不可撤销，相关资金流水和收益记录会留痕。'
     ],
@@ -538,25 +529,6 @@ export function toCrowdfundingIncomeRecordPayload(record: CrowdfundingIncomeReco
   }
 }
 
-export function toCrowdfundingSelfUseBookingPayload(
-  booking: CrowdfundingSelfUseBookingRecord,
-  quota: { period: string; total: number; used: number; remaining: number }
-) {
-  return {
-    id: booking.id,
-    bookingNo: booking.bookingNo,
-    projectId: booking.projectId,
-    shareId: booking.shareId,
-    storeId: booking.storeId,
-    startDate: booking.startDate.toISOString().slice(0, 10),
-    endDate: booking.endDate.toISOString().slice(0, 10),
-    days: booking.days,
-    purpose: booking.purpose,
-    status: booking.status,
-    quota,
-    createdAt: booking.createdAt.toISOString()
-  }
-}
 
 export function buildCrowdfundingSharePayload(
   subscriptions: CrowdfundingSubscriptionRecord[],
@@ -1389,162 +1361,4 @@ export async function createCrowdfundingIncomeWithdrawal(
     withdrawal,
     availableIncome: centsToYuan(Math.max(availableIncome - amount, 0))
   }
-}
-
-export async function getCrowdfundingSelfUseAvailability(input: {
-  accountId: string
-  projectId?: string
-  shareId?: string
-}) {
-  const share = await prisma.crowdfundingSubscription.findFirst({
-    where: {
-      accountId: input.accountId,
-      ...(input.shareId ? { id: input.shareId } : {}),
-      ...(input.projectId ? { projectId: input.projectId } : {})
-    }
-  })
-  const quota = share
-    ? await getCrowdfundingSelfUseQuota(prisma, input.accountId, share.projectId, new Date())
-    : {
-        period: getMonthRange(new Date()).period,
-        total: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH,
-        used: 0,
-        remaining: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH
-      }
-  const stores = await prisma.store.findMany({
-    where: { status: 'active' },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: 20
-  })
-
-  return {
-    dates: [],
-    maxDaysPerMonth: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH,
-    quota,
-    stores: stores.map((store) => ({
-      id: store.id,
-      name: store.name,
-      address: store.address
-    }))
-  }
-}
-
-async function getCrowdfundingSelfUseQuota(
-  tx: Pick<Prisma.TransactionClient, 'crowdfundingSelfUseBooking'>,
-  accountId: string,
-  projectId: string,
-  date: Date
-) {
-  const { monthStart, nextMonthStart, period } = getMonthRange(date)
-  const aggregate = await tx.crowdfundingSelfUseBooking.aggregate({
-    where: {
-      accountId,
-      projectId,
-      status: {
-        in: ACTIVE_SELF_USE_BOOKING_STATUSES as unknown as string[]
-      },
-      startDate: {
-        gte: monthStart,
-        lt: nextMonthStart
-      }
-    },
-    _sum: {
-      days: true
-    }
-  })
-  const used = aggregate._sum.days ?? 0
-
-  return {
-    period,
-    total: CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH,
-    used,
-    remaining: Math.max(CROWDFUNDING_SELF_USE_MAX_DAYS_PER_MONTH - used, 0)
-  }
-}
-
-export async function createCrowdfundingSelfUseBooking(
-  tx: Prisma.TransactionClient,
-  input: {
-    accountId: string
-    projectId: string
-    shareId?: string
-    startDate: Date
-    endDate: Date
-    storeId?: string
-    purpose?: string
-  }
-) {
-  const startDate = normalizeDateOnly(input.startDate)
-  const endDate = normalizeDateOnly(input.endDate)
-  const days = calculateInclusiveDays(startDate, endDate)
-
-  if (days <= 0 || endDate < startDate) {
-    throw new Error('自用预约日期不合法')
-  }
-
-  const share = await tx.crowdfundingSubscription.findFirst({
-    where: {
-      id: input.shareId,
-      projectId: input.projectId,
-      accountId: input.accountId,
-      shareCount: {
-        gt: 0
-      }
-    }
-  })
-
-  if (!share) {
-    throw new Error('可预约份额不存在')
-  }
-
-  const store = input.storeId
-    ? await tx.store.findFirst({ where: { id: input.storeId, status: 'active' } })
-    : await tx.store.findFirst({ where: { status: 'active' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
-
-  if (!store) {
-    throw new Error('预约门店不存在')
-  }
-
-  const overlappingBooking = await tx.crowdfundingSelfUseBooking.findFirst({
-    where: {
-      accountId: input.accountId,
-      projectId: input.projectId,
-      status: {
-        in: ACTIVE_SELF_USE_BOOKING_STATUSES as unknown as string[]
-      },
-      startDate: {
-        lte: endDate
-      },
-      endDate: {
-        gte: startDate
-      }
-    }
-  })
-
-  if (overlappingBooking) {
-    throw new Error('该日期已有自用预约')
-  }
-
-  const quotaBefore = await getCrowdfundingSelfUseQuota(tx, input.accountId, input.projectId, startDate)
-  if (days > quotaBefore.remaining) {
-    throw new Error('本月自用额度不足')
-  }
-
-  const booking = await tx.crowdfundingSelfUseBooking.create({
-    data: {
-      bookingNo: generateSelfUseBookingNo(),
-      accountId: input.accountId,
-      projectId: input.projectId,
-      shareId: share.id,
-      storeId: store.id,
-      startDate,
-      endDate,
-      days,
-      purpose: input.purpose ?? null,
-      status: 'pending'
-    }
-  })
-
-  const quotaAfter = await getCrowdfundingSelfUseQuota(tx, input.accountId, input.projectId, startDate)
-  return toCrowdfundingSelfUseBookingPayload(booking, quotaAfter)
 }

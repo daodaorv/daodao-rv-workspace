@@ -102,7 +102,7 @@
         <ul class="guide-list">
           <li>订单详情是主处理入口，取车验车、还车回收、照片和验车单都回订单内闭环。</li>
           <li>本页只做跨订单汇总、执行人补录、改派和关键异常兜底，避免遗漏现场节点。</li>
-          <li>托管核验和托管自用任务不在此处处理，统一回托管中心闭环。</li>
+          <li>托管核验任务按托管运营规则处理；普通租赁取还车任务在此闭环。</li>
         </ul>
       </article>
     </section>
@@ -566,7 +566,7 @@ async function loadPage() {
     assignees.value = Array.isArray(assigneePayload) ? assigneePayload : []
     applyTaskFocus()
     if (String(route.query.domain || '') === 'hosting') {
-      hostingRerouteMessage.value = '托管核验与托管自用任务已迁回托管中心，请在托管中心继续处理。'
+      hostingRerouteMessage.value = '托管核验任务请按托管运营规则处理，普通租赁任务可继续在此闭环。'
     }
     return 'loaded'
   } catch (error) {

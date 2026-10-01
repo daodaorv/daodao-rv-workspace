@@ -294,13 +294,6 @@ function buildHostingDomainFilters(): Prisma.FulfillmentTaskWhereInput[] {
     {
       order: {
         remarks: {
-          startsWith: 'hosting-self-use:'
-        }
-      }
-    },
-    {
-      order: {
-        remarks: {
           startsWith: 'hosting-owner-car:'
         }
       }

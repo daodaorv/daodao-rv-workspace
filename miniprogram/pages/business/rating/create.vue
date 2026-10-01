@@ -292,10 +292,6 @@ onMounted(() => {
 	padding-bottom: 120rpx;
 	overflow-x: hidden;
 	box-sizing: border-box;
-
-	* {
-		box-sizing: border-box;
-	}
 }
 
 // 订单信息

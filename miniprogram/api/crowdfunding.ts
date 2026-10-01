@@ -133,16 +133,6 @@ export const withdrawCrowdfundingIncome = (data: CrowdfundingWithdrawParams) => 
   return post('/v1/crowdfunding/withdraw', buildCrowdfundingWithdrawPayload(data))
 }
 
-export const bookCrowdfundingSelfUse = (data: CrowdfundingSelfUseBookingParams) => {
-  return post('/v1/crowdfunding/self-use/book', buildCrowdfundingSelfUseBookingPayload(data))
-}
-
-export const getCrowdfundingSelfUseAvailability = (params: { projectId?: string; shareId?: string }) => {
-  return get<CrowdfundingSelfUseAvailability>('/v1/crowdfunding/self-use/available-dates', params).then((response) => ({
-    ...response,
-    data: normalizeCrowdfundingSelfUseAvailability(response.data as Record<string, unknown>)
-  }))
-}
 
 export default {
   getCrowdfundingModels,
@@ -161,6 +151,4 @@ export default {
   cancelShareListing,
   getCrowdfundingIncome,
   withdrawCrowdfundingIncome,
-  bookCrowdfundingSelfUse,
-  getCrowdfundingSelfUseAvailability
 }

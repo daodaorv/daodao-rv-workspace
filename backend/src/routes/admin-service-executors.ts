@@ -61,10 +61,15 @@ async function validateSubject(
   )
     throw createHttpError(400, "所选门店存在无效项");
 }
+async function resolveServiceTypes(app: FastifyInstance, serviceTypes: string[]) {
+  const items = await app.prisma.serviceCatalogItem.findMany({ where: { serviceCode: { in: serviceTypes }, status: 'active' }, select: { id: true, serviceCode: true } })
+  if (items.length !== serviceTypes.length) throw createHttpError(400, '服务类型必须来自启用的服务目录')
+  return items
+}
 function output(row: any) {
   return {
     ...row,
-    serviceTypes: row.types.map((x: any) => x.serviceType),
+    serviceTypes: row.types.map((x: any) => x.serviceCatalogItem?.serviceCode).filter(Boolean),
     storeIds: row.stores.map((x: any) => x.storeId),
     types: undefined,
     stores: undefined,
@@ -95,7 +100,7 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
             : {}),
         },
         include: {
-          types: true,
+          types: { include: { serviceCatalogItem: { select: { serviceCode: true } } } },
           stores: true,
           account: { select: { id: true, phone: true, nickname: true } },
           partner: { select: { id: true, partnerNo: true, name: true } },
@@ -112,6 +117,7 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
       await platformOnly(app, request);
       const body = input.parse(request.body);
       await validateSubject(app, body);
+      const catalogItems = await resolveServiceTypes(app, body.serviceTypes)
       const row = await app.prisma.serviceExecutorDirectory.create({
         data: {
           name: body.name,
@@ -122,12 +128,12 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
           remark: body.remark,
           createdById: request.user.sub,
           types: {
-            create: body.serviceTypes.map((serviceType) => ({ serviceType })),
+            create: body.serviceTypes.map((serviceType) => ({ serviceCatalogItemId: catalogItems.find(item => item.serviceCode === serviceType)!.id })),
           },
           stores: { create: body.storeIds.map((storeId) => ({ storeId })) },
         },
         include: {
-          types: true,
+          types: { include: { serviceCatalogItem: { select: { serviceCode: true } } } },
           stores: true,
           account: { select: { id: true, phone: true, nickname: true } },
           partner: { select: { id: true, partnerNo: true, name: true } },
@@ -144,6 +150,7 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
       const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
       const body = input.parse(request.body);
       await validateSubject(app, body);
+      const catalogItems = await resolveServiceTypes(app, body.serviceTypes)
       const existing = await app.prisma.serviceExecutorDirectory.findUnique({
         where: { id },
         select: {
@@ -182,12 +189,12 @@ export async function registerAdminServiceExecutorRoutes(app: FastifyInstance) {
             status: body.status,
             remark: body.remark,
             types: {
-              create: body.serviceTypes.map((serviceType) => ({ serviceType })),
+              create: body.serviceTypes.map((serviceType) => ({ serviceCatalogItemId: catalogItems.find(item => item.serviceCode === serviceType)!.id })),
             },
             stores: { create: body.storeIds.map((storeId) => ({ storeId })) },
           },
           include: {
-            types: true,
+          types: { include: { serviceCatalogItem: { select: { serviceCode: true } } } },
             stores: true,
             account: { select: { id: true, phone: true, nickname: true } },
             partner: { select: { id: true, partnerNo: true, name: true } },

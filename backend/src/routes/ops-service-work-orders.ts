@@ -16,7 +16,7 @@ async function executorDirectories(
       status: "active",
       OR: [{ accountId }, { partner: { accountId } }],
       AND: [
-        ...(serviceType ? [{ types: { some: { serviceType } } }] : []),
+        ...(serviceType ? [{ types: { some: { serviceCatalogItem: { serviceCode: serviceType } } } }] : []),
         ...(storeId
           ? [
               {
@@ -39,13 +39,14 @@ async function requireExecutorDirectory(
   workOrder: {
     executorDirectoryId: string | null;
     serviceType: string;
+    serviceCode?: string | null;
     storeId: string | null;
   },
 ) {
   const directories = await executorDirectories(
     app,
     accountId,
-    workOrder.serviceType,
+    workOrder.serviceCode ?? workOrder.serviceType,
     workOrder.storeId ?? undefined,
   );
   if (
@@ -60,6 +61,9 @@ function publicWorkOrder(row: {
   id: string;
   workOrderNo: string;
   serviceType: string;
+  serviceCode: string | null;
+  sourceType: string | null;
+  sourceNo: string | null;
   vehicleId: string | null;
   storeId: string | null;
   status: string;
@@ -122,6 +126,9 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
             id: true,
             workOrderNo: true,
             serviceType: true,
+            serviceCode: true,
+            sourceType: true,
+            sourceNo: true,
             vehicleId: true,
             storeId: true,
             status: true,
@@ -155,35 +162,26 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
       });
       const workOrder = await app.prisma.serviceWorkOrder.findUnique({
         where: { id },
-        select: { executorDirectoryId: true, serviceType: true, storeId: true },
+        select: { executorDirectoryId: true, serviceType: true, serviceCode: true, storeId: true, status: true },
       });
       if (!workOrder) throw createHttpError(404, "服务工单不存在");
       await requireExecutorDirectory(app, request.user.sub, workOrder);
-      const row = await app.prisma.serviceWorkOrder.updateMany({
-        where: {
-          id,
-          executorDirectoryId: workOrder.executorDirectoryId,
-          status: { in: ["published", "returned_for_rework"] },
-          OR: [
-            {
-              assigneeId: null,
-              status: "published",
-              ...(account?.adminStoreId
-                ? { storeId: account.adminStoreId }
-                : {}),
-            },
-            { assigneeId: request.user.sub },
-          ],
-        },
-        data: {
-          status: "accepted",
-          assigneeId: request.user.sub,
-          acceptedAt: new Date(),
-          acceptedById: request.user.sub,
-        },
+      await app.prisma.$transaction(async tx => {
+        const row = await tx.serviceWorkOrder.updateMany({
+          where: {
+            id,
+            executorDirectoryId: workOrder.executorDirectoryId,
+            status: { in: ["published", "returned_for_rework"] },
+            OR: [
+              { assigneeId: null, status: "published", ...(account?.adminStoreId ? { storeId: account.adminStoreId } : {}) },
+              { assigneeId: request.user.sub },
+            ],
+          },
+          data: { status: "accepted", assigneeId: request.user.sub, acceptedAt: new Date(), acceptedById: request.user.sub },
+        });
+        if (row.count !== 1) throw createHttpError(409, "工单已被其他人员接单或不再可接");
+        await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.accept', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: workOrder.status }, after: { status: 'accepted', assigneeId: request.user.sub } } });
       });
-      if (row.count !== 1)
-        throw createHttpError(409, "工单已被其他人员接单或不再可接");
       return success(
         publicWorkOrder(
           await app.prisma.serviceWorkOrder.findUniqueOrThrow({
@@ -192,6 +190,9 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
               id: true,
               workOrderNo: true,
               serviceType: true,
+              serviceCode: true,
+              sourceType: true,
+              sourceNo: true,
               vehicleId: true,
               storeId: true,
               status: true,
@@ -240,6 +241,31 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
   );
 
   app.post(
+    "/v1/service-work-orders/:id/rework-accept",
+    { preHandler: [app.authenticate] },
+    async (request) => {
+      const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
+      const workOrder = await app.prisma.serviceWorkOrder.findUnique({
+        where: { id },
+        select: { executorDirectoryId: true, serviceType: true, serviceCode: true, storeId: true, status: true, assigneeId: true },
+      });
+      if (!workOrder) throw createHttpError(404, "服务工单不存在");
+      await requireExecutorDirectory(app, request.user.sub, { ...workOrder, serviceType: workOrder.serviceCode ?? workOrder.serviceType });
+      if (workOrder.status !== "returned_for_rework") throw createHttpError(409, "只有退回整改工单可以重新接单");
+      await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "ServiceWorkOrder" WHERE "id" = ${id} FOR UPDATE`;
+        const row = await tx.serviceWorkOrder.updateMany({
+          where: { id, executorDirectoryId: workOrder.executorDirectoryId, status: "returned_for_rework", OR: [{ assigneeId: null }, { assigneeId: request.user.sub }] },
+          data: { status: "accepted", assigneeId: request.user.sub, acceptedAt: new Date(), acceptedById: request.user.sub },
+        });
+        if (row.count !== 1) throw createHttpError(409, "工单已被其他人员重新接单或状态已变化");
+        await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.rework_accept', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: 'returned_for_rework' }, after: { status: 'accepted', assigneeId: request.user.sub } } });
+      });
+      return success({ id, status: 'accepted', assigneeId: request.user.sub });
+    },
+  );
+
+  app.post(
     "/v1/service-work-orders/:id/complete",
     { preHandler: [app.authenticate] },
     async (request) => {
@@ -254,21 +280,11 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
       });
       if (!workOrder) throw createHttpError(404, "服务工单不存在");
       await requireExecutorDirectory(app, request.user.sub, workOrder);
-      const row = await app.prisma.serviceWorkOrder.updateMany({
-        where: {
-          id,
-          executorDirectoryId: workOrder.executorDirectoryId,
-          assigneeId: request.user.sub,
-          status: "accepted",
-        },
-        data: {
-          status: "pending_acceptance",
-          evidence: body.evidence,
-          completedAt: new Date(),
-        },
+      await app.prisma.$transaction(async tx => {
+        const row = await tx.serviceWorkOrder.updateMany({ where: { id, executorDirectoryId: workOrder.executorDirectoryId, assigneeId: request.user.sub, status: "accepted" }, data: { status: "pending_acceptance", evidence: body.evidence, completedAt: new Date() } });
+        if (row.count !== 1) throw createHttpError(409, "只有已接单工单可以提交完成");
+        await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.complete', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: 'accepted' }, after: { status: 'pending_acceptance', evidenceCount: body.evidence.length } } });
       });
-      if (row.count !== 1)
-        throw createHttpError(409, "只有已接单工单可以提交完成");
       return success(
         publicWorkOrder(
           await app.prisma.serviceWorkOrder.findUniqueOrThrow({
@@ -277,6 +293,9 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
               id: true,
               workOrderNo: true,
               serviceType: true,
+              serviceCode: true,
+              sourceType: true,
+              sourceNo: true,
               vehicleId: true,
               storeId: true,
               status: true,

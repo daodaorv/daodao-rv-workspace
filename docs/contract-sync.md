@@ -1,5 +1,22 @@
 # 跨端契约现状
 
+## 2026-09-30 合作服务、履约与售后统一服务工单实施续增
+
+- 合作预约输入中的历史 `pickup`/`return` 只在来源快照中保留；统一服务事实、服务能力和工单编码统一为 `handover`，不创建新的 `pickup`/`return` 目录项。
+- 合作方小程序服务目录只返回当前合作方具备且在有效期内的可见能力；预约列表补充统一工单号、工单状态和验收摘要。
+- 统一工单指派、取消、退回、PC验收、移动端接单、整改重接和提交完成均写入 `AdminAuditLog`；PC验收冻结 `acceptanceSnapshot`。
+- 新增移动管理端 `POST /api/ops/v1/service-work-orders/:id/rework-accept`；接单和完成的状态更新与审计在同一事务内完成。
+- 本轮专项后端服务目录/合作能力/合作预约/统一工单测试 13 项通过；小程序 UI 单元测试 137 项通过。微信开发者工具、真机、Docker 最新构建和生产迁移仍需独立验收。
+
+## 2026-09-29 合作服务、履约与售后统一服务工单
+
+- 统一服务目录 `ServiceCatalogItem` 是服务编码、名称、业务线、客户可见性和版本的唯一来源；合作方档案通过 `CooperationPartnerServiceCapability` 维护“能提供什么服务”，不再在合作服务预约、执行主体或售后页面重复录入服务定义。
+- `CooperationServiceOrder` 继续保存预约、付款责任方、授权确认、停车/取还车事实和合作账单；确认后通过 `workOrderId` 关联统一 `ServiceWorkOrder`。它们不是同一张表，也不合并合作收费与执行应付。
+- `ServiceWorkOrder` 是维修、清洁、维护、检查、救援和异常跟进的统一执行工单。`sourceType/sourceId/sourceNo` 冻结来源并唯一幂等；来源可为合作服务预约、订单售后异常或人工运营。`FulfillmentTask.serviceWorkOrderId` 回链现场动作与验收。
+- 执行链路统一为“来源对象 → 服务工单 → 现场任务/执行主体 → 验收 → 对应结算”。合作服务收费、执行应付、售后费用和分润仍分别记账，不合并台账。
+- 小程序预约响应增加 `serviceCode/serviceCatalogVersion/workOrderId/workOrderStatus`；移动管理端工单响应增加服务编码、来源类型和来源编号。旧历史工单只读保留，迁移不改写已冻结金额和主体快照。
+- 验证边界：后端与 PC 类型检查已通过；数据库迁移、四端构建、真实浏览器、微信开发者工具、真机和生产迁移仍需后续验收。
+
 ## 2026-09-25 统一接待 V0.3 微信文本探针契约
 
 - 微信端帮助页“在线客服”使用原生客服会话入口；测试小程序消息推送选择 JSON 明文，回调 `GET/POST /api/integrations/wechat/customer-message`。

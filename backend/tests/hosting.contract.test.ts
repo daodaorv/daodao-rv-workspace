@@ -57,7 +57,6 @@ async function cleanupHostingArtifacts() {
       AND "vehicleId" IS NOT NULL
     )
   `).catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "HostingSelfUseRequest"').catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "sourceType" = 'owner_car_application'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "id" LIKE 'binding_%'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM "Vehicle" WHERE "vin" = 'LDDRV202600000099'`).catch(() => undefined)
@@ -200,59 +199,6 @@ async function ensureHostingVehicleBinding(vehicleId = 'vehicle_001') {
   `)
 }
 
-async function createSelfUseApplication() {
-  await ensureHostingVehicleBinding()
-
-  const pickup = formatDate(3, '10')
-  const returnDate = formatDate(5, '10')
-  const response = await app.inject({
-    method: 'POST',
-    url: '/api/v1/hosting/self-use/apply',
-    headers: {
-      authorization: `Bearer ${accessToken}`
-    },
-    payload: {
-      vehicleId: 'vehicle_001',
-      pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_hz_001',
-      pickupTime: pickup.dateTime,
-      returnTime: returnDate.dateTime,
-      insurancePlan: 'basic',
-      differentLocation: false,
-      serviceFee: 300,
-      insuranceFee: 100,
-      crossCityFee: 0,
-      totalFee: 400
-    }
-  })
-
-  expect(response.statusCode).toBe(200)
-  expect(response.json()).toMatchObject({
-    code: 0,
-    message: 'success',
-    data: {
-      id: expect.any(String),
-      applicationNo: expect.any(String),
-      vehicleId: 'vehicle_001',
-      pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_hz_001',
-      pickupTime: expect.any(String),
-      returnTime: expect.any(String),
-      insurancePlan: 'basic',
-      status: 'pending',
-      differentLocation: false,
-      serviceFee: 300,
-      insuranceFee: 100,
-      crossCityFee: 0,
-      totalFee: 400
-    }
-  })
-
-  return response.json().data as {
-    id: string
-    applicationNo: string
-  }
-}
 
 async function createHostingIncomeOrder(input: {
   orderNo: string
@@ -339,13 +285,13 @@ async function seedHostingIncomeFixtures() {
     returnTime: monthReturn,
     totalAmount: 20_000,
     actualAmount: 20_000,
-    remarks: `hosting-self-use:HSU${suffix}`
+    remarks: `hosting-owner-order:${suffix}`
   })
 
   return {
-    totalIncome: 2_000,
+    totalIncome: 2_200,
     todayPending: 1_200,
-    monthEstimate: 2_000
+    monthEstimate: 2_200
   }
 }
 
@@ -1170,9 +1116,6 @@ describe('hosting contract', () => {
     })
   })
 
-  it('submits a self-use application with the miniprogram field contract', async () => {
-    await createSelfUseApplication()
-  })
 
   it('returns hosting income detail with income records and withdraw records', async () => {
     const expected = await seedHostingIncomeFixtures()
@@ -1234,7 +1177,7 @@ describe('hosting contract', () => {
         pagination: {
           current: 1,
           pageSize: 20,
-          total: 2,
+          total: 3,
           pages: 1
         }
       }
@@ -1297,171 +1240,5 @@ describe('hosting contract', () => {
     })
   })
 
-  it('allows pc admin to approve a self-use application and create a ready order with pickup task', async () => {
-    const application = await createSelfUseApplication()
 
-    const pendingListResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/hosting/self-use-requests?status=pending&page=1&pageSize=20',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-
-    expect(pendingListResponse.statusCode).toBe(200)
-    expect(pendingListResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        applications: expect.arrayContaining([
-          expect.objectContaining({
-            id: application.id,
-            applicationNo: application.applicationNo,
-            vehicleId: 'vehicle_001',
-            status: 'pending'
-          })
-        ]),
-        pagination: expect.any(Object)
-      }
-    })
-
-    const reviewResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/hosting/self-use-requests/${application.id}/review`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'approve',
-        remark: 'self-use approved'
-      }
-    })
-
-    expect(reviewResponse.statusCode).toBe(200)
-    expect(reviewResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        id: application.id,
-        applicationNo: application.applicationNo,
-        action: 'approve',
-        status: 'approved',
-        reviewRemark: 'self-use approved',
-        orderId: expect.any(String),
-        orderNo: expect.stringMatching(/^DD\d{8}[A-Z0-9]{6}$/),
-        orderStatus: 'ready',
-        fulfillmentTaskId: expect.any(String),
-        fulfillmentTaskNo: expect.stringMatching(/^TK\d{8}[A-Z0-9]{6}$/)
-      }
-    })
-
-    const payload = reviewResponse.json().data as {
-      orderNo: string
-      fulfillmentTaskId: string
-      fulfillmentTaskNo: string
-    }
-
-    const approvedListResponse = await app.inject({
-      method: 'GET',
-      url: '/api/admin/v1/hosting/self-use-requests?status=approved&page=1&pageSize=20',
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      }
-    })
-
-    expect(approvedListResponse.statusCode).toBe(200)
-    expect(approvedListResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        applications: expect.arrayContaining([
-          expect.objectContaining({
-            id: application.id,
-            applicationNo: application.applicationNo,
-            status: 'approved',
-            orderNo: payload.orderNo,
-            fulfillmentTaskId: payload.fulfillmentTaskId,
-            fulfillmentTaskNo: payload.fulfillmentTaskNo
-          })
-        ]),
-        pagination: expect.any(Object)
-      }
-    })
-
-    const orderResponse = await app.inject({
-      method: 'GET',
-      url: `/api/v1/orders/${encodeURIComponent(payload.orderNo)}`,
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
-    })
-
-    expect(orderResponse.statusCode).toBe(200)
-    expect(orderResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        orderNo: payload.orderNo,
-        status: {
-          code: 'ready'
-        },
-        vehicleId: 'vehicle_001',
-        pickupStoreId: 'store_hz_001',
-        returnStoreId: 'store_hz_001'
-      }
-    })
-
-    const pickupTask = await prisma.fulfillmentTask.findUnique({
-      where: {
-        id: payload.fulfillmentTaskId
-      }
-    })
-
-    expect(pickupTask).toMatchObject({
-      orderId: expect.any(String),
-      taskType: 'pickup',
-      status: 'pending'
-    })
-  })
-
-  it('allows pc admin to reject a self-use application without creating an order', async () => {
-    const application = await createSelfUseApplication()
-
-    const reviewResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/hosting/self-use-requests/${application.id}/review`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        action: 'reject',
-        remark: 'self-use rejected'
-      }
-    })
-
-    expect(reviewResponse.statusCode).toBe(200)
-    expect(reviewResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        id: application.id,
-        applicationNo: application.applicationNo,
-        action: 'reject',
-        status: 'rejected',
-        reviewRemark: 'self-use rejected',
-        orderId: null,
-        orderNo: null,
-        fulfillmentTaskId: null,
-        fulfillmentTaskNo: null
-      }
-    })
-
-    const orderCount = await prisma.order.count({
-      where: {
-        accountId: customerAccountId
-      }
-    })
-
-    expect(orderCount).toBe(0)
-  })
 })

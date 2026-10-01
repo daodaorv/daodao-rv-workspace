@@ -11,7 +11,6 @@ import type {
   IncomeDetailParams,
   ModelBookingPayload,
   OldCarApplicationData,
-  SelfUseApplicationData,
   WithdrawData,
   HostingModelDetail,
   HostingIncomeDetailPayload,
@@ -47,9 +46,6 @@ export const submitNewCarApplication = (data: NewCarApplicationPayload) => {
   return post<HostingPurchaseApplication>('/v1/hosting/new-car/apply', data).then((response) => response.data)
 }
 
-export const applySelfUse = (data: SelfUseApplicationData) => {
-  return post('/v1/hosting/self-use/apply', data).then((response) => response.data)
-}
 
 export const getIncomeDetail = (params: IncomeDetailParams): Promise<HostingIncomeDetailPayload> => {
   return get('/v1/hosting/income/detail', params).then((response) =>
@@ -91,7 +87,6 @@ export default {
   submitOldCarApplication,
   submitStaticParkingApplication,
   submitNewCarApplication,
-  applySelfUse,
   getIncomeDetail,
   withdrawIncome,
   getVehicleDetail,

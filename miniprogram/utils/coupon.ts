@@ -2,6 +2,7 @@ type LooseRecord = Record<string, unknown>
 
 export type CouponType = 'discount' | 'rate' | 'daily' | 'service' | 'special'
 export type CouponStatus = 'available' | 'used' | 'expired'
+export type CouponKind = 'amount_discount' | 'daily_rental_day' | string
 export type CouponProductType = 'vehicle' | 'campsite' | 'tour'
 
 export interface CouponCategoryItem {
@@ -33,6 +34,12 @@ export interface CouponMallItem {
   badge: string
   limitPerUser: number
   applicableProducts: CouponProductType[]
+  couponKind: CouponKind
+  unit: string
+  quantity: number
+  remainingUnits: number
+  reservedUnits: number
+  usableDays?: number
 }
 
 export interface UserCouponItem extends CouponMallItem {
@@ -324,7 +331,15 @@ export function normalizeCouponMallItem(input: unknown): CouponMallItem {
     isHot: pickBoolean(record.isHot ?? record.hot),
     badge: trimString(record.badge),
     limitPerUser: pickPositiveInteger(record.limitPerUser ?? record.userLimit ?? record.claimLimit, 0),
-    applicableProducts
+    applicableProducts,
+    couponKind: trimString(record.couponKind) || 'amount_discount',
+    unit: trimString(record.unit) || 'amount',
+    quantity: pickPositiveInteger(record.quantity, 1),
+    remainingUnits: Math.max(0, Math.trunc(pickNumber(record.remainingUnits, 1))),
+    reservedUnits: Math.max(0, Math.trunc(pickNumber(record.reservedUnits, 0))),
+    usableDays: trimString(record.couponKind) === 'daily_rental_day' && trimString(record.unit) === 'day'
+      ? Math.min(1, Math.max(0, Math.trunc(pickNumber(record.usableDays ?? record.remainingUnits, 1))))
+      : undefined
   }
 }
 

@@ -67,7 +67,6 @@ export interface AdminStoreSummary {
   pickupOrderCount: number
   returnOrderCount: number
   hostingApplicationCount: number
-  selfUseRequestCount: number
 }
 
 export type AdminStoreStatus = 'active' | 'disabled'
@@ -82,6 +81,7 @@ export interface AdminStoreAuditLog {
   action: string
   operatorId?: string
   reason?: string
+  mileage?: number
   before?: unknown
   after?: unknown
   createdAt: string
@@ -309,13 +309,6 @@ export interface OrderAdditionalService {
   totalPrice: number
 }
 
-export interface HostingSelfUseOrderSummary {
-  applicationNo: string
-  serviceFee: number
-  insuranceFee: number
-  crossCityFee: number
-}
-
 export interface TransferProofRecord {
   id: string
   paymentId?: string | null
@@ -378,7 +371,6 @@ export interface OrderRecord {
   latestTransferProofReviewedAt?: string | null
   latestTransferProofReviewRemark?: string | null
   transferProofs?: TransferProofRecord[]
-  hostingSelfUseRequest?: HostingSelfUseOrderSummary | null
   aftersaleSummary?: {
     hasAftersale: boolean
     renewals: {
@@ -1317,6 +1309,7 @@ export interface UpdateAdminVehicleStatusResult {
 
 export interface UpdateAdminVehicleProfileParams {
   businessForms?: string[]
+  mileage?: number
   vehicleId: string
   storeId?: string
   name?: string
@@ -2619,6 +2612,9 @@ export interface CopyAdminCouponResult extends AdminCouponRecord {}
 export interface CreateAdminCouponParams {
   name: string
   type: string
+  couponKind?: 'amount_discount' | 'daily_rental_day'
+  unit?: 'amount' | 'day'
+  quantity?: number
   amount: number
   minAmount?: number
   scope: string
@@ -4011,7 +4007,6 @@ export interface UpdateAdminSpecialOfferParams {
 export type HostingPurchaseApplicationStatus = 'pending' | 'approved' | 'rejected'
 export type HostingPurchaseApplicationSource = 'new_car_apply' | 'model_booking' | (string & {})
 export type HostingOwnerCarApplicationStatus = HostingPurchaseApplicationStatus | 'verify_pending' | 'verified'
-export type HostingSelfUseRequestStatus = HostingPurchaseApplicationStatus
 export type HostingVehicleBindingStatus = 'active' | 'paused' | 'terminated' | 'pending' | (string & {})
 export type HostingVehicleContractStatus = 'active' | 'draft' | 'paused' | 'terminated' | 'expired' | (string & {})
 
@@ -4147,77 +4142,6 @@ export interface ReviewHostingOwnerCarApplicationResult {
   fulfillmentAssigneeId?: string | null
   fulfillmentAssigneeName?: string | null
   fulfillmentAssigneePhone?: string | null
-}
-
-export interface HostingSelfUseRequestApplicant {
-  id: string
-  nickname: string
-  phone: string
-}
-
-export interface HostingSelfUseRequestRecord {
-  id: string
-  applicationNo: string
-  vehicleId: string
-  vehicleName?: string | null
-  plateNumber?: string | null
-  pickupStoreId: string
-  pickupStoreName?: string | null
-  returnStoreId: string
-  returnStoreName?: string | null
-  pickupTime: string
-  returnTime: string
-  insurancePlan?: string | null
-  differentLocation: boolean
-  serviceFee: number
-  insuranceFee: number
-  crossCityFee: number
-  totalFee: number
-  status: HostingSelfUseRequestStatus | (string & {})
-  reviewRemark?: string | null
-  reviewedAt?: string | null
-  orderId?: string | null
-  orderNo?: string | null
-  fulfillmentTaskId?: string | null
-  fulfillmentTaskNo?: string | null
-  createdAt: string
-  updatedAt?: string
-  applicant?: HostingSelfUseRequestApplicant | null
-}
-
-export interface HostingSelfUseRequestListQuery {
-  status?: HostingSelfUseRequestStatus
-  page?: number
-  pageSize?: number
-}
-
-export interface HostingSelfUseRequestListPayload {
-  applications: HostingSelfUseRequestRecord[]
-  pagination: {
-    current: number
-    pageSize: number
-    total: number
-    pages: number
-  }
-}
-
-export interface ReviewHostingSelfUseRequestParams {
-  id: string
-  action: 'approve' | 'reject'
-  remark?: string
-}
-
-export interface ReviewHostingSelfUseRequestResult {
-  id: string
-  applicationNo: string
-  action: 'approve' | 'reject'
-  status: HostingSelfUseRequestStatus | (string & {})
-  reviewRemark?: string | null
-  reviewedAt?: string | null
-  orderId?: string | null
-  orderNo?: string | null
-  fulfillmentTaskId?: string | null
-  fulfillmentTaskNo?: string | null
 }
 
 export interface HostingOperationsAccount {

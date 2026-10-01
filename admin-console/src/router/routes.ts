@@ -25,6 +25,8 @@ export const routes: RouteRecordRaw[] = [
       { path: 'cooperation/channel-codes', name: 'cooperation-channel-codes', component: () => import('@/modules/cooperation/DistributionChannelCodesPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.partners.manage',dataScopeType:'platform' } },
       { path: 'media/library', name: 'media-library', component: () => import('@/modules/media/MediaLibraryPage.vue'), meta: { requiresAuth:true,moduleCode:'content',actionCode:'content.page_decoration.manage',dataScopeType:'platform' } },
       { path: 'cooperation/services', name: 'cooperation-services', component: () => import('@/modules/cooperation/CooperationServicesPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.services.manage',dataScopeType:'store' } },
+      { path: 'cooperation/service-center', name: 'cooperation-service-center', component: () => import('@/modules/cooperation/ServiceCenterPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.services.manage',dataScopeType:'store_or_above' } },
+      { path: 'cooperation/service-catalog', name: 'cooperation-service-catalog', component: () => import('@/modules/cooperation/ServiceCatalogPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.services.manage',dataScopeType:'platform' } },
       { path: 'cooperation/service-work-orders', name: 'cooperation-service-work-orders', component: () => import('@/modules/cooperation/ServiceWorkOrdersPage.vue'), meta: { requiresAuth:true,moduleCode:'fulfillment',actionCode:'fulfillment.dispatch',dataScopeType:'store_or_above' } },
       { path: 'cooperation/service-executors', name: 'cooperation-service-executors', component: () => import('@/modules/cooperation/ServiceExecutorsPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.partners.manage',dataScopeType:'platform' } },
       { path: 'cooperation/rules', name: 'cooperation-rules', component: () => import('@/modules/cooperation/CooperationRulesPage.vue'), meta: { requiresAuth:true,moduleCode:'cooperation',actionCode:'cooperation.rules.manage',dataScopeType:'platform' } },
@@ -51,12 +53,12 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
-        path: 'crowdfunding/projects',
+        path: 'hosting/crowdfunding',
         name: 'crowdfunding-projects',
         component: () => import('@/modules/crowdfunding/pages/CrowdfundingProjectReviewPage.vue'),
         meta: {
           requiresAuth: true,
-          moduleCode: 'crowdfunding',
+          moduleCode: 'hosting',
           actionCode: 'crowdfunding.operations.manage',
           dataScopeType: 'platform'
         }
@@ -158,6 +160,17 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'vehicles',
         name: 'admin-vehicles',
+        component: () => import('@/modules/vehicles/pages/AdminVehiclesPage.vue'),
+        meta: {
+          requiresAuth: true,
+          moduleCode: 'vehicles',
+          actionCode: 'vehicles.manage',
+          dataScopeType: 'store_or_above'
+        }
+      },
+      {
+        path: 'vehicle-calendar',
+        name: 'admin-vehicle-calendar',
         component: () => import('@/modules/vehicles/pages/AdminVehiclesPage.vue'),
         meta: {
           requiresAuth: true,
@@ -328,17 +341,6 @@ export const routes: RouteRecordRaw[] = [
           requiresAuth: true,
           moduleCode: 'hosting',
           actionCode: 'hosting.owner_car.review',
-          dataScopeType: 'platform'
-        }
-      },
-      {
-        path: 'hosting/self-use-requests',
-        name: 'hosting-self-use-requests',
-        component: () => import('@/modules/hosting/pages/HostingSelfUseReviewPage.vue'),
-        meta: {
-          requiresAuth: true,
-          moduleCode: 'hosting',
-          actionCode: 'hosting.self_use.review',
           dataScopeType: 'platform'
         }
       },
