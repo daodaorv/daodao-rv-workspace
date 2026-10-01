@@ -38,3 +38,5 @@ backend/dist/
 
 # Payment credentials must never enter the repository
 backend/storage/payment-keys/
+
+.codebase-index/
