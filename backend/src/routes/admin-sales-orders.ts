@@ -50,6 +50,8 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const body = parseCreate(request.body)
     const order = await app.prisma.$transaction(async tx => {
       const isVehicleSale = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'].includes(body.businessType)
+      if (isVehicleSale && !body.buyerAccountId) throw createHttpError(400, '销售订单必须选择真实买方账号')
+      if (body.buyerAccountId && !await tx.account.findUnique({ where: { id: body.buyerAccountId }, select: { id: true } })) throw createHttpError(400, '买方账号不存在')
       let resourceSnapshot: Prisma.InputJsonValue = body.resourceSnapshot as Prisma.InputJsonValue
       let listingSnapshot: Record<string, unknown> = {}
       let resolvedQuoteId = body.quoteId
@@ -59,6 +61,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
         await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${body.consignmentMandateId} FOR UPDATE`
         const mandate = await tx.consignmentMandate.findUnique({ where: { id: body.consignmentMandateId } })
         if (!mandate || mandate.status !== 'listed' || mandate.vehicleId !== body.resourceId) throw createHttpError(409, '寄售委托状态或车辆关系不满足成交条件')
+        if (mandate.ownerAccountId === body.buyerAccountId) throw createHttpError(400, '寄售车主不能同时作为买方创建成交订单')
         const authorization = mandate.authorization as Record<string, unknown>
         if (!authorization.reviewedById || typeof authorization.validUntil !== 'string' || !Number.isFinite(Date.parse(authorization.validUntil)) || Date.parse(authorization.validUntil) <= Date.now()) throw createHttpError(409, '寄售授权已失效，请先复核委托')
         listingSnapshot = { consignmentSnapshot: { mandateId: mandate.id, ownerAccountId: mandate.ownerAccountId, storeId: mandate.storeId, authorization: mandate.authorization, settlement: mandate.settlement, capturedAt: new Date().toISOString() } }
@@ -218,14 +221,30 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive(), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
+      const linkedOrder = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { consignmentMandateId: true } })
+      if (linkedOrder?.consignmentMandateId) await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${linkedOrder.consignmentMandateId} FOR UPDATE`
       await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (!['pending_payment', 'paid', 'delivered', 'completed'].includes(order.status) || order.paidAmountCents <= 0) throw createHttpError(409, '销售订单当前不可登记退款')
       if (order.refundedAmountCents + body.amountCents > order.paidAmountCents) throw createHttpError(400, '退款金额超过已支付金额')
+      if (order.consignmentMandateId) {
+        const mandate = await tx.consignmentMandate.findUnique({ where: { id: order.consignmentMandateId }, select: { id: true, status: true, settlement: true } })
+        const settlement = mandate?.settlement as Record<string, unknown> | null
+        if (settlement?.status === 'paid_recorded' || mandate?.status === 'settled') throw createHttpError(409, '寄售结算已登记付款，退款需先由财务处理已付款结算')
+      }
       try { await tx.salesTransactionFinancialEvent.create({ data: { orderId: order.id, eventType: 'refund', reference: body.reference, amountCents: body.amountCents, evidence: body.evidence as Prisma.InputJsonValue, createdById: request.user.sub } }) } catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw createHttpError(409, '退款流水号已登记'); throw error }
       const refunded = order.refundedAmountCents + body.amountCents
       const updated = await tx.salesTransactionOrder.update({ where: { id: order.id }, data: { refundedAmountCents: refunded, status: refunded === order.paidAmountCents ? 'refunded' : order.status } })
+      if (order.consignmentMandateId) {
+        const mandate = await tx.consignmentMandate.findUnique({ where: { id: order.consignmentMandateId }, select: { id: true, status: true, settlement: true } })
+        const settlement = mandate?.settlement as Record<string, unknown> | null
+        if (mandate && settlement && ['pending_review', 'approved'].includes(String(settlement.status))) {
+          const invalidated = { ...settlement, status: 'invalidated', invalidatedById: request.user.sub, invalidatedAt: new Date().toISOString(), invalidationReason: '销售订单退款后需重新计算寄售结算' }
+          await tx.consignmentSettlementRevision.update({ where: { mandateId_version: { mandateId: mandate.id, version: Number(settlement.version) } }, data: { status: 'invalidated', snapshot: invalidated as Prisma.InputJsonValue } })
+          await tx.consignmentMandate.update({ where: { id: mandate.id }, data: { status: 'sold', settlement: invalidated as Prisma.InputJsonValue } })
+        }
+      }
       if (order.commissionPlanId) await applyCommissionRefundAdjustment(tx, order.id, body.reference, body.amountCents, request.user.sub)
       await recoverInviteRewardForRefund(tx, {
         orderType: 'sales',
@@ -286,6 +305,10 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
       if (!order) throw createHttpError(404, '销售交易订单不存在')
       if (order.status !== 'paid' || order.paidAmountCents <= order.refundedAmountCents) throw createHttpError(409, '订单必须在已支付且未全额退款后才能登记交付')
+      if (['used_vehicle_sale', 'consignment_sale'].includes(order.businessType)) {
+        const transfer = await tx.salesTransactionFinancialEvent.findFirst({ where: { orderId: order.id, eventType: 'transfer_evidence' }, select: { id: true } })
+        if (!transfer) throw createHttpError(409, '二手车或寄售订单必须先完成过户凭证复核后才能登记交付')
+      }
       if (order.vehicleId) {
         await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${order.vehicleId} FOR UPDATE`
         const reservation = await tx.vehicleSalesReservation.findFirst({ where: { vehicleId: order.vehicleId, status: { in: ['active', 'sold'] } } })

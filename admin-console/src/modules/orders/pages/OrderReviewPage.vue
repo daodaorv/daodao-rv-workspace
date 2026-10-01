@@ -88,7 +88,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElMessage, ElMessageBox, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { fetchOrders, reviewTransferProof } from '@/api/order'
-import type { OrderRecord } from '@/api/types'
+import type { OrderRecord } from '@/api/types/orders'
 import { buildReviewFollowUp } from '../review-follow-up'
 import {
   buildOrderReviewActionPlan,

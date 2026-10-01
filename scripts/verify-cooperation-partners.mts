@@ -29,7 +29,7 @@ try {
   let ready=false
   for(let i=0;i<60;i++) {
     if(frontend.exitCode!==null) throw new Error('隔离前端未能启动')
-    try { ready=(await fetch('http://127.0.0.1:5180')).ok } catch {}
+    try { ready=(await fetch('http://127.0.0.1:5180')).ok } catch { /* 前端启动期间连接失败，继续等待限定次数。 */ }
     if(ready) break
     await new Promise(resolve=>setTimeout(resolve,250))
   }

@@ -769,21 +769,8 @@ import {
   reviewAdminFinanceRefund,
   settleAdminFinanceInviteReward
 } from '@/api/finance'
-import type {
-  AdminFinanceGuaranteeAction,
-  AdminFinanceGuaranteeRecord,
-  AdminFinanceGuaranteeType,
-  AdminFinanceChannelReconciliationDiffPayload,
-  AdminFinanceChannelReconciliationDifference,
-  AdminFinanceOperatingReportPayload,
-  AdminFinancePaymentDetailPayload,
-  AdminFinancePaymentRecord,
-  AdminFinanceReconciliationExportPayload,
-  AdminFinanceReconciliationRow,
-  AdminFinanceRefundRecord,
-  AdminInviteRewardRecord,
-  AdminWalletTransactionRecord
-} from '@/api/types'
+import type { AdminFinanceGuaranteeAction, AdminFinanceGuaranteeRecord, AdminFinanceGuaranteeType, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportPayload, AdminFinancePaymentDetailPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundRecord, AdminWalletTransactionRecord } from '@/api/types/finance'
+import type { AdminInviteRewardRecord } from '@/api/types/marketing'
 import { useAuthStore } from '@/stores/auth'
 import {
   buildFinanceGuaranteeActionPlan,

@@ -1,3 +1,4 @@
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
@@ -51,9 +52,7 @@ async function ensureStoreExists(app: FastifyInstance, storeId?: string) {
   }
   const store = await app.prisma.store.findUnique({ where: { id: storeId }, select: { id: true } })
   if (!store) {
-    const error = new Error('门店不存在') as Error & { statusCode: number }
-    error.statusCode = 404
-    throw error
+    throw createBusinessHttpError(404, '门店不存在')
   }
 }
 

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -119,6 +120,7 @@ export function buildBackendTestCommandPlan({ root, env, testArgs = [] }) {
       args: [
         path.join(backend, 'node_modules/vitest/vitest.mjs'),
         'run',
+        '--no-file-parallelism',
         '--exclude',
         '**/._*',
         ...args
@@ -140,20 +142,19 @@ async function main() {
     ...process.env
   })
 
-  const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js')
-  await ensureTestDatabaseExists(env, PrismaClient)
+  const lockPath = path.join(os.tmpdir(), `daodaorv-backend-test-${readDatabaseName(env.DATABASE_URL)}.lock`)
+  try { mkdirSync(lockPath) } catch { throw new Error(`backend test database is already in use: ${readDatabaseName(env.DATABASE_URL)}`) }
 
-  const plan = buildBackendTestCommandPlan({
-    root,
-    env,
-    testArgs: process.argv.slice(2)
-  })
-  for (const step of plan) {
-    console.log(`[backend-test] ${step.label}`)
-    await run(step.command, step.args, {
-      cwd: step.cwd,
-      env: step.env
-    })
+  try {
+    const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js')
+    await ensureTestDatabaseExists(env, PrismaClient)
+    const plan = buildBackendTestCommandPlan({ root, env, testArgs: process.argv.slice(2) })
+    for (const step of plan) {
+      console.log(`[backend-test] ${step.label}`)
+      await run(step.command, step.args, { cwd: step.cwd, env: step.env })
+    }
+  } finally {
+    rmSync(lockPath, { recursive: true, force: true })
   }
 }
 
@@ -166,3 +167,4 @@ if (isDirectRun) {
     process.exitCode = 1
   })
 }
+

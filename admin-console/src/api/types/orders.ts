@@ -1,0 +1,286 @@
+export interface OrderStatusItem {
+  code: string
+  name: string
+}
+
+export type OrderArchiveStatus = 'active' | 'archived' | 'all'
+
+export interface OrderVehicleItem {
+  id: string
+  name: string
+  brand?: string
+  model?: string
+  image?: string
+  images?: string[]
+  specifications?: {
+    seats?: number
+    fuelType?: string
+    transmission?: string
+  }
+}
+
+export interface OrderStoreItem {
+  id: string
+  name: string
+  address?: string
+  phone?: string
+  cityId?: string
+}
+
+export interface PaymentSummary {
+  paymentNo: string
+  paymentMethod: string
+  paymentStatus: string
+  amount: number
+  paidAt?: string | null
+  proofCount?: number
+  latestProofAt?: string | null
+  reviewStatus?: string | null
+  reviewedAt?: string | null
+  reviewRemark?: string | null
+}
+
+export interface OrderInsurancePlan {
+  id: string
+  name: string
+  fee: number
+}
+
+export interface OrderAdditionalService {
+  id: string
+  name: string
+  quantity: number
+  perDay?: boolean
+  price: number
+  totalPrice: number
+}
+
+export interface TransferProofRecord {
+  id: string
+  paymentId?: string | null
+  orderNo: string
+  imageUrls: string[]
+  remark?: string | null
+  reviewStatus?: string | null
+  reviewRemark?: string | null
+  reviewedAt?: string | null
+  reviewedById?: string | null
+  createdAt: string
+}
+
+export interface OrderRecord {
+  id: string
+  orderNo: string
+  status: OrderStatusItem | string
+  statusText?: string
+  vehicleId?: string
+  vehicleName?: string
+  vehicleBrand?: string
+  vehicle?: OrderVehicleItem | null
+  pickupStoreId?: string
+  pickupStoreName?: string
+  pickupStore?: OrderStoreItem | null
+  returnStoreId?: string
+  returnStoreName?: string
+  returnStore?: OrderStoreItem | null
+  pickupTime?: string
+  returnTime?: string
+  insuranceType?: string
+  insurancePlanId?: string | null
+  insurancePlanName?: string | null
+  insurancePlan?: OrderInsurancePlan | null
+  additionalServices?: OrderAdditionalService[]
+  couponId?: string
+  remarks?: string
+  rentalFee?: number
+  insuranceFee?: number
+  serviceFee?: number
+  depositAmount?: number
+  totalAmount: number
+  actualAmount: number
+  contactName?: string
+  contactPhone?: string
+  createdAt: string
+  updatedAt?: string
+  archivedAt?: string | null
+  archivedById?: string | null
+  archiveReason?: string | null
+  archiveCapabilities?: {
+    canArchive: boolean
+    canUnarchive: boolean
+  }
+  paymentSummary?: PaymentSummary | null
+  transferProofSubmitted?: boolean
+  transferProofCount?: number
+  latestTransferProofSubmittedAt?: string | null
+  latestTransferProofReviewStatus?: string | null
+  latestTransferProofReviewedAt?: string | null
+  latestTransferProofReviewRemark?: string | null
+  transferProofs?: TransferProofRecord[]
+  aftersaleSummary?: {
+    hasAftersale: boolean
+    renewals: {
+      total: number
+      pendingCount: number
+      approvedCount: number
+      rejectedCount: number
+      latest: Record<string, unknown> | null
+    }
+    incidents: {
+      total: number
+      statusCounts: Record<string, number>
+      latest: Record<string, unknown> | null
+    }
+    resolutions: {
+      total: number
+      statusCounts: Record<string, number>
+      totalApprovedClaimAmount: number
+      totalCompensationAmount: number
+      totalDeductGuaranteeAmount: number
+      latest: Record<string, unknown> | null
+    }
+    expenses: {
+      total: number
+      pendingCount: number
+      approvedCount: number
+      rejectedCount: number
+      approvedAmount: number
+      taxAmount: number
+      statusCounts: Record<string, number>
+      latest: Record<string, unknown> | null
+    }
+    guarantees: {
+      total: number
+      frozenAmount: number
+      deductedAmount: number
+      releasedAmount: number
+      statusCounts: Record<string, number>
+      latest: Record<string, unknown> | null
+    }
+    vendorSettlements: {
+      total: number
+      pendingCount: number
+      confirmedCount: number
+      paidCount: number
+      cancelledCount: number
+      payableAmount: number
+      paidAmount: number
+      statusCounts: Record<string, number>
+      latest: Record<string, unknown> | null
+    }
+  }
+  aftersaleTimeline?: Array<{
+    id: string
+    category: string
+    title: string
+    description: string
+    status: string
+    occurredAt: string
+    amount?: number
+    meta?: Record<string, string | number | null>
+  }>
+}
+
+export interface ReviewTransferProofParams {
+  orderNo: string
+  action: 'approve' | 'reject'
+  remark?: string
+}
+
+export interface ReviewTransferProofResult {
+  orderNo: string
+  action: 'approve' | 'reject'
+  paymentNo: string
+  paymentStatus: string
+  orderStatus: string
+  reviewedAt: string
+  reviewedProofCount: number
+  fulfillmentTaskCreated?: boolean
+  fulfillmentTaskId?: string | null
+  fulfillmentTaskNo?: string | null
+  cancelledFulfillmentTaskCount?: number
+}
+
+export interface ReviewAdminOrderDecisionParams {
+  orderIdOrOrderNo: string
+  action: 'approve' | 'reject'
+  reason?: string
+}
+
+export interface ReviewAdminOrderDecisionResult {
+  id: string
+  orderNo: string
+  action: 'approve' | 'reject'
+  status: string
+  reason?: string | null
+  updatedAt: string
+  fulfillmentTaskCreated?: boolean
+  fulfillmentTaskId?: string | null
+  fulfillmentTaskNo?: string | null
+  cancelledFulfillmentTaskCount?: number
+}
+
+export interface ArchiveOrderParams {
+  id: string
+  reason: string
+}
+
+export interface OrderArchiveResult {
+  id: string
+  orderNo: string
+  status: string
+  archivedAt: string | null
+  archivedById: string | null
+  archiveReason: string | null
+}
+
+export interface OrderListQuery {
+  status?: string
+  archiveStatus?: OrderArchiveStatus
+  keyword?: string
+  page?: number
+  pageSize?: number
+}
+
+export type OrderListRiskKind = 'return_overdue' | 'pickup_overdue' | 'payment_review' | 'aftersale'
+
+export interface OrderListRiskPayload {
+  kind: OrderListRiskKind
+  orderNo: string
+  vehicleName: string
+  dueAt: string
+}
+
+export interface OrderListSummaryPayload {
+  evaluatedAt: string
+  statusCounts: {
+    all: number
+    pending: number
+    paid: number
+    pickup: number
+    return: number
+    completed: number
+    aftersale: number
+  }
+  operationCounts: {
+    payment_review: number
+    order_confirm: number
+    pickup_handover: number
+    return_handover: number
+    aftersale: number
+    overdue: number
+  }
+  riskQueue: OrderListRiskPayload[]
+}
+
+export interface OrderListPayload {
+  orders: OrderRecord[]
+  list?: OrderRecord[]
+  summary: OrderListSummaryPayload
+  pagination: {
+    current: number
+    pageSize: number
+    total: number
+    pages: number
+  }
+}

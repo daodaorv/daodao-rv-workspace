@@ -8,25 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  AdminUserWalletFreezeActionParams,
-  AdminUserWalletFreezeActionResult,
-  AdminUserExportPayload,
-  AdminUserDetailPayload,
-  AdminInviteRelationAction,
-  AdminUserListPayload,
-  AdminUserListQuery,
-  AdminUserRiskLevel,
-  CreateAdminUserWalletFreezeParams,
-  ReviewAdminUserDriverLicenseParams,
-  ReviewAdminUserDriverLicenseResult,
-  UpdateAdminUserInviteRelationParams,
-  UpdateAdminUserInviteRelationResult,
-  UpdateAdminUserRiskParams,
-  UpdateAdminUserRiskResult,
-  UpdateAdminUserStatusParams,
-  UpdateAdminUserStatusResult
-} from './types'
+import type { AdminUserWalletFreezeActionParams, AdminUserWalletFreezeActionResult, AdminUserExportPayload, AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserListQuery, AdminUserRiskLevel, CreateAdminUserWalletFreezeParams, ReviewAdminUserDriverLicenseParams, ReviewAdminUserDriverLicenseResult, UpdateAdminUserInviteRelationParams, UpdateAdminUserInviteRelationResult, UpdateAdminUserRiskParams, UpdateAdminUserRiskResult, UpdateAdminUserStatusParams, UpdateAdminUserStatusResult } from './types/users'
 
 function buildUserQuery(params?: AdminUserListQuery) {
   const query = new URLSearchParams()

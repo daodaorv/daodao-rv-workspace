@@ -1,9 +1,4 @@
-import type {
-  RentalRuleDocument,
-  RentalRuleProductType,
-  RentalRuleSection,
-  RentalRuleSectionItem
-} from '@/api/types'
+import type { RentalRuleDocument, RentalRuleProductType, RentalRuleSection, RentalRuleSectionItem } from '@/api/types/rental-rules'
 
 type UnsafeRentalRuleSection = Partial<Record<keyof RentalRuleSection, unknown>>
 type UnsafeRentalRuleSectionItem = Partial<Record<keyof RentalRuleSectionItem, unknown>>

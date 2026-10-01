@@ -227,7 +227,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
     return success(toCampsiteDetailPayload(campsite))
   })
 
-  app.post('/v1/campsites/bookings', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.post('/v1/campsites/bookings', { preHandler: [app.authenticate], config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     try {
       const body = createBookingSchema.parse(request.body)
       const riskGate = await evaluateAccountOrderCreationRisk(app.prisma, request.user.sub)
@@ -334,7 +334,7 @@ export async function registerCampsiteRoutes(app: FastifyInstance) {
     })
   })
 
-  app.post('/v1/campsites/bookings/:orderNo/payments', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.post('/v1/campsites/bookings/:orderNo/payments', { preHandler: [app.authenticate], config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     const { orderNo } = request.params as { orderNo: string }
     const body = createPaymentSchema.parse(request.body)
     const paymentMethod = normalizePaymentMethod(body.paymentMethod)

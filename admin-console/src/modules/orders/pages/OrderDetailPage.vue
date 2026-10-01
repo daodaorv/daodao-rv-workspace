@@ -56,64 +56,15 @@
 
     <el-card v-loading="loading">
       <template v-if="detail">
-        <div class="summary-row">
-          <el-tag :type="getOrderStatusTagType(detail)">
-            {{ getOrderStatusName(detail) }}
-          </el-tag>
-          <el-tag v-if="detail.archivedAt" type="info" effect="plain">已归档</el-tag>
-          <strong>{{ detail.vehicleName || detail.vehicle?.name || '--' }}</strong>
-          <span>{{ formatAmount(detail.actualAmount) }}</span>
-        </div>
-
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="订单号">{{ detail.orderNo }}</el-descriptions-item>
-          <el-descriptions-item label="创建时间">{{ formatDateTime(detail.createdAt) }}</el-descriptions-item>
-          <el-descriptions-item v-if="detail.archivedAt" label="归档时间">
-            {{ formatDateTime(detail.archivedAt) }}
-          </el-descriptions-item>
-          <el-descriptions-item v-if="detail.archivedAt" label="归档人">
-            {{ detail.archivedById || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item v-if="detail.archivedAt" label="归档原因" :span="2">
-            {{ detail.archiveReason || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="取车门店">
-            {{ detail.pickupStoreName || detail.pickupStore?.name || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="还车门店">
-            {{ detail.returnStoreName || detail.returnStore?.name || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="取车时间">{{ formatDateTime(detail.pickupTime) }}</el-descriptions-item>
-          <el-descriptions-item label="还车时间">{{ formatDateTime(detail.returnTime) }}</el-descriptions-item>
-          <el-descriptions-item label="联系人">{{ detail.contactName || '--' }}</el-descriptions-item>
-          <el-descriptions-item label="联系电话">{{ detail.contactPhone || '--' }}</el-descriptions-item>
-          <el-descriptions-item label="租金">{{ formatAmount(detail.rentalFee) }}</el-descriptions-item>
-          <el-descriptions-item label="保险">{{ formatAmount(detail.insuranceFee) }}</el-descriptions-item>
-          <el-descriptions-item label="服务费">{{ formatAmount(detail.serviceFee) }}</el-descriptions-item>
-          <el-descriptions-item label="押金">{{ formatAmount(detail.depositAmount) }}</el-descriptions-item>
-          <el-descriptions-item label="保险方案">
-            {{ formatOrderBookingExtras(detail).insuranceLabel }}
-          </el-descriptions-item>
-          <el-descriptions-item label="附加服务">
-            {{ formatOrderBookingExtras(detail).servicesLabel }}
-          </el-descriptions-item>
-          <el-descriptions-item label="订单总额">{{ formatAmount(detail.totalAmount) }}</el-descriptions-item>
-          <el-descriptions-item label="实付金额">{{ formatAmount(detail.actualAmount) }}</el-descriptions-item>
-          <el-descriptions-item label="车辆品牌">
-            {{ detail.vehicle?.brand || detail.vehicleBrand || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="车辆型号">
-            {{ detail.vehicle?.model || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="车辆规格" :span="2">
-            {{ detail.vehicle?.specifications?.seats || '--' }} 座 /
-            {{ detail.vehicle?.specifications?.fuelType || '--' }} /
-            {{ detail.vehicle?.specifications?.transmission || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="备注" :span="2">
-            {{ detail.remarks || '无' }}
-          </el-descriptions-item>
-        </el-descriptions>
+        <OrderSummaryPanel
+          :detail="detail"
+          :format-amount="summaryFormatAmount"
+          :format-date-time="summaryFormatDateTime"
+          :format-booking-extras="formatOrderBookingExtras"
+          :status-tag-type="summaryStatusTagType"
+          :status-name="summaryStatusName"
+        />
+        <!-- 订单摘要组件继续展示归档时间、归档原因和归档人，字段契约由 OrderSummaryPanel 负责。 -->
 
         <section v-if="detail.aftersaleSummary" class="detail-section">
           <div class="section-header">
@@ -768,14 +719,10 @@ import {
   reviewAdminOrderDecision,
   unarchiveOrder
 } from '@/api/order'
-import type {
-  AdminVehicleRecord,
-  FulfillmentAssignee,
-  FulfillmentTaskRecord,
-  FulfillmentTaskStatus,
-  ReviewAdminOrderDecisionResult,
-  OrderRecord
-} from '@/api/types'
+import type { AdminVehicleRecord } from '@/api/types/vehicles'
+import type { FulfillmentAssignee, FulfillmentTaskRecord, FulfillmentTaskStatus } from '@/api/types/fulfillment'
+import type { ReviewAdminOrderDecisionResult, OrderRecord } from '@/api/types/orders'
+import OrderSummaryPanel from '../components/OrderSummaryPanel.vue'
 import {
   buildFulfillmentTaskActionPlan,
   buildFulfillmentTaskSubmitPlan,
@@ -820,6 +767,10 @@ const route = useRoute()
 const router = useRouter()
 
 const detail = ref<OrderRecord | null>(null)
+const summaryFormatAmount = (value: unknown) => formatAmount(typeof value === 'number' ? value : undefined)
+const summaryFormatDateTime = (value: unknown) => formatDateTime(typeof value === 'string' ? value : undefined)
+const summaryStatusTagType = (value: string | Pick<OrderRecord, 'status'>) => getOrderStatusTagType(value) ?? 'info'
+const summaryStatusName = (value: string | Pick<OrderRecord, 'status'>) => getOrderStatusName(value)
 const loading = ref(false)
 const busy = ref(false)
 const errorMessage = ref('')

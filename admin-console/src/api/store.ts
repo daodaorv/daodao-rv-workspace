@@ -7,23 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  AdminStoreConfigurationOptionsPayload,
-  CreateAdminCityParams,
-  DeleteAdminCityPayload,
-  CreateAdminStoreParams,
-  AdminStoreDetailPayload,
-  AdminStoreListPayload,
-  AdminStoreListQuery,
-  AdminStoreServiceArea,
-  CityItem,
-  LocationGeocodePayload,
-  StoreItem,
-  UpdateAdminStoreConfigurationParams,
-  UpdateAdminStoreProfileParams,
-  UpdateAdminStoreStatusParams,
-  UpdateAdminCityParams
-} from './types'
+import type { AdminStoreConfigurationOptionsPayload, CreateAdminCityParams, DeleteAdminCityPayload, CreateAdminStoreParams, AdminStoreDetailPayload, AdminStoreListPayload, AdminStoreListQuery, AdminStoreServiceArea, CityItem, LocationGeocodePayload, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams, UpdateAdminCityParams } from './types/stores'
 
 export function fetchCities() {
   return request<CityItem[]>('/v1/stores/cities')

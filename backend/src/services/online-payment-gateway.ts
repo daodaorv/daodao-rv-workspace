@@ -1,3 +1,4 @@
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { createDecipheriv, randomBytes, sign, verify } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { AlipaySdk } from 'alipay-sdk'
@@ -11,7 +12,7 @@ export type PaymentNotice = {
   amount: number; appId: string; merchantId: string; payerId: string; paidAt: Date
 }
 export function paymentError(message: string, statusCode = 400) {
-  return Object.assign(new Error(message), { statusCode })
+  return createBusinessHttpError(statusCode, message)
 }
 function required(value: string | undefined, label: string) {
   if (!value?.trim()) throw paymentError(`支付配置缺失：${label}`, 503)

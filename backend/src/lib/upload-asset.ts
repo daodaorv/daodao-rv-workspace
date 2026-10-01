@@ -6,11 +6,10 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
 import { createOssClient, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
 import { isPublicUploadPath } from './public-upload-policy.js'
+import { createBusinessHttpError } from './http-error.js'
 
 function createBadRequest(message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = 400
-  return error
+  return createBusinessHttpError(400, message)
 }
 
 function relativeAssetPath(value: unknown, filename: string) {

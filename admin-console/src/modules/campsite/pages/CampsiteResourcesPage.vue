@@ -272,7 +272,7 @@ import {
   updateAdminCampsiteProfile,
   updateAdminCampsiteSiteType
 } from '@/api/campsite'
-import type { AdminCampsiteDetailPayload, AdminCampsiteRecord, AdminCampsiteSiteTypeRecord } from '@/api/types'
+import type { AdminCampsiteDetailPayload, AdminCampsiteRecord, AdminCampsiteSiteTypeRecord } from '@/api/types/campsites'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'

@@ -9,31 +9,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  AddAdminTourImageParams,
-  AdminTourBatchCalendarItem,
-  AdminTourBatchCalendarPayload,
-  AdminTourBatchCalendarQuery,
-  AdminTourBookingListPayload,
-  AdminTourBookingListQuery,
-  AdminTourBookingRefundPayload,
-  AdminTourListQuery,
-  AdminTourCancellationPolicy,
-  AdminTourDetailPayload,
-  CreateAdminTourBookingRefundParams,
-  DeleteAdminTourImageParams,
-  ReorderAdminTourImagesParams,
-  ReviewAdminTourRefundParams,
-  UpdateAdminTourBatchParams,
-  UpdateAdminTourBatchCalendarParams,
-  UpdateAdminTourBookingStatusParams,
-  UpdateAdminTourBookingStatusResult,
-  UpdateAdminTourProfileParams,
-  AdminTourRecord,
-  CreateAdminTourParams,
-  AdminTourSupplierLine,
-  CreateAdminTourSupplierLineParams
-} from './types'
+import type { AddAdminTourImageParams, AdminTourBatchCalendarItem, AdminTourBatchCalendarPayload, AdminTourBatchCalendarQuery, AdminTourBookingListPayload, AdminTourBookingListQuery, AdminTourBookingRefundPayload, AdminTourListQuery, AdminTourCancellationPolicy, AdminTourDetailPayload, CreateAdminTourBookingRefundParams, DeleteAdminTourImageParams, ReorderAdminTourImagesParams, ReviewAdminTourRefundParams, UpdateAdminTourBatchParams, UpdateAdminTourBatchCalendarParams, UpdateAdminTourBookingStatusParams, UpdateAdminTourBookingStatusResult, UpdateAdminTourProfileParams, AdminTourRecord, CreateAdminTourParams, AdminTourSupplierLine, CreateAdminTourSupplierLineParams } from './types/tours'
 
 function buildTourQuery(params?: AdminTourListQuery) {
   const query = new URLSearchParams()

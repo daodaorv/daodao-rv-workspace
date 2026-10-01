@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma } from '@prisma/client'
 import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
 
@@ -7,9 +8,7 @@ export function centsToYuan(value: number) {
 }
 
 export function createHttpError(statusCode: number, message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = statusCode
-  return error
+  return createBusinessHttpError(statusCode, message)
 }
 
 export function ensurePcAdminUser(request: { user: { userType: string } }) {

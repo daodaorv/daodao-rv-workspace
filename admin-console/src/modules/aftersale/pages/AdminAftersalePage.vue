@@ -618,14 +618,8 @@ import {
   updateAdminIncidentVendorSettlementStatus,
   updateAdminIncidentStatus
 } from '@/api/aftersale'
-import type {
-  AdminIncidentExpenseRecord,
-  AdminIncidentRecord,
-  AdminIncidentResolutionRecord,
-  AdminIncidentVendorSettlementRecord,
-  AdminChannelCallbackStatus,
-  AdminRenewalRecord
-} from '@/api/types'
+import type { AdminIncidentExpenseRecord, AdminIncidentRecord, AdminIncidentResolutionRecord, AdminIncidentVendorSettlementRecord, AdminRenewalRecord } from '@/api/types/aftersale'
+import type { AdminChannelCallbackStatus } from '@/api/types/shared'
 import { useAuthStore } from '@/stores/auth'
 import {
   buildIncidentCreatePlan,

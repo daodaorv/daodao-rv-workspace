@@ -10,7 +10,7 @@
     <view v-else-if="items.length === 0" class="state">暂时没有已上架车源</view>
     <view v-else class="listing-list">
       <view v-for="item in items" :key="item.id" class="listing" @tap="openListing(item.id)">
-        <image v-if="firstImage(item.media)" class="listing-image" :src="firstImage(item.media)" mode="aspectFill" />
+        <image v-if="firstImage(item.media)" class="listing-image" :src="firstImage(item.media)" mode="aspectFill" lazy-load />
         <view class="listing-info"><text class="listing-title">{{ item.title }}</text><text class="listing-type">{{ typeLabel(item.listingType) }}</text><text v-if="item.quote" class="listing-price">¥{{ (item.quote.amountCents / 100).toFixed(2) }}</text></view>
       </view>
     </view>
@@ -19,27 +19,29 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { onShareAppMessage } from '@dcloudio/uni-app'
 import { getMallListings, type MallListing } from '@/api/mall'
 
 const items = ref<MallListing[]>([])
 const loading = ref(false)
 const error = ref('')
 const entries = [
-  { title: '新车', desc: '现车与车型预售', action: () => load('new_stock') },
-  { title: '二手车', desc: '车况透明可预约', action: () => load('used') },
+  { title: '新车', desc: '现车与车型预售', action: () => uni.navigateTo({ url: '/pages/mall-sub/index?type=new_stock' }) },
+  { title: '二手车', desc: '车况透明可预约', action: () => uni.navigateTo({ url: '/pages/mall-sub/index?type=used' }) },
   { title: '卖车寄售', desc: '提交资料获取评估', action: () => uni.navigateTo({ url: '/pages/mall-sub/sell' }) },
-  { title: '预约看车', desc: '提交咨询后安排', action: () => uni.showToast({ title: '请先选择车源', icon: 'none' }) },
-  { title: '配件与维修', desc: '即将开放', action: () => uni.showToast({ title: '该功能即将开放', icon: 'none' }) }
+  { title: '房车配件', desc: '即将开放', action: () => uni.showToast({ title: '房车配件即将开放', icon: 'none' }) },
+  { title: '维修保养', desc: '即将开放', action: () => uni.showToast({ title: '维修保养即将开放', icon: 'none' }) }
 ]
 
 async function load(listingType?: string) {
   loading.value = true; error.value = ''
-  try { items.value = (await getMallListings({ listingType, page: 1, pageSize: 20 })).items } catch (e) { error.value = e instanceof Error ? e.message : '车源加载失败' } finally { loading.value = false }
+  try { items.value = (await getMallListings({ listingType, page: 1, pageSize: 6 })).items } catch (e) { error.value = e instanceof Error ? e.message : '车源加载失败' } finally { loading.value = false }
 }
 function openListing(id: string) { uni.navigateTo({ url: `/pages/mall-sub/detail?id=${encodeURIComponent(id)}` }) }
 function typeLabel(type: MallListing['listingType']) { return type === 'new_stock' ? '新车现车' : type === 'new_preorder' ? '新车预售' : '二手车' }
-function firstImage(media: unknown) { return Array.isArray(media) && typeof media[0] === 'string' ? media[0] : '' }
+function firstImage(media: unknown) { if (!Array.isArray(media)) return ''; const first = media[0]; return typeof first === 'string' ? first : first && typeof first.url === 'string' ? first.url : '' }
 onMounted(() => { void load() })
+onShareAppMessage(() => ({ title: '房车商城｜新车、二手车与寄售', path: '/pages/mall/index' }))
 </script>
 
 <style scoped>

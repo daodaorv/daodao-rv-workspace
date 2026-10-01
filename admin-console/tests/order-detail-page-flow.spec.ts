@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { OrderRecord } from '@/api/types'
+import type { OrderRecord } from '@/api/types/orders'
 import * as orderDetailLogic from '@/modules/orders/order-detail-page-logic'
 import {
   buildOrderDetailActionPlan,

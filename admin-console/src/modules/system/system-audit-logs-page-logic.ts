@@ -1,4 +1,5 @@
-import type { PaginationPayload, SystemAuditLogListPayload, SystemAuditLogRecord } from '@/api/types'
+import type { PaginationPayload } from '@/api/types/shared'
+import type { SystemAuditLogListPayload, SystemAuditLogRecord } from '@/api/types/system'
 
 const REDACTED_TEXT = '[REDACTED]'
 const SENSITIVE_KEY_NAMES = new Set([

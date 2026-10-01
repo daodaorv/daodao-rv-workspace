@@ -1,34 +1,5 @@
-import type {
-  AdminIncidentListPayload,
-  AdminIncidentRecord,
-  AdminIncidentExpenseListPayload,
-  AdminIncidentExpenseRecord,
-  AdminIncidentHandlingTemplate,
-  AdminIncidentReconciliationExportPayload,
-  AdminIncidentReconciliationExportQuery,
-  AdminIncidentReconciliationRow,
-  AdminIncidentVendorSettlementListPayload,
-  AdminIncidentVendorSettlementRecord,
-  AdminIncidentOperationRecord,
-  AdminIncidentResolutionListPayload,
-  AdminIncidentResolutionRecord,
-  CreateAdminIncidentExpenseParams,
-  CreateAdminIncidentReportParams,
-  CreateAdminIncidentResolutionParams,
-  CreateAdminIncidentVendorSettlementParams,
-  ReviewAdminIncidentExpenseParams,
-  SubmitAdminIncidentResolutionClaimCallbackParams,
-  SubmitAdminIncidentVendorSettlementPaymentCallbackParams,
-  UpdateAdminIncidentExpenseTaxValidationParams,
-  UpdateAdminIncidentResolutionStatusParams,
-  UpdateAdminIncidentVendorSettlementPaymentProofParams,
-  UpdateAdminIncidentVendorSettlementStatusParams,
-  UpdateAdminIncidentStatusParams,
-  AdminRenewalListPayload,
-  AdminRenewalRecord,
-  AdminAftersaleOrderSummary,
-  PaginationPayload
-} from '@/api/types'
+import type { AdminIncidentListPayload, AdminIncidentRecord, AdminIncidentExpenseListPayload, AdminIncidentExpenseRecord, AdminIncidentHandlingTemplate, AdminIncidentReconciliationExportPayload, AdminIncidentReconciliationExportQuery, AdminIncidentReconciliationRow, AdminIncidentVendorSettlementListPayload, AdminIncidentVendorSettlementRecord, AdminIncidentOperationRecord, AdminIncidentResolutionListPayload, AdminIncidentResolutionRecord, CreateAdminIncidentExpenseParams, CreateAdminIncidentReportParams, CreateAdminIncidentResolutionParams, CreateAdminIncidentVendorSettlementParams, ReviewAdminIncidentExpenseParams, SubmitAdminIncidentResolutionClaimCallbackParams, SubmitAdminIncidentVendorSettlementPaymentCallbackParams, UpdateAdminIncidentExpenseTaxValidationParams, UpdateAdminIncidentResolutionStatusParams, UpdateAdminIncidentVendorSettlementPaymentProofParams, UpdateAdminIncidentVendorSettlementStatusParams, UpdateAdminIncidentStatusParams, AdminRenewalListPayload, AdminRenewalRecord, AdminAftersaleOrderSummary } from '@/api/types/aftersale'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>

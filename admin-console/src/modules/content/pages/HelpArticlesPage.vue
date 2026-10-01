@@ -199,7 +199,7 @@ import {
   updateAdminHelpArticle,
   updateAdminHelpCategory
 } from '@/api/help'
-import type { AdminHelpArticleRecord, AdminHelpCategoryRecord } from '@/api/types'
+import type { AdminHelpArticleRecord, AdminHelpCategoryRecord } from '@/api/types/help'
 import {
   buildHelpArticleUpdatePlan,
   buildHelpCategoryUpdatePlan,

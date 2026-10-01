@@ -255,14 +255,7 @@ import {
   reviewCrowdfundingProject,
   updateCrowdfundingModel
 } from '@/api/crowdfunding'
-import type {
-  CrowdfundingModelRecord,
-  CrowdfundingProjectRecord,
-  CrowdfundingProjectStatus,
-  CrowdfundingShareLedgerRecord,
-  CrowdfundingSubscriptionRecord,
-  SubmitCrowdfundingModelParams
-} from '@/api/types'
+import type { CrowdfundingModelRecord, CrowdfundingProjectRecord, CrowdfundingProjectStatus, CrowdfundingShareLedgerRecord, CrowdfundingSubscriptionRecord, SubmitCrowdfundingModelParams } from '@/api/types/crowdfunding'
 import { formatAmount, formatDateTime } from '@/modules/orders/order-utils'
 import {
   buildCrowdfundingModelSubmitPlan,

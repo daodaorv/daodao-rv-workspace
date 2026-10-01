@@ -7,26 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  AdminInviteRewardListPayload,
-  AdminInviteRewardListQuery,
-  AdminInviteRewardRuleListPayload,
-  AdminInviteRewardRuleRewardType,
-  AdminInviteRewardRuleRecord,
-  AdminInviteRewardRuleTriggerEvent,
-  AdminMarketingShareInviteOperationLogListPayload,
-  AdminMarketingShareInviteOperationLogListQuery,
-  AdminShareAchievementListPayload,
-  AdminShareAchievementRecord,
-  AdminShareInviteSummaryPayload,
-  AdminShareRecordListPayload,
-  AdminShareRecordListQuery,
-  CreateAdminInviteRewardRuleParams,
-  UpdateAdminInviteRewardRuleParams,
-  UpdateAdminInviteRewardStatusParams,
-  UpdateAdminInviteRewardStatusResult,
-  UpdateAdminShareAchievementParams
-} from './types'
+import type { AdminInviteRewardListPayload, AdminInviteRewardListQuery, AdminInviteRewardRuleListPayload, AdminInviteRewardRuleRewardType, AdminInviteRewardRuleRecord, AdminInviteRewardRuleTriggerEvent, AdminMarketingShareInviteOperationLogListPayload, AdminMarketingShareInviteOperationLogListQuery, AdminShareAchievementListPayload, AdminShareAchievementRecord, AdminShareInviteSummaryPayload, AdminShareRecordListPayload, AdminShareRecordListQuery, CreateAdminInviteRewardRuleParams, UpdateAdminInviteRewardRuleParams, UpdateAdminInviteRewardStatusParams, UpdateAdminInviteRewardStatusResult, UpdateAdminShareAchievementParams } from './types/marketing'
 
 const rewardStatuses = ['pending', 'approved', 'granted', 'revoked', 'frozen'] as const
 const inviteRewardRuleTriggerEvents = ['register', 'first_order_completed'] as const

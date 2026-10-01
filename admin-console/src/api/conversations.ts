@@ -1,12 +1,5 @@
 import { request } from './http'
-import type {
-  AdminConversationContextPayload,
-  AdminConversationInquiry,
-  AdminConversationListPayload,
-  AdminConversationMessage,
-  AdminConversationRecord,
-  UpdateAdminConversationInquiryParams
-} from './types'
+import type { AdminConversationContextPayload, AdminConversationInquiry, AdminConversationListPayload, AdminConversationMessage, AdminConversationRecord, UpdateAdminConversationInquiryParams } from './types/reception'
 
 function id(value: string) {
   const normalized = value.trim()

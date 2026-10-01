@@ -27,7 +27,7 @@
 import { onMounted, ref } from 'vue'
 import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { fetchSystemAccounts, fetchSystemAccountPermissions, fetchSystemRoles, inviteSystemAccount, resetSystemAccountPassword, updateSystemAccountRoles, updateSystemAccountStatus } from '@/api/system'
-import type { SystemAccountRecord, SystemAccountPermissionExplanationPayload, SystemRoleRecord } from '@/api/types'
+import type { SystemAccountRecord, SystemAccountPermissionExplanationPayload, SystemRoleRecord } from '@/api/types/system'
 import { buildSystemAccountInvitationPlan, buildSystemAccountPasswordResetPlan, buildSystemAccountRoleUpdatePlan, buildSystemAccountStatusUpdatePlan, evaluateSystemAccountsLoad, normalizeSystemAccountListPayload, normalizeSystemAccountPermissionExplanationPayload } from '../system-accounts-page-logic'
 import { normalizeSystemRoleListPayload } from '../system-roles-page-logic'
 

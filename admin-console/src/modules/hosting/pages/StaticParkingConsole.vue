@@ -77,7 +77,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { UploadFile } from 'element-plus'
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
-import type { AdminVehicleRecord } from '@/api/types'
+import type { AdminVehicleRecord } from '@/api/types/vehicles'
 const intakeVehicleId = ref('')
 function chooseIntakeVehicle(vehicle: AdminVehicleRecord | undefined) { intake.value.vin = vehicle?.vin || ''; intake.value.licensePlate = vehicle?.licensePlate || ''; intake.value.vehicleName = vehicle?.name || '' }
 import StaticParkingPackages from './StaticParkingPackages.vue'

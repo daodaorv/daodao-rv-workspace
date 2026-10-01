@@ -360,11 +360,8 @@ import {
   ElTag
 } from 'element-plus'
 import { fetchHostingOwnerCarApplications, reviewHostingOwnerCarApplication } from '@/api/hosting'
-import type {
-  FulfillmentAssignee,
-  HostingOwnerCarApplicationRecord,
-  HostingOwnerCarApplicationStatus
-} from '@/api/types'
+import type { FulfillmentAssignee } from '@/api/types/fulfillment'
+import type { HostingOwnerCarApplicationRecord, HostingOwnerCarApplicationStatus } from '@/api/types/hosting'
 import { formatDateTime } from '@/modules/orders/order-utils'
 import {
   buildDefaultHostingOwnerCarVerificationDraft,

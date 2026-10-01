@@ -231,7 +231,7 @@ import {
 } from 'element-plus'
 import { FolderOpened, RefreshLeft } from '@element-plus/icons-vue'
 import { archiveOrder, cancelOrder, fetchOrders, unarchiveOrder } from '@/api/order'
-import type { OrderArchiveStatus, OrderRecord } from '@/api/types'
+import type { OrderArchiveStatus, OrderRecord } from '@/api/types/orders'
 import {
   ORDER_ARCHIVE_STATUS_OPTIONS,
   buildOrderDetailNavigationPlan,

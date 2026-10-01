@@ -44,4 +44,29 @@ describe('cors contract', () => {
 
     expect(responses.some((response) => response.statusCode === 429)).toBe(true)
   })
+
+  it('only grants production browser access to the configured origin', async () => {
+    const productionApp = await buildApp({ ...getConfig(), nodeEnv: 'production', jwtSecret: 'production-test-only-secret-at-least-32-characters', corsAllowedOrigins: ['https://admin.example.test'] })
+    try {
+      for (const origin of ['https://admin.example.test', 'https://untrusted.example.test']) {
+        const response = await productionApp.inject({
+          method: 'OPTIONS', url: '/api/admin/v1/orders',
+          headers: { origin, 'access-control-request-method': 'GET' }
+        })
+        if (origin === 'https://admin.example.test') {
+          expect(response.headers['access-control-allow-origin']).toBe(origin)
+          expect(response.headers['access-control-allow-credentials']).toBe('true')
+        } else {
+          expect(response.headers['access-control-allow-origin']).toBeUndefined()
+        }
+      }
+    } finally {
+      await productionApp.close()
+    }
+  })
+  it('rejects unsafe production config even when buildApp is called directly', async () => {
+    await expect(buildApp({ ...getConfig(), nodeEnv: 'production', jwtSecret: 'short', corsAllowedOrigins: ['https://admin.example.test'] })).rejects.toThrow('JWT_SECRET')
+    await expect(buildApp({ ...getConfig(), nodeEnv: 'production', jwtSecret: 'production-test-only-secret-at-least-32-characters', corsAllowedOrigins: [] })).rejects.toThrow('CORS_ALLOWED_ORIGINS')
+  })
 })
+

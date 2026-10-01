@@ -314,7 +314,7 @@ import {
   updateAdminTourProfile,
   createAdminTour
 } from '@/api/tour'
-import type { AdminTourBatchRecord, AdminTourDetailPayload, AdminTourRecord } from '@/api/types'
+import type { AdminTourBatchRecord, AdminTourDetailPayload, AdminTourRecord } from '@/api/types/tours'
 import { listPartners, listPartnerSupplierProducts, type CooperationSupplierProduct } from '@/api/cooperation'
 import { useAuthStore } from '@/stores/auth'
 import { listCommissionFeeRules, saveCommissionFeeRule as saveCommissionFeeRuleApi, type CommissionFeeRule } from '@/api/commission'

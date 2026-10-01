@@ -1,4 +1,5 @@
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import type { FastifyInstance } from 'fastify'
@@ -217,9 +218,7 @@ function generateTaskNo() {
 }
 
 function createHttpError(statusCode: number, message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = statusCode
-  return error
+  return createBusinessHttpError(statusCode, message)
 }
 
 function ensurePcAdminUser(request: { user: { userType: string } }) {

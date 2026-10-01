@@ -1,31 +1,5 @@
-import type {
-  AdminVehicleListPayload,
-  AdminVehicleInventoryCalendarDay,
-  AdminVehicleInventoryCalendarPayload,
-  AdminVehicleInventoryCalendarQuery,
-  AdminVehicleInventoryCalendarSummary,
-  AdminVehicleInventoryCalendarStoreBreakdownItem,
-  AdminVehicleInventoryCalendarStoreRiskAlert,
-  AdminVehicleInventoryCalendarTransferFlowRouteRecord,
-  AdminVehicleInventoryCalendarTransferFlowSummary,
-  AdminVehicleInventoryCalendarTransferFlowStatusItem,
-  AdminVehicleInventoryCalendarVehicle,
-  AdminVehicleInventoryCalendarVehicleDay,
-  AdminVehicleInventoryCalendarVehicleUtilizationItem,
-  AdminVehicleLockRecord,
-  AdminVehicleOperationRecord,
-  AdminVehicleProfileRiskAlert,
-  AdminVehicleRecord,
-  AdminVehicleTelematicsReadiness,
-  AdminVehicleTransferRecord,
-  CreateAdminVehicleParams,
-  CreateAdminVehicleLockParams,
-  CreateAdminVehicleOperationRecordParams,
-  PaginationPayload,
-  RetireAdminVehicleParams,
-  TransferAdminVehicleParams,
-  UpdateAdminVehicleProfileParams
-} from '@/api/types'
+import type { AdminVehicleListPayload, AdminVehicleInventoryCalendarDay, AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarQuery, AdminVehicleInventoryCalendarSummary, AdminVehicleInventoryCalendarStoreBreakdownItem, AdminVehicleInventoryCalendarStoreRiskAlert, AdminVehicleInventoryCalendarTransferFlowRouteRecord, AdminVehicleInventoryCalendarTransferFlowSummary, AdminVehicleInventoryCalendarTransferFlowStatusItem, AdminVehicleInventoryCalendarVehicle, AdminVehicleInventoryCalendarVehicleDay, AdminVehicleInventoryCalendarVehicleUtilizationItem, AdminVehicleLockRecord, AdminVehicleOperationRecord, AdminVehicleProfileRiskAlert, AdminVehicleRecord, AdminVehicleTelematicsReadiness, AdminVehicleTransferRecord, CreateAdminVehicleParams, CreateAdminVehicleLockParams, CreateAdminVehicleOperationRecordParams, RetireAdminVehicleParams, TransferAdminVehicleParams, UpdateAdminVehicleProfileParams } from '@/api/types/vehicles'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

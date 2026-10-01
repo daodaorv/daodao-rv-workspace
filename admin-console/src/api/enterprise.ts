@@ -8,13 +8,7 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  CreateEnterpriseBookingParams,
-  EnterpriseBookingListPayload,
-  EnterpriseBookingListQuery,
-  EnterpriseBookingRecord,
-  UpdateEnterpriseBookingParams
-} from './types'
+import type { CreateEnterpriseBookingParams, EnterpriseBookingListPayload, EnterpriseBookingListQuery, EnterpriseBookingRecord, UpdateEnterpriseBookingParams } from './types/enterprise'
 
 function buildEnterpriseBookingQuery(params?: EnterpriseBookingListQuery) {
   const query = new URLSearchParams()

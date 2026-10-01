@@ -1,12 +1,4 @@
-import type {
-  OrderArchiveStatus,
-  OrderListPayload,
-  OrderListQuery,
-  OrderListSummaryPayload,
-  OrderRecord,
-  PaymentSummary,
-  TransferProofRecord
-} from '@/api/types'
+import type { OrderArchiveStatus, OrderListPayload, OrderListQuery, OrderListSummaryPayload, OrderRecord, PaymentSummary, TransferProofRecord } from '@/api/types/orders'
 import { canArchiveOrder, canCancelOrder, canUnarchiveOrder, isOrderArchived } from './order-utils'
 
 export type OrderListAction = 'cancel' | 'archive' | 'unarchive'

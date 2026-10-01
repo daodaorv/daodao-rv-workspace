@@ -3,7 +3,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Page from '@/modules/customer-service/pages/UnifiedReceptionPage.vue'
 import * as api from '@/api/conversations'
-import type { AdminConversationRecord } from '@/api/types'
+import type { AdminConversationRecord } from '@/api/types/reception'
 
 vi.mock('@/api/conversations', () => ({
   fetchAdminConversations: vi.fn(), fetchAdminConversationDetail: vi.fn(),

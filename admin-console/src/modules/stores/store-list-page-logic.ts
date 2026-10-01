@@ -1,23 +1,5 @@
-import type {
-  AdminStoreAuditLog,
-  AdminStoreListPayload,
-  AdminStoreRecord,
-  AdminStoreCrossStoreReturnRules,
-  AdminStoreDefaultAssignee,
-  AdminStoreNotificationReceiver,
-  AdminStoreServiceArea,
-  AdminStoreServiceCapability,
-  AdminStoreServiceFeeRule,
-  AdminStoreSummary,
-  CityItem,
-  CreateAdminStoreParams,
-  UpdateAdminCityParams,
-  PaginationPayload,
-  StoreItem,
-  UpdateAdminStoreConfigurationParams,
-  UpdateAdminStoreProfileParams,
-  UpdateAdminStoreStatusParams
-} from '@/api/types'
+import type { AdminStoreAuditLog, AdminStoreListPayload, AdminStoreRecord, AdminStoreCrossStoreReturnRules, AdminStoreDefaultAssignee, AdminStoreNotificationReceiver, AdminStoreServiceArea, AdminStoreServiceCapability, AdminStoreServiceFeeRule, AdminStoreSummary, CityItem, CreateAdminStoreParams, UpdateAdminCityParams, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams } from '@/api/types/stores'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

@@ -202,7 +202,7 @@ import {
   copyAdminCoupon,
   updateAdminCouponStatus
 } from '@/api/coupons'
-import type { AdminCouponOperationSummaryPayload, AdminCouponPreviewPayload, AdminCouponRecord } from '@/api/types'
+import type { AdminCouponOperationSummaryPayload, AdminCouponPreviewPayload, AdminCouponRecord } from '@/api/types/coupons'
 import { useAuthStore } from '@/stores/auth'
 import {
   buildAdminCouponPreviewPlan,

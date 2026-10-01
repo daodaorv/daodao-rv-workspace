@@ -1,10 +1,4 @@
-import type {
-  WalletWithdrawalAccountType,
-  WalletWithdrawalApplicant,
-  WalletWithdrawalListPayload,
-  WalletWithdrawalRecord,
-  WalletWithdrawalStatus
-} from '@/api/types'
+import type { WalletWithdrawalAccountType, WalletWithdrawalApplicant, WalletWithdrawalListPayload, WalletWithdrawalRecord, WalletWithdrawalStatus } from '@/api/types/finance'
 
 export type WalletWithdrawalReviewAction = 'approve' | 'reject'
 type PermissionSet = ReadonlySet<string>

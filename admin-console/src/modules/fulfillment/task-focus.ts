@@ -1,5 +1,5 @@
 import type { LocationQuery, LocationQueryValue } from 'vue-router'
-import type { FulfillmentTaskRecord } from '@/api/types'
+import type { FulfillmentTaskRecord } from '@/api/types/fulfillment'
 
 export interface TaskFocusQuery {
   taskId: string

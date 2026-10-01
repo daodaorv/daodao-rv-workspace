@@ -28,6 +28,73 @@ beforeAll(async () => {
 afterAll(async () => { if (!app) return; await app.prisma.vehicleViewingAppointment.deleteMany({ where: { listingId } }); await app.prisma.salesLead.deleteMany({ where: { listingId } }); await app.prisma.salesListingQuote.deleteMany({ where: { listingId } }); await app.prisma.salesListing.deleteMany({ where: { id: listingId } }); if (reviewerId) await app.prisma.account.delete({ where: { id: reviewerId } }); await app.close() })
 
 describe('mall public contracts', () => {
+  it('stores a structured consignment assessment with audit fields', async () => {
+    const owner = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'submitted', evaluation: {}, authorization: {}, settlement: {} } })
+    try {
+      const response = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/consignment-mandates/${mandate.id}/assessment`, headers: { authorization: `Bearer ${token}` }, payload: { mileage: 42000, conditionGrade: 'A-', estimatedValueCents: 8800000, findings: '车况良好，内饰及底盘已核验', reason: '完成首次寄售评估' } })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.json().data).toMatchObject({ status: 'evaluating', evaluation: { mileage: 42000, conditionGrade: 'A-', estimatedValueCents: 8800000, findings: '车况良好，内饰及底盘已核验', assessedById: expect.any(String) } })
+    } finally { await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } }) }
+  })
+
+  it('validates sell applications against real vehicles and prevents duplicate pending submissions', async () => {
+    const account = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const store = await app.prisma.store.findFirstOrThrow()
+    const vehicle = await app.prisma.vehicle.create({ data: { id: `mall-sell-${randomUUID()}`, storeId: store.id, name: '测试卖车车辆', brand: '测试品牌', model: '测试车型', status: 'available', rentalBasePriceCents: 10000, seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel', description: '', image: '', images: [], features: [], tags: [], businessForms: ['new_vehicle_sale'], sourceType: 'self_operated' } })
+    const headers = { authorization: `Bearer ${token}` }
+    const base = { vehicleId: vehicle.id, contact: { name: '卖车客户' }, vehicleInfo: { condition: '良好' }, imageUrls: [] }
+    const missing = await app.inject({ method: 'POST', url: '/api/v1/mall/sell-applications', headers, payload: { ...base, vehicleId: 'missing-vehicle' } })
+    expect(missing.statusCode, missing.body).toBe(400)
+    const submissions = await Promise.all(Array.from({ length: 2 }, () => app.inject({ method: 'POST', url: '/api/v1/mall/sell-applications', headers, payload: base })))
+    expect(submissions.map(result => result.statusCode).sort(), submissions.map(result => result.body).join('\n')).toEqual([200, 409])
+    const created = submissions.find(result => result.statusCode === 200)!
+    const applicationId = created.json().data.id
+    try {
+      const duplicate = await app.inject({ method: 'POST', url: '/api/v1/mall/sell-applications', headers, payload: base })
+      expect(duplicate.statusCode, duplicate.body).toBe(409)
+      expect(await app.prisma.vehicleSaleApplication.count({ where: { accountId: account.id, vehicleId: vehicle.id } })).toBe(1)
+    } finally {
+      await app.prisma.vehicleSaleApplication.delete({ where: { id: applicationId } })
+      await app.prisma.vehicle.delete({ where: { id: vehicle.id } })
+    }
+  })
+  it('accepts only owner-bound sell application image uploads', async () => {
+    const account = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const application = await app.prisma.vehicleSaleApplication.create({ data: { accountId: account.id, brandModelText: '图片上传测试', contact: {}, vehicleInfo: {}, imageUrls: [] } })
+    const boundary = 'mall-sell-image-boundary'
+    const png = Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0])
+    const payload = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="vehicle.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)])
+    try {
+      const uploaded = await app.inject({ method: 'POST', url: `/api/v1/mall/sell-applications/${application.id}/images`, headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload })
+      expect(uploaded.statusCode, uploaded.body).toBe(200)
+      expect(uploaded.json().data.applicationId).toBe(application.id)
+      expect((await app.prisma.vehicleSaleApplication.findUniqueOrThrow({ where: { id: application.id } })).imageUrls).toHaveLength(1)
+    } finally { await app.prisma.vehicleSaleApplication.delete({ where: { id: application.id } }); await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-sell-application-${application.id}` } }) }
+  })
+
+  it('creates at most one traceable consignment mandate from a sell application', async () => {
+    const account = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const store = await app.prisma.store.findFirstOrThrow()
+    const vehicle = await app.prisma.vehicle.create({ data: { id: `mall-mandate-${randomUUID()}`, storeId: store.id, name: '测试寄售车辆', brand: '测试品牌', model: '测试车型', status: 'available', rentalBasePriceCents: 10000, seats: 4, beds: 2, transmission: 'automatic', fuelType: 'diesel', description: '', image: '', images: [], features: [], tags: [], businessForms: ['used_vehicle_sale'], sourceType: 'self_operated' } })
+    const application = await app.prisma.vehicleSaleApplication.create({ data: { accountId: account.id, vehicleId: vehicle.id, storeId: store.id, contact: {}, vehicleInfo: {}, imageUrls: [] } })
+    const headers = { authorization: `Bearer ${token}` }
+    try {
+      const results = await Promise.all(Array.from({ length: 2 }, () => app.inject({ method: 'POST', url: `/api/admin/v1/mall/sell-applications/${application.id}/consignment-mandate`, headers, payload: { reason: '转入寄售评估', storeId: store.id } })))
+      expect(results.map(result => result.statusCode).sort(), results.map(result => result.body).join('\n')).toEqual([200, 409])
+      const first = results.find(result => result.statusCode === 200)!
+      expect(first.json().data.applicationId).toBe(application.id)
+      expect(await app.prisma.consignmentMandate.count({ where: { applicationId: application.id } })).toBe(1)
+      expect((await app.prisma.vehicleSaleApplication.findUniqueOrThrow({ where: { id: application.id } })).status).toBe('reviewing')
+      const duplicate = await app.inject({ method: 'POST', url: `/api/admin/v1/mall/sell-applications/${application.id}/consignment-mandate`, headers, payload: { reason: '重复建立委托', storeId: store.id } })
+      expect(duplicate.statusCode, duplicate.body).toBe(409)
+    } finally {
+      await app.prisma.consignmentMandate.deleteMany({ where: { applicationId: application.id } })
+      await app.prisma.vehicleSaleApplication.delete({ where: { id: application.id } })
+      await app.prisma.vehicle.delete({ where: { id: vehicle.id } })
+    }
+  })
+
   it('requires a controlled private asset for consignment authorization', async () => {
     const store = await app.prisma.store.findFirstOrThrow()
     const owner = await app.prisma.account.create({ data: { phone: `mall-owner-${randomUUID()}`, passwordHash: 'unused', nickname: '寄售车主', avatar: '', userType: 'user', roles: [] } })
@@ -43,6 +110,32 @@ describe('mall public contracts', () => {
       await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-consignment-authorization-${mandate.id}` } })
       await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } })
       await app.prisma.account.delete({ where: { id: owner.id } })
+    }
+  })
+  it('consumes only signed matching consignment agreements with an independent reviewer', async () => {
+    const owner = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
+    const store = await app.prisma.store.findFirstOrThrow()
+    const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, storeId: store.id, status: 'pending_authorization', evaluation: {}, authorization: {}, settlement: {} } })
+    const creator = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })
+    const contract = await app.prisma.electronicContract.create({ data: { businessType: 'consignment', businessId: mandate.id, accountId: owner.id, storeId: store.id, templateId: 'consignment-pdf-v1', version: 1, title: '测试授权协议', html: '{}', contentHash: 'test', signers: [], createdBy: creator.id } })
+    const payload = { status: 'authorized', message: '核对已签署寄售协议', authorization: { method: 'electronic_contract', signedContractId: contract.id, validUntil: new Date(Date.now() + 86400000).toISOString(), scope: '销售及过户' } }
+    const url = `/api/admin/v1/mall/consignment-mandates/${mandate.id}/status`
+    try {
+      const draft = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${reviewerToken}` }, payload })
+      expect(draft.statusCode, draft.body).toBe(409)
+      await app.prisma.electronicContract.update({ where: { id: contract.id }, data: { status: 'signed', businessId: 'another-mandate' } })
+      const unrelated = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${reviewerToken}` }, payload })
+      expect(unrelated.statusCode, unrelated.body).toBe(409)
+      await app.prisma.electronicContract.update({ where: { id: contract.id }, data: { businessId: mandate.id } })
+      const selfReview = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${token}` }, payload })
+      expect(selfReview.statusCode, selfReview.body).toBe(403)
+      const approved = await app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${reviewerToken}` }, payload })
+      expect(approved.statusCode, approved.body).toBe(200)
+      expect(approved.json().data.authorization.signedContractId).toBe(contract.id)
+      expect(approved.json().data.status).toBe('authorized')
+    } finally {
+      await app.prisma.electronicContract.delete({ where: { id: contract.id } })
+      await app.prisma.consignmentMandate.delete({ where: { id: mandate.id } })
     }
   })
   it('calculates, reviews and records consignment settlement evidence with separated duties', async () => {
@@ -286,7 +379,7 @@ describe('mall public contracts', () => {
     expect(await app.prisma.consignmentMandate.count({ where: { ownerAccountId } })).toBe(0)
   })
   it('requires authorization evidence and records its reviewer on a consignment mandate', async () => {
-    const owner = await app.prisma.account.findFirstOrThrow()
+    const owner = await app.prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' } })
     const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: owner.id, status: 'pending_authorization', evaluation: {}, authorization: {}, settlement: {} } })
     const evidence = await app.prisma.fileAsset.create({ data: { kind: `mall-consignment-authorization-${mandate.id}`, url: '', path: 'private/test-document.pdf', filename: 'test-document.pdf', mimeType: 'application/pdf', size: 12, uploadedBy: owner.id } })
     try {

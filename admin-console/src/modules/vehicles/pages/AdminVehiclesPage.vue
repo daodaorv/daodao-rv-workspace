@@ -281,61 +281,14 @@
         </div>
         <el-button type="primary" @click="openVehicleCreate()">新增车辆</el-button>
       </div>
-      <el-table v-loading="loading" :data="vehicles" row-key="id" border empty-text="暂无车辆数据">
-        <el-table-column label="车辆" min-width="240">
-          <template #default="{ row }">
-            <strong>{{ row.name }}</strong>
-            <small class="muted">{{ row.brand }} {{ row.model }}</small>
-            <small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.vin || '未录入 VIN' }}</small>
-          </template>
-        </el-table-column>
-        <el-table-column label="门店" min-width="160">
-          <template #default="{ row }">{{ row.store.name }}</template>
-        </el-table-column>
-        <el-table-column label="来源" min-width="130">
-          <template #default="{ row }">{{ getVehicleSourceTypeLabel(row.sourceType) }}</template>
-        </el-table-column>
-        <el-table-column label="证照" min-width="220">
-          <template #default="{ row }">
-            <span>{{ row.operationCertificateNo || '未录入运营证' }}</span>
-            <small class="muted">保险 {{ row.insuranceStatus || '-' }} / 年检 {{ row.inspectionExpireAt || '-' }}</small>
-          </template>
-        </el-table-column>
-        <el-table-column label="日租价" min-width="100">
-          <template #default="{ row }">¥{{ (row.rentalBasePriceCents / 100).toFixed(2) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" min-width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 'available' ? 'success' : 'warning'">{{ row.status }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="车联网" min-width="190">
-          <template #default="{ row }">
-            <el-tag :type="row.summary.telematicsReadiness.ready ? 'success' : 'warning'">
-              {{ row.summary.telematicsReadiness.ready ? '设备就绪' : '待联调' }}
-            </el-tag>
-            <small class="muted">
-              {{ row.telematicsProvider || '未选服务商' }} / {{ row.telematicsDeviceId || '未绑定设备' }}
-            </small>
-          </template>
-        </el-table-column>
-        <el-table-column label="摘要" min-width="210">
-          <template #default="{ row }">
-            <div>锁定 {{ row.summary.activeLockCount }} / 订单 {{ row.summary.orderCount }} / 托管 {{ row.summary.hostingBindingCount }}</div>
-            <small class="muted">
-              里程 {{ row.summary.latestMileage === null ? '暂无' : `${row.summary.latestMileage} 公里` }}
-              <template v-if="row.summary.riskAlerts.length"> / 提示 {{ row.summary.riskAlerts.length }}</template>
-            </small>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" min-width="220" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="loadDetail(row)">详情</el-button>
-            <el-button link type="primary" @click="openProfile(row)">资料</el-button>
-            <el-button link type="warning" :loading="activeVehicleId === row.id" @click="openOperations(row, 'status')">运营处置</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <VehicleLibraryTable
+        :vehicles="vehicles"
+        :loading="loading"
+        :active-vehicle-id="activeVehicleId"
+        @detail="loadDetail"
+        @profile="openProfile"
+        @operations="(vehicle) => openOperations(vehicle, 'status')"
+      />
     </section>
 
     <el-drawer v-model="detailVisible" size="620px" title="车辆详情">
@@ -1029,90 +982,30 @@
       </div>
     </el-drawer>
 
-    <el-drawer v-model="vehicleCreateVisible" size="560px" title="新增车辆">
-      <div class="form-grid single">
-        <label>调用品牌资料（选填）
-          <el-select v-model="vehicleCreateForm.brandModelProfileId" filterable remote clearable :remote-method="searchIntakeProfiles" :loading="intakeProfilesLoading" placeholder="输入品牌或型号查询；也可直接填写下方资料" @change="applyIntakeProfile">
-            <el-option v-for="profile in intakeProfiles" :key="profile.id" :value="profile.id" :label="`${profile.brand} ${profile.model}`" />
-          </el-select>
-        </label>
-        <label>车辆名称<el-input v-model="vehicleCreateForm.name" /></label>
-        <label>品牌<el-input v-model="vehicleCreateForm.brand" /></label>
-        <label>型号<el-input v-model="vehicleCreateForm.model" /></label>
-        <label>车型
-          <el-select v-model="vehicleCreateForm.vehicleType">
-            <el-option v-for="item in intakeVehicleTypes" :key="item.value" :label="item.label" :value="item.value" />
-          </el-select>
-        </label>
-        <label>租赁基础价（元/日）<el-input-number v-model="vehicleCreateForm.rentalBasePrice" :min="0" :precision="2" /></label>
-        <label>座位数<el-input-number v-model="vehicleCreateForm.seats" :min="1" :precision="0" /></label>
-        <label>卧位数<el-input-number v-model="vehicleCreateForm.beds" :min="0" :precision="0" /></label>
-        <label>变速箱<el-input v-model="vehicleCreateForm.transmission" /></label>
-        <label>燃料类型<el-input v-model="vehicleCreateForm.fuelType" /></label>
-        <label>配置
-          <el-checkbox-group v-model="vehicleCreateForm.features">
-            <el-checkbox v-for="option in VEHICLE_FEATURE_OPTIONS" :key="option" :label="option">{{ option }}</el-checkbox>
-          </el-checkbox-group>
-          <el-input v-model="vehicleCreateFeatureDraft" placeholder="输入自定义配置后回车添加" @keyup.enter="addVehicleCreateFeature" />
-        </label>
-        <label>车辆说明<el-input v-model="vehicleCreateForm.description" type="textarea" /></label>
-        <label>车辆图片<input type="file" accept="image/*" multiple :disabled="intakeUploading" @change="uploadIntakeImages" /></label>
-        <div v-for="(src, index) in vehicleCreateForm.images" :key="index"><img :src="src" alt="车辆图片" style="width:120px;height:90px;object-fit:cover" /><el-button @click="vehicleCreateForm.images.splice(index, 1)">移除</el-button></div>
-        <label>所属门店
-          <el-cascader
-            v-model="vehicleCreateStoreSelection"
-            class="full-width"
-            :options="storeTreeOptions"
-            :props="storeCascaderProps"
-            filterable
-            clearable
-            placeholder="请选择城市和门店"
-            @change="handleVehicleCreateStoreChange"
-          />
-        </label>
-        <label>状态
-          <el-select v-model="vehicleCreateForm.status">
-            <el-option label="可租" value="available" />
-            <el-option label="下线" value="offline" />
-            <el-option label="维修" value="maintenance" />
-          </el-select>
-        </label>
-        <label>车牌<el-input v-model="vehicleCreateForm.licensePlate" /></label>
-        <label>VIN<el-input v-model="vehicleCreateForm.vin" /></label>
-        <label>业务形态<el-checkbox-group v-model="vehicleCreateForm.businessForms"><el-checkbox v-for="item in businessForms" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
-        <label>来源
-          <el-select v-model="vehicleCreateForm.sourceType">
-            <el-option v-for="option in VEHICLE_SOURCE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-          </el-select>
-        </label>
-        <label>运营证号<el-input v-model="vehicleCreateForm.operationCertificateNo" /></label>
-        <label>保险状态
-          <el-checkbox v-model="vehicleCreateForm.insuranceStatus" true-value="insured" false-value="uninsured">在保</el-checkbox>
-          <small class="field-hint">未勾选表示不在保；在保时请填写保险到期日期。</small>
-        </label>
-        <label>保险到期<el-date-picker v-model="vehicleCreateForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" :disabled="vehicleCreateForm.insuranceStatus !== 'insured'" /></label>
-        <label>初始里程（公里）<el-input-number v-model="vehicleCreateForm.mileage" :min="0" :precision="0" /></label>
-        <label>年检到期<el-date-picker v-model="vehicleCreateForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
-        <label>资产归属<el-input v-model="vehicleCreateForm.assetOwner" /></label>
-        <label>车联网服务商<el-input v-model="vehicleCreateForm.telematicsProvider" placeholder="如：iot_vendor" /></label>
-        <label>设备编号<el-input v-model="vehicleCreateForm.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
-        <label>车联网设备绑定状态
-          <el-select v-model="vehicleCreateForm.telematicsBindingStatus">
-            <el-option label="未绑定" value="unbound" />
-            <el-option label="待验收" value="pending" />
-            <el-option label="已绑定" value="bound" />
-            <el-option label="已暂停" value="suspended" />
-          </el-select>
-          <small class="field-hint">指车辆 GPS/车联网设备与平台车辆档案的绑定状态，不是保险或车辆归属状态。</small>
-        </label>
-        <label>后台备注<el-input v-model="vehicleCreateForm.adminNotes" type="textarea" :rows="3" /></label>
-        <label>入库原因<el-input v-model="vehicleCreateForm.reason" /></label>
-      </div>
-      <div class="drawer-actions">
-        <el-button @click="vehicleCreateVisible = false">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeVehicleId)" @click="handleVehicleCreateSubmit">保存</el-button>
-      </div>
-    </el-drawer>
+    <VehicleCreateDrawer
+      v-model:visible="vehicleCreateVisible"
+      :form="vehicleCreateForm"
+      :feature-draft="vehicleCreateFeatureDraft"
+      :profiles="intakeProfiles"
+      :profiles-loading="intakeProfilesLoading"
+      :uploading="intakeUploading"
+      :vehicle-types="intakeVehicleTypes"
+      :feature-options="VEHICLE_FEATURE_OPTIONS"
+      :source-options="VEHICLE_SOURCE_TYPE_OPTIONS"
+      :business-form-options="businessForms"
+      :store-selection="vehicleCreateStoreSelection"
+      :store-options="storeTreeOptions"
+      :cascader-props="storeCascaderProps"
+      :active-id="activeVehicleId"
+      @update:feature-draft="vehicleCreateFeatureDraft = $event"
+      @search-profiles="searchIntakeProfiles"
+      @apply-profile="applyIntakeProfile"
+      @add-feature="addVehicleCreateFeature"
+      @upload-images="uploadIntakeImages"
+      @update:store-selection="vehicleCreateStoreSelection = $event"
+      @store-change="handleVehicleCreateStoreChange"
+      @submit-create="handleVehicleCreateSubmit"
+    />
   </div>
 </template>
 
@@ -1164,14 +1057,10 @@ import {
   updateAdminVehicleProfile,
   updateAdminVehicleStatus
 } from '@/api/vehicles'
-import type {
-  AdminVehicleInventoryCalendarPayload,
-  AdminVehicleInventoryCalendarVehicleDay,
-
-  AdminVehicleRecord,
-  CityItem,
-  StoreItem
-} from '@/api/types'
+import type { AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarVehicleDay, AdminVehicleRecord } from '@/api/types/vehicles'
+import VehicleLibraryTable from '../components/VehicleLibraryTable.vue'
+import VehicleCreateDrawer from '../components/VehicleCreateDrawer.vue'
+import type { CityItem, StoreItem } from '@/api/types/stores'
 import {
   buildAdminVehicleInventoryCalendarQuery,
   buildVehicleCreatePlan,
@@ -1767,7 +1656,7 @@ function downloadRetireTemplate() {
     return
   }
 
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>车辆处置归档单</title><style>body{font-family:Arial,\"Microsoft YaHei\",sans-serif;padding:32px;line-height:1.8;color:#18222f;}h1{font-size:22px;margin:0 0 16px;}p,li{font-size:14px;} .meta{margin-bottom:20px;color:#44556b;}</style></head><body><h1>车辆退役/下线归档单</h1><div class="meta"><p>车辆：${selectedVehicle.value.name}</p><p>门店：${selectedVehicle.value.store.cityName || ''} / ${selectedVehicle.value.store.name}</p><p>处理类型：${retireForm.value.retireType === 'offline' ? '下线' : '退役'}</p><p>处理原因：${retireForm.value.reason || '待补充'}</p><p>发生时间：${retireForm.value.occurredAt || '待补充'}</p></div>${retireForm.value.description || buildRetireArchiveTemplate(selectedVehicle.value)}</body></html>`
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>车辆处置归档单</title><style>body{font-family:Arial,"Microsoft YaHei",sans-serif;padding:32px;line-height:1.8;color:#18222f;}h1{font-size:22px;margin:0 0 16px;}p,li{font-size:14px;} .meta{margin-bottom:20px;color:#44556b;}</style></head><body><h1>车辆退役/下线归档单</h1><div class="meta"><p>车辆：${selectedVehicle.value.name}</p><p>门店：${selectedVehicle.value.store.cityName || ''} / ${selectedVehicle.value.store.name}</p><p>处理类型：${retireForm.value.retireType === 'offline' ? '下线' : '退役'}</p><p>处理原因：${retireForm.value.reason || '待补充'}</p><p>发生时间：${retireForm.value.occurredAt || '待补充'}</p></div>${retireForm.value.description || buildRetireArchiveTemplate(selectedVehicle.value)}</body></html>`
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -3360,3 +3249,4 @@ onMounted(() => {
   font-size: 12px;
 }
 </style>
+

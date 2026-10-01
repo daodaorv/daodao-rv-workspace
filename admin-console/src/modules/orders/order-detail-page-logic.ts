@@ -1,4 +1,5 @@
-import type { FulfillmentTaskQuery, OrderRecord } from '@/api/types'
+import type { FulfillmentTaskQuery } from '@/api/types/fulfillment'
+import type { OrderRecord } from '@/api/types/orders'
 import { canArchiveOrder, canCancelOrder, canUnarchiveOrder } from './order-utils'
 import { getOrderListRowId, normalizeOrderRecord } from './order-list-page-logic'
 

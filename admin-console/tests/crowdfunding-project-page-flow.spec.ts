@@ -6,7 +6,7 @@ import {
   normalizeCrowdfundingModelListPayload,
   normalizeCrowdfundingProjectListPayload
 } from '@/modules/crowdfunding/crowdfunding-project-page-logic'
-import type { CrowdfundingProjectRecord } from '@/api/types'
+import type { CrowdfundingProjectRecord } from '@/api/types/crowdfunding'
 
 const fallbackPagination = {
   current: 1,

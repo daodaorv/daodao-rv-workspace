@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError } from './admin-helpers.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 export async function registerOpsMallRoutes(app: FastifyInstance) {
   async function staff(accountId: string) {
@@ -34,6 +35,14 @@ export async function registerOpsMallRoutes(app: FastifyInstance) {
       return updated
     })
     return success(deliveryView(result))
+  })
+  app.post('/v1/mall/deliveries/:id/evidence/upload', { preHandler: [app.authenticate] }, async request => {
+    const account = await staff(request.user.sub)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const task = await app.prisma.mallDeliveryTask.findFirst({ where: { id, storeId: account.adminStoreId!, ...(account.userType === 'mobile_admin' ? { assigneeId: request.user.sub } : {}) }, select: { orderId: true } })
+    if (!task) throw createHttpError(404, '交付任务不存在或未分配给当前人员')
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${task.orderId}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024 })
+    return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.get('/v1/mall/appointments', { preHandler: [app.authenticate] }, async request => {
     const account = await staff(request.user.sub)

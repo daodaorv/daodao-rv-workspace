@@ -22,33 +22,8 @@ import {
   normalizeReviewActionParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  InviteSystemAccountParams,
-  InviteSystemAccountResult,
-  ResetSystemAccountPasswordParams,
-  ResetSystemAccountPasswordResult,
-  SystemAccountListPayload,
-  SystemAccountListQuery,
-  SystemAccountPermissionExplanationPayload,
-  SystemAuditLogExportPayload,
-  SystemAuditLogListPayload,
-  SystemAuditLogListQuery,
-  SystemSettingRecord,
-  SystemSettingsCategory,
-  SystemSettingsPayload,
-  SystemTestDataActionParams,
-  SystemTestDataClearResult,
-  SystemTestDataSeedResult,
-  SystemRoleListPayload,
-  UpdateSystemSettingParams,
-  UpdateSystemAccountRolesParams,
-  UpdateSystemAccountRolesResult,
-  UpdateSystemAccountStatusParams,
-  UpdateSystemAccountStatusResult,
-  UpdateSystemRolePermissionsParams,
-  UpdateSystemRolePermissionsResult,
-  UserRole
-} from './types'
+import type { InviteSystemAccountParams, InviteSystemAccountResult, ResetSystemAccountPasswordParams, ResetSystemAccountPasswordResult, SystemAccountListPayload, SystemAccountListQuery, SystemAccountPermissionExplanationPayload, SystemAuditLogExportPayload, SystemAuditLogListPayload, SystemAuditLogListQuery, SystemSettingRecord, SystemSettingsCategory, SystemSettingsPayload, SystemTestDataActionParams, SystemTestDataClearResult, SystemTestDataSeedResult, SystemRoleListPayload, UpdateSystemSettingParams, UpdateSystemAccountRolesParams, UpdateSystemAccountRolesResult, UpdateSystemAccountStatusParams, UpdateSystemAccountStatusResult, UpdateSystemRolePermissionsParams, UpdateSystemRolePermissionsResult } from './types/system'
+import type { UserRole } from './types/auth'
 
 function appendSystemQuery(query: URLSearchParams, params?: Record<string, unknown>) {
   const input = params && typeof params === 'object' ? params : null

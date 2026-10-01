@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { assertProfilePayload, fetchProfile, loginWithPassword } from '@/api/auth'
-import type { LoginParams, UserProfile } from '@/api/types'
+import type { LoginParams, UserProfile } from '@/api/types/auth'
 
 export const AUTH_STORAGE_KEY = 'daodao-admin-auth'
 

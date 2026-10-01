@@ -1,6 +1,6 @@
 import { fetchAdminStores } from '@/api/store'
 import { fetchAdminVehicles } from '@/api/vehicles'
-import type { PaginationPayload } from '@/api/types'
+import type { PaginationPayload } from '@/api/types/shared'
 
 async function loadAllPages<T, P extends { pagination: PaginationPayload }>(
   fetchPage: (query: { page: number; pageSize: number }) => Promise<P>,

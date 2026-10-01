@@ -1,0 +1,30 @@
+[
+  {
+    "file": "admin-finance",
+    "routesBefore": 20,
+    "routesAfter": 20,
+    "registrationOrderUnchanged": true,
+    "routeChanges": [],
+    "helpersBefore": 96,
+    "helpersAfter": 96,
+    "helperChanges": [],
+    "normalizedRelocations": [
+      "inline type import ../lib/prisma.js -> ../../lib/prisma.js",
+      "shared declaration export modifier"
+    ]
+  },
+  {
+    "file": "admin-order-aftersale",
+    "routesBefore": 21,
+    "routesAfter": 21,
+    "registrationOrderUnchanged": true,
+    "routeChanges": [],
+    "helpersBefore": 99,
+    "helpersAfter": 99,
+    "helperChanges": [],
+    "normalizedRelocations": [
+      "inline type import ../lib/prisma.js -> ../../lib/prisma.js",
+      "shared declaration export modifier"
+    ]
+  }
+]

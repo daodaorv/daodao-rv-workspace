@@ -7,31 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  AdminCommunityCommentListPayload,
-  AdminCommunityCommentListQuery,
-  AdminCommunityRecommendationListPayload,
-  AdminCommunityRecommendationListQuery,
-  AdminCommunityRecommendationRecord,
-  AdminCommunityTopicListPayload,
-  AdminCommunityTopicListQuery,
-  AdminCommunityTopicRecord,
-  AdminCommunityPostListPayload,
-  AdminCommunityPostListQuery,
-  AdminCommunityPostRecord,
-  AdminCommunityReportListPayload,
-  AdminCommunityReportListQuery,
-  CreateAdminCommunityRecommendationParams,
-  CreateAdminCommunityTopicParams,
-  HandleAdminCommunityReportParams,
-  HandleAdminCommunityReportResult,
-  ReviewAdminCommunityCommentParams,
-  ReviewAdminCommunityCommentResult,
-  ReviewAdminCommunityPostParams,
-  ReviewAdminCommunityPostResult,
-  UpdateAdminCommunityRecommendationParams,
-  UpdateAdminCommunityTopicParams
-} from './types'
+import type { AdminCommunityCommentListPayload, AdminCommunityCommentListQuery, AdminCommunityRecommendationListPayload, AdminCommunityRecommendationListQuery, AdminCommunityRecommendationRecord, AdminCommunityTopicListPayload, AdminCommunityTopicListQuery, AdminCommunityTopicRecord, AdminCommunityPostListPayload, AdminCommunityPostListQuery, AdminCommunityPostRecord, AdminCommunityReportListPayload, AdminCommunityReportListQuery, CreateAdminCommunityRecommendationParams, CreateAdminCommunityTopicParams, HandleAdminCommunityReportParams, HandleAdminCommunityReportResult, ReviewAdminCommunityCommentParams, ReviewAdminCommunityCommentResult, ReviewAdminCommunityPostParams, ReviewAdminCommunityPostResult, UpdateAdminCommunityRecommendationParams, UpdateAdminCommunityTopicParams } from './types/community'
 
 function buildCommunityPostQuery(params?: AdminCommunityPostListQuery) {
   const query = new URLSearchParams()

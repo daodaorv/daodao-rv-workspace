@@ -1,4 +1,4 @@
-import type { SystemPermissionCatalogItem, SystemRoleListPayload, SystemRoleRecord } from '@/api/types'
+import type { SystemPermissionCatalogItem, SystemRoleListPayload, SystemRoleRecord } from '@/api/types/system'
 
 export type SystemRolePermissionPlan =
   | { status: 'busy' }

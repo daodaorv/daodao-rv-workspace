@@ -1,4 +1,4 @@
-import type { OrderListPayload, OrderRecord } from '@/api/types'
+import type { OrderListPayload, OrderRecord } from '@/api/types/orders'
 import { getOrderStatusCode } from './order-utils'
 import { getOrderListRowId, normalizeOrderRecord } from './order-list-page-logic'
 

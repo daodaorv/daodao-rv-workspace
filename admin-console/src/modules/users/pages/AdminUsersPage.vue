@@ -269,7 +269,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElDrawer, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { createAdminUserWalletFreeze, deductAdminUserWalletFreeze, exportAdminUsers, fetchAdminUserDetail, fetchAdminUsers, releaseAdminUserWalletFreeze, reviewAdminUserDriverLicense, updateAdminUserInviteRelation, updateAdminUserRisk, updateAdminUserStatus } from '@/api/users'
-import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types'
+import type { AdminInviteRelationAction, AdminUserRecord, AdminUserRiskLevel, AdminUserWalletFreezeLedgerRecord } from '@/api/types/users'
 import {
   buildAdminUserExportPlan,
   buildAdminUserInviteRelationPlan,

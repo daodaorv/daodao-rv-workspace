@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EnterpriseBookingRecord } from '@/api/types'
+import type { EnterpriseBookingRecord } from '@/api/types/enterprise'
 import {
   buildCreateEnterpriseBookingPayload,
   buildEnterpriseBookingReviewPayload,

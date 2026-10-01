@@ -820,7 +820,7 @@ describe('admin orders contract', () => {
     try {
       const response = await postArchive(order.id, { reason: 'must roll back with audit' })
       expect(response.statusCode).toBe(500)
-      expect(response.json().message).toBe('injected archive audit failure')
+      expect(response.json().message).toBe('服务器处理请求失败')
       await expect(app.prisma.order.findUnique({
         where: { id: order.id },
         select: { archivedAt: true, archivedById: true, archiveReason: true }

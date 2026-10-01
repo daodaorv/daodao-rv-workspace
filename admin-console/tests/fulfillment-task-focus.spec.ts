@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FulfillmentTaskRecord } from '@/api/types'
+import type { FulfillmentTaskRecord } from '@/api/types/fulfillment'
 import { buildTaskFocusNotice, parseTaskFocusQuery } from '@/modules/fulfillment/task-focus'
 
 function createTask(overrides: Partial<FulfillmentTaskRecord> = {}): FulfillmentTaskRecord {

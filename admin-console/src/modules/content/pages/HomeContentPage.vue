@@ -340,7 +340,7 @@ import {
   saveContentPageDraft,
   uploadContentAsset
 } from '@/api/content'
-import type { ContentPageBlockType, ContentPagePreviewPayload, ContentPageRecord, ContentPageVersionRecord } from '@/api/types'
+import type { ContentPageBlockType, ContentPagePreviewPayload, ContentPageRecord, ContentPageVersionRecord } from '@/api/types/content'
 import {
   buildDecorationBlockPayload,
   buildDecorationPreviewModel,

@@ -1,29 +1,6 @@
-import type {
-  AdminFinanceGuaranteeListPayload,
-  AdminFinanceGuaranteeRecord,
-  AdminFinanceInviteRewardListPayload,
-  AdminFinanceChannelReconciliationDiffPayload,
-  AdminFinanceChannelReconciliationDifference,
-  AdminFinanceOperatingReportChannelSettlementRecord,
-  AdminFinanceOperatingReportCityRecord,
-  AdminFinanceOperatingReportIncidentTypeRecord,
-  AdminFinanceOperatingReportOwnerIncomeRecord,
-  AdminFinanceOperatingReportPayload,
-  AdminFinanceOperatingReportStore,
-  AdminFinanceOperatingReportTaxReadiness,
-  AdminFinancePaymentDetailPayload,
-  AdminFinancePaymentListPayload,
-  AdminFinancePaymentRecord,
-  AdminFinanceReconciliationExportPayload,
-  AdminFinanceReconciliationRow,
-  AdminFinanceRefundListPayload,
-  AdminFinanceRefundRecord,
-  AdminInviteRewardRecord,
-  AdminShareInviteAccount,
-  AdminWalletTransactionListPayload,
-  AdminWalletTransactionRecord,
-  PaginationPayload
-} from '@/api/types'
+import type { AdminFinanceGuaranteeListPayload, AdminFinanceGuaranteeRecord, AdminFinanceInviteRewardListPayload, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceChannelReconciliationDifference, AdminFinanceOperatingReportChannelSettlementRecord, AdminFinanceOperatingReportCityRecord, AdminFinanceOperatingReportIncidentTypeRecord, AdminFinanceOperatingReportOwnerIncomeRecord, AdminFinanceOperatingReportPayload, AdminFinanceOperatingReportStore, AdminFinanceOperatingReportTaxReadiness, AdminFinancePaymentDetailPayload, AdminFinancePaymentListPayload, AdminFinancePaymentRecord, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationRow, AdminFinanceRefundListPayload, AdminFinanceRefundRecord, AdminWalletTransactionListPayload, AdminWalletTransactionRecord } from '@/api/types/finance'
+import type { AdminInviteRewardRecord, AdminShareInviteAccount } from '@/api/types/marketing'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>

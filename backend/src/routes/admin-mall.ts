@@ -79,6 +79,33 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     })
     return success(mandate)
   })
+  app.post('/v1/mall/sell-applications/:id/consignment-mandate', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = z.object({ storeId: z.string().trim().min(1).optional(), evaluation: z.record(z.unknown()).default({}), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const mandate = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "VehicleSaleApplication" WHERE "id" = ${id} FOR UPDATE`
+      const application = await tx.vehicleSaleApplication.findUnique({ where: { id } })
+      if (!application) throw createHttpError(404, '卖车申请不存在')
+      const existing = await tx.consignmentMandate.findUnique({ where: { applicationId: id } })
+      if (existing) throw createHttpError(409, '该卖车申请已建立寄售委托')
+      if (application.status !== 'submitted') throw createHttpError(409, '当前卖车申请状态不允许建立寄售委托')
+      const storeId = body.storeId ?? application.storeId
+      if (!storeId) throw createHttpError(400, '请先指定寄售门店')
+      const store = await tx.store.findUnique({ where: { id: storeId }, select: { id: true } })
+      if (!store) throw createHttpError(400, '寄售门店不存在')
+      if (application.vehicleId) {
+        const vehicle = await tx.vehicle.findUnique({ where: { id: application.vehicleId }, select: { id: true, storeId: true } })
+        if (!vehicle) throw createHttpError(400, '申请车辆不存在')
+        if (vehicle.storeId !== storeId) throw createHttpError(400, '寄售门店必须与申请车辆所在门店一致')
+      }
+      const created = await tx.consignmentMandate.create({ data: { applicationId: id, ownerAccountId: application.accountId, vehicleId: application.vehicleId, storeId, evaluation: body.evaluation as Prisma.InputJsonValue, authorization: {}, settlement: {} } })
+      await tx.vehicleSaleApplication.update({ where: { id }, data: { status: 'reviewing' } })
+      await tx.adminAuditLog.create({ data: { module: 'mall', action: 'mall.consignment.from_sell_application', actorId: request.user.sub, targetType: 'consignment_mandate', targetId: created.id, after: { applicationId: id, reason: body.reason } } })
+      return created
+    })
+    return success(mandate)
+  })
   app.post('/v1/mall/consignment-mandates/:id/authorization-asset', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
@@ -99,16 +126,41 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     if (!allowed[current.status]?.includes(body.status)) throw createHttpError(409, '寄售委托不允许执行该状态变更')
       let authorization: Prisma.InputJsonValue | undefined
       if (body.status === 'authorized') {
+        const electronic = z.object({ method: z.literal('electronic_contract'), signedContractId: z.string().trim().min(1), validUntil: z.coerce.date(), scope: z.string().trim().min(1).max(300) }).strict().safeParse(body.authorization)
+        if (electronic.success) {
+          if (electronic.data.validUntil <= new Date()) throw createHttpError(400, '授权协议已过期')
+          const contract = await tx.electronicContract.findUnique({ where: { id: electronic.data.signedContractId } })
+          if (!contract || contract.businessType !== 'consignment' || contract.businessId !== id || contract.accountId !== current.ownerAccountId || contract.storeId !== current.storeId || !['signed', 'preserved'].includes(contract.status)) throw createHttpError(409, '寄售协议尚未签署或不属于当前委托')
+          if (contract.createdBy === request.user.sub) throw createHttpError(403, '授权协议经办人与复核人必须分离')
+          authorization = { ...electronic.data, validUntil: electronic.data.validUntil.toISOString(), reviewedById: request.user.sub, reviewedAt: new Date().toISOString() }
+        } else {
         const parsed = z.object({ method: z.literal('manual_document'), reference: z.string().trim().min(3).max(120), evidenceAssetId: z.string().trim().min(1), validUntil: z.coerce.date(), scope: z.string().trim().min(1).max(300) }).strict().safeParse(body.authorization)
         if (!parsed.success) throw createHttpError(400, '授权需提供已核对的委托凭证、授权范围和有效期')
         if (parsed.data.validUntil <= new Date()) throw createHttpError(400, '授权凭证已过期')
         const evidence = await tx.fileAsset.findFirst({ where: { id: parsed.data.evidenceAssetId, kind: `mall-consignment-authorization-${id}`, uploadedBy: request.user.sub }, select: { id: true, mimeType: true } })
         if (!evidence) throw createHttpError(403, '授权凭证不存在、未受控或不属于当前委托')
         authorization = { ...parsed.data, validUntil: parsed.data.validUntil.toISOString(), reviewedById: request.user.sub, reviewedAt: new Date().toISOString() }
+        }
       } else if (body.authorization) throw createHttpError(400, '授权凭证只能在授权复核时登记')
       if (body.status === 'vehicle_linked' && (!current.vehicleId || !await tx.vehicle.findUnique({ where: { id: current.vehicleId }, select: { id: true } }))) throw createHttpError(409, '请先关联真实车辆档案')
       const result = await tx.consignmentMandate.update({ where: { id }, data: { status: body.status, ...(authorization ? { authorization } : {}) } })
       await tx.adminAuditLog.create({ data: { module: 'mall', action: 'mall.consignment.status.change', actorId: request.user.sub, targetType: 'consignment_mandate', targetId: id, reason: body.message, before: { status: current.status }, after: { status: body.status } } })
+      return result
+    })
+    return success(updated)
+  })
+  app.post('/v1/mall/consignment-mandates/:id/assessment', { preHandler: [app.authenticate] }, async request => {
+    await ensureAdminActionPermission(app, request, 'mall.consignments.manage')
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const body = z.object({ mileage: z.number().int().nonnegative().optional(), conditionGrade: z.string().trim().min(1).max(40), estimatedValueCents: z.number().int().positive().optional(), findings: z.string().trim().min(1).max(1000), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
+    const updated = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${id} FOR UPDATE`
+      const mandate = await tx.consignmentMandate.findUnique({ where: { id }, select: { id: true, status: true, evaluation: true } })
+      if (!mandate) throw createHttpError(404, '寄售委托不存在')
+      if (!['submitted', 'evaluating'].includes(mandate.status)) throw createHttpError(409, '当前委托状态不允许更新评估')
+      const evaluation = { ...(mandate.evaluation as Record<string, unknown>), mileage: body.mileage ?? null, conditionGrade: body.conditionGrade, estimatedValueCents: body.estimatedValueCents ?? null, findings: body.findings, assessedById: request.user.sub, assessedAt: new Date().toISOString(), reason: body.reason }
+      const result = await tx.consignmentMandate.update({ where: { id }, data: { status: 'evaluating', evaluation: evaluation as Prisma.InputJsonValue } })
+      await tx.adminAuditLog.create({ data: { module: 'mall', action: 'mall.consignment.assessment.update', actorId: request.user.sub, targetType: 'consignment_mandate', targetId: id, reason: body.reason, after: evaluation as Prisma.InputJsonValue } })
       return result
     })
     return success(updated)

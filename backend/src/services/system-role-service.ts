@@ -37,6 +37,9 @@ export interface PermissionSourceRecord {
 }
 
 export const permissionCatalog: SystemPermissionCatalogItem[] = [
+  { actionCode: 'mall.consignments.view', moduleCode: 'mall', label: '商城寄售申请与委托查看', dataScopeType: 'platform' },
+  { actionCode: 'mall.consignments.manage', moduleCode: 'mall', label: '商城寄售评估与委托维护', dataScopeType: 'platform' },
+  { actionCode: 'mall.consignments.review', moduleCode: 'mall', label: '商城寄售授权独立复核', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'mall.leads.manage', moduleCode: 'mall', label: '商城销售线索接待与分配', dataScopeType: 'store_or_above' },
   { actionCode: 'mall.appointments.manage', moduleCode: 'mall', label: '商城看车预约接待', dataScopeType: 'store_or_above' },
   { actionCode: 'mall.listings.view', moduleCode: 'mall', label: '商城车源查看', dataScopeType: 'store_or_above' },

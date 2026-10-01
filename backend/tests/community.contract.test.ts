@@ -32,6 +32,7 @@ async function cleanupCommunityForAccount(accountId: string) {
   const ownedPostIds = ownedPosts.map((item) => item.id)
 
   if (ownedPostIds.length > 0) {
+    await prisma.communityRecommendation.deleteMany({ where: { postId: { in: ownedPostIds } } })
     await prisma.communityPostFavorite.deleteMany({
       where: {
         postId: {
@@ -115,6 +116,10 @@ afterAll(async () => {
 
 describe('community contract', () => {
   it('lists featured and typed posts for the homepage and community feed', async () => {
+    // 不依赖其他测试保留 seed 帖子，使用本测试拥有且会清理的公开攻略。
+    const postId = `community-contract-featured-${customerAccountId}`
+    await prisma.communityPost.create({ data: { id: postId, authorId: customerAccountId, type: 'GUIDE', status: 'PUBLISHED', title: '社区攻略契约测试', content: '用于首页和攻略列表的独立测试资料', images: [], tags: [], isFeatured: true } })
+    await prisma.communityRecommendation.create({ data: { slot: 'community_featured', postId, active: true } })
     const featuredResponse = await app.inject({
       method: 'GET',
       url: '/api/v1/community/posts?featured=true&page=1&pageSize=4'
@@ -125,17 +130,17 @@ describe('community contract', () => {
       code: 0,
       message: 'success',
       data: {
-        list: [
-          {
-            id: expect.any(String),
+        list: expect.arrayContaining([
+          expect.objectContaining({
+            id: postId,
             userName: expect.any(String),
             userAvatar: expect.any(String),
             title: expect.any(String),
             content: expect.any(String),
             images: expect.any(Array),
             likeCount: expect.any(Number)
-          }
-        ],
+          })
+        ]),
         total: expect.any(Number),
         hasMore: expect.any(Boolean)
       }
@@ -150,13 +155,13 @@ describe('community contract', () => {
     expect(guideResponse.json()).toMatchObject({
       code: 0,
       data: {
-        list: [
-          {
-            id: expect.any(String),
+        list: expect.arrayContaining([
+          expect.objectContaining({
+            id: postId,
             type: 'GUIDE',
             title: expect.any(String)
-          }
-        ]
+          })
+        ])
       }
     })
   })

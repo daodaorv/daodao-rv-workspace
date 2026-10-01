@@ -7,7 +7,7 @@ import {
   evaluateAdminWorkbenchLoad,
   normalizeAdminWorkbenchPayload
 } from '@/modules/dashboard/workbench-page-logic'
-import type { FulfillmentTaskRecord } from '@/api/types'
+import type { FulfillmentTaskRecord } from '@/api/types/fulfillment'
 
 function createTask(overrides: Partial<FulfillmentTaskRecord> = {}): FulfillmentTaskRecord {
   return {

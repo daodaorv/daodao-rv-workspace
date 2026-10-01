@@ -1,11 +1,5 @@
-import type {
-  AdminSpecialOfferCancellationPolicyRecord,
-  AdminSpecialOfferListPayload,
-  AdminSpecialOfferPackageIncludeRecord,
-  AdminSpecialOfferRecord,
-  PaginationPayload,
-  UpdateAdminSpecialOfferParams
-} from '@/api/types'
+import type { AdminSpecialOfferCancellationPolicyRecord, AdminSpecialOfferListPayload, AdminSpecialOfferPackageIncludeRecord, AdminSpecialOfferRecord, UpdateAdminSpecialOfferParams } from '@/api/types/special-offers'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

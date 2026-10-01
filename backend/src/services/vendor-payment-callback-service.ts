@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { createFinancialPosting, findFinancialPostingByChannel } from './financial-posting-service.js'
 import { yuanToCents } from './wallet-service.js'
 
@@ -16,9 +17,7 @@ export type VendorPaymentCallbackInput = {
 }
 
 function createServiceError(statusCode: number, message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = statusCode
-  return error
+  return createBusinessHttpError(statusCode, message)
 }
 
 export async function processVendorPaymentCallback<TInclude extends Prisma.OrderIncidentVendorSettlementLedgerInclude>(

@@ -111,7 +111,7 @@ import {
   ElTag
 } from 'element-plus'
 import { fetchWalletWithdrawals, reviewWalletWithdrawal } from '@/api/wallet'
-import type { WalletWithdrawalRecord, WalletWithdrawalStatus } from '@/api/types'
+import type { WalletWithdrawalRecord, WalletWithdrawalStatus } from '@/api/types/finance'
 import { useAuthStore } from '@/stores/auth'
 import {
   buildWalletWithdrawalReviewPlan,

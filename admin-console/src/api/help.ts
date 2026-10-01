@@ -6,27 +6,8 @@ import {
   encodeRequiredPathParam,
   normalizeOptionalStringParam
 } from './params'
-import type {
-  AdminAgreementVersionListPayload,
-  AdminAgreementVersionListQuery,
-  AdminAgreementVersionRecord,
-  AdminFeedbackTicketListPayload,
-  AdminFeedbackTicketListQuery,
-  AdminFeedbackTicketRecord,
-  AdminHelpArticleListPayload,
-  AdminHelpArticleListQuery,
-  AdminHelpArticleRecord,
-  AdminHelpCategoryListPayload,
-  AdminHelpCategoryListQuery,
-  AdminHelpCategoryRecord,
-  CreateAdminAgreementVersionParams,
-  CreateAdminHelpArticleParams,
-  DeleteAdminHelpArticleResult,
-  UpdateAdminAgreementVersionParams,
-  UpdateAdminFeedbackTicketParams,
-  UpdateAdminHelpArticleParams,
-  UpdateAdminHelpCategoryParams
-} from './types'
+import type { AdminAgreementVersionListPayload, AdminAgreementVersionListQuery, AdminAgreementVersionRecord, CreateAdminAgreementVersionParams, UpdateAdminAgreementVersionParams } from './types/agreements'
+import type { AdminFeedbackTicketListPayload, AdminFeedbackTicketListQuery, AdminFeedbackTicketRecord, AdminHelpArticleListPayload, AdminHelpArticleListQuery, AdminHelpArticleRecord, AdminHelpCategoryListPayload, AdminHelpCategoryListQuery, AdminHelpCategoryRecord, CreateAdminHelpArticleParams, DeleteAdminHelpArticleResult, UpdateAdminFeedbackTicketParams, UpdateAdminHelpArticleParams, UpdateAdminHelpCategoryParams } from './types/help'
 
 function normalizeOptionalNonNegativeInteger(value: unknown) {
   const normalized = typeof value === 'string' ? value.trim() : value

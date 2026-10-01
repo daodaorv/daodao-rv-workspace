@@ -1745,10 +1745,12 @@ model ConsignmentMandate {
   ownerAccountId String
   vehicleId     String?
   storeId       String?
+  applicationId String? @unique
   evaluation    Json
   authorization Json
   settlement    Json
   settlementRevisions ConsignmentSettlementRevision[]
+  application   VehicleSaleApplication? @relation(fields: [applicationId], references: [id], onDelete: Restrict)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -1841,6 +1843,7 @@ model VehicleSaleApplication {
   status         String   @default("submitted")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  consignmentMandate ConsignmentMandate?
 
   @@index([accountId, createdAt])
   @@index([status, createdAt])

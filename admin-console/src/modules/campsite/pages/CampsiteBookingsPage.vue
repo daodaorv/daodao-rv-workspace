@@ -211,12 +211,7 @@ import {
   updateAdminCampsiteBookingStatus,
   reviewAdminCampsiteRefund
 } from '@/api/campsite'
-import type {
-  AdminCampsiteBookingRecord,
-  AdminCampsiteBookingStatus,
-  AdminCampsitePaymentStatus,
-  AdminCampsiteRecord
-} from '@/api/types'
+import type { AdminCampsiteBookingRecord, AdminCampsiteBookingStatus, AdminCampsitePaymentStatus, AdminCampsiteRecord } from '@/api/types/campsites'
 import { formatAmount, formatDateTime } from '@/modules/orders/order-utils'
 import { useAuthStore } from '@/stores/auth'
 import {

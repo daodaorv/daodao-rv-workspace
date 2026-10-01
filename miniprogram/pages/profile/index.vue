@@ -257,7 +257,7 @@ const loadOrderCounts = async () => {
 		if (orders.length > 0) {
 			orders.forEach((order: any) => {
 				const status = order.status;
-				if (orderCounts.value.hasOwnProperty(status)) {
+				if (Object.prototype.hasOwnProperty.call(orderCounts.value, status)) {
 					orderCounts.value[status]++;
 				}
 			});

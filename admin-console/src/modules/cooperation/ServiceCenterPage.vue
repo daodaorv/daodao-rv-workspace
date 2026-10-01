@@ -10,6 +10,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { listCooperationServices, type CooperationServiceOrder } from '../../api/cooperation'
 import { listServiceWorkOrders, type ServiceWorkOrder } from '../../api/service-work-orders'
 const tab=ref<'orders'|'work-orders'>('orders'), loading=ref(false), orders=ref<CooperationServiceOrder[]>([]), workOrders=ref<ServiceWorkOrder[]>([])
@@ -19,7 +20,7 @@ const serviceLabels:Record<string,string>={handover:'取还车服务',parking:'�
 const sourceLabels:Record<string,string>={cooperation_service_order:'合作服务预约',after_sale:'订单售后',manual:'人工创建'}
 const orderStatusLabels:Record<string,string>={pending:'待确认',confirmed:'已确认',in_progress:'履约中',completed:'已完成',rejected:'已驳回',withdrawn:'已撤回'}
 const workOrderStatusLabels:Record<string,string>={pending_source:'待生成执行',published:'待接单',accepted:'已接单',pending_acceptance:'待验收',returned_for_rework:'整改中',completed:'已完成',cancelled:'已取消'}
-async function load(){loading.value=true;try{if(tab.value==='orders')orders.value=(await listCooperationServices('',1)).items;else workOrders.value=(await listServiceWorkOrders(1)).items}catch{}finally{loading.value=false}}
+async function load(){loading.value=true;try{if(tab.value==='orders')orders.value=(await listCooperationServices('',1)).items;else workOrders.value=(await listServiceWorkOrders(1)).items}catch(error){ElMessage.error(error instanceof Error ? error.message : '加载服务列表失败，请稍后重试')}finally{loading.value=false}}
 onMounted(load)
 </script>
 <style scoped>.page{padding:24px}.page-header{display:flex;justify-content:space-between;align-items:flex-start}.intro{color:#64748b;margin:8px 0 20px}</style>

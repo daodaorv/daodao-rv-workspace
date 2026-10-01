@@ -1,4 +1,5 @@
 import { customAlphabet } from 'nanoid'
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import { Prisma } from '@prisma/client'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -86,9 +87,7 @@ type CommentRecord = Prisma.CommunityCommentGetPayload<{
 }>
 
 function createHttpError(statusCode: number, message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = statusCode
-  return error
+  return createBusinessHttpError(statusCode, message)
 }
 
 function isAdminUser(request: { user: { userType: string } }) {
@@ -819,7 +818,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     })
   })
 
-  app.post('/v1/community/upload/image', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/community/upload/image', { preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
     const uploaded = await persistMultipartUpload(app, request, 'community')
     return success({
       url: uploaded.url,

@@ -10,7 +10,7 @@
         <el-option v-for="item in templates" :key="item.id+':'+item.version" :label="item.title + ' · 第'+item.version+'版'" :value="item.id+':'+item.version" :disabled="!item.available" />
       </el-select>
       <el-form label-position="top">
-        <el-form-item label="关联租赁订单或托管绑定编号"><el-input v-model="businessId" /></el-form-item>
+        <el-form-item label="关联业务编号"><el-input v-model="businessId" placeholder="租赁订单、托管绑定、销售订单或寄售委托编号" /></el-form-item>
         <el-form-item label="内容版本"><el-input-number v-model="version" :min="1" /></el-form-item>
         <p>订单号、租客和执行车辆信息由后端从关联业务自动取得，不在此重复填写。</p>
         <h3>个人签署方（须与业务本人一致）</h3>
@@ -44,10 +44,12 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber, ElOption, ElSelect, ElTable, ElTableColumn, ElMessageBox } from 'element-plus'
 import { request, requestText } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 const authStore = useAuthStore()
+const route = useRoute()
 const base = '/admin/v1/electronic-contracts'
 const templates = ref<Array<{ id: string; title: string; available: boolean; fields: string[];version:number;businessType:string }>>([])
 const records = ref<Array<{ id: string; title: string; businessId: string; version: number; status: string; archiveStatus: string }>>([])
@@ -58,7 +60,7 @@ const customer = ref({ accountId: '', fullName: '', identityCard: '', mobile: ''
 const enterprise = ref({ fullName: '', identityCard: '', email: '' })
 const editing = ref(false), busy = ref(false), message = ref(''), previewVisible = ref(false), html = ref('')
 const statusLabels: Record<string,string> = { draft:'待发起',sending:'发起中',uncertain:'发起待核实',pending:'待签署',signed:'已签待保全',preserved:'已保全',refused:'已拒签',voided:'已作废' }
-async function load() { try { records.value = await request(base); templates.value = await request(base+'/templates'); if(!selected.value)templateKey.value=templates.value[0]?templates.value[0].id+':'+templates.value[0].version:'' } catch { message.value='合同读取失败，请检查权限和后端连接' } }
+async function load() { try { records.value = await request(base); templates.value = await request(base+'/templates'); if(!selected.value){const preferred=templates.value.find(item=>item.businessType===route.query.businessType)||templates.value[0];templateKey.value=preferred?preferred.id+':'+preferred.version:''} } catch { message.value='合同读取失败，请检查权限和后端连接' } }
 async function create() {
   busy.value=true
   try {
@@ -66,8 +68,9 @@ async function create() {
     if (!actorId) throw new Error('请刷新登录资料后再创建合同')
     if(!selected.value)throw new Error('请先发布可签署的PDF模板')
     const rental=selected.value.businessType==='rental'
-    await request(base,{method:'POST',body:JSON.stringify({businessType:rental?'rental':'hosting',businessId:businessId.value,templateId:selected.value.id,templateVersion:selected.value.version,version:version.value,fields:fields.value,
-      signers:[{...customer.value,identityType:1,searchKey:rental?'承租方签署处':'委托人签署处'},{...enterprise.value,accountId:actorId,identityType:12,searchKey:rental?'出租方签署处':'运营方签署处'}]})})
+    const ownerFlow=['hosting','consignment'].includes(selected.value.businessType)
+    await request(base,{method:'POST',body:JSON.stringify({businessType:selected.value.businessType,businessId:businessId.value,templateId:selected.value.id,templateVersion:selected.value.version,version:version.value,fields:fields.value,
+      signers:[{...customer.value,identityType:1,searchKey:rental?'承租方签署处':ownerFlow?'委托人签署处':'买方签署处'},{...enterprise.value,accountId:actorId,identityType:12,searchKey:rental?'出租方签署处':ownerFlow?'运营方签署处':'卖方签署处'}]})})
     message.value='已冻结合同版本，请查看正文核对后发起'; editing.value=false; await load()
   } catch(error) {message.value=(error as Error).message} finally {busy.value=false}
 }
@@ -79,6 +82,6 @@ async function act(id:string, action:string) {
 async function preview(id:string) {try{const result=await request<Record<string, unknown>>(`${base}/${id}`);html.value=JSON.stringify(result.templateParameters??{说明:'此历史合同没有可展示的PDF参数'},null,2);previewVisible.value=true}catch{message.value='模板参数读取失败'}}
 async function sign(id:string) {try{const result=await request<{url:string}>(`${base}/${id}/signing-link`,{method:'POST'});window.open(result.url,'_blank','noopener,noreferrer')}catch{message.value='当前账号无法获取签署链接'}}
 async function download(id:string){try{const response=await requestText(`${base}/${id}/file`);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='电子合同.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch{message.value='合同尚不可下载'}}
-onMounted(load)
+onMounted(()=>{if(typeof route.query.businessId==='string'){businessId.value=route.query.businessId;customer.value.accountId=typeof route.query.accountId==='string'?route.query.accountId:'';editing.value=true}void load()})
 </script>
 <style scoped>.contracts{padding:24px}.contracts p{margin:12px 0}.contracts .el-form{max-width:800px;margin-top:20px}.preview{width:100%;height:70vh;border:0}</style>

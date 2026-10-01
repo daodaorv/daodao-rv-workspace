@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { fetchAdminVehicles } from '@/api/vehicles'
-import type { AdminVehicleRecord } from '@/api/types'
+import type { AdminVehicleRecord } from '@/api/types/vehicles'
 const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean; store?: string; businessForm?: string; allowedIds?: string[] }>(), { modelValue: '', disabled: false, store: '' })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [vehicle: AdminVehicleRecord | undefined] }>()
 const vehicles = ref<AdminVehicleRecord[]>([])

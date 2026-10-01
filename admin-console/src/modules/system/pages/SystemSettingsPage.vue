@@ -462,16 +462,7 @@ import {
   ElTabs
 } from 'element-plus'
 import { clearSystemTestData, fetchSystemSettings, seedSystemTestData, updateSystemSetting } from '@/api/system'
-import type {
-  SystemAlipaySettings,
-  SystemMapSettings,
-  SystemNotificationSettings,
-  SystemOssSettings,
-  SystemPaymentSettings,
-  SystemTelematicsSettings,
-  SystemSettingsCategory,
-  SystemWechatSettings
-} from '@/api/types'
+import type { SystemAlipaySettings, SystemMapSettings, SystemNotificationSettings, SystemOssSettings, SystemPaymentSettings, SystemTelematicsSettings, SystemSettingsCategory, SystemWechatSettings } from '@/api/types/system'
 import {
   buildSystemSettingsSavePlan,
   buildSystemTestDataActionPlan,

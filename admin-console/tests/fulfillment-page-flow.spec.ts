@@ -4,7 +4,7 @@ import {
   buildFulfillmentTaskSubmitPlan,
   evaluateFulfillmentTaskLoad
 } from '@/modules/fulfillment/task-page-logic'
-import type { FulfillmentTaskRecord } from '@/api/types'
+import type { FulfillmentTaskRecord } from '@/api/types/fulfillment'
 
 const baseDraft = {
   orderNo: 'DD202604260001',

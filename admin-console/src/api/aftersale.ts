@@ -8,40 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  AdminIncidentListPayload,
-  AdminIncidentListQuery,
-  AdminIncidentRecord,
-  AdminIncidentExpenseListPayload,
-  AdminIncidentExpenseListQuery,
-  AdminIncidentExpenseRecord,
-  AdminIncidentReconciliationExportPayload,
-  AdminIncidentReconciliationExportQuery,
-  AdminIncidentVendorSettlementListPayload,
-  AdminIncidentVendorSettlementListQuery,
-  AdminIncidentVendorSettlementRecord,
-  AdminIncidentResolutionListPayload,
-  AdminIncidentResolutionListQuery,
-  AdminIncidentResolutionRecord,
-  AdminRenewalListPayload,
-  AdminRenewalListQuery,
-  AdminRenewalRecord,
-  CreateAdminIncidentReportParams,
-  CreateAdminIncidentExpenseParams,
-  CreateAdminIncidentResolutionParams,
-  CreateAdminIncidentVendorSettlementParams,
-  ReviewAdminIncidentExpenseParams,
-  ReviewAdminRenewalParams,
-  SubmitAdminIncidentProductionResolutionClaimCallbackParams,
-  SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams,
-  SubmitAdminIncidentResolutionClaimCallbackParams,
-  SubmitAdminIncidentVendorSettlementPaymentCallbackParams,
-  UpdateAdminIncidentExpenseTaxValidationParams,
-  UpdateAdminIncidentResolutionStatusParams,
-  UpdateAdminIncidentVendorSettlementPaymentProofParams,
-  UpdateAdminIncidentVendorSettlementStatusParams,
-  UpdateAdminIncidentStatusParams
-} from './types'
+import type { AdminIncidentListPayload, AdminIncidentListQuery, AdminIncidentRecord, AdminIncidentExpenseListPayload, AdminIncidentExpenseListQuery, AdminIncidentExpenseRecord, AdminIncidentReconciliationExportPayload, AdminIncidentReconciliationExportQuery, AdminIncidentVendorSettlementListPayload, AdminIncidentVendorSettlementListQuery, AdminIncidentVendorSettlementRecord, AdminIncidentResolutionListPayload, AdminIncidentResolutionListQuery, AdminIncidentResolutionRecord, AdminRenewalListPayload, AdminRenewalListQuery, AdminRenewalRecord, CreateAdminIncidentReportParams, CreateAdminIncidentExpenseParams, CreateAdminIncidentResolutionParams, CreateAdminIncidentVendorSettlementParams, ReviewAdminIncidentExpenseParams, ReviewAdminRenewalParams, SubmitAdminIncidentProductionResolutionClaimCallbackParams, SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams, SubmitAdminIncidentResolutionClaimCallbackParams, SubmitAdminIncidentVendorSettlementPaymentCallbackParams, UpdateAdminIncidentExpenseTaxValidationParams, UpdateAdminIncidentResolutionStatusParams, UpdateAdminIncidentVendorSettlementPaymentProofParams, UpdateAdminIncidentVendorSettlementStatusParams, UpdateAdminIncidentStatusParams } from './types/aftersale'
 
 function buildRenewalQuery(params?: AdminRenewalListQuery) {
   const query = new URLSearchParams()

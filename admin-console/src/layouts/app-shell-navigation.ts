@@ -40,7 +40,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/enterprise/bookings', label: '企业租车与团建', helper: '合同、发票、授信与对公结算准备度', actionCode: 'enterprise.bookings.manage' },
   ] },
   { key: 'mall', label: '房车商城', helper: '新车、二手、寄售与配件交易', items: [
-    { to: '/mall', label: '商城管理', helper: '销售分类、车源审核与交易订单', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage'] },
+    { to: '/mall', label: '商城管理', helper: '销售分类、车源审核与交易订单', actionCode: 'finance.view', anyActionCodes: ['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage', 'mall.consignments.view'] },
   ] },
   { key: 'hosting', label: '托管中心', helper: '托管申请、审核与资产运营', items: [
     { to: '/hosting/purchase-applications', label: '托管购车', helper: '申请审核', actionCode: 'hosting.purchase.review' },

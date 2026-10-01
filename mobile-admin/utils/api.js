@@ -1,4 +1,6 @@
 import { del, get, post, put } from './request'
+import { API_BASE_URL } from './request'
+import { getAccessToken } from './session'
 import {
   buildFulfillmentTaskStatusPayload,
   buildFulfillmentTaskStatusPath,
@@ -84,6 +86,7 @@ export const fetchMallAppointments = (page = 1) => get('/ops/v1/mall/appointment
 export const recordMallViewingResult = (id, data) => post(`/ops/v1/mall/appointments/${encodeURIComponent(id)}/result`, data)
 export const fetchMallDeliveries = (page = 1) => get('/ops/v1/mall/deliveries', { page, pageSize: 20 })
 export const completeMallDelivery = (id, data) => post(`/ops/v1/mall/deliveries/${encodeURIComponent(id)}/complete`, data)
+export const uploadMallDeliveryEvidence = (id, filePath) => new Promise((resolve, reject) => uni.uploadFile({ url: `${API_BASE_URL}/ops/v1/mall/deliveries/${encodeURIComponent(id)}/evidence/upload`, filePath, name: 'file', header: { Authorization: `Bearer ${getAccessToken()}` }, success: response => { try { const payload = JSON.parse(response.data); if (response.statusCode !== 200 || payload.code !== 0) reject(new Error(payload.message || '凭证上传失败')); else resolve(payload) } catch { reject(new Error('凭证上传响应无效')) } }, fail: reject }))
 
 export function fetchStaticParkingRecords(params = {}) {
   return get('/ops/v1/static-parking', params)

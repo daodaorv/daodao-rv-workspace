@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HostingPurchaseApplicationRecord } from '@/api/types'
+import type { HostingPurchaseApplicationRecord } from '@/api/types/hosting'
 import {
   buildHostingPurchaseReviewPlan,
   evaluateHostingPurchaseLoad,

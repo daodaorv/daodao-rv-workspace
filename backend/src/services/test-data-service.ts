@@ -128,6 +128,13 @@ function buildDeletionModelOrder() {
     ordered.splice(scopeIndex, 1)
     ordered.splice(ordered.indexOf('CommissionPlan'), 0, 'CommissionPlanScope')
   }
+  for (const child of ['CooperationPartnerRole']) {
+    const childIndex = ordered.indexOf(child)
+    if (childIndex > ordered.indexOf('CooperationPartner')) {
+      ordered.splice(childIndex, 1)
+      ordered.splice(ordered.indexOf('CooperationPartner'), 0, child)
+    }
+  }
   return ordered
 }
 
@@ -175,7 +182,12 @@ export async function clearManualVerificationData(prisma: PrismaClient): Promise
   const modelCounts: Record<string, number> = {}
   let totalDeleted = 0
 
-  for (const modelName of buildDeletionModelOrder()) {
+  let pendingModels = buildDeletionModelOrder()
+  while (pendingModels.length) {
+    const deferredModels: string[] = []
+    let passDeleted = 0
+    let dependencyError: unknown
+  for (const modelName of pendingModels) {
     if (DELETE_MODEL_EXCLUDES.has(modelName)) {
       continue
     }
@@ -185,19 +197,47 @@ export async function clearManualVerificationData(prisma: PrismaClient): Promise
       continue
     }
 
-    const whereSql = buildDeleteWhereSql(model)
+    let whereSql = buildDeleteWhereSql(model)
+    if (modelName === 'CommissionPlanScope') {
+      const parent = modelByName.get('CommissionPlan')
+      const parentCondition = parent ? buildDeleteWhereSql(parent) : ''
+      if (parentCondition) {
+        whereSql = `(${whereSql}) OR "planId" IN (SELECT "id" FROM "CommissionPlan" WHERE ${parentCondition})`
+      }
+    }
+    if (modelName === 'CooperationPartnerRole') {
+      const parent = modelByName.get('CooperationPartner')
+      const parentCondition = parent ? buildDeleteWhereSql(parent) : ''
+      if (parentCondition) {
+        whereSql = `(${whereSql}) OR "partnerId" IN (SELECT "id" FROM "CooperationPartner" WHERE ${parentCondition})`
+      }
+    }
     if (!whereSql) {
       continue
     }
 
-    const deleted = await prisma.$executeRawUnsafe(
-      `DELETE FROM ${quoteIdent(model.dbName ?? model.name)} WHERE ${whereSql}`
-    )
+    let deleted: number
+    try {
+      deleted = await prisma.$executeRawUnsafe(
+        `DELETE FROM ${quoteIdent(model.dbName ?? model.name)} WHERE ${whereSql}`
+      )
+    } catch (error) {
+      // 双向可空关系会让拓扑排序出现环；先删除其他标记子记录，再重试父记录。
+      // 只重试外键约束，绝不扩大删除条件或关闭数据库约束。
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2010' || String(error.meta?.code) !== '23503') throw error
+      deferredModels.push(modelName)
+      dependencyError = error
+      continue
+    }
 
     if (deleted > 0) {
       modelCounts[modelName] = deleted
       totalDeleted += deleted
+      passDeleted += deleted
     }
+  }
+    if (deferredModels.length && !passDeleted) throw dependencyError
+    pendingModels = deferredModels
   }
 
   await prisma.$executeRawUnsafe(

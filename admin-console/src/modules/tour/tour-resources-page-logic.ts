@@ -1,16 +1,4 @@
-import type {
-  AddAdminTourImageParams,
-  AdminTourBatchCalendarItem,
-  AdminTourBatchRecord,
-  AdminTourCancellationPolicy,
-  AdminTourDetailPayload,
-  AdminTourRecord,
-  DeleteAdminTourImageParams,
-  ReorderAdminTourImagesParams,
-  UpdateAdminTourBatchParams,
-  UpdateAdminTourBatchCalendarParams,
-  UpdateAdminTourProfileParams
-} from '@/api/types'
+import type { AddAdminTourImageParams, AdminTourBatchCalendarItem, AdminTourBatchRecord, AdminTourCancellationPolicy, AdminTourDetailPayload, AdminTourRecord, DeleteAdminTourImageParams, ReorderAdminTourImagesParams, UpdateAdminTourBatchParams, UpdateAdminTourBatchCalendarParams, UpdateAdminTourProfileParams } from '@/api/types/tours'
 
 type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>

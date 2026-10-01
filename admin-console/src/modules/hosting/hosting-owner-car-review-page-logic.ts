@@ -1,11 +1,5 @@
-import type {
-  FulfillmentTaskAssetIntakeInput,
-  UpdateFulfillmentTaskStatusParams,
-  HostingOwnerCarApplicationListPayload,
-  HostingOwnerCarApplicationRecord,
-  HostingOwnerCarApplicationStatus,
-  ReviewHostingOwnerCarApplicationResult
-} from '@/api/types'
+import type { FulfillmentTaskAssetIntakeInput, UpdateFulfillmentTaskStatusParams } from '@/api/types/fulfillment'
+import type { HostingOwnerCarApplicationListPayload, HostingOwnerCarApplicationRecord, HostingOwnerCarApplicationStatus, ReviewHostingOwnerCarApplicationResult } from '@/api/types/hosting'
 
 export type HostingOwnerCarReviewAction = 'approve' | 'reject'
 

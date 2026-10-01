@@ -1,14 +1,4 @@
-import type {
-  HostingAssetOperationSummary,
-  HostingAssetRiskRecord,
-  HostingIncomeLedgerPayload,
-  HostingIncomeLedgerRecord,
-  HostingIncomeSummary,
-  HostingVehicleBindingListPayload,
-  HostingVehicleBindingRecord,
-  HostingWithdrawLedgerRecord,
-  SubmitHostingVehicleBindingParams
-} from '@/api/types'
+import type { HostingAssetOperationSummary, HostingAssetRiskRecord, HostingIncomeLedgerPayload, HostingIncomeLedgerRecord, HostingIncomeSummary, HostingVehicleBindingListPayload, HostingVehicleBindingRecord, HostingWithdrawLedgerRecord, SubmitHostingVehicleBindingParams } from '@/api/types/hosting'
 
 type PermissionSet = ReadonlySet<string>
 

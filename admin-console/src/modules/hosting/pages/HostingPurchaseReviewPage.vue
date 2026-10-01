@@ -116,10 +116,7 @@ import {
   ElTag
 } from 'element-plus'
 import { fetchHostingPurchaseApplications, reviewHostingPurchaseApplication } from '@/api/hosting'
-import type {
-  HostingPurchaseApplicationRecord,
-  HostingPurchaseApplicationStatus
-} from '@/api/types'
+import type { HostingPurchaseApplicationRecord, HostingPurchaseApplicationStatus } from '@/api/types/hosting'
 import { formatDateTime } from '@/modules/orders/order-utils'
 import {
   buildHostingPurchaseReviewPlan,

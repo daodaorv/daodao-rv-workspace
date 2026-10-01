@@ -314,11 +314,7 @@ import {
   fetchFulfillmentTasks,
   updateFulfillmentTaskStatus
 } from '@/api/fulfillment'
-import type {
-  FulfillmentAssignee,
-  FulfillmentTaskRecord,
-  FulfillmentTaskStatus
-} from '@/api/types'
+import type { FulfillmentAssignee, FulfillmentTaskRecord, FulfillmentTaskStatus } from '@/api/types/fulfillment'
 import { buildTaskFocusNotice, parseTaskFocusQuery } from '../task-focus'
 import {
   buildFulfillmentTaskActionPlan,

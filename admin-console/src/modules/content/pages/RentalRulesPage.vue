@@ -71,10 +71,7 @@ import {
 } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { fetchRentalRules, saveRentalRules } from '@/api/content'
-import type {
-  RentalRuleProductType,
-  RentalRuleSection
-} from '@/api/types'
+import type { RentalRuleProductType, RentalRuleSection } from '@/api/types/rental-rules'
 import {
   buildRentalRulesSavePlan,
   createEditableRentalRuleSection,

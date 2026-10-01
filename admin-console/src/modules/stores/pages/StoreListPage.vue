@@ -415,7 +415,7 @@ import {
 } from '@/api/store'
 import { fetchMapClientConfig } from '@/api/system'
 import { fetchAdminVehicles, updateAdminVehicleProfile, updateAdminVehicleStatus } from '@/api/vehicles'
-import type { AdminStoreConfigurationOptionsPayload, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types'
+import type { AdminStoreConfigurationOptionsPayload, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types/stores'
 import {
   buildAdminCityDeletePlan,
   buildAdminCityUpdatePlan,

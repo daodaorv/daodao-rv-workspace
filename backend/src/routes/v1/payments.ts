@@ -192,7 +192,7 @@ function resolvePaymentRequest(body: z.infer<typeof createPaymentSchema>) {
 }
 
 export async function registerPaymentRoutes(app: FastifyInstance) {
-  app.post('/v1/payments', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.post('/v1/payments', { preHandler: [app.authenticate], config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     const body = createPaymentSchema.parse(request.body)
     const resolvedPayment = resolvePaymentRequest(body)
 
@@ -317,7 +317,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     return success(toPaymentPayload(latest))
   })
 
-  app.post('/v1/payments/transfer-proof', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.post('/v1/payments/transfer-proof', { preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
     const body = createTransferProofSchema.parse(request.body)
     const orderResult = await assertOrderAccess(request, body.orderNo)
 

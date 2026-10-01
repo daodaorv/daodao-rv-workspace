@@ -6,22 +6,9 @@ import {
   encodeRequiredPathParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  AdminUploadAssetPayload,
-  ContentPageBlockRecord,
-  ContentPageListPayload,
-  ContentPageListQuery,
-  ContentPagePreviewPayload,
-  ContentPageRecord,
-  ContentBannerItem,
-  CreateContentPageParams,
-  PublishContentPageParams,
-  ContentNoticeItem,
-  RentalRuleDocument,
-  RentalRuleProductType,
-  RollbackContentPageParams,
-  SaveContentPageDraftParams
-} from './types'
+import type { AdminUploadAssetPayload } from './types/shared'
+import type { ContentPageBlockRecord, ContentPageListPayload, ContentPageListQuery, ContentPagePreviewPayload, ContentPageRecord, ContentBannerItem, CreateContentPageParams, PublishContentPageParams, ContentNoticeItem, RollbackContentPageParams, SaveContentPageDraftParams } from './types/content'
+import type { RentalRuleDocument, RentalRuleProductType } from './types/rental-rules'
 
 function requireArray<T>(value: T[], fieldName: string) {
   if (!Array.isArray(value)) {

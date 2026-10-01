@@ -56,7 +56,7 @@
 </template>
 <script setup lang="ts">
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
-import type { AdminVehicleRecord } from '@/api/types'
+import type { AdminVehicleRecord } from '@/api/types/vehicles'
 const selectedVehicleId = ref('')
 function selectLibraryVehicle(vehicle: AdminVehicleRecord | undefined) { form.value.vehicleName = vehicle?.name || ''; form.value.licensePlate = vehicle?.licensePlate || ''; form.value.vehicleType = vehicle?.vehicleType || '' }
 

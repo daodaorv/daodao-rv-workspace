@@ -1,5 +1,15 @@
 # 本地环境与验证
 
+## 2026-10-01 整改质量检查入口
+
+首次安装须在根目录执行 `npm ci`，再安装四端依赖；根目录新增 ESLint、Vue/TS 解析器和 Prettier，CI 已同步根锁文件安装。`npm run lint` 现在执行真实 ESLint、车辆类型同步和移动端结构检查；类型检查仍独立执行 `npm run typecheck`。
+
+`config/eslint-warning-baseline.json` 仅记录既有警告，按文件/规则/消息计数；新增警告与所有错误阻断，存量必须逐模块减少，2026-12-01 到期。uni-app 条件编译的三个文件有具体规则例外；不全局关闭不可达代码检查。
+
+PC 覆盖率使用 `npm --prefix admin-console run test:coverage`，报告位于 `admin-console/coverage`。全 `src` 分母包含未导入的 TS/Vue；高风险域门禁单独检查全部 TS 逻辑及 API，行60%、分支40%。Vue页面组件和E2E验收仍须单独执行，逻辑门禁通过不代表页面已验收。覆盖计算器验证：`node --test scripts/tests/coverage-summary.test.mjs`。
+
+按需格式检查使用 `npm run format:check -- <目标文件>`，不要无目标全仓重排。PC请求层已仅整理格式并跑会话回归；生产构建主包仍约1048kB，性能优化尚未完成。
+
 ## 2026-09-21 PC菜单治理验证
 
 PC 管理端固定使用 http://localhost:5175；用户 H5 固定使用 http://localhost:5174；移动管理端 H5 固定使用 http://localhost:5173。后端固定使用 http://127.0.0.1:3001。真实 Edge 回归使用 `ADMIN_CONSOLE_E2E_BROWSER_CHANNEL=msedge` 及 `ADMIN_CONSOLE_E2E_FRONTEND_PORT=5175`。

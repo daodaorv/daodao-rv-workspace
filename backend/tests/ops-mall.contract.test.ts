@@ -40,3 +40,28 @@ it('现场人员只读取本人门店的分配预约并登记真实到店结果'
     await app.close()
   }
 })
+
+it('交付凭证上传严格绑定当前人员和任务', async () => {
+  const app = await createApp()
+  const store = await app.prisma.store.findFirstOrThrow()
+  const staff = await app.prisma.account.create({ data: { phone: `mall-delivery-${randomUUID()}`, nickname: '交付人员', avatar: '', passwordHash: 'unused', userType: 'mobile_admin', adminStoreId: store.id, roles: [] } })
+  const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `OPS-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId: staff.id, status: 'paid', totalAmountCents: 100, paidAmountCents: 100, resourceSnapshot: {}, feeSnapshot: [], createdById: staff.id } })
+  const task = await app.prisma.mallDeliveryTask.create({ data: { orderId: order.id, storeId: store.id, assigneeId: staff.id, status: 'in_progress' } })
+  const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [] })
+  const boundary = 'mall-delivery-boundary'
+  const payload = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="delivery.txt"\r\nContent-Type: text/plain\r\n\r\ndelivery evidence\r\n--${boundary}--\r\n`)
+  try {
+    await app.prisma.mallDeliveryTask.update({ where: { id: task.id }, data: { assigneeId: null } })
+    const forbidden = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/evidence/upload`, headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload })
+    expect(forbidden.statusCode, forbidden.body).toBe(404)
+    expect(await app.prisma.fileAsset.count({ where: { kind: `mall-transfer-${order.id}` } })).toBe(0)
+    await app.prisma.mallDeliveryTask.update({ where: { id: task.id }, data: { assigneeId: staff.id } })
+    const uploaded = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/evidence/upload`, headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload })
+    expect(uploaded.statusCode, uploaded.body).toBe(200)
+    const assetId = uploaded.json().data.assetId
+    expect(await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: `mall-transfer-${order.id}`, uploadedBy: staff.id } })).not.toBeNull()
+    const complete = await app.inject({ method: 'POST', url: `/api/ops/v1/mall/deliveries/${task.id}/complete`, headers: { authorization: `Bearer ${token}` }, payload: { expectedVersion: task.expectedVersion.toISOString(), evidenceAssetId: assetId, receiver: '测试接收人', note: '已核对交付凭证' } })
+    expect(complete.statusCode, complete.body).toBe(200)
+    expect(complete.json().data.status).toBe('completed')
+  } finally { await app.prisma.mallDeliveryTask.delete({ where: { id: task.id } }); await app.prisma.salesTransactionOrder.delete({ where: { id: order.id } }); await app.prisma.fileAsset.deleteMany({ where: { kind: `mall-transfer-${order.id}` } }); await app.prisma.account.delete({ where: { id: staff.id } }); await app.close() }
+})

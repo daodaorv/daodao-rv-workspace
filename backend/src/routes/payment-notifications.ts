@@ -7,7 +7,7 @@ export async function registerPaymentNotifications(app: FastifyInstance) {
     // Encapsulated parser: signature verification must use the original UTF-8 body.
     scope.removeContentTypeParser('application/json')
     scope.addContentTypeParser(['application/json', 'application/x-www-form-urlencoded'], { parseAs: 'string', bodyLimit: 65536 }, (_request, body, done) => done(null, body))
-    scope.post('/api/v1/payments/notify/wechat', async (request, reply) => {
+    scope.post('/api/v1/payments/notify/wechat', { config: { rateLimit: { max: 300, timeWindow: '1 minute', keyGenerator: (request: { ip: string }) => `callback-ip:${request.ip}` } } }, async (request, reply) => {
       try {
         if (typeof request.body !== 'string') throw new Error('invalid body')
         const notice = decodeWechatNotification(await wechatConfig(), request.headers, request.body)
@@ -18,7 +18,7 @@ export async function registerPaymentNotifications(app: FastifyInstance) {
         return reply.code(500).send({ code: 'FAIL', message: '支付通知处理失败' })
       }
     })
-    scope.post('/api/v1/payments/notify/alipay', async (request, reply) => {
+    scope.post('/api/v1/payments/notify/alipay', { config: { rateLimit: { max: 300, timeWindow: '1 minute', keyGenerator: (request: { ip: string }) => `callback-ip:${request.ip}` } } }, async (request, reply) => {
       try {
         if (typeof request.body !== 'string') throw new Error('invalid body')
         const notice = decodeAlipayNotification(await alipayConfig(), request.body)

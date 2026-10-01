@@ -123,7 +123,7 @@ import { ElAlert, ElButton, ElTag } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { fetchAdminWorkbench } from '@/api/fulfillment'
-import type { FulfillmentTaskRecord } from '@/api/types'
+import type { FulfillmentTaskRecord } from '@/api/types/fulfillment'
 import { useAuthStore } from '@/stores/auth'
 import {
   createAdminWorkbenchQuickActions,

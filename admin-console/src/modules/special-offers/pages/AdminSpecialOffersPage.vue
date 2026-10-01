@@ -192,7 +192,9 @@ import {
 } from 'element-plus'
 import { loadSpecialOfferLookups } from '../special-offer-lookups'
 import { createAdminSpecialOffer, fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer } from '@/api/special-offers'
-import type { AdminSpecialOfferRecord, AdminVehicleRecord, StoreItem } from '@/api/types'
+import type { AdminSpecialOfferRecord } from '@/api/types/special-offers'
+import type { AdminVehicleRecord } from '@/api/types/vehicles'
+import type { StoreItem } from '@/api/types/stores'
 import type { EditableAdminSpecialOfferDraft } from '../special-offer-page-logic'
 import {
   buildAdminSpecialOfferUpdatePlan,

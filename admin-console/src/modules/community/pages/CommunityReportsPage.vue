@@ -205,11 +205,7 @@ import {
   handleAdminCommunityReport,
   reviewAdminCommunityComment
 } from '@/api/community'
-import type {
-  AdminCommunityModeratedCommentRecord,
-  AdminCommunityReportRecord,
-  HandleAdminCommunityReportParams
-} from '@/api/types'
+import type { AdminCommunityModeratedCommentRecord, AdminCommunityReportRecord, HandleAdminCommunityReportParams } from '@/api/types/community'
 import { formatDateTime } from '@/modules/orders/order-utils'
 import {
   buildCommunityCommentReviewPlan,

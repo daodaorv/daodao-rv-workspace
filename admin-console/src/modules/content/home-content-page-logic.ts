@@ -1,4 +1,4 @@
-import type { ContentBannerItem, ContentNoticeItem } from '@/api/types'
+import type { ContentBannerItem, ContentNoticeItem } from '@/api/types/content'
 
 type UnsafeContentBannerItem = Partial<Record<keyof ContentBannerItem, unknown>>
 type UnsafeContentNoticeItem = Partial<Record<keyof ContentNoticeItem, unknown>>

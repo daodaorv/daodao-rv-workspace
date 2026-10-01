@@ -1,13 +1,5 @@
-import type {
-  AdminCommunityAuthor,
-  AdminCommunityCommentPostSummary,
-  AdminCommunityModeratedCommentRecord,
-  AdminCommunityReportRecord,
-  AdminCommunityReportTargetSummary,
-  HandleAdminCommunityReportParams,
-  PaginationPayload,
-  ReviewAdminCommunityCommentParams
-} from '@/api/types'
+import type { AdminCommunityAuthor, AdminCommunityCommentPostSummary, AdminCommunityModeratedCommentRecord, AdminCommunityReportRecord, AdminCommunityReportTargetSummary, HandleAdminCommunityReportParams, ReviewAdminCommunityCommentParams } from '@/api/types/community'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

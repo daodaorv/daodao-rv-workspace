@@ -1,10 +1,5 @@
-import type {
-  AdminCouponListPayload,
-  AdminCouponOperationSummaryPayload,
-  AdminCouponPreviewPayload,
-  AdminCouponRecord,
-  PaginationPayload
-} from '@/api/types'
+import type { AdminCouponListPayload, AdminCouponOperationSummaryPayload, AdminCouponPreviewPayload, AdminCouponRecord } from '@/api/types/coupons'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

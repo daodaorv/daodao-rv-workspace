@@ -14,6 +14,6 @@ describe('商城车源独立授权入口', () => {
   })
   it('菜单与路由使用一致的查看授权', () => {
     const item = menuGroups.flatMap(group => group.items).find(item => item.to === '/mall')
-    expect(item?.anyActionCodes).toEqual(['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage'])
+    expect(item?.anyActionCodes).toEqual(['finance.view', 'mall.listings.view', 'mall.leads.manage', 'mall.appointments.manage', 'mall.consignments.view'])
   })
 })

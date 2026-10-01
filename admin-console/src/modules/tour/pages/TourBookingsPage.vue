@@ -205,13 +205,7 @@ import {
   reviewAdminTourRefund,
   updateAdminTourBookingStatus
 } from '@/api/tour'
-import type {
-  AdminTourBatchStatus,
-  AdminTourBookingRecord,
-  AdminTourBookingStatus,
-  AdminTourPaymentStatus,
-  AdminTourRecord
-} from '@/api/types'
+import type { AdminTourBatchStatus, AdminTourBookingRecord, AdminTourBookingStatus, AdminTourPaymentStatus, AdminTourRecord } from '@/api/types/tours'
 import { formatAmount, formatDateTime } from '@/modules/orders/order-utils'
 import { useAuthStore } from '@/stores/auth'
 import {

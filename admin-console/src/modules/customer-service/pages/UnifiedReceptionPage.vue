@@ -67,7 +67,7 @@ import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { closeAdminConversation, fetchAdminConversationDetail, fetchAdminConversations, replyAdminConversation, updateAdminConversationInquiry } from '@/api/conversations'
-import type { AdminConversationRecord } from '@/api/types'
+import type { AdminConversationRecord } from '@/api/types/reception'
 import { buildInquiryPayload, canReply, channelLabel, createInquiryDraft, type InquiryDraft } from '../unified-reception-page-logic'
 import { startReceptionPolling } from '../reception-polling'
 

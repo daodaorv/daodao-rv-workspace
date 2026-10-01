@@ -94,24 +94,34 @@ import { registerVehicleRoutes } from './routes/v1/vehicles.js'
 import { registerWalletRoutes } from './routes/v1/wallet.js'
 import { registerMallRoutes } from './routes/v1/mall.js'
 import type { AppConfig } from './config.js'
+import { validateSecurityConfig } from './config/security.js'
+import { safeLoggerOptions } from './lib/safe-logger.js'
 
 export async function buildApp(config: AppConfig) {
+  const allowedOrigins = validateSecurityConfig(config.nodeEnv, config.jwtSecret, config.corsAllowedOrigins.join(','))
   const app = Fastify({
     logger: {
+      ...safeLoggerOptions,
       level: config.nodeEnv === 'development' ? 'info' : 'warn'
     }
   })
 
   await app.register(cors, {
-    origin: config.corsAllowedOrigins.length > 0
-      ? config.corsAllowedOrigins
+    origin: allowedOrigins.length > 0
+      ? allowedOrigins
       : config.nodeEnv !== 'production',
     credentials: true,
+    exposedHeaders: ['X-Request-Id'],
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
   })
 
   await app.register(rateLimit, {
     global: false,
+    hook: 'preHandler',
+    keyGenerator: (request) => {
+      const accountId = typeof request.user?.sub === 'string' ? request.user.sub : undefined
+      return accountId ? `account:${accountId}` : `ip:${request.ip}`
+    },
     timeWindow: '1 minute',
     errorResponseBuilder: () => ({
       statusCode: 429,

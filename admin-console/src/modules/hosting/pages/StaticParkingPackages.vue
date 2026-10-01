@@ -6,7 +6,7 @@
       
       <el-form-item label="场地"><el-radio-group v-model="draft.parkingType"><el-radio value="outdoor">露天</el-radio><el-radio value="indoor">室内</el-radio></el-radio-group></el-form-item>
       <el-form-item label="车型"><el-select v-model="draft.vehicleType" placeholder="请选择房车类型" filterable><el-option v-if="draft.vehicleType && !isVehicleType(draft.vehicleType)" :value="draft.vehicleType" :label="getVehicleTypeLabel(draft.vehicleType)" disabled /><el-option-group v-for="group in VEHICLE_TYPE_GROUPS" :key="group.label" :label="group.label"><el-option v-for="option in group.options" :key="option.value" :label="option.label" :value="option.value" /></el-option-group></el-select></el-form-item>
-      <el-form-item label="月价（元）"><el-input-number v-model="monthlyPrice" :min="0.01" :precision="2" /></el-form-item><el-form-item label="季度折扣"><el-input-number v-model="quarterDiscount" :min="0" :max="100" /></el-form-item><el-form-item label="年度折扣"><el-input-number v-model="yearDiscount" :min="0" :max="100" /></el-form-item><el-form-item label="预计售价">月 ¥{{monthlyPrice.toFixed(2)}}　季度 ¥{{quarterPrice.toFixed(2)}}　年度 ¥{{yearPrice.toFixed(2)}}</el-form-item>
+      <el-form-item label="月价（元）"><el-input-number v-model="monthlyPrice" :min="0.01" :precision="2" /></el-form-item><el-form-item label="季度折扣"><el-input-number v-model="quarterDiscount" :min="0" :max="100" /></el-form-item><el-form-item label="年度折扣"><el-input-number v-model="yearDiscount" :min="0" :max="100" /></el-form-item><el-form-item label="预计售价">月 ¥{{monthlyPrice.toFixed(2)}} 季度 ¥{{quarterPrice.toFixed(2)}} 年度 ¥{{yearPrice.toFixed(2)}}</el-form-item>
       <el-form-item label="上架"><el-switch v-model="draft.active" /></el-form-item>
       <el-form-item><el-button type="primary" :loading="saving" @click="save">保存套餐</el-button><el-button @click="reset">新增套餐</el-button></el-form-item>
     </el-form>
@@ -34,4 +34,6 @@ async function save(){if(!isVehicleType(draft.value.vehicleType)){error.value='�
 async function review(id:string,decision:string){saving.value=true;try{await request(`${base}/${id}/review`,{method:'POST',body:JSON.stringify({decision})});await load()}catch(e){error.value=e instanceof Error?e.message:'审核失败'}finally{saving.value=false}}
 onMounted(load)
 </script>
+
+
 

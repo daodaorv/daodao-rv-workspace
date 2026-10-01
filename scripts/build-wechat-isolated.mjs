@@ -29,7 +29,9 @@ for (const project of target === 'all' ? ['miniprogram', 'mobile-admin'] : [targ
   if (result.status !== 0) process.exit(result.status || 1)
   if (project === 'miniprogram') {
     const app = JSON.parse(readFileSync(path.join(output, 'app.json'), 'utf8'))
-    if (app.pages[0] !== 'pages/index/index' || !app.pages.includes('pages/order/acceptance') || !app.pages.includes('pages/order/cooperation')) throw new Error('首页、合作交接或验收页面注册不符合预期')
+    const registeredPages = [...app.pages, ...(app.subPackages ?? []).flatMap(pkg => pkg.pages.map(page => `${pkg.root}/${page}`))]
+    if (app.pages[0] !== 'pages/index/index' || !registeredPages.includes('pages/order/acceptance') || !registeredPages.includes('pages/order/cooperation')) throw new Error('首页、合作交接或验收页面注册不符合预期')
+    if (app.tabBar?.list?.[2]?.pagePath !== 'pages/mall/index' || !['index', 'detail', 'sell', 'progress'].every(page => registeredPages.includes(`pages/mall-sub/${page}`))) throw new Error('商城tab或普通分包页面注册不符合预期')
   }
   if (project === 'mobile-admin' && !JSON.parse(readFileSync(path.join(output, 'app.json'), 'utf8')).pages.includes('pages/cooperation/index')) throw new Error('移动合作停车入口未进入构建产物')
   if (!existsSync(path.join(output, project === 'miniprogram' ? 'components/business/AcceptanceSignaturePad.js' : 'components/AcceptanceSignaturePad.js'))) throw new Error('手写签署组件未进入构建产物')

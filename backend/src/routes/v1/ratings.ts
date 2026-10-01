@@ -79,7 +79,7 @@ function toRatingPayload(item: {
 }
 
 export async function registerRatingRoutes(app: FastifyInstance) {
-  app.post('/v1/ratings/upload-image', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/ratings/upload-image', { preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
     const uploaded = await persistMultipartUpload(app, request, 'ratings')
     return success({
       url: uploaded.url,

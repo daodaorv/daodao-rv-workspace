@@ -69,7 +69,7 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
     return success({ prefix, folders: [...folderMap.values()].sort((a, b) => a.name.localeCompare(b.name)), items: directAssets.slice(start, start + query.pageSize), pagination: { current: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) } })
   })
 
-  app.post('/v1/media-library/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.post('/v1/media-library/assets/upload', { preHandler: [app.authenticate], config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
     const uploaded = await persistMultipartUpload(app, request, 'media-library', { mediaOnly: true, maxBytes: 50 * 1024 * 1024 })
     return reply.send(success(uploaded))

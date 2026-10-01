@@ -86,7 +86,8 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/mall\/consignment-mandates\/[^/]+\/settlement$/, actionCode: 'mall.settlements.submit' },
   { methods: ['POST'], pattern: /^\/v1\/mall\/consignment-mandates\/[^/]+\/settlement\/review$/, actionCode: 'mall.settlements.review' },
   { methods: ['POST'], pattern: /^\/v1\/mall\/consignment-mandates\/[^/]+\/settlement\/payment-(?:evidence\/upload|record)$/, actionCode: 'mall.settlements.payment-record' },
-  { pattern: /^\/v1\/mall\/(?:consignment-mandates|sell-applications)(?:\/.*)?$/, actionCode: 'finance.view' },
+  { methods: ['GET'], pattern: /^\/v1\/mall\/(?:consignment-mandates|sell-applications)(?:\/.*)?$/, actionCode: 'mall.consignments.view' },
+  { pattern: /^\/v1\/mall\/(?:consignment-mandates|sell-applications)(?:\/.*)?$/, actionCode: 'mall.consignments.manage' },
   { pattern: /^\/v1\/hosting\/static-parking(?:\/.*)?$/, actionCode: 'hosting.operations.manage' },
   { pattern: /^\/v1\/crowdfunding(?:\/.*)?$/, actionCode: 'crowdfunding.operations.manage' },
   { pattern: /^\/v1\/enterprise-bookings(?:\/.*)?$/, actionCode: 'enterprise.bookings.manage' },
@@ -125,9 +126,10 @@ function normalizeAdminPath(rawUrl: string) {
   return path.replace(/^\/api\/admin(?=\/)/, '') || '/'
 }
 
-export function resolveAdminActionCode(method: string, rawUrl: string) {
+export function resolveAdminActionCode(method: string, rawUrl: string, body?: unknown) {
   const normalizedMethod = method.toUpperCase()
   const normalizedPath = normalizeAdminPath(rawUrl)
+  if (normalizedMethod === 'POST' && /^\/v1\/mall\/consignment-mandates\/[^/]+\/status$/.test(normalizedPath) && (body as { status?: string } | undefined)?.status === 'authorized') return 'mall.consignments.review'
   if (/^\/v1\/electronic-contracts(?:\/.*)?$/.test(normalizedPath)) return 'system.settings.manage'
   const rule = adminActionRules.find((item) =>
     (!item.methods || item.methods.includes(normalizedMethod)) && item.pattern.test(normalizedPath)
@@ -140,7 +142,7 @@ export function registerAdminActionPermissionHook(app: FastifyInstance) {
   app.addHook('preHandler', async (request) => {
     await app.authenticate(request)
 
-    const actionCode = resolveAdminActionCode(request.method, request.url)
+    const actionCode = resolveAdminActionCode(request.method, request.url, request.body)
     if (!actionCode) {
       throw createHttpError(403, 'admin action permission required')
     }

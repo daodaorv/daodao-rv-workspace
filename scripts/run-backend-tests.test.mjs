@@ -174,8 +174,9 @@ test('plans migrate, guarded seed, and vitest in that order', () => {
   assert.deepEqual(plan.map((step) => step.label), ['migrate test database', 'seed test database', 'run backend tests'])
   assert.deepEqual(plan[0].args.slice(-2), ['--schema', 'prisma/schema.prisma'])
   assert.match(plan[1].args[0], /tsx[\\/]dist[\\/]cli\.mjs$/)
-  assert.deepEqual(plan[2].args.slice(-6), [
+  assert.deepEqual(plan[2].args.slice(-7), [
     'run',
+    '--no-file-parallelism',
     '--exclude',
     '**/._*',
     'tests/orders.contract.test.ts',

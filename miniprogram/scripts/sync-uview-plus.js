@@ -76,7 +76,7 @@ const patchMarkdownMiniProgramSelectors = () => {
 	);
 	source = source.replace(
 		methodAnchor,
-		`    addSemanticClasses(html) {\n      const supportedTags = 'h1|h2|h3|h4|h5|h6|p|a|ul|ol|li|blockquote|pre|code|table|thead|tbody|tr|th|td|img|hr';\n      return html.replace(new RegExp(\`<(\${supportedTags})(\\\\s[^>]*)?>\`, 'gi'), (match, tag, attributes = '') => {\n        const semanticClass = \`up-markdown-\${String(tag).toLowerCase()}\`;\n        if (/\\\\sclass=(['"])/i.test(attributes)) {\n          return \`<\${tag}\${attributes.replace(/\\\\sclass=(['"])([^'"]*)\\\\1/i, \` class=\$1\$2 \${semanticClass}\$1\`)}>\`;\n        }\n        return \`<\${tag} class="\${semanticClass}"\${attributes}>\`;\n      });\n    },\n\n${methodAnchor}`
+		`    addSemanticClasses(html) {\n      const supportedTags = 'h1|h2|h3|h4|h5|h6|p|a|ul|ol|li|blockquote|pre|code|table|thead|tbody|tr|th|td|img|hr';\n      return html.replace(new RegExp(\`<(\${supportedTags})(\\\\s[^>]*)?>\`, 'gi'), (match, tag, attributes = '') => {\n        const semanticClass = \`up-markdown-\${String(tag).toLowerCase()}\`;\n        if (/\\\\sclass=(['"])/i.test(attributes)) {\n          return \`<\${tag}\${attributes.replace(/\\\\sclass=(['"])([^'"]*)\\\\1/i, \` class=$1$2 \${semanticClass}$1\`)}>\`;\n        }\n        return \`<\${tag} class="\${semanticClass}"\${attributes}>\`;\n      });\n    },\n\n${methodAnchor}`
 	);
 
 	const selectorReplacements = new Map([
@@ -115,3 +115,4 @@ try {
 	console.error('[sync-uview-plus] failed to sync uview-plus:', error);
 	process.exit(1);
 }
+

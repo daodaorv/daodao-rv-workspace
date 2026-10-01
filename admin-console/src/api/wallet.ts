@@ -8,12 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  ReviewWalletWithdrawalParams,
-  ReviewWalletWithdrawalResult,
-  WalletWithdrawalListPayload,
-  WalletWithdrawalListQuery
-} from './types'
+import type { ReviewWalletWithdrawalParams, ReviewWalletWithdrawalResult, WalletWithdrawalListPayload, WalletWithdrawalListQuery } from './types/finance'
 
 function buildWithdrawalQuery(params?: WalletWithdrawalListQuery) {
   const query = new URLSearchParams()

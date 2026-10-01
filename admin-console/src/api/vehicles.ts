@@ -7,27 +7,8 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  AdminVehicleListPayload,
-  AdminVehicleListQuery,
-  AdminVehicleInventoryCalendarPayload,
-  AdminVehicleInventoryCalendarQuery,
-  AdminUploadAssetPayload,
-  AdminVehicleRecord,
-  AdminVehicleTransferRecord,
-  AdminVehicleLockRecord,
-  AdminVehicleOperationRecord,
-  CreateAdminVehicleParams,
-  CreateAdminVehicleLockParams,
-  CreateAdminVehicleOperationRecordParams,
-  ReleaseAdminVehicleLockParams,
-  RetireAdminVehicleParams,
-  RetireAdminVehicleResult,
-  TransferAdminVehicleParams,
-  UpdateAdminVehicleProfileParams,
-  UpdateAdminVehicleStatusParams,
-  UpdateAdminVehicleStatusResult
-} from './types'
+import type { AdminVehicleListPayload, AdminVehicleListQuery, AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarQuery, AdminVehicleRecord, AdminVehicleTransferRecord, AdminVehicleLockRecord, AdminVehicleOperationRecord, CreateAdminVehicleParams, CreateAdminVehicleLockParams, CreateAdminVehicleOperationRecordParams, ReleaseAdminVehicleLockParams, RetireAdminVehicleParams, RetireAdminVehicleResult, TransferAdminVehicleParams, UpdateAdminVehicleProfileParams, UpdateAdminVehicleStatusParams, UpdateAdminVehicleStatusResult } from './types/vehicles'
+import type { AdminUploadAssetPayload } from './types/shared'
 
 function buildVehicleQuery(params?: AdminVehicleListQuery) {
   const query = new URLSearchParams()

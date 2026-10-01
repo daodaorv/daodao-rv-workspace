@@ -1,0 +1,542 @@
+{
+  "version": "2026-10-01",
+  "owner": "各模块负责人",
+  "policy": "既有警告只允许减少；新增同类或新增文件警告阻断。到期必须清理或逐项复核，不整体延期。",
+  "expires": "2026-12-01",
+  "entries": [
+    {
+      "file": "admin-console/src/api/special-offers.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'AdminSpecialOfferRecord' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/api/system.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'normalizeOptionalPositiveIntegerParam' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/api/system.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'normalizeReviewActionParam' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/cooperation/CooperationPartnersPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'listPartnerServiceQuotes' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/cooperation/ServiceWorkOrdersPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'CommissionFeeRule' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/hosting/pages/HostingOwnerCarReviewPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'router' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/media/MediaLibraryPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'selectFolder' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/orders/order-detail-page-logic.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'detail' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/orders/pages/OrderDetailPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'isStructuredFulfillmentCompletionTask' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/stores/store-list-page-logic.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'splitLineList' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/system/pages/SystemSettingsPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'computed' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/system/pages/SystemSettingsPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'ElInputNumber' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'ElEmpty' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'formatDateLabel' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'formatTimeRange' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'openManualLock' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'openOperationRecord' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'openRetire' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'openTransfer' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'triggerOperationAttachmentUpload' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'triggerRetireAttachmentUpload' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'vehicleStatusChanged' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/lib/upload-asset.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'OSS' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-help.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'createAgreementSchema' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-help.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'toOptionalDate' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-help.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'updateAgreementSchema' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-notifications.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'buildTemplateVersion' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-service-executors.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'Prisma' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-service-work-orders.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'createAdminAuditLog' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-stores.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'crossStoreReturnRulesSchema' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-stores.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'serviceFeeRuleSchema' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-system.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'persistMultipartUpload' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/admin-vehicles.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'isVehicleType' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/electronic-contracts.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'buyerFlow' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/tours.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'tourFeeItemPatchSchema' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/v1/cooperation-partner-services.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'listActiveServiceCatalog' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/v1/hosting.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'findActiveValueFeeByCode' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/v1/hosting.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'parseDateInput' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/v1/hosting.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'toHostingIncomeSummaryPayload' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/routes/v1/share.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'ShareMethod' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/crowdfunding-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'calculateInclusiveDays' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/crowdfunding-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'getMonthRange' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/fulfillment-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'toStringArray' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/hosting-income-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'ensureVehicleAvailable' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/hosting-income-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'generateNo' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/hosting-income-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'OPEN_TASK_STATUSES' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/membership-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'Prisma' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "backend/src/services/special-offer-service.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'toPositiveInteger' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/api/crowdfunding.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'buildCrowdfundingSelfUseBookingPayload' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/api/crowdfunding.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'CrowdfundingSelfUseAvailability' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/api/crowdfunding.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'CrowdfundingSelfUseBookingParams' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/api/crowdfunding.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'normalizeCrowdfundingSelfUseAvailability' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/api/share.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'configured' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/components/base/EmptyState.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'computed' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/components/base/EmptyState.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'props' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/components/common/AnnouncementBar.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'props' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/components/common/OptimizedList.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'computed' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/components/common/OptimizedList.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'watch' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/components/common/TextExpandable.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'props' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/components/share/PosterPreview.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'authResult' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/auth/composables/useLogin.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'loginWithUsername' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/auth/login.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'platformIcon' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/business/membership/index.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'getMembershipPackages' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/business/membership/purchase.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'orderNo' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/business/share/achievements.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'stats' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/order/confirm.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'userInfo' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/address.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'options' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/complete-info.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'onMounted' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/complete-info.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'result' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/contacts.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'options' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/favorites.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'previous' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/favorites.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'result' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/promotion-center.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'options' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/promotion-center.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'stats' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile-sub/settings.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'options' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/pages/profile/index.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'computed' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/scripts/uview-overrides/u-icon.vue",
+      "rule": "eqeqeq",
+      "message": "Expected '===' and instead saw '=='.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/stores/user.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'userInfoData' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/test-api.js",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'testUserId' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/test-user-api.js",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'testPassword' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/types/global.d.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'Comp' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/utils/location.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'CITY_COORDINATES' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/utils/logger.ts",
+      "rule": null,
+      "message": "Unused eslint-disable directive (no problems were reported from '@typescript-eslint/no-explicit-any').",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/utils/poster.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'fontSize' is defined but never used. Allowed unused args must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/utils/sanitize.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'ALLOWED_ATTRS' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/utils/sanitize.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'ALLOWED_TAGS' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "miniprogram/utils/sanitize.ts",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'DANGEROUS_ATTR_PATTERNS' is assigned a value but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "mobile-admin/pages/tasks/index.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'buildTaskQueryParams' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    },
+    {
+      "file": "mobile-admin/pages/tasks/index.vue",
+      "rule": "@typescript-eslint/no-unused-vars",
+      "message": "'resolveExpandedTaskId' is defined but never used. Allowed unused vars must match /^_/u.",
+      "count": 1
+    }
+  ]
+}

@@ -121,8 +121,7 @@ const MANUAL_VERIFICATION_DOMAIN_REQUIREMENTS: ManualVerificationDomainRequireme
       crowdfundingSubscriptions: 5,
       crowdfundingShareListings: 3,
       crowdfundingIncomeRecords: 3,
-      crowdfundingIncomeWithdrawals: 1,
-      crowdfundingSelfUseBookings: 1
+      crowdfundingIncomeWithdrawals: 1
     }
   },
   {
@@ -261,7 +260,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     crowdfundingShareListings,
     crowdfundingIncomeRecords,
     crowdfundingIncomeWithdrawals,
-    crowdfundingSelfUseBookings,
     campsiteBookings,
     campsitePayments,
     campsiteRefunds,
@@ -381,7 +379,6 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
     prisma.crowdfundingShareListing.count({ where: { listingNo: { startsWith: 'TEST-CFL-' } } }),
     prisma.crowdfundingIncomeRecord.count({ where: { incomeNo: { startsWith: 'TEST-CFI-' } } }),
     prisma.crowdfundingIncomeWithdrawal.count({ where: { withdrawalNo: { startsWith: 'TEST-CFW-' } } }),
-    Promise.resolve(0), // removed legacy crowdfunding reservation entity
     prisma.campsiteBooking.count({ where: { orderNo: { startsWith: 'TEST-CAMP-ORDER-' } } }),
     prisma.campsiteBookingPayment.count({ where: { paymentNo: { startsWith: 'TEST-CAMP-PAY-' } } }),
     prisma.campsiteBookingRefund.count({ where: { refundNo: { startsWith: 'TEST-CAMP-REFUND-' } } }),
@@ -513,8 +510,7 @@ export async function getManualVerificationSummary(prisma: PrismaClient): Promis
       crowdfundingSubscriptions,
       crowdfundingShareListings,
       crowdfundingIncomeRecords,
-      crowdfundingIncomeWithdrawals,
-      crowdfundingSelfUseBookings
+      crowdfundingIncomeWithdrawals
     }),
     createDomainSummary(getDomainRequirement('campsiteTour'), {
       campsiteBookings,

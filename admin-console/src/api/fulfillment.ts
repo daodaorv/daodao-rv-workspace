@@ -7,17 +7,9 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  AdminWorkbenchPayload,
-  AdminUploadAssetPayload,
-  AssignFulfillmentTaskParams,
-  CreateFulfillmentTaskParams,
-  FulfillmentAssignee,
-  FulfillmentTaskListPayload,
-  FulfillmentTaskQuery,
-  FulfillmentTaskRecord,
-  UpdateFulfillmentTaskStatusParams
-} from './types'
+import type { AdminWorkbenchPayload } from './types/dashboard'
+import type { AdminUploadAssetPayload } from './types/shared'
+import type { AssignFulfillmentTaskParams, CreateFulfillmentTaskParams, FulfillmentAssignee, FulfillmentTaskListPayload, FulfillmentTaskQuery, FulfillmentTaskRecord, UpdateFulfillmentTaskStatusParams } from './types/fulfillment'
 
 function buildTaskQuery(params?: FulfillmentTaskQuery) {
   const query = new URLSearchParams()

@@ -298,11 +298,7 @@ import {
   updateAdminNotificationTemplateStatus,
   updateAdminNotificationTemplate
 } from '@/api/notifications'
-import type {
-  AdminNotificationMessageRecord,
-  AdminNotificationTemplatePreviewPayload,
-  AdminNotificationTemplateRecord
-} from '@/api/types'
+import type { AdminNotificationMessageRecord, AdminNotificationTemplatePreviewPayload, AdminNotificationTemplateRecord } from '@/api/types/notifications'
 import {
   buildAdminNotificationSendPlan,
   buildAdminNotificationTemplateCreatePlan,

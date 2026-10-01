@@ -249,11 +249,8 @@ import {
   fetchEnterpriseBookingRequests,
   updateEnterpriseBookingRequest
 } from '@/api/enterprise'
-import type {
-  EnterpriseBookingRecord,
-  EnterpriseBookingListSummary,
-  PaginationPayload
-} from '@/api/types'
+import type { EnterpriseBookingRecord, EnterpriseBookingListSummary } from '@/api/types/enterprise'
+import type { PaginationPayload } from '@/api/types/shared'
 import { formatAmount, formatDateTime } from '@/modules/orders/order-utils'
 import {
   buildCreateEnterpriseBookingPayload,

@@ -785,7 +785,7 @@ export async function getPublishedContentPagePayload(app: FastifyInstance, pageK
 }
 
 export async function registerAdminContentRoutes(app: FastifyInstance) {
-  app.post('/v1/content/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/content/assets/upload', { preHandler: [app.authenticate], config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
     await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
     await ensureContentDecorationTables(app)
     const uploaded = await persistMultipartUpload(app, request, 'content-pages')

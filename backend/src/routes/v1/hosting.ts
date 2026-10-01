@@ -1,3 +1,4 @@
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
@@ -183,10 +184,10 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   app.post('/v1/hosting/static-parking/:id/pay', { preHandler: [app.authenticate] }, async (req) => {
     const { id } = z.object({ id: z.string() }).parse(req.params)
     z.object({ method: z.literal('balance') }).parse(req.body)
-    const fail = (message: string) => Object.assign(new Error(message), { statusCode: 409 })
+    const fail = (message: string) => createBusinessHttpError(409, message)
     return success(await app.prisma.$transaction(async (tx) => {
       const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub } })
-      if (!application) throw Object.assign(new Error('申请不存在'), { statusCode: 404 })
+      if (!application) throw createBusinessHttpError(404, '申请不存在')
       if (application.paymentStatus === 'PAID') return application
       const claimed = await tx.staticParkingApplication.updateMany({ where: { id, accountId: req.user.sub, status: 'APPROVED', paymentStatus: 'UNPAID' }, data: { paymentStatus: 'PAID' } })
       if (!claimed.count) throw fail('申请尚未审核通过或已支付')

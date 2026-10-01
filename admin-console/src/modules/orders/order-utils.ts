@@ -1,4 +1,4 @@
-import type { OrderRecord } from '@/api/types'
+import type { OrderRecord } from '@/api/types/orders'
 
 export type OrderStatusTagType = 'primary' | 'success' | 'warning' | 'info' | 'danger'
 

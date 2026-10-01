@@ -1,4 +1,5 @@
 import { customAlphabet } from 'nanoid'
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { processVendorPaymentCallback } from './vendor-payment-callback-service.js'
 
@@ -119,9 +120,7 @@ export async function upsertChannelCallbackJob(
 }
 
 function createServiceError(statusCode: number, message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = statusCode
-  return error
+  return createBusinessHttpError(statusCode, message)
 }
 
 export async function retryChannelCallbackJob(

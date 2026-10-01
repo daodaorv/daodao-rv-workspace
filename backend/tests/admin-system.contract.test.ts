@@ -951,7 +951,7 @@ describe('admin system rbac audit contract', () => {
     expect(seedSummary.orders).toBeGreaterThanOrEqual(10)
     expect(seedSummary.accounts).toBeGreaterThanOrEqual(5)
     expect(seedSummary.domainsTotal).toBe(15)
-    expect(seedSummary.domainsReady).toBe(seedSummary.domainsTotal)
+    expect(seedSummary.domainsReady, JSON.stringify(seedSummary.domains.filter((domain: { ready: boolean }) => !domain.ready))).toBe(seedSummary.domainsTotal)
     expect(seedSummary.totalRecords).toBeGreaterThanOrEqual(170)
 
     const domainByKey = new Map<string, any>(seedSummary.domains.map((domain: any) => [domain.key, domain]))

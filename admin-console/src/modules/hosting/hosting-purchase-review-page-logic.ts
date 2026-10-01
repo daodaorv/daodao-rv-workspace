@@ -1,10 +1,4 @@
-import type {
-  HostingPurchaseApplicationApplicant,
-  HostingPurchaseApplicationListPayload,
-  HostingPurchaseApplicationModel,
-  HostingPurchaseApplicationRecord,
-  HostingPurchaseApplicationStatus
-} from '@/api/types'
+import type { HostingPurchaseApplicationApplicant, HostingPurchaseApplicationListPayload, HostingPurchaseApplicationModel, HostingPurchaseApplicationRecord, HostingPurchaseApplicationStatus } from '@/api/types/hosting'
 
 export type HostingPurchaseReviewAction = 'approve' | 'reject'
 

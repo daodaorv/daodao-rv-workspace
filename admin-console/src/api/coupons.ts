@@ -7,20 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  AdminCouponDetailPayload,
-  AdminCouponListPayload,
-  AdminCouponListQuery,
-  AdminCouponOperationSummaryPayload,
-  AdminCouponPreviewParams,
-  AdminCouponPreviewPayload,
-  AdminCouponRecord,
-  CopyAdminCouponParams,
-  CopyAdminCouponResult,
-  CreateAdminCouponParams,
-  UpdateAdminCouponStatusParams,
-  UpdateAdminCouponStatusResult
-} from './types'
+import type { AdminCouponDetailPayload, AdminCouponListPayload, AdminCouponListQuery, AdminCouponOperationSummaryPayload, AdminCouponPreviewParams, AdminCouponPreviewPayload, AdminCouponRecord, CopyAdminCouponParams, CopyAdminCouponResult, CreateAdminCouponParams, UpdateAdminCouponStatusParams, UpdateAdminCouponStatusResult } from './types/coupons'
 
 export function createAdminCoupon(params: CreateAdminCouponParams) {
   return request<AdminCouponRecord>('/admin/v1/coupons', { method: 'POST', body: JSON.stringify(params) })

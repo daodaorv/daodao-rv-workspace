@@ -1,12 +1,4 @@
-import type {
-  AssignFulfillmentTaskParams,
-  CreateFulfillmentTaskParams,
-  FulfillmentTaskCompletionResultInput,
-  FulfillmentTaskRecord,
-  FulfillmentTaskStatus,
-  FulfillmentTaskType,
-  UpdateFulfillmentTaskStatusParams
-} from '@/api/types'
+import type { AssignFulfillmentTaskParams, CreateFulfillmentTaskParams, FulfillmentTaskCompletionResultInput, FulfillmentTaskRecord, FulfillmentTaskStatus, FulfillmentTaskType, UpdateFulfillmentTaskStatusParams } from '@/api/types/fulfillment'
 
 export type FulfillmentTaskDraft = Omit<CreateFulfillmentTaskParams, 'taskType'> & {
   taskType: FulfillmentTaskType

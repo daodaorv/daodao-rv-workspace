@@ -7,23 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  HostingOwnerCarApplicationListPayload,
-  HostingOwnerCarApplicationListQuery,
-  HostingIncomeLedgerPayload,
-  HostingIncomeLedgerQuery,
-  HostingPurchaseApplicationListPayload,
-  HostingPurchaseApplicationListQuery,
-  HostingVehicleBindingListPayload,
-  HostingVehicleBindingListQuery,
-  ReviewHostingOwnerCarApplicationParams,
-  ReviewHostingOwnerCarApplicationResult,
-  ReviewHostingPurchaseApplicationParams,
-  ReviewHostingPurchaseApplicationResult,
-  SubmitHostingVehicleBindingParams,
-  HostingVehicleBindingRecord
-  ,StaticParkingApplicationListPayload, StaticParkingLedgerPayload, StaticParkingReviewParams, StaticParkingRenewParams, StaticParkingRefundParams
-} from './types'
+import type { HostingOwnerCarApplicationListPayload, HostingOwnerCarApplicationListQuery, HostingIncomeLedgerPayload, HostingIncomeLedgerQuery, HostingPurchaseApplicationListPayload, HostingPurchaseApplicationListQuery, HostingVehicleBindingListPayload, HostingVehicleBindingListQuery, ReviewHostingOwnerCarApplicationParams, ReviewHostingOwnerCarApplicationResult, ReviewHostingPurchaseApplicationParams, ReviewHostingPurchaseApplicationResult, SubmitHostingVehicleBindingParams, HostingVehicleBindingRecord, StaticParkingApplicationListPayload, StaticParkingLedgerPayload, StaticParkingReviewParams, StaticParkingRenewParams, StaticParkingRefundParams } from './types/hosting'
 
 function buildApplicationQuery(
   params?:

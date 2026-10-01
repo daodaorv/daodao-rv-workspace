@@ -1,3 +1,4 @@
+import { createBusinessHttpError } from '../lib/http-error.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -736,11 +737,11 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
     const body = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).parse(request.body)
     const scope = await parkingStaffScope(app, request)
     const existing = await app.prisma.staticParkingApplication.findFirst({ where: { AND: [{ id }, scope] }, include: { store: true } })
-    if (!existing) throw Object.assign(new Error('申请不存在或无权审核'), { statusCode: 404 })
-    if (body.decision === 'APPROVED' && (!existing.storeId || !existing.licensePlate || existing.store?.status !== 'active')) throw Object.assign(new Error('请先完善车辆和有效交付门店信息'), { statusCode: 409 })
+    if (!existing) throw createBusinessHttpError(404, '申请不存在或无权审核')
+    if (body.decision === 'APPROVED' && (!existing.storeId || !existing.licensePlate || existing.store?.status !== 'active')) throw createBusinessHttpError(409, '请先完善车辆和有效交付门店信息')
     return success(await app.prisma.$transaction(async (tx) => {
       const updated = await tx.staticParkingApplication.updateMany({ where: { id, status: 'PENDING_REVIEW' }, data: { status: body.decision } })
-      if (!updated.count) throw Object.assign(new Error('申请已处理或不存在'), { statusCode: 409 })
+      if (!updated.count) throw createBusinessHttpError(409, '申请已处理或不存在')
       await tx.staticParkingReview.create({ data: { applicationId: id, reviewerId: request.user.sub, decision: body.decision } })
       return tx.staticParkingApplication.findUniqueOrThrow({ where: { id } })
     }))

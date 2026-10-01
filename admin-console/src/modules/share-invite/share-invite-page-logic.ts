@@ -1,22 +1,5 @@
-import type {
-  AdminInviteRewardRecord,
-  AdminInviteRewardRuleRecord,
-  AdminInviteRewardRuleRewardType,
-  AdminInviteRewardRuleTriggerEvent,
-  AdminMarketingShareInviteOperationLogRecord,
-  AdminShareAchievementRecord,
-  AdminShareInviteAttributionSummary,
-  AdminShareInviteAccount,
-  AdminShareInviteConversionQualitySummary,
-  AdminShareInviteTopInviterRecord,
-  AdminShareSceneFunnelRecord,
-  AdminShareRecord,
-  CreateAdminInviteRewardRuleParams,
-  PaginationPayload,
-  UpdateAdminInviteRewardRuleParams,
-  UpdateAdminInviteRewardStatusParams,
-  UpdateAdminShareAchievementParams
-} from '@/api/types'
+import type { AdminInviteRewardRecord, AdminInviteRewardRuleRecord, AdminInviteRewardRuleRewardType, AdminInviteRewardRuleTriggerEvent, AdminMarketingShareInviteOperationLogRecord, AdminShareAchievementRecord, AdminShareInviteAttributionSummary, AdminShareInviteAccount, AdminShareInviteConversionQualitySummary, AdminShareInviteTopInviterRecord, AdminShareSceneFunnelRecord, AdminShareRecord, CreateAdminInviteRewardRuleParams, UpdateAdminInviteRewardRuleParams, UpdateAdminInviteRewardStatusParams, UpdateAdminShareAchievementParams } from '@/api/types/marketing'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

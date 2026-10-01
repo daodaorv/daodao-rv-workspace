@@ -334,12 +334,7 @@ import {
   fetchHostingVehicleBindings,
   updateHostingVehicleBinding
 } from '@/api/hosting'
-import type {
-  HostingAssetOperationSummary,
-  HostingIncomeLedgerPayload,
-  HostingVehicleBindingRecord,
-  SubmitHostingVehicleBindingParams
-} from '@/api/types'
+import type { HostingAssetOperationSummary, HostingIncomeLedgerPayload, HostingVehicleBindingRecord, SubmitHostingVehicleBindingParams } from '@/api/types/hosting'
 import { useAuthStore } from '@/stores/auth'
 import {
   buildHostingBindingOperationStatusPlan,

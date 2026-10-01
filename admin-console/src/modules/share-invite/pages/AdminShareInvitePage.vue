@@ -478,18 +478,8 @@ import {
   updateAdminInviteRewardStatus,
   updateAdminShareAchievement
 } from '@/api/share-invite'
-import type {
-  AdminInviteRewardRecord,
-  AdminInviteRewardRuleRecord,
-  AdminInviteRewardRuleRewardType,
-  AdminInviteRewardRuleTriggerEvent,
-  AdminInviteRewardStatus,
-  AdminMarketingShareInviteOperationLogRecord,
-  AdminShareAchievementRecord,
-  AdminShareInviteSummaryPayload,
-  AdminShareRecord,
-  PaginationPayload
-} from '@/api/types'
+import type { AdminInviteRewardRecord, AdminInviteRewardRuleRecord, AdminInviteRewardRuleRewardType, AdminInviteRewardRuleTriggerEvent, AdminInviteRewardStatus, AdminMarketingShareInviteOperationLogRecord, AdminShareAchievementRecord, AdminShareInviteSummaryPayload, AdminShareRecord } from '@/api/types/marketing'
+import type { PaginationPayload } from '@/api/types/shared'
 import {
   buildAdminInviteRewardRuleCreatePlan,
   buildAdminInviteRewardRuleUpdatePlan,

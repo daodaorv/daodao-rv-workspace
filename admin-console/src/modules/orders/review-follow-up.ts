@@ -1,5 +1,5 @@
 import type { RouteLocationRaw } from 'vue-router'
-import type { ReviewTransferProofResult } from '@/api/types'
+import type { ReviewTransferProofResult } from '@/api/types/orders'
 
 export interface ReviewFollowUp {
   message: string

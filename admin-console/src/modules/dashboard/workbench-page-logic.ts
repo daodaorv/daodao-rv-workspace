@@ -1,4 +1,5 @@
-import type { AdminWorkbenchPayload, FulfillmentTaskRecord } from '@/api/types'
+import type { AdminWorkbenchPayload } from '@/api/types/dashboard'
+import type { FulfillmentTaskRecord } from '@/api/types/fulfillment'
 
 export type AdminWorkbenchSummary = AdminWorkbenchPayload['summary']
 

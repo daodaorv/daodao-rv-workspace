@@ -8,20 +8,8 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  ArchiveOrderParams,
-  OrderArchiveResult,
-  OrderListPayload,
-  OrderListQuery,
-  OrderRecord,
-  OrderStatusItem,
-  AssignOrderFulfillmentParams,
-  AssignOrderFulfillmentResult,
-  ReviewAdminOrderDecisionParams,
-  ReviewAdminOrderDecisionResult,
-  ReviewTransferProofParams,
-  ReviewTransferProofResult
-} from './types'
+import type { ArchiveOrderParams, OrderArchiveResult, OrderListPayload, OrderListQuery, OrderRecord, OrderStatusItem, ReviewAdminOrderDecisionParams, ReviewAdminOrderDecisionResult, ReviewTransferProofParams, ReviewTransferProofResult } from './types/orders'
+import type { AssignOrderFulfillmentParams, AssignOrderFulfillmentResult } from './types/fulfillment'
 
 function buildOrderQuery(params?: OrderListQuery) {
   const query = new URLSearchParams()

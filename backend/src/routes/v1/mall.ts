@@ -6,6 +6,7 @@ import { createMallInquiry, createMallInquiryInTransaction } from '../../service
 import { createHttpError } from '../admin-helpers.js'
 import { listViewingSlots, validateViewingSlot } from '../../services/mall-viewing-slot-service.js'
 import { mallRequestDigest } from '../../services/mall-request-digest.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
 
 const listingQuery = z.object({
   listingType: z.enum(['new_stock', 'new_preorder', 'used']).optional(),
@@ -139,11 +140,33 @@ export async function registerMallRoutes(app: FastifyInstance) {
   app.post('/v1/mall/sell-applications', { preHandler: [app.authenticate] }, async request => {
     const body = z.object({ vehicleId: z.string().trim().min(1).optional(), brandModelText: z.string().trim().max(200).optional(), contact: z.record(z.unknown()), vehicleInfo: z.record(z.unknown()), imageUrls: z.array(z.string().trim().min(1)).max(20).default([]), storeId: z.string().trim().min(1).optional() }).strict().parse(request.body)
     if (!body.vehicleId && !body.brandModelText) throw createHttpError(400, '请填写车辆或品牌型号资料')
-    const application = await app.prisma.vehicleSaleApplication.create({ data: { accountId: request.user.sub, vehicleId: body.vehicleId, brandModelText: body.brandModelText, contact: body.contact as Prisma.InputJsonValue, vehicleInfo: body.vehicleInfo as Prisma.InputJsonValue, imageUrls: body.imageUrls as Prisma.InputJsonValue, storeId: body.storeId } })
+    const application = await app.prisma.$transaction(async tx => {
+      if (body.storeId && !await tx.store.findUnique({ where: { id: body.storeId }, select: { id: true } })) throw createHttpError(400, '意向门店不存在')
+      if (body.vehicleId) {
+        await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-sell:${request.user.sub}:${body.vehicleId}`}, 0))`
+        const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId }, select: { id: true, storeId: true } })
+        if (!vehicle) throw createHttpError(400, '提交的车辆不存在')
+        if (body.storeId && vehicle.storeId !== body.storeId) throw createHttpError(400, '意向门店必须与车辆所在门店一致')
+        const duplicate = await tx.vehicleSaleApplication.findFirst({ where: { accountId: request.user.sub, vehicleId: body.vehicleId, status: { in: ['submitted', 'reviewing'] } }, select: { id: true } })
+        if (duplicate) throw createHttpError(409, '该车辆已有待处理的卖车申请，请勿重复提交')
+      }
+      return tx.vehicleSaleApplication.create({ data: { accountId: request.user.sub, vehicleId: body.vehicleId, brandModelText: body.brandModelText, contact: body.contact as Prisma.InputJsonValue, vehicleInfo: body.vehicleInfo as Prisma.InputJsonValue, imageUrls: body.imageUrls as Prisma.InputJsonValue, storeId: body.storeId } })
+    })
     return success(application)
   })
 
   app.get('/v1/mall/me/sell-applications', { preHandler: [app.authenticate] }, async request => {
     return success(await app.prisma.vehicleSaleApplication.findMany({ where: { accountId: request.user.sub }, orderBy: { createdAt: 'desc' } }))
+  })
+  app.post('/v1/mall/sell-applications/:id/images', { preHandler: [app.authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const application = await app.prisma.vehicleSaleApplication.findFirst({ where: { id, accountId: request.user.sub }, select: { id: true, imageUrls: true } })
+    if (!application) throw createHttpError(404, '卖车申请不存在')
+    const uploaded = await persistMultipartUpload(app, request, `mall-sell-application-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024 })
+    const imageUrls = Array.isArray(application.imageUrls) ? application.imageUrls.filter((item): item is string => typeof item === 'string') : []
+    if (imageUrls.length >= 20) throw createHttpError(400, '卖车资料最多上传20张图片')
+    const imageUrl = uploaded.url || uploaded.publicPath
+    await app.prisma.vehicleSaleApplication.update({ where: { id }, data: { imageUrls: [...imageUrls, imageUrl] as Prisma.InputJsonValue } })
+    return success({ applicationId: id, imageUrl })
   })
 }

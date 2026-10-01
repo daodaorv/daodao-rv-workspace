@@ -1,0 +1,226 @@
+{
+  "scope": "全 src 报告保留；模块门禁覆盖各高风险域全部 TS 逻辑和 API，不包含 Vue 页面，页面仍需组件与端到端验收",
+  "fullSource": {
+    "lines": {
+      "total": 43846,
+      "covered": 18287,
+      "skipped": 0,
+      "pct": 41.7
+    },
+    "statements": {
+      "total": 43846,
+      "covered": 18287,
+      "skipped": 0,
+      "pct": 41.7
+    },
+    "functions": {
+      "total": 1731,
+      "covered": 1534,
+      "skipped": 0,
+      "pct": 88.61
+    },
+    "branches": {
+      "total": 6564,
+      "covered": 4983,
+      "skipped": 0,
+      "pct": 75.91
+    },
+    "branchesTrue": {
+      "total": 0,
+      "covered": 0,
+      "skipped": 0,
+      "pct": 100
+    }
+  },
+  "thresholds": {
+    "coreLogicLines": 60,
+    "coreLogicBranches": 40
+  },
+  "scopes": {
+    "finance": {
+      "files": [
+        "E:/codex-xm/daodaorv/admin-console/src/api/cooperation-finance.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/api/finance.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/finance/finance-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/finance/mall-mandate-actions.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/finance/settlement-navigation.ts"
+      ],
+      "metrics": {
+        "lines": {
+          "total": 1283,
+          "covered": 1210,
+          "pct": 94.31
+        },
+        "statements": {
+          "total": 1283,
+          "covered": 1210,
+          "pct": 94.31
+        },
+        "functions": {
+          "total": 95,
+          "covered": 95,
+          "pct": 100
+        },
+        "branches": {
+          "total": 426,
+          "covered": 312,
+          "pct": 73.24
+        }
+      }
+    },
+    "aftersale": {
+      "files": [
+        "E:/codex-xm/daodaorv/admin-console/src/api/aftersale.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/aftersale/aftersale-page-logic.ts"
+      ],
+      "metrics": {
+        "lines": {
+          "total": 1867,
+          "covered": 1737,
+          "pct": 93.04
+        },
+        "statements": {
+          "total": 1867,
+          "covered": 1737,
+          "pct": 93.04
+        },
+        "functions": {
+          "total": 105,
+          "covered": 105,
+          "pct": 100
+        },
+        "branches": {
+          "total": 475,
+          "covered": 307,
+          "pct": 64.63
+        }
+      }
+    },
+    "orders": {
+      "files": [
+        "E:/codex-xm/daodaorv/admin-console/src/api/sales-orders.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/orders/._order-detail-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/orders/._order-list-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/orders/order-detail-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/orders/order-list-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/orders/order-review-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/orders/order-utils.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/orders/review-follow-up.ts"
+      ],
+      "metrics": {
+        "lines": {
+          "total": 1443,
+          "covered": 1203,
+          "pct": 83.37
+        },
+        "statements": {
+          "total": 1443,
+          "covered": 1203,
+          "pct": 83.37
+        },
+        "functions": {
+          "total": 116,
+          "covered": 82,
+          "pct": 70.69
+        },
+        "branches": {
+          "total": 503,
+          "covered": 342,
+          "pct": 67.99
+        }
+      }
+    },
+    "vehicles": {
+      "files": [
+        "E:/codex-xm/daodaorv/admin-console/src/api/vehicles.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/vehicles/admin-vehicles-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/vehicles/rich-image-drag.ts"
+      ],
+      "metrics": {
+        "lines": {
+          "total": 1160,
+          "covered": 1093,
+          "pct": 94.22
+        },
+        "statements": {
+          "total": 1160,
+          "covered": 1093,
+          "pct": 94.22
+        },
+        "functions": {
+          "total": 67,
+          "covered": 67,
+          "pct": 100
+        },
+        "branches": {
+          "total": 320,
+          "covered": 247,
+          "pct": 77.19
+        }
+      }
+    },
+    "session": {
+      "files": [
+        "E:/codex-xm/daodaorv/admin-console/src/api/auth.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/api/http.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/router/permission.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/stores/auth.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/stores/session.ts"
+      ],
+      "metrics": {
+        "lines": {
+          "total": 316,
+          "covered": 265,
+          "pct": 83.86
+        },
+        "statements": {
+          "total": 316,
+          "covered": 265,
+          "pct": 83.86
+        },
+        "functions": {
+          "total": 27,
+          "covered": 25,
+          "pct": 92.59
+        },
+        "branches": {
+          "total": 114,
+          "covered": 87,
+          "pct": 76.32
+        }
+      }
+    },
+    "contractsAndSystem": {
+      "files": [
+        "E:/codex-xm/daodaorv/admin-console/src/api/system.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/system/system-accounts-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/system/system-audit-logs-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/system/system-roles-page-logic.ts",
+        "E:/codex-xm/daodaorv/admin-console/src/modules/system/system-settings-page-logic.ts"
+      ],
+      "metrics": {
+        "lines": {
+          "total": 899,
+          "covered": 813,
+          "pct": 90.43
+        },
+        "statements": {
+          "total": 899,
+          "covered": 813,
+          "pct": 90.43
+        },
+        "functions": {
+          "total": 76,
+          "covered": 69,
+          "pct": 90.79
+        },
+        "branches": {
+          "total": 282,
+          "covered": 205,
+          "pct": 72.7
+        }
+      }
+    }
+  },
+  "failures": []
+}

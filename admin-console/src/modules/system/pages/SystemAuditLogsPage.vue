@@ -53,7 +53,7 @@
 import { onMounted, ref } from 'vue'
 import { ElAlert, ElButton, ElDrawer, ElInput, ElOption, ElSelect, ElTable, ElTableColumn } from 'element-plus'
 import { exportSystemAuditLogs, fetchSystemAuditLogs } from '@/api/system'
-import type { SystemAuditLogRecord } from '@/api/types'
+import type { SystemAuditLogRecord } from '@/api/types/system'
 import {
   SYSTEM_AUDIT_MODULE_OPTIONS,
   buildSystemAuditLogExportPlan,

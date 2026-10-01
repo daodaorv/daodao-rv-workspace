@@ -1,4 +1,5 @@
 import { get, post } from '@/utils/request'
+import { API_BASE_URL } from '@/config/api'
 
 export type MallListing = {
   id: string
@@ -24,3 +25,4 @@ export const getMyMallProgress = () => Promise.all([get('/v1/mall/me/leads'), ge
 
 export const submitSellApplication = (data: { vehicleId?: string; brandModelText?: string; contact: Record<string, unknown>; vehicleInfo: Record<string, unknown>; imageUrls?: string[]; storeId?: string }) =>
   post('/v1/mall/sell-applications', data).then((response) => response.data)
+export const uploadSellApplicationImage = (id: string, filePath: string): Promise<{ imageUrl: string }> => new Promise((resolve, reject) => uni.uploadFile({ url: `${API_BASE_URL}/v1/mall/sell-applications/${encodeURIComponent(id)}/images`, filePath, name: 'file', header: { Authorization: `Bearer ${uni.getStorageSync('token')}` }, success: response => { try { const payload = JSON.parse(response.data || '{}'); if (response.statusCode !== 200 || payload.code !== 0) reject(new Error(payload.message || '图片上传失败')); else resolve(payload.data) } catch { reject(new Error('图片上传响应无效')) } }, fail: reject }))

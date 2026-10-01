@@ -1,13 +1,4 @@
-import type {
-  AdminTourBatchStatus,
-  AdminTourBookingRecord,
-  AdminTourBookingStatus,
-  AdminTourPaymentStatus,
-  AdminTourRecord,
-  CreateAdminTourBookingRefundParams,
-  ReviewAdminTourRefundParams,
-  UpdateAdminTourBookingStatusParams
-} from '@/api/types'
+import type { AdminTourBatchStatus, AdminTourBookingRecord, AdminTourBookingStatus, AdminTourPaymentStatus, AdminTourRecord, CreateAdminTourBookingRefundParams, ReviewAdminTourRefundParams, UpdateAdminTourBookingStatusParams } from '@/api/types/tours'
 
 export type TourBookingPaginationState = {
   current: number

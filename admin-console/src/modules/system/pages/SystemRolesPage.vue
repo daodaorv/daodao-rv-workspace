@@ -47,7 +47,7 @@
 import { onMounted, ref } from 'vue'
 import { ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { fetchSystemRoles, updateSystemRolePermissions } from '@/api/system'
-import type { SystemPermissionCatalogItem, SystemRoleRecord } from '@/api/types'
+import type { SystemPermissionCatalogItem, SystemRoleRecord } from '@/api/types/system'
 import {
   buildSystemRolePermissionUpdatePlan,
   normalizeSystemRoleListPayload

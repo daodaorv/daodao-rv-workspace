@@ -163,7 +163,7 @@ import {
   fetchAdminCommunityPosts,
   reviewAdminCommunityPost
 } from '@/api/community'
-import type { AdminCommunityPostRecord } from '@/api/types'
+import type { AdminCommunityPostRecord } from '@/api/types/community'
 import { formatDateTime } from '@/modules/orders/order-utils'
 import {
   buildCommunityPostReviewPlan,

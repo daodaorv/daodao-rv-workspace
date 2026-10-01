@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ReviewTransferProofResult } from '@/api/types'
+import type { ReviewTransferProofResult } from '@/api/types/orders'
 import { buildReviewFollowUp } from '@/modules/orders/review-follow-up'
 
 function createApproveResult(overrides: Partial<ReviewTransferProofResult> = {}): ReviewTransferProofResult {

@@ -22,7 +22,9 @@
     "payment:readiness": "node scripts/payment-integration-readiness.mjs",
     "third-party:readiness": "node scripts/third-party-channel-readiness.mjs",
     "toolchain:readiness": "node scripts/toolchain-readiness.mjs",
-    "lint": "npm run check:vehicle-types && npm --prefix backend run lint && npm --prefix admin-console run lint && npm --prefix mobile-admin run lint",
+    "lint": "npm run check:vehicle-types && npm run lint:code && npm --prefix mobile-admin run lint",
+    "lint:code": "node scripts/check-code-quality.mjs",
+    "format:check": "prettier --check",
     "typecheck": "npm --prefix backend run typecheck && npm --prefix admin-console run typecheck && npm --prefix mobile-admin run typecheck",
     "test": "npm --prefix backend test && npm --prefix admin-console test && npm --prefix mobile-admin test && npm --prefix miniprogram test",
     "dev:backend": "npm --prefix backend run dev",
@@ -32,5 +34,14 @@
     "desktop:hbuilderx": "node scripts/open-hbuilderx.mjs",
     "sync:vehicle-types": "node scripts/sync-vehicle-types.mjs",
     "check:vehicle-types": "node scripts/sync-vehicle-types.mjs --check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-vue": "^10.11.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.9.9",
+    "typescript-eslint": "^8.71.0",
+    "vue-eslint-parser": "^10.4.1"
   }
 }

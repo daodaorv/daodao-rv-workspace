@@ -1,12 +1,4 @@
-import type {
-  AdminCampsiteBookingRecord,
-  AdminCampsiteBookingStatus,
-  AdminCampsitePaymentStatus,
-  AdminCampsiteRecord,
-  CreateAdminCampsiteBookingRefundParams,
-  ReviewAdminCampsiteRefundParams,
-  UpdateAdminCampsiteBookingStatusParams
-} from '@/api/types'
+import type { AdminCampsiteBookingRecord, AdminCampsiteBookingStatus, AdminCampsitePaymentStatus, AdminCampsiteRecord, CreateAdminCampsiteBookingRefundParams, ReviewAdminCampsiteRefundParams, UpdateAdminCampsiteBookingStatusParams } from '@/api/types/campsites'
 
 export type CampsiteBookingPaginationState = {
   current: number

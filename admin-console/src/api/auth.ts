@@ -1,6 +1,6 @@
 import { request } from './http'
 import { normalizeRequiredStringParam } from './params'
-import type { LoginParams, LoginPayload, UserProfile } from './types'
+import type { LoginParams, LoginPayload, UserProfile } from './types/auth'
 
 export function assertProfilePayload(input: any): asserts input is Record<string, any> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {

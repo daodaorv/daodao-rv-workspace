@@ -1,17 +1,5 @@
-import type {
-  AdminNotificationMessageRecord,
-  AdminNotificationRecipientSummary,
-  AdminNotificationStoreSummary,
-  AdminNotificationTemplatePreviewPayload,
-  AdminNotificationTemplateRecord,
-  AdminNotificationTemplateSummary,
-  CreateAdminNotificationTemplateParams,
-  PaginationPayload,
-  SendAdminNotificationMessageParams,
-  TestSendAdminNotificationMessageParams,
-  UpdateAdminNotificationTemplateStatusParams,
-  UpdateAdminNotificationTemplateParams
-} from '@/api/types'
+import type { AdminNotificationMessageRecord, AdminNotificationRecipientSummary, AdminNotificationStoreSummary, AdminNotificationTemplatePreviewPayload, AdminNotificationTemplateRecord, AdminNotificationTemplateSummary, CreateAdminNotificationTemplateParams, SendAdminNotificationMessageParams, TestSendAdminNotificationMessageParams, UpdateAdminNotificationTemplateStatusParams, UpdateAdminNotificationTemplateParams } from '@/api/types/notifications'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

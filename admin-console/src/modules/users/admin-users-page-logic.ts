@@ -1,17 +1,5 @@
-import type {
-  AdminUserDetailPayload,
-  AdminInviteRelationAction,
-  AdminUserListPayload,
-  AdminUserRecord,
-  AdminUserRiskLevel,
-  UpdateAdminUserInviteRelationParams,
-  AdminUserWalletFreezeActionParams,
-  AdminUserWalletFreezeLedgerRecord,
-  AdminUserSummary,
-  CreateAdminUserWalletFreezeParams,
-  UpdateAdminUserRiskParams,
-  PaginationPayload
-} from '@/api/types'
+import type { AdminUserDetailPayload, AdminInviteRelationAction, AdminUserListPayload, AdminUserRecord, AdminUserRiskLevel, UpdateAdminUserInviteRelationParams, AdminUserWalletFreezeActionParams, AdminUserWalletFreezeLedgerRecord, AdminUserSummary, CreateAdminUserWalletFreezeParams, UpdateAdminUserRiskParams } from '@/api/types/users'
+import type { PaginationPayload } from '@/api/types/shared'
 
 export const USER_RISK_BLOCK_SECOND_CONFIRM_TEXT = '确认阻断用户下单'
 

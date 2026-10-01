@@ -8,38 +8,8 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type {
-  ActionAdminFinanceGuaranteeParams,
-  CreateAdminFinanceChannelReconciliationAdjustmentParams,
-  CreateAdminFinanceChannelReconciliationDiffParams,
-  AdminFinanceInviteRewardListPayload,
-  AdminFinanceChannelReconciliationAdjustmentPayload,
-  AdminFinanceChannelReconciliationDiffPayload,
-  AdminFinanceInviteRewardListQuery,
-  AdminFinanceGuaranteeListPayload,
-  AdminFinanceGuaranteeListQuery,
-  AdminFinanceGuaranteeRecord,
-  AdminFinanceOperatingReportPayload,
-  AdminFinanceOperatingReportQuery,
-  AdminFinancePaymentDetailPayload,
-  AdminFinancePaymentListPayload,
-  AdminFinancePaymentListQuery,
-  AdminFinanceReconciliationExportPayload,
-  AdminFinanceReconciliationExportQuery,
-  AdminFinanceReconciliationFileDownloadPayload,
-  AdminFinanceRefundRecord,
-  AdminFinanceRefundListPayload,
-  AdminFinanceRefundListQuery,
-  ReviewAdminFinanceChannelReconciliationDifferenceParams,
-  AdminFinanceChannelReconciliationDifferenceReviewPayload,
-  AdminWalletTransactionListPayload,
-  AdminWalletTransactionListQuery,
-  AdminInviteRewardRecord,
-  CreateAdminFinanceGuaranteeParams,
-  CreateAdminFinanceRefundParams,
-  ReviewAdminFinanceRefundParams,
-  SettleAdminFinanceInviteRewardParams
-} from './types'
+import type { ActionAdminFinanceGuaranteeParams, CreateAdminFinanceChannelReconciliationAdjustmentParams, CreateAdminFinanceChannelReconciliationDiffParams, AdminFinanceInviteRewardListPayload, AdminFinanceChannelReconciliationAdjustmentPayload, AdminFinanceChannelReconciliationDiffPayload, AdminFinanceInviteRewardListQuery, AdminFinanceGuaranteeListPayload, AdminFinanceGuaranteeListQuery, AdminFinanceGuaranteeRecord, AdminFinanceOperatingReportPayload, AdminFinanceOperatingReportQuery, AdminFinancePaymentDetailPayload, AdminFinancePaymentListPayload, AdminFinancePaymentListQuery, AdminFinanceReconciliationExportPayload, AdminFinanceReconciliationExportQuery, AdminFinanceReconciliationFileDownloadPayload, AdminFinanceRefundRecord, AdminFinanceRefundListPayload, AdminFinanceRefundListQuery, ReviewAdminFinanceChannelReconciliationDifferenceParams, AdminFinanceChannelReconciliationDifferenceReviewPayload, AdminWalletTransactionListPayload, AdminWalletTransactionListQuery, CreateAdminFinanceGuaranteeParams, CreateAdminFinanceRefundParams, ReviewAdminFinanceRefundParams, SettleAdminFinanceInviteRewardParams } from './types/finance'
+import type { AdminInviteRewardRecord } from './types/marketing'
 
 function buildPaymentQuery(params?: AdminFinancePaymentListQuery) {
   const query = new URLSearchParams()

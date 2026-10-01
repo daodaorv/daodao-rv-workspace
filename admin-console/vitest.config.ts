@@ -12,6 +12,13 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    exclude: [...configDefaults.exclude, 'tests/e2e/**', '**/._*']
+    exclude: [...configDefaults.exclude, 'tests/e2e/**', '**/._*'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary', 'html'],
+      reportsDirectory: './coverage',
+      include: ['src/**/*.{ts,vue}'],
+      exclude: ['src/**/*.d.ts', 'src/**/generated/**']
+    }
   }
 })

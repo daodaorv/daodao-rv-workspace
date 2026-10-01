@@ -880,7 +880,7 @@ const remoteReturnFee = computed(() => {
 // 计算优惠券抵扣
 const couponDiscount = computed(() => {
 	if (!selectedCoupon.value || isSpecialOffer.value) return 0;
-	// æŽ¥å—ç­¾çº¦é¥°ä¼˜æƒ åˆ¸æ—¶å¯èƒ½æŽ¨é€?discountæˆ–amount, å…ˆç”¨amountå?‡æ‹¹æ»?
+    // 优惠券返回 amount 或 discount，优先使用 amount。
 	const coupon = selectedCoupon.value;
 	if (typeof coupon.amount === 'number') {
 		return coupon.amount;

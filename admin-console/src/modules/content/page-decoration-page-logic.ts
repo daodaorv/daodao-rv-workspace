@@ -1,4 +1,4 @@
-import type { ContentPageBlockRecord, ContentPageBlockType } from '@/api/types'
+import type { ContentPageBlockRecord, ContentPageBlockType } from '@/api/types/content'
 
 export type ManagedDecorationPage = {
   key: string

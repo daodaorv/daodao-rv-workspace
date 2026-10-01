@@ -12,6 +12,9 @@ export const createSalesOrder=(body:Record<string,unknown>)=>request<SalesOrder>
 export const changeSalesOrderStatus=(id:string,status:SalesOrderStatus,message:string)=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/status`,{method:'POST',body:JSON.stringify({status,message})})
 export const recordSalesPayment=(id:string,body:{reference:string;amountCents:number;evidence?:Record<string,unknown>})=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/payment`,{method:'POST',body:JSON.stringify(body)})
 export const recordSalesRefund=(id:string,body:{reference:string;amountCents:number;evidence?:Record<string,unknown>})=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/refund`,{method:'POST',body:JSON.stringify(body)})
+export const uploadSalesTransferEvidence=(id:string,file:File)=>{const body=new FormData();body.append('file',file);return request<{assetId:string;mimeType:string}>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/transfer-evidence/upload`,{method:'POST',body})}
+export const recordSalesTransferEvidence=(id:string,body:{reference:string;assetIds:string[];transferredAt:string;remark:string})=>request<{orderId:string}>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/transfer-evidence`,{method:'POST',body:JSON.stringify(body)})
+export const recordSalesDelivery=(id:string,body:{reference:string;evidence?:Record<string,unknown>})=>request<SalesOrder>(`/admin/v1/sales-orders/${encodeURIComponent(id)}/delivery`,{method:'POST',body:JSON.stringify(body)})
 
 export type MallListingType = 'new_stock'|'new_preorder'|'used'
 export type MallListingStatus = 'draft'|'pending_review'|'approved'|'published'|'off_shelf'
@@ -25,8 +28,17 @@ export const listMallListings=(params:{status?:MallListingStatus;listingType?:Ma
 export const createMallListing=(body:Record<string,unknown>)=>request<MallListing>('/admin/v1/mall/listings',{method:'POST',body:JSON.stringify(body)})
 export const changeMallListingStatus=(id:string,status:MallListingStatus,message:string)=>request<MallListing>(`/admin/v1/mall/listings/${encodeURIComponent(id)}/status`,{method:'POST',body:JSON.stringify({status,message})})
 export interface ConsignmentMandate { id:string; status:string; ownerAccountId:string; vehicleId?:string|null; storeId?:string|null; createdAt:string; settlement?:Record<string,unknown> }
+export interface MallSellApplication { id:string; accountId:string; vehicleId?:string|null; storeId?:string|null; status:string; createdAt:string; consignmentMandate?:{id:string;status:string}|null }
+export const listMallSellApplications=(params:{status?:string;page?:string;pageSize?:string}={})=>request<{items:MallSellApplication[];total:number}>(`/admin/v1/mall/sell-applications?${encodeOptionalQuery(params)}`)
+export const createConsignmentMandateFromSellApplication=(id:string,body:{storeId?:string;reason:string;evaluation?:Record<string,unknown>})=>request<ConsignmentMandate>(`/admin/v1/mall/sell-applications/${encodeURIComponent(id)}/consignment-mandate`,{method:'POST',body:JSON.stringify(body)})
 export const listConsignmentMandates=(params:{status?:string;page?:string;pageSize?:string}={})=>request<{items:ConsignmentMandate[];total:number}>(`/admin/v1/mall/consignment-mandates?${encodeOptionalQuery(params)}`)
 export const changeConsignmentMandateStatus=(id:string,status:string,message:string,authorization?:Record<string,unknown>)=>request<ConsignmentMandate>(`/admin/v1/mall/consignment-mandates/${encodeURIComponent(id)}/status`,{method:'POST',body:JSON.stringify({status,message,authorization})})
+export const updateConsignmentAssessment=(id:string,body:{mileage?:number;conditionGrade:string;estimatedValueCents?:number;findings:string;reason:string})=>request<ConsignmentMandate>(`/admin/v1/mall/consignment-mandates/${encodeURIComponent(id)}/assessment`,{method:'POST',body:JSON.stringify(body)})
+export const uploadConsignmentEvidence=(id:string,kind:'authorization'|'payment',file:File)=>{
+  const body=new FormData();body.append('file',file)
+  const suffix=kind==='authorization'?'authorization-asset':'settlement/payment-evidence/upload'
+  return request<{assetId:string;mimeType:string}>(`/admin/v1/mall/consignment-mandates/${encodeURIComponent(id)}/${suffix}`,{method:'POST',body})
+}
 export const submitConsignmentSettlement=(id:string,body:{commissionCents?:number;commissionPercentBps?:number;expenseCents?:number;minimumOwnerCents?:number;reason:string})=>request<ConsignmentMandate>(`/admin/v1/mall/consignment-mandates/${encodeURIComponent(id)}/settlement`,{method:'POST',body:JSON.stringify(body)})
 export const reviewConsignmentSettlement=(id:string,body:{approved:boolean;reason:string})=>request<ConsignmentMandate>(`/admin/v1/mall/consignment-mandates/${encodeURIComponent(id)}/settlement/review`,{method:'POST',body:JSON.stringify(body)})
 export const recordConsignmentSettlementPayment=(id:string,body:{paymentReference:string;paymentProofAssetId:string;reason:string})=>request<ConsignmentMandate>(`/admin/v1/mall/consignment-mandates/${encodeURIComponent(id)}/settlement/payment-record`,{method:'POST',body:JSON.stringify(body)})

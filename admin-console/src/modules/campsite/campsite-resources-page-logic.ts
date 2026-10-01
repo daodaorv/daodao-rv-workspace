@@ -1,17 +1,4 @@
-import type {
-  AdminCampsiteCancellationPolicy,
-  AdminCampsiteDetailPayload,
-  AdminCampsiteFacility,
-  AdminCampsiteRecord,
-  AdminCampsiteSiteCalendarItem,
-  AdminCampsiteSiteTypeRecord,
-  AddAdminCampsiteImageParams,
-  DeleteAdminCampsiteImageParams,
-  ReorderAdminCampsiteImagesParams,
-  UpdateAdminCampsiteSiteCalendarParams,
-  UpdateAdminCampsiteProfileParams,
-  UpdateAdminCampsiteSiteTypeParams
-} from '@/api/types'
+import type { AdminCampsiteCancellationPolicy, AdminCampsiteDetailPayload, AdminCampsiteFacility, AdminCampsiteRecord, AdminCampsiteSiteCalendarItem, AdminCampsiteSiteTypeRecord, AddAdminCampsiteImageParams, DeleteAdminCampsiteImageParams, ReorderAdminCampsiteImagesParams, UpdateAdminCampsiteSiteCalendarParams, UpdateAdminCampsiteProfileParams, UpdateAdminCampsiteSiteTypeParams } from '@/api/types/campsites'
 
 type UnsafeRecord = Record<string, unknown>
 type PermissionSet = ReadonlySet<string>

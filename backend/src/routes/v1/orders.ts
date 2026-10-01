@@ -1,3 +1,4 @@
+import { createBusinessHttpError } from '../../lib/http-error.js'
 import { loadVehicleRentalQuote } from '../../services/vehicle-rental-pricing-service.js'
 import { snapshotVehicleCosts } from '../../services/vehicle-cost-service.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../../lib/vehicle-types.js'
@@ -1642,7 +1643,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
   })
 
-  app.post('/v1/orders', { preHandler: [app.authenticate] }, async (request, reply) => {
+  app.post('/v1/orders', { preHandler: [app.authenticate], config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     const body = createOrderSchema.parse(request.body)
     const pickupTime = parseDateInput(body.pickupTime)
     const returnTime = parseDateInput(body.returnTime)
@@ -1770,7 +1771,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const createdOrder = await prisma.$transaction(async (tx) => {
       const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: vehicle.id, pickupTime, returnTime })
       if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) {
-        throw Object.assign(new Error('车辆价格已变化，请重新确认报价'), { statusCode: 409 })
+        throw createBusinessHttpError(409, '车辆价格已变化，请重新确认报价')
       }
       const vehicleCostSnapshot = await snapshotVehicleCosts(tx, vehicle.id, new Date())
       const orderNo = generateOrderNo()
@@ -2166,7 +2167,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     const renewal = await prisma.$transaction(async (tx) => {
       const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: result.order.vehicleId, pickupTime: originalReturnTime, returnTime: newReturnTime })
-      if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) throw Object.assign(new Error('续租价格已变化，请重新确认'), { statusCode: 409 })
+      if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) throw createBusinessHttpError(409, '续租价格已变化，请重新确认')
       const vehicleCostSnapshot = await snapshotVehicleCosts(tx, result.order.vehicleId, new Date())
       const created = await tx.orderExtensionRequest.create({
         data: {

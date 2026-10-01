@@ -1,15 +1,4 @@
-import type {
-  CrowdfundingModelListPayload,
-  CrowdfundingModelRecord,
-  CrowdfundingProjectListPayload,
-  CrowdfundingProjectRecord,
-  CrowdfundingProjectStatus,
-  CrowdfundingShareLedgerListPayload,
-  CrowdfundingShareLedgerRecord,
-  CrowdfundingSubscriptionListPayload,
-  CrowdfundingSubscriptionRecord,
-  SubmitCrowdfundingModelParams
-} from '@/api/types'
+import type { CrowdfundingModelListPayload, CrowdfundingModelRecord, CrowdfundingProjectListPayload, CrowdfundingProjectRecord, CrowdfundingProjectStatus, CrowdfundingShareLedgerListPayload, CrowdfundingShareLedgerRecord, CrowdfundingSubscriptionListPayload, CrowdfundingSubscriptionRecord, SubmitCrowdfundingModelParams } from '@/api/types/crowdfunding'
 
 export type CrowdfundingProjectReviewAction = 'approve' | 'reject'
 

@@ -1,4 +1,4 @@
-import type { AdminConversationInquiry, AdminConversationRecord, UpdateAdminConversationInquiryParams } from '@/api/types'
+import type { AdminConversationInquiry, AdminConversationRecord, UpdateAdminConversationInquiryParams } from '@/api/types/reception'
 
 export interface InquiryDraft {
   type: string

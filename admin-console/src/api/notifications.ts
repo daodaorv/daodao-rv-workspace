@@ -7,21 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type {
-  AdminNotificationMessageListPayload,
-  AdminNotificationMessageListQuery,
-  AdminNotificationMessageRecord,
-  AdminNotificationTemplatePreviewPayload,
-  AdminNotificationTemplateListPayload,
-  AdminNotificationTemplateRecord,
-  CreateAdminNotificationTemplateParams,
-  PreviewAdminNotificationTemplateParams,
-  RetryAdminNotificationMessageParams,
-  SendAdminNotificationMessageParams,
-  TestSendAdminNotificationMessageParams,
-  UpdateAdminNotificationTemplateStatusParams,
-  UpdateAdminNotificationTemplateParams
-} from './types'
+import type { AdminNotificationMessageListPayload, AdminNotificationMessageListQuery, AdminNotificationMessageRecord, AdminNotificationTemplatePreviewPayload, AdminNotificationTemplateListPayload, AdminNotificationTemplateRecord, CreateAdminNotificationTemplateParams, PreviewAdminNotificationTemplateParams, RetryAdminNotificationMessageParams, SendAdminNotificationMessageParams, TestSendAdminNotificationMessageParams, UpdateAdminNotificationTemplateStatusParams, UpdateAdminNotificationTemplateParams } from './types/notifications'
 
 function normalizeOptionalNonNegativeInteger(value: unknown) {
   const normalized = typeof value === 'string' ? value.trim() : value

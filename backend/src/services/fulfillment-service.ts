@@ -1,4 +1,5 @@
 import { customAlphabet } from 'nanoid'
+import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma } from '@prisma/client'
 import { finalizeDailyRentalCoupon } from './coupon-service.js'
 
@@ -107,9 +108,7 @@ export type FulfillmentTaskCompletionWriteInput = {
 }
 
 function createServiceError(statusCode: number, message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = statusCode
-  return error
+  return createBusinessHttpError(statusCode, message)
 }
 
 function addEvidenceUrl(urls: Set<string>, url: string | undefined) {

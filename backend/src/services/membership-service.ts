@@ -8,6 +8,7 @@ import type {
   Prisma,
   PrismaClient
 } from '@prisma/client'
+import { createBusinessHttpError } from '../lib/http-error.js'
 
 type MembershipBenefitRecord = MembershipBenefit & {
   _count?: {
@@ -50,9 +51,7 @@ function addDays(base: Date, days: number) {
 }
 
 function createMembershipLedgerError(statusCode: number, message: string) {
-  const error = new Error(message) as Error & { statusCode: number }
-  error.statusCode = statusCode
-  return error
+  return createBusinessHttpError(statusCode, message)
 }
 
 function toIsoString(value?: Date | null) {

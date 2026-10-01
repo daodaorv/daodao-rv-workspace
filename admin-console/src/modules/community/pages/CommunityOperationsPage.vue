@@ -143,7 +143,7 @@ import {
   updateAdminCommunityRecommendation,
   updateAdminCommunityTopic
 } from '@/api/community'
-import type { AdminCommunityRecommendationRecord, AdminCommunityTopicRecord } from '@/api/types'
+import type { AdminCommunityRecommendationRecord, AdminCommunityTopicRecord } from '@/api/types/community'
 import {
   buildCommunityRecommendationDeletePlan,
   buildCommunityRecommendationSavePlan,

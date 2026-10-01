@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  HostingOwnerCarApplicationRecord,
-  ReviewHostingOwnerCarApplicationResult
-} from '@/api/types'
+import type { HostingOwnerCarApplicationRecord, ReviewHostingOwnerCarApplicationResult } from '@/api/types/hosting'
 import {
   buildDefaultHostingOwnerCarVerificationDraft,
   buildHostingOwnerCarVerificationCompletionPlan,

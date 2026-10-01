@@ -1,14 +1,4 @@
-import type {
-  CreateEnterpriseBookingParams,
-  EnterpriseBookingListPayload,
-  EnterpriseBookingListSummary,
-  EnterpriseBookingReadinessStatus,
-  EnterpriseBookingRecord,
-  EnterpriseBookingScenario,
-  EnterpriseBookingSettlementMethod,
-  EnterpriseBookingStatus,
-  UpdateEnterpriseBookingParams
-} from '@/api/types'
+import type { CreateEnterpriseBookingParams, EnterpriseBookingListPayload, EnterpriseBookingListSummary, EnterpriseBookingReadinessStatus, EnterpriseBookingRecord, EnterpriseBookingScenario, EnterpriseBookingSettlementMethod, EnterpriseBookingStatus, UpdateEnterpriseBookingParams } from '@/api/types/enterprise'
 
 export const ENTERPRISE_BOOKING_STATUS_OPTIONS: Array<{ value: EnterpriseBookingStatus | ''; label: string }> = [
   { value: '', label: '全部状态' },

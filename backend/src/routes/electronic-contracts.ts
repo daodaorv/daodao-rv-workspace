@@ -71,9 +71,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       if (!binding.vehicle.vin) throw createHttpError(400, '车辆VIN尚未核验')
     } else if (body.businessType === 'consignment') {
       const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id: body.businessId } })
-      if (!mandate || !['authorized', 'vehicle_linked', 'listed', 'sold', 'settlement_pending', 'settled'].includes(mandate.status)) throw createHttpError(400, '寄售委托不存在或尚未完成授权')
-      const authorization = mandate.authorization as { evidenceAssetId?: string; signedContractId?: string } | null
-      if (!authorization?.evidenceAssetId && !authorization?.signedContractId) throw createHttpError(400, '寄售委托缺少有效授权凭证')
+      if (!mandate || !['pending_authorization', 'authorized', 'vehicle_linked', 'listed', 'sold', 'settlement_pending', 'settled'].includes(mandate.status)) throw createHttpError(400, '寄售委托不存在或尚未进入授权阶段')
       const vehicle = mandate.vehicleId ? await app.prisma.vehicle.findUnique({ where: { id: mandate.vehicleId } }) : null
       if (!vehicle) throw createHttpError(400, '寄售委托尚未关联真实车辆')
       accountId = mandate.ownerAccountId

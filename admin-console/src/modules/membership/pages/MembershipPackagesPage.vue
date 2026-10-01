@@ -572,15 +572,7 @@ import {
   updateAdminMembershipBenefit,
   updateAdminMembershipPackage
 } from '@/api/membership'
-import type {
-  AdminMembershipBenefitRecord,
-  AdminMembershipEntitlementRecord,
-  AdminMembershipGrowthLedgerRecord,
-  AdminMembershipOrderRecord,
-  AdminMembershipPackageRecord,
-  AdminMembershipRefundRecord,
-  AdminMembershipUserEntitlementsPayload
-} from '@/api/types'
+import type { AdminMembershipBenefitRecord, AdminMembershipEntitlementRecord, AdminMembershipGrowthLedgerRecord, AdminMembershipOrderRecord, AdminMembershipPackageRecord, AdminMembershipRefundRecord, AdminMembershipUserEntitlementsPayload } from '@/api/types/membership'
 import {
   buildAdminMembershipGrowthAdjustmentPlan,
   buildAdminMembershipBenefitUpdatePlan,

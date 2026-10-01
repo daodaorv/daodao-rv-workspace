@@ -1,14 +1,6 @@
-import type {
-  SystemAccountListPayload,
-  SystemAccountPermissionExplanationPayload,
-  SystemAccountRecord,
-  UpdateSystemAccountRolesParams,
-  UpdateSystemAccountStatusParams,
-  InviteSystemAccountParams,
-  ResetSystemAccountPasswordParams,
-  UserRole,
-  PaginationPayload
-} from '@/api/types'
+import type { SystemAccountListPayload, SystemAccountPermissionExplanationPayload, SystemAccountRecord, UpdateSystemAccountRolesParams, UpdateSystemAccountStatusParams, InviteSystemAccountParams, ResetSystemAccountPasswordParams } from '@/api/types/system'
+import type { UserRole } from '@/api/types/auth'
+import type { PaginationPayload } from '@/api/types/shared'
 
 export type SystemAccountStatusPlan = { status: 'busy' } | { status: 'invalid'; reason: string } | { status: 'ready'; payload: UpdateSystemAccountStatusParams }
 export type SystemAccountRolePlan = { status: 'busy' } | { status: 'invalid'; reason: string } | { status: 'ready'; payload: UpdateSystemAccountRolesParams }

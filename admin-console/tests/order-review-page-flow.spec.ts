@@ -7,7 +7,7 @@ import {
   isOrderReviewActionBusy,
   normalizeOrderReviewListPayload
 } from '@/modules/orders/order-review-page-logic'
-import type { OrderRecord } from '@/api/types'
+import type { OrderRecord } from '@/api/types/orders'
 
 function createOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
   return {

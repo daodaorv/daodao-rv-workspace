@@ -1,10 +1,5 @@
-import type {
-  AdminHelpArticleRecord,
-  AdminHelpCategoryRecord,
-  PaginationPayload,
-  UpdateAdminHelpArticleParams,
-  UpdateAdminHelpCategoryParams
-} from '@/api/types'
+import type { AdminHelpArticleRecord, AdminHelpCategoryRecord, UpdateAdminHelpArticleParams, UpdateAdminHelpCategoryParams } from '@/api/types/help'
+import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 

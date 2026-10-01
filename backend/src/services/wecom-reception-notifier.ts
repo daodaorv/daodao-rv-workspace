@@ -12,7 +12,9 @@ const channelDisplay = (channel: string) => channelDisplays.get(channel) ?? { na
 
 // Customer text is data, never robot markdown, mentions, or arbitrary links.
 function summary(text: string) {
-  return Array.from(text.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/[<>\[\]()*_`#@!\\:]/g, ' '))
+  // Control characters are intentionally removed from customer-supplied robot text.
+  // eslint-disable-next-line no-control-regex
+  return Array.from(text.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/[<>[\]()*_`#@!\\:]/g, ' '))
     .slice(0, 240).join('')
 }
 

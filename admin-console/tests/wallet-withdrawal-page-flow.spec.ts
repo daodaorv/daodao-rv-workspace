@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { WalletWithdrawalRecord } from '@/api/types'
+import type { WalletWithdrawalRecord } from '@/api/types/finance'
 import {
   buildWalletWithdrawalReviewPlan,
   evaluateWalletWithdrawalLoad,

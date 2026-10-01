@@ -1,21 +1,5 @@
-import type {
-  AdminStoreCrossStoreReturnRules,
-  AdminStoreServiceFeeRule,
-  SystemAlipaySettings,
-  SystemContractSettings,
-  SystemMapSettings,
-  SystemNotificationSettings,
-  SystemOssSettings,
-  SystemPaymentSettings,
-  SystemSettingRecord,
-  SystemSettingsCategory,
-  SystemSettingsPayload,
-  SystemTelematicsSettings,
-  SystemTestDataActionParams,
-  SystemStoreFeeSettings,
-  SystemWechatSettings,
-  UpdateSystemSettingParams
-} from '@/api/types'
+import type { AdminStoreCrossStoreReturnRules, AdminStoreServiceFeeRule } from '@/api/types/stores'
+import type { SystemAlipaySettings, SystemContractSettings, SystemMapSettings, SystemNotificationSettings, SystemOssSettings, SystemPaymentSettings, SystemSettingRecord, SystemSettingsCategory, SystemSettingsPayload, SystemTelematicsSettings, SystemTestDataActionParams, SystemStoreFeeSettings, SystemWechatSettings, UpdateSystemSettingParams } from '@/api/types/system'
 
 type CategoryConfigMap = {
   map: SystemMapSettings
