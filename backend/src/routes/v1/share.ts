@@ -512,6 +512,8 @@ export async function registerShareRoutes(app: FastifyInstance) {
       ...(businessPlans ? { planId: { in: businessPlans.map(plan => plan.id) } } : {}),
       ...((from || to) ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {})
     }
+    const total = await app.prisma.commissionAllocation.count({ where })
+    if (total > 10000) throw createHttpError(413, '导出结果超过单次上限，请缩小账期或业务线范围后重试')
     const items = await app.prisma.commissionAllocation.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 10000 })
     const plans = await app.prisma.commissionPlan.findMany({ where: { id: { in: [...new Set(items.map(item => item.planId))] } }, select: { id: true, businessType: true } })
     const businessTypes = new Map(plans.map(plan => [plan.id, plan.businessType]))
