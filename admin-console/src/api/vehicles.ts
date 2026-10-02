@@ -93,6 +93,16 @@ function appendOptionalBodyStringArray(body: Record<string, unknown>, key: strin
   }
 }
 
+function appendOptionalBodyObject(body: Record<string, unknown>, key: string, value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return
+  }
+  const obj = value as Record<string, unknown>
+  if (Object.keys(obj).length > 0) {
+    body[key] = obj
+  }
+}
+
 export function createAdminVehicle(data: CreateAdminVehicleParams) {
   const input = data as Partial<CreateAdminVehicleParams> | null | undefined
   const body: Record<string, unknown> = {}
@@ -131,6 +141,8 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyString(body, 'image', input?.image)
   appendOptionalBodyStringArray(body, 'images', input?.images)
   appendOptionalBodyStringArray(body, 'features', input?.features)
+  appendOptionalBodyObject(body, 'parameters', input?.parameters)
+  appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
 
   return request<AdminVehicleRecord>('/admin/v1/vehicles', {
@@ -158,6 +170,8 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   appendOptionalBodyString(body, 'image', input?.image)
   appendOptionalBodyStringArray(body, 'images', input?.images)
   appendOptionalBodyStringArray(body, 'features', input?.features)
+  appendOptionalBodyObject(body, 'parameters', input?.parameters)
+  appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
   appendOptionalBodyString(body, 'vin', input?.vin)

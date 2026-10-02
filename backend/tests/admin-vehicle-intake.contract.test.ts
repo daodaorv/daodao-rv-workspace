@@ -262,12 +262,16 @@ describe('independent vehicle intake contract', () => {
 
     expect(adminDetailBeforeUpdate.json().data.description).toBe(vehicleDescription)
 
-    await app.inject({
+    const patchProfileResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/brand-models/${profileId}`,
       headers: { authorization: `Bearer ${adminToken}` },
       payload: { description: updatedProfileDescription }
     })
+
+    // Assert the brand model profile was actually updated.
+    expect(patchProfileResponse.statusCode).toBe(200)
+    expect(patchProfileResponse.json().data.description).toBe(updatedProfileDescription)
 
     const adminDetailAfterUpdate = await app.inject({
       method: 'GET',
@@ -275,6 +279,7 @@ describe('independent vehicle intake contract', () => {
       headers: { authorization: `Bearer ${adminToken}` }
     })
 
+    // Vehicle description should be isolated from the brand model change.
     expect(adminDetailAfterUpdate.json().data.description).toBe(vehicleDescription)
   })
 })

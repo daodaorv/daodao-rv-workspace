@@ -568,6 +568,8 @@ export interface AdminVehicleProfileForm {
   image: string
   imagesText: string
   featuresText: string
+  parametersText: string
+  configurationsText: string
   tagsText: string
   licensePlate: string
   vin: string
@@ -672,6 +674,22 @@ function linesToStrings(value: unknown) {
     .split(/\r?\n/)
     .map((item) => item.trim())
     .filter(Boolean)
+}
+
+function parseParametersText(value: unknown): Record<string, unknown> {
+  const text = normalizeString(value)
+  if (!text) {
+    return {}
+  }
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+    // fall through — return empty for invalid JSON
+  }
+  return {}
 }
 
 function buildDayRange(date: Date) {
@@ -795,6 +813,8 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     image: vehicle?.image ?? '',
     imagesText: normalizeStringArray(vehicle?.images).join('\n'),
     featuresText: normalizeStringArray(vehicle?.features).join('\n'),
+    parametersText: vehicle && vehicle.parameters ? JSON.stringify(vehicle.parameters, null, 2) : '',
+    configurationsText: normalizeStringArray(vehicle?.configurations).join('\n'),
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     vin: vehicle?.vin ?? '',
@@ -845,6 +865,8 @@ export function buildVehicleCreatePlan(options: {
     transmission: options.form.transmission, fuelType: options.form.fuelType,
     description: options.form.description,
     images: [...options.form.images], features: [...options.form.features],
+    parameters: options.form.parameters ?? {},
+    configurations: [...(options.form.configurations ?? [])],
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
@@ -905,6 +927,8 @@ export function buildVehicleProfileUpdatePlan(options: {
     image: normalizeString(options.form.image),
     images: linesToStrings(options.form.imagesText),
     features: linesToStrings(options.form.featuresText),
+    parameters: parseParametersText(options.form.parametersText),
+    configurations: linesToStrings(options.form.configurationsText),
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     vin: normalizeString(options.form.vin),

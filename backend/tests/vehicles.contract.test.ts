@@ -87,7 +87,9 @@ describe('vehicles contract', () => {
     })
 
     expect(detailResponse.statusCode).toBe(200)
-    const detailData = detailResponse.json().data
+    const detailJson = detailResponse.json()
+    expect(detailJson).toMatchObject({ code: 0, message: 'success' })
+    const detailData = detailJson.data
     expect(detailData).toMatchObject({
       id: 'vehicle_001',
       name: expect.any(String),
@@ -98,6 +100,7 @@ describe('vehicles contract', () => {
         name: expect.any(String)
       },
       features: expect.any(Array),
+      images: expect.any(Array),
       description: expect.any(String)
     })
     expect(detailData).not.toHaveProperty('detailHtml')

@@ -24,6 +24,17 @@
         <el-form-item label="变速箱"><el-input v-model="draft.transmission" /></el-form-item>
         <el-form-item v-for="dimension in dimensions" :key="dimension.key" :label="dimension.label"><el-input-number v-model="draft.dimensions[dimension.key]" :min="1" :precision="0" /></el-form-item>
         <el-form-item label="配置"><el-select v-model="draft.features" multiple filterable allow-create default-first-option placeholder="选择或输入配置" /></el-form-item>
+        <el-form-item label="选装包"><el-select v-model="draft.configurations" multiple filterable allow-create default-first-option placeholder="选择或输入选装包" /></el-form-item>
+        <el-form-item label="参数" class="full">
+          <div class="param-editor">
+            <div v-for="(entry, index) in paramEntries" :key="index" class="param-row">
+              <el-input v-model="entry.key" placeholder="参数名" />
+              <el-input v-model="entry.value" placeholder="参数值" />
+              <el-button size="small" @click="paramEntries.splice(index, 1)">删除</el-button>
+            </div>
+            <el-button size="small" @click="paramEntries.push({ key: '', value: '' })">添加参数</el-button>
+          </div>
+        </el-form-item>
       </el-form>
       <el-form-item label="说明">
         <div class="rich-editor">
@@ -72,6 +83,7 @@ const dimensions = [{ key: 'lengthMm', label: '车长（毫米）' }, { key: 'wi
 const empty = (): Profile => ({ brand: '', model: '', vehicleType: '', images: [], seats: 0, beds: 0, dimensions: {}, fuelType: '', transmission: '', features: [], configurations: [], parameters: {}, description: '', status: 'active' })
 const items = ref<Profile[]>([]), draft = ref(empty()), keyword = ref(''), page = ref(1), total = ref(0)
 const visible = ref(false), loading = ref(false), saving = ref(false), uploading = ref(false), error = ref(''), formError = ref('')
+const paramEntries = ref<{ key: string; value: string }[]>([])
 
 const descriptionField = computed({
   get: () => draft.value.description,
@@ -104,6 +116,7 @@ async function load(next = page.value) {
 }
 function edit(row?: Profile) {
   draft.value = row ? { ...empty(), id: row.id, brand: row.brand, model: row.model, vehicleType: row.vehicleType, images: [...row.images], seats: row.seats, beds: row.beds, dimensions: { ...row.dimensions }, fuelType: row.fuelType, transmission: row.transmission, features: [...row.features], configurations: [...(row.configurations ?? row.features)], parameters: { ...(row.parameters ?? {}) }, description: row.description, status: row.status } : empty()
+  paramEntries.value = Object.entries(draft.value.parameters ?? {}).map(([key, value]) => ({ key, value: String(value ?? '') }))
   formError.value = ''; visible.value = true
 }
 async function upload(event: Event) {
@@ -116,6 +129,17 @@ async function save() {
   if (!draft.value.brand.trim() || !draft.value.model.trim() || !draft.value.vehicleType) { formError.value = '请填写品牌、型号并选择车型'; return }
   if (editorUploading.value) { ElMessage.warning('请等待素材上传完成'); return }
   syncField()
+  // Convert paramEntries back to parameters record, preserving unknown values.
+  const params: Record<string, unknown> = {}
+  for (const entry of paramEntries.value) {
+    const key = entry.key.trim()
+    if (key) {
+      // Try to preserve numeric values.
+      const num = Number(entry.value)
+      params[key] = entry.value !== '' && Number.isFinite(num) ? num : entry.value
+    }
+  }
+  draft.value.parameters = params
   saving.value = true; formError.value = ''
   try { const { id, ...body } = draft.value; await request(`/admin/v1/brand-models${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(body) }); visible.value = false; await load() }
   catch (e) { formError.value = e instanceof Error ? e.message : '保存失败' } finally { saving.value = false }
@@ -134,4 +158,8 @@ onMounted(() => load())
 .rich-editor__content{min-height:180px;padding:12px;border:1px solid rgba(22,33,47,0.16);border-radius:4px;outline:none;overflow:auto;background:#fff;line-height:1.6}
 .rich-editor__content :deep(img),.rich-editor__content :deep(video){max-width:100%;border-radius:4px}
 .hidden-file-input{display:none}
+.param-editor{display:flex;flex-direction:column;gap:8px;width:100%}
+.param-row{display:flex;gap:8px;align-items:center}
+.param-row .el-input{flex:1}
+.full{grid-column:1/-1}
 </style>

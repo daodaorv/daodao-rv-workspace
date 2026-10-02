@@ -567,7 +567,7 @@
               ref="profileDescriptionEditor"
               class="rich-editor__content"
               contenteditable="true"
-              @dragstart="richImageDrag.start" @dragover="richImageDrag.over" @drop="richImageDrag.drop($event, syncProfileDescription)" @dragend="richImageDrag.end"
+              @dragstart="profileRichImageDrag.start" @dragover="profileRichImageDrag.over" @drop="profileRichImageDrag.drop($event, syncProfileDescription)" @dragend="profileRichImageDrag.end"
               @input="syncProfileDescription"
               @blur="syncProfileDescription"
               @keyup="saveProfileDescriptionSelection"
@@ -603,6 +603,8 @@
             <el-tag v-for="item in profileFeatureCustomItems" :key="item" closable @close="removeProfileFeature(item)">{{ item }}</el-tag>
           </div>
         </div>
+        <label class="full">选装包<el-input v-model="profileForm.configurationsText" type="textarea" :rows="3" placeholder="每行一个选装包" /></label>
+        <label class="full">参数（JSON）<el-input v-model="profileForm.parametersText" type="textarea" :rows="4" placeholder='{"水箱容量L":200,"电池容量Ah":400}' /></label>
         <div class="full structured-field">
           <span class="structured-field__label">标签</span>
           <el-checkbox-group v-model="profileTagSelections" @change="syncProfileTagText">
@@ -631,7 +633,7 @@
       </div>
       <div class="drawer-actions">
         <el-button @click="profileVisible = false">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeVehicleId)" @click="handleProfileSubmit">保存</el-button>
+        <el-button type="primary" :loading="Boolean(activeVehicleId)" :disabled="profileDescriptionUploading" @click="handleProfileSubmit">保存</el-button>
       </div>
     </el-drawer>
 
@@ -1012,8 +1014,7 @@
 <script setup lang="ts">
 import { request } from '@/api/http'
 import VehicleCostPanel from '../components/VehicleCostPanel.vue'
-import { createRichImageDrag } from '../rich-image-drag'
-const richImageDrag = createRichImageDrag()
+import { useRichTextEditor } from '../composables/use-rich-text-editor'
 import { isVehicleType, VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -1189,10 +1190,6 @@ const lockCalendarDisplayDate = ref(new Date())
 const lockEditingEnabled = ref(false)
 const pendingLockDates = ref<string[]>([])
 const profileCoverInput = ref<HTMLInputElement | null>(null)
-const profileDescriptionEditor = ref<HTMLElement | null>(null)
-const profileEditorImageInput = ref<HTMLInputElement | null>(null)
-const profileEditorVideoInput = ref<HTMLInputElement | null>(null)
-const profileDescriptionRange = ref<Range | null>(null)
 const profileImageList = ref<string[]>([])
 const profileImageDragIndex = ref<number | null>(null)
 const profileFeatureSelections = ref<string[]>([])
@@ -1208,6 +1205,24 @@ const retireDescriptionRange = ref<Range | null>(null)
 const retireAttachmentInput = ref<HTMLInputElement | null>(null)
 const retireAttachmentUrls = ref<string[]>([])
 const profileForm = ref<AdminVehicleProfileForm>(buildVehicleProfileForm(undefined))
+const profileDescriptionField = computed({
+  get: () => profileForm.value.description,
+  set: (value: string) => { profileForm.value.description = value }
+})
+const {
+  editorRef: profileDescriptionEditor,
+  imageInputRef: profileEditorImageInput,
+  videoInputRef: profileEditorVideoInput,
+  uploading: profileDescriptionUploading,
+  richImageDrag: profileRichImageDrag,
+  syncEditor: syncProfileDescriptionEditor,
+  syncField: syncProfileDescription,
+  saveSelection: saveProfileDescriptionSelection,
+  applyCommand: applyProfileRichText,
+  clear: clearProfileDescription,
+  handleUpload: handleProfileEditorUpload,
+  triggerUpload: triggerProfileEditorUpload
+} = useRichTextEditor({ field: profileDescriptionField, visible: profileVisible })
 const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
 const commissionRuleSaving = ref(false)
 const commissionRuleError = ref('')
@@ -2106,6 +2121,10 @@ function openVehicleCreate(storeId = '') {
 }
 
 async function handleProfileSubmit() {
+  if (profileDescriptionUploading.value) {
+    ElMessage.warning('请等待素材上传完成')
+    return
+  }
   syncProfileDescription()
   syncProfileFeatureText()
   syncProfileTagText()
@@ -2383,136 +2402,9 @@ async function handleReleaseLock(lockId: string) {
   }
 }
 
-function insertHtmlAtCursor(options: {
-  editor: HTMLElement | null
-  rangeRef: typeof profileDescriptionRange
-  html: string
-  onSync: () => void
-}) {
-  const { editor, rangeRef, html, onSync } = options
-  if (!editor) {
-    return
-  }
-
-  editor.focus()
-  const selection = window.getSelection()
-  if (!selection) {
-    return
-  }
-
-  selection.removeAllRanges()
-  if (rangeRef.value) {
-    selection.addRange(rangeRef.value)
-  } else {
-    const initialRange = document.createRange()
-    initialRange.selectNodeContents(editor)
-    initialRange.collapse(false)
-    selection.addRange(initialRange)
-    rangeRef.value = initialRange.cloneRange()
-  }
-
-  if (selection.rangeCount === 0) {
-    editor.insertAdjacentHTML('beforeend', html)
-    onSync()
-    return
-  }
-
-  const range = selection.getRangeAt(0)
-  range.deleteContents()
-  const fragment = range.createContextualFragment(html)
-  const lastNode = fragment.lastChild
-  range.insertNode(fragment)
-
-  if (lastNode) {
-    const nextRange = document.createRange()
-    nextRange.setStartAfter(lastNode)
-    nextRange.collapse(true)
-    selection.removeAllRanges()
-    selection.addRange(nextRange)
-    rangeRef.value = nextRange.cloneRange()
-  }
-
-  onSync()
-}
-
 async function uploadVehicleAsset(file: File) {
   const uploaded = await uploadAdminVehicleAsset(file)
   return uploaded.url
-}
-
-function syncProfileDescriptionEditor() {
-  if (!profileDescriptionEditor.value) {
-    return
-  }
-
-  if (profileDescriptionEditor.value.innerHTML !== profileForm.value.description) {
-    profileDescriptionEditor.value.innerHTML = profileForm.value.description || '<p><br></p>'
-  }
-}
-
-function syncProfileDescription() {
-  if (!profileDescriptionEditor.value) {
-    return
-  }
-
-  profileForm.value.description = normalizeRichTextHtml(profileDescriptionEditor.value.innerHTML)
-}
-
-function saveProfileDescriptionSelection() {
-  if (!profileDescriptionEditor.value) {
-    return
-  }
-
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0) {
-    return
-  }
-
-  const range = selection.getRangeAt(0)
-  if (!profileDescriptionEditor.value.contains(range.commonAncestorContainer)) {
-    return
-  }
-
-  profileDescriptionRange.value = range.cloneRange()
-}
-
-function restoreProfileDescriptionSelection() {
-  if (!profileDescriptionEditor.value) {
-    return
-  }
-
-  profileDescriptionEditor.value.focus()
-  const selection = window.getSelection()
-  if (!selection) {
-    return
-  }
-
-  selection.removeAllRanges()
-  if (profileDescriptionRange.value) {
-    selection.addRange(profileDescriptionRange.value)
-    return
-  }
-
-  const range = document.createRange()
-  range.selectNodeContents(profileDescriptionEditor.value)
-  range.collapse(false)
-  selection.addRange(range)
-  profileDescriptionRange.value = range.cloneRange()
-}
-
-function applyProfileRichText(command: string) {
-  restoreProfileDescriptionSelection()
-  document.execCommand(command, false)
-  saveProfileDescriptionSelection()
-  syncProfileDescription()
-}
-
-function clearProfileDescription() {
-  profileForm.value.description = ''
-  profileDescriptionRange.value = null
-  if (profileDescriptionEditor.value) {
-    profileDescriptionEditor.value.innerHTML = '<p><br></p>'
-  }
 }
 
 async function handleProfileCoverUpload(event: Event) {
@@ -2576,44 +2468,6 @@ function dropProfileImage(index: number) {
   profileForm.value.imagesText = profileImageList.value.join('\n')
 }
 
-async function handleProfileEditorUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  const isVideo = input.accept.includes('video')
-  input.value = ''
-
-  if (files.length === 0) {
-    return
-  }
-
-  try {
-    for (const file of files) {
-    const url = await uploadVehicleAsset(file)
-    insertHtmlAtCursor({
-      editor: profileDescriptionEditor.value,
-      rangeRef: profileDescriptionRange,
-      html: isVideo
-        ? `<p><video controls src="${url}"></video></p>`
-        : `<p><img src="${url}" alt="" /></p>`,
-      onSync: syncProfileDescription
-    })
-    }
-    ElMessage.success(`已插入 ${files.length} 个${isVideo ? '视频' : '图片'}`)
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '素材上传失败'
-  }
-}
-
-function triggerProfileEditorUpload(kind: 'image' | 'video') {
-  saveProfileDescriptionSelection()
-  if (kind === 'image') {
-    profileEditorImageInput.value?.click()
-    return
-  }
-
-  profileEditorVideoInput.value?.click()
-}
-
 function openUploadedAsset(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
@@ -2667,12 +2521,9 @@ function removeRetireAttachment(url: string) {
 }
 
 watch(profileVisible, (visible) => {
-  if (!visible) {
-    profileDescriptionRange.value = null
-    return
+  if (visible) {
+    void nextTick(() => syncProfileDescriptionEditor())
   }
-
-  void nextTick(() => syncProfileDescriptionEditor())
 })
 
 watch(operationsVisible, (visible) => {

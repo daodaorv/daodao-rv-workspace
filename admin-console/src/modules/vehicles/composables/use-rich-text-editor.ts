@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { uploadAdminVehicleAsset } from '@/api/vehicles'
 import { normalizeRichTextHtml } from '../admin-vehicles-page-logic'
@@ -7,7 +7,7 @@ import { createRichImageDrag } from '../rich-image-drag'
 interface UseRichTextEditorOptions {
   /** Reactive form field that stores the normalized HTML string. */
   field: Ref<string>
-  /** Whether the editor should be visible (controls watch behavior). */
+  /** Whether the editor should be visible (controls session lifecycle). */
   visible?: Ref<boolean>
 }
 
@@ -15,14 +15,56 @@ interface UseRichTextEditorOptions {
  * Reusable rich-text editor logic for contenteditable-based vehicle/brand description editors.
  * Provides toolbar commands (B/I/list), inline image/video upload, cursor management,
  * and two-way sync between the contenteditable DOM and the reactive `field` string.
+ *
+ * Session safety: each time the editor becomes visible (or the draft identity changes),
+ * `sessionId` increments.  Async upload callbacks captured before the session change
+ * are invalidated by comparing their captured session id to the current one, preventing
+ * stale results from polluting a different draft.
  */
 export function useRichTextEditor(options: UseRichTextEditorOptions) {
   const editorRef = ref<HTMLElement | null>(null)
   const rangeRef = ref<Range | null>(null)
   const imageInputRef = ref<HTMLInputElement | null>(null)
   const videoInputRef = ref<HTMLInputElement | null>(null)
-  const uploading = ref(false)
+  /** Concurrent upload counter — supports multiple simultaneous uploads. */
+  const uploadCount = ref(0)
   const richImageDrag = createRichImageDrag()
+
+  /**
+   * Monotonic session id.  Incremented every time the editor opens or the
+   * underlying draft changes.  Async operations capture the id at start and
+   * check it before writing to the DOM, so results from a previous session
+   * (closed drawer / different draft) are silently discarded.
+   */
+  let sessionId = 0
+
+  function startSession() {
+    sessionId += 1
+    rangeRef.value = null
+  }
+
+  function endSession() {
+    sessionId += 1
+    rangeRef.value = null
+    uploadCount.value = 0
+    if (editorRef.value) {
+      editorRef.value.innerHTML = '<p><br></p>'
+    }
+  }
+
+  // Watch visibility to manage session lifecycle.
+  if (options.visible) {
+    watch(options.visible, (visible) => {
+      if (visible) {
+        startSession()
+      } else {
+        endSession()
+      }
+    }, { flush: 'sync' })
+  }
+
+  /** True while one or more uploads are in-flight. */
+  const uploading = computed(() => uploadCount.value > 0)
 
   function syncEditor() {
     if (!editorRef.value) {
@@ -66,8 +108,12 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
     }
     selection.removeAllRanges()
     if (rangeRef.value) {
-      selection.addRange(rangeRef.value)
-      return
+      // Verify the cached range still belongs to the current editor DOM.
+      if (editorRef.value.contains(rangeRef.value.commonAncestorContainer)) {
+        selection.addRange(rangeRef.value)
+        return
+      }
+      rangeRef.value = null
     }
     const range = document.createRange()
     range.selectNodeContents(editorRef.value)
@@ -102,7 +148,7 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
       return
     }
     selection.removeAllRanges()
-    if (rangeRef.value) {
+    if (rangeRef.value && editor.contains(rangeRef.value.commonAncestorContainer)) {
       selection.addRange(rangeRef.value)
     } else {
       const initialRange = document.createRange()
@@ -140,21 +186,33 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
     if (files.length === 0) {
       return
     }
-    uploading.value = true
+
+    const currentSession = sessionId
+    uploadCount.value += files.length
     try {
       for (const file of files) {
         const uploaded = await uploadAdminVehicleAsset(file)
+        // Session guard: if the editor was closed or the draft changed,
+        // discard this result instead of writing to a different draft.
+        if (currentSession !== sessionId) {
+          break
+        }
         insertHtml(
           isVideo
             ? `<p><video controls src="${uploaded.url}"></video></p>`
             : `<p><img src="${uploaded.url}" alt="" /></p>`
         )
       }
-      ElMessage.success(`已插入 ${files.length} 个${isVideo ? '视频' : '图片'}`)
+      if (currentSession === sessionId) {
+        ElMessage.success(`已插入 ${files.length} 个${isVideo ? '视频' : '图片'}`)
+      }
     } catch (error) {
-      ElMessage.error(error instanceof Error ? error.message : '素材上传失败')
+      if (currentSession === sessionId) {
+        ElMessage.error(error instanceof Error ? error.message : '素材上传失败')
+      }
     } finally {
-      uploading.value = false
+      // Only decrement for the files we counted in this batch.
+      uploadCount.value = Math.max(0, uploadCount.value - files.length)
     }
   }
 
