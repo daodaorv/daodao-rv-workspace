@@ -5,7 +5,6 @@ import type {
   MembershipEntitlementEvent,
   MembershipPackage,
   MembershipPackageBenefit,
-  Prisma,
   PrismaClient
 } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'

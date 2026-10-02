@@ -42,7 +42,6 @@ const achievementDefinitions = [
 ] as const
 
 type ShareScene = (typeof shareScenes)[number]
-type ShareMethod = (typeof shareMethods)[number]
 
 const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

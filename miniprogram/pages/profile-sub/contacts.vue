@@ -62,7 +62,7 @@ const loadContacts = async () => {
 }
 
 // 页面初始化设置
-const setupContactsPage = (options: any) => {
+const setupContactsPage = (_options: any) => {
   pageReady.value = true
   loadContacts()
 }

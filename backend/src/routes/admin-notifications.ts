@@ -245,10 +245,6 @@ function buildMessageWhere(query: z.infer<typeof listMessagesQuerySchema>) {
   return where
 }
 
-function buildTemplateVersion(updatedAt: Date) {
-  return Math.max(1, Math.floor(updatedAt.getTime() / 1000))
-}
-
 async function resolveTemplateVersion(app: FastifyInstance, templateId: string) {
   const auditCount = await app.prisma.adminAuditLog.count({
     where: {

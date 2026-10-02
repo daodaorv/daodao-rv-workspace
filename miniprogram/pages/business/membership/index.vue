@@ -154,7 +154,7 @@ import { logger } from '@/utils/logger';
 import { ref, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { getMembershipVisualHero, type VisualHeroItem } from '@/api/content'
-import { cancelAutoRenew, enableAutoRenew, getMembershipInfo, getMembershipPackages, type MembershipInfo, type MemberBenefit } from '@/api/membership'
+import { cancelAutoRenew, enableAutoRenew, getMembershipInfo, type MembershipInfo, type MemberBenefit } from '@/api/membership'
 import { useUserStore } from '@/stores/user'
 import { isLoggedIn } from '@/utils/auth'
 

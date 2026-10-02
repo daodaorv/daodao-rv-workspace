@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 import {
   buildHostingWithdrawPayload,
-  buildSelfUseApplicationPayload,
   buildOldCarApplicationPayload,
   buildModelBookingPayload,
   buildNewCarApplicationPayload,
@@ -14,7 +13,6 @@ import {
   normalizeHostingVehicleDetail,
   normalizeHostingVehicleSummary,
   validateHostingWithdrawForm,
-  validateSelfUseApplicationForm,
   validateOldCarApplicationForm,
   validateHostingPhone
 } from '../../utils/hosting.ts'
@@ -241,103 +239,6 @@ test('normalizeHostingModelDetail keeps backend structure and fills missing nest
       },
       detailedFeatures: ['生活区']
     }
-  )
-})
-
-test('buildSelfUseApplicationPayload maps page form state to the backend self-use contract', () => {
-  assert.deepEqual(
-    buildSelfUseApplicationPayload({
-      vehicleId: ' vehicle-001 ',
-      pickupStoreId: ' store_hz_001 ',
-      returnStoreId: ' store_sh_002 ',
-      pickupDate: '2026-05-01',
-      pickupTime: '09:30',
-      returnDate: '2026-05-03',
-      returnTime: '18:45',
-      insurancePlan: 'standard',
-      differentLocation: true,
-      fees: {
-        serviceFee: 300,
-        insuranceFee: 450,
-        returnFee: 200
-      },
-      ignoredField: 'should not leak'
-    }),
-    {
-      vehicleId: 'vehicle-001',
-      pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_sh_002',
-      pickupTime: '2026-05-01T09:30:00+08:00',
-      returnTime: '2026-05-03T18:45:00+08:00',
-      insurancePlan: 'standard',
-      differentLocation: true,
-      serviceFee: 300,
-      insuranceFee: 450,
-      crossCityFee: 200,
-      totalFee: 950
-    }
-  )
-})
-
-test('validateSelfUseApplicationForm blocks invalid self-use windows and missing different-location return stores', () => {
-  assert.equal(
-    validateSelfUseApplicationForm({
-      vehicleId: 'vehicle-001',
-      pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_hz_001',
-      pickupDate: '2026-05-03',
-      pickupTime: '10:00',
-      returnDate: '2026-05-03',
-      returnTime: '10:00',
-      insurancePlan: 'basic',
-      differentLocation: false,
-      fees: {
-        serviceFee: 300,
-        insuranceFee: 100,
-        returnFee: 0
-      }
-    }),
-    '\u8fd8\u8f66\u65f6\u95f4\u5fc5\u987b\u665a\u4e8e\u53d6\u8f66\u65f6\u95f4'
-  )
-
-  assert.equal(
-    validateSelfUseApplicationForm({
-      vehicleId: 'vehicle-001',
-      pickupStoreId: 'store_hz_001',
-      returnStoreId: '',
-      pickupDate: '2026-05-03',
-      pickupTime: '10:00',
-      returnDate: '2026-05-04',
-      returnTime: '10:00',
-      insurancePlan: 'basic',
-      differentLocation: true,
-      fees: {
-        serviceFee: 300,
-        insuranceFee: 100,
-        returnFee: 0
-      }
-    }),
-    '\u8bf7\u9009\u62e9\u8fd8\u8f66\u95e8\u5e97'
-  )
-
-  assert.equal(
-    validateSelfUseApplicationForm({
-      vehicleId: 'vehicle-001',
-      pickupStoreId: 'store_hz_001',
-      returnStoreId: 'store_hz_001',
-      pickupDate: '2026-05-03',
-      pickupTime: '10:00',
-      returnDate: '2026-05-04',
-      returnTime: '10:00',
-      insurancePlan: 'basic',
-      differentLocation: false,
-      fees: {
-        serviceFee: 300,
-        insuranceFee: 100,
-        returnFee: 0
-      }
-    }),
-    null
   )
 })
 

@@ -314,7 +314,7 @@ const handlePurchase = async () => {
 }
 
 // 余额支付处理
-const handleBalancePayment = async (orderNo: string) => {
+const handleBalancePayment = async (_orderNo: string) => {
 	try {
 		uni.showLoading({ title: '支付中...' })
 		uni.hideLoading()

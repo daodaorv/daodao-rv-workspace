@@ -300,7 +300,6 @@ const getInviteCodeValue = async () => {
 
 // 使用分享成就功能
 const {
-  stats,
   totalShares,
   totalViews,
   totalConversions,
@@ -542,7 +541,7 @@ const loadPosterDecoration = async () => {
 /**
  * 页面初始化设置
  */
-const setupPromotionCenterPage = async (options: any) => {
+const setupPromotionCenterPage = async (_options: any) => {
   pageReady.value = true
   await loadPosterDecoration()
   await initPageData()

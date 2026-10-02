@@ -339,7 +339,6 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { assignFulfillmentTask, fetchFulfillmentAssignees, updateFulfillmentTaskStatus } from '@/api/fulfillment'
 import {
   ElAlert,
@@ -374,7 +373,6 @@ import {
   type HostingOwnerCarVerificationDraft
 } from '../hosting-owner-car-review-page-logic'
 
-const router = useRouter()
 const applications = ref<HostingOwnerCarApplicationRecord[]>([])
 const assignees = ref<FulfillmentAssignee[]>([])
 const loading = ref(false)

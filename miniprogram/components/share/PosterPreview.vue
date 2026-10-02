@@ -106,7 +106,7 @@ const handleSave = async () => {
     saving.value = true
 
     // 请求保存权限
-    const authResult = await uni.authorize({
+    await uni.authorize({
       scope: 'scope.writePhotosAlbum'
     }).catch(() => {
       // 权限被拒绝，引导用户开启

@@ -58,26 +58,6 @@ const listAgreementsQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
-const createAgreementSchema = z.object({
-  type: z.string().trim().min(1).max(60),
-  version: z.string().trim().min(1).max(40),
-  title: z.string().trim().min(1).max(120),
-  summary: z.string().trim().max(200).optional(),
-  content: z.string().trim().min(1).max(10000),
-  status: z.enum(['draft', 'published', 'archived']).default('draft'),
-  effectiveAt: z.string().datetime().optional()
-})
-
-const updateAgreementSchema = z.object({
-  title: z.string().trim().min(1).max(120).optional(),
-  summary: z.string().trim().max(200).optional(),
-  content: z.string().trim().min(1).max(10000).optional(),
-  status: z.enum(['draft', 'published', 'archived']).optional(),
-  effectiveAt: z.string().datetime().nullable().optional()
-}).refine((data) => Object.keys(data).length > 0, {
-  message: 'at least one agreement version field is required'
-})
-
 const listFeedbackQuerySchema = z.object({
   status: z.string().trim().optional(),
   priority: z.string().trim().optional(),
@@ -187,13 +167,6 @@ const feedbackQuickReplies = [
   { id: 'pickup_return_notice', title: '取还车提醒', content: '您好，请按订单约定门店和时间取还车，携带驾驶证并提前检查车辆外观。' },
   { id: 'aftersale_following', title: '售后跟进', content: '您好，售后记录已创建，客服会持续跟进处理进度并同步结果。' }
 ]
-
-function toOptionalDate(value: string | null | undefined) {
-  if (value === null) {
-    return null
-  }
-  return value ? new Date(value) : undefined
-}
 
 function toAgreementPayload(agreement: {
   id: string

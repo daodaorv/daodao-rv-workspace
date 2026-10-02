@@ -44,7 +44,7 @@ interface Props {
   title?: string;
 }
 
-const props = withDefaults(defineProps<Props>(), {
+withDefaults(defineProps<Props>(), {
   content: '',
   title: '详细内容'
 });

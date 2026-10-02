@@ -29,7 +29,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
 
 interface Props {
 	mode?: 'car' | 'address' | 'coupon' | 'favor' | 'permission' | 'history' |
@@ -43,7 +42,7 @@ interface Props {
 	buttonText?: string;
 }
 
-const props = withDefaults(defineProps<Props>(), {
+withDefaults(defineProps<Props>(), {
 	mode: 'data',
 	text: '暂无数据',
 	textColor: '#999999',

@@ -62,7 +62,7 @@ const loadAddresses = async () => {
 }
 
 // 页面初始化设置
-const setupAddressPage = (options: any) => {
+const setupAddressPage = (_options: any) => {
   pageReady.value = true
   loadAddresses()
 }

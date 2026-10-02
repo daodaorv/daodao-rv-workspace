@@ -14,7 +14,6 @@ const VEHICLE_STATUS_TEXT: Record<string, { status: string; statusText: string }
 }
 
 const OPEN_LOCKABLE_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
-const OPEN_TASK_STATUSES = ['pending', 'accepted', 'in_progress'] as const
 const HOSTING_INCOME_EXCLUDED_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 
 type HostingVehicleBindingRecord = Prisma.HostingVehicleBindingGetPayload<{
@@ -60,13 +59,6 @@ type HostingIncomeOrderRecord = Prisma.OrderGetPayload<{
 
 type HostingReadClient = Pick<Prisma.TransactionClient, 'hostingVehicleBinding' | 'order' | 'walletWithdrawal'>
 
-function generateNo(prefix: string, alphabet: () => string) {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = `${now.getMonth() + 1}`.padStart(2, '0')
-  const d = `${now.getDate()}`.padStart(2, '0')
-  return `${prefix}${y}${m}${d}${alphabet()}`
-}
 
 function normalizeVehicleStatus(vehicleStatus: string) {
   if (vehicleStatus === 'available') {
@@ -479,35 +471,6 @@ export async function getHostingIncomeDetail(
       total: orders.length,
       pages: orders.length === 0 ? 0 : Math.ceil(orders.length / input.pageSize)
     }
-  }
-}
-
-async function ensureVehicleAvailable(
-  tx: Prisma.TransactionClient,
-  input: {
-    vehicleId: string
-    pickupTime: Date
-    returnTime: Date
-  }
-) {
-  const lock = await tx.vehicleLock.findFirst({
-    where: {
-      vehicleId: input.vehicleId,
-      releasedAt: null,
-      expiresAt: {
-        gt: new Date()
-      },
-      startDate: {
-        lte: input.returnTime
-      },
-      endDate: {
-        gte: input.pickupTime
-      }
-    }
-  })
-
-  if (lock) {
-    throw new Error('hosting vehicle window unavailable')
   }
 }
 

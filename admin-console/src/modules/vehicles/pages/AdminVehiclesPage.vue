@@ -1026,7 +1026,6 @@ import {
   ElCheckboxGroup,
   ElDatePicker,
   ElDrawer,
-  ElEmpty,
   ElInput,
   ElInputNumber,
   ElMessage,
@@ -1447,9 +1446,6 @@ const vehicleStatusRecommendation = computed(() => {
   }
 })
 
-const vehicleStatusChanged = computed(() =>
-  normalizeVehicleStatusValue(selectedVehicle.value?.status) !== vehicleStatusForm.value.status
-)
 
 function normalizeVehicleStatusValue(value: string | null | undefined): VehicleStatusValue {
   const normalized = (value ?? '').trim()
@@ -1697,33 +1693,7 @@ function formatDateTime(value: string | null | undefined) {
   })
 }
 
-function formatDateLabel(value: string | null | undefined) {
-  if (!value) {
-    return '--'
-  }
 
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return value
-  }
-
-  return date.toLocaleDateString('zh-CN', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'short'
-  })
-}
-
-function formatTimeRange(start: string | null | undefined, end: string | null | undefined) {
-  const startDate = start ? new Date(start) : null
-  const endDate = end ? new Date(end) : null
-
-  if (!startDate || !endDate || Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-    return '--'
-  }
-
-  return `${startDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} - ${endDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
-}
 
 function getInventoryDay(row: { days?: AdminVehicleInventoryCalendarVehicleDay[] }, date: string) {
   return row.days?.find((day) => day.date === date)
@@ -2101,21 +2071,9 @@ async function openOperations(vehicle: AdminVehicleRecord, tab: VehicleActionTab
   }
 }
 
-function openManualLock(vehicle: AdminVehicleRecord) {
-  void openOperations(vehicle, 'lock')
-}
 
-function openOperationRecord(vehicle: AdminVehicleRecord) {
-  void openOperations(vehicle, 'record')
-}
 
-function openTransfer(vehicle: AdminVehicleRecord) {
-  void openOperations(vehicle, 'transfer')
-}
 
-function openRetire(vehicle: AdminVehicleRecord) {
-  void openOperations(vehicle, 'retire')
-}
 
 function openVehicleCreate(storeId = '') {
   vehicleCreateForm.value = {
@@ -2660,9 +2618,6 @@ function openUploadedAsset(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-function triggerOperationAttachmentUpload() {
-  operationAttachmentInput.value?.click()
-}
 
 async function handleOperationAttachmentUpload(event: Event) {
   const input = event.target as HTMLInputElement
@@ -2687,9 +2642,6 @@ function removeOperationAttachment(url: string) {
   operationRecordForm.value.attachmentsText = operationAttachmentUrls.value.join('\n')
 }
 
-function triggerRetireAttachmentUpload() {
-  retireAttachmentInput.value?.click()
-}
 
 async function handleRetireAttachmentUpload(event: Event) {
   const input = event.target as HTMLInputElement

@@ -7,6 +7,7 @@ assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
 async function requestJson(url, options = {}) {
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     ...(options.headers ?? {})
   }
 
@@ -64,6 +65,7 @@ async function uploadCommunityAsset(headers, filename, content) {
 test('miniprogram P1 community and home content contract stays aligned with backend', async () => {
   const token = await login()
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     Authorization: `Bearer ${token}`
   }
 

@@ -14,8 +14,6 @@ import type {
   ModelBookingPayload,
   NewCarApplicationPayload,
   OldCarApplicationData,
-  SelfUseApplicationData,
-  SelfUseApplicationForm,
   WithdrawData,
   PurchaseMethod
 } from '../types/hosting'
@@ -49,14 +47,6 @@ function trimString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function coerceString(value: unknown) {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return String(value)
-  }
-
-  return trimString(value)
-}
-
 function trimOptionalString(value: unknown) {
   const trimmed = trimString(value)
   return trimmed ? trimmed : undefined
@@ -76,10 +66,6 @@ function pickNumber(value: unknown) {
 
 function pickLooseRecord(value: unknown): LooseRecord {
   return value && typeof value === 'object' ? (value as LooseRecord) : {}
-}
-
-function pickBoolean(value: unknown) {
-  return value === true
 }
 
 function resolveHostingVehicleImage(url: unknown) {
@@ -125,17 +111,6 @@ function normalizeVehicleStatus(input: unknown) {
     status: 'idle',
     statusText: '\u7a7a\u95f2\u4e2d'
   }
-}
-
-function buildDateTimeWithTimezone(date: string, time: string) {
-  const normalizedDate = trimString(date)
-  const normalizedTime = trimString(time)
-
-  if (!normalizedDate || !normalizedTime) {
-    return ''
-  }
-
-  return `${normalizedDate}T${normalizedTime}:00+08:00`
 }
 
 function pickPurchaseMethod(value: unknown): PurchaseMethod | undefined {
@@ -261,42 +236,6 @@ export function buildModelBookingPayload(input: {
   }
 
   return payload
-}
-
-export function buildSelfUseApplicationPayload(input: Partial<SelfUseApplicationForm>): SelfUseApplicationData {
-  const fees = pickLooseRecord(input.fees)
-  const serviceFee = pickNumber(fees.serviceFee)
-  const insuranceFee = pickNumber(fees.insuranceFee)
-  const crossCityFee = pickNumber(fees.crossCityFee ?? fees.returnFee)
-  const totalFee = pickNumber(fees.totalFee) || serviceFee + insuranceFee + crossCityFee
-
-  return {
-    vehicleId: coerceString(input.vehicleId),
-    pickupStoreId: coerceString(input.pickupStoreId),
-    returnStoreId: coerceString(input.returnStoreId),
-    pickupTime: buildDateTimeWithTimezone(trimString(input.pickupDate), trimString(input.pickupTime)),
-    returnTime: buildDateTimeWithTimezone(trimString(input.returnDate), trimString(input.returnTime)),
-    insurancePlan: trimString(input.insurancePlan),
-    differentLocation: pickBoolean(input.differentLocation),
-    serviceFee,
-    insuranceFee,
-    crossCityFee,
-    totalFee
-  }
-}
-
-export function validateSelfUseApplicationForm(input: Partial<SelfUseApplicationForm>): string | null {
-  const payload = buildSelfUseApplicationPayload(input)
-
-  if (!payload.pickupTime || !payload.returnTime || payload.returnTime <= payload.pickupTime) {
-    return '\u8fd8\u8f66\u65f6\u95f4\u5fc5\u987b\u665a\u4e8e\u53d6\u8f66\u65f6\u95f4'
-  }
-
-  if (payload.differentLocation && !payload.returnStoreId) {
-    return '\u8bf7\u9009\u62e9\u8fd8\u8f66\u95e8\u5e97'
-  }
-
-  return null
 }
 
 export function normalizeHostingModelSummary(input: LooseRecord): HostingModelSummary {

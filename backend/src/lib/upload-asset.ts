@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
-import OSS from 'ali-oss'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
 import { createOssClient, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'

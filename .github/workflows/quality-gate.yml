@@ -66,11 +66,18 @@ jobs:
           npm run lint
           npm run typecheck
       - name: Backend tests
-        run: npm --prefix backend test
-      - name: Admin console tests and build
+        shell: bash
         run: |
-          npm --prefix admin-console run test:coverage
-          npm --prefix admin-console run build
+          set -o pipefail
+          npm --prefix backend run prisma:deploy 2>&1 | tee /tmp/backend-migrate.log
+          npm --prefix backend run prisma:seed 2>&1 | tee /tmp/backend-seed.log
+          npm --prefix backend test 2>&1 | tee /tmp/backend-test.log
+      - name: Admin console tests and build
+        shell: bash
+        run: |
+          set -o pipefail
+          npm --prefix admin-console run test:coverage 2>&1 | tee /tmp/admin-console-test.log
+          npm --prefix admin-console run build 2>&1 | tee /tmp/admin-console-build.log
       - name: Start backend for real API checks
         shell: bash
         run: |
@@ -84,13 +91,17 @@ jobs:
             sleep 1
           done
       - name: Mobile and miniprogram tests
+        shell: bash
         run: |
-          MOBILE_ADMIN_REQUIRE_REAL_API=1 npm --prefix mobile-admin test
-          MINIPROGRAM_REQUIRE_REAL_API=1 npm --prefix miniprogram test
+          set -o pipefail
+          MOBILE_ADMIN_REQUIRE_REAL_API=1 npm --prefix mobile-admin test 2>&1 | tee /tmp/mobile-admin-test.log
+          MINIPROGRAM_REQUIRE_REAL_API=1 npm --prefix miniprogram test 2>&1 | tee /tmp/miniprogram-test.log
       - name: Build H5 clients
+        shell: bash
         run: |
-          npm --prefix mobile-admin run build:h5
-          npm --prefix miniprogram run build:h5
+          set -o pipefail
+          npm --prefix mobile-admin run build:h5 2>&1 | tee /tmp/mobile-admin-build.log
+          npm --prefix miniprogram run build:h5 2>&1 | tee /tmp/miniprogram-build.log
       - name: Archive verification evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -100,4 +111,13 @@ jobs:
           path: |
             admin-console/coverage/
             admin-console/test-results/
+            /tmp/backend-test.log
+            /tmp/backend-seed.log
+            /tmp/backend-migrate.log
+            /tmp/admin-console-test.log
+            /tmp/admin-console-build.log
+            /tmp/mobile-admin-test.log
+            /tmp/miniprogram-test.log
+            /tmp/mobile-admin-build.log
+            /tmp/miniprogram-build.log
             /tmp/ci-backend.log

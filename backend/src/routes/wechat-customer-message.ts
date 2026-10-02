@@ -1,9 +1,18 @@
 import type { FastifyInstance } from 'fastify'
 import { parseWechatTextEvent, receiveWechatText, verifyWechatCallback, WechatCustomerError } from '../services/wechat-customer-channel.js'
+import { publicErrorMessage } from '../lib/http-error.js'
 
 const CALLBACK_PATH = '/api/integrations/wechat/customer-message'
 // The existing production /api/ proxy removes that prefix before forwarding.
 const PROXIED_CALLBACK_PATH = '/integrations/wechat/customer-message'
+
+function callbackErrorPayload(status: number, error: unknown) {
+  return {
+    code: status,
+    message: error instanceof WechatCustomerError ? error.message : publicErrorMessage(status),
+    data: null
+  }
+}
 
 export async function registerWechatCustomerMessageRoutes(app: FastifyInstance) {
   await app.register(async (scope) => {
@@ -18,7 +27,7 @@ export async function registerWechatCustomerMessageRoutes(app: FastifyInstance) 
           return reply.type('text/plain; charset=utf-8').send(query.echostr)
         } catch (error) {
           const status = error instanceof WechatCustomerError ? error.statusCode : 500
-          return reply.code(status).send({ error: error instanceof Error ? error.message : 'callback failed' })
+          return reply.code(status).send(callbackErrorPayload(status, error))
         }
       })
 
@@ -32,7 +41,7 @@ export async function registerWechatCustomerMessageRoutes(app: FastifyInstance) 
         } catch (error) {
           const status = error instanceof WechatCustomerError ? error.statusCode : 500
           request.log.error({ err: error }, 'WeChat customer callback failed')
-          return reply.code(status).send({ error: error instanceof Error ? error.message : 'callback failed' })
+          return reply.code(status).send(callbackErrorPayload(status, error))
         }
       })
     }

@@ -286,35 +286,6 @@ export interface ListShareForSaleParams {
   exitConfirmText: string
 }
 
-export interface CrowdfundingSelfUseQuota {
-  period: string
-  total: number
-  used: number
-  remaining: number
-}
-
-export interface CrowdfundingSelfUseStore {
-  id: string
-  name: string
-  address?: string
-}
-
-export interface CrowdfundingSelfUseAvailability {
-  dates: string[]
-  maxDaysPerMonth: number
-  quota: CrowdfundingSelfUseQuota
-  stores: CrowdfundingSelfUseStore[]
-}
-
-export interface CrowdfundingSelfUseBookingParams {
-  projectId: string
-  shareId?: string
-  startDate: string
-  endDate: string
-  storeId?: string
-  purpose?: string
-}
-
 export interface CrowdfundingWithdrawParams {
   amount: number
   method: string

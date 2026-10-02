@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  buildCrowdfundingSelfUseBookingPayload,
   buildCrowdfundingParticipationPayload,
   buildCrowdfundingProjectPayload,
   buildCrowdfundingWithdrawPayload,
@@ -18,7 +17,6 @@ import {
   normalizeCrowdfundingProjectListResponse,
   normalizeCrowdfundingShare,
   normalizeCrowdfundingShareList,
-  normalizeCrowdfundingSelfUseAvailability,
   normalizeShareMarketResponse,
   normalizeShareTransaction,
   validateCrowdfundingPhone
@@ -483,34 +481,6 @@ test('normalizeShareTransaction fills market card fields without page mocks', ()
   )
 })
 
-test('normalizeCrowdfundingSelfUseAvailability keeps backend quota and safe empty defaults', () => {
-  assert.deepEqual(
-    normalizeCrowdfundingSelfUseAvailability({
-      dates: ['2026-05-20', '', '2026-05-21'],
-      maxDaysPerMonth: 3,
-      quota: {
-        period: '2026年5月',
-        total: 6,
-        used: 2,
-        remaining: 4
-      }
-    }),
-    {
-      dates: ['2026-05-20', '2026-05-21'],
-      maxDaysPerMonth: 3,
-      quota: {
-        period: '2026年5月',
-        total: 6,
-        used: 2,
-        remaining: 4
-      },
-      stores: []
-    }
-  )
-
-  assert.equal(normalizeCrowdfundingSelfUseAvailability({ dates: [], maxDaysPerMonth: 0 }).quota.total, 0)
-})
-
 test('crowdfunding action payload helpers trim and omit empty optional fields', () => {
   assert.deepEqual(
     buildShareForSalePayload({
@@ -529,23 +499,6 @@ test('crowdfunding action payload helpers trim and omit empty optional fields', 
       exitRuleVersion: 'crowdfunding-exit-v1',
       exitConfirmed: true,
       exitConfirmText: '我已阅读并理解众筹份额转让规则'
-    }
-  )
-
-  assert.deepEqual(
-    buildCrowdfundingSelfUseBookingPayload({
-      projectId: ' crowd-project-1 ',
-      shareId: ' ',
-      startDate: ' 2026-05-20 ',
-      endDate: ' 2026-05-22 ',
-      storeId: undefined,
-      purpose: ' 家庭自用 '
-    }),
-    {
-      projectId: 'crowd-project-1',
-      startDate: '2026-05-20',
-      endDate: '2026-05-22',
-      purpose: '家庭自用'
     }
   )
 

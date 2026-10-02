@@ -9,7 +9,6 @@ const BASE_URL = 'localhost';
 const PORT = 3001;
 const testPhone = '13800138000';
 const testCode = '123456';
-const testPassword = 'password123';
 
 let testToken = '';
 let testRefreshToken = '';

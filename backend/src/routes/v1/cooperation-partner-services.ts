@@ -7,7 +7,7 @@ import { success } from '../../lib/response.js'
 import { createHttpError } from '../admin-helpers.js'
 import { isVehicleType } from '../../lib/vehicle-types.js'
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
-import { listActiveServiceCatalog, normalizeCooperationServiceCodes, requireActiveServiceCatalogItem } from '../../services/service-catalog.js'
+import { normalizeCooperationServiceCodes, requireActiveServiceCatalogItem } from '../../services/service-catalog.js'
 import { ensureUnifiedServiceWorkOrder } from '../../services/service-work-order-service.js'
 import { quoteStatuses, quoteSnapshot } from '../../services/cooperation-service-quotes.js'
 

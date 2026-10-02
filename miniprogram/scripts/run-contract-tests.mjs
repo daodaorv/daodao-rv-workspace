@@ -139,7 +139,8 @@ for (const contractFile of contractFiles) {
     stdio: 'inherit',
     env: {
       ...process.env,
-      MINIPROGRAM_TEST_BASE_URL: baseUrl
+      MINIPROGRAM_TEST_BASE_URL: baseUrl,
+      MINIPROGRAM_CONTRACT_NAMESPACE: contractFile
     }
   })
 

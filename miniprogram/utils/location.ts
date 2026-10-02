@@ -55,28 +55,6 @@ interface LocationCache {
 const LOCATION_CACHE_KEY = 'user_location_cache';
 const CACHE_DURATION = 5 * 60 * 1000; // 5分钟缓存有效期
 
-// Mock 城市坐标数据
-const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
-	'北京': { lat: 39.9042, lng: 116.4074 },
-	'上海': { lat: 31.2304, lng: 121.4737 },
-	'深圳': { lat: 22.5431, lng: 114.0579 },
-	'成都': { lat: 30.5728, lng: 104.0668 },
-	'广州': { lat: 23.1291, lng: 113.2644 },
-	'杭州': { lat: 30.2741, lng: 120.1551 },
-	'重庆': { lat: 29.5630, lng: 106.5516 },
-	'西安': { lat: 34.3416, lng: 108.9398 },
-	'武汉': { lat: 30.5928, lng: 114.3055 },
-	'长沙': { lat: 28.2282, lng: 112.9388 },
-	'南京': { lat: 32.0603, lng: 118.7969 },
-	'苏州': { lat: 31.2989, lng: 120.5853 },
-	'天津': { lat: 39.3434, lng: 117.3616 },
-	'青岛': { lat: 36.0671, lng: 120.3826 },
-	'厦门': { lat: 24.4798, lng: 118.0894 },
-	'昆明': { lat: 25.0406, lng: 102.7123 },
-	'三亚': { lat: 18.2528, lng: 109.5117 },
-	'海口': { lat: 20.0444, lng: 110.1999 }
-};
-
 // Mock 门店坐标数据
 const STORE_COORDINATES: Record<string, { lat: number; lng: number }> = {
 	// 北京门店

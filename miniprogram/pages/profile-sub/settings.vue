@@ -167,7 +167,7 @@ const handleLogout = () => {
 /**
  * 页面初始化设置
  */
-const setupSettingsPage = (options: any) => {
+const setupSettingsPage = (_options: any) => {
   calculateCacheSize()
   pageReady.value = true
 }

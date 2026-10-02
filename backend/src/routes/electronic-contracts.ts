@@ -97,7 +97,6 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
     const enterprise = body.signers.find(s => s.identityType >= 11)!
     const rental = body.businessType === 'rental'
     const ownerFlow = body.businessType === 'hosting' || body.businessType === 'consignment'
-    const buyerFlow = body.businessType === 'new_vehicle_sale' || body.businessType === 'used_vehicle_sale'
     const expectedPersonRole = rental ? '承租方签署处' : ownerFlow ? '委托人签署处' : '买方签署处'
     const expectedEnterpriseRole = rental ? '出租方签署处' : ownerFlow ? '运营方签署处' : '卖方签署处'
     if (body.signers.length !== 2 || person.searchKey !== expectedPersonRole || enterprise.searchKey !== expectedEnterpriseRole) throw createHttpError(400, '签署角色与批准模板不一致')

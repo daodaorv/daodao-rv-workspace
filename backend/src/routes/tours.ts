@@ -86,21 +86,6 @@ const tourSupplierLineSchema = z.object({
   status: z.enum(['active', 'inactive']).default('active')
 }).strict()
 
-const tourFeeItemSchema = z.object({
-  code: z.string().trim().min(2).max(80),
-  feeType: z.enum(['insurance_fee', 'services_fee', 'adult_fee', 'child_fee']),
-  name: z.string().trim().min(2).max(120),
-  description: z.string().trim().max(300).nullable().optional(),
-  pricingUnit: z.enum(['per_person', 'per_child', 'per_order', 'fixed']),
-  priceCents: z.number().int().min(0).max(100000000),
-  supplierProductId: z.string().trim().min(1).nullable().optional(),
-  excludeFromCommission: z.boolean().default(false),
-  status: z.enum(['active', 'inactive']).default('active'),
-  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
-  effectiveTo: z.string().datetime({ offset: true }).nullable().optional()
-}).strict()
-
-const tourFeeItemPatchSchema = tourFeeItemSchema.partial()
 
 const updateTourBatchSchema = z.object({
   departureDate: z.string().trim().optional(),

@@ -7,6 +7,7 @@ assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
 async function requestJson(url, options = {}) {
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     ...(options.headers ?? {})
   }
 

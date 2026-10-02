@@ -28,7 +28,6 @@ import {
   clearManualVerificationData,
   seedManualVerificationTestData
 } from '../services/test-data-service.js'
-import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const auditExportAlphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const AUDIT_EXPORT_LIMIT = 1000

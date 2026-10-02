@@ -17,7 +17,8 @@ describe('高风险接口限流矩阵', () => {
       ['v1/campsites.ts', "'/v1/campsites/bookings'", 'max: 60'],
       ['v1/tours.ts', "'/v1/tours/bookings'", 'max: 60'],
       ['v1/community.ts', "'/v1/community/upload/image'", 'max: 20'],
-      ['v1/ratings.ts', "'/v1/ratings/upload-image'", 'max: 20']
+      ['v1/ratings.ts', "'/v1/ratings/upload-image'", 'max: 20'],
+      ['admin-brand-models.ts', "'/v1/brand-models/import-csv'", 'max: 10']
     ]
     for (const [file, path, limit] of checks) {
       const source = route(file)

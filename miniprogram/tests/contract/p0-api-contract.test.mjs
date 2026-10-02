@@ -34,6 +34,7 @@ function formatDate(offsetDays, hour) {
 
 async function requestJson(url, options = {}) {
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     ...(options.headers ?? {})
   }
 
@@ -57,6 +58,7 @@ async function requestJson(url, options = {}) {
 
 async function requestJsonAllowFailure(url, options = {}) {
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     ...(options.headers ?? {})
   }
 
@@ -226,6 +228,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
   const token = await login('13800000000')
   const adminToken = await login('13900000000')
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     Authorization: `Bearer ${token}`
   }
   const adminHeaders = {

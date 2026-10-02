@@ -230,16 +230,6 @@ function splitTextList(value: unknown) {
     : []
 }
 
-function splitLineList(value: unknown) {
-  const normalized = normalizeString(value)
-  return normalized
-    ? normalized
-        .split(/\r?\n/)
-        .map((item) => item.trim())
-        .filter(Boolean)
-    : []
-}
-
 function normalizeObjectArray<T>(
   value: unknown,
   normalize: (item: UnsafeRecord) => T | null

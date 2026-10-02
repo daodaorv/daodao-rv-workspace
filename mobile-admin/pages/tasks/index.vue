@@ -235,7 +235,6 @@ import { ensureArray } from '@/utils/array-guard.mjs'
 import { createOnsiteTooling } from '@/utils/onsite-tooling.mjs'
 import {
   TASK_STATUS_CHIPS,
-  buildTaskQueryParams,
   canCompleteTask,
   createTaskCardRows,
   createTaskEmptyStateText,
@@ -245,7 +244,6 @@ import {
   canSubmitStructuredCompletionResult,
   isTaskBusy,
   isTaskExpanded,
-  resolveExpandedTaskId
 } from '@/utils/task-page-logic.mjs'
 
 const tasks = ref([])

@@ -99,14 +99,6 @@ function toTrimmedString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function toPositiveInteger(value: unknown, fallback = 0) {
-  const parsed = typeof value === 'number' ? Math.floor(value) : Number.parseInt(String(value ?? ''), 10)
-  if (Number.isInteger(parsed) && parsed > 0) {
-    return parsed
-  }
-
-  return fallback
-}
 
 function toStringArray(value: unknown) {
   if (!Array.isArray(value)) {
