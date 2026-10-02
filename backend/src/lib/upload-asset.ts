@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
 import { createOssClient, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
-import { isPublicUploadPath } from './public-upload-policy.js'
+import { isActiveUpload, isPublicUploadPath } from './public-upload-policy.js'
 import { createBusinessHttpError } from './http-error.js'
 
 function createBadRequest(message: string) {
@@ -31,6 +31,9 @@ export async function persistMultipartUpload(
     throw createBadRequest('缂哄皯鏂囦欢')
   }
 
+  const buffer = await part.toBuffer()
+  if (isActiveUpload(part.filename, part.mimetype, buffer)) throw createBadRequest('不支持上传 HTML、SVG、JS、XML 等主动内容文件')
+
   const directory = path.resolve(env.UPLOAD_BASE_DIR, kind)
   await mkdir(directory, { recursive: true })
 
@@ -44,7 +47,6 @@ export async function persistMultipartUpload(
   const relativeDirectory = path.posix.dirname(relativePath)
   const objectSuffix = relativeDirectory === '.' ? `${kind}/${filename}` : `${kind}/${relativeDirectory}/${filename}`
   const absolutePath = path.join(directory, filename)
-  const buffer = await part.toBuffer()
   if (options?.mediaOnly) {
     const valid = part.mimetype === 'image/jpeg' ? buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
       : part.mimetype === 'image/png' ? buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))

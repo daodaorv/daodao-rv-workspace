@@ -65,6 +65,15 @@ jobs:
         run: |
           npm run lint
           npm run typecheck
+      - name: Dependency audit baseline
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --json > /tmp/root-npm-audit.json
+          npm audit --prefix backend --omit=dev --json > /tmp/backend-npm-audit.json
+          npm audit --prefix mobile-admin --omit=dev --json > /tmp/mobile-admin-npm-audit.json
+          npm audit --prefix miniprogram --omit=dev --json > /tmp/miniprogram-npm-audit.json
+          set -e
       - name: Backend tests
         shell: bash
         run: |
@@ -121,3 +130,7 @@ jobs:
             /tmp/mobile-admin-build.log
             /tmp/miniprogram-build.log
             /tmp/ci-backend.log
+            /tmp/root-npm-audit.json
+            /tmp/backend-npm-audit.json
+            /tmp/mobile-admin-npm-audit.json
+            /tmp/miniprogram-npm-audit.json

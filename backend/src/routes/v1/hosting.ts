@@ -185,8 +185,46 @@ export async function registerHostingRoutes(app: FastifyInstance) {
     }))
   })
   app.post('/v1/hosting/static-parking/payments/:paymentId/callback', async (_req, reply) => sendError(reply, 403, '不支持未经验证的支付回调'))
-  app.post('/v1/hosting/static-parking/:id/renew',{preHandler:[app.authenticate]},async(req)=>{const b=z.object({months:z.number().int().min(1).max(36)}).parse(req.body); const a=await app.prisma.staticParkingApplication.findUniqueOrThrow({where:{id:(req.params as any).id},include:{plan:true}}); return success(await app.prisma.staticParkingRenewal.create({data:{applicationId:a.id,months:b.months,amount:a.plan.monthlyFee*b.months,status:'PAID'}}))})
-  app.post('/v1/hosting/static-parking/:id/refund',{preHandler:[app.authenticate]},async(req)=>{const b=z.object({amount:z.number().int().positive(),reason:z.string().optional()}).parse(req.body); return success(await app.prisma.staticParkingRefund.create({data:{applicationId:(req.params as any).id,amount:b.amount,reason:b.reason}}))})
+  app.post('/v1/hosting/static-parking/:id/renew', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(req.params)
+    const body = z.object({ months: z.number().int().min(1).max(36) }).parse(req.body)
+    const idempotencyKey = String(req.headers['idempotency-key'] ?? '').trim()
+    if (!idempotencyKey || idempotencyKey.length > 120) return sendError(reply, 400, '请提供有效的幂等键')
+    const renewal = await app.prisma.$transaction(async (tx) => {
+      const existing = await tx.staticParkingRenewal.findUnique({ where: { idempotencyKey } })
+      if (existing) return existing
+      const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub }, include: { plan: true } })
+      if (!application) throw createBusinessHttpError(404, '申请不存在')
+      if (application.status !== 'APPROVED' || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')
+      const amount = application.plan.monthlyFee * body.months
+      const debited = await tx.account.updateMany({ where: { id: req.user.sub, balance: { gte: amount } }, data: { balance: { decrement: amount } } })
+      if (!debited.count) throw createBusinessHttpError(409, '余额不足，请先充值')
+      const account = await tx.account.findUniqueOrThrow({ where: { id: req.user.sub } })
+      const created = await tx.staticParkingRenewal.create({ data: { applicationId: application.id, months: body.months, amount, status: 'PAID', idempotencyKey } })
+      await tx.staticParkingPayment.create({ data: { applicationId: application.id, amount, status: 'PAID', transactionNo: `BAL-RENEW-${created.id}` } })
+      await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: -amount, balanceAfter: account.balance, description: '静态停放续费', relatedType: 'static_parking_renewal', relatedId: created.id } })
+      return created
+    }, { isolationLevel: 'Serializable' })
+    return success(renewal)
+  })
+  app.post('/v1/hosting/static-parking/:id/refund', { preHandler: [app.authenticate] }, async (req, reply) => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(req.params)
+    const body = z.object({ amount: z.number().int().positive(), reason: z.string().trim().max(200).optional() }).parse(req.body)
+    const idempotencyKey = String(req.headers['idempotency-key'] ?? '').trim()
+    if (!idempotencyKey || idempotencyKey.length > 120) return sendError(reply, 400, '请提供有效的幂等键')
+    const refund = await app.prisma.$transaction(async (tx) => {
+      const existing = await tx.staticParkingRefund.findUnique({ where: { idempotencyKey } })
+      if (existing) return existing
+      const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub }, include: { payments: true, refunds: true } })
+      if (!application) throw createBusinessHttpError(404, '申请不存在')
+      if (application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请尚未支付，不可退款')
+      const paid = application.payments.filter((p) => p.status === 'PAID').reduce((sum, p) => sum + p.amount, 0)
+      const refunded = application.refunds.filter((r) => ['PENDING', 'APPROVED', 'COMPLETED'].includes(r.status)).reduce((sum, r) => sum + r.amount, 0)
+      if (body.amount > paid - refunded) throw createBusinessHttpError(409, '退款金额超过可退余额')
+      return tx.staticParkingRefund.create({ data: { applicationId: application.id, amount: body.amount, reason: body.reason, idempotencyKey } })
+    }, { isolationLevel: 'Serializable' })
+    return success(refund)
+  })
   app.get('/v1/hosting/income', { preHandler: [app.authenticate] }, async (request) => {
     const payload = await getHostingIncomeSummary(app.prisma, {
       accountId: request.user.sub

@@ -149,11 +149,15 @@ async function cleanupTestAccountByPhone(phone: string) {
 async function registerTestCustomer(phone: string) {
   await cleanupTestAccountByPhone(phone)
 
+  const codeResponse = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'register' } })
+  const code = codeResponse.json().data.code
+
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/register',
     payload: {
       phone,
+      code,
       password: 'Passw0rd!',
       nickname: `特惠测试用户${phone.slice(-4)}`
     }

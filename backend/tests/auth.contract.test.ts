@@ -33,7 +33,8 @@ describe('auth contract', () => {
       code: 0,
       message: 'success',
       data: {
-        expireIn: 300
+        expireIn: 300,
+        code: expect.stringMatching(/^\d{6}$/)
       }
     })
 
@@ -68,12 +69,13 @@ describe('auth contract', () => {
       }
     })
 
+    const codeResponse = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'register' } })
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
       payload: {
         phone,
-        code: '1234',
+        code: codeResponse.json().data.code,
         password: 'Passw0rd!',
         nickname: '邀请注册用户',
         inviteCode
@@ -130,24 +132,26 @@ describe('auth contract', () => {
 
     await prisma.account.deleteMany({ where: { phone } })
 
+    const registerCodeResponse = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'register' } })
     const registerResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
       payload: {
         phone,
-        code: '123456',
+        code: registerCodeResponse.json().data.code,
         password: oldPassword,
         nickname: '重置密码测试用户'
       }
     })
     expect(registerResponse.statusCode).toBe(200)
 
+    const resetCodeResponse = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'reset_password' } })
     const resetResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/reset-password',
       payload: {
         phone,
-        code: '654321',
+        code: resetCodeResponse.json().data.code,
         password: newPassword
       }
     })
@@ -194,12 +198,14 @@ describe('auth contract', () => {
 
   it('does not reset password for missing accounts', async () => {
     const app = await buildTestApp()
+    const phone = '13999998888'
+    const codeResponse = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'reset_password' } })
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/reset-password',
       payload: {
-        phone: '13999998888',
-        code: '123456',
+        phone,
+        code: codeResponse.json().data.code,
         password: 'NewPassw0rd!'
       }
     })
@@ -210,6 +216,20 @@ describe('auth contract', () => {
       message: 'account not found'
     })
 
+    await app.close()
+  })
+
+  it('rejects invalid and replayed verification codes', async () => {
+    const app = await buildTestApp()
+    const phone = '13800138999'
+    const sent = await app.inject({ method: 'POST', url: '/api/v1/auth/send-code', payload: { phone, type: 'login' } })
+    const code = sent.json().data.code
+    const invalid = await app.inject({ method: 'POST', url: '/api/v1/auth/login-with-code', payload: { phone, code: '000000' } })
+    expect(invalid.statusCode).toBe(400)
+    const replay = await app.inject({ method: 'POST', url: '/api/v1/auth/login-with-code', payload: { phone, code } })
+    expect(replay.statusCode).toBe(404)
+    const replayAgain = await app.inject({ method: 'POST', url: '/api/v1/auth/login-with-code', payload: { phone, code } })
+    expect(replayAgain.statusCode).toBe(400)
     await app.close()
   })
 
