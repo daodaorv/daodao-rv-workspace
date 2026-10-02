@@ -9,7 +9,6 @@ import { resolveResourceAttribution } from '../services/cooperation-attribution-
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { isCommissionFeeTypeAllowed } from '../services/commission-fee-catalog.js'
 import { requireActiveServiceCatalogItem } from '../services/service-catalog.js'
-import { createAdminAuditLog } from './admin-system.js'
 
 const createSchema = z.object({
   serviceType: z.enum(['cleaning', 'repair', 'maintenance', 'inspection']), vehicleId: z.string().trim().optional(), storeId: z.string().trim().optional(), sourceId: z.string().trim().optional(),

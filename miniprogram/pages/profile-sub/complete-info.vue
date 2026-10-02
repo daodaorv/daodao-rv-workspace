@@ -94,7 +94,7 @@
 
 <script setup lang="ts">
 import { logger } from '@/utils/logger';
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { updateUserProfile } from '@/api/auth'
 import { uploadAvatarImage } from '@/api/upload'
 import { onLoad } from '@dcloudio/uni-app'
@@ -293,7 +293,7 @@ const handleSkip = async () => {
 		logger.debug('[跳过完善信息] 生成默认信息:', { defaultNickname, defaultAvatar })
 
 		// 调用后端API保存默认信息
-		const result = await updateUserProfile({
+		await updateUserProfile({
 			nickname: defaultNickname,
 			avatar: defaultAvatar,
 			gender: 0

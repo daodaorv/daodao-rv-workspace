@@ -63,8 +63,7 @@ describe('hosting api', () => {
   it('normalizes hosting application list query params before request', async () => {
     const {
       fetchHostingOwnerCarApplications,
-      fetchHostingPurchaseApplications,
-      fetchHostingSelfUseRequests
+      fetchHostingPurchaseApplications
     } = await import('@/api/hosting')
 
     fetchMock.mockResolvedValue(
@@ -91,20 +90,12 @@ describe('hosting api', () => {
       pageSize: 'abc',
       ignored: 'keep-out'
     } as any)
-    await fetchHostingSelfUseRequests({
-      status: ' approved ',
-      page: ' 3 ',
-      pageSize: 10
-    } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/hosting/purchase-applications?status=pending&page=2&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       'http://127.0.0.1:3001/api/admin/v1/hosting/owner-car-applications'
-    )
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/self-use-requests?status=approved&page=3&pageSize=10'
     )
   })
 
@@ -494,171 +485,10 @@ describe('hosting api', () => {
     )
   })
 
-  it('requests self-use applications list with auth header and query params', async () => {
-    const { fetchHostingSelfUseRequests } = await import('@/api/hosting')
-
-    fetchMock.mockResolvedValueOnce(
-      createSuccessPayload({
-        applications: [
-          {
-            id: 'self-use-1',
-            applicationNo: 'HSU202604220001',
-            vehicleId: 'vehicle-1',
-            vehicleName: 'RV Explorer',
-            plateNumber: '沪A12345',
-            pickupStoreId: 'store-1',
-            pickupStoreName: 'Shanghai Store',
-            returnStoreId: 'store-2',
-            returnStoreName: 'Hangzhou Store',
-            pickupTime: '2026-04-25T02:00:00.000Z',
-            returnTime: '2026-04-28T10:00:00.000Z',
-            differentLocation: true,
-            serviceFee: 300,
-            insuranceFee: 120,
-            crossCityFee: 80,
-            totalFee: 500,
-            status: 'pending',
-            reviewRemark: null,
-            reviewedAt: null,
-            orderId: null,
-            orderNo: null,
-            fulfillmentTaskId: null,
-            fulfillmentTaskNo: null,
-            createdAt: '2026-04-22T09:00:00.000Z',
-            applicant: {
-              id: 'user-1',
-              nickname: 'Owner',
-              phone: '13800000000'
-            }
-          }
-        ],
-        pagination: {
-          current: 1,
-          pageSize: 20,
-          total: 1,
-          pages: 1
-        }
-      })
-    )
-
-    const payload = await fetchHostingSelfUseRequests({
-      status: 'pending',
-      page: 1,
-      pageSize: 20
-    })
-
-    expect(payload.applications[0]?.applicationNo).toBe('HSU202604220001')
-    expect(payload.applications[0]?.differentLocation).toBe(true)
-    expect(payload.applications[0]?.fulfillmentTaskNo).toBeNull()
-    expect(payload.pagination.total).toBe(1)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/self-use-requests?status=pending&page=1&pageSize=20'
-    )
-
-    const init = fetchMock.mock.calls[0]?.[1]
-    const headers = new Headers(init?.headers)
-    expect(headers.get('authorization')).toBe('Bearer token-hosting')
-    expect(headers.get('content-type')).toBeNull()
-  })
-
-  it('reviews a self-use request with json body and returns order linkage', async () => {
-    const { reviewHostingSelfUseRequest } = await import('@/api/hosting')
-
-    fetchMock.mockResolvedValueOnce(
-      createSuccessPayload({
-        id: 'self-use-1',
-        applicationNo: 'HSU202604220001',
-        action: 'approve',
-        status: 'approved',
-        reviewRemark: 'approved for owner use',
-        reviewedAt: '2026-04-22T11:00:00.000Z',
-        orderId: 'order-1',
-        orderNo: 'ORD202604220001',
-        fulfillmentTaskId: 'task-1',
-        fulfillmentTaskNo: 'FUL202604220001'
-      })
-    )
-
-    const payload = await reviewHostingSelfUseRequest({
-      id: 'self-use-1',
-      action: 'approve',
-      remark: 'approved for owner use'
-    })
-
-    expect(payload.status).toBe('approved')
-    expect(payload.orderNo).toBe('ORD202604220001')
-    expect(payload.fulfillmentTaskId).toBe('task-1')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/self-use-requests/self-use-1/review'
-    )
-
-    const init = fetchMock.mock.calls[0]?.[1]
-    const headers = new Headers(init?.headers)
-    expect(init?.method).toBe('POST')
-    expect(headers.get('authorization')).toBe('Bearer token-hosting')
-    expect(headers.get('content-type')).toBe('application/json')
-    expect(init?.body).toBe(
-      JSON.stringify({
-        action: 'approve',
-        remark: 'approved for owner use'
-      })
-    )
-  })
-
-  it('reviews a self-use request rejection with nullable order linkage', async () => {
-    const { reviewHostingSelfUseRequest } = await import('@/api/hosting')
-
-    fetchMock.mockResolvedValueOnce(
-      createSuccessPayload({
-        id: 'self-use-2',
-        applicationNo: 'HSU202604220002',
-        action: 'reject',
-        status: 'rejected',
-        reviewRemark: 'time window unavailable',
-        reviewedAt: '2026-04-22T12:00:00.000Z',
-        orderId: null,
-        orderNo: null,
-        fulfillmentTaskId: null,
-        fulfillmentTaskNo: null
-      })
-    )
-
-    const payload = await reviewHostingSelfUseRequest({
-      id: 'self-use-2',
-      action: 'reject',
-      remark: 'time window unavailable'
-    })
-
-    expect(payload.status).toBe('rejected')
-    expect(payload.orderId).toBeNull()
-    expect(payload.orderNo).toBeNull()
-    expect(payload.fulfillmentTaskId).toBeNull()
-    expect(payload.fulfillmentTaskNo).toBeNull()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/self-use-requests/self-use-2/review'
-    )
-
-    const init = fetchMock.mock.calls[0]?.[1]
-    const headers = new Headers(init?.headers)
-    expect(init?.method).toBe('POST')
-    expect(headers.get('authorization')).toBe('Bearer token-hosting')
-    expect(headers.get('content-type')).toBe('application/json')
-    expect(init?.body).toBe(
-      JSON.stringify({
-        action: 'reject',
-        remark: 'time window unavailable'
-      })
-    )
-  })
-
   it('normalizes hosting review path and body params before request', async () => {
     const {
       reviewHostingOwnerCarApplication,
-      reviewHostingPurchaseApplication,
-      reviewHostingSelfUseRequest
+      reviewHostingPurchaseApplication
     } = await import('@/api/hosting')
 
     fetchMock
@@ -678,14 +508,6 @@ describe('hosting api', () => {
           status: 'rejected'
         })
       )
-      .mockResolvedValueOnce(
-        createSuccessPayload({
-          id: 'self-use/1',
-          applicationNo: 'HSU202604290001',
-          action: 'approve',
-          status: 'approved'
-        })
-      )
 
     await reviewHostingPurchaseApplication({
       id: ' purchase/1 ',
@@ -696,11 +518,6 @@ describe('hosting api', () => {
       id: ' owner-car/1 ',
       action: ' reject ' as any,
       remark: '   '
-    })
-    await reviewHostingSelfUseRequest({
-      id: ' self-use/1 ',
-      action: ' approve ' as any,
-      remark: ' 同意自用 '
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
@@ -720,28 +537,17 @@ describe('hosting api', () => {
         action: 'reject'
       })
     )
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/self-use-requests/self-use%2F1/review'
-    )
-    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
-      JSON.stringify({
-        action: 'approve',
-        remark: '同意自用'
-      })
-    )
   })
 
   it('rejects malformed hosting review params before request', async () => {
     const {
       reviewHostingOwnerCarApplication,
-      reviewHostingPurchaseApplication,
-      reviewHostingSelfUseRequest
+      reviewHostingPurchaseApplication
     } = await import('@/api/hosting')
     const samples = ['   ', '', null, undefined, 123]
     const reviewers = [
       reviewHostingPurchaseApplication,
-      reviewHostingOwnerCarApplication,
-      reviewHostingSelfUseRequest
+      reviewHostingOwnerCarApplication
     ]
 
     for (const reviewer of reviewers) {

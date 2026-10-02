@@ -158,9 +158,6 @@ function generateFulfillmentTaskNo() {
   return `TK${y}${m}${d}${taskNoAlphabet()}`
 }
 
-function toStringArray(value: Prisma.JsonValue | null | undefined) {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-}
 
 function parseDateTime(value?: string | null) {
   if (!value) {

@@ -138,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { isLoggedIn, getCurrentUser, logout as logoutUtil } from '@/utils/auth';
 import { getWindowInfo } from '@/utils/system';

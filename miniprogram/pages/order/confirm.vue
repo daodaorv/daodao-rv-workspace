@@ -474,7 +474,6 @@ import { storeToRefs } from 'pinia';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { createOrder } from '@/api/order';
 import { useContactStore } from '@/stores/contact';
-import { useUserStore } from '@/stores/user';
 import { getRentalRules } from '@/api/rules';
 import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
@@ -697,8 +696,6 @@ const calculateRemoteReturnDistance = (pickupStore: string, returnStore: string)
 
 const contactStore = useContactStore();
 const { contactList } = storeToRefs(contactStore);
-const userStore = useUserStore();
-const { userInfo } = storeToRefs(userStore);
 type LicenseSide = 'front' | 'back';
 
 const renterForm = ref({

@@ -97,41 +97,6 @@ export interface ContactInfo {
   email?: string
 }
 
-export interface SelfUseApplicationData extends Record<string, unknown> {
-  vehicleId: string
-  pickupStoreId: string
-  returnStoreId: string
-  pickupTime: string
-  returnTime: string
-  insurancePlan: string
-  differentLocation: boolean
-  serviceFee: number
-  insuranceFee: number
-  crossCityFee: number
-  totalFee: number
-}
-
-export interface SelfUseApplicationFees {
-  serviceFee: number
-  insuranceFee: number
-  returnFee?: number
-  crossCityFee?: number
-  totalFee?: number
-}
-
-export interface SelfUseApplicationForm extends Record<string, unknown> {
-  vehicleId: string | number
-  pickupStoreId: string | number
-  returnStoreId: string | number
-  pickupDate: string
-  pickupTime: string
-  returnDate: string
-  returnTime: string
-  insurancePlan: string
-  differentLocation: boolean
-  fees: SelfUseApplicationFees
-}
-
 export interface IncomeDetailParams extends Record<string, unknown> {
   vehicleId?: string
   startDate?: string

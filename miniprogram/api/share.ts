@@ -45,7 +45,6 @@ function pickRecord(value: unknown): Record<string, unknown> {
 
 function normalizeInviteStats(input: unknown): InviteStats {
   const data = pickRecord(input)
-  const configured = typeof data.configured === 'boolean' ? data.configured : undefined
   return {
     totalInvites: pickNumber(data.totalInvites),
     successfulRegistrations: pickNumber(data.successfulRegistrations),

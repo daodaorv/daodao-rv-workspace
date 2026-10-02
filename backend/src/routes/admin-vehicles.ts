@@ -1,5 +1,5 @@
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
-import { isVehicleType, normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
+import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'

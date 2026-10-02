@@ -276,17 +276,6 @@ const agreed = ref(false)
 // 定时器引用（用于页面卸载时清理）
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 
-// 平台图标和文案
-const platformIcon = computed(() => {
-	const icons: Record<PlatformType, string> = {
-		weixin: '/static/icons/wechat.png',
-		alipay: '/static/icons/alipay.png',
-		douyin: '/static/icons/douyin.png',
-		h5: ''
-	}
-	return icons[platform.value]
-})
-
 const oneClickLoginText = computed(() => {
 	const texts: Record<PlatformType, string> = {
 		weixin: '微信一键登录',

@@ -6,10 +6,6 @@ import type {
   CrowdfundingExitRuleDisclosure,
   CrowdfundingRiskDisclosure,
   CrowdfundingShare,
-  CrowdfundingSelfUseAvailability,
-  CrowdfundingSelfUseBookingParams,
-  CrowdfundingSelfUseQuota,
-  CrowdfundingSelfUseStore,
   CrowdfundingVehicleModel,
   CrowdfundingWithdrawParams,
   CreateCrowdfundingProjectParams,
@@ -71,13 +67,6 @@ const emptyExitRuleDisclosure: CrowdfundingExitRuleDisclosure = {
   },
   items: [],
   requiredConfirmText: ''
-}
-
-const emptySelfUseQuota: CrowdfundingSelfUseQuota = {
-  period: '',
-  total: 0,
-  used: 0,
-  remaining: 0
 }
 
 const emptyProject: CrowdfundingProject = {
@@ -368,31 +357,6 @@ export function buildShareForSalePayload(input: ListShareForSaleParams): ListSha
   return payload
 }
 
-export function buildCrowdfundingSelfUseBookingPayload(
-  input: CrowdfundingSelfUseBookingParams
-): CrowdfundingSelfUseBookingParams {
-  const payload: CrowdfundingSelfUseBookingParams = {
-    projectId: trimString(input.projectId),
-    startDate: trimString(input.startDate),
-    endDate: trimString(input.endDate)
-  }
-
-  const shareId = trimOptionalString(input.shareId)
-  const storeId = trimOptionalString(input.storeId)
-  const purpose = trimOptionalString(input.purpose)
-  if (shareId) {
-    payload.shareId = shareId
-  }
-  if (storeId) {
-    payload.storeId = storeId
-  }
-  if (purpose) {
-    payload.purpose = purpose
-  }
-
-  return payload
-}
-
 export function buildCrowdfundingWithdrawPayload(input: CrowdfundingWithdrawParams): CrowdfundingWithdrawParams {
   const payload: CrowdfundingWithdrawParams = {
     amount: input.amount,
@@ -617,41 +581,6 @@ export function normalizeCrowdfundingIncomeRecord(input: LooseRecord): Crowdfund
 
 export function normalizeCrowdfundingIncomeResponse(input: unknown) {
   return normalizePaginatedResponse(input, normalizeCrowdfundingIncomeRecord)
-}
-
-export function normalizeCrowdfundingSelfUseAvailability(input: LooseRecord): CrowdfundingSelfUseAvailability {
-  const quota = pickObject(input.quota)
-  const stores = Array.isArray(input.stores) ? input.stores : []
-
-  return {
-    dates: pickStringArray(input.dates),
-    maxDaysPerMonth: pickNumber(input.maxDaysPerMonth),
-    quota: {
-      period: trimString(quota.period),
-      total: pickNumber(quota.total),
-      used: pickNumber(quota.used),
-      remaining: pickNumber(quota.remaining)
-    },
-    stores: stores
-      .map((store): CrowdfundingSelfUseStore => {
-        const storeRecord = pickObject(store)
-        return {
-          id: trimString(storeRecord.id),
-          name: trimString(storeRecord.name),
-          address: trimString(storeRecord.address)
-        }
-      })
-      .filter((store) => store.id && store.name)
-  }
-}
-
-export function createEmptyCrowdfundingSelfUseAvailability(): CrowdfundingSelfUseAvailability {
-  return {
-    dates: [],
-    maxDaysPerMonth: 0,
-    quota: { ...emptySelfUseQuota },
-    stores: []
-  }
 }
 
 export function getCrowdfundingIncomeAvailableAmount(record: CrowdfundingIncomeRecord): number {

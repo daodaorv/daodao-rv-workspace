@@ -20,11 +20,9 @@ import {
   getHostingVehicleIncomeMap,
   hasActiveHostingReservation,
   listHostingVehicleBlockedRanges,
-  toHostingIncomeSummaryPayload,
   toHostingVehicleDetailPayload,
   toHostingVehicleSummaryPayload
 } from '../../services/hosting-income-service.js'
-import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
 
 const phoneSchema = z.string().trim().regex(/^1[3-9]\d{9}$/)
@@ -97,19 +95,6 @@ function mapOwnerCarErrorStatus(message: string) {
   }
 
   return 400
-}
-
-function parseDateInput(value: string) {
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? `${value}T00:00:00`
-    : value.replace(' ', 'T')
-  const parsed = new Date(normalized)
-
-  if (Number.isNaN(parsed.getTime())) {
-    return null
-  }
-
-  return parsed
 }
 
 function parseDateBoundaryInput(value: string, boundary: 'start' | 'end') {

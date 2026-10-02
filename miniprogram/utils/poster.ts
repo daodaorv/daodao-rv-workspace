@@ -223,7 +223,7 @@ class PosterGenerator {
    * @param fontSize 字体大小
    * @returns 换行后的文本数组
    */
-  private wrapText(text: string, maxWidth: number, fontSize: number): string[] {
+  private wrapText(text: string, maxWidth: number, _fontSize: number): string[] {
     if (!this.ctx) return [text]
 
     const words = text.split('')

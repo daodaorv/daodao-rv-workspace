@@ -6,7 +6,7 @@ import {
   encodeRequiredPathParam,
   normalizeOptionalStringParam
 } from './params'
-import type { AdminSpecialOfferDetailPayload, AdminSpecialOfferListPayload, AdminSpecialOfferListQuery, AdminSpecialOfferRecord, CreateAdminSpecialOfferParams, UpdateAdminSpecialOfferParams } from './types/special-offers'
+import type { AdminSpecialOfferDetailPayload, AdminSpecialOfferListPayload, AdminSpecialOfferListQuery, CreateAdminSpecialOfferParams, UpdateAdminSpecialOfferParams } from './types/special-offers'
 
 function buildSpecialOfferQuery(params?: AdminSpecialOfferListQuery) {
   const query = new URLSearchParams()

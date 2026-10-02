@@ -7,6 +7,7 @@ assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
 async function requestJson(url, options = {}) {
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     ...(options.headers ?? {})
   }
 
@@ -69,6 +70,7 @@ test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
   const token = await login()
   const adminToken = await login('13900000000')
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     Authorization: `Bearer ${token}`
   }
 
@@ -227,6 +229,7 @@ test('miniprogram P2 hosting operations overview stays aligned with backend', as
   const token = await login()
   const adminToken = await login('13900000000')
   const headers = {
+    'x-contract-test': process.env.MINIPROGRAM_CONTRACT_NAMESPACE ?? 'manual',
     Authorization: `Bearer ${token}`
   }
 

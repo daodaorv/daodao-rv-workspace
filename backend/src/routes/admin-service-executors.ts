@@ -1,5 +1,4 @@
 import type { FastifyInstance } from "fastify";
-import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { success } from "../lib/response.js";
 import { createHttpError, getAdminDataScope } from "./admin-helpers.js";

@@ -192,12 +192,11 @@ const handleVehicleClick = (vehicle: FavoriteVehicle) => {
 }
 
 const handleFavoriteChange = async (vehicle: FavoriteVehicle, nextState: boolean) => {
-  const previous = vehicle.isFavorite
   // Optimistic update
   vehicle.isFavorite = nextState
   
   // Actually calling toggle
-  const result = await vehicleStore.toggleFavorite(vehicle.id)
+  await vehicleStore.toggleFavorite(vehicle.id)
 
   // In this page, usually clicking the heart means "Remove"
   if (!nextState) {

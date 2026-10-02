@@ -2,7 +2,7 @@ import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
-import * as XLSX from 'xlsx'
+import * as XLSX from '@e965/xlsx'
 import { success } from '../lib/response.js'
 import { ensurePcAdminUser, createHttpError } from './admin-helpers.js'
 
@@ -35,6 +35,9 @@ const listSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024
+const MAX_IMPORT_ROWS = 10_000
+
 export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
   app.get('/v1/brand-models', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
@@ -65,16 +68,19 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
     return success(item)
   })
 
-  app.post('/v1/brand-models/import-csv', { preHandler: [app.authenticate] }, async (request) => {
+  app.post('/v1/brand-models/import-csv', { preHandler: [app.authenticate], config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     ensurePcAdminUser(request)
     const upload = await request.file()
     if (!upload) throw createHttpError(400, '请上传 CSV 或 XLSX 文件')
     const buffer = await upload.toBuffer()
+    if (buffer.byteLength > MAX_IMPORT_BYTES) throw createHttpError(413, '导入文件不能超过 10MB')
     const filename = upload.filename.toLowerCase()
+    if (!/\.(csv|xlsx|xls)$/.test(filename)) throw createHttpError(400, '仅支持 CSV、XLSX 或 XLS 文件')
     const rows = filename.endsWith('.xlsx') || filename.endsWith('.xls')
       ? parseWorkbook(buffer)
       : parseCsv(buffer.toString('utf8').replace(/^\uFEFF/, ''))
     if (rows.length < 2) throw createHttpError(400, 'CSV 至少需要表头和一行数据')
+    if (rows.length > MAX_IMPORT_ROWS + 1) throw createHttpError(413, '导入数据不能超过 10000 行')
     const headers = rows[0]
     const required = ['品牌', '型号', '车型']
     for (const key of required) if (!headers.includes(key)) throw createHttpError(400, `CSV 缺少列：${key}`)
@@ -113,7 +119,7 @@ function parseCsv(input: string) {
   })
 }
 
-function parseWorkbook(input: Buffer) {
+export function parseWorkbook(input: Buffer) {
   const workbook = XLSX.read(input, { type: 'buffer', cellDates: false })
   const sheet = workbook.Sheets[workbook.SheetNames[0]]
   if (!sheet) return []

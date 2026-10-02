@@ -157,7 +157,6 @@ import { logger } from '@/utils/logger'
 // 使用分享成就组合式函数
 const {
   achievements,
-  stats,
   loading,
   unlockedAchievements,
   lockedAchievements,

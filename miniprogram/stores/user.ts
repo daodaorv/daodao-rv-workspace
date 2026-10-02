@@ -80,7 +80,7 @@ export const useUserStore = defineStore('user', () => {
     };
 
     // 微信登录
-    const doWechatLogin = async (code: string, userInfoData?: Partial<UserInfo>) => {
+    const doWechatLogin = async (code: string, _userInfoData?: Partial<UserInfo>) => {
         try {
             const res = await wechatLogin({ code });
             token.value = res.token;

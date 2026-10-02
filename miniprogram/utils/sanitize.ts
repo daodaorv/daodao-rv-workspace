@@ -51,6 +51,35 @@ export function sanitizeHtml(html: string): string {
   cleaned = cleaned.replace(/href\s*=\s*["']javascript:[^"']*["']/gi, 'href="#"');
   cleaned = cleaned.replace(/src\s*=\s*["']data:[^"']*["']/gi, 'src=""');
 
+  // 仅保留白名单标签，并移除不在标签白名单中的属性。
+  cleaned = cleaned.replace(/<\/?([a-z][\w-]*)(\s[^>]*)?>/gi, (tag, tagName, rawAttrs = '') => {
+    const normalizedTag = String(tagName).toLowerCase();
+    if (!ALLOWED_TAGS.includes(normalizedTag)) return '';
+    if (tag.startsWith('</')) return `</${normalizedTag}>`;
+
+    const allowedAttrs = new Set([
+      ...(ALLOWED_ATTRS[normalizedTag] ?? []),
+      ...(ALLOWED_ATTRS['*'] ?? [])
+    ]);
+    const attrs = String(rawAttrs).replace(
+      /\s+([:\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
+      (attribute, name, doubleValue, singleValue, bareValue) => {
+        const normalizedName = String(name).toLowerCase();
+        const value = doubleValue ?? singleValue ?? bareValue ?? '';
+        if (!allowedAttrs.has(normalizedName) || DANGEROUS_ATTR_PATTERNS.some(pattern => pattern.test(`${normalizedName}=${value}`))) {
+          return '';
+        }
+        const escapedValue = value
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+        return ` ${normalizedName}="${escapedValue}"`;
+      }
+    );
+    return `<${normalizedTag}${attrs}>`;
+  });
+
   return cleaned;
 }
 

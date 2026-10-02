@@ -5,8 +5,6 @@ import type {
   CrowdfundingProject,
   CrowdfundingProjectQuery,
   CrowdfundingShare,
-  CrowdfundingSelfUseAvailability,
-  CrowdfundingSelfUseBookingParams,
   CrowdfundingStats,
   CrowdfundingVehicleModel,
   CrowdfundingWithdrawParams,
@@ -19,7 +17,6 @@ import type {
 import type { PaginatedResponse } from '@/types/common'
 import {
   buildCrowdfundingParticipationPayload,
-  buildCrowdfundingSelfUseBookingPayload,
   buildCrowdfundingWithdrawPayload,
   buildShareForSalePayload,
   normalizeCrowdfundingIncomeResponse,
@@ -29,7 +26,6 @@ import {
   normalizeCrowdfundingProjectListResponse,
   normalizeCrowdfundingShare,
   normalizeCrowdfundingShareList,
-  normalizeCrowdfundingSelfUseAvailability,
   normalizeShareMarketResponse,
   normalizeShareTransaction
 } from '@/utils/crowdfunding'

@@ -6,7 +6,7 @@
 import { ref } from 'vue';
 import { useUserStore } from '@/stores/user';
 import { VALIDATION_MESSAGES } from '@/constants/validation';
-import { loginWithCode, loginWithUsername } from '@/api/auth';
+import { loginWithCode, loginWithUsername as loginWithUsernameApi } from '@/api/auth';
 
 export function useLogin() {
   const userStore = useUserStore();
@@ -129,7 +129,7 @@ export function useLogin() {
     loading.value = true;
 
     try {
-      const response = await loginWithUsername({ username, password })
+      const response = await loginWithUsernameApi({ username, password })
 
       if (response?.token) {
         await userStore.fetchUserInfo()

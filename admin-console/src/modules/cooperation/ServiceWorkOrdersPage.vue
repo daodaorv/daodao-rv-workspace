@@ -165,7 +165,6 @@ import { ElMessageBox } from "element-plus";
 import {
   listCommissionFeeRules,
   saveCommissionFeeRule,
-  type CommissionFeeRule,
 } from "../../api/commission";
 import {
   approveServiceWorkOrder,

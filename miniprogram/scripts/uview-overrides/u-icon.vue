@@ -111,7 +111,7 @@
 				let classes = []
 				classes.push(this.customPrefix + '-' + this.name)
 				// uview-plus内置图标类名为u-iconfont
-				if (this.customPrefix == 'uicon') {
+				if (this.customPrefix === 'uicon') {
 					classes.push('u-iconfont')
 				} else {
 					// 不能缺少这一步，否则自定义图标会无效

@@ -22,7 +22,6 @@ async function loadFolders(){folders.value=await listMediaFolders()}
 async function createFolder(){const result=await ElMessageBox.prompt('请输入文件夹名称','新建媒体文件夹',{confirmButtonText:'保存',cancelButtonText:'取消'}).catch(()=>null);if(!result)return;try{const created=await createMediaFolder(result.value);folders.value=[...folders.value.filter(folder=>folder.id!==created.id),created].sort((a,b)=>a.name.localeCompare(b.name));await loadFolders();ElMessage.success('文件夹已创建')}catch(e){error.value=e instanceof Error?e.message:'文件夹创建失败'}}
 function pickFile(){fileInput.value?.click()}
 function pickFolder(){folderInput.value?.click()}
-function selectFolder(id:string){folderId.value=id;directoryPrefix.value='';void load()}
 function openDirectory(prefix:string){directoryPrefix.value=prefix;folderId.value='';void load()}
 const directoryCrumbs = computed(() => { const parts=directoryPrefix.value.split('/').filter(Boolean); return parts.map((name,index)=>({name,path:`${parts.slice(0,index+1).join('/')}/`})) })
 async function loadOss(){try{const result=await listOssObjects();ossConfigured.value=result.configured;ossObjects.value=result.items;ossVisible.value=true}catch(e){error.value=e instanceof Error?e.message:'OSS 目录加载失败'}}

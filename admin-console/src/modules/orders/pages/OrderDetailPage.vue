@@ -727,7 +727,6 @@ import {
   buildFulfillmentTaskActionPlan,
   buildFulfillmentTaskSubmitPlan,
   createFulfillmentTaskCardDisplay,
-  isStructuredFulfillmentCompletionTask,
   normalizeFulfillmentTaskListPayload,
   type FulfillmentTaskActionDraft,
   type FulfillmentTaskDraft

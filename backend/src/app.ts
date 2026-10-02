@@ -119,6 +119,12 @@ export async function buildApp(config: AppConfig) {
     global: false,
     hook: 'preHandler',
     keyGenerator: (request) => {
+      const contractNamespace = config.nodeEnv !== 'production'
+        ? request.headers['x-contract-test']
+        : undefined
+      if (typeof contractNamespace === 'string' && contractNamespace.trim()) {
+        return `contract:${contractNamespace.trim()}`
+      }
       const accountId = typeof request.user?.sub === 'string' ? request.user.sub : undefined
       return accountId ? `account:${accountId}` : `ip:${request.ip}`
     },

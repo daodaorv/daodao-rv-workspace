@@ -15,7 +15,7 @@ const testCode = '123456';
 const testPassword = 'password123';
 
 let testToken = '';
-let testUserId = '';
+let _testUserId = '';
 
 // HTTP请求封装
 function request(method, path, data = null) {
@@ -95,7 +95,7 @@ async function test2_register() {
 
     if (res.data.code === 0) {
       testToken = res.data.data.token;
-      testUserId = res.data.data.user.id;
+      _testUserId = res.data.data.user.id;
       console.log('✅ 测试通过 - 用户注册成功');
       console.log('Token已保存:', testToken.substring(0, 20) + '...');
       return true;
@@ -121,7 +121,7 @@ async function test3_loginWithPassword() {
 
     if (res.data.code === 0) {
       testToken = res.data.data.token;
-      testUserId = res.data.data.user.id;
+      _testUserId = res.data.data.user.id;
       console.log('✅ 测试通过 - 密码登录成功');
       console.log('Token已保存:', testToken.substring(0, 20) + '...');
       return true;
@@ -147,7 +147,7 @@ async function test4_loginWithCode() {
 
     if (res.data.code === 0) {
       testToken = res.data.data.token;
-      testUserId = res.data.data.user.id;
+      _testUserId = res.data.data.user.id;
       console.log('✅ 测试通过 - 验证码登录成功');
       console.log('Token已保存:', testToken.substring(0, 20) + '...');
       return true;

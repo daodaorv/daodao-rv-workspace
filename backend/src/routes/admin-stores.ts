@@ -66,24 +66,6 @@ const serviceCapabilitySchema = z.object({
   description: z.string().trim().max(200).optional().default('')
 })
 
-const serviceFeeRuleSchema = z.object({
-  code: z.string().trim().min(1).max(40),
-  name: z.string().trim().min(1).max(60),
-  amount: z.coerce.number().min(0),
-  unit: z.string().trim().min(1).max(40),
-  enabled: z.boolean().default(true),
-  description: z.string().trim().max(200).optional().default('')
-})
-
-const crossStoreReturnRulesSchema = z.object({
-  enabled: z.boolean().default(false),
-  pricingMode: z.string().trim().min(1).max(40).default('fixed'),
-  baseFee: z.coerce.number().min(0).default(0),
-  perKmFee: z.coerce.number().min(0).default(0),
-  freeDistanceKm: z.coerce.number().min(0).default(0),
-  description: z.string().trim().max(300).optional().default('')
-})
-
 const notificationReceiverSchema = z.object({
   accountId: z.string().trim().min(1).max(80).optional(),
   name: z.string().trim().min(1).max(60),

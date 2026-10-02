@@ -301,26 +301,6 @@ function calculateDays(start: Date, end: Date) {
   return Math.max(0, Math.ceil(diff / (24 * 60 * 60 * 1000)))
 }
 
-function normalizeDateOnly(value: Date) {
-  return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()))
-}
-
-function calculateInclusiveDays(start: Date, end: Date) {
-  const normalizedStart = normalizeDateOnly(start)
-  const normalizedEnd = normalizeDateOnly(end)
-  const diff = normalizedEnd.getTime() - normalizedStart.getTime()
-  return Math.max(0, Math.floor(diff / (24 * 60 * 60 * 1000)) + 1)
-}
-
-function getMonthRange(value: Date) {
-  const monthStart = new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), 1))
-  const nextMonthStart = new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth() + 1, 1))
-  return {
-    monthStart,
-    nextMonthStart,
-    period: `${value.getUTCFullYear()}-${`${value.getUTCMonth() + 1}`.padStart(2, '0')}`
-  }
-}
 
 function calculatePriceChange(pricePerShare: number, referencePrice: number) {
   if (referencePrice <= 0) {

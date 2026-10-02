@@ -235,7 +235,7 @@ export function buildOrderLifecycleStep(detail: OrderRecord | null | undefined):
   }
 }
 
-export function shouldUseHostingFulfillmentLane(detail: OrderRecord | null | undefined) {
+export function shouldUseHostingFulfillmentLane(_detail: OrderRecord | null | undefined) {
   return false
 }
 
