@@ -70,7 +70,8 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
           const savedPayer = existing.payer as { kind: string; partnerId?: string; name: string }
           const samePayer = payer.kind === 'partner' ? savedPayer.kind === 'partner' && savedPayer.partnerId === payer.partnerId : savedPayer.kind === 'other' && savedPayer.name === payer.name
           if (existing.createdById !== request.user.sub || !samePayer || !Object.entries(input).every(([key, value]) => isDeepStrictEqual(existing[key as keyof typeof input], value))) throw createHttpError(409, '该提交编号已用于其他资料，请刷新核对')
-          return tx.cooperationServiceOrder.findUniqueOrThrow({ where: { id }, include: { workOrder: { select: { id: true, workOrderNo: true, status: true, serviceCode: true, acceptanceSnapshot: true } } } })
+          const replay = await tx.cooperationServiceOrder.findUniqueOrThrow({ where: { id }, include: { workOrder: { select: { id: true, workOrderNo: true, status: true, serviceCode: true, acceptanceSnapshot: true } } } })
+          return { ...replay, workOrderId: replay.workOrder?.id ?? null, workOrderNo: replay.workOrder?.workOrderNo ?? null, workOrderStatus: replay.workOrder?.status ?? null, workOrderServiceCode: replay.workOrder?.serviceCode ?? null, acceptanceSnapshot: replay.workOrder?.acceptanceSnapshot ?? null }
         }
         // 与合作方暂停操作使用同一行锁，阻止审核并发时继续录入新业务。
         const partyIds = [...new Set([body.partnerId, ...(payer.kind === 'partner' ? [payer.partnerId] : [])])].sort()
