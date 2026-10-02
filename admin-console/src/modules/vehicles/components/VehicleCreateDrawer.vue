@@ -25,7 +25,32 @@
           </el-checkbox-group>
           <el-input :model-value="featureDraft" @update:model-value="$emit('update:feature-draft', $event)" placeholder="输入自定义配置后回车添加" @keyup.enter="$emit('addFeature')" />
         </label>
-        <label>车辆说明<el-input v-model="form.description" type="textarea" /></label>
+        <label class="full">车辆说明
+          <div class="rich-editor">
+            <div class="rich-editor__toolbar">
+              <small>图片可多选上传，插入后可拖动调整位置。</small>
+              <el-button size="small" @mousedown.prevent @click="applyRichText('bold')">B</el-button>
+              <el-button size="small" @mousedown.prevent @click="applyRichText('italic')">I</el-button>
+              <el-button size="small" @mousedown.prevent @click="applyRichText('insertUnorderedList')">• 列表</el-button>
+              <el-button size="small" @mousedown.prevent @click="triggerEditorUpload('image')">图片</el-button>
+              <el-button size="small" @mousedown.prevent @click="triggerEditorUpload('video')">视频</el-button>
+              <el-button size="small" @mousedown.prevent @click="clearDescription">清空</el-button>
+            </div>
+            <div
+              ref="descriptionEditor"
+              class="rich-editor__content"
+              contenteditable="true"
+              @dragstart="richImageDrag.start" @dragover="richImageDrag.over" @drop="richImageDrag.drop($event, syncDescription)" @dragend="richImageDrag.end"
+              @input="syncDescription"
+              @blur="syncDescription"
+              @keyup="saveDescriptionSelection"
+              @mouseup="saveDescriptionSelection"
+              @focus="saveDescriptionSelection"
+            ></div>
+            <input ref="editorImageInput" class="hidden-file-input" type="file" accept="image/*" multiple @change="handleEditorUpload" />
+            <input ref="editorVideoInput" class="hidden-file-input" type="file" accept="video/*" @change="handleEditorUpload" />
+          </div>
+        </label>
         <label>车辆图片<input type="file" accept="image/*" multiple :disabled="uploading" @change="$emit('uploadImages', $event)" /></label>
         <div v-for="(src, index) in form.images" :key="index"><img :src="src" alt="车辆图片" style="width:120px;height:90px;object-fit:cover" /><el-button @click="form.images.splice(index, 1)">移除</el-button></div>
         <label>所属门店
@@ -80,16 +105,227 @@
       </div>
       <div class="drawer-actions">
         <el-button @click="$emit('update:visible', false)">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeId)" @click="$emit('submitCreate')">保存</el-button>
+        <el-button type="primary" :loading="Boolean(activeId)" @click="handleSubmit">保存</el-button>
       </div>
     </el-drawer>
 </template>
 
 <script setup lang="ts">
-import type { AdminVehicleCreateForm } from '../admin-vehicles-page-logic'
+import { nextTick, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { uploadAdminVehicleAsset } from '@/api/vehicles'
+import { normalizeRichTextHtml, type AdminVehicleCreateForm } from '../admin-vehicles-page-logic'
+import { createRichImageDrag } from '../rich-image-drag'
+
 type IntakeProfile = { id: string; brand: string; model: string }
 
-defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
+const props = defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [] }>()
 const emitSearchProfiles = (value: string) => emit('searchProfiles', value)
+
+const descriptionEditor = ref<HTMLElement | null>(null)
+const descriptionRange = ref<Range | null>(null)
+const editorImageInput = ref<HTMLInputElement | null>(null)
+const editorVideoInput = ref<HTMLInputElement | null>(null)
+const richImageDrag = createRichImageDrag()
+
+function syncDescriptionEditor() {
+  if (!descriptionEditor.value) {
+    return
+  }
+  if (descriptionEditor.value.innerHTML !== props.form.description) {
+    descriptionEditor.value.innerHTML = props.form.description || '<p><br></p>'
+  }
+}
+
+function syncDescription() {
+  if (!descriptionEditor.value) {
+    return
+  }
+  props.form.description = normalizeRichTextHtml(descriptionEditor.value.innerHTML)
+}
+
+function saveDescriptionSelection() {
+  if (!descriptionEditor.value) {
+    return
+  }
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0) {
+    return
+  }
+  const range = selection.getRangeAt(0)
+  if (!descriptionEditor.value.contains(range.commonAncestorContainer)) {
+    return
+  }
+  descriptionRange.value = range.cloneRange()
+}
+
+function restoreDescriptionSelection() {
+  if (!descriptionEditor.value) {
+    return
+  }
+  descriptionEditor.value.focus()
+  const selection = window.getSelection()
+  if (!selection) {
+    return
+  }
+  selection.removeAllRanges()
+  if (descriptionRange.value) {
+    selection.addRange(descriptionRange.value)
+    return
+  }
+  const range = document.createRange()
+  range.selectNodeContents(descriptionEditor.value)
+  range.collapse(false)
+  selection.addRange(range)
+  descriptionRange.value = range.cloneRange()
+}
+
+function applyRichText(command: string) {
+  restoreDescriptionSelection()
+  document.execCommand(command, false)
+  saveDescriptionSelection()
+  syncDescription()
+}
+
+function clearDescription() {
+  props.form.description = ''
+  descriptionRange.value = null
+  if (descriptionEditor.value) {
+    descriptionEditor.value.innerHTML = '<p><br></p>'
+  }
+}
+
+function insertHtmlAtCursor(html: string) {
+  const editor = descriptionEditor.value
+  if (!editor) {
+    return
+  }
+  editor.focus()
+  const selection = window.getSelection()
+  if (!selection) {
+    return
+  }
+  selection.removeAllRanges()
+  if (descriptionRange.value) {
+    selection.addRange(descriptionRange.value)
+  } else {
+    const initialRange = document.createRange()
+    initialRange.selectNodeContents(editor)
+    initialRange.collapse(false)
+    selection.addRange(initialRange)
+    descriptionRange.value = initialRange.cloneRange()
+  }
+  if (selection.rangeCount === 0) {
+    editor.insertAdjacentHTML('beforeend', html)
+    syncDescription()
+    return
+  }
+  const range = selection.getRangeAt(0)
+  range.deleteContents()
+  const fragment = range.createContextualFragment(html)
+  const lastNode = fragment.lastChild
+  range.insertNode(fragment)
+  if (lastNode) {
+    const nextRange = document.createRange()
+    nextRange.setStartAfter(lastNode)
+    nextRange.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(nextRange)
+    descriptionRange.value = nextRange.cloneRange()
+  }
+  syncDescription()
+}
+
+async function handleEditorUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  const isVideo = input.accept.includes('video')
+  input.value = ''
+  if (files.length === 0) {
+    return
+  }
+  try {
+    for (const file of files) {
+      const uploaded = await uploadAdminVehicleAsset(file)
+      insertHtmlAtCursor(
+        isVideo
+          ? `<p><video controls src="${uploaded.url}"></video></p>`
+          : `<p><img src="${uploaded.url}" alt="" /></p>`
+      )
+    }
+    ElMessage.success(`已插入 ${files.length} 个${isVideo ? '视频' : '图片'}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '素材上传失败')
+  }
+}
+
+function triggerEditorUpload(kind: 'image' | 'video') {
+  saveDescriptionSelection()
+  if (kind === 'image') {
+    editorImageInput.value?.click()
+    return
+  }
+  editorVideoInput.value?.click()
+}
+
+function handleSubmit() {
+  syncDescription()
+  emit('submitCreate')
+}
+
+watch(
+  () => props.visible,
+  (visible) => {
+    if (visible) {
+      void nextTick(() => syncDescriptionEditor())
+    }
+  }
+)
+
+watch(
+  () => props.form.description,
+  (newDesc) => {
+    if (!descriptionEditor.value || !props.visible) {
+      return
+    }
+    if (descriptionEditor.value.innerHTML !== newDesc) {
+      descriptionEditor.value.innerHTML = newDesc || '<p><br></p>'
+    }
+  }
+)
 </script>
+
+<style scoped>
+.rich-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.rich-editor__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rich-editor__content {
+  min-height: 180px;
+  padding: 12px;
+  border: 1px solid rgba(22, 33, 47, 0.16);
+  border-radius: 4px;
+  outline: none;
+  overflow: auto;
+  background: #fff;
+  line-height: 1.6;
+}
+
+.rich-editor__content :deep(img),
+.rich-editor__content :deep(video) {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+.hidden-file-input {
+  display: none;
+}
+</style>

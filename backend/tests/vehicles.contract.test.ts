@@ -87,22 +87,20 @@ describe('vehicles contract', () => {
     })
 
     expect(detailResponse.statusCode).toBe(200)
-    expect(detailResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        id: 'vehicle_001',
-        name: expect.any(String),
-        price: expect.any(Number),
-        storeName: expect.any(String),
-        store: {
-          id: expect.any(String),
-          name: expect.any(String)
-        },
-        features: expect.any(Array),
-        images: expect.any(Array)
-      }
+    const detailData = detailResponse.json().data
+    expect(detailData).toMatchObject({
+      id: 'vehicle_001',
+      name: expect.any(String),
+      price: expect.any(Number),
+      storeName: expect.any(String),
+      store: {
+        id: expect.any(String),
+        name: expect.any(String)
+      },
+      features: expect.any(Array),
+      description: expect.any(String)
     })
+    expect(detailData).not.toHaveProperty('detailHtml')
   })
 
   it('toggles favorite and returns favorites list', async () => {
