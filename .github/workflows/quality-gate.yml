@@ -69,6 +69,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          npm --prefix backend run prisma:deploy 2>&1 | tee /tmp/backend-migrate.log
           npm --prefix backend run prisma:seed 2>&1 | tee /tmp/backend-seed.log
           npm --prefix backend test 2>&1 | tee /tmp/backend-test.log
       - name: Admin console tests and build
@@ -112,6 +113,7 @@ jobs:
             admin-console/test-results/
             /tmp/backend-test.log
             /tmp/backend-seed.log
+            /tmp/backend-migrate.log
             /tmp/admin-console-test.log
             /tmp/admin-console-build.log
             /tmp/mobile-admin-test.log
