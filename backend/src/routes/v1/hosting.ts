@@ -164,8 +164,15 @@ export async function registerHostingRoutes(app: FastifyInstance) {
     const a = await app.prisma.staticParkingApplication.create({ data: { id: crypto.randomUUID(), applicationNo:`SP-${crypto.randomUUID()}`, accountId:request.user.sub, planId:plan.id, months:plan.months, totalFee:plan.packageFee, storeId: store.id, ownerName: body.ownerName, contactPhone: body.contactPhone, licensePlate: body.licensePlate, vehicleName: body.vehicleName, parkingType: plan.parkingType } })
     return success(a)
   })
-  app.get('/v1/hosting/static-parking/applications', { preHandler: [app.authenticate] }, async (req) => success(
-    await app.prisma.staticParkingApplication.findMany({ where: { accountId: req.user.sub }, include: { plan: true, vehicle: true, store: { select: { id: true, name: true, address: true, phone: true, latitude: true, longitude: true } } }, orderBy: { createdAt: 'desc' }, take: 100 })))
+  app.get('/v1/hosting/static-parking/applications', { preHandler: [app.authenticate] }, async (req) => {
+    const query = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(req.query)
+    const where = { accountId: req.user.sub }
+    const [applications, total] = await Promise.all([
+      app.prisma.staticParkingApplication.findMany({ where, include: { plan: true, vehicle: true, store: { select: { id: true, name: true, address: true, phone: true, latitude: true, longitude: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.staticParkingApplication.count({ where })
+    ])
+    return success({ applications, pagination: { current: query.page, pageSize: query.pageSize, total, pages: total === 0 ? 0 : Math.ceil(total / query.pageSize) } })
+  })
   app.post('/v1/hosting/static-parking/:id/pay', { preHandler: [app.authenticate] }, async (req) => {
     const { id } = z.object({ id: z.string() }).parse(req.params)
     z.object({ method: z.literal('balance') }).parse(req.body)

@@ -54,6 +54,9 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   expect(applied.statusCode).toBe(200)
   applicationId = applied.json().data.id
   expect(applied.json().data).toMatchObject({ months: 3, totalFee: 249999 })
+  const applications = await app.inject({ method: 'GET', url: '/api/v1/hosting/static-parking/applications?page=1&pageSize=1', headers: headers(customerToken) })
+  expect(applications.statusCode).toBe(200)
+  expect(applications.json().data).toMatchObject({ applications: [expect.objectContaining({ id: applicationId })], pagination: { current: 1, pageSize: 1, total: 1, pages: 1 } })
   const pay = () => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/pay`, headers: headers(customerToken), payload: { method: 'balance' } })
   expect((await pay()).statusCode).toBe(409)
   await prisma.staticParkingPlan.update({ where: { id: planId }, data: { packageFee: 300000 } })

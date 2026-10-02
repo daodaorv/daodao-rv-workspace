@@ -48,7 +48,7 @@
 ## 静态停放套餐（2026-09-14）
 
 `GET /api/v1/hosting/static-parking/plans` 返回 `data.plans[]`：`id/name/parkingType/vehicleType/months/packageFee/benefits`。金额单位分，周期 1/3/12 个月。
-`POST /api/v1/hosting/static-parking/apply` 提交 `{planId}`。`GET /api/v1/hosting/static-parking/applications` 查询本人申请；后台审核通过后 `POST /api/v1/hosting/static-parking/:id/pay` 提交 `{method:'balance'}` 进行余额扣款。余额不足不创建成功支付流水。付款成功不代表已签合同或已入场。
+`POST /api/v1/hosting/static-parking/apply` 提交 `{planId}`。`GET /api/v1/hosting/static-parking/applications?page=1&pageSize=20` 分页查询本人申请，返回 `{applications,pagination:{current,pageSize,total,pages}}`；后台审核通过后 `POST /api/v1/hosting/static-parking/:id/pay` 提交 `{method:'balance'}` 进行余额扣款。余额不足不创建成功支付流水。付款成功不代表已签合同或已入场。
 
 ## 员工账号与管理端登录边界（2026-09-27）
 
