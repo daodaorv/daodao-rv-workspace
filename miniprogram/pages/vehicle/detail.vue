@@ -298,7 +298,7 @@ const applyVehiclePayload = (payload: unknown) => {
 		storeAddress: trimString(store.address) || trimString(payload.storeAddress) || vehicle.value.storeAddress,
 		announcement: trimString(payload.announcement) || vehicle.value.announcement,
 		features: pickStringArray(payload.features ?? payload.equipment, vehicle.value.features),
-		description: trimString(payload.description) || vehicle.value.description,
+		description: trimString(payload.description),
 		reviews: Array.isArray(payload.reviews) && payload.reviews.length > 0 ? payload.reviews : vehicle.value.reviews
 	};
 

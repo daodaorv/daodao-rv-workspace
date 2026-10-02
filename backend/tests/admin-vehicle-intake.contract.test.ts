@@ -152,4 +152,129 @@ describe('independent vehicle intake contract', () => {
       ])
     )
   })
+
+  it('persists and echoes rich-text description on vehicle create', async () => {
+    const richDescription = '<p>测试富文本描述 <strong>加粗</strong></p>'
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/vehicles',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: '描述持久化测试', brand: '合同测试独立品牌', model: 'V90 Desc',
+        vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
+        storeId: 'store_hz_001', status: 'available',
+        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        sourceType: 'self_operated', description: richDescription, reason: 'description persistence test'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    createdVehicleId = createResponse.json().data.id as string
+
+    const adminDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/vehicles/${createdVehicleId}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(adminDetailResponse.statusCode).toBe(200)
+    expect(adminDetailResponse.json().data.description).toBe(richDescription)
+
+    const publicDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/vehicles/${createdVehicleId}`
+    })
+
+    expect(publicDetailResponse.statusCode).toBe(200)
+    expect(publicDetailResponse.json().data.description).toBe(richDescription)
+    expect(publicDetailResponse.json().data).not.toHaveProperty('detailHtml')
+  })
+
+  it('returns empty description when vehicle has none, without retaining stale cache', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/vehicles',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: '空描述测试', brand: '合同测试独立品牌', model: 'V90 Empty',
+        vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
+        storeId: 'store_hz_001', status: 'available',
+        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        sourceType: 'self_operated', description: '', reason: 'empty description test'
+      }
+    })
+
+    expect(createResponse.statusCode).toBe(200)
+    createdVehicleId = createResponse.json().data.id as string
+
+    const publicDetailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/v1/vehicles/${createdVehicleId}`
+    })
+
+    expect(publicDetailResponse.statusCode).toBe(200)
+    expect(publicDetailResponse.json().data.description).toBe('')
+    expect(publicDetailResponse.json().data).not.toHaveProperty('detailHtml')
+  })
+
+  it('isolates vehicle description from subsequent brand model profile edits', async () => {
+    const profileDescription = '<p>品牌原始描述</p>'
+    const vehicleDescription = '<p>车辆自身描述</p>'
+    const updatedProfileDescription = '<p>品牌修改后描述</p>'
+
+    const createProfileResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/brand-models',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        brand: '合同测试独立品牌', model: '隔离测试型号',
+        vehicleType: 'motorhome_c', seats: 4, beds: 2,
+        description: profileDescription, status: 'active'
+      }
+    })
+
+    expect(createProfileResponse.statusCode).toBe(200)
+    const profileId = createProfileResponse.json().data.id as string
+
+    const createVehicleResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/v1/vehicles',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: '隔离测试车辆', brand: '合同测试独立品牌', model: '隔离测试型号',
+        vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
+        storeId: 'store_hz_001', status: 'available',
+        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        sourceType: 'self_operated', brandModelProfileId: profileId,
+        description: vehicleDescription, reason: 'brand isolation test'
+      }
+    })
+
+    expect(createVehicleResponse.statusCode).toBe(200)
+    createdVehicleId = createVehicleResponse.json().data.id as string
+
+    const adminDetailBeforeUpdate = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/vehicles/${createdVehicleId}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(adminDetailBeforeUpdate.json().data.description).toBe(vehicleDescription)
+
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/v1/brand-models/${profileId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { description: updatedProfileDescription }
+    })
+
+    const adminDetailAfterUpdate = await app.inject({
+      method: 'GET',
+      url: `/api/admin/v1/vehicles/${createdVehicleId}`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(adminDetailAfterUpdate.json().data.description).toBe(vehicleDescription)
+  })
 })
