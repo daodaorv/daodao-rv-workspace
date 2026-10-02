@@ -86,6 +86,8 @@ rollback() {
  code=$?
  trap - ERR
  set +e
+ # Capture the failing container before restoring the previous image.
+ docker logs --tail 200 daodaorv-prod-backend > "$BACKUP/backend-failure.log" 2>&1
  if [ "$SWITCHED" = 1 ]; then
   ln -s "$PREVIOUS_FRONTEND" "$SITE/.rollback-$ID"
   mv -Tf "$SITE/.rollback-$ID" "$SITE/current"
@@ -94,7 +96,7 @@ rollback() {
   docker tag "$OLD_IMAGE" "$IMAGE"
   docker compose up -d --no-deps --force-recreate backend
  fi
- docker logs --tail 100 daodaorv-prod-backend > "$BACKUP/backend-failure.log" 2>&1
+ docker logs --tail 100 daodaorv-prod-backend > "$BACKUP/backend-rollback.log" 2>&1
  printf 'failed (exit %s); application rollback attempted; database NOT restored; backups: %s\n' "$code" "$BACKUP" >&2
  exit "$code"
 }
