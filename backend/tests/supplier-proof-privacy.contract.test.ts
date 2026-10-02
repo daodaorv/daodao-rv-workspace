@@ -3,7 +3,7 @@ import { unlink } from 'node:fs/promises'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
-import { isPublicUploadPath } from '../src/lib/public-upload-policy.js'
+import { isActiveUpload, isPublicUploadPath } from '../src/lib/public-upload-policy.js'
 let app: Awaited<ReturnType<typeof createApp>>
 beforeAll(async()=>{app=await createApp()})
 afterAll(async()=>{await app.close()})
@@ -16,6 +16,13 @@ it('rejects alternate encodings and Windows separators without blocking public p
     expect(isPublicUploadPath(`${kind.toUpperCase()}\\proof.png`)).toBe(false)
     expect(isPublicUploadPath(`${kind.replaceAll('-', '%2D')}/proof.png`)).toBe(false)
   }
+})
+
+it('rejects active content by extension, MIME and content signature', () => {
+  expect(isActiveUpload('avatar.svg', 'image/svg+xml')).toBe(true)
+  expect(isActiveUpload('avatar.png', 'text/html')).toBe(true)
+  expect(isActiveUpload('avatar.bin', 'application/octet-stream', Buffer.from('<!doctype html><script>alert(1)</script>'))).toBe(true)
+  expect(isActiveUpload('avatar.png', 'image/png', Buffer.from([137, 80, 78, 71]))).toBe(false)
 })
 
 it('denies public payment proof URLs but permits the authorized bound proof endpoint',async()=>{

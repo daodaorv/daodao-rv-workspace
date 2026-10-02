@@ -11,6 +11,7 @@ import {
 } from '../../services/account-service.js'
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
 import { createSession, revokeSession, rotateSession } from '../../services/session-service.js'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 
 const inviteAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 
@@ -21,7 +22,7 @@ const sendCodeSchema = z.object({
 
 const registerSchema = z.object({
   phone: z.string().min(11),
-  code: z.string().optional(),
+  code: z.string().min(4),
   password: z.string().min(6).default('Passw0rd!'),
   nickname: z.string().optional(),
   avatar: z.string().optional(),
@@ -35,7 +36,7 @@ const loginSchema = z.object({
 
 const loginWithCodeSchema = z.object({
   phone: z.string().min(11),
-  code: z.string().optional()
+  code: z.string().min(4)
 })
 
 const resetPasswordSchema = z.object({
@@ -64,6 +65,23 @@ const bindPhoneSchema = z.object({
   phone: z.string().min(11),
   code: z.string().optional()
 })
+
+type VerificationChallenge = { hash: string; expiresAt: number; attempts: number }
+const verificationChallenges = new Map<string, VerificationChallenge>()
+function issueVerificationCode(phone: string, type: string) {
+  const normalizedType = type === 'reset_password' ? 'reset-password' : type
+  const code = String(randomInt(100000, 1000000))
+  verificationChallenges.set(`${phone}:${normalizedType}`, { hash: createHash('sha256').update(code).digest('hex'), expiresAt: Date.now() + 300000, attempts: 0 })
+  return { codeId: randomUUID(), code }
+}
+function consumeVerificationCode(phone: string, code: string, type: string) {
+  const key = `${phone}:${type}`, challenge = verificationChallenges.get(key)
+  if (!challenge || challenge.expiresAt <= Date.now()) { verificationChallenges.delete(key); return false }
+  challenge.attempts += 1
+  const valid = challenge.attempts <= 5 && createHash('sha256').update(code).digest('hex') === challenge.hash
+  if (valid || challenge.attempts >= 5) verificationChallenges.delete(key)
+  return valid
+}
 
 async function issueSession(
   app: FastifyInstance,
@@ -107,11 +125,15 @@ async function generateUniqueInviteCode() {
 export async function registerAuthRoutes(app: FastifyInstance, options: { refreshTokenTtlDays: number }) {
   app.post('/v1/auth/send-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const body = sendCodeSchema.parse(request.body)
-    return success({ codeId: `code_${body.phone}`, expireIn: 300, success: true })
+    const challenge = issueVerificationCode(body.phone, body.type ?? 'login')
+    return success({ codeId: challenge.codeId, expireIn: 300, success: true, ...(process.env.NODE_ENV === 'test' ? { code: challenge.code } : {}) })
   })
 
   app.post('/v1/auth/register', async (request, reply) => {
     const body = registerSchema.parse(request.body)
+    if (!consumeVerificationCode(body.phone, body.code, 'register')) {
+      return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
+    }
     const existing = await findAccountByPhone(body.phone)
     if (existing) {
       return reply.status(400).send({ code: 400, message: 'phone already registered', data: null })
@@ -171,6 +193,9 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
 
   app.post('/v1/auth/login-with-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const body = loginWithCodeSchema.parse(request.body)
+    if (!consumeVerificationCode(body.phone, body.code ?? '', 'login')) {
+      return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
+    }
     const account = await findAccountByPhone(body.phone)
 
     if (!account) {
@@ -182,6 +207,9 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
 
   app.post('/v1/auth/reset-password', async (request, reply) => {
     const body = resetPasswordSchema.parse(request.body)
+    if (!consumeVerificationCode(body.phone, body.code, 'reset-password')) {
+      return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
+    }
     const account = await findAccountByPhone(body.phone)
 
     if (!account) {

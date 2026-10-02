@@ -3825,6 +3825,7 @@ model StaticParkingRenewal {
   amount        Int
   status        String                   @default("PENDING")
   createdAt     DateTime                 @default(now())
+  idempotencyKey String?                 @unique
   application   StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
@@ -3835,6 +3836,7 @@ model StaticParkingRefund {
   status        String                   @default("PENDING")
   reason        String?
   createdAt     DateTime                 @default(now())
+  idempotencyKey String?                 @unique
   application   StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
