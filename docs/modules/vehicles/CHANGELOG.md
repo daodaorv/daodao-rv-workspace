@@ -1,5 +1,23 @@
 # 车辆资源模块版本记录
 
+## V0.63-vehicle-description-contract-rework4 — 2026-10-03
+
+- **Issue**: #11 第四轮返工 — dimensions 字段贯通全链路 + 行为测试 + 治理文档拆分
+- **问题**: `dimensions` 仅存在于 `BrandModelProfile`，`Vehicle` 表缺失，选择品牌档案时尺寸数据丢失
+- **整改**:
+  - **Prisma schema**: Vehicle 新增 `dimensions Json? @default("{}")`
+  - **数据库迁移**: `20261003090000_add_vehicle_dimensions/migration.sql`
+  - **后端 admin-vehicles.ts**: schema 校验（`z.object` dimensions）、create/update 数据构建、`toVehicleListItem` API 响应序列化（同时补齐此前缺失的 `parameters`/`configurations`）、`resolveBrandModel` 调用接入 dimensions
+  - **前端类型**: `AdminVehicleRecord`、`UpdateAdminVehicleProfileParams`、`AdminVehicleCreateForm`（required）、`AdminVehicleProfileForm` 均添加 dimensions
+  - **前端 API**: `appendOptionalBodyObject(body, 'dimensions', ...)` 接入 create 和 update body
+  - **前端 plan builders**: `buildVehicleCreatePlan`、`buildVehicleProfileUpdatePlan` payload 接入
+  - **前端 UI**: `VehicleCreateDrawer.vue` 三输入框（车长/车宽/车高 mm）、`AdminVehiclesPage.vue` IntakeProfile/applyIntakeProfile/form init 接入
+  - **行为测试**: `includes dimensions in create payload when provided`、`includes dimensions in profile update payload` 两个新测试
+  - **既有测试修复**: 3 个后端测试 destructure dimensions from template（Prisma JsonValue → InputJsonValue 类型兼容）
+  - **治理文档拆分**: `AGENTS.md`、`docs/Codex-WorkBuddy-GitHub协作协议.md`、`docs/Codex项目协作手册.md`、`docs/modules/system/CHANGELOG.md`、`docs/文档索引.md` 迁移到独立 PR #13
+- **验证**: 后端 135 files / 654 tests 全通过；admin-console 96 files / 678 tests 全通过；两端 typecheck 0 errors
+- **回滚**: 回退 schema/migration + 全链路代码改动即可
+
 ## V0.63-vehicle-description-contract — 2026-10-02
 
 - **Issue**: #11 统一车辆资源字段契约并修复新增车辆详情富文本缺失
