@@ -108,18 +108,6 @@ function toVehicleListItem(
     }
   }
 }
-
-function buildVehicleDetailHtml(vehicle: ReturnType<typeof toVehicleListItem>) {
-  return `
-    <div style="line-height:1.8;color:#333;font-size:15px;">
-      <p><strong>${vehicle.name}</strong></p>
-      <p>${vehicle.description}</p>
-      <p>门店：${vehicle.store.name}</p>
-      <p>配置：${vehicle.features.join('、') || '以门店交付为准'}</p>
-    </div>
-  `.trim()
-}
-
 function buildVehicleWhere(input: z.infer<typeof listQuerySchema>) {
   const now = new Date()
   const where: Prisma.VehicleWhereInput = {
@@ -264,6 +252,9 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
     return success({
       ...summary,
       description: vehicle.description,
+      parameters: vehicle.parameters ?? {},
+      configurations: vehicle.configurations ?? [],
+      dimensions: vehicle.dimensions ?? {},
       sleepCapacity: vehicle.beds,
       gallery: summary.images,
       weeklyDiscount: 0.9,
@@ -272,7 +263,8 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         fuelType: vehicle.fuelType,
         transmission: summary.transmission,
         seats: vehicle.seats,
-        beds: vehicle.beds
+        beds: vehicle.beds,
+        dimensions: vehicle.dimensions ?? {}
       },
       equipment: summary.features,
       insurance: {
@@ -290,8 +282,7 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         count: vehicle.reviewCount
       },
       reviews: [],
-      announcement: '库存锁定 15 分钟，支持订单创建前价格确认。',
-      detailHtml: buildVehicleDetailHtml(summary)
+      announcement: '库存锁定 15 分钟，支持订单创建前价格确认。'
     })
   })
 

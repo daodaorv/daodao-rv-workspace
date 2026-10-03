@@ -2423,7 +2423,7 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '适合家庭出游的 C 型房车。',
+      description: '<p>适合家庭出游的 C 型房车。</p>',
       image: 'https://example.com/vehicle/1-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/1-cover.jpg',
@@ -2455,7 +2455,7 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '适合家庭出游的 C 型房车。',
+      description: '<p>适合家庭出游的 C 型房车。</p>',
       image: 'https://example.com/vehicle/1-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/1-cover.jpg',
@@ -2490,7 +2490,7 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '适合跨城出游的旗舰房车。',
+      description: '<p>适合跨城出游的旗舰房车。</p>',
       image: 'https://example.com/vehicle/2-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/2-cover.jpg',
@@ -2522,7 +2522,7 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '适合跨城出游的旗舰房车。',
+      description: '<p>适合跨城出游的旗舰房车。</p>',
       image: 'https://example.com/vehicle/2-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/2-cover.jpg',

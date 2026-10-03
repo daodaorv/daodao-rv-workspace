@@ -1,5 +1,14 @@
 # 跨端契约现状
 
+## 2026-10-02 车辆描述字段统一为 description（删除 detailHtml）
+
+- `GET /api/v1/vehicles/:id`：响应只返回 `description`（富文本 HTML），不再返回 `detailHtml`。后端删除 `buildVehicleDetailHtml` 伪生成函数。
+- `Vehicle.description`（String, non-null）为车辆详情的唯一可信来源，直接存储富文本 HTML；小程序 `<rich-text :nodes="description">` 渲染。
+- 小程序 `detail.vue` 修复空详情时保留旧缓存的问题：`applyVehiclePayload` 中 description 不再回退到 `vehicle.value.description`，payload 为空即为空。
+- PC 管理端新增车辆表单（`VehicleCreateDrawer.vue`）和品牌库编辑表单（`BrandModelLibraryPage.vue`）的说明字段从纯 `textarea` 升级为富文本编辑器（B/I/列表/图片/视频/清空），提取 `composables/use-rich-text-editor.ts` 消除重复；上传中禁止保存。
+- 品牌型号资料修改不影响已创建车辆的 description（车辆 description 来自创建请求体，不是 profile 复制）。
+- 无 schema 变更；无兼容层（项目未正式运营）。
+
 ## 2026-10-02 商城卖车申请与寄售委托关联
 
 - `POST /api/v1/mall/sell-applications`：同一账号、同一真实车辆存在 `submitted/reviewing` 申请时返回中文 409；事务按账号和车辆串行检查，防止同时提交产生重复申请。

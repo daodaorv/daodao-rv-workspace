@@ -66,6 +66,11 @@ const updateVehicleProfileSchema = z.object({
   features: z.array(z.string().trim()).optional(),
   parameters: z.record(z.string(), z.unknown()).optional(),
   configurations: z.array(z.string().trim()).optional(),
+  dimensions: z.object({
+    lengthMm: z.number().int().positive().optional(),
+    widthMm: z.number().int().positive().optional(),
+    heightMm: z.number().int().positive().optional()
+  }).strict().optional(),
   tags: z.array(z.string().trim()).optional(),
   licensePlate: optionalText,
   vin: optionalText,
@@ -717,6 +722,9 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     image: vehicle.image,
     images: normalizeJsonArray(vehicle.images),
     features: normalizeJsonArray(vehicle.features),
+    parameters: vehicle.parameters ?? {},
+    configurations: vehicle.configurations ?? [],
+    dimensions: vehicle.dimensions ?? {},
     tags: normalizeJsonArray(vehicle.tags),
     licensePlate: vehicle.licensePlate,
     vin: vehicle.vin,
@@ -1732,6 +1740,7 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
 
   if (body.parameters !== undefined) data.parameters = body.parameters as Prisma.InputJsonValue
   if (body.configurations !== undefined) data.configurations = normalizeStringArray(body.configurations) ?? []
+  if (body.dimensions !== undefined) data.dimensions = body.dimensions ?? {}
 
   return data
 }
@@ -1757,6 +1766,7 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
     features: body.features ?? [],
     parameters: body.parameters as Prisma.InputJsonValue ?? {},
     configurations: body.configurations ?? [],
+    dimensions: body.dimensions ?? {},
     tags: body.tags ?? [],
     licensePlate: body.licensePlate,
     vin: body.vin,
@@ -1835,7 +1845,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
             brand: body.brand, model: body.model, vehicleType: body.vehicleType,
             images: body.images ?? [], seats: body.seats ?? 0, beds: body.beds ?? 0,
             transmission: body.transmission ?? '', fuelType: body.fuelType ?? '',
-            features: body.features ?? [], description: body.description ?? '', parameters: body.parameters ?? {}, configurations: body.configurations ?? []
+            features: body.features ?? [], description: body.description ?? '', parameters: body.parameters ?? {}, configurations: body.configurations ?? [], dimensions: body.dimensions
           })
       if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
       const normalizeIdentity = (value: string) => value.normalize('NFKC').trim().toLowerCase()

@@ -93,6 +93,15 @@ function appendOptionalBodyStringArray(body: Record<string, unknown>, key: strin
   }
 }
 
+function appendOptionalBodyObject(body: Record<string, unknown>, key: string, value: unknown) {
+  if (value === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return
+  }
+  // Always write the object, even if empty — distinguishes "clear parameters"
+  // (explicit {}) from "don't touch parameters" (undefined/omitted).
+  body[key] = value
+}
+
 export function createAdminVehicle(data: CreateAdminVehicleParams) {
   const input = data as Partial<CreateAdminVehicleParams> | null | undefined
   const body: Record<string, unknown> = {}
@@ -131,6 +140,9 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyString(body, 'image', input?.image)
   appendOptionalBodyStringArray(body, 'images', input?.images)
   appendOptionalBodyStringArray(body, 'features', input?.features)
+  appendOptionalBodyObject(body, 'parameters', input?.parameters)
+  appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
+  appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
 
   return request<AdminVehicleRecord>('/admin/v1/vehicles', {
@@ -158,6 +170,9 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   appendOptionalBodyString(body, 'image', input?.image)
   appendOptionalBodyStringArray(body, 'images', input?.images)
   appendOptionalBodyStringArray(body, 'features', input?.features)
+  appendOptionalBodyObject(body, 'parameters', input?.parameters)
+  appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
+  appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
   appendOptionalBodyString(body, 'vin', input?.vin)

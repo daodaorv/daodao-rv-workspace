@@ -20,6 +20,8 @@ export interface VehicleSpecifications {
   width?: number
   /** 车身高度(米) */
   height?: number
+  /** 车身尺寸（毫米） */
+  dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
 }
 
 /**
@@ -43,6 +45,9 @@ export interface VehicleDetail {
   description: string
   /** 车辆特色 */
   features: string[]
+  parameters?: Record<string, unknown>
+  configurations?: string[]
+  dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   /** 可用状态 */
   isAvailable: boolean
   /** 评分 */

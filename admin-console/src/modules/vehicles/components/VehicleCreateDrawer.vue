@@ -25,7 +25,39 @@
           </el-checkbox-group>
           <el-input :model-value="featureDraft" @update:model-value="$emit('update:feature-draft', $event)" placeholder="输入自定义配置后回车添加" @keyup.enter="$emit('addFeature')" />
         </label>
-        <label>车辆说明<el-input v-model="form.description" type="textarea" /></label>
+        <label class="full">选装包
+          <el-select v-model="form.configurations" multiple filterable allow-create default-first-option placeholder="选择或输入选装包" />
+        </label>
+        <label class="full">参数（JSON）<el-input v-model="form.parametersText" type="textarea" :rows="4" placeholder='{&quot;水箱容量L&quot;:200,&quot;电池容量Ah&quot;:400}' /></label>
+        <label>车长(mm)<el-input-number v-model="form.dimensions.lengthMm" :min="0" :controls="false" placeholder="毫米" /></label>
+        <label>车宽(mm)<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="毫米" /></label>
+        <label>车高(mm)<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="毫米" /></label>
+        <label class="full">车辆说明
+          <div class="rich-editor">
+            <div class="rich-editor__toolbar">
+              <small>图片可多选上传，插入后可拖动调整位置。</small>
+              <el-button size="small" @mousedown.prevent @click="applyCommand('bold')">B</el-button>
+              <el-button size="small" @mousedown.prevent @click="applyCommand('italic')">I</el-button>
+              <el-button size="small" @mousedown.prevent @click="applyCommand('insertUnorderedList')">• 列表</el-button>
+              <el-button size="small" @mousedown.prevent @click="triggerUpload('image')">图片</el-button>
+              <el-button size="small" @mousedown.prevent @click="triggerUpload('video')">视频</el-button>
+              <el-button size="small" @mousedown.prevent @click="clear">清空</el-button>
+            </div>
+            <div
+              ref="editorRef"
+              class="rich-editor__content"
+              contenteditable="true"
+              @dragstart="richImageDrag.start" @dragover="richImageDrag.over" @drop="richImageDrag.drop($event, syncField)" @dragend="richImageDrag.end"
+              @input="syncField"
+              @blur="syncField"
+              @keyup="saveSelection"
+              @mouseup="saveSelection"
+              @focus="saveSelection"
+            ></div>
+            <input ref="imageInputRef" class="hidden-file-input" type="file" accept="image/*" multiple @change="handleUpload" />
+            <input ref="videoInputRef" class="hidden-file-input" type="file" accept="video/*" @change="handleUpload" />
+          </div>
+        </label>
         <label>车辆图片<input type="file" accept="image/*" multiple :disabled="uploading" @change="$emit('uploadImages', $event)" /></label>
         <div v-for="(src, index) in form.images" :key="index"><img :src="src" alt="车辆图片" style="width:120px;height:90px;object-fit:cover" /><el-button @click="form.images.splice(index, 1)">移除</el-button></div>
         <label>所属门店
@@ -80,16 +112,112 @@
       </div>
       <div class="drawer-actions">
         <el-button @click="$emit('update:visible', false)">取消</el-button>
-        <el-button type="primary" :loading="Boolean(activeId)" @click="$emit('submitCreate')">保存</el-button>
+        <el-button type="primary" :loading="Boolean(activeId)" :disabled="editorUploading" @click="handleSubmit">保存</el-button>
       </div>
     </el-drawer>
 </template>
 
 <script setup lang="ts">
+import { computed, nextTick, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import type { AdminVehicleCreateForm } from '../admin-vehicles-page-logic'
+import { useRichTextEditor } from '../composables/use-rich-text-editor'
+
 type IntakeProfile = { id: string; brand: string; model: string }
 
-defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
+const props = defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [] }>()
 const emitSearchProfiles = (value: string) => emit('searchProfiles', value)
+
+const descriptionField = computed({
+  get: () => props.form.description,
+  set: (value: string) => { props.form.description = value }
+})
+
+const {
+  editorRef,
+  imageInputRef,
+  videoInputRef,
+  uploading: editorUploading,
+  richImageDrag,
+  syncEditor,
+  syncField,
+  saveSelection,
+  applyCommand,
+  clear,
+  handleUpload,
+  triggerUpload
+} = useRichTextEditor({
+  field: descriptionField,
+  visible: computed(() => props.visible),
+  draftKey: computed(() => props.form.brandModelProfileId)
+})
+
+function handleSubmit() {
+  if (editorUploading.value) {
+    ElMessage.warning('请等待素材上传完成')
+    return
+  }
+  syncField()
+  emit('submitCreate')
+}
+
+watch(
+  () => props.visible,
+  (visible) => {
+    if (visible) {
+      void nextTick(() => syncEditor())
+    }
+  }
+)
+
+watch(
+  () => props.form.description,
+  (newDesc) => {
+    if (!editorRef.value || !props.visible) {
+      return
+    }
+    if (editorRef.value.innerHTML !== newDesc) {
+      editorRef.value.innerHTML = newDesc || '<p><br></p>'
+    }
+  }
+)
 </script>
+
+<style scoped>
+.rich-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.rich-editor__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rich-editor__content {
+  min-height: 180px;
+  padding: 12px;
+  border: 1px solid rgba(22, 33, 47, 0.16);
+  border-radius: 4px;
+  outline: none;
+  overflow: auto;
+  background: #fff;
+  line-height: 1.6;
+}
+
+.rich-editor__content :deep(img),
+.rich-editor__content :deep(video) {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+</style>

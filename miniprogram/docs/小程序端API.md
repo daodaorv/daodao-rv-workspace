@@ -875,7 +875,7 @@
   "data": {
     "id": "string",
     "name": "string",
-    "description": "string",
+    "description": "string (rich-text HTML, rendered via <rich-text>)",
     "brand": "string",
     "model": "string",
     "year": "number",

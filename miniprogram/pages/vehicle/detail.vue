@@ -109,7 +109,10 @@
 						<text class="section-title">车辆详情</text>
 					</view>
 					<view class="rich-content">
-						<rich-text :nodes="safeDetailHtml"></rich-text>
+						<rich-text v-if="safeDescriptionHtml" :nodes="safeDescriptionHtml"></rich-text>
+						<view v-else class="empty-detail">
+							<text>暂无车辆详情</text>
+						</view>
 					</view>
 				</view>
 
@@ -223,7 +226,7 @@ const createDefaultVehicle = () => ({
 		'独立卫浴', '冷暖空调', '车载冰箱', '微波炉',
 		'燃气灶', '太阳能板', '倒车影像', '定速巡航'
 	],
-	detailHtml: '',
+	description: '',
 	reviews: [
 		{ userName: '张先生', date: '2024-11-20', rating: 5, content: '车况很好，配置齐全，客服态度也很好，下次还会选择这家！' },
 		{ userName: '李女士', date: '2024-11-15', rating: 4, content: '整体不错，就是取车时等了一会儿，其他都挺满意的。' }
@@ -295,7 +298,7 @@ const applyVehiclePayload = (payload: unknown) => {
 		storeAddress: trimString(store.address) || trimString(payload.storeAddress) || vehicle.value.storeAddress,
 		announcement: trimString(payload.announcement) || vehicle.value.announcement,
 		features: pickStringArray(payload.features ?? payload.equipment, vehicle.value.features),
-		detailHtml: trimString(payload.detailHtml) || vehicle.value.detailHtml,
+		description: trimString(payload.description),
 		reviews: Array.isArray(payload.reviews) && payload.reviews.length > 0 ? payload.reviews : vehicle.value.reviews
 	};
 
@@ -331,8 +334,8 @@ const hydrateVehicleFromStorage = (selectedVehicle: unknown) => {
 	return true;
 };
 
-const safeDetailHtml = computed(() => {
-	return sanitizeHtml(vehicle.value.detailHtml);
+const safeDescriptionHtml = computed(() => {
+	return sanitizeHtml(vehicle.value.description);
 });
 
 const {
@@ -858,6 +861,13 @@ const handleBook = () => {
 }
 
 .empty-reviews {
+	padding: $uni-spacing-xl 0;
+	text-align: center;
+	color: $uni-text-color-placeholder;
+	font-size: $uni-font-size-base;
+}
+
+.empty-detail {
 	padding: $uni-spacing-xl 0;
 	text-align: center;
 	color: $uni-text-color-placeholder;

@@ -11,9 +11,9 @@ beforeAll(async () => {
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
-  const template = await prisma.vehicle.findFirstOrThrow()
+  const { dimensions: _dims, ...template } = await prisma.vehicle.findFirstOrThrow()
   for (const [suffix, type] of [['new', 'motorhome_a'], ['alias', 'A型房车'], ['broad', 'motorhome']]) {
-    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], parameters: {}, configurations: [], tags: [], id: `${prefix}-${suffix}`, vehicleType: type, vin: null, licensePlate: null, status: 'available' } })
+    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], parameters: {}, configurations: [], dimensions: {}, tags: [], id: `${prefix}-${suffix}`, vehicleType: type, vin: null, licensePlate: null, status: 'available' } })
   }
 })
 afterAll(async () => {

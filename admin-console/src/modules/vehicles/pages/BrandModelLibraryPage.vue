@@ -12,7 +12,7 @@
       <el-table-column label="操作"><template #default="{ row }"><el-button link @click="edit(row)">编辑</el-button></template></el-table-column>
     </el-table>
     <el-pagination :current-page="page" :page-size="20" :total="total" layout="prev, pager, next, total" @current-change="load" />
-    <el-dialog v-model="visible" title="品牌型号资料" width="720px">
+    <el-dialog v-model="visible" title="品牌型号资料" width="720px" @open="onDialogOpen">
       <el-form label-position="top" class="fields">
         <el-form-item label="品牌"><el-input v-model="draft.brand" /></el-form-item>
         <el-form-item label="型号"><el-input v-model="draft.model" /></el-form-item>
@@ -24,20 +24,52 @@
         <el-form-item label="变速箱"><el-input v-model="draft.transmission" /></el-form-item>
         <el-form-item v-for="dimension in dimensions" :key="dimension.key" :label="dimension.label"><el-input-number v-model="draft.dimensions[dimension.key]" :min="1" :precision="0" /></el-form-item>
         <el-form-item label="配置"><el-select v-model="draft.features" multiple filterable allow-create default-first-option placeholder="选择或输入配置" /></el-form-item>
+        <el-form-item label="选装包"><el-select v-model="draft.configurations" multiple filterable allow-create default-first-option placeholder="选择或输入选装包" /></el-form-item>
+        <el-form-item label="参数（JSON）" class="full">
+          <el-input v-model="parametersText" type="textarea" :rows="4" placeholder='{&quot;水箱容量L&quot;:200}' />
+          <small v-if="paramError" class="field-error">{{ paramError }}</small>
+        </el-form-item>
       </el-form>
-      <el-form-item label="说明"><el-input v-model="draft.description" type="textarea" :rows="4" /></el-form-item>
+      <el-form-item label="说明">
+        <div class="rich-editor">
+          <div class="rich-editor__toolbar">
+            <small>图片可多选上传，插入后可拖动调整位置。</small>
+            <el-button size="small" @mousedown.prevent @click="applyCommand('bold')">B</el-button>
+            <el-button size="small" @mousedown.prevent @click="applyCommand('italic')">I</el-button>
+            <el-button size="small" @mousedown.prevent @click="applyCommand('insertUnorderedList')">• 列表</el-button>
+            <el-button size="small" @mousedown.prevent @click="triggerUpload('image')">图片</el-button>
+            <el-button size="small" @mousedown.prevent @click="triggerUpload('video')">视频</el-button>
+            <el-button size="small" @mousedown.prevent @click="clear">清空</el-button>
+          </div>
+          <div
+            ref="editorRef"
+            class="rich-editor__content"
+            contenteditable="true"
+            @dragstart="richImageDrag.start" @dragover="richImageDrag.over" @drop="richImageDrag.drop($event, syncField)" @dragend="richImageDrag.end"
+            @input="syncField"
+            @blur="syncField"
+            @keyup="saveSelection"
+            @mouseup="saveSelection"
+            @focus="saveSelection"
+          ></div>
+          <input ref="imageInputRef" class="hidden-file-input" type="file" accept="image/*" multiple @change="handleUpload" />
+          <input ref="videoInputRef" class="hidden-file-input" type="file" accept="video/*" @change="handleUpload" />
+        </div>
+      </el-form-item>
       <label>车辆图片 <input type="file" accept="image/*" multiple :disabled="uploading || saving" @change="upload" /></label>
       <div class="images"><div v-for="(src, index) in draft.images" :key="index"><img :src="src" alt="品牌型号资料图片" /><el-button size="small" @click="draft.images.splice(index, 1)">移除</el-button></div></div>
       <el-alert v-if="formError" :title="formError" type="error" :closable="false" />
-      <template #footer><el-button @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="uploading" @click="save">保存</el-button></template>
+      <template #footer><el-button @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="uploading || editorUploading" @click="save">保存</el-button></template>
     </el-dialog>
   </section>
 </template>
 <script setup lang="ts">
 import { VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
-import { onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { request } from '@/api/http'
 import { uploadAdminVehicleAsset } from '@/api/vehicles'
+import { useRichTextEditor } from '../composables/use-rich-text-editor'
 
 interface Profile { id?: string; brand: string; model: string; vehicleType: string; images: string[]; seats: number; beds: number; dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }; fuelType: string; transmission: string; features: string[]; configurations?: string[]; parameters?: Record<string, unknown>; description: string; status: string }
 const typeLabels: Record<string, string> = Object.fromEntries(VEHICLE_TYPE_OPTIONS.map(item => [item.value, item.label]))
@@ -45,6 +77,38 @@ const dimensions = [{ key: 'lengthMm', label: '车长（毫米）' }, { key: 'wi
 const empty = (): Profile => ({ brand: '', model: '', vehicleType: '', images: [], seats: 0, beds: 0, dimensions: {}, fuelType: '', transmission: '', features: [], configurations: [], parameters: {}, description: '', status: 'active' })
 const items = ref<Profile[]>([]), draft = ref(empty()), keyword = ref(''), page = ref(1), total = ref(0)
 const visible = ref(false), loading = ref(false), saving = ref(false), uploading = ref(false), error = ref(''), formError = ref('')
+const parametersText = ref('')
+const paramError = ref('')
+const editId = ref(0)
+
+const descriptionField = computed({
+  get: () => draft.value.description,
+  set: (value: string) => { draft.value.description = value }
+})
+
+const {
+  editorRef,
+  imageInputRef,
+  videoInputRef,
+  uploading: editorUploading,
+  richImageDrag,
+  syncEditor,
+  syncField,
+  saveSelection,
+  applyCommand,
+  clear,
+  handleUpload,
+  triggerUpload
+} = useRichTextEditor({
+  field: descriptionField,
+  visible: computed(() => visible.value),
+  draftKey: editId
+})
+
+function onDialogOpen() {
+  void nextTick(() => syncEditor())
+}
+
 async function load(next = page.value) {
   loading.value = true; error.value = ''
   try { const data = await request<{ items: Profile[]; pagination: { total: number } }>(`/admin/v1/brand-models?page=${next}&pageSize=20&keyword=${encodeURIComponent(keyword.value)}`); items.value = data.items; total.value = data.pagination.total; page.value = next }
@@ -52,7 +116,8 @@ async function load(next = page.value) {
 }
 function edit(row?: Profile) {
   draft.value = row ? { ...empty(), id: row.id, brand: row.brand, model: row.model, vehicleType: row.vehicleType, images: [...row.images], seats: row.seats, beds: row.beds, dimensions: { ...row.dimensions }, fuelType: row.fuelType, transmission: row.transmission, features: [...row.features], configurations: [...(row.configurations ?? row.features)], parameters: { ...(row.parameters ?? {}) }, description: row.description, status: row.status } : empty()
-  formError.value = ''; visible.value = true
+  parametersText.value = draft.value.parameters && Object.keys(draft.value.parameters).length > 0 ? JSON.stringify(draft.value.parameters, null, 2) : ''
+  paramError.value = ''; editId.value += 1; visible.value = true
 }
 async function upload(event: Event) {
   const input = event.target as HTMLInputElement
@@ -62,6 +127,24 @@ async function upload(event: Event) {
 }
 async function save() {
   if (!draft.value.brand.trim() || !draft.value.model.trim() || !draft.value.vehicleType) { formError.value = '请填写品牌、型号并选择车型'; return }
+  if (editorUploading.value) { ElMessage.warning('请等待素材上传完成'); return }
+  syncField()
+  // Parse parameters JSON text — validate and block save on error.
+  const paramsText = parametersText.value.trim()
+  if (!paramsText) {
+    draft.value.parameters = {}
+  } else {
+    try {
+      const parsed = JSON.parse(paramsText)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        paramError.value = '参数必须是 JSON 对象，不能是数组或原始值'; return
+      }
+      draft.value.parameters = parsed
+    } catch (e) {
+      paramError.value = '参数 JSON 格式错误：' + (e instanceof Error ? e.message : '解析失败'); return
+    }
+  }
+  paramError.value = ''
   saving.value = true; formError.value = ''
   try { const { id, ...body } = draft.value; await request(`/admin/v1/brand-models${id ? `/${encodeURIComponent(id)}` : ''}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(body) }); visible.value = false; await load() }
   catch (e) { formError.value = e instanceof Error ? e.message : '保存失败' } finally { saving.value = false }
@@ -75,4 +158,11 @@ onMounted(() => load())
 </script>
 <style scoped>
 .brand-page{padding:24px}.toolbar{display:flex;gap:12px;margin:16px 0}.toolbar .el-input{max-width:320px}.import-button{position:relative;display:inline-flex;overflow:hidden}.import-button input{position:absolute;inset:0;opacity:0;cursor:pointer}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}.images{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.images>div{display:grid;gap:6px}.images img{width:120px;height:90px;object-fit:cover}@media(max-width:600px){.fields{grid-template-columns:1fr}}
+.rich-editor{display:grid;gap:8px}
+.rich-editor__toolbar{display:flex;flex-wrap:wrap;gap:8px}
+.rich-editor__content{min-height:180px;padding:12px;border:1px solid rgba(22,33,47,0.16);border-radius:4px;outline:none;overflow:auto;background:#fff;line-height:1.6}
+.rich-editor__content :deep(img),.rich-editor__content :deep(video){max-width:100%;border-radius:4px}
+.hidden-file-input{display:none}
+.field-error{color:#e53935;font-size:12px;margin-top:4px}
+.full{grid-column:1/-1}
 </style>

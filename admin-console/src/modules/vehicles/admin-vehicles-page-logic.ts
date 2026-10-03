@@ -240,6 +240,13 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     image: normalizeString(source.image),
     images: Array.isArray(source.images) ? source.images : [],
     features: Array.isArray(source.features) ? source.features : [],
+    parameters: isRecord(source.parameters) ? source.parameters : {},
+    configurations: Array.isArray(source.configurations) ? source.configurations : [],
+    dimensions: isRecord(source.dimensions) ? {
+      lengthMm: normalizeNumber(source.dimensions.lengthMm) || undefined,
+      widthMm: normalizeNumber(source.dimensions.widthMm) || undefined,
+      heightMm: normalizeNumber(source.dimensions.heightMm) || undefined
+    } : {},
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
     vin: normalizeString(source.vin) || null,
@@ -568,6 +575,9 @@ export interface AdminVehicleProfileForm {
   image: string
   imagesText: string
   featuresText: string
+  parametersText: string
+  configurationsText: string
+  dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tagsText: string
   licensePlate: string
   vin: string
@@ -636,8 +646,9 @@ export interface AdminVehicleCreateForm {
   description: string
   images: string[]
   features: string[]
-  parameters?: Record<string, unknown>
+  parametersText: string
   configurations?: string[]
+  dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
   brandModelProfileId?: string
   storeId: string
   status?: string
@@ -672,6 +683,31 @@ function linesToStrings(value: unknown) {
     .split(/\r?\n/)
     .map((item) => item.trim())
     .filter(Boolean)
+}
+
+export type ParametersParseResult =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; error: string }
+
+/**
+ * Parse parameters JSON text. Returns a discriminated union so callers
+ * can surface a Chinese validation message instead of silently dropping
+ * user input.
+ */
+export function parseParametersText(value: unknown): ParametersParseResult {
+  const text = normalizeString(value)
+  if (!text) {
+    return { ok: true, value: {} }
+  }
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ok: true, value: parsed as Record<string, unknown> }
+    }
+    return { ok: false, error: '参数必须是 JSON 对象，不能是数组或原始值' }
+  } catch (e) {
+    return { ok: false, error: '参数 JSON 格式错误：' + (e instanceof Error ? e.message : '解析失败') }
+  }
 }
 
 function buildDayRange(date: Date) {
@@ -795,6 +831,9 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     image: vehicle?.image ?? '',
     imagesText: normalizeStringArray(vehicle?.images).join('\n'),
     featuresText: normalizeStringArray(vehicle?.features).join('\n'),
+    parametersText: vehicle && vehicle.parameters ? JSON.stringify(vehicle.parameters, null, 2) : '',
+    configurationsText: normalizeStringArray(vehicle?.configurations).join('\n'),
+    dimensions: vehicle?.dimensions ?? {},
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     vin: vehicle?.vin ?? '',
@@ -838,6 +877,11 @@ export function buildVehicleCreatePlan(options: {
     return { status: 'invalid', message: 'invalid vehicle create form' } as const
   }
 
+  const paramResult = parseParametersText(options.form.parametersText)
+  if (!paramResult.ok) {
+    return { status: 'invalid', message: paramResult.error } as const
+  }
+
   const payload: CreateAdminVehicleParams = {
     name, brand, model, vehicleType, rentalBasePriceCents,
     brandModelProfileId: options.form.brandModelProfileId,
@@ -845,6 +889,9 @@ export function buildVehicleCreatePlan(options: {
     transmission: options.form.transmission, fuelType: options.form.fuelType,
     description: options.form.description,
     images: [...options.form.images], features: [...options.form.features],
+    parameters: paramResult.value,
+    configurations: [...(options.form.configurations ?? [])],
+    dimensions: options.form.dimensions,
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
@@ -890,6 +937,11 @@ export function buildVehicleProfileUpdatePlan(options: {
     return { status: 'invalid', message: 'missing vehicle id' } as const
   }
 
+  const paramResult = parseParametersText(options.form.parametersText)
+  if (!paramResult.ok) {
+    return { status: 'invalid', message: paramResult.error } as const
+  }
+
   const payload: Omit<UpdateAdminVehicleProfileParams, 'vehicleId'> = {
     storeId: normalizeString(options.form.storeId),
     name: normalizeString(options.form.name),
@@ -905,6 +957,9 @@ export function buildVehicleProfileUpdatePlan(options: {
     image: normalizeString(options.form.image),
     images: linesToStrings(options.form.imagesText),
     features: linesToStrings(options.form.featuresText),
+    parameters: paramResult.value,
+    configurations: linesToStrings(options.form.configurationsText),
+    dimensions: options.form.dimensions,
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     vin: normalizeString(options.form.vin),
