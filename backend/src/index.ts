@@ -2,11 +2,13 @@ import { getConfig } from './config.js'
 import { buildApp } from './app.js'
 import { startContractWorker } from './services/electronic-contract-worker.js'
 import { startMallReservationWorker } from './services/mall-reservation-worker.js'
+import { startOrderTimeoutWorker } from './services/order-timeout-worker.js'
 
 const config = getConfig()
 const app = await buildApp(config)
 startContractWorker(app)
 startMallReservationWorker(app)
+startOrderTimeoutWorker(app)
 
 try {
   await app.listen({ host: '0.0.0.0', port: config.port })

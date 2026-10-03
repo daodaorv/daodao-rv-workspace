@@ -217,7 +217,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '订单号与订单 ID 不匹配', data: null })
     }
 
-    if (orderResult.order.status !== 'pending') {
+    if (!['pending', 'confirmed'].includes(orderResult.order.status)) {
       return reply.status(409).send({ code: 409, message: '当前订单状态不可创建支付单', data: null })
     }
 
@@ -256,7 +256,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           await tx.order.update({
             where: { id: orderResult.order.id },
             data: {
-              status: 'paid'
+              status: orderResult.order.status === 'confirmed' ? 'confirmed' : 'paid'
             }
           })
 
@@ -272,8 +272,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           await tx.orderStatusLog.create({
             data: {
               orderId: orderResult.order.id,
-              status: 'paid',
-              message: '余额支付完成'
+              status: orderResult.order.status === 'confirmed' ? 'confirmed' : 'paid',
+              message: orderResult.order.status === 'confirmed' ? '余额支付完成，库存已确认' : '余额支付完成，待库存确认'
             }
           })
 

@@ -137,7 +137,7 @@ async function createRbacOrderFixture(accountId: string) {
       returnStoreId: 'store_hz_001',
       pickupTime: new Date('2026-05-25T10:00:00.000Z'),
       returnTime: new Date('2026-05-27T10:00:00.000Z'),
-      status: 'pending_payment',
+      status: 'pending',
       totalAmount: 240000,
       actualAmount: 240000,
       insuranceType: 'basic',

@@ -111,6 +111,24 @@ export function reviewAdminOrderDecision(data: ReviewAdminOrderDecisionParams) {
   )
 }
 
+export function adjustAdminOrderAmount(orderIdOrOrderNo: string, data: { actualAmount: number; reason: string }) {
+  return request<{
+    id: string
+    orderNo: string
+    status: string
+    totalAmount: number
+    actualAmount: number
+    topUpAmount: number
+    refundAmount: number
+    pricingVersion: number
+    reason: string
+    updatedAt: string
+  }>(`/admin/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}/amount`, {
+    method: 'PATCH',
+    body: JSON.stringify(data)
+  })
+}
+
 export function assignOrderFulfillment(data: AssignOrderFulfillmentParams) {
   const input = data as Partial<AssignOrderFulfillmentParams> | null | undefined
   const dueAt = normalizeOptionalStringParam(input?.dueAt)

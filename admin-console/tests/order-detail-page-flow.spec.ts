@@ -683,7 +683,7 @@ describe('order detail page flow guards', () => {
     })
   })
 
-  it('blocks order approval until finance has confirmed the payment', () => {
+  it('allows inventory approval before finance has confirmed the payment', () => {
     const pendingTransferOrder = createOrder({
       status: {
         code: 'paid',
@@ -701,16 +701,17 @@ describe('order detail page flow guards', () => {
       latestTransferProofReviewStatus: 'pending'
     })
 
-    expect(canReviewOrderDecision(pendingTransferOrder)).toBe(false)
+    expect(canReviewOrderDecision(pendingTransferOrder)).toBe(true)
     expect(
       buildOrderDecisionPlan({
         busy: false,
         detail: pendingTransferOrder,
         action: 'approve'
       })
-    ).toEqual({
-      status: 'payment_unconfirmed',
-      message: '订单支付尚未完成财务资金确认，请先到财务资金的支付审核确认款项，再进行订单确认或拒单'
+    ).toMatchObject({
+      status: 'ready',
+      action: 'approve',
+      orderIdOrOrderNo: 'order-1'
     })
   })
 
@@ -783,7 +784,7 @@ describe('order detail page flow guards', () => {
     expect(returnStep.helper).not.toContain('完成后进入归档')
   })
 
-  it('points paid orders with unconfirmed transfer payment back to finance confirmation', () => {
+  it('keeps paid orders with unconfirmed transfer payment on the inventory decision path', () => {
     expect(
       buildOrderLifecycleStep(
         createOrder({
@@ -804,9 +805,9 @@ describe('order detail page flow guards', () => {
     ).toEqual({
       currentStatus: 'paid',
       currentLabel: '已支付',
-      nextLabel: '财务资金确认款项',
-      helper: '订单支付尚未完成财务资金确认，请先到财务资金的支付审核确认款项，再进行订单确认或拒单',
-      severity: 'warning'
+      nextLabel: '确认订单并生成取车交付记录',
+      helper: '请先核实车辆库存；库存确认与用户支付相互独立，确认后再衔接取车交付记录。',
+      severity: 'primary'
     })
   })
 })

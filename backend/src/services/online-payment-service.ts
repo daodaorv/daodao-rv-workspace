@@ -58,7 +58,11 @@ export async function createOnlinePayment(input: {
     await lockPaymentBusiness(tx, input.business, input.businessId)
     const business = await getBusiness(tx, input.business, input.businessId)
     if (business.accountId !== input.accountId) throw paymentError('仅订单本人可以发起在线支付', 403)
-    if (business.status !== (input.business === 'order' ? 'pending' : 'pending_payment')) throw paymentError('当前订单不可支付', 409)
+    const allowedOrderStatuses = input.business === 'order' ? ['pending', 'confirmed'] : ['pending_payment']
+    if (!allowedOrderStatuses.includes(business.status)) throw paymentError('当前订单不可支付', 409)
+    if (input.business === 'order' && business.paymentDeadline && business.paymentDeadline.getTime() <= Date.now()) {
+      throw paymentError('订单支付期限已过，请重新联系运营人员', 409)
+    }
     const where = { status: { in: ['pending', 'success'] } }
     const existing = input.business === 'order'
       ? await tx.payment.findFirst({ where: { ...where, orderId: business.id }, orderBy: { createdAt: 'desc' } })
@@ -135,7 +139,9 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     const duplicate = await tx.financialPostingLedger.findUnique({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` } })
     if (duplicate) throw paymentError('渠道交易已用于其他支付单', 409)
     const target = await getBusiness(tx, business, businessId)
-    const reviewRequired = target.status !== (business === 'order' ? 'pending' : 'pending_payment') || target.actualAmount !== notice.amount
+    const reviewRequired = business === 'order'
+      ? !['pending', 'confirmed'].includes(target.status) || target.actualAmount !== notice.amount
+      : target.status !== 'pending_payment' || target.actualAmount !== notice.amount
     await updatePayment(tx, business, fresh.id, { status: 'success', paidAt: notice.paidAt,
       paymentParams: { ...metadata, transactionId: notice.transactionId, reviewRequired } })
     await createFinancialPosting(tx, {
@@ -147,9 +153,10 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
     })
     if (reviewRequired) return // Never revive a cancelled/closed order on a late payment.
     if (business === 'order') {
-      await tx.order.update({ where: { id: businessId }, data: { status: 'paid' } })
+      const nextStatus = target.status === 'confirmed' ? 'confirmed' : 'paid'
+      await tx.order.update({ where: { id: businessId }, data: { status: nextStatus } })
       await settleOrderCommission(tx, target, notice.paidAt)
-      await tx.orderStatusLog.create({ data: { orderId: businessId, status: 'paid', message: '在线支付到账，待确认订单' } })
+      await tx.orderStatusLog.create({ data: { orderId: businessId, status: nextStatus, message: nextStatus === 'confirmed' ? '在线支付到账，库存已确认' : '在线支付到账，待库存确认' } })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     } else if (business === 'campsite') {
       await tx.campsiteBooking.update({ where: { id: businessId }, data: { status: 'paid' } })
