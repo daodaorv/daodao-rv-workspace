@@ -41,3 +41,21 @@ npm test
 ```
 
 Do not reintroduce the old public `node:24-alpine` Docker default. The backend build uses the local alias configured through `BACKEND_BASE_IMAGE`.
+
+## 项目级协作入口（所有窗口生效）
+
+本项目后续开发默认执行 [`docs/Codex-WorkBuddy-GitHub协作协议.md`](docs/Codex-WorkBuddy-GitHub协作协议.md)，不因窗口、会话或调用入口变化而失效：
+
+1. Codex 使用当前可用的最高规格 GPT-6.1 Sol，负责需求分析、实施计划、影响面审查、Pull Request diff 验收和最终状态判断。
+2. WorkBuddy AI 负责按已确认计划在独立 `codex/` 分支实现、自测并创建 Pull Request；不得直接修改 `main`、自行合并或生产部署。
+3. 新需求、需求修正和已有实现问题，均先由 Codex 判断是新 Issue、原 PR 返工还是验收复核，再交给 WorkBuddy 实现；不能直接跳过计划和交接。
+4. 新需求或项目修改必须先由 Codex 与用户完整确认目标、范围、排除项、验收标准和未决问题；只有用户明确确认“可以发布任务”后，Codex 才能创建或更新 GitHub Issue、发布任务或通知 WorkBuddy。确认前只能准备本地草稿。
+5. Codex 只依据最新 PR 实际 diff、测试输出和外部验证证据判断 `APPROVED`、`CHANGES_REQUIRED` 或 `BLOCKED`。WorkBuddy 后续产生新提交后，之前的验收自动失效，必须重新审查。
+6. 用户在 GitHub 页面完成最终合并；没有 `APPROVED`、required checks 或必要验证证据时，不得进入合并和发布。
+7. 只有用户明确要求暂停、绕过或改用其他方式时，才可暂时偏离本流程；偏离必须在当前回复中说明范围和原因。
+
+新窗口开始工作时，先读取本文件及 `docs/Codex-WorkBuddy-GitHub协作协议.md`，再读取任务相关项目文档和代码；不得把当前聊天是否可见当作流程是否生效的条件。
+
+WorkBuddy 编码前必须按平台实际可用能力选择最适合的专家或专家团，在理解确认中列明名称、理由、文件归属和协调负责人，在 PR 中提供实际调用及验证证据；缺少能力须报告，不得编造调用或默默降级。所有专家遵守本规则及用户已确认范围，WorkBuddy负责整体集成，Codex独立验收。
+
+WorkBuddy 或专家提出的任何质疑必须编号并写入对应 GitHub Issue/PR 评论，不能只留在聊天中；Codex 必须在原评论逐条答复，涉及需求或范围变化时先与用户确认，WorkBuddy 回写已理解和执行方案后才能继续。存在未答复或未关闭的影响性质疑时，不得发布任务或给出 APPROVED。
