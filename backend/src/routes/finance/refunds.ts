@@ -8,6 +8,8 @@ import { applyCommissionRefundAdjustment } from "../../services/commission-settl
 import { recoverInviteRewardForRefund } from "../../services/invite-reward-recovery-service.js";
 import { releaseDailyRentalCoupon } from "../../services/coupon-service.js";
 import { applyWalletPaymentRefund, yuanToCents } from "../../services/wallet-service.js";
+import { queryOnlineRefund, submitOnlineRefund } from '../../services/online-payment-gateway.js'
+import { settleOnlineRefund } from '../../services/online-payment-service.js'
 import { buildPagination, createHttpError, ensurePcAdminUser } from ".././admin-helpers.js";
 import { refundInclude, toRefundPayload, writeFinanceAuditLog, sendError } from './shared.js'
 
@@ -252,6 +254,11 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
       if (refund.status !== 'pending') {
         throw createHttpError(409, 'refund is not pending')
       }
+      let channelResult: { provider: 'wechat' | 'alipay'; channelRefundNo?: string; status: 'PROCESSING' | 'SUCCESS' | 'CLOSED' | 'ABNORMAL' } | null = null
+      const onlineProvider = refund.payment.paymentMethod === 'wechat' || refund.payment.paymentMethod === 'alipay' ? refund.payment.paymentMethod : null
+      if (body.action === 'approve' && onlineProvider) {
+        channelResult = await submitOnlineRefund({ provider: onlineProvider, paymentNo: refund.paymentNo, refundNo: refund.refundNo, amount: refund.amount, totalAmount: refund.payment.amount, reason: refund.reason })
+      }
 
       const updatedRefund = await app.prisma.$transaction(async (tx) => {
         const lockedRefund = await tx.paymentRefund.findUnique({
@@ -267,6 +274,12 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
         }
         if (lockedRefund.status !== 'pending') {
           throw createHttpError(409, 'refund is not pending')
+        }
+
+        if (body.action === 'approve' && channelResult && channelResult.status !== 'SUCCESS') {
+          const processing = await tx.paymentRefund.update({ where: { id }, data: { status: 'processing', provider: channelResult.provider, channelRefundNo: channelResult.channelRefundNo ?? null, channelStatus: channelResult.status, submittedAt: reviewedAt, reviewRemark: body.remark ?? null, reviewedAt, reviewedById: request.user.sub }, include: refundInclude })
+          await writeFinanceAuditLog(tx, { action: 'finance.refund.submit_channel', actorId: request.user.sub, actorPhone: request.user.phone, targetType: 'payment_refund', targetId: lockedRefund.id, reason: body.remark, before: toRefundPayload(refund) as Prisma.InputJsonValue, after: toRefundPayload(processing) as Prisma.InputJsonValue, metadata: { refundNo: lockedRefund.refundNo, provider: channelResult.provider, channelStatus: channelResult.status } as Prisma.InputJsonValue })
+          return processing
         }
 
         if (body.action === 'reject') {
@@ -302,7 +315,8 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
           return rejected
         }
 
-        const walletResult = await applyWalletPaymentRefund(tx, {
+        const useChannelRefund = Boolean(channelResult)
+        const walletResult = useChannelRefund ? null : await applyWalletPaymentRefund(tx, {
           accountId: lockedRefund.accountId,
           refundId: lockedRefund.id,
           refundNo: lockedRefund.refundNo,
@@ -355,7 +369,7 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
         })
 
         await createFinancialPosting(tx, {
-          postingType: 'refund_wallet',
+          postingType: useChannelRefund ? 'refund_channel' : 'refund_wallet',
           direction: 'outbound',
           amount: lockedRefund.amount,
           accountId: lockedRefund.accountId,
@@ -363,14 +377,15 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
           orderNo: lockedRefund.orderNo,
           relatedType: 'payment_refund',
           relatedId: lockedRefund.id,
-          channel: 'wallet',
-          channelTransactionNo: walletResult.transaction.id,
+          channel: useChannelRefund ? channelResult?.provider : 'wallet',
+          channelTransactionNo: useChannelRefund ? channelResult?.channelRefundNo : walletResult?.transaction.id,
           idempotencyKey: `payment_refund:${lockedRefund.id}:posted`,
           description: `Payment refund ${lockedRefund.refundNo} wallet posting`,
           metadata: {
             refundNo: lockedRefund.refundNo,
             paymentNo: lockedRefund.paymentNo,
-            walletTransactionId: walletResult.transaction.id,
+            walletTransactionId: walletResult?.transaction.id ?? null,
+            channelRefundNo: channelResult?.channelRefundNo ?? null,
             highRiskSecondConfirm: true,
             secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
@@ -383,7 +398,8 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
             reviewRemark: body.remark ?? null,
             reviewedAt,
             reviewedById: request.user.sub,
-            walletTransactionId: walletResult.transaction.id
+            walletTransactionId: walletResult?.transaction.id ?? null,
+            ...(channelResult ? { provider: channelResult.provider, channelRefundNo: channelResult.channelRefundNo ?? null, channelStatus: channelResult.status, submittedAt: reviewedAt, succeededAt: reviewedAt } : {})
           },
           include: refundInclude
         })
@@ -401,7 +417,7 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
             refundNo: lockedRefund.refundNo,
             paymentNo: lockedRefund.paymentNo,
             orderNo: lockedRefund.orderNo,
-            walletTransactionId: walletResult.transaction.id,
+            walletTransactionId: walletResult?.transaction.id ?? null,
             highRiskSecondConfirm: true,
             secondConfirmText: body.secondConfirmText
           } as Prisma.InputJsonValue
@@ -417,6 +433,24 @@ export function registerFinancePatchV1FinanceRefundsByIdReviewRoute(app: Fastify
       })
     } catch (error) {
       return sendError(reply, error, 'review refund failed')
+    }
+  })
+}
+
+export function registerFinancePostV1FinanceRefundsByIdQueryRoute(app: FastifyInstance) {
+  app.post('/v1/finance/refunds/:id/query', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const { id } = request.params as { id: string }
+      const refund = await app.prisma.paymentRefund.findUnique({ where: { id }, include: { payment: true } })
+      if (!refund) throw createHttpError(404, 'refund not found')
+      if (!refund.provider || !['wechat', 'alipay'].includes(refund.provider)) throw createHttpError(409, '该退款单不是渠道退款')
+      const notice = await queryOnlineRefund(refund.provider as 'wechat' | 'alipay', refund.refundNo, refund.paymentNo)
+      if (!notice) throw createHttpError(502, '渠道退款状态暂不可查询')
+      const updated = await settleOnlineRefund(notice)
+      return success(toRefundPayload(await app.prisma.paymentRefund.findUniqueOrThrow({ where: { id: updated.id }, include: refundInclude })))
+    } catch (error) {
+      return sendError(reply, error, 'query refund failed')
     }
   })
 }

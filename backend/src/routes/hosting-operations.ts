@@ -6,6 +6,7 @@ import type { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { centsToYuan } from '../services/hosting-service.js'
 import { parkingStaffScope } from './static-parking-custody.js'
+import { reviewUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
 
 const EXCLUDED_HOSTING_INCOME_ORDER_STATUSES = ['pending_payment', 'cancelled', 'deleted'] as const
 const OPEN_HOSTING_ORDER_STATUSES = ['pending', 'paid', 'confirmed', 'ready', 'in_use'] as const
@@ -730,6 +731,21 @@ function mapBindingErrorStatus(message: string) {
 }
 
 export async function registerAdminHostingOperationsRoutes(app: FastifyInstance) {
+  app.get('/v1/hosting/static-parking/refunds', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const rows = await app.prisma.businessOnlineRefund.findMany({ where: { businessType: { in: ['static_parking', 'static_parking_renewal'] } }, orderBy: { createdAt: 'desc' }, take: 200 })
+    return success(rows)
+  })
+  app.patch('/v1/hosting/static-parking/refunds/:refundNo/review', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const { refundNo } = z.object({ refundNo: z.string().trim().min(1) }).parse(request.params)
+      const body = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), remark: z.string().trim().max(200).optional() }).parse(request.body)
+      return success(await reviewUnifiedBusinessRefund({ refundNo, approved: body.decision === 'APPROVED', reviewerId: request.user.sub, remark: body.remark }))
+    } catch (error) {
+      return sendError(reply, 409, error instanceof Error ? error.message : '静态停放退款审核失败')
+    }
+  })
   app.get('/v1/hosting/static-parking/applications', { preHandler: [app.authenticate] }, async request => success(
     await app.prisma.staticParkingApplication.findMany({ where: await parkingStaffScope(app, request), include: { plan: true, store: true, vehicle: true }, orderBy: { createdAt: 'desc' }, take: 200 })))
   app.post('/v1/hosting/static-parking/:id/review', { preHandler: [app.authenticate] }, async (request) => {

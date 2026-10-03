@@ -7,7 +7,8 @@ import { createAdminAuditLog } from './admin-system.js'
 import {
   buildNotificationTemplatePreview,
   createNotificationMessage,
-  normalizeNotificationMetadata
+  normalizeNotificationMetadata,
+  processNotificationMessage
 } from '../services/notification-service.js'
 
 const paginationSchema = z.object({
@@ -630,8 +631,11 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
       title: template?.title ?? 'Notification template test send',
       content: template?.content ?? 'Notification template test send failed before dispatch.',
       metadata,
-      status: failureReason ? 'failed' : 'sent'
+      status: failureReason ? 'failed' : (template?.channel && template.channel !== 'in_app' ? 'pending' : 'sent')
     })
+    if (!failureReason && template?.channel && template.channel !== 'in_app') {
+      await processNotificationMessage(app.prisma, message.id)
+    }
     const persisted = await findNotificationMessageWithRelations(app, message.id)
     const payload = toMessagePayload(persisted)
 
@@ -686,11 +690,14 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
     const updated = await app.prisma.notificationMessage.update({
       where: { id },
       data: {
-        status: failureReason ? 'failed' : 'sent',
-        sentAt: failureReason ? null : new Date(),
+        status: failureReason ? 'failed' : (existing.channel === 'in_app' ? 'sent' : 'pending'),
+        sentAt: failureReason || existing.channel !== 'in_app' ? null : new Date(),
         metadata: buildRetriedMetadata(metadata, failureReason)
       }
     })
+    if (!failureReason && existing.channel !== 'in_app') {
+      await processNotificationMessage(app.prisma, updated.id)
+    }
     const persisted = await findNotificationMessageWithRelations(app, updated.id)
     const payload = toMessagePayload(persisted)
 

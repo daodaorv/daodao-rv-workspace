@@ -3,11 +3,11 @@ import { z } from 'zod'
 import { success } from '../../lib/response.js'
 import {
   createWalletWithdrawalRequest,
-  createWalletRecharge,
   getWalletTransactions,
   centsToYuan,
   yuanToCents
 } from '../../services/wallet-service.js'
+import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 
 const listWalletTransactionsQuerySchema = z.object({
   type: z.enum(['INCOME', 'EXPENSE']).optional(),
@@ -23,7 +23,8 @@ const createWalletWithdrawSchema = z.object({
 
 const createWalletRechargeSchema = z.object({
   amount: z.number().positive().min(1).max(50000),
-  paymentMethod: z.enum(['wechat', 'alipay', 'bank_transfer'])
+  paymentMethod: z.enum(['wechat', 'alipay']),
+  authCode: z.string().trim().optional()
 })
 
 export async function registerWalletRoutes(app: FastifyInstance) {
@@ -42,26 +43,17 @@ export async function registerWalletRoutes(app: FastifyInstance) {
   app.post('/v1/wallet/recharge', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = createWalletRechargeSchema.parse(request.body)
     const amountCents = yuanToCents(body.amount)
+    const idempotencyKey = String(request.headers['idempotency-key'] ?? '').trim()
+    if (!idempotencyKey || idempotencyKey.length > 120) return reply.status(400).send({ code: 400, message: '请提供有效的幂等键', data: null })
 
     try {
-      const result = await app.prisma.$transaction((tx) =>
-        createWalletRecharge(tx, {
-          accountId: request.user.sub,
-          amount: amountCents,
-          paymentMethod: body.paymentMethod
-        })
-      )
-
-      return success({
-        transactionId: result.transactionId,
-        amount: centsToYuan(result.amount),
-        balanceAfter: centsToYuan(result.balanceAfter),
-        paymentMethod: body.paymentMethod
-      })
+      const payment = await createUnifiedBusinessPayment({ businessType: 'wallet', businessId: `wallet-recharge-${request.user.sub}-${idempotencyKey}`, accountId: request.user.sub, provider: body.paymentMethod, amount: amountCents, authCode: body.authCode ?? '' })
+      return success({ paymentNo: payment.paymentNo, amount: centsToYuan(amountCents), paymentMethod: body.paymentMethod, paymentParams: payment.paymentParams })
     } catch (error) {
-      const message = error instanceof Error ? error.message : '充值失败'
+      const message = error instanceof Error ? error.message : '充值支付下单失败'
       return reply.status(400).send({ code: 400, message, data: null })
     }
+
   })
 
   app.post('/v1/wallet/withdraw', { preHandler: [app.authenticate] }, async (request, reply) => {

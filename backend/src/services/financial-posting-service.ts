@@ -56,6 +56,12 @@ const generalLedgerAccountMappings: Record<string, {
     creditAccountCode: '2241.02',
     creditAccountName: '用户钱包余额'
   },
+  refund_channel: {
+    debitAccountCode: '2203.01',
+    debitAccountName: '用户退款应付',
+    creditAccountCode: '1002.01',
+    creditAccountName: '渠道结算账户'
+  },
   guarantee_freeze: {
     debitAccountCode: '1122.01',
     debitAccountName: '客户保证金应收',

@@ -1,0 +1,224 @@
+import { randomBytes } from 'node:crypto'
+import type { Prisma } from '@prisma/client'
+import { prisma } from '../lib/prisma.js'
+import { paymentError, prepareOnlinePayment, submitOnlineRefund, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
+import { issueMembershipEntitlementsForPackage } from './membership-service.js'
+import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability } from './wallet-service.js'
+import { createFinancialPosting } from './financial-posting-service.js'
+
+/** Business payment types intentionally exclude modules that are only reserved for future integration. */
+export type UnifiedBusinessType = 'membership' | 'wallet' | 'static_parking' | 'static_parking_renewal'
+export const unifiedBusinessPaymentTypes = ['membership', 'wallet', 'static_parking', 'static_parking_renewal'] as const
+
+type Tx = Prisma.TransactionClient
+
+function generateBusinessPaymentNo(prefix = 'BP') {
+  return `${prefix}${randomBytes(15).toString('hex')}`
+}
+
+export function assertUnifiedBusinessType(value: string): asserts value is UnifiedBusinessType {
+  if (!unifiedBusinessPaymentTypes.includes(value as UnifiedBusinessType)) {
+    throw paymentError('该业务暂未开通微信/支付宝在线支付', 409)
+  }
+}
+
+export async function createUnifiedBusinessPayment(input: {
+  businessType: UnifiedBusinessType
+  businessId: string
+  accountId: string
+  provider: PaymentProvider
+  amount: number
+  authCode: string
+  metadata?: Record<string, unknown>
+}) {
+  assertUnifiedBusinessType(input.businessType)
+  if (!Number.isInteger(input.amount) || input.amount <= 0) throw paymentError('支付金额无效', 400)
+  const gateway = await prepareOnlinePayment(input.provider, input.authCode)
+  const payment = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`business_payment:${input.businessType}:${input.businessId}`}, 0))`
+    const existing = await tx.businessOnlinePayment.findFirst({ where: { businessType: input.businessType, businessId: input.businessId, status: { in: ['pending', 'success'] } }, orderBy: { createdAt: 'desc' } })
+    if (existing) {
+      const metadata = existing.paymentParams as Prisma.JsonObject | null
+      if (existing.accountId !== input.accountId || existing.provider !== input.provider || existing.amount !== input.amount || metadata?.payerId !== gateway.payerId || metadata?.appId !== gateway.appId || metadata?.merchantId !== gateway.merchantId) throw paymentError('已有支付单处理中，请先确认原支付结果', 409)
+      return existing
+    }
+    return tx.businessOnlinePayment.create({ data: {
+      paymentNo: generateBusinessPaymentNo(), businessType: input.businessType, businessId: input.businessId,
+      accountId: input.accountId, provider: input.provider, amount: input.amount, status: 'pending',
+      paymentParams: { ...(input.metadata as Prisma.InputJsonObject ?? {}), mode: 'online', appId: gateway.appId, merchantId: gateway.merchantId, payerId: gateway.payerId }
+    } })
+  })
+  if (payment.status === 'success') return { ...payment, paymentParams: null }
+  let client: Record<string, string>
+  try { client = await gateway.create(payment.paymentNo, payment.amount) }
+  catch { throw paymentError('支付下单结果待确认，请重试原支付单', 502) }
+  const updated = await prisma.businessOnlinePayment.update({ where: { id: payment.id }, data: { paymentParams: { ...(payment.paymentParams as Prisma.JsonObject), client } } })
+  return { ...updated, paymentParams: client }
+}
+
+/** Called by the shared channel callback after signature verification. It is safe to call repeatedly. */
+export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`${notice.provider}:${notice.transactionId}`}, 0))`
+    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlinePayment" WHERE "paymentNo" = ${notice.paymentNo} FOR UPDATE`
+    const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: notice.paymentNo } })
+    if (!payment) return false
+    if (payment.provider !== notice.provider || payment.amount !== notice.amount) throw paymentError('支付通知与业务支付单不匹配', 409)
+    const metadata = payment.paymentParams as Prisma.JsonObject | null
+    if (metadata?.appId !== notice.appId || metadata?.merchantId !== notice.merchantId || metadata?.payerId !== notice.payerId) throw paymentError('支付通知收款主体不匹配', 409)
+    if (payment.status === 'success') {
+      if (payment.channelTransactionId !== notice.transactionId) throw paymentError('渠道交易号冲突', 409)
+      return true
+    }
+    if (payment.status !== 'pending') throw paymentError('支付单状态不可入账', 409)
+    const used = await tx.financialPostingLedger.findUnique({ where: { idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}` } })
+    if (used) throw paymentError('渠道交易已用于其他支付单', 409)
+    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${payment.accountId} FOR UPDATE`
+    await tx.businessOnlinePayment.update({ where: { id: payment.id }, data: { status: 'success', channelTransactionId: notice.transactionId, paidAt: notice.paidAt, paymentParams: { ...metadata, transactionId: notice.transactionId } } })
+    if (payment.businessType === 'membership') {
+      const order = await tx.membershipOrder.findUniqueOrThrow({ where: { id: payment.businessId }, include: { package: { include: { packageBenefits: { include: { benefit: true } } } } } })
+      const account = await tx.account.findUniqueOrThrow({ where: { id: order.accountId } })
+      if (order.status !== 'pending' || order.amount !== payment.amount) throw paymentError('会员订单状态或金额已变化，请财务核查', 409)
+      const base = account.memberEndsAt && account.memberEndsAt > notice.paidAt ? account.memberEndsAt : notice.paidAt
+      const duration = Number(metadata?.durationMonths ?? order.package.durationMonths)
+      const end = new Date(base); end.setMonth(end.getMonth() + duration)
+      await tx.account.update({ where: { id: order.accountId }, data: { memberTagName: 'PLUS会员', memberStartedAt: account.memberStartedAt ?? notice.paidAt, memberEndsAt: end, memberAutoRenew: order.autoRenew, memberPackageId: order.packageId } })
+      await tx.membershipOrder.update({ where: { id: order.id }, data: { status: 'active', statusText: '已激活', paidAt: notice.paidAt, activatedAt: notice.paidAt } })
+      await tx.businessOnlinePayment.update({ where: { id: payment.id }, data: { paymentParams: { ...metadata, transactionId: notice.transactionId, membershipBefore: { memberTagName: account.memberTagName, memberStartedAt: account.memberStartedAt?.toISOString() ?? null, memberEndsAt: account.memberEndsAt?.toISOString() ?? null, memberPackageId: account.memberPackageId, memberAutoRenew: account.memberAutoRenew }, membershipValidFrom: base.toISOString(), membershipValidUntil: end.toISOString() } } })
+      await issueMembershipEntitlementsForPackage(tx, { accountId: order.accountId, membershipPackage: order.package, sourceType: order.orderType === 'renew' ? 'membership_renew' : 'membership_purchase', sourceId: order.orderNo, reason: '在线支付成功发放会员权益', validFrom: notice.paidAt })
+    } else if (payment.businessType === 'wallet') {
+      const account = await tx.account.findUniqueOrThrow({ where: { id: payment.accountId }, select: { balance: true } })
+      const existing = await tx.walletTransaction.findFirst({ where: { relatedType: 'business_online_payment', relatedId: payment.id } })
+      if (!existing) {
+        const balanceAfter = account.balance + payment.amount
+        await tx.account.update({ where: { id: payment.accountId }, data: { balance: { increment: payment.amount } } })
+        await createWalletTransaction(tx, { accountId: payment.accountId, type: 'INCOME', source: 'RECHARGE', status: 'success', amount: payment.amount, balanceAfter, description: `在线充值 ¥${(payment.amount / 100).toFixed(2)}`, relatedType: 'business_online_payment', relatedId: payment.id })
+      }
+    } else if (payment.businessType === 'static_parking' || payment.businessType === 'static_parking_renewal') {
+      const applicationId = payment.businessType === 'static_parking' ? payment.businessId : (await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })).applicationId
+      if (payment.businessType === 'static_parking_renewal') await tx.staticParkingRenewal.update({ where: { id: payment.businessId }, data: { status: 'PAID' } })
+      const application = await tx.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })
+      if (application.status !== 'APPROVED') throw paymentError('停放申请状态已变化，请财务核查', 409)
+      await tx.staticParkingApplication.update({ where: { id: applicationId }, data: { paymentStatus: 'PAID' } })
+      await tx.staticParkingPayment.create({ data: { applicationId, amount: payment.amount, status: 'PAID', transactionNo: notice.transactionId } })
+      if (payment.businessType === 'static_parking_renewal' && application.endAt) {
+        const renewal = await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })
+        const next = new Date(application.endAt); next.setMonth(next.getMonth() + renewal.months)
+        await tx.staticParkingApplication.update({ where: { id: applicationId }, data: { endAt: next, nextRenewalAt: next } })
+      }
+    }
+    await createFinancialPosting(tx, { postingType: 'online_payment', direction: 'inbound', amount: payment.amount, accountId: payment.accountId, relatedType: `${payment.businessType}_payment`, relatedId: payment.id, channel: notice.provider, channelTransactionNo: notice.transactionId, idempotencyKey: `online_payment:${notice.provider}:${notice.transactionId}`, description: '在线支付到账', postedAt: notice.paidAt })
+    return true
+  }, { timeout: 5000, maxWait: 1000 })
+}
+
+export async function createUnifiedBusinessRefundRequest(input: { paymentNo: string; accountId: string; amount: number; reason: string; idempotencyKey: string }) {
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw paymentError('退款金额必须为正整数分')
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlinePayment" WHERE "paymentNo" = ${input.paymentNo} FOR UPDATE`
+    const payment = await tx.businessOnlinePayment.findUnique({ where: { paymentNo: input.paymentNo } })
+    if (!payment || payment.accountId !== input.accountId || payment.status !== 'success') throw paymentError('支付单不存在或尚未支付', 409)
+    const existing = await tx.businessOnlineRefund.findUnique({ where: { idempotencyKey: input.idempotencyKey } })
+    if (existing) {
+      if (existing.paymentId !== payment.id || existing.accountId !== input.accountId || existing.amount !== input.amount || existing.reason !== input.reason) throw paymentError('幂等键已用于其他退款申请', 409)
+      return existing
+    }
+    const reserved = await tx.businessOnlineRefund.aggregate({ where: { paymentId: payment.id, status: { notIn: ['REJECTED', 'CLOSED'] } }, _sum: { amount: true } })
+    if (input.amount > payment.amount - (reserved._sum.amount ?? 0)) throw paymentError('退款金额超过可退金额', 409)
+    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${payment.accountId} FOR UPDATE`
+    const metadata: Record<string, unknown> = {}
+    if (payment.businessType === 'wallet') {
+      const availability = await getWalletAvailability(tx, payment.accountId)
+      if (!availability || availability.availableBalance < input.amount) throw paymentError('充值余额已使用或冻结，不能直接原路退款', 409)
+      const freeze = await tx.walletFreezeLedger.create({ data: { freezeNo: generateWalletFreezeNo(), accountId: payment.accountId, freezeType: 'recharge_refund', amount: input.amount, remainingAmount: input.amount, reason: input.reason, relatedType: 'business_online_refund', relatedId: input.idempotencyKey } })
+      metadata.walletFreezeId = freeze.id
+    } else if (payment.businessType === 'membership') {
+      const order = await tx.membershipOrder.findUniqueOrThrow({ where: { id: payment.businessId } })
+      const entitlements = await tx.membershipEntitlement.findMany({ where: { accountId: payment.accountId, sourceId: order.orderNo } })
+      if (entitlements.some(row => row.usedQuantity > 0 || !['active', 'frozen'].includes(row.status))) throw paymentError('会员权益已使用或撤销，请按已使用权益规则人工核算', 409)
+      const another = await tx.businessOnlineRefund.count({ where: { paymentId: payment.id, status: { in: ['PENDING_REVIEW', 'APPROVED', 'SUBMITTING', 'PROCESSING'] } } })
+      if (another) throw paymentError('该会员订单已有退款处理中', 409)
+      metadata.entitlementIds = entitlements.filter(row => row.status === 'active').map(row => row.id)
+      await tx.membershipEntitlement.updateMany({ where: { id: { in: metadata.entitlementIds as string[] } }, data: { status: 'frozen' } })
+    }
+    return tx.businessOnlineRefund.create({ data: { refundNo: generateBusinessPaymentNo('BR'), paymentId: payment.id, businessType: payment.businessType, businessId: payment.businessId, accountId: payment.accountId, provider: payment.provider, amount: input.amount, reason: input.reason, idempotencyKey: input.idempotencyKey, metadata: metadata as Prisma.InputJsonObject, status: 'PENDING_REVIEW' } })
+  })
+}
+
+export async function reviewUnifiedBusinessRefund(input: { refundNo: string; approved: boolean; reviewerId: string; remark?: string }) {
+  const result = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlineRefund" WHERE "refundNo" = ${input.refundNo} FOR UPDATE`
+    const refund = await tx.businessOnlineRefund.findUnique({ where: { refundNo: input.refundNo } })
+    if (!refund || refund.status !== 'PENDING_REVIEW') throw paymentError('退款申请不存在或已审核', 409)
+    const metadata = refund.metadata as Prisma.JsonObject ?? {}
+    if (!input.approved) await releaseRefundReservation(tx, refund.accountId, metadata)
+    return tx.businessOnlineRefund.updateMany({ where: { id: refund.id, status: 'PENDING_REVIEW' }, data: { status: input.approved ? 'APPROVED' : 'REJECTED', reviewedById: input.reviewerId, reviewedAt: new Date(), metadata: { ...metadata, reviewRemark: input.remark ?? null } } })
+  })
+  if (!result.count) throw paymentError('退款申请不存在或已审核', 409)
+  if (input.approved) await submitUnifiedBusinessRefund({ refundNo: input.refundNo })
+  return prisma.businessOnlineRefund.findUniqueOrThrow({ where: { refundNo: input.refundNo } })
+}
+
+async function releaseRefundReservation(tx: Tx, accountId: string, metadata: Prisma.JsonObject) {
+  if (typeof metadata.walletFreezeId === 'string') await tx.walletFreezeLedger.updateMany({ where: { id: metadata.walletFreezeId, accountId, status: 'active' }, data: { status: 'released', remainingAmount: 0, releaseReason: '原路退款未执行，释放预留余额' } })
+  if (Array.isArray(metadata.entitlementIds)) await tx.membershipEntitlement.updateMany({ where: { id: { in: metadata.entitlementIds.filter((id): id is string => typeof id === 'string') }, accountId, status: 'frozen' }, data: { status: 'active' } })
+}
+
+export async function submitUnifiedBusinessRefund(input: { refundNo: string }) {
+  const refund = await prisma.businessOnlineRefund.findUnique({ where: { refundNo: input.refundNo }, include: { payment: true } })
+  if (!refund || !['APPROVED', 'PROCESSING', 'SUBMITTING'].includes(refund.status)) throw paymentError('退款尚未审核通过或已完成', 409)
+  await prisma.businessOnlineRefund.update({ where: { id: refund.id }, data: { status: 'SUBMITTING', submittedAt: refund.submittedAt ?? new Date() } })
+  try {
+    const result = await submitOnlineRefund({ provider: refund.provider as PaymentProvider, paymentNo: refund.payment.paymentNo, refundNo: refund.refundNo, amount: refund.amount, totalAmount: refund.payment.amount, reason: refund.reason })
+    return settleUnifiedBusinessRefund({ provider: refund.provider as PaymentProvider, refundNo: refund.refundNo, paymentNo: refund.payment.paymentNo, amount: refund.amount, totalAmount: refund.payment.amount, channelRefundNo: result.channelRefundNo, status: result.status, succeededAt: result.status === 'SUCCESS' ? new Date() : undefined })
+  } catch {
+    await prisma.businessOnlineRefund.update({ where: { id: refund.id }, data: { status: 'PROCESSING', failureMessage: '退款提交结果待渠道查询确认' } })
+    throw paymentError('退款结果待确认，请查询原退款单，禁止重复退款', 502)
+  }
+}
+
+export async function settleUnifiedBusinessRefund(notice: RefundNotice) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlineRefund" WHERE "refundNo" = ${notice.refundNo} FOR UPDATE`
+    const refund = await tx.businessOnlineRefund.findUnique({ where: { refundNo: notice.refundNo }, include: { payment: true } })
+    if (!refund) return false
+    if (refund.provider !== notice.provider || refund.payment.paymentNo !== notice.paymentNo || refund.amount !== notice.amount) throw paymentError('退款通知与原退款单不匹配', 409)
+    if (refund.status === 'SUCCEEDED') return true
+    if (!['SUBMITTING', 'PROCESSING', 'APPROVED'].includes(refund.status)) throw paymentError('退款单状态不可入账', 409)
+    await tx.$queryRaw`SELECT "id" FROM "BusinessOnlinePayment" WHERE "id" = ${refund.paymentId} FOR UPDATE`
+    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${refund.accountId} FOR UPDATE`
+    const reservation = refund.metadata as Prisma.JsonObject ?? {}
+    if (notice.totalAmount !== undefined && notice.totalAmount !== refund.payment.amount) throw paymentError('退款通知原支付金额不匹配', 409)
+    await tx.businessOnlineRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'SUCCESS' ? 'SUCCEEDED' : notice.status, channelRefundNo: notice.channelRefundNo, notifyReceivedAt: new Date(), ...(notice.status === 'SUCCESS' ? { succeededAt: notice.succeededAt ?? new Date() } : {}) } })
+    if (notice.status === 'CLOSED') await releaseRefundReservation(tx, refund.accountId, reservation)
+    if (notice.status === 'SUCCESS') {
+      if (refund.businessType === 'wallet') {
+        const account = await tx.account.findUniqueOrThrow({ where: { id: refund.accountId } })
+        const freeze = typeof reservation.walletFreezeId === 'string' ? await tx.walletFreezeLedger.findUnique({ where: { id: reservation.walletFreezeId } }) : null
+        if (!freeze || freeze.status !== 'active' || freeze.remainingAmount !== refund.amount || account.balance < refund.amount) throw paymentError('退款预留余额不匹配，需财务核查', 409)
+        await tx.account.update({ where: { id: refund.accountId }, data: { balance: { decrement: refund.amount } } })
+        await tx.walletFreezeLedger.update({ where: { id: freeze.id }, data: { status: 'deducted', remainingAmount: 0, deductedAmount: refund.amount, deductReason: '充值渠道退款成功' } })
+        await createWalletTransaction(tx, { accountId: refund.accountId, type: 'EXPENSE', source: 'RECHARGE_REFUND', status: 'success', amount: refund.amount, balanceAfter: account.balance - refund.amount, description: '充值原路退款', relatedType: 'business_online_refund', relatedId: refund.id })
+      } else if (refund.businessType === 'membership') {
+        const order = await tx.membershipOrder.findUniqueOrThrow({ where: { id: refund.businessId } })
+        const total = await tx.businessOnlineRefund.aggregate({ where: { paymentId: refund.paymentId, status: 'SUCCEEDED' }, _sum: { amount: true } })
+        const fullyRefunded = (total._sum.amount ?? 0) === refund.payment.amount
+        if (fullyRefunded) {
+          await tx.membershipOrder.update({ where: { id: order.id }, data: { status: 'refunded', statusText: '退款完成', refundedAt: notice.succeededAt ?? new Date() } })
+          await tx.membershipEntitlement.updateMany({ where: { accountId: refund.accountId, sourceId: order.orderNo }, data: { status: 'revoked', remainingQuantity: 0 } })
+          const snapshot = refund.payment.paymentParams as Prisma.JsonObject ?? {}
+          const before = snapshot.membershipBefore as Prisma.JsonObject | undefined
+          const account = await tx.account.findUniqueOrThrow({ where: { id: refund.accountId } })
+          if (before && account.memberEndsAt?.toISOString() === snapshot.membershipValidUntil) await tx.account.update({ where: { id: refund.accountId }, data: { memberTagName: typeof before.memberTagName === 'string' ? before.memberTagName : null, memberStartedAt: typeof before.memberStartedAt === 'string' ? new Date(before.memberStartedAt) : null, memberEndsAt: typeof before.memberEndsAt === 'string' ? new Date(before.memberEndsAt) : null, memberPackageId: typeof before.memberPackageId === 'string' ? before.memberPackageId : null, memberAutoRenew: before.memberAutoRenew === true } })
+        } else await releaseRefundReservation(tx, refund.accountId, reservation)
+      } else {
+        const applicationId = refund.businessType === 'static_parking' ? refund.businessId : (await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: refund.businessId } })).applicationId
+        const total = await tx.businessOnlineRefund.aggregate({ where: { paymentId: refund.paymentId, status: 'SUCCEEDED' }, _sum: { amount: true } })
+        const fullyRefunded = (total._sum.amount ?? 0) === refund.payment.amount
+        await tx.staticParkingApplication.update({ where: { id: applicationId }, data: { refundStatus: fullyRefunded ? 'COMPLETED' : 'PARTIAL', ...(fullyRefunded && refund.businessType === 'static_parking' ? { paymentStatus: 'REFUNDED', status: 'REFUNDED' } : {}) } })
+      }
+      await createFinancialPosting(tx, { postingType: 'refund_channel', direction: 'outbound', amount: refund.amount, accountId: refund.accountId, relatedType: `${refund.businessType}_refund`, relatedId: refund.id, channel: notice.provider, channelTransactionNo: notice.channelRefundNo, idempotencyKey: `business_refund:${refund.refundNo}`, description: '渠道原路退款成功', postedAt: notice.succeededAt ?? new Date() })
+    }
+    return true
+  })
+}

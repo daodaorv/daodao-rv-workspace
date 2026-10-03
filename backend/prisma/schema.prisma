@@ -80,6 +80,8 @@ model Account {
   reviewedWalletWithdrawals               WalletWithdrawal[]                    @relation("WalletWithdrawalReviewer")
   paymentRefunds                          PaymentRefund[]                       @relation("PaymentRefundApplicant")
   reviewedPaymentRefunds                  PaymentRefund[]                       @relation("PaymentRefundReviewer")
+  businessOnlinePayments                  BusinessOnlinePayment[]              @relation("BusinessOnlinePaymentAccount")
+  businessOnlineRefunds                   BusinessOnlineRefund[]               @relation("BusinessOnlineRefundAccount")
   orderGuaranteeLedgers                   OrderGuaranteeLedger[]                @relation("OrderGuaranteeLedgerAccount")
   operatedOrderGuaranteeLedgers           OrderGuaranteeLedger[]                @relation("OrderGuaranteeLedgerOperator")
   incidentResolutionLedgers               OrderIncidentResolutionLedger[]       @relation("OrderIncidentResolutionLedgerAccount")
@@ -2130,6 +2132,13 @@ model PaymentRefund {
   orderNo                String
   accountId              String
   amount                 Int
+  provider               String?
+  channelRefundNo       String?
+  channelStatus         String?
+  submittedAt           DateTime?
+  succeededAt           DateTime?
+  lastQueriedAt         DateTime?
+  notifyReceivedAt      DateTime?
   refundFeeSnapshot      Json               @default("[]")
   commissionableAmount   Int?
   commissionReviewStatus String             @default("pending")
@@ -2152,6 +2161,62 @@ model PaymentRefund {
   @@index([accountId, status, createdAt])
   @@index([status, createdAt])
   @@index([commissionReviewStatus, createdAt])
+  @@index([provider, channelStatus, updatedAt])
+}
+
+/// Unified payment records for business modules that do not use the rental Order payment table.
+/// businessType/businessId are immutable domain references (membership, wallet, static_parking).
+model BusinessOnlinePayment {
+  id                    String   @id @default(cuid())
+  paymentNo             String   @unique
+  businessType          String
+  businessId            String
+  accountId             String
+  provider              String
+  amount                Int
+  status                String   @default("pending")
+  paymentParams         Json?
+  channelTransactionId  String?
+  paidAt                DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  account               Account  @relation("BusinessOnlinePaymentAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  refunds               BusinessOnlineRefund[]
+
+  @@index([businessType, businessId, createdAt])
+  @@index([accountId, createdAt])
+  @@index([provider, status, createdAt])
+}
+
+model BusinessOnlineRefund {
+  id                String   @id @default(cuid())
+  refundNo          String   @unique
+  paymentId         String
+  businessType      String
+  businessId        String
+  accountId         String
+  provider          String
+  amount            Int
+  reason            String
+  idempotencyKey    String   @unique
+  metadata          Json?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  status            String   @default("PENDING_REVIEW")
+  channelRefundNo   String?
+  failureCode       String?
+  failureMessage    String?
+  submittedAt       DateTime?
+  succeededAt       DateTime?
+  notifyReceivedAt  DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  payment           BusinessOnlinePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  account           Account  @relation("BusinessOnlineRefundAccount", fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, createdAt])
+  @@index([businessType, businessId, status, createdAt])
+  @@index([provider, status, createdAt])
 }
 
 model OrderGuaranteeLedger {
