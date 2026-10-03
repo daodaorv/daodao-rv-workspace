@@ -38,6 +38,21 @@ function normalizeNullableString(value: unknown) {
   return typeof value === 'string' ? value : undefined
 }
 
+function normalizeTransfer(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const transfer = value as Record<string, unknown>
+  return {
+    transferNo: normalizeString(transfer.transferNo),
+    provider: normalizeString(transfer.provider),
+    status: normalizeString(transfer.status),
+    channelBillNo: normalizeNullableString(transfer.channelBillNo),
+    packageInfo: normalizeNullableString(transfer.packageInfo),
+    failureMessage: normalizeNullableString(transfer.failureMessage),
+    notifyReceivedAt: normalizeNullableString(transfer.notifyReceivedAt),
+    succeededAt: normalizeNullableString(transfer.succeededAt)
+  }
+}
+
 function normalizeNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
@@ -88,6 +103,7 @@ export function normalizeWalletWithdrawalPayload(
     reviewedAt: normalizeNullableString(item.reviewedAt),
     createdAt: normalizeString(item.createdAt),
     applicant: normalizeWalletWithdrawalApplicant(item.applicant)
+    ,transfer: normalizeTransfer(item.transfer)
   }
 }
 

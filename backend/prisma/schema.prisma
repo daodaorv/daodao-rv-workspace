@@ -78,6 +78,7 @@ model Account {
   operatedWalletFreezeLedgers             WalletFreezeLedger[]                  @relation("WalletFreezeLedgerOperator")
   walletWithdrawals                       WalletWithdrawal[]                    @relation("WalletWithdrawalApplicant")
   reviewedWalletWithdrawals               WalletWithdrawal[]                    @relation("WalletWithdrawalReviewer")
+  walletTransfers                         WalletTransfer[]                       @relation("WalletTransferAccount")
   paymentRefunds                          PaymentRefund[]                       @relation("PaymentRefundApplicant")
   reviewedPaymentRefunds                  PaymentRefund[]                       @relation("PaymentRefundReviewer")
   businessOnlinePayments                  BusinessOnlinePayment[]              @relation("BusinessOnlinePaymentAccount")
@@ -2262,8 +2263,32 @@ model WalletWithdrawal {
   updatedAt    DateTime  @updatedAt
   account      Account   @relation("WalletWithdrawalApplicant", fields: [accountId], references: [id], onDelete: Cascade)
   reviewer     Account?  @relation("WalletWithdrawalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  transfer     WalletTransfer?
 
   @@index([accountId, createdAt])
+  @@index([status, createdAt])
+}
+
+model WalletTransfer {
+  id               String   @id @default(cuid())
+  transferNo       String   @unique
+  withdrawalId     String   @unique
+  accountId        String
+  provider         String   @default("wechat")
+  openId           String
+  amount           Int
+  status           String   @default("PENDING_REVIEW")
+  channelBillNo    String?
+  packageInfo      String?
+  failureMessage   String?
+  notifyReceivedAt DateTime?
+  succeededAt      DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  account          Account  @relation("WalletTransferAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  withdrawal       WalletWithdrawal @relation(fields: [withdrawalId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, status, createdAt])
   @@index([status, createdAt])
 }
 

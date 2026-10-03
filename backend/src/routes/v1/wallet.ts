@@ -8,6 +8,8 @@ import {
   yuanToCents
 } from '../../services/wallet-service.js'
 import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
+import { refreshWalletWechatTransfer } from '../../services/wechat-transfer-service.js'
+import { wechatConfig } from '../../services/online-payment-gateway.js'
 
 const listWalletTransactionsQuerySchema = z.object({
   type: z.enum(['INCOME', 'EXPENSE']).optional(),
@@ -89,5 +91,18 @@ export async function registerWalletRoutes(app: FastifyInstance) {
         data: null
       })
     }
+  })
+
+  app.get('/v1/wallet/withdrawals/:withdrawalNo/transfer', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      const { withdrawalNo } = request.params as { withdrawalNo: string }
+      const withdrawal = await app.prisma.walletWithdrawal.findUnique({ where: { withdrawalNo } })
+      if (!withdrawal || withdrawal.accountId !== request.user.sub) return reply.status(404).send({ code: 404, message: '提现单不存在', data: null })
+      const transfer = await app.prisma.walletTransfer.findUnique({ where: { withdrawalId: withdrawal.id } })
+      if (!transfer) return reply.status(409).send({ code: 409, message: '提现尚未提交微信转账', data: null })
+      const fresh = transfer.status === 'SUCCESS' || transfer.status === 'CLOSED' || transfer.status === 'ABNORMAL' ? transfer : await refreshWalletWechatTransfer(transfer.transferNo)
+      const config = await wechatConfig()
+      return success({ transferNo: fresh?.transferNo, status: fresh?.status, packageInfo: fresh?.packageInfo ?? null, appId: config.appId, mchId: config.mchId })
+    } catch (error) { return reply.status(409).send({ code: 409, message: error instanceof Error ? error.message : '提现转账查询失败', data: null }) }
   })
 }

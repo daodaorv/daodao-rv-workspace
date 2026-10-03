@@ -8,6 +8,7 @@ import {
   toWalletWithdrawalPayload,
   WALLET_WITHDRAWAL_PENDING_STATUSES
 } from '../services/wallet-service.js'
+import { submitWalletWechatTransfer } from '../services/wechat-transfer-service.js'
 
 export const WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
 export const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
@@ -68,6 +69,7 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance) 
       app.prisma.walletWithdrawal.findMany({
         where,
         include: {
+          transfer: true,
           account: {
             select: {
               id: true,
@@ -177,6 +179,17 @@ export async function registerAdminWalletWithdrawalRoutes(app: FastifyInstance) 
         message,
         data: null
       })
+    }
+  })
+
+  app.post('/v1/wallet/withdrawals/:id/transfer', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      ensurePcAdminUser(request)
+      const { id } = request.params as { id: string }
+      return success(await submitWalletWechatTransfer({ withdrawalId: id }))
+    } catch (error) {
+      const statusCode = (error as { statusCode?: number }).statusCode ?? 409
+      return reply.status(statusCode).send({ code: statusCode, message: error instanceof Error ? error.message : '提现转账提交失败', data: null })
     }
   })
 }
