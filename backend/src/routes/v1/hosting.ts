@@ -24,6 +24,8 @@ import {
   toHostingVehicleSummaryPayload
 } from '../../services/hosting-income-service.js'
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
+import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
+import { createUnifiedBusinessRefundRequest } from '../../services/unified-business-payment-service.js'
 
 const phoneSchema = z.string().trim().regex(/^1[3-9]\d{9}$/)
 
@@ -175,7 +177,14 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   })
   app.post('/v1/hosting/static-parking/:id/pay', { preHandler: [app.authenticate] }, async (req) => {
     const { id } = z.object({ id: z.string() }).parse(req.params)
-    z.object({ method: z.literal('balance') }).parse(req.body)
+    const body = z.object({ method: z.enum(['balance', 'wechat', 'alipay']), authCode: z.string().trim().optional() }).parse(req.body)
+    if (body.method === 'wechat' || body.method === 'alipay') {
+      const application = await app.prisma.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub } })
+      if (!application) throw createBusinessHttpError(404, '申请不存在')
+      if (application.status !== 'APPROVED' || application.paymentStatus !== 'UNPAID') throw createBusinessHttpError(409, '申请尚未审核通过或已支付')
+      const payment = await createUnifiedBusinessPayment({ businessType: 'static_parking', businessId: id, accountId: req.user.sub, provider: body.method, amount: application.totalFee, authCode: body.authCode ?? '' })
+      return success({ applicationId: id, paymentNo: payment.paymentNo, paymentParams: payment.paymentParams })
+    }
     const fail = (message: string) => createBusinessHttpError(409, message)
     return success(await app.prisma.$transaction(async (tx) => {
       const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub } })
@@ -197,6 +206,17 @@ export async function registerHostingRoutes(app: FastifyInstance) {
     const body = z.object({ months: z.number().int().min(1).max(36) }).parse(req.body)
     const idempotencyKey = String(req.headers['idempotency-key'] ?? '').trim()
     if (!idempotencyKey || idempotencyKey.length > 120) return sendError(reply, 400, '请提供有效的幂等键')
+    const methodBody = z.object({ method: z.enum(['balance', 'wechat', 'alipay']).default('balance'), authCode: z.string().trim().optional() }).parse(req.body)
+    if (methodBody.method === 'wechat' || methodBody.method === 'alipay') {
+      const application = await app.prisma.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub }, include: { plan: true } })
+      if (!application) throw createBusinessHttpError(404, '申请不存在')
+      if (application.status !== 'APPROVED' || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')
+      const amount = application.plan.monthlyFee * body.months
+      const renewal = await app.prisma.staticParkingRenewal.upsert({ where: { idempotencyKey }, update: {}, create: { applicationId: id, months: body.months, amount, status: 'PENDING', idempotencyKey } })
+      if (renewal.status === 'PAID') return success(renewal)
+      const payment = await createUnifiedBusinessPayment({ businessType: 'static_parking_renewal', businessId: renewal.id, accountId: req.user.sub, provider: methodBody.method, amount, authCode: methodBody.authCode ?? '' })
+      return success({ renewal, paymentNo: payment.paymentNo, paymentParams: payment.paymentParams })
+    }
     const renewal = await app.prisma.$transaction(async (tx) => {
       const existing = await tx.staticParkingRenewal.findUnique({ where: { idempotencyKey } })
       if (existing) return existing
@@ -219,6 +239,15 @@ export async function registerHostingRoutes(app: FastifyInstance) {
     const body = z.object({ amount: z.number().int().positive(), reason: z.string().trim().max(200).optional() }).parse(req.body)
     const idempotencyKey = String(req.headers['idempotency-key'] ?? '').trim()
     if (!idempotencyKey || idempotencyKey.length > 120) return sendError(reply, 400, '请提供有效的幂等键')
+    const channelPayment = await app.prisma.businessOnlinePayment.findFirst({ where: { businessType: 'static_parking', businessId: id, accountId: req.user.sub, status: 'success' }, orderBy: { createdAt: 'desc' } })
+    if (channelPayment) {
+      try {
+        const created = await createUnifiedBusinessRefundRequest({ paymentNo: channelPayment.paymentNo, accountId: req.user.sub, amount: Number((body as { amount: unknown }).amount), reason: String((body as { reason?: unknown }).reason || '静态停放退款'), idempotencyKey })
+        return success(created)
+      } catch (error) {
+        return sendError(reply, 409, error instanceof Error ? error.message : '静态停放渠道退款申请失败')
+      }
+    }
     const refund = await app.prisma.$transaction(async (tx) => {
       const existing = await tx.staticParkingRefund.findUnique({ where: { idempotencyKey } })
       if (existing) return existing

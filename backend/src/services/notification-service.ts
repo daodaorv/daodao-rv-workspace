@@ -1,4 +1,6 @@
+import { createHmac, randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
+import { getSystemSettingPayload } from './system-settings-service.js'
 
 export type NotificationTemplateSnapshot = {
   id: string
@@ -103,7 +105,8 @@ export async function createNotificationMessage(
 ) {
   const metadata = input.metadata ?? {}
   const template = input.template ?? null
-  const status = input.status ?? 'sent'
+  const channel = template?.channel ?? input.channel ?? 'in_app'
+  const status = input.status ?? (channel === 'in_app' ? 'sent' : 'pending')
 
   return prisma.notificationMessage.create({
     data: {
@@ -111,7 +114,7 @@ export async function createNotificationMessage(
       recipientAccountId: input.recipientAccountId ?? null,
       storeId: input.storeId ?? null,
       type: template?.type ?? input.type,
-      channel: template?.channel ?? input.channel ?? 'in_app',
+      channel,
       title: renderNotificationText(template?.title ?? input.title, metadata),
       content: renderNotificationText(template?.content ?? input.content, metadata),
       status,
@@ -119,4 +122,256 @@ export async function createNotificationMessage(
       metadata
     }
   })
+}
+
+type NotificationMessageRecord = {
+  id: string
+  recipientAccountId: string | null
+  storeId: string | null
+  type: string
+  channel: string
+  title: string
+  content: string
+  status: string
+  sentAt: Date | null
+  metadata: Prisma.JsonValue | null
+}
+
+type DeliveryMetadata = Record<string, unknown>
+
+function metadataRecord(value: Prisma.JsonValue | null | undefined): DeliveryMetadata {
+  return value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as DeliveryMetadata) } : {}
+}
+
+function stringValue(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function redactDeliveryError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.replace(/(secret|appsecret|token|signature|accesskey|private[_-]?key)[^,;\s]*/gi, '$1=[REDACTED]').slice(0, 500)
+}
+
+function requireValue(value: unknown, label: string) {
+  const normalized = stringValue(value)
+  if (!normalized) throw new Error(`${label}未配置`)
+  return normalized
+}
+
+function encodeAliyun(value: string) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
+}
+
+export function buildAliyunSmsRequest(input: {
+  accessKeyId: string
+  accessKeySecret: string
+  phoneNumbers: string
+  signName: string
+  templateCode: string
+  templateParam?: Record<string, unknown>
+  endpoint?: string
+}) {
+  const parameters: Record<string, string> = {
+    AccessKeyId: input.accessKeyId,
+    Action: 'SendSms',
+    Format: 'JSON',
+    PhoneNumbers: input.phoneNumbers,
+    RegionId: 'cn-hangzhou',
+    SignName: input.signName,
+    SignatureMethod: 'HMAC-SHA1',
+    SignatureNonce: randomUUID().replaceAll('-', ''),
+    SignatureVersion: '1.0',
+    TemplateCode: input.templateCode,
+    Signature: '',
+    Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    Version: '2017-05-25'
+  }
+  if (input.templateParam && Object.keys(input.templateParam).length > 0) {
+    parameters.TemplateParam = JSON.stringify(input.templateParam)
+  }
+  const canonicalizedQueryString = Object.keys(parameters)
+    .filter((key) => key !== 'Signature')
+    .sort()
+    .map((key) => `${encodeAliyun(key)}=${encodeAliyun(parameters[key])}`)
+    .join('&')
+  const stringToSign = `GET&%2F&${encodeAliyun(canonicalizedQueryString)}`
+  parameters.Signature = createHmac('sha1', `${input.accessKeySecret}&`).update(stringToSign).digest('base64')
+  const query = Object.keys(parameters)
+    .sort()
+    .map((key) => `${encodeAliyun(key)}=${encodeAliyun(parameters[key])}`)
+    .join('&')
+  return `${input.endpoint?.trim() || 'https://dysmsapi.aliyuncs.com/'}?${query}`
+}
+
+async function sendAliyunSms(prisma: PrismaClient, message: NotificationMessageRecord, metadata: DeliveryMetadata) {
+  const { config } = await getSystemSettingPayload(prisma, 'notification')
+  if (!config.smsEnabled) throw new Error('阿里云短信通知未启用')
+  const accessKeyId = requireValue(process.env.ALIYUN_SMS_ACCESS_KEY_ID, '阿里云短信 AccessKey ID')
+  const accessKeySecret = requireValue(process.env.ALIYUN_SMS_ACCESS_KEY_SECRET, '阿里云短信 AccessKey Secret')
+  let phone = stringValue(metadata.phone) || stringValue(metadata.mobile) || ''
+  if (!phone && message.recipientAccountId) {
+    const recipient = await prisma.account.findUnique({ where: { id: message.recipientAccountId }, select: { phone: true } })
+    phone = recipient?.phone?.trim() ?? ''
+  }
+  if (!phone) throw new Error('短信接收手机号未提供')
+  const templateCode = stringValue(metadata.smsTemplateCode) || templateCodeForMessage(config, message.type)
+  const signName = stringValue(metadata.smsSignName) || config.smsSignName
+  if (!templateCode) throw new Error('阿里云短信模板 CODE 未配置')
+  if (!signName) throw new Error('阿里云短信签名未配置')
+  const templateParam = metadata.smsTemplateParam && typeof metadata.smsTemplateParam === 'object' && !Array.isArray(metadata.smsTemplateParam)
+    ? metadata.smsTemplateParam as Record<string, unknown>
+    : {}
+  const url = buildAliyunSmsRequest({
+    accessKeyId,
+    accessKeySecret,
+    phoneNumbers: phone,
+    signName,
+    templateCode,
+    templateParam,
+    endpoint: config.smsApiEndpoint || undefined
+  })
+  const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(8000) })
+  const body = await response.json().catch(() => ({})) as { Code?: string; Message?: string }
+  if (!response.ok || body.Code !== 'OK') throw new Error(`阿里云短信发送失败：${body.Code ?? response.status} ${body.Message ?? ''}`.trim())
+}
+
+function templateCodeForMessage(config: {
+  smsTemplateOrderCreated: string
+  smsTemplatePickupReminder: string
+  smsTemplatePaymentSuccess: string
+  smsTemplateRefundProgress: string
+  smsTemplateRefundSuccess: string
+  smsTemplateRefundFailed: string
+}, type: string) {
+  if (type.includes('refund') && (type.includes('success') || type.includes('succeeded'))) return config.smsTemplateRefundSuccess
+  if (type.includes('refund')) return config.smsTemplateRefundProgress
+  if (type.includes('payment') && (type.includes('success') || type.includes('succeeded'))) return config.smsTemplatePaymentSuccess
+  if (type.includes('pickup')) return config.smsTemplatePickupReminder
+  return config.smsTemplateOrderCreated
+}
+
+const wechatAccessTokenCache = new Map<string, { token: string; expiresAt: number }>()
+
+function buildWechatSubscribeData(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('微信订阅消息 data 未提供')
+  const source = value as Record<string, unknown>
+  const result: Record<string, { value: string }> = {}
+  for (const [key, raw] of Object.entries(source)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)) throw new Error(`微信订阅消息字段名无效：${key}`)
+    const normalized = typeof raw === 'string' ? raw : raw === null || raw === undefined ? '' : String(raw)
+    if (normalized.length > 200) throw new Error(`微信订阅消息字段过长：${key}`)
+    result[key] = { value: normalized }
+  }
+  if (Object.keys(result).length === 0) throw new Error('微信订阅消息 data 不能为空')
+  return result
+}
+
+export function buildWechatSubscribePayload(input: { openid: string; templateId: string; data: unknown; page?: string }) {
+  const openid = requireValue(input.openid, '微信订阅消息 openid')
+  const templateId = requireValue(input.templateId, '微信订阅消息模板 ID')
+  const page = input.page?.trim()
+  return {
+    touser: openid,
+    template_id: templateId,
+    ...(page ? { page } : {}),
+    data: buildWechatSubscribeData(input.data)
+  }
+}
+
+async function resolveWechatAccessToken(appId: string, appSecret: string) {
+  const cached = wechatAccessTokenCache.get(appId)
+  if (cached && cached.expiresAt > Date.now() + 60000) return cached.token
+  const response = await fetch(`https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(appSecret)}`, { signal: AbortSignal.timeout(8000) })
+  const body = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number; errcode?: number; errmsg?: string }
+  if (!response.ok || !body.access_token) throw new Error(`微信 access_token 获取失败：${body.errcode ?? response.status} ${body.errmsg ?? ''}`.trim())
+  wechatAccessTokenCache.set(appId, { token: body.access_token, expiresAt: Date.now() + Math.max(60, body.expires_in ?? 7200) * 1000 })
+  return body.access_token
+}
+
+async function sendWechatSubscribe(prisma: PrismaClient, message: NotificationMessageRecord, metadata: DeliveryMetadata) {
+  const { config } = await getSystemSettingPayload(prisma, 'notification')
+  if (!config.wechatSubscribeEnabled) throw new Error('微信订阅消息未启用')
+  const appId = config.wechatSubscribeAppId || process.env.WECHAT_MINIPROGRAM_APP_ID || process.env.WECHAT_APP_ID || ''
+  const appSecret = process.env.WECHAT_MINIPROGRAM_APP_SECRET || process.env.WECHAT_APP_SECRET || ''
+  const token = await resolveWechatAccessToken(requireValue(appId, '微信订阅消息 AppID'), requireValue(appSecret, '微信订阅消息 AppSecret'))
+  const templateId = stringValue(metadata.wechatTemplateId) || wechatTemplateCodeForMessage(config, message.type)
+  let openid = stringValue(metadata.openid) || stringValue(metadata.wechatOpenid)
+  if (!openid && message.recipientAccountId) {
+    const identity = await prisma.customerIdentity.findFirst({ where: { accountId: message.recipientAccountId, channel: 'wechat' }, orderBy: { updatedAt: 'desc' }, select: { externalId: true } })
+    openid = identity?.externalId?.trim() ?? ''
+  }
+  const payload = buildWechatSubscribePayload({
+    openid,
+    templateId,
+    data: metadata.wechatData,
+    page: stringValue(metadata.wechatPage) || undefined
+  })
+  const response = await fetch(`https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(8000)
+  })
+  const body = await response.json().catch(() => ({})) as { errcode?: number; errmsg?: string }
+  if (!response.ok || (body.errcode ?? 0) !== 0) throw new Error(`微信订阅消息发送失败：${body.errcode ?? response.status} ${body.errmsg ?? ''}`.trim())
+}
+
+function wechatTemplateCodeForMessage(config: {
+  wechatSubscribeTemplateOrderStatus: string
+  wechatSubscribeTemplateRefundProgress: string
+}, type: string) {
+  return type.includes('refund') ? config.wechatSubscribeTemplateRefundProgress : config.wechatSubscribeTemplateOrderStatus
+}
+
+export async function deliverNotificationChannel(prisma: PrismaClient, message: NotificationMessageRecord) {
+  const metadata = metadataRecord(message.metadata)
+  switch (message.channel) {
+    case 'in_app':
+      return
+    case 'sms':
+    case 'aliyun_sms':
+      await sendAliyunSms(prisma, message, metadata)
+      return
+    case 'wechat':
+    case 'wechat_subscribe':
+      await sendWechatSubscribe(prisma, message, metadata)
+      return
+    case 'alipay':
+      throw new Error('支付宝不提供商户通用站内模板消息发送接口；支付宝支付/退款结果由官方渠道通知，业务通知请使用站内、短信或微信订阅消息')
+    default:
+      throw new Error(`不支持的通知渠道：${message.channel}`)
+  }
+}
+
+export async function processNotificationMessage(prisma: PrismaClient, messageId: string, now = new Date()) {
+  const message = await prisma.notificationMessage.findUnique({ where: { id: messageId } }) as NotificationMessageRecord | null
+  if (!message || message.channel === 'in_app' || message.status === 'sent') return { status: message?.status ?? 'missing' }
+  const metadata = metadataRecord(message.metadata)
+  const attempts = Number.isInteger(metadata.deliveryAttempts) && Number(metadata.deliveryAttempts) >= 0 ? Number(metadata.deliveryAttempts) : 0
+  try {
+    await deliverNotificationChannel(prisma, message)
+    await prisma.notificationMessage.update({ where: { id: message.id }, data: { status: 'sent', sentAt: now, metadata: { ...metadata, deliveryAttempts: attempts + 1, failureReason: null, nextAttemptAt: null, deliveredAt: now.toISOString() } } })
+    return { status: 'sent' as const }
+  } catch (error) {
+    const nextAttempts = attempts + 1
+    const maxAttempts = 5
+    const retryable = nextAttempts < maxAttempts
+    const retryAt = new Date(now.getTime() + Math.min(60 * 60 * 1000, 1000 * 2 ** Math.min(nextAttempts, 10)))
+    await prisma.notificationMessage.update({ where: { id: message.id }, data: { status: retryable ? 'pending' : 'failed', sentAt: null, metadata: { ...metadata, deliveryAttempts: nextAttempts, failureReason: redactDeliveryError(error), nextAttemptAt: retryable ? retryAt.toISOString() : null } } })
+    return { status: retryable ? 'pending' as const : 'failed' as const, error: redactDeliveryError(error) }
+  }
+}
+
+export async function runNotificationDeliveryCycle(prisma: PrismaClient, now = new Date()) {
+  const messages = await prisma.notificationMessage.findMany({ where: { channel: { not: 'in_app' }, status: { in: ['pending', 'failed'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 25 })
+  let processed = 0
+  for (const message of messages) {
+    const metadata = metadataRecord(message.metadata)
+    const nextAttemptAt = stringValue(metadata.nextAttemptAt)
+    if (nextAttemptAt && new Date(nextAttemptAt).getTime() > now.getTime()) continue
+    if (message.status === 'failed' && Number(metadata.deliveryAttempts ?? 0) >= 5) continue
+    await processNotificationMessage(prisma, message.id, now)
+    processed++
+  }
+  return { processed }
 }

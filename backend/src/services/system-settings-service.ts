@@ -55,7 +55,8 @@ const wechatSettingsSchema = z.object({
   mchId: z.string().trim().max(80).default(''),
   apiV3Key: z.string().trim().max(120).default(''),
   certSerialNo: z.string().trim().max(120).default(''),
-  notifyUrl: z.string().trim().max(200).default('')
+  notifyUrl: z.string().trim().max(200).default(''),
+  refundNotifyUrl: z.string().trim().max(200).default('')
 })
 
 const alipaySettingsSchema = z.object({
@@ -64,7 +65,8 @@ const alipaySettingsSchema = z.object({
   signType: z.enum(['RSA2', 'RSA']).default('RSA2'),
   merchantPrivateKey: z.string().trim().default(''),
   alipayPublicKey: z.string().trim().default(''),
-  notifyUrl: z.string().trim().max(200).default('')
+  notifyUrl: z.string().trim().max(200).default(''),
+  refundNotifyUrl: z.string().trim().max(200).default('')
 })
 
 const contractSettingsSchema = z.object({
@@ -96,6 +98,10 @@ const notificationSettingsSchema = z.object({
   smsCallbackUrl: z.string().trim().max(200).default(''),
   smsTemplateOrderCreated: z.string().trim().max(120).default(''),
   smsTemplatePickupReminder: z.string().trim().max(120).default(''),
+  smsTemplatePaymentSuccess: z.string().trim().max(120).default(''),
+  smsTemplateRefundProgress: z.string().trim().max(120).default(''),
+  smsTemplateRefundSuccess: z.string().trim().max(120).default(''),
+  smsTemplateRefundFailed: z.string().trim().max(120).default(''),
   wechatSubscribeEnabled: z.boolean().default(false),
   wechatSubscribeAppId: z.string().trim().max(80).default(''),
   wechatSubscribeTemplateOrderStatus: z.string().trim().max(120).default(''),

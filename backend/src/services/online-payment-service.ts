@@ -5,7 +5,9 @@ import { createFinancialPosting } from './financial-posting-service.js'
 import { settleFirstOrderInviteReward } from './invite-reward-service.js'
 import { settleOrderCommission } from './commission-settlement-service.js'
 import { createProductSupplierSettlements } from './supplier-cost-settlement-service.js'
-import { paymentError, prepareOnlinePayment, queryOnlinePayment, type PaymentNotice, type PaymentProvider } from './online-payment-gateway.js'
+import { applyCommissionRefundAdjustment } from './commission-settlement-service.js'
+import { recoverInviteRewardForRefund } from './invite-reward-recovery-service.js'
+import { paymentError, prepareOnlinePayment, queryOnlinePayment, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
 
 export type PaymentBusiness = 'order' | 'campsite' | 'tour'
 const businessTables = { order: 'Order', campsite: 'CampsiteBooking', tour: 'TourBooking' } as const
@@ -162,5 +164,23 @@ export async function settleOnlinePayment(notice: PaymentNotice) {
       await createProductSupplierSettlements(tx, { resourceType: 'tour', resourceId: (target as { tourId: string }).tourId, sourceType: 'tour', sourceId: businessId, sourceNo: target.orderNo, createdById: target.accountId, supplierCostSnapshot: (target as { supplierCostSnapshot?: unknown }).supplierCostSnapshot })
       await settleFirstOrderInviteReward(tx, { invitedAccountId: target.accountId, orderId: businessId, orderNo: target.orderNo, settledAt: notice.paidAt })
     }
+  }, { timeout: 4500, maxWait: 1000 })
+}
+
+export async function settleOnlineRefund(notice: RefundNotice) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`refund:${notice.provider}:${notice.refundNo}`}, 0))`
+    const refund = await tx.paymentRefund.findUnique({ where: { refundNo: notice.refundNo }, include: { payment: true, order: true } })
+    if (!refund) throw paymentError('退款单不存在', 404)
+    if (refund.payment.paymentMethod !== notice.provider || refund.paymentNo !== notice.paymentNo || refund.amount !== notice.amount) throw paymentError('退款通知与退款单不匹配', 409)
+    if (refund.status === 'succeeded' && refund.channelStatus === 'SUCCESS') return refund
+    if (notice.status !== 'SUCCESS') return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: notice.status === 'PROCESSING' ? 'processing' : 'failed', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: notice.status, notifyReceivedAt: new Date() } })
+    const refundedAmount = await tx.paymentRefund.aggregate({ where: { paymentId: refund.paymentId, status: { in: ['succeeded', 'processing'] } }, _sum: { amount: true } })
+    const fullyRefunded = (refundedAmount._sum.amount ?? 0) >= refund.payment.amount
+    await applyCommissionRefundAdjustment(tx, refund.orderId, refund.id, refund.amount, refund.reviewedById || refund.accountId, refund.commissionableAmount ?? refund.amount)
+    await recoverInviteRewardForRefund(tx, { orderType: 'rental', orderId: refund.orderId, orderNo: refund.orderNo, refundReference: refund.refundNo, refundAmountCents: refund.amount, paidAmountCents: refund.payment.amount, actorId: refund.reviewedById || refund.accountId })
+    await tx.order.update({ where: { id: refund.orderId }, data: { status: fullyRefunded ? 'refunded' : 'paid' } })
+    await createFinancialPosting(tx, { postingType: 'refund_channel', direction: 'outbound', amount: refund.amount, accountId: refund.accountId, orderId: refund.orderId, orderNo: refund.orderNo, relatedType: 'payment_refund', relatedId: refund.id, channel: notice.provider, channelTransactionNo: notice.channelRefundNo, idempotencyKey: `payment_refund:${refund.id}:posted`, description: `渠道原路退款 ${refund.refundNo}`, postedAt: notice.succeededAt ?? new Date() })
+    return tx.paymentRefund.update({ where: { id: refund.id }, data: { status: 'succeeded', provider: notice.provider, channelRefundNo: notice.channelRefundNo ?? null, channelStatus: 'SUCCESS', succeededAt: notice.succeededAt ?? new Date(), notifyReceivedAt: new Date(), commissionReviewStatus: 'applied' } })
   }, { timeout: 4500, maxWait: 1000 })
 }

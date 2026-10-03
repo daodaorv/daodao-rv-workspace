@@ -92,6 +92,7 @@ import { registerUploadRoutes } from './routes/v1/upload.js'
 import { registerUserRoutes } from './routes/v1/users.js'
 import { registerVehicleRoutes } from './routes/v1/vehicles.js'
 import { registerWalletRoutes } from './routes/v1/wallet.js'
+import { registerBusinessPaymentRoutes } from './routes/v1/business-payments.js'
 import { registerMallRoutes } from './routes/v1/mall.js'
 import type { AppConfig } from './config.js'
 import { validateSecurityConfig } from './config/security.js'
@@ -172,6 +173,7 @@ export async function buildApp(config: AppConfig) {
     await registerVehicleRoutes(instance)
     await registerCouponRoutes(instance)
     await registerWalletRoutes(instance)
+    await registerBusinessPaymentRoutes(instance)
     await registerMallRoutes(instance)
     await registerMembershipRoutes(instance)
     await registerHostingRoutes(instance)

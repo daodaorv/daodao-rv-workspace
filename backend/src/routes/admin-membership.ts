@@ -22,6 +22,8 @@ import {
   toAdminMembershipBenefitPayload,
   toAdminMembershipPackagePayload
 } from '../services/membership-service.js'
+import { createUnifiedBusinessRefundRequest, reviewUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
+import { toMembershipChannelRefundPayload } from '../services/membership-channel-refund-service.js'
 
 const membershipRefundNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -194,13 +196,28 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
   app.get('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listRefundsQuerySchema.parse(request.query)
-    return success(await listAdminMembershipRefunds(app.prisma, query))
+    const limit = query.page * query.pageSize
+    const legacy = await listAdminMembershipRefunds(app.prisma, { ...query, page: 1, pageSize: limit })
+    const statuses: Record<string, string[]> = { pending: ['PENDING_REVIEW'], approved: ['APPROVED'], processing: ['SUBMITTING', 'PROCESSING'], succeeded: ['SUCCEEDED'], rejected: ['REJECTED'], closed: ['CLOSED'], abnormal: ['ABNORMAL'] }
+    const orders = query.keyword ? await app.prisma.membershipOrder.findMany({ where: { OR: [{ orderNo: { contains: query.keyword } }, { account: { phone: { contains: query.keyword } } }, { account: { nickname: { contains: query.keyword } } }] }, select: { id: true } }) : null
+    const where: Prisma.BusinessOnlineRefundWhereInput = { businessType: 'membership', ...(query.status ? { status: { in: statuses[query.status] ?? [query.status.toUpperCase()] } } : {}), ...(query.keyword ? { OR: [{ refundNo: { contains: query.keyword } }, { businessId: { in: orders!.map(row => row.id) } }, { reason: { contains: query.keyword } }] } : {}) }
+    const [total, channel] = await Promise.all([app.prisma.businessOnlineRefund.count({ where }), app.prisma.businessOnlineRefund.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: limit })])
+    const refunds = [...legacy.refunds, ...await Promise.all(channel.map(row => toMembershipChannelRefundPayload(app.prisma, row)))].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)).slice((query.page - 1) * query.pageSize, limit)
+    const combinedTotal = legacy.pagination.total + total
+    return success({ refunds, pagination: { current: query.page, pageSize: query.pageSize, total: combinedTotal, pages: combinedTotal === 0 ? 0 : Math.ceil(combinedTotal / query.pageSize) } })
   })
 
   app.post('/v1/membership/refunds', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = createRefundSchema.parse(request.body)
-    const payload = await createAdminMembershipRefund(app.prisma, {
+    const order = await app.prisma.membershipOrder.findUnique({ where: { orderNo: body.orderNo } })
+    if (!order) throw createHttpError(404, '会员订单不存在')
+    const online = ['wechat', 'alipay'].includes(order.paymentMethod)
+    const payment = online ? await app.prisma.businessOnlinePayment.findFirst({ where: { businessType: 'membership', businessId: order.id, status: 'success' } }) : null
+    if (online && !payment) throw createHttpError(409, '会员订单没有已核验的渠道支付记录，不能执行退款')
+    const idempotencyKey = String(request.headers['idempotency-key'] ?? '').trim()
+    if (online && (!idempotencyKey || idempotencyKey.length > 120)) throw createHttpError(400, '请提供有效的幂等键')
+    const payload = payment ? await toMembershipChannelRefundPayload(app.prisma, await createUnifiedBusinessRefundRequest({ paymentNo: payment.paymentNo, accountId: order.accountId, amount: body.amount, reason: body.reason, idempotencyKey })) : await createAdminMembershipRefund(app.prisma, {
       orderNo: body.orderNo,
       amount: body.amount,
       reason: body.reason,
@@ -227,7 +244,8 @@ export async function registerAdminMembershipRoutes(app: FastifyInstance) {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }
     const body = reviewRefundSchema.parse(request.body)
-    const payload = await reviewAdminMembershipRefund(app.prisma, {
+    const channelRefund = await app.prisma.businessOnlineRefund.findFirst({ where: { id, businessType: 'membership' } })
+    const payload = channelRefund ? await toMembershipChannelRefundPayload(app.prisma, await reviewUnifiedBusinessRefund({ refundNo: channelRefund.refundNo, approved: body.action === 'approve', reviewerId: request.user.sub, remark: body.remark })) : await reviewAdminMembershipRefund(app.prisma, {
       refundId: id,
       action: body.action,
       remark: body.remark,

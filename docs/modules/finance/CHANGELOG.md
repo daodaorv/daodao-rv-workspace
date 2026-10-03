@@ -1,5 +1,13 @@
 # 财务模块变更记录
 
+## 2026-10-03 支付渠道原路退款与统一业务支付
+
+- 版本：2026.10.03-channel-refund
+- 代码/schema/API：新增微信退款申请、退款结果通知解密、支付宝退款申请/查询和退款通知解析；PaymentRefund 保存渠道状态、渠道退款号、提交/完成/查询时间；新增 `POST /api/admin/v1/finance/refunds/:id/query`；钱包、会员、静态停放通过 BusinessOnlinePayment/BusinessOnlineRefund 预留统一渠道支付模型，未接入的新车、二手车、寄售、商城、众筹继续拒绝真实支付。
+- 验证：Prisma Client 生成成功；`backend/tsconfig.json --noEmit` 通过；新增 `payment-refund-gateway.unit.test.ts` 覆盖 HTTPS 回调地址和支付宝金额边界。真实微信/支付宝商户、退款和短信/订阅消息仍需凭证、公网 HTTPS 与真机联调。
+- 兼容边界：支付宝官方退款结果以交易异步通知和退款查询为准，不虚构独立商户消息发送能力；钱包退款需由统一业务退款服务处理，渠道退款成功前不撤销余额/权益。
+- 回滚：回退应用代码与迁移；保留已写入支付/退款通知、渠道交易号和财务流水，不删除真实资金记录。
+
 ## 2026-09-27 订单关联查询与分账边界
 
 - 版本：2026.09.27-console-governance

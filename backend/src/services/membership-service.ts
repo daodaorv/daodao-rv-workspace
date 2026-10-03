@@ -7,6 +7,7 @@ import type {
   MembershipPackageBenefit,
   PrismaClient
 } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import { createBusinessHttpError } from '../lib/http-error.js'
 
 type MembershipBenefitRecord = MembershipBenefit & {
@@ -376,7 +377,7 @@ export async function findDefaultMembershipPackage(prisma: PrismaClient) {
 }
 
 export async function issueMembershipEntitlementsForPackage(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   input: {
     accountId: string
     membershipPackage: MembershipPackageRecord

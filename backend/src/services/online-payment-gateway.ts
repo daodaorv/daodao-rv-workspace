@@ -11,6 +11,15 @@ export type PaymentNotice = {
   provider: PaymentProvider; paymentNo: string; transactionId: string
   amount: number; appId: string; merchantId: string; payerId: string; paidAt: Date
 }
+export type RefundStatus = 'PROCESSING' | 'SUCCESS' | 'CLOSED' | 'ABNORMAL'
+export type RefundNotice = {
+  provider: PaymentProvider; refundNo: string; paymentNo: string; channelRefundNo?: string
+  amount: number; totalAmount?: number; status: RefundStatus; succeededAt?: Date
+}
+export type WechatRuntimeConfig = {
+  enabled: boolean; appId: string; mchId: string; apiV3Key: string; certSerialNo: string; notifyUrl: string; refundNotifyUrl?: string; privateKey: string; publicKey: string; publicKeyId: string
+}
+export type AlipayRuntimeConfig = { enabled: boolean; appId: string; signType: 'RSA2' | 'RSA'; merchantPrivateKey: string; alipayPublicKey: string; notifyUrl: string; refundNotifyUrl?: string; merchantId: string; sdk: AlipaySdk }
 export function paymentError(message: string, statusCode = 400) {
   return createBusinessHttpError(statusCode, message)
 }
@@ -22,15 +31,15 @@ function keyFile(name: string) {
   try { return readFileSync(required(process.env[name], name), 'utf8') }
   catch { throw paymentError(`支付密钥文件不可读取：${name}`, 503) }
 }
-function httpsCallback(url: string, provider: PaymentProvider) {
+export function httpsCallback(url: string, provider: PaymentProvider, kind: 'payment' | 'refund' = 'payment') {
   const parsed = new URL(required(url, '支付回调地址'))
   if (parsed.protocol !== 'https:' || parsed.search || parsed.hash || parsed.username || parsed.password ||
-      parsed.pathname !== `/api/v1/payments/notify/${provider}`) {
+      parsed.pathname !== `/api/v1/${kind === 'refund' ? 'refunds' : 'payments'}/notify/${provider}`) {
     throw paymentError('请配置正式 HTTPS 支付回调地址', 503)
   }
   return parsed.toString()
 }
-export async function wechatConfig() {
+export async function wechatConfig(): Promise<WechatRuntimeConfig> {
   const { config } = await getSystemSettingPayload(prisma, 'wechat')
   return {
     ...config,
@@ -39,10 +48,11 @@ export async function wechatConfig() {
     apiV3Key: required(process.env.WECHAT_PAY_API_V3_KEY || config.apiV3Key, '微信 APIv3 密钥'),
     privateKey: keyFile('WECHAT_PAY_PRIVATE_KEY_PATH'),
     publicKey: keyFile('WECHAT_PAY_PUBLIC_KEY_PATH'),
-    publicKeyId: required(process.env.WECHAT_PAY_PUBLIC_KEY_ID, '微信支付公钥 ID/平台证书序列号')
+    publicKeyId: required(process.env.WECHAT_PAY_PUBLIC_KEY_ID, '微信支付公钥 ID/平台证书序列号'),
+    refundNotifyUrl: config.refundNotifyUrl || undefined
   }
 }
-export async function alipayConfig() {
+export async function alipayConfig(): Promise<AlipayRuntimeConfig> {
   const { config } = await getSystemSettingPayload(prisma, 'alipay')
   if (config.signType !== 'RSA2') throw paymentError('正式支付仅支持 RSA2', 503)
   const privateKey = keyFile('ALIPAY_PRIVATE_KEY_PATH')
@@ -57,10 +67,10 @@ export async function alipayConfig() {
       alipayRootCertPath: required(process.env.ALIPAY_ROOT_CERT_PATH, '支付宝根证书')
     } : { alipayPublicKey: keyFile('ALIPAY_PUBLIC_KEY_PATH') })
   })
-  return { ...config, merchantId: required(process.env.ALIPAY_SELLER_ID, '支付宝商家 PID'), sdk }
+  return { ...config, refundNotifyUrl: config.refundNotifyUrl || undefined, merchantId: required(process.env.ALIPAY_SELLER_ID, '支付宝商家 PID'), sdk }
 }
 
-type WechatConfig = Awaited<ReturnType<typeof wechatConfig>>
+type WechatConfig = WechatRuntimeConfig
 export function verifyWechatMessage(config: Pick<WechatConfig, 'publicKey' | 'publicKeyId'>, headers: Record<string, string | string[] | undefined>, raw: string) {
   const timestamp = headers['wechatpay-timestamp']
   const nonce = headers['wechatpay-nonce']
@@ -138,6 +148,42 @@ export async function prepareOnlinePayment(provider: PaymentProvider, authCode?:
   }
 }
 
+export async function submitOnlineRefund(input: {
+  provider: PaymentProvider; paymentNo: string; refundNo: string; amount: number; totalAmount: number; reason?: string
+}) {
+  if (input.provider === 'wechat') {
+    const config = await wechatConfig()
+    const refundNotifyUrl = httpsCallback(config.refundNotifyUrl || config.notifyUrl, 'wechat', 'refund')
+    const result = await wechatRequest(config, '/v3/refund/domestic/refunds', {
+      out_trade_no: input.paymentNo, out_refund_no: input.refundNo,
+      reason: input.reason || '订单退款', notify_url: refundNotifyUrl,
+      amount: { refund: input.amount, total: input.totalAmount, currency: 'CNY' }
+    })
+    return { provider: input.provider, channelRefundNo: String(result.refund_id || ''), status: String(result.status || 'PROCESSING') as RefundStatus }
+  }
+  const config = await alipayConfig()
+  const result = await config.sdk.exec('alipay.trade.refund', {
+    bizContent: { outTradeNo: input.paymentNo, refundAmount: (input.amount / 100).toFixed(2), refundReason: input.reason || '订单退款', outRequestNo: input.refundNo }
+  }, { validateSign: true })
+  if (result.code !== '10000' || result.fundChange === 'N') throw paymentError('支付宝退款提交失败', 502)
+  return { provider: input.provider, channelRefundNo: result.tradeNo ? String(result.tradeNo) : undefined, status: 'SUCCESS' as RefundStatus }
+}
+
+export async function queryOnlineRefund(provider: PaymentProvider, refundNo: string, paymentNo?: string): Promise<RefundNotice | null> {
+  if (provider === 'wechat') {
+    const config = await wechatConfig()
+    const result = await wechatRequest(config, `/v3/refund/domestic/refunds/${encodeURIComponent(refundNo)}`)
+    const status = String(result.status || '') as RefundStatus
+    if (!['PROCESSING', 'SUCCESS', 'CLOSED', 'ABNORMAL'].includes(status)) return null
+    return { provider, refundNo: String(result.out_refund_no || refundNo), paymentNo: String(result.out_trade_no || paymentNo || ''), channelRefundNo: String(result.refund_id || ''), amount: Number((result.amount as Record<string, unknown> | undefined)?.refund || 0), totalAmount: Number((result.amount as Record<string, unknown> | undefined)?.total || 0), status, succeededAt: result.success_time ? new Date(String(result.success_time)) : undefined }
+  }
+  const config = await alipayConfig()
+  const result = await config.sdk.exec('alipay.trade.fastpay.refund.query', { bizContent: { outRequestNo: refundNo, outTradeNo: paymentNo } }, { validateSign: true })
+  if (result.code !== '10000') return null
+  const amount = result.refundAmount ? alipayAmountToCents(String(result.refundAmount)) : 0
+  return { provider, refundNo, paymentNo: paymentNo || String(result.outTradeNo || ''), channelRefundNo: result.tradeNo ? String(result.tradeNo) : undefined, amount, status: amount > 0 ? 'SUCCESS' : 'PROCESSING' }
+}
+
 const wechatTransaction = z.object({
   appid: z.string().min(1), mchid: z.string().min(1), out_trade_no: z.string().min(1), transaction_id: z.string().min(1),
   trade_state: z.literal('SUCCESS'), trade_type: z.literal('JSAPI'), success_time: z.string().datetime({ offset: true }),
@@ -182,6 +228,30 @@ export function decodeAlipayNotification(config: Awaited<ReturnType<typeof alipa
   return { provider: 'alipay', paymentNo: required(fields.out_trade_no, '支付单号'), transactionId: required(fields.trade_no, '渠道交易号'),
     amount: alipayAmountToCents(fields.total_amount), appId: fields.app_id, merchantId: fields.seller_id,
     payerId: required(fields.buyer_open_id || fields.buyer_id, '付款人'), paidAt }
+}
+
+export function decodeWechatRefundNotification(config: Pick<WechatConfig, 'publicKey' | 'publicKeyId' | 'apiV3Key'>, headers: Record<string, string | string[] | undefined>, raw: string): RefundNotice {
+  verifyWechatMessage(config, headers, raw)
+  const envelope = z.object({ event_type: z.literal('REFUND.SUCCESS'), resource: z.object({
+    algorithm: z.literal('AEAD_AES_256_GCM'), ciphertext: z.string(), nonce: z.string(), associated_data: z.string().default('')
+  }) }).parse(JSON.parse(raw))
+  const encrypted = Buffer.from(envelope.resource.ciphertext, 'base64')
+  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(config.apiV3Key), envelope.resource.nonce)
+  decipher.setAuthTag(encrypted.subarray(-16)); decipher.setAAD(Buffer.from(envelope.resource.associated_data))
+  const value = JSON.parse(Buffer.concat([decipher.update(encrypted.subarray(0, -16)), decipher.final()]).toString('utf8')) as Record<string, unknown>
+  const amount = z.object({ refund: z.number().int().positive(), total: z.number().int().positive().optional() }).parse(value.amount)
+  const status = z.enum(['PROCESSING', 'SUCCESS', 'CLOSED', 'ABNORMAL']).parse(value.refund_status)
+  return { provider: 'wechat', refundNo: z.string().min(1).parse(value.out_refund_no), paymentNo: z.string().min(1).parse(value.out_trade_no), channelRefundNo: z.string().min(1).parse(value.refund_id), amount: amount.refund, totalAmount: amount.total, status, succeededAt: value.success_time ? new Date(String(value.success_time)) : undefined }
+}
+
+export function decodeAlipayRefundNotification(config: Awaited<ReturnType<typeof alipayConfig>>, raw: string): RefundNotice | null {
+  const fields = parseAlipayForm(raw)
+  if (fields.sign_type !== 'RSA2' || !config.sdk.checkNotifySignV2(fields)) throw paymentError('支付宝退款通知签名校验失败', 401)
+  if (fields.app_id !== config.appId || fields.seller_id !== config.merchantId) throw paymentError('支付宝退款收款主体不匹配')
+  const refundNo = fields.out_request_no || fields.out_biz_no
+  if (!refundNo || !fields.out_trade_no) throw paymentError('支付宝退款通知缺少退款单号')
+  const amount = fields.refund_fee ? alipayAmountToCents(fields.refund_fee) : 0
+  return { provider: 'alipay', refundNo, paymentNo: fields.out_trade_no, channelRefundNo: fields.trade_no, amount, status: amount > 0 ? 'SUCCESS' : 'PROCESSING', succeededAt: fields.gmt_refund ? new Date(`${fields.gmt_refund.replace(' ', 'T')}+08:00`) : undefined }
 }
 
 export async function queryOnlinePayment(provider: PaymentProvider, paymentNo: string): Promise<PaymentNotice | null> {

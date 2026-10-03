@@ -12,11 +12,13 @@ import {
   issueMembershipEntitlementsForPackage,
   recordMembershipOrder
 } from '../../services/membership-service.js'
+import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 
 const membershipPurchaseSchema = z.object({
   packageId: z.string().trim().min(1),
   autoRenew: z.boolean().optional().default(false),
-  paymentMethod: z.enum(['wechat', 'alipay', 'balance'])
+  paymentMethod: z.enum(['wechat', 'alipay', 'balance']),
+  authCode: z.string().trim().optional()
 })
 
 function addMonths(base: Date, months: number) {
@@ -99,6 +101,12 @@ export async function registerMembershipRoutes(app: FastifyInstance) {
     const orderId = `${request.user.sub}-membership-${timestamp}`
     const orderNo = `MB${timestamp}`
 
+    if (body.paymentMethod === 'wechat' || body.paymentMethod === 'alipay') {
+      await recordMembershipOrder(prisma, { orderId, orderNo, accountId: request.user.sub, packageId: pkg.id, orderType: 'purchase', paymentMethod: body.paymentMethod, amount: pkg.price, autoRenew: body.autoRenew, activated: false, occurredAt: startAt })
+      const payment = await createUnifiedBusinessPayment({ businessType: 'membership', businessId: orderId, accountId: request.user.sub, provider: body.paymentMethod, amount: pkg.price, authCode: body.authCode ?? '' })
+      return success({ orderId, orderNo, amount: pkg.price, paymentMethod: body.paymentMethod, autoRenew: body.autoRenew, activated: false, payment })
+    }
+
     await prisma.account.update({
       where: { id: request.user.sub },
       data: {
@@ -165,6 +173,12 @@ export async function registerMembershipRoutes(app: FastifyInstance) {
     const timestamp = Date.now()
     const orderId = `${request.user.sub}-membership-renew-${timestamp}`
     const orderNo = `MR${timestamp}`
+
+    if (body.paymentMethod === 'wechat' || body.paymentMethod === 'alipay') {
+      await recordMembershipOrder(prisma, { orderId, orderNo, accountId: request.user.sub, packageId: pkg.id, orderType: 'renew', paymentMethod: body.paymentMethod, amount: pkg.price, autoRenew: body.autoRenew, activated: false, occurredAt: new Date() })
+      const payment = await createUnifiedBusinessPayment({ businessType: 'membership', businessId: orderId, accountId: request.user.sub, provider: body.paymentMethod, amount: pkg.price, authCode: body.authCode ?? '' })
+      return success({ orderId, orderNo, amount: pkg.price, paymentMethod: body.paymentMethod, autoRenew: body.autoRenew, activated: false, payment })
+    }
 
     await prisma.account.update({
       where: { id: request.user.sub },
