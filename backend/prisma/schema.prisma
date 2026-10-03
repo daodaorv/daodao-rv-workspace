@@ -1080,6 +1080,7 @@ model Vehicle {
   features                Json
   parameters              Json?
   configurations          Json?
+  dimensions              Json?                     @default("{}")
   tags                    Json
   licensePlate            String?                  @unique
   vin                     String?                  @unique

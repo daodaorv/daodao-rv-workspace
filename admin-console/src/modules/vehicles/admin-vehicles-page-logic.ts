@@ -570,6 +570,7 @@ export interface AdminVehicleProfileForm {
   featuresText: string
   parametersText: string
   configurationsText: string
+  dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tagsText: string
   licensePlate: string
   vin: string
@@ -640,6 +641,7 @@ export interface AdminVehicleCreateForm {
   features: string[]
   parametersText: string
   configurations?: string[]
+  dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
   brandModelProfileId?: string
   storeId: string
   status?: string
@@ -824,6 +826,7 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     featuresText: normalizeStringArray(vehicle?.features).join('\n'),
     parametersText: vehicle && vehicle.parameters ? JSON.stringify(vehicle.parameters, null, 2) : '',
     configurationsText: normalizeStringArray(vehicle?.configurations).join('\n'),
+    dimensions: vehicle?.dimensions ?? undefined,
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     vin: vehicle?.vin ?? '',
@@ -881,6 +884,7 @@ export function buildVehicleCreatePlan(options: {
     images: [...options.form.images], features: [...options.form.features],
     parameters: paramResult.value,
     configurations: [...(options.form.configurations ?? [])],
+    dimensions: options.form.dimensions,
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
@@ -948,6 +952,7 @@ export function buildVehicleProfileUpdatePlan(options: {
     features: linesToStrings(options.form.featuresText),
     parameters: paramResult.value,
     configurations: linesToStrings(options.form.configurationsText),
+    dimensions: options.form.dimensions,
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
     vin: normalizeString(options.form.vin),

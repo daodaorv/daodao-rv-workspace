@@ -142,6 +142,7 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyStringArray(body, 'features', input?.features)
   appendOptionalBodyObject(body, 'parameters', input?.parameters)
   appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
+  appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
 
   return request<AdminVehicleRecord>('/admin/v1/vehicles', {
@@ -171,6 +172,7 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   appendOptionalBodyStringArray(body, 'features', input?.features)
   appendOptionalBodyObject(body, 'parameters', input?.parameters)
   appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
+  appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
   appendOptionalBodyString(body, 'vin', input?.vin)

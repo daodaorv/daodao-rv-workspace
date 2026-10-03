@@ -29,6 +29,9 @@
           <el-select v-model="form.configurations" multiple filterable allow-create default-first-option placeholder="选择或输入选装包" />
         </label>
         <label class="full">参数（JSON）<el-input v-model="form.parametersText" type="textarea" :rows="4" placeholder='{&quot;水箱容量L&quot;:200,&quot;电池容量Ah&quot;:400}' /></label>
+        <label>车长(mm)<el-input-number v-model="form.dimensions.lengthMm" :min="0" :controls="false" placeholder="毫米" /></label>
+        <label>车宽(mm)<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="毫米" /></label>
+        <label>车高(mm)<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="毫米" /></label>
         <label class="full">车辆说明
           <div class="rich-editor">
             <div class="rich-editor__toolbar">

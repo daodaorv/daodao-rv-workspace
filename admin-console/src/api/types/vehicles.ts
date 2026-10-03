@@ -20,6 +20,7 @@ export interface AdminVehicleRecord {
   features?: unknown[]
   parameters?: Record<string, unknown>
   configurations?: unknown[]
+  dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tags?: unknown[]
   licensePlate?: string | null
   vin?: string | null
@@ -366,6 +367,7 @@ export interface UpdateAdminVehicleProfileParams {
   features?: string[]
   parameters?: Record<string, unknown>
   configurations?: string[]
+  dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tags?: string[]
   licensePlate?: string
   vin?: string

@@ -660,7 +660,7 @@ describe('admin vehicles page flow', () => {
       activeVehicleId: '',
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680.25,
-        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', businessForms: ['rental', 'hosting'],
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {}, businessForms: ['rental', 'hosting'],
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
@@ -693,7 +693,7 @@ describe('admin vehicles page flow', () => {
     expect(buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0, seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '',
+        name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0, seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
         storeId: '',
         licensePlate: '',
         vin: '',
@@ -708,7 +708,7 @@ describe('admin vehicles page flow', () => {
       activeVehicleId: '',
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
-        seats: 6, beds: 5, transmission: '', fuelType: '', description: richDescription, images: [], features: [], parametersText: '', businessForms: ['rental'],
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: richDescription, images: [], features: [], parametersText: '', dimensions: {}, businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
@@ -748,7 +748,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parametersText: JSON.stringify(params), configurations: configs,
+        parametersText: JSON.stringify(params), configurations: configs, dimensions: {},
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -770,7 +770,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parametersText: '',
+        parametersText: '', dimensions: {},
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -800,7 +800,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parametersText: JSON.stringify(complexParams, null, 2),
+        parametersText: JSON.stringify(complexParams, null, 2), dimensions: {},
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -827,7 +827,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parametersText: '{invalid json',
+        parametersText: '{invalid json', dimensions: {},
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -848,7 +848,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parametersText: '[1, 2, 3]',
+        parametersText: '[1, 2, 3]', dimensions: {},
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -874,6 +874,37 @@ describe('admin vehicles page flow', () => {
     if (plan.status !== 'ready') return
     // Empty object must survive cleanup — distinguishes "clear" from "omit".
     expect(plan.payload.parameters).toEqual({})
+  })
+
+  it('includes dimensions in create payload when provided', () => {
+    const dims = { lengthMm: 5990, widthMm: 2100, heightMm: 2800 }
+    const plan = buildVehicleCreatePlan({
+      activeVehicleId: '',
+      form: {
+        name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
+        parametersText: '', dimensions: dims, configurations: [],
+        businessForms: ['rental'],
+        storeId: 'store_hz_001', status: 'available',
+        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        sourceType: 'self_operated', reason: '新增'
+      }
+    })
+    expect(plan.status).toBe('ready')
+    if (plan.status !== 'ready') return
+    expect(plan.payload.dimensions).toEqual(dims)
+  })
+
+  it('includes dimensions in profile update payload', () => {
+    const dims = { lengthMm: 5990, widthMm: 2100, heightMm: 2800 }
+    const plan = buildVehicleProfileUpdatePlan({
+      activeVehicleId: '',
+      vehicleId: 'vehicle-1',
+      form: { ...buildVehicleProfileForm(undefined), dimensions: dims, reason: 'update dims' }
+    })
+    expect(plan.status).toBe('ready')
+    if (plan.status !== 'ready') return
+    expect(plan.payload.dimensions).toEqual(dims)
   })
 
   it('normalizes transfer records and builds transfer and retire plans', () => {
