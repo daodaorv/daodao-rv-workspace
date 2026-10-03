@@ -1,7 +1,7 @@
 {
   "name": "daodao-mobile-admin",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "叨叨房车移动管理端 uni-app 工程",
   "scripts": {
     "postinstall": "node scripts/sync-uview-plus.mjs",

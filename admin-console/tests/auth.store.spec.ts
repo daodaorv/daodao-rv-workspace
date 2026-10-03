@@ -102,6 +102,43 @@ describe('auth store', () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull()
   })
 
+  it('keeps credentials rotated by the HTTP layer during session restore', async () => {
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({ token: 'expired-token', refreshToken: 'refresh-1', profile: null })
+    )
+    fetchProfileMock.mockImplementation(async () => {
+      localStorage.setItem(
+        AUTH_STORAGE_KEY,
+        JSON.stringify({ token: 'fresh-token', refreshToken: 'refresh-2', profile: null })
+      )
+      return {
+        id: 'user-1',
+        nickname: '门店运营',
+        avatar: '',
+        phone: '13900000000',
+        gender: 0,
+        realName: '张三',
+        idCard: null,
+        driverLicenseNo: null,
+        driverLicenseFront: null,
+        driverLicenseBack: null,
+        roles: [{ id: 1, code: 'pc_admin', name: '平台管理员', type: 'admin' }],
+        permissions: []
+      }
+    })
+
+    const store = useAuthStore()
+    await expect(store.restoreSession()).resolves.toBe(true)
+
+    expect(store.token).toBe('fresh-token')
+    expect(store.refreshToken).toBe('refresh-2')
+    expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || '{}')).toMatchObject({
+      token: 'fresh-token',
+      refreshToken: 'refresh-2'
+    })
+  })
+
   it('hydrates valid stored profile sessions', () => {
     localStorage.setItem(
       AUTH_STORAGE_KEY,
