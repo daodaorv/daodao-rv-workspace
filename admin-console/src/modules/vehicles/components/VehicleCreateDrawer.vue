@@ -28,16 +28,7 @@
         <label class="full">选装包
           <el-select v-model="form.configurations" multiple filterable allow-create default-first-option placeholder="选择或输入选装包" />
         </label>
-        <label class="full">参数
-          <div class="param-editor">
-            <div v-for="(entry, index) in paramEntries" :key="index" class="param-row">
-              <el-input v-model="entry.key" placeholder="参数名" />
-              <el-input v-model="entry.value" placeholder="参数值" />
-              <el-button size="small" @click="paramEntries.splice(index, 1)">删除</el-button>
-            </div>
-            <el-button size="small" @click="paramEntries.push({ key: '', value: '' })">添加参数</el-button>
-          </div>
-        </label>
+        <label class="full">参数（JSON）<el-input v-model="form.parametersText" type="textarea" :rows="4" placeholder='{&quot;水箱容量L&quot;:200,&quot;电池容量Ah&quot;:400}' /></label>
         <label class="full">车辆说明
           <div class="rich-editor">
             <div class="rich-editor__toolbar">
@@ -124,13 +115,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { AdminVehicleCreateForm } from '../admin-vehicles-page-logic'
 import { useRichTextEditor } from '../composables/use-rich-text-editor'
 
 type IntakeProfile = { id: string; brand: string; model: string }
-type ParamEntry = { key: string; value: string }
 
 const props = defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [] }>()
@@ -154,34 +144,11 @@ const {
   clear,
   handleUpload,
   triggerUpload
-} = useRichTextEditor({ field: descriptionField, visible: computed(() => props.visible) })
-
-const paramEntries = ref<ParamEntry[]>([])
-
-// Sync paramEntries from form.parameters when the drawer opens or profile is applied.
-watch(
-  () => [props.visible, props.form.parameters] as const,
-  ([visible]) => {
-    if (!visible) {
-      paramEntries.value = []
-      return
-    }
-    const params = props.form.parameters ?? {}
-    paramEntries.value = Object.entries(params).map(([key, value]) => ({ key, value: String(value ?? '') }))
-  },
-  { immediate: true, deep: true }
-)
-
-function syncParameters() {
-  const params: Record<string, unknown> = {}
-  for (const entry of paramEntries.value) {
-    const key = entry.key.trim()
-    if (!key) continue
-    const num = Number(entry.value)
-    params[key] = entry.value !== '' && Number.isFinite(num) ? num : entry.value
-  }
-  props.form.parameters = params
-}
+} = useRichTextEditor({
+  field: descriptionField,
+  visible: computed(() => props.visible),
+  draftKey: computed(() => props.form.brandModelProfileId)
+})
 
 function handleSubmit() {
   if (editorUploading.value) {
@@ -189,7 +156,6 @@ function handleSubmit() {
     return
   }
   syncField()
-  syncParameters()
   emit('submitCreate')
 }
 
@@ -246,23 +212,6 @@ watch(
 
 .hidden-file-input {
   display: none;
-}
-
-.param-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-
-.param-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.param-row .el-input {
-  flex: 1;
 }
 
 .full {

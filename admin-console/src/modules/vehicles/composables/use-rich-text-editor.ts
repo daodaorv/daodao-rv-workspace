@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { uploadAdminVehicleAsset } from '@/api/vehicles'
 import { normalizeRichTextHtml } from '../admin-vehicles-page-logic'
@@ -9,6 +9,9 @@ interface UseRichTextEditorOptions {
   field: Ref<string>
   /** Whether the editor should be visible (controls session lifecycle). */
   visible?: Ref<boolean>
+  /** Draft identity — when this changes, the session is invalidated so
+   *  stale uploads from a previous draft cannot write to the new one. */
+  draftKey?: Ref<unknown>
 }
 
 /**
@@ -41,6 +44,7 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
   function startSession() {
     sessionId += 1
     rangeRef.value = null
+    uploadCount.value = 0
   }
 
   function endSession() {
@@ -62,6 +66,22 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
       }
     }, { flush: 'sync' })
   }
+
+  // Watch draft identity — invalidate session when the draft changes
+  // (e.g. selecting a different brand profile while the drawer stays open).
+  if (options.draftKey) {
+    watch(options.draftKey, () => {
+      startSession()
+      void nextTick(() => syncEditor())
+    }, { flush: 'sync' })
+  }
+
+  // Cleanup on scope disposal (component unmount / effect teardown).
+  onScopeDispose(() => {
+    sessionId += 1
+    uploadCount.value = 0
+    rangeRef.value = null
+  })
 
   /** True while one or more uploads are in-flight. */
   const uploading = computed(() => uploadCount.value > 0)
@@ -211,8 +231,14 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
         ElMessage.error(error instanceof Error ? error.message : '素材上传失败')
       }
     } finally {
-      // Only decrement for the files we counted in this batch.
-      uploadCount.value = Math.max(0, uploadCount.value - files.length)
+      // Only decrement for the files we counted IF we're still in the
+      // same session. If the session changed (drawer closed / draft
+      // replaced / component unmounted), endSession already reset
+      // uploadCount to 0 — decrementing here would wipe out the new
+      // session's concurrent upload count.
+      if (currentSession === sessionId) {
+        uploadCount.value = Math.max(0, uploadCount.value - files.length)
+      }
     }
   }
 

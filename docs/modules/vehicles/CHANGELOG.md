@@ -23,3 +23,21 @@
 - **验证**：三端 typecheck ✅；后端 11/11 测试通过（vehicles 3, admin-vehicles 4, intake 4）；admin-console 18/18 测试通过（page-flow 11, api 7）。共 29/29。
 - **兼容边界**：项目未正式运营，无线上 `detailHtml` 消费方；删除 `detailHtml` 不保留兼容层。`description` 直接存储富文本 HTML，小程序通过 `<rich-text>` 渲染。
 - **回滚**：回退后端删除和前端消费改动即可恢复 `detailHtml`；不涉及数据库迁移。
+
+## V0.63-vehicle-description-contract-rework3 — 2026-10-02
+
+- **Issue**: #11 第三轮返工 — 参数类型保留、清空修复、上传会话隔离补强、字段边界文档
+- **变更文件**：
+  - `admin-console/src/modules/vehicles/admin-vehicles-page-logic.ts`：`parseParametersText` 改为判别联合返回 `{ ok: true; value } | { ok: false; error }`；`AdminVehicleCreateForm.parameters` 替换为 `parametersText: string`；两个 plan builder 增加解析失败阻断。
+  - `admin-console/src/api/vehicles.ts`：`appendOptionalBodyObject` 修改为始终写入有效对象（含 `{}`），区分"清空参数"与"不修改参数"。
+  - `admin-console/src/modules/vehicles/composables/use-rich-text-editor.ts`：`startSession` 增加 `uploadCount` 清零（draftKey 变更时旧上传计数不再残留）；`finally` 块增加 `currentSession === sessionId` 守卫（旧会话 finally 不抹掉新会话计数）；新增 `draftKey` 选项和 `onScopeDispose` 清理。
+  - `admin-console/src/modules/vehicles/components/VehicleCreateDrawer.vue`：键值参数编辑器替换为 JSON 文本域；composable 接入 `draftKey`。
+  - `admin-console/src/modules/vehicles/pages/BrandModelLibraryPage.vue`：键值编辑器替换为 JSON 文本域 + 解析错误展示；composable 接入 `draftKey`。
+  - `admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue`：创建表单初始化补齐 `parametersText`/`configurations`；profile 应用设置 `parametersText`；编辑模式 composable 接入 `draftKey`。
+- **字段边界**：`dimensions` 为品牌级字段（BrandModelProfile），Vehicle 表无 `dimensions` 列；`resolveBrandModel` 首次创建时拷贝品牌字段到车辆，后续品牌修改不覆盖已有车辆字段。
+- **测试**：
+  - `admin-vehicles-page-flow.spec.ts` +4：参数复杂类型 JSON 往返保留（嵌套对象/数组/布尔/字符串数字"001"）；非法 JSON 阻断返回中文错误；数组参数阻断返回中文错误；空对象 `{}` 不被清除（区分清空与省略）。现有测试全部迁移到 `parametersText`。
+  - `use-rich-text-editor.spec.ts` +3（新文件）：A/B 上传跨会话隔离（旧会话 finally 不影响新会话 uploadCount）；同会话并发上传计数正确递减；关闭抽屉重置计数并使挂起上传失效。
+- **验证**：admin-console typecheck ✅；96 文件 676 测试全通过；后端 vehicles.contract.test.ts 3/3 通过。lint 0 error。
+- **兼容边界**：参数编辑从键值对（String/Number 强转）改为 JSON 文本域，所有类型原样保留；空对象 `{}` 现在会发送到后端（可清空参数字段），旧行为是省略不发。
+- **回滚**：回退上述文件改动即可；不涉及数据库迁移或后端改动。

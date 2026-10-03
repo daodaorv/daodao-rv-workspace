@@ -1222,7 +1222,11 @@ const {
   clear: clearProfileDescription,
   handleUpload: handleProfileEditorUpload,
   triggerUpload: triggerProfileEditorUpload
-} = useRichTextEditor({ field: profileDescriptionField, visible: profileVisible })
+} = useRichTextEditor({
+  field: profileDescriptionField,
+  visible: profileVisible,
+  draftKey: computed(() => selectedVehicle.value?.id)
+})
 const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
 const commissionRuleSaving = ref(false)
 const commissionRuleError = ref('')
@@ -1260,7 +1264,7 @@ function applyIntakeProfile(id: string) {
     name: `${profile.brand} ${profile.model}`, brand: profile.brand, model: profile.model,
     vehicleType: profile.vehicleType, seats: profile.seats, beds: profile.beds,
     transmission: profile.transmission, fuelType: profile.fuelType, description: profile.description,
-    images: [...profile.images], features: [...profile.features], parameters: profile.parameters ?? {}, configurations: [...(profile.configurations ?? profile.features)]
+    images: [...profile.images], features: [...profile.features], parametersText: profile.parameters ? JSON.stringify(profile.parameters, null, 2) : '', configurations: [...(profile.configurations ?? profile.features)]
   })
 }
 async function uploadIntakeImages(event: Event) {
@@ -1279,7 +1283,7 @@ const intakeVehicleTypes = VEHICLE_TYPE_OPTIONS
 const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   businessForms: ['rental'],
   name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
-    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parameters: {}, configurations: [],
+    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', configurations: [],
   storeId: '',
   status: 'offline',
   licensePlate: '',
@@ -2093,7 +2097,7 @@ async function openOperations(vehicle: AdminVehicleRecord, tab: VehicleActionTab
 function openVehicleCreate(storeId = '') {
   vehicleCreateForm.value = {
     name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
-    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [],
+    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', configurations: [],
     storeId: '',
     status: 'offline',
     licensePlate: '',

@@ -94,13 +94,12 @@ function appendOptionalBodyStringArray(body: Record<string, unknown>, key: strin
 }
 
 function appendOptionalBodyObject(body: Record<string, unknown>, key: string, value: unknown) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
     return
   }
-  const obj = value as Record<string, unknown>
-  if (Object.keys(obj).length > 0) {
-    body[key] = obj
-  }
+  // Always write the object, even if empty — distinguishes "clear parameters"
+  // (explicit {}) from "don't touch parameters" (undefined/omitted).
+  body[key] = value
 }
 
 export function createAdminVehicle(data: CreateAdminVehicleParams) {

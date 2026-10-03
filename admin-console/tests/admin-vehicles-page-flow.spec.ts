@@ -660,7 +660,7 @@ describe('admin vehicles page flow', () => {
       activeVehicleId: '',
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680.25,
-        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [], businessForms: ['rental', 'hosting'],
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', businessForms: ['rental', 'hosting'],
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
@@ -693,7 +693,7 @@ describe('admin vehicles page flow', () => {
     expect(buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
-        name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0, seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [],
+        name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0, seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '',
         storeId: '',
         licensePlate: '',
         vin: '',
@@ -708,7 +708,7 @@ describe('admin vehicles page flow', () => {
       activeVehicleId: '',
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
-        seats: 6, beds: 5, transmission: '', fuelType: '', description: richDescription, images: [], features: [], businessForms: ['rental'],
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: richDescription, images: [], features: [], parametersText: '', businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
@@ -748,7 +748,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parameters: params, configurations: configs,
+        parametersText: JSON.stringify(params), configurations: configs,
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -770,6 +770,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
+        parametersText: '',
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -783,6 +784,96 @@ describe('admin vehicles page flow', () => {
     if (plan.status !== 'ready') return
     expect(plan.payload.parameters).toEqual({})
     expect(plan.payload.configurations).toEqual([])
+  })
+
+  it('preserves complex parameter types through JSON text round-trip', () => {
+    const complexParams = {
+      nested: { a: 1 },
+      list: [1, 2],
+      enabled: true,
+      code: '001',
+      weight: 3500,
+      label: '豪华版'
+    }
+    const plan = buildVehicleCreatePlan({
+      activeVehicleId: '',
+      form: {
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
+        parametersText: JSON.stringify(complexParams, null, 2),
+        businessForms: ['rental'],
+        storeId: ' store_hz_001 ',
+        status: ' available ',
+        licensePlate: ' 浙A-RV777 ',
+        vin: ' LDDRV202605050777 ',
+        sourceType: ' self_operated ',
+        reason: ' 新增车辆 '
+      }
+    })
+    expect(plan.status).toBe('ready')
+    if (plan.status !== 'ready') return
+    // Types must be preserved — no String()→Number() conversion.
+    expect(plan.payload.parameters).toEqual(complexParams)
+    expect((plan.payload.parameters as Record<string, unknown>).nested).toEqual({ a: 1 })
+    expect((plan.payload.parameters as Record<string, unknown>).list).toEqual([1, 2])
+    expect((plan.payload.parameters as Record<string, unknown>).enabled).toBe(true)
+    expect((plan.payload.parameters as Record<string, unknown>).code).toBe('001')
+    expect((plan.payload.parameters as Record<string, unknown>).weight).toBe(3500)
+  })
+
+  it('blocks invalid JSON parameters and returns Chinese error', () => {
+    const plan = buildVehicleCreatePlan({
+      activeVehicleId: '',
+      form: {
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
+        parametersText: '{invalid json',
+        businessForms: ['rental'],
+        storeId: ' store_hz_001 ',
+        status: ' available ',
+        licensePlate: ' 浙A-RV777 ',
+        vin: ' LDDRV202605050777 ',
+        sourceType: ' self_operated ',
+        reason: ' 新增车辆 '
+      }
+    })
+    expect(plan.status).toBe('invalid')
+    if (plan.status !== 'invalid') return
+    expect(plan.message).toContain('JSON')
+  })
+
+  it('blocks array parameters and returns Chinese error', () => {
+    const plan = buildVehicleCreatePlan({
+      activeVehicleId: '',
+      form: {
+        name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
+        seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
+        parametersText: '[1, 2, 3]',
+        businessForms: ['rental'],
+        storeId: ' store_hz_001 ',
+        status: ' available ',
+        licensePlate: ' 浙A-RV777 ',
+        vin: ' LDDRV202605050777 ',
+        sourceType: ' self_operated ',
+        reason: ' 新增车辆 '
+      }
+    })
+    expect(plan.status).toBe('invalid')
+    if (plan.status !== 'invalid') return
+    expect(plan.message).toContain('对象')
+  })
+
+  it('preserves empty parameters object for clearing (not stripped)', () => {
+    const form = buildVehicleProfileForm(undefined)
+    const plan = buildVehicleProfileUpdatePlan({
+      activeVehicleId: '',
+      vehicleId: 'vehicle-1',
+      form: { ...form, parametersText: '{}', reason: 'clear params' }
+    })
+    expect(plan.status).toBe('ready')
+    if (plan.status !== 'ready') return
+    // Empty object must survive cleanup — distinguishes "clear" from "omit".
+    expect(plan.payload.parameters).toEqual({})
   })
 
   it('normalizes transfer records and builds transfer and retire plans', () => {
