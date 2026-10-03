@@ -169,6 +169,7 @@ export interface SystemWechatSettings {
   apiV3Key: string
   certSerialNo: string
   notifyUrl: string
+  refundNotifyUrl: string
 }
 
 export interface SystemAlipaySettings {
@@ -178,6 +179,7 @@ export interface SystemAlipaySettings {
   merchantPrivateKey: string
   alipayPublicKey: string
   notifyUrl: string
+  refundNotifyUrl: string
 }
 
 export interface SystemContractSettings {

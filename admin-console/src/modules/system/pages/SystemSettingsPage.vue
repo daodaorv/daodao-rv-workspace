@@ -203,6 +203,10 @@
             <el-form-item label="回调地址" class="form-grid__full">
               <el-input v-model="wechatConfig.notifyUrl" placeholder="请输入微信支付回调地址" />
             </el-form-item>
+            <el-form-item label="退款回调地址" class="form-grid__full">
+              <el-input v-model="wechatConfig.refundNotifyUrl" placeholder="请输入微信退款回调地址" />
+              <small class="muted">微信退款结果通知：/api/v1/refunds/notify/wechat</small>
+            </el-form-item>
           </div>
 
           <div class="settings-card__footer">
@@ -245,6 +249,10 @@
             </el-form-item>
             <el-form-item label="回调地址" class="form-grid__full">
               <el-input v-model="alipayConfig.notifyUrl" placeholder="请输入支付宝支付回调地址" />
+            </el-form-item>
+            <el-form-item label="退款回调地址" class="form-grid__full">
+              <el-input v-model="alipayConfig.refundNotifyUrl" placeholder="请输入支付宝退款回调地址" />
+              <small class="muted">支付宝退款结果通知：/api/v1/refunds/notify/alipay</small>
             </el-form-item>
           </div>
 

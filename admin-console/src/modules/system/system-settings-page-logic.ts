@@ -220,7 +220,8 @@ function normalizeWechatConfig(value: unknown): SystemWechatSettings {
     mchId: text(input.mchId),
     apiV3Key: text(input.apiV3Key),
     certSerialNo: text(input.certSerialNo),
-    notifyUrl: text(input.notifyUrl)
+    notifyUrl: text(input.notifyUrl),
+    refundNotifyUrl: text(input.refundNotifyUrl)
   }
 }
 
@@ -234,7 +235,8 @@ function normalizeAlipayConfig(value: unknown): SystemAlipaySettings {
     signType: signType === 'RSA' ? 'RSA' : 'RSA2',
     merchantPrivateKey: text(input.merchantPrivateKey),
     alipayPublicKey: text(input.alipayPublicKey),
-    notifyUrl: text(input.notifyUrl)
+    notifyUrl: text(input.notifyUrl),
+    refundNotifyUrl: text(input.refundNotifyUrl)
   }
 }
 
