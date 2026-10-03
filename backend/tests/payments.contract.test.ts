@@ -179,6 +179,27 @@ afterAll(async () => {
   await app.close()
 })
 
+it('confirms inventory before payment without requiring a successful payment', async () => {
+  const createdOrder = await createPendingOrder()
+
+  const decisionResponse = await app.inject({
+    method: 'POST',
+    url: `/api/admin/v1/orders/${createdOrder.orderNo}/decision`,
+    headers: { authorization: `Bearer ${adminToken}` },
+    payload: { action: 'approve' }
+  })
+
+  expect(decisionResponse.statusCode).toBe(200)
+  expect(decisionResponse.json()).toMatchObject({
+    code: 0,
+    data: { orderNo: createdOrder.orderNo, action: 'approve', status: 'confirmed' }
+  })
+
+  const order = await prisma.order.findUniqueOrThrow({ where: { id: createdOrder.id } })
+  expect(order.inventoryDecisionStatus).toBe('confirmed')
+  expect(order.status).toBe('confirmed')
+})
+
 describe('payments contract', () => {
   it('returns wallet balance for the payment page', async () => {
     const response = await app.inject({
@@ -695,7 +716,7 @@ describe('payments contract', () => {
     })
   })
 
-  it('does not allow order confirmation before a bank transfer proof is approved', async () => {
+  it('confirms inventory before a bank transfer proof is approved', async () => {
     const createdOrder = await createPendingOrder()
 
     await app.inject({
@@ -722,11 +743,10 @@ describe('payments contract', () => {
       }
     })
 
-    expect(decisionResponse.statusCode).toBe(409)
+    expect(decisionResponse.statusCode).toBe(200)
     expect(decisionResponse.json()).toMatchObject({
-      code: 409,
-      message: '订单支付尚未完成财务资金确认，请先到财务资金的支付审核确认款项，再进行订单确认或拒单',
-      data: null
+      code: 0,
+      data: { orderNo: createdOrder.orderNo, action: 'approve', status: 'confirmed' }
     })
 
     const taskListResponse = await app.inject({
@@ -750,7 +770,7 @@ describe('payments contract', () => {
     expect(pickupTask).toBeNull()
   })
 
-  it('does not allow order rejection before a bank transfer proof is reviewed', async () => {
+  it('rejects inventory before a bank transfer proof is reviewed', async () => {
     const createdOrder = await createPendingOrder()
 
     await app.inject({
@@ -778,17 +798,17 @@ describe('payments contract', () => {
       }
     })
 
-    expect(decisionResponse.statusCode).toBe(409)
+    expect(decisionResponse.statusCode).toBe(200)
     expect(decisionResponse.json()).toMatchObject({
-      code: 409,
-      message: '订单支付尚未完成财务资金确认，请先到财务资金的支付审核确认款项，再进行订单确认或拒单',
-      data: null
+      code: 0,
+      data: { orderNo: createdOrder.orderNo, action: 'reject', status: 'cancelled' }
     })
 
     const order = await prisma.order.findUniqueOrThrow({
       where: { id: createdOrder.id }
     })
-    expect(order.status).toBe('paid')
+    expect(order.status).toBe('cancelled')
+    expect(order.inventoryDecisionStatus).toBe('rejected')
   })
 
   it('confirms a balance-paid rental order before creating the pickup task handoff', async () => {

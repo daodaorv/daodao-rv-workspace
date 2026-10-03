@@ -1553,6 +1553,12 @@ model Order {
   pickupTime                DateTime
   returnTime                DateTime
   status                    String
+  inventoryDecisionStatus   String                                @default("pending")
+  inventoryDecisionReason   String?
+  inventoryDecisionAt       DateTime?
+  inventoryDecisionById     String?
+  paymentDeadline          DateTime?
+  pricingVersion           Int                                   @default(1)
   totalAmount               Int
   actualAmount              Int
   commissionPlanId          String?

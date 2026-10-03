@@ -17,6 +17,9 @@
 
       <div class="hero-actions">
         <el-button @click="goBack">返回列表</el-button>
+        <el-button v-if="detail && canAdjustOrderAmount(detail)" :loading="busy" @click="handleAdjustOrderAmount">
+          修改订单价格
+        </el-button>
         <el-button
           v-if="detail && canReviewOrderDecision(detail)"
           type="primary"
@@ -88,13 +91,10 @@
             <div>
               <h3>订单流转</h3>
               <p class="section-copy">
-                普通租赁订单由支付确认、订单确认、取车交付、还车回收等业务节点自动推进；现场记录用于执行回看、人员补录和异常兜底。
+                普通租赁订单由库存确认、用户支付、取车交付、还车回收等业务节点推进；用户支付与后台库存确认可以先后发生。
               </p>
               <p v-if="detail && canReviewOrderDecision(detail)" class="section-copy section-copy--warning">
-                当前订单已付款，需先完成订单确认或拒单；确认后系统会自动生成或衔接取车交付记录。
-              </p>
-              <p v-else-if="detail && needsPaymentConfirmationBeforeDecision(detail)" class="section-copy section-copy--warning">
-                {{ ORDER_PAYMENT_UNCONFIRMED_MESSAGE }}
+                请先核实车辆库存；确认有库存后允许用户支付，确认无库存则关闭订单并按已支付金额进入退款处理。
               </p>
             </div>
             <div v-if="fulfillmentQueryPlan.status === 'ready'" class="section-actions">
@@ -713,6 +713,7 @@ import {
 import { fetchAdminVehicles } from '@/api/vehicles'
 import {
   archiveOrder,
+  adjustAdminOrderAmount,
   assignOrderFulfillment,
   cancelOrder,
   fetchOrderDetail,
@@ -744,10 +745,8 @@ import {
   createOrderDetailFulfillmentLoadCoordinator,
   createOrderDetailFulfillmentSnapshot,
   evaluateOrderDetailLoad,
-  needsPaymentConfirmationBeforeDecision,
   normalizeOrderDetailPayload,
   normalizeOrderDetailTarget,
-  ORDER_PAYMENT_UNCONFIRMED_MESSAGE,
   type OrderDetailFulfillmentSnapshot
 } from '../order-detail-page-logic'
 import { formatOrderBookingExtras } from '../order-list-page-logic'
@@ -1744,6 +1743,45 @@ async function handleOrderDecision(action: 'approve' | 'reject') {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '订单确认操作失败'
     return 'error'
+  } finally {
+    busy.value = false
+  }
+}
+
+function canAdjustOrderAmount(order: OrderRecord) {
+  const status = typeof order.status === 'string' ? order.status : order.status.code
+  return ['pending', 'paid', 'confirmed'].includes(status) && order.inventoryDecisionStatus !== 'rejected'
+}
+
+async function handleAdjustOrderAmount() {
+  const order = detail.value
+  if (!order) return
+  const result = await ElMessageBox.prompt(
+    `当前应付金额：${formatAmount(order.actualAmount)}。请输入新的应付金额和改价原因。`,
+    '修改订单价格',
+    {
+      inputValue: String(order.actualAmount ?? ''),
+      inputPlaceholder: '新的应付金额（元）',
+      inputPattern: /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/,
+      inputErrorMessage: '请输入有效的元金额',
+      distinguishCancelAndClose: true
+    }
+  ).catch(() => null)
+  if (!result) return
+  const reason = await ElMessageBox.prompt('请填写改价原因', '改价原因', {
+    inputPlaceholder: '例如：调整租金或保险方案',
+    inputPattern: /\S+/,
+    inputErrorMessage: '请填写改价原因'
+  }).then((item) => item.value.trim()).catch(() => '')
+  if (!reason) return
+  const nextAmount = Number(result.value)
+  busy.value = true
+  try {
+    const response = await adjustAdminOrderAmount(order.id || order.orderNo, { actualAmount: nextAmount, reason })
+    ElMessage.success(response.refundAmount > 0 ? `改价完成，待退款 ${formatAmount(response.refundAmount)}` : response.topUpAmount > 0 ? `改价完成，待补款 ${formatAmount(response.topUpAmount)}` : '订单价格已更新')
+    await loadDetail({ force: true })
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '订单改价失败')
   } finally {
     busy.value = false
   }

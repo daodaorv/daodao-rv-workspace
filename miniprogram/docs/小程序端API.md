@@ -5845,3 +5845,10 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 - 当前阶段已提供公开读模型和提交入口；后台上架审核、寄售评估签约与销售锁车工作区仍需后续阶段完成。
 
 > 商城后台寄售授权凭证必须引用按委托隔离的受控私有 FileAsset；公开 API 不返回凭证地址。
+
+## 2026-10-03 租赁订单支付与库存确认
+
+- 订单详情返回 `inventoryDecisionStatus`、`inventoryDecisionReason`、`paymentDeadline`、`pricingVersion`；库存确认表示车辆库存接受/拒绝，与用户是否支付无关。
+- `pending` 和 `confirmed` 订单均可发起支付；取消订单不可支付。改价后客户端必须重新读取订单详情和最新 `pricingVersion`。
+- 订单金额只展示 `actualAmount` 应付租金，押金和违章押金单独展示为预授权/保证金，不计入应付。
+- 订单详情的支付汇总以 `paymentReconciliation` 为准，展示净收款、待补款和待退款；历史支付金额不会被覆盖。
