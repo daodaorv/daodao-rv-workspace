@@ -270,4 +270,22 @@ describe('system settings page flow', () => {
       }
     })
   })
+
+  it('normalizes payment and refund callback URLs for both channels', () => {
+    const normalized = normalizeSystemSettingsPayload({
+      settings: [
+        { category: 'wechat', config: { notifyUrl: ' https://example.com/wechat ', refundNotifyUrl: ' https://example.com/wechat-refund ' } },
+        { category: 'alipay', config: { notifyUrl: ' https://example.com/alipay ', refundNotifyUrl: ' https://example.com/alipay-refund ' } }
+      ]
+    })
+
+    expect(normalized.wechat.config).toMatchObject({
+      notifyUrl: 'https://example.com/wechat',
+      refundNotifyUrl: 'https://example.com/wechat-refund'
+    })
+    expect(normalized.alipay.config).toMatchObject({
+      notifyUrl: 'https://example.com/alipay',
+      refundNotifyUrl: 'https://example.com/alipay-refund'
+    })
+  })
 })
