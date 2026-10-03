@@ -14,6 +14,7 @@ import {
   getVehicleSourceTypeLabel,
   getVehicleTypeLabel,
   normalizeAdminVehicleListPayload,
+  normalizeAdminVehiclePayload,
   normalizeAdminVehicleInventoryCalendarPayload,
   normalizeRichTextHtml,
   normalizeVehicleSourceType,
@@ -22,6 +23,19 @@ import {
 } from '@/modules/vehicles/admin-vehicles-page-logic'
 
 describe('admin vehicles page flow', () => {
+  it('preserves vehicle detail fields when opening the edit form', () => {
+    const vehicle = normalizeAdminVehiclePayload({
+      id: 'vehicle-1', storeId: 'store-1', name: '房车', brand: '品牌', model: '型号',
+      vehicleType: 'motorhome_c', status: 'available', rentalBasePriceCents: 68000,
+      parameters: { code: '001', enabled: true }, configurations: ['太阳能板'],
+      dimensions: { lengthMm: 5990, widthMm: 2100, heightMm: 2800 },
+      store: {}, summary: {}
+    })
+    const form = buildVehicleProfileForm(vehicle)
+    expect(form.parametersText).toContain('001')
+    expect(form.configurationsText).toBe('太阳能板')
+    expect(form.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
+  })
   it('guards duplicate loads and normalizes status filters', () => {
     expect(evaluateAdminVehicleLoad({ loading: true })).toEqual({ status: 'busy' })
     expect(evaluateAdminVehicleLoad({ loading: false })).toEqual({ status: 'ready' })

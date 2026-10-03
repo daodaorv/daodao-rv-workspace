@@ -605,6 +605,11 @@
         </div>
         <label class="full">选装包<el-input v-model="profileForm.configurationsText" type="textarea" :rows="3" placeholder="每行一个选装包" /></label>
         <label class="full">参数（JSON）<el-input v-model="profileForm.parametersText" type="textarea" :rows="4" placeholder='{"水箱容量L":200,"电池容量Ah":400}' /></label>
+        <div class="full dimensions-grid">
+          <label>车长（毫米）<el-input-number v-model="profileForm.dimensions.lengthMm" :min="0" :controls="false" /></label>
+          <label>车宽（毫米）<el-input-number v-model="profileForm.dimensions.widthMm" :min="0" :controls="false" /></label>
+          <label>车高（毫米）<el-input-number v-model="profileForm.dimensions.heightMm" :min="0" :controls="false" /></label>
+        </div>
         <div class="full structured-field">
           <span class="structured-field__label">标签</span>
           <el-checkbox-group v-model="profileTagSelections" @change="syncProfileTagText">

@@ -252,6 +252,9 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
     return success({
       ...summary,
       description: vehicle.description,
+      parameters: vehicle.parameters ?? {},
+      configurations: vehicle.configurations ?? [],
+      dimensions: vehicle.dimensions ?? {},
       sleepCapacity: vehicle.beds,
       gallery: summary.images,
       weeklyDiscount: 0.9,
@@ -260,7 +263,8 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
         fuelType: vehicle.fuelType,
         transmission: summary.transmission,
         seats: vehicle.seats,
-        beds: vehicle.beds
+        beds: vehicle.beds,
+        dimensions: vehicle.dimensions ?? {}
       },
       equipment: summary.features,
       insurance: {

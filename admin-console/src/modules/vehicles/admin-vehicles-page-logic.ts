@@ -240,6 +240,13 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     image: normalizeString(source.image),
     images: Array.isArray(source.images) ? source.images : [],
     features: Array.isArray(source.features) ? source.features : [],
+    parameters: isRecord(source.parameters) ? source.parameters : {},
+    configurations: Array.isArray(source.configurations) ? source.configurations : [],
+    dimensions: isRecord(source.dimensions) ? {
+      lengthMm: normalizeNumber(source.dimensions.lengthMm) || undefined,
+      widthMm: normalizeNumber(source.dimensions.widthMm) || undefined,
+      heightMm: normalizeNumber(source.dimensions.heightMm) || undefined
+    } : {},
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
     vin: normalizeString(source.vin) || null,
@@ -570,7 +577,7 @@ export interface AdminVehicleProfileForm {
   featuresText: string
   parametersText: string
   configurationsText: string
-  dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
+  dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tagsText: string
   licensePlate: string
   vin: string
@@ -826,7 +833,7 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     featuresText: normalizeStringArray(vehicle?.features).join('\n'),
     parametersText: vehicle && vehicle.parameters ? JSON.stringify(vehicle.parameters, null, 2) : '',
     configurationsText: normalizeStringArray(vehicle?.configurations).join('\n'),
-    dimensions: vehicle?.dimensions ?? undefined,
+    dimensions: vehicle?.dimensions ?? {},
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
     vin: vehicle?.vin ?? '',
