@@ -146,6 +146,7 @@
 import { ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { BUSINESS } from '@/constants/business'
+import { bindWechatIdentity } from '@/api/auth'
 import {
   getWalletSummary,
   getWalletTransactions,
@@ -277,6 +278,11 @@ async function confirmWithdraw() {
   submittingWithdrawal.value = true
 
   try {
+    if (selectedAccountType.value === 'wechat') {
+      const loginResult = await new Promise<{ code?: string }>((resolve, reject) => uni.login({ provider: 'weixin', success: resolve, fail: reject }))
+      if (!loginResult.code) throw new Error('微信身份授权失败，请重试')
+      await bindWechatIdentity(loginResult.code)
+    }
     const result = await withdrawWallet({
       amount: Number(withdrawAmount.value),
       accountType: selectedAccountType.value,

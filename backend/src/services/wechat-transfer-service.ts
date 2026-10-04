@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { prisma } from '../lib/prisma.js'
 import { createWechatMerchantTransfer, queryWechatMerchantTransfer } from './online-payment-gateway.js'
-import { paymentError } from './online-payment-gateway.js'
+import { paymentError, wechatConfig } from './online-payment-gateway.js'
 import { createWalletTransaction } from './wallet-service.js'
 
 const terminal = new Set(['SUCCESS', 'CLOSED', 'FAILED'])
@@ -9,13 +9,19 @@ const channelStates = new Set(['ACCEPTED', 'PROCESSING', 'WAIT_USER_CONFIRM', 'T
 const transferNo = () => `WT${randomBytes(15).toString('hex')}`
 
 export async function submitWalletWechatTransfer(input: { withdrawalId: string }) {
+  const config = await wechatConfig()
   const transfer = await prisma.$transaction(async tx => {
     const withdrawal = await tx.walletWithdrawal.findUnique({ where: { id: input.withdrawalId } })
     if (!withdrawal || withdrawal.status !== 'approved') throw paymentError('提现尚未审核通过或已处理', 409)
     if (withdrawal.accountType !== 'wechat') throw paymentError('当前提现账户不是微信账户', 409)
     const existing = await tx.walletTransfer.findUnique({ where: { withdrawalId: withdrawal.id } })
     if (existing) return existing
-    return tx.walletTransfer.create({ data: { transferNo: transferNo(), withdrawalId: withdrawal.id, accountId: withdrawal.accountId, openId: withdrawal.accountInfo, amount: withdrawal.amount, status: 'SUBMITTING' } })
+    const identity = await tx.customerIdentity.findFirst({
+      where: { accountId: withdrawal.accountId, channel: 'wechat', metadata: { path: ['appId'], equals: config.appId } },
+      orderBy: { updatedAt: 'desc' }
+    })
+    if (!identity?.externalId) throw paymentError('未绑定当前支付小程序的微信身份，请重新授权后申请提现', 409)
+    return tx.walletTransfer.create({ data: { transferNo: transferNo(), withdrawalId: withdrawal.id, accountId: withdrawal.accountId, openId: identity.externalId, amount: withdrawal.amount, status: 'SUBMITTING' } })
   })
   if (terminal.has(transfer.status)) return transfer
   try {
