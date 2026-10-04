@@ -17,9 +17,10 @@ COPY src ./src
 COPY tests ./tests
 COPY tsconfig.json ./
 COPY tsconfig.build.json ./
+COPY docker-backend-entrypoint.mjs ./docker-backend-entrypoint.mjs
 
 RUN npx tsc -p tsconfig.build.json
 
 EXPOSE 3001
 
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/src/index.js"]
+CMD ["node", "docker-backend-entrypoint.mjs"]
