@@ -1,5 +1,11 @@
 # 本地环境与验证
 
+## 2026-10-04 PC、后端与数据库本地刷新
+
+本地快速刷新范围只包括 PC 管理端、后端和本地 PostgreSQL。执行 `npm.cmd run dev:refresh` 会启动 Docker PostgreSQL、执行后端 Prisma migration，然后启动宿主机后端 `tsx watch` 与 PC 管理端 Vite。执行 `npm.cmd run dev:status` 可查看当前 Git SHA、源码时间、PC/后端响应、Docker 容器和 migration 状态。
+
+小程序端和移动管理端不由根启动器生成产物。H5、微信和支付宝端均使用 HBuilderX 根据当前源码直接重新生成；HBuilderX 的生成结果不纳入 PC/后端本地服务状态判断。
+
 ## 2026-10-01 整改质量检查入口
 
 首次安装须在根目录执行 `npm ci`，再安装四端依赖；根目录新增 ESLint、Vue/TS 解析器和 Prettier，CI 已同步根锁文件安装。`npm run lint` 现在执行真实 ESLint、车辆类型同步和移动端结构检查；类型检查仍独立执行 `npm run typecheck`。

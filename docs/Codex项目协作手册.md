@@ -229,19 +229,3 @@ npm --prefix miniprogram run test:smoke
 ### 幂等响应契约防回归（2026-10-02）
 
 创建、并发重试、顺序重放必须返回同一契约的字段和状态。测试必须断言每个并发响应及明确的顺序重放，不依赖Promise.all数组中第一个响应恰好执行创建分支。带关联数据的原始数据库记录必须经过与首次创建相同的响应映射；不得通过降低断言或反复重跑CI掩盖竞态问题。
-
-## 用户需求确认门（2026-10-02）
-
-新需求或项目修改必须先由 Codex 与用户完整确认。Codex 先调查当前事实，再向用户说明目标、范围、排除项、影响、验收标准和未决问题；用户明确回复“可以发布任务”后，才允许创建或更新 GitHub Issue、通知 WorkBuddy 或进入编码交接。确认前只能保留本地草稿，不能把未确认内容发布为可执行任务。已有 PR 的范围扩大、迁移、权限和发布计划变化同样适用。
-
-## GPT-6.1 Codex 与 WorkBuddy AI 协作规则（2026-10-02）
-
-- WorkBuddy 编码前根据实际专家列表匹配任务能力；理解确认说明专家/专家团名称、选择理由和文件归属，PR提供真实调用证据和验证结果。具体执行规则见协作协议“WorkBuddy 专家选择与执行证据”。
-
-- WorkBuddy 或专家的质疑必须进入对应 GitHub Issue/PR 评论，使用 Q 编号、证据、影响、待决定和状态字段；Codex 逐条答复，涉及需求变化先与用户确认，WorkBuddy 回写理解和执行方案后再继续。未关闭的影响性质疑会阻止任务发布和 `APPROVED`。
-
-- 协作协议：[`Codex-WorkBuddy-GitHub协作协议`](Codex-WorkBuddy-GitHub协作协议.md)。
-- GitHub 是需求、分支、PR、审查和验收交接事实源；不新增 `shared-brain` 平行事实源。
-- Codex 使用 GPT-6.1 Sol 负责规划、实际 diff 审查和验收；WorkBuddy AI 负责独立分支实现、自测和 PR。
-- WorkBuddy 不得直接修改 `main`、自行合并 PR 或执行生产部署；用户在 Codex 给出 `APPROVED`、required checks 通过且无未解决评论后人工合并。
-- 具体任务仍须遵守四端契约、文档模块 CHANGELOG、根 lint/typecheck/test 和与风险匹配的外部验收边界。

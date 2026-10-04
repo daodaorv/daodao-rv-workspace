@@ -30,6 +30,8 @@
     "dev:backend": "npm --prefix backend run dev",
     "dev:admin": "npm --prefix admin-console run dev -- --host 0.0.0.0",
     "dev:all": "node scripts/start-dev-all.mjs",
+    "dev:refresh": "node scripts/start-dev-all.mjs",
+    "dev:status": "node scripts/dev-status.mjs",
     "desktop:wechat": "node scripts/open-wechat-devtools.mjs",
     "desktop:hbuilderx": "node scripts/open-hbuilderx.mjs",
     "sync:vehicle-types": "node scripts/sync-vehicle-types.mjs",
