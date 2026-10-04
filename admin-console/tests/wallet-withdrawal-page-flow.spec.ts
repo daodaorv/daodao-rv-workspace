@@ -29,6 +29,7 @@ function createWithdrawal(overrides: Partial<WalletWithdrawalRecord> = {}): Wall
     status: 'pending',
     reviewRemark: null,
     reviewedAt: null,
+    transfer: null,
     createdAt: '2026-04-30T08:00:00.000Z',
     applicant: {
       id: 'user-1',
@@ -146,6 +147,7 @@ describe('wallet withdrawal page flow guards', () => {
       status: 'pending',
       reviewRemark: undefined,
       reviewedAt: undefined,
+      transfer: null,
       createdAt: '2026-04-30',
       applicant: {
         id: '',

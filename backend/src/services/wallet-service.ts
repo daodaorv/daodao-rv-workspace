@@ -89,6 +89,16 @@ export function toWalletWithdrawalPayload(
       nickname: string
       phone: string
     }
+    transfer?: {
+      transferNo: string
+      provider: string
+      status: string
+      channelBillNo: string | null
+      packageInfo: string | null
+      failureMessage: string | null
+      notifyReceivedAt: Date | null
+      succeededAt: Date | null
+    } | null
   }
 ) {
   return {
@@ -107,6 +117,18 @@ export function toWalletWithdrawalPayload(
           id: withdrawal.account.id,
           nickname: withdrawal.account.nickname,
           phone: withdrawal.account.phone
+        }
+      : null
+    ,transfer: withdrawal.transfer
+      ? {
+          transferNo: withdrawal.transfer.transferNo,
+          provider: withdrawal.transfer.provider,
+          status: withdrawal.transfer.status,
+          channelBillNo: withdrawal.transfer.channelBillNo,
+          packageInfo: withdrawal.transfer.packageInfo,
+          failureMessage: withdrawal.transfer.failureMessage,
+          notifyReceivedAt: withdrawal.transfer.notifyReceivedAt?.toISOString() ?? null,
+          succeededAt: withdrawal.transfer.succeededAt?.toISOString() ?? null
         }
       : null
   }

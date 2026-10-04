@@ -78,7 +78,25 @@
           >
             驳回
           </el-button>
-          <span v-else class="action-placeholder">已处理</span>
+          <el-button
+            v-if="row.status === 'approved' && row.accountType === 'wechat' && !row.transfer"
+            link
+            type="primary"
+            :disabled="!canReviewWithdrawalAction"
+            :loading="activeWithdrawalId === row.id && activeAction === ''"
+            @click="handleTransfer(row)"
+          >
+            提交微信转账
+          </el-button>
+          <el-button
+            v-else-if="row.status === 'approved' && row.accountType === 'wechat' && row.transfer && ['PROCESSING', 'SUBMITTING'].includes(row.transfer.status)"
+            link
+            type="warning"
+            disabled
+          >
+            转账处理中
+          </el-button>
+          <span v-else class="action-placeholder">{{ row.transfer ? `转账：${row.transfer.status}` : '已处理' }}</span>
         </template>
       </el-table-column>
     </el-table>
@@ -110,7 +128,7 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus'
-import { fetchWalletWithdrawals, reviewWalletWithdrawal } from '@/api/wallet'
+import { fetchWalletWithdrawals, reviewWalletWithdrawal, submitWalletTransfer } from '@/api/wallet'
 import type { WalletWithdrawalRecord, WalletWithdrawalStatus } from '@/api/types/finance'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -175,7 +193,9 @@ function getStatusLabel(status: WalletWithdrawalStatus) {
     {
       pending: '待审核',
       approved: '已通过',
-      rejected: '已驳回'
+      rejected: '已驳回',
+      paid: '已出款',
+      transfer_failed: '转账失败'
     }[status] || '--'
   )
 }
@@ -185,7 +205,9 @@ function getStatusTagType(status: WalletWithdrawalStatus) {
     {
       pending: 'warning',
       approved: 'success',
-      rejected: 'danger'
+      rejected: 'danger',
+      paid: 'success',
+      transfer_failed: 'danger'
     }[status] || 'info'
   ) as 'success' | 'warning' | 'danger' | 'info'
 }
@@ -332,6 +354,32 @@ async function handleReview(withdrawal: WalletWithdrawalRecord, action: 'approve
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '提现审核失败'
     return 'error'
+  } finally {
+    activeWithdrawalId.value = ''
+    activeAction.value = ''
+  }
+}
+
+async function handleTransfer(withdrawal: WalletWithdrawalRecord) {
+  if (!canReviewWithdrawalAction.value || activeWithdrawalId.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认向提现单 ${withdrawal.withdrawalNo} 提交微信商家转账吗？实际出款将受服务端转账开关、场景和限额控制。`,
+      '提交微信转账',
+      { type: 'warning', confirmButtonText: '确认提交', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  activeWithdrawalId.value = withdrawal.id
+  activeAction.value = ''
+  errorMessage.value = ''
+  try {
+    const payload = await submitWalletTransfer(withdrawal.id)
+    ElMessage.success(`提现 ${payload.transferNo} 已提交，当前状态：${payload.status}`)
+    await loadWithdrawals()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '微信转账提交失败'
   } finally {
     activeWithdrawalId.value = ''
     activeAction.value = ''

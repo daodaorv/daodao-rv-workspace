@@ -8,7 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { ReviewWalletWithdrawalParams, ReviewWalletWithdrawalResult, WalletWithdrawalListPayload, WalletWithdrawalListQuery } from './types/finance'
+import type { ReviewWalletWithdrawalParams, ReviewWalletWithdrawalResult, SubmitWalletTransferResult, WalletWithdrawalListPayload, WalletWithdrawalListQuery } from './types/finance'
 
 function buildWithdrawalQuery(params?: WalletWithdrawalListQuery) {
   const query = new URLSearchParams()
@@ -45,5 +45,12 @@ export function reviewWalletWithdrawal(data: ReviewWalletWithdrawalParams) {
       method: 'POST',
       body: JSON.stringify(body)
     }
+  )
+}
+
+export function submitWalletTransfer(id: string) {
+  return request<SubmitWalletTransferResult>(
+    `/admin/v1/wallet/withdrawals/${encodeRequiredPathParam(id, 'id')}/transfer`,
+    { method: 'POST' }
   )
 }

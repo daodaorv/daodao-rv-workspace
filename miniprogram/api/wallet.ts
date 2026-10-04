@@ -83,6 +83,28 @@ export function withdrawWallet(params: WithdrawParams): Promise<WalletWithdrawal
   return post<WalletWithdrawalResult>('/v1/wallet/withdraw', params).then((response) => response.data)
 }
 
+export function getWalletTransfer(withdrawalNo: string) {
+  return get<{ transferNo: string; status: string; packageInfo: string | null; appId: string; mchId: string }>(`/v1/wallet/withdrawals/${encodeURIComponent(withdrawalNo)}/transfer`).then((response) => response.data)
+}
+
+export async function requestWechatMerchantTransfer(input: { packageInfo: string; appId: string; mchId: string }) {
+  const wxApi = (globalThis as typeof globalThis & {
+    wx?: { requestMerchantTransfer?: (options: Record<string, unknown>) => void }
+  }).wx
+  if (!wxApi?.requestMerchantTransfer) {
+    throw new Error('当前客户端不支持微信收款确认，请使用已发布的小程序版本')
+  }
+  return new Promise<void>((resolve, reject) => {
+    wxApi.requestMerchantTransfer!({
+      packageInfo: input.packageInfo,
+      appId: input.appId,
+      mchId: input.mchId,
+      success: () => resolve(),
+      fail: (error: unknown) => reject(error instanceof Error ? error : new Error('微信收款确认未完成'))
+    })
+  })
+}
+
 export interface RechargeParams {
   amount: number
   paymentMethod: 'wechat' | 'alipay' | 'bank_transfer'
