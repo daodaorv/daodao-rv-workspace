@@ -12,7 +12,9 @@ import {
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
 import { createSession, revokeSession, rotateSession } from '../../services/session-service.js'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
-import { wechatConfig } from '../../services/online-payment-gateway.js'
+import { alipayConfig, wechatConfig } from '../../services/online-payment-gateway.js'
+import { getSystemSettingPayload } from '../../services/system-settings-service.js'
+import { prisma } from '../../lib/prisma.js'
 
 const inviteAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 
@@ -67,6 +69,40 @@ const bindPhoneSchema = z.object({
   phone: z.string().min(11),
   code: z.string().optional()
 })
+
+async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | 'alipay', externalId: string, profile: { displayName?: string; avatar?: string; phone?: string }, refreshTokenTtlDays: number) {
+  const existing = await app.prisma.customerIdentity.findUnique({ where: { channel_externalId: { channel, externalId } } })
+  let account = existing?.accountId ? await app.prisma.account.findUnique({ where: { id: existing.accountId }, include: { driverLicense: true } }) : null
+  let isNewUser = false
+  if (!account) {
+    const phone = profile.phone?.trim() || `${channel}_${externalId}`
+    account = await app.prisma.account.upsert({
+      where: { phone },
+      update: { nickname: profile.displayName || undefined, avatar: profile.avatar || undefined },
+      create: {
+        phone,
+        passwordHash: await hashPassword(randomUUID()),
+        nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'),
+        avatar: profile.avatar || 'https://example.com/avatar/default.png',
+        userType: 'customer',
+        roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }]
+      },
+      include: { driverLicense: true }
+    })
+    isNewUser = !existing?.accountId
+  }
+  if (account.status !== 'active' || account.userType !== 'customer') {
+    throw Object.assign(new Error('该账号无法使用平台客户登录'), { statusCode: 403 })
+  }
+  await app.prisma.customerIdentity.upsert({
+    where: { channel_externalId: { channel, externalId } },
+    create: { channel, externalId, accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel } },
+    update: { accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel } }
+  })
+  const roles = account.roles as Array<{ id: number; code: string; name: string; type: string }>
+  const session = await createSession(app, { id: account.id, phone: account.phone, userType: account.userType, roles }, refreshTokenTtlDays)
+  return success({ token: session.token, refreshToken: session.refreshToken, user: await toUserPayload(account), isNewUser })
+}
 
 type VerificationChallenge = { hash: string; expiresAt: number; attempts: number }
 const verificationChallenges = new Map<string, VerificationChallenge>()
@@ -229,15 +265,26 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   })
 
   app.post('/v1/auth/wechat-login', async (request, reply) => {
-    if (process.env.NODE_ENV !== 'test') {
-      return reply.status(503).send({ code: 503, message: '平台账号登录尚未开通，请使用手机号登录', data: null })
+    const body = platformLoginSchema.parse(request.body)
+    const { config } = await getSystemSettingPayload(prisma, 'wechat')
+    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || config.appId?.trim()
+    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim()
+    if (!appId || !secret) return reply.status(503).send({ code: 503, message: '微信小程序 AppID/AppSecret 未配置', data: null })
+    const query = new URLSearchParams({ appid: appId, secret, js_code: body.code, grant_type: 'authorization_code' })
+    const sessionResponse = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
+    const session = await sessionResponse.json() as { openid?: string; unionid?: string; errcode?: number; errmsg?: string }
+    if (!sessionResponse.ok || session.errcode || !session.openid) return reply.status(502).send({ code: 502, message: session.errmsg || '微信授权失败，请重试', data: null })
+    let phone: string | undefined
+    if (body.phoneCode) {
+      const tokenResponse = await fetch(`https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(secret)}`, { signal: AbortSignal.timeout(10000) })
+      const token = await tokenResponse.json() as { access_token?: string }
+      if (!tokenResponse.ok || !token.access_token) return reply.status(502).send({ code: 502, message: '微信手机号授权配置无效，请重试', data: null })
+      const phoneResponse = await fetch(`https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=${encodeURIComponent(token.access_token)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: body.phoneCode }), signal: AbortSignal.timeout(10000) })
+      const phonePayload = await phoneResponse.json() as { phone_info?: { phoneNumber?: string }; errcode?: number; errmsg?: string }
+      if (!phoneResponse.ok || phonePayload.errcode || !phonePayload.phone_info?.phoneNumber) return reply.status(502).send({ code: 502, message: phonePayload.errmsg || '微信手机号授权失败，请重试', data: null })
+      phone = phonePayload.phone_info.phoneNumber
     }
-    platformLoginSchema.parse(request.body)
-    const response = await issueSession(app, '13800000000', options.refreshTokenTtlDays)
-    if (!response) {
-      return reply.status(404).send({ code: 404, message: 'default account missing', data: null })
-    }
-    return response
+    return platformIdentityLogin(app, 'wechat', session.openid, { phone }, options.refreshTokenTtlDays)
   })
 
   app.post('/v1/auth/bind-wechat-identity', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -259,15 +306,13 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
   })
 
   app.post('/v1/auth/alipay-login', async (request, reply) => {
-    if (process.env.NODE_ENV !== 'test') {
-      return reply.status(503).send({ code: 503, message: '平台账号登录尚未开通，请使用手机号登录', data: null })
-    }
-    platformLoginSchema.parse(request.body)
-    const response = await issueSession(app, '13800000000', options.refreshTokenTtlDays)
-    if (!response) {
-      return reply.status(404).send({ code: 404, message: 'default account missing', data: null })
-    }
-    return response
+    const body = platformLoginSchema.parse(request.body)
+    const config = await alipayConfig()
+    if (!config.enabled) return reply.status(503).send({ code: 503, message: '支付宝开放平台登录尚未开通', data: null })
+    const identity = await config.sdk.exec('alipay.system.oauth.token', { grantType: 'authorization_code', code: body.code }, { validateSign: true })
+    const externalId = String(identity.openId || identity.userId || '')
+    if (identity.errorResponse || !externalId) return reply.status(502).send({ code: 502, message: '支付宝授权失败，请重试', data: null })
+    return platformIdentityLogin(app, 'alipay', externalId, {}, options.refreshTokenTtlDays)
   })
 
   app.post('/v1/auth/douyin-login', async (request, reply) => {

@@ -40,6 +40,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-daodao}:${POSTGRES_PASSWORD:-daodao_dev_password}@postgres:5432/${POSTGRES_DB:-daodao_dev}?schema=public
       JWT_SECRET: ${JWT_SECRET:-daodao-dev-jwt-secret}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      WECHAT_MINIPROGRAM_APP_ID: ${WECHAT_MINIPROGRAM_APP_ID:-}
+      WECHAT_MINIPROGRAM_APP_SECRET: ${WECHAT_MINIPROGRAM_APP_SECRET:-}
       JWT_EXPIRES_IN: 1h
       REFRESH_TOKEN_TTL_DAYS: 14
       PUBLIC_BASE_URL: http://127.0.0.1:${BACKEND_PORT:-3001}
