@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify'
-import { alipayConfig, decodeAlipayNotification, decodeAlipayRefundNotification, decodeWechatNotification, decodeWechatRefundNotification, parseAlipayForm, wechatConfig } from '../services/online-payment-gateway.js'
+import { alipayConfig, decodeAlipayNotification, decodeAlipayRefundNotification, decodeWechatNotification, decodeWechatRefundNotification, decodeWechatTransferNotification, parseAlipayForm, wechatConfig } from '../services/online-payment-gateway.js'
 import { settleOnlinePayment, settleOnlineRefund } from '../services/online-payment-service.js'
 import { settleUnifiedBusinessPayment, settleUnifiedBusinessRefund } from '../services/unified-business-payment-service.js'
+import { settleWalletWechatTransfer } from '../services/wechat-transfer-service.js'
 
 async function settlePaymentNotice(notice: Parameters<typeof settleOnlinePayment>[0]) {
   if (await settleUnifiedBusinessPayment(notice)) return
@@ -68,6 +69,17 @@ export async function registerPaymentNotifications(app: FastifyInstance) {
       } catch {
         request.log.warn('支付宝退款通知未完成验签或入账，等待渠道重试及主动查询')
         return reply.code(500).type('text/plain').send('failure')
+      }
+    })
+    scope.post('/api/v1/wallet/transfers/notify/wechat', { config: { rateLimit: { max: 300, timeWindow: '1 minute', keyGenerator: (request: { ip: string }) => `callback-ip:${request.ip}` } } }, async (request, reply) => {
+      try {
+        if (typeof request.body !== 'string') throw new Error('invalid body')
+        const notice = decodeWechatTransferNotification(await wechatConfig(), request.headers, request.body)
+        await settleWalletWechatTransfer(notice)
+        return reply.code(204).send()
+      } catch {
+        request.log.warn('微信商家转账通知未完成验签或入账，等待渠道重试及主动查询')
+        return reply.code(500).send({ code: 'FAIL', message: '转账通知处理失败' })
       }
     })
   })

@@ -69,6 +69,7 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['GET'], pattern: /^\/v1\/finance\/reconciliation\/files\/[^/]+\/download$/, actionCode: 'finance.reconciliation.export' },
   { pattern: /^\/v1\/finance(?:\/.*)?$/, actionCode: 'finance.view' },
   { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/review$/, actionCode: 'wallet.withdrawals.review' },
+  { methods: ['POST'], pattern: /^\/v1\/wallet\/withdrawals\/[^/]+\/transfer$/, actionCode: 'wallet.withdrawals.review' },
   { pattern: /^\/v1\/wallet\/withdrawals(?:\/.*)?$/, actionCode: 'wallet.withdrawals.view' },
   { pattern: /^\/v1\/fulfillment(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },
   { pattern: /^\/v1\/service-work-orders(?:\/.*)?$/, actionCode: 'fulfillment.dispatch' },

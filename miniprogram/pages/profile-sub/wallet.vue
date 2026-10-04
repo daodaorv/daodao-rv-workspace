@@ -28,6 +28,9 @@
       </view>
 
       <text class="balance-tip">余额可用于订单支付、营地预订等场景。</text>
+      <button v-if="pendingWithdrawalNo" class="transfer-confirm-btn" :loading="confirmingTransfer" @tap="confirmWechatTransfer">
+        查询并确认微信收款
+      </button>
     </view>
 
     <view class="quick-links">
@@ -143,10 +146,13 @@
 import { ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { BUSINESS } from '@/constants/business'
+import { bindWechatIdentity } from '@/api/auth'
 import {
   getWalletSummary,
   getWalletTransactions,
   withdrawWallet,
+  getWalletTransfer,
+  requestWechatMerchantTransfer,
   rechargeWallet,
   type WalletSummary,
   type WalletTransaction,
@@ -175,6 +181,8 @@ const showWithdrawPopup = ref(false)
 const withdrawAmount = ref<number | null>(null)
 const withdrawAccountInfo = ref('')
 const selectedAccountType = ref<WalletWithdrawalAccountType>('wechat')
+const pendingWithdrawalNo = ref('')
+const confirmingTransfer = ref(false)
 
 const minWithdrawAmount = BUSINESS.MIN_WITHDRAW_AMOUNT
 const accountTypeOptions: Array<{ value: WalletWithdrawalAccountType; label: string }> = [
@@ -270,11 +278,18 @@ async function confirmWithdraw() {
   submittingWithdrawal.value = true
 
   try {
-    await withdrawWallet({
+    if (selectedAccountType.value === 'wechat') {
+      const loginResult = await new Promise<{ code?: string }>((resolve, reject) => uni.login({ provider: 'weixin', success: resolve, fail: reject }))
+      if (!loginResult.code) throw new Error('微信身份授权失败，请重试')
+      await bindWechatIdentity(loginResult.code)
+    }
+    const result = await withdrawWallet({
       amount: Number(withdrawAmount.value),
       accountType: selectedAccountType.value,
       accountInfo: withdrawAccountInfo.value.trim()
     })
+
+    pendingWithdrawalNo.value = result.withdrawalNo
 
     uni.showToast({
       title: '提现申请已提交',
@@ -286,6 +301,30 @@ async function confirmWithdraw() {
     showToast(error instanceof Error ? error.message : '提现申请失败')
   } finally {
     submittingWithdrawal.value = false
+  }
+}
+
+async function confirmWechatTransfer() {
+  if (!pendingWithdrawalNo.value || confirmingTransfer.value) return
+  confirmingTransfer.value = true
+  try {
+    const transfer = await getWalletTransfer(pendingWithdrawalNo.value)
+    if (transfer.status === 'SUCCESS') {
+      showToast('微信转账已完成')
+      pendingWithdrawalNo.value = ''
+      await loadWalletPage()
+      return
+    }
+    if (!transfer.packageInfo) {
+      showToast(`当前状态：${transfer.status}，请稍后再试`)
+      return
+    }
+    await requestWechatMerchantTransfer({ packageInfo: transfer.packageInfo, appId: transfer.appId, mchId: transfer.mchId })
+    showToast('已完成微信收款确认，请稍后刷新状态')
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : '微信收款确认失败')
+  } finally {
+    confirmingTransfer.value = false
   }
 }
 

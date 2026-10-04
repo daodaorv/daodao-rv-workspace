@@ -31,10 +31,10 @@ function keyFile(name: string) {
   try { return readFileSync(required(process.env[name], name), 'utf8') }
   catch { throw paymentError(`支付密钥文件不可读取：${name}`, 503) }
 }
-export function httpsCallback(url: string, provider: PaymentProvider, kind: 'payment' | 'refund' = 'payment') {
+export function httpsCallback(url: string, provider: PaymentProvider, kind: 'payment' | 'refund' | 'transfer' = 'payment') {
   const parsed = new URL(required(url, '支付回调地址'))
   if (parsed.protocol !== 'https:' || parsed.search || parsed.hash || parsed.username || parsed.password ||
-      parsed.pathname !== `/api/v1/${kind === 'refund' ? 'refunds' : 'payments'}/notify/${provider}`) {
+      parsed.pathname !== (kind === 'refund' ? `/api/v1/refunds/notify/${provider}` : kind === 'transfer' ? `/api/v1/wallet/transfers/notify/${provider}` : `/api/v1/payments/notify/${provider}`)) {
     throw paymentError('请配置正式 HTTPS 支付回调地址', 503)
   }
   return parsed.toString()
@@ -184,6 +184,28 @@ export async function queryOnlineRefund(provider: PaymentProvider, refundNo: str
   return { provider, refundNo, paymentNo: paymentNo || String(result.outTradeNo || ''), channelRefundNo: result.tradeNo ? String(result.tradeNo) : undefined, amount, status: amount > 0 ? 'SUCCESS' : 'PROCESSING' }
 }
 
+export async function createWechatMerchantTransfer(input: { transferNo: string; openId: string; amount: number; remark: string }) {
+  if (process.env.WECHAT_TRANSFER_ENABLED !== 'true') throw paymentError('微信商家转账尚未开启，请完成场景与运营账户配置', 503)
+  const sceneId = process.env.WECHAT_TRANSFER_SCENE_ID?.trim()
+  if (!sceneId) throw paymentError('微信商家转账缺少转账场景 ID', 503)
+  const publicBaseUrl = process.env.PUBLIC_BASE_URL?.trim()
+  if (!publicBaseUrl) throw paymentError('微信商家转账缺少公网回调基础地址', 503)
+  const config = await wechatConfig()
+  const result = await wechatRequest(config, '/v3/fund-app/mch-transfer/transfer-bills', {
+    appid: config.appId, out_bill_no: input.transferNo, transfer_scene_id: sceneId,
+    openid: input.openId, transfer_amount: input.amount, transfer_remark: input.remark,
+    notify_url: httpsCallback(`${publicBaseUrl}/api/v1/wallet/transfers/notify/wechat`, 'wechat', 'transfer'),
+    user_recv_perception: '钱包提现'
+  })
+  return { state: String(result.state || 'WAIT_USER_CONFIRM'), channelBillNo: result.transfer_bill_no ? String(result.transfer_bill_no) : undefined, packageInfo: result.package_info ? String(result.package_info) : undefined }
+}
+
+export async function queryWechatMerchantTransfer(transferNo: string) {
+  const config = await wechatConfig()
+  const result = await wechatRequest(config, `/v3/fund-app/mch-transfer/transfer-bills/out-bill-no/${encodeURIComponent(transferNo)}`)
+  return { state: String(result.state || ''), channelBillNo: result.transfer_bill_no ? String(result.transfer_bill_no) : undefined }
+}
+
 const wechatTransaction = z.object({
   appid: z.string().min(1), mchid: z.string().min(1), out_trade_no: z.string().min(1), transaction_id: z.string().min(1),
   trade_state: z.literal('SUCCESS'), trade_type: z.literal('JSAPI'), success_time: z.string().datetime({ offset: true }),
@@ -242,6 +264,16 @@ export function decodeWechatRefundNotification(config: Pick<WechatConfig, 'publi
   const amount = z.object({ refund: z.number().int().positive(), total: z.number().int().positive().optional() }).parse(value.amount)
   const status = z.enum(['PROCESSING', 'SUCCESS', 'CLOSED', 'ABNORMAL']).parse(value.refund_status)
   return { provider: 'wechat', refundNo: z.string().min(1).parse(value.out_refund_no), paymentNo: z.string().min(1).parse(value.out_trade_no), channelRefundNo: z.string().min(1).parse(value.refund_id), amount: amount.refund, totalAmount: amount.total, status, succeededAt: value.success_time ? new Date(String(value.success_time)) : undefined }
+}
+
+export function decodeWechatTransferNotification(config: Pick<WechatConfig, 'publicKey' | 'publicKeyId' | 'apiV3Key'>, headers: Record<string, string | string[] | undefined>, raw: string) {
+  verifyWechatMessage(config, headers, raw)
+  const envelope = z.object({ resource: z.object({ algorithm: z.literal('AEAD_AES_256_GCM'), ciphertext: z.string(), nonce: z.string(), associated_data: z.string().default('') }) }).parse(JSON.parse(raw))
+  const encrypted = Buffer.from(envelope.resource.ciphertext, 'base64')
+  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(config.apiV3Key), envelope.resource.nonce)
+  decipher.setAuthTag(encrypted.subarray(-16)); decipher.setAAD(Buffer.from(envelope.resource.associated_data))
+  const value = JSON.parse(Buffer.concat([decipher.update(encrypted.subarray(0, -16)), decipher.final()]).toString('utf8')) as Record<string, unknown>
+  return { transferNo: z.string().min(1).parse(value.out_bill_no), state: z.string().min(1).parse(value.state), channelBillNo: value.transfer_bill_no ? String(value.transfer_bill_no) : undefined }
 }
 
 export function decodeAlipayRefundNotification(config: Awaited<ReturnType<typeof alipayConfig>>, raw: string): RefundNotice | null {

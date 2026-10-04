@@ -2,9 +2,21 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand-card">
+        <span class="brand-mark" aria-hidden="true">D</span>
+        <div class="brand-card__copy">
         <p class="brand-card__eyebrow">DAODAO RV</p>
         <strong>运营控制台</strong>
         <span>按业务办理订单、审核与履约，集中管理资源和资金。</span>
+        </div>
+      </div>
+
+      <div class="account account--sidebar" aria-label="当前登录状态">
+        <div class="account__avatar" aria-hidden="true">{{ authStore.displayName.slice(0, 1) || '管' }}</div>
+        <div class="account__meta">
+          <strong>{{ authStore.displayName }}</strong>
+          <span>{{ authStore.profile?.phone || '平台管理员' }}</span>
+        </div>
+        <button class="sidebar-logout" type="button" @click="handleLogout">退出</button>
       </div>
 
       <nav class="nav" aria-label="PC 管理端导航">
@@ -14,12 +26,16 @@
           class="nav__group"
           :class="{ 'nav__group--active': group.key === activeGroupKey }"
         >
+          <p v-if="navigationSection(group.key) !== navigationSection(menuGroups[menuGroups.indexOf(group) - 1]?.key ?? '')" class="nav__section-label">
+            {{ navigationSection(group.key) }}
+          </p>
           <button
             class="nav__group-button"
             type="button"
             :aria-expanded="isGroupOpen(group.key)"
             @click="toggleGroup(group.key)"
           >
+            <span class="nav__group-index" aria-hidden="true">{{ String(menuGroups.indexOf(group) + 1).padStart(2, '0') }}</span>
             <span class="nav__group-meta">
               <strong>{{ group.label }}</strong>
               <small>{{ group.helper }}</small>
@@ -44,22 +60,13 @@
     </aside>
 
     <main class="content">
-      <header class="content__header">
-        <div>
-          <p class="content__eyebrow">{{ currentSection }}</p>
-          <h1>{{ currentTitle }}</h1>
+      <section class="content__body" :data-page-title="currentTitle" :data-page-section="currentSection" :aria-label="currentItemHelper">
+        <div v-if="childError" class="shell-error" role="alert">
+          <strong>页面加载失败</strong>
+          <p>{{ childError }}</p>
+          <button type="button" class="ghost-button" @click="reloadCurrentPage">重新加载</button>
         </div>
-        <div class="account">
-          <div class="account__meta">
-            <strong>{{ authStore.displayName }}</strong>
-            <span>{{ authStore.profile?.phone || '平台管理员' }}</span>
-          </div>
-          <button class="ghost-button" type="button" @click="handleLogout">退出</button>
-        </div>
-      </header>
-
-      <section class="content__body">
-        <el-config-provider :locale="zhCn"><RouterView /></el-config-provider>
+        <el-config-provider v-else :locale="zhCn"><RouterView /></el-config-provider>
       </section>
       <footer class="app-version">版本 {{ APP_VERSION }}</footer>
     </main>
@@ -67,7 +74,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onErrorCaptured, ref, watch } from 'vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -79,37 +86,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const expandedGroupKeys = ref(new Set<string>())
-const menuGroups = computed(() => buildAuthorizedMenuGroups(authStore.permissionSet))
-
-const activeMenuPath = computed(() => {
-  if (route.name === 'order-detail') {
-    return '/orders'
-  }
-
-  return route.path
-})
-
-const activeGroupKey = computed(() => {
-  return menuGroups.value.find((group) => group.items.some((item) => item.to === activeMenuPath.value))?.key ?? ''
-})
-
-function isGroupOpen(groupKey: string) {
-  return groupKey === activeGroupKey.value || expandedGroupKeys.value.has(groupKey)
-}
-
-function toggleGroup(groupKey: string) {
-  const nextGroupKeys = new Set(expandedGroupKeys.value)
-  if (nextGroupKeys.has(groupKey)) {
-    nextGroupKeys.delete(groupKey)
-  } else {
-    nextGroupKeys.add(groupKey)
-  }
-  expandedGroupKeys.value = nextGroupKeys
-}
-
-function isActiveMenuItem(path: string) {
-  return path === activeMenuPath.value
-}
+const childError = ref('')
 
 const titleMap: Record<string, { title: string; section: string }> = {
   'settlement-center': { title: '对账与结算中心', section: '财务资金' },
@@ -145,7 +122,6 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'hosting-owner-car-applications': { title: '自有车托管申请审核台', section: '托管中心' },
   'hosting-operations': { title: '托管运营台账', section: '托管中心' },
   'hosting-static-parking': { title: '静态停放托管', section: '托管中心' },
-  'fulfillment-tasks': { title: '订单履约记录汇总', section: '租赁运营' },
   'content-home': { title: '小程序页面装修', section: '内容配置' },
   'content-rental-rules': { title: '租车须知配置', section: '内容配置' },
   'content-help': { title: '帮助中心文章管理', section: '内容配置' },
@@ -165,6 +141,84 @@ const currentMeta = computed(() => {
 
 const currentTitle = computed(() => currentMeta.value.title)
 const currentSection = computed(() => currentMeta.value.section)
+const currentItemHelper = computed(() => {
+  const group = menuGroups.value.find(group => group.items.some(item => item.to === activeMenuPath.value))
+  return group?.items.find(item => item.to === activeMenuPath.value)?.helper ?? group?.helper ?? '集中处理当前业务工作'
+})
+
+const menuGroups = computed(() => buildAuthorizedMenuGroups(authStore.permissionSet))
+
+const activeMenuPath = computed(() => {
+  if (route.name === 'order-detail') {
+    return '/orders'
+  }
+
+  const candidates = menuGroups.value
+    .flatMap(group => group.items.map(item => item.to))
+    .filter(path => route.path === path || route.path.startsWith(`${path}/`))
+    .sort((left, right) => right.length - left.length)
+
+  return candidates[0] ?? route.path
+})
+
+const activeGroupKey = computed(() => {
+  return menuGroups.value.find((group) => group.items.some((item) => item.to === activeMenuPath.value))?.key ?? ''
+})
+
+function isGroupOpen(groupKey: string) {
+  return groupKey === activeGroupKey.value || expandedGroupKeys.value.has(groupKey)
+}
+
+function toggleGroup(groupKey: string) {
+  const nextGroupKeys = new Set(expandedGroupKeys.value)
+  if (nextGroupKeys.has(groupKey)) {
+    nextGroupKeys.delete(groupKey)
+  } else {
+    nextGroupKeys.add(groupKey)
+  }
+  expandedGroupKeys.value = nextGroupKeys
+}
+
+function isActiveMenuItem(path: string) {
+  return path === activeMenuPath.value
+}
+
+
+onErrorCaptured((error) => {
+  childError.value = error instanceof Error ? error.message : '页面组件发生未知错误'
+  return false
+})
+
+watch(() => route.fullPath, () => {
+  childError.value = ''
+})
+
+function reloadCurrentPage() {
+  window.location.reload()
+}
+
+const navigationSectionMap: Record<string, string> = {
+  workspace: '工作台',
+  'value-fees': '交易运营',
+  leasing: '交易运营',
+  'travel-campsite': '交易运营',
+  enterprise: '交易运营',
+  mall: '交易运营',
+  hosting: '资源中心',
+  vehicles: '资源中心',
+  stores: '资源中心',
+  finance: '财务与合作',
+  'cooperation-services': '财务与合作',
+  'partner-workbench': '财务与合作',
+  'users-membership': '客户与内容',
+  marketing: '客户与内容',
+  'content-community': '客户与内容',
+  system: '系统管理'
+}
+
+function navigationSection(groupKey: string) {
+  return navigationSectionMap[groupKey] ?? '其他'
+}
 
 function handleLogout() {
   authStore.logout()
@@ -182,23 +236,44 @@ function handleLogout() {
 
 .sidebar {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 16px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 22px;
   min-height: 0;
-  padding: 20px;
-  border-right: 1px solid var(--dd-line);
-  background: #172033;
+  padding: 18px 14px 14px;
+  border-right: 1px solid rgba(255,255,255,.08);
+  background: linear-gradient(180deg, #172033 0%, #101827 100%);
   color: #f7f9fc;
   overflow: hidden;
 }
 
 .brand-card {
-  display: grid;
-  gap: 8px;
-  padding: 16px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px 14px;
   border: 1px solid rgba(255, 248, 238, 0.12);
   border-radius: var(--dd-radius);
-  background: rgba(255, 255, 255, 0.06);
+  background: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.035));
+  box-shadow: 0 12px 28px rgba(0,0,0,.12);
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 10px;
+  background: #f2b84b;
+  color: #182234;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.brand-card__copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
 }
 
 .brand-card__eyebrow,
@@ -226,7 +301,7 @@ function handleLogout() {
 
 .nav {
   display: grid;
-  gap: 8px;
+  gap: 5px;
   align-content: start;
   min-height: 0;
   overflow-y: auto;
@@ -236,7 +311,75 @@ function handleLogout() {
 
 .nav__group {
   display: grid;
-  gap: 6px;
+  gap: 4px;
+}
+
+.account--sidebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 10px;
+  background: rgba(255,255,255,.055);
+}
+
+.account__avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+  background: #f2b84b;
+  color: #172033;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.account--sidebar .account__meta {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.account--sidebar .account__meta strong,
+.account--sidebar .account__meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account--sidebar .account__meta strong {
+  color: #fff;
+  font-size: 13px;
+}
+
+.account--sidebar .account__meta span {
+  color: rgba(247,249,252,.58);
+  font-size: 11px;
+}
+
+.sidebar-logout {
+  border: 0;
+  background: transparent;
+  color: rgba(247,249,252,.68);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sidebar-logout:hover {
+  color: #f2b84b;
+}
+
+.nav__section-label {
+  margin: 10px 10px 2px;
+  color: rgba(247, 249, 252, 0.42);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
 
 .nav__group-button {
@@ -245,9 +388,9 @@ function handleLogout() {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 11px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   color: rgba(247, 249, 252, 0.9);
   text-align: left;
@@ -260,6 +403,19 @@ function handleLogout() {
   flex: 1;
   min-width: 0;
   flex-wrap: nowrap;
+}
+
+.nav__group-index {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 7px;
+  color: rgba(247,249,252,.48);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .nav__group-button strong {
@@ -277,8 +433,8 @@ function handleLogout() {
 
 .nav__group-button:hover,
 .nav__group--active .nav__group-button {
-  background: rgba(255, 248, 238, 0.1);
-  border-color: rgba(255, 248, 238, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
 .nav__chevron {
@@ -303,7 +459,7 @@ function handleLogout() {
   display: grid;
   gap: 4px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border-radius: 8px;
   color: rgba(247, 249, 252, 0.88);
   text-decoration: none;
@@ -321,17 +477,19 @@ function handleLogout() {
 
 .nav__child:hover,
 .nav__child--active {
-  background: rgba(255, 248, 238, 0.12);
-  border-color: rgba(255, 248, 238, 0.14);
+  background: linear-gradient(90deg, rgba(242,184,75,.22), rgba(242,184,75,.07));
+  border-color: rgba(242,184,75,.28);
+  color: #fff;
+  box-shadow: inset 3px 0 0 #f2b84b;
 }
 
 .content {
   display: grid;
-  grid-template-rows: auto 1fr;
-  gap: 20px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 16px;
   min-width: 0;
   min-height: 0;
-  padding: 20px;
+  padding: 18px 22px 12px;
   overflow: hidden;
 }
 
@@ -342,23 +500,10 @@ function handleLogout() {
   text-align: right;
 }
 
-.content__header,
 .content__body {
   border: 1px solid var(--dd-line);
-  border-radius: var(--dd-radius);
+  border-radius: 14px;
   background: var(--dd-card);
-}
-
-.content__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 24px;
-}
-
-.content__header h1 {
-  margin: 8px 0 0;
 }
 
 .content__eyebrow {
@@ -366,10 +511,27 @@ function handleLogout() {
 }
 
 .content__body {
-  padding: 24px;
+  padding: 22px;
   min-width: 0;
   min-height: 0;
   overflow: auto;
+}
+
+.shell-error {
+  display: grid;
+  place-items: start;
+  gap: 10px;
+  min-height: 220px;
+  padding: 28px;
+  border: 1px solid rgba(201, 53, 53, .22);
+  border-radius: 12px;
+  background: #fff7f7;
+  color: var(--dd-danger);
+}
+
+.shell-error p {
+  margin: 0;
+  color: var(--dd-text-secondary);
 }
 
 .account {
@@ -393,6 +555,7 @@ function handleLogout() {
   border: 1px solid var(--dd-line);
   border-radius: var(--dd-radius);
   background: var(--dd-surface);
+  box-shadow: 0 8px 20px rgba(23,32,51,.025);
   color: var(--dd-ink);
   cursor: pointer;
 }
@@ -431,14 +594,5 @@ function handleLogout() {
     padding: 16px;
   }
 
-  .content__header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .account {
-    width: 100%;
-    justify-content: space-between;
-  }
 }
 </style>

@@ -127,10 +127,6 @@ describe('admin console routes', () => {
           })
         }),
         expect.objectContaining({
-          name: 'fulfillment-tasks',
-          path: 'fulfillment/tasks'
-        }),
-        expect.objectContaining({
           name: 'content-home',
           path: 'content/home',
           meta: expect.objectContaining({

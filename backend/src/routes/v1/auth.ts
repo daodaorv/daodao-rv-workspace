@@ -12,6 +12,7 @@ import {
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
 import { createSession, revokeSession, rotateSession } from '../../services/session-service.js'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
+import { wechatConfig } from '../../services/online-payment-gateway.js'
 
 const inviteAlphabet = customAlphabet('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 8)
 
@@ -51,6 +52,7 @@ const platformLoginSchema = z.object({
   encryptedData: z.string().optional(),
   iv: z.string().optional()
 })
+const bindWechatIdentitySchema = z.object({ code: z.string().trim().min(1) })
 
 const usernameLoginSchema = z.object({
   username: z.string().min(1),
@@ -236,6 +238,24 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
       return reply.status(404).send({ code: 404, message: 'default account missing', data: null })
     }
     return response
+  })
+
+  app.post('/v1/auth/bind-wechat-identity', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const body = bindWechatIdentitySchema.parse(request.body)
+    const config = await wechatConfig()
+    const query = new URLSearchParams({ appid: config.appId, secret: process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() ?? '', js_code: body.code, grant_type: 'authorization_code' })
+    if (!query.get('secret')) return reply.status(503).send({ code: 503, message: '微信小程序 AppSecret 未配置', data: null })
+    const response = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
+    const data = await response.json() as { openid?: string; unionid?: string; errcode?: number; errmsg?: string }
+    if (!response.ok || data.errcode || !data.openid) return reply.status(502).send({ code: 502, message: data.errmsg || '微信身份授权失败，请重试', data: null })
+    const existing = await app.prisma.customerIdentity.findUnique({ where: { channel_externalId: { channel: 'wechat', externalId: data.openid } } })
+    if (existing?.accountId && existing.accountId !== request.user.sub) return reply.status(409).send({ code: 409, message: '该微信身份已绑定其他账号', data: null })
+    const identity = await app.prisma.customerIdentity.upsert({
+      where: { channel_externalId: { channel: 'wechat', externalId: data.openid } },
+      create: { channel: 'wechat', externalId: data.openid, accountId: request.user.sub, metadata: { appId: config.appId, unionId: data.unionid ?? null } },
+      update: { accountId: request.user.sub, metadata: { appId: config.appId, unionId: data.unionid ?? null } }
+    })
+    return success({ bound: true, identityId: identity.id, appId: config.appId })
   })
 
   app.post('/v1/auth/alipay-login', async (request, reply) => {

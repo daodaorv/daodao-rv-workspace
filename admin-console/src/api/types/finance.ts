@@ -1,7 +1,7 @@
 import type { AdminInviteRewardListPayload, AdminInviteRewardListQuery } from './marketing'
 import type { PaginationPayload } from './shared'
 
-export type WalletWithdrawalStatus = 'pending' | 'approved' | 'rejected'
+export type WalletWithdrawalStatus = 'pending' | 'approved' | 'rejected' | 'paid' | 'transfer_failed'
 
 export type WalletWithdrawalAccountType = 'wechat' | 'alipay' | 'bank'
 
@@ -23,6 +23,18 @@ export interface WalletWithdrawalRecord {
   reviewedAt?: string | null
   createdAt: string
   applicant?: WalletWithdrawalApplicant | null
+  transfer?: WalletTransferRecord | null
+}
+
+export interface WalletTransferRecord {
+  transferNo: string
+  provider: string
+  status: string
+  channelBillNo?: string | null
+  packageInfo?: string | null
+  failureMessage?: string | null
+  notifyReceivedAt?: string | null
+  succeededAt?: string | null
 }
 
 export interface WalletWithdrawalListQuery {
@@ -56,6 +68,15 @@ export interface ReviewWalletWithdrawalResult {
   reviewRemark?: string | null
   reviewedAt?: string | null
   restoredAmount: number
+}
+
+export interface SubmitWalletTransferResult {
+  id: string
+  transferNo: string
+  withdrawalId: string
+  status: string
+  channelBillNo?: string | null
+  packageInfo?: string | null
 }
 
 export interface AdminFinancePaymentRecord {

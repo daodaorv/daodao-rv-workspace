@@ -218,10 +218,10 @@ describe('dashboard workbench page flow guards', () => {
     })
   })
 
-  it('builds quick actions around fulfillment and finance follow-up lanes', () => {
+  it('builds quick actions around order fulfillment and finance follow-up lanes', () => {
     expect(createAdminWorkbenchQuickActions()).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ key: 'fulfillment', to: '/fulfillment/tasks' }),
+        expect.objectContaining({ key: 'orders', to: '/orders' }),
         expect.objectContaining({ key: 'order-review', to: '/orders/review' }),
         expect.objectContaining({ key: 'withdrawals', to: '/wallet/withdrawals' })
       ])
