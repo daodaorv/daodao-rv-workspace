@@ -362,17 +362,6 @@ export const routes: RouteRecordRaw[] = [
         }
       },
       {
-        path: 'fulfillment/tasks',
-        name: 'fulfillment-tasks',
-        component: () => import('@/modules/fulfillment/pages/FulfillmentTasksPage.vue'),
-        meta: {
-          requiresAuth: true,
-          moduleCode: 'fulfillment',
-          actionCode: 'fulfillment.dispatch',
-          dataScopeType: 'store_or_above'
-        }
-      },
-      {
         path: 'customer-service/reception',
         name: 'unified-reception',
         component: () => import('@/modules/customer-service/pages/UnifiedReceptionPage.vue'),
