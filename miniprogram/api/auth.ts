@@ -122,6 +122,11 @@ export function wechatLogin(params: WechatLoginParams): Promise<LoginResponse> {
 	return post<LoginResponse>('/v1/auth/wechat-login', params).then((response) => handleLoginResponse(response.data))
 }
 
+export function bindWechatIdentity(code: string) {
+	logger.debug('绑定微信支付身份')
+	return post<{ bound: boolean; identityId: string; appId: string }>('/v1/auth/bind-wechat-identity', { code }).then((response) => response.data)
+}
+
 /**
  * 支付宝授权登录
  */
