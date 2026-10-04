@@ -3,7 +3,7 @@
     <view class="logo-section">
       <image class="logo" src="/static/logo.png" mode="aspectFit"></image>
       <text class="app-name">叨叨房车</text>
-      <text class="version">Version 1.0.0</text>
+      <text class="version">Version {{ APP_VERSION }}</text>
     </view>
     
     <view class="info-section">
@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-// 无需特殊逻辑
+import { APP_VERSION } from '@/utils/app-version'
 </script>
 
 <style scoped lang="scss">

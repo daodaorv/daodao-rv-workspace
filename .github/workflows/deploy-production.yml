@@ -105,6 +105,8 @@ jobs:
           mkdir -p release/frontend release/backend
           cp -a admin-console/dist/. release/frontend/
           printf '%s' "$GITHUB_SHA" > release/frontend/version.txt
+          cp VERSION release/frontend/product-version.txt
+          printf '{"version":"%s","commit":"%s"}' "$(cat VERSION)" "$GITHUB_SHA" > release/frontend/release-info.json
           tar --exclude=node_modules --exclude=dist --exclude=storage --exclude='.env*' --exclude='._*' -czf release/backend.tar.gz backend
           test -f release/frontend/index.html
           test -d release/frontend/assets
@@ -115,6 +117,8 @@ jobs:
           cp -a miniprogram/dist/h5/. release/h5/miniprogram/
           printf '%s' "$GITHUB_SHA" > release/h5/mobile-admin/version.txt
           printf '%s' "$GITHUB_SHA" > release/h5/miniprogram/version.txt
+          cp VERSION release/h5/mobile-admin/product-version.txt
+          cp VERSION release/h5/miniprogram/product-version.txt
           (cd release && find . -type f -printf '%P\0' | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
           mv SHA256SUMS release/SHA256SUMS
 

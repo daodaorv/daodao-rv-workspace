@@ -100,7 +100,7 @@ const ORDER_LIFECYCLE_HELPERS: Record<string, Pick<OrderLifecycleStep, 'nextLabe
   },
   paid: {
     nextLabel: '确认订单并生成取车交付记录',
-    helper: '款项确认后，由门店或运营确认订单；确认后后端自动生成或衔接取车交付记录。',
+    helper: '请先核实车辆库存；库存确认与用户支付相互独立，确认后再衔接取车交付记录。',
     severity: 'primary'
   },
   confirmed: {
@@ -214,12 +214,12 @@ export function buildOrderLifecycleStep(detail: OrderRecord | null | undefined):
     }
   }
 
-  if (needsPaymentConfirmationBeforeDecision(detail)) {
+  if (detail?.inventoryDecisionStatus === 'pending' && ['pending', 'paid'].includes(currentStatus)) {
     return {
       currentStatus,
       currentLabel,
-      nextLabel: '财务资金确认款项',
-      helper: ORDER_PAYMENT_UNCONFIRMED_MESSAGE,
+      nextLabel: '后台核实车辆库存',
+      helper: '库存确认与用户支付相互独立；请先核实车辆在订单时间段内是否可用。',
       severity: 'warning'
     }
   }
@@ -406,8 +406,8 @@ export function canReviewOrderDecision(detail: OrderRecord | null | undefined) {
     detail &&
       getOrderListRowId(detail) &&
       detail.orderNo?.trim() &&
-      (typeof detail.status === 'string' ? detail.status.trim() === 'paid' : detail.status?.code === 'paid') &&
-      isOrderPaymentConfirmedForDecision(detail)
+      (detail.inventoryDecisionStatus === undefined || detail.inventoryDecisionStatus === 'pending') &&
+      ['pending', 'paid'].includes(getOrderDetailStatusCode(detail))
   )
 }
 
@@ -441,13 +441,6 @@ export function buildOrderDecisionPlan(options: {
     return {
       status: 'invalid',
       message: '缺少订单详情'
-    } as const
-  }
-
-  if (needsPaymentConfirmationBeforeDecision(options.detail)) {
-    return {
-      status: 'payment_unconfirmed',
-      message: ORDER_PAYMENT_UNCONFIRMED_MESSAGE
     } as const
   }
 

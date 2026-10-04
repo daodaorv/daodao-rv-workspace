@@ -80,6 +80,14 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function refreshProfile() {
     const nextProfile = await fetchProfile()
+    // The shared HTTP layer may rotate the refresh token while fetching the
+    // profile. Re-read the persisted credentials before persisting the new
+    // profile, otherwise this store can write the revoked token pair back.
+    const rotatedSession = readStoredSession()
+    if (rotatedSession) {
+      token.value = rotatedSession.token
+      refreshToken.value = rotatedSession.refreshToken
+    }
     profile.value = nextProfile
     persistSession()
     return nextProfile

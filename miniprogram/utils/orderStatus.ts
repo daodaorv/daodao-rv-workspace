@@ -157,7 +157,7 @@ export function canCancelOrder(status: string): boolean {
 }
 
 export function canPayOrder(status: string): boolean {
-  return normalizeStatus(status) === SharedOrderStatus.PENDING
+  return [SharedOrderStatus.PENDING, SharedOrderStatus.CONFIRMED].includes(normalizeStatus(status))
 }
 
 export function isOrderInProgress(status: string): boolean {

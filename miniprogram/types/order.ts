@@ -194,6 +194,20 @@ export interface OrderRecord {
   customerHiddenAt?: string | null
   status: OrderStatus | string
   statusText?: string
+  inventoryDecisionStatus?: 'pending' | 'confirmed' | 'rejected' | string
+  inventoryDecisionReason?: string | null
+  inventoryDecisionAt?: string | null
+  paymentDeadline?: string | null
+  pricingVersion?: number
+  paymentReconciliation?: {
+    successfulPaymentAmount: number
+    successfulRefundAmount: number
+    netPaidAmount: number
+    topUpAmount: number
+    refundAmount: number
+    depositAmount: number
+    violationDepositAmount: number
+  }
   vehicleId?: string
   vehicleName?: string
   vehicleBrand?: string

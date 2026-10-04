@@ -32,6 +32,7 @@ import { ref, computed, onMounted } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
+import { APP_VERSION } from '@/utils/app-version'
 
 const userStore = useUserStore()
 const cacheSize = ref('0KB')
@@ -69,7 +70,7 @@ const sections = ref([
       { title: '用户协议', type: 'agreement' },
       { title: '关于我们', type: 'about' },
       { title: '清除缓存', type: 'clearCache', noteKey: 'cache' },
-      { title: '当前版本', type: 'version', note: 'v1.0.0' }
+      { title: '当前版本', type: 'version', note: `v${APP_VERSION}` }
     ]
   }
 ])

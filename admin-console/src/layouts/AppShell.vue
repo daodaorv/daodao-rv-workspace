@@ -61,6 +61,7 @@
       <section class="content__body">
         <el-config-provider :locale="zhCn"><RouterView /></el-config-provider>
       </section>
+      <footer class="app-version">版本 {{ APP_VERSION }}</footer>
     </main>
   </div>
 </template>
@@ -71,6 +72,7 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { buildAuthorizedMenuGroups } from './app-shell-navigation'
+import { APP_VERSION } from '@/config/app-version'
 
 const route = useRoute()
 const router = useRouter()
@@ -331,6 +333,13 @@ function handleLogout() {
   min-height: 0;
   padding: 20px;
   overflow: hidden;
+}
+
+.app-version {
+  padding: 8px 24px 12px;
+  color: var(--dd-muted, #8b95a7);
+  font-size: 12px;
+  text-align: right;
 }
 
 .content__header,

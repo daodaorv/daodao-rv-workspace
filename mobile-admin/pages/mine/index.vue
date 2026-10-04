@@ -15,6 +15,7 @@
     </view>
 
     <button class="logout-btn" @click="handleLogout">退出登录</button>
+    <text class="app-version">版本 {{ APP_VERSION }}</text>
   </view>
 </template>
 
@@ -24,6 +25,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { fetchProfile } from '@/utils/api'
 import { createMinePageFlow, createMineProfileDisplay, refreshMineProfile } from '@/utils/mine-page-logic.mjs'
 import { clearSession, getSession, saveSession } from '@/utils/session'
+import { APP_VERSION } from '@/utils/app-version'
 
 const profile = ref(null)
 const loading = ref(false)
@@ -104,5 +106,13 @@ onShow(async () => {
   margin-top: 24rpx;
   background: #166534;
   color: #ffffff;
+}
+
+.app-version {
+  display: block;
+  margin-top: 32rpx;
+  color: #9ca3af;
+  font-size: 24rpx;
+  text-align: center;
 }
 </style>

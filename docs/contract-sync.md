@@ -1,5 +1,13 @@
 # 跨端契约现状
 
+## 2026-10-03 租赁订单库存确认、支付和改价契约
+
+- `Order.inventoryDecisionStatus`（`pending/confirmed/rejected`）独立表示后台库存决策，不能用支付状态替代。
+- `paymentDeadline` 只表示支付截止时间；用户可在库存确认前或确认后支付。超时取消释放车辆锁，已支付订单生成原路退款待处理记录。
+- `pricingVersion` 与最新 `actualAmount` 共同表示当前价格；历史支付流水不可变，差额使用补款或退款流水。
+- `totalAmount/actualAmount` 不包含押金和违章押金；两者属于预授权/保证金。
+- PC 负责库存决策和改价；小程序展示最新金额、库存结果、补款/退款状态；移动管理端只消费可履约订单。
+
 ## 2026-10-02 车辆描述字段统一为 description（删除 detailHtml）
 
 - `GET /api/v1/vehicles/:id`：响应只返回 `description`（富文本 HTML），不再返回 `detailHtml`。后端删除 `buildVehicleDetailHtml` 伪生成函数。

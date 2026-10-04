@@ -197,6 +197,17 @@
 					</view>
 				</view>
 
+				<view v-if="order.inventoryDecisionStatus || order.paymentReconciliation" class="detail-card order-settlement-card">
+					<view class="card-header"><text class="card-title">库存与支付</text></view>
+					<view class="info-list">
+						<view class="info-item"><text class="label">库存确认</text><text class="value">{{ order.inventoryDecisionStatus === 'confirmed' ? '已确认有车' : order.inventoryDecisionStatus === 'rejected' ? '已拒绝' : '待后台核实' }}</text></view>
+						<view v-if="order.paymentDeadline" class="info-item"><text class="label">支付截止</text><text class="value">{{ formatTime(order.paymentDeadline) }}</text></view>
+						<view v-if="order.paymentReconciliation" class="info-item"><text class="label">净收款</text><text class="value">¥{{ order.paymentReconciliation.netPaidAmount }}</text></view>
+						<view v-if="order.paymentReconciliation?.topUpAmount > 0" class="info-item"><text class="label">待补款</text><text class="value">¥{{ order.paymentReconciliation.topUpAmount }}</text></view>
+						<view v-if="order.paymentReconciliation?.refundAmount > 0" class="info-item"><text class="label">待退款</text><text class="value">¥{{ order.paymentReconciliation.refundAmount }}</text></view>
+					</view>
+				</view>
+
 				<!-- 订单信息 -->
 				<view class="detail-card info-card">
 					<view class="card-header">
@@ -362,6 +373,11 @@ const applyOrderPayload = (orderData: any) => {
 		returnStoreName: orderData.returnStoreName || orderData.returnStore?.name || (isCampsiteOrder ? '未知营地' : '未知门店'),
 		totalAmount: orderData.actualAmount ?? orderData.totalAmount ?? 0,
 		actualAmount: orderData.actualAmount ?? orderData.totalAmount ?? 0,
+		inventoryDecisionStatus: orderData.inventoryDecisionStatus ?? 'pending',
+		inventoryDecisionReason: orderData.inventoryDecisionReason ?? null,
+		paymentDeadline: orderData.paymentDeadline ?? null,
+		pricingVersion: orderData.pricingVersion ?? 1,
+		paymentReconciliation: orderData.paymentReconciliation ?? null,
 		createdAt: dayjs(orderData.createdAt).format('YYYY-MM-DD HH:mm:ss'),
 		contactName: orderData.contactName || orderData.pickupContactName || '未知',
 		contactPhone: orderData.contactPhone || orderData.pickupContactPhone || '未知',
