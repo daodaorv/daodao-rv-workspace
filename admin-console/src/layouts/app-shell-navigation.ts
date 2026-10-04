@@ -28,7 +28,6 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/orders', label: '租赁订单', helper: '支付确认、取还车节点与订单流转', actionCode: 'orders.view' },
     { to: '/special-offers', label: '特惠租赁产品', helper: '套餐与库存', actionCode: 'special-offer.products.manage' },
     { to: '/orders/aftersale', label: '订单售后', helper: '续租与异常单', actionCode: 'orders.aftersale.view' },
-    { to: '/fulfillment/tasks', label: '履约记录汇总', helper: '订单节点汇总与异常兜底', actionCode: 'fulfillment.dispatch' },
   ] },
   { key: 'travel-campsite', label: '营地与旅游', helper: '营地资源、旅游产品与订单履约', items: [
     { to: '/campsite/bookings', label: '营地预订', helper: '确认预订、入住离营与退款', actionCode: 'campsite.bookings.view' },

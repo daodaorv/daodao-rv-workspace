@@ -201,12 +201,6 @@ export function createAdminWorkbenchTaskDisplay(task: FulfillmentTaskRecord) {
 export function createAdminWorkbenchQuickActions(): AdminWorkbenchQuickAction[] {
   return [
     {
-      key: 'fulfillment',
-      title: '现场执行记录',
-      helper: '回看自动生成记录，处理异常兜底',
-      to: '/fulfillment/tasks'
-    },
-    {
       key: 'order-review',
       title: '支付审核',
       helper: '处理各业务转账凭证与资金回查',
@@ -247,26 +241,26 @@ export function createAdminWorkbenchTodoItems(summary: AdminWorkbenchSummary): A
     },
     {
       key: 'unassigned',
-      title: '待补执行人记录',
+      title: '待处理订单履约',
       value: String(summary.unassigned),
-      helper: '自动生成后仍缺少执行人的现场记录',
-      to: '/fulfillment/tasks?status=pending',
+      helper: '进入租赁订单详情处理现场执行与异常补录',
+      to: '/orders',
       emphasis: summary.unassigned > 0 ? 'warning' : 'neutral'
     },
     {
       key: 'pending',
-      title: '待接收现场记录',
+      title: '待处理订单现场节点',
       value: String(summary.pending),
-      helper: '已生成但尚未开始处理的现场节点',
-      to: '/fulfillment/tasks?status=pending',
+      helper: '进入租赁订单详情接收并处理现场节点',
+      to: '/orders',
       emphasis: summary.pending > 0 ? 'warning' : 'neutral'
     },
     {
       key: 'inflight',
-      title: '执行中现场记录',
+      title: '执行中订单现场节点',
       value: String(summary.accepted + summary.inProgress),
-      helper: '已接单或处理中，需关注现场进展',
-      to: '/fulfillment/tasks?status=accepted',
+      helper: '进入租赁订单详情回看现场进展',
+      to: '/orders',
       emphasis: summary.accepted + summary.inProgress > 0 ? 'success' : 'neutral'
     }
   ]
@@ -298,9 +292,9 @@ export function createAdminWorkbenchRiskItems(summary: AdminWorkbenchSummary): A
   if (summary.unassigned > 0) {
     items.push({
       key: 'unassigned-risk',
-      title: '存在未补执行人的现场记录',
-      description: `当前还有 ${summary.unassigned} 个现场记录没有执行人，建议检查门店默认执行配置或补录人员，避免漏单。`,
-      to: '/fulfillment/tasks?status=pending',
+      title: '存在待处理订单履约',
+      description: `当前还有 ${summary.unassigned} 个订单现场节点待处理，请进入租赁订单详情分配执行人或补录异常。`,
+      to: '/orders',
       level: 'warning'
     })
   }
@@ -308,9 +302,9 @@ export function createAdminWorkbenchRiskItems(summary: AdminWorkbenchSummary): A
   if (summary.accepted + summary.inProgress > 0) {
     items.push({
       key: 'inflight-risk',
-      title: '执行中现场记录需要回看进度',
-      description: `当前有 ${summary.accepted + summary.inProgress} 个现场记录处于进行中，PC 端可回看节点进展并处理异常兜底。`,
-      to: '/fulfillment/tasks?status=accepted',
+      title: '执行中订单现场节点需要回看',
+      description: `当前有 ${summary.accepted + summary.inProgress} 个订单现场节点处于进行中，请进入租赁订单详情回看进度并处理异常。`,
+      to: '/orders',
       level: 'info'
     })
   }

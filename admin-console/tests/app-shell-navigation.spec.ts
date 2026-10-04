@@ -48,13 +48,21 @@ describe('app shell navigation', () => {
   it('groups related business pages under parent navigation sections', () => {
     expect(getMenuGroupKeyByPath('/orders')).toBe('leasing')
     expect(getMenuGroupKeyByPath('/orders/aftersale')).toBe('leasing')
-    expect(getMenuGroupKeyByPath('/fulfillment/tasks')).toBe('leasing')
+    expect(getMenuGroupKeyByPath('/fulfillment/tasks')).toBeUndefined()
     expect(getMenuGroupKeyByPath('/vehicles')).toBe('vehicles')
     expect(getMenuGroupKeyByPath('/stores')).toBe('stores')
     expect(getMenuGroupKeyByPath('/hosting/crowdfunding')).toBe('hosting')
     expect(getMenuGroupKeyByPath('/hosting/operations')).toBe('hosting')
     expect(getMenuGroupKeyByPath('/notifications')).toBe('marketing')
     expect(getMenuGroupKeyByPath('/enterprise/bookings')).toBe('enterprise')
+  })
+
+  it('keeps field execution inside order details instead of exposing a duplicate menu', () => {
+    expect(menuItems.some(item => item.to === '/fulfillment/tasks')).toBe(false)
+    expect(menuItems.map(item => item.label)).not.toContain('现场执行记录')
+    expect(menuItems.map(item => item.label)).not.toContain('履约记录汇总')
+    expect(menuItems.some(item => item.to === '/orders')).toBe(true)
+    expect(appShellSource).not.toContain("'fulfillment-tasks':")
   })
 
   it('keeps product and settlement ownership clear', () => {
