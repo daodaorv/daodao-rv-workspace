@@ -124,63 +124,6 @@ function isActiveMenuItem(path: string) {
   return path === activeMenuPath.value
 }
 
-const titleMap: Record<string, { title: string; section: string }> = {
-  'settlement-center': { title: '对账与结算中心', section: '财务资金' },
-  mall: { title: '房车商城', section: '房车商城' },
-  'partner-earnings': { title: '我的分润', section: '合作方工作台' },
-  dashboard: { title: '运营工作台', section: '工作台' },
-  'crowdfunding-projects': { title: '众筹运营台账', section: '托管中心' },
-  'campsite-bookings': { title: '营地预订工作台', section: '营地预订' },
-  'campsite-resources': { title: '营地与营位配置', section: '营地资源' },
-  'tour-bookings': { title: '旅游订单工作台', section: '旅游订单' },
-  'tour-resources': { title: '可售旅游产品与团期', section: '营地与旅游' },
-  'enterprise-bookings': { title: '企业租车与团建需求', section: '企业服务' },
-  stores: { title: '城市门店', section: '门店网络' },
-  'admin-users': { title: '用户与驾驶证审核', section: '用户中心' },
-  'admin-vehicle-models': { title: '车型库', section: '车辆资源' },
-  'admin-vehicles': { title: '车辆库', section: '车辆资源' },
-  'admin-vehicle-calendar': { title: '车辆使用日历', section: '车辆资源' },
-  orders: { title: '租赁订单处理台', section: '租赁运营' },
-  'admin-aftersale': { title: '续租与异常单', section: '订单售后' },
-  'admin-finance': { title: '支付单与钱包流水', section: '财务资金' },
-  'admin-coupons': { title: '优惠券模板与库存', section: '营销与通知' },
-  'membership-packages': { title: '会员套餐与权益配置', section: '会员中心' },
-  'special-offers': { title: '特惠租赁产品', section: '租赁运营' },
-  'admin-share-invite': { title: '分享推广与邀请奖励', section: '营销与通知' },
-  'admin-notifications': { title: '通知模板与发送记录', section: '通知中心' },
-  'community-posts': { title: '社区帖子审核', section: '内容治理' },
-  'community-reports': { title: '社区评论与举报处理', section: '内容治理' },
-  'community-operations': { title: '社区话题与推荐位', section: '内容治理' },
-  'order-detail': { title: '订单详情', section: '租赁运营' },
-  'orders-review': { title: '支付审核工作台', section: '财务资金' },
-  'wallet-withdrawals': { title: '钱包提现审核', section: '钱包资金' },
-  'hosting-purchase-applications': { title: '托管购车申请审核台', section: '托管中心' },
-  'hosting-owner-car-applications': { title: '自有车托管申请审核台', section: '托管中心' },
-  'hosting-operations': { title: '托管运营台账', section: '托管中心' },
-  'hosting-static-parking': { title: '静态停放托管', section: '托管中心' },
-  'content-home': { title: '小程序页面装修', section: '内容配置' },
-  'content-rental-rules': { title: '租车须知配置', section: '内容配置' },
-  'content-help': { title: '帮助中心文章管理', section: '内容配置' },
-  'unified-reception': { title: '统一接待', section: '内容与社区' },
-  'system-accounts': { title: '系统账号与角色绑定', section: '系统管理' },
-  'system-settings': { title: '系统基础配置', section: '系统管理' },
-  'system-roles': { title: '角色权限配置', section: '系统管理' },
-  'system-audit-logs': { title: '后台审计日志', section: '系统管理' }
-}
-
-const currentMeta = computed(() => {
-  const routeName = String(route.name || '')
-  const group = menuGroups.value.find(group => group.items.some(item => item.to === activeMenuPath.value))
-  const item = group?.items.find(item => item.to === activeMenuPath.value)
-  return titleMap[routeName] ?? { title: item?.label ?? '运营控制台', section: group?.label ?? '运营管理' }
-})
-
-const currentTitle = computed(() => currentMeta.value.title)
-const currentSection = computed(() => currentMeta.value.section)
-const currentItemHelper = computed(() => {
-  const group = menuGroups.value.find(group => group.items.some(item => item.to === activeMenuPath.value))
-  return group?.items.find(item => item.to === activeMenuPath.value)?.helper ?? group?.helper ?? '集中处理当前业务工作'
-})
 
 onErrorCaptured((error) => {
   childError.value = error instanceof Error ? error.message : '页面组件发生未知错误'
