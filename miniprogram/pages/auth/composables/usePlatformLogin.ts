@@ -72,9 +72,10 @@ export function usePlatformLogin() {
     loading.value = true;
 
     try {
-      const { code, encryptedData, iv } = event.detail;
-      const response = await wechatLogin({ code: code || '', encryptedData, iv });
-      const success = Boolean(response?.token) || await userStore.doWechatLogin(code || '', { encryptedData, iv });
+      const { encryptedData, iv } = event.detail;
+      const loginRes = await new Promise<any>((resolve, reject) => uni.login({ provider: 'weixin', success: resolve, fail: reject }));
+      const response = await wechatLogin({ code: loginRes.code, phoneCode: event.detail.code, encryptedData, iv });
+      const success = Boolean(response?.token);
 
       if (success) {
         await userStore.fetchUserInfo();

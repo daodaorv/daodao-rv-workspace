@@ -12,7 +12,7 @@ import {
 import { settleRegistrationInviteReward } from '../../services/invite-reward-service.js'
 import { createSession, revokeSession, rotateSession } from '../../services/session-service.js'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
-import { alipayConfig, wechatConfig } from '../../services/online-payment-gateway.js'
+import { alipayConfig } from '../../services/online-payment-gateway.js'
 import { getSystemSettingPayload } from '../../services/system-settings-service.js'
 import { prisma } from '../../lib/prisma.js'
 
@@ -70,35 +70,31 @@ const bindPhoneSchema = z.object({
   code: z.string().optional()
 })
 
-async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | 'alipay', externalId: string, profile: { displayName?: string; avatar?: string; phone?: string }, refreshTokenTtlDays: number) {
-  const existing = await app.prisma.customerIdentity.findUnique({ where: { channel_externalId: { channel, externalId } } })
-  let account = existing?.accountId ? await app.prisma.account.findUnique({ where: { id: existing.accountId }, include: { driverLicense: true } }) : null
-  let isNewUser = false
-  if (!account) {
-    const phone = profile.phone?.trim() || `${channel}_${externalId}`
-    account = await app.prisma.account.upsert({
-      where: { phone },
-      update: { nickname: profile.displayName || undefined, avatar: profile.avatar || undefined },
-      create: {
-        phone,
-        passwordHash: await hashPassword(randomUUID()),
-        nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'),
-        avatar: profile.avatar || 'https://example.com/avatar/default.png',
-        userType: 'customer',
-        roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }]
-      },
-      include: { driverLicense: true }
-    })
-    isNewUser = !existing?.accountId
+async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | 'alipay', externalId: string, profile: { displayName?: string; avatar?: string; phone?: string; metadata?: Record<string, unknown> }, refreshTokenTtlDays: number) {
+  let result
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      result = await app.prisma.$transaction(async (tx) => {
+    const existing = await tx.customerIdentity.findUnique({ where: { channel_externalId: { channel, externalId } } })
+    let account = existing?.accountId ? await tx.account.findUnique({ where: { id: existing.accountId }, include: { driverLicense: true } }) : null
+    const isNewUser = !account
+    if (!account) account = await tx.account.create({ data: { phone: profile.phone?.trim() || `${channel}_${createHash('sha256').update(externalId).digest('hex').slice(0, 24)}`, passwordHash: await hashPassword(randomUUID()), nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'), avatar: profile.avatar || 'https://example.com/avatar/default.png', userType: 'customer', roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }] }, include: { driverLicense: true } })
+    if (!account) throw new Error('平台账号创建失败')
+    await tx.customerIdentity.upsert({ where: { channel_externalId: { channel, externalId } }, create: { channel, externalId, accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } }, update: { accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } } })
+    return { accountId: account.id, isNewUser }
+      }, { isolationLevel: 'Serializable', maxWait: 5000, timeout: 10000 })
+      break
+    } catch (error) {
+      if (attempt === 2 || !(error && typeof error === 'object' && 'code' in error && (error.code === 'P2034' || error.code === 'P2002'))) throw error
+    }
   }
+  if (!result) throw new Error('平台账号登录事务未完成')
+  const { isNewUser } = result
+  const account = await app.prisma.account.findUnique({ where: { id: result.accountId }, include: { driverLicense: true } })
+  if (!account) throw new Error('平台账号不存在')
   if (account.status !== 'active' || account.userType !== 'customer') {
     throw Object.assign(new Error('该账号无法使用平台客户登录'), { statusCode: 403 })
   }
-  await app.prisma.customerIdentity.upsert({
-    where: { channel_externalId: { channel, externalId } },
-    create: { channel, externalId, accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel } },
-    update: { accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel } }
-  })
   const roles = account.roles as Array<{ id: number; code: string; name: string; type: string }>
   const session = await createSession(app, { id: account.id, phone: account.phone, userType: account.userType, roles }, refreshTokenTtlDays)
   return success({ token: session.token, refreshToken: session.refreshToken, user: await toUserPayload(account), isNewUser })
@@ -284,13 +280,14 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
       if (!phoneResponse.ok || phonePayload.errcode || !phonePayload.phone_info?.phoneNumber) return reply.status(502).send({ code: 502, message: phonePayload.errmsg || '微信手机号授权失败，请重试', data: null })
       phone = phonePayload.phone_info.phoneNumber
     }
-    return platformIdentityLogin(app, 'wechat', session.openid, { phone }, options.refreshTokenTtlDays)
+    return platformIdentityLogin(app, 'wechat', session.openid, { phone, metadata: { appId, unionId: session.unionid ?? null } }, options.refreshTokenTtlDays)
   })
 
   app.post('/v1/auth/bind-wechat-identity', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = bindWechatIdentitySchema.parse(request.body)
-    const config = await wechatConfig()
-    const query = new URLSearchParams({ appid: config.appId, secret: process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() ?? '', js_code: body.code, grant_type: 'authorization_code' })
+    const { config: identityConfig } = await getSystemSettingPayload(prisma, 'wechat')
+    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || identityConfig.appId?.trim()
+    const query = new URLSearchParams({ appid: appId || '', secret: process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() ?? '', js_code: body.code, grant_type: 'authorization_code' })
     if (!query.get('secret')) return reply.status(503).send({ code: 503, message: '微信小程序 AppSecret 未配置', data: null })
     const response = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
     const data = await response.json() as { openid?: string; unionid?: string; errcode?: number; errmsg?: string }
@@ -299,10 +296,10 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     if (existing?.accountId && existing.accountId !== request.user.sub) return reply.status(409).send({ code: 409, message: '该微信身份已绑定其他账号', data: null })
     const identity = await app.prisma.customerIdentity.upsert({
       where: { channel_externalId: { channel: 'wechat', externalId: data.openid } },
-      create: { channel: 'wechat', externalId: data.openid, accountId: request.user.sub, metadata: { appId: config.appId, unionId: data.unionid ?? null } },
-      update: { accountId: request.user.sub, metadata: { appId: config.appId, unionId: data.unionid ?? null } }
+      create: { channel: 'wechat', externalId: data.openid, accountId: request.user.sub, metadata: { appId, unionId: data.unionid ?? null } },
+      update: { accountId: request.user.sub, metadata: { appId, unionId: data.unionid ?? null } }
     })
-    return success({ bound: true, identityId: identity.id, appId: config.appId })
+    return success({ bound: true, identityId: identity.id, appId })
   })
 
   app.post('/v1/auth/alipay-login', async (request, reply) => {
@@ -349,8 +346,17 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     return success(session)
   })
 
-  app.post('/v1/auth/bind-phone', async (request) => {
+  app.post('/v1/auth/bind-phone', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = bindPhoneSchema.parse(request.body)
+    if (!consumeVerificationCode(body.phone, body.code ?? '', 'bind')) {
+      return reply.status(400).send({ code: 400, message: '验证码无效或已过期', data: null })
+    }
+    const existing = await app.prisma.account.findUnique({ where: { phone: body.phone } })
+    if (existing && existing.id !== request.user.sub) {
+      return reply.status(409).send({ code: 409, message: '该手机号已绑定其他账号', data: null })
+    }
+    await app.prisma.account.update({ where: { id: request.user.sub }, data: { phone: body.phone } })
+    await app.prisma.customerIdentity.updateMany({ where: { accountId: request.user.sub }, data: { phone: body.phone } })
     return success({ success: true, phone: body.phone })
   })
 

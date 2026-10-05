@@ -1538,21 +1538,24 @@ const handleSubmit = async () => {
 	if (isSubmitting.value) return;
 	isSubmitting.value = true;
 
-	const contactId = await persistContactIfNeeded();
-	const renterInfo = {
-		id: contactId,
-		contactId,
-		name: renterForm.value.name.trim(),
-		phone: renterForm.value.phone.trim(),
-		driverLicenseNo: renterForm.value.driverLicenseNo.trim(),
-		driverLicenseFront: renterForm.value.driverLicenseFront,
-		driverLicenseBack: renterForm.value.driverLicenseBack
-	};
-
 	// 调用真实的创建订单 API
 	uni.showLoading({ title: '提交中...' });
 
 	try {
+		// 联系人保存和订单创建必须处于同一条可恢复的提交链路中。
+		// 联系人接口返回 401 时，request 层会清理本地会话；此处统一捕获，
+		// 避免异常发生在 try 外导致按钮看起来无响应。
+		const contactId = await persistContactIfNeeded();
+		const renterInfo = {
+			id: contactId,
+			contactId,
+			name: renterForm.value.name.trim(),
+			phone: renterForm.value.phone.trim(),
+			driverLicenseNo: renterForm.value.driverLicenseNo.trim(),
+			driverLicenseFront: renterForm.value.driverLicenseFront,
+			driverLicenseBack: renterForm.value.driverLicenseBack
+		};
+
 		const pickupStoreId = orderData.value.pickupStoreId || getStoreIdByName(orderData.value.pickupStore) || '';
 		const returnStoreId = orderData.value.returnStoreId || getStoreIdByName(orderData.value.returnStore) || '';
 		const pickupTime = isSpecialOffer.value
@@ -1630,6 +1633,13 @@ const handleSubmit = async () => {
 		logger.error('创建订单失败', error);
 		uni.hideLoading();
 		isSubmitting.value = false;
+
+		// 401 会由 request 层清理会话。不要继续停留在确认页让用户重复点击，
+		// 而是保留当前确认页参数并回到登录页，登录成功后可继续订单流程。
+		if (!isLoggedIn()) {
+			requireLogin(redirectUrl.value);
+			return;
+		}
 
 		uni.showToast({
 			title: '订单创建失败，请重试',

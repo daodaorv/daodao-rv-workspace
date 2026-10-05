@@ -118,7 +118,7 @@ export function loginWithCode(phone: string, code: string): Promise<LoginRespons
  * 微信授权登录
  */
 export function wechatLogin(params: WechatLoginParams): Promise<LoginResponse> {
-	logger.debug('微信授权登录', params)
+	logger.debug('微信授权登录', { hasCode: Boolean(params.code), hasPhoneCode: Boolean(params.phoneCode) })
 	return post<LoginResponse>('/v1/auth/wechat-login', params).then((response) => handleLoginResponse(response.data))
 }
 
@@ -131,7 +131,7 @@ export function bindWechatIdentity(code: string) {
  * 支付宝授权登录
  */
 export function alipayLogin(params: AlipayLoginParams): Promise<LoginResponse> {
-	logger.debug('支付宝授权登录', params)
+	logger.debug('支付宝授权登录', { hasCode: Boolean(params.code) })
 	return post<LoginResponse>('/v1/auth/alipay-login', params).then((response) => handleLoginResponse(response.data))
 }
 

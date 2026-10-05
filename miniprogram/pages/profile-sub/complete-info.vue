@@ -18,7 +18,7 @@
 				>
 					<image
 						class="avatar-image"
-						:src="userInfo.avatar || '/static/default-avatar.png'"
+						:src="avatarPreview || userInfo.avatar || '/static/default-avatar.png'"
 						mode="aspectFill"
 					/>
 					<view class="avatar-mask">
@@ -27,7 +27,7 @@
 					</view>
 				</button>
 			</view>
-			<view class="section-tip">点击头像可以更换</view>
+			<view class="section-tip">{{ uploading ? '头像上传中...' : '点击选择微信头像，确认后保存' }}</view>
 		</view>
 
 		<!-- 昵称输入 -->
@@ -45,7 +45,7 @@
 					@blur="handleNicknameBlur"
 				/>
 			</view>
-			<view class="section-tip">请输入您的昵称（2-20个字符）</view>
+			<view class="section-tip">点击输入框选择微信昵称，或输入昵称（2-20个字符）</view>
 		</view>
 
 		<!-- 性别选择（可选） -->
@@ -108,12 +108,14 @@ const userInfo = ref({
 
 // 状态
 const loading = ref(false)
+const uploading = ref(false)
+const avatarPreview = ref('')
 const canSkip = ref(false)
 const fromPage = ref('')
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	return userInfo.value.nickname.trim().length >= 2 && userInfo.value.avatar !== ''
+	return !uploading.value && userInfo.value.nickname.trim().length >= 2 && userInfo.value.avatar !== ''
 })
 
 // 页面加载
@@ -147,11 +149,11 @@ onLoad((options) => {
 
 // 选择头像回调
 const handleChooseAvatar = (e: any) => {
-	logger.debug('[选择头像] 回调事件:', e)
+	if (uploading.value) return
 
 	if (e.detail.avatarUrl) {
 		// 临时显示头像
-		userInfo.value.avatar = e.detail.avatarUrl
+		avatarPreview.value = e.detail.avatarUrl
 
 		// 上传头像到服务器
 		uploadAvatar(e.detail.avatarUrl)
@@ -160,11 +162,7 @@ const handleChooseAvatar = (e: any) => {
 
 // 上传头像
 const uploadAvatar = async (tempFilePath: string) => {
-	logger.debug('[上传头像] 开始上传，临时文件路径:', tempFilePath)
-	uni.showLoading({
-		title: '上传中...',
-		mask: true
-	})
+	uploading.value = true
 
 	try {
 		const avatarUrl = await uploadAvatarImage(tempFilePath)
@@ -175,13 +173,13 @@ const uploadAvatar = async (tempFilePath: string) => {
 		})
 	} catch (error: any) {
 		logger.error('[上传头像] 请求失败:', error)
-		userInfo.value.avatar = ''
+		avatarPreview.value = ''
 		uni.showToast({
 			title: error?.message || '上传失败',
 			icon: 'none'
 		})
 	} finally {
-		uni.hideLoading()
+		uploading.value = false
 	}
 }
 

@@ -389,6 +389,7 @@ defineExpose({
 .picker-body {
   display: flex;
   flex: 1;
+  min-height: 0;
   flex-direction: column;
   overflow: hidden;
 }
@@ -439,8 +440,11 @@ defineExpose({
 }
 
 .calendar-scroll {
-  flex: 1;
-  height: 0;
+  flex: none;
+  width: 100%;
+  height: 46vh;
+  min-height: 520rpx;
+  max-height: 760rpx;
 }
 
 .calendar-container {

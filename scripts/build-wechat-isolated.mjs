@@ -29,6 +29,10 @@ for (const project of target === 'all' ? ['miniprogram', 'mobile-admin'] : [targ
   if (result.status !== 0) process.exit(result.status || 1)
   if (project === 'miniprogram') {
     const app = JSON.parse(readFileSync(path.join(output, 'app.json'), 'utf8'))
+    const projectConfig = JSON.parse(readFileSync(path.join(output, 'project.config.json'), 'utf8'))
+    if (projectConfig.libVersion !== '3.15.2') throw new Error(`微信基础库版本未固定为 3.15.2，实际为 ${projectConfig.libVersion || '空值'}`)
+    const vendor = readFileSync(path.join(output, 'common', 'vendor.js'), 'utf8')
+    if (/initRuntimeSocketService\(\);/.test(vendor)) throw new Error('生成产物仍启用 HBuilderX 运行时 socket，禁止进入微信开发者工具')
     const registeredPages = [...app.pages, ...(app.subPackages ?? []).flatMap(pkg => pkg.pages.map(page => `${pkg.root}/${page}`))]
     if (app.pages[0] !== 'pages/index/index' || !registeredPages.includes('pages/order/acceptance') || !registeredPages.includes('pages/order/cooperation')) throw new Error('首页、合作交接或验收页面注册不符合预期')
     if (app.tabBar?.list?.[2]?.pagePath !== 'pages/mall/index' || !['index', 'detail', 'sell', 'progress'].every(page => registeredPages.includes(`pages/mall-sub/${page}`))) throw new Error('商城tab或普通分包页面注册不符合预期')
