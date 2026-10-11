@@ -3,7 +3,9 @@ import path from 'node:path'
 import { nanoid } from 'nanoid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { env } from '../config/env.js'
-import { createOssClient, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
+import { createOssClient, isOssConfigUsable, ossObjectKey, resolveOssConfig } from '../services/oss-config-service.js'
+import { persistOssAsset } from '../services/media-asset-service.js'
+import type { MediaDescriptor } from './media-contract.js'
 import { isActiveUpload, isPublicUploadPath } from './public-upload-policy.js'
 import { createBusinessHttpError } from './http-error.js'
 
@@ -24,7 +26,14 @@ export async function persistMultipartUpload(
   app: FastifyInstance,
   request: FastifyRequest,
   kind: string,
-  options?: { mediaOnly: boolean; maxBytes: number }
+  options?: {
+    mediaOnly: boolean
+    maxBytes: number
+    imageOnly?: boolean
+    mediaDescriptor?: MediaDescriptor
+    allowedMimeTypes?: readonly string[]
+    validateFile?: (input: { filename: string; mimetype: string; buffer: Buffer }) => void
+  }
 ) {
   const part = await request.file(options ? { limits: { fileSize: options.maxBytes, files: 1 } } : undefined)
   if (!part) {
@@ -33,9 +42,13 @@ export async function persistMultipartUpload(
 
   const buffer = await part.toBuffer()
   if (isActiveUpload(part.filename, part.mimetype, buffer)) throw createBadRequest('不支持上传 HTML、SVG、JS、XML 等主动内容文件')
+  if (options?.allowedMimeTypes && !options.allowedMimeTypes.includes(part.mimetype)) {
+    throw createBadRequest(`不支持的文件类型：${part.mimetype || 'unknown'}`)
+  }
+  options?.validateFile?.({ filename: part.filename, mimetype: part.mimetype, buffer })
+  if (options?.imageOnly && !['image/jpeg', 'image/png', 'image/webp'].includes(part.mimetype)) throw createBadRequest('仅支持图片：JPG、PNG、WebP')
 
   const directory = path.resolve(env.UPLOAD_BASE_DIR, kind)
-  await mkdir(directory, { recursive: true })
 
   const extensions: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'video/mp4': '.mp4', 'video/quicktime': '.mov' }
   if (options?.mediaOnly && !extensions[part.mimetype]) throw createBadRequest('仅支持 JPG、PNG、WebP 图片及 MP4、MOV 视频')
@@ -54,6 +67,37 @@ export async function persistMultipartUpload(
       : buffer.toString('ascii', 4, 8) === 'ftyp'
     if (!valid) throw createBadRequest('文件内容与图片或视频类型不符')
   }
+  if (options?.mediaDescriptor) {
+    const ossConfig = await resolveOssConfig(app.prisma)
+    const client = createOssClient(ossConfig)
+    if (!client || !isOssConfigUsable(ossConfig)) throw createBusinessHttpError(503, 'OSS 当前不可用，媒体上传失败')
+    const stored = await persistOssAsset({
+      descriptor: options.mediaDescriptor,
+      filename: part.filename,
+      mimeType: part.mimetype,
+      buffer,
+      kind,
+      mediaBaseUrl: ossConfig.mediaBaseUrl,
+      pathPrefix: ossConfig.pathPrefix,
+      uploadedBy: request.user?.sub,
+      storage: {
+        put: async (key, content, uploadOptions) => { await client.put(key, content, uploadOptions) },
+        delete: async key => { await client.delete(key) }
+      },
+      database: { create: async data => { const asset = await app.prisma.fileAsset.create({ data }); return { ...data, id: asset.id } } }
+    })
+    return {
+      id: stored.id,
+      mimeType: part.mimetype,
+      url: stored.url,
+      publicPath: '',
+      cleanup: async () => {
+        await app.prisma.fileAsset.delete({ where: { id: stored.id } })
+        await client.delete(stored.objectKey)
+      }
+    }
+  }
+  await mkdir(directory, { recursive: true })
   const publicPath = `/uploads/${kind}/${filename}`
   const ossConfig = await resolveOssConfig(app.prisma)
   const isPublic = isPublicUploadPath(`${kind}/${filename}`)

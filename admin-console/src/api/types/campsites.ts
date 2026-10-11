@@ -73,7 +73,7 @@ export interface AdminCampsiteDetailPayload extends AdminCampsiteRecord {
   longitude: number
   announcement: string
   description: string
-  descriptionHtml: string
+  richContent: unknown
   features: string[]
   facilities: AdminCampsiteFacility[]
   checkInNotices: string[]

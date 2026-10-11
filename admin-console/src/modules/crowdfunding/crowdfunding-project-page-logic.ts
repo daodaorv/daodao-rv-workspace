@@ -291,8 +291,8 @@ export function buildCrowdfundingModelSubmitPlan(options: {
   const modelId = normalizeString(options.form.id)
   const name = normalizeString(options.form.name)
   const brand = normalizeString(options.form.brand)
-  const thumbnail = normalizeString(options.form.thumbnail)
-  const images = normalizeStringArray(options.form.images)
+  const thumbnailAssetId = normalizeString(options.form.thumbnailAssetId)
+  const imageAssetIds = normalizeStringArray(options.form.imageAssetIds)
   const purchasePrice = normalizeNumber(options.form.purchasePrice)
   const suggestedShares = normalizeNumber(options.form.suggestedShares)
   const suggestedPricePerShare = normalizeNumber(options.form.suggestedPricePerShare)
@@ -327,11 +327,11 @@ export function buildCrowdfundingModelSubmitPlan(options: {
   }
   payload.name = name
   payload.brand = brand
-  if (thumbnail) {
-    payload.thumbnail = thumbnail
+  if (thumbnailAssetId) {
+    payload.thumbnailAssetId = thumbnailAssetId
   }
-  if (images.length > 0) {
-    payload.images = images
+  if (imageAssetIds.length > 0) {
+    payload.imageAssetIds = imageAssetIds
   }
   payload.purchasePrice = purchasePrice
   if (suggestedShares > 0) {

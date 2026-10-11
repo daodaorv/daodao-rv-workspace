@@ -1,9 +1,12 @@
+import { richContentSchema, normalizeRichContent } from '../lib/rich-content.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { buildPagination, createHttpError, ensurePcAdminUser } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
+import type { MediaPurpose } from '../lib/media-contract.js'
 
 const listCategoriesQuerySchema = z.object({
   keyword: z.string().trim().optional(),
@@ -32,7 +35,7 @@ const createArticleSchema = z.object({
   categoryId: z.string().trim().min(1),
   title: z.string().trim().min(1).max(80),
   summary: z.string().trim().min(1).max(180),
-  content: z.string().trim().min(1).max(5000),
+  richContent: richContentSchema,
   isHot: z.boolean().default(false),
   status: z.enum(['published', 'hidden']).default('published'),
   sort: z.coerce.number().int().min(0).default(0)
@@ -42,7 +45,7 @@ const updateArticleSchema = z.object({
   categoryId: z.string().trim().min(1).optional(),
   title: z.string().trim().min(1).max(80).optional(),
   summary: z.string().trim().min(1).max(180).optional(),
-  content: z.string().trim().min(1).max(5000).optional(),
+  richContent: richContentSchema.optional(),
   isHot: z.boolean().optional(),
   status: z.enum(['published', 'hidden']).optional(),
   sort: z.coerce.number().int().min(0).optional()
@@ -111,7 +114,7 @@ function toArticlePayload(article: {
   category: { name: string }
   title: string
   summary: string
-  content: string
+  richContent: unknown
   views: number
   helpful: number
   isHot: boolean
@@ -126,7 +129,7 @@ function toArticlePayload(article: {
     categoryName: article.category.name,
     title: article.title,
     summary: article.summary,
-    content: article.content,
+    richContent: normalizeRichContent(article.richContent),
     views: article.views,
     helpful: article.helpful,
     isHot: article.isHot,
@@ -230,7 +233,7 @@ function toFeedbackPayload(
     id: string
     phone: string
     nickname: string
-    avatar: string
+    avatarAsset?: { url: string } | null
   } | null,
   links?: {
     order?: { id: string; orderNo: string; status: string; contactPhone: string } | null
@@ -279,7 +282,7 @@ function toFeedbackPayload(
           id: account.id,
           phone: account.phone,
           nickname: account.nickname,
-          avatar: account.avatar
+          avatar: account.avatarAsset?.url ?? ''
         }
       : null
   }
@@ -288,7 +291,7 @@ function toFeedbackPayload(
 async function buildFeedbackAccountMap(app: FastifyInstance, accountIds: Array<string | null>) {
   const ids = [...new Set(accountIds.filter((id): id is string => Boolean(id)))]
   if (ids.length === 0) {
-    return new Map<string, { id: string; phone: string; nickname: string; avatar: string }>()
+    return new Map<string, { id: string; phone: string; nickname: string; avatarAsset?: { url: string } | null }>()
   }
 
   const accounts = await app.prisma.account.findMany({
@@ -297,7 +300,7 @@ async function buildFeedbackAccountMap(app: FastifyInstance, accountIds: Array<s
       id: true,
       phone: true,
       nickname: true,
-      avatar: true
+      avatarAsset: { select: { url: true } }
     }
   })
 
@@ -391,6 +394,24 @@ async function writeHelpAuditLog(
   })
 }
 export async function registerAdminHelpRoutes(app: FastifyInstance) {
+  app.post('/v1/help/articles/:id/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const query = z.object({ purpose: z.enum(['gallery', 'video']).default('gallery') }).parse(request.query)
+    const article = await app.prisma.helpArticle.findUnique({ where: { id }, select: { id: true } })
+    if (!article) return reply.status(404).send({ code: 404, message: 'help article not found', data: null })
+    const uploaded = await persistMultipartUpload(app, request, `help-${id}`, {
+      mediaOnly: true,
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: {
+        domain: 'help',
+        entityId: id,
+        purpose: query.purpose as MediaPurpose,
+        visibility: 'public'
+      }
+    })
+    return success({ assetId: uploaded.id, url: uploaded.url, purpose: query.purpose })
+  })
   app.get('/v1/help/categories', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listCategoriesQuerySchema.parse(request.query)
@@ -479,7 +500,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
         categoryId: body.categoryId,
         title: body.title,
         summary: body.summary,
-        content: body.content,
+        richContent: body.richContent,
         isHot: body.isHot,
         status: body.status,
         sort: body.sort
@@ -507,7 +528,7 @@ export async function registerAdminHelpRoutes(app: FastifyInstance) {
             OR: [
               { title: { contains: query.keyword } },
               { summary: { contains: query.keyword } },
-              { content: { contains: query.keyword } },
+              { summary: { contains: query.keyword } },
               { category: { name: { contains: query.keyword } } }
             ]
           }

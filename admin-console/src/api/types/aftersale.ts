@@ -1,5 +1,13 @@
 import type { AdminChannelCallbackStatus, AdminProductionChannelSignatureFields, PaginationPayload } from './shared'
 
+export interface AdminAftersaleAssetUploadPayload {
+  id: string
+  assetId?: string
+  mimeType: string
+  url?: string
+  publicPath?: string
+}
+
 export interface AdminAftersaleOrderSummary {
   id: string
   orderNo: string
@@ -88,7 +96,7 @@ export interface AdminIncidentRecord {
   orderNo: string
   reportType: string
   description: string
-  imageUrls: unknown[]
+  imageAssetIds: string[]
   contactPhone: string
   location?: {
     address?: string
@@ -123,7 +131,7 @@ export interface CreateAdminIncidentReportParams {
   orderIdOrOrderNo: string
   reportType: AdminIncidentReportType | string
   description: string
-  images?: string[]
+  imageAssetIds?: string[]
   contactPhone?: string
   location?: {
     address?: string
@@ -178,7 +186,7 @@ export interface AdminIncidentResolutionRecord {
   deductGuaranteeAmount: number
   resolution: string
   negotiationSummary?: string | null
-  attachments: string[]
+  assetIds: string[]
   channelCallback?: AdminChannelCallbackStatus | null
   status: AdminIncidentResolutionStatus
   settledAt?: string | null
@@ -223,7 +231,7 @@ export interface CreateAdminIncidentResolutionParams {
   deductGuaranteeAmount?: number
   resolution: string
   negotiationSummary?: string
-  attachments?: string[]
+  assetIds?: string[]
   status?: 'draft' | 'confirmed' | string
 }
 
@@ -279,14 +287,14 @@ export interface AdminIncidentExpenseRecord {
   amount: number
   taxAmount: number
   description?: string | null
-  attachments: string[]
+  assetIds: string[]
   status: AdminIncidentExpenseStatus
   reviewRemark?: string | null
   reviewedAt?: string | null
   reviewedById?: string | null
   taxValidationStatus: AdminIncidentExpenseTaxValidationStatus
   taxValidationRemark?: string | null
-  taxValidationAttachments: string[]
+  taxValidationAssetIds: string[]
   taxValidatedAt?: string | null
   taxValidatedById?: string | null
   incident?: Record<string, unknown>
@@ -327,7 +335,7 @@ export interface CreateAdminIncidentExpenseParams {
   amount: number
   taxAmount?: number
   description?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export interface ReviewAdminIncidentExpenseParams {
@@ -340,7 +348,7 @@ export interface UpdateAdminIncidentExpenseTaxValidationParams {
   expenseId: string
   status: 'unchecked' | 'valid' | 'invalid' | 'not_applicable' | string
   remark?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export type AdminIncidentVendorSettlementStatus = 'pending' | 'confirmed' | 'paid' | 'cancelled' | (string & {})
@@ -366,11 +374,11 @@ export interface AdminIncidentVendorSettlementRecord {
   payeeBankName?: string | null
   plannedPayAt?: string | null
   settlementRemark?: string | null
-  attachments: string[]
+  assetIds: string[]
   paidAmount?: number | null
   paymentMethod?: string | null
   paymentReferenceNo?: string | null
-  paymentProofAttachments: string[]
+  paymentProofAssetIds: string[]
   paymentRemark?: string | null
   paidAt?: string | null
   paidById?: string | null
@@ -419,7 +427,7 @@ export interface CreateAdminIncidentVendorSettlementParams {
   payeeBankName?: string
   plannedPayAt?: string
   settlementRemark?: string
-  attachments?: string[]
+  assetIds?: string[]
   status?: 'pending' | 'confirmed' | string
 }
 
@@ -434,7 +442,7 @@ export interface UpdateAdminIncidentVendorSettlementPaymentProofParams {
   paidAmount: number
   paymentMethod: string
   paymentReferenceNo: string
-  paymentProofAttachments?: string[]
+  paymentProofAssetIds?: string[]
   paymentRemark?: string
 }
 

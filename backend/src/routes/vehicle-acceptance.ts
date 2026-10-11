@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { acceptanceMediaKind, acceptancePaperKind, acceptancePhotoStream, acceptancePhotoDataUrl, saveAcceptancePhoto } from '../services/acceptance-media.js'
+import { acceptanceMediaKind, acceptancePaperKind, acceptancePhotoContent, acceptancePhotoDataUrl, saveAcceptancePhoto } from '../services/acceptance-media.js'
 import { renderAcceptancePrint } from '../services/acceptance-print.js'
 import { acceptanceSignatureSchema } from '../services/acceptance-signature.js'
 import { syncFulfillmentOrderAfterTaskCompletion, writeFulfillmentTaskCompletionResult } from '../services/fulfillment-service.js'
@@ -67,7 +67,7 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     await accessibleTask(app, request, id)
     const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: acceptancePaperKind(id) } })
     if (!asset) throw createHttpError(404, '纸签资料不存在')
-    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(acceptancePhotoStream(asset.path))
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(await acceptancePhotoContent(app, asset))
   })
   app.get(`${prefix}/:id/acceptance/paper`, { preHandler: [app.authenticate] }, async request => {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
@@ -166,7 +166,7 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
       const assets = await app.prisma.fileAsset.findMany({ where: { id: { in: ids }, kind: acceptanceMediaKind(id) } })
       if (assets.length !== ids.length) throw createHttpError(409, '完整照片缺失，无法打印A4单据')
       if (assets.reduce((sum, asset) => sum + asset.size, 0) > 30 * 1024 * 1024) throw createHttpError(413, '照片总量超过30MB，当前完整打印暂不支持，请使用线上签署')
-      for (const asset of assets) photos[asset.id] = await acceptancePhotoDataUrl(asset.path, asset.mimeType)
+      for (const asset of assets) photos[asset.id] = await acceptancePhotoDataUrl(app, asset)
     }
     const vehicle = task.order ? await app.prisma.vehicle.findUnique({ where: { id: task.order.vehicleId }, select: { licensePlate: true } }) : null
     const html = renderAcceptancePrint({ format: query.data.format, taskNo: task.taskNo, orderNo: task.cooperationService?.serviceNo ?? task.order?.orderNo ?? '', action: task.taskType, licensePlate: task.cooperationService?.licensePlate ?? vehicle?.licensePlate ?? '', version: record.version, contentHash: record.contentHash, content, photos,
@@ -183,7 +183,7 @@ export async function registerVehicleAcceptanceDraftRoutes(app: FastifyInstance,
     await accessibleTask(app, request, id)
     const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: acceptanceMediaKind(id) } })
     if (!asset) throw createHttpError(404, '照片不存在或无权访问')
-    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(acceptancePhotoStream(asset.path))
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(await acceptancePhotoContent(app, asset))
   })
   app.get(`${prefix}/:id/acceptance`, { preHandler: [app.authenticate] }, async request => {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
@@ -317,9 +317,9 @@ async function completeAcceptanceIfReady(tx: Prisma.TransactionClient, taskId: s
       await tx.fulfillmentTask.update({ where: { id: taskId }, data: { status: 'completed', completedAt: now, acceptedAt: task.acceptedAt ?? now, startedAt: task.startedAt ?? now } })
       const completionResult = {
         resultType: 'unified_vehicle_acceptance', summary: content.remark || '双方已确认统一车辆验收', mileage: content.mileage ?? undefined,
-        checklist: content.checks.map(item => ({ ...item, passed: item.result === 'normal', attachments: [] })),
+        checklist: content.checks.map(item => ({ ...item, passed: item.result === 'normal', assetIds: [] })),
         metrics: { acceptanceId: record.id, version: record.version, contentHash: record.contentHash, photos: content.photos, damages: content.damages },
-        attachments: [], issueReports: []
+        assetIds: [], issueReports: []
       }
       await writeFulfillmentTaskCompletionResult(tx, { taskId, taskType: task.taskType, taskStatus: 'completed', operatorId: actorId, completionResult })
       if (task.cooperationServiceId) await completeCooperationParkingAcceptance(tx, task.cooperationServiceId, actorId)
@@ -354,7 +354,7 @@ export async function registerCustomerAcceptanceRoutes(app: FastifyInstance) {
     if (!paper || !z.array(z.string()).parse(paper.assetIds).includes(assetId)) throw createHttpError(404, '纸签记录不存在')
     const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: acceptancePaperKind(taskId) } })
     if (!asset) throw createHttpError(404, '纸签记录不存在')
-    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(acceptancePhotoStream(asset.path))
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(await acceptancePhotoContent(app, asset))
   })
   app.get('/v1/vehicle-acceptances/:taskId/photos/:assetId', { preHandler: [app.authenticate] }, async (request, reply) => {
     const { taskId, assetId } = request.params as { taskId: string; assetId: string }
@@ -363,7 +363,7 @@ export async function registerCustomerAcceptanceRoutes(app: FastifyInstance) {
     if (!record || !['awaiting_signatures', 'completed', 'disputed'].includes(record.status) || !acceptanceAssetIds(acceptanceContentSchema.parse(record.content)).includes(assetId)) throw createHttpError(404, '照片不存在')
     const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: acceptanceMediaKind(taskId) } })
     if (!asset) throw createHttpError(404, '照片不存在')
-    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(acceptancePhotoStream(asset.path))
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(await acceptancePhotoContent(app, asset))
   })
   app.post('/v1/vehicle-acceptances/:taskId/sign', { preHandler: [app.authenticate] }, async request => {
     const { taskId } = request.params as { taskId: string }

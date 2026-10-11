@@ -28,7 +28,7 @@ export interface AdminHelpArticleRecord {
   categoryName: string
   title: string
   summary: string
-  content: string
+  richContent: unknown
   views: number
   helpful: number
   isHot: boolean
@@ -55,7 +55,7 @@ export interface UpdateAdminHelpArticleParams {
   categoryId?: string
   title?: string
   summary?: string
-  content?: string
+  richContent?: unknown
   isHot?: boolean
   status?: 'published' | 'hidden'
   sort?: number
@@ -66,7 +66,7 @@ export interface CreateAdminHelpArticleParams {
   categoryId: string
   title: string
   summary: string
-  content: string
+  richContent: unknown
   isHot?: boolean
   status?: 'published' | 'hidden'
   sort?: number

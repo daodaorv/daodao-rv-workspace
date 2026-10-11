@@ -59,7 +59,7 @@ type HostingBindingRecord = Prisma.HostingVehicleBindingGetPayload<{
         id: true
         nickname: true
         phone: true
-        avatar: true
+        avatarAsset: { select: { url: true } }
       }
     }
     vehicle: {
@@ -467,7 +467,7 @@ function toBindingPayload(
       id: binding.account.id,
       nickname: binding.account.nickname,
       phone: binding.account.phone,
-      avatar: binding.account.avatar
+      avatar: binding.account.avatarAsset?.url ?? ''
     },
     vehicle: {
       id: binding.vehicle.id,
@@ -519,7 +519,7 @@ async function readBinding(app: FastifyInstance, id: string) {
           id: true,
           nickname: true,
           phone: true,
-          avatar: true
+          avatarAsset: { select: { url: true } }
         }
       },
       vehicle: {
@@ -801,7 +801,7 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
                 id: true,
                 nickname: true,
                 phone: true,
-                avatar: true
+                avatarAsset: { select: { url: true } }
               }
             },
             vehicle: {
@@ -826,7 +826,7 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
                 id: true,
                 nickname: true,
                 phone: true,
-                avatar: true
+                avatarAsset: { select: { url: true } }
               }
             },
             vehicle: {

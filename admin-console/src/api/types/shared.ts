@@ -12,6 +12,7 @@ export interface PaginationPayload {
 }
 
 export interface AdminUploadAssetPayload {
+  assetId?: string | null
   url: string
   publicPath?: string
 }

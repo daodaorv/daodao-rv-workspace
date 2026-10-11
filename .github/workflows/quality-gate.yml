@@ -90,7 +90,15 @@ jobs:
       - name: Start backend for real API checks
         shell: bash
         run: |
+          nohup env CI_OSS_PORT=9000 CI_OSS_BUCKET=daodao-ci-media \
+            node .github/scripts/ci-oss-server.mjs > /tmp/ci-oss.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:9000/health >/dev/null; then break; fi
+            if [ "$attempt" = 30 ]; then cat /tmp/ci-oss.log; exit 1; fi
+            sleep 1
+          done
           printf 'NODE_ENV=test\nDATABASE_URL=%s\nTEST_DATABASE_URL=%s\nALLOW_TEST_DATA_MUTATION=true\nUNIFIED_ACCEPTANCE_ENABLED=true\nCOOPERATION_MANAGEMENT_ENABLED=true\nCOMMISSION_MANAGEMENT_ENABLED=true\n' "$TEST_DATABASE_URL" "$TEST_DATABASE_URL" > .env
+          printf 'OSS_ENDPOINT=http://127.0.0.1:9000\nOSS_REGION=us-east-1\nOSS_BUCKET=daodao-ci-media\nOSS_ACCESS_KEY_ID=ci\nOSS_ACCESS_KEY_SECRET=ci_ephemeral_only\nOSS_MEDIA_BASE_URL=http://127.0.0.1:9000/daodao-ci-media\n' >> .env
           cp .env backend/.env
           printf 'VITE_API_BASE_URL=http://127.0.0.1:3001/api\n' > mobile-admin/.env
           (cd backend && nohup node node_modules/tsx/dist/cli.mjs src/index.ts > /tmp/ci-backend.log 2>&1 &)
@@ -130,6 +138,7 @@ jobs:
             /tmp/mobile-admin-build.log
             /tmp/miniprogram-build.log
             /tmp/ci-backend.log
+            /tmp/ci-oss.log
             /tmp/root-npm-audit.json
             /tmp/backend-npm-audit.json
             /tmp/mobile-admin-npm-audit.json

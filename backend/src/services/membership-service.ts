@@ -487,7 +487,7 @@ export async function getAdminMembershipUserEntitlements(prisma: PrismaClient, k
       id: true,
       phone: true,
       nickname: true,
-      avatar: true,
+      avatarAsset: { select: { url: true } },
       status: true,
       memberTagName: true,
       memberStartedAt: true,
@@ -530,7 +530,7 @@ export async function getAdminMembershipUserEntitlements(prisma: PrismaClient, k
       id: account.id,
       phone: account.phone,
       nickname: account.nickname,
-      avatar: account.avatar,
+      avatar: account.avatarAsset?.url ?? '',
       status: account.status
     },
     membership: {
@@ -1003,9 +1003,10 @@ function buildGrowthLedgerWhere(options: AdminMembershipGrowthLedgerListOptions)
 
 async function findMembershipOrderByNo(prisma: PrismaClient, orderNo: string) {
   const rows = await prisma.$queryRawUnsafe<AdminMembershipOrderRow[]>(
-    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", a."avatar" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
+    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", avatarAsset."url" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
      FROM "MembershipOrder" o
      JOIN "Account" a ON a."id" = o."accountId"
+     LEFT JOIN "FileAsset" avatarAsset ON avatarAsset."id" = a."avatarAssetId"
      JOIN "MembershipPackage" p ON p."id" = o."packageId"
      WHERE o."orderNo" = $1
      LIMIT 1`,
@@ -1064,9 +1065,10 @@ export async function listAdminMembershipOrders(prisma: PrismaClient, options: A
     ...where.values
   )
   const rows = await prisma.$queryRawUnsafe<AdminMembershipOrderRow[]>(
-    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", a."avatar" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
+    `SELECT o.*, a."id" AS "accountIdValue", a."phone" AS "accountPhone", a."nickname" AS "accountNickname", avatarAsset."url" AS "accountAvatar", a."status" AS "accountStatus", p."name" AS "packageName", p."durationMonths" AS "packageDurationMonths"
      FROM "MembershipOrder" o
      JOIN "Account" a ON a."id" = o."accountId"
+     LEFT JOIN "FileAsset" avatarAsset ON avatarAsset."id" = a."avatarAssetId"
      JOIN "MembershipPackage" p ON p."id" = o."packageId"
      ${where.clause}
      ORDER BY o."createdAt" DESC, o."id" ASC

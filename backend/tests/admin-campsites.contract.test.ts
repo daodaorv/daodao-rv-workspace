@@ -52,7 +52,7 @@ async function resetCampsiteFixture() {
       isHot: true,
       announcement: '周末与节假日车位紧张，请至少提前 2 天完成预订。',
       description: '湖畔营位支持房车驻扎与轻露营休闲，适合家庭周末和两天一夜短途出游。',
-      descriptionHtml:
+      richContent:
         '<p>营地坐落于千岛湖环湖路线旁，提供湖景房车营位、公共卫浴与夜间照明。</p><p>适合家庭、情侣和好友小团体短住露营。</p>',
       features: ['湖景', '烧烤区', 'WiFi覆盖', '24小时热水'],
       facilities: [
@@ -170,6 +170,15 @@ afterAll(async () => {
 })
 
 describe('admin campsites contract', () => {
+  it('rejects video uploads to campsite image fields before OSS persistence', async () => {
+    const response = await app.inject({
+      method: 'POST', url: `/api/admin/v1/campsites/${CAMPSITE_ID}/images/upload`,
+      headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'multipart/form-data; boundary=media-test' },
+      payload: Buffer.concat([Buffer.from('--media-test\r\nContent-Disposition: form-data; name="file"; filename="video.mp4"\r\nContent-Type: video/mp4\r\n\r\n'), Buffer.from([0,0,0,20,102,116,121,112]), Buffer.from('\r\n--media-test--\r\n')])
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json().message).toContain('仅支持图片')
+  })
   it('lists campsite resources with status and stock summaries', async () => {
     const response = await app.inject({
       method: 'GET',

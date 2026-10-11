@@ -65,7 +65,8 @@ const walletFreezeActionSchema = z.object({
 })
 
 const userInclude = {
-  driverLicense: true
+  driverLicense: true,
+  avatarAsset: true
 } satisfies Prisma.AccountInclude
 
 type UserWithRelations = Prisma.AccountGetPayload<{
@@ -452,7 +453,7 @@ async function toUserListItem(app: FastifyInstance, user: UserWithRelations) {
     id: user.id,
     phone: user.phone,
     nickname: user.nickname,
-    avatar: user.avatar,
+    avatar: user.avatarAsset?.url ?? '',
     userType: user.userType,
     status: user.status,
     ...toUserRiskPayload(user),

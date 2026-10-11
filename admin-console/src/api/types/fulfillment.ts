@@ -119,7 +119,7 @@ export interface FulfillmentTaskCompletionChecklistItem {
   passed?: boolean
   result?: string
   remark?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export interface FulfillmentTaskCompletionIssueReport {
@@ -127,7 +127,7 @@ export interface FulfillmentTaskCompletionIssueReport {
   severity?: string
   resolved?: boolean
   remark?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export interface FulfillmentTaskCompletionResultInput {
@@ -135,21 +135,26 @@ export interface FulfillmentTaskCompletionResultInput {
   summary?: string
   mileage?: number
   costCents?: number
-  attachments?: string[]
+  assetIds?: string[]
   checklist?: FulfillmentTaskCompletionChecklistItem[]
   metrics?: Record<string, unknown>
   issueReports?: FulfillmentTaskCompletionIssueReport[]
+}
+
+export interface FulfillmentTaskEvidenceUploadPayload {
+  id: string
+  mimeType: string
 }
 
 export interface FulfillmentTaskAssetIntakeInput {
   vin: string
   licensePlate: string
   vehicleStatus?: 'available' | 'maintenance' | 'offline'
-  image?: string
-  photos?: string[]
-  signatureAssetUrl: string
+  imageAssetId?: string
+  photoAssetIds?: string[]
+  signatureAssetId: string
   contractNo: string
-  contractFileUrl: string
+  contractFileAssetId: string
   contractSignedAt?: string
   contractStartDate?: string
   contractEndDate?: string

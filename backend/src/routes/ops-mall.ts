@@ -41,7 +41,8 @@ export async function registerOpsMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const task = await app.prisma.mallDeliveryTask.findFirst({ where: { id, storeId: account.adminStoreId!, ...(account.userType === 'mobile_admin' ? { assigneeId: request.user.sub } : {}) }, select: { orderId: true } })
     if (!task) throw createHttpError(404, '交付任务不存在或未分配给当前人员')
-    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${task.orderId}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024 })
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${task.orderId}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: task.orderId, purpose: 'attachment', visibility: 'private' } })
+    await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'mall_delivery_task', ownerId: id, field: 'evidence', purpose: 'attachment', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.get('/v1/mall/appointments', { preHandler: [app.authenticate] }, async request => {

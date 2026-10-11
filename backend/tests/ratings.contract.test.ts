@@ -40,6 +40,9 @@ afterAll(async () => {
 
 describe('ratings contract', () => {
   it('uploads rating images through the dedicated ratings contract path', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+    const multipartHead = Buffer.from('--boundary\r\nContent-Disposition: form-data; name="file"; filename="rating-contract.png"\r\nContent-Type: image/png\r\n\r\n')
+    const multipartTail = Buffer.from('\r\n--boundary--\r\n')
     const uploadResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/ratings/upload-image',
@@ -47,26 +50,30 @@ describe('ratings contract', () => {
         authorization: `Bearer ${customerToken}`,
         'content-type': 'multipart/form-data; boundary=boundary'
       },
-      payload:
-        '--boundary\r\n' +
-        'Content-Disposition: form-data; name="file"; filename="rating-contract.txt"\r\n' +
-        'Content-Type: text/plain\r\n\r\n' +
-        'rating upload contract\r\n' +
-        '--boundary--\r\n'
+      payload: Buffer.concat([multipartHead, png, multipartTail])
     })
 
-    expect(uploadResponse.statusCode).toBe(200)
-    expect(uploadResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        url: expect.stringContaining('/uploads/ratings/'),
-        thumbnail: expect.stringContaining('/uploads/ratings/')
-      }
-    })
+    expect(uploadResponse.statusCode).toBe(503)
+    expect(uploadResponse.json()).toMatchObject({ code: 503 })
   })
 
   it('creates, lists, updates, reads and deletes ratings through real backend endpoints', async () => {
+    const externalImageResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ratings',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: {
+        orderId: 'order_demo_001',
+        type: 'VEHICLE',
+        targetId: 'vehicle_001',
+        rating: 5,
+        content: '外部图片 URL 不应作为新评价媒体保存。',
+        images: ['https://example.com/rating/1.jpg'],
+        imageAssetIds: []
+      }
+    })
+    expect(externalImageResponse.statusCode).toBe(400)
+
     const createResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/ratings',
@@ -78,7 +85,8 @@ describe('ratings contract', () => {
         targetName: '依维柯欧胜C型房车',
         rating: 5,
         content: '车辆整洁，门店交付顺畅，整体体验很好。',
-        images: ['https://example.com/rating/1.jpg'],
+        images: [],
+        imageAssetIds: [],
         tags: ['车况好', '服务好']
       }
     })
@@ -94,11 +102,22 @@ describe('ratings contract', () => {
         targetId: 'vehicle_001',
         targetName: '依维柯欧胜C型房车',
         status: 'PUBLISHED',
-        rewardPoints: 1
+        rewardPoints: 0
       }
     })
 
     const ratingId = createdPayload.data.id as string
+
+    const externalUpdateResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/ratings/${ratingId}`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: {
+        images: ['https://example.com/rating/updated.jpg'],
+        imageAssetIds: []
+      }
+    })
+    expect(externalUpdateResponse.statusCode).toBe(400)
 
     const listResponse = await app.inject({
       method: 'GET',

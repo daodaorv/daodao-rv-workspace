@@ -5,7 +5,8 @@ import { z } from "zod";
 import { success } from "../../lib/response.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
-import { incidentExpenseInclude, normalizeJsonArray, toOperationRecordPayload, toOrderSummary, toVehicleSummary, toStoreSummary, findIncidentOrThrow, yuanToCents, normalizeStringArray, findIncidentExpenseOrThrow } from './shared.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { incidentExpenseInclude, normalizeJsonArray, toOperationRecordPayload, toOrderSummary, toVehicleSummary, toStoreSummary, findIncidentOrThrow, yuanToCents, normalizeStringArray, findIncidentExpenseOrThrow, bindAftersalePrivateAssets } from './shared.js'
 
 const expenseNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -29,7 +30,7 @@ const createIncidentExpenseSchema = z.object({
   amount: z.coerce.number().positive(),
   taxAmount: z.coerce.number().min(0).default(0),
   description: z.string().trim().max(1000).optional(),
-  attachments: z.array(z.string().trim()).default([])
+  assetIds: z.array(z.string().trim()).default([])
 })
 
 const reviewIncidentExpenseSchema = z.object({
@@ -40,8 +41,33 @@ const reviewIncidentExpenseSchema = z.object({
 const updateIncidentExpenseTaxValidationSchema = z.object({
   status: z.enum(['unchecked', 'valid', 'invalid', 'not_applicable']),
   remark: z.string().trim().max(300).optional(),
-  attachments: z.array(z.string().trim()).default([])
+  taxValidationAssetIds: z.array(z.string().trim()).default([])
 })
+
+const stableExpenseIdPattern = /^[A-Za-z0-9_-]+$/
+
+export function validateAftersaleExpensePdf(mimeType: string, buffer: Buffer) {
+  if (mimeType !== 'application/pdf') {
+    throw createHttpError(400, '费用凭证只支持 PDF')
+  }
+  if (buffer.length < 5 || buffer.toString('ascii', 0, 5) !== '%PDF-') {
+    throw createHttpError(400, '费用凭证内容不是有效 PDF')
+  }
+  return { mimeType: 'application/pdf' as const }
+}
+
+export function buildAftersaleExpenseMediaDescriptor(expenseId: string, purpose: 'invoice' | 'evidence') {
+  const normalizedId = expenseId.trim()
+  if (!stableExpenseIdPattern.test(normalizedId)) {
+    throw createHttpError(400, '费用凭证业务 ID 无效')
+  }
+  return {
+    domain: 'aftersale' as const,
+    entityId: normalizedId,
+    purpose,
+    visibility: 'private' as const
+  }
+}
 
 type IncidentExpenseWithRelations = Prisma.OrderIncidentExpenseReviewGetPayload<{
   include: typeof incidentExpenseInclude
@@ -103,14 +129,14 @@ function toIncidentExpensePayload(expense: IncidentExpenseWithRelations) {
     amount: centsToYuan(expense.amount),
     taxAmount: centsToYuan(expense.taxAmount),
     description: expense.description ?? '',
-    attachments: normalizeJsonArray(expense.attachments),
+    assetIds: normalizeJsonArray(expense.attachments),
     status: expense.status,
     reviewRemark: expense.reviewRemark ?? '',
     reviewedAt: toIsoString(expense.reviewedAt),
     reviewedById: expense.reviewedById,
     taxValidationStatus: expense.taxValidationStatus,
     taxValidationRemark: expense.taxValidationRemark ?? '',
-    taxValidationAttachments: normalizeJsonArray(expense.taxValidationAttachments),
+    taxValidationAssetIds: normalizeJsonArray(expense.taxValidationAttachments),
     taxValidatedAt: toIsoString(expense.taxValidatedAt),
     taxValidatedById: expense.taxValidatedById,
     incident: {
@@ -184,8 +210,9 @@ export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: Fas
       }
     }
 
-    const created = await app.prisma.orderIncidentExpenseReview.create({
-      data: {
+    const created = await app.prisma.$transaction(async tx => {
+      const created = await tx.orderIncidentExpenseReview.create({
+        data: {
         expenseNo: generateExpenseNo(),
         incidentId: incident.id,
         reportNo: incident.reportNo,
@@ -199,10 +226,13 @@ export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: Fas
         amount: yuanToCents(body.amount),
         taxAmount: yuanToCents(body.taxAmount),
         description: body.description ?? null,
-        attachments: normalizeStringArray(body.attachments) ?? [],
+        attachments: normalizeStringArray(body.assetIds) ?? [],
         status: 'pending'
-      },
-      include: incidentExpenseInclude
+        },
+        include: incidentExpenseInclude
+      })
+      await bindAftersalePrivateAssets(tx, body.assetIds, 'order_incident_expense', created.id, 'assetIds', 'invoice')
+      return created
     })
 
     await createAdminAuditLog(app, {
@@ -224,6 +254,46 @@ export function registerAftersalePostV1OrdersIncidentsByIdExpensesRoute(app: Fas
     })
 
     return success(toIncidentExpensePayload(created))
+  })
+
+  app.post('/v1/orders/incidents/expenses/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().regex(stableExpenseIdPattern, '费用凭证业务 ID 无效') }).parse(request.params)
+    const expense = await app.prisma.orderIncidentExpenseReview.findUnique({ where: { id }, select: { id: true } })
+    if (!expense) throw createHttpError(404, 'incident expense not found')
+    const query = z.object({ purpose: z.enum(['invoice', 'evidence']).default('invoice') }).parse(request.query)
+    const uploaded = await persistMultipartUpload(app, request, `aftersale-expense-${id}`, {
+      mediaOnly: false,
+      maxBytes: 20 * 1024 * 1024,
+      allowedMimeTypes: ['application/pdf'],
+      validateFile: ({ mimetype, buffer }) => { validateAftersaleExpensePdf(mimetype, buffer) },
+      mediaDescriptor: buildAftersaleExpenseMediaDescriptor(id, query.purpose)
+    })
+    try {
+      const updated = await app.prisma.$transaction(async tx => {
+        const field = query.purpose === 'invoice' ? 'assetIds' : 'taxValidationAssetIds'
+        const existing = await tx.orderIncidentExpenseReview.findUnique({
+          where: { id },
+          select: { attachments: true, taxValidationAttachments: true }
+        })
+        if (!existing) throw createHttpError(404, 'incident expense not found')
+        const current = field === 'assetIds'
+          ? normalizeStringArray(normalizeJsonArray(existing.attachments).filter((item): item is string => typeof item === 'string')) ?? []
+          : normalizeStringArray(normalizeJsonArray(existing.taxValidationAttachments).filter((item): item is string => typeof item === 'string')) ?? []
+        await bindAftersalePrivateAssets(tx, [uploaded.id], 'order_incident_expense', id, field, query.purpose)
+        return tx.orderIncidentExpenseReview.update({
+          where: { id },
+          data: field === 'assetIds'
+            ? { attachments: [...new Set([...current, uploaded.id])] }
+            : { taxValidationAttachments: [...new Set([...current, uploaded.id])] },
+          select: { id: true }
+        })
+      })
+      return success({ ...uploaded, expenseId: updated.id })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '费用凭证绑定失败且 OSS 补偿清理失败') }
+      throw error
+    }
   })
 }
 
@@ -299,17 +369,21 @@ export function registerAftersalePatchV1OrdersIncidentsExpensesByIdTaxValidation
       throw createHttpError(409, 'invoice number is required')
     }
 
-    const attachments = normalizeStringArray(body.attachments) ?? []
-    const updated = await app.prisma.orderIncidentExpenseReview.update({
-      where: { id },
-      data: {
-        taxValidationStatus: body.status,
-        taxValidationRemark: body.remark || null,
-        taxValidationAttachments: attachments,
-        taxValidatedAt: new Date(),
-        taxValidatedById: request.user.sub
-      },
-      include: incidentExpenseInclude
+    const taxValidationAssetIds = normalizeStringArray(body.taxValidationAssetIds) ?? []
+    const updated = await app.prisma.$transaction(async tx => {
+      const updated = await tx.orderIncidentExpenseReview.update({
+        where: { id },
+        data: {
+          taxValidationStatus: body.status,
+          taxValidationRemark: body.remark || null,
+          taxValidationAttachments: taxValidationAssetIds,
+          taxValidatedAt: new Date(),
+          taxValidatedById: request.user.sub
+        },
+        include: incidentExpenseInclude
+      })
+      await bindAftersalePrivateAssets(tx, taxValidationAssetIds, 'order_incident_expense', id, 'taxValidationAssetIds', 'evidence')
+      return updated
     })
 
     await createAdminAuditLog(app, {

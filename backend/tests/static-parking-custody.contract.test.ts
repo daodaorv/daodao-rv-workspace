@@ -1,5 +1,7 @@
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { randomUUID } from 'node:crypto'
-import { unlink } from 'node:fs/promises'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -17,12 +19,33 @@ beforeAll(async () => {
   for (const [id, latitude, outdoor] of [[nearId, 31, true], [farId, 32, true], [offId, 30, false]] as const) {
     await prisma.store.create({ data: { id, cityId: template.cityId, name: id, address: '测试地址', phone: '13800000000', businessHours: '全天', images: [], facilities: [], services: [], status: 'active', latitude, longitude: 121, staticParkingOutdoor: outdoor, staticParkingIndoor: false } })
   }
-  for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'mobile_admin']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, avatar: '', roles: [], userType, balance: 1000000, ...(id === workerId ? { adminStoreId: nearId } : {}) } })
+  for (const [id, userType] of [[ownerId, 'customer'], [workerId, 'mobile_admin']]) await prisma.account.create({ data: { id, phone: id, passwordHash: 'unused', nickname: id, roles: [], userType, balance: 1000000, ...(id === workerId ? { adminStoreId: nearId } : {}) } })
   owner = app.jwt.sign({ sub: ownerId, phone: ownerId, userType: 'customer', roles: [] })
   worker = app.jwt.sign({ sub: workerId, phone: workerId, userType: 'mobile_admin', roles: [] })
-  const catalog = await prisma.vehicle.findFirstOrThrow()
   libraryVehicleId = `static-library-${key}`
-  await prisma.vehicle.create({ data: { id: libraryVehicleId, storeId: nearId, name: catalog.name, brand: catalog.brand, model: catalog.model, vehicleType: catalog.vehicleType, status: 'offline', rentalBasePriceCents: catalog.rentalBasePriceCents, seats: catalog.seats, beds: catalog.beds, transmission: catalog.transmission, fuelType: catalog.fuelType, description: catalog.description, image: catalog.image, images: catalog.images as any, features: catalog.features as any, tags: catalog.tags as any, licensePlate: '测B12345', vin: 'LTEST123456789012', sourceType: 'hosting', businessForms: ['static_hosting'] } })
+  await prisma.vehicle.create({ data: {
+    id: libraryVehicleId,
+    storeId: nearId,
+    name: '测试房车',
+    brand: '测试品牌',
+    model: '测试车型',
+    vehicleType: 'rv',
+    status: 'available',
+    rentalBasePriceCents: 0,
+    seats: 4,
+    beds: 2,
+    transmission: 'automatic',
+    fuelType: 'diesel',
+    image: '',
+    images: [],
+    features: [],
+    parameters: {},
+    dimensions: {},
+    tags: [],
+    vin: 'LTEST123456789012',
+    licensePlate: '测B12345',
+    businessForms: []
+  } })
   await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '现场测试季套餐', monthlyFee: 59800, packageFee: 179400, months: 3, vehicleType: '测试车型', parkingType: 'outdoor', benefits: ['月度清洁'] } })
 })
 afterAll(async () => {
@@ -38,7 +61,7 @@ afterAll(async () => {
   await prisma.store.deleteMany({ where: { id: { in: [nearId, farId, offId] } } })
   await prisma.staticParkingPlan.deleteMany({ where: { id: planId } })
   const files = await prisma.fileAsset.findMany({ where: { kind: `static-parking-${applicationId}` } })
-  for (const f of files) await unlink(f.path)
+  for (const f of files) if (f.objectKey) await memoryOss.delete(f.objectKey)
   await prisma.fileAsset.deleteMany({ where: { id: { in: files.map(f => f.id) } } })
   await app.close()
 })
@@ -102,3 +125,4 @@ function upload(mime: string, buffer: Buffer) {
   const boundary = `boundary-${key}`
   return app.inject({ method: 'POST', url: `${ops}/${applicationId}/media`, headers: { ...headers(worker), 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evidence"\r\nContent-Type: ${mime}\r\n\r\n`), buffer, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
 }
+

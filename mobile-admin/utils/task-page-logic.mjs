@@ -442,9 +442,9 @@ export function createTaskPageFlow({
 
     if (
       requiresInspectionEvidence(task) &&
-      !normalizeCompletionPhotoText(completionInput?.photos) &&
-      !normalizeCompletionPhotoText(completionInput?.signatureImage) &&
-      !normalizeCompletionPhotoText(completionInput?.exceptionPhotos)
+      !normalizeCompletionPhotoText(completionInput?.assetIds) &&
+      !normalizeCompletionPhotoText(completionInput?.signatureAssetId) &&
+      !normalizeCompletionPhotoText(completionInput?.exceptionAssetIds)
     ) {
       const message = '请上传现场照片后再完成记录'
       showToast({

@@ -12,7 +12,12 @@ const IDENTITY_DOCUMENT_ENDPOINT = `${API_BASE_URL}/v1/upload/identity-document`
 const BUSINESS_LICENSE_ENDPOINT = `${API_BASE_URL}/v1/upload/business-license`;
 const AVATAR_ENDPOINT = `${API_BASE_URL}/v1/upload/avatar`;
 
-export function uploadAsset(filePath: string, url: string, formData: Record<string, string> = {}): Promise<string> {
+export interface UploadAssetResult {
+	assetId: string;
+	url: string;
+}
+
+export function uploadAssetResult(filePath: string, url: string, formData: Record<string, string> = {}): Promise<UploadAssetResult> {
 	if (!filePath) {
 		return Promise.reject(new Error('未选择图片'));
 	}
@@ -33,8 +38,11 @@ export function uploadAsset(filePath: string, url: string, formData: Record<stri
 			success: (res) => {
 				try {
 					const data = JSON.parse(res.data || '{}');
-					if (data.code === 0 && data.data?.url) {
-						resolve(data.data.url);
+					if (data.code === 0 && data.data?.assetId) {
+						resolve({
+							assetId: String(data.data.assetId),
+							url: typeof data.data.url === 'string' ? data.data.url : ''
+						});
 					} else {
 						reject(new Error(data.message || '上传失败'));
 					}
@@ -47,18 +55,27 @@ export function uploadAsset(filePath: string, url: string, formData: Record<stri
 	});
 }
 
+export function uploadAsset(filePath: string, url: string, formData: Record<string, string> = {}): Promise<string> {
+	return uploadAssetResult(filePath, url, formData).then((result) => result.url || result.assetId);
+}
+
+/** 私有媒体只返回资产编号，避免把空 URL 或公开 URL 写入业务字段。 */
+export function uploadPrivateAsset(filePath: string, url: string, formData: Record<string, string> = {}): Promise<string> {
+	return uploadAssetResult(filePath, url, formData).then((result) => result.assetId);
+}
+
 export function uploadDriverLicenseImage(filePath: string, side: DriverLicenseSide): Promise<string> {
-	return uploadAsset(filePath, UPLOAD_ENDPOINT, { side });
+	return uploadPrivateAsset(filePath, UPLOAD_ENDPOINT, { side });
 }
 
 export function uploadIdentityDocument(filePath: string, side: string): Promise<string> {
-	return uploadAsset(filePath, IDENTITY_DOCUMENT_ENDPOINT, { side });
+	return uploadPrivateAsset(filePath, IDENTITY_DOCUMENT_ENDPOINT, { side });
 }
 
 export function uploadBusinessLicenseImage(filePath: string): Promise<string> {
-	return uploadAsset(filePath, BUSINESS_LICENSE_ENDPOINT);
+	return uploadPrivateAsset(filePath, BUSINESS_LICENSE_ENDPOINT);
 }
 
 export function uploadAvatarImage(filePath: string): Promise<string> {
-	return uploadAsset(filePath, AVATAR_ENDPOINT);
+	return uploadAssetResult(filePath, AVATAR_ENDPOINT).then((result) => result.assetId);
 }

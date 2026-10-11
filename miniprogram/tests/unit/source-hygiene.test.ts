@@ -48,8 +48,8 @@ test('rich text pages use class selectors that compile safely for mini programs'
     )
   }
 
-  assert.match(helpArticleSource, /class="article-rich-heading-1"/)
-  assert.match(helpArticleSource, /class="article-rich-paragraph"/)
+  assert.match(helpArticleSource, /article-rich-heading-1/)
+  assert.match(helpArticleSource, /article-rich-paragraph/)
   assert.match(campsiteSource, /campsiteDescriptionNodes/)
   assert.match(campsiteSource, /campsite-rich-paragraph/)
 })
@@ -57,14 +57,11 @@ test('rich text pages use class selectors that compile safely for mini programs'
 test('WeChat u-icon source uses packaged SVG icons after compilation', () => {
   const source = readSource('uni_modules/uview-plus/components/u-icon/u-icon.vue')
   const utilSource = readSource('uni_modules/uview-plus/components/u-icon/util.js')
-  const patchSource = readSource('scripts/patch-mp-weixin-runtime.mjs')
 
   assert.match(source, /#ifdef MP-WEIXIN[\s\S]*使用随包 SVG 图标/)
   assert.match(source, /class="u-icon__svg"[\s\S]*:src="wechatIconUrl"/)
   assert.doesNotMatch(source, /maskImage|webkitMaskImage/)
   assert.match(utilSource, /if \(config\.iconUrl\)/)
-  assert.match(patchSource, /DEFAULT_U_ICON_FONT_PATH/)
-  assert.match(patchSource, /data:font\/ttf;base64/)
   assert.match(source, /#ifdef H5[\s\S]*url\(['"]\/static\/uicon-iconfont\.ttf/)
 })
 

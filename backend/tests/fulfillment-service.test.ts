@@ -16,7 +16,7 @@ describe('fulfillment service helpers', () => {
           costCents?: number
           checklist?: unknown[]
           metrics?: Record<string, unknown>
-          attachments?: string[]
+          assetIds?: string[]
           issueReports?: unknown[]
         }
         assetIntake?: Record<string, unknown>
@@ -45,7 +45,7 @@ describe('fulfillment service helpers', () => {
         metrics: {
           fuelLevel: '80%'
         },
-        attachments: ['https://assets.example/pickup.jpg'],
+        assetIds: ['asset-pickup-1'],
         issueReports: [{ code: 'pickup_exception', resolved: false }]
       },
       assetIntake: {
@@ -65,7 +65,7 @@ describe('fulfillment service helpers', () => {
         fuelLevel: '80%',
         mileage: 12345
       },
-      attachments: ['https://assets.example/pickup.jpg'],
+      attachments: ['asset-pickup-1'],
       issueReports: [{ code: 'pickup_exception', resolved: false }],
       createdById: 'operator-1',
       assetIntake: {
@@ -89,5 +89,26 @@ describe('fulfillment service helpers', () => {
     expect(typeof service.writeFulfillmentTaskCompletionResult).toBe('function')
     expect(typeof service.syncFulfillmentOrderAfterTaskCompletion).toBe('function')
     expect(typeof service.syncFulfillmentOrderAfterTaskProgress).toBe('function')
+  })
+
+  it('binds only the exact task media key and honors the configured OSS prefix', async () => {
+    const service = await import('../src/services/fulfillment-service.js') as Record<string, unknown>
+    const bind = service.bindFulfillmentPrivateAssets as (tx: any, taskId: string, operatorId: string, assetIds: string[], field?: string, purpose?: string) => Promise<string[]>
+    const asset = { id: 'asset-evidence', objectKey: 'tenant-a/private/fulfillment/task-1/evidence/photo.jpg' }
+    const tx = {
+      systemConfig: { findUnique: async () => ({ value: { pathPrefix: 'tenant-a' } }) },
+      fileAsset: {
+        findMany: async ({ where }: any) => where.objectKey.startsWith.startsWith('tenant-a/private/fulfillment/task-1/') ? [asset] : []
+      },
+      fileAssetReference: { createMany: async () => ({ count: 1 }) }
+    }
+    await expect(bind(tx, 'task-1', 'operator-1', ['asset-evidence'], 'completionResult', 'evidence')).resolves.toEqual(['asset-evidence'])
+
+    const wrongPurpose = { ...asset, id: 'asset-attachment', objectKey: 'tenant-a/private/fulfillment/task-1/attachment/photo.jpg' }
+    const wrongPurposeTx = {
+      ...tx,
+      fileAsset: { findMany: async () => [wrongPurpose] }
+    }
+    await expect(bind(wrongPurposeTx, 'task-1', 'operator-1', ['asset-attachment'], 'completionResult', 'evidence')).rejects.toMatchObject({ statusCode: 400 })
   })
 })

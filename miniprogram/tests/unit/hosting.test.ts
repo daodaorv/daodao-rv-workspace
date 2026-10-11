@@ -62,8 +62,10 @@ test('buildModelBookingPayload keeps optional city and remark', () => {
 test('buildOldCarApplicationPayload trims fields and keeps only backend MVP anchors', () => {
   assert.deepEqual(
     buildOldCarApplicationPayload({
-      licenseImage: ' https://example.com/license.jpg ',
-      photos: [' https://example.com/1.jpg ', '', 'https://example.com/2.jpg '],
+      licenseAssetId: ' license-asset-1 ',
+      photoAssetIds: [' photo-asset-1 ', '', 'photo-asset-2 '],
+      licenseUploadSessionId: ' license-session-1 ',
+      photoUploadSessionId: ' photo-session-1 ',
       ownerName: ' Alice ',
       phone: ' 13800000000 ',
       cityId: ' 330100 ',
@@ -71,8 +73,10 @@ test('buildOldCarApplicationPayload trims fields and keeps only backend MVP anch
       ignoredField: 'should not leak'
     }),
     {
-      licenseImage: 'https://example.com/license.jpg',
-      photos: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
+      licenseAssetId: 'license-asset-1',
+      photoAssetIds: ['photo-asset-1', 'photo-asset-2'],
+      licenseUploadSessionId: 'license-session-1',
+      photoUploadSessionId: 'photo-session-1',
       ownerName: 'Alice',
       phone: '13800000000',
       cityId: '330100',
@@ -84,8 +88,10 @@ test('buildOldCarApplicationPayload trims fields and keeps only backend MVP anch
 test('validateOldCarApplicationForm returns the first blocking MVP validation message', () => {
   assert.equal(
     validateOldCarApplicationForm({
-      licenseImage: '',
-      photos: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
+      licenseAssetId: '',
+      photoAssetIds: ['photo-asset-1', 'photo-asset-2'],
+      licenseUploadSessionId: 'license-session-1',
+      photoUploadSessionId: 'photo-session-1',
       ownerName: 'Alice',
       phone: '13800000000',
       cityId: '330100',
@@ -96,8 +102,10 @@ test('validateOldCarApplicationForm returns the first blocking MVP validation me
 
   assert.equal(
     validateOldCarApplicationForm({
-      licenseImage: 'https://example.com/license.jpg',
-      photos: ['https://example.com/1.jpg'],
+      licenseAssetId: 'license-asset-1',
+      photoAssetIds: ['photo-asset-1'],
+      licenseUploadSessionId: 'license-session-1',
+      photoUploadSessionId: 'photo-session-1',
       ownerName: 'Alice',
       phone: '13800000000',
       cityId: '330100',
@@ -108,8 +116,10 @@ test('validateOldCarApplicationForm returns the first blocking MVP validation me
 
   assert.equal(
     validateOldCarApplicationForm({
-      licenseImage: 'https://example.com/license.jpg',
-      photos: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
+      licenseAssetId: 'license-asset-1',
+      photoAssetIds: ['photo-asset-1', 'photo-asset-2'],
+      licenseUploadSessionId: 'license-session-1',
+      photoUploadSessionId: 'photo-session-1',
       ownerName: 'Alice',
       phone: '123456',
       cityId: '330100',
@@ -120,8 +130,10 @@ test('validateOldCarApplicationForm returns the first blocking MVP validation me
 
   assert.equal(
     validateOldCarApplicationForm({
-      licenseImage: 'https://example.com/license.jpg',
-      photos: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
+      licenseAssetId: 'license-asset-1',
+      photoAssetIds: ['photo-asset-1', 'photo-asset-2'],
+      licenseUploadSessionId: 'license-session-1',
+      photoUploadSessionId: 'photo-session-1',
       ownerName: 'Alice',
       phone: '13800000000',
       cityId: '330100',

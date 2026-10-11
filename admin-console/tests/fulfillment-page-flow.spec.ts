@@ -174,8 +174,8 @@ describe('fulfillment page flow guards', () => {
           batteryLevel: '90%',
           waterLevel: '满水',
           equipmentStatus: '随车设备齐全',
-          photoUrls: 'https://assets.example/pickup-1.jpg\nhttps://assets.example/pickup-2.jpg',
-          signatureUrl: 'https://assets.example/signature.png',
+          photoAssetIds: ['asset-pickup-1', 'asset-pickup-2'],
+          signatureAssetId: 'asset-signature',
           costYuan: '35.5',
           issueSummary: '客户提出遮阳棚轻微划痕，已拍照留档'
         }
@@ -191,10 +191,10 @@ describe('fulfillment page flow guards', () => {
           summary: '已完成取车交付',
           mileage: 12345,
           costCents: 3550,
-          attachments: [
-            'https://assets.example/pickup-1.jpg',
-            'https://assets.example/pickup-2.jpg',
-            'https://assets.example/signature.png'
+          assetIds: [
+            'asset-pickup-1',
+            'asset-pickup-2',
+            'asset-signature'
           ],
           checklist: [
             {
@@ -219,7 +219,7 @@ describe('fulfillment page flow guards', () => {
               code: 'pickup_signature',
               label: '签收凭证',
               passed: true,
-              attachments: ['https://assets.example/signature.png']
+              assetIds: ['asset-signature']
             }
           ],
           metrics: {
@@ -231,7 +231,7 @@ describe('fulfillment page flow guards', () => {
             waterLevel: '满水',
             equipmentStatus: '随车设备齐全',
             equipmentChecklist: '随车设备齐全',
-            signatureUrl: 'https://assets.example/signature.png'
+            signatureAssetId: 'asset-signature'
           },
           issueReports: [
             {
@@ -239,10 +239,10 @@ describe('fulfillment page flow guards', () => {
               severity: 'normal',
               resolved: false,
               remark: '客户提出遮阳棚轻微划痕，已拍照留档',
-              attachments: [
-                'https://assets.example/pickup-1.jpg',
-                'https://assets.example/pickup-2.jpg',
-                'https://assets.example/signature.png'
+              assetIds: [
+                'asset-pickup-1',
+                'asset-pickup-2',
+                'asset-signature'
               ]
             }
           ]
@@ -269,7 +269,7 @@ describe('fulfillment page flow guards', () => {
           overtimeMinutes: '45',
           cleaningStatus: '待深度清洁',
           equipmentStatus: '露营桌缺失',
-          photoUrls: 'https://assets.example/return-damage.jpg',
+          photoAssetIds: ['asset-return-damage'],
           costYuan: '120'
         }
       })
@@ -284,7 +284,7 @@ describe('fulfillment page flow guards', () => {
           summary: '已完成还车验收',
           mileage: 13020,
           costCents: 12000,
-          attachments: ['https://assets.example/return-damage.jpg'],
+          assetIds: ['asset-return-damage'],
           checklist: [
             {
               code: 'return_mileage',
@@ -321,7 +321,7 @@ describe('fulfillment page flow guards', () => {
               severity: 'high',
               resolved: false,
               remark: '右后侧有新划痕',
-              attachments: ['https://assets.example/return-damage.jpg']
+              assetIds: ['asset-return-damage']
             }
           ]
         }

@@ -27,7 +27,7 @@ export interface CommunityPost {
   userAvatar: string
   type: PostType
   title: string
-  content: string
+  richContent: unknown
   images: string[]
   tags: string[]
   location?: string
@@ -50,8 +50,10 @@ export interface RelatedProduct {
 export interface CreatePostParams extends Record<string, unknown> {
   type: PostType
   title: string
-  content: string
+  richContent: unknown
   images: string[]
+  imageAssetIds: string[]
+  uploadSessionId?: string
   tags: string[]
   location?: string
   relatedProduct?: RelatedProduct
@@ -63,7 +65,7 @@ export interface Comment {
   userId: string
   userName: string
   userAvatar: string
-  content: string
+  richContent: unknown
   replyToId?: string
   replyToUserId?: string
   replyToUserName?: string
@@ -75,7 +77,7 @@ export interface Comment {
 }
 
 export interface CommentParams extends Record<string, unknown> {
-  content: string
+  richContent: unknown
   replyToId?: string
   replyToUserId?: string
 }
@@ -100,8 +102,15 @@ export interface PaginatedResult<T> {
 }
 
 export interface UploadImageResult {
+  assetId: string
   url: string
   thumbnail: string
+}
+
+export interface CommunityUploadSession {
+  sessionId: string
+  expiresAt: string
+  status: string
 }
 
 export interface GetPostsParams {
@@ -229,7 +238,16 @@ export async function unfollowUser(id: string): Promise<{ isFollowing: boolean; 
   return response.data
 }
 
-export async function uploadImage(filePath: string): Promise<UploadImageResult> {
+export async function createCommunityUploadSession(): Promise<CommunityUploadSession> {
+  const response = await request<CommunityUploadSession>({
+    url: '/v1/media-upload-sessions',
+    method: 'POST',
+    data: { domain: 'community', purpose: 'gallery', visibility: 'public' }
+  })
+  return response.data
+}
+
+export async function uploadImage(filePath: string, sessionId?: string): Promise<UploadImageResult> {
   if (!filePath) {
     throw new Error('请选择图片')
   }
@@ -243,7 +261,9 @@ export async function uploadImage(filePath: string): Promise<UploadImageResult> 
     }
 
     uni.uploadFile({
-      url: `${API_BASE_URL}/v1/community/upload/image`,
+      url: sessionId
+        ? `${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`
+        : `${API_BASE_URL}/v1/community/upload/image`,
       filePath,
       name: 'file',
       header,
@@ -255,7 +275,7 @@ export async function uploadImage(filePath: string): Promise<UploadImageResult> 
             data?: UploadImageResult
           }
 
-          if (payload.code === 0 && payload.data?.url) {
+          if (payload.code === 0 && payload.data?.url && payload.data?.assetId) {
             resolve(payload.data)
             return
           }

@@ -353,6 +353,11 @@
                 <span>{{ getSingleProofReviewStatusName(proof.reviewStatus) }}</span>
               </div>
               <div class="proof-images">
+                <PrivateProofImage
+                  v-for="assetId in proof.assetIds || []"
+                  :key="`asset-${assetId}`"
+                  :asset-id="assetId"
+                />
                 <a
                   v-for="image in proof.imageUrls"
                   :key="image"
@@ -572,17 +577,13 @@
                       上传现场照片
                     </el-button>
                   </div>
-                  <div v-if="getFulfillmentDraftUrls(activeFulfillmentActionDraft.photoUrls).length" class="evidence-preview-grid">
-                    <a
-                      v-for="url in getFulfillmentDraftUrls(activeFulfillmentActionDraft.photoUrls)"
-                      :key="url"
-                      :href="url"
-                      target="_blank"
-                      rel="noreferrer"
-                      class="evidence-preview"
-                    >
-                      <img :src="url" alt="现场照片" />
-                    </a>
+                  <div v-if="activeFulfillmentActionDraft.photoAssetIds?.length" class="evidence-preview-grid">
+                    <PrivateAssetImage
+                      v-for="assetId in activeFulfillmentActionDraft.photoAssetIds"
+                      :key="assetId"
+                      :asset-id="assetId"
+                      alt="现场照片"
+                    />
                   </div>
                   <p v-else class="empty-hint">上传后会直接显示缩略图。</p>
                 </div>
@@ -598,17 +599,11 @@
                       上传签收凭证
                     </el-button>
                   </div>
-                  <div v-if="getFulfillmentDraftUrls(activeFulfillmentActionDraft.signatureUrl).length" class="evidence-preview-grid">
-                    <a
-                      v-for="url in getFulfillmentDraftUrls(activeFulfillmentActionDraft.signatureUrl)"
-                      :key="url"
-                      :href="url"
-                      target="_blank"
-                      rel="noreferrer"
-                      class="evidence-preview"
-                    >
-                      <img :src="url" alt="签收凭证" />
-                    </a>
+                  <div v-if="activeFulfillmentActionDraft.signatureAssetId" class="evidence-preview-grid">
+                    <PrivateAssetImage
+                      :asset-id="activeFulfillmentActionDraft.signatureAssetId"
+                      alt="签收凭证"
+                    />
                   </div>
                   <p v-else class="empty-hint">签名、客户确认单或交接单照片会显示在这里。</p>
                 </div>
@@ -724,6 +719,8 @@ import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import type { FulfillmentAssignee, FulfillmentTaskRecord, FulfillmentTaskStatus } from '@/api/types/fulfillment'
 import type { ReviewAdminOrderDecisionResult, OrderRecord } from '@/api/types/orders'
 import OrderSummaryPanel from '../components/OrderSummaryPanel.vue'
+import PrivateProofImage from '../components/PrivateProofImage.vue'
+import PrivateAssetImage from '../../hosting/components/PrivateAssetImage.vue'
 import {
   buildFulfillmentTaskActionPlan,
   buildFulfillmentTaskSubmitPlan,
@@ -1003,8 +1000,8 @@ function ensureFulfillmentActionDraft(taskId: string) {
         documentItems: [],
         customerConfirmation: '',
         customerConfirmationOption: '',
-        photoUrls: '',
-        signatureUrl: '',
+        photoAssetIds: [],
+        signatureAssetId: '',
         costYuan: '',
         issueSummary: '',
         damageSummary: '',
@@ -1069,25 +1066,20 @@ function getFulfillmentDialogTitle(task: FulfillmentTaskRecord) {
   return '取车交付'
 }
 
-function getFulfillmentDraftUrls(value?: string) {
-  return typeof value === 'string'
-    ? value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)
-    : []
-}
-
-function appendFulfillmentDraftUrls(taskId: string, kind: 'photos' | 'signature', urls: string[]) {
-  if (!taskId || urls.length === 0) {
+function appendFulfillmentDraftAssetIds(taskId: string, kind: 'photos' | 'signature', assetIds: string[]) {
+  if (!taskId || assetIds.length === 0) {
     return
   }
 
   const draft = ensureFulfillmentActionDraft(taskId)
-  const field = kind === 'signature' ? 'signatureUrl' : 'photoUrls'
-  const current = typeof draft[field] === 'string' ? draft[field] : ''
-  const nextUrls = [
-    ...current.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
-    ...urls.map((item) => item.trim()).filter(Boolean)
-  ]
-  draft[field] = Array.from(new Set(nextUrls)).join('\n')
+  if (kind === 'signature') {
+    draft.signatureAssetId = assetIds[0]?.trim() || ''
+    return
+  }
+  draft.photoAssetIds = Array.from(new Set([
+    ...(draft.photoAssetIds ?? []),
+    ...assetIds.map((item) => item.trim()).filter(Boolean)
+  ]))
 }
 
 function openFulfillmentEvidenceUpload(task: FulfillmentTaskRecord, kind: 'photos' | 'signature') {
@@ -1124,7 +1116,7 @@ async function handleFulfillmentEvidenceSelected(event: Event) {
 
   try {
     const uploaded = await Promise.all(files.map((file) => uploadFulfillmentTaskEvidence(taskId, file)))
-    appendFulfillmentDraftUrls(taskId, kind, uploaded.map((item) => item.url))
+    appendFulfillmentDraftAssetIds(taskId, kind, uploaded.map((item) => item.id))
     ElMessage.success(kind === 'signature' ? '签收凭证已上传' : '现场照片已上传')
   } catch (error) {
     fulfillmentMessage.value = error instanceof Error ? error.message : '现场资料上传失败'

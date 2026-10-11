@@ -1,0 +1,40 @@
+<template>
+  <div class="vehicle-spec-editor">
+    <div class="spec-section"><strong>车辆结构化资料</strong><span class="hint">依据品牌型号资料录入，可勾选并保留自定义内容</span></div>
+    <label>上装布局</label><el-checkbox-group v-model="draft.layouts"><el-checkbox v-for="item in optionList(LAYOUT_OPTIONS, draft.layouts, 'layouts')" :key="item" :value="item">{{ item }}</el-checkbox></el-checkbox-group>
+    <div class="custom-row"><el-input v-model="custom.layout" placeholder="自定义上装布局" @keyup.enter="addCustom('layouts', 'layout')" /><el-button @click="addCustom('layouts', 'layout')">添加</el-button></div>
+    <label>拓展</label><el-radio-group v-model="draft.expansion"><el-radio v-for="item in optionList(EXPANSION_OPTIONS, draft.expansion, 'expansion')" :key="item" :value="item">{{ item }}</el-radio></el-radio-group>
+    <div class="custom-row"><el-input v-model="custom.expansion" placeholder="自定义拓展形式" @keyup.enter="setCustom('expansion')" /><el-button @click="setCustom('expansion')">使用</el-button></div>
+    <label>燃料类型</label><el-radio-group v-model="draft.fuelType"><el-radio v-for="item in optionList(FUEL_OPTIONS, draft.fuelType, 'fuelType')" :key="item" :value="item">{{ item }}</el-radio></el-radio-group>
+    <div class="custom-row"><el-input v-model="custom.fuelType" placeholder="自定义燃料类型" @keyup.enter="setCustom('fuelType')" /><el-button @click="setCustom('fuelType')">使用</el-button></div>
+    <label>变速箱</label><el-radio-group v-model="draft.transmission"><el-radio v-for="item in optionList(TRANSMISSION_OPTIONS, draft.transmission, 'transmission')" :key="item" :value="item">{{ item }}</el-radio></el-radio-group>
+    <div class="custom-row"><el-input v-model="custom.transmission" placeholder="自定义变速箱" @keyup.enter="setCustom('transmission')" /><el-button @click="setCustom('transmission')">使用</el-button></div>
+    <div class="two-col"><label>排量 <el-input v-model="draft.displacement" placeholder="如 3.0T" /></label><label>汽车驾驶证准驾车型</label><el-checkbox-group v-model="draft.licenseTypes"><el-checkbox v-for="item in LICENSE_OPTIONS" :key="item" :value="item">{{ item }}</el-checkbox></el-checkbox-group><label>清水箱（L） <el-input-number v-model="draft.freshWaterL" :min="0" /></label><label>灰水箱（L） <el-input-number v-model="draft.greyWaterL" :min="0" /></label><label>电池（kWh） <el-input-number v-model="draft.batteryKWh" :min="0" :precision="2" /></label><label>太阳能（W） <el-input-number v-model="draft.solarW" :min="0" /></label></div>
+    <label>标准设备配置</label><el-checkbox-group v-model="draft.equipment"><el-checkbox v-for="item in optionList(EQUIPMENT_OPTIONS, draft.equipment, 'equipment')" :key="item" :value="item">{{ item }}</el-checkbox></el-checkbox-group>
+    <div class="custom-row"><el-input v-model="custom.equipment" placeholder="自定义标准设备" @keyup.enter="addCustom('equipment', 'equipment')" /><el-button @click="addCustom('equipment', 'equipment')">添加</el-button></div>
+    <div class="two-col equipment-details">
+      <label>冰箱容量（L）<el-input-number v-model="draft.refrigeratorL" :min="0" :precision="0" placeholder="例如 142" /></label>
+      <label>坐便器类型<el-select v-model="draft.toiletType" clearable placeholder="请选择"><el-option v-for="item in TOILET_OPTIONS" :key="item" :label="item" :value="item" /></el-select></label>
+      <label>滚筒洗衣机重量（kg）<el-input-number v-model="draft.washingMachineKg" :min="0" :precision="1" placeholder="例如 3" /></label>
+      <label>电视尺寸（英寸）<el-input-number v-model="draft.televisionInch" :min="0" :precision="1" placeholder="例如 21" /></label>
+      <label>空调类型<el-select v-model="draft.airConditionerType" clearable placeholder="请选择"><el-option v-for="item in AIR_CONDITIONER_OPTIONS" :key="item" :label="item" :value="item" /></el-select></label>
+    </div>
+    <label>铺位尺寸</label><div v-for="(berth, index) in draft.berths" :key="index" class="berth-row"><el-input v-model="berth.name" placeholder="铺位名称" /><el-input-number v-model="berth.lengthMm" :min="1" placeholder="长 mm" /><el-input-number v-model="berth.widthMm" :min="1" placeholder="宽 mm" /><el-button link type="danger" @click="draft.berths.splice(index, 1)">移除</el-button></div><el-button size="small" @click="draft.berths.push({ name: '', lengthMm: 0, widthMm: 0 })">添加铺位</el-button>
+  </div>
+</template>
+<script setup lang="ts">
+import { reactive, watch } from 'vue'
+const LAYOUT_OPTIONS = ['单排卡座','额头床','横床','纵床']; const EXPANSION_OPTIONS = ['无拓展','单拓展','双拓展']; const LICENSE_OPTIONS = ['C1','C2','C6','A1','A2','B1','B2']; const EQUIPMENT_OPTIONS = ['监控','冰箱','微波炉','坐便器','滚筒洗衣机','电视','行车空调','家用空调','太阳能发电']; const TOILET_OPTIONS = ['直排式坐便器','黑水箱坐便器','便携式坐便器']; const AIR_CONDITIONER_OPTIONS = ['家用空调','行车专用空调','房车专用顶置空调']; const FUEL_OPTIONS = ['汽油','柴油','新能源']; const TRANSMISSION_OPTIONS = ['自动挡','手动挡','8速手自一体挡']
+type Draft = Record<string, any>
+const props = defineProps<{ modelValue: Draft; draftKey?: string | number }>(); const emit = defineEmits<{ 'update:modelValue': [value: Draft] }>(); const clone = (value: Draft): Draft => JSON.parse(JSON.stringify(value || {})); const stableSnapshot = (value: unknown): string => { if (Array.isArray(value)) return `[${value.map(stableSnapshot).join(',')}]`; if (value && typeof value === 'object') return `{${Object.keys(value as Record<string, unknown>).sort().map(key => `${JSON.stringify(key)}:${stableSnapshot((value as Record<string, unknown>)[key])}`).join(',')}}`; return JSON.stringify(value) }
+const draft = reactive<Draft>(clone(props.modelValue)); const custom = reactive<Record<string, string>>({ layout:'', expansion:'', fuelType:'', transmission:'', equipment:'' }); const optionRegistry = reactive<Record<string, string[]>>({ layouts: [], equipment: [], expansion: [], fuelType: [], transmission: [] }); let lastPropSnapshot = stableSnapshot(draft)
+function uniqueStrings(value: unknown) { return [...new Set((Array.isArray(value) ? value : [value]).filter((item): item is string => typeof item === 'string' && item.trim().length > 0))] }
+function rememberOptions(value: Draft) { for (const key of Object.keys(optionRegistry)) optionRegistry[key] = uniqueStrings([...optionRegistry[key], ...uniqueStrings(value[key])]) }
+function replaceDraft(value: Draft) { for (const key of Object.keys(draft)) delete draft[key]; Object.assign(draft, value) }
+watch(() => props.draftKey, () => { for (const key of Object.keys(optionRegistry)) optionRegistry[key] = []; for (const key of Object.keys(custom)) custom[key] = ''; rememberOptions(clone(props.modelValue)) }, { immediate: true })
+watch(() => props.modelValue, value => { const next = clone(value); const nextSnapshot = stableSnapshot(next); rememberOptions(next); if (stableSnapshot(draft) === nextSnapshot) { lastPropSnapshot = nextSnapshot; return } lastPropSnapshot = nextSnapshot; replaceDraft(next) }, { deep: true }); watch(draft, value => { const next = clone(value); const nextSnapshot = stableSnapshot(next); rememberOptions(next); if (nextSnapshot === lastPropSnapshot) return; lastPropSnapshot = nextSnapshot; emit('update:modelValue', next) }, { deep: true })
+function addCustom(field: string, customKey: string) { const value = custom[customKey].trim(); if (!value) return; const current = Array.isArray(draft[field]) ? draft[field] as string[] : []; if (!current.includes(value)) draft[field] = [...current, value]; custom[customKey] = '' }
+function setCustom(field: string) { const value = custom[field].trim(); if (value) draft[field] = value; custom[field] = '' }
+function optionList(presets: string[], value: unknown, key: string) { return uniqueStrings([...presets, ...(optionRegistry[key] ?? []), ...uniqueStrings(value)]) }
+</script>
+<style scoped>.vehicle-spec-editor{display:grid;gap:10px}.spec-section{display:flex;gap:10px;align-items:center}.hint{color:#7a8491;font-size:12px}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}.custom-row{display:flex;gap:8px}.custom-row .el-input{flex:1}.berth-row{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:8px;align-items:center}@media(max-width:650px){.two-col{grid-template-columns:1fr}.berth-row{grid-template-columns:1fr 1fr}}</style>

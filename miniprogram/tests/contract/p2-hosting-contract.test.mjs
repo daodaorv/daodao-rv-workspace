@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 
 const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
 
+const VALID_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
 assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
 async function requestJson(url, options = {}) {
@@ -43,7 +45,8 @@ async function login(phone = '13800000000') {
 
 async function uploadAsset(url, headers, filename, content, extraFormData = {}) {
   const formData = new FormData()
-  formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
+  const uploadContent = typeof content === 'string' ? VALID_PNG : content
+  formData.set('file', new Blob([uploadContent], { type: 'image/png' }), filename.replace(/\.[^.]+$/u, '.png'))
 
   for (const [key, value] of Object.entries(extraFormData)) {
     formData.set(key, value)
@@ -58,12 +61,28 @@ async function uploadAsset(url, headers, filename, content, extraFormData = {}) 
   })
   const payload = await response.json().catch(() => null)
 
-  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
+  if (!response.ok || payload?.code !== 0 || !payload?.data?.assetId) {
     const message = payload?.message ?? `upload failed: ${response.status}`
     throw new Error(message)
   }
 
-  return payload.data.url
+  return payload.data
+}
+
+async function createHostingUploadSession(headers, purpose) {
+  const payload = await requestJson('/v1/media-upload-sessions', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      domain: 'hosting',
+      purpose,
+      visibility: 'private'
+    })
+  })
+
+  assert.equal(typeof payload.data.sessionId, 'string')
+  assert.ok(payload.data.sessionId.length > 0)
+  return payload.data
 }
 
 test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
@@ -171,36 +190,49 @@ test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
   assert.equal(hostingVehicleDetailPayload.data.id, hostingVehicle.id)
   assert.ok(Array.isArray(hostingVehicleDetailPayload.data.blockedRanges))
   assert.equal(typeof hostingVehicleDetailPayload.data.defaultStoreId, 'string')
-  const licenseImage = await uploadAsset(
-    '/v1/upload/driver-license',
+  const licenseUploadSession = await createHostingUploadSession(headers, 'driver-license')
+  const licenseAsset = await uploadAsset(
+    `/v1/media-upload-sessions/${encodeURIComponent(licenseUploadSession.sessionId)}/assets`,
     headers,
     'miniprogram-old-car-license.txt',
-    'miniprogram old car license upload contract',
-    { side: 'front' }
+    'miniprogram old car license upload contract'
   )
-  assert.match(licenseImage, /\/uploads\/driver-license\//)
+  assert.equal(typeof licenseAsset.assetId, 'string')
+  assert.equal(licenseAsset.url || '', '')
 
+  const photoUploadSession = await createHostingUploadSession(headers, 'gallery')
   const firstPhoto = await uploadAsset(
-    '/v1/community/upload/image',
+    `/v1/media-upload-sessions/${encodeURIComponent(photoUploadSession.sessionId)}/assets`,
     headers,
     'miniprogram-old-car-photo-1.txt',
     'miniprogram old car photo 1 upload contract'
   )
   const secondPhoto = await uploadAsset(
-    '/v1/community/upload/image',
+    `/v1/media-upload-sessions/${encodeURIComponent(photoUploadSession.sessionId)}/assets`,
     headers,
     'miniprogram-old-car-photo-2.txt',
     'miniprogram old car photo 2 upload contract'
   )
-  assert.match(firstPhoto, /\/uploads\//)
-  assert.match(secondPhoto, /\/uploads\//)
+  assert.equal(typeof firstPhoto.assetId, 'string')
+  assert.equal(typeof secondPhoto.assetId, 'string')
+  assert.equal(firstPhoto.url || '', '')
+  assert.equal(secondPhoto.url || '', '')
+
+  const privateAssetResponse = await fetch(`${baseUrl}/v1/media-assets/${encodeURIComponent(licenseAsset.assetId)}/content`, {
+    headers: { Authorization: headers.Authorization }
+  })
+  assert.equal(privateAssetResponse.status, 200)
+  assert.equal(privateAssetResponse.headers.get('content-type'), 'image/png')
+  assert.equal(Buffer.from(await privateAssetResponse.arrayBuffer()).length, VALID_PNG.length)
 
   const ownerCarPayload = await requestJson('/v1/hosting/old-car/apply', {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      licenseImage,
-      photos: [firstPhoto, secondPhoto],
+      licenseAssetId: licenseAsset.assetId,
+      photoAssetIds: [firstPhoto.assetId, secondPhoto.assetId],
+      licenseUploadSessionId: licenseUploadSession.sessionId,
+      photoUploadSessionId: photoUploadSession.sessionId,
       ownerName: 'Alice Owner',
       phone: '13800000000',
       cityId: '330100',
@@ -217,8 +249,10 @@ test('miniprogram P2 hosting contracts stay aligned with backend', async () => {
   assert.equal(typeof ownerCarPayload.data.storeName, 'string')
   assert.ok(ownerCarPayload.data.storeName.length > 0)
   assert.equal(ownerCarPayload.data.status, 'pending')
-  assert.equal(ownerCarPayload.data.licenseImage, licenseImage)
-  assert.deepEqual(ownerCarPayload.data.photos, [firstPhoto, secondPhoto])
+  assert.equal(ownerCarPayload.data.licenseAssetId, licenseAsset.assetId)
+  assert.deepEqual(ownerCarPayload.data.photoAssetIds, [firstPhoto.assetId, secondPhoto.assetId])
+  assert.equal('licenseImage' in ownerCarPayload.data, false)
+  assert.equal('photos' in ownerCarPayload.data, false)
   assert.equal(typeof ownerCarPayload.data.id, 'string')
   assert.equal(typeof ownerCarPayload.data.applicationNo, 'string')
   assert.equal(typeof ownerCarPayload.data.createdAt, 'string')

@@ -35,6 +35,8 @@
     "desktop:wechat": "node scripts/open-wechat-devtools.mjs",
     "desktop:hbuilderx": "node scripts/open-hbuilderx.mjs",
     "sync:vehicle-types": "node scripts/sync-vehicle-types.mjs",
+    "sync:vehicle-spec": "node scripts/sync-vehicle-spec.mjs",
+    "check:vehicle-spec": "node scripts/sync-vehicle-spec.mjs --check",
     "check:vehicle-types": "node scripts/sync-vehicle-types.mjs --check"
   },
   "devDependencies": {

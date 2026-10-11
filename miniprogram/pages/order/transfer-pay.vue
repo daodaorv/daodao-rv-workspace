@@ -146,7 +146,7 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getOrderDetail } from '@/api/order'
 import { uploadTransferProof } from '@/api/payment'
-import { uploadAsset } from '@/api/upload'
+import { uploadAssetResult } from '@/api/upload'
 import { logger } from '@/utils/logger'
 import { API_BASE_URL } from '@/config/api'
 import { getTransferProofReviewSummary, type TransferProofReviewSummary } from './payment-review'
@@ -162,8 +162,8 @@ const submitting = ref(false)
 const reviewSummary = ref<TransferProofReviewSummary | null>(null)
 
 const maxUploadCount = 3
-const uploadList = ref<Array<{ url: string; uploading: boolean }>>([
-  { url: '', uploading: false }
+const uploadList = ref<Array<{ url: string; assetId: string; uploading: boolean }>>([
+  { url: '', assetId: '', uploading: false }
 ])
 
 const orderTypeText = computed(() => {
@@ -246,10 +246,11 @@ const uploadImage = async (index: number, localPath: string) => {
   uni.showLoading({ title: '上传中...' })
 
   try {
-    const uploadUrl = `${API_BASE_URL}/v1/payments/transfer-proof/upload`
-    const uploadedUrl = await uploadAsset(localPath, uploadUrl)
+    const uploadUrl = `${API_BASE_URL}/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(orderNo.value)}`
+    const uploaded = await uploadAssetResult(localPath, uploadUrl)
 
-    uploadList.value[index].url = uploadedUrl
+    uploadList.value[index].url = uploaded.url || localPath
+    uploadList.value[index].assetId = uploaded.assetId
     uni.showToast({
       title: '上传成功',
       icon: 'success'
@@ -257,6 +258,7 @@ const uploadImage = async (index: number, localPath: string) => {
   } catch (error) {
     logger.error('上传转账凭证失败', error)
     uploadList.value[index].url = ''
+    uploadList.value[index].assetId = ''
     uni.showToast({
       title: '上传失败，请重试',
       icon: 'none'
@@ -288,6 +290,7 @@ const removeImage = (index: number) => {
     success: (result) => {
       if (result.confirm) {
         uploadList.value[index].url = ''
+        uploadList.value[index].assetId = ''
       }
     }
   })
@@ -295,7 +298,7 @@ const removeImage = (index: number) => {
 
 const addUploadSlot = () => {
   if (uploadList.value.length < maxUploadCount) {
-    uploadList.value.push({ url: '', uploading: false })
+    uploadList.value.push({ url: '', assetId: '', uploading: false })
   }
 }
 
@@ -334,11 +337,11 @@ const handleSubmit = async () => {
     return
   }
 
-  const proofUrls = uploadList.value
-    .filter((item) => item.url)
-    .map((item) => item.url)
+  const proofAssetIds = uploadList.value
+    .filter((item) => item.assetId)
+    .map((item) => item.assetId)
 
-  if (proofUrls.length === 0) {
+  if (proofAssetIds.length === 0) {
     uni.showToast({
       title: '请至少上传一张凭证',
       icon: 'none'
@@ -352,7 +355,7 @@ const handleSubmit = async () => {
     uni.showLoading({ title: '提交中...' })
     await uploadTransferProof({
       orderNo: orderNo.value,
-      imageUrls: proofUrls,
+      assetIds: proofAssetIds,
       remark: remark.value,
       orderType: orderType.value,
       projectId: projectId.value

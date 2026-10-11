@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { centsToYuan } from '../../services/wallet-service.js'
 import {
   buildCrowdfundingSharePayload,
@@ -31,7 +32,10 @@ const createProjectSchema = z.object({
   modelId: z.string().trim().min(1),
   title: z.string().trim().min(1).max(50),
   description: z.string().trim().min(1).max(500),
-  images: z.array(z.string().trim().url()).max(3).optional(),
+  // Projects are created first so that uploads can be placed under the
+  // stable project ID.  URL arrays are deliberately rejected.
+  images: z.never().optional(),
+  imageAssetIds: z.never().optional(),
   totalShares: z.coerce.number().int().min(2).max(100),
   pricePerShare: z.coerce.number().positive(),
   durationDays: z.coerce.number().int().min(7).max(90),
@@ -113,6 +117,36 @@ function buildProjectOrderBy(sortBy: 'time' | 'progress' | 'return') {
 }
 
 export async function registerCrowdfundingRoutes(app: FastifyInstance) {
+  app.post('/v1/crowdfunding/projects/:id/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const purpose = z.object({ purpose: z.enum(['gallery', 'video']).default('gallery') }).parse(request.query).purpose
+    const project = await app.prisma.crowdfundingProject.findUnique({ where: { id }, select: { id: true, initiatorId: true, status: true, images: true } })
+    if (!project) return reply.status(404).send({ code: 404, message: '众筹项目不存在', data: null })
+    if (project.initiatorId !== request.user.sub) return reply.status(403).send({ code: 403, message: '无权上传该众筹项目媒体', data: null })
+    if (project.status !== 'pending') return reply.status(409).send({ code: 409, message: '仅待审核项目可上传媒体', data: null })
+    const uploaded = await persistMultipartUpload(app, request, `crowdfunding-project-${id}`, {
+      mediaOnly: true,
+      maxBytes: 100 * 1024 * 1024,
+      imageOnly: purpose !== 'video',
+      mediaDescriptor: { domain: 'crowdfunding', entityId: id, purpose, visibility: 'public' }
+    })
+    try {
+      const result = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "CrowdfundingProject" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.crowdfundingProject.findUniqueOrThrow({ where: { id }, select: { images: true } })
+        const images = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
+        const nextImages = [...images, uploaded.url].slice(-3)
+        const saved = await tx.crowdfundingProject.update({ where: { id }, data: { images: nextImages }, select: { images: true } })
+        await tx.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'crowdfunding_project', ownerId: id, field: 'images', purpose, sort: Math.max(0, nextImages.indexOf(uploaded.url)), visibility: 'public' } })
+        return saved
+      })
+      return success({ assetId: uploaded.id, url: uploaded.url, purpose, project: result })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '众筹项目媒体保存失败且 OSS 补偿清理失败') }
+      throw error
+    }
+  })
+
   app.get('/v1/crowdfunding/models', async (request) => {
     const query = listModelsQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.pageSize
@@ -232,7 +266,7 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
             select: {
               id: true,
               nickname: true,
-              avatar: true
+              avatarAsset: { select: { url: true } }
             }
           },
           subscriptions: {
@@ -277,7 +311,7 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true
+            avatarAsset: { select: { url: true } }
           }
         },
         subscriptions: {
@@ -357,7 +391,7 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true
+            avatarAsset: { select: { url: true } }
           }
         },
         subscriptions: {

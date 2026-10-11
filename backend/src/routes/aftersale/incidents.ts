@@ -6,7 +6,8 @@ import { success } from "../../lib/response.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
 import { ensureUnifiedServiceWorkOrder } from "../../services/service-work-order-service.js";
-import { type IncidentWithRelations, toOperationRecordPayload, toCustomerSummary, toVehicleSummary, toStoreSummary, toOrderSummary, incidentInclude, normalizeStringArray, findIncidentOrThrow, parseOptionalDate, yuanToCents } from './shared.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { type IncidentWithRelations, toOperationRecordPayload, toCustomerSummary, toVehicleSummary, toStoreSummary, toOrderSummary, incidentInclude, normalizeStringArray, findIncidentOrThrow, parseOptionalDate, yuanToCents, bindAftersalePrivateAssets } from './shared.js'
 
 const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -40,7 +41,7 @@ const createIncidentReportSchema = z.object({
   orderIdOrOrderNo: z.string().trim().min(1),
   reportType: z.enum(incidentReportTypes),
   description: z.string().trim().min(1).max(1000),
-  images: z.array(z.string().trim()).default([]),
+  imageAssetIds: z.array(z.string().trim()).default([]),
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/).optional(),
   location: z.object({
     address: z.string().trim().max(120).optional(),
@@ -417,7 +418,7 @@ function toIncidentPayload(incident: IncidentWithRelations, summary?: IncidentAf
     orderNo: incident.order.orderNo,
     reportType: incident.reportType,
     description: incident.description,
-    imageUrls: Array.isArray(incident.imageUrls) ? incident.imageUrls : [],
+    imageAssetIds: Array.isArray(incident.imageUrls) ? incident.imageUrls : [],
     contactPhone: incident.contactPhone,
     location: {
       address: incident.address,
@@ -534,7 +535,7 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
       throw createHttpError(409, '当前订单状态不可新建异常单')
     }
 
-    const imageUrls = normalizeStringArray(body.images) ?? []
+    const imageAssetIds = normalizeStringArray(body.imageAssetIds) ?? []
     const address = body.location?.address || order.pickupStore.address || order.returnStore.address
 
     const created = await app.prisma.$transaction(async (tx) => {
@@ -544,7 +545,7 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
           reportNo: generateIncidentReportNo(),
           reportType: body.reportType,
           description: body.description,
-          imageUrls,
+          imageUrls: imageAssetIds,
           contactPhone: body.contactPhone ?? order.contactPhone,
           address,
           latitude: body.location?.latitude ?? null,
@@ -553,6 +554,8 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
         },
         include: incidentInclude
       })
+
+      await bindAftersalePrivateAssets(tx, imageAssetIds, 'order_incident_report', incident.id, 'imageAssetIds', 'evidence')
 
       await tx.orderStatusLog.create({
         data: {
@@ -596,6 +599,32 @@ export function registerAftersalePostV1OrdersIncidentsRoute(app: FastifyInstance
     })
 
     return success(toIncidentPayload(created))
+  })
+
+  app.post('/v1/orders/incidents/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const query = z.object({ purpose: z.enum(['evidence', 'attachment']).default('evidence') }).parse(request.query)
+    const incident = await app.prisma.orderIncidentReport.findUnique({ where: { id }, select: { id: true } })
+    if (!incident) throw createHttpError(404, 'incident not found')
+    return success(await persistMultipartUpload(app, request, `aftersale-incident-${id}`, {
+      mediaOnly: true,
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: { domain: 'aftersale', entityId: id, purpose: query.purpose, visibility: 'private' }
+    }))
+  })
+
+  app.post('/v1/orders/incidents/:id/assets', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ assetIds: z.array(z.string().trim()).max(20) }).parse(request.body)
+    const incident = await app.prisma.$transaction(async tx => {
+      const existing = await tx.orderIncidentReport.findUnique({ where: { id }, select: { id: true } })
+      if (!existing) throw createHttpError(404, 'incident not found')
+      const assetIds = await bindAftersalePrivateAssets(tx, body.assetIds, 'order_incident_report', id, 'imageAssetIds', 'evidence')
+      return tx.orderIncidentReport.update({ where: { id }, data: { imageUrls: assetIds }, include: incidentInclude })
+    })
+    return success(toIncidentPayload(incident))
   })
 }
 
@@ -660,6 +689,20 @@ export function registerAftersalePatchV1OrdersIncidentsByIdStatusRoute(app: Fast
             }
           })
         : null
+
+      if (operationRecord && body.operationRecord) {
+        const attachmentIds = await bindAftersalePrivateAssets(
+          tx,
+          body.operationRecord.attachments,
+          'vehicle_operation_record',
+          operationRecord.id,
+          'attachments',
+          'evidence'
+        )
+        if (attachmentIds.length) {
+          await tx.vehicleOperationRecord.update({ where: { id: operationRecord.id }, data: { attachments: attachmentIds } })
+        }
+      }
 
       if (body.vehicleStatus) {
         await tx.vehicle.update({

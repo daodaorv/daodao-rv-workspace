@@ -1,0 +1,1 @@
+ALTER TABLE "TransferProof" ADD COLUMN "assetIds" JSONB NOT NULL DEFAULT '[]';

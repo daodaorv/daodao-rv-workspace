@@ -8,7 +8,7 @@
  */
 const ALLOWED_TAGS = [
   'p', 'br', 'strong', 'em', 'u', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'img', 'a'
+  'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'img', 'a', 'div', 'span', 'font', 'b', 'i', 'hr', 'video'
 ];
 
 /**
@@ -17,6 +17,8 @@ const ALLOWED_TAGS = [
 const ALLOWED_ATTRS: Record<string, string[]> = {
   'img': ['src', 'alt', 'width', 'height'],
   'a': ['href', 'title'],
+  'font': ['color', 'size', 'face'],
+  'video': ['src', 'controls', 'poster'],
   '*': ['class', 'style']
 };
 

@@ -71,7 +71,8 @@ export interface CampsiteDetail {
   facilities: Facility[];
   siteTypes: SiteType[];
   description: string;
-  descriptionHtml?: string; // 富文本描述（可选）
+  richContent?: unknown;
+  richContent?: unknown;
   checkInNotices: string[]; // 入住须知列表（从后端获取）
   cancellationPolicy: CancellationPolicy[]; // 取消政策列表（从后端获取）
   reviews: Review[];
@@ -92,6 +93,7 @@ export interface SiteType {
   id: string;
   name: string;
   description: string;
+  richContent?: unknown;
   area: number;
   capacity: number;
   price: number;
@@ -114,7 +116,8 @@ export interface Review {
   userName: string;
   userAvatar: string;
   rating: number;
-  content: string;
+  content: string
+  richContent?: unknown;
   images?: string[];
   createdAt: string;
 }
@@ -441,3 +444,5 @@ export const getHotCampsites = (limit: number = 10): Promise<ResponseData<Campsi
     data: Array.isArray(response.data) ? response.data.map((item) => normalizeCampsiteListItem(item)) as Campsite[] : []
   }));
 };
+
+

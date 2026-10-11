@@ -31,8 +31,10 @@ export interface DocumentInfo {
 }
 
 export interface OldCarApplicationData extends Record<string, unknown> {
-  licenseImage: string
-  photos: string[]
+  licenseAssetId: string
+  photoAssetIds: string[]
+  licenseUploadSessionId: string
+  photoUploadSessionId: string
   ownerName: string
   phone: string
   cityId: string
@@ -77,9 +79,10 @@ export interface HostingOwnerCarApplication {
   cityName: string
   storeId: string
   storeName: string
-  licenseImage: string
-  photos: string[]
+  licenseAssetId: string
+  photoAssetIds: string[]
   status: HostingApplicationStatus
+  mediaStatus?: 'pending' | 'ready' | 'failed' | (string & {}) | null
   reviewRemark: string | null
   reviewedAt: string | null
   createdAt: string
@@ -89,6 +92,18 @@ export interface HostingOwnerCarApplication {
   applicant: HostingApplicantInfo | null
   success?: boolean
   message?: string
+}
+
+export interface HostingUploadSession {
+  sessionId: string
+  expiresAt: string
+  status: string
+}
+
+export interface HostingUploadAsset {
+  assetId: string
+  url?: string
+  sessionId?: string
 }
 
 export interface ContactInfo {

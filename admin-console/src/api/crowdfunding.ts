@@ -8,6 +8,7 @@ import {
   normalizeReviewActionParam
 } from './params'
 import type { CrowdfundingModelRecord, CrowdfundingModelListPayload, CrowdfundingModelListQuery, CrowdfundingProjectListPayload, CrowdfundingProjectListQuery, CrowdfundingShareLedgerListPayload, CrowdfundingShareLedgerListQuery, CrowdfundingSubscriptionListPayload, CrowdfundingSubscriptionListQuery, ReviewCrowdfundingProjectParams, ReviewCrowdfundingProjectResult, SubmitCrowdfundingModelParams } from './types/crowdfunding'
+import type { AdminUploadAssetPayload } from './types/shared'
 
 function buildCrowdfundingProjectQuery(params?: CrowdfundingProjectListQuery) {
   const query = new URLSearchParams()
@@ -79,8 +80,8 @@ function buildCrowdfundingModelBody(data: Partial<SubmitCrowdfundingModelParams>
   const id = normalizeOptionalStringParam(data.id)
   const name = normalizeOptionalStringParam(data.name)
   const brand = normalizeOptionalStringParam(data.brand)
-  const thumbnail = normalizeOptionalStringParam(data.thumbnail)
-  const images = normalizeOptionalStringArrayParam(data.images)
+  const thumbnailAssetId = normalizeOptionalStringParam(data.thumbnailAssetId)
+  const imageAssetIds = normalizeOptionalStringArrayParam(data.imageAssetIds)
   const purchasePrice = normalizeOptionalNumberParam(data.purchasePrice)
   const suggestedShares = normalizeOptionalNumberParam(data.suggestedShares)
   const suggestedPricePerShare = normalizeOptionalNumberParam(data.suggestedPricePerShare)
@@ -101,11 +102,11 @@ function buildCrowdfundingModelBody(data: Partial<SubmitCrowdfundingModelParams>
   if (brand) {
     body.brand = brand
   }
-  if (thumbnail) {
-    body.thumbnail = thumbnail
+  if (thumbnailAssetId) {
+    body.thumbnailAssetId = thumbnailAssetId
   }
-  if (images && images.length > 0) {
-    body.images = images
+  if (imageAssetIds && imageAssetIds.length > 0) {
+    body.imageAssetIds = imageAssetIds
   }
   if (typeof purchasePrice === 'number') {
     body.purchasePrice = purchasePrice
@@ -157,6 +158,15 @@ export function createCrowdfundingModel(data: SubmitCrowdfundingModelParams) {
     method: 'POST',
     body: JSON.stringify(buildCrowdfundingModelBody(data))
   })
+}
+
+export function uploadCrowdfundingModelAsset(modelId: string, file: File, purpose: 'cover' | 'gallery' | 'detail' | 'video' = 'gallery') {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<AdminUploadAssetPayload & { assetId: string; purpose: string }>(
+    `/admin/v1/crowdfunding/models/${encodeRequiredPathParam(modelId, 'modelId')}/assets/upload?purpose=${encodeURIComponent(purpose)}`,
+    { method: 'POST', body: formData }
+  )
 }
 
 export function updateCrowdfundingModel(data: SubmitCrowdfundingModelParams & { id: string }) {

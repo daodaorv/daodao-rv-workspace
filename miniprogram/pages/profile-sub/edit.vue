@@ -77,6 +77,7 @@ import { ref, computed } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { useUserStore } from '@/stores/user';
 import { updateUserProfile } from '@/api/auth';
+import { uploadAvatarImage } from '@/api/upload';
 import { logger } from '@/utils/logger';
 
 const userStore = useUserStore();
@@ -85,6 +86,7 @@ const genderOptions = ['男', '女', '保密'];
 
 const userInfo = ref({
 	avatar: '',
+	avatarAssetId: '',
 	nickname: '',
 	gender: '',
 	mobile: '',
@@ -102,13 +104,16 @@ const chooseAvatar = () => {
 		sizeType: ['compressed'],
 		sourceType: ['album', 'camera'],
 		success: (res) => {
-			// 模拟上传
 			uni.showLoading({ title: '上传中...' });
-			setTimeout(() => {
+			uploadAvatarImage(res.tempFilePaths[0]).then((assetId) => {
+				userInfo.value.avatarAssetId = assetId;
 				userInfo.value.avatar = res.tempFilePaths[0];
 				uni.hideLoading();
 				uni.showToast({ title: '上传成功', icon: 'none' });
-			}, 1000);
+			}).catch((error) => {
+				uni.hideLoading();
+				uni.showToast({ title: error?.message || '上传失败', icon: 'none' });
+			});
 		}
 	});
 };
@@ -131,16 +136,17 @@ const handleSave = async () => {
 		saving.value = true;
 
 		// 调用更新用户资料接口
-		await updateUserProfile({
+		const updated = await updateUserProfile({
 			nickname: userInfo.value.nickname,
-			avatar: userInfo.value.avatar,
+			...(userInfo.value.avatarAssetId ? { avatarAssetId: userInfo.value.avatarAssetId } : {}),
 			gender: genderOptions.indexOf(userInfo.value.gender),
 		});
 
 		// 更新本地用户信息
 		userStore.updateUserInfo({
 			nickname: userInfo.value.nickname,
-			avatar: userInfo.value.avatar
+			avatar: updated.avatar,
+			avatarAssetId: updated.avatarAssetId
 		});
 
 		uni.showToast({ title: '保存成功', icon: 'success' });
@@ -163,6 +169,7 @@ onLoad(() => {
 	if (userStore.userInfo) {
 		userInfo.value = {
 			avatar: userStore.userInfo.avatar || '/static/default-avatar.png',
+			avatarAssetId: userStore.userInfo.avatarAssetId || '',
 			nickname: userStore.userInfo.nickname || '',
 			gender: userStore.userInfo.gender ? genderOptions[userStore.userInfo.gender] : '',
 			mobile: userStore.userInfo.phone || '',

@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js'
 
 it('concurrent mall inquiries reuse one bound customer identity and preserve independent reception and sales stages', async () => {
   const app = await createApp()
-  const account = await app.prisma.account.create({ data: { phone: `mall-customer-${randomUUID()}`, passwordHash: 'unused', nickname: '商城接待测试', avatar: '', userType: 'customer', roles: [] } })
+  const account = await app.prisma.account.create({ data: { phone: `mall-customer-${randomUUID()}`, passwordHash: 'unused', nickname: '商城接待测试', userType: 'customer', roles: [] } })
   const token = app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'customer', roles: [] })
   try {
     const submit = () => app.inject({ method: 'POST', url: '/api/v1/mall/leads', headers: { authorization: `Bearer ${token}` }, payload: { message: '咨询新车车型预售' } })

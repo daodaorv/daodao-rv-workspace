@@ -197,7 +197,6 @@ async function createAccount(id: string) {
       phone: `${id}_PHONE`,
       passwordHash: 'not-used-by-contract-test',
       nickname: 'Order immutability fixture',
-      avatar: '',
       userType: 'customer',
       roles: []
     }

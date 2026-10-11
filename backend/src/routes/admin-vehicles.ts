@@ -1,4 +1,5 @@
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
+import { vehicleParametersSchema, inheritVehicleSpecification } from '../lib/vehicle-spec-schema.js'
 import { normalizeVehicleType, getVehicleTypeLabel } from '../lib/vehicle-types.js'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '@prisma/client'
@@ -6,6 +7,8 @@ import { customAlphabet } from 'nanoid'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
+import { resolveOssConfig } from '../services/oss-config-service.js'
 import {
   applyAdminStoreScopeToWhere,
   buildPagination,
@@ -18,6 +21,8 @@ import {
 } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { resolveBrandModel } from '../services/brand-model-service.js'
+import { normalizeRichContent, richContentSchema, emptyRichContent } from '../lib/rich-content.js'
+import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 
 const businessFormSchema = z.enum(['rental', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'hosting', 'static_hosting'])
 
@@ -45,7 +50,6 @@ const updateVehicleStatusSchema = z.object({
 
 
 const optionalText = z.string().trim().max(500).nullable().optional()
-const optionalLongText = z.string().trim().max(20000).nullable().optional()
 const vehicleSourceTypeSchema = z.enum(['self_operated', 'hosting', 'agency', 'partner'])
 
 const updateVehicleProfileSchema = z.object({
@@ -60,12 +64,11 @@ const updateVehicleProfileSchema = z.object({
   beds: z.coerce.number().int().min(0).optional(),
   transmission: optionalText,
   fuelType: optionalText,
-  description: optionalLongText,
+  richContent: richContentSchema.optional(),
   image: optionalText,
-  images: z.array(z.string().trim()).optional(),
+  images: z.array(z.string().trim()).max(5, '车辆主轮播图最多 5 张').optional(),
   features: z.array(z.string().trim()).optional(),
-  parameters: z.record(z.string(), z.unknown()).optional(),
-  configurations: z.array(z.string().trim()).optional(),
+  parameters: vehicleParametersSchema.optional(),
   dimensions: z.object({
     lengthMm: z.number().int().positive().optional(),
     widthMm: z.number().int().positive().optional(),
@@ -73,21 +76,20 @@ const updateVehicleProfileSchema = z.object({
   }).strict().optional(),
   tags: z.array(z.string().trim()).optional(),
   licensePlate: optionalText,
-  vin: optionalText,
   sourceType: vehicleSourceTypeSchema.optional(),
   operationCertificateNo: optionalText,
   insuranceStatus: optionalText,
   insuranceExpireAt: optionalText,
   inspectionExpireAt: optionalText,
   nextMaintenanceAt: optionalText,
-  assetOwner: optionalText,
   adminNotes: optionalText,
   telematicsProvider: optionalText,
   telematicsDeviceId: optionalText,
   telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
   telematicsActivatedAt: optionalText,
   telematicsLastEventAt: optionalText,
-  reason: z.string().trim().max(200).optional()
+  reason: z.string().trim().max(200).optional(),
+  mediaUploadSessionIds: z.array(z.string().trim().min(1)).max(4).optional()
 })
 
 const createManualLockSchema = z.object({
@@ -101,6 +103,8 @@ const releaseManualLockSchema = z.object({
   reason: z.string().trim().min(1).max(200)
 })
 
+const operationAssetIdsSchema = z.array(z.string().trim().min(1)).max(20).refine((ids) => new Set(ids).size === ids.length, '附件资产不能重复')
+
 const createOperationRecordSchema = z.object({
   recordType: z.enum(['maintenance', 'cleaning', 'accident', 'inspection', 'retire']),
   title: z.string().trim().min(1).max(120),
@@ -109,9 +113,9 @@ const createOperationRecordSchema = z.object({
   cost: z.coerce.number().min(0).default(0),
   mileage: z.coerce.number().int().min(0).optional(),
   handlerName: z.string().trim().max(80).optional(),
-  description: z.string().trim().max(1000).optional(),
-  attachments: z.array(z.string().trim()).default([])
-})
+  description: z.string().trim().max(5000).optional(),
+  assetIds: operationAssetIdsSchema.default([])
+}).strict()
 
 const createVehicleTransferSchema = z.object({
   toStoreId: z.string().trim().min(1),
@@ -124,9 +128,9 @@ const retireVehicleSchema = z.object({
   retireType: z.enum(['retired', 'offline']).default('retired'),
   occurredAt: z.string().trim().optional(),
   reason: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(1000).optional(),
-  attachments: z.array(z.string().trim()).default([])
-})
+  description: z.string().trim().max(5000).optional(),
+  assetIds: operationAssetIdsSchema.default([])
+}).strict()
 
 const createVehicleSchema = updateVehicleProfileSchema.extend({
   id: optionalText,
@@ -138,17 +142,17 @@ const createVehicleSchema = updateVehicleProfileSchema.extend({
   rentalBasePriceCents: z.number().int().min(0).max(2147483647),
   seats: z.coerce.number().int().min(0).optional(),
   beds: z.coerce.number().int().min(0).optional(),
-  transmission: optionalText, fuelType: optionalText, description: optionalLongText, image: optionalText,
+  transmission: optionalText, fuelType: optionalText,
+  richContent: richContentSchema.optional(), image: optionalText,
   images: z.array(z.string().trim()).optional(), features: z.array(z.string().trim()).optional(), tags: z.array(z.string().trim()).optional(),
-  parameters: z.record(z.string(), z.unknown()).optional(), configurations: z.array(z.string().trim()).optional(),
+  parameters: vehicleParametersSchema.optional(),
   sourceType: vehicleSourceTypeSchema.optional(), operationCertificateNo: optionalText, insuranceStatus: optionalText,
-  insuranceExpireAt: optionalText, inspectionExpireAt: optionalText, nextMaintenanceAt: optionalText, assetOwner: optionalText, adminNotes: optionalText,
+  insuranceExpireAt: optionalText, inspectionExpireAt: optionalText, nextMaintenanceAt: optionalText, adminNotes: optionalText,
   telematicsProvider: optionalText, telematicsDeviceId: optionalText, telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
   telematicsActivatedAt: optionalText, telematicsLastEventAt: optionalText,
   businessForms: z.array(businessFormSchema).min(1).max(6),
   storeId: z.string().trim().min(1),
   licensePlate: z.string().trim().min(1),
-  vin: z.string().trim().min(1),
   status: z.enum(['available', 'locked', 'maintenance', 'offline', 'in_use', 'cleaning']).default('offline'),
   reason: z.string().trim().min(1).max(200)
 }).strict()
@@ -583,14 +587,12 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
     status: vehicle.status,
     rentalBasePriceCents: vehicle.rentalBasePriceCents,
     licensePlate: vehicle.licensePlate,
-    vin: vehicle.vin,
     sourceType: vehicle.sourceType,
     operationCertificateNo: vehicle.operationCertificateNo,
     insuranceStatus: vehicle.insuranceStatus,
     insuranceExpireAt: toIsoString(vehicle.insuranceExpireAt),
     inspectionExpireAt: toIsoString(vehicle.inspectionExpireAt),
     nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
-    assetOwner: vehicle.assetOwner,
     adminNotes: vehicle.adminNotes,
     telematicsProvider: vehicle.telematicsProvider,
     telematicsDeviceId: vehicle.telematicsDeviceId,
@@ -659,11 +661,39 @@ function toOperationRecordPayload(record: {
     mileage: record.mileage,
     handlerName: record.handlerName,
     description: record.description,
-    attachments: normalizeJsonArray(record.attachments),
+    assetIds: normalizeJsonArray(record.attachments).filter((item): item is string => typeof item === 'string'),
     createdById: record.createdById,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString()
   }
+}
+
+async function validateVehicleOperationAssets(
+  prisma: Pick<FastifyInstance['prisma'], 'fileAsset' | 'systemConfig'>,
+  vehicleId: string,
+  assetIds: readonly string[],
+  uploadedBy: string
+) {
+  const normalizedIds = [...new Set(assetIds.map((assetId) => assetId.trim()).filter(Boolean))]
+  if (normalizedIds.length === 0) return []
+
+  const config = await resolveOssConfig(prisma)
+  const assets = await prisma.fileAsset.findMany({
+    where: {
+      id: { in: normalizedIds },
+      uploadedBy,
+      storageProvider: 'oss',
+      objectKey: { not: null }
+    },
+    select: { id: true, objectKey: true }
+  })
+  const validIds = assets
+    .filter((asset) => matchesMediaObjectKey(asset.objectKey, { domain: 'vehicles', entityId: vehicleId, purpose: 'attachment', visibility: 'private' }, config.pathPrefix))
+    .map((asset) => asset.id)
+  if (validIds.length !== normalizedIds.length) {
+    throw createHttpError(400, '附件资产不存在、未进入 OSS 或不属于当前车辆')
+  }
+  return normalizedIds
 }
 
 function toTransferRecordPayload(record: {
@@ -718,23 +748,20 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     beds: vehicle.beds,
     transmission: vehicle.transmission,
     fuelType: vehicle.fuelType,
-    description: vehicle.description,
+    richContent: normalizeRichContent(vehicle.richContent),
     image: vehicle.image,
     images: normalizeJsonArray(vehicle.images),
     features: normalizeJsonArray(vehicle.features),
     parameters: vehicle.parameters ?? {},
-    configurations: vehicle.configurations ?? [],
     dimensions: vehicle.dimensions ?? {},
     tags: normalizeJsonArray(vehicle.tags),
     licensePlate: vehicle.licensePlate,
-    vin: vehicle.vin,
     sourceType: vehicle.sourceType,
     operationCertificateNo: vehicle.operationCertificateNo,
     insuranceStatus: vehicle.insuranceStatus,
     insuranceExpireAt: toIsoString(vehicle.insuranceExpireAt),
     inspectionExpireAt: toIsoString(vehicle.inspectionExpireAt),
     nextMaintenanceAt: toIsoString(vehicle.nextMaintenanceAt),
-    assetOwner: vehicle.assetOwner,
     adminNotes: vehicle.adminNotes,
     telematicsProvider: vehicle.telematicsProvider,
     telematicsDeviceId: vehicle.telematicsDeviceId,
@@ -1692,15 +1719,13 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'vehicleType', body.vehicleType, { nullable: false })
   assignStringField(data, 'transmission', body.transmission, { nullable: false })
   assignStringField(data, 'fuelType', body.fuelType, { nullable: false })
-  assignStringField(data, 'description', body.description, { nullable: false })
+  if (body.richContent !== undefined) data.richContent = body.richContent as Prisma.InputJsonValue
   assignStringField(data, 'image', body.image, { nullable: false })
   assignStringField(data, 'licensePlate', body.licensePlate, { nullable: true })
-  assignStringField(data, 'vin', body.vin, { nullable: true })
   assignStringField(data, 'sourceType', body.sourceType, { nullable: false })
   if (body.businessForms) data.businessForms = [...new Set(body.businessForms)]
   assignStringField(data, 'operationCertificateNo', body.operationCertificateNo, { nullable: true })
   assignStringField(data, 'insuranceStatus', body.insuranceStatus, { nullable: true })
-  assignStringField(data, 'assetOwner', body.assetOwner, { nullable: true })
   assignStringField(data, 'adminNotes', body.adminNotes, { nullable: true })
   assignStringField(data, 'telematicsProvider', body.telematicsProvider, { nullable: true })
   assignStringField(data, 'telematicsDeviceId', body.telematicsDeviceId, { nullable: true })
@@ -1739,7 +1764,6 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   }
 
   if (body.parameters !== undefined) data.parameters = body.parameters as Prisma.InputJsonValue
-  if (body.configurations !== undefined) data.configurations = normalizeStringArray(body.configurations) ?? []
   if (body.dimensions !== undefined) data.dimensions = body.dimensions ?? {}
 
   return data
@@ -1760,23 +1784,20 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
     beds: body.beds ?? 0,
     transmission: body.transmission ?? '',
     fuelType: body.fuelType ?? '',
-    description: body.description ?? '',
+    richContent: body.richContent ?? emptyRichContent(),
     image: body.image ?? body.images?.[0] ?? '',
     images: body.images ?? [],
     features: body.features ?? [],
     parameters: body.parameters as Prisma.InputJsonValue ?? {},
-    configurations: body.configurations ?? [],
     dimensions: body.dimensions ?? {},
     tags: body.tags ?? [],
     licensePlate: body.licensePlate,
-    vin: body.vin,
     sourceType: body.sourceType || 'self_operated',
     operationCertificateNo: body.operationCertificateNo || null,
     insuranceStatus: body.insuranceStatus || null,
     insuranceExpireAt: parseDateOrThrow(body.insuranceExpireAt, 'insuranceExpireAt'),
     inspectionExpireAt: parseDateOrThrow(body.inspectionExpireAt, 'inspectionExpireAt'),
     nextMaintenanceAt: parseDateOrThrow(body.nextMaintenanceAt, 'nextMaintenanceAt'),
-    assetOwner: body.assetOwner || null,
     adminNotes: body.adminNotes || null,
     telematicsProvider: body.telematicsProvider || null,
     telematicsDeviceId: body.telematicsDeviceId || null,
@@ -1795,6 +1816,74 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       url: uploaded.url,
       publicPath: uploaded.publicPath
     })
+  })
+
+  // 实体媒体入口：正式车辆媒体必须使用车辆 ID 作为目录实体，避免按名称产生冲突。
+  app.post('/v1/vehicles/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const purpose = z.object({
+      purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery')
+    }).parse(request.query).purpose
+    const vehicle = await findVehicleOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'vehicles.manage', targetType: 'vehicle', targetId: id,
+      storeId: vehicle.storeId, organizationId: vehicle.store.cityId
+    })
+
+    const uploaded = await persistMultipartUpload(app, request, `vehicle-${id}`, {
+      mediaOnly: true,
+      maxBytes: 100 * 1024 * 1024,
+      imageOnly: purpose !== 'video',
+      mediaDescriptor: { domain: 'vehicles', entityId: id, purpose, visibility: 'public' }
+    })
+    if (purpose === 'video' && !uploaded.mimeType.startsWith('video/')) {
+      await uploaded.cleanup?.()
+      throw createHttpError(400, '视频用途仅支持 MP4 或 MOV 视频')
+    }
+
+    try {
+      const result = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.vehicle.findUniqueOrThrow({ where: { id }, select: { images: true, image: true } })
+        const currentImages = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
+        const nextImages = ['cover', 'gallery'].includes(purpose) ? [...currentImages, uploaded.url].slice(-5) : currentImages
+        const saved = ['cover', 'gallery'].includes(purpose)
+          ? await tx.vehicle.update({ where: { id }, data: { images: nextImages, ...(purpose === 'cover' ? { image: uploaded.url } : {}) }, select: { images: true, image: true } })
+          : current
+        await tx.fileAssetReference.create({ data: {
+          assetId: uploaded.id, ownerType: 'vehicle', ownerId: id,
+          field: ['detail', 'video'].includes(purpose) ? 'richContent' : 'images', purpose,
+          sort: ['detail', 'video'].includes(purpose) ? 0 : Math.max(0, nextImages.indexOf(uploaded.url)), visibility: 'public'
+        } })
+        return saved
+      })
+      return success({ assetId: uploaded.id, url: uploaded.url, purpose, vehicle: result })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], '车辆媒体保存失败且 OSS 补偿清理失败')
+      }
+      throw error
+    }
+  })
+
+  // 运营与退役附件属于车辆私有媒体；先按车辆稳定 ID 上传，保存记录时再按运营记录 ID 建立引用。
+  app.post('/v1/vehicles/:id/operation-assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const vehicle = await findVehicleOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'vehicles.manage', targetType: 'vehicle', targetId: id,
+      storeId: vehicle.storeId, organizationId: vehicle.store.cityId
+    })
+    const uploaded = await persistMultipartUpload(app, request, `vehicle-operation-${id}`, {
+      mediaOnly: true,
+      maxBytes: 100 * 1024 * 1024,
+      mediaDescriptor: { domain: 'vehicles', entityId: id, purpose: 'attachment', visibility: 'private' }
+    })
+    return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
 
   app.get('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
@@ -1838,21 +1927,28 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       organizationId: store.cityId
     })
 
-    const vehicle = await app.prisma.$transaction(async tx => {
-      const profile = body.brandModelProfileId
-        ? await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
-        : await resolveBrandModel(tx, {
-            brand: body.brand, model: body.model, vehicleType: body.vehicleType,
-            images: body.images ?? [], seats: body.seats ?? 0, beds: body.beds ?? 0,
-            transmission: body.transmission ?? '', fuelType: body.fuelType ?? '',
-            features: body.features ?? [], description: body.description ?? '', parameters: body.parameters ?? {}, configurations: body.configurations ?? [], dimensions: body.dimensions
-          })
-      if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
-      const normalizeIdentity = (value: string) => value.normalize('NFKC').trim().toLowerCase()
-      if (body.brandModelProfileId && (normalizeIdentity(profile.brand) !== normalizeIdentity(body.brand) || normalizeIdentity(profile.model) !== normalizeIdentity(body.model))) {
-        throw createHttpError(409, '车辆品牌型号与所选资料不一致，请重新选择或清除资料关联')
+    const vehicleId = body.id || `vehicle_${vehicleIdGenerator()}`
+    const vehicle = await saveVehicleRichContentMedia({
+      app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: vehicleId,
+      sessionIds: body.mediaUploadSessionIds, richContent: body.richContent ?? emptyRichContent(),
+      save: async (tx, content) => {
+        const profile = body.brandModelProfileId
+          ? await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })
+          : await resolveBrandModel(tx, {
+              brand: body.brand, model: body.model, vehicleType: body.vehicleType,
+              images: body.images ?? [], seats: body.seats ?? 0, beds: body.beds ?? 0,
+              transmission: body.transmission ?? '', fuelType: body.fuelType ?? '',
+              features: body.features ?? [], richContent: content, parameters: body.parameters ?? {}, dimensions: body.dimensions
+            })
+        if (!profile || profile.status !== 'active') throw createHttpError(409, '品牌型号资料不存在或已停用')
+        const normalizeIdentity = (value: string) => value.normalize('NFKC').trim().toLowerCase()
+        if (body.brandModelProfileId && (normalizeIdentity(profile.brand) !== normalizeIdentity(body.brand) || normalizeIdentity(profile.model) !== normalizeIdentity(body.model))) {
+          throw createHttpError(409, '车辆品牌型号与所选资料不一致，请重新选择或清除资料关联')
       }
-      return tx.vehicle.create({ data: { ...buildVehicleCreateData(body), brandModelProfileId: profile.id }, include: vehicleInclude })
+      const inherited = inheritVehicleSpecification({ seats: body.seats, beds: body.beds, transmission: body.transmission ?? undefined, fuelType: body.fuelType ?? undefined, features: body.features, parameters: body.parameters, dimensions: body.dimensions }, { seats: profile.seats, beds: profile.beds, transmission: profile.transmission, fuelType: profile.fuelType, features: Array.isArray(profile.features) ? profile.features.filter((item): item is string => typeof item === 'string') : [], parameters: profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters as Record<string, unknown> : {}, dimensions: profile.dimensions && typeof profile.dimensions === 'object' && !Array.isArray(profile.dimensions) ? profile.dimensions as { lengthMm?: number; widthMm?: number; heightMm?: number } : {} })
+      const mergedBody = { ...body, id: vehicleId, richContent: content, ...inherited, parameters: inherited.parameters ?? {}, features: inherited.features ?? [], dimensions: inherited.dimensions ?? {} }
+      return tx.vehicle.create({ data: { ...buildVehicleCreateData(mergedBody), brandModelProfileId: profile.id }, include: vehicleInclude })
+      }
     })
     await createVehicleAuditLog(app, request, {
       action: 'vehicles.create',
@@ -1995,13 +2091,16 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       })
     }
 
-    if (Object.keys(data).length === 0) {
+    if (Object.keys(data).length === 0 && !body.mediaUploadSessionIds?.length) {
       throw createHttpError(400, 'vehicle profile update payload is empty')
     }
 
-    await app.prisma.vehicle.update({
-      where: { id },
-      data
+    await saveVehicleRichContentMedia({
+        app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: id,
+        sessionIds: body.mediaUploadSessionIds, richContent: (body.richContent ?? beforeVehicle.richContent ?? emptyRichContent()) as z.infer<typeof richContentSchema>,
+        save: (tx, content) => tx.vehicle.update({ where: { id }, data: {
+          ...data, ...(body.richContent !== undefined || body.mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {})
+        } })
     })
 
     const updated = await findVehicleOrThrow(app, id)
@@ -2113,20 +2212,38 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'occurredAt is invalid')
     }
 
-    const record = await app.prisma.vehicleOperationRecord.create({
-      data: {
-        vehicleId: id,
-        recordType: body.recordType,
-        title: body.title,
-        status: body.status,
-        occurredAt,
-        costCents: yuanToCents(body.cost),
-        mileage: body.mileage,
-        handlerName: body.handlerName,
-        description: body.description,
-        attachments: normalizeStringArray(body.attachments) ?? [],
-        createdById: request.user.sub
+    const record = await app.prisma.$transaction(async (tx) => {
+      const assetIds = await validateVehicleOperationAssets(tx, id, body.assetIds, request.user.sub)
+      const created = await tx.vehicleOperationRecord.create({
+        data: {
+          vehicleId: id,
+          recordType: body.recordType,
+          title: body.title,
+          status: body.status,
+          occurredAt,
+          costCents: yuanToCents(body.cost),
+          mileage: body.mileage,
+          handlerName: body.handlerName,
+          description: body.description,
+          attachments: assetIds as Prisma.InputJsonValue,
+          createdById: request.user.sub
+        }
+      })
+      if (assetIds.length) {
+        await tx.fileAssetReference.createMany({
+          data: assetIds.map((assetId, sort) => ({
+            assetId,
+            ownerType: 'vehicle_operation_record',
+            ownerId: created.id,
+            field: 'assetIds',
+            purpose: 'attachment',
+            sort,
+            visibility: 'private'
+          })),
+          skipDuplicates: true
+        })
       }
+      return created
     })
 
     await createVehicleAuditLog(app, request, {
@@ -2203,28 +2320,44 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       throw createHttpError(400, 'occurredAt is invalid')
     }
 
-    const [updated, record] = await app.prisma.$transaction([
-      app.prisma.vehicle.update({
+    const { updated, record } = await app.prisma.$transaction(async (tx) => {
+      const assetIds = await validateVehicleOperationAssets(tx, id, body.assetIds, request.user.sub)
+      const updated = await tx.vehicle.update({
         where: { id },
         data: {
           status: body.retireType
         },
         include: vehicleInclude
-      }),
-      app.prisma.vehicleOperationRecord.create({
+      })
+      const record = await tx.vehicleOperationRecord.create({
         data: {
           vehicleId: id,
           recordType: 'retire',
           title: body.reason,
+          description: body.description ?? body.reason,
           status: body.retireType,
           occurredAt,
           costCents: 0,
-          description: body.description,
-          attachments: normalizeStringArray(body.attachments) ?? [],
+          attachments: assetIds as Prisma.InputJsonValue,
           createdById: request.user.sub
         }
       })
-    ])
+      if (assetIds.length) {
+        await tx.fileAssetReference.createMany({
+          data: assetIds.map((assetId, sort) => ({
+            assetId,
+            ownerType: 'vehicle_operation_record',
+            ownerId: record.id,
+            field: 'assetIds',
+            purpose: 'attachment',
+            sort,
+            visibility: 'private'
+          })),
+          skipDuplicates: true
+        })
+      }
+      return { updated, record }
+    })
 
     const operationRecord = toOperationRecordPayload(record)
     await createVehicleAuditLog(app, request, {

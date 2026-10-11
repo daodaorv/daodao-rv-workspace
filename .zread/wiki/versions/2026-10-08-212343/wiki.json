@@ -1,0 +1,205 @@
+{
+  "id": "2026-10-08-212343",
+  "generated_at": "2026-10-08T13:23:43.4480497Z",
+  "language": "zh",
+  "pages": [
+    {
+      "slug": "1-xiang-mu-zong-lan",
+      "title": "项目总览",
+      "file": "1-xiang-mu-zong-lan.md",
+      "section": "快速上手",
+      "level": "Beginner"
+    },
+    {
+      "slug": "2-kuai-su-kai-shi",
+      "title": "快速开始",
+      "file": "2-kuai-su-kai-shi.md",
+      "section": "快速上手",
+      "level": "Beginner"
+    },
+    {
+      "slug": "3-ben-di-kai-fa-huan-jing-yu-si-duan-qi-dong",
+      "title": "本地开发环境与四端启动",
+      "file": "3-ben-di-kai-fa-huan-jing-yu-si-duan-qi-dong.md",
+      "section": "快速上手",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "4-yan-zheng-ji-xian-yu-zhi-liang-men-jin",
+      "title": "验证基线与质量门禁",
+      "file": "4-yan-zheng-ji-xian-yu-zhi-liang-men-jin.md",
+      "section": "快速上手",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "5-si-duan-zhi-ze-yu-jie-kou-bian-jie",
+      "title": "四端职责与接口边界",
+      "file": "5-si-duan-zhi-ze-yu-jie-kou-bian-jie.md",
+      "section": "快速上手",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "6-zheng-ti-jia-gou-yu-kua-duan-qi-yue-she-ji",
+      "title": "整体架构与跨端契约设计",
+      "file": "6-zheng-ti-jia-gou-yu-kua-duan-qi-yue-she-ji.md",
+      "section": "深入解析",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "7-hou-duan-fu-wu-ji-chu-she-shi-yu-yun-xing-shi",
+      "title": "后端服务基础设施与运行时",
+      "file": "7-hou-duan-fu-wu-ji-chu-she-shi-yu-yun-xing-shi.md",
+      "section": "深入解析",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "8-shu-ju-mo-xing-yu-prisma-qian-yi",
+      "title": "数据模型与 Prisma 迁移",
+      "file": "8-shu-ju-mo-xing-yu-prisma-qian-yi.md",
+      "section": "深入解析",
+      "level": "Advanced"
+    },
+    {
+      "slug": "9-api-qi-yue-ti-xi-yu-lu-you-ming-ming-kong-jian",
+      "title": "API 契约体系与路由命名空间",
+      "file": "9-api-qi-yue-ti-xi-yu-lu-you-ming-ming-kong-jian.md",
+      "section": "深入解析",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "10-ren-zheng-hui-hua-yu-quan-xian-mo-xing",
+      "title": "认证、会话与权限模型",
+      "file": "10-ren-zheng-hui-hua-yu-quan-xian-mo-xing.md",
+      "section": "深入解析",
+      "level": "Advanced"
+    },
+    {
+      "slug": "11-zhi-fu-yu-zi-jin-liu-zhuan",
+      "title": "支付与资金流转",
+      "file": "11-zhi-fu-yu-zi-jin-liu-zhuan.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Advanced"
+    },
+    {
+      "slug": "12-fen-run-yu-jie-suan-ti-xi",
+      "title": "分润与结算体系",
+      "file": "12-fen-run-yu-jie-suan-ti-xi.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Advanced"
+    },
+    {
+      "slug": "13-che-liang-zhu-shu-ju-yu-zu-ren-ji-jie",
+      "title": "车辆主数据与租赁计价",
+      "file": "13-che-liang-zhu-shu-ju-yu-zu-ren-ji-jie.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "14-tong-jie-dai-yu-zi-xun-hui-hua",
+      "title": "统一接待与咨询会话",
+      "file": "14-tong-jie-dai-yu-zi-xun-hui-hua.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "15-fang-che-shang-cheng-yu-ji-shou",
+      "title": "房车商城与寄售",
+      "file": "15-fang-che-shang-cheng-yu-ji-shou.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "16-tuo-guan-yu-jing-tai-ting-fang",
+      "title": "托管与静态停放",
+      "file": "16-tuo-guan-yu-jing-tai-ting-fang.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "17-mei-ti-zi-chan-yu-oss-cun-chu",
+      "title": "媒体资产与 OSS 存储",
+      "file": "17-mei-ti-zi-chan-yu-oss-cun-chu.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "18-dian-zi-he-tong-yu-dian-zi-qian",
+      "title": "电子合同与电子签",
+      "file": "18-dian-zi-he-tong-yu-dian-zi-qian.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "19-qian-bao-hui-yuan-yu-you-hui-quan",
+      "title": "钱包、会员与优惠券",
+      "file": "19-qian-bao-hui-yuan-yu-you-hui-quan.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "20-pc-guan-li-duan-qian-duan-jia-gou",
+      "title": "PC 管理端前端架构",
+      "file": "20-pc-guan-li-duan-qian-duan-jia-gou.md",
+      "section": "深入解析",
+      "group": "前端实现",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "21-xiao-cheng-xu-duan-qian-duan-jia-gou",
+      "title": "小程序端前端架构",
+      "file": "21-xiao-cheng-xu-duan-qian-duan-jia-gou.md",
+      "section": "深入解析",
+      "group": "前端实现",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "22-yi-dong-guan-li-duan-xian-chang-lu-yue",
+      "title": "移动管理端现场履约",
+      "file": "22-yi-dong-guan-li-duan-xian-chang-lu-yue.md",
+      "section": "深入解析",
+      "group": "前端实现",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "23-ce-shi-ce-lue-yu-qi-yue-ce-shi",
+      "title": "测试策略与契约测试",
+      "file": "23-ce-shi-ce-lue-yu-qi-yue-ce-shi.md",
+      "section": "深入解析",
+      "group": "工程实践",
+      "level": "Advanced"
+    },
+    {
+      "slug": "24-docker-hua-yu-ben-di-ke-fu-xian-xing",
+      "title": "Docker 化与本地可复现性",
+      "file": "24-docker-hua-yu-ben-di-ke-fu-xian-xing.md",
+      "section": "深入解析",
+      "group": "工程实践",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "25-ci-cd-yu-sheng-chan-fa-bu-liu-cheng",
+      "title": "CI/CD 与生产发布流程",
+      "file": "25-ci-cd-yu-sheng-chan-fa-bu-liu-cheng.md",
+      "section": "深入解析",
+      "group": "工程实践",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "26-wen-dang-xie-zuo-gui-fan-yu-agent-fen-gong",
+      "title": "文档协作规范与 Agent 分工",
+      "file": "26-wen-dang-xie-zuo-gui-fan-yu-agent-fen-gong.md",
+      "section": "深入解析",
+      "group": "工程实践",
+      "level": "Beginner"
+    }
+  ]
+}

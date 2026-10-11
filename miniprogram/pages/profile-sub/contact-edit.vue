@@ -58,6 +58,7 @@ import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useContactStore } from '@/stores/contact'
 import { uploadDriverLicenseImage } from '@/api/upload'
+import { downloadPrivateAsset } from '@/utils/private-media'
 
 const contactStore = useContactStore()
 const form = ref<any>(null)
@@ -138,16 +139,24 @@ onLoad(async (options: any) => {
       // u-upload 组件需要的文件格式
       if (contact.driverLicenseFront) {
         licenseFrontFiles.value = [{
-          url: contact.driverLicenseFront,
+          url: '',
           status: 'success'
         }]
       }
       if (contact.driverLicenseBack) {
         licenseBackFiles.value = [{
-          url: contact.driverLicenseBack,
+          url: '',
           status: 'success'
         }]
       }
+      await Promise.all([
+        contact.driverLicenseFront
+          ? downloadPrivateAsset(contact.driverLicenseFront).then((url) => { licenseFrontFiles.value = [{ url, status: 'success' }] }).catch(() => undefined)
+          : Promise.resolve(),
+        contact.driverLicenseBack
+          ? downloadPrivateAsset(contact.driverLicenseBack).then((url) => { licenseBackFiles.value = [{ url, status: 'success' }] }).catch(() => undefined)
+          : Promise.resolve()
+      ])
     } else {
       uni.showToast({ title: '联系人不存在', icon: 'none' })
       setTimeout(() => uni.navigateBack(), 1500)

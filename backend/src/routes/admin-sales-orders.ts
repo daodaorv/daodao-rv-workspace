@@ -49,6 +49,11 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const body = parseCreate(request.body)
     const order = await app.prisma.$transaction(async tx => {
+      if (body.brandModelProfileId) {
+        await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${body.brandModelProfileId} FOR SHARE`
+        const profile = await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId }, select: { id: true } })
+        if (!profile) throw createHttpError(400, '品牌车型资料不存在')
+      }
       const isVehicleSale = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'].includes(body.businessType)
       if (isVehicleSale && !body.buyerAccountId) throw createHttpError(400, '销售订单必须选择真实买方账号')
       if (body.buyerAccountId && !await tx.account.findUnique({ where: { id: body.buyerAccountId }, select: { id: true } })) throw createHttpError(400, '买方账号不存在')
@@ -293,7 +298,8 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const order = await app.prisma.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { id: true } })
     if (!order) throw createHttpError(404, '销售交易订单不存在')
-    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024 })
+    const uploaded = await persistMultipartUpload(app, request, `mall-transfer-${order.id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: order.id, purpose: 'transfer-proof', visibility: 'private' } })
+    await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'sales_transaction_order', ownerId: order.id, field: 'transferEvidence', purpose: 'transfer-proof', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/sales-orders/:id/delivery', { preHandler: [app.authenticate] }, async request => {

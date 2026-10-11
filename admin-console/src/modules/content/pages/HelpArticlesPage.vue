@@ -115,8 +115,8 @@
       </aside>
     </section>
 
-    <el-drawer v-model="articleDrawerVisible" title="编辑帮助文章" size="520px">
-      <div v-if="selectedArticle" class="drawer-form">
+    <FullPagePanel v-model="articleDrawerVisible" :title="selectedArticle ? '编辑帮助文章' : '新增帮助文章'">
+      <div class="drawer-form">
         <label class="field">
           <span>分类</span>
           <el-select v-model="articleDraft.categoryId">
@@ -134,17 +134,17 @@
         </label>
         <label class="field">
           <span>正文</span>
-          <el-input v-model="articleDraft.content" type="textarea" :rows="16" maxlength="20000" show-word-limit placeholder="请输入帮助文章正文" />
+          <RichContentEditor v-model="articleDraft.draftText" :visible="articleDrawerVisible" :draft-key="selectedArticle?.id" :upload="uploadHelpAsset" @uploading="editorUploading = $event" />
         </label>
         <label class="field"><span>发布状态</span><el-select v-model="articleDraft.status"><el-option label="已发布" value="published" /><el-option label="已隐藏" value="hidden" /></el-select></label>
         <div class="drawer-actions">
           <el-button @click="articleDrawerVisible = false">取消</el-button>
-          <el-button type="primary" :loading="savingArticleId === selectedArticle.id" @click="handleSaveArticle">
+          <el-button type="primary" :loading="Boolean(savingArticleId)" :disabled="editorUploading" @click="handleSaveArticle">
             保存文章
           </el-button>
         </div>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
     <el-drawer v-model="categoryDrawerVisible" title="编辑帮助分类" size="420px">
       <div v-if="selectedCategory" class="drawer-form">
@@ -176,6 +176,8 @@
 </template>
 
 <script setup lang="ts">
+import RichContentEditor from '@/shared/components/RichContentEditor.vue'
+import FullPagePanel from '@/shared/components/FullPagePanel.vue'
 import {
   ElAlert,
   ElButton,
@@ -199,6 +201,7 @@ import {
   updateAdminHelpArticle,
   updateAdminHelpCategory
 } from '@/api/help'
+import { uploadAdminHelpArticleAsset } from '@/api/help'
 import type { AdminHelpArticleRecord, AdminHelpCategoryRecord } from '@/api/types/help'
 import {
   buildHelpArticleUpdatePlan,
@@ -221,6 +224,12 @@ const fallbackPagination = {
 
 const loading = ref(false)
 const errorMessage = ref('')
+
+async function uploadHelpAsset(file: File, kind: 'image' | 'video') {
+  const articleId = selectedArticle.value?.id
+  if (!articleId) throw new Error('请先保存帮助文章，再上传正文媒体')
+  return uploadAdminHelpArticleAsset(articleId, file, kind)
+}
 const savingArticleId = ref('')
 const savingCategoryId = ref('')
 const filters = ref({
@@ -233,6 +242,7 @@ const categories = ref<AdminHelpCategoryRecord[]>([])
 const articles = ref<AdminHelpArticleRecord[]>([])
 const selectedArticle = ref<AdminHelpArticleRecord | null>(null)
 const selectedCategory = ref<AdminHelpCategoryRecord | null>(null)
+const editorUploading = ref(false)
 const articleDrawerVisible = ref(false)
 const categoryDrawerVisible = ref(false)
 const articleDraft = ref<EditableHelpArticleDraft>(createEditableHelpArticleDraft(null))
@@ -341,7 +351,7 @@ async function handleSaveArticle() {
   try {
     const updated = savePlan.articleId
       ? await updateAdminHelpArticle(savePlan.articleId, savePlan.payload)
-      : await createAdminHelpArticle({ categoryId: articleDraft.value.categoryId, title: articleDraft.value.title, summary: articleDraft.value.summary, content: articleDraft.value.content, isHot: articleDraft.value.isHot, status: articleDraft.value.status, sort: articleDraft.value.sort })
+      : await createAdminHelpArticle({ categoryId: articleDraft.value.categoryId, title: articleDraft.value.title, summary: articleDraft.value.summary, richContent: savePlan.payload.richContent, isHot: articleDraft.value.isHot, status: articleDraft.value.status, sort: articleDraft.value.sort })
     selectedArticle.value = updated
     articleDraft.value = createEditableHelpArticleDraft(updated)
     articleDrawerVisible.value = false

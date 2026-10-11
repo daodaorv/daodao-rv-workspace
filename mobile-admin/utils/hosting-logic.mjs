@@ -68,10 +68,10 @@ const HOSTING_ASSET_INTAKE_FIELDS = [
   ['vin', 'VIN'],
   ['licensePlate', '车牌号'],
   ['signerName', '签字人'],
-  ['signatureImage', '电子签字凭证'],
+  ['signatureAssetId', '电子签字凭证资产编号'],
   ['contractConfirmed', '合同确认'],
   ['contractArchiveNo', '合同归档号'],
-  ['contractFileUrl', '合同归档文件'],
+  ['contractFileAssetId', '合同归档文件资产编号'],
   ['vehicleEntryConfirmed', '车辆入库确认'],
   ['inventoryLocation', '入库库位']
 ]
@@ -82,6 +82,14 @@ function normalizeChecklistString(value) {
 
 function normalizeVin(value) {
   return normalizeChecklistString(value).toUpperCase()
+}
+
+function normalizeAssetIdList(value) {
+  const values = Array.isArray(value) ? value : [value]
+  return [...new Set(values
+    .filter((item) => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter(Boolean))]
 }
 
 function normalizeBoolean(value) {
@@ -281,10 +289,10 @@ export function createHostingAssetIntakeDraft(task, input = {}) {
     vin: normalizeVin(source.vin),
     licensePlate: normalizeChecklistString(source.licensePlate) || defaultLicensePlate,
     signerName: normalizeChecklistString(source.signerName) || defaultSignerName,
-    signatureImage: normalizeChecklistString(source.signatureImage),
+    signatureAssetId: normalizeChecklistString(source.signatureAssetId),
     contractConfirmed: normalizeBoolean(source.contractConfirmed),
     contractArchiveNo: normalizeChecklistString(source.contractArchiveNo),
-    contractFileUrl: normalizeChecklistString(source.contractFileUrl),
+    contractFileAssetId: normalizeChecklistString(source.contractFileAssetId),
     vehicleEntryConfirmed: normalizeBoolean(source.vehicleEntryConfirmed),
     inventoryLocation: normalizeChecklistString(source.inventoryLocation) || defaultInventoryLocation,
     note: normalizeChecklistString(source.note)
@@ -349,6 +357,10 @@ export function buildHostingVerifyCompleteAction(task, intakeDraft, options = {}
     ? new Date(options.now()).toISOString()
     : new Date().toISOString()
   const summary = `自有车现场核验完成，VIN ${normalizedDraft.vin}，合同归档 ${normalizedDraft.contractArchiveNo}，车辆已入库`
+  const completionAssetIds = normalizeAssetIdList([
+    normalizedDraft.signatureAssetId,
+    normalizedDraft.contractFileAssetId
+  ])
 
   return {
     nextStatus: 'completed',
@@ -358,16 +370,16 @@ export function buildHostingVerifyCompleteAction(task, intakeDraft, options = {}
     completionResult: {
       resultType: 'normal',
       summary,
+      assetIds: completionAssetIds,
       ...(normalizedDraft.note ? { note: normalizedDraft.note } : {})
     },
     assetIntake: {
       vin: normalizedDraft.vin,
       licensePlate: normalizedDraft.licensePlate,
-      signatureAssetUrl: normalizedDraft.signatureImage,
+      signatureAssetId: normalizedDraft.signatureAssetId,
       contractNo: normalizedDraft.contractArchiveNo,
-      contractFileUrl: normalizedDraft.contractFileUrl,
+      contractFileAssetId: normalizedDraft.contractFileAssetId,
       contractSignedAt: signedAt,
-      photos: [normalizedDraft.signatureImage]
     },
     successMessage: '核验已完成'
   }

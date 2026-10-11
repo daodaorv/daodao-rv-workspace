@@ -3,10 +3,10 @@ import bcrypt from 'bcryptjs'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { roleDefinitions } from '../src/services/system-role-service.js'
 import { assertTestDataMutationAllowed } from '../src/lib/test-data-mutation-guard.js'
+import { richContentFromText } from '../src/lib/rich-content.js'
 
 assertTestDataMutationAllowed()
 const prisma = new PrismaClient()
-const defaultAvatar = 'https://example.com/avatar/default.png'
 
 async function seedServiceCatalog() {
   const items = [
@@ -84,7 +84,6 @@ async function upsertAccount(input: {
       nickname: input.nickname,
       userType: input.userType,
       roles: asJson(input.roles),
-      avatar: defaultAvatar,
       inviteCode: input.inviteCode,
       balance: input.userType === 'customer' ? 500_000 : 0
     },
@@ -92,7 +91,6 @@ async function upsertAccount(input: {
       phone: input.phone,
       passwordHash,
       nickname: input.nickname,
-      avatar: defaultAvatar,
       userType: input.userType,
       roles: asJson(input.roles),
       inviteCode: input.inviteCode,
@@ -535,7 +533,7 @@ async function seedHelpContent() {
       categoryId: 'order',
       title: '订单取消后何时退款？',
       summary: '了解订单取消后的退款路径和到账时效。',
-      content: '# 订单取消后何时退款？\n\n- 余额支付：原路退回余额。\n- 转账支付：审核通过后按原路径退款。\n\n如遇节假日，以银行实际处理时间为准。',
+      richContent: richContentFromText('# 订单取消后何时退款？\n\n- 余额支付：原路退回余额。\n- 转账支付：审核通过后按原路径退款。\n\n如遇节假日，以银行实际处理时间为准。'),
       views: 128,
       helpful: 18,
       isHot: true,
@@ -547,7 +545,7 @@ async function seedHelpContent() {
       categoryId: 'vehicle',
       title: '发生事故后应该怎么处理？',
       summary: '用车途中发生事故时的标准处理流程。',
-      content: '# 发生事故后应该怎么处理？\n\n1. 先确保人员安全。\n2. 立即提交车辆异常申报。\n3. 保留现场照片并等待客服联系。',
+      richContent: richContentFromText('# 发生事故后应该怎么处理？\n\n1. 先确保人员安全。\n2. 立即提交车辆异常申报。\n3. 保留现场照片并等待客服联系。'),
       views: 92,
       helpful: 14,
       isHot: true,
@@ -559,7 +557,7 @@ async function seedHelpContent() {
       categoryId: 'membership',
       title: 'PLUS 会员有哪些权益？',
       summary: '快速了解 PLUS 会员权益与使用方式。',
-      content: '# PLUS 会员有哪些权益？\n\n- 租车 95 折\n- 免费取消\n- 专属客服\n- 生日优惠',
+      richContent: richContentFromText('# PLUS 会员有哪些权益？\n\n- 租车 95 折\n- 免费取消\n- 专属客服\n- 生日优惠'),
       views: 76,
       helpful: 11,
       isHot: false,
@@ -571,7 +569,7 @@ async function seedHelpContent() {
       categoryId: 'membership',
       title: '用户协议',
       summary: '平台用户注册、使用与服务约束说明。',
-      content: '# 用户协议\n\n1. 注册与账号使用需遵守平台规则。\n2. 下单、支付、评价等行为应基于真实信息。\n3. 平台可在必要时依据规则处理违规账号。',
+      richContent: richContentFromText('# 用户协议\n\n1. 注册与账号使用需遵守平台规则。\n2. 下单、支付、评价等行为应基于真实信息。\n3. 平台可在必要时依据规则处理违规账号。'),
       views: 54,
       helpful: 7,
       isHot: false,
@@ -583,7 +581,7 @@ async function seedHelpContent() {
       categoryId: 'membership',
       title: '隐私政策',
       summary: '说明平台对用户信息的收集、使用和保护方式。',
-      content: '# 隐私政策\n\n- 平台仅在提供服务所必需的范围内处理个人信息。\n- 登录、订单、支付和联系客服等场景会使用必要数据。\n- 用户可通过平台入口申请查询或更正个人资料。',
+      richContent: richContentFromText('# 隐私政策\n\n- 平台仅在提供服务所必需的范围内处理个人信息。\n- 登录、订单、支付和联系客服等场景会使用必要数据。\n- 用户可通过平台入口申请查询或更正个人资料。'),
       views: 49,
       helpful: 6,
       isHot: false,
@@ -837,8 +835,7 @@ async function seedCommunityContent(accounts: {
       type: 'GUIDE',
       status: 'PUBLISHED',
       title: '杭州周边两天一夜房车新手路线',
-      content:
-        '适合第一次租房车的轻松路线，重点覆盖门店取车、补给点、营地入住和返程时间安排。',
+      richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '适合第一次租房车的轻松路线，重点覆盖门店取车、补给点、营地入住和返程时间安排。' }], assets: [] },
       images: asJson([
         'https://example.com/community/guide-hangzhou-cover.jpg',
         'https://example.com/community/guide-hangzhou-camp.jpg'
@@ -865,8 +862,7 @@ async function seedCommunityContent(accounts: {
       type: 'EXPERIENCE',
       status: 'PUBLISHED',
       title: '上海出发亲子房车体验避坑清单',
-      content:
-        '围绕座椅、补水、睡眠和停车四个环节整理了一份亲子出游体验清单，适合首次长线租车家庭参考。',
+      richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '围绕座椅、补水、睡眠和停车四个环节整理了一份亲子出游体验清单，适合首次长线租车家庭参考。' }], assets: [] },
       images: asJson(['https://example.com/community/experience-shanghai-cover.jpg']),
       tags: asJson(['亲子', '上海', '体验分享']),
       location: '上海',
@@ -890,8 +886,7 @@ async function seedCommunityContent(accounts: {
       type: 'QA',
       status: 'PUBLISHED',
       title: '房车返还前污水箱和油量一般怎么检查',
-      content:
-        '整理了返还前最容易遗漏的两个环节，附上常见门店检查口径，帮助减少现场沟通时间。',
+      richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '整理了返还前最容易遗漏的两个环节，附上常见门店检查口径，帮助减少现场沟通时间。' }], assets: [] },
       images: asJson([]),
       tags: asJson(['问答', '还车', '门店']),
       location: '杭州',
@@ -1423,10 +1418,10 @@ async function seedOwnerCarVerificationFixtures(accounts: {
       phone: '13800009991',
       cityId: '330100',
       storeId: 'store_hz_001',
-      licenseImage: 'https://example.com/uploads/seed-owner-car-pending-license.jpg',
-      photos: asJson([
-        'https://example.com/uploads/seed-owner-car-pending-photo-1.jpg',
-        'https://example.com/uploads/seed-owner-car-pending-photo-2.jpg'
+      licenseAssetId: 'seed-owner-car-pending-license',
+      photoAssetIds: asJson([
+        'seed-owner-car-pending-photo-1',
+        'seed-owner-car-pending-photo-2'
       ]),
       status: 'pending'
     }
@@ -1441,10 +1436,10 @@ async function seedOwnerCarVerificationFixtures(accounts: {
       phone: '13800009992',
       cityId: '330100',
       storeId: 'store_hz_001',
-      licenseImage: 'https://example.com/uploads/seed-owner-car-verify-license.jpg',
-      photos: asJson([
-        'https://example.com/uploads/seed-owner-car-verify-photo-1.jpg',
-        'https://example.com/uploads/seed-owner-car-verify-photo-2.jpg'
+      licenseAssetId: 'seed-owner-car-verify-license',
+      photoAssetIds: asJson([
+        'seed-owner-car-verify-photo-1',
+        'seed-owner-car-verify-photo-2'
       ]),
       status: 'verify_pending',
       reviewRemark: 'seeded owner-car verification task',
@@ -1485,10 +1480,10 @@ async function seedOwnerCarVerificationFixtures(accounts: {
       phone: '13800009993',
       cityId: '330100',
       storeId: 'store_hz_001',
-      licenseImage: 'https://example.com/uploads/seed-owner-car-verified-license.jpg',
-      photos: asJson([
-        'https://example.com/uploads/seed-owner-car-verified-photo-1.jpg',
-        'https://example.com/uploads/seed-owner-car-verified-photo-2.jpg'
+      licenseAssetId: 'seed-owner-car-verified-license',
+      photoAssetIds: asJson([
+        'seed-owner-car-verified-photo-1',
+        'seed-owner-car-verified-photo-2'
       ]),
       status: 'verified',
       reviewRemark: 'seeded owner-car verification completed',
@@ -1617,8 +1612,7 @@ async function seedCampsites() {
       isHot: true,
       announcement: '周末与节假日车位紧张，请至少提前 2 天完成预订。',
       description: '湖畔营位支持房车驻扎与轻露营休闲，适合家庭周末和两天一夜短途出游。',
-      descriptionHtml:
-        '<p>营地坐落于千岛湖环湖路线旁，提供湖景房车营位、公共卫浴与夜间照明。</p><p>适合家庭、情侣和好友小团体短住露营。</p>',
+      richContent: asJson({ schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>营地坐落于千岛湖环湖路线旁，提供湖景房车营位、公共卫浴与夜间照明。</p>' }, { type: 'paragraph', html: '<p>适合家庭、情侣和好友小团体短住露营。</p>' }], assets: [] }),
       features: asJson(['湖景', '烧烤区', 'WiFi覆盖', '24小时热水']),
       facilities: asJson([
         { name: '淋浴间', icon: 'home' },
@@ -1675,8 +1669,7 @@ async function seedCampsites() {
       isHot: false,
       announcement: '营地支持宠物入住，请提前告知服务台。',
       description: '适合周末亲子露营和森林徒步，营地配套完善。',
-      descriptionHtml:
-        '<p>森林系营位拥有更强私密性，适合亲子和宠物同行露营。</p>',
+      richContent: asJson({ schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>森林系营位拥有更强私密性，适合亲子和宠物同行露营。</p>' }], assets: [] }),
       features: asJson(['森林景观', '儿童活动', '宠物友好']),
       facilities: asJson([
         { name: '儿童活动区', icon: 'star-fill' },
@@ -2423,7 +2416,6 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '<p>适合家庭出游的 C 型房车。</p>',
       image: 'https://example.com/vehicle/1-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/1-cover.jpg',
@@ -2439,7 +2431,7 @@ async function main() {
       insuranceExpireAt: new Date('2026-12-31T00:00:00.000Z'),
       inspectionExpireAt: new Date('2027-05-31T00:00:00.000Z'),
       nextMaintenanceAt: new Date('2026-09-01T00:00:00.000Z'),
-      assetOwner: '道道房车自营',
+      assetOwner: '叨叨房车自营',
       adminNotes: '种子车辆资产资料'
     },
     create: {
@@ -2455,7 +2447,6 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '<p>适合家庭出游的 C 型房车。</p>',
       image: 'https://example.com/vehicle/1-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/1-cover.jpg',
@@ -2471,7 +2462,7 @@ async function main() {
       insuranceExpireAt: new Date('2026-12-31T00:00:00.000Z'),
       inspectionExpireAt: new Date('2027-05-31T00:00:00.000Z'),
       nextMaintenanceAt: new Date('2026-09-01T00:00:00.000Z'),
-      assetOwner: '道道房车自营',
+      assetOwner: '叨叨房车自营',
       adminNotes: '种子车辆资产资料'
     }
   })
@@ -2490,7 +2481,6 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '<p>适合跨城出游的旗舰房车。</p>',
       image: 'https://example.com/vehicle/2-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/2-cover.jpg',
@@ -2506,7 +2496,7 @@ async function main() {
       insuranceExpireAt: new Date('2026-11-30T00:00:00.000Z'),
       inspectionExpireAt: new Date('2027-04-30T00:00:00.000Z'),
       nextMaintenanceAt: new Date('2026-08-15T00:00:00.000Z'),
-      assetOwner: '道道房车自营',
+      assetOwner: '叨叨房车自营',
       adminNotes: '种子车辆资产资料'
     },
     create: {
@@ -2522,7 +2512,6 @@ async function main() {
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '<p>适合跨城出游的旗舰房车。</p>',
       image: 'https://example.com/vehicle/2-cover.jpg',
       images: asJson([
         'https://example.com/vehicle/2-cover.jpg',
@@ -2538,7 +2527,7 @@ async function main() {
       insuranceExpireAt: new Date('2026-11-30T00:00:00.000Z'),
       inspectionExpireAt: new Date('2027-04-30T00:00:00.000Z'),
       nextMaintenanceAt: new Date('2026-08-15T00:00:00.000Z'),
-      assetOwner: '道道房车自营',
+      assetOwner: '叨叨房车自营',
       adminNotes: '种子车辆资产资料'
     }
   })

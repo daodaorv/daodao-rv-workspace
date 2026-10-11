@@ -56,7 +56,7 @@ async function resetHelpFixture() {
       categoryId: TEST_CATEGORY_ID,
       title: '托管协议怎么查看？',
       summary: '说明托管协议的查看与更新位置。',
-      content: '# 托管协议怎么查看？\n\n可以在帮助中心协议分类中查看。',
+      richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>托管协议怎么查看？可以在帮助中心协议分类中查看。</p>' }], assets: [] },
       views: 3,
       helpful: 1,
       isHot: true,
@@ -83,7 +83,6 @@ async function resetHelpFixture() {
       beds: 2,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: '客服模块关联车辆',
       image: 'https://example.com/vehicle.png',
       images: ['https://example.com/vehicle.png'],
       features: ['support'],
@@ -244,7 +243,7 @@ describe('admin help article contract', () => {
       code: 0,
       data: {
         id: TEST_ARTICLE_ID,
-        content: expect.stringContaining('帮助中心协议分类')
+        richContent: expect.objectContaining({ schema: 'daodaorv.rich-content' })
       }
     })
   })
@@ -259,7 +258,7 @@ describe('admin help article contract', () => {
       payload: {
         title: '托管协议在哪里维护？',
         summary: '后台维护后小程序帮助中心同步展示。',
-        content: '# 托管协议在哪里维护？\n\nPC 管理端帮助文章页面维护。',
+        richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>托管协议在哪里维护？PC 管理端帮助文章页面维护。</p>' }], assets: [] },
         isHot: false,
         status: 'hidden',
         sort: 2
@@ -500,3 +499,4 @@ describe('admin help article contract', () => {
     ]))
   })
 })
+

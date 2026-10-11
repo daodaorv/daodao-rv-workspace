@@ -122,16 +122,20 @@ export function validateHostingPhone(phone: string) {
 }
 
 export function buildOldCarApplicationPayload(input: {
-  licenseImage?: unknown
-  photos?: unknown
+  licenseAssetId?: unknown
+  photoAssetIds?: unknown
+  licenseUploadSessionId?: unknown
+  photoUploadSessionId?: unknown
   ownerName?: unknown
   phone?: unknown
   cityId?: unknown
   storeId?: unknown
 } & LooseRecord): OldCarApplicationData {
   return {
-    licenseImage: trimString(input.licenseImage),
-    photos: pickStringArray(input.photos).slice(0, 9),
+    licenseAssetId: trimString(input.licenseAssetId),
+    photoAssetIds: pickStringArray(input.photoAssetIds).slice(0, 9),
+    licenseUploadSessionId: trimString(input.licenseUploadSessionId),
+    photoUploadSessionId: trimString(input.photoUploadSessionId),
     ownerName: trimString(input.ownerName),
     phone: trimString(input.phone),
     cityId: trimString(input.cityId),
@@ -142,11 +146,11 @@ export function buildOldCarApplicationPayload(input: {
 export function validateOldCarApplicationForm(input: Partial<OldCarApplicationData>) {
   const payload = buildOldCarApplicationPayload(input)
 
-  if (!payload.licenseImage) {
+  if (!payload.licenseAssetId) {
     return '请上传行驶证'
   }
 
-  if (payload.photos.length < 2) {
+  if (payload.photoAssetIds.length < 2) {
     return '请至少上传2张车况照片'
   }
 

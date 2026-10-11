@@ -1,3 +1,4 @@
+import { normalizeRichContent, richContentFromText } from '../../lib/rich-content.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
@@ -14,7 +15,7 @@ const defaultHelpArticles = [
     categoryId: 'order',
     title: '订单取消后何时退款？',
     summary: '了解订单取消后的退款路径和到账时效。',
-    content: '# 订单取消后何时退款？\n\n- 余额支付：原路退回余额。\n- 转账支付：审核通过后按原路径退款。\n\n如遇节假日，以银行实际处理时间为准。',
+    richContent: richContentFromText('# 订单取消后何时退款？\n\n- 余额支付：原路退回余额。\n- 转账支付：审核通过后按原路径退款。\n\n如遇节假日，以银行实际处理时间为准。'),
     views: 128,
     helpful: 18,
     isHot: true,
@@ -26,7 +27,7 @@ const defaultHelpArticles = [
     categoryId: 'vehicle',
     title: '发生事故后应该怎么处理？',
     summary: '用车途中发生事故时的标准处理流程。',
-    content: '# 发生事故后应该怎么处理？\n\n1. 先确保人员安全。\n2. 立即提交车辆异常申报。\n3. 保留现场照片并等待客服联系。',
+    richContent: richContentFromText('# 发生事故后应该怎么处理？\n\n1. 先确保人员安全。\n2. 立即提交车辆异常申报。\n3. 保留现场照片并等待客服联系。'),
     views: 92,
     helpful: 14,
     isHot: true,
@@ -38,7 +39,7 @@ const defaultHelpArticles = [
     categoryId: 'membership',
     title: 'PLUS 会员有哪些权益？',
     summary: '快速了解 PLUS 会员权益与使用方式。',
-    content: '# PLUS 会员有哪些权益？\n\n- 租车 95 折\n- 免费取消\n- 专属客服\n- 生日优惠',
+    richContent: richContentFromText('# PLUS 会员有哪些权益？\n\n- 租车 95 折\n- 免费取消\n- 专属客服\n- 生日优惠'),
     views: 76,
     helpful: 11,
     isHot: false,
@@ -50,7 +51,7 @@ const defaultHelpArticles = [
     categoryId: 'membership',
     title: '用户协议',
     summary: '平台用户注册、使用与服务约束说明。',
-    content: '# 用户协议\n\n1. 注册与账号使用需遵守平台规则。\n2. 下单、支付、评价等行为应基于真实信息。\n3. 平台可在必要时依据规则处理违规账号。',
+    richContent: richContentFromText('# 用户协议\n\n1. 注册与账号使用需遵守平台规则。\n2. 下单、支付、评价等行为应基于真实信息。\n3. 平台可在必要时依据规则处理违规账号。'),
     views: 54,
     helpful: 7,
     isHot: false,
@@ -62,7 +63,7 @@ const defaultHelpArticles = [
     categoryId: 'membership',
     title: '隐私政策',
     summary: '说明平台对用户信息的收集、使用和保护方式。',
-    content: '# 隐私政策\n\n- 平台仅在提供服务所必需的范围内处理个人信息。\n- 登录、订单、支付和联系客服等场景会使用必要数据。\n- 用户可通过平台入口申请查询或更正个人资料。',
+    richContent: richContentFromText('# 隐私政策\n\n- 平台仅在提供服务所必需的范围内处理个人信息。\n- 登录、订单、支付和联系客服等场景会使用必要数据。\n- 用户可通过平台入口申请查询或更正个人资料。'),
     views: 49,
     helpful: 6,
     isHot: false,
@@ -92,7 +93,7 @@ function toPublicArticlePayload(article: {
   category: { name: string }
   title: string
   summary: string
-  content: string
+  richContent: unknown
   views: number
   helpful: number
   isHot: boolean
@@ -105,7 +106,7 @@ function toPublicArticlePayload(article: {
     categoryName: article.category.name,
     title: article.title,
     summary: article.summary,
-    content: article.content,
+    richContent: normalizeRichContent(article.richContent),
     views: article.views,
     helpful: article.helpful,
     isHot: article.isHot,
@@ -215,7 +216,7 @@ export async function registerHelpRoutes(app: FastifyInstance) {
             OR: [
               { title: { contains: query.keyword } },
               { summary: { contains: query.keyword } },
-              { content: { contains: query.keyword } }
+              { summary: { contains: query.keyword } }
             ]
           }
         : {})
@@ -296,7 +297,7 @@ export async function registerHelpRoutes(app: FastifyInstance) {
         OR: [
           { title: { contains: keyword } },
           { summary: { contains: keyword } },
-          { content: { contains: keyword } }
+          { summary: { contains: keyword } }
         ]
       },
       include: { category: true },

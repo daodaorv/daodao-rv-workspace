@@ -56,7 +56,7 @@ async function resetCommunityReportFixture() {
       type: 'GUIDE',
       status: 'PUBLISHED',
       title: 'admin community report contract post',
-      content: 'admin community report contract content',
+      richContent: 'admin community report contract content',
       images: ['https://example.com/community/admin-report.jpg'],
       tags: ['report', 'contract'],
       location: '杭州',
@@ -412,3 +412,4 @@ describe('admin community comment report moderation contract', () => {
     expect(publicPost.statusCode).toBe(404)
   })
 })
+

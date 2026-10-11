@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { resolveAdminActionCode } from '../src/routes/admin-action-permissions.js'
@@ -17,7 +18,7 @@ const TEST_HELP_ARTICLE_ID = 'help_article_content_ops_contract'
 const TEST_AGREEMENT_TYPE = 'user_agreement'
 const TEST_AGREEMENT_VERSION = '2026.05.10'
 const TEST_DECORATION_PAGE_KEY = 'home_content_ops_contract'
-const TEST_CONTENT_UPLOAD_FILENAME = 'content-page-upload-contract.txt'
+const TEST_CONTENT_UPLOAD_FILENAME = 'content-page-upload-contract.png'
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -136,7 +137,7 @@ async function resetContentOperationsFixture() {
       type: 'GUIDE',
       status: 'PUBLISHED',
       title: 'admin content ops community post',
-      content: 'admin content ops contract community content',
+      richContent: 'admin content ops contract community content',
       images: ['https://example.com/community/content-ops.jpg'],
       tags: [TEST_TOPIC_NAME, 'contract'],
       location: '杭州',
@@ -275,6 +276,7 @@ describe('admin content page decoration contracts', () => {
             enabled: true,
             config: {
               image: 'https://example.com/content/hero.jpg',
+              imageAssetId: 'asset_content_ops_hero',
               link: '/pages/index/index'
             }
           },
@@ -406,6 +408,7 @@ describe('admin content page decoration contracts', () => {
             enabled: true,
             config: {
               image: 'https://example.com/content/hero-v2.jpg',
+              imageAssetId: 'asset_content_ops_hero_v2',
               link: '/pages/index/index'
             }
           }
@@ -493,25 +496,24 @@ describe('admin content page decoration contracts', () => {
   it('uploads content decoration assets through the admin content route', async () => {
     const uploadResponse = await app.inject({
       method: 'POST',
-      url: '/api/admin/v1/content/assets/upload',
+      url: '/api/admin/v1/content/assets/upload?pageKey=home&purpose=gallery',
       headers: {
         authorization: `Bearer ${adminToken}`,
         'content-type': 'multipart/form-data; boundary=boundary'
       },
-      payload:
-        '--boundary\r\n' +
-        `Content-Disposition: form-data; name="file"; filename="${TEST_CONTENT_UPLOAD_FILENAME}"\r\n` +
-        'Content-Type: text/plain\r\n\r\n' +
-        'content decoration upload contract\r\n' +
-        '--boundary--\r\n'
+      payload: Buffer.concat([
+        Buffer.from(`--boundary\r\nContent-Disposition: form-data; name="file"; filename="${TEST_CONTENT_UPLOAD_FILENAME}"\r\nContent-Type: image/png\r\n\r\n`),
+        Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64'),
+        Buffer.from('\r\n--boundary--\r\n')
+      ])
     })
 
     expect(uploadResponse.statusCode).toBe(200)
     expect(uploadResponse.json()).toMatchObject({
       code: 0,
       data: {
-        url: expect.stringContaining('/uploads/content-pages/'),
-        publicPath: expect.stringContaining('/uploads/content-pages/')
+        url: expect.stringContaining('https://media.test/public/content-pages/home/gallery/'),
+        publicPath: ''
       }
     })
 
@@ -701,7 +703,7 @@ describe('admin help article agreement and feedback contracts', () => {
         categoryId: TEST_HELP_CATEGORY_ID,
         title: ' content ops help article ',
         summary: 'content ops help summary',
-        content: '# content ops help article\n\n用户侧可见。',
+        richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>content ops help article 用户侧可见。</p>' }], assets: [] },
         isHot: true,
         status: 'published',
         sort: '5'

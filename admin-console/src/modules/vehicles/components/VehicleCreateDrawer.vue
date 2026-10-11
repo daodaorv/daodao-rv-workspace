@@ -1,7 +1,7 @@
 <template>
-    <el-drawer :model-value="visible" @update:model-value="$emit('update:visible', $event)" size="560px" title="新增车辆">
+    <FullPagePanel :model-value="visible" @update:model-value="$emit('update:visible', $event)" title="新增车辆">
       <div class="form-grid single">
-        <label>调用品牌资料（选填）
+        <h3 class="full">基础资料</h3><label class="full">调用品牌资料（选填）
           <el-select v-model="form.brandModelProfileId" filterable remote clearable :remote-method="emitSearchProfiles" :loading="profilesLoading" placeholder="输入品牌或型号查询；也可直接填写下方资料" @change="$emit('applyProfile', $event)">
             <el-option v-for="profile in profiles" :key="profile.id" :value="profile.id" :label="`${profile.brand} ${profile.model}`" />
           </el-select>
@@ -17,50 +17,16 @@
         <label>租赁基础价（元/日）<el-input-number v-model="form.rentalBasePrice" :min="0" :precision="2" /></label>
         <label>座位数<el-input-number v-model="form.seats" :min="1" :precision="0" /></label>
         <label>卧位数<el-input-number v-model="form.beds" :min="0" :precision="0" /></label>
-        <label>变速箱<el-input v-model="form.transmission" /></label>
-        <label>燃料类型<el-input v-model="form.fuelType" /></label>
-        <label>配置
-          <el-checkbox-group v-model="form.features">
-            <el-checkbox v-for="option in featureOptions" :key="option" :label="option">{{ option }}</el-checkbox>
-          </el-checkbox-group>
-          <el-input :model-value="featureDraft" @update:model-value="$emit('update:feature-draft', $event)" placeholder="输入自定义配置后回车添加" @keyup.enter="$emit('addFeature')" />
-        </label>
-        <label class="full">选装包
-          <el-select v-model="form.configurations" multiple filterable allow-create default-first-option placeholder="选择或输入选装包" />
-        </label>
-        <label class="full">参数（JSON）<el-input v-model="form.parametersText" type="textarea" :rows="4" placeholder='{&quot;水箱容量L&quot;:200,&quot;电池容量Ah&quot;:400}' /></label>
+        <VehicleStructuredFields v-model="structuredDraft" :draft-key="form.brandModelProfileId" />
         <label>车长(mm)<el-input-number v-model="form.dimensions.lengthMm" :min="0" :controls="false" placeholder="毫米" /></label>
         <label>车宽(mm)<el-input-number v-model="form.dimensions.widthMm" :min="0" :controls="false" placeholder="毫米" /></label>
         <label>车高(mm)<el-input-number v-model="form.dimensions.heightMm" :min="0" :controls="false" placeholder="毫米" /></label>
-        <label class="full">车辆说明
-          <div class="rich-editor">
-            <div class="rich-editor__toolbar">
-              <small>图片可多选上传，插入后可拖动调整位置。</small>
-              <el-button size="small" @mousedown.prevent @click="applyCommand('bold')">B</el-button>
-              <el-button size="small" @mousedown.prevent @click="applyCommand('italic')">I</el-button>
-              <el-button size="small" @mousedown.prevent @click="applyCommand('insertUnorderedList')">• 列表</el-button>
-              <el-button size="small" @mousedown.prevent @click="triggerUpload('image')">图片</el-button>
-              <el-button size="small" @mousedown.prevent @click="triggerUpload('video')">视频</el-button>
-              <el-button size="small" @mousedown.prevent @click="clear">清空</el-button>
-            </div>
-            <div
-              ref="editorRef"
-              class="rich-editor__content"
-              contenteditable="true"
-              @dragstart="richImageDrag.start" @dragover="richImageDrag.over" @drop="richImageDrag.drop($event, syncField)" @dragend="richImageDrag.end"
-              @input="syncField"
-              @blur="syncField"
-              @keyup="saveSelection"
-              @mouseup="saveSelection"
-              @focus="saveSelection"
-            ></div>
-            <input ref="imageInputRef" class="hidden-file-input" type="file" accept="image/*" multiple @change="handleUpload" />
-            <input ref="videoInputRef" class="hidden-file-input" type="file" accept="video/*" @change="handleUpload" />
-          </div>
+        <label class="full">车辆详情
+          <RichContentEditor v-model="form.description" :visible="visible" :draft-key="mediaDraftKey" :disabled="Boolean(activeId)" :upload="uploadDraftDetailMedia" @uploading="editorUploading = $event" />
         </label>
-        <label>车辆图片<input type="file" accept="image/*" multiple :disabled="uploading" @change="$emit('uploadImages', $event)" /></label>
+        <label>车辆主轮播图（共 5 张：全景图、左前、右前、左后、右后）<input type="file" accept="image/*" multiple :disabled="uploading || form.images.length >= 5" @change="$emit('uploadImages', $event)" /></label>
         <div v-for="(src, index) in form.images" :key="index"><img :src="src" alt="车辆图片" style="width:120px;height:90px;object-fit:cover" /><el-button @click="form.images.splice(index, 1)">移除</el-button></div>
-        <label>所属门店
+        <h3 class="full">车辆档案与运营资料</h3><label>所属门店
           <el-cascader
             :model-value="storeSelection" @update:model-value="$emit('update:store-selection', $event)"
             class="full-width"
@@ -80,7 +46,6 @@
           </el-select>
         </label>
         <label>车牌<el-input v-model="form.licensePlate" /></label>
-        <label>VIN<el-input v-model="form.vin" /></label>
         <label>业务形态<el-checkbox-group v-model="form.businessForms"><el-checkbox v-for="item in businessFormOptions" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
         <label>来源
           <el-select v-model="form.sourceType">
@@ -95,7 +60,6 @@
         <label>保险到期<el-date-picker v-model="form.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" :disabled="form.insuranceStatus !== 'insured'" /></label>
         <label>初始里程（公里）<el-input-number v-model="form.mileage" :min="0" :precision="0" /></label>
         <label>年检到期<el-date-picker v-model="form.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
-        <label>资产归属<el-input v-model="form.assetOwner" /></label>
         <label>车联网服务商<el-input v-model="form.telematicsProvider" placeholder="如：iot_vendor" /></label>
         <label>设备编号<el-input v-model="form.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
         <label>车联网设备绑定状态
@@ -114,74 +78,44 @@
         <el-button @click="$emit('update:visible', false)">取消</el-button>
         <el-button type="primary" :loading="Boolean(activeId)" :disabled="editorUploading" @click="handleSubmit">保存</el-button>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { AdminVehicleCreateForm } from '../admin-vehicles-page-logic'
-import { useRichTextEditor } from '../composables/use-rich-text-editor'
+import RichContentEditor from '@/shared/components/RichContentEditor.vue'
+import FullPagePanel from '@/shared/components/FullPagePanel.vue'
+import VehicleStructuredFields from './VehicleStructuredFields.vue'
+import { useVehicleDraftMediaUpload } from '../composables/use-rich-text-editor'
 
 type IntakeProfile = { id: string; brand: string; model: string }
 
 const props = defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
-const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [] }>()
+const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [mediaUploadSessionIds: string[]] }>()
 const emitSearchProfiles = (value: string) => emit('searchProfiles', value)
-
-const descriptionField = computed({
-  get: () => props.form.description,
-  set: (value: string) => { props.form.description = value }
+const structuredDraft = computed({
+  get: () => { let parameters: Record<string, any> = {}; try { const parsed = JSON.parse(props.form.parametersText || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parameters = parsed } catch { /* 保存时统一校验 */ } return { ...parameters, fuelType: props.form.fuelType, transmission: props.form.transmission, features: props.form.features, layouts: parameters.layouts ?? [], equipment: parameters.equipment ?? [], berths: parameters.berths ?? [] } },
+  set: (value: Record<string, any>) => { const { features, fuelType, transmission, ...parameters } = value; props.form.fuelType = typeof fuelType === 'string' ? fuelType : ''; props.form.transmission = typeof transmission === 'string' ? transmission : ''; props.form.features = Array.isArray(features) ? features : []; props.form.parametersText = JSON.stringify(parameters) }
 })
 
-const {
-  editorRef,
-  imageInputRef,
-  videoInputRef,
-  uploading: editorUploading,
-  richImageDrag,
-  syncEditor,
-  syncField,
-  saveSelection,
-  applyCommand,
-  clear,
-  handleUpload,
-  triggerUpload
-} = useRichTextEditor({
-  field: descriptionField,
-  visible: computed(() => props.visible),
-  draftKey: computed(() => props.form.brandModelProfileId)
-})
+const editorUploading = ref(false)
+const appliedProfileVersion = ref(0)
+watch(() => props.form.brandModelProfileId, id => {
+  // Clearing the optional association keeps the current detail and its media.
+  if (id) appliedProfileVersion.value += 1
+}, { flush: 'sync' })
+const mediaDraftKey = computed(() => [props.form, appliedProfileVersion.value])
+const { upload: uploadDraftDetailMedia, getSessionIds } = useVehicleDraftMediaUpload({ domain: 'vehicles', visible: computed(() => props.visible), draftKey: mediaDraftKey })
 
 function handleSubmit() {
   if (editorUploading.value) {
     ElMessage.warning('请等待素材上传完成')
     return
   }
-  syncField()
-  emit('submitCreate')
+  emit('submitCreate', getSessionIds())
 }
-
-watch(
-  () => props.visible,
-  (visible) => {
-    if (visible) {
-      void nextTick(() => syncEditor())
-    }
-  }
-)
-
-watch(
-  () => props.form.description,
-  (newDesc) => {
-    if (!editorRef.value || !props.visible) {
-      return
-    }
-    if (editorRef.value.innerHTML !== newDesc) {
-      editorRef.value.innerHTML = newDesc || '<p><br></p>'
-    }
-  }
-)
 </script>
 
 <style scoped>

@@ -296,7 +296,7 @@ function normalizeResolutionPayload(value: unknown): AdminIncidentResolutionReco
     deductGuaranteeAmount: normalizeNumber(source.deductGuaranteeAmount),
     resolution: normalizeString(source.resolution),
     negotiationSummary: normalizeString(source.negotiationSummary) || null,
-    attachments: normalizeStringArray(source.attachments),
+    assetIds: normalizeStringArray(source.assetIds),
     channelCallback: normalizeChannelCallbackStatus(source.channelCallback),
     status: normalizeString(source.status),
     settledAt: normalizeString(source.settledAt) || null,
@@ -332,14 +332,14 @@ function normalizeExpensePayload(value: unknown): AdminIncidentExpenseRecord {
     amount: normalizeNumber(source.amount),
     taxAmount: normalizeNumber(source.taxAmount),
     description: normalizeString(source.description) || null,
-    attachments: normalizeStringArray(source.attachments),
+    assetIds: normalizeStringArray(source.assetIds),
     status: normalizeString(source.status),
     reviewRemark: normalizeString(source.reviewRemark) || null,
     reviewedAt: normalizeString(source.reviewedAt) || null,
     reviewedById: normalizeString(source.reviewedById) || null,
     taxValidationStatus: normalizeString(source.taxValidationStatus) || 'unchecked',
     taxValidationRemark: normalizeString(source.taxValidationRemark) || null,
-    taxValidationAttachments: normalizeStringArray(source.taxValidationAttachments),
+    taxValidationAssetIds: normalizeStringArray(source.taxValidationAssetIds),
     taxValidatedAt: normalizeString(source.taxValidatedAt) || null,
     taxValidatedById: normalizeString(source.taxValidatedById) || null,
     incident: isRecord(source.incident) ? source.incident : undefined,
@@ -379,11 +379,11 @@ function normalizeVendorSettlementPayload(value: unknown): AdminIncidentVendorSe
     payeeBankName: normalizeString(source.payeeBankName) || null,
     plannedPayAt: normalizeString(source.plannedPayAt) || null,
     settlementRemark: normalizeString(source.settlementRemark) || null,
-    attachments: normalizeStringArray(source.attachments),
+    assetIds: normalizeStringArray(source.assetIds),
     paidAmount: source.paidAmount === null || source.paidAmount === undefined ? null : normalizeNumber(source.paidAmount),
     paymentMethod: normalizeString(source.paymentMethod) || null,
     paymentReferenceNo: normalizeString(source.paymentReferenceNo) || null,
-    paymentProofAttachments: normalizeStringArray(source.paymentProofAttachments),
+    paymentProofAssetIds: normalizeStringArray(source.paymentProofAssetIds),
     paymentRemark: normalizeString(source.paymentRemark) || null,
     paidAt: normalizeString(source.paidAt) || null,
     paidById: normalizeString(source.paidById) || null,
@@ -451,7 +451,7 @@ export function normalizeIncidentPayload(value: unknown): AdminIncidentRecord {
     orderNo: normalizeString(source.orderNo),
     reportType: normalizeString(source.reportType),
     description: normalizeString(source.description),
-    imageUrls: Array.isArray(source.imageUrls) ? source.imageUrls : [],
+    imageAssetIds: Array.isArray(source.imageAssetIds) ? source.imageAssetIds : [],
     contactPhone: normalizeString(source.contactPhone),
     location: isRecord(source.location) ? source.location as AdminIncidentRecord['location'] : undefined,
     status: normalizeString(source.status),
@@ -826,7 +826,8 @@ export function buildIncidentCreatePlan(options: {
     reportType?: unknown
     description?: unknown
     images?: unknown
-    imageText?: unknown
+    imageAssetIds?: unknown
+    imageAssetText?: unknown
     contactPhone?: unknown
     location?: unknown
     locationAddress?: unknown
@@ -882,11 +883,11 @@ export function buildIncidentCreatePlan(options: {
     description
   }
 
-  const images = normalizeStringArray(source.images)
-  const imageText = normalizeTextArray(source.imageText)
-  const imageUrls = images.length > 0 ? images : imageText
-  if (imageUrls.length > 0) {
-    payload.images = imageUrls
+  const images = normalizeStringArray(source.imageAssetIds)
+  const imageAssetText = normalizeTextArray(source.imageAssetText)
+  const imageAssetIds = images.length > 0 ? images : imageAssetText
+  if (imageAssetIds.length > 0) {
+    payload.imageAssetIds = imageAssetIds
   }
 
   const contactPhone = normalizeString(source.contactPhone)
@@ -915,7 +916,7 @@ export type AdminIncidentWorkOrderDraft = {
   vehicleStatus: string
   dueAt: string
   remark: string
-  attachmentText: string
+  assetIdText: string
   operationRecord: {
     recordType: string
     title: string
@@ -981,7 +982,7 @@ export function buildIncidentWorkOrderDraft(
     ),
     dueAt: '',
     remark: normalizeString(template?.remark) || defaultRemark,
-    attachmentText: normalizeStringArray(incident?.imageUrls).join('\n'),
+    assetIdText: normalizeStringArray(incident?.imageAssetIds).join('\n'),
     operationRecord: {
       recordType: pickSupported(templateRecord?.recordType, OPERATION_RECORD_TYPES, defaultRecordType),
       title: normalizeString(templateRecord?.title) || defaultTitle,
@@ -1130,9 +1131,9 @@ export function buildIncidentResolutionCreatePlan(options: {
   appendOptionalNumber(payload as unknown as Record<string, unknown>, 'compensationAmount', options.form.compensationAmount)
   appendOptionalNumber(payload as unknown as Record<string, unknown>, 'deductGuaranteeAmount', options.form.deductGuaranteeAmount)
   appendOptionalString(payload as unknown as Record<string, unknown>, 'negotiationSummary', options.form.negotiationSummary)
-  const attachments = normalizeStringArray(options.form.attachments)
-  if (attachments.length > 0) {
-    payload.attachments = attachments
+  const assetIds = normalizeStringArray(options.form.assetIds)
+  if (assetIds.length > 0) {
+    payload.assetIds = assetIds
   }
 
   return {
@@ -1316,9 +1317,9 @@ export function buildIncidentExpenseCreatePlan(options: {
   appendOptionalString(payload as unknown as Record<string, unknown>, 'invoiceNo', options.form.invoiceNo)
   appendOptionalNumber(payload as unknown as Record<string, unknown>, 'taxAmount', options.form.taxAmount)
   appendOptionalString(payload as unknown as Record<string, unknown>, 'description', options.form.description)
-  const attachments = normalizeStringArray(options.form.attachments)
-  if (attachments.length > 0) {
-    payload.attachments = attachments
+  const assetIds = normalizeStringArray(options.form.assetIds)
+  if (assetIds.length > 0) {
+    payload.assetIds = assetIds
   }
 
   return {
@@ -1376,7 +1377,7 @@ export function buildIncidentExpenseTaxValidationPlan(options: {
   expense: AdminIncidentExpenseRecord | undefined
   status: 'unchecked' | 'valid' | 'invalid' | 'not_applicable' | string
   remark?: string
-  attachments?: unknown
+  assetIds?: unknown
   permissionSet?: PermissionSet
 }) {
   if (options.activeId) {
@@ -1412,9 +1413,9 @@ export function buildIncidentExpenseTaxValidationPlan(options: {
   }
 
   appendOptionalString(payload as unknown as Record<string, unknown>, 'remark', options.remark)
-  const attachments = normalizeStringArray(options.attachments)
-  if (attachments.length > 0) {
-    payload.attachments = attachments
+  const assetIds = normalizeStringArray(options.assetIds)
+  if (assetIds.length > 0) {
+    payload.assetIds = assetIds
   }
 
   return {
@@ -1468,9 +1469,9 @@ export function buildIncidentVendorSettlementCreatePlan(options: {
   appendOptionalString(payload as unknown as Record<string, unknown>, 'payeeBankName', options.form.payeeBankName)
   appendOptionalString(payload as unknown as Record<string, unknown>, 'plannedPayAt', options.form.plannedPayAt)
   appendOptionalString(payload as unknown as Record<string, unknown>, 'settlementRemark', options.form.settlementRemark)
-  const attachments = normalizeStringArray(options.form.attachments)
-  if (attachments.length > 0) {
-    payload.attachments = attachments
+  const assetIds = normalizeStringArray(options.form.assetIds)
+  if (assetIds.length > 0) {
+    payload.assetIds = assetIds
   }
 
   return {
@@ -1584,9 +1585,9 @@ export function buildIncidentVendorSettlementPaymentProofPlan(options: {
     paymentReferenceNo
   }
 
-  const paymentProofAttachments = normalizeStringArray(options.form.paymentProofAttachments)
-  if (paymentProofAttachments.length > 0) {
-    payload.paymentProofAttachments = paymentProofAttachments
+  const paymentProofAssetIds = normalizeStringArray(options.form.paymentProofAssetIds)
+  if (paymentProofAssetIds.length > 0) {
+    payload.paymentProofAssetIds = paymentProofAssetIds
   }
   appendOptionalString(payload as unknown as Record<string, unknown>, 'paymentRemark', options.form.paymentRemark)
 

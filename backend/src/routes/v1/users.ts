@@ -6,9 +6,9 @@ import { getWalletSummary } from '../../services/wallet-service.js'
 
 const updateProfileSchema = z.object({
   nickname: z.string().min(2).max(20).optional(),
-  avatar: z.string().min(1).optional(),
+  avatarAssetId: z.string().trim().min(1).nullable().optional(),
   gender: z.number().int().min(0).max(2).nullable().optional()
-})
+}).strict()
 
 export async function registerUserRoutes(app: FastifyInstance) {
   app.get('/v1/users/profile', { preHandler: [app.authenticate] }, async (request, reply) => {

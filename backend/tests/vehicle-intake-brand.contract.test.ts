@@ -12,7 +12,7 @@ it('creates vehicles without the old model catalog and reuses brand data without
     const store = await app.prisma.store.findFirstOrThrow()
     const body = { name: '测试车辆', brand: prefix, model: '独立资料车型', vehicleType: 'motorhome_c',
       rentalBasePriceCents: 68000, businessForms: ['rental', 'hosting'], storeId: store.id,
-      licensePlate: prefix, vin: prefix, seats: 6, beds: 5, images: ['/uploads/vehicle.png'], reason: '验证车辆为核心' }
+      licensePlate: prefix, seats: 6, beds: 5, images: ['/uploads/vehicle.png'], reason: '验证车辆为核心' }
     const first = await app.inject({ method: 'POST', url: '/api/admin/v1/vehicles', headers, payload: body })
     expect(first.statusCode, first.body).toBe(200)
     vehicleIds.push(first.json().data.id)
@@ -22,7 +22,7 @@ it('creates vehicles without the old model catalog and reuses brand data without
     expect(vehicle.businessForms).toEqual(['rental', 'hosting'])
     expect(vehicle.brandModelProfileId).not.toBeNull()
     const second = await app.inject({ method: 'POST', url: '/api/admin/v1/vehicles', headers,
-      payload: { ...body, licensePlate: `${prefix}-2`, vin: `${prefix}-2`, seats: 4, beds: 3 } })
+      payload: { ...body, licensePlate: `${prefix}-2`, seats: 4, beds: 3 } })
     expect(second.statusCode, second.body).toBe(200)
     vehicleIds.push(second.json().data.id)
     const other = await app.prisma.vehicle.findUniqueOrThrow({ where: { id: vehicleIds[1] } })
@@ -32,7 +32,7 @@ it('creates vehicles without the old model catalog and reuses brand data without
     expect(profile.seats).toBe(6)
     expect(profile.beds).toBe(5)
     const mismatch = await app.inject({ method: 'POST', url: '/api/admin/v1/vehicles', headers,
-      payload: { ...body, brandModelProfileId: profile.id, model: '不同型号', licensePlate: `${prefix}-3`, vin: `${prefix}-3` } })
+      payload: { ...body, brandModelProfileId: profile.id, model: '不同型号', licensePlate: `${prefix}-3` } })
     expect(mismatch.statusCode).toBe(409)
     expect(await app.prisma.vehicle.count({ where: { brand: prefix } })).toBe(2)
   } finally {

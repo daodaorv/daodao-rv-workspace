@@ -4,7 +4,7 @@
  */
 
 import { API_BASE_URL } from '@/config/api'
-import { uploadAsset } from '@/api/upload'
+import { uploadAssetResult, type UploadAssetResult } from '@/api/upload'
 import { request } from '@/utils/request'
 
 /**
@@ -59,6 +59,7 @@ export interface CreateRatingParams extends Record<string, unknown> {
   rating: number
   content: string
   images?: string[]
+  imageAssetIds?: string[]
   tags?: string[]
 }
 
@@ -150,5 +151,7 @@ export const deleteRating = (id: string) => {
  * 上传评价图片
  */
 export const uploadRatingImage = (filePath: string) => {
-  return uploadAsset(filePath, `${API_BASE_URL}/v1/ratings/upload-image`)
+  return uploadAssetResult(filePath, `${API_BASE_URL}/v1/ratings/upload-image`)
 }
+
+export type RatingImageUploadResult = UploadAssetResult

@@ -221,7 +221,6 @@ async function ensureAlternateCustomer() {
       phone: '13800008801',
       passwordHash: 'test-hash',
       nickname: 'hosting ops alternate owner',
-      avatar: '/static/avatar-default.png',
       gender: 0,
       userType: 'customer',
       status: 'active',

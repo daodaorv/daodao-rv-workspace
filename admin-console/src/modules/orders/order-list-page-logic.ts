@@ -241,7 +241,7 @@ function normalizePaymentSummary(value: unknown): PaymentSummary | null {
   }
 }
 
-function normalizeTransferProof(value: unknown): TransferProofRecord | null {
+export function normalizeTransferProof(value: unknown): TransferProofRecord | null {
   if (!isPlainRecord(value)) {
     return null
   }
@@ -251,6 +251,7 @@ function normalizeTransferProof(value: unknown): TransferProofRecord | null {
     paymentId: normalizeNullableString(value.paymentId),
     orderNo: normalizeString(value.orderNo),
     imageUrls: normalizeStringArray(value.imageUrls),
+    assetIds: normalizeStringArray(value.assetIds),
     remark: normalizeNullableString(value.remark),
     reviewStatus: normalizeNullableString(value.reviewStatus),
     reviewRemark: normalizeNullableString(value.reviewRemark),

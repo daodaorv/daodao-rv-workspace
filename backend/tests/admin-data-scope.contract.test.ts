@@ -101,7 +101,6 @@ async function ensureCrossStoreVehicleFixture() {
       beds: 2,
       transmission: 'auto',
       fuelType: 'diesel',
-      description: '用于验证同 actionCode 下跨门店不可读取',
       image: 'https://example.com/scope-hz2.jpg',
       images: ['https://example.com/scope-hz2.jpg'],
       features: ['scope-test'],

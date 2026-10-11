@@ -18,6 +18,7 @@ const fallbackPagination = {
   total: 0,
   pages: 0
 }
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: `<p>${text.trim()}</p>` }], assets: [] })
 
 describe('help articles page flow', () => {
   it('guards duplicate loads and normalizes filters', () => {
@@ -70,7 +71,7 @@ describe('help articles page flow', () => {
               categoryName: ' 协议政策 ',
               title: ' 用户协议 ',
               summary: ' 协议摘要 ',
-              content: ' 正文 ',
+              richContent: richText('正文'),
               views: 4,
               helpful: 2,
               isHot: true,
@@ -98,7 +99,7 @@ describe('help articles page flow', () => {
           categoryName: '协议政策',
           title: '用户协议',
           summary: '协议摘要',
-          content: '正文',
+          richContent: richText('正文'),
           views: 4,
           helpful: 2,
           isHot: true,
@@ -150,7 +151,7 @@ describe('help articles page flow', () => {
         categoryId: ' category_001 ',
         title: ' 标题 ',
         summary: ' 摘要 ',
-        content: ' 正文 ',
+          richContent: richText('正文'),
         status: 'hidden',
         isHot: true,
         sort: 5
@@ -159,7 +160,7 @@ describe('help articles page flow', () => {
       categoryId: 'category_001',
       title: '标题',
       summary: '摘要',
-      content: '正文',
+      draftText: '正文',
       status: 'hidden',
       isHot: true,
       sort: 5
@@ -188,7 +189,7 @@ describe('help articles page flow', () => {
         categoryId: 'category_001',
         title: '标题',
         summary: '摘要',
-        content: '正文',
+        draftText: '正文',
         isHot: false,
         status: 'published',
         sort: 1
@@ -201,7 +202,7 @@ describe('help articles page flow', () => {
         categoryId: 'category_001',
         title: '标题',
         summary: '摘要',
-        content: '正文',
+        draftText: '正文',
         isHot: false,
         status: 'published',
         sort: 1
@@ -215,7 +216,7 @@ describe('help articles page flow', () => {
         categoryId: 'category_001',
         title: '标题',
         summary: '摘要',
-        content: '正文',
+        draftText: '正文',
         isHot: false,
         status: 'hidden',
         sort: 1
@@ -227,7 +228,7 @@ describe('help articles page flow', () => {
         categoryId: 'category_001',
         title: '标题',
         summary: '摘要',
-        content: '正文',
+        richContent: richText('正文'),
         isHot: false,
         status: 'hidden',
         sort: 1
@@ -240,7 +241,7 @@ describe('help articles page flow', () => {
         categoryId: '',
         title: '标题',
         summary: '摘要',
-        content: '正文',
+        draftText: '正文',
         isHot: false,
         status: 'published',
         sort: 1
@@ -253,7 +254,7 @@ describe('help articles page flow', () => {
         categoryId: ' category_001 ',
         title: ' 标题 ',
         summary: ' 摘要 ',
-        content: ' 正文 ',
+        draftText: ' 正文 ',
         isHot: true,
         status: ' hidden ',
         sort: 0
@@ -265,7 +266,7 @@ describe('help articles page flow', () => {
         categoryId: 'category_001',
         title: '标题',
         summary: '摘要',
-        content: '正文',
+        richContent: richText('正文'),
         isHot: true,
         status: 'hidden',
         sort: 0

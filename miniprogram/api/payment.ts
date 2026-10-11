@@ -44,7 +44,7 @@ export interface WalletBalanceResult {
 
 export interface TransferProofParams {
   orderNo: string
-  imageUrls: string[]
+  assetIds: string[]
   remark?: string
   orderType?: string
   projectId?: string
@@ -56,6 +56,7 @@ export interface TransferProofResult {
   orderNo: string
   status: 'submitted'
   imageUrls: string[]
+  assetIds?: string[]
   remark?: string
   submittedAt: string
 }

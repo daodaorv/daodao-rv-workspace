@@ -248,7 +248,7 @@ function signedChannelPayload<T extends Record<string, unknown>>(payload: T) {
   const timestamp = '2026-05-09T12:00:00.000Z'
   const nonce = `nonce-${payload.channelTransactionNo}`
   const unsignedPayload = {
-    paymentProofAttachments: [],
+    paymentProofAssetIds: [],
     ...payload,
     timestamp,
     nonce
@@ -451,10 +451,7 @@ describe('admin order aftersale contract', () => {
         orderIdOrOrderNo: ORDER_NO,
         reportType: 'rescue',
         description: '运营接到客户道路救援电话，需要安排救援跟进。',
-        images: [
-          'https://example.com/admin/rescue-1.jpg',
-          ' https://example.com/admin/rescue-2.jpg '
-        ],
+        imageAssetIds: [],
         contactPhone: '13800000000',
         location: {
           address: '杭州市滨江区江南大道 200 号',
@@ -473,10 +470,7 @@ describe('admin order aftersale contract', () => {
         orderNo: ORDER_NO,
         reportType: 'rescue',
         description: '运营接到客户道路救援电话，需要安排救援跟进。',
-        imageUrls: [
-          'https://example.com/admin/rescue-1.jpg',
-          'https://example.com/admin/rescue-2.jpg'
-        ],
+        imageAssetIds: [],
         contactPhone: '13800000000',
         location: {
           address: '杭州市滨江区江南大道 200 号',
@@ -814,10 +808,7 @@ describe('admin order aftersale contract', () => {
           mileage: 32000,
           handlerName: 'Repair vendor A',
           description: 'Created from incident IRADMIN001',
-          attachments: [
-            ' https://example.com/uploads/repair-quote.jpg ',
-            ''
-          ]
+          attachments: []
         }
       }
     })
@@ -842,7 +833,7 @@ describe('admin order aftersale contract', () => {
           cost: 860,
           mileage: 32000,
           handlerName: 'Repair vendor A',
-          attachments: ['https://example.com/uploads/repair-quote.jpg']
+          attachments: []
         })
       }
     })
@@ -961,11 +952,7 @@ describe('admin order aftersale contract', () => {
         deductGuaranteeAmount: 200,
         resolution: 'Customer covers the repair gap after insurance approval',
         negotiationSummary: 'Customer agreed by phone, pending offline signature',
-        attachments: [
-          ' https://example.com/uploads/claim-form.jpg ',
-          '',
-          'https://example.com/uploads/settlement.pdf'
-        ],
+        assetIds: [],
         status: 'confirmed'
       }
     })
@@ -991,10 +978,7 @@ describe('admin order aftersale contract', () => {
         deductGuaranteeAmount: 200,
         resolution: 'Customer covers the repair gap after insurance approval',
         negotiationSummary: 'Customer agreed by phone, pending offline signature',
-        attachments: [
-          'https://example.com/uploads/claim-form.jpg',
-          'https://example.com/uploads/settlement.pdf'
-        ],
+        assetIds: [],
         status: 'confirmed',
         customer: expect.objectContaining({
           id: customerId
@@ -1214,7 +1198,7 @@ describe('admin order aftersale contract', () => {
         compensationAmount: 0,
         deductGuaranteeAmount: 0,
         resolution: 'Insurance claim submitted to carrier',
-        attachments: ['https://example.com/uploads/insurer-claim.pdf'],
+        assetIds: [],
         status: 'confirmed'
       }
     })
@@ -1315,7 +1299,7 @@ describe('admin order aftersale contract', () => {
         compensationAmount: 0,
         deductGuaranteeAmount: 0,
         resolution: 'Production insurance callback resolution fixture',
-        attachments: ['https://example.com/uploads/production-insurer-claim.pdf'],
+        assetIds: [],
         status: 'confirmed'
       }
     })
@@ -1413,7 +1397,7 @@ describe('admin order aftersale contract', () => {
           cost: 980,
           handlerName: 'Repair vendor B',
           description: 'invoice review fixture',
-          attachments: ['https://example.com/uploads/quote.jpg']
+          attachments: []
         }
       }
     })
@@ -1436,11 +1420,7 @@ describe('admin order aftersale contract', () => {
         amount: 980,
         taxAmount: 58.8,
         description: 'Air conditioner repair invoice',
-        attachments: [
-          ' https://example.com/uploads/invoice.jpg ',
-          '',
-          'https://example.com/uploads/payment-proof.jpg'
-        ]
+        assetIds: [],
       }
     })
 
@@ -1463,10 +1443,7 @@ describe('admin order aftersale contract', () => {
         amount: 980,
         taxAmount: 58.8,
         status: 'pending',
-        attachments: [
-          'https://example.com/uploads/invoice.jpg',
-          'https://example.com/uploads/payment-proof.jpg'
-        ]
+        assetIds: [],
       }
     })
 
@@ -1598,7 +1575,7 @@ describe('admin order aftersale contract', () => {
         amount: 620,
         taxAmount: 37.2,
         description: 'Tax invoice validation fixture',
-        attachments: ['https://example.com/uploads/tax-invoice.jpg']
+        assetIds: []
       }
     })
     expect(createExpenseResponse.statusCode).toBe(200)
@@ -1643,11 +1620,7 @@ describe('admin order aftersale contract', () => {
       payload: {
         status: 'valid',
         remark: ' Invoice manually verified ',
-        attachments: [
-          ' https://example.com/uploads/tax-validation.pdf ',
-          '',
-          'https://example.com/uploads/tax-screen.png'
-        ]
+        taxValidationAssetIds: []
       }
     })
     expect(validResponse.statusCode).toBe(200)
@@ -1659,10 +1632,7 @@ describe('admin order aftersale contract', () => {
         invoiceNo: 'INV-TAX-001',
         taxValidationStatus: 'valid',
         taxValidationRemark: 'Invoice manually verified',
-        taxValidationAttachments: [
-          'https://example.com/uploads/tax-validation.pdf',
-          'https://example.com/uploads/tax-screen.png'
-        ],
+        taxValidationAssetIds: [],
         taxValidatedAt: expect.any(String),
         taxValidatedById: expect.any(String)
       }
@@ -1733,7 +1703,7 @@ describe('admin order aftersale contract', () => {
         amount: 1280,
         taxAmount: 76.8,
         description: 'Repair invoice payable settlement',
-        attachments: ['https://example.com/uploads/vendor-invoice.jpg']
+        assetIds: []
       }
     })
     expect(createExpenseResponse.statusCode).toBe(200)
@@ -1770,11 +1740,7 @@ describe('admin order aftersale contract', () => {
         payeeBankName: ' Hangzhou Bank ',
         plannedPayAt: '2026-05-20T10:00:00.000Z',
         settlementRemark: ' Pay after finance confirmation ',
-        attachments: [
-          ' https://example.com/uploads/vendor-invoice.jpg ',
-          '',
-          'https://example.com/uploads/vendor-contract.pdf'
-        ],
+        assetIds: [],
         status: 'pending'
       }
     })
@@ -1802,10 +1768,7 @@ describe('admin order aftersale contract', () => {
         payeeBankName: 'Hangzhou Bank',
         plannedPayAt: '2026-05-20T10:00:00.000Z',
         settlementRemark: 'Pay after finance confirmation',
-        attachments: [
-          'https://example.com/uploads/vendor-invoice.jpg',
-          'https://example.com/uploads/vendor-contract.pdf'
-        ],
+        assetIds: [],
         status: 'pending',
         expense: expect.objectContaining({
           id: expenseId,
@@ -1977,7 +1940,7 @@ describe('admin order aftersale contract', () => {
           amount,
           taxAmount: Number((amount * 0.06).toFixed(2)),
           description: `Payment proof invoice ${suffix}`,
-          attachments: [`https://example.com/uploads/proof-${suffix}.jpg`]
+          assetIds: []
         }
       })
       expect(createExpenseResponse.statusCode).toBe(200)
@@ -2014,7 +1977,7 @@ describe('admin order aftersale contract', () => {
           payeeBankName: 'Hangzhou Bank',
           plannedPayAt: '2026-05-20T10:00:00.000Z',
           settlementRemark: `payment proof ${status}`,
-          attachments: [`https://example.com/uploads/settlement-${status}.pdf`],
+          assetIds: [],
           status
         }
       })
@@ -2069,11 +2032,7 @@ describe('admin order aftersale contract', () => {
         paidAmount: 1280,
         paymentMethod: ' bank_transfer ',
         paymentReferenceNo: ' PAY-20260506001 ',
-        paymentProofAttachments: [
-          ' https://example.com/uploads/payment-proof.jpg ',
-          '',
-          'https://example.com/uploads/payment-bank-receipt.pdf'
-        ],
+        paymentProofAssetIds: [],
         paymentRemark: ' offline bank payment completed '
       }
     })
@@ -2086,10 +2045,7 @@ describe('admin order aftersale contract', () => {
         paidAmount: 1280,
         paymentMethod: 'bank_transfer',
         paymentReferenceNo: 'PAY-20260506001',
-        paymentProofAttachments: [
-          'https://example.com/uploads/payment-proof.jpg',
-          'https://example.com/uploads/payment-bank-receipt.pdf'
-        ],
+        paymentProofAssetIds: [],
         paymentRemark: 'offline bank payment completed',
         paidAt: expect.any(String),
         paidById: expect.any(String),
@@ -2170,7 +2126,7 @@ describe('admin order aftersale contract', () => {
           amount,
           taxAmount: Number((amount * 0.06).toFixed(2)),
           description: `Payment callback invoice ${suffix}`,
-          attachments: [`https://example.com/uploads/callback-${suffix}.jpg`]
+          assetIds: []
         }
       })
       expect(createExpenseResponse.statusCode).toBe(200)
@@ -2206,7 +2162,7 @@ describe('admin order aftersale contract', () => {
           payeeBankName: 'Hangzhou Bank',
           plannedPayAt: '2026-05-22T10:00:00.000Z',
           settlementRemark: `callback settlement ${status}`,
-          attachments: [`https://example.com/uploads/callback-settlement-${status}.pdf`],
+          assetIds: [],
           status
         }
       })
@@ -2263,7 +2219,7 @@ describe('admin order aftersale contract', () => {
         paidAmount: 1280,
         paymentMethod: 'bank_transfer',
         paymentReferenceNo: 'BANK-REF-20260508001',
-        paymentProofAttachments: ['https://example.com/uploads/bank-callback.pdf'],
+        paymentProofAssetIds: [],
         paymentRemark: 'bank callback paid supplier',
         callbackPayload: {
           rawStatus: 'SUCCESS',
@@ -2331,7 +2287,7 @@ describe('admin order aftersale contract', () => {
           amount,
           taxAmount: Number((amount * 0.06).toFixed(2)),
           description: `Production callback expense ${suffix}`,
-          attachments: [`https://example.com/uploads/prod-expense-${suffix}.jpg`]
+          assetIds: []
         }
       })
       expect(createExpenseResponse.statusCode).toBe(200)
@@ -2366,7 +2322,7 @@ describe('admin order aftersale contract', () => {
           payeeAccountNo: `62228888${Math.round(payableAmount)}`,
           payeeBankName: 'Production Bank',
           settlementRemark: `production callback ${status}`,
-          attachments: [`https://example.com/uploads/prod-settlement-${status}.pdf`],
+          assetIds: [],
           status
         }
       })
@@ -2443,7 +2399,7 @@ describe('admin order aftersale contract', () => {
       paidAmount: 980,
       paymentMethod: 'bank_transfer',
       paymentReferenceNo: 'PROD-BANK-REF-20260509001',
-      paymentProofAttachments: ['https://example.com/uploads/prod-bank-callback.pdf'],
+      paymentProofAssetIds: [],
       paymentRemark: 'signed production bank callback',
       callbackPayload: {
         rawStatus: 'SUCCESS',
@@ -2589,7 +2545,7 @@ describe('admin order aftersale contract', () => {
         amount: 1330,
         taxAmount: 79.8,
         description: 'Repair invoice export, includes comma\nand newline',
-        attachments: ['https://example.com/uploads/export-invoice.jpg']
+        assetIds: []
       }
     })
     expect(createExpenseResponse.statusCode).toBe(200)

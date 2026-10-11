@@ -9,7 +9,8 @@ import { verifyChannelCallbackPayload } from "../../services/channel-callback-se
 import { createWalletTransaction } from "../../services/wallet-service.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
-import { productionChannelCallbackFields, normalizeJsonArray, toOrderSummary, toVehicleSummary, toStoreSummary, buildLatestChannelCallbackMap, findIncidentOrThrow, yuanToCents, normalizeStringArray, toProductionCallbackPayload, createRouteError } from './shared.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { productionChannelCallbackFields, normalizeJsonArray, toOrderSummary, toVehicleSummary, toStoreSummary, buildLatestChannelCallbackMap, findIncidentOrThrow, yuanToCents, normalizeStringArray, toProductionCallbackPayload, createRouteError, bindAftersalePrivateAssets } from './shared.js'
 
 const resolutionNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -39,7 +40,7 @@ const createIncidentResolutionSchema = z.object({
   deductGuaranteeAmount: z.coerce.number().min(0).default(0),
   resolution: z.string().trim().min(1).max(1000),
   negotiationSummary: z.string().trim().max(1000).optional(),
-  attachments: z.array(z.string().trim()).default([]),
+  assetIds: z.array(z.string().trim()).default([]),
   status: z.enum(['draft', 'confirmed']).default('draft')
 })
 
@@ -152,7 +153,7 @@ function toIncidentResolutionPayload(resolution: IncidentResolutionWithRelations
     deductGuaranteeAmount: centsToYuan(resolution.deductGuaranteeAmount),
     resolution: resolution.resolution,
     negotiationSummary: resolution.negotiationSummary ?? '',
-    attachments: normalizeJsonArray(resolution.attachments),
+    assetIds: normalizeJsonArray(resolution.attachments),
     status: resolution.status,
     settledAt: toIsoString(resolution.settledAt),
     operatedAt: toIsoString(resolution.operatedAt),
@@ -237,8 +238,9 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
     const body = createIncidentResolutionSchema.parse(request.body)
     const incident = await findIncidentOrThrow(app, id)
 
-    const created = await app.prisma.orderIncidentResolutionLedger.create({
-      data: {
+    const created = await app.prisma.$transaction(async tx => {
+      const created = await tx.orderIncidentResolutionLedger.create({
+        data: {
         resolutionNo: generateResolutionNo(),
         incidentId: incident.id,
         reportNo: incident.reportNo,
@@ -254,12 +256,15 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
         deductGuaranteeAmount: yuanToCents(body.deductGuaranteeAmount),
         resolution: body.resolution,
         negotiationSummary: body.negotiationSummary ?? null,
-        attachments: normalizeStringArray(body.attachments) ?? [],
+        attachments: normalizeStringArray(body.assetIds) ?? [],
         status: body.status,
         operatedAt: new Date(),
         operatedById: request.user.sub
-      },
-      include: incidentResolutionInclude
+        },
+        include: incidentResolutionInclude
+      })
+      await bindAftersalePrivateAssets(tx, body.assetIds, 'order_incident_resolution', created.id, 'assetIds', 'attachment')
+      return created
     })
 
     await createAdminAuditLog(app, {
@@ -281,6 +286,18 @@ export function registerAftersalePostV1OrdersIncidentsByIdResolutionRoute(app: F
     })
 
     return success(toIncidentResolutionPayload(created))
+  })
+
+  app.post('/v1/orders/incidents/resolutions/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const resolution = await app.prisma.orderIncidentResolutionLedger.findUnique({ where: { id }, select: { id: true } })
+    if (!resolution) throw createHttpError(404, 'incident resolution not found')
+    return success(await persistMultipartUpload(app, request, `aftersale-resolution-${id}`, {
+      mediaOnly: false,
+      maxBytes: 20 * 1024 * 1024,
+      mediaDescriptor: { domain: 'aftersale', entityId: id, purpose: 'attachment', visibility: 'private' }
+    }))
   })
 }
 
@@ -305,7 +322,6 @@ export function registerAftersalePatchV1OrdersIncidentsResolutionsByIdStatusRout
         where: { id },
         include: incidentResolutionInclude
       })
-
       if (!locked) {
         throw createHttpError(404, 'incident resolution ledger not found')
       }

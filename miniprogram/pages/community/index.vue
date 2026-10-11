@@ -151,58 +151,7 @@ const fallbackBusinessCards: FeatureCardItem[] = [
 
 const businessCards = ref<FeatureCardItem[]>(fallbackBusinessCards)
 
-const fallbackPosts = [
-	{
-		id: '1',
-		cover: '/static/images/post1.jpg',
-		title: '川西秋色 | 房车自驾7天深度游记',
-		userName: '旅行达人',
-		userAvatar: '/static/default-avatar.png',
-		likeCount: 128
-	},
-	{
-		id: '2',
-		cover: '/static/images/post2.jpg',
-		title: '新手必看！房车露营装备清单',
-		userName: '露营玩家',
-		userAvatar: '/static/default-avatar.png',
-		likeCount: 256
-	},
-	{
-		id: '3',
-		cover: '/static/images/post3.jpg',
-		title: '西藏阿里大环线 | 21天房车旅行攻略',
-		userName: '自驾游侠',
-		userAvatar: '/static/default-avatar.png',
-		likeCount: 512
-	},
-	{
-		id: '4',
-		cover: '/static/images/post4.jpg',
-		title: '房车上的美食 | 10道简单快手菜',
-		userName: '美食博主',
-		userAvatar: '/static/default-avatar.png',
-		likeCount: 89
-	},
-	{
-		id: '5',
-		cover: '/static/场景推荐2.jpg',
-		title: '新疆独库公路 | 最美自驾路线推荐',
-		userName: '风景摄影师',
-		userAvatar: '/static/default-avatar.png',
-		likeCount: 342
-	},
-	{
-		id: '6',
-		cover: '/static/images/campsite-1.jpg',
-		title: '房车改装日记 | 打造温馨移动小家',
-		userName: '改装达人',
-		userAvatar: '/static/default-avatar.png',
-		likeCount: 167
-	}
-]
-
-const posts = ref(fallbackPosts)
+const posts = ref<Array<{ id: string; cover: string; title: string; userName: string; userAvatar: string; likeCount: number }>>([])
 
 const loadBusinessCards = async () => {
 	try {
@@ -277,7 +226,7 @@ const loadPosts = async () => {
 		})
 		const list = Array.isArray(response?.list) ? response.list : []
 		if (!list.length) {
-			posts.value = fallbackPosts
+			posts.value = []
 			return
 		}
 		posts.value = list.map((item) => ({
@@ -290,7 +239,7 @@ const loadPosts = async () => {
 		}))
 	} catch (error) {
 		logger.error('加载社区帖子失败', error)
-		posts.value = fallbackPosts
+		posts.value = []
 	}
 }
 

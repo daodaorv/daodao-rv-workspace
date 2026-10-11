@@ -12,6 +12,21 @@ function createSuccessPayload<T>(data: T) {
   } as Response
 }
 
+const richContentFixture = {
+  schema: 'daodaorv.rich-content' as const,
+  version: 1 as const,
+  nodes: [
+    { type: 'heading' as const, html: '<h2>车辆详情</h2>' },
+    { type: 'list' as const, html: '<ul><li>可预约</li></ul>' },
+    { type: 'image' as const, assetId: 'asset-detail-image', alt: '车辆内饰' },
+    { type: 'video' as const, assetId: 'asset-detail-video' }
+  ],
+  assets: [
+    { assetId: 'asset-detail-image', url: 'https://media.example.com/detail.png', version: '', hash: '' },
+    { assetId: 'asset-detail-video', url: 'https://media.example.com/detail.mp4', version: '', hash: '' }
+  ]
+}
+
 describe('admin vehicles api', () => {
   beforeEach(() => {
     fetchMock.mockReset()
@@ -156,7 +171,7 @@ describe('admin vehicles api', () => {
       mileage: 12880,
       handlerName: ' 杭州门店整备组 ',
       description: ' 更换机油 ',
-      attachments: [' https://example.com/a.jpg ', '', 123]
+      assetIds: [' asset-vehicle-1 ', '', 'asset-vehicle-1']
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/vehicles/vehicle%2F1/profile')
@@ -165,7 +180,6 @@ describe('admin vehicles api', () => {
       storeId: 'store_hz_002',
       sourceType: 'partner',
       licensePlate: '浙A-RV901',
-      vin: 'LDDRV202605050001',
       rentalBasePriceCents: 68000,
       insuranceExpireAt: '2026-12-31T00:00:00.000Z',
       telematicsProvider: 'iot_vendor',
@@ -197,7 +211,7 @@ describe('admin vehicles api', () => {
       mileage: 12880,
       handlerName: '杭州门店整备组',
       description: '更换机油',
-      attachments: ['https://example.com/a.jpg']
+      assetIds: ['asset-vehicle-1']
     })
   })
 
@@ -227,7 +241,6 @@ describe('admin vehicles api', () => {
       storeId: 'store_hz_001',
       status: 'available',
       licensePlate: '浙A-RV777',
-      vin: 'LDDRV202605050777',
       sourceType: 'agency',
       telematicsProvider: 'iot_vendor',
       telematicsDeviceId: 'IMEI-860000000000002',
@@ -238,6 +251,65 @@ describe('admin vehicles api', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBeInstanceOf(FormData)
     expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('content-type')).toBeNull()
+  })
+
+  it('sends structured vehicle detail content and draft media sessions without the legacy description field', async () => {
+    const { createAdminVehicle, updateAdminVehicleProfile } = await import('@/api/vehicles')
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'vehicle/1' }))
+
+    await createAdminVehicle({
+      name: '详情测试车', brand: '道道', model: 'C 型', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000,
+      businessForms: ['rental'], storeId: 'store/1', licensePlate: '浙A-RV001', vin: 'VIN-001', reason: 'create detail',
+      richContent: richContentFixture,
+      description: '旧 description 不应进入请求体',
+      images: ['https://media.example.com/cover.jpg'],
+      mediaUploadSessionIds: ['session-image', 'session-video']
+    } as any)
+    await updateAdminVehicleProfile({
+      vehicleId: ' vehicle/1 ',
+      richContent: richContentFixture,
+      description: '旧 description 不应进入请求体',
+      mediaUploadSessionIds: ['session-image', 'session-video']
+    } as any)
+
+    const createBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)
+    expect(createBody.richContent).toEqual(richContentFixture)
+    expect(createBody.mediaUploadSessionIds).toEqual(['session-image', 'session-video'])
+    expect(createBody.images).toEqual(['https://media.example.com/cover.jpg'])
+    expect(createBody).not.toHaveProperty('description')
+
+    const updateBody = JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)
+    expect(updateBody.richContent).toEqual(richContentFixture)
+    expect(updateBody.mediaUploadSessionIds).toEqual(['session-image', 'session-video'])
+    expect(updateBody).not.toHaveProperty('description')
+  })
+
+  it('creates draft media sessions with detail/video purposes and uploads files through the session', async () => {
+    const { createVehicleMediaUploadSession, uploadVehicleDraftMedia } = await import('@/api/vehicles')
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ sessionId: 'session-detail', expiresAt: '2026-10-11T00:00:00.000Z', status: 'draft' }))
+      .mockResolvedValueOnce(createSuccessPayload({ sessionId: 'session-video', expiresAt: '2026-10-11T00:00:00.000Z', status: 'draft' }))
+      .mockResolvedValueOnce(createSuccessPayload({ assetId: 'asset-detail-image', url: 'https://media.example.com/detail.png', sessionId: 'session-detail' }))
+
+    const imageSession = await createVehicleMediaUploadSession('vehicle-models', 'image')
+    const videoSession = await createVehicleMediaUploadSession('vehicles', 'video')
+    const uploaded = await uploadVehicleDraftMedia(imageSession.sessionId, new File(['image'], 'detail.png', { type: 'image/png' }))
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/v1/media-upload-sessions')
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
+      domain: 'vehicle-models', purpose: 'detail', visibility: 'public', ttlMinutes: 1440
+    })
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/v1/media-upload-sessions')
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
+      domain: 'vehicles', purpose: 'video', visibility: 'public', ttlMinutes: 1440
+    })
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/v1/media-upload-sessions/session-detail/assets')
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBeInstanceOf(FormData)
+    expect(uploaded).toEqual({ assetId: 'asset-detail-image', url: 'https://media.example.com/detail.png', sessionId: 'session-detail' })
+    expect(videoSession).toMatchObject({ sessionId: 'session-video', status: 'draft' })
   })
 
   it('requests vehicle transfer and retire APIs', async () => {
@@ -260,7 +332,7 @@ describe('admin vehicles api', () => {
       occurredAt: ' 2026-11-01T08:00:00.000Z ',
       reason: ' lifecycle complete ',
       description: ' no longer rentable ',
-      attachments: [' https://example.com/retire.pdf ', '', 123]
+      assetIds: [' asset-retire-1 ', '', 'asset-retire-1']
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
@@ -282,8 +354,23 @@ describe('admin vehicles api', () => {
       occurredAt: '2026-11-01T08:00:00.000Z',
       reason: 'lifecycle complete',
       description: 'no longer rentable',
-      attachments: ['https://example.com/retire.pdf']
+      assetIds: ['asset-retire-1']
     })
+  })
+
+  it('uploads a vehicle operation attachment and returns an asset id', async () => {
+    const { uploadAdminVehicleOperationAsset } = await import('@/api/vehicles')
+    fetchMock.mockResolvedValueOnce(createSuccessPayload({ assetId: 'asset-operation-1', mimeType: 'image/jpeg' }))
+
+    const result = await uploadAdminVehicleOperationAsset(' vehicle/1 ', new File(['photo'], 'photo.jpg', { type: 'image/jpeg' }))
+
+    expect(result).toEqual({ assetId: 'asset-operation-1', mimeType: 'image/jpeg' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/vehicles/vehicle%2F1/operation-assets/upload'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBeInstanceOf(FormData)
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('content-type')).toBeNull()
   })
 
   it('normalizes vehicle source types for profile and creation payloads', async () => {

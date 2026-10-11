@@ -54,10 +54,10 @@
     "mp-weixin" : {
         /* 小程序特有相关 */
         "appid" : "wx545d8668053b84a8",
-        "libVersion" : "3.15.2",
+        "libVersion" : "3.17.2",
         "setting" : {
             "urlCheck" : false,
-            "libVersion" : "3.15.2"
+            "libVersion" : "3.17.2"
         },
         "usingComponents" : true,
         "permission" : {

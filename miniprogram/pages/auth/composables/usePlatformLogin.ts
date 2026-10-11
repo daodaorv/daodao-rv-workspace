@@ -5,7 +5,7 @@
 
 import { ref, computed } from 'vue';
 import { useUserStore } from '@/stores/user';
-import { alipayLogin, douyinLogin, wechatLogin } from '@/api/auth';
+import { alipayLogin, douyinLogin, getWechatPhone } from '@/api/auth';
 
 export type PlatformType = 'weixin' | 'alipay' | 'douyin';
 
@@ -72,10 +72,8 @@ export function usePlatformLogin() {
     loading.value = true;
 
     try {
-      const { encryptedData, iv } = event.detail;
-      const loginRes = await new Promise<any>((resolve, reject) => uni.login({ provider: 'weixin', success: resolve, fail: reject }));
-      const response = await wechatLogin({ code: loginRes.code, phoneCode: event.detail.code, encryptedData, iv });
-      const success = Boolean(response?.token);
+      const response = await getWechatPhone(event.detail.code);
+      const success = Boolean(response?.phone);
 
       if (success) {
         await userStore.fetchUserInfo();

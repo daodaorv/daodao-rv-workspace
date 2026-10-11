@@ -18,7 +18,7 @@ export interface RentalRuleSection {
     summary?: string;
     highlight?: string;
     items?: RentalRuleRichItem[];
-    content?: string;
+    richContent: unknown;
     images?: string[];
 }
 
@@ -35,3 +35,4 @@ export interface RentalRuleResponse {
 export function getRentalRules(params: { productType: RentalRuleProductType }) {
     return get<RentalRuleResponse>('/v1/rules/rental', params).then((response) => response.data);
 }
+

@@ -2,6 +2,8 @@ import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma } from '@prisma/client'
 import { finalizeDailyRentalCoupon } from './coupon-service.js'
+import { resolveOssConfig } from './oss-config-service.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
 
 export type FulfillmentTaskNextStatus = 'accepted' | 'in_progress' | 'completed' | 'cancelled'
 export type FulfillmentOperatorSource = 'admin_console' | 'mobile_admin' | 'system'
@@ -16,22 +18,22 @@ export const FULFILLMENT_STATUS_TRANSITIONS: Record<FulfillmentTaskNextStatus, r
 }
 
 type CompletionEvidenceGroup = {
-  attachments?: readonly string[]
+  assetIds?: readonly string[]
 }
 
 export type FulfillmentCompletionResultForAudit = {
   resultType?: string
   summary?: string | null
-  attachments?: readonly string[]
+  assetIds?: readonly string[]
   checklist?: readonly CompletionEvidenceGroup[]
   issueReports?: readonly CompletionEvidenceGroup[]
 }
 
 export type FulfillmentAssetIntakeForAudit = {
-  image?: string
-  photos?: readonly string[]
-  signatureAssetUrl?: string
-  contractFileUrl?: string
+  imageAssetId?: string
+  photoAssetIds?: readonly string[]
+  signatureAssetId?: string
+  contractFileAssetId?: string
 }
 
 export type FulfillmentCompletionResultForWrite = FulfillmentCompletionResultForAudit & {
@@ -64,8 +66,8 @@ type HostingOwnerCarApplicationForAssetIntake = {
   accountId: string
   storeId: string
   ownerName: string
-  licenseImage: string
-  photos: Prisma.JsonValue | null
+  licenseAssetId: string
+  photoAssetIds: Prisma.JsonValue | null
   store: {
     name: string
   }
@@ -111,10 +113,10 @@ function createServiceError(statusCode: number, message: string) {
   return createBusinessHttpError(statusCode, message)
 }
 
-function addEvidenceUrl(urls: Set<string>, url: string | undefined) {
-  const normalizedUrl = url?.trim()
-  if (normalizedUrl) {
-    urls.add(normalizedUrl)
+function addEvidenceAsset(ids: Set<string>, id: string | undefined) {
+  const normalizedId = id?.trim()
+  if (normalizedId) {
+    ids.add(normalizedId)
   }
 }
 
@@ -122,32 +124,75 @@ function countUniqueEvidenceAttachments(
   completionResult?: FulfillmentCompletionResultForAudit,
   assetIntake?: FulfillmentAssetIntakeForAudit
 ) {
-  const urls = new Set<string>()
+  const ids = new Set<string>()
 
-  for (const url of completionResult?.attachments ?? []) {
-    addEvidenceUrl(urls, url)
+  for (const id of completionResult?.assetIds ?? []) {
+    addEvidenceAsset(ids, id)
   }
 
   for (const item of completionResult?.checklist ?? []) {
-    for (const url of item.attachments ?? []) {
-      addEvidenceUrl(urls, url)
+    for (const id of item.assetIds ?? []) {
+      addEvidenceAsset(ids, id)
     }
   }
 
   for (const issue of completionResult?.issueReports ?? []) {
-    for (const url of issue.attachments ?? []) {
-      addEvidenceUrl(urls, url)
+    for (const id of issue.assetIds ?? []) {
+      addEvidenceAsset(ids, id)
     }
   }
 
-  addEvidenceUrl(urls, assetIntake?.image)
-  for (const url of assetIntake?.photos ?? []) {
-    addEvidenceUrl(urls, url)
+  addEvidenceAsset(ids, assetIntake?.imageAssetId)
+  for (const id of assetIntake?.photoAssetIds ?? []) {
+    addEvidenceAsset(ids, id)
   }
-  addEvidenceUrl(urls, assetIntake?.signatureAssetUrl)
-  addEvidenceUrl(urls, assetIntake?.contractFileUrl)
+  addEvidenceAsset(ids, assetIntake?.signatureAssetId)
+  addEvidenceAsset(ids, assetIntake?.contractFileAssetId)
 
-  return urls.size
+  return ids.size
+}
+
+/** Validate and bind task-scoped private OSS uploads to the fulfillment task. */
+export async function bindFulfillmentPrivateAssets(
+  tx: Prisma.TransactionClient,
+  taskId: string,
+  operatorId: string,
+  assetIds: readonly string[] | undefined,
+  field = 'completionResult',
+  purpose = 'evidence'
+) {
+  const ids = [...new Set((assetIds ?? []).map(item => item.trim()).filter(Boolean))]
+  if (!ids.length) return []
+  const pathPrefix = tx.systemConfig ? (await resolveOssConfig(tx as any)).pathPrefix : ''
+  const objectPrefix = [pathPrefix, 'private', 'fulfillment', taskId].filter(Boolean).join('/') + '/'
+  const candidates = await tx.fileAsset.findMany({
+    where: {
+      id: { in: ids },
+      uploadedBy: operatorId,
+      storageProvider: 'oss',
+      objectKey: { startsWith: objectPrefix }
+    },
+    select: { id: true, objectKey: true }
+  })
+  const assets = candidates.filter((asset: { id: string; objectKey: string | null }) => matchesMediaObjectKey(asset.objectKey, {
+    domain: 'fulfillment', entityId: taskId, purpose: purpose as any, visibility: 'private'
+  }, pathPrefix))
+  if (assets.length !== ids.length) {
+    throw createServiceError(400, '履约媒体必须使用当前任务上传的私有 OSS 资产，不得提交 URL 或本地临时路径')
+  }
+  await tx.fileAssetReference.createMany({
+    data: ids.map((assetId, sort) => ({
+      assetId,
+      ownerType: 'fulfillment_task',
+      ownerId: taskId,
+      field,
+      purpose,
+      sort,
+      visibility: 'private'
+    })),
+    skipDuplicates: true
+  })
+  return ids
 }
 
 function generateFulfillmentTaskNo() {
@@ -296,7 +341,7 @@ export function buildFulfillmentTaskCompletionResultWriteInput(input: Fulfillmen
     costCents: completionResult?.costCents ?? 0,
     checklist: (completionResult?.checklist ?? []) as Prisma.InputJsonValue,
     metrics: buildFulfillmentCompletionMetrics(completionResult) as Prisma.InputJsonValue,
-    attachments: (completionResult?.attachments ?? []) as Prisma.InputJsonValue,
+    attachments: (completionResult?.assetIds ?? []) as Prisma.InputJsonValue,
     issueReports: (completionResult?.issueReports ?? []) as Prisma.InputJsonValue,
     createdById: input.operatorId,
     ...(input.assetIntake ? { assetIntake: input.assetIntake } : {})
@@ -449,8 +494,8 @@ export async function syncHostingAssetIntake(
       contractSignedAt,
       contractStartDate,
       contractEndDate,
-      contractFileUrl: assetIntake.contractFileUrl,
-      signatureAssetUrl: assetIntake.signatureAssetUrl,
+      contractFileUrl: null,
+      signatureAssetUrl: null,
       revenueSharePercent: assetIntake.revenueSharePercent ?? null
     },
     update: {
@@ -465,8 +510,8 @@ export async function syncHostingAssetIntake(
       contractSignedAt,
       contractStartDate,
       contractEndDate,
-      contractFileUrl: assetIntake.contractFileUrl,
-      signatureAssetUrl: assetIntake.signatureAssetUrl,
+      contractFileUrl: null,
+      signatureAssetUrl: null,
       revenueSharePercent: assetIntake.revenueSharePercent ?? null
     }
   })
@@ -478,8 +523,8 @@ export async function syncHostingAssetIntake(
     bindingId: binding.id,
     licensePlate: assetIntake.licensePlate,
     contractNo: assetIntake.contractNo,
-    contractFileUrl: assetIntake.contractFileUrl,
-    signatureAssetUrl: assetIntake.signatureAssetUrl,
+    contractFileAssetId: assetIntake.contractFileAssetId,
+    signatureAssetId: assetIntake.signatureAssetId,
     contractSignedAt: contractSignedAt.toISOString(),
     contractStartDate: contractStartDate?.toISOString() ?? null,
     contractEndDate: contractEndDate?.toISOString() ?? null,
@@ -498,11 +543,27 @@ export async function syncHostingAssetIntake(
       vehicleId: vehicle.id,
       bindingId: binding.id,
       contractNo: assetIntake.contractNo,
-      contractFileUrl: assetIntake.contractFileUrl,
-      signatureAssetUrl: assetIntake.signatureAssetUrl,
       onboardedAt: new Date(snapshot.onboardedAt),
       assetSnapshot: snapshot as Prisma.InputJsonValue
     }
+  })
+
+  const signedAssets = [
+    { assetId: assetIntake.contractFileAssetId, field: 'contractFileAssetId' },
+    { assetId: assetIntake.signatureAssetId, field: 'signatureAssetId' }
+  ]
+  if (signedAssets.some(asset => !asset.assetId)) throw createServiceError(400, '托管核验必须提供合同与签名资产编号')
+  await tx.fileAssetReference.createMany({
+    data: signedAssets.map(({ assetId, field }, sort) => ({
+      assetId: assetId!,
+      ownerType: 'hosting_owner_car_application',
+      ownerId: application.id,
+      field,
+      purpose: 'signed',
+      sort,
+      visibility: 'private'
+    })),
+    skipDuplicates: true
   })
 
   return snapshot as Prisma.InputJsonValue
@@ -616,7 +677,7 @@ export async function syncFulfillmentOrderAfterTaskCompletion(
         description: completionResult?.summary ?? note ?? '车辆整备完成并入库',
         costCents: completionResult?.costCents ?? 0,
         mileage: completionResult?.mileage ?? null,
-        attachments: (completionResult?.attachments ?? []) as Prisma.InputJsonValue
+        attachments: (completionResult?.assetIds ?? []) as Prisma.InputJsonValue
       }
     })
   }

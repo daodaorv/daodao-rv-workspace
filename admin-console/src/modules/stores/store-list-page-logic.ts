@@ -3,6 +3,22 @@ import type { PaginationPayload } from '@/api/types/shared'
 
 type UnsafeRecord = Record<string, unknown>
 
+export function buildStoreImageUploadPlan(input: {
+  storeId: string
+  uploading: boolean
+  file: { type: string; size: number } | null | undefined
+}) {
+  if (input.uploading) return { status: 'busy' } as const
+  if (!input.storeId) return { status: 'invalid', message: '请先保存门店，再上传图片' } as const
+  if (!input.file || !['image/jpeg', 'image/png', 'image/webp'].includes(input.file.type)) {
+    return { status: 'invalid', message: '请选择 JPG、PNG 或 WebP 图片' } as const
+  }
+  if (input.file.size === 0 || input.file.size > 20 * 1024 * 1024) {
+    return { status: 'invalid', message: '图片不能为空且大小不能超过 20 MB' } as const
+  }
+  return { status: 'ready', storeId: input.storeId } as const
+}
+
 export type CityCardDisplay = {
   rowKey: string
   name: string

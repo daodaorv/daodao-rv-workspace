@@ -3,6 +3,8 @@ import { createBusinessHttpError } from '../../lib/http-error.js'
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { centsToYuan, createHttpError, toIsoString } from ".././admin-helpers.js";
+import { matchesMediaObjectKey } from '../../lib/media-key.js'
+import { resolveOssConfig } from '../../services/oss-config-service.js'
 
 export const productionChannelCallbackFields = {
   timestamp: z.string().trim().min(1).max(80),
@@ -160,6 +162,45 @@ export function normalizeStringArray(value: string[] | undefined) {
   return value?.map((item) => item.trim()).filter(Boolean)
 }
 
+/**
+ * Resolve newly uploaded aftersale assets and bind them to the owning record.
+ * After-sale material is always private OSS media; accepting URLs here would
+ * bypass the ownership and authorization checks on private reads.
+ */
+export async function bindAftersalePrivateAssets(
+  tx: Prisma.TransactionClient,
+  assetIds: readonly string[] | undefined,
+  ownerType: string,
+  ownerId: string,
+  field: string,
+  purpose: 'evidence' | 'attachment' | 'invoice' | 'settlement' | 'transfer-proof' = 'attachment'
+) {
+  const ids = [...new Set((assetIds ?? []).map(item => item.trim()).filter(Boolean))]
+  if (!ids.length) return []
+  const pathPrefix = tx.systemConfig ? (await resolveOssConfig(tx as any)).pathPrefix : ''
+  const objectPrefix = [pathPrefix, 'private', 'aftersale'].filter(Boolean).join('/') + '/'
+  const entityIdPattern = /^[^/\\]+$/u
+  const assets = await tx.fileAsset.findMany({
+    where: {
+      id: { in: ids },
+      storageProvider: 'oss',
+      objectKey: { startsWith: objectPrefix }
+    },
+    select: { id: true, objectKey: true }
+  })
+  const valid = assets.filter((asset: { id: string; objectKey: string | null }) => entityIdPattern.test(ownerId) && matchesMediaObjectKey(asset.objectKey, {
+    domain: 'aftersale', entityId: ownerId, purpose: purpose as 'evidence' | 'attachment' | 'invoice' | 'settlement' | 'transfer-proof', visibility: 'private'
+  }, pathPrefix))
+  if (valid.length !== ids.length) {
+    throw createBusinessHttpError(400, '售后媒体资产无效，必须使用已上传的私有 OSS 资产')
+  }
+  await tx.fileAssetReference.createMany({
+    data: ids.map((assetId, sort) => ({ assetId, ownerType, ownerId, field, purpose, sort, visibility: 'private' })),
+    skipDuplicates: true
+  })
+  return ids
+}
+
 export function toProductionCallbackPayload(input: Record<string, unknown>) {
   return input as Prisma.InputJsonValue
 }
@@ -314,5 +355,3 @@ export async function findIncidentExpenseOrThrow(app: FastifyInstance, id: strin
 
   return expense
 }
-
-

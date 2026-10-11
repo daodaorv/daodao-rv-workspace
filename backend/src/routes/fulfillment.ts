@@ -16,6 +16,7 @@ import {
   syncFulfillmentOrderAfterTaskCompletion,
   syncFulfillmentOrderAfterTaskProgress,
   syncHostingAssetIntake,
+  bindFulfillmentPrivateAssets,
   writeFulfillmentTaskCompletionResult
 } from '../services/fulfillment-service.js'
 import { WALLET_WITHDRAWAL_PENDING_STATUSES } from '../services/wallet-service.js'
@@ -109,7 +110,7 @@ const listTasksSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
-const urlStringSchema = z.string().trim().url()
+const assetIdSchema = z.string().trim().min(1).max(120)
 
 const completionChecklistItemSchema = z.object({
   code: z.string().trim().min(1).max(80),
@@ -117,16 +118,16 @@ const completionChecklistItemSchema = z.object({
   passed: z.boolean().optional(),
   result: z.string().trim().max(60).optional(),
   remark: z.string().trim().max(500).optional(),
-  attachments: z.array(urlStringSchema).default([])
-}).passthrough()
+  assetIds: z.array(assetIdSchema).default([])
+}).strict()
 
 const completionIssueSchema = z.object({
   code: z.string().trim().min(1).max(80),
   severity: z.string().trim().max(40).optional(),
   resolved: z.boolean().optional(),
   remark: z.string().trim().max(500).optional(),
-  attachments: z.array(urlStringSchema).default([])
-}).passthrough()
+  assetIds: z.array(assetIdSchema).default([])
+}).strict()
 
 const completionResultSchema = z.object({
   resultType: z.string().trim().min(1).max(60).default('normal'),
@@ -135,19 +136,19 @@ const completionResultSchema = z.object({
   costCents: z.coerce.number().int().min(0).default(0),
   checklist: z.array(completionChecklistItemSchema).default([]),
   metrics: z.record(z.unknown()).default({}),
-  attachments: z.array(urlStringSchema).default([]),
+  assetIds: z.array(assetIdSchema).default([]),
   issueReports: z.array(completionIssueSchema).default([])
-}).passthrough()
+}).strict()
 
 const assetIntakeSchema = z.object({
   vin: z.string().trim().min(5).max(40).transform((value) => value.toUpperCase()),
   licensePlate: z.string().trim().min(1).max(40),
   vehicleStatus: z.enum(['available', 'maintenance', 'offline']).optional(),
-  image: urlStringSchema.optional(),
-  photos: z.array(urlStringSchema).default([]),
-  signatureAssetUrl: urlStringSchema,
+  imageAssetId: assetIdSchema.optional(),
+  photoAssetIds: z.array(assetIdSchema).default([]),
+  signatureAssetId: assetIdSchema,
   contractNo: z.string().trim().min(1).max(80),
-  contractFileUrl: urlStringSchema,
+  contractFileAssetId: assetIdSchema,
   contractSignedAt: z.string().trim().min(1).optional(),
   contractStartDate: z.string().trim().min(1).optional(),
   contractEndDate: z.string().trim().min(1).optional(),
@@ -347,7 +348,7 @@ function toCompletionResultPayload(result: TaskWithRelations['completionResult']
     costCents: result.costCents,
     checklist: toJsonArray(result.checklist),
     metrics: toJsonObject(result.metrics),
-    attachments: toJsonArray(result.attachments),
+    assetIds: toJsonArray(result.attachments),
     issueReports: toJsonArray(result.issueReports),
     assetIntake: result.assetIntake ?? null,
     createdById: result.createdById,
@@ -363,8 +364,8 @@ function toTaskPayload(task: TaskWithRelations) {
     }
 
     const application = task.hostingOwnerCarApplication
-    const photos = Array.isArray(application.photos)
-      ? application.photos.filter((item): item is string => typeof item === 'string')
+    const photoAssetIds = Array.isArray(application.photoAssetIds)
+      ? application.photoAssetIds.filter((item): item is string => typeof item === 'string')
       : []
 
     return {
@@ -395,8 +396,8 @@ function toTaskPayload(task: TaskWithRelations) {
       contactPhone: application.phone,
       cityId: application.cityId,
       cityName: application.city.name,
-      licenseImage: application.licenseImage,
-      photos,
+      licenseAssetId: application.licenseAssetId,
+      photoAssetIds,
       checklist: HOSTING_VERIFY_CHECKLIST,
       remarks: `hosting-owner-car:${application.applicationNo}`,
       note: task.lastNote,
@@ -427,6 +428,15 @@ function toTaskPayload(task: TaskWithRelations) {
     vehicleName: orderTask.order.vehicle.name,
     vehicleType: normalizeVehicleType(orderTask.order.vehicle.vehicleType),
     vehicleTypeLabel: getVehicleTypeLabel(orderTask.order.vehicle.vehicleType),
+    vehicleSpecification: {
+      seats: orderTask.order.vehicle.seats,
+      beds: orderTask.order.vehicle.beds,
+      fuelType: orderTask.order.vehicle.fuelType,
+      transmission: orderTask.order.vehicle.transmission,
+      features: Array.isArray(orderTask.order.vehicle.features) ? orderTask.order.vehicle.features : [],
+      parameters: orderTask.order.vehicle.parameters ?? {},
+      dimensions: orderTask.order.vehicle.dimensions ?? {}
+    },
     storeId: store.id,
     storeName: store.name,
     pickupTime: orderTask.order.pickupTime.toISOString(),
@@ -607,17 +617,31 @@ function countCompletionEvidenceAttachments(completionResult: z.infer<typeof com
     return 0
   }
 
-  let count = completionResult.attachments.length
+  let count = completionResult.assetIds.length
 
   for (const item of completionResult.checklist) {
-    count += item.attachments.length
+    count += item.assetIds.length
   }
 
   for (const issue of completionResult.issueReports) {
-    count += issue.attachments.length
+    count += issue.assetIds.length
   }
 
   return count
+}
+
+function completionAssetIds(body: z.infer<typeof updateTaskStatusSchema>) {
+  const result = body.completionResult
+  const intake = body.assetIntake
+  return [...new Set([
+    ...(result?.assetIds ?? []),
+    ...(result?.checklist.flatMap(item => item.assetIds) ?? []),
+    ...(result?.issueReports.flatMap(item => item.assetIds) ?? []),
+    ...(intake?.imageAssetId ? [intake.imageAssetId] : []),
+    ...(intake?.photoAssetIds ?? []),
+    ...(intake?.signatureAssetId ? [intake.signatureAssetId] : []),
+    ...(intake?.contractFileAssetId ? [intake.contractFileAssetId] : [])
+  ])]
 }
 
 function assertCompletionEvidence(task: TaskWithRelations, body: z.infer<typeof updateTaskStatusSchema>) {
@@ -708,9 +732,9 @@ async function updateTaskStatusForActor(
         body.completionResult = {
           resultType: 'unified_vehicle_acceptance', summary: content.remark || '统一车辆验收双方已确认',
           mileage: content.mileage ?? undefined, costCents: 0,
-          checklist: content.checks.map(item => ({ ...item, passed: item.result === 'normal', attachments: [] })),
+          checklist: content.checks.map(item => ({ ...item, passed: item.result === 'normal', assetIds: [] })),
           metrics: { acceptanceId: currentAcceptance.id, acceptanceVersion: currentAcceptance.version, contentHash: currentAcceptance.contentHash, photos: content.photos, damages: content.damages },
-          attachments: [], issueReports: []
+          assetIds: [], issueReports: []
         }
       }
     }
@@ -751,6 +775,7 @@ async function updateTaskStatusForActor(
     }
 
     if (body.status === 'completed') {
+      await bindFulfillmentPrivateAssets(tx, nextTask.id, request.user.sub, completionAssetIds(body))
       let assetIntakeSnapshot: Prisma.InputJsonValue | undefined
 
       if (nextTask.taskType === 'hosting_verify') {
@@ -1037,7 +1062,11 @@ export async function registerAdminFulfillmentRoutes(app: FastifyInstance) {
       throw createHttpError(409, '现场资料只能在执行记录未完成时上传')
     }
 
-    return success(await persistMultipartUpload(app, request, 'fulfillment-evidence'))
+    return success(await persistMultipartUpload(app, request, 'fulfillment-evidence', {
+      mediaOnly: true,
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: { domain: 'fulfillment', entityId: id, purpose: 'evidence', visibility: 'private' }
+    }))
   })
 }
 
@@ -1119,7 +1148,11 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
       throw createHttpError(409, 'onsite evidence can only be uploaded while task is open')
     }
 
-    return success(await persistMultipartUpload(app, request, 'fulfillment-evidence'))
+    return success(await persistMultipartUpload(app, request, 'fulfillment-evidence', {
+      mediaOnly: true,
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: { domain: 'fulfillment', entityId: id, purpose: 'evidence', visibility: 'private' }
+    }))
   })
 
   app.put('/v1/tasks/:id/status', { preHandler: [app.authenticate] }, async (request) => {

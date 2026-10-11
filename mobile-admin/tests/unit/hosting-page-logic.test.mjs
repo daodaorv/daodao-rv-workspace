@@ -94,7 +94,7 @@ test('loadAllOpsTasks filters and normalizes task payloads from every page', asy
                 name: ' In progress '
               },
               applicationNo: ' HOC001 ',
-              photos: [' /a.jpg ', false],
+              assetIds: [' asset-a ', false],
               checklist: [{ code: ' exterior ', label: ' 外观核验 ', required: true }]
             },
             'bad-task'
@@ -133,7 +133,7 @@ test('loadAllOpsTasks filters and normalizes task payloads from every page', asy
         name: 'In progress'
       },
       applicationNo: 'HOC001',
-      photos: ['/a.jpg'],
+      assetIds: ['asset-a'],
       checklist: [{ code: 'exterior', label: '外观核验', required: true }]
     },
     {

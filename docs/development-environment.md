@@ -1,5 +1,9 @@
 # 本地环境与验证
 
+## 当前数据库政策（2026-10-09）
+
+本地运行时只保留项目数据库 `daodao_dev`。不得对它执行 seed、reset、可写契约测试或测试迁移；需要写入数据库的验证必须使用新建、可销毁的 `*_test` 数据库，完成后停止连接并删除。本文后续旧日期章节中的 `daodao_test`、`db:reset:test-data` 和浏览器脚本命令是历史记录，当前不可直接执行，除非先按该隔离政策重构并重新确认目标库。
+
 ## 2026-10-04 PC、后端与数据库本地刷新
 
 本地快速刷新范围只包括 PC 管理端、后端和本地 PostgreSQL。执行 `npm.cmd run dev:refresh` 会启动 Docker PostgreSQL、执行后端 Prisma migration，然后启动宿主机后端 `tsx watch` 与 PC 管理端 Vite。执行 `npm.cmd run dev:status` 可查看当前 Git SHA、源码时间、PC/后端响应、Docker 容器和 migration 状态。
@@ -176,7 +180,7 @@ npm run db:reset:test-data
 
 说明：
 
-- 该命令会清空根级 `.env` 中 `TEST_DATABASE_URL` 指向的隔离测试库；当前 Windows 验证环境使用 `daodao_test`，不会清空 `daodao_dev`
+- 历史说明：该命令曾清空根级 `.env` 中 `TEST_DATABASE_URL` 指向的 `daodao_test`；当前命令停用，不得执行，也不会以任何方式写入 `daodao_dev`
 - 自动执行 Prisma migrate reset、基础 seed 与人工验收 seed
 - Windows 下通过当前 npm CLI 的 Node 入口执行 Prisma 与 seed，避免直接 `spawn npm` / `spawn npm.cmd` 的 `ENOENT` 或 `EINVAL`
 - 所有人工验收数据统一带 `[TEST]`、`TEST-`、`test_` 标记
@@ -192,26 +196,17 @@ npm run db:reset:test-data
 
 移动管理端与用户端小程序不能在微信开发者工具中复用同一个 AppID。当前 `mobile-admin` 使用独立 AppID `wx22adb9162e896132`；不要将其清空为 `touristappid`，否则开发者工具会拒绝加载页面。若两个项目误用同一 AppID，微信开发者工具也可能显示页面路径正常但模拟器白屏。
 
-HBuilderX 会在每次热编译时覆盖移动管理端生成运行时。运行移动管理端前另开终端持续执行：
-
-```powershell
-cd E:\codex-xm\daodaorv
-npm --prefix mobile-admin run watch:mp-weixin-patch
-```
-
-监听器会在每次生成完成后自动关闭可选日志 socket，并恢复 Vue 运行时空值保护，避免出现“编译成功、页面路径正确、控制台无错误但 Page DOM 为空”的白屏。只需单次修补时可执行 `npm --prefix mobile-admin run patch:mp-weixin`。移动管理端的 `postinstall` 同时会给 `uview-plus` 补上 `harmony`、`harmonyos`、`ohos` 平台识别，避免依赖重新安装后恢复鸿蒙兼容告警。
+HBuilderX 每次热编译都会直接生成移动管理端运行时；当前不再对生成产物执行任何补丁脚本。移动管理端的 `postinstall` 同时会给 `uview-plus` 补上 `harmony`、`harmonyos`、`ohos` 平台识别，避免依赖重新安装后恢复鸿蒙兼容告警。
 
 如果 HBuilderX 重新生成或覆盖了小程序端 `unpackage/dist/dev/mp-weixin`，在导入微信开发者工具前至少执行一次：
 
 ```powershell
 cd E:\codex-xm\daodaorv
-npm --prefix miniprogram run patch:mp-weixin
 ```
 
 HBuilderX 开启自动编译时会反复覆盖生成产物，应另开一个本地终端持续运行：
 
 ```powershell
-npm --prefix miniprogram run watch:mp-weixin-patch
 ```
 
 小程序内置的 `uview-plus` 已对鸿蒙版微信显式识别 `harmony`、`harmonyos` 和 `ohos`。`miniprogram/scripts/sync-uview-plus.js` 会在依赖同步后自动保留这项兼容修复，避免 HBuilderX 报“platform/UA 检测逻辑可能未适配鸿蒙系统”。重新安装依赖后若再次出现该告警，应先确认 `postinstall` 已成功完成，不要直接点击“忽略”。
@@ -234,7 +229,7 @@ npm --prefix miniprogram run watch:mp-weixin-patch
 cd E:\codex-xm\daodaorv
 npm run lint
 npm run typecheck
-npm test
+# 根 npm test 当前会创建/写入已删除的 daodao_test；按隔离 *_test 数据库分段运行专项测试
 ```
 
 ### 其他常用入口
@@ -244,7 +239,6 @@ cd E:\codex-xm\daodaorv
 npm run doctor
 npm run test:contract
 npm run test:smoke
-npm run db:reset:test-data
 npm run payment:readiness
 npm run third-party:readiness
 npm run toolchain:readiness

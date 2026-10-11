@@ -7,10 +7,10 @@ export type HostingOwnerCarVerificationDraft = {
   vin: string
   licensePlate: string
   vehicleStatus: FulfillmentTaskAssetIntakeInput['vehicleStatus']
-  photoUrls: string
-  signatureAssetUrl: string
+  photoAssetIds: string
+  signatureAssetId: string
   contractNo: string
-  contractFileUrl: string
+  contractFileAssetId: string
   contractSignedAt: string
   contractStartDate: string
   contractEndDate: string
@@ -95,7 +95,7 @@ function normalizeStringArray(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
-function normalizeUrlListText(value: unknown) {
+function normalizeAssetIdListText(value: unknown) {
   if (typeof value !== 'string') {
     return []
   }
@@ -153,8 +153,8 @@ export function normalizeHostingOwnerCarApplicationPayload(
     cityName: normalizeString(application.cityName),
     storeId: normalizeString(application.storeId),
     storeName: normalizeString(application.storeName),
-    licenseImage: normalizeNullableString(application.licenseImage),
-    photos: normalizeStringArray(application.photos),
+    licenseAssetId: normalizeTrimmedNullableString(application.licenseAssetId),
+    photoAssetIds: normalizeStringArray(application.photoAssetIds),
     status: normalizeString(application.status) as HostingOwnerCarApplicationStatus,
     reviewRemark: normalizeNullableString(application.reviewRemark),
     createdAt: normalizeString(application.createdAt),
@@ -171,8 +171,8 @@ export function normalizeHostingOwnerCarApplicationPayload(
     vehicleId: normalizeTrimmedNullableString(application.vehicleId),
     bindingId: normalizeTrimmedNullableString(application.bindingId),
     contractNo: normalizeTrimmedNullableString(application.contractNo),
-    contractFileUrl: normalizeTrimmedNullableString(application.contractFileUrl),
-    signatureAssetUrl: normalizeTrimmedNullableString(application.signatureAssetUrl),
+    contractFileAssetId: normalizeTrimmedNullableString(application.contractFileAssetId),
+    signatureAssetId: normalizeTrimmedNullableString(application.signatureAssetId),
     onboardedAt: normalizeTrimmedNullableString(application.onboardedAt)
   }
 }
@@ -277,10 +277,10 @@ export function buildDefaultHostingOwnerCarVerificationDraft(
     vin: application?.vin ?? '',
     licensePlate: '',
     vehicleStatus: 'available',
-    photoUrls: Array.isArray(application?.photos) ? application.photos.join('\n') : '',
-    signatureAssetUrl: application?.signatureAssetUrl ?? '',
+    photoAssetIds: Array.isArray(application?.photoAssetIds) ? application.photoAssetIds.join('\n') : '',
+    signatureAssetId: application?.signatureAssetId ?? '',
     contractNo: application?.contractNo ?? '',
-    contractFileUrl: application?.contractFileUrl ?? '',
+    contractFileAssetId: application?.contractFileAssetId ?? '',
     contractSignedAt: '',
     contractStartDate: '',
     contractEndDate: '',
@@ -340,12 +340,12 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     }
   }
 
-  const signatureAssetUrl = options.draft.signatureAssetUrl.trim()
-  if (!signatureAssetUrl) {
+  const signatureAssetId = options.draft.signatureAssetId.trim()
+  if (!signatureAssetId) {
     return {
       status: 'invalid',
       reason: 'missing_signature',
-      message: '请填写签名凭证 URL'
+      message: '请填写签名凭证资产编号'
     }
   }
 
@@ -358,12 +358,12 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     }
   }
 
-  const contractFileUrl = options.draft.contractFileUrl.trim()
-  if (!contractFileUrl) {
+  const contractFileAssetId = options.draft.contractFileAssetId.trim()
+  if (!contractFileAssetId) {
     return {
       status: 'invalid',
       reason: 'missing_contract_file',
-      message: '请填写托管合同文件 URL'
+      message: '请填写托管合同文件资产编号'
     }
   }
 
@@ -389,9 +389,9 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     vin,
     licensePlate,
     vehicleStatus: options.draft.vehicleStatus || 'available',
-    signatureAssetUrl,
+    signatureAssetId,
     contractNo,
-    contractFileUrl
+    contractFileAssetId
   }
 
   const optionalStringFields = {
@@ -412,10 +412,10 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     }
   }
 
-  const photos = normalizeUrlListText(options.draft.photoUrls)
-  if (photos.length > 0) {
-    assetIntake.photos = photos
-    assetIntake.image = photos[0]
+  const photoAssetIds = normalizeAssetIdListText(options.draft.photoAssetIds)
+  if (photoAssetIds.length > 0) {
+    assetIntake.photoAssetIds = photoAssetIds
+    assetIntake.imageAssetId = photoAssetIds[0]
   }
 
   if (revenueSharePercent !== undefined) {
@@ -437,10 +437,10 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
             label: 'PC 端核验入库',
             passed: true,
             remark: summary,
-            attachments: photos
+            assetIds: photoAssetIds
           }
         ],
-        attachments: photos
+        assetIds: photoAssetIds
       },
       assetIntake
     }

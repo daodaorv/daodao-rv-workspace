@@ -79,12 +79,12 @@ function parseUploadResponse(response) {
     throw new Error(payload.message || `证据上传失败：${statusCode}`)
   }
 
-  const url = normalizeString(payload.data?.url)
-  if (!url) {
-    throw new Error('证据上传结果缺少文件地址')
+  const assetId = normalizeString(payload.data?.assetId || payload.data?.id)
+  if (!assetId) {
+    throw new Error('证据上传结果缺少媒体资产编号')
   }
 
-  return url
+  return assetId
 }
 
 function buildDraftStorageKey(task) {
@@ -177,12 +177,12 @@ export function createOnsiteTooling({
       throw new Error('未选择有效照片')
     }
 
-    const uploadedUrl = await uploadEvidenceFile(task, filePath)
+    const uploadedAssetId = await uploadEvidenceFile(task, filePath)
     const nowValue = now()
 
     return {
       ...draft,
-      photos: appendDelimitedValue(draft.photos, uploadedUrl),
+      assetIds: appendDelimitedValue(draft.assetIds, uploadedAssetId),
       photoWatermarkText: buildPhotoWatermarkText(task, nowValue)
     }
   }

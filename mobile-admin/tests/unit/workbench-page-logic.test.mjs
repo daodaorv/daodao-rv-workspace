@@ -167,6 +167,27 @@ test('normalizeWorkbenchTaskPayload keeps valid recent task payload usable', () 
   assert.deepEqual(normalizeWorkbenchTaskPayload(task), task)
 })
 
+test('normalizeWorkbenchTaskPayload keeps hosting asset ids and removes legacy URL fields', () => {
+  assert.deepEqual(
+    normalizeWorkbenchTaskPayload({
+      id: 'task-hosting-1',
+      taskNo: 'TK-HOSTING-1',
+      taskType: 'hosting_verify',
+      licenseAssetId: 'asset-license-1',
+      photoAssetIds: [' asset-photo-1 ', 42, ' ', 'asset-photo-2'],
+      licenseImage: 'https://assets.example/legacy-license.jpg',
+      photos: ['https://assets.example/legacy-photo.jpg']
+    }),
+    {
+      id: 'task-hosting-1',
+      taskNo: 'TK-HOSTING-1',
+      taskType: 'hosting_verify',
+      licenseAssetId: 'asset-license-1',
+      photoAssetIds: ['asset-photo-1', 'asset-photo-2']
+    }
+  )
+})
+
 test('normalizeWorkbenchTaskPayload normalizes malformed recent task fields before page state', () => {
   assert.deepEqual(
     normalizeWorkbenchTaskPayload({

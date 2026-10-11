@@ -53,7 +53,6 @@ describe('auth contract', () => {
       update: {
         passwordHash: await hashPassword('Passw0rd!'),
         nickname: '邀请人测试用户',
-        avatar: 'https://example.com/avatar/default.png',
         userType: 'customer',
         roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }],
         inviteCode
@@ -62,7 +61,6 @@ describe('auth contract', () => {
         phone: inviterPhone,
         passwordHash: await hashPassword('Passw0rd!'),
         nickname: '邀请人测试用户',
-        avatar: 'https://example.com/avatar/default.png',
         userType: 'customer',
         roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }],
         inviteCode

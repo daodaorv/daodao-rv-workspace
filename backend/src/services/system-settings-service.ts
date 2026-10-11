@@ -7,6 +7,8 @@ const amapMapSettingsSchema = z.object({
   webServiceKey: z.string().trim().default(''),
   javascriptApiKey: z.string().trim().default(''),
   securityJsCode: z.string().trim().default(''),
+  tencentSignatureEnabled: z.boolean().default(false),
+  tencentWebServiceSk: z.string().trim().default(''),
   regionHint: z.string().trim().max(40).default('中国')
 })
 
@@ -52,6 +54,7 @@ const storeFeeSettingsSchema = z.object({
 const wechatSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   appId: z.string().trim().max(80).default(''),
+  appSecret: z.string().trim().max(200).default(''),
   mchId: z.string().trim().max(80).default(''),
   apiV3Key: z.string().trim().max(120).default(''),
   certSerialNo: z.string().trim().max(120).default(''),
@@ -181,7 +184,7 @@ const systemSettingDefinitions: {
     category: 'map',
     label: '地图服务',
     description: '门店地址解析与小程序逆地理编码统一走后端代理',
-    sensitiveFields: ['webServiceKey', 'securityJsCode'],
+    sensitiveFields: ['webServiceKey', 'securityJsCode', 'tencentWebServiceSk'],
     schema: amapMapSettingsSchema
   },
   payment: {
@@ -202,7 +205,7 @@ const systemSettingDefinitions: {
     category: 'wechat',
     label: '微信配置',
     description: '微信支付与微信开放平台运行时参数',
-    sensitiveFields: ['apiV3Key'],
+    sensitiveFields: ['apiV3Key', 'appSecret'],
     schema: wechatSettingsSchema
   },
   alipay: {

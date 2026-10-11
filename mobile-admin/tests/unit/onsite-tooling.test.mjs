@@ -24,7 +24,7 @@ test('onsite tooling captures and uploads a photo before appending the backend e
         data: JSON.stringify({
           code: 0,
           data: {
-            url: 'https://assets.example/uploads/fulfillment-evidence/pickup-photo.jpg'
+            assetId: 'asset-pickup-photo'
           }
         })
       })
@@ -44,7 +44,7 @@ test('onsite tooling captures and uploads a photo before appending the backend e
       storeName: ' 杭州西湖门店 '
     },
     {
-      photos: 'https://assets.example/uploads/fulfillment-evidence/existing.jpg'
+      assetIds: 'asset-existing'
     }
   )
 
@@ -61,8 +61,8 @@ test('onsite tooling captures and uploads a photo before appending the backend e
     ]
   ])
   assert.equal(
-    nextDraft.photos,
-    'https://assets.example/uploads/fulfillment-evidence/existing.jpg, https://assets.example/uploads/fulfillment-evidence/pickup-photo.jpg'
+    nextDraft.assetIds,
+    'asset-existing, asset-pickup-photo'
   )
   assert.equal(nextDraft.photoWatermarkText, '叨叨房车现场验车 / 任务 TK202605260001 / 门店 杭州西湖门店 / 时间 2026-05-26T10:00:00.000Z')
 })
@@ -125,7 +125,7 @@ test('onsite tooling saves loads and clears offline completion drafts by task id
     },
     {
       summary: ' 取车验车完成 ',
-      photos: 'https://assets.example/a.jpg'
+      assetIds: 'https://assets.example/a.jpg'
     }
   )
 

@@ -8,7 +8,8 @@ import { verifyChannelCallbackPayload } from "../../services/channel-callback-se
 import { processVendorPaymentCallback } from "../../services/vendor-payment-callback-service.js";
 import { buildPagination, centsToYuan, createHttpError, ensurePcAdminUser, toIsoString } from ".././admin-helpers.js";
 import { createAdminAuditLog } from ".././admin-system.js";
-import { productionChannelCallbackFields, incidentVendorSettlementInclude, normalizeJsonArray, toOperationRecordPayload, toOrderSummary, toVehicleSummary, toStoreSummary, buildLatestChannelCallbackMap, findIncidentExpenseOrThrow, parseOptionalDate, yuanToCents, normalizeStringArray, toProductionCallbackPayload, createRouteError } from './shared.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { productionChannelCallbackFields, incidentVendorSettlementInclude, normalizeJsonArray, toOperationRecordPayload, toOrderSummary, toVehicleSummary, toStoreSummary, buildLatestChannelCallbackMap, findIncidentExpenseOrThrow, parseOptionalDate, yuanToCents, normalizeStringArray, toProductionCallbackPayload, createRouteError, bindAftersalePrivateAssets } from './shared.js'
 
 const vendorSettlementNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -35,7 +36,7 @@ const createIncidentVendorSettlementSchema = z.object({
   payeeBankName: z.string().trim().max(120).optional(),
   plannedPayAt: z.string().trim().min(1).optional(),
   settlementRemark: z.string().trim().max(1000).optional(),
-  attachments: z.array(z.string().trim()).default([]),
+  assetIds: z.array(z.string().trim()).default([]),
   status: z.enum(['pending', 'confirmed']).default('pending')
 })
 
@@ -48,7 +49,7 @@ const updateIncidentVendorSettlementPaymentProofSchema = z.object({
   paidAmount: z.coerce.number().positive(),
   paymentMethod: z.string().trim().min(1).max(60),
   paymentReferenceNo: z.string().trim().min(1).max(120),
-  paymentProofAttachments: z.array(z.string().trim()).default([]),
+  paymentProofAssetIds: z.array(z.string().trim()).default([]),
   paymentRemark: z.string().trim().max(300).optional()
 })
 
@@ -129,11 +130,11 @@ function toIncidentVendorSettlementPayload(settlement: IncidentVendorSettlementW
     payeeBankName: settlement.payeeBankName ?? '',
     plannedPayAt: toIsoString(settlement.plannedPayAt),
     settlementRemark: settlement.settlementRemark ?? '',
-    attachments: normalizeJsonArray(settlement.attachments),
+    assetIds: normalizeJsonArray(settlement.attachments),
     paidAmount: settlement.paidAmount === null ? null : centsToYuan(settlement.paidAmount),
     paymentMethod: settlement.paymentMethod ?? '',
     paymentReferenceNo: settlement.paymentReferenceNo ?? '',
-    paymentProofAttachments: normalizeJsonArray(settlement.paymentProofAttachments),
+    paymentProofAssetIds: normalizeJsonArray(settlement.paymentProofAttachments),
     paymentRemark: settlement.paymentRemark ?? '',
     paidAt: toIsoString(settlement.paidAt),
     paidById: settlement.paidById,
@@ -245,8 +246,9 @@ export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettleme
       throw createHttpError(409, 'incident expense vendor settlement already exists')
     }
 
-    const created = await app.prisma.orderIncidentVendorSettlementLedger.create({
-      data: {
+    const created = await app.prisma.$transaction(async tx => {
+      const created = await tx.orderIncidentVendorSettlementLedger.create({
+        data: {
         settlementNo: generateVendorSettlementNo(),
         expenseId: expense.id,
         expenseNo: expense.expenseNo,
@@ -266,12 +268,15 @@ export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettleme
         payeeBankName: body.payeeBankName ?? null,
         plannedPayAt,
         settlementRemark: body.settlementRemark ?? null,
-        attachments: normalizeStringArray(body.attachments) ?? [],
+        attachments: normalizeStringArray(body.assetIds) ?? [],
         status: body.status,
         operatedAt: new Date(),
         operatedById: request.user.sub
-      },
-      include: incidentVendorSettlementInclude
+        },
+        include: incidentVendorSettlementInclude
+      })
+      await bindAftersalePrivateAssets(tx, body.assetIds, 'order_incident_vendor_settlement', created.id, 'assetIds', 'settlement')
+      return created
     })
 
     await createAdminAuditLog(app, {
@@ -295,6 +300,19 @@ export function registerAftersalePostV1OrdersIncidentsExpensesByIdVendorSettleme
 
     return success(toIncidentVendorSettlementPayload(created))
   })
+
+  app.post('/v1/orders/incidents/vendor-settlements/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const settlement = await app.prisma.orderIncidentVendorSettlementLedger.findUnique({ where: { id }, select: { id: true } })
+    if (!settlement) throw createHttpError(404, 'incident vendor settlement not found')
+    const query = z.object({ purpose: z.enum(['settlement', 'transfer-proof', 'attachment']).default('settlement') }).parse(request.query)
+    return success(await persistMultipartUpload(app, request, `aftersale-vendor-settlement-${id}`, {
+      mediaOnly: false,
+      maxBytes: 20 * 1024 * 1024,
+      mediaDescriptor: { domain: 'aftersale', entityId: id, purpose: query.purpose, visibility: 'private' }
+    }))
+  })
 }
 
 export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaymentProofRoute(app: FastifyInstance) {
@@ -316,23 +334,27 @@ export function registerAftersalePatchV1OrdersIncidentsVendorSettlementsByIdPaym
     }
 
     const now = new Date()
-    const paymentProofAttachments = normalizeStringArray(body.paymentProofAttachments) ?? []
-    const updated = await app.prisma.orderIncidentVendorSettlementLedger.update({
-      where: { id },
-      data: {
+    const paymentProofAssetIds = normalizeStringArray(body.paymentProofAssetIds) ?? []
+    const updated = await app.prisma.$transaction(async tx => {
+      const updated = await tx.orderIncidentVendorSettlementLedger.update({
+        where: { id },
+        data: {
         status: 'paid',
         paidAmount,
         paymentMethod: body.paymentMethod,
         paymentReferenceNo: body.paymentReferenceNo,
-        paymentProofAttachments,
+        paymentProofAttachments: paymentProofAssetIds,
         paymentRemark: body.paymentRemark ?? null,
         paidAt: now,
         paidById: request.user.sub,
         settledAt: now,
         operatedAt: now,
         operatedById: request.user.sub
-      },
-      include: incidentVendorSettlementInclude
+        },
+        include: incidentVendorSettlementInclude
+      })
+      await bindAftersalePrivateAssets(tx, paymentProofAssetIds, 'order_incident_vendor_settlement', id, 'paymentProofAssetIds', 'transfer-proof')
+      return updated
     })
 
     await createAdminAuditLog(app, {
@@ -428,7 +450,7 @@ export function registerAftersalePostV1OrdersIncidentsVendorSettlementsByIdProdu
           paidAmount: body.paidAmount,
           paymentMethod: body.paymentMethod,
           paymentReferenceNo: body.paymentReferenceNo,
-          paymentProofAttachments: normalizeStringArray(body.paymentProofAttachments) ?? [],
+          paymentProofAttachments: normalizeStringArray(body.paymentProofAssetIds) ?? [],
           paymentRemark: body.paymentRemark,
           callbackPayload: requestPayload
         }, incidentVendorSettlementInclude)
@@ -536,7 +558,7 @@ export function registerAftersalePostV1OrdersIncidentsVendorSettlementsByIdPayme
         paidAmount: body.paidAmount,
         paymentMethod: body.paymentMethod,
         paymentReferenceNo: body.paymentReferenceNo,
-        paymentProofAttachments: normalizeStringArray(body.paymentProofAttachments) ?? [],
+        paymentProofAttachments: normalizeStringArray(body.paymentProofAssetIds) ?? [],
         paymentRemark: body.paymentRemark,
         callbackPayload: body.callbackPayload as Prisma.InputJsonValue | undefined
       }, incidentVendorSettlementInclude)

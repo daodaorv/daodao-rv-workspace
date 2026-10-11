@@ -7,6 +7,8 @@ import type {
   Prisma,
   Store
 } from '@prisma/client'
+import { nanoid } from 'nanoid'
+import { enqueueMediaPromotionJob } from './media-promotion-service.js'
 
 const applicationNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 const taskNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
@@ -212,6 +214,9 @@ export function toHostingPurchaseApplicationPayload(application: HostingPurchase
 export function toHostingOwnerCarApplicationPayload(application: HostingOwnerCarApplicationRecord) {
   const verificationTask =
     application.fulfillmentTasks?.find((task) => task.taskType === 'hosting_verify') ?? null
+  const assetSnapshot = application.assetSnapshot && typeof application.assetSnapshot === 'object' && !Array.isArray(application.assetSnapshot)
+    ? application.assetSnapshot
+    : {}
 
   return {
     id: application.id,
@@ -222,16 +227,17 @@ export function toHostingOwnerCarApplicationPayload(application: HostingOwnerCar
     cityName: application.city?.name ?? '',
     storeId: application.storeId,
     storeName: application.store?.name ?? '',
-    licenseImage: application.licenseImage,
-    photos: toStringArray(application.photos),
+    licenseAssetId: application.licenseAssetId,
+    photoAssetIds: toStringArray(application.photoAssetIds),
     status: application.status,
+    mediaStatus: application.mediaStatus ?? 'ready',
     assetStatus: application.assetStatus ?? 'pending',
     vin: application.vin ?? null,
     vehicleId: application.vehicleId ?? null,
     bindingId: application.bindingId ?? null,
     contractNo: application.contractNo ?? null,
-    contractFileUrl: application.contractFileUrl ?? null,
-    signatureAssetUrl: application.signatureAssetUrl ?? null,
+    contractFileAssetId: typeof assetSnapshot.contractFileAssetId === 'string' ? assetSnapshot.contractFileAssetId : null,
+    signatureAssetId: typeof assetSnapshot.signatureAssetId === 'string' ? assetSnapshot.signatureAssetId : null,
     onboardedAt: application.onboardedAt?.toISOString() ?? null,
     reviewRemark: application.reviewRemark,
     reviewedAt: application.reviewedAt?.toISOString() ?? null,
@@ -366,6 +372,34 @@ export async function createHostingPurchaseApplication(
   })
 }
 
+async function assertHostingDraftSession(
+  tx: Prisma.TransactionClient,
+  input: { sessionId: string; actorId: string; purpose: 'driver-license' | 'gallery'; assetIds: string[] }
+) {
+  const session = await tx.mediaUploadSession.findUnique({ where: { id: input.sessionId }, include: { assets: true } })
+  if (!session || session.createdBy !== input.actorId) throw new Error('媒体上传会话不存在或无权使用')
+  if (session.status !== 'draft' || session.expiresAt.getTime() <= Date.now()) throw new Error('媒体上传会话已过期或已绑定')
+  if (session.domain !== 'hosting' || session.purpose !== input.purpose || session.visibility !== 'private') throw new Error('托管媒体上传会话用途或可见性无效')
+  const sessionAssetIds = session.assets.map(asset => asset.id)
+  if (sessionAssetIds.length !== input.assetIds.length || sessionAssetIds.some(id => !input.assetIds.includes(id))) {
+    throw new Error('提交的媒体资产必须完整来自对应上传会话')
+  }
+  if (session.assets.some(asset => asset.uploadedBy !== input.actorId || asset.storageProvider !== 'oss' || !asset.objectKey)) {
+    throw new Error('托管媒体资产必须为当前用户上传的 OSS 私有对象')
+  }
+}
+
+export const hostingOwnerCarApplicationInclude = {
+  account: { select: { id: true, nickname: true, phone: true } },
+  city: { select: { id: true, name: true } },
+  store: { select: { id: true, name: true, address: true, phone: true, latitude: true, longitude: true, businessHours: true, vehicleCount: true, rating: true, images: true, facilities: true, services: true } },
+  fulfillmentTasks: {
+    where: { taskType: 'hosting_verify' },
+    include: { assignee: { select: { id: true, nickname: true, phone: true } } },
+    orderBy: [{ updatedAt: 'desc' as const }, { createdAt: 'desc' as const }] as Prisma.FulfillmentTaskOrderByWithRelationInput[]
+  }
+} as const
+
 export async function createHostingOwnerCarApplication(
   tx: Prisma.TransactionClient,
   input: {
@@ -374,8 +408,11 @@ export async function createHostingOwnerCarApplication(
     phone: string
     cityId: string
     storeId: string
-    licenseImage: string
-    photos: string[]
+    licenseAssetId: string
+    photoAssetIds: string[]
+    licenseUploadSessionId: string
+    photoUploadSessionId: string
+    mediaOperationKey: string
   }
 ) {
   const [account, city, store] = await Promise.all([
@@ -416,71 +453,84 @@ export async function createHostingOwnerCarApplication(
     throw new Error('store does not belong to city')
   }
 
-  return tx.hostingOwnerCarApplication.create({
+  if (typeof tx.$queryRaw === 'function') {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${input.mediaOperationKey}))::text`
+  }
+
+  const existing = await tx.hostingOwnerCarApplication.findUnique({
+    where: { mediaOperationKey: input.mediaOperationKey },
+    include: hostingOwnerCarApplicationInclude
+  })
+  if (existing) {
+    const samePhotos = JSON.stringify(toStringArray(existing.photoAssetIds)) === JSON.stringify(input.photoAssetIds)
+    const sameApplication = existing.accountId === input.accountId &&
+      existing.ownerName === input.ownerName &&
+      existing.phone === input.phone &&
+      existing.cityId === input.cityId &&
+      existing.storeId === input.storeId &&
+      existing.licenseAssetId === input.licenseAssetId &&
+      samePhotos &&
+      existing.licenseUploadSessionId === input.licenseUploadSessionId &&
+      existing.photoUploadSessionId === input.photoUploadSessionId
+    if (!sameApplication) throw new Error('媒体晋升操作键已绑定不同的申请参数')
+    return existing
+  }
+
+  if (input.photoAssetIds.length < 2 || input.photoAssetIds.length > 9 || new Set(input.photoAssetIds).size !== input.photoAssetIds.length) {
+    throw new Error('车辆照片数量必须为 2 至 9 张且不能重复')
+  }
+  if (!input.licenseAssetId.trim() || !input.licenseUploadSessionId.trim() || !input.photoUploadSessionId.trim()) {
+    throw new Error('驾驶证和车辆照片上传会话不能为空')
+  }
+  await assertHostingDraftSession(tx, {
+    sessionId: input.licenseUploadSessionId,
+    actorId: input.accountId,
+    purpose: 'driver-license',
+    assetIds: [input.licenseAssetId]
+  })
+  await assertHostingDraftSession(tx, {
+    sessionId: input.photoUploadSessionId,
+    actorId: input.accountId,
+    purpose: 'gallery',
+    assetIds: input.photoAssetIds
+  })
+
+  const applicationId = `hoc_${nanoid(24)}`
+  const application = await tx.hostingOwnerCarApplication.create({
     data: {
+      id: applicationId,
       applicationNo: generateApplicationNo('HOC'),
       accountId: input.accountId,
       ownerName: input.ownerName,
       phone: input.phone,
       cityId: input.cityId,
       storeId: input.storeId,
-      licenseImage: input.licenseImage,
-      photos: input.photos,
+      licenseAssetId: input.licenseAssetId,
+      photoAssetIds: input.photoAssetIds,
+      mediaStatus: 'pending',
+      mediaOperationKey: input.mediaOperationKey,
+      licenseUploadSessionId: input.licenseUploadSessionId,
+      photoUploadSessionId: input.photoUploadSessionId,
       status: 'pending'
     },
-    include: {
-      account: {
-        select: {
-          id: true,
-          nickname: true,
-          phone: true
-        }
-      },
-      city: {
-        select: {
-          id: true,
-          name: true
-        }
-      },
-      store: {
-        select: {
-          id: true,
-          name: true,
-          address: true,
-          phone: true,
-          latitude: true,
-          longitude: true,
-          businessHours: true,
-          vehicleCount: true,
-          rating: true,
-          images: true,
-          facilities: true,
-          services: true
-        }
-      },
-      fulfillmentTasks: {
-        where: {
-          taskType: 'hosting_verify'
-        },
-        include: {
-          assignee: {
-            select: {
-              id: true,
-              nickname: true,
-              phone: true
-            }
-          }
-        },
-        orderBy: [
-          {
-            updatedAt: 'desc'
-          },
-          {
-            createdAt: 'desc'
-          }
-        ]
-      }
-    }
+    include: hostingOwnerCarApplicationInclude
+  })
+
+  await enqueueMediaPromotionJob({
+    tx,
+    operationKey: input.mediaOperationKey,
+    actorId: input.accountId,
+    ownerType: 'hosting_owner_car_application',
+    ownerId: application.id,
+    promotions: [
+      { sessionId: input.licenseUploadSessionId, field: 'licenseAssetId', purpose: 'driver-license', visibility: 'private', assetIds: [input.licenseAssetId] },
+      { sessionId: input.photoUploadSessionId, field: 'photoAssetIds', purpose: 'gallery', visibility: 'private', assetIds: input.photoAssetIds }
+    ]
+  })
+
+  return tx.hostingOwnerCarApplication.findUniqueOrThrow({
+    where: { id: application.id },
+    include: hostingOwnerCarApplicationInclude
   })
 }
 
@@ -560,6 +610,10 @@ export async function reviewHostingOwnerCarApplication(
     )
   ) {
     throw new Error('owner-car application already reviewed')
+  }
+
+  if (input.action === 'approve' && application.mediaStatus !== 'ready') {
+    throw new Error('托管申请媒体尚未完成，暂不能审核通过')
   }
 
   await tx.hostingOwnerCarApplication.update({

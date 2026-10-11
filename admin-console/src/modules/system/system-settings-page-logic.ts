@@ -148,6 +148,8 @@ function normalizeMapConfig(value: unknown): SystemMapSettings {
     webServiceKey: text(input.webServiceKey),
     javascriptApiKey: text(input.javascriptApiKey),
     securityJsCode: text(input.securityJsCode),
+    tencentSignatureEnabled: booleanValue(input.tencentSignatureEnabled),
+    tencentWebServiceSk: text(input.tencentWebServiceSk),
     regionHint: text(input.regionHint) || '中国'
   }
 }
@@ -217,6 +219,7 @@ function normalizeWechatConfig(value: unknown): SystemWechatSettings {
   return {
     enabled: booleanValue(input.enabled),
     appId: text(input.appId),
+    appSecret: text(input.appSecret),
     mchId: text(input.mchId),
     apiV3Key: text(input.apiV3Key),
     certSerialNo: text(input.certSerialNo),
@@ -335,7 +338,7 @@ function createDefaultRecord<C extends SystemSettingsCategory>(category: C): Sys
     map: {
       label: '地图服务',
       description: '门店地址解析与小程序逆地理编码统一走后端代理',
-      sensitiveFields: ['webServiceKey', 'securityJsCode']
+      sensitiveFields: ['webServiceKey', 'securityJsCode', 'tencentWebServiceSk']
     },
     payment: {
       label: '支付中心',

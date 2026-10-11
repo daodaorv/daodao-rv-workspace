@@ -195,17 +195,17 @@
         </div>
 
         <div v-if="selectedAftersaleDetailAttachments.length" class="detail-block">
-          <h3>附件资料</h3>
+          <h3>附件资产</h3>
           <div class="attachment-list">
-            <a
-              v-for="url in selectedAftersaleDetailAttachments"
-              :key="url"
-              :href="url"
-              target="_blank"
-              rel="noreferrer"
+            <button
+              v-for="assetId in selectedAftersaleDetailAttachments"
+              :key="assetId"
+              type="button"
+              class="attachment-link"
+              @click="previewAftersaleAsset(assetId)"
             >
-              {{ url }}
-            </a>
+              预览媒体资产 {{ assetId }}
+            </button>
           </div>
         </div>
       </div>
@@ -234,8 +234,14 @@
         <el-form-item label="发生位置">
           <el-input v-model="incidentCreateForm.locationAddress" />
         </el-form-item>
-        <el-form-item label="附件 URL">
-          <el-input v-model="incidentCreateForm.imageText" type="textarea" :rows="3" />
+        <el-form-item label="异常现场附件">
+          <AftersaleAssetUploader
+            :key="incidentCreateUploadKey"
+            v-model="incidentCreateForm.imageAssetIds"
+            :defer-upload="true"
+            label="选择现场图片或视频"
+            @deferred-files-change="incidentCreateFiles = $event"
+          />
         </el-form-item>
         <div class="drawer-actions">
           <el-button @click="incidentCreateDrawerVisible = false">取消</el-button>
@@ -291,8 +297,12 @@
         <el-form-item label="处理说明">
           <el-input v-model="incidentWorkOrderForm.remark" type="textarea" :rows="3" />
         </el-form-item>
-        <el-form-item label="附件 URL">
-          <el-input v-model="incidentWorkOrderForm.attachmentText" type="textarea" :rows="3" />
+        <el-form-item label="工单附件">
+          <AftersaleAssetUploader
+            v-model="incidentWorkOrderForm.assetIds"
+            :upload="uploadIncidentWorkOrderAsset"
+            label="上传工单附件"
+          />
         </el-form-item>
         <div class="drawer-actions">
           <el-button @click="workOrderDrawerVisible = false">取消</el-button>
@@ -350,8 +360,12 @@
         <el-form-item label="协商摘要">
           <el-input v-model="resolutionForm.negotiationSummary" type="textarea" :rows="3" />
         </el-form-item>
-        <el-form-item label="附件 URL">
-          <el-input v-model="resolutionForm.attachmentText" type="textarea" :rows="3" />
+        <el-form-item label="理赔/赔付附件">
+          <AftersaleAssetUploader
+            v-model="resolutionForm.assetIds"
+            :upload="uploadResolutionAsset"
+            label="上传理赔附件"
+          />
         </el-form-item>
         <el-form-item label="初始状态">
           <el-select v-model="resolutionForm.status">
@@ -395,8 +409,16 @@
         <el-form-item label="说明">
           <el-input v-model="expenseForm.description" type="textarea" :rows="3" />
         </el-form-item>
-        <el-form-item label="附件 URL">
-          <el-input v-model="expenseForm.attachmentText" type="textarea" :rows="3" />
+        <el-form-item label="费用凭证附件">
+          <AftersaleAssetUploader
+            :key="expenseUploadKey"
+            v-model="expenseForm.assetIds"
+            :upload="uploadExpenseAsset"
+            :pdf-only="true"
+            :defer-upload="true"
+            label="上传费用凭证 PDF"
+            @deferred-files-change="expenseFiles = $event"
+          />
         </el-form-item>
         <div class="drawer-actions">
           <el-button @click="expenseDrawerVisible = false">取消</el-button>
@@ -433,8 +455,12 @@
         <el-form-item label="结算备注">
           <el-input v-model="vendorSettlementForm.settlementRemark" type="textarea" :rows="3" />
         </el-form-item>
-        <el-form-item label="附件 URL">
-          <el-input v-model="vendorSettlementForm.attachmentText" type="textarea" :rows="3" />
+        <el-form-item label="结算附件">
+          <AftersaleAssetUploader
+            v-model="vendorSettlementForm.assetIds"
+            :upload="uploadVendorSettlementAsset"
+            label="上传结算附件"
+          />
         </el-form-item>
         <el-form-item label="初始状态">
           <el-select v-model="vendorSettlementForm.status">
@@ -466,8 +492,13 @@
         <el-form-item label="付款流水号">
           <el-input v-model="vendorPaymentProofForm.paymentReferenceNo" />
         </el-form-item>
-        <el-form-item label="付款凭证 URL">
-          <el-input v-model="vendorPaymentProofForm.attachmentText" type="textarea" :rows="3" />
+        <el-form-item label="付款凭证">
+          <AftersaleAssetUploader
+            v-model="vendorPaymentProofForm.paymentProofAssetIds"
+            :upload="uploadVendorPaymentProofAsset"
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            label="上传付款凭证"
+          />
         </el-form-item>
         <el-form-item label="付款备注">
           <el-input v-model="vendorPaymentProofForm.paymentRemark" type="textarea" :rows="3" />
@@ -540,8 +571,13 @@
         <el-form-item label="付款流水号">
           <el-input v-model="vendorPaymentCallbackForm.paymentReferenceNo" />
         </el-form-item>
-        <el-form-item label="付款凭证 URL">
-          <el-input v-model="vendorPaymentCallbackForm.attachmentText" type="textarea" :rows="3" />
+        <el-form-item label="付款凭证">
+          <AftersaleAssetUploader
+            v-model="vendorPaymentCallbackForm.paymentProofAssetIds"
+            :upload="uploadVendorPaymentCallbackAsset"
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            label="上传回调付款凭证"
+          />
         </el-form-item>
         <el-form-item label="付款备注">
           <el-input v-model="vendorPaymentCallbackForm.paymentRemark" type="textarea" :rows="3" />
@@ -616,8 +652,14 @@ import {
   updateAdminIncidentResolutionStatus,
   updateAdminIncidentVendorSettlementPaymentProof,
   updateAdminIncidentVendorSettlementStatus,
-  updateAdminIncidentStatus
+  updateAdminIncidentStatus,
+  uploadAdminIncidentAsset,
+  uploadAdminIncidentExpenseAsset,
+  uploadAdminIncidentVendorSettlementAsset,
+  bindAdminIncidentAssets,
+  readAdminAftersaleAsset
 } from '@/api/aftersale'
+import AftersaleAssetUploader from '../components/AftersaleAssetUploader.vue'
 import type { AdminIncidentExpenseRecord, AdminIncidentRecord, AdminIncidentResolutionRecord, AdminIncidentVendorSettlementRecord, AdminRenewalRecord } from '@/api/types/aftersale'
 import type { AdminChannelCallbackStatus } from '@/api/types/shared'
 import { useAuthStore } from '@/stores/auth'
@@ -687,13 +729,17 @@ const selectedExpenseIncident = ref<AdminIncidentRecord>()
 const selectedVendorSettlementExpense = ref<AdminIncidentExpenseRecord>()
 const selectedVendorPaymentSettlement = ref<AdminIncidentVendorSettlementRecord>()
 const selectedVendorPaymentCallbackSettlement = ref<AdminIncidentVendorSettlementRecord>()
+const incidentCreateFiles = ref<File[]>([])
+const incidentCreateUploadKey = ref(0)
+const expenseFiles = ref<File[]>([])
+const expenseUploadKey = ref(0)
 const incidentCreateForm = ref({
   orderIdOrOrderNo: '',
   reportType: 'rescue',
   description: '',
   contactPhone: '',
   locationAddress: '',
-  imageText: ''
+  imageAssetIds: [] as string[]
 })
 const incidentWorkOrderForm = ref({
   status: 'processing',
@@ -701,7 +747,8 @@ const incidentWorkOrderForm = ref({
   vehicleStatus: 'maintenance',
   dueAt: '',
   remark: '',
-  attachmentText: '',
+  assetIds: [] as string[],
+  assetIdText: '',
   operationRecord: {
     recordType: 'maintenance',
     title: '',
@@ -723,7 +770,7 @@ const resolutionForm = ref({
   deductGuaranteeAmount: 0,
   resolution: '',
   negotiationSummary: '',
-  attachmentText: '',
+  assetIds: [] as string[],
   status: 'draft'
 })
 const expenseForm = ref({
@@ -734,7 +781,7 @@ const expenseForm = ref({
   amount: 0,
   taxAmount: 0,
   description: '',
-  attachmentText: ''
+  assetIds: [] as string[]
 })
 const vendorSettlementForm = ref({
   payableAmount: 0,
@@ -744,14 +791,14 @@ const vendorSettlementForm = ref({
   payeeBankName: '',
   plannedPayAt: '',
   settlementRemark: '',
-  attachmentText: '',
+  assetIds: [] as string[],
   status: 'pending'
 })
 const vendorPaymentProofForm = ref({
   paidAmount: 0,
   paymentMethod: 'bank_transfer',
   paymentReferenceNo: '',
-  attachmentText: '',
+  paymentProofAssetIds: [] as string[],
   paymentRemark: ''
 })
 const resolutionClaimCallbackForm = ref({
@@ -770,7 +817,7 @@ const vendorPaymentCallbackForm = ref({
   paidAmount: 0,
   paymentMethod: 'bank_transfer',
   paymentReferenceNo: '',
-  attachmentText: '',
+  paymentProofAssetIds: [] as string[],
   paymentRemark: '',
   channel: 'bank_channel',
   channelTransactionNo: '',
@@ -952,7 +999,7 @@ function getAftersaleDetailDescription(record: AftersaleDetailRecord) {
 
 function getAftersaleDetailAttachments(record: AftersaleDetailRecord) {
   const source = record as unknown as Record<string, unknown>
-  return ['imageUrls', 'attachments', 'taxValidationAttachments', 'paymentProofAttachments']
+  return ['imageAssetIds', 'assetIds', 'taxValidationAssetIds', 'paymentProofAssetIds']
     .flatMap((key) => source[key])
     .filter((item): item is string[] => Array.isArray(item))
     .flat()
@@ -1006,6 +1053,54 @@ function getFocusedIncidentId() {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+function uploadIncidentAssetFor(incidentId: string | undefined, file: File, purpose: 'evidence' | 'attachment' = 'attachment') {
+  if (!incidentId) {
+    return Promise.reject(new Error('缺少异常单 ID，无法上传售后附件'))
+  }
+  return uploadAdminIncidentAsset(incidentId, file, purpose)
+}
+
+function uploadIncidentWorkOrderAsset(file: File) {
+  return uploadIncidentAssetFor(selectedIncident.value?.id, file, 'attachment')
+}
+
+function uploadResolutionAsset(file: File) {
+  return uploadIncidentAssetFor(selectedResolutionIncident.value?.id, file, 'attachment')
+}
+
+function uploadExpenseAsset(file: File) {
+  return selectedExpenseIncident.value
+    ? uploadAdminIncidentExpenseAsset(selectedExpenseIncident.value.id, file, 'invoice')
+    : Promise.reject(new Error('缺少异常单 ID，无法上传费用凭证'))
+}
+
+function uploadVendorSettlementAsset(file: File) {
+  return uploadIncidentAssetFor(selectedVendorSettlementExpense.value?.incidentId, file, 'attachment')
+}
+
+function uploadVendorPaymentProofAsset(file: File) {
+  return selectedVendorPaymentSettlement.value
+    ? uploadAdminIncidentVendorSettlementAsset(selectedVendorPaymentSettlement.value.id, file, 'transfer-proof')
+    : Promise.reject(new Error('缺少供应商结算单 ID，无法上传付款凭证'))
+}
+
+function uploadVendorPaymentCallbackAsset(file: File) {
+  return selectedVendorPaymentCallbackSettlement.value
+    ? uploadAdminIncidentVendorSettlementAsset(selectedVendorPaymentCallbackSettlement.value.id, file, 'transfer-proof')
+    : Promise.reject(new Error('缺少供应商结算单 ID，无法上传付款凭证'))
+}
+
+async function previewAftersaleAsset(assetId: string) {
+  try {
+    const blob = await readAdminAftersaleAsset(assetId)
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener,noreferrer')
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '媒体预览失败'
+  }
+}
+
 function resetIncidentCreateForm() {
   incidentCreateForm.value = {
     orderIdOrOrderNo: '',
@@ -1013,8 +1108,10 @@ function resetIncidentCreateForm() {
     description: '',
     contactPhone: '',
     locationAddress: '',
-    imageText: ''
+    imageAssetIds: []
   }
+  incidentCreateFiles.value = []
+  incidentCreateUploadKey.value += 1
 }
 
 function openIncidentCreateDrawer() {
@@ -1042,7 +1139,11 @@ async function submitIncidentCreate() {
   activeId.value = `create-incident:${plan.orderIdOrOrderNo}`
   errorMessage.value = ''
   try {
-    await createAdminIncidentReport(plan.payload)
+    const created = await createAdminIncidentReport(plan.payload)
+    if (incidentCreateFiles.value.length) {
+      const uploaded = await Promise.all(incidentCreateFiles.value.map((file) => uploadAdminIncidentAsset(created.id, file, 'evidence')))
+      await bindAdminIncidentAssets(created.id, uploaded.map((item) => item.id))
+    }
     ElMessage.success('异常单已创建')
     incidentCreateDrawerVisible.value = false
     await loadAll()
@@ -1135,23 +1236,19 @@ function openVendorSettlementDrawer(expense: AdminIncidentExpenseRecord) {
     payeeBankName: '',
     plannedPayAt: '',
     settlementRemark: expense.description ?? '',
-    attachmentText: Array.isArray(expense.attachments) ? expense.attachments.join('\n') : '',
+    assetIds: Array.isArray(expense.assetIds) ? expense.assetIds : [],
     status: 'pending'
   }
   vendorSettlementDrawerVisible.value = true
 }
 
 async function submitVendorSettlement() {
-  const attachments = vendorSettlementForm.value.attachmentText
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean)
   const plan = buildIncidentVendorSettlementCreatePlan({
     activeId: activeId.value,
     expense: selectedVendorSettlementExpense.value,
     form: {
       ...vendorSettlementForm.value,
-      attachments
+      assetIds: vendorSettlementForm.value.assetIds
     },
     permissionSet: authStore.permissionSet
   })
@@ -1189,7 +1286,7 @@ function openVendorPaymentProofDrawer(settlement: AdminIncidentVendorSettlementR
     paidAmount: settlement.payableAmount,
     paymentMethod: settlement.paymentMethod || 'bank_transfer',
     paymentReferenceNo: settlement.paymentReferenceNo || '',
-    attachmentText: Array.isArray(settlement.paymentProofAttachments) ? settlement.paymentProofAttachments.join('\n') : '',
+    paymentProofAssetIds: Array.isArray(settlement.paymentProofAssetIds) ? settlement.paymentProofAssetIds : [],
     paymentRemark: settlement.paymentRemark || ''
   }
   vendorPaymentProofDrawerVisible.value = true
@@ -1206,7 +1303,7 @@ function openVendorPaymentCallbackDrawer(settlement: AdminIncidentVendorSettleme
     paidAmount: settlement.payableAmount,
     paymentMethod: settlement.paymentMethod || 'bank_transfer',
     paymentReferenceNo: settlement.paymentReferenceNo || `PAY-${settlement.settlementNo || settlement.id}`,
-    attachmentText: Array.isArray(settlement.paymentProofAttachments) ? settlement.paymentProofAttachments.join('\n') : '',
+    paymentProofAssetIds: Array.isArray(settlement.paymentProofAssetIds) ? settlement.paymentProofAssetIds : [],
     paymentRemark: settlement.paymentRemark || '银行渠道回调已付款',
     channel: 'bank_channel',
     channelTransactionNo: `BANK-${settlement.settlementNo || settlement.id}`,
@@ -1219,10 +1316,6 @@ function openVendorPaymentCallbackDrawer(settlement: AdminIncidentVendorSettleme
 }
 
 async function submitVendorPaymentProof() {
-  const paymentProofAttachments = vendorPaymentProofForm.value.attachmentText
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean)
   const plan = buildIncidentVendorSettlementPaymentProofPlan({
     activeId: activeId.value,
     settlement: selectedVendorPaymentSettlement.value,
@@ -1230,7 +1323,7 @@ async function submitVendorPaymentProof() {
       paidAmount: vendorPaymentProofForm.value.paidAmount,
       paymentMethod: vendorPaymentProofForm.value.paymentMethod,
       paymentReferenceNo: vendorPaymentProofForm.value.paymentReferenceNo,
-      paymentProofAttachments,
+      paymentProofAssetIds: vendorPaymentProofForm.value.paymentProofAssetIds,
       paymentRemark: vendorPaymentProofForm.value.paymentRemark
     },
     permissionSet: authStore.permissionSet
@@ -1255,10 +1348,6 @@ async function submitVendorPaymentProof() {
 }
 
 async function submitVendorPaymentCallback() {
-  const paymentProofAttachments = vendorPaymentCallbackForm.value.attachmentText
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean)
   const plan = buildIncidentVendorSettlementPaymentCallbackPlan({
     activeId: activeId.value,
     settlement: selectedVendorPaymentCallbackSettlement.value,
@@ -1266,7 +1355,7 @@ async function submitVendorPaymentCallback() {
       paidAmount: vendorPaymentCallbackForm.value.paidAmount,
       paymentMethod: vendorPaymentCallbackForm.value.paymentMethod,
       paymentReferenceNo: vendorPaymentCallbackForm.value.paymentReferenceNo,
-      paymentProofAttachments,
+      paymentProofAssetIds: vendorPaymentCallbackForm.value.paymentProofAssetIds,
       paymentRemark: vendorPaymentCallbackForm.value.paymentRemark,
       channel: vendorPaymentCallbackForm.value.channel,
       channelTransactionNo: vendorPaymentCallbackForm.value.channelTransactionNo,
@@ -1435,22 +1524,20 @@ function openExpenseDrawer(incident: AdminIncidentRecord) {
     amount: incident.operationRecord?.cost ?? 0,
     taxAmount: 0,
     description: incident.description,
-    attachmentText: Array.isArray(incident.imageUrls) ? incident.imageUrls.filter((item) => typeof item === 'string').join('\n') : ''
+    assetIds: []
   }
+  expenseFiles.value = []
+  expenseUploadKey.value += 1
   expenseDrawerVisible.value = true
 }
 
 async function submitExpense() {
-  const attachments = expenseForm.value.attachmentText
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean)
   const plan = buildIncidentExpenseCreatePlan({
     activeId: activeId.value,
     incident: selectedExpenseIncident.value,
     form: {
       ...expenseForm.value,
-      attachments
+      assetIds: expenseForm.value.assetIds
     },
     permissionSet: authStore.permissionSet
   })
@@ -1462,9 +1549,15 @@ async function submitExpense() {
 
   activeId.value = plan.incidentId
   try {
-    await createAdminIncidentExpenseReview(plan.payload)
+    const created = await createAdminIncidentExpenseReview(plan.payload)
+    if (expenseFiles.value.length) {
+      const uploaded = await Promise.all(expenseFiles.value.map((file) => uploadAdminIncidentExpenseAsset(created.id, file, 'invoice')))
+      expenseForm.value.assetIds = uploaded.map((item) => item.id)
+    }
     ElMessage.success('费用凭证已创建')
     expenseDrawerVisible.value = false
+    expenseFiles.value = []
+    expenseUploadKey.value += 1
     await loadAll()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '费用凭证创建失败'
@@ -1587,15 +1680,15 @@ function openIncidentWorkOrder(incident: AdminIncidentRecord, taskType: string) 
   }
 
   selectedIncident.value = incident
-  incidentWorkOrderForm.value = buildIncidentWorkOrderDraft(incident, taskType)
+  const draft = buildIncidentWorkOrderDraft(incident, taskType)
+  incidentWorkOrderForm.value = {
+    ...draft,
+    assetIds: draft.assetIdText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)
+  }
   workOrderDrawerVisible.value = true
 }
 
 async function submitIncidentWorkOrder() {
-  const attachments = incidentWorkOrderForm.value.attachmentText
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean)
   const plan = buildIncidentWorkOrderPlan({
     activeId: activeId.value,
     incident: selectedIncident.value,
@@ -1603,7 +1696,7 @@ async function submitIncidentWorkOrder() {
       ...incidentWorkOrderForm.value,
       operationRecord: {
         ...incidentWorkOrderForm.value.operationRecord,
-        attachments
+        attachments: incidentWorkOrderForm.value.assetIds
       }
     },
     permissionSet: authStore.permissionSet
@@ -1644,23 +1737,19 @@ function openResolutionDrawer(incident: AdminIncidentRecord) {
     deductGuaranteeAmount: 0,
     resolution: '',
     negotiationSummary: '',
-    attachmentText: Array.isArray(incident.imageUrls) ? incident.imageUrls.filter((item) => typeof item === 'string').join('\n') : '',
+    assetIds: Array.isArray(incident.imageAssetIds) ? incident.imageAssetIds : [],
     status: 'draft'
   }
   resolutionDrawerVisible.value = true
 }
 
 async function submitResolution() {
-  const attachments = resolutionForm.value.attachmentText
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean)
   const plan = buildIncidentResolutionCreatePlan({
     activeId: activeId.value,
     incident: selectedResolutionIncident.value,
     form: {
       ...resolutionForm.value,
-      attachments
+      assetIds: resolutionForm.value.assetIds
     },
     permissionSet: authStore.permissionSet
   })

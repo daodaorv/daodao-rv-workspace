@@ -37,6 +37,16 @@ async function resetVehicleFixtures() {
     }
   })
 
+  const admin = await prisma.account.findUnique({ where: { phone: '13900000000' }, select: { id: true } })
+  if (admin) {
+    await prisma.fileAsset.deleteMany({
+      where: {
+        uploadedBy: admin.id,
+        objectKey: { startsWith: 'private/vehicles/vehicle_001/attachment/' }
+      }
+    })
+  }
+
   const operationRecordDelegate = (prisma as unknown as {
     vehicleOperationRecord?: {
       deleteMany: (input: { where: { vehicleId: string } }) => Promise<unknown>
@@ -185,14 +195,12 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         storeId: 'store_hz_002',
         name: '依维柯欧胜 C 型房车 Pro',
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         sourceType: 'agency',
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
         inspectionExpireAt: '2027-05-31T00:00:00.000Z',
         nextMaintenanceAt: '2026-09-01T00:00:00.000Z',
-        assetOwner: '道道房车自营',
         adminNotes: '合同测试车辆资料',
         reason: 'contract test profile update'
       }
@@ -206,11 +214,9 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         storeId: 'store_hz_002',
         name: '依维柯欧胜 C 型房车 Pro',
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         sourceType: 'agency',
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
-        assetOwner: '道道房车自营',
         adminNotes: '合同测试车辆资料'
       }
     })
@@ -230,7 +236,6 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         id: 'vehicle_001',
         storeId: 'store_hz_002',
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         sourceType: 'agency',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
         inspectionExpireAt: '2027-05-31T00:00:00.000Z',
@@ -351,6 +356,24 @@ describe('admin vehicle profile, locks and operation records contract', () => {
   })
 
   it('creates operation records for maintenance, cleaning and incidents', async () => {
+    const admin = await prisma.account.findUnique({ where: { phone: '13900000000' }, select: { id: true } })
+    if (!admin) throw new Error('admin fixture missing')
+    const assetId = `vehicle-operation-${Date.now()}`
+    await prisma.fileAsset.create({
+      data: {
+        id: assetId,
+        kind: 'vehicle-operation-attachment',
+        url: '',
+        path: `private/vehicles/vehicle_001/attachment/${assetId}.jpg`,
+        objectKey: `private/vehicles/vehicle_001/attachment/${assetId}.jpg`,
+        filename: `${assetId}.jpg`,
+        mimeType: 'image/jpeg',
+        size: 10,
+        uploadedBy: admin.id,
+        storageProvider: 'oss',
+        mirrorStatus: 'synced'
+      }
+    })
     const response = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/vehicles/vehicle_001/operation-records',
@@ -366,7 +389,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         mileage: 12880,
         handlerName: '杭州门店整备组',
         description: '更换机油并检查水电系统',
-        attachments: ['https://example.com/vehicle-maintenance/001.jpg']
+        assetIds: [assetId]
       }
     })
 
@@ -399,7 +422,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
           recordType: 'maintenance',
           title: '五一后基础保养',
           cost: 680.5,
-          attachments: ['https://example.com/vehicle-maintenance/001.jpg']
+          assetIds: [assetId]
         })
       ])
     )
@@ -414,7 +437,6 @@ describe('admin vehicle profile, locks and operation records contract', () => {
       },
       payload: {
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         operationCertificateNo: '浙交运管字RV901',
         adminNotes: '小程序端不应看到',
         reason: 'contract test public guard'

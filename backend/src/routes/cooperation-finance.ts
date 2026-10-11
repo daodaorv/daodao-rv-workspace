@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
 import { isHandoverPair, isParkingOnly, matchesFrozenHandoverAmount, parkingQuoteFromSnapshot } from '../services/cooperation-parking.js'
-import { financeMediaKind, financeProofStream, saveFinanceProof } from '../services/cooperation-finance-media.js'
+import { financeMediaKind, financeProofContent, saveFinanceProof } from '../services/cooperation-finance-media.js'
 import { cooperationBillTotals } from '../services/cooperation-finance.js'
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { calculateCommissionAllocations } from '../services/commission-calculation.js'
@@ -130,7 +130,8 @@ export async function registerCooperationFinanceRoutes(app:FastifyInstance){
     if(!asset)throw createHttpError(404,'凭证不存在')
     const linked=await app.prisma.cooperationBillRequest.findFirst({where:{billId:id,assetIds:{array_contains:[assetId]}}})
     if(asset.uploadedBy!==request.user.sub&&!linked)throw createHttpError(404,'凭证未提交或无权查看')
-    return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(asset.mimeType).send(financeProofStream(asset.path))
+    const content = await financeProofContent(app, asset)
+    return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(asset.mimeType).send(content)
   })
   app.post(base+'/bills/:id/requests',{preHandler:[app.authenticate]},async request=>{
     const scope=await scopeFor(app,request),{id}=parse(params,request.params)
@@ -144,8 +145,9 @@ export async function registerCooperationFinanceRoutes(app:FastifyInstance){
       if(bill.version!==body.expectedVersion||bill.disputed)throw createHttpError(409,'账单已更新或有异议，请刷新并核实')
       if(body.amountCents>cooperationBillTotals(bill).outstandingCents)throw createHttpError(409,'申请金额超过剩余应收')
       if(receivedAt&&(receivedAt.getTime()>Date.now()||receivedAt.getTime()<Date.UTC(2000,0,1)))throw createHttpError(400,'请填写真实到账时间，不能晚于当前时间')
-      if(await tx.fileAsset.count({where:{id:{in:body.assetIds},kind:financeMediaKind(id),uploadedBy:request.user.sub}})!==body.assetIds.length)throw createHttpError(400,'凭证必须由本人上传且属于本账单')
-      const row=await tx.cooperationBillRequest.create({data:{id:requestId,billId:id,kind:body.kind,amountCents:body.amountCents,reason:body.reason,receiptReference,receivedAt,assetIds:[...body.assetIds].sort(),submittedById:request.user.sub}})
+       if(await tx.fileAsset.count({where:{id:{in:body.assetIds},kind:financeMediaKind(id),uploadedBy:request.user.sub,storageProvider:'oss',objectKey:{not:null}}})!==body.assetIds.length)throw createHttpError(400,'凭证必须由本人上传且属于本账单')
+       const row=await tx.cooperationBillRequest.create({data:{id:requestId,billId:id,kind:body.kind,amountCents:body.amountCents,reason:body.reason,receiptReference,receivedAt,assetIds:[...body.assetIds].sort(),submittedById:request.user.sub}})
+       await tx.fileAssetReference.createMany({data:body.assetIds.map((assetId,sort)=>({assetId,ownerType:'cooperation-bill-request',ownerId:row.id,field:'assetIds',purpose:'evidence',sort,visibility:'private'})),skipDuplicates:true})
       await tx.cooperationBill.update({where:{id},data:{version:{increment:1}}})
       await audit(tx,request.user.sub,id,'submit',{requestId:row.id,kind:row.kind,amountCents:row.amountCents},body.reason)
       return row
@@ -186,8 +188,9 @@ export async function registerCooperationFinanceRoutes(app:FastifyInstance){
       if(old){if(old.billId!==id||old.submittedById!==request.user.sub||old.kind!==body.kind||old.sourceRequestId!==body.sourceRequestId||old.amountCents!==body.amountCents||old.reason!==body.reason||old.receiptReference!==receiptReference||old.receivedAt?.getTime()!==receivedAt?.getTime()||!isDeepStrictEqual(old.assetIds,[...body.assetIds].sort()))throw createHttpError(409,'提交编号已被其他资料使用');return old}
       if(bill.version!==body.expectedVersion||bill.disputed)throw createHttpError(409,'账单已更新或有异议，请刷新并核实')
       await checkAdjustment(tx,id,{...body,receivedAt})
-      if(await tx.fileAsset.count({where:{id:{in:body.assetIds},kind:financeMediaKind(id),uploadedBy:request.user.sub}})!==body.assetIds.length)throw createHttpError(400,'凭证必须由本人上传且属于本账单')
-      const row=await tx.cooperationBillRequest.create({data:{id:requestId,billId:id,kind:body.kind,sourceRequestId:body.sourceRequestId,amountCents:body.amountCents,reason:body.reason,receivedAt,receiptReference,assetIds:[...body.assetIds].sort(),submittedById:request.user.sub}})
+       if(await tx.fileAsset.count({where:{id:{in:body.assetIds},kind:financeMediaKind(id),uploadedBy:request.user.sub,storageProvider:'oss',objectKey:{not:null}}})!==body.assetIds.length)throw createHttpError(400,'凭证必须由本人上传且属于本账单')
+       const row=await tx.cooperationBillRequest.create({data:{id:requestId,billId:id,kind:body.kind,sourceRequestId:body.sourceRequestId,amountCents:body.amountCents,reason:body.reason,receivedAt,receiptReference,assetIds:[...body.assetIds].sort(),submittedById:request.user.sub}})
+       await tx.fileAssetReference.createMany({data:body.assetIds.map((assetId,sort)=>({assetId,ownerType:'cooperation-bill-request',ownerId:row.id,field:'assetIds',purpose:'evidence',sort,visibility:'private'})),skipDuplicates:true})
       await tx.cooperationBill.update({where:{id},data:{version:{increment:1}}})
       await audit(tx,request.user.sub,id,'adjustment_submit',{requestId:row.id,sourceRequestId:body.sourceRequestId,kind:body.kind,amountCents:body.amountCents},body.reason)
       return row

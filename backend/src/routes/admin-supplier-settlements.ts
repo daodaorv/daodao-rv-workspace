@@ -9,8 +9,15 @@ import { createReadStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { env } from '../config/env.js'
 import { registerSupplierRecoveryRoutes } from './admin-supplier-recoveries.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
+import { readOssAssetContent } from '../services/media-asset-service.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
 
 const createSchema = z.object({ subjectId: z.string().trim().min(1), subjectType: z.string().trim().min(1).max(60), sourceType: z.enum(['campsite', 'tour', 'repair', 'maintenance']), sourceId: z.string().trim().min(1), sourceNo: z.string().trim().optional(), quotedCents: z.number().int().nonnegative().max(2147483647).optional(), approvedCents: z.number().int().nonnegative().max(2147483647), privateCostSnapshot: z.record(z.unknown()).default({}) }).strict()
+
+export function matchesSupplierSettlementProofKey(objectKey: string | null | undefined, batchId: string, pathPrefix = '') {
+  return matchesMediaObjectKey(objectKey, { domain: 'finance', entityId: batchId, purpose: 'settlement', visibility: 'private' }, pathPrefix)
+}
 function dateEndExclusive(value?: string) { if (!value) return undefined; const date = new Date(`${value}T00:00:00.000Z`); date.setUTCDate(date.getUTCDate() + 1); return date }
 
 async function financeOnly(app: FastifyInstance, request: Parameters<typeof getAdminDataScope>[1]) {
@@ -115,7 +122,7 @@ export async function registerAdminSupplierSettlementRoutes(app: FastifyInstance
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const batch = await app.prisma.settlementBatch.findFirst({ where: { id, batchType: 'supplier' }, select: { id: true } })
     if (!batch) throw createHttpError(404, '结算批次不存在')
-    const uploaded = await persistMultipartUpload(app, request, `supplier-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024 })
+    const uploaded = await persistMultipartUpload(app, request, `supplier-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024, mediaDescriptor: { domain: 'finance', entityId: id, purpose: 'settlement', visibility: 'private' } })
     return success({ id: uploaded.id, mimeType: uploaded.mimeType, url: `/api/admin/v1/settlement-batches/${encodeURIComponent(id)}/payment-proofs/${encodeURIComponent(uploaded.id)}` })
   })
   app.get('/v1/settlement-batches/:id/payment-proofs/:assetId', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -124,6 +131,14 @@ export async function registerAdminSupplierSettlementRoutes(app: FastifyInstance
     const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: `supplier-settlement-${id}` } })
     const batch = await app.prisma.settlementBatch.findFirst({ where: { id, batchType: 'supplier', paymentProofAssetIds: { array_contains: [assetId] } }, select: { id: true } })
     if (!asset || !batch) throw createHttpError(404, '付款凭证不存在')
+    if (asset.storageProvider === 'oss' && asset.objectKey) {
+      const config = await resolveOssConfig(app.prisma)
+      if (!matchesSupplierSettlementProofKey(asset.objectKey, id, config.pathPrefix)) throw createHttpError(404, '付款凭证目录无效')
+      const client = createOssClient(config)
+      if (!client || !isOssConfigUsable(config)) throw createHttpError(502, 'OSS 配置不可用')
+      const content = await readOssAssetContent({ objectKey: asset.objectKey, storage: { get: key => client.get(key) } })
+      return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(content)
+    }
     const uploadRoot = `${path.resolve(env.UPLOAD_BASE_DIR)}${path.sep}`
     const resolvedAssetPath = path.resolve(asset.path)
     if (!resolvedAssetPath.startsWith(uploadRoot) || !existsSync(resolvedAssetPath)) throw createHttpError(404, '付款凭证文件不存在')

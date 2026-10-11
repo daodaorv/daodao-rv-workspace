@@ -4,12 +4,20 @@ import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { createHttpError, getAdminDataScope, ensureAdminActionPermission } from './admin-helpers.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
+import { readOssAssetContent } from '../services/media-asset-service.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
 
 const base = '/v1/hosting/static-parking'
 const params = z.object({ id: z.string().min(1) })
 const mediaIds = z.array(z.string().min(1)).max(12).default([])
 const text = z.string().trim().min(1).max(2000)
 const includeApplication = { plan: true, store: true, vehicle: true } as const
+const STATIC_PARKING_MEDIA_PURPOSES = ['check-in', 'custody', 'check-out', 'evidence', 'video'] as const
+
+export function matchesStaticParkingMediaKey(objectKey: string | null | undefined, applicationId: string, pathPrefix = '') {
+  return STATIC_PARKING_MEDIA_PURPOSES.some(purpose => matchesMediaObjectKey(objectKey, { domain: 'static-parking', entityId: applicationId, purpose, visibility: 'private' }, pathPrefix))
+}
 
 export async function parkingStaffScope(app: FastifyInstance, request: FastifyRequest): Promise<Prisma.StaticParkingApplicationWhereInput> {
   const account = await app.prisma.account.findUnique({ where: { id: request.user.sub } })
@@ -35,9 +43,32 @@ async function audit(tx: Prisma.TransactionClient, request: FastifyRequest, acti
 
 async function resolveMedia(tx: Pick<Prisma.TransactionClient, 'fileAsset'>, ids: string[], applicationId: string, authorId: string) {
   const unique = [...new Set(ids)]
-  const assets = await tx.fileAsset.findMany({ where: { id: { in: unique }, kind: `static-parking-${applicationId}`, uploadedBy: authorId } })
+  const assets = await tx.fileAsset.findMany({ where: { id: { in: unique }, kind: `static-parking-${applicationId}`, uploadedBy: authorId, storageProvider: 'oss', objectKey: { not: null } } })
   if (assets.length !== unique.length) throw createHttpError(400, '附件必须由当前人员上传到本次托管记录')
-  return assets.map(asset => ({ id: asset.id, url: asset.url, type: asset.mimeType.startsWith('video/') ? 'video' : 'image' }))
+  return assets.map(asset => ({ assetId: asset.id, type: asset.mimeType.startsWith('video/') ? 'video' : 'image' }))
+}
+
+async function createMediaReferences(
+  tx: Prisma.TransactionClient,
+  assets: Array<{ assetId: string }>,
+  ownerType: string,
+  ownerId: string,
+  field: string,
+  purpose: string
+) {
+  if (!assets.length) return
+  await tx.fileAssetReference.createMany({
+    data: assets.map((asset, sort) => ({
+      assetId: asset.assetId,
+      ownerType,
+      ownerId,
+      field,
+      purpose,
+      sort,
+      visibility: 'private'
+    })),
+    skipDuplicates: true
+  })
 }
 
 export function distanceKm(a: number, b: number, c: number, d: number) {
@@ -113,7 +144,19 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
   app.post(`${base}/:id/media`, { preHandler: [app.authenticate] }, async request => {
     const { id } = params.parse(request.params)
     await staffApplication(app, request, id)
-    return success(await persistMultipartUpload(app, request, `static-parking-${id}`, { mediaOnly: true, maxBytes: 50 * 1024 * 1024 }))
+    const query = z.object({ purpose: z.enum(['check-in', 'custody', 'check-out', 'evidence', 'video']).default('evidence') }).parse(request.query)
+    return success(await persistMultipartUpload(app, request, `static-parking-${id}`, { mediaOnly: true, maxBytes: 50 * 1024 * 1024, mediaDescriptor: { domain: 'static-parking', entityId: id, purpose: query.purpose, visibility: 'private' } }))
+  })
+  app.get(`${base}/:id/media/:assetId`, { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { id, assetId } = params.extend({ assetId: z.string().min(1) }).parse(request.params)
+    await staffApplication(app, request, id)
+    const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: `static-parking-${id}` } })
+    const config = await resolveOssConfig(app.prisma)
+    if (!asset || asset.storageProvider !== 'oss' || !asset.objectKey || !matchesStaticParkingMediaKey(asset.objectKey, id, config.pathPrefix)) throw createHttpError(404, '媒体不存在或尚未进入 OSS')
+    const client = createOssClient(config)
+    if (!client || !isOssConfigUsable(config)) throw createHttpError(503, 'OSS 当前不可用，无法读取媒体')
+    const content = await readOssAssetContent({ objectKey: asset.objectKey, storage: { get: key => client.get(key) } })
+    return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(content)
   })
   app.post(`${base}/:id/intake`, { preHandler: [app.authenticate] }, async request => {
     const { id } = params.parse(request.params)
@@ -141,7 +184,8 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
       const uses = Array.isArray(libraryVehicle.businessForms) ? libraryVehicle.businessForms.filter((v): v is string => typeof v === 'string') : []
       await tx.vehicle.update({ where: { id: libraryVehicle.id }, data: { businessForms: [...new Set([...uses, 'static_hosting'])] } })
       const vehicle = await tx.staticParkingVehicle.create({ data: { libraryVehicleId: libraryVehicle.id, applicationId: id, vin: body.vin, licensePlate: body.licensePlate, vehicleName: libraryVehicle.name, mileage: body.mileage, inspectorId: request.user.sub } })
-      await tx.staticParkingRecord.create({ data: { vehicleId: vehicle.id, kind: 'intake', category: 'inspection', description: `${body.description}\n交车确认人：${body.signerName}`, occurredAt: startAt, media, authorId: request.user.sub } })
+      const record = await tx.staticParkingRecord.create({ data: { vehicleId: vehicle.id, kind: 'intake', category: 'inspection', description: `${body.description}\n交车确认人：${body.signerName}`, occurredAt: startAt, media, authorId: request.user.sub } })
+      await createMediaReferences(tx, media, 'static-parking-record', record.id, 'media', 'evidence')
       await audit(tx, request, 'intake', vehicle.id)
       return vehicle
     }))
@@ -159,6 +203,7 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
     return success(await app.prisma.$transaction(async tx => {
       const media = await resolveMedia(tx, body.mediaIds, a.id, request.user.sub)
       const record = await tx.staticParkingRecord.create({ data: { vehicleId: a.vehicle!.id, kind: body.kind, category: body.category, description: body.description, occurredAt, media, status: body.kind === 'incident' ? 'open' : 'completed', authorId: request.user.sub } })
+      await createMediaReferences(tx, media, 'static-parking-record', record.id, 'media', 'evidence')
       await audit(tx, request, 'record.create', record.id)
       return record
     }))
@@ -173,6 +218,7 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
       if (!changed.count) throw createHttpError(409, '事件不存在或已经解决')
       const media = await resolveMedia(tx, body.mediaIds, id, request.user.sub)
       const update = await tx.staticParkingRecordUpdate.create({ data: { recordId, status: body.status, description: body.description, media, authorId: request.user.sub } })
+      await createMediaReferences(tx, media, 'static-parking-record-update', update.id, 'media', 'evidence')
       await audit(tx, request, 'incident.update', recordId)
       return update
     }))

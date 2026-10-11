@@ -7,13 +7,22 @@ function normalizeString(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+function normalizeAssetId(value) {
+  const normalized = normalizeString(value)
+  if (!normalized || /[\s/\\]/.test(normalized) || /^[a-z][a-z\d+.-]*:/i.test(normalized)) {
+    return ''
+  }
+
+  return normalized
+}
+
 function normalizePhotoList(value) {
   if (Array.isArray(value)) {
-    return value.filter((item) => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+    return value.map((item) => normalizeAssetId(item)).filter(Boolean)
   }
 
   if (typeof value === 'string') {
-    return value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean)
+    return value.split(/[,\n]/).map((item) => normalizeAssetId(item)).filter(Boolean)
   }
 
   return []
@@ -69,8 +78,8 @@ export function buildStructuredCompletionResult(task, input = {}) {
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
   const summary = normalizeString(source.summary)
   const note = normalizeString(source.note)
-  const photos = normalizePhotoList(source.photos)
-  const signatureImage = normalizeString(source.signatureImage)
+  const assetIds = normalizePhotoList(source.assetIds)
+  const signatureAssetId = normalizeAssetId(source.signatureAssetId)
   const signatureSigner = normalizeString(source.signatureSigner || source.signerName)
   const locationAddress = normalizeString(source.locationAddress || source.locationName)
   const latitude = normalizeOptionalNumber(source.latitude)
@@ -82,19 +91,19 @@ export function buildStructuredCompletionResult(task, input = {}) {
   const photoWatermarkText = normalizeString(source.photoWatermarkText)
   const exceptionDescription = normalizeString(source.exceptionDescription)
   const exceptionSeverity = normalizeString(source.exceptionSeverity) || 'normal'
-  const exceptionPhotos = normalizePhotoList(source.exceptionPhotos)
+  const exceptionAssetIds = normalizePhotoList(source.exceptionAssetIds)
   const checklistResults = Array.isArray(source.checklistResults)
     ? source.checklistResults.map((item) => normalizeChecklistResult(item)).filter(Boolean)
     : []
   const inspectionNote = normalizeString(source.inspectionNote)
   const vin = normalizeString(source.vin).toUpperCase()
-  const attachments = uniqueStrings([...photos, signatureImage, ...exceptionPhotos])
+  const attachments = uniqueStrings([...assetIds, signatureAssetId, ...exceptionAssetIds])
   const metrics = {}
 
-  if (signatureImage || signatureSigner) {
+  if (signatureAssetId || signatureSigner) {
     metrics.signature = {
       ...(signatureSigner ? { signerName: signatureSigner } : {}),
-      ...(signatureImage ? { imageUrl: signatureImage } : {})
+      ...(signatureAssetId ? { assetId: signatureAssetId } : {})
     }
   }
 
@@ -133,7 +142,7 @@ export function buildStructuredCompletionResult(task, input = {}) {
           severity: exceptionSeverity,
           resolved: source.exceptionResolved === true,
           remark: exceptionDescription,
-          ...(exceptionPhotos.length > 0 ? { attachments: exceptionPhotos } : {})
+          ...(exceptionAssetIds.length > 0 ? { assetIds: exceptionAssetIds } : {})
         }
       ]
     : []
@@ -157,7 +166,7 @@ export function buildStructuredCompletionResult(task, input = {}) {
     ...(summary ? { summary } : {}),
     ...(note ? { note } : {}),
     ...(vin ? { vin } : {}),
-    ...(attachments.length > 0 ? { attachments } : {}),
+    ...(attachments.length > 0 ? { assetIds: attachments } : {}),
     ...(checklist.length > 0 ? { checklist } : {}),
     ...(Object.keys(metrics).length > 0 ? { metrics } : {}),
     ...(issueReports.length > 0 ? { issueReports } : {})

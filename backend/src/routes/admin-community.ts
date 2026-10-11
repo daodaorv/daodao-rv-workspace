@@ -1,3 +1,4 @@
+import { normalizeRichContent } from '../lib/rich-content.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -142,11 +143,11 @@ function ensurePcAdmin(request: { user: { userType: string } }, reply: FastifyRe
   return true
 }
 
-function toAuthorPayload(author: { id: string; nickname: string; avatar: string; phone: string }) {
+function toAuthorPayload(author: { id: string; nickname: string; avatarAsset?: { url: string } | null; phone: string }) {
   return {
     id: author.id,
     nickname: author.nickname,
-    avatar: author.avatar,
+    avatar: author.avatarAsset?.url ?? '',
     phone: author.phone
   }
 }
@@ -165,7 +166,7 @@ function toCommentPayload(comment: {
   author: {
     id: string
     nickname: string
-    avatar: string
+    avatarAsset?: { url: string } | null
     phone: string
   }
 }) {
@@ -198,7 +199,7 @@ function toCommentModerationPayload(comment: {
   author: {
     id: string
     nickname: string
-    avatar: string
+    avatarAsset?: { url: string } | null
     phone: string
   }
   post: {
@@ -223,7 +224,7 @@ function toPostPayload(post: CommunityPostRecord & {
   author: {
     id: string
     nickname: string
-    avatar: string
+    avatarAsset?: { url: string } | null
     phone: string
   }
   comments?: Array<{
@@ -237,7 +238,7 @@ function toPostPayload(post: CommunityPostRecord & {
     author: {
       id: string
       nickname: string
-      avatar: string
+      avatarAsset?: { url: string } | null
       phone: string
     }
   }>
@@ -249,7 +250,7 @@ function toPostPayload(post: CommunityPostRecord & {
     type: normalizePostType(post.type),
     status: normalizePostStatus(post.status),
     title: post.title,
-    content: post.content,
+    richContent: normalizeRichContent(post.richContent),
     images: pickStringArray(post.images),
     tags: pickStringArray(post.tags),
     location: post.location ?? '',
@@ -259,6 +260,7 @@ function toPostPayload(post: CommunityPostRecord & {
     commentCount: post.commentCount,
     favoriteCount: post.favoriteCount,
     isFeatured: post.isFeatured,
+    mediaStatus: post.mediaStatus ?? 'ready',
     comments: post.comments?.map(toCommentPayload) ?? [],
     createdAt: post.createdAt.toISOString(),
     updatedAt: post.updatedAt.toISOString()
@@ -503,13 +505,13 @@ function toReportPayload(
     reporter: {
       id: string
       nickname: string
-      avatar: string
+      avatarAsset?: { url: string } | null
       phone: string
     }
     handler?: {
       id: string
       nickname: string
-      avatar: string
+      avatarAsset?: { url: string } | null
       phone: string
     } | null
   },
@@ -646,7 +648,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
         ? {
             OR: [
               { title: { contains: query.keyword } },
-              { content: { contains: query.keyword } },
+              { title: { contains: query.keyword } },
               { author: { nickname: { contains: query.keyword } } }
             ]
           }
@@ -662,7 +664,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
             select: {
               id: true,
               nickname: true,
-              avatar: true,
+              avatarAsset: { select: { url: true } },
               phone: true
             }
           }
@@ -697,7 +699,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         },
@@ -707,7 +709,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
               select: {
                 id: true,
                 nickname: true,
-                avatar: true,
+                avatarAsset: { select: { url: true } },
                 phone: true
               }
             }
@@ -737,12 +739,17 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
     const existing = await app.prisma.communityPost.findUnique({
       where: { id },
       select: {
-        id: true
+        id: true,
+        mediaStatus: true
       }
     })
 
     if (!existing) {
       return reply.status(404).send({ code: 404, message: 'community post not found', data: null })
+    }
+
+    if (body.action === 'approve' && existing.mediaStatus !== 'ready') {
+      return reply.status(409).send({ code: 409, message: '社区媒体尚未完成，暂不能审核发布', data: null })
     }
 
     const nextStatus = body.action === 'approve' ? 'PUBLISHED' : 'REJECTED'
@@ -757,7 +764,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         },
@@ -767,7 +774,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
               select: {
                 id: true,
                 nickname: true,
-                avatar: true,
+                avatarAsset: { select: { url: true } },
                 phone: true
               }
             }
@@ -819,7 +826,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
             select: {
               id: true,
               nickname: true,
-              avatar: true,
+              avatarAsset: { select: { url: true } },
               phone: true
             }
           },
@@ -862,7 +869,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         },
@@ -895,7 +902,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         },
@@ -965,7 +972,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
             select: {
               id: true,
               nickname: true,
-              avatar: true,
+              avatarAsset: { select: { url: true } },
               phone: true
             }
           },
@@ -973,7 +980,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
             select: {
               id: true,
               nickname: true,
-              avatar: true,
+              avatarAsset: { select: { url: true } },
               phone: true
             }
           }
@@ -1011,7 +1018,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         },
@@ -1019,7 +1026,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         }
@@ -1117,7 +1124,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         },
@@ -1125,7 +1132,7 @@ export async function registerAdminCommunityRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nickname: true,
-            avatar: true,
+            avatarAsset: { select: { url: true } },
             phone: true
           }
         }

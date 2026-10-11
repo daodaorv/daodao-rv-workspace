@@ -27,13 +27,12 @@ describe('admin vehicles page flow', () => {
     const vehicle = normalizeAdminVehiclePayload({
       id: 'vehicle-1', storeId: 'store-1', name: '房车', brand: '品牌', model: '型号',
       vehicleType: 'motorhome_c', status: 'available', rentalBasePriceCents: 68000,
-      parameters: { code: '001', enabled: true }, configurations: ['太阳能板'],
+      parameters: { code: '001', enabled: true },
       dimensions: { lengthMm: 5990, widthMm: 2100, heightMm: 2800 },
       store: {}, summary: {}
     })
     const form = buildVehicleProfileForm(vehicle)
     expect(form.parametersText).toContain('001')
-    expect(form.configurationsText).toBe('太阳能板')
     expect(form.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
   })
   it('guards duplicate loads and normalizes status filters', () => {
@@ -640,7 +639,7 @@ describe('admin vehicles page flow', () => {
         mileage: 12880,
         handlerName: ' 杭州门店整备组 ',
         description: ' 更换机油 ',
-        attachmentsText: ' https://example.com/a.jpg \n\n '
+        assetIds: [' asset-vehicle-1 ', '', 'asset-vehicle-1']
       }
     })).toEqual({
       status: 'ready',
@@ -654,7 +653,7 @@ describe('admin vehicles page flow', () => {
         mileage: 12880,
         handlerName: '杭州门店整备组',
         description: '更换机油',
-        attachments: ['https://example.com/a.jpg']
+        assetIds: ['asset-vehicle-1']
       }
     })
 
@@ -694,7 +693,6 @@ describe('admin vehicles page flow', () => {
         storeId: 'store_hz_001',
         status: 'available',
         licensePlate: '浙A-RV777',
-        vin: 'LDDRV202605050777',
         sourceType: 'partner',
         telematicsProvider: 'iot_vendor',
         telematicsDeviceId: 'IMEI-860000000000002',
@@ -735,11 +733,10 @@ describe('admin vehicles page flow', () => {
     if (plan.status !== 'ready') return
     expect(plan.payload).toMatchObject({
       name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePriceCents: 68000,
-      seats: 6, beds: 5, description: richDescription,
+      seats: 6, beds: 5, richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: richDescription }], assets: [] },
       storeId: 'store_hz_001',
       status: 'available',
       licensePlate: '浙A-RV777',
-      vin: 'LDDRV202605050777',
       sourceType: 'self_operated',
       reason: '新增车辆'
     })
@@ -754,7 +751,7 @@ describe('admin vehicles page flow', () => {
     expect(normalizeRichTextHtml('<img src="x.jpg" alt="">')).toBe('<img src="x.jpg" alt="">')
   })
 
-  it('includes parameters and configurations in create payload', () => {
+  it('includes parameters in create payload', () => {
     const params = { 水箱容量L: 200, 电池容量Ah: 400 }
     const configs = ['太阳能板', '自行车架']
     const plan = buildVehicleCreatePlan({
@@ -762,7 +759,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: ' 房车 ', brand: ' 品牌 ', model: ' 型号 ', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parametersText: JSON.stringify(params), configurations: configs, dimensions: {},
+        parametersText: JSON.stringify(params), dimensions: {},
         businessForms: ['rental'],
         storeId: ' store_hz_001 ',
         status: ' available ',
@@ -775,10 +772,9 @@ describe('admin vehicles page flow', () => {
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') return
     expect(plan.payload.parameters).toEqual(params)
-    expect(plan.payload.configurations).toEqual(configs)
   })
 
-  it('defaults parameters and configurations when omitted in create form', () => {
+  it('defaults parameters when omitted in create form', () => {
     const plan = buildVehicleCreatePlan({
       activeVehicleId: '',
       form: {
@@ -797,7 +793,6 @@ describe('admin vehicles page flow', () => {
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') return
     expect(plan.payload.parameters).toEqual({})
-    expect(plan.payload.configurations).toEqual([])
   })
 
   it('preserves complex parameter types through JSON text round-trip', () => {
@@ -897,7 +892,7 @@ describe('admin vehicles page flow', () => {
       form: {
         name: '房车', brand: '品牌', model: '型号', vehicleType: 'motorhome_c', rentalBasePrice: 680,
         seats: 6, beds: 5, transmission: '', fuelType: '', description: '', images: [], features: [],
-        parametersText: '', dimensions: dims, configurations: [],
+        parametersText: '', dimensions: dims,
         businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
         licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
@@ -1045,7 +1040,7 @@ describe('admin vehicles page flow', () => {
         occurredAt: '2026-11-01T08:00:00.000Z',
         reason: ' lifecycle complete ',
         description: ' no longer rentable ',
-        attachmentsText: ' https://example.com/retire.pdf \n\n '
+        assetIds: [' asset-retire-1 ', '']
       }
     })).toEqual({
       status: 'ready',
@@ -1055,7 +1050,7 @@ describe('admin vehicles page flow', () => {
         occurredAt: '2026-11-01T08:00:00.000Z',
         reason: 'lifecycle complete',
         description: 'no longer rentable',
-        attachments: ['https://example.com/retire.pdf']
+        assetIds: ['asset-retire-1']
       }
     })
 
@@ -1076,3 +1071,5 @@ describe('admin vehicles page flow', () => {
     expect(getVehicleSourceTypeLabel('hosting')).toBe('托管车辆')
   })
 })
+
+

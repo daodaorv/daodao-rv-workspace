@@ -31,8 +31,8 @@ function createApplication(
     cityName: '杭州',
     storeId: 'store_hz_001',
     storeName: '杭州西湖门店',
-    licenseImage: 'https://assets.example/license.jpg',
-    photos: ['https://assets.example/car-1.jpg'],
+    licenseAssetId: 'asset-license-1',
+    photoAssetIds: ['asset-car-1'],
     status: 'pending',
     reviewRemark: null,
     createdAt: '2026-05-01T08:00:00.000Z',
@@ -46,8 +46,8 @@ function createApplication(
     vehicleId: null,
     bindingId: null,
     contractNo: null,
-    contractFileUrl: null,
-    signatureAssetUrl: null,
+    contractFileAssetId: null,
+    signatureAssetId: null,
     onboardedAt: null,
     ...overrides
   }
@@ -142,8 +142,8 @@ describe('hosting owner-car page flow guards', () => {
         cityName: '杭州',
         storeId: {},
         storeName: 'Store',
-        licenseImage: undefined,
-        photos: ['keep.jpg', 123, '', null],
+        licenseAssetId: undefined,
+        photoAssetIds: ['keep.jpg', 123, '', null],
         status: 'pending',
         reviewRemark: undefined,
         createdAt: '2026-05-01',
@@ -157,8 +157,8 @@ describe('hosting owner-car page flow guards', () => {
         vehicleId: ' vehicle_001 ',
         bindingId: ' binding_001 ',
         contractNo: ' HC-2026-001 ',
-        contractFileUrl: ' https://example.com/contract.pdf ',
-        signatureAssetUrl: ' https://example.com/signature.png ',
+        contractFileAssetId: ' asset-contract-1 ',
+        signatureAssetId: ' asset-signature-1 ',
         onboardedAt: '2026-05-10T08:00:00.000Z'
       })
     ).toEqual({
@@ -170,8 +170,8 @@ describe('hosting owner-car page flow guards', () => {
       cityName: '杭州',
       storeId: '',
       storeName: 'Store',
-      licenseImage: undefined,
-      photos: ['keep.jpg', ''],
+      licenseAssetId: undefined,
+      photoAssetIds: ['keep.jpg', ''],
       status: 'pending',
       reviewRemark: undefined,
       createdAt: '2026-05-01',
@@ -188,8 +188,8 @@ describe('hosting owner-car page flow guards', () => {
       vehicleId: 'vehicle_001',
       bindingId: 'binding_001',
       contractNo: 'HC-2026-001',
-      contractFileUrl: 'https://example.com/contract.pdf',
-      signatureAssetUrl: 'https://example.com/signature.png',
+      contractFileAssetId: 'asset-contract-1',
+      signatureAssetId: 'asset-signature-1',
       onboardedAt: '2026-05-10T08:00:00.000Z'
     })
   })
@@ -346,17 +346,17 @@ describe('hosting owner-car page flow guards', () => {
         application: createApplication({
           status: 'verify_pending',
           fulfillmentTaskId: ' task-hosting-1 ',
-          photos: ['https://assets.example/car-1.jpg']
+          photoAssetIds: ['asset-car-1']
         }),
         draft: {
           ...buildDefaultHostingOwnerCarVerificationDraft(),
           vin: ' lddrv202605240001 ',
           licensePlate: ' 浙A12345 ',
           vehicleStatus: 'available',
-          photoUrls: 'https://assets.example/car-1.jpg\nhttps://assets.example/car-2.jpg',
-          signatureAssetUrl: ' https://assets.example/signature.png ',
+          photoAssetIds: 'asset-car-1\nasset-car-2',
+          signatureAssetId: ' asset-signature-1 ',
           contractNo: ' HC-2026-001 ',
-          contractFileUrl: ' https://assets.example/contract.pdf ',
+          contractFileAssetId: ' asset-contract-1 ',
           contractSignedAt: '2026-05-24 10:00:00',
           contractStartDate: '2026-05-25',
           contractEndDate: '2027-05-24',
@@ -384,20 +384,20 @@ describe('hosting owner-car page flow guards', () => {
               label: 'PC 端核验入库',
               passed: true,
               remark: '车辆资料齐全，准予入库运营',
-              attachments: ['https://assets.example/car-1.jpg', 'https://assets.example/car-2.jpg']
+              assetIds: ['asset-car-1', 'asset-car-2']
             }
           ],
-          attachments: ['https://assets.example/car-1.jpg', 'https://assets.example/car-2.jpg']
+          assetIds: ['asset-car-1', 'asset-car-2']
         },
         assetIntake: {
           vin: 'LDDRV202605240001',
           licensePlate: '浙A12345',
           vehicleStatus: 'available',
-          image: 'https://assets.example/car-1.jpg',
-          photos: ['https://assets.example/car-1.jpg', 'https://assets.example/car-2.jpg'],
-          signatureAssetUrl: 'https://assets.example/signature.png',
+          imageAssetId: 'asset-car-1',
+          photoAssetIds: ['asset-car-1', 'asset-car-2'],
+          signatureAssetId: 'asset-signature-1',
           contractNo: 'HC-2026-001',
-          contractFileUrl: 'https://assets.example/contract.pdf',
+          contractFileAssetId: 'asset-contract-1',
           contractSignedAt: '2026-05-24 10:00:00',
           contractStartDate: '2026-05-25',
           contractEndDate: '2027-05-24',

@@ -1,4 +1,5 @@
 import type { RentalRuleDocument, RentalRuleProductType, RentalRuleSection, RentalRuleSectionItem } from '@/api/types/rental-rules'
+import { htmlToRichContentDocument, richContentToEditorHtml, type RichContentDocument } from '@/shared/rich-content'
 
 type UnsafeRentalRuleSection = Partial<Record<keyof RentalRuleSection, unknown>>
 type UnsafeRentalRuleSectionItem = Partial<Record<keyof RentalRuleSectionItem, unknown>>
@@ -45,7 +46,7 @@ export function createEditableRentalRuleSection(section?: UnsafeRentalRuleSectio
           .filter(isPlainRecord)
           .map((item) => createEditableRentalRuleItem(item as UnsafeRentalRuleSectionItem))
       : [],
-    content: normalizeOptionalString(section?.content),
+    draftText: richContentToEditorHtml(section?.richContent as RichContentDocument),
     ...(Array.isArray(section?.images) && section.images.map(normalizeOptionalString).filter(Boolean).length > 0
       ? { images: section.images.map(normalizeOptionalString).filter(Boolean) }
       : {})
@@ -121,7 +122,7 @@ export function buildRentalRulesSavePlan(state: {
           description: trimOptionalString((item as UnsafeRentalRuleSectionItem).description)
         }))
       : [],
-    content: trimOptionalString(section.content),
+    richContent: htmlToRichContentDocument(trimOptionalString(section.draftText)),
     ...(Array.isArray(section.images) && section.images.map((image) => trimOptionalString(image)).filter(Boolean).length > 0
       ? { images: section.images.map((image) => trimOptionalString(image)).filter(Boolean) }
       : {})
@@ -158,8 +159,9 @@ export function buildRentalRulesSavePlan(state: {
         summary: section.summary || undefined,
         highlight: section.highlight || undefined,
         items: section.items,
-        content: section.content || undefined,
+        richContent: section.richContent,
       }))
     }
   } as const
 }
+

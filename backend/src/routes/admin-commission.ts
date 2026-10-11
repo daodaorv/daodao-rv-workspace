@@ -13,8 +13,15 @@ import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { createReadStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { env } from '../config/env.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
+import { readOssAssetContent } from '../services/media-asset-service.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
 
 const participantRoleSchema = z.enum(['platform', 'partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'])
+
+export function matchesCommissionSettlementProofKey(objectKey: string | null | undefined, batchId: string, pathPrefix = '') {
+  return matchesMediaObjectKey(objectKey, { domain: 'finance', entityId: batchId, purpose: 'transfer-proof', visibility: 'private' }, pathPrefix)
+}
 const participantSchema = z.object({ partyId: z.string().trim().min(1).max(120), role: participantRoleSchema, basisPoints: z.number().int().min(0).max(10000) }).strict()
 function validateParticipants(value: unknown) {
   const participants = z.array(participantSchema).min(1).max(100).parse(value)
@@ -273,7 +280,7 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const batch = await app.prisma.commissionSettlementBatch.findUnique({ where: { id }, select: { id: true } })
     if (!batch) throw createHttpError(404, '分润结算单不存在')
-    const uploaded = await persistMultipartUpload(app, request, `commission-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024 })
+    const uploaded = await persistMultipartUpload(app, request, `commission-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024, mediaDescriptor: { domain: 'finance', entityId: id, purpose: 'transfer-proof', visibility: 'private' } })
     return success({ id: uploaded.id, mimeType: uploaded.mimeType, url: `/api/admin/v1/commission/settlement-batches/${encodeURIComponent(id)}/payment-proofs/${encodeURIComponent(uploaded.id)}` })
   })
 
@@ -283,6 +290,14 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: `commission-settlement-${id}` } })
     const batch = await app.prisma.commissionSettlementBatch.findFirst({ where: { id, paymentProofAssetIds: { array_contains: [assetId] } }, select: { id: true } })
     if (!asset || !batch) throw createHttpError(404, '付款凭证不存在')
+    if (asset.storageProvider === 'oss' && asset.objectKey) {
+      const config = await resolveOssConfig(app.prisma)
+      if (!matchesCommissionSettlementProofKey(asset.objectKey, id, config.pathPrefix)) throw createHttpError(404, '付款凭证目录无效')
+      const client = createOssClient(config)
+      if (!client || !isOssConfigUsable(config)) throw createHttpError(502, 'OSS 配置不可用')
+      const content = await readOssAssetContent({ objectKey: asset.objectKey, storage: { get: key => client.get(key) } })
+      return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(content)
+    }
     const uploadRoot = `${path.resolve(env.UPLOAD_BASE_DIR)}${path.sep}`
     const resolvedAssetPath = path.resolve(asset.path)
     if (!resolvedAssetPath.startsWith(uploadRoot) || !existsSync(resolvedAssetPath)) throw createHttpError(404, '付款凭证文件不存在')

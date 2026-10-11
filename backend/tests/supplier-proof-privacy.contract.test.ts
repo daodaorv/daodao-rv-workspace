@@ -1,5 +1,7 @@
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { randomUUID } from 'node:crypto'
-import { unlink } from 'node:fs/promises'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -40,7 +42,8 @@ it('denies public payment proof URLs but permits the authorized bound proof endp
     const asset=await prisma.fileAsset.findUniqueOrThrow({where:{id:assetId}})
     assetPath=asset.path
     expect(asset.url).toBe('')
-    expect(asset.storageProvider).toBe('local')
+    expect(asset.storageProvider).toBe('oss')
+    expect(memoryOss.object(asset.objectKey!)?.acl).toBe('private')
     const publicUrl=`/uploads/${asset.kind}/${asset.path.replaceAll('\\', '/').split('/').at(-1)}`
     expect((await app.inject({method:'GET',url:publicUrl})).statusCode).toBe(404)
     expect((await app.inject({method:'GET',url:publicUrl.replace('supplier-settlement','supplier%2Dsettlement')})).statusCode).toBe(404)
@@ -56,6 +59,6 @@ it('denies public payment proof URLs but permits the authorized bound proof endp
   } finally {
     await prisma.settlementBatch.delete({where:{id:batch.id}})
     if(assetId)await prisma.fileAsset.delete({where:{id:assetId}})
-    if(assetPath)await unlink(assetPath)
+    if(assetPath)await memoryOss.delete(assetPath)
   }
 })

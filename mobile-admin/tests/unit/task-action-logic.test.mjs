@@ -1,4 +1,4 @@
-﻿import test from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
@@ -81,7 +81,7 @@ test('buildCompleteTaskAction attaches structured onsite completion result for f
       },
       {
         summary: ' 车厢清洁完成 ',
-        photos: ' /clean/a.jpg, /clean/b.jpg ',
+        assetIds: ' asset-clean-a, asset-clean-b ',
         checklistResults: [
           { code: ' interior ', checked: true, note: ' 已清洁 ' },
           { code: 'bad', note: '缺少勾选态' },
@@ -97,7 +97,7 @@ test('buildCompleteTaskAction attaches structured onsite completion result for f
       completionResult: {
         resultType: 'onsite_task_completion',
         summary: '车厢清洁完成',
-        attachments: ['/clean/a.jpg', '/clean/b.jpg'],
+        assetIds: ['asset-clean-a', 'asset-clean-b'],
         checklist: [
           { code: 'interior', passed: true, remark: '已清洁' }
         ]
@@ -134,13 +134,20 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
       },
       {
         summary: ' 取车验车完成 ',
-        photos: [
-          ' https://assets.example/pickup/front.jpg ',
-          'https://assets.example/pickup/front.jpg',
-          'https://assets.example/pickup/mileage.jpg'
+        assetIds: [
+          ' asset-pickup-front ',
+          'asset-pickup-front',
+          'asset-pickup-mileage',
+          'https://assets.example/pickup/legacy.jpg',
+          'blob:legacy-pickup.jpg',
+          'wxfile://legacy-pickup.jpg',
+          'file:///legacy-pickup.jpg',
+          'data:image/png;base64,legacy',
+          '/tmp/legacy-pickup.jpg',
+          'C:\\tmp\\legacy-pickup.jpg'
         ],
         signatureSigner: ' 张三 ',
-        signatureImage: ' https://assets.example/pickup/signature.png ',
+        signatureAssetId: ' asset-pickup-signature ',
         locationAddress: ' 杭州西湖门店 ',
         latitude: '30.2501',
         longitude: '120.1551',
@@ -151,7 +158,7 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
         photoWatermarkText: '叨叨房车现场验车 / 任务 TK1 / 时间 2026-05-26T09:00:00.000Z',
         exceptionDescription: ' 遮阳棚轻微划痕 ',
         exceptionSeverity: ' normal ',
-        exceptionPhotos: 'https://assets.example/pickup/scratch.jpg'
+        exceptionAssetIds: 'asset-pickup-scratch'
       }
     ),
     {
@@ -163,11 +170,11 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
         resultType: 'mobile_onsite_inspection',
         taskType: 'pickup',
         summary: '取车验车完成',
-        attachments: [
-          'https://assets.example/pickup/front.jpg',
-          'https://assets.example/pickup/mileage.jpg',
-          'https://assets.example/pickup/signature.png',
-          'https://assets.example/pickup/scratch.jpg'
+        assetIds: [
+          'asset-pickup-front',
+          'asset-pickup-mileage',
+          'asset-pickup-signature',
+          'asset-pickup-scratch'
         ],
         checklist: [
           {
@@ -180,7 +187,7 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
         metrics: {
           signature: {
             signerName: '张三',
-            imageUrl: 'https://assets.example/pickup/signature.png'
+            assetId: 'asset-pickup-signature'
           },
           location: {
             address: '杭州西湖门店',
@@ -205,7 +212,7 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
             severity: 'normal',
             resolved: false,
             remark: '遮阳棚轻微划痕',
-            attachments: ['https://assets.example/pickup/scratch.jpg']
+            assetIds: ['asset-pickup-scratch']
           }
         ]
       },

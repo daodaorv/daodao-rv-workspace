@@ -15,7 +15,7 @@ beforeAll(async () => {
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   expect(login.statusCode).toBe(200)
   adminToken = login.json().data.token
-  await prisma.account.create({ data: { id, phone: `test-${id}`, passwordHash: 'unused', nickname: '套餐合同测试', avatar: '', userType: 'customer', roles: ['customer'], balance: 1000000 } })
+  await prisma.account.create({ data: { id, phone: `test-${id}`, passwordHash: 'unused', nickname: '套餐合同测试', userType: 'customer', roles: ['customer'], balance: 1000000 } })
   customerToken = app.jwt.sign({ sub: id, phone: `test-${id}`, userType: 'customer', roles: [] })
   const template = await prisma.store.findFirstOrThrow()
   storeId = `parking-store-${id}`

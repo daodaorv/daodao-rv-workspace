@@ -321,6 +321,7 @@ export interface TransferProofRecord {
   paymentId?: string | null
   orderNo: string
   imageUrls: string[]
+  assetIds?: string[]
   remark?: string | null
   reviewStatus?: string | null
   reviewRemark?: string | null
@@ -986,6 +987,7 @@ export interface AdminVehicleRecord {
   features?: unknown[]
   tags?: unknown[]
   licensePlate?: string | null
+  /** 仅供托管/静态停放等运营流程读取，车辆主档表单不使用。 */
   vin?: string | null
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {}) | null
   operationCertificateNo?: string | null
@@ -993,7 +995,6 @@ export interface AdminVehicleRecord {
   insuranceExpireAt?: string | null
   inspectionExpireAt?: string | null
   nextMaintenanceAt?: string | null
-  assetOwner?: string | null
   adminNotes?: string | null
   telematicsProvider?: string | null
   telematicsDeviceId?: string | null
@@ -1077,7 +1078,7 @@ export interface AdminVehicleOperationRecord {
   mileage?: number | null
   handlerName?: string | null
   description?: string | null
-  attachments: string[]
+  assetIds: string[]
   createdById?: string | null
   createdAt?: string
   updatedAt?: string
@@ -1334,6 +1335,7 @@ export interface UpdateAdminVehicleProfileParams {
   features?: string[]
   tags?: string[]
   licensePlate?: string
+  /** @deprecated 车辆主档不再提交 VIN。 */
   vin?: string
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {})
   operationCertificateNo?: string
@@ -1341,7 +1343,6 @@ export interface UpdateAdminVehicleProfileParams {
   insuranceExpireAt?: string
   inspectionExpireAt?: string
   nextMaintenanceAt?: string
-  assetOwner?: string
   adminNotes?: string
   telematicsProvider?: string
   telematicsDeviceId?: string
@@ -1375,7 +1376,7 @@ export interface CreateAdminVehicleOperationRecordParams {
   mileage?: number
   handlerName?: string
   description?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export interface TransferAdminVehicleParams {
@@ -1392,7 +1393,7 @@ export interface RetireAdminVehicleParams {
   occurredAt?: string
   reason: string
   description?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export interface RetireAdminVehicleResult {
@@ -1409,7 +1410,6 @@ export interface CreateAdminVehicleParams extends Omit<UpdateAdminVehicleProfile
   brandModelProfileId?: string
   storeId: string
   licensePlate: string
-  vin: string
   status?: 'available' | 'locked' | 'maintenance' | 'offline' | 'in_use' | 'cleaning' | string
   reason: string
 }
@@ -4089,8 +4089,8 @@ export interface HostingOwnerCarApplicationRecord {
   cityName: string
   storeId: string
   storeName: string
-  licenseImage?: string | null
-  photos?: string[]
+  licenseAssetId?: string | null
+  photoAssetIds?: string[]
   status: HostingOwnerCarApplicationStatus | (string & {})
   reviewRemark?: string | null
   createdAt: string
@@ -4107,8 +4107,8 @@ export interface HostingOwnerCarApplicationRecord {
   vehicleId?: string | null
   bindingId?: string | null
   contractNo?: string | null
-  contractFileUrl?: string | null
-  signatureAssetUrl?: string | null
+  contractFileAssetId?: string | null
+  signatureAssetId?: string | null
   onboardedAt?: string | null
 }
 
@@ -4752,7 +4752,7 @@ export interface AdminCampsiteDetailPayload extends AdminCampsiteRecord {
   longitude: number
   announcement: string
   description: string
-  descriptionHtml: string
+  richContent: unknown
   features: string[]
   facilities: AdminCampsiteFacility[]
   checkInNotices: string[]
@@ -5510,11 +5510,11 @@ export interface FulfillmentTaskAssetIntakeInput {
   vin: string
   licensePlate: string
   vehicleStatus?: 'available' | 'maintenance' | 'offline'
-  image?: string
-  photos?: string[]
-  signatureAssetUrl: string
+  imageAssetId?: string
+  photoAssetIds?: string[]
+  signatureAssetId: string
   contractNo: string
-  contractFileUrl: string
+  contractFileAssetId: string
   contractSignedAt?: string
   contractStartDate?: string
   contractEndDate?: string

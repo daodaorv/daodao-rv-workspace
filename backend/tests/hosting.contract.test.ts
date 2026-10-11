@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let accessToken = ''
@@ -43,6 +46,28 @@ async function login(phone: string) {
   return response.json().data.token as string
 }
 
+const HOSTING_TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
+async function createHostingMediaFixture() {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const createSession = async (purpose: 'driver-license' | 'gallery') => {
+    const id = `test-hosting-${purpose}-${suffix}`
+    await prisma.mediaUploadSession.create({ data: { id, domain: 'hosting', purpose, visibility: 'private', createdBy: customerAccountId, expiresAt: new Date(Date.now() + 60 * 60_000) } })
+    return id
+  }
+  const createAsset = async (sessionId: string, purpose: 'driver-license' | 'gallery', filename: string) => {
+    const objectKey = `private/draft/${sessionId}/${purpose}/${filename}`
+    await memoryOss.put(objectKey, HOSTING_TEST_PNG, { mime: 'image/png', headers: { 'x-oss-object-acl': 'private', 'x-oss-forbid-overwrite': 'true' } })
+    return prisma.fileAsset.create({ data: { kind: 'test-hosting', url: '', path: objectKey, objectKey, filename, mimeType: 'image/png', size: HOSTING_TEST_PNG.length, uploadedBy: customerAccountId, storageProvider: 'oss', mirrorStatus: 'synced', uploadSessionId: sessionId } })
+  }
+  const licenseUploadSessionId = await createSession('driver-license')
+  const photoUploadSessionId = await createSession('gallery')
+  const license = await createAsset(licenseUploadSessionId, 'driver-license', 'license.png')
+  const photoOne = await createAsset(photoUploadSessionId, 'gallery', 'photo-one.png')
+  const photoTwo = await createAsset(photoUploadSessionId, 'gallery', 'photo-two.png')
+  return { licenseUploadSessionId, photoUploadSessionId, licenseAssetId: license.id, photoAssetIds: [photoOne.id, photoTwo.id] }
+}
+
 async function cleanupHostingArtifacts() {
   await prisma.$executeRawUnsafe(`
     DELETE FROM "Vehicle"
@@ -68,6 +93,9 @@ async function cleanupHostingArtifacts() {
       'owner_car_seed_verified'
     )
   `).catch(() => undefined)
+  await prisma.mediaPromotionJob.deleteMany({ where: { ownerType: 'hosting_owner_car_application' } }).catch(() => undefined)
+  await prisma.fileAsset.deleteMany({ where: { uploadedBy: customerAccountId, kind: 'test-hosting' } }).catch(() => undefined)
+  await prisma.mediaUploadSession.deleteMany({ where: { createdBy: customerAccountId, domain: 'hosting' } }).catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "HostingPurchaseApplication"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "WalletWithdrawal"').catch(() => undefined)
   await prisma.$executeRawUnsafe('DELETE FROM "WalletTransaction"').catch(() => undefined)
@@ -339,6 +367,19 @@ afterAll(async () => {
 })
 
 describe('hosting contract', () => {
+  it('removes legacy URL columns from owner-car applications', async () => {
+    const columns = await prisma.$queryRaw<Array<{ column_name: string }>>`
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'HostingOwnerCarApplication'
+        AND column_name IN ('contractFileUrl', 'signatureAssetUrl')
+      ORDER BY column_name
+    `
+
+    expect(columns).toEqual([])
+  })
+
   it('returns popular hosting models and model detail', async () => {
     const listResponse = await app.inject({
       method: 'GET',
@@ -583,9 +624,6 @@ describe('hosting contract', () => {
   it('creates owner-car applications with real store data and allows admin review', async () => {
     const assetVin = 'LDDRV202600000099'
     const contractNo = 'HOC-CONTRACT-20260509-01'
-    const signatureAssetUrl = 'https://example.com/signatures/hoc-09.png'
-    const contractFileUrl = 'https://example.com/contracts/hoc-09.pdf'
-
     const storeListResponse = await app.inject({
       method: 'GET',
       url: '/api/v1/hosting/stores?cityId=330100'
@@ -607,6 +645,7 @@ describe('hosting contract', () => {
       ])
     })
 
+    const hostingMedia = await createHostingMediaFixture()
     const applyResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/hosting/old-car/apply',
@@ -614,11 +653,10 @@ describe('hosting contract', () => {
         authorization: `Bearer ${accessToken}`
       },
       payload: {
-        licenseImage: 'https://example.com/uploads/owner-car-license.jpg',
-        photos: [
-          'https://example.com/uploads/owner-car-photo-1.jpg',
-          'https://example.com/uploads/owner-car-photo-2.jpg'
-        ],
+        licenseAssetId: hostingMedia.licenseAssetId,
+        photoAssetIds: hostingMedia.photoAssetIds,
+        licenseUploadSessionId: hostingMedia.licenseUploadSessionId,
+        photoUploadSessionId: hostingMedia.photoUploadSessionId,
         ownerName: 'owner car applicant',
         phone: '13800000000',
         cityId: '330100',
@@ -639,17 +677,32 @@ describe('hosting contract', () => {
         cityName: expect.any(String),
         storeId: 'store_hz_001',
         storeName: expect.any(String),
-        licenseImage: 'https://example.com/uploads/owner-car-license.jpg',
-        photos: [
-          'https://example.com/uploads/owner-car-photo-1.jpg',
-          'https://example.com/uploads/owner-car-photo-2.jpg'
-        ],
+        licenseAssetId: hostingMedia.licenseAssetId,
+        photoAssetIds: hostingMedia.photoAssetIds,
         status: 'pending',
+        mediaStatus: 'ready',
         applicant: {
           phone: '13800000000'
         }
       }
     })
+
+    const privateLicense = await app.inject({
+      method: 'GET',
+      url: `/api/v1/media-assets/${hostingMedia.licenseAssetId}/content`,
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(privateLicense.statusCode).toBe(200)
+    expect(privateLicense.headers['cache-control']).toBe('private, no-store')
+    expect(privateLicense.headers['x-content-type-options']).toBe('nosniff')
+    expect(privateLicense.rawPayload).toEqual(HOSTING_TEST_PNG)
+
+    const unauthorizedLicense = await app.inject({
+      method: 'GET',
+      url: `/api/v1/media-assets/${hostingMedia.licenseAssetId}/content`,
+      headers: { authorization: `Bearer ${mobileAdminToken}` }
+    })
+    expect(unauthorizedLicense.statusCode).toBe(403)
 
     const pendingListResponse = await app.inject({
       method: 'GET',
@@ -834,7 +887,17 @@ describe('hosting contract', () => {
       }
     })
 
-    const intakePayload = { vin: assetVin, licensePlate: 'ZJ-HOC-09', signatureAssetUrl, contractNo, contractFileUrl }
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+    const uploadTaskAsset = async (filename: string) => {
+      const boundary = `hosting-asset-${filename}`
+      const response = await app.inject({ method: 'POST', url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/evidence/upload`, headers: { authorization: `Bearer ${mobileAdminToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${filename}\"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]) })
+      expect(response.statusCode, response.body).toBe(200)
+      return response.json().data.id as string
+    }
+    const imageAssetId = await uploadTaskAsset('hosting-image.png')
+    const signatureAssetId = await uploadTaskAsset('hosting-signature.png')
+    const contractFileAssetId = await uploadTaskAsset('hosting-contract.png')
+    const intakePayload = { vin: assetVin, licensePlate: 'ZJ-HOC-09', imageAssetId, photoAssetIds: [imageAssetId], signatureAssetId, contractNo, contractFileAssetId }
     const rejectIntake = async (extra: Record<string, unknown> = {}) => app.inject({
       method: 'PUT', url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/status`,
       headers: { authorization: `Bearer ${mobileAdminToken}` },
@@ -848,11 +911,14 @@ describe('hosting contract', () => {
       headers: { authorization: `Bearer ${adminToken}` }, payload: {
         name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c',
         rentalBasePriceCents: 68000, businessForms: ['consignment_sale'], storeId: 'store_hz_001',
-        licensePlate: 'ZJ-HOC-09', vin: assetVin, seats: 4, beds: 2, status: 'available',
+        licensePlate: 'ZJ-HOC-09', seats: 4, beds: 2, status: 'available',
         images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'], reason: '托管验收前车辆入库'
       } })
     expect(masterResponse.statusCode, masterResponse.body).toBe(200)
     const masterVehicleId = masterResponse.json().data.id
+    // VIN is an operational identifier used by hosting intake, not part of the
+    // vehicle master create contract. Seed it on the fixture before verification.
+    await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { vin: assetVin } })
     expect((await rejectIntake()).statusCode).toBe(409)
     await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { businessForms: ['consignment_sale', 'hosting'] } })
     expect((await rejectIntake({ licensePlate: '其他车牌' })).statusCode).toBe(409)
@@ -873,11 +939,11 @@ describe('hosting contract', () => {
         assetIntake: {
           vin: assetVin,
           licensePlate: 'ZJ-HOC-09',
-          image: 'https://example.com/uploads/asset-cover.jpg',
-          photos: ['https://example.com/uploads/asset-cover.jpg'],
-          signatureAssetUrl,
+          imageAssetId,
+          photoAssetIds: [imageAssetId],
+          signatureAssetId,
           contractNo,
-          contractFileUrl,
+          contractFileAssetId,
           contractSignedAt: '2026-05-09T10:00:00.000Z',
           contractStartDate: '2026-05-10',
           contractEndDate: '2029-05-09',
@@ -893,7 +959,7 @@ describe('hosting contract', () => {
             {
               code: 'exterior',
               passed: true,
-              attachments: ['https://example.com/uploads/asset-exterior.jpg']
+              assetIds: [imageAssetId]
             },
             {
               code: 'vin_signature',
@@ -901,7 +967,7 @@ describe('hosting contract', () => {
               remark: 'VIN and e-signature captured'
             }
           ],
-          attachments: ['https://example.com/uploads/asset-exterior.jpg']
+          assetIds: [imageAssetId]
         }
       }
     })
@@ -931,8 +997,8 @@ describe('hosting contract', () => {
             bindingId: expect.any(String),
             assetStatus: 'onboarded',
             contractNo,
-            signatureAssetUrl,
-            contractFileUrl
+            signatureAssetId,
+            contractFileAssetId
           })
         }
       }
@@ -945,9 +1011,11 @@ describe('hosting contract', () => {
       status: 'verified',
       assetStatus: 'onboarded',
       vin: assetVin,
-      contractNo,
-      contractFileUrl,
-      signatureAssetUrl
+      contractNo
+    })
+    expect(onboardedApplication.assetSnapshot).toMatchObject({
+      contractFileAssetId,
+      signatureAssetId
     })
     expect(onboardedApplication.vehicleId).toEqual(expect.any(String))
     expect(onboardedApplication.bindingId).toEqual(expect.any(String))
@@ -976,8 +1044,8 @@ describe('hosting contract', () => {
       sourceType: 'owner_car_application',
       plateNumber: 'ZJ-HOC-09',
       contractNo,
-      contractFileUrl,
-      signatureAssetUrl,
+      contractFileUrl: null,
+      signatureAssetUrl: null,
       revenueSharePercent: 65
     })
 
@@ -1004,8 +1072,8 @@ describe('hosting contract', () => {
             vehicleId: onboardedVehicle.id,
             bindingId: onboardedBinding.id,
             contractNo,
-            contractFileUrl,
-            signatureAssetUrl,
+            contractFileAssetId,
+            signatureAssetId,
             fulfillmentTaskId: reviewPayload.fulfillmentTaskId,
             fulfillmentTaskNo: reviewPayload.fulfillmentTaskNo,
             fulfillmentTaskStatus: 'completed'
@@ -1013,6 +1081,26 @@ describe('hosting contract', () => {
         ])
       }
     })
+    const verifiedApplication = verifiedListResponse.json().data.applications.find((item: { id: string }) => item.id === applyResponse.json().data.id)
+    expect(verifiedApplication).not.toHaveProperty('contractFileUrl')
+    expect(verifiedApplication).not.toHaveProperty('signatureAssetUrl')
+    const savedReferences = await prisma.fileAssetReference.findMany({
+      where: { ownerType: 'hosting_owner_car_application', ownerId: applyResponse.json().data.id, assetId: { in: [signatureAssetId, contractFileAssetId] } }
+    })
+    expect(savedReferences).toEqual(expect.arrayContaining([
+      expect.objectContaining({ assetId: contractFileAssetId, field: 'contractFileAssetId', purpose: 'signed', visibility: 'private' }),
+      expect.objectContaining({ assetId: signatureAssetId, field: 'signatureAssetId', purpose: 'signed', visibility: 'private' })
+    ]))
+    const unrelatedMobileToken = app.jwt.sign({ sub: 'unrelated-mobile-admin', phone: '13700009998', userType: 'mobile_admin', roles: [] })
+    for (const assetId of [signatureAssetId, contractFileAssetId]) {
+      const adminRead = await app.inject({ method: 'GET', url: `/api/v1/media-assets/${assetId}/content`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(adminRead.statusCode, adminRead.body).toBe(200)
+      expect(adminRead.headers['cache-control']).toBe('private, no-store')
+      expect(adminRead.headers['x-content-type-options']).toBe('nosniff')
+      expect(adminRead.rawPayload).toEqual(png)
+      const unauthorizedRead = await app.inject({ method: 'GET', url: `/api/v1/media-assets/${assetId}/content`, headers: { authorization: `Bearer ${unrelatedMobileToken}` } })
+      expect(unauthorizedRead.statusCode).toBe(403)
+    }
   })
 
   it('returns hosting income summary, bound vehicles, and bound vehicle detail', async () => {

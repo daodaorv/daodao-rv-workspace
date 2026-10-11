@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { success } from '../../lib/response.js'
 import { prisma } from '../../lib/prisma.js'
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { createBusinessHttpError } from '../../lib/http-error.js'
 
 const ratingTypeSchema = z.enum(['VEHICLE', 'CAMPSITE', 'TOUR'])
 const ratingStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED'])
@@ -15,6 +16,7 @@ const createRatingSchema = z.object({
   rating: z.coerce.number().int().min(1).max(5),
   content: z.string().trim().min(10).max(500),
   images: z.array(z.string()).max(9).optional().default([]),
+  imageAssetIds: z.array(z.string().trim().min(1)).max(9).optional().default([]),
   tags: z.array(z.string()).max(10).optional().default([])
 })
 
@@ -22,6 +24,7 @@ const updateRatingSchema = z.object({
   rating: z.coerce.number().int().min(1).max(5).optional(),
   content: z.string().trim().min(10).max(500).optional(),
   images: z.array(z.string()).max(9).optional(),
+  imageAssetIds: z.array(z.string().trim().min(1)).max(9).optional(),
   tags: z.array(z.string()).max(10).optional()
 })
 
@@ -49,13 +52,13 @@ function toRatingPayload(item: {
   replyCreatedAt: Date | null
   createdAt: Date
   updatedAt: Date
-  account: { nickname: string; avatar: string }
+  account: { nickname: string; avatarAsset?: { url: string } | null }
 }) {
   return {
     id: item.id,
     userId: item.accountId,
     userName: item.account.nickname,
-    userAvatar: item.account.avatar,
+    userAvatar: item.account.avatarAsset?.url ?? '',
     orderId: item.orderId,
     type: item.type,
     targetId: item.targetId,
@@ -80,8 +83,14 @@ function toRatingPayload(item: {
 
 export async function registerRatingRoutes(app: FastifyInstance) {
   app.post('/v1/ratings/upload-image', { preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
-    const uploaded = await persistMultipartUpload(app, request, 'ratings')
+    const uploaded = await persistMultipartUpload(app, request, 'ratings', {
+      mediaOnly: true,
+      imageOnly: true,
+      maxBytes: 20 * 1024 * 1024,
+      mediaDescriptor: { domain: 'ratings', entityId: request.user.sub, purpose: 'gallery', visibility: 'public' }
+    })
     return success({
+      assetId: uploaded.id,
       url: uploaded.url,
       thumbnail: uploaded.url
     })
@@ -89,7 +98,14 @@ export async function registerRatingRoutes(app: FastifyInstance) {
 
   app.post('/v1/ratings', { preHandler: [app.authenticate] }, async (request) => {
     const body = createRatingSchema.parse(request.body)
-    const created = await prisma.ratingReview.create({
+    if (body.imageAssetIds.length !== body.images.length) throw createBusinessHttpError(400, '评价图片必须同时提交媒体资产和预览图')
+    const assetIds = body.imageAssetIds
+    const created = await prisma.$transaction(async (tx) => {
+      if (assetIds.length) {
+        const owned = await tx.fileAsset.count({ where: { id: { in: assetIds }, uploadedBy: request.user.sub, storageProvider: 'oss' } })
+        if (owned !== new Set(assetIds).size) throw new Error('评价图片资源不存在或无权引用')
+      }
+      const rating = await tx.ratingReview.create({
       data: {
         accountId: request.user.sub,
         orderId: body.orderId,
@@ -107,10 +123,13 @@ export async function registerRatingRoutes(app: FastifyInstance) {
         account: {
           select: {
             nickname: true,
-            avatar: true
+            avatarAsset: { select: { url: true } }
           }
         }
       }
+      })
+      if (assetIds.length) await tx.fileAssetReference.createMany({ data: assetIds.map((assetId, sort) => ({ assetId, ownerType: 'rating', ownerId: rating.id, field: 'images', purpose: 'gallery', sort, visibility: 'public' })), skipDuplicates: true })
+      return rating
     })
 
     return success(toRatingPayload(created))
@@ -133,7 +152,7 @@ export async function registerRatingRoutes(app: FastifyInstance) {
         account: {
           select: {
             nickname: true,
-            avatar: true
+            avatarAsset: { select: { url: true } }
           }
         }
       }
@@ -152,7 +171,7 @@ export async function registerRatingRoutes(app: FastifyInstance) {
     const params = request.params as { id: string }
     const rating = await prisma.ratingReview.findFirst({
       where: { id: params.id, accountId: request.user.sub },
-      include: { account: { select: { nickname: true, avatar: true } } }
+      include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
     })
     if (!rating) {
       return reply.status(404).send({ code: 404, message: 'rating not found', data: null })
@@ -168,15 +187,56 @@ export async function registerRatingRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: 'rating not found', data: null })
     }
 
-    const updated = await prisma.ratingReview.update({
-      where: { id: params.id },
-      data: {
-        ...(typeof body.rating === 'number' ? { rating: body.rating } : {}),
-        ...(typeof body.content === 'string' ? { content: body.content } : {}),
-        ...(body.images ? { images: body.images } : {}),
-        ...(body.tags ? { tags: body.tags } : {})
-      },
-      include: { account: { select: { nickname: true, avatar: true } } }
+    if ((body.images !== undefined) !== (body.imageAssetIds !== undefined)) {
+      throw createBusinessHttpError(400, '评价图片必须同时提交媒体资产和预览图')
+    }
+    if (body.images && body.imageAssetIds && body.imageAssetIds.length !== body.images.length) {
+      throw createBusinessHttpError(400, '评价图片必须同时提交媒体资产和预览图')
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const assetIds = body.imageAssetIds ?? []
+      if (assetIds.length) {
+        const owned = await tx.fileAsset.count({
+          where: { id: { in: assetIds }, uploadedBy: request.user.sub, storageProvider: 'oss' }
+        })
+        if (owned !== new Set(assetIds).size) {
+          throw createBusinessHttpError(403, '评价图片资源不存在或无权引用')
+        }
+      }
+
+      const updatedRating = await tx.ratingReview.update({
+        where: { id: params.id },
+        data: {
+          ...(typeof body.rating === 'number' ? { rating: body.rating } : {}),
+          ...(typeof body.content === 'string' ? { content: body.content } : {}),
+          ...(body.images ? { images: body.images } : {}),
+          ...(body.tags ? { tags: body.tags } : {})
+        },
+        include: { account: { select: { nickname: true, avatarAsset: { select: { url: true } } } } }
+      })
+
+      if (body.images && body.imageAssetIds) {
+        await tx.fileAssetReference.deleteMany({
+          where: { ownerType: 'rating', ownerId: params.id, field: 'images' }
+        })
+        if (assetIds.length) {
+          await tx.fileAssetReference.createMany({
+            data: assetIds.map((assetId, sort) => ({
+              assetId,
+              ownerType: 'rating',
+              ownerId: params.id,
+              field: 'images',
+              purpose: 'gallery',
+              sort,
+              visibility: 'public'
+            })),
+            skipDuplicates: true
+          })
+        }
+      }
+
+      return updatedRating
     })
 
     return success(toRatingPayload(updated))

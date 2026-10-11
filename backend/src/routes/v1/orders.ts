@@ -16,6 +16,9 @@ import { resolveActiveCommissionPlan } from '../../services/commission-plan-serv
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
+import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { matchesMediaObjectKey } from '../../lib/media-key.js'
+import { resolveOssConfig } from '../../services/oss-config-service.js'
 
 const ORDER_STATUS_DEFINITIONS = [
   { code: 'pending', name: '待支付' },
@@ -172,14 +175,14 @@ function getIncidentReportTypeText(reportType: string) {
 const createIncidentReportSchema = z.object({
   reportType: z.enum(incidentReportTypes),
   description: z.string().trim().min(1).max(200),
-  images: z.array(z.string().url()).min(3).max(9),
+  assetIds: z.array(z.string().trim().min(1)).min(3).max(9),
   contactPhone: z.string().trim().regex(/^1[3-9]\d{9}$/),
   location: z.object({
     address: z.string().trim().min(1).max(120),
     latitude: z.number().optional(),
     longitude: z.number().optional()
   })
-})
+}).strict()
 
 type OrderWithRelations = Prisma.OrderGetPayload<{
   include: {
@@ -688,6 +691,7 @@ function toTransferProofPayload(proof: {
   paymentId: string | null
   orderNo: string
   imageUrls: unknown
+  assetIds: unknown
   remark: string | null
   reviewStatus: string
   reviewRemark: string | null
@@ -700,6 +704,7 @@ function toTransferProofPayload(proof: {
     paymentId: proof.paymentId,
     orderNo: proof.orderNo,
     imageUrls: Array.isArray(proof.imageUrls) ? proof.imageUrls : [],
+    assetIds: Array.isArray(proof.assetIds) ? proof.assetIds : [],
     remark: proof.remark,
     reviewStatus: proof.reviewStatus,
     reviewRemark: proof.reviewRemark,
@@ -2216,6 +2221,36 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
   })
 
+  app.post('/v1/orders/:id/incidents/assets', { preHandler: [app.authenticate], config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const params = request.params as { id: string }
+    const result = await assertOrderAccess(request, params.id)
+
+    if (!result.ok) {
+      return reply.status(result.statusCode).send({ code: result.statusCode, message: result.message, data: null })
+    }
+
+    if (!canReportIncident(result.order)) {
+      return reply.status(409).send({ code: 409, message: '当前订单状态不可提交异常申报', data: null })
+    }
+
+    const uploaded = await persistMultipartUpload(app, request, `order-incident-${result.order.id}`, {
+      mediaOnly: true,
+      imageOnly: true,
+      maxBytes: 20 * 1024 * 1024,
+      mediaDescriptor: {
+        domain: 'aftersale',
+        entityId: result.order.id,
+        purpose: 'evidence',
+        visibility: 'private'
+      }
+    })
+
+    return success({
+      assetId: uploaded.id,
+      url: uploaded.url
+    })
+  })
+
   app.post('/v1/orders/:id/incidents', { preHandler: [app.authenticate] }, async (request, reply) => {
     const params = request.params as { id: string }
     const body = createIncidentReportSchema.parse(request.body)
@@ -2229,20 +2264,52 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 409, message: '当前订单状态不可提交异常申报', data: null })
     }
 
+    const assetIds = [...new Set(body.assetIds)]
+    if (assetIds.length < 3) {
+      throw createBusinessHttpError(400, '异常申报至少需要3个不同的现场照片资产')
+    }
+
     const report = await prisma.$transaction(async (tx) => {
+      const assets = await tx.fileAsset.findMany({
+        where: {
+          id: { in: assetIds },
+          uploadedBy: request.user.sub,
+          storageProvider: 'oss',
+          objectKey: { not: null },
+          mimeType: { startsWith: 'image/' }
+        },
+        select: { id: true, objectKey: true }
+      })
+      const ossConfig = await resolveOssConfig(tx)
+      if (assets.length !== assetIds.length || assets.some(asset => !matchesMediaObjectKey(asset.objectKey, { domain: 'aftersale', entityId: result.order.id, purpose: 'evidence', visibility: 'private' }, ossConfig.pathPrefix))) {
+        throw createBusinessHttpError(400, '异常申报媒体必须使用当前订单上传的私有 OSS 资产')
+      }
+
       const created = await tx.orderIncidentReport.create({
         data: {
           orderId: result.order.id,
           reportNo: generateIncidentReportNo(),
           reportType: body.reportType,
           description: body.description,
-          imageUrls: body.images,
+          imageUrls: assetIds,
           contactPhone: body.contactPhone,
           address: body.location.address,
           latitude: body.location.latitude ?? null,
           longitude: body.location.longitude ?? null,
           status: 'reported'
         }
+      })
+
+      await tx.fileAssetReference.createMany({
+        data: assetIds.map((assetId, sort) => ({
+          assetId,
+          ownerType: 'order_incident_report',
+          ownerId: created.id,
+          field: 'assetIds',
+          purpose: 'evidence',
+          sort,
+          visibility: 'private'
+        }))
       })
 
       await tx.orderStatusLog.create({
@@ -2263,6 +2330,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       orderNo: result.order.orderNo,
       reportType: report.reportType,
       status: report.status,
+      assetIds: Array.isArray(report.imageUrls) ? report.imageUrls : [],
       contactPhone: report.contactPhone,
       location: {
         address: report.address,

@@ -64,12 +64,28 @@ describe('location contract', () => {
   })
 
   it('proxies reverse geocode requests through the Tencent backend proxy', async () => {
+    await prisma.systemConfig.create({
+      data: {
+        category: 'map',
+        value: {
+          provider: 'tencent',
+          geocodeEnabled: true,
+          webServiceKey: 'test-map-key',
+          javascriptApiKey: '',
+          securityJsCode: '',
+          regionHint: '中国',
+          tencentSignatureEnabled: true,
+          tencentWebServiceSk: 'test-sk'
+        }
+      }
+    })
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input))
       expect(url.origin + url.pathname).toBe('https://apis.map.qq.com/ws/geocoder/v1/')
       expect(url.searchParams.get('location')).toBe('30.25,120.16')
       expect(url.searchParams.get('key')).toBe('test-map-key')
       expect(url.searchParams.get('get_poi')).toBe('0')
+      expect(url.searchParams.get('sig')).toBe('3d55d8163ca88e64e7e9b8819855aff8')
 
       return new Response(
         JSON.stringify({
@@ -106,12 +122,28 @@ describe('location contract', () => {
   })
 
   it('proxies address geocode requests for admin store coordinate generation through Tencent', async () => {
+    await prisma.systemConfig.create({
+      data: {
+        category: 'map',
+        value: {
+          provider: 'tencent',
+          geocodeEnabled: true,
+          webServiceKey: 'test-map-key',
+          javascriptApiKey: '',
+          securityJsCode: '',
+          regionHint: '中国',
+          tencentSignatureEnabled: true,
+          tencentWebServiceSk: 'test-sk'
+        }
+      }
+    })
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input))
       expect(url.origin + url.pathname).toBe('https://apis.map.qq.com/ws/geocoder/v1/')
       expect(url.searchParams.get('address')).toBe('浙江省杭州市西湖区文三路 123 号')
       expect(url.searchParams.get('region')).toBe('杭州')
       expect(url.searchParams.get('key')).toBe('test-map-key')
+      expect(url.searchParams.get('sig')).toBe('b02c2fe7fdec8999b154d9e7a6f48dfa')
 
       return new Response(
         JSON.stringify({

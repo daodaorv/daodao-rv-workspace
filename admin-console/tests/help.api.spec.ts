@@ -15,6 +15,7 @@ function createSuccessPayload<T>(data: T) {
     })
   } as Response
 }
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: `<p>${text.trim()}</p>` }], assets: [] })
 
 describe('help api', () => {
   beforeEach(() => {
@@ -60,7 +61,7 @@ describe('help api', () => {
       categoryId: ' cat/1 ',
       title: ' 新标题 ',
       summary: ' 新摘要 ',
-      content: ' 新正文 ',
+      richContent: richText('新正文'),
       isHot: false,
       status: 'published',
       sort: 0
@@ -86,7 +87,7 @@ describe('help api', () => {
         categoryId: 'cat/1',
         title: '新标题',
         summary: '新摘要',
-        content: '新正文',
+        richContent: richText('新正文'),
         isHot: false,
         status: 'published',
         sort: 0
@@ -174,7 +175,7 @@ describe('help api', () => {
       categoryId: ' cat/1 ',
       title: ' 新文章 ',
       summary: ' 摘要 ',
-      content: ' 正文 ',
+      richContent: richText('正文'),
       isHot: true,
       status: 'hidden',
       sort: '3' as any
@@ -219,7 +220,7 @@ describe('help api', () => {
         categoryId: 'cat/1',
         title: '新文章',
         summary: '摘要',
-        content: '正文',
+        richContent: richText('正文'),
         isHot: true,
         status: 'hidden',
         sort: 3
@@ -278,7 +279,7 @@ describe('help api', () => {
       updateAdminFeedbackTicket
     } = await import('@/api/help')
 
-    expect(() => createAdminHelpArticle({ categoryId: '', title: '标题', summary: '摘要', content: '正文' })).toThrow('categoryId is required')
+    expect(() => createAdminHelpArticle({ categoryId: '', title: '标题', summary: '摘要', richContent: richText('正文') })).toThrow('categoryId is required')
     expect(() => deleteAdminHelpArticle('   ')).toThrow('articleId is required')
     expect(() => createAdminAgreementVersion({ type: ' ', version: 'v1', title: '标题', content: '正文' })).toThrow('type is required')
     expect(() => updateAdminAgreementVersion('agreement_001', {})).toThrow('agreement version update payload is required')

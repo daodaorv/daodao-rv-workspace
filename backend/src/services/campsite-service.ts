@@ -1,3 +1,4 @@
+import { normalizeRichContent } from '../lib/rich-content.js'
 import { customAlphabet } from 'nanoid'
 import type {
   Campsite,
@@ -282,7 +283,7 @@ export function toCampsiteDetailPayload(campsite: CampsiteRecord & { siteTypes: 
         available: siteType.totalStock
       })),
     description: campsite.description,
-    descriptionHtml: campsite.descriptionHtml ?? '',
+    richContent: normalizeRichContent(campsite.richContent),
     checkInNotices: pickStringArray(campsite.checkInNotices),
     cancellationPolicy: toCancellationPolicyPayload(campsite.cancellationPolicy),
     reviews: toReviewPayload(campsite.reviews)
@@ -426,7 +427,7 @@ export function toAdminCampsiteDetailPayload(
     longitude: Number(campsite.longitude ?? 0),
     announcement: campsite.announcement ?? '',
     description: campsite.description,
-    descriptionHtml: campsite.descriptionHtml ?? '',
+    richContent: normalizeRichContent(campsite.richContent),
     features: pickStringArray(campsite.features),
     facilities: toFacilityPayload(campsite.facilities),
     checkInNotices: pickStringArray(campsite.checkInNotices),

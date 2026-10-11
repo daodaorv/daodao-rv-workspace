@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view class="publish-page">
     <view class="custom-navbar" :style="{ paddingTop: `${statusBarHeight}px` }">
       <view class="navbar-content">
@@ -124,21 +124,26 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { createPost, PostType, uploadImage, type CreatePostParams } from '@/api/community'
+import { createCommunityUploadSession, createPost, PostType, uploadImage, type CreatePostParams } from '@/api/community'
 import { logger } from '@/utils/logger'
+import { richContentFromPlainText } from '@/utils/rich-content'
 
 const statusBarHeight = ref(0)
 const pageReady = ref(false)
 const isPublishing = ref(false)
 const tagInput = ref('')
+const uploadSessionId = ref('')
 
 let routeParams: Record<string, string | undefined> = {}
 
-const formData = ref<CreatePostParams>({
+type CommunityDraftForm = Omit<CreatePostParams, 'richContent'> & { content: string }
+
+const formData = ref<CommunityDraftForm>({
   type: PostType.GUIDE,
   title: '',
   content: '',
   images: [],
+  imageAssetIds: [],
   tags: [],
   location: '',
   relatedProduct: undefined
@@ -204,8 +209,13 @@ async function chooseImage() {
 
       uni.showLoading({ title: '上传中...' })
       try {
-        const uploaded = await Promise.all(tempFilePaths.map((filePath) => uploadImage(filePath)))
+        if (!uploadSessionId.value) {
+          const session = await createCommunityUploadSession()
+          uploadSessionId.value = session.sessionId
+        }
+        const uploaded = await Promise.all(tempFilePaths.map((filePath) => uploadImage(filePath, uploadSessionId.value)))
         formData.value.images.push(...uploaded.map((item) => item.url))
+        formData.value.imageAssetIds.push(...uploaded.map((item) => item.assetId))
         uni.showToast({
           title: '上传成功',
           icon: 'success'
@@ -230,6 +240,7 @@ function deleteImage(index: number) {
     success: (res) => {
       if (res.confirm) {
         formData.value.images.splice(index, 1)
+        formData.value.imageAssetIds.splice(index, 1)
       }
     }
   })
@@ -313,11 +324,15 @@ async function handlePublish() {
 
   try {
     const created = await createPost({
-      ...formData.value,
+      type: formData.value.type,
       title: formData.value.title.trim(),
-      content: formData.value.content.trim(),
+      richContent: richContentFromPlainText(formData.value.content),
       tags: formData.value.tags.slice(0, 5),
-      images: formData.value.images.slice(0, 9)
+      images: formData.value.images.slice(0, 9),
+      imageAssetIds: formData.value.imageAssetIds.slice(0, 9),
+      location: formData.value.location,
+      relatedProduct: formData.value.relatedProduct,
+      uploadSessionId: uploadSessionId.value || undefined
     })
 
     uni.showToast({

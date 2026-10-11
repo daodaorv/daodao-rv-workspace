@@ -1,13 +1,11 @@
 import { readPdfTemplates, buildPdfParameters } from '../services/contract-template-registry.js'
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
 import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Prisma } from '@prisma/client'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminAuthorizationContext, ensureAdminStoreScope } from './admin-helpers.js'
 import { contractTemplates, templateFields } from '../services/contract-templates.js'
-import { contractHash, contractSummary, sendContract, syncContract, archiveRoot } from '../services/electronic-contract-service.js'
+import { contractHash, contractSummary, readContractArchiveContent, sendContract, syncContract } from '../services/electronic-contract-service.js'
 import { JunziqianClient, junziqianConfigFromEnv, verifyJunziqianCallback, type JunziqianCallback, type JunziqianSigner } from '../services/junziqian-client.js'
 
 const signerSchema = z.object({ accountId: z.string().min(1), fullName: z.string().trim().min(1).max(50),
@@ -152,10 +150,17 @@ function registerContractViews(app: FastifyInstance, admin: boolean) {
   })
   app.get('/v1/electronic-contracts/:id/file', { preHandler: [app.authenticate] }, async (req, reply) => {
     const record = await authorized(app, req, admin)
-    if (record.archiveStatus !== 'archived' || !record.archivePath) throw createHttpError(409, '合同尚未完成归档')
-    const requested = path.resolve(record.archivePath)
-    if (!requested.startsWith(archiveRoot() + path.sep)) throw createHttpError(409, '归档路径无效')
-    const bytes = await readFile(requested)
+    if (record.archiveStatus !== 'archived' || !record.archiveAssetId) throw createHttpError(409, '合同尚未完成归档')
+    const asset = await app.prisma.fileAsset.findFirst({ where: {
+      id: record.archiveAssetId,
+      storageProvider: 'oss',
+      objectKey: { not: null },
+      references: { some: { ownerType: 'electronic-contract', ownerId: record.id, field: 'archive', purpose: 'signed', visibility: 'private' } }
+    } })
+    if (!asset) throw createHttpError(409, '合同归档资产不存在')
+    let bytes: Buffer
+    try { bytes = await readContractArchiveContent(app.prisma, asset) }
+    catch { throw createHttpError(503, '合同归档暂时不可读取') }
     if (contractHash(bytes) !== record.archiveHash) throw createHttpError(409, '归档文件校验失败')
     return reply.header('Cache-Control', 'no-store').header('Content-Disposition', `attachment; filename="contract-${record.id}.pdf"`).type('application/pdf').send(bytes)
   })

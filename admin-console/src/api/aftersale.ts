@@ -1,4 +1,4 @@
-import { request } from './http'
+import { request, requestBlob } from './http'
 import {
   appendOptionalPositiveIntegerParam,
   appendOptionalStringParam,
@@ -8,7 +8,9 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { AdminIncidentListPayload, AdminIncidentListQuery, AdminIncidentRecord, AdminIncidentExpenseListPayload, AdminIncidentExpenseListQuery, AdminIncidentExpenseRecord, AdminIncidentReconciliationExportPayload, AdminIncidentReconciliationExportQuery, AdminIncidentVendorSettlementListPayload, AdminIncidentVendorSettlementListQuery, AdminIncidentVendorSettlementRecord, AdminIncidentResolutionListPayload, AdminIncidentResolutionListQuery, AdminIncidentResolutionRecord, AdminRenewalListPayload, AdminRenewalListQuery, AdminRenewalRecord, CreateAdminIncidentReportParams, CreateAdminIncidentExpenseParams, CreateAdminIncidentResolutionParams, CreateAdminIncidentVendorSettlementParams, ReviewAdminIncidentExpenseParams, ReviewAdminRenewalParams, SubmitAdminIncidentProductionResolutionClaimCallbackParams, SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams, SubmitAdminIncidentResolutionClaimCallbackParams, SubmitAdminIncidentVendorSettlementPaymentCallbackParams, UpdateAdminIncidentExpenseTaxValidationParams, UpdateAdminIncidentResolutionStatusParams, UpdateAdminIncidentVendorSettlementPaymentProofParams, UpdateAdminIncidentVendorSettlementStatusParams, UpdateAdminIncidentStatusParams } from './types/aftersale'
+import type { AdminAftersaleAssetUploadPayload, AdminIncidentListPayload, AdminIncidentListQuery, AdminIncidentRecord, AdminIncidentExpenseListPayload, AdminIncidentExpenseListQuery, AdminIncidentExpenseRecord, AdminIncidentReconciliationExportPayload, AdminIncidentReconciliationExportQuery, AdminIncidentVendorSettlementListPayload, AdminIncidentVendorSettlementListQuery, AdminIncidentVendorSettlementRecord, AdminIncidentResolutionListPayload, AdminIncidentResolutionListQuery, AdminIncidentResolutionRecord, AdminRenewalListPayload, AdminRenewalListQuery, AdminRenewalRecord, CreateAdminIncidentReportParams, CreateAdminIncidentExpenseParams, CreateAdminIncidentResolutionParams, CreateAdminIncidentVendorSettlementParams, ReviewAdminIncidentExpenseParams, ReviewAdminRenewalParams, SubmitAdminIncidentProductionResolutionClaimCallbackParams, SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams, SubmitAdminIncidentResolutionClaimCallbackParams, SubmitAdminIncidentVendorSettlementPaymentCallbackParams, UpdateAdminIncidentExpenseTaxValidationParams, UpdateAdminIncidentResolutionStatusParams, UpdateAdminIncidentVendorSettlementPaymentProofParams, UpdateAdminIncidentVendorSettlementStatusParams, UpdateAdminIncidentStatusParams } from './types/aftersale'
+
+export type { AdminAftersaleAssetUploadPayload } from './types/aftersale'
 
 function buildRenewalQuery(params?: AdminRenewalListQuery) {
   const query = new URLSearchParams()
@@ -189,7 +191,7 @@ function buildIncidentCreateBody(value: unknown) {
     description: normalizeRequiredStringParam(input.description, 'description')
   }
 
-  appendOptionalBodyStringArray(body, 'images', input.images)
+  appendOptionalBodyStringArray(body, 'imageAssetIds', input.imageAssetIds)
   appendOptionalBodyString(body, 'contactPhone', input.contactPhone)
 
   if (input.location && typeof input.location === 'object' && !Array.isArray(input.location)) {
@@ -226,7 +228,7 @@ function buildIncidentResolutionCreateBody(value: unknown) {
   appendOptionalNonNegativeNumber(body, 'deductGuaranteeAmount', input.deductGuaranteeAmount)
   body.resolution = normalizeRequiredStringParam(input.resolution, 'resolution')
   appendOptionalBodyString(body, 'negotiationSummary', input.negotiationSummary)
-  appendOptionalBodyStringArray(body, 'attachments', input.attachments)
+  appendOptionalBodyStringArray(body, 'assetIds', input.assetIds)
   appendOptionalBodyString(body, 'status', input.status)
 
   return body
@@ -247,7 +249,7 @@ function buildIncidentExpenseCreateBody(value: unknown) {
   appendOptionalNonNegativeNumber(body, 'amount', input.amount)
   appendOptionalNonNegativeNumber(body, 'taxAmount', input.taxAmount)
   appendOptionalBodyString(body, 'description', input.description)
-  appendOptionalBodyStringArray(body, 'attachments', input.attachments)
+  appendOptionalBodyStringArray(body, 'assetIds', input.assetIds)
 
   if (typeof body.amount !== 'number' || body.amount <= 0) {
     throw new TypeError('amount must be positive')
@@ -271,7 +273,7 @@ function buildIncidentVendorSettlementCreateBody(value: unknown) {
   appendOptionalBodyString(body, 'payeeBankName', input.payeeBankName)
   appendOptionalBodyString(body, 'plannedPayAt', input.plannedPayAt)
   appendOptionalBodyString(body, 'settlementRemark', input.settlementRemark)
-  appendOptionalBodyStringArray(body, 'attachments', input.attachments)
+  appendOptionalBodyStringArray(body, 'assetIds', input.assetIds)
   appendOptionalBodyString(body, 'status', input.status)
 
   if (typeof body.payableAmount !== 'number' || body.payableAmount <= 0) {
@@ -296,7 +298,7 @@ function buildIncidentVendorSettlementPaymentProofBody(value: unknown) {
 
   body.paymentMethod = normalizeRequiredStringParam(input.paymentMethod, 'paymentMethod')
   body.paymentReferenceNo = normalizeRequiredStringParam(input.paymentReferenceNo, 'paymentReferenceNo')
-  appendOptionalBodyStringArray(body, 'paymentProofAttachments', input.paymentProofAttachments)
+  appendOptionalBodyStringArray(body, 'paymentProofAssetIds', input.paymentProofAssetIds)
   appendOptionalBodyString(body, 'paymentRemark', input.paymentRemark)
 
   return body
@@ -354,7 +356,7 @@ function buildIncidentExpenseTaxValidationBody(value: unknown) {
   }
 
   appendOptionalBodyString(body, 'remark', input.remark)
-  appendOptionalBodyStringArray(body, 'attachments', input.attachments)
+  appendOptionalBodyStringArray(body, 'assetIds', input.assetIds)
 
   return body
 }
@@ -392,6 +394,42 @@ export function createAdminIncidentReport(data: CreateAdminIncidentReportParams)
     method: 'POST',
     body: JSON.stringify(buildIncidentCreateBody(data))
   })
+}
+
+function uploadAftersaleAsset(path: string, file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return request<AdminAftersaleAssetUploadPayload>(path, { method: 'POST', body })
+}
+
+export function readAdminAftersaleAsset(assetId: string) {
+  return requestBlob(`/v1/media-assets/${encodeRequiredPathParam(assetId, 'assetId')}/content`)
+}
+
+export function uploadAdminIncidentAsset(incidentId: string, file: File, purpose: 'evidence' | 'attachment' = 'evidence') {
+  return uploadAftersaleAsset(
+    `/admin/v1/orders/incidents/${encodeRequiredPathParam(incidentId, 'incidentId')}/assets/upload?purpose=${purpose}`,
+    file
+  )
+}
+
+export function bindAdminIncidentAssets(incidentId: string, assetIds: string[]) {
+  return request<AdminIncidentRecord>(`/admin/v1/orders/incidents/${encodeRequiredPathParam(incidentId, 'incidentId')}/assets`, {
+    method: 'POST',
+    body: JSON.stringify({ assetIds })
+  })
+}
+
+export function uploadAdminIncidentResolutionAsset(resolutionId: string, file: File) {
+  return uploadAftersaleAsset(`/admin/v1/orders/incidents/resolutions/${encodeRequiredPathParam(resolutionId, 'resolutionId')}/assets/upload`, file)
+}
+
+export function uploadAdminIncidentExpenseAsset(expenseId: string, file: File, purpose: 'invoice' | 'evidence' | 'attachment' = 'invoice') {
+  return uploadAftersaleAsset(`/admin/v1/orders/incidents/expenses/${encodeRequiredPathParam(expenseId, 'expenseId')}/assets/upload?purpose=${purpose}`, file)
+}
+
+export function uploadAdminIncidentVendorSettlementAsset(settlementId: string, file: File, purpose: 'settlement' | 'transfer-proof' = 'settlement') {
+  return uploadAftersaleAsset(`/admin/v1/orders/incidents/vendor-settlements/${encodeRequiredPathParam(settlementId, 'settlementId')}/assets/upload?purpose=${purpose}`, file)
 }
 
 export function updateAdminIncidentStatus(data: UpdateAdminIncidentStatusParams) {

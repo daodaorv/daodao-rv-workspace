@@ -176,11 +176,13 @@ export function offlineContentPage(pageKey: string, params?: PublishContentPageP
   })
 }
 
-export function uploadContentAsset(file: File) {
+export function uploadContentAsset(file: File, pageKey?: string, purpose: 'cover' | 'gallery' | 'detail' | 'video' = 'gallery') {
   const formData = new FormData()
   formData.append('file', file)
 
-  return request<AdminUploadAssetPayload>('/admin/v1/content/assets/upload', {
+  const normalizedPageKey = pageKey ? normalizeRequiredStringParam(pageKey, 'pageKey') : ''
+  const query = normalizedPageKey ? `?${new URLSearchParams({ pageKey: normalizedPageKey, purpose }).toString()}` : ''
+  return request<AdminUploadAssetPayload>(`/admin/v1/content/assets/upload${query}`, {
     method: 'POST',
     body: formData
   })
@@ -215,6 +217,14 @@ export function fetchRentalRules(productType: RentalRuleProductType) {
     productType: normalizeRequiredStringParam(productType, 'productType')
   })
   return request<RentalRuleDocument>(`/v1/rules/rental?${query.toString()}`)
+}
+
+export function uploadRentalRuleAsset(productType: RentalRuleProductType, sectionId: string, file: File, kind: 'image' | 'video' = 'image') {
+  const formData = new FormData()
+  formData.append('file', file)
+  const purpose = kind === 'video' ? 'video' : 'gallery'
+  const query = new URLSearchParams({ productType, sectionId, purpose }).toString()
+  return request<AdminUploadAssetPayload & { assetId: string }>(`/v1/rules/rental/assets/upload?${query}`, { method: 'POST', body: formData })
 }
 
 export function saveRentalRules(document: RentalRuleDocument) {

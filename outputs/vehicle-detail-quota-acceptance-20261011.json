@@ -1,0 +1,50 @@
+{
+  "version": "v2026.10.11-vehicle-detail-session-quota",
+  "date": "2026-10-11",
+  "approvedScope": "车辆和品牌型号详情草稿会话上限从9张提高到50张图片",
+  "policy": {
+    "vehicleDetailImagesPerSession": 50,
+    "otherMediaPerSession": 9,
+    "totalBytesPerSession": 104857600,
+    "mainGalleryImages": 5,
+    "databaseSchemaChanged": false,
+    "responseContractChanged": false,
+    "frontendChanged": false
+  },
+  "rootVerification": {
+    "backend": { "testFiles": 5, "testsPassed": 60, "testsFailed": 0, "fixture": "in-memory Prisma and OSS" },
+    "adminConsole": { "testFiles": 4, "testsPassed": 23, "testsFailed": 0 },
+    "rootLint": { "passed": true, "files": 833, "errors": 0, "warnings": 0 },
+    "rootTypecheck": { "passed": true },
+    "coveredBoundaries": [
+      "vehicles and vehicle-models: detail upload 10 and 50 succeeds; 51 returns413 without persistence",
+      "vehicle video/gallery and campsite detail: upload9 succeeds; upload10 returns413 without persistence",
+      "upload validation: total104857600 bytes succeeds; plus1 byte returns413 before persistence",
+      "promotion: total104857600 bytes succeeds; plus1 byte fails before OSS move",
+      "vehicle and vehicle_model saves retain50 images plus a separate video, HTML formatting, stable URLs and references",
+      "session ownership, authorization and media contract regressions"
+    ]
+  },
+  "runtime": {
+    "backend": { "url": "http://127.0.0.1:3001/ready", "status": 200, "ready": true, "pid": 31992, "startedAt": "2026-10-11T00:07:18.5846336+08:00", "sourceReloadConfirmed": true },
+    "adminConsole": { "url": "http://localhost:5175/brand-models", "status": 200 },
+    "browser": { "existingLoginObserved": true, "observedUrl": "http://localhost:5175/", "userDraftRefreshedOrDiscarded": false },
+    "databaseContainerHealthy": true,
+    "database": "daodao_dev",
+    "migrationStatus": "185 migrations; schema up to date; status check only"
+  },
+  "agents": [
+    { "name": "media_session_backend_audit", "role": "Backend Architect", "responsibility": "shared quota and backend implementation" },
+    { "name": "media_editor_frontend_audit", "role": "Frontend Developer", "responsibility": "shared upload flow and duplicate request audit" },
+    { "name": "media_contract_security_audit", "role": "Code Reviewer", "responsibility": "domain, authorization and boundary review", "independentTestsPassed": 31 },
+    { "name": "Codex", "responsibility": "integration, upload boundary test completion, independent verification and documentation" }
+  ],
+  "dataSafety": { "testDatabaseCreated": false, "developmentDatabaseWritten": false, "seedResetMigrationExecuted": false, "userDataDeleted": false },
+  "limits": [
+    "no real OSS fifty-image bulk upload or PostgreSQL persistence acceptance in this batch",
+    "existing concurrent session upload count and byte races were not redesigned or verified",
+    "existing entity direct upload was not changed to an entire-document fifty-image cap",
+    "no production deployment or external publication"
+  ],
+  "index": { "refreshCompleted": true, "branch": "main", "status": "ready", "activeBranchChunks": 26355 }
+}

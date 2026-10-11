@@ -581,12 +581,13 @@ async function handleAssetUpload(event: Event) {
   }
 
   try {
-    const uploaded = await uploadContentAsset(file)
+    const uploaded = await uploadContentAsset(file, currentPageKey.value, 'gallery')
     const block = blocks.value.find((item) => item.id === target.blockId)
     if (!block) {
       throw new Error('当前区块已被移除，请重新上传')
     }
     block.config[target.field] = uploaded.url
+    block.config[`${target.field}AssetId`] = uploaded.assetId || ''
     ElMessage.success('图片上传成功')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '图片上传失败'

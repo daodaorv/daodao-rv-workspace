@@ -239,6 +239,20 @@ describe('admin special offers contract', () => {
     })
   })
 
+  it('uses the stable offer id for public media upload and fails closed when OSS is unavailable', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+    const head = Buffer.from('--boundary\r\nContent-Disposition: form-data; name="file"; filename="offer-contract.png"\r\nContent-Type: image/png\r\n\r\n')
+    const tail = Buffer.from('\r\n--boundary--\r\n')
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/special-offers/${TEST_OFFER_ID}/assets/upload?purpose=gallery`,
+      headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'multipart/form-data; boundary=boundary' },
+      payload: Buffer.concat([head, png, tail])
+    })
+    expect(response.statusCode).toBe(503)
+    expect(response.json()).toMatchObject({ code: 503 })
+  })
+
   it('updates configuration and keeps public special-offer visibility aligned', async () => {
     const updateResponse = await app.inject({
       method: 'PATCH',

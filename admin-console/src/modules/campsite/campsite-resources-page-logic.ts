@@ -232,7 +232,7 @@ export function normalizeCampsiteDetailPayload(value: unknown): AdminCampsiteDet
     longitude: normalizeNumber(source.longitude),
     announcement: normalizeString(source.announcement),
     description: normalizeString(source.description),
-    descriptionHtml: normalizeString(source.descriptionHtml),
+    richContent: source.richContent ?? null,
     features: normalizeStringArray(source.features),
     facilities: normalizeFacilities(source.facilities),
     checkInNotices: normalizeStringArray(source.checkInNotices),

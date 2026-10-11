@@ -1,8 +1,10 @@
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { beforeAll,afterAll,it,expect } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import type { Prisma } from '@prisma/client'
-import { readFile,rm } from 'node:fs/promises'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 let app:Awaited<ReturnType<typeof createApp>>, token:string, customer:string, adminId:string
 let previous:Prisma.JsonValue|null=null
 const assets:string[]=[],contracts:string[]=[],orders:string[]=[]
@@ -10,7 +12,7 @@ const version=9220
 beforeAll(async()=>{app=await createApp();previous=(await prisma.systemConfig.findUnique({where:{category:'contract_templates'}}))?.value??null
 for(const phone of ['13900000000','13800000000']){const r=await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone,password:'Passw0rd!'}});if(phone==='13900000000'){token=r.json().data.token;adminId=(await prisma.account.findUniqueOrThrow({where:{phone}})).id}else customer=r.json().data.token}
 })
-afterAll(async()=>{await prisma.electronicContractEvent.deleteMany({where:{contractId:{in:contracts}}});await prisma.electronicContract.deleteMany({where:{id:{in:contracts}}});await prisma.order.deleteMany({where:{id:{in:orders}}});for(const id of assets){const a=await prisma.fileAsset.findUnique({where:{id}});if(a){await rm(a.path,{force:true});await prisma.fileAsset.delete({where:{id}})}}if(previous)await prisma.systemConfig.update({where:{category:'contract_templates'},data:{value:previous as Prisma.InputJsonValue}});else await prisma.systemConfig.deleteMany({where:{category:'contract_templates'}});await app.close()})
+afterAll(async()=>{await prisma.electronicContractEvent.deleteMany({where:{contractId:{in:contracts}}});await prisma.electronicContract.deleteMany({where:{id:{in:contracts}}});await prisma.order.deleteMany({where:{id:{in:orders}}});for(const id of assets){const a=await prisma.fileAsset.findUnique({where:{id}});if(a){if(a.objectKey)await memoryOss.delete(a.objectKey);await prisma.fileAsset.delete({where:{id}})}}if(previous)await prisma.systemConfig.update({where:{category:'contract_templates'},data:{value:previous as Prisma.InputJsonValue}});else await prisma.systemConfig.deleteMany({where:{category:'contract_templates'}});await app.close()})
 const headers=()=>({authorization:`Bearer ${token}`})
 async function upload(id:string,content='%PDF-1.4\n%%EOF',v=version){const boundary='pdf-boundary';return app.inject({method:'POST',url:`/api/admin/v1/system/contract-templates/upload?id=${id}&version=${v}`,headers:{...headers(),'content-type':`multipart/form-data; boundary=${boundary}`},payload:Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="test.pdf"\r\nContent-Type: application/pdf\r\n\r\n${content}\r\n--${boundary}--\r\n`)})}
 it('拒绝未授权和伪PDF，发布不可改绑，创建引用发布版本并自动取字段',async()=>{
@@ -33,7 +35,7 @@ it('拒绝未授权和伪PDF，发布不可改绑，创建引用发布版本并�
  const format=(value:Date)=>new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(value)
  expect(frozen.templateNo).toBe('REMOTE-PDF-9220');expect(frozen.templateVersion).toBe(version);expect(frozen.templateParams).toEqual({orderNo:order.orderNo,tenantName:order.contactName,tenantIdentity:'PDF-IDENTITY',vehiclePlateNumber:v.licensePlate,rentalPeriod:`${format(order.pickupTime)} 至 ${format(order.returnTime)}（北京时间）`})
  expect((await create()).json().data.id).toBe(record.id)
- const file=await app.inject({url:`/api/admin/v1/system/contract-templates/file?id=rental-pdf-v1&version=${version}`,headers:headers()});expect(file.statusCode).toBe(200);expect(file.rawPayload.equals(await readFile((await prisma.fileAsset.findUniqueOrThrow({where:{id:assets[0]}})).path))).toBe(true)
+ const file=await app.inject({url:`/api/admin/v1/system/contract-templates/file?id=rental-pdf-v1&version=${version}`,headers:headers()});expect(file.statusCode).toBe(200);expect(file.rawPayload.equals((await memoryOss.get((await prisma.fileAsset.findUniqueOrThrow({where:{id:assets[0]}})).objectKey!)).content)).toBe(true)
  body.templateVersion=version-1;expect((await create()).statusCode).toBe(409)
 })
 
