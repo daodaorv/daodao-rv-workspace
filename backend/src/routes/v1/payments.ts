@@ -7,6 +7,8 @@ import { success } from '../../lib/response.js'
 import { settleFirstOrderInviteReward } from '../../services/invite-reward-service.js'
 import { applyWalletOrderPayment, centsToYuan, yuanToCents } from '../../services/wallet-service.js'
 import { settleOrderCommission } from '../../services/commission-settlement-service.js'
+import { matchesMediaObjectKey } from '../../lib/media-key.js'
+import { resolveOssConfig } from '../../services/oss-config-service.js'
 
 const paymentNoAlphabet = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 6)
 
@@ -26,11 +28,11 @@ const createPaymentSchema = z.object({
 
 const createTransferProofSchema = z.object({
   orderNo: z.string().min(1),
-  imageUrls: z.array(z.string().url()).min(1),
+  assetIds: z.array(z.string().min(1)).min(1),
   remark: z.string().trim().max(200).optional(),
   orderType: z.string().optional(),
   projectId: z.string().optional()
-})
+}).strict()
 
 function isAdminUser(request: { user: { userType: string } }) {
   return request.user.userType === 'pc_admin' || request.user.userType === 'mobile_admin'
@@ -367,6 +369,11 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.status(409).send({ code: 409, message: '当前订单的转账凭证已审核通过', data: null })
     }
 
+    const assetIds = body.assetIds
+    const assets = await prisma.fileAsset.findMany({ where: { id: { in: assetIds }, uploadedBy: request.user.sub, storageProvider: 'oss', objectKey: { not: null }, mimeType: { startsWith: 'image/' } }, select: { id: true, objectKey: true } })
+    const ossConfig = await resolveOssConfig(prisma)
+    if (assets.length !== new Set(assetIds).size || assets.some(asset => !matchesMediaObjectKey(asset.objectKey, { domain: 'payments', entityId: orderResult.order.id, purpose: 'transfer-proof', visibility: 'private' }, ossConfig.pathPrefix))) return reply.status(400).send({ code: 400, message: '转账凭证资产无效或不属于当前订单', data: null })
+
     const proof = await prisma.$transaction(async (tx) => {
       const payment =
         latestTransferPayment?.status === 'pending'
@@ -391,7 +398,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         data: {
           paymentId: payment.id,
           orderNo: orderResult.order.orderNo,
-          imageUrls: body.imageUrls,
+          imageUrls: [],
+          assetIds,
           remark: body.remark || null,
           reviewStatus: 'pending'
         }
@@ -425,7 +433,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       paymentNo: proof.payment.paymentNo,
       orderNo: proof.proof.orderNo,
       status: 'submitted',
-      imageUrls: Array.isArray(proof.proof.imageUrls) ? proof.proof.imageUrls : [],
+      imageUrls: [],
+      assetIds: Array.isArray(proof.proof.assetIds) ? proof.proof.assetIds : [],
       remark: proof.proof.remark,
       submittedAt: proof.proof.createdAt.toISOString()
     })

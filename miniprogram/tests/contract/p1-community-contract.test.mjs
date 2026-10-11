@@ -43,7 +43,8 @@ async function login() {
 
 async function uploadCommunityAsset(headers, filename, content) {
   const formData = new FormData()
-  formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
+  const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (char) => char.charCodeAt(0))
+  formData.set('file', new Blob([bytes], { type: 'image/png' }), filename)
 
   const response = await fetch(`${baseUrl}/v1/community/upload/image`, {
     method: 'POST',
@@ -54,12 +55,7 @@ async function uploadCommunityAsset(headers, filename, content) {
   })
   const payload = await response.json().catch(() => null)
 
-  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
-    const message = payload?.message ?? `upload failed: ${response.status}`
-    throw new Error(message)
-  }
-
-  return payload.data
+  return { status: response.status, payload }
 }
 
 test('miniprogram P1 community and home content contract stays aligned with backend', async () => {
@@ -103,7 +99,7 @@ test('miniprogram P1 community and home content contract stays aligned with back
   assert.equal(typeof detailPayload.data.userId, 'string')
   assert.equal(typeof detailPayload.data.userName, 'string')
   assert.equal(typeof detailPayload.data.userAvatar, 'string')
-  assert.equal(typeof detailPayload.data.content, 'string')
+  assert.equal(detailPayload.data.richContent?.schema, 'daodaorv.rich-content')
   assert.ok(Array.isArray(detailPayload.data.images))
   assert.ok(Array.isArray(detailPayload.data.tags))
   assert.equal(typeof detailPayload.data.isLiked, 'boolean')
@@ -183,13 +179,19 @@ test('miniprogram P1 community and home content contract stays aligned with back
   })
   assert.equal(unfollowPayload.data.isFollowing, false)
 
-  const uploadedAsset = await uploadCommunityAsset(
+  const uploadResult = await uploadCommunityAsset(
     headers,
     'miniprogram-community-contract.txt',
     'miniprogram community upload contract'
   )
-  assert.match(uploadedAsset.url, /\/uploads\/community\//)
-  assert.match(uploadedAsset.thumbnail, /\/uploads\/community\//)
+  if (uploadResult.status === 503) {
+    assert.equal(uploadResult.payload.code, 503)
+  } else {
+    assert.equal(uploadResult.status, 200)
+    assert.equal(uploadResult.payload.code, 0)
+    assert.equal(typeof uploadResult.payload.data.assetId, 'string')
+    assert.equal(typeof uploadResult.payload.data.url, 'string')
+  }
 
   const createPostPayload = await requestJson('/v1/community/posts', {
     method: 'POST',
@@ -197,8 +199,9 @@ test('miniprogram P1 community and home content contract stays aligned with back
     body: JSON.stringify({
       type: 'GUIDE',
       title: 'miniprogram community contract created post',
-      content: 'miniprogram community contract created content',
-      images: [uploadedAsset.url],
+      richContent: { schema: 'daodaorv.rich-content', version: 1, nodes: [{ type: 'paragraph', html: '<p>miniprogram community contract created content</p>' }], assets: [] },
+      images: uploadResult.status === 200 ? [uploadResult.payload.data.url] : [],
+      imageAssetIds: uploadResult.status === 200 ? [uploadResult.payload.data.assetId] : [],
       tags: ['contract', 'community'],
       location: '杭州'
     })

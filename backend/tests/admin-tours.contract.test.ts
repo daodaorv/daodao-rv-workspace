@@ -170,6 +170,15 @@ afterAll(async () => {
 })
 
 describe('admin tours contract', () => {
+  it('rejects video uploads to tour image fields before OSS persistence', async () => {
+    const response = await app.inject({
+      method: 'POST', url: `/api/admin/v1/tours/${TOUR_ID}/images/upload`,
+      headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'multipart/form-data; boundary=media-test' },
+      payload: Buffer.concat([Buffer.from('--media-test\r\nContent-Disposition: form-data; name="file"; filename="video.mp4"\r\nContent-Type: video/mp4\r\n\r\n'), Buffer.from([0,0,0,20,102,116,121,112]), Buffer.from('\r\n--media-test--\r\n')])
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json().message).toContain('仅支持图片')
+  })
   it('lists tour resources with route and batch summaries', async () => {
     const response = await app.inject({
       method: 'GET',

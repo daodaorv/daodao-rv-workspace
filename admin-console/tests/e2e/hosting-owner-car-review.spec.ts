@@ -8,6 +8,7 @@ const CUSTOMER_PHONE = '13800000000'
 const MOBILE_ADMIN_PHONE = '13700000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
+const VALID_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
 interface LoginPayload {
   token: string
@@ -25,6 +26,8 @@ interface OwnerCarApplicationPayload {
   status: string
   ownerName: string
   phone: string
+  licenseAssetId: string
+  photoAssetIds: string[]
 }
 
 async function requestJson<T>(
@@ -192,27 +195,42 @@ async function uploadAsset(
   return payload.data.url as string
 }
 
+async function createHostingUploadSession(token: string, purpose: 'driver-license' | 'gallery') {
+  return requestJson<{ sessionId: string }>(`${API_BASE_URL}/v1/media-upload-sessions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      domain: 'hosting',
+      purpose,
+      visibility: 'private'
+    })
+  })
+}
+
+async function uploadPrivateAsset(token: string, sessionId: string, filename: string) {
+  const formData = new FormData()
+  formData.set('file', new Blob([VALID_PNG], { type: 'image/png' }), filename.replace(/\.[^.]+$/u, '.png'))
+  const response = await fetch(`${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData
+  })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok || payload?.code !== 0 || typeof payload?.data?.assetId !== 'string') {
+    throw new Error(payload?.message ?? `upload failed: ${response.status}`)
+  }
+  return payload.data as { assetId: string; url?: string | null }
+}
+
 async function createOwnerCarApplication(customerToken: string) {
   const suffix = Date.now().toString().slice(-6)
-  const licenseImage = await uploadAsset(
-    customerToken,
-    '/v1/upload/driver-license',
-    `pw-owner-license-${suffix}.txt`,
-    'playwright owner car license',
-    { side: 'front' }
-  )
-  const photo1 = await uploadAsset(
-    customerToken,
-    '/v1/community/upload/image',
-    `pw-owner-photo-1-${suffix}.txt`,
-    'playwright owner car photo 1'
-  )
-  const photo2 = await uploadAsset(
-    customerToken,
-    '/v1/community/upload/image',
-    `pw-owner-photo-2-${suffix}.txt`,
-    'playwright owner car photo 2'
-  )
+  const licenseUploadSession = await createHostingUploadSession(customerToken, 'driver-license')
+  const licenseAsset = await uploadPrivateAsset(customerToken, licenseUploadSession.sessionId, `pw-owner-license-${suffix}.png`)
+  const photoUploadSession = await createHostingUploadSession(customerToken, 'gallery')
+  const photo1 = await uploadPrivateAsset(customerToken, photoUploadSession.sessionId, `pw-owner-photo-1-${suffix}.png`)
+  const photo2 = await uploadPrivateAsset(customerToken, photoUploadSession.sessionId, `pw-owner-photo-2-${suffix}.png`)
 
   return requestJson<OwnerCarApplicationPayload>(`${API_BASE_URL}/v1/hosting/old-car/apply`, {
     method: 'POST',
@@ -220,8 +238,10 @@ async function createOwnerCarApplication(customerToken: string) {
       Authorization: `Bearer ${customerToken}`
     },
     body: JSON.stringify({
-      licenseImage,
-      photos: [photo1, photo2],
+      licenseAssetId: licenseAsset.assetId,
+      photoAssetIds: [photo1.assetId, photo2.assetId],
+      licenseUploadSessionId: licenseUploadSession.sessionId,
+      photoUploadSessionId: photoUploadSession.sessionId,
       ownerName: `Playwright Owner ${suffix}`,
       phone: CUSTOMER_PHONE,
       cityId: '330100',
@@ -465,7 +485,6 @@ test('owner-car review approval creates a verification task and keeps verified t
 
     const completionNote = 'playwright owner-car verification completed through pc console'
     const assetId = application.applicationNo.replace(/[^a-z0-9]/gi, '').toUpperCase()
-    const assetUrlPrefix = `https://example.com/playwright/${encodeURIComponent(application.applicationNo)}`
     const pcVerificationButton = reloadedVerifyPendingRow.getByTestId('owner-car-pc-verification-button')
     await expect(pcVerificationButton).toBeVisible()
     await pcVerificationButton.click()
@@ -473,10 +492,10 @@ test('owner-car review approval creates a verification task and keeps verified t
     await fillFieldByTestId(page, 'owner-car-verification-vin', `PW${assetId}`)
     await fillFieldByTestId(page, 'owner-car-verification-license-plate', `PW-${application.applicationNo}`)
     await fillFieldByTestId(page, 'owner-car-verification-vehicle-name', `Playwright Owner RV ${application.applicationNo}`)
-    await fillFieldByTestId(page, 'owner-car-verification-photo-urls', `${assetUrlPrefix}/cover.jpg`)
-    await fillFieldByTestId(page, 'owner-car-verification-signature-url', `${assetUrlPrefix}/signature.txt`)
+    await fillFieldByTestId(page, 'owner-car-verification-photo-asset-ids', application.photoAssetIds.join('\n'))
+    await fillFieldByTestId(page, 'owner-car-verification-signature-asset-id', application.licenseAssetId)
     await fillFieldByTestId(page, 'owner-car-verification-contract-no', `PW-CONTRACT-${application.applicationNo}`)
-    await fillFieldByTestId(page, 'owner-car-verification-contract-file-url', `${assetUrlPrefix}/contract.pdf`)
+    await fillFieldByTestId(page, 'owner-car-verification-contract-file-asset-id', application.licenseAssetId)
     await fillFieldByTestId(page, 'owner-car-verification-summary', completionNote)
     const pcCompletionRequest = page.waitForResponse((response) => {
       return (
@@ -495,7 +514,7 @@ test('owner-car review approval creates a verification task and keeps verified t
     expect(completePayload.completionResult).toMatchObject({
       resultType: 'pc_admin_hosting_verification',
       summary: completionNote,
-      attachments: [`${assetUrlPrefix}/cover.jpg`]
+      assetIds: application.photoAssetIds
     })
 
     const verifiedList = await requestJson<{

@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
+import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { listSystemSettingPayloads, getSystemSettingPayload } from '../services/system-settings-service.js'
 import {
   buildPagination,
@@ -457,6 +459,17 @@ function toStorePayload(store: StoreWithRelations) {
   }
 }
 
+async function syncStoreImageReferences(prisma: Prisma.TransactionClient | PrismaClient, storeId: string, images: string[]) {
+  const urls = [...new Set(images)]
+  const assets = await prisma.fileAsset.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } })
+  await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'store', ownerId: storeId, field: 'images' } })
+  const data = assets.flatMap(asset => {
+    const sort = images.indexOf(asset.url)
+    return sort >= 0 ? [{ assetId: asset.id, ownerType: 'store', ownerId: storeId, field: 'images', purpose: sort === 0 ? 'cover' : 'gallery', sort, visibility: 'public' }] : []
+  })
+  if (data.length) await prisma.fileAssetReference.createMany({ data, skipDuplicates: true })
+}
+
 async function findStoreOrThrow(app: FastifyInstance, id: string) {
   const store = await app.prisma.store.findUnique({
     where: { id },
@@ -713,6 +726,42 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     })
 
     return success(toStorePayload(store))
+  })
+
+  app.post('/v1/stores/:id/images/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'location']).default('gallery') }).parse(request.query).purpose
+    const store = await findStoreOrThrow(app, id)
+    const scope = await getAdminDataScope(app, request)
+    await ensureAdminStoreScope(app, request, scope, {
+      actionCode: 'stores.view',
+      targetType: 'store',
+      targetId: id,
+      storeId: store.id,
+      organizationId: store.cityId
+    })
+    const uploaded = await persistMultipartUpload(app, request, `store-${id}`, {
+      mediaOnly: true,
+      imageOnly: true,
+      maxBytes: 20 * 1024 * 1024,
+      mediaDescriptor: { domain: 'stores', entityId: id, purpose, visibility: 'public' }
+    })
+    try {
+      const updated = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.store.findUniqueOrThrow({ where: { id }, include: storeInclude })
+        const currentImages = normalizeJsonStringArray(current.images)
+        const nextImages = purpose === 'cover' ? [uploaded.url, ...currentImages.filter(item => item !== uploaded.url)] : [...currentImages, uploaded.url]
+        const saved = await tx.store.update({ where: { id }, data: { images: toJsonInput(nextImages) }, include: storeInclude })
+        await syncStoreImageReferences(tx, id, nextImages)
+        return saved
+      })
+      return success({ assetId: uploaded.id, url: uploaded.url, store: toStorePayload(updated) })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '门店图片业务保存失败且 OSS 补偿清理失败') }
+      throw error
+    }
   })
 
   app.get('/v1/stores/:id', { preHandler: [app.authenticate] }, async (request) => {

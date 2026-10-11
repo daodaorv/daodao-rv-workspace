@@ -60,7 +60,7 @@ type CrowdfundingProjectRecord = CrowdfundingProject & {
   initiator?: {
     id: string
     nickname: string
-    avatar: string
+    avatarAsset?: { url: string } | null
   } | null
   subscriptions?: Array<
     Pick<CrowdfundingSubscription, 'id' | 'shareCount' | 'amount' | 'accountId' | 'createdAt'>
@@ -92,14 +92,14 @@ type CrowdfundingShareListingRecord = Prisma.CrowdfundingShareListingGetPayload<
       select: {
         id: true
         nickname: true
-        avatar: true
+        avatarAsset: { select: { url: true } }
       }
     }
     buyer: {
       select: {
         id: true
         nickname: true
-        avatar: true
+        avatarAsset: { select: { url: true } }
       }
     }
   }
@@ -391,7 +391,7 @@ export function toCrowdfundingProjectPayload(
       ? {
           id: project.initiator.id,
           name: project.initiator.nickname,
-          avatar: project.initiator.avatar
+          avatar: project.initiator.avatarAsset?.url ?? ''
         }
       : null,
     model: project.model
@@ -459,13 +459,13 @@ export function toCrowdfundingShareListingPayload(listing: CrowdfundingShareList
     seller: {
       id: listing.seller.id,
       name: listing.seller.nickname,
-      avatar: listing.seller.avatar
+      avatar: listing.seller.avatarAsset?.url ?? ''
     },
     buyer: listing.buyer
       ? {
           id: listing.buyer.id,
           name: listing.buyer.nickname,
-          avatar: listing.buyer.avatar
+          avatar: listing.buyer.avatarAsset?.url ?? ''
         }
       : null,
     quantity: listing.shares,
@@ -632,14 +632,14 @@ const crowdfundingShareListingInclude = {
     select: {
       id: true,
       nickname: true,
-      avatar: true
+      avatarAsset: { select: { url: true } }
     }
   },
   buyer: {
     select: {
       id: true,
       nickname: true,
-      avatar: true
+      avatarAsset: { select: { url: true } }
     }
   }
 } satisfies Prisma.CrowdfundingShareListingInclude
@@ -821,7 +821,7 @@ export async function createCrowdfundingProject(
         select: {
           id: true,
           nickname: true,
-          avatar: true
+          avatarAsset: { select: { url: true } }
         }
       },
       subscriptions: {
@@ -884,7 +884,7 @@ export async function reviewCrowdfundingProject(
         select: {
           id: true,
           nickname: true,
-          avatar: true
+          avatarAsset: { select: { url: true } }
         }
       },
       subscriptions: {

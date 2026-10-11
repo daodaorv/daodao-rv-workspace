@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { unlink } from 'node:fs/promises'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 import { acceptanceContentHash, emptyAcceptanceContent } from '../src/services/vehicle-acceptance-content.js'
 import { acceptanceMediaKind, acceptancePaperKind } from '../src/services/acceptance-media.js'
 import { financeMediaKind } from '../src/services/cooperation-finance-media.js'
@@ -54,11 +55,11 @@ beforeAll(async () => {
     else customer = response.json().data.token
   }
   const adminAccount=await prisma.account.findUniqueOrThrow({where:{phone:'13900000000'}})
-  const reviewerAccount=await prisma.account.create({data:{phone:mark+'-reviewer',passwordHash:adminAccount.passwordHash,nickname:'隔离财务复核人员',avatar:'',userType:'pc_admin',roles:[{id:1,code:'pc_admin',name:'平台管理员',type:'admin'}]}})
+  const reviewerAccount=await prisma.account.create({data:{phone:mark+'-reviewer',passwordHash:adminAccount.passwordHash,nickname:'隔离财务复核人员',userType:'pc_admin',roles:[{id:1,code:'pc_admin',name:'平台管理员',type:'admin'}]}})
   reviewerId=reviewerAccount.id;reviewer=app.jwt.sign({sub:reviewerId,phone:reviewerAccount.phone,userType:'pc_admin',roles:reviewerAccount.roles as any})
   await prisma.adminRolePermission.create({data:{roleCode:financeRole,roleName:'隔离门店财务',roleType:'admin',permissions:['cooperation.finance.view','cooperation.finance.manage','cooperation.finance.review']}})
   const otherStore=await prisma.store.findFirstOrThrow({where:{id:{not:'store_hz_001'}}})
-  const storeAccount=await prisma.account.create({data:{phone:mark+'-store',passwordHash:adminAccount.passwordHash,nickname:'隔离异店财务',avatar:'',userType:'pc_admin',adminStoreId:otherStore.id,roles:[{id:99,code:financeRole,name:'隔离门店财务',type:'admin'}]}})
+  const storeAccount=await prisma.account.create({data:{phone:mark+'-store',passwordHash:adminAccount.passwordHash,nickname:'隔离异店财务',userType:'pc_admin',adminStoreId:otherStore.id,roles:[{id:99,code:financeRole,name:'隔离门店财务',type:'admin'}]}})
   storeFinanceId=storeAccount.id;storeFinance=app.jwt.sign({sub:storeFinanceId,phone:storeAccount.phone,userType:'pc_admin',roles:storeAccount.roles as any})
   await prisma.cooperationPartner.create({ data: { id: partnerId, partnerNo: partnerId, name: '停车测试合作方', entityType: 'company', entityName: '停车测试主体', contactName: '测试联系人', contactPhone: '13800000000', status: 'active', createdById: 'test', updatedById: 'test', stores: { create: { storeId: 'store_hz_001' } } } })
   await prisma.cooperationPartnerServiceCapability.createMany({ data: ['svc_parking', 'svc_handover'].map(serviceCatalogItemId => ({ partnerId, serviceCatalogItemId, storeScopeMode: 'selected_stores', configSnapshot: { storeIds: ['store_hz_001'] }, status: 'active' })) })
@@ -74,7 +75,7 @@ afterAll(async () => {
   const bills=await prisma.cooperationBill.findMany({where:{serviceId:{in:services}}})
   const billIds=bills.map(b=>b.id)
   const media=await prisma.fileAsset.findMany({where:{kind:{in:billIds.map(financeMediaKind)}}})
-  for(const asset of media)await unlink(asset.path).catch(()=>undefined)
+  for(const asset of media)if(asset.objectKey)await memoryOss.delete(asset.objectKey).catch(()=>undefined)
   await prisma.fileAsset.deleteMany({where:{id:{in:media.map(a=>a.id)}}})
   await prisma.cooperationBillRequest.deleteMany({where:{billId:{in:billIds},sourceRequestId:{not:null}}})
   await prisma.cooperationBillRequest.deleteMany({where:{billId:{in:billIds}}})

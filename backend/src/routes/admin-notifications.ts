@@ -150,7 +150,7 @@ function toMessagePayload(message: {
     id: string
     phone: string
     nickname: string
-    avatar: string
+    avatarAsset?: { url: string } | null
   } | null
   store?: {
     id: string
@@ -277,7 +277,7 @@ async function findNotificationMessageWithRelations(app: FastifyInstance, id: st
           id: true,
           phone: true,
           nickname: true,
-          avatar: true
+          avatarAsset: { select: { url: true } }
         }
       },
       store: {
@@ -511,7 +511,7 @@ export async function registerAdminNotificationRoutes(app: FastifyInstance) {
               id: true,
               phone: true,
               nickname: true,
-              avatar: true
+              avatarAsset: { select: { url: true } }
             }
           },
           store: {

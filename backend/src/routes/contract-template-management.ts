@@ -1,13 +1,16 @@
-import { mkdir, writeFile, readFile, rm } from 'node:fs/promises'
-import path from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { success } from '../lib/response.js'
 import { getAdminAuthorizationContext, createHttpError } from './admin-helpers.js'
 import { contractTemplates } from '../services/contract-templates.js'
 import { readPdfTemplates, mutatePdfTemplates, validatePublication } from '../services/contract-template-registry.js'
-import { archiveRoot, contractHash } from '../services/electronic-contract-service.js'
+import { contractHash } from '../services/electronic-contract-service.js'
+import { persistOssAsset } from '../services/media-asset-service.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
+export function matchesContractTemplateKey(objectKey: string | null | undefined, templateId: string, version: number, pathPrefix = '') {
+ return matchesMediaObjectKey(objectKey, { domain: 'contracts', entityId: `template-${templateId}-${version}`, purpose: 'template', visibility: 'private' }, pathPrefix)
+}
 const querySchema=z.object({id:z.string().min(1),version:z.coerce.number().int().min(1).max(10000)})
 export async function registerContractTemplateRoutes(app:FastifyInstance) {
  const authorize=async(req:FastifyRequest)=>{const auth=await getAdminAuthorizationContext(app,req,'system.settings.manage');if(auth.dataScope.type!=='platform')throw createHttpError(403,'模板由平台管理员统一维护')}
@@ -25,15 +28,16 @@ export async function registerContractTemplateRoutes(app:FastifyInstance) {
  if(!part||part.mimetype!=='application/pdf')throw createHttpError(400,'仅支持PDF文件')
  const bytes=await part.toBuffer()
  if(part.file.truncated||bytes.subarray(0,5).toString()!=='%PDF-')throw createHttpError(400,'PDF内容无效或超过15MB')
- const directory=path.join(archiveRoot(),'templates');await mkdir(directory,{recursive:true})
- const filePath=path.join(directory,randomUUID()+'.pdf');await writeFile(filePath,bytes)
- const asset=await app.prisma.fileAsset.create({data:{kind:'contract-template-private',url:'',path:filePath,filename:part.filename,mimeType:'application/pdf',size:bytes.length,uploadedBy:req.user.sub}})
+ const ossConfig=await resolveOssConfig(app.prisma), client=createOssClient(ossConfig)
+ if(!client||!isOssConfigUsable(ossConfig))throw createHttpError(503,'OSS 当前不可用，合同模板上传失败')
+ const asset=await persistOssAsset({ descriptor:{domain:'contracts',entityId:`template-${q.id}-${q.version}`,purpose:'template',visibility:'private'}, filename:part.filename, mimeType:'application/pdf', buffer:bytes, kind:'contract-template-private', mediaBaseUrl:ossConfig.mediaBaseUrl, pathPrefix:ossConfig.pathPrefix, uploadedBy:req.user.sub, storage:{put:async(key,content,options)=>{await client.put(key,content,options)},delete:async key=>{await client.delete(key)}}, database:{create:async data=>{const row=await app.prisma.fileAsset.create({data});return {...data,id:row.id}}} })
+ await app.prisma.fileAssetReference.create({data:{assetId:asset.id,ownerType:'contract_template',ownerId:`${q.id}:${q.version}`,field:'file',purpose:'template',sort:0,visibility:'private'}})
  const template={id:q.id,title:definition.title,businessType:definition.businessType,version:q.version,fileAssetId:asset.id,fileHash:contractHash(bytes),status:'draft' as const,providerTemplateNo:'',updatedAt:new Date().toISOString()}
  try { await mutatePdfTemplates(app.prisma,req.user.sub,rows=>{
  if(rows.some(t=>t.id===q.id&&t.version===q.version))throw createHttpError(409,'此版本已存在，请上传新版本；已有文件不可覆盖')
  return [...rows,template]
  })
- } catch(error){await app.prisma.fileAsset.delete({where:{id:asset.id}});await rm(filePath,{force:true});throw error}
+ } catch(error){await app.prisma.fileAsset.delete({where:{id:asset.id}});try{await client.delete(asset.objectKey)}catch{/* best effort */}throw error}
  return success(template)
  })
  app.post('/v1/system/contract-templates/publish',options,async req=>{
@@ -43,7 +47,12 @@ export async function registerContractTemplateRoutes(app:FastifyInstance) {
  if(!existing)throw createHttpError(404,'模板不存在')
  validatePublication(existing.businessType,body.providerTemplateNo,body.confirmed)
  const asset=await app.prisma.fileAsset.findUniqueOrThrow({where:{id:existing.fileAssetId}})
- if(contractHash(await readFile(asset.path))!==existing.fileHash)throw createHttpError(409,'PDF文件校验失败，请重新上传新版本')
+ if(asset.storageProvider!=='oss'||!asset.objectKey)throw createHttpError(409,'合同模板尚未进入 OSS')
+ const ossConfig=await resolveOssConfig(app.prisma), client=createOssClient(ossConfig)
+ if(!client||!isOssConfigUsable(ossConfig))throw createHttpError(503,'OSS 当前不可用')
+ if(!matchesContractTemplateKey(asset.objectKey,body.id,body.version,ossConfig.pathPrefix))throw createHttpError(409,'合同模板目录校验失败')
+ const result=await client.get(asset.objectKey), bytes=Buffer.isBuffer(result.content)?result.content:Buffer.from(result.content as Uint8Array)
+ if(contractHash(bytes)!==existing.fileHash)throw createHttpError(409,'PDF文件校验失败，请重新上传新版本')
  await mutatePdfTemplates(app.prisma,req.user.sub,rows=>rows.map(t=>{
  if(t.id!==body.id||t.version!==body.version)return t
  if(t.status==='published'){if(t.providerTemplateNo!==body.providerTemplateNo)throw createHttpError(409,'已发布版本不能改绑供应商模板');return t}
@@ -55,7 +64,12 @@ export async function registerContractTemplateRoutes(app:FastifyInstance) {
  await authorize(req);const q=querySchema.parse(req.query)
  const t=(await readPdfTemplates(app.prisma)).find(t=>t.id===q.id&&t.version===q.version)
  if(!t)throw createHttpError(404,'模板不存在')
- const asset=await app.prisma.fileAsset.findUniqueOrThrow({where:{id:t.fileAssetId}}),bytes=await readFile(asset.path)
+ const asset=await app.prisma.fileAsset.findUniqueOrThrow({where:{id:t.fileAssetId}})
+ if(asset.storageProvider!=='oss'||!asset.objectKey)throw createHttpError(409,'合同模板尚未进入 OSS')
+ const ossConfig=await resolveOssConfig(app.prisma), client=createOssClient(ossConfig)
+ if(!client||!isOssConfigUsable(ossConfig))throw createHttpError(503,'OSS 当前不可用')
+ if(!matchesContractTemplateKey(asset.objectKey,q.id,q.version,ossConfig.pathPrefix))throw createHttpError(409,'合同模板目录校验失败')
+ const result=await client.get(asset.objectKey), bytes=Buffer.isBuffer(result.content)?result.content:Buffer.from(result.content as Uint8Array)
  if(t.fileHash&&contractHash(bytes)!==t.fileHash)throw createHttpError(409,'PDF校验失败')
  return reply.header('Cache-Control','private, no-store').type('application/pdf').send(bytes)
  })

@@ -43,7 +43,7 @@ export function normalizeCommunityPostPayload(input: unknown, defaults: { type: 
     userAvatar: resolveAvatarUrl(typeof record.userAvatar === 'string' ? record.userAvatar : ''),
     type: typeof record.type === 'string' && record.type ? record.type : defaults.type,
     title: typeof record.title === 'string' ? record.title : '',
-    content: typeof record.content === 'string' ? record.content : '',
+    richContent: record.richContent ?? null,
     images: normalizeStringArray(record.images).map((image) => resolveImageUrl(image, '/static/场景推荐2.jpg')),
     tags: normalizeStringArray(record.tags),
     location: typeof record.location === 'string' ? record.location : '',
@@ -84,3 +84,4 @@ export function normalizeCommunityPaginatedList(input: unknown, mapItem: (item: 
     list: Array.isArray(record.list) ? record.list.map((item) => mapItem(item)) : []
   }
 }
+

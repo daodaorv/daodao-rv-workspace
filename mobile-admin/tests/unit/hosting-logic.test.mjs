@@ -39,6 +39,8 @@ const hostingVerifyTask = {
   taskType: 'hosting_verify',
   status: 'in_progress',
   applicationNo: 'HOC202604230001',
+  licenseAssetId: 'asset-license-1',
+  photoAssetIds: ['asset-photo-1', 'asset-photo-2'],
   remarks: 'hosting-owner-car:HOC202604230001'
 }
 
@@ -198,10 +200,10 @@ test('owner-car verification tasks expose a safe completion action while open', 
     vin: ' lfv3a24g9p3000001 ',
     licensePlate: ' ZJ-HOC-09 ',
     signerName: ' 王师傅 ',
-    signatureImage: ' /signatures/hoc-1.png ',
+    signatureAssetId: ' asset-signature-1 ',
     contractConfirmed: true,
     contractArchiveNo: ' HT-20260509-001 ',
-    contractFileUrl: ' /contracts/hoc-1.pdf ',
+    contractFileAssetId: ' asset-contract-1 ',
     vehicleEntryConfirmed: true,
     inventoryLocation: ' 上海中心仓 ',
     note: ' 车况正常 '
@@ -217,16 +219,16 @@ test('owner-car verification tasks expose a safe completion action while open', 
     completionResult: {
       resultType: 'normal',
       summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库',
+      assetIds: ['asset-signature-1', 'asset-contract-1'],
       note: '车况正常'
     },
     assetIntake: {
       vin: 'LFV3A24G9P3000001',
       licensePlate: 'ZJ-HOC-09',
-      signatureAssetUrl: '/signatures/hoc-1.png',
+      signatureAssetId: 'asset-signature-1',
       contractNo: 'HT-20260509-001',
-      contractFileUrl: '/contracts/hoc-1.pdf',
-      contractSignedAt: '2026-05-09T14:30:00.000Z',
-      photos: ['/signatures/hoc-1.png']
+      contractFileAssetId: 'asset-contract-1',
+      contractSignedAt: '2026-05-09T14:30:00.000Z'
     },
     successMessage: '核验已完成'
   })
@@ -237,9 +239,9 @@ test('hosting asset intake draft normalizes and validates formal fields', () => 
     { taskType: 'hosting_verify', contactName: ' 默认签字人 ', storeName: ' 默认库位 ', licensePlate: ' 默认车牌 ' },
     {
       vin: ' lfv3a24g9p3000001 ',
-      signatureImage: ' /signatures/hoc-1.png ',
+      signatureAssetId: ' asset-signature-1 ',
       contractArchiveNo: ' HT-20260509-001 ',
-      contractFileUrl: ' /contracts/hoc-1.pdf ',
+      contractFileAssetId: ' asset-contract-1 ',
       contractConfirmed: true,
       vehicleEntryConfirmed: true,
       note: ' 车况正常 '
@@ -250,10 +252,10 @@ test('hosting asset intake draft normalizes and validates formal fields', () => 
     vin: 'LFV3A24G9P3000001',
     licensePlate: '默认车牌',
     signerName: '默认签字人',
-    signatureImage: '/signatures/hoc-1.png',
+    signatureAssetId: 'asset-signature-1',
     contractConfirmed: true,
     contractArchiveNo: 'HT-20260509-001',
-    contractFileUrl: '/contracts/hoc-1.pdf',
+    contractFileAssetId: 'asset-contract-1',
     vehicleEntryConfirmed: true,
     inventoryLocation: '默认库位',
     note: '车况正常'
@@ -313,10 +315,10 @@ test('owner-car verification completion action falls back when application numbe
       vin: 'LFV3A24G9P3000001',
       licensePlate: 'ZJ-HOC-09',
       signerName: '王师傅',
-      signatureImage: '/signatures/hoc-1.png',
+      signatureAssetId: 'asset-signature-1',
       contractConfirmed: true,
       contractArchiveNo: 'HT-20260509-001',
-      contractFileUrl: '/contracts/hoc-1.pdf',
+      contractFileAssetId: 'asset-contract-1',
       vehicleEntryConfirmed: true,
       inventoryLocation: '上海中心仓',
       note: ''
@@ -330,16 +332,16 @@ test('owner-car verification completion action falls back when application numbe
       content: '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK001？',
       completionResult: {
         resultType: 'normal',
-        summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库'
+        summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库',
+        assetIds: ['asset-signature-1', 'asset-contract-1']
       },
       assetIntake: {
         vin: 'LFV3A24G9P3000001',
         licensePlate: 'ZJ-HOC-09',
-        signatureAssetUrl: '/signatures/hoc-1.png',
+        signatureAssetId: 'asset-signature-1',
         contractNo: 'HT-20260509-001',
-        contractFileUrl: '/contracts/hoc-1.pdf',
-        contractSignedAt: '2026-05-09T14:30:00.000Z',
-        photos: ['/signatures/hoc-1.png']
+        contractFileAssetId: 'asset-contract-1',
+        contractSignedAt: '2026-05-09T14:30:00.000Z'
       },
       successMessage: '核验已完成'
     }

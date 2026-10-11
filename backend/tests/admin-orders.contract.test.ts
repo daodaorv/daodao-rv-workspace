@@ -140,7 +140,6 @@ async function createArchiveStoreOperatorFixture() {
       phone: ARCHIVE_STORE_OPERATOR_PHONE,
       passwordHash,
       nickname: '订单归档门店测试账号',
-      avatar: 'https://example.com/avatar/archive-store-operator.png',
       userType: 'pc_admin',
       status: 'active',
       roles: [ARCHIVE_STORE_ROLE],

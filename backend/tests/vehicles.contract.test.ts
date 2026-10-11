@@ -101,7 +101,7 @@ describe('vehicles contract', () => {
       },
       features: expect.any(Array),
       images: expect.any(Array),
-      description: expect.any(String)
+      richContent: expect.any(Object)
     })
     expect(detailData).not.toHaveProperty('detailHtml')
   })

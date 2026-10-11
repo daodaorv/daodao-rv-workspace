@@ -46,7 +46,6 @@ export interface VehicleDetail {
   /** 车辆特色 */
   features: string[]
   parameters?: Record<string, unknown>
-  configurations?: string[]
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   /** 可用状态 */
   isAvailable: boolean

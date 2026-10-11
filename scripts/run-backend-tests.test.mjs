@@ -200,11 +200,12 @@ test('backend package scripts route tests through the guarded runner', () => {
 
 test('direct Vitest setup fails closed on database mutation safety', () => {
   const source = readFileSync(new URL('../backend/tests/setup.ts', import.meta.url), 'utf8')
-  const databaseDefaultIndex = source.indexOf('daodao_test?schema=public')
+  const testDatabaseForwardIndex = source.indexOf('process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL')
   const guardIndex = source.indexOf('assertTestDataMutationAllowed()')
 
-  assert.ok(databaseDefaultIndex >= 0, 'direct Vitest must default only to daodao_test')
-  assert.ok(guardIndex > databaseDefaultIndex, 'direct Vitest must check the guard after setting test defaults')
+  assert.ok(testDatabaseForwardIndex >= 0, 'direct Vitest must require an explicit test database environment')
+  assert.ok(guardIndex > testDatabaseForwardIndex, 'direct Vitest must check the guard after forwarding the explicit test database')
+  assert.equal(source.includes('daodao_test?schema=public'), false, 'direct Vitest must not carry a deleted database default')
 })
 
 test('direct Vitest from the repository root rejects a development database before test hooks', () => {

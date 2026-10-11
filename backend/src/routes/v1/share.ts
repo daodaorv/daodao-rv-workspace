@@ -572,7 +572,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
       select: {
         id: true,
         nickname: true,
-        avatar: true
+        avatarAsset: { select: { url: true } }
       }
     })
     const accountMap = new Map(accounts.map((account) => [account.id, account]))
@@ -581,7 +581,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
       .map((item) => ({
         userId: item.accountId,
         username: accountMap.get(item.accountId)?.nickname ?? '分享用户',
-        avatar: accountMap.get(item.accountId)?.avatar ?? '',
+        avatar: accountMap.get(item.accountId)?.avatarAsset?.url ?? '',
         shareCount: item._count._all,
         viewCount: item._sum.viewCount ?? 0,
         conversionCount: item._sum.conversionCount ?? 0
@@ -732,7 +732,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
       select: {
         id: true,
         nickname: true,
-        avatar: true,
+        avatarAsset: { select: { url: true } },
         createdAt: true
       }
     })
@@ -760,7 +760,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
         return {
           id: account.id,
           username: account.nickname,
-          avatar: account.avatar,
+          avatar: account.avatarAsset?.url ?? '',
           registerTime: account.createdAt.toISOString(),
           status: firstOrderCompleted ? 'first_order_completed' : 'registered',
           rewardStatus: pending ? 'pending' : 'granted',
@@ -784,7 +784,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
         referredById: true,
         createdAt: true,
         nickname: true,
-        avatar: true
+        avatarAsset: { select: { url: true } }
       }
     })
 

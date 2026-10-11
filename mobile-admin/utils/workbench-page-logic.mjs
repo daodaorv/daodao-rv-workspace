@@ -53,29 +53,48 @@ function normalizeStringArray(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
 }
 
+function normalizeAssetIdArray(value) {
+  return normalizeStringArray(value)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
 export function normalizeWorkbenchTaskPayload(task) {
   if (!task || typeof task !== 'object' || Array.isArray(task)) {
     return null
   }
 
   const normalized = {}
+  const normalizedTaskType = normalizeString(task.taskType)
+  const isHostingVerificationTask = normalizedTaskType === 'hosting_verify'
 
   for (const key of Object.keys(task)) {
     const value = task[key]
 
     if (key === 'status' || key === 'orderStatus') {
       normalized[key] = normalizeTaskStatusPayload(value)
+    } else if (key === 'taskType') {
+      normalized[key] = normalizedTaskType
+    } else if (key === 'assetIds' || key === 'photoAssetIds') {
+      if (key === 'assetIds' || isHostingVerificationTask) {
+        normalized[key] = normalizeAssetIdArray(value)
+      }
     } else if (key === 'photos') {
-      normalized[key] = normalizeStringArray(value)
+      if (!isHostingVerificationTask) {
+        normalized[key] = normalizeStringArray(value)
+      }
     } else if (key === 'id' || key === 'taskNo' || key === 'taskType' || key === 'taskTypeName') {
       normalized[key] = normalizeString(value)
     } else if (
       key === 'orderId' ||
       key === 'applicationId' ||
-      key === 'contactName' ||
-      key === 'licenseImage'
+      key === 'contactName'
     ) {
       normalized[key] = normalizeNullableString(value)
+    } else if (key === 'licenseImage') {
+      if (!isHostingVerificationTask) {
+        normalized[key] = normalizeNullableString(value)
+      }
     } else {
       normalized[key] = normalizeOptionalString(value)
     }

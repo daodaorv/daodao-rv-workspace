@@ -7,14 +7,29 @@
 			<text class="slogan">让房车旅行更简单</text>
 		</view>
 
+		<!-- 微信登录后的手机号授权：与身份登录分开，只有未绑定真实手机号时显示 -->
+		<view v-if="showWechatPhonePrompt" class="wechat-phone-prompt">
+			<view class="wechat-phone-card">
+				<text class="wechat-phone-title">绑定微信手机号</text>
+				<text class="wechat-phone-desc">绑定后可找回账号并使用完整会员服务</text>
+				<button
+					class="wechat-phone-btn"
+					open-type="getPhoneNumber"
+					@getphonenumber="handleWechatPhoneNumber"
+				>
+					绑定微信手机号
+				</button>
+				<button class="wechat-phone-skip" @click="finishWechatLogin()">暂不绑定</button>
+			</view>
+		</view>
+
 		<!-- 一键登录（仅小程序平台） -->
 		<view v-if="showOneClickLogin" class="oneclick-section">
-			<!-- 微信小程序使用 open-type 获取手机号 -->
+			<!-- 微信小程序基础登录；手机号授权在登录后独立进行 -->
 			<button
 				v-if="platform === 'weixin'"
 				class="oneclick-btn"
-				open-type="getPhoneNumber"
-				@getphonenumber="handleWechatPhoneNumber"
+				@click="handleWechatOneClickLogin"
 			>
 				<u-icon name="weixin-circle-fill" size="20" color="#FFFFFF"></u-icon>
 				<text class="btn-text">{{ oneClickLoginText }}</text>
@@ -234,6 +249,7 @@ import {
 	wechatLogin,
 	alipayLogin,
 	douyinLogin,
+	getWechatPhone,
 	sendCode,
 	getPlatform,
 	supportOneClickLogin,
@@ -246,6 +262,8 @@ import { VALIDATION_MESSAGES } from '@/constants/messages'
 // 平台信息
 const platform = ref<PlatformType>('h5')
 const showOneClickLogin = ref(false)
+const showWechatPhonePrompt = ref(false)
+const pendingWechatLogin = ref<{ isNewUser: boolean } | null>(null)
 
 // 登录类型：phone-手机号登录, username-用户名登录
 const loginType = ref<'phone' | 'username'>('phone')
@@ -426,9 +444,8 @@ const handleLogin = async () => {
 	}
 }
 
-// 微信手机号授权回调
-const handleWechatPhoneNumber = async (e: any) => {
-	logger.debug('[微信手机号授权] 回调事件:', e)
+// 微信小程序官方一键登录：仅使用 wx.login code 换取服务端登录态
+const handleWechatOneClickLogin = async () => {
 
 	if (!agreed.value) {
 		uni.showToast({
@@ -438,103 +455,61 @@ const handleWechatPhoneNumber = async (e: any) => {
 		return
 	}
 
-	// 用户拒绝授权
-	if (e.detail.errMsg && e.detail.errMsg.indexOf('fail') !== -1) {
-		logger.debug('[微信手机号授权] 用户拒绝授权')
-		uni.showToast({
-			title: '您拒绝了授权，请使用其他方式登录',
-			icon: 'none'
-		})
+	loading.value = true
+	try {
+			const result = await new Promise<any>((resolve, reject) => uni.login({
+				provider: 'weixin',
+				success: resolve,
+				fail: reject
+			}))
+			if (!result.code) throw new Error('获取微信登录凭证失败')
+			const loginResult = await wechatLogin({ code: result.code })
+			saveLoginInfo(loginResult.token, loginResult.refreshToken, loginResult.userInfo)
+			uni.showToast({ title: '登录成功', icon: 'success' })
+			if (loginResult.userInfo.phone?.startsWith('wechat_')) {
+				pendingWechatLogin.value = { isNewUser: Boolean(loginResult.isNewUser) }
+				showWechatPhonePrompt.value = true
+			} else {
+				finishWechatLogin(Boolean(loginResult.isNewUser))
+			}
+		} catch (error: any) {
+			logger.error('[微信一键登录] 登录失败:', error)
+			uni.showToast({ title: error.message || '微信登录失败，请重试', icon: 'none' })
+		} finally {
+			loading.value = false
+	}
+}
+
+const finishWechatLogin = (isNewUser = pendingWechatLogin.value?.isNewUser ?? false) => {
+	showWechatPhonePrompt.value = false
+	pendingWechatLogin.value = null
+	if (isNewUser) {
+		uni.redirectTo({ url: '/pages/profile-sub/complete-info?from=login' })
+	} else {
+		handleLoginSuccess()
+	}
+}
+
+const handleWechatPhoneNumber = async (event: { detail: { errMsg?: string; code?: string } }) => {
+	if (event.detail.errMsg !== 'getPhoneNumber:ok' || !event.detail.code) {
+		uni.showToast({ title: '未完成手机号授权，可稍后在个人中心绑定', icon: 'none' })
 		return
 	}
-
-	// 用户同意授权
-	if (e.detail.code) {
-		loading.value = true
-
-		try {
-			// 先调用 uni.login 获取登录凭证
-			uni.login({
-				provider: 'weixin',
-				success: async (loginRes) => {
-					try {
-						logger.debug('[微信登录] 获取code成功:', loginRes.code)
-						logger.debug('[微信手机号] 获取手机号code成功:', e.detail.code)
-
-						if (!loginRes.code) {
-							throw new Error('获取微信登录code失败')
-						}
-
-						// 调用后端API进行登录，传递登录code和手机号code
-						// 注意：从基础库2.21.2开始，使用code方式获取手机号
-						const result = await wechatLogin({
-							code: loginRes.code,
-							phoneCode: e.detail.code // 手机号授权code（5分钟有效）
-						})
-
-						// 保存登录信息
-						saveLoginInfo(result.token, result.refreshToken, result.userInfo)
-
-						// 检查是否为新用户，新用户需要完善信息
-						if (result.isNewUser) {
-							// 新用户，跳转到完善信息页面
-							logger.debug('[微信登录] 新用户，需要完善用户信息')
-							uni.showToast({
-								title: '登录成功',
-								icon: 'success',
-								duration: 1500
-							})
-
-							setTimeout(() => {
-								uni.redirectTo({
-									url: '/pages/profile-sub/complete-info?from=login'
-								})
-							}, 1500)
-						} else {
-							// 老用户，直接跳转首页
-							logger.debug('[微信登录] 老用户，直接跳转首页')
-							uni.showToast({
-								title: '登录成功',
-								icon: 'success'
-							})
-
-							setTimeout(() => {
-								handleLoginSuccess()
-							}, 1500)
-						}
-					} catch (error: any) {
-						logger.error('[微信登录] 登录失败:', error)
-						uni.showToast({
-							title: error.message || '登录失败',
-							icon: 'none'
-						})
-					} finally {
-						loading.value = false
-					}
-				},
-				fail: (err) => {
-					logger.error('[微信登录] 获取授权失败:', err)
-					uni.showToast({
-						title: err.errMsg || '获取微信授权失败',
-						icon: 'none'
-					})
-					loading.value = false
-				}
-			})
-		} catch (error: any) {
-			logger.error('[微信手机号授权] 处理失败:', error)
-			uni.showToast({
-				title: error.message || '授权失败',
-				icon: 'none'
-			})
-			loading.value = false
+	loading.value = true
+	try {
+		const phoneResult = await getWechatPhone(event.detail.code)
+		const cached = uni.getStorageSync('userInfo')
+		if (cached) {
+			const user = typeof cached === 'string' ? JSON.parse(cached) : cached
+			user.phone = phoneResult.phone
+			uni.setStorageSync('userInfo', user)
 		}
-	} else {
-		logger.error('[微信手机号授权] 未获取到code')
-		uni.showToast({
-			title: '获取手机号失败，请重试',
-			icon: 'none'
-		})
+		uni.showToast({ title: '手机号绑定成功', icon: 'success' })
+		setTimeout(() => finishWechatLogin(), 500)
+	} catch (error: any) {
+		uni.showToast({ title: error.message || '手机号绑定失败，请稍后重试', icon: 'none' })
+	} finally {
+		loading.value = false
 	}
 }
 
@@ -770,6 +745,58 @@ onUnmounted(() => {
 	min-height: 100vh;
 	background: linear-gradient(180deg, #FFF8E1 0%, $uni-bg-color 50%);
 	padding: 0 $uni-spacing-lg;
+}
+
+.wechat-phone-prompt {
+	position: fixed;
+	z-index: 20;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 48rpx;
+	background: rgba(0, 0, 0, 0.45);
+}
+
+.wechat-phone-card {
+	width: 100%;
+	padding: 48rpx 36rpx 32rpx;
+	border-radius: 24rpx;
+	background: #fff;
+	text-align: center;
+}
+
+.wechat-phone-title,
+.wechat-phone-desc {
+	display: block;
+}
+
+.wechat-phone-title {
+	font-size: 36rpx;
+	font-weight: 600;
+	color: $uni-text-color;
+}
+
+.wechat-phone-desc {
+	margin: 20rpx 0 32rpx;
+	font-size: 26rpx;
+	color: $uni-text-color-placeholder;
+}
+
+.wechat-phone-btn {
+	background: #07c160;
+	color: #fff;
+	border-radius: 44rpx;
+}
+
+.wechat-phone-skip {
+	margin-top: 16rpx;
+	background: transparent;
+	color: $uni-text-color-placeholder;
+	font-size: 26rpx;
 }
 
 // Logo区域

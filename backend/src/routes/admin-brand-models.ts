@@ -1,16 +1,21 @@
+import { richContentSchema, emptyRichContent, richContentFromText } from '../lib/rich-content.js'
 import { vehicleTypeSchema } from '../lib/vehicle-type-schema.js'
+import { vehicleParametersSchema } from '../lib/vehicle-spec-schema.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
+import { randomUUID } from 'node:crypto'
 import * as XLSX from '@e965/xlsx'
 import { success } from '../lib/response.js'
 import { ensurePcAdminUser, createHttpError } from './admin-helpers.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
+import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
 
 const profileSchema = z.object({
   brand: z.string().trim().min(1).max(80),
   model: z.string().trim().min(1).max(120),
   vehicleType: vehicleTypeSchema,
-  images: z.array(z.string().trim()).default([]),
+  images: z.array(z.string().trim()).max(5, '车辆主轮播图最多 5 张').default([]),
   seats: z.coerce.number().int().min(0).default(0),
   beds: z.coerce.number().int().min(0).default(0),
   dimensions: z.object({
@@ -21,10 +26,10 @@ const profileSchema = z.object({
   fuelType: z.string().trim().max(40).default(''),
   transmission: z.string().trim().max(40).default(''),
   features: z.array(z.string().trim()).default([]),
-  parameters: z.record(z.string(), z.unknown()).default({}),
-  configurations: z.array(z.string().trim()).default([]),
+  parameters: vehicleParametersSchema.default({}),
   source: z.record(z.string(), z.unknown()).default({}),
-  description: z.string().trim().max(20000).default(''),
+  richContent: richContentSchema.optional(),
+  mediaUploadSessionIds: z.array(z.string().trim().min(1)).max(4).optional(),
   status: z.enum(['active', 'disabled']).default('active')
 })
 
@@ -53,19 +58,96 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
     return success({ items, pagination: { page: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) } })
   })
 
+  app.delete('/v1/brand-models/:id', { preHandler: [app.authenticate] }, async (request) => {
+    if (request.user.userType !== 'pc_admin') throw createHttpError(403, '无权管理品牌型号')
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const deleted = await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${id} FOR UPDATE`
+      const profile = await tx.brandModelProfile.findUnique({ where: { id }, select: { id: true } })
+      if (!profile) throw createHttpError(404, '品牌车型不存在')
+      const [vehicleCount, listingCount, orderCount] = await Promise.all([
+        tx.vehicle.count({ where: { brandModelProfileId: id } }),
+        tx.salesListing.count({ where: { brandModelProfileId: id } }),
+        tx.salesTransactionOrder.count({ where: { brandModelProfileId: id } })
+      ])
+      if (vehicleCount + listingCount + orderCount > 0) {
+        throw createHttpError(409, '品牌车型已被车辆、销售车源或销售订单引用，无法删除')
+      }
+      await tx.fileAssetReference.deleteMany({ where: { ownerId: id, ownerType: { in: ['brand_model_profile', 'vehicle_model'] } } })
+      await tx.brandModelProfile.delete({ where: { id } })
+      return { id }
+    })
+    return success(deleted)
+  })
+
   app.post('/v1/brand-models', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = profileSchema.parse(request.body)
-    const item = await app.prisma.brandModelProfile.create({ data: { ...body, parameters: body.parameters as Prisma.InputJsonValue, source: body.source as Prisma.InputJsonValue } })
+    const { mediaUploadSessionIds, ...profile } = body
+    const id = randomUUID()
+    const item = await saveVehicleRichContentMedia({
+      app, actorId: request.user.sub, ownerType: 'vehicle_model', ownerId: id,
+      sessionIds: mediaUploadSessionIds, richContent: profile.richContent ?? emptyRichContent(),
+      save: (tx, content) => tx.brandModelProfile.create({ data: {
+        ...profile, id, richContent: content as Prisma.InputJsonValue,
+        parameters: profile.parameters as Prisma.InputJsonValue, source: profile.source as Prisma.InputJsonValue
+      } })
+    })
     return success(item)
   })
 
   app.patch('/v1/brand-models/:id', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = profileSchema.partial().parse(request.body)
-    const { parameters, source, ...rest } = body
-    const item = await app.prisma.brandModelProfile.update({ where: { id: (request.params as { id: string }).id }, data: { ...rest, ...(parameters ? { parameters: parameters as Prisma.InputJsonValue } : {}), ...(source ? { source: source as Prisma.InputJsonValue } : {}) } })
+    const { parameters, source, richContent, mediaUploadSessionIds, ...rest } = body
+    const id = (request.params as { id: string }).id
+    const before = await app.prisma.brandModelProfile.findUniqueOrThrow({ where: { id } })
+    const item = await saveVehicleRichContentMedia({
+      app, actorId: request.user.sub, ownerType: 'vehicle_model', ownerId: id,
+      sessionIds: mediaUploadSessionIds, richContent: (richContent ?? before.richContent ?? emptyRichContent()) as z.infer<typeof richContentSchema>,
+      save: (tx, content) => tx.brandModelProfile.update({ where: { id }, data: {
+        ...rest, ...(richContent !== undefined || mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {}),
+        ...(parameters ? { parameters: parameters as Prisma.InputJsonValue } : {}), ...(source ? { source: source as Prisma.InputJsonValue } : {})
+      } })
+    })
     return success(item)
+  })
+
+  app.post('/v1/brand-models/:id/assets/upload', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery') }).parse(request.query).purpose
+    const profile = await app.prisma.brandModelProfile.findUnique({ where: { id }, select: { id: true, images: true } })
+    if (!profile) throw createHttpError(404, '品牌车型不存在')
+    const uploaded = await persistMultipartUpload(app, request, `vehicle-model-${id}`, {
+      mediaOnly: true, maxBytes: 100 * 1024 * 1024, imageOnly: purpose !== 'video',
+      mediaDescriptor: { domain: 'vehicle-models', entityId: id, purpose, visibility: 'public' }
+    })
+    if (purpose === 'video' && !uploaded.mimeType.startsWith('video/')) {
+      await uploaded.cleanup?.()
+      throw createHttpError(400, '视频用途仅支持 MP4 或 MOV 视频')
+    }
+    try {
+      const result = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.brandModelProfile.findUniqueOrThrow({ where: { id }, select: { images: true } })
+        const images = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
+        const nextImages = buildBrandModelImages(images, uploaded.url, purpose)
+        const saved = ['cover', 'gallery'].includes(purpose)
+          ? await tx.brandModelProfile.update({ where: { id }, data: { images: nextImages }, select: { images: true } })
+          : current
+        await tx.fileAssetReference.create({ data: {
+          assetId: uploaded.id, ownerType: 'brand_model_profile', ownerId: id,
+          field: ['detail', 'video'].includes(purpose) ? 'richContent' : 'images', purpose,
+          sort: ['detail', 'video'].includes(purpose) ? 0 : Math.max(0, nextImages.indexOf(uploaded.url)), visibility: 'public'
+        } })
+        return saved
+      })
+      return success({ assetId: uploaded.id, url: uploaded.url, purpose, profile: result })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '品牌车型媒体保存失败且 OSS 补偿清理失败') }
+      throw error
+    }
   })
 
   app.post('/v1/brand-models/import-csv', { preHandler: [app.authenticate], config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
@@ -94,19 +176,24 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
           seats: record['座位数'] || 0, beds: record['卧位数'] || 0,
           fuelType: record['燃料类型'] || '', transmission: record['变速箱'] || '',
           dimensions: { lengthMm: numberOrUndefined(record['车长毫米']), widthMm: numberOrUndefined(record['车宽毫米']), heightMm: numberOrUndefined(record['车高毫米']) },
-          configurations: record['配置'] ? record['配置'].split('|').map(value => value.trim()).filter(Boolean) : [],
           features: record['配置'] ? record['配置'].split('|').map(value => value.trim()).filter(Boolean) : [],
           parameters: record['参数JSON'] ? JSON.parse(record['参数JSON']) : {}, source: { import: 'csv' },
-          description: record['说明'] || '', status: 'active'
+          richContent: richContentFromText(record['说明'] || ''), status: 'active'
         })
         const existing = await app.prisma.brandModelProfile.findFirst({ where: { brand: parsed.brand, model: parsed.model } })
-        const data = { ...parsed, parameters: parsed.parameters as Prisma.InputJsonValue, source: parsed.source as Prisma.InputJsonValue }
+        const data = { ...parsed, richContent: parsed.richContent ?? emptyRichContent(), parameters: parsed.parameters as Prisma.InputJsonValue, source: parsed.source as Prisma.InputJsonValue }
         await app.prisma.brandModelProfile.upsert({ where: { id: existing?.id ?? `missing-${index}` }, create: data, update: data })
         if (existing) result.updated += 1; else result.created += 1
       } catch (error) { result.errors.push({ row: index + 1, message: error instanceof Error ? error.message : '导入失败' }) }
     }
     return success(result)
   })
+}
+
+export function buildBrandModelImages(images: string[], uploadedUrl: string, purpose: 'cover' | 'gallery' | 'detail' | 'video') {
+  if (purpose === 'gallery' && images.length >= 5) throw createHttpError(409, '品牌车型图片最多 5 张，请先删除图片后再上传')
+  if (purpose === 'cover') return [uploadedUrl, ...images.filter(image => image !== uploadedUrl)].slice(0, 5)
+  return ['cover', 'gallery'].includes(purpose) ? [...images, uploadedUrl] : images
 }
 
 function numberOrUndefined(value: string) { const number = Number(value); return Number.isFinite(number) && number > 0 ? number : undefined }

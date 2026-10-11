@@ -1,7 +1,10 @@
 import bcrypt from 'bcryptjs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -10,6 +13,7 @@ let mobileAdminToken = ''
 let otherMobileAdminToken = ''
 let primaryMobileAdminId = ''
 let otherMobileAdminId = ''
+let customerAccountId = ''
 
 const TEST_OWNER_CAR_PHONE = '13800007777'
 
@@ -34,6 +38,28 @@ async function login(phone: string) {
   return response.json().data.token as string
 }
 
+const HOSTING_TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
+async function createHostingMediaFixture() {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const createSession = async (purpose: 'driver-license' | 'gallery') => {
+    const id = `test-hosting-guard-${purpose}-${suffix}`
+    await prisma.mediaUploadSession.create({ data: { id, domain: 'hosting', purpose, visibility: 'private', createdBy: customerAccountId, expiresAt: new Date(Date.now() + 60 * 60_000) } })
+    return id
+  }
+  const createAsset = async (sessionId: string, purpose: 'driver-license' | 'gallery', filename: string) => {
+    const objectKey = `private/draft/${sessionId}/${purpose}/${filename}`
+    await memoryOss.put(objectKey, HOSTING_TEST_PNG, { mime: 'image/png', headers: { 'x-oss-object-acl': 'private', 'x-oss-forbid-overwrite': 'true' } })
+    return prisma.fileAsset.create({ data: { kind: 'test-hosting-guard', url: '', path: objectKey, objectKey, filename, mimeType: 'image/png', size: HOSTING_TEST_PNG.length, uploadedBy: customerAccountId, storageProvider: 'oss', mirrorStatus: 'synced', uploadSessionId: sessionId } })
+  }
+  const licenseUploadSessionId = await createSession('driver-license')
+  const photoUploadSessionId = await createSession('gallery')
+  const license = await createAsset(licenseUploadSessionId, 'driver-license', 'license.png')
+  const photoOne = await createAsset(photoUploadSessionId, 'gallery', 'photo-one.png')
+  const photoTwo = await createAsset(photoUploadSessionId, 'gallery', 'photo-two.png')
+  return { licenseUploadSessionId, photoUploadSessionId, licenseAssetId: license.id, photoAssetIds: [photoOne.id, photoTwo.id] }
+}
+
 async function ensureOtherMobileAdmin() {
   const passwordHash = await bcrypt.hash('Passw0rd!', 10)
   const account = await prisma.account.upsert({
@@ -51,7 +77,6 @@ async function ensureOtherMobileAdmin() {
       phone: '13700009999',
       passwordHash,
       nickname: 'other mobile admin',
-      avatar: 'https://example.com/avatar/default.png',
       userType: 'mobile_admin',
       roles: [{ id: 31, code: 'mobile_admin', name: 'Other mobile admin', type: 'admin' }],
       status: 'active'
@@ -65,14 +90,18 @@ async function ensureOtherMobileAdmin() {
 }
 
 async function cleanupOwnerCarGuardArtifacts() {
+  await prisma.mediaPromotionJob.deleteMany({ where: { ownerType: 'hosting_owner_car_application' } }).catch(() => undefined)
   await prisma.hostingOwnerCarApplication.deleteMany({
     where: {
       phone: TEST_OWNER_CAR_PHONE
     }
   })
+  await prisma.fileAsset.deleteMany({ where: { uploadedBy: customerAccountId, kind: 'test-hosting-guard' } }).catch(() => undefined)
+  await prisma.mediaUploadSession.deleteMany({ where: { createdBy: customerAccountId, domain: 'hosting' } }).catch(() => undefined)
 }
 
 async function createOwnerCarApplication() {
+  const hostingMedia = await createHostingMediaFixture()
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/hosting/old-car/apply',
@@ -80,11 +109,7 @@ async function createOwnerCarApplication() {
       authorization: `Bearer ${customerToken}`
     },
     payload: {
-      licenseImage: 'https://example.com/uploads/guard-owner-car-license.jpg',
-      photos: [
-        'https://example.com/uploads/guard-owner-car-photo-1.jpg',
-        'https://example.com/uploads/guard-owner-car-photo-2.jpg'
-      ],
+      ...hostingMedia,
       ownerName: 'owner car guard applicant',
       phone: TEST_OWNER_CAR_PHONE,
       cityId: '330100',
@@ -139,6 +164,7 @@ beforeAll(async () => {
   primaryMobileAdminId = primaryMobileAdmin.id
   otherMobileAdminId = await ensureOtherMobileAdmin()
   customerToken = await login('13800000000')
+  customerAccountId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' }, select: { id: true } })).id
   adminToken = await login('13900000000')
   mobileAdminToken = await login('13700000000')
   otherMobileAdminToken = await login('13700009999')
@@ -166,6 +192,59 @@ afterAll(async () => {
 })
 
 describe('owner-car hosting guard regressions', () => {
+  it('serializes concurrent identical owner-car submissions', async () => {
+    const hostingMedia = await createHostingMediaFixture()
+    const payload = {
+      ...hostingMedia,
+      ownerName: 'concurrent owner car applicant',
+      phone: TEST_OWNER_CAR_PHONE,
+      cityId: '330100',
+      storeId: 'store_hz_001'
+    }
+
+    const responses = await Promise.all([
+      app.inject({ method: 'POST', url: '/api/v1/hosting/old-car/apply', headers: { authorization: `Bearer ${customerToken}` }, payload }),
+      app.inject({ method: 'POST', url: '/api/v1/hosting/old-car/apply', headers: { authorization: `Bearer ${customerToken}` }, payload })
+    ])
+
+    expect(responses.map(response => response.statusCode)).toEqual([200, 200])
+    const ids = responses.map(response => response.json().data.id)
+    expect(new Set(ids).size).toBe(1)
+    expect(await prisma.hostingOwnerCarApplication.count({ where: { id: ids[0] } })).toBe(1)
+    expect(await prisma.mediaPromotionJob.count({ where: { operationKey: `hosting-owner-car:${customerAccountId}:${hostingMedia.licenseUploadSessionId}:${hostingMedia.photoUploadSessionId}` } })).toBe(1)
+  })
+
+  it('blocks PC approval until owner-car media is ready', async () => {
+    const application = await createOwnerCarApplication()
+
+    for (const mediaStatus of ['pending', 'failed'] as const) {
+      await prisma.hostingOwnerCarApplication.update({
+        where: { id: application.id },
+        data: { mediaStatus }
+      })
+
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/admin/v1/hosting/owner-car-applications/${application.id}/review`,
+        headers: {
+          authorization: `Bearer ${adminToken}`
+        },
+        payload: {
+          action: 'approve',
+          remark: `media ${mediaStatus} should block approval`
+        }
+      })
+
+      expect(response.statusCode).toBe(409)
+      expect(response.json()).toMatchObject({
+        code: 409,
+        message: '托管申请媒体尚未完成，暂不能审核通过',
+        data: null
+      })
+      expect((await prisma.hostingOwnerCarApplication.findUniqueOrThrow({ where: { id: application.id } })).status).toBe('pending')
+    }
+  })
+
   it('rejects owner-car review from non-PC admin users', async () => {
     const application = await createOwnerCarApplication()
 
@@ -334,5 +413,71 @@ describe('owner-car hosting guard regressions', () => {
     expect(task.status).toBe('pending')
     expect(guardedApplication.status).toBe('verify_pending')
     expect(guardedApplication.assetStatus).toBe('pending')
+  })
+
+  it('rejects an idempotency-key retry when the media or application payload changes', async () => {
+    const hostingMedia = await createHostingMediaFixture()
+    const payload = {
+      ...hostingMedia,
+      ownerName: 'owner car guard applicant',
+      phone: TEST_OWNER_CAR_PHONE,
+      cityId: '330100',
+      storeId: 'store_hz_001'
+    }
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/old-car/apply',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload
+    })
+
+    expect(firstResponse.statusCode).toBe(200)
+
+    const changedResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/old-car/apply',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { ...payload, licenseAssetId: 'different-license-asset' }
+    })
+
+    expect(changedResponse.statusCode).toBe(409)
+    expect(changedResponse.json()).toMatchObject({
+      code: 409,
+      message: '媒体晋升操作键已绑定不同的申请参数',
+      data: null
+    })
+
+    expect(await prisma.hostingOwnerCarApplication.count({ where: { phone: TEST_OWNER_CAR_PHONE } })).toBe(1)
+  })
+
+  it('returns the original owner-car application for an identical operation-key retry', async () => {
+    const hostingMedia = await createHostingMediaFixture()
+    const payload = {
+      ...hostingMedia,
+      ownerName: 'owner car guard applicant',
+      phone: TEST_OWNER_CAR_PHONE,
+      cityId: '330100',
+      storeId: 'store_hz_001'
+    }
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/old-car/apply',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload
+    })
+    expect(firstResponse.statusCode).toBe(200)
+
+    const retryResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/hosting/old-car/apply',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload
+    })
+    expect(retryResponse.statusCode).toBe(200)
+    expect(retryResponse.json().data.id).toBe(firstResponse.json().data.id)
+    expect(await prisma.hostingOwnerCarApplication.count({ where: { phone: TEST_OWNER_CAR_PHONE } })).toBe(1)
+    expect(await prisma.mediaPromotionJob.count({ where: { ownerType: 'hosting_owner_car_application' } })).toBe(1)
   })
 })

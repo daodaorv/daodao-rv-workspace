@@ -54,12 +54,6 @@ for (const [name, projectPath] of selected) {
     throw new Error(`${name} mp-weixin output not found: ${projectPath}`)
   }
 
-  if (name === 'mobile-admin') {
-    await run(process.execPath, ['scripts/patch-runtime-socket.mjs'], {
-      cwd: path.join(root, 'mobile-admin')
-    })
-  }
-
   console.log(`opening ${name} in WeChat DevTools: ${projectPath}`)
   if (process.platform === 'win32') {
     await run('powershell.exe', [

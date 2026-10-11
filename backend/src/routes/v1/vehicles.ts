@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
+import { normalizeRichContent } from '../../lib/rich-content.js'
 
 const listQuerySchema = z.object({
   type: z.unknown().transform(value => value === '' ? '' : parseVehicleType(value)).optional(),
@@ -89,7 +90,7 @@ function toVehicleListItem(
     beds: vehicle.beds,
     transmission: normalizeTransmission(vehicle.transmission),
     fuelType: vehicle.fuelType,
-    description: vehicle.description,
+    richContent: normalizeRichContent(vehicle.richContent),
     features,
     tags,
     rating: vehicle.rating,
@@ -251,9 +252,8 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
 
     return success({
       ...summary,
-      description: vehicle.description,
+      richContent: normalizeRichContent(vehicle.richContent),
       parameters: vehicle.parameters ?? {},
-      configurations: vehicle.configurations ?? [],
       dimensions: vehicle.dimensions ?? {},
       sleepCapacity: vehicle.beds,
       gallery: summary.images,
@@ -431,3 +431,5 @@ export async function registerVehicleRoutes(app: FastifyInstance) {
     )
   })
 }
+
+

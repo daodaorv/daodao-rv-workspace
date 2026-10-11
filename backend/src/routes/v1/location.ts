@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
 import { resolveMapRuntimeSettings } from '../../services/system-settings-service.js'
+import { buildTencentWebServiceSignature } from '../../services/tencent-map-signature.js'
 
 const reverseGeocodeQuerySchema = z.object({
   latitude: z.coerce.number().min(-90).max(90),
@@ -94,6 +95,10 @@ function normalizeAmapCity(value: string | string[] | undefined) {
 
 function buildMissingConfigMessage() {
   return '地图地址解析服务未配置，请先在系统管理-系统配置中完成地图服务配置'
+}
+
+function buildTencentSignatureConfigMessage() {
+  return '腾讯 WebService 签名校验已开启，但未配置 WebService SK，请先在系统管理-系统配置中补充'
 }
 
 function buildUpstreamErrorMessage(provider: MapProvider, mode: 'geocode' | 'reverse-geocode') {
@@ -193,9 +198,12 @@ export async function registerLocationRoutes(app: FastifyInstance) {
 
     if (provider === 'tencent') {
       const url = new URL('https://apis.map.qq.com/ws/geocoder/v1/')
-      url.searchParams.set('location', `${query.latitude},${query.longitude}`)
-      url.searchParams.set('key', key)
-      url.searchParams.set('get_poi', '0')
+      const params: Record<string, string> = { location: `${query.latitude},${query.longitude}`, key, get_poi: '0' }
+      if (settings.tencentSignatureEnabled) {
+        if (!text(settings.tencentWebServiceSk)) return reply.status(503).send({ code: 503, message: buildTencentSignatureConfigMessage(), data: null })
+        params.sig = buildTencentWebServiceSignature('/ws/geocoder/v1/', params, text(settings.tencentWebServiceSk))
+      }
+      for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
 
       const { response, payload } = await fetchJson<TencentGeocodePayload>(url)
       if (!response.ok || !normalizeTencentSuccess(payload)) {
@@ -247,11 +255,13 @@ export async function registerLocationRoutes(app: FastifyInstance) {
 
     if (provider === 'tencent') {
       const url = new URL('https://apis.map.qq.com/ws/geocoder/v1/')
-      url.searchParams.set('address', query.address)
-      url.searchParams.set('key', key)
-      if (query.city) {
-        url.searchParams.set('region', query.city)
+      const params: Record<string, string> = { address: query.address, key }
+      if (query.city) params.region = query.city
+      if (settings.tencentSignatureEnabled) {
+        if (!text(settings.tencentWebServiceSk)) return reply.status(503).send({ code: 503, message: buildTencentSignatureConfigMessage(), data: null })
+        params.sig = buildTencentWebServiceSignature('/ws/geocoder/v1/', params, text(settings.tencentWebServiceSk))
       }
+      for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
 
       const { response, payload } = await fetchJson<TencentGeocodePayload>(url)
       if (!response.ok || !normalizeTencentSuccess(payload)) {

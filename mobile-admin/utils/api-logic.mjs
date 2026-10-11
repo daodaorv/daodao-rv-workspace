@@ -121,6 +121,27 @@ function normalizePayloadStringArray(value) {
     : []
 }
 
+function normalizeAssetId(value) {
+  const normalized = normalizePayloadString(value)
+  if (!normalized || /[\s/\\]/.test(normalized) || /^[a-z][a-z\d+.-]*:/i.test(normalized)) {
+    return ''
+  }
+
+  return normalized
+}
+
+function normalizeAssetIdArray(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeAssetId(item)).filter(Boolean)
+  }
+
+  if (typeof value === 'string') {
+    return value.split(/[,\n]/).map((item) => normalizeAssetId(item)).filter(Boolean)
+  }
+
+  return []
+}
+
 function isPlainPayloadRecord(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -148,18 +169,7 @@ function normalizeVin(value) {
 }
 
 function normalizeCompletionPhotoPayload(value) {
-  if (Array.isArray(value)) {
-    return normalizePayloadStringArray(value).filter(Boolean)
-  }
-
-  if (typeof value === 'string') {
-    return value
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean)
-  }
-
-  return []
+  return normalizeAssetIdArray(value)
 }
 
 function normalizeChecklistItem(item) {
@@ -245,10 +255,10 @@ function normalizeAssetIntakePayload(value) {
     'vehicleStatus',
     'transmission',
     'fuelType',
-    'image',
-    'signatureAssetUrl',
+    'imageAssetId',
+    'signatureAssetId',
     'contractNo',
-    'contractFileUrl',
+    'contractFileAssetId',
     'contractSignedAt',
     'contractStartDate',
     'contractEndDate',
@@ -258,10 +268,15 @@ function normalizeAssetIntakePayload(value) {
     'inspectionExpireAt',
     'nextMaintenanceAt'
   ]
+  const assetIdFields = new Set(['imageAssetId', 'signatureAssetId', 'contractFileAssetId'])
   const numberFields = ['dailyPriceCents', 'seats', 'beds', 'revenueSharePercent']
 
   for (const field of stringFields) {
-    const normalizedValue = field === 'vin' ? normalizeVin(value[field]) : normalizePayloadString(value[field])
+    const normalizedValue = field === 'vin'
+      ? normalizeVin(value[field])
+      : assetIdFields.has(field)
+        ? normalizeAssetId(value[field])
+        : normalizePayloadString(value[field])
     if (normalizedValue) {
       normalized[field] = normalizedValue
     }
@@ -274,9 +289,9 @@ function normalizeAssetIntakePayload(value) {
     }
   }
 
-  const photos = normalizeCompletionPhotoPayload(value.photos)
-  if (photos.length > 0) {
-    normalized.photos = photos
+  const assetIds = normalizeCompletionPhotoPayload(value.photoAssetIds)
+  if (assetIds.length > 0) {
+    normalized.photoAssetIds = assetIds
   }
 
   return Object.keys(normalized).length > 0 ? normalized : undefined
@@ -307,7 +322,7 @@ function normalizeCompletionMetricsPayload(value) {
   const normalized = {}
   const signature = normalizeCompletionNestedRecord(value.signature, {
     signerName: normalizePayloadString,
-    imageUrl: normalizePayloadString
+    assetId: normalizeAssetId
   })
   if (signature) {
     normalized.signature = signature
@@ -360,14 +375,14 @@ function normalizeCompletionIssueReport(item) {
 
   const severity = normalizePayloadString(item.severity)
   const remark = normalizePayloadString(item.remark)
-  const attachments = normalizeCompletionPhotoPayload(item.attachments)
+  const attachments = normalizeCompletionPhotoPayload(item.assetIds)
 
   return {
     code,
     ...(severity ? { severity } : {}),
     ...(typeof item.resolved === 'boolean' ? { resolved: item.resolved } : {}),
     ...(remark ? { remark } : {}),
-    ...(attachments.length > 0 ? { attachments } : {})
+    ...(attachments.length > 0 ? { assetIds: attachments } : {})
   }
 }
 
@@ -399,7 +414,7 @@ function normalizeCompletionResultPayload(value) {
   const signature = normalizeCompletionNestedRecord(value.signature, {
     signerName: normalizePayloadString,
     signedAt: normalizePayloadString,
-    imageUrl: normalizePayloadString
+    assetId: normalizeAssetId
   })
   if (signature) {
     normalized.signature = signature
@@ -421,11 +436,11 @@ function normalizeCompletionResultPayload(value) {
     normalized.vehicleEntry = vehicleEntry
   }
 
-  const photos = normalizeCompletionPhotoPayload(value.photos)
-  const attachments = normalizeCompletionPhotoPayload(value.attachments)
+  const photos = normalizeCompletionPhotoPayload(value.assetIds)
+  const attachments = normalizeCompletionPhotoPayload(value.assetIds)
   const allAttachments = [...new Set([...attachments, ...photos])]
   if (allAttachments.length > 0) {
-    normalized.attachments = allAttachments
+    normalized.assetIds = allAttachments
   }
 
   const metrics = normalizeCompletionMetricsPayload(value.metrics)
@@ -592,18 +607,34 @@ export function normalizeOpsTaskPayload(task) {
   }
 
   const normalized = {}
+  const normalizedTaskType = normalizePayloadString(task.taskType)
+  const isHostingVerificationTask = normalizedTaskType === 'hosting_verify'
 
   for (const key of Object.keys(task)) {
     const value = task[key]
 
     if (key === 'status' || key === 'orderStatus') {
       normalized[key] = normalizeTaskStatusPayload(value)
-    } else if (key === 'photos') {
-      normalized[key] = normalizePayloadStringArray(value)
+    } else if (key === 'taskType') {
+      normalized[key] = normalizedTaskType
+    } else if (key === 'photoAssetIds') {
+      if (isHostingVerificationTask) {
+        normalized[key] = normalizeCompletionPhotoPayload(value)
+      }
+    } else if (key === 'licenseImage' || key === 'photos') {
+      if (!isHostingVerificationTask) {
+        normalized[key] = key === 'photos'
+          ? normalizePayloadStringArray(value)
+          : normalizeNullablePayloadString(value)
+      }
+    } else if (key === 'assetIds') {
+      normalized[key] = normalizeCompletionPhotoPayload(value)
     } else if (key === 'checklist') {
       normalized[key] = normalizeChecklistPayload(value)
     } else if (key === 'completionResult') {
       normalized[key] = normalizeCompletionResultPayload(value)
+    } else if (key === 'vehicleSpecification' || key === 'specifications') {
+      normalized[key] = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
     } else if (key === 'assetIntake') {
       normalized[key] = normalizeAssetIntakePayload(value)
     } else if (OPS_TASK_CORE_STRING_FIELDS.has(key)) {

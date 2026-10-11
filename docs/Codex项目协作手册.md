@@ -1,6 +1,6 @@
 # Codex 项目协作手册
 
-更新日期：2026-07-24
+更新日期：2026-10-06
 
 本手册给 Codex、Claude 和其它 AI 编码工具使用。`AGENTS.md` 负责短规则，本文件负责把长期开发线程中已经验证过的项目经验沉淀成可执行口径。
 
@@ -58,6 +58,60 @@
 - 修改代码、接口、路由、共享类型或测试前，先用 GitNexus `status` 确认图谱新鲜，再用 `query`、`context`、`impact --include-tests` 明确影响面；若图谱 stale，先重建。
 - GitNexus 结果必须用真实代码和测试复核；关键词搜索可能混入相邻业务域，不允许只凭搜索摘要决定改动范围。
 - 修改后若影响业务代码、API、路由、共享类型、测试或长期文档，交付前重新 `analyze` 并用 `detect-changes` / `status` 确认图谱已更新。
+
+## 4.1 专业 Agent 选择与协作
+
+每次新需求或修改开始前，先判断是否需要专业 Agent。默认由一个最匹配的主责 Agent 提供领域指导，Codex 负责把指导转成项目改动并独立验收。纯格式调整或单行文字修改可以记录为无需专业 Agent，但不能跳过对任务类型的判断。
+
+### 选择口径
+
+| 工作范围 | 主责 Agent | 常见协作 Agent |
+| --- | --- | --- |
+| 后端路由、服务、Prisma、数据库 | Backend Architect / Database Optimizer | API Tester、Security Architect |
+| 小程序页面、微信 API、HBuilderX | WeChat Mini Program Developer / Frontend Developer | API Tester、Test Automation Engineer |
+| PC 管理端 Vue 页面与交互 | Frontend Developer / UI Designer | Accessibility Auditor、API Tester |
+| 移动管理端现场流程 | Mobile App Builder | UX Architect、Test Automation Engineer |
+| 跨端契约、共享类型、状态机 | Software Architect | Backend Architect、Frontend Developer、API Tester |
+| 认证、权限、支付、上传、敏感配置 | Security Architect | Identity & Access Engineer、Payments & Billing Engineer、Compliance Auditor |
+| 测试、浏览器验收、回归 | Test Automation Engineer | Evidence Collector、Reality Checker |
+| 性能、Docker、发布、运行环境 | DevOps Automator / SRE | Infrastructure Maintainer、Security Architect |
+| 需求拆解、范围和验收标准 | Product Manager / Workflow Architect | Technical Writer、Test Automation Engineer |
+| 契约和变更记录 | Technical Writer | 对应业务主责 Agent |
+
+表中的名称是能力类别映射，实际调用时必须以当前环境真正可用的 Agency Agents 名称和能力为准；名称不一致时先记录映射，不得凭名称假设能力存在。
+
+### 何时启用多个 Agent
+
+满足以下任一条件时，必须评估多 Agent 并行参与同一个需求：
+
+- 同时修改后端和一个或多个前端；
+- 影响共享 API、数据库 schema、枚举、状态机或权限；
+- 涉及认证、支付、隐私、上传、财务或生产配置；
+- 需要同时完成实现、安全审查、浏览器验收或性能验证；
+- 需求存在明显的业务、技术、体验或测试争议；
+- 单一 Agent 无法覆盖完整风险面。
+
+每个协作任务必须先写清：
+
+```text
+主责 Agent：
+职责：
+负责文件/模块：
+输出：
+
+协作 Agent：
+职责：
+负责文件/模块：
+输出：
+
+Codex：负责需求收敛、冲突处理、最终实现、集成验证和交付。
+```
+
+并行分析可以同时进行；同一文件不得由多个 Agent 无协调地同时修改。Agent 输出至少要包含事实、影响范围、推荐方案、风险边界和验证方式。意见冲突时，以真实代码、测试和契约文档为依据，由 Codex 整合；会改变需求范围、数据结构、外部接口或发布边界的冲突必须提交用户确认。
+
+### 调用证据
+
+交付报告必须记录实际调用的 Agent、各自职责、采纳或拒绝的关键结论及原因、验证结果和未覆盖边界。没有可用 Agent 时，必须说明能力缺口和降级方案，不得假称已完成专业调用。
 
 ## 5. 常见坑与固定处理口径
 
@@ -119,7 +173,7 @@ npm --prefix miniprogram run postinstall
 5. 修补旧生成产物 `pages/order/confirm.js` 和 `pages/order/pay.js` 中的订单确认/支付页逻辑：车辆和证件图片占位 URL 走本地兜底，支付金额以创建订单响应或订单详情中的后端应付金额为准。
 
 ```powershell
-npm --prefix miniprogram run patch:mp-weixin
+（已停用）npm --prefix miniprogram run patch:mp-weixin
 ```
 
 如果在 HBuilderX GUI 中重新运行并覆盖了 `miniprogram/unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本。源码侧仍以 `miniprogram/api/content.ts`、`miniprogram/utils/image-url.ts`、`miniprogram/utils/socket-close.ts`、`miniprogram/pages/order/confirm.vue` 和 `miniprogram/pages/order/pay.vue` 为准；脚本只负责把已生成但未刷新到最新源码逻辑的开发产物补齐。
@@ -135,7 +189,7 @@ npm --prefix miniprogram run patch:mp-weixin
 ```powershell
 npm --prefix mobile-admin run dev
 # 或在 HBuilderX 重新生成后单独执行
-node mobile-admin/scripts/patch-runtime-socket.mjs
+（已停用）node mobile-admin/scripts/patch-runtime-socket.mjs
 ```
 
 如果直接在 HBuilderX GUI 中重新运行并覆盖了 `unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本；脚本会同时处理 `common/vendor.js` 和 `app.js`。
@@ -229,3 +283,4 @@ npm --prefix miniprogram run test:smoke
 ### 幂等响应契约防回归（2026-10-02）
 
 创建、并发重试、顺序重放必须返回同一契约的字段和状态。测试必须断言每个并发响应及明确的顺序重放，不依赖Promise.all数组中第一个响应恰好执行创建分支。带关联数据的原始数据库记录必须经过与首次创建相同的响应映射；不得通过降低断言或反复重跑CI掩盖竞态问题。
+

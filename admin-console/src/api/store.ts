@@ -289,6 +289,15 @@ export function updateAdminStoreProfile(data: UpdateAdminStoreProfileParams) {
   )
 }
 
+export function uploadAdminStoreImage(storeId: string, file: File, purpose: 'cover' | 'gallery' | 'location' = 'gallery') {
+  const body = new FormData()
+  body.append('file', file)
+  return request<{ assetId: string; url: string; store: AdminStoreDetailPayload }>(
+    `/admin/v1/stores/${encodeRequiredPathParam(storeId, 'storeId')}/images/upload?purpose=${encodeURIComponent(purpose)}`,
+    { method: 'POST', body }
+  )
+}
+
 export function geocodeAddress(params: { address: string; cityName?: string }) {
   const query = new URLSearchParams()
   query.set('address', normalizeRequiredStringParam(params.address, 'address'))

@@ -156,3 +156,12 @@ export function createAdminSpecialOffer(params: CreateAdminSpecialOfferParams | 
     body: JSON.stringify(buildSpecialOfferUpdatePayload(params))
   })
 }
+
+export function uploadAdminSpecialOfferAsset(offerId: string, file: File | Blob, purpose: 'cover' | 'gallery' | 'detail' | 'video' = 'gallery') {
+  const formData = new FormData()
+  formData.set('file', file)
+  return request<{ assetId: string; url: string; purpose: string }>(
+    `/admin/v1/special-offers/${encodeRequiredPathParam(offerId, 'offerId')}/assets/upload?purpose=${encodeURIComponent(purpose)}`,
+    { method: 'POST', body: formData }
+  )
+}

@@ -1,3 +1,5 @@
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app.js'
@@ -5,7 +7,7 @@ import { createApp } from '../src/app.js'
 it('现场人员只读取本人门店的分配预约并登记真实到店结果', async () => {
   const app = await createApp()
   const stores = await app.prisma.store.findMany({ take: 2 })
-  const staff = await app.prisma.account.create({ data: { phone: `mall-ops-${randomUUID()}`, nickname: '看车接待', avatar: '', passwordHash: 'unused', userType: 'mobile_admin', adminStoreId: stores[0].id, roles: [] } })
+  const staff = await app.prisma.account.create({ data: { phone: `mall-ops-${randomUUID()}`, nickname: '看车接待', passwordHash: 'unused', userType: 'mobile_admin', adminStoreId: stores[0].id, roles: [] } })
   const listing = await app.prisma.salesListing.create({ data: { listingType: 'new_preorder', title: '现场预约', storeId: stores[0].id, media: [], publicSnapshot: {}, createdById: staff.id } })
   const lead = await app.prisma.salesLead.create({ data: { accountId: staff.id, assigneeId: staff.id, listingId: listing.id } })
   const appointment = await app.prisma.vehicleViewingAppointment.create({ data: { accountId: staff.id, leadId: lead.id, listingId: listing.id, storeId: stores[0].id, startsAt: new Date(Date.now()-7200000), endsAt: new Date(Date.now()-3600000), contact: {}, status: 'confirmed' } })
@@ -44,7 +46,7 @@ it('现场人员只读取本人门店的分配预约并登记真实到店结果'
 it('交付凭证上传严格绑定当前人员和任务', async () => {
   const app = await createApp()
   const store = await app.prisma.store.findFirstOrThrow()
-  const staff = await app.prisma.account.create({ data: { phone: `mall-delivery-${randomUUID()}`, nickname: '交付人员', avatar: '', passwordHash: 'unused', userType: 'mobile_admin', adminStoreId: store.id, roles: [] } })
+  const staff = await app.prisma.account.create({ data: { phone: `mall-delivery-${randomUUID()}`, nickname: '交付人员', passwordHash: 'unused', userType: 'mobile_admin', adminStoreId: store.id, roles: [] } })
   const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `OPS-${randomUUID()}`, businessType: 'used_vehicle_sale', buyerAccountId: staff.id, status: 'paid', totalAmountCents: 100, paidAmountCents: 100, resourceSnapshot: {}, feeSnapshot: [], createdById: staff.id } })
   const task = await app.prisma.mallDeliveryTask.create({ data: { orderId: order.id, storeId: store.id, assigneeId: staff.id, status: 'in_progress' } })
   const token = app.jwt.sign({ sub: staff.id, phone: staff.phone, userType: 'mobile_admin', roles: [] })

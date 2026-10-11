@@ -4,6 +4,8 @@ import { z } from "zod";
 import { success } from "../lib/response.js";
 import { createHttpError } from "./admin-helpers.js";
 import { persistMultipartUpload } from "../lib/upload-asset.js";
+import { matchesMediaObjectKey } from "../lib/media-key.js";
+import { resolveOssConfig } from "../services/oss-config-service.js";
 
 async function executorDirectories(
   app: FastifyInstance,
@@ -231,11 +233,11 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
       if (workOrder.status !== "accepted")
         throw createHttpError(409, "只有已接单工单可以上传证据");
       return success(
-        await persistMultipartUpload(
-          app,
-          request,
-          "service-work-order-evidence",
-        ),
+        await persistMultipartUpload(app, request, "service-work-order-evidence", {
+          mediaOnly: true,
+          maxBytes: 50 * 1024 * 1024,
+          mediaDescriptor: { domain: 'service-work-orders', entityId: id, purpose: 'evidence', visibility: 'private' }
+        }),
       );
     },
   );
@@ -271,7 +273,7 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
     async (request) => {
       const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
       const body = z
-        .object({ evidence: z.array(z.string().trim().min(1)).min(1).max(30) })
+        .object({ assetIds: z.array(z.string().trim().min(1)).min(1).max(30) })
         .strict()
         .parse(request.body);
       const workOrder = await app.prisma.serviceWorkOrder.findUnique({
@@ -281,9 +283,20 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
       if (!workOrder) throw createHttpError(404, "服务工单不存在");
       await requireExecutorDirectory(app, request.user.sub, workOrder);
       await app.prisma.$transaction(async tx => {
-        const row = await tx.serviceWorkOrder.updateMany({ where: { id, executorDirectoryId: workOrder.executorDirectoryId, assigneeId: request.user.sub, status: "accepted" }, data: { status: "pending_acceptance", evidence: body.evidence, completedAt: new Date() } });
+        const assetIds = [...new Set(body.assetIds)]
+        const pathPrefix = tx.systemConfig ? (await resolveOssConfig(tx as any)).pathPrefix : ''
+        const objectPrefix = [pathPrefix, 'private', 'service-work-orders', id].filter(Boolean).join('/') + '/'
+        const candidates = await tx.fileAsset.findMany({
+          where: { id: { in: assetIds }, uploadedBy: request.user.sub, storageProvider: 'oss', objectKey: { startsWith: objectPrefix } },
+          select: { id: true, objectKey: true }
+        })
+        const assets = candidates.filter(asset => matchesMediaObjectKey(asset.objectKey, { domain: 'service-work-orders', entityId: id, purpose: 'evidence', visibility: 'private' }, pathPrefix))
+        if (assets.length !== assetIds.length) throw createHttpError(400, '工单证据必须使用当前人员上传的私有 OSS 资产，不得提交 URL 或本地临时路径')
+        const row = await tx.serviceWorkOrder.updateMany({ where: { id, executorDirectoryId: workOrder.executorDirectoryId, assigneeId: request.user.sub, status: "accepted" }, data: { status: "pending_acceptance", evidence: assetIds, completedAt: new Date() } });
         if (row.count !== 1) throw createHttpError(409, "只有已接单工单可以提交完成");
-        await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.complete', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: 'accepted' }, after: { status: 'pending_acceptance', evidenceCount: body.evidence.length } } });
+        await tx.fileAssetReference.deleteMany({ where: { ownerType: 'service_work_order', ownerId: id, field: 'evidence' } })
+        await tx.fileAssetReference.createMany({ data: assetIds.map((assetId, sort) => ({ assetId, ownerType: 'service_work_order', ownerId: id, field: 'evidence', purpose: 'evidence', sort, visibility: 'private' })), skipDuplicates: true })
+        await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.complete', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: 'accepted' }, after: { status: 'pending_acceptance', evidenceCount: assetIds.length } } });
       });
       return success(
         publicWorkOrder(

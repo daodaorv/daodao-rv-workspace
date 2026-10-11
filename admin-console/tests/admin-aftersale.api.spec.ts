@@ -51,7 +51,7 @@ describe('admin aftersale api', () => {
       orderIdOrOrderNo: ' ADMIN_AFTERSALE_ORDER ',
       reportType: ' rescue ',
       description: ' 运营接到救援电话 ',
-      images: [' https://example.com/admin/rescue-1.jpg ', '', 123 as any],
+      imageAssetIds: [' asset-incident-1 ', '', 123 as any],
       contactPhone: ' 13800000000 ',
       location: {
         address: ' 杭州市滨江区 ',
@@ -68,7 +68,7 @@ describe('admin aftersale api', () => {
         orderIdOrOrderNo: 'ADMIN_AFTERSALE_ORDER',
         reportType: 'rescue',
         description: '运营接到救援电话',
-        images: ['https://example.com/admin/rescue-1.jpg'],
+        imageAssetIds: ['asset-incident-1'],
         contactPhone: '13800000000',
         location: {
           address: '杭州市滨江区',
@@ -78,6 +78,33 @@ describe('admin aftersale api', () => {
         status: 'reported'
       })
     )
+  })
+
+  it('uploads aftersale media as multipart and reads private media through the authenticated content endpoint', async () => {
+    const { readAdminAftersaleAsset, uploadAdminIncidentAsset } = await import('@/api/aftersale')
+    const file = new File([new Uint8Array([1, 2, 3])], 'evidence.png', { type: 'image/png' })
+
+    fetchMock
+      .mockResolvedValueOnce(createSuccessPayload({ id: 'asset-incident-1', mimeType: 'image/png', url: '' }))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(['private-media'], { type: 'image/png' })
+      } as Response)
+
+    await uploadAdminIncidentAsset('incident/1', file, 'evidence')
+    const preview = await readAdminAftersaleAsset('asset/incident-1')
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/assets/upload?purpose=evidence'
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBeInstanceOf(FormData)
+    expect((fetchMock.mock.calls[0]?.[1]?.body as FormData).get('file')).toBe(file)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://127.0.0.1:3001/api/v1/media-assets/asset%2Fincident-1/content'
+    )
+    expect(preview).toBeInstanceOf(Blob)
   })
 
   it('reviews renewals and updates incident status with json bodies', async () => {
@@ -218,7 +245,7 @@ describe('admin aftersale api', () => {
       deductGuaranteeAmount: 200,
       resolution: ' customer covers repair gap ',
       negotiationSummary: ' agreed by phone ',
-      attachments: [' https://example.com/claim.jpg ', '', 42 as any],
+      assetIds: [' https://example.com/claim.jpg ', '', 42 as any],
       status: ' confirmed ' as any
     })
     await updateAdminIncidentResolutionStatus({
@@ -242,7 +269,7 @@ describe('admin aftersale api', () => {
         deductGuaranteeAmount: 200,
         resolution: 'customer covers repair gap',
         negotiationSummary: 'agreed by phone',
-        attachments: ['https://example.com/claim.jpg'],
+        assetIds: ['https://example.com/claim.jpg'],
         status: 'confirmed'
       })
     )
@@ -284,7 +311,7 @@ describe('admin aftersale api', () => {
       amount: 980,
       taxAmount: 58.8,
       description: ' Air conditioner repair invoice ',
-      attachments: [' https://example.com/invoice.jpg ', '', 42 as any]
+      assetIds: [' https://example.com/invoice.jpg ', '', 42 as any]
     })
     await reviewAdminIncidentExpense({
       expenseId: ' expense/1 ',
@@ -308,7 +335,7 @@ describe('admin aftersale api', () => {
         amount: 980,
         taxAmount: 58.8,
         description: 'Air conditioner repair invoice',
-        attachments: ['https://example.com/invoice.jpg']
+        assetIds: ['https://example.com/invoice.jpg']
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
@@ -327,7 +354,7 @@ describe('admin aftersale api', () => {
       expenseId: ' expense/1 ',
       status: ' valid ' as any,
       remark: ' invoice verified ',
-      attachments: [' https://example.com/tax.pdf ', '', 42 as any]
+      assetIds: [' https://example.com/tax.pdf ', '', 42 as any]
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
@@ -338,7 +365,7 @@ describe('admin aftersale api', () => {
       JSON.stringify({
         status: 'valid',
         remark: 'invoice verified',
-        attachments: ['https://example.com/tax.pdf']
+        assetIds: ['https://example.com/tax.pdf']
       })
     )
   })
@@ -372,7 +399,7 @@ describe('admin aftersale api', () => {
       payeeBankName: ' Hangzhou Bank ',
       plannedPayAt: ' 2026-05-20T10:00:00.000Z ',
       settlementRemark: ' Pay after finance confirmation ',
-      attachments: [' https://example.com/vendor-invoice.jpg ', '', 42 as any],
+      assetIds: [' https://example.com/vendor-invoice.jpg ', '', 42 as any],
       status: ' pending ' as any
     })
     await updateAdminIncidentVendorSettlementStatus({
@@ -397,7 +424,7 @@ describe('admin aftersale api', () => {
         payeeBankName: 'Hangzhou Bank',
         plannedPayAt: '2026-05-20T10:00:00.000Z',
         settlementRemark: 'Pay after finance confirmation',
-        attachments: ['https://example.com/vendor-invoice.jpg'],
+        assetIds: ['https://example.com/vendor-invoice.jpg'],
         status: 'pending'
       })
     )
@@ -424,7 +451,7 @@ describe('admin aftersale api', () => {
       paidAmount: 1280,
       paymentMethod: ' bank_transfer ',
       paymentReferenceNo: ' PAY-20260506001 ',
-      paymentProofAttachments: [' https://example.com/payment-proof.jpg ', '', 42 as any],
+      paymentProofAssetIds: [' https://example.com/payment-proof.jpg ', '', 42 as any],
       paymentRemark: ' offline bank payment '
     })
 
@@ -437,7 +464,7 @@ describe('admin aftersale api', () => {
         paidAmount: 1280,
         paymentMethod: 'bank_transfer',
         paymentReferenceNo: 'PAY-20260506001',
-        paymentProofAttachments: ['https://example.com/payment-proof.jpg'],
+        paymentProofAssetIds: ['https://example.com/payment-proof.jpg'],
         paymentRemark: 'offline bank payment'
       })
     )
@@ -474,7 +501,7 @@ describe('admin aftersale api', () => {
       paidAmount: 1280,
       paymentMethod: ' bank_transfer ',
       paymentReferenceNo: ' PAY-20260509001 ',
-      paymentProofAttachments: [' https://example.com/payment-callback.jpg ', '', 42 as any],
+      paymentProofAssetIds: [' https://example.com/payment-callback.jpg ', '', 42 as any],
       paymentRemark: ' bank callback paid ',
       channel: ' mock_bank ',
       channelTransactionNo: ' BANK-CB-20260509001 ',
@@ -498,7 +525,7 @@ describe('admin aftersale api', () => {
       paidAmount: 1280,
       paymentMethod: ' bank_transfer ',
       paymentReferenceNo: ' PAY-PROD-20260509001 ',
-      paymentProofAttachments: [' https://example.com/payment-prod.jpg ', '', 42 as any],
+      paymentProofAssetIds: [' https://example.com/payment-prod.jpg ', '', 42 as any],
       paymentRemark: ' bank production paid ',
       channel: ' bank_channel ',
       channelTransactionNo: ' BANK-PROD-20260509001 ',
@@ -533,7 +560,7 @@ describe('admin aftersale api', () => {
         paidAmount: 1280,
         paymentMethod: 'bank_transfer',
         paymentReferenceNo: 'PAY-20260509001',
-        paymentProofAttachments: ['https://example.com/payment-callback.jpg'],
+        paymentProofAssetIds: ['https://example.com/payment-callback.jpg'],
         paymentRemark: 'bank callback paid',
         channel: 'mock_bank',
         channelTransactionNo: 'BANK-CB-20260509001',
@@ -565,7 +592,7 @@ describe('admin aftersale api', () => {
         paidAmount: 1280,
         paymentMethod: 'bank_transfer',
         paymentReferenceNo: 'PAY-PROD-20260509001',
-        paymentProofAttachments: ['https://example.com/payment-prod.jpg'],
+        paymentProofAssetIds: ['https://example.com/payment-prod.jpg'],
         paymentRemark: 'bank production paid',
         channel: 'bank_channel',
         channelTransactionNo: 'BANK-PROD-20260509001',

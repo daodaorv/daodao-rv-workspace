@@ -1,4 +1,6 @@
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -11,6 +13,7 @@ let mobileAdminId = ''
 let customerAccountId = ''
 
 const TEST_ORDER_REMARK = 'fulfillment-contract-test'
+const VALID_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
 type OpsWorkbenchSummary = {
   total: number
@@ -52,7 +55,7 @@ function formatDate(offsetDays: number, hour: string) {
   return `${yyyy}-${mm}-${dd} ${hour}:00:00`
 }
 
-function buildInspectionCompletionResult(taskType: 'pickup' | 'return' | 'cleaning', summary: string) {
+function buildInspectionCompletionResult(taskType: 'pickup' | 'return' | 'cleaning', summary: string, assetIds: readonly string[]) {
   return {
     resultType: taskType === 'pickup'
       ? 'mobile_onsite_inspection'
@@ -60,17 +63,60 @@ function buildInspectionCompletionResult(taskType: 'pickup' | 'return' | 'cleani
         ? 'mobile_return_inspection'
         : 'mobile_turnaround_inspection',
     summary,
-    attachments: [`https://assets.example/${taskType}-inspection.jpg`],
+    assetIds: [assetIds[0]],
     checklist: [
       {
         code: `${taskType}_onsite_inspection`,
         label: taskType === 'cleaning' ? '整备验收单' : '现场验车单',
         passed: true,
         remark: summary,
-        attachments: [`https://assets.example/${taskType}-checklist.jpg`]
+        assetIds: [assetIds[1]]
       }
     ]
   }
+}
+
+async function uploadFulfillmentEvidence(taskId: string, token: string, endpoint: 'ops' | 'admin', filename = 'fulfillment-evidence.png') {
+  const boundary = `fulfillment-contract-${endpoint}`
+  const payload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: image/png\r\n\r\n`),
+    VALID_PNG,
+    Buffer.from(`\r\n--${boundary}--\r\n`)
+  ])
+  const response = await app.inject({
+    method: 'POST',
+    url: endpoint === 'ops'
+      ? `/api/ops/v1/tasks/${taskId}/evidence/upload`
+      : `/api/admin/v1/fulfillment/tasks/${taskId}/evidence/upload`,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': `multipart/form-data; boundary=${boundary}`
+    },
+    payload
+  })
+  expect(response.statusCode).toBe(200)
+  const payloadJson = response.json()
+  expect(payloadJson).toMatchObject({ code: 0, data: { id: expect.any(String), publicPath: '' } })
+  return payloadJson.data.id as string
+}
+
+async function createTransferProofAsset(orderId: string) {
+  const objectKey = `private/payments/${orderId}/transfer-proof/${randomUUID()}.png`
+  const asset = await prisma.fileAsset.create({
+    data: {
+      kind: 'transfer-proof',
+      url: '',
+      path: objectKey,
+      objectKey,
+      filename: 'transfer-proof.png',
+      mimeType: 'image/png',
+      size: 1,
+      uploadedBy: customerAccountId,
+      storageProvider: 'oss',
+      mirrorStatus: 'synced'
+    }
+  })
+  return asset.id
 }
 
 async function createPaidOrder() {
@@ -224,6 +270,7 @@ async function createPendingTransferProofOrder() {
 
   const orderId = createdPayload.data.id as string
   const orderNo = createdPayload.data.orderNo as string
+  const transferProofAssetId = await createTransferProofAsset(orderId)
 
   const transferProofResponse = await app.inject({
     method: 'POST',
@@ -233,7 +280,7 @@ async function createPendingTransferProofOrder() {
     },
     payload: {
       orderNo,
-      imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/workbench-proof.jpg'],
+      assetIds: [transferProofAssetId],
       remark: 'workbench pending payment review'
     }
   })
@@ -680,6 +727,11 @@ describe('fulfillment contract', () => {
     })
     expect(getTaskStatusCode(acceptedTask)).toBe('accepted')
 
+    const workbenchEvidenceIds = await Promise.all([
+      uploadFulfillmentEvidence(createdTaskId, mobileAdminToken, 'ops', 'workbench-front.png'),
+      uploadFulfillmentEvidence(createdTaskId, mobileAdminToken, 'ops', 'workbench-checklist.png')
+    ])
+
     const completeTaskResponse = await app.inject({
       method: 'PUT',
       url: `/api/ops/v1/tasks/${createdTaskId}/status`,
@@ -689,7 +741,7 @@ describe('fulfillment contract', () => {
       payload: {
         status: 'completed',
         note: 'pickup completed from workbench summary contract',
-        completionResult: buildInspectionCompletionResult('pickup', 'pickup completed from workbench summary contract')
+        completionResult: buildInspectionCompletionResult('pickup', 'pickup completed from workbench summary contract', workbenchEvidenceIds)
       }
     })
 
@@ -836,6 +888,11 @@ describe('fulfillment contract', () => {
     })
     expect(getTaskStatusCode(acceptedTask)).toBe('accepted')
 
+    const pcWorkbenchEvidenceIds = await Promise.all([
+      uploadFulfillmentEvidence(taskId, mobileAdminToken, 'ops', 'pc-workbench-front.png'),
+      uploadFulfillmentEvidence(taskId, mobileAdminToken, 'ops', 'pc-workbench-checklist.png')
+    ])
+
     const completeTaskResponse = await app.inject({
       method: 'PUT',
       url: `/api/ops/v1/tasks/${taskId}/status`,
@@ -845,7 +902,7 @@ describe('fulfillment contract', () => {
       payload: {
         status: 'completed',
         note: 'pc admin workbench summary contract pickup completed',
-        completionResult: buildInspectionCompletionResult('pickup', 'pc admin workbench summary contract pickup completed')
+        completionResult: buildInspectionCompletionResult('pickup', 'pc admin workbench summary contract pickup completed', pcWorkbenchEvidenceIds)
       }
     })
 
@@ -1131,7 +1188,7 @@ describe('fulfillment contract', () => {
               code: 'repair_finished',
               label: 'repair finished',
               passed: true,
-              attachments: ['https://example.com/uploads/repair-finished.jpg']
+              assetIds: []
             },
             {
               code: 'inspection_passed',
@@ -1146,7 +1203,7 @@ describe('fulfillment contract', () => {
               resolved: true
             }
           ],
-          attachments: ['https://example.com/uploads/repair-finished.jpg']
+          assetIds: []
         }
       }
     })
@@ -1251,6 +1308,11 @@ describe('fulfillment contract', () => {
       sensitiveOverride: false
     })
 
+    const pickupEvidenceIds = await Promise.all([
+      uploadFulfillmentEvidence(pickupTaskId, mobileAdminToken, 'ops', 'pickup-front.png'),
+      uploadFulfillmentEvidence(pickupTaskId, mobileAdminToken, 'ops', 'pickup-checklist.png')
+    ])
+
     const completePickupResponse = await app.inject({
       method: 'PUT',
       url: `/api/ops/v1/tasks/${pickupTaskId}/status`,
@@ -1260,7 +1322,7 @@ describe('fulfillment contract', () => {
       payload: {
         status: 'completed',
         note: 'pickup finished',
-        completionResult: buildInspectionCompletionResult('pickup', 'pickup finished')
+        completionResult: buildInspectionCompletionResult('pickup', 'pickup finished', pickupEvidenceIds)
       }
     })
 
@@ -1312,6 +1374,10 @@ describe('fulfillment contract', () => {
       }
     })
     const returnTaskId = returnTask.id
+    const returnEvidenceIds = await Promise.all([
+      uploadFulfillmentEvidence(returnTaskId, mobileAdminToken, 'ops', 'return-front.png'),
+      uploadFulfillmentEvidence(returnTaskId, mobileAdminToken, 'ops', 'return-checklist.png')
+    ])
 
     const completeReturnResponse = await app.inject({
       method: 'PUT',
@@ -1322,7 +1388,7 @@ describe('fulfillment contract', () => {
       payload: {
         status: 'completed',
         note: 'return finished',
-        completionResult: buildInspectionCompletionResult('return', 'return finished')
+        completionResult: buildInspectionCompletionResult('return', 'return finished', returnEvidenceIds)
       }
     })
 
@@ -1359,6 +1425,11 @@ describe('fulfillment contract', () => {
 
   it('persists mobile onsite inspection evidence when ops completes a pickup task', async () => {
     const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
+    const onsiteEvidenceIds = await Promise.all([
+      uploadFulfillmentEvidence(pickupTaskId, mobileAdminToken, 'ops', 'onsite-front.png'),
+      uploadFulfillmentEvidence(pickupTaskId, mobileAdminToken, 'ops', 'onsite-signature.png'),
+      uploadFulfillmentEvidence(pickupTaskId, mobileAdminToken, 'ops', 'onsite-scratch.png')
+    ])
 
     const completePickupResponse = await app.inject({
       method: 'PUT',
@@ -1375,7 +1446,7 @@ describe('fulfillment contract', () => {
           metrics: {
             signature: {
               signerName: 'onsite customer',
-              imageUrl: 'https://assets.example/pickup/signature.png'
+              assetId: onsiteEvidenceIds[1]
             },
             location: {
               address: 'Hangzhou West Lake Store',
@@ -1391,10 +1462,7 @@ describe('fulfillment contract', () => {
               savedAt: '2026-05-26T09:00:00.000Z'
             }
           },
-          attachments: [
-            'https://assets.example/pickup/front.jpg',
-            'https://assets.example/pickup/signature.png'
-          ],
+          assetIds: onsiteEvidenceIds.slice(0, 2),
           checklist: [
             {
               code: 'pickup_onsite_inspection',
@@ -1409,7 +1477,7 @@ describe('fulfillment contract', () => {
               severity: 'normal',
               resolved: false,
               remark: 'awning scratch reported onsite',
-              attachments: ['https://assets.example/pickup/scratch.jpg']
+              assetIds: [onsiteEvidenceIds[2]]
             }
           ]
         }
@@ -1430,7 +1498,7 @@ describe('fulfillment contract', () => {
           metrics: {
             signature: {
               signerName: 'onsite customer',
-              imageUrl: 'https://assets.example/pickup/signature.png'
+              assetId: onsiteEvidenceIds[1]
             },
             location: {
               address: 'Hangzhou West Lake Store',
@@ -1446,10 +1514,7 @@ describe('fulfillment contract', () => {
               savedAt: '2026-05-26T09:00:00.000Z'
             }
           },
-          attachments: [
-            'https://assets.example/pickup/front.jpg',
-            'https://assets.example/pickup/signature.png'
-          ],
+          assetIds: onsiteEvidenceIds.slice(0, 2),
           checklist: [
             {
               code: 'pickup_onsite_inspection',
@@ -1464,7 +1529,7 @@ describe('fulfillment contract', () => {
               severity: 'normal',
               resolved: false,
               remark: 'awning scratch reported onsite',
-              attachments: ['https://assets.example/pickup/scratch.jpg']
+              assetIds: [onsiteEvidenceIds[2]]
             }
           ]
         }
@@ -1486,7 +1551,7 @@ describe('fulfillment contract', () => {
     expect(persistedCompletion.metrics).toMatchObject({
       signature: {
         signerName: 'onsite customer',
-        imageUrl: 'https://assets.example/pickup/signature.png'
+        assetId: onsiteEvidenceIds[1]
       },
       location: {
         address: 'Hangzhou West Lake Store',
@@ -1502,17 +1567,14 @@ describe('fulfillment contract', () => {
         savedAt: '2026-05-26T09:00:00.000Z'
       }
     })
-    expect(persistedCompletion.attachments).toEqual([
-      'https://assets.example/pickup/front.jpg',
-      'https://assets.example/pickup/signature.png'
-    ])
+    expect(persistedCompletion.attachments).toEqual(onsiteEvidenceIds.slice(0, 2))
     expect(persistedCompletion.issueReports).toEqual([
       {
         code: 'onsite_exception',
         severity: 'normal',
         resolved: false,
         remark: 'awning scratch reported onsite',
-        attachments: ['https://assets.example/pickup/scratch.jpg']
+        assetIds: [onsiteEvidenceIds[2]]
       }
     ])
 
@@ -1548,86 +1610,40 @@ describe('fulfillment contract', () => {
 
   it('lets assigned mobile admin upload onsite evidence for an open fulfillment task', async () => {
     const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
-
-    const uploadResponse = await app.inject({
-      method: 'POST',
-      url: `/api/ops/v1/tasks/${pickupTaskId}/evidence/upload`,
-      headers: {
-        authorization: `Bearer ${mobileAdminToken}`,
-        'content-type': 'multipart/form-data; boundary=boundary'
-      },
-      payload:
-        '--boundary\r\n' +
-        'Content-Disposition: form-data; name="file"; filename="pickup-evidence.txt"\r\n' +
-        'Content-Type: text/plain\r\n\r\n' +
-        'pickup evidence upload contract\r\n' +
-        '--boundary--\r\n'
-    })
-
-    expect(uploadResponse.statusCode).toBe(200)
-    expect(uploadResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        url: expect.stringContaining('/uploads/fulfillment-evidence/'),
-        publicPath: expect.stringContaining('/uploads/fulfillment-evidence/')
-      }
-    })
-
-    const fileAsset = await prisma.fileAsset.findFirstOrThrow({
-      where: {
-        url: uploadResponse.json().data.url
-      }
-    })
+    const assetId = await uploadFulfillmentEvidence(pickupTaskId, mobileAdminToken, 'ops', 'pickup-evidence.png')
+    const fileAsset = await prisma.fileAsset.findUniqueOrThrow({ where: { id: assetId } })
     expect(fileAsset).toMatchObject({
       kind: 'fulfillment-evidence',
-      filename: 'pickup-evidence.txt',
-      mimeType: 'text/plain',
-      uploadedBy: mobileAdminId
+      filename: 'pickup-evidence.png',
+      mimeType: 'image/png',
+      uploadedBy: mobileAdminId,
+      storageProvider: 'oss',
+      mirrorStatus: 'synced',
+      objectKey: expect.stringContaining(`private/fulfillment/${pickupTaskId}/evidence/`)
     })
   })
 
   it('lets pc admin upload onsite evidence for an open fulfillment task', async () => {
     const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
-
-    const uploadResponse = await app.inject({
-      method: 'POST',
-      url: `/api/admin/v1/fulfillment/tasks/${pickupTaskId}/evidence/upload`,
-      headers: {
-        authorization: `Bearer ${adminToken}`,
-        'content-type': 'multipart/form-data; boundary=boundary'
-      },
-      payload:
-        '--boundary\r\n' +
-        'Content-Disposition: form-data; name="file"; filename="pc-pickup-evidence.jpg"\r\n' +
-        'Content-Type: image/jpeg\r\n\r\n' +
-        'pc pickup evidence upload contract\r\n' +
-        '--boundary--\r\n'
-    })
-
-    expect(uploadResponse.statusCode).toBe(200)
-    expect(uploadResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        url: expect.stringContaining('/uploads/fulfillment-evidence/'),
-        publicPath: expect.stringContaining('/uploads/fulfillment-evidence/')
-      }
-    })
-
-    const fileAsset = await prisma.fileAsset.findFirstOrThrow({
-      where: {
-        url: uploadResponse.json().data.url
-      }
-    })
+    const assetId = await uploadFulfillmentEvidence(pickupTaskId, adminToken, 'admin', 'pc-pickup-evidence.png')
+    const fileAsset = await prisma.fileAsset.findUniqueOrThrow({ where: { id: assetId } })
     expect(fileAsset).toMatchObject({
       kind: 'fulfillment-evidence',
-      filename: 'pc-pickup-evidence.jpg',
-      mimeType: 'image/jpeg',
-      uploadedBy: adminId
+      filename: 'pc-pickup-evidence.png',
+      mimeType: 'image/png',
+      uploadedBy: adminId,
+      storageProvider: 'oss',
+      mirrorStatus: 'synced',
+      objectKey: expect.stringContaining(`private/fulfillment/${pickupTaskId}/evidence/`)
     })
   })
 
   it('allows pc admin to complete a pickup task through the admin fulfillment status endpoint', async () => {
     const { orderNo, pickupTaskId } = await createConfirmedOrderWithPickupTask()
+    const pcCompletionAssetIds = await Promise.all([
+      uploadFulfillmentEvidence(pickupTaskId, adminToken, 'admin', 'pc-pickup-front.png'),
+      uploadFulfillmentEvidence(pickupTaskId, adminToken, 'admin', 'pc-pickup-signature.png')
+    ])
 
     const completePickupResponse = await app.inject({
       method: 'PUT',
@@ -1643,7 +1659,7 @@ describe('fulfillment contract', () => {
           summary: 'pc admin completed pickup handoff',
           mileage: 12345,
           costCents: 3550,
-          attachments: ['https://assets.example/pickup-1.jpg', 'https://assets.example/signature.png'],
+          assetIds: pcCompletionAssetIds,
           checklist: [
             {
               code: 'pickup_mileage',
@@ -1655,7 +1671,7 @@ describe('fulfillment contract', () => {
               code: 'pickup_signature',
               label: '签收凭证',
               passed: true,
-              attachments: ['https://assets.example/signature.png']
+              assetIds: [pcCompletionAssetIds[1]]
             }
           ],
           metrics: {
@@ -1670,7 +1686,7 @@ describe('fulfillment contract', () => {
               severity: 'normal',
               resolved: false,
               remark: 'customer noted awning scratch',
-              attachments: ['https://assets.example/pickup-1.jpg']
+              assetIds: [pcCompletionAssetIds[0]]
             }
           ]
         }
@@ -1689,7 +1705,7 @@ describe('fulfillment contract', () => {
           resultType: 'pc_admin_pickup_completion',
           summary: 'pc admin completed pickup handoff',
           costCents: 3550,
-          attachments: ['https://assets.example/pickup-1.jpg', 'https://assets.example/signature.png'],
+          assetIds: pcCompletionAssetIds,
           metrics: {
             source: 'admin_console',
             mileage: 12345,
@@ -1703,7 +1719,7 @@ describe('fulfillment contract', () => {
               severity: 'normal',
               resolved: false,
               remark: 'customer noted awning scratch',
-              attachments: ['https://assets.example/pickup-1.jpg']
+              assetIds: [pcCompletionAssetIds[0]]
             }
           ]
         }

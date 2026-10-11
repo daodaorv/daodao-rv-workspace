@@ -37,8 +37,8 @@ export type FulfillmentTaskActionDraft = {
   documentItems?: string[]
   customerConfirmation?: string
   customerConfirmationOption?: string
-  photoUrls?: string
-  signatureUrl?: string
+  photoAssetIds?: string[]
+  signatureAssetId?: string
   costYuan?: string
   issueSummary?: string
   damageSummary?: string
@@ -56,6 +56,7 @@ export type FulfillmentTaskActionPlan =
         | 'missing_summary'
         | 'missing_checklist'
         | 'missing_photos'
+        | 'invalid_assets'
         | 'invalid_mileage'
         | 'invalid_cost'
         | 'invalid_overtime'
@@ -166,15 +167,14 @@ function normalizeNullableString(value: unknown) {
   return typeof value === 'string' ? value.trim() : null
 }
 
-function normalizeUrlListText(value: unknown) {
-  if (typeof value !== 'string') {
-    return []
-  }
+function isAssetId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value.trim())
+}
 
-  return value
-    .split(/\r?\n|,/)
-    .map((item) => item.trim())
-    .filter(Boolean)
+function normalizeAssetIds(value: unknown) {
+  return Array.isArray(value)
+    ? Array.from(new Set(value.filter(isAssetId).map((item) => item.trim())))
+    : []
 }
 
 function normalizeChecklistSelection(value: unknown) {
@@ -259,14 +259,27 @@ function normalizeCompletionResult(value: unknown): FulfillmentTaskRecord['compl
     status: normalizeString(value.status) || undefined,
     summary: normalizeString(value.summary) || undefined,
     costCents: typeof value.costCents === 'number' ? value.costCents : undefined,
-    attachments: Array.isArray(value.attachments)
-      ? value.attachments.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
-      : undefined,
+    assetIds: Array.isArray(value.assetIds) ? normalizeAssetIds(value.assetIds) : undefined,
     checklist: Array.isArray(value.checklist)
-      ? value.checklist.filter((item): item is NonNullable<FulfillmentTaskCompletionResultInput['checklist']>[number] => isPlainRecord(item))
+      ? value.checklist.filter(isPlainRecord).map((item) => ({
+          code: normalizeString(item.code),
+          label: normalizeString(item.label) || undefined,
+          passed: typeof item.passed === 'boolean' ? item.passed : undefined,
+          result: normalizeString(item.result) || undefined,
+          remark: normalizeString(item.remark) || undefined,
+          assetIds: Array.isArray(item.assetIds) ? normalizeAssetIds(item.assetIds) : undefined
+        }))
       : undefined,
     metrics: isPlainRecord(value.metrics) ? value.metrics : undefined,
-    issueReports: Array.isArray(value.issueReports) ? value.issueReports : undefined,
+    issueReports: Array.isArray(value.issueReports)
+      ? value.issueReports.filter(isPlainRecord).map((item) => ({
+          code: normalizeString(item.code),
+          severity: normalizeString(item.severity) || undefined,
+          resolved: typeof item.resolved === 'boolean' ? item.resolved : undefined,
+          remark: normalizeString(item.remark) || undefined,
+          assetIds: Array.isArray(item.assetIds) ? normalizeAssetIds(item.assetIds) : undefined
+        }))
+      : undefined,
     assetIntake: value.assetIntake,
     createdById: normalizeString(value.createdById) || undefined,
     createdAt: normalizeString(value.createdAt) || undefined,
@@ -552,10 +565,13 @@ export function buildFulfillmentTaskActionPlan(options: {
   }
 
   const taskType = normalizeString(options.task.taskType)
-  const attachments = [
-    ...normalizeUrlListText(options.draft?.photoUrls),
-    ...normalizeUrlListText(options.draft?.signatureUrl)
-  ]
+  const photoAssetIds = normalizeAssetIds(options.draft?.photoAssetIds)
+  const signatureAssetId = normalizeString(options.draft?.signatureAssetId)
+  if ((options.draft?.photoAssetIds && (!Array.isArray(options.draft.photoAssetIds) || options.draft.photoAssetIds.some((item) => !isAssetId(item)))) ||
+      (signatureAssetId && !isAssetId(signatureAssetId))) {
+    return { status: 'invalid', reason: 'invalid_assets', message: '现场资料必须使用当前任务上传的私有资产，请重新上传' }
+  }
+  const assetIds = Array.from(new Set([...photoAssetIds, ...(signatureAssetId ? [signatureAssetId] : [])]))
   const fuelLevel = normalizeString(options.draft?.fuelLevel)
   const batteryLevel = normalizeString(options.draft?.batteryLevel)
   const waterLevel = normalizeString(options.draft?.waterLevel)
@@ -571,7 +587,6 @@ export function buildFulfillmentTaskActionPlan(options: {
     options.draft?.customerConfirmationOption ? [options.draft.customerConfirmationOption] : [],
     options.draft?.customerConfirmation
   )
-  const signatureUrl = normalizeString(options.draft?.signatureUrl)
   const cleaningStatus = normalizeString(options.draft?.cleaningStatus)
 
   if (nextStatus === 'completed' && isStructuredFulfillmentCompletionTask(options.task)) {
@@ -590,7 +605,7 @@ export function buildFulfillmentTaskActionPlan(options: {
         rvLivingSystemStatus ||
         documentStatus ||
         customerConfirmation ||
-        signatureUrl ||
+        signatureAssetId ||
         cleaningStatus
       )
 
@@ -602,11 +617,11 @@ export function buildFulfillmentTaskActionPlan(options: {
       }
     }
 
-    if (attachments.length === 0) {
+    if (assetIds.length === 0) {
       return {
         status: 'invalid',
         reason: 'missing_photos',
-        message: '完成取车、还车或整备前请上传现场照片或签收凭证 URL'
+        message: '完成取车、还车或整备前请上传现场照片或签收凭证'
       }
     }
   }
@@ -662,8 +677,8 @@ export function buildFulfillmentTaskActionPlan(options: {
     if (customerConfirmation) {
       metrics.customerConfirmation = customerConfirmation
     }
-    if (signatureUrl) {
-      metrics.signatureUrl = signatureUrl
+    if (signatureAssetId) {
+      metrics.signatureAssetId = signatureAssetId
     }
     if (damageSummary) {
       metrics.damageSummary = damageSummary
@@ -742,12 +757,12 @@ export function buildFulfillmentTaskActionPlan(options: {
         remark: [documentStatus && `资料 ${documentStatus}`, customerConfirmation && `客户 ${customerConfirmation}`].filter(Boolean).join('；')
       })
     }
-    if (signatureUrl) {
+    if (signatureAssetId) {
       checklist.push({
         code: `${taskType || 'task'}_signature`,
         label: '签收凭证',
         passed: true,
-        attachments: normalizeUrlListText(signatureUrl)
+        assetIds: [signatureAssetId]
       })
     }
     if ((taskType === 'return' || taskType === 'cleaning') && cleaningStatus) {
@@ -766,7 +781,7 @@ export function buildFulfillmentTaskActionPlan(options: {
         severity: 'normal',
         resolved: false,
         remark: issueSummary,
-        attachments
+        assetIds
       })
     }
     if (taskType === 'return' && damageSummary) {
@@ -775,7 +790,7 @@ export function buildFulfillmentTaskActionPlan(options: {
         severity: 'high',
         resolved: false,
         remark: damageSummary,
-        attachments
+        assetIds
       })
     }
 
@@ -790,7 +805,7 @@ export function buildFulfillmentTaskActionPlan(options: {
       summary,
       ...(mileage !== undefined ? { mileage } : {}),
       ...(costCents !== undefined ? { costCents } : {}),
-      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(assetIds.length > 0 ? { assetIds } : {}),
       ...(checklist.length > 0 ? { checklist } : {}),
       ...(Object.keys(metrics).length > 2 ? { metrics } : {}),
       ...(issueReports.length > 0 ? { issueReports } : {})

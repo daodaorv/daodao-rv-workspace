@@ -21,7 +21,7 @@
       <view class="form-item">
         <text class="form-label">行驶证 <text class="required">*</text></text>
         <view class="upload-area" @click="uploadLicense">
-          <image v-if="formData.licenseImage" :src="formData.licenseImage" class="uploaded-img" mode="aspectFill" />
+          <image v-if="formData.licensePreview" :src="formData.licensePreview" class="uploaded-img" mode="aspectFill" />
           <view v-else class="upload-placeholder">
             <text class="upload-icon">+</text>
             <text class="upload-text">点击上传行驶证</text>
@@ -32,11 +32,11 @@
       <view class="form-item">
         <text class="form-label">车况照片（至少2张，最多9张） <text class="required">*</text></text>
         <view class="photo-grid">
-          <view v-for="(photo, index) in formData.photos" :key="photo" class="photo-item">
-            <image :src="photo" class="photo-img" mode="aspectFill" />
+          <view v-for="(photo, index) in formData.photoAssets" :key="photo.assetId" class="photo-item">
+            <image :src="photo.preview" class="photo-img" mode="aspectFill" />
             <view class="photo-delete" @click.stop="deletePhoto(index)">×</view>
           </view>
-          <view v-if="formData.photos.length < 9" class="photo-add" @click="uploadPhotos">
+          <view v-if="formData.photoAssets.length < 9" class="photo-add" @click="uploadPhotos">
             <text class="add-icon">+</text>
             <text class="add-text">添加照片</text>
           </view>
@@ -125,9 +125,13 @@
 
 <script>
 import { getCities } from '@/api/store'
-import { uploadImage } from '@/api/community'
-import { getStoreList, submitOldCarApplication } from '@/api/hosting'
-import { uploadDriverLicenseImage } from '@/api/upload'
+import {
+  createHostingUploadSession,
+  downloadHostingAsset,
+  getStoreList,
+  submitOldCarApplication,
+  uploadHostingAsset
+} from '@/api/hosting'
 import { logger } from '@/utils/logger'
 import {
   buildOldCarApplicationPayload,
@@ -140,8 +144,11 @@ export default {
     return {
       steps: ['上传行驶证和车辆照片', '平台审核（24小时内）', '签署电子托管协议', '选择门店交车', '上架出租开始赚钱'],
       formData: {
-        licenseImage: '',
-        photos: [],
+        licenseAssetId: '',
+        licensePreview: '',
+        licenseUploadSessionId: '',
+        photoAssets: [],
+        photoUploadSessionId: '',
         ownerName: '',
         phone: '',
         cityId: '',
@@ -166,10 +173,46 @@ export default {
   },
 
   onLoad() {
+    this.restoreDraftMedia()
     this.loadCities()
   },
 
   methods: {
+    async restoreDraftMedia() {
+      const draft = uni.getStorageSync('hosting_old_car_media_draft')
+      if (!draft || typeof draft !== 'object') return
+
+      const licenseAssetId = typeof draft.licenseAssetId === 'string' ? draft.licenseAssetId : ''
+      const licenseUploadSessionId = typeof draft.licenseUploadSessionId === 'string' ? draft.licenseUploadSessionId : ''
+      const photoUploadSessionId = typeof draft.photoUploadSessionId === 'string' ? draft.photoUploadSessionId : ''
+      const photoAssetIds = Array.isArray(draft.photoAssetIds)
+        ? draft.photoAssetIds.filter((item) => typeof item === 'string' && item).slice(0, 9)
+        : []
+
+      this.formData.licenseAssetId = licenseAssetId
+      this.formData.licenseUploadSessionId = licenseUploadSessionId
+      this.formData.photoUploadSessionId = photoUploadSessionId
+      this.formData.photoAssets = photoAssetIds.map((assetId) => ({ assetId, preview: '' }))
+
+      try {
+        if (licenseAssetId) this.formData.licensePreview = await downloadHostingAsset(licenseAssetId)
+        for (const photo of this.formData.photoAssets) {
+          photo.preview = await downloadHostingAsset(photo.assetId)
+        }
+      } catch (error) {
+        logger.warn('恢复托管媒体预览失败', error)
+      }
+    },
+
+    persistDraftMedia() {
+      uni.setStorageSync('hosting_old_car_media_draft', {
+        licenseAssetId: this.formData.licenseAssetId,
+        licenseUploadSessionId: this.formData.licenseUploadSessionId,
+        photoAssetIds: this.formData.photoAssets.map((item) => item.assetId),
+        photoUploadSessionId: this.formData.photoUploadSessionId
+      })
+    },
+
     async loadCities() {
       this.loadingCities = true
 
@@ -231,7 +274,13 @@ export default {
           uni.showLoading({ title: '上传中...' })
 
           try {
-            this.formData.licenseImage = await uploadDriverLicenseImage(filePath, 'front')
+            const session = await createHostingUploadSession('driver-license')
+            const uploaded = await uploadHostingAsset(filePath, session.sessionId)
+            const preview = await downloadHostingAsset(uploaded.assetId)
+            this.formData.licenseAssetId = uploaded.assetId
+            this.formData.licensePreview = preview
+            this.formData.licenseUploadSessionId = session.sessionId
+            this.persistDraftMedia()
             uni.showToast({ title: '上传成功', icon: 'success' })
           } catch (error) {
             logger.error('行驶证上传失败', error)
@@ -244,7 +293,7 @@ export default {
     },
 
     uploadPhotos() {
-      const maxCount = 9 - this.formData.photos.length
+      const maxCount = 9 - this.formData.photoAssets.length
       if (maxCount <= 0) {
         return
       }
@@ -262,11 +311,20 @@ export default {
           uni.showLoading({ title: '上传中...' })
 
           try {
+            if (!this.formData.photoUploadSessionId) {
+              const session = await createHostingUploadSession('gallery')
+              this.formData.photoUploadSessionId = session.sessionId
+            }
             const uploadedPhotos = await Promise.all(
-              tempFilePaths.map((filePath) => uploadImage(filePath).then((result) => result.url))
+              tempFilePaths.map(async (filePath) => {
+                const uploaded = await uploadHostingAsset(filePath, this.formData.photoUploadSessionId)
+                const preview = await downloadHostingAsset(uploaded.assetId)
+                return { assetId: uploaded.assetId, preview }
+              })
             )
-            this.formData.photos.push(...uploadedPhotos)
-            this.formData.photos = this.formData.photos.slice(0, 9)
+            this.formData.photoAssets.push(...uploadedPhotos)
+            this.formData.photoAssets = this.formData.photoAssets.slice(0, 9)
+            this.persistDraftMedia()
             uni.showToast({ title: '上传成功', icon: 'success' })
           } catch (error) {
             logger.error('车辆图片上传失败', error)
@@ -279,7 +337,8 @@ export default {
     },
 
     deletePhoto(index) {
-      this.formData.photos.splice(index, 1)
+      this.formData.photoAssets.splice(index, 1)
+      this.persistDraftMedia()
     },
 
     async onCityChange(e) {
@@ -313,7 +372,10 @@ export default {
     },
 
     async handleSubmit() {
-      const payload = buildOldCarApplicationPayload(this.formData)
+      const payload = buildOldCarApplicationPayload({
+        ...this.formData,
+        photoAssetIds: this.formData.photoAssets.map((item) => item.assetId)
+      })
       const validationMessage = validateOldCarApplicationForm(payload)
 
       if (validationMessage) {
@@ -335,6 +397,7 @@ export default {
 
       try {
         const result = await submitOldCarApplication(payload)
+        uni.removeStorageSync('hosting_old_car_media_draft')
         uni.hideLoading()
         uni.showModal({
           title: '提交成功',

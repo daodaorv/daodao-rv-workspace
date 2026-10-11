@@ -11,7 +11,9 @@ export interface RentalRuleSection {
   summary?: string
   highlight?: string
   items?: RentalRuleSectionItem[]
-  content?: string
+  richContent?: unknown
+  /** 仅编辑器本地草稿，不进入接口 payload。 */
+  draftText?: string
   images?: string[]
 }
 

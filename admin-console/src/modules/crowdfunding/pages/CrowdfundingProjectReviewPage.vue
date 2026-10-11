@@ -114,7 +114,26 @@
           <el-input v-model="modelForm.id" placeholder="车型 ID，可留空自动生成" />
           <el-input v-model="modelForm.name" placeholder="车型名称" />
           <el-input v-model="modelForm.brand" placeholder="品牌" />
-          <el-input v-model="modelForm.thumbnail" placeholder="封面图 URL" />
+          <label class="asset-upload">
+            <span>封面图片</span>
+            <input
+              type="file"
+              accept="image/*"
+              :disabled="!modelForm.id || modelUploading"
+              @change="handleModelAssetUpload($event, 'cover')"
+            />
+          </label>
+          <label class="asset-upload">
+            <span>相册图片</span>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              :disabled="!modelForm.id || modelUploading"
+              @change="handleModelAssetUpload($event, 'gallery')"
+            />
+          </label>
+          <span v-if="!modelForm.id" class="asset-hint">请先保存车型，再上传媒体</span>
           <el-input-number v-model="modelForm.purchasePrice" :min="0" placeholder="采购价" />
           <el-input-number v-model="modelForm.suggestedShares" :min="1" placeholder="建议份数" />
           <el-input-number v-model="modelForm.suggestedPricePerShare" :min="0" placeholder="每份金额" />
@@ -253,6 +272,7 @@ import {
   fetchCrowdfundingShareLedger,
   fetchCrowdfundingSubscriptions,
   reviewCrowdfundingProject,
+  uploadCrowdfundingModelAsset,
   updateCrowdfundingModel
 } from '@/api/crowdfunding'
 import type { CrowdfundingModelRecord, CrowdfundingProjectRecord, CrowdfundingProjectStatus, CrowdfundingShareLedgerRecord, CrowdfundingSubscriptionRecord, SubmitCrowdfundingModelParams } from '@/api/types/crowdfunding'
@@ -302,6 +322,7 @@ const modelForm = ref<SubmitCrowdfundingModelParams>({
   description: '适合家庭出游和长途旅行的众筹车型',
   specifications: {}
 })
+const modelUploading = ref(false)
 
 function formatUnitPrice(value?: number | null) {
   return typeof value === 'number' ? `${formatAmount(value)} / 份` : '--'
@@ -506,8 +527,7 @@ function editModel(model: CrowdfundingModelRecord) {
     id: model.id,
     name: model.name,
     brand: model.brand,
-    thumbnail: model.thumbnail || '',
-    images: model.images || [],
+    thumbnailAssetId: '',
     purchasePrice: model.purchasePrice,
     suggestedShares: model.suggestedShares,
     suggestedPricePerShare: model.suggestedPricePerShare,
@@ -517,7 +537,7 @@ function editModel(model: CrowdfundingModelRecord) {
     specifications: model.specifications || {},
     isRecommended: model.isRecommended,
     sort: model.sort,
-    status: model.status === 'inactive' ? 'inactive' : 'active'
+    status: model.status === 'inactive' ? 'inactive' : 'active',
   }
 }
 
@@ -531,7 +551,40 @@ function resetModelForm() {
     estimatedMonthlyIncome: 6000,
     estimatedAnnualReturn: 8,
     description: '适合家庭出游和长途旅行的众筹车型',
-    specifications: {}
+    specifications: {},
+    thumbnailAssetId: '',
+    imageAssetIds: []
+  }
+}
+
+async function handleModelAssetUpload(event: Event, purpose: 'cover' | 'gallery') {
+  const input = event.target as HTMLInputElement
+  const modelId = modelForm.value.id?.trim()
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!modelId || files.length === 0) {
+    return
+  }
+
+  modelUploading.value = true
+  errorMessage.value = ''
+  try {
+    for (const file of purpose === 'cover' ? files.slice(0, 1) : files) {
+      const uploaded = await uploadCrowdfundingModelAsset(modelId, file, purpose)
+      const assetId = uploaded.assetId?.trim()
+      if (!assetId) {
+        throw new Error('媒体上传未返回资产 ID')
+      }
+      if (purpose === 'cover') {
+        modelForm.value.thumbnailAssetId = assetId
+      } else {
+        modelForm.value.imageAssetIds = Array.from(new Set([...(modelForm.value.imageAssetIds ?? []), assetId]))
+      }
+    }
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '众筹车型媒体上传失败'
+  } finally {
+    modelUploading.value = false
   }
 }
 
@@ -557,10 +610,10 @@ async function handleSaveModel() {
       await updateCrowdfundingModel({ ...plan.payload, id: plan.modelId })
       ElMessage.success('众筹车型已更新')
     } else {
-      await createCrowdfundingModel(plan.payload)
+      const created = await createCrowdfundingModel(plan.payload)
+      modelForm.value.id = created.id
       ElMessage.success('众筹车型已创建')
     }
-    resetModelForm()
     await loadOperations()
     return 'saved'
   } catch (error) {
@@ -625,6 +678,25 @@ onMounted(() => {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.asset-upload {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px dashed var(--dd-line);
+  border-radius: 8px;
+  color: rgba(22, 33, 47, 0.72);
+  font-size: 13px;
+}
+
+.asset-upload input {
+  width: 100%;
+}
+
+.asset-hint {
+  color: rgba(22, 33, 47, 0.56);
+  font-size: 12px;
 }
 
 .summary,

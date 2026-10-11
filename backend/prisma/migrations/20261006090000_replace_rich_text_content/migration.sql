@@ -1,0 +1,16 @@
+ALTER TABLE "Vehicle" ADD COLUMN IF NOT EXISTS "richContent" JSONB NOT NULL DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb;
+UPDATE "Vehicle" SET "richContent" = '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb WHERE "richContent" IS NULL OR "richContent" = '{}'::jsonb;
+ALTER TABLE "Vehicle" ALTER COLUMN "richContent" SET NOT NULL, ALTER COLUMN "richContent" SET DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb, DROP COLUMN "description", DROP COLUMN IF EXISTS "configurations";
+ALTER TABLE "BrandModelProfile" ADD COLUMN IF NOT EXISTS "richContent" JSONB NOT NULL DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb;
+UPDATE "BrandModelProfile" SET "richContent" = '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb WHERE "richContent" IS NULL OR "richContent" = '{}'::jsonb;
+ALTER TABLE "BrandModelProfile" ALTER COLUMN "richContent" SET NOT NULL, ALTER COLUMN "richContent" SET DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb, DROP COLUMN "description", DROP COLUMN IF EXISTS "configurations";
+ALTER TABLE "Campsite" ADD COLUMN IF NOT EXISTS "richContent" JSONB NOT NULL DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb;
+UPDATE "Campsite" SET "richContent" = '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb WHERE "richContent" IS NULL OR "richContent" = '{}'::jsonb;
+ALTER TABLE "Campsite" ALTER COLUMN "richContent" SET NOT NULL, ALTER COLUMN "richContent" SET DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb;
+ALTER TABLE "HelpArticle" ADD COLUMN IF NOT EXISTS "richContent" JSONB NOT NULL DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb;
+UPDATE "HelpArticle" SET "richContent" = '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb WHERE "richContent" IS NULL OR "richContent" = '{}'::jsonb;
+ALTER TABLE "HelpArticle" ALTER COLUMN "richContent" SET NOT NULL, ALTER COLUMN "richContent" SET DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb, DROP COLUMN "content";
+ALTER TABLE "CommunityPost" ADD COLUMN IF NOT EXISTS "richContent" JSONB NOT NULL DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb;
+UPDATE "CommunityPost" SET "richContent" = '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb WHERE "richContent" IS NULL OR "richContent" = '{}'::jsonb;
+ALTER TABLE "CommunityPost" ALTER COLUMN "richContent" SET NOT NULL, ALTER COLUMN "richContent" SET DEFAULT '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb, DROP COLUMN "content";
+UPDATE "RentalRuleDocument" SET "sections" = COALESCE((SELECT jsonb_agg((section - 'content') || jsonb_build_object('richContent', '{"schema":"daodaorv.rich-content","version":1,"nodes":[],"assets":[]}'::jsonb)) FROM jsonb_array_elements("sections") section), '[]'::jsonb);

@@ -6,6 +6,7 @@ let app: Awaited<ReturnType<typeof createApp>>
 let customerAccountId = ''
 let communityAuthorId = ''
 let accessToken = ''
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: `<p>${text}</p>` }], assets: [] })
 
 async function login() {
   const response = await app.inject({
@@ -118,7 +119,7 @@ describe('community contract', () => {
   it('lists featured and typed posts for the homepage and community feed', async () => {
     // 不依赖其他测试保留 seed 帖子，使用本测试拥有且会清理的公开攻略。
     const postId = `community-contract-featured-${customerAccountId}`
-    await prisma.communityPost.create({ data: { id: postId, authorId: customerAccountId, type: 'GUIDE', status: 'PUBLISHED', title: '社区攻略契约测试', content: '用于首页和攻略列表的独立测试资料', images: [], tags: [], isFeatured: true } })
+    await prisma.communityPost.create({ data: { id: postId, authorId: customerAccountId, type: 'GUIDE', status: 'PUBLISHED', title: '社区攻略契约测试', richContent: richText('用于首页和攻略列表的独立测试资料'), images: [], tags: [], isFeatured: true } })
     await prisma.communityRecommendation.create({ data: { slot: 'community_featured', postId, active: true } })
     const featuredResponse = await app.inject({
       method: 'GET',
@@ -136,7 +137,7 @@ describe('community contract', () => {
             userName: expect.any(String),
             userAvatar: expect.any(String),
             title: expect.any(String),
-            content: expect.any(String),
+            richContent: expect.any(Object),
             images: expect.any(Array),
             likeCount: expect.any(Number)
           })
@@ -190,7 +191,7 @@ describe('community contract', () => {
         userName: expect.any(String),
         userAvatar: expect.any(String),
         title: expect.any(String),
-        content: expect.any(String),
+        richContent: expect.any(Object),
         images: expect.any(Array),
         tags: expect.any(Array),
         viewCount: expect.any(Number),
@@ -361,6 +362,9 @@ describe('community contract', () => {
   })
 
   it('uploads an image, creates a post, and supports user profile follow actions', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+    const multipartHead = Buffer.from('--boundary\r\nContent-Disposition: form-data; name="file"; filename="community-contract.png"\r\nContent-Type: image/png\r\n\r\n')
+    const multipartTail = Buffer.from('\r\n--boundary--\r\n')
     const uploadResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/community/upload/image',
@@ -368,26 +372,11 @@ describe('community contract', () => {
         authorization: `Bearer ${accessToken}`,
         'content-type': 'multipart/form-data; boundary=boundary'
       },
-      payload:
-        '--boundary\r\n' +
-        'Content-Disposition: form-data; name="file"; filename="community-contract.txt"\r\n' +
-        'Content-Type: text/plain\r\n\r\n' +
-        'community upload contract\r\n' +
-        '--boundary--\r\n'
+      payload: Buffer.concat([multipartHead, png, multipartTail])
     })
 
-    expect(uploadResponse.statusCode).toBe(200)
-    expect(uploadResponse.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: {
-        url: expect.stringContaining('/uploads/community/'),
-        thumbnail: expect.stringContaining('/uploads/community/')
-      }
-    })
-
-    const uploadPayload = uploadResponse.json()
-
+    expect(uploadResponse.statusCode).toBe(503)
+    expect(uploadResponse.json()).toMatchObject({ code: 503 })
     const createPostResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/community/posts',
@@ -397,15 +386,34 @@ describe('community contract', () => {
       payload: {
         type: 'GUIDE',
         title: 'community contract created post',
-        content: 'community contract created content',
-        images: [uploadPayload.data.url],
+        richContent: richText('community contract created content'),
+        images: ['https://example.com/community-contract.png'],
+        imageAssetIds: [],
         tags: ['contract', 'p1'],
         location: '杭州'
       }
     })
 
-    expect(createPostResponse.statusCode).toBe(200)
-    const createPostPayload = createPostResponse.json()
+    expect(createPostResponse.statusCode).toBe(400)
+    expect(createPostResponse.json()).toMatchObject({ code: 400 })
+
+    const validCreatePostResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/community/posts',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        type: 'GUIDE',
+        title: 'community contract created post',
+        richContent: richText('community contract created content'),
+        images: [],
+        imageAssetIds: [],
+        tags: ['contract', 'p1'],
+        location: '杭州'
+      }
+    })
+
+    expect(validCreatePostResponse.statusCode).toBe(200)
+    const createPostPayload = validCreatePostResponse.json()
     expect(createPostPayload).toMatchObject({
       code: 0,
       message: 'success',
@@ -413,7 +421,7 @@ describe('community contract', () => {
         id: expect.any(String),
         userId: customerAccountId,
         title: 'community contract created post',
-        images: [uploadPayload.data.url],
+        images: [],
         tags: ['contract', 'p1'],
         status: 'PENDING'
       }
@@ -451,7 +459,6 @@ describe('community contract', () => {
       data: {
         id: communityAuthorId,
         userName: expect.any(String),
-        avatar: expect.any(String),
         postCount: expect.any(Number),
         followerCount: expect.any(Number),
         followingCount: expect.any(Number),

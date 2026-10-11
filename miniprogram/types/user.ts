@@ -28,6 +28,7 @@ export interface UserInfo {
   nickname: string
   /** 头像 */
   avatar: string
+  avatarAssetId?: string | null
   /** 手机号 */
   phone?: string
   /** 性别 */

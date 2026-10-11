@@ -12,7 +12,7 @@ export interface RegisterParams extends Record<string, unknown> {
 	code: string
 	password?: string
 	nickname?: string
-	avatar?: string
+	avatarAssetId?: string
 	inviteCode?: string
 }
 
@@ -23,9 +23,6 @@ export interface LoginParams extends Record<string, unknown> {
 
 export interface WechatLoginParams extends Record<string, unknown> {
 	code: string
-	phoneCode?: string // 手机号授权code（基础库2.21.2+）
-	encryptedData?: string // 已废弃，保留用于兼容旧版本
-	iv?: string // 已废弃，保留用于兼容旧版本
 }
 
 export interface AlipayLoginParams extends Record<string, unknown> {
@@ -118,8 +115,13 @@ export function loginWithCode(phone: string, code: string): Promise<LoginRespons
  * 微信授权登录
  */
 export function wechatLogin(params: WechatLoginParams): Promise<LoginResponse> {
-	logger.debug('微信授权登录', { hasCode: Boolean(params.code), hasPhoneCode: Boolean(params.phoneCode) })
+	logger.debug('微信授权登录', { hasCode: Boolean(params.code) })
 	return post<LoginResponse>('/v1/auth/wechat-login', params).then((response) => handleLoginResponse(response.data))
+}
+
+export function getWechatPhone(code: string): Promise<{ phone: string }> {
+	logger.debug('微信手机号授权', { hasCode: Boolean(code) })
+	return post<{ phone: string }>('/v1/auth/wechat-phone', { code }).then((response) => response.data)
 }
 
 export function bindWechatIdentity(code: string) {
@@ -221,7 +223,9 @@ export function getUserProfile(): Promise<UserInfo> {
 /**
  * 更新用户资料
  */
-export function updateUserProfile(data: Partial<UserInfo>): Promise<UserInfo> {
+export type UserProfileUpdate = Pick<Partial<UserInfo>, 'nickname' | 'gender'> & { avatarAssetId?: string | null }
+
+export function updateUserProfile(data: UserProfileUpdate): Promise<UserInfo> {
 	logger.debug('更新用户资料', data)
 	return put<UserInfo>('/v1/users/profile', data).then((response) => {
 		// 更新本地存储的用户信息

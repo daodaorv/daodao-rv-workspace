@@ -291,12 +291,12 @@
       />
     </section>
 
-    <el-drawer v-model="detailVisible" size="620px" title="车辆详情">
+    <FullPagePanel v-model="detailVisible" title="车辆详情">
       <div v-if="selectedVehicle" class="drawer-stack">
         <VehicleCostPanel :key="selectedVehicle.id" :vehicle-id="selectedVehicle.id" />
         <section>
           <h3>{{ selectedVehicle.name }}</h3>
-          <p class="muted">{{ selectedVehicle.licensePlate || '-' }} / {{ selectedVehicle.vin || '-' }}</p>
+          <p class="muted">{{ selectedVehicle.licensePlate || '-' }}</p>
           <p class="muted">{{ selectedVehicle.store.cityName }} / {{ selectedVehicle.store.name }}</p>
         </section>
         <section v-if="selectedVehicle.summary.riskAlerts.length > 0" class="vehicle-profile-alerts">
@@ -479,9 +479,9 @@
           </div>
         </section>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
-    <el-drawer v-model="profileVisible" size="680px" title="车辆资料">
+    <FullPagePanel v-model="profileVisible" title="车辆资料">
       <div class="drawer-stack">
         <section class="model-hint">
           <div>
@@ -496,7 +496,7 @@
           </div>
         </section>
         <div class="form-grid">
-        <label>所属门店
+        <h3 class="full">基础资料</h3><label>所属门店
           <el-cascader
             v-model="profileStoreSelection"
             class="full-width"
@@ -514,10 +514,7 @@
         <label>租赁基础价（元/日）<el-input-number v-model="profileForm.rentalBasePrice" :min="0" /></label>
         <label>座位<el-input-number v-model="profileForm.seats" :min="0" /></label>
         <label>床位<el-input-number v-model="profileForm.beds" :min="0" /></label>
-        <label>变速箱<el-input v-model="profileForm.transmission" /></label>
-        <label>燃料<el-input v-model="profileForm.fuelType" /></label>
-        <label>车牌<el-input v-model="profileForm.licensePlate" /></label>
-        <label>VIN<el-input v-model="profileForm.vin" /></label>
+        <h3 class="full">车辆档案与运营资料</h3><label>车牌<el-input v-model="profileForm.licensePlate" /></label>
         <label>业务形态<el-checkbox-group v-model="profileForm.businessForms"><el-checkbox v-for="item in businessForms" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
         <label>来源
           <el-select v-model="profileForm.sourceType">
@@ -529,7 +526,6 @@
         <label>保险到期<el-date-picker v-model="profileForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>年检到期<el-date-picker v-model="profileForm.inspectionExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
         <label>下次维保<el-date-picker v-model="profileForm.nextMaintenanceAt" type="date" value-format="YYYY-MM-DD" /></label>
-        <label>资产归属<el-input v-model="profileForm.assetOwner" /></label>
         <label>车联网服务商<el-input v-model="profileForm.telematicsProvider" placeholder="如：iot_vendor" /></label>
         <label>设备编号<el-input v-model="profileForm.telematicsDeviceId" placeholder="请输入 IMEI / SN" /></label>
         <label>绑定状态
@@ -552,33 +548,10 @@
             <el-button link type="danger" @click="clearProfileCover">移除</el-button>
           </div>
         </div>
-        <label class="full">描述富文本
-          <div class="rich-editor">
-            <div class="rich-editor__toolbar">
-              <small>图片可多选上传，插入后可拖动调整位置。</small>
-              <el-button size="small" @mousedown.prevent @click="applyProfileRichText('bold')">B</el-button>
-              <el-button size="small" @mousedown.prevent @click="applyProfileRichText('italic')">I</el-button>
-              <el-button size="small" @mousedown.prevent @click="applyProfileRichText('insertUnorderedList')">• 列表</el-button>
-              <el-button size="small" @mousedown.prevent @click="triggerProfileEditorUpload('image')">图片</el-button>
-              <el-button size="small" @mousedown.prevent @click="triggerProfileEditorUpload('video')">视频</el-button>
-              <el-button size="small" @mousedown.prevent @click="clearProfileDescription">清空</el-button>
-            </div>
-            <div
-              ref="profileDescriptionEditor"
-              class="rich-editor__content"
-              contenteditable="true"
-              @dragstart="profileRichImageDrag.start" @dragover="profileRichImageDrag.over" @drop="profileRichImageDrag.drop($event, syncProfileDescription)" @dragend="profileRichImageDrag.end"
-              @input="syncProfileDescription"
-              @blur="syncProfileDescription"
-              @keyup="saveProfileDescriptionSelection"
-              @mouseup="saveProfileDescriptionSelection"
-              @focus="saveProfileDescriptionSelection"
-            ></div>
-            <input ref="profileEditorImageInput" class="hidden-file-input" type="file" accept="image/*" multiple @change="handleProfileEditorUpload" />
-            <input ref="profileEditorVideoInput" class="hidden-file-input" type="file" accept="video/*" @change="handleProfileEditorUpload" />
-          </div>
+        <label class="full">车辆详情
+          <RichContentEditor v-model="profileForm.description" :visible="profileVisible" :draft-key="selectedVehicle?.id" :disabled="Boolean(activeVehicleId)" :upload="uploadProfileDetailMedia" @uploading="profileDescriptionUploading = $event" />
         </label>
-        <label class="full">图片库
+          <label class="full">车辆主轮播图（共 5 张：全景图、左前、右前、左后、右后）
           <input class="file-input" type="file" accept="image/*" multiple @change="handleProfileImagesUpload" />
           <div class="asset-gallery">
               <div v-for="(image, index) in profileImageList" :key="`${image}-${index}`" class="asset-gallery__item" draggable="true" @dragstart="startProfileImageDrag(index)" @dragend="profileImageDragIndex = null" @dragover.prevent @drop="dropProfileImage(index)">
@@ -590,21 +563,7 @@
             </div>
           </div>
         </label>
-        <div class="full structured-field">
-          <span class="structured-field__label">配置</span>
-          <el-checkbox-group v-model="profileFeatureSelections" @change="syncProfileFeatureText">
-            <el-checkbox v-for="option in VEHICLE_FEATURE_OPTIONS" :key="option" :label="option">{{ option }}</el-checkbox>
-          </el-checkbox-group>
-          <div class="structured-field__custom">
-            <el-input v-model="profileFeatureDraft" placeholder="输入自定义配置后回车或点击添加" @keyup.enter="addProfileFeature" />
-            <el-button @click="addProfileFeature">添加配置</el-button>
-          </div>
-          <div v-if="profileFeatureCustomItems.length" class="tag-list">
-            <el-tag v-for="item in profileFeatureCustomItems" :key="item" closable @close="removeProfileFeature(item)">{{ item }}</el-tag>
-          </div>
-        </div>
-        <label class="full">选装包<el-input v-model="profileForm.configurationsText" type="textarea" :rows="3" placeholder="每行一个选装包" /></label>
-        <label class="full">参数（JSON）<el-input v-model="profileForm.parametersText" type="textarea" :rows="4" placeholder='{"水箱容量L":200,"电池容量Ah":400}' /></label>
+        <VehicleStructuredFields v-model="profileStructuredDraft" :draft-key="selectedVehicle?.id" class="full" />
         <div class="full dimensions-grid">
           <label>车长（毫米）<el-input-number v-model="profileForm.dimensions.lengthMm" :min="0" :controls="false" /></label>
           <label>车宽（毫米）<el-input-number v-model="profileForm.dimensions.widthMm" :min="0" :controls="false" /></label>
@@ -640,14 +599,14 @@
         <el-button @click="profileVisible = false">取消</el-button>
         <el-button type="primary" :loading="Boolean(activeVehicleId)" :disabled="profileDescriptionUploading" @click="handleProfileSubmit">保存</el-button>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
-    <el-drawer v-model="operationsVisible" size="760px" title="车辆运营处置">
+    <FullPagePanel v-model="operationsVisible" title="车辆运营处置">
       <div v-if="selectedVehicle" class="drawer-stack">
         <section class="operation-hero">
           <div>
             <h3>{{ selectedVehicle.name }}</h3>
-            <p class="muted">{{ selectedVehicle.licensePlate || '-' }} / {{ selectedVehicle.vin || '-' }}</p>
+            <p class="muted">{{ selectedVehicle.licensePlate || '-' }}</p>
             <p class="muted">{{ selectedVehicle.store.cityName }} / {{ selectedVehicle.store.name }}</p>
           </div>
           <div class="operation-hero__meta">
@@ -795,15 +754,15 @@
                 <label>费用<el-input-number v-model="operationRecordForm.cost" :min="0" /></label>
                 <label>里程<el-input-number v-model="operationRecordForm.mileage" :min="0" /></label>
                 <label>处理人<el-input v-model="operationRecordForm.handlerName" /></label>
-                <label>说明<el-input v-model="operationRecordForm.description" type="textarea" :rows="4" placeholder="请记录处理过程、备件、异常点和后续跟进" /></label>
+                <label>车辆详情<el-input v-model="operationRecordForm.description" type="textarea" :rows="4" placeholder="请记录处理过程、备件、异常点和后续跟进" /></label>
                 <label class="full">附件资料
                   <input ref="operationAttachmentInput" class="file-input" type="file" multiple @change="handleOperationAttachmentUpload" />
                 </label>
-                <div v-if="operationAttachmentUrls.length" class="asset-links">
-                  <article v-for="url in operationAttachmentUrls" :key="url" class="asset-links__item">
-                    <el-button link type="primary" @click="openUploadedAsset(url)">打开附件</el-button>
-                    <small class="muted">{{ url }}</small>
-                    <el-button link type="danger" @click="removeOperationAttachment(url)">移除</el-button>
+                <div v-if="operationAttachmentIds.length" class="asset-links">
+                  <article v-for="assetId in operationAttachmentIds" :key="assetId" class="asset-links__item">
+                    <el-button link type="primary" @click="openPrivateAsset(assetId)">打开私有附件</el-button>
+                    <small class="muted">{{ assetId }}</small>
+                    <el-button link type="danger" @click="removeOperationAttachment(assetId)">移除</el-button>
                   </article>
                 </div>
               </div>
@@ -853,36 +812,17 @@
                 <label>发生时间<el-date-picker v-model="retireForm.occurredAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss[Z]" /></label>
                 <label>原因<el-input v-model="retireForm.reason" /></label>
               </div>
-              <label class="full">归档说明
-                <div class="rich-editor">
-                  <div class="rich-editor__toolbar">
-              <small>图片可多选上传，插入后可拖动调整位置。</small>
-                    <el-button size="small" @mousedown.prevent @click="applyRetireRichText('bold')">B</el-button>
-                    <el-button size="small" @mousedown.prevent @click="applyRetireRichText('italic')">I</el-button>
-                    <el-button size="small" @mousedown.prevent @click="applyRetireRichText('insertUnorderedList')">• 列表</el-button>
-                    <el-button size="small" @mousedown.prevent @click="clearRetireDescription">重置模板</el-button>
-                    <el-button size="small" type="primary" plain @click="downloadRetireTemplate">下载标准模板</el-button>
-                  </div>
-                  <div
-                    ref="retireDescriptionEditor"
-                    class="rich-editor__content"
-                    contenteditable="true"
-                    @input="syncRetireDescription"
-                    @blur="syncRetireDescription"
-                    @keyup="saveRetireDescriptionSelection"
-                    @mouseup="saveRetireDescriptionSelection"
-                    @focus="saveRetireDescriptionSelection"
-                  ></div>
-                </div>
+              <label class="full">归档车辆详情
+                <RichContentEditor :model-value="retireForm.description || ''" :visible="operationsVisible" :draft-key="selectedVehicle?.id" :media-enabled="false" @update:model-value="retireForm.description = $event" /><small class="field-hint">图片和视频请通过下方归档附件上传，附件仅授权人员可见。</small><div class="drawer-actions"><el-button @click="clearRetireDescription">重置模板</el-button><el-button @click="downloadRetireTemplate">下载标准模板</el-button></div>
               </label>
               <label class="full">归档附件
                 <input ref="retireAttachmentInput" class="file-input" type="file" multiple @change="handleRetireAttachmentUpload" />
               </label>
-              <div v-if="retireAttachmentUrls.length" class="asset-links">
-                <article v-for="url in retireAttachmentUrls" :key="url" class="asset-links__item">
-                  <el-button link type="primary" @click="openUploadedAsset(url)">打开附件</el-button>
-                  <small class="muted">{{ url }}</small>
-                  <el-button link type="danger" @click="removeRetireAttachment(url)">移除</el-button>
+              <div v-if="retireAttachmentIds.length" class="asset-links">
+                <article v-for="assetId in retireAttachmentIds" :key="assetId" class="asset-links__item">
+                  <el-button link type="primary" @click="openPrivateAsset(assetId)">打开私有附件</el-button>
+                  <small class="muted">{{ assetId }}</small>
+                  <el-button link type="danger" @click="removeRetireAttachment(assetId)">移除</el-button>
                 </article>
               </div>
               <div class="drawer-actions">
@@ -892,9 +832,9 @@
           </el-tab-pane>
         </el-tabs>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
-    <el-drawer v-model="manualLockVisible" size="520px" title="手动不可售">
+    <FullPagePanel v-model="manualLockVisible" title="手动不可售">
       <div class="form-grid single">
         <label>锁定类型
           <el-select v-model="manualLockForm.lockType">
@@ -911,9 +851,9 @@
         <el-button @click="manualLockVisible = false">取消</el-button>
         <el-button type="primary" :loading="Boolean(activeVehicleId)" @click="handleManualLockSubmit">保存</el-button>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
-    <el-drawer v-model="operationRecordVisible" size="560px" title="运营记录">
+    <FullPagePanel v-model="operationRecordVisible" title="运营记录">
       <div class="form-grid single">
         <label>记录类型
           <el-select v-model="operationRecordForm.recordType">
@@ -929,16 +869,16 @@
         <label>费用<el-input-number v-model="operationRecordForm.cost" :min="0" /></label>
         <label>里程<el-input-number v-model="operationRecordForm.mileage" :min="0" /></label>
         <label>处理人<el-input v-model="operationRecordForm.handlerName" /></label>
-        <label>说明<el-input v-model="operationRecordForm.description" type="textarea" :rows="3" /></label>
-        <label>附件<el-input v-model="operationRecordForm.attachmentsText" type="textarea" :rows="3" /></label>
+        <label>车辆详情<el-input v-model="operationRecordForm.description" type="textarea" :rows="3" /></label>
+        <p class="muted">附件请在车辆运营处置面板中通过文件控件上传，系统会保存私有媒体资产编号。</p>
       </div>
       <div class="drawer-actions">
         <el-button @click="operationRecordVisible = false">取消</el-button>
         <el-button type="primary" :loading="Boolean(activeVehicleId)" @click="handleOperationRecordSubmit">保存</el-button>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
-    <el-drawer v-model="transferVisible" size="520px" title="车辆调拨">
+    <FullPagePanel v-model="transferVisible" title="车辆调拨">
       <div class="form-grid single">
         <label>目标门店
           <el-cascader
@@ -968,9 +908,9 @@
         <el-button @click="transferVisible = false">取消</el-button>
         <el-button type="primary" :loading="Boolean(activeVehicleId)" @click="handleTransferSubmit">保存</el-button>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
-    <el-drawer v-model="retireVisible" size="520px" title="车辆退役/下线">
+    <FullPagePanel v-model="retireVisible" title="车辆退役/下线">
       <div class="form-grid single">
         <label>处理类型
           <el-select v-model="retireForm.retireType">
@@ -980,14 +920,14 @@
         </label>
         <label>发生时间<el-date-picker v-model="retireForm.occurredAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss[Z]" /></label>
         <label>原因<el-input v-model="retireForm.reason" /></label>
-        <label>说明<el-input v-model="retireForm.description" type="textarea" :rows="3" /></label>
-        <label>附件<el-input v-model="retireForm.attachmentsText" type="textarea" :rows="3" /></label>
+        <label>车辆详情<el-input v-model="retireForm.description" type="textarea" :rows="3" /></label>
+        <p class="muted">附件请在车辆运营处置面板中通过文件控件上传，系统会保存私有媒体资产编号。</p>
       </div>
       <div class="drawer-actions">
         <el-button @click="retireVisible = false">取消</el-button>
         <el-button type="danger" :loading="Boolean(activeVehicleId)" @click="handleRetireSubmit">保存</el-button>
       </div>
-    </el-drawer>
+    </FullPagePanel>
 
     <VehicleCreateDrawer
       v-model:visible="vehicleCreateVisible"
@@ -1017,10 +957,12 @@
 </template>
 
 <script setup lang="ts">
-import { request } from '@/api/http'
+import { request, requestBlob } from '@/api/http'
 import VehicleCostPanel from '../components/VehicleCostPanel.vue'
-import { useRichTextEditor } from '../composables/use-rich-text-editor'
+import RichContentEditor from '@/shared/components/RichContentEditor.vue'
+import FullPagePanel from '@/shared/components/FullPagePanel.vue'
 import { isVehicleType, VEHICLE_TYPE_OPTIONS } from '@/shared/vehicle-types'
+import { richContentToHtml } from '@/shared/rich-content'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
@@ -1031,7 +973,6 @@ import {
   ElCheckbox,
   ElCheckboxGroup,
   ElDatePicker,
-  ElDrawer,
   ElInput,
   ElInputNumber,
   ElMessage,
@@ -1058,6 +999,8 @@ import {
   retireAdminVehicle,
   transferAdminVehicle,
   uploadAdminVehicleAsset,
+  uploadAdminVehicleEntityAsset,
+  uploadAdminVehicleOperationAsset,
 
   updateAdminVehicleProfile,
   updateAdminVehicleStatus
@@ -1065,6 +1008,7 @@ import {
 import type { AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarVehicleDay, AdminVehicleRecord } from '@/api/types/vehicles'
 import VehicleLibraryTable from '../components/VehicleLibraryTable.vue'
 import VehicleCreateDrawer from '../components/VehicleCreateDrawer.vue'
+import VehicleStructuredFields from '../components/VehicleStructuredFields.vue'
 import type { CityItem, StoreItem } from '@/api/types/stores'
 import {
   buildAdminVehicleInventoryCalendarQuery,
@@ -1085,7 +1029,6 @@ import {
   normalizeAdminVehicleInventoryCalendarPayload,
   normalizeAdminVehicleListPayload,
   normalizeAdminVehicleStatusFilter,
-  normalizeRichTextHtml,
   VEHICLE_SOURCE_TYPE_OPTIONS,
   type AdminVehicleCreateForm,
   type AdminVehicleInventoryCalendarFilterForm,
@@ -1199,45 +1142,25 @@ const profileImageList = ref<string[]>([])
 const profileImageDragIndex = ref<number | null>(null)
 const profileFeatureSelections = ref<string[]>([])
 const profileFeatureCustomItems = ref<string[]>([])
-const profileFeatureDraft = ref('')
 const profileTagSelections = ref<string[]>([])
 const profileTagCustomItems = ref<string[]>([])
 const profileTagDraft = ref('')
 const operationAttachmentInput = ref<HTMLInputElement | null>(null)
-const operationAttachmentUrls = ref<string[]>([])
-const retireDescriptionEditor = ref<HTMLElement | null>(null)
-const retireDescriptionRange = ref<Range | null>(null)
+const operationAttachmentIds = ref<string[]>([])
 const retireAttachmentInput = ref<HTMLInputElement | null>(null)
-const retireAttachmentUrls = ref<string[]>([])
+const retireAttachmentIds = ref<string[]>([])
 const profileForm = ref<AdminVehicleProfileForm>(buildVehicleProfileForm(undefined))
-const profileDescriptionField = computed({
-  get: () => profileForm.value.description,
-  set: (value: string) => { profileForm.value.description = value }
+const profileStructuredDraft = computed({
+  get: () => { let parameters: Record<string, any> = {}; try { const parsed = JSON.parse(profileForm.value.parametersText || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parameters = parsed } catch { /* 编辑时保存校验 */ } return { ...parameters, fuelType: profileForm.value.fuelType, transmission: profileForm.value.transmission, features: (profileForm.value.featuresText || '').split('\n').map(item => item.trim()).filter(Boolean), layouts: parameters.layouts ?? [], equipment: parameters.equipment ?? [], berths: parameters.berths ?? [] } },
+  set: (value: Record<string, any>) => { const { features, fuelType, transmission, ...parameters } = value; profileForm.value.fuelType = typeof fuelType === 'string' ? fuelType : ''; profileForm.value.transmission = typeof transmission === 'string' ? transmission : ''; profileForm.value.featuresText = Array.isArray(features) ? features.join('\n') : ''; profileForm.value.parametersText = JSON.stringify(parameters) }
 })
-const {
-  editorRef: profileDescriptionEditor,
-  imageInputRef: profileEditorImageInput,
-  videoInputRef: profileEditorVideoInput,
-  uploading: profileDescriptionUploading,
-  richImageDrag: profileRichImageDrag,
-  syncEditor: syncProfileDescriptionEditor,
-  syncField: syncProfileDescription,
-  saveSelection: saveProfileDescriptionSelection,
-  applyCommand: applyProfileRichText,
-  clear: clearProfileDescription,
-  handleUpload: handleProfileEditorUpload,
-  triggerUpload: triggerProfileEditorUpload
-} = useRichTextEditor({
-  field: profileDescriptionField,
-  visible: profileVisible,
-  draftKey: computed(() => selectedVehicle.value?.id)
-})
+const profileDescriptionUploading = ref(false)
 const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
 const commissionRuleSaving = ref(false)
 const commissionRuleError = ref('')
 const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
 const vehicleFeeLabels: Record<string, string> = { rental_fee: '租赁费', service_fee: '服务费', insurance_fee: '保险费', cleaning_fee: '整备清洁费', repair_fee: '维修费' }
-interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; images: string[]; features: string[]; parameters?: Record<string, unknown>; configurations?: string[]; dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }; status: string }
+interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; richContent?: unknown; images: string[]; features: string[]; parameters?: Record<string, unknown>; dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }; status: string }
 const intakeProfiles = ref<IntakeProfile[]>([])
 const intakeProfilesLoading = ref(false)
 const intakeUploading = ref(false)
@@ -1268,8 +1191,8 @@ function applyIntakeProfile(id: string) {
   Object.assign(vehicleCreateForm.value, {
     name: `${profile.brand} ${profile.model}`, brand: profile.brand, model: profile.model,
     vehicleType: profile.vehicleType, seats: profile.seats, beds: profile.beds,
-    transmission: profile.transmission, fuelType: profile.fuelType, description: profile.description,
-    images: [...profile.images], features: [...profile.features], parametersText: profile.parameters ? JSON.stringify(profile.parameters, null, 2) : '', configurations: [...(profile.configurations ?? profile.features)], dimensions: profile.dimensions
+    transmission: profile.transmission, fuelType: profile.fuelType, description: richContentToHtml(profile.richContent as any),
+    images: [...profile.images], features: [...profile.features], parametersText: profile.parameters ? JSON.stringify(profile.parameters, null, 2) : '', dimensions: { ...(profile.dimensions ?? {}) }
   })
 }
 async function uploadIntakeImages(event: Event) {
@@ -1288,18 +1211,16 @@ const intakeVehicleTypes = VEHICLE_TYPE_OPTIONS
 const vehicleCreateForm = ref<AdminVehicleCreateForm>({
   businessForms: ['rental'],
   name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
-    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', configurations: [], dimensions: {},
+    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
   storeId: '',
   status: 'offline',
   licensePlate: '',
-  vin: '',
   sourceType: 'self_operated',
   operationCertificateNo: '',
   insuranceStatus: '',
   insuranceExpireAt: '',
   inspectionExpireAt: '',
   nextMaintenanceAt: '',
-  assetOwner: '',
   adminNotes: '',
   telematicsProvider: '',
   telematicsDeviceId: '',
@@ -1330,7 +1251,7 @@ const operationRecordForm = ref<AdminVehicleOperationRecordForm>({
   mileage: undefined,
   handlerName: '',
   description: '',
-  attachmentsText: ''
+  assetIds: []
 })
 const transferForm = ref<AdminVehicleTransferForm>({
   toStoreId: '',
@@ -1343,7 +1264,7 @@ const retireForm = ref<AdminVehicleRetireForm>({
   occurredAt: '',
   reason: '',
   description: '',
-  attachmentsText: ''
+  assetIds: []
 })
 const vehicleStatusForm = ref<{
   status: VehicleStatusValue
@@ -1513,7 +1434,7 @@ function syncProfileTagText() {
   profileForm.value.tagsText = toOptionLines(profileTagSelections.value, profileTagCustomItems.value)
 }
 
-function addDraftItem(target: { draft: typeof profileFeatureDraft; items: typeof profileFeatureCustomItems; sync: () => void }) {
+function addDraftItem(target: { draft: { value: string }; items: { value: string[] }; sync: () => void }) {
   const value = target.draft.value.trim()
   if (!value) {
     return
@@ -1529,16 +1450,8 @@ function removeCustomItem(items: { value: string[] }, value: string, onSync: () 
   onSync()
 }
 
-function addProfileFeature() {
-  addDraftItem({ draft: profileFeatureDraft, items: profileFeatureCustomItems, sync: syncProfileFeatureText })
-}
-
 function addProfileTag() {
   addDraftItem({ draft: profileTagDraft, items: profileTagCustomItems, sync: syncProfileTagText })
-}
-
-function removeProfileFeature(value: string) {
-  removeCustomItem(profileFeatureCustomItems, value, syncProfileFeatureText)
 }
 
 function removeProfileTag(value: string) {
@@ -1566,9 +1479,9 @@ function resetOperationRecordEditor() {
     mileage: undefined,
     handlerName: '',
     description: '',
-    attachmentsText: ''
+    assetIds: []
   }
-  operationAttachmentUrls.value = []
+  operationAttachmentIds.value = []
 }
 
 function buildRetireArchiveTemplate(vehicle: AdminVehicleRecord | null, form = retireForm.value) {
@@ -1579,7 +1492,7 @@ function buildRetireArchiveTemplate(vehicle: AdminVehicleRecord | null, form = r
     `<p>处理类型：${form.retireType === 'offline' ? '下线' : '退役'}</p>`,
     `<p>发生时间：${form.occurredAt || ''}</p>`,
     `<p>处理原因：${form.reason || ''}</p>`,
-    '<p>处置说明：</p>',
+    '<p>处置车辆详情：</p>',
     '<ul><li>资产现状：</li><li>后续安排：</li><li>打印留档：</li></ul>'
   ].join('')
 }
@@ -1590,88 +1503,15 @@ function resetRetireEditor(vehicle: AdminVehicleRecord | null) {
     occurredAt: '',
     reason: '',
     description: buildRetireArchiveTemplate(vehicle),
-    attachmentsText: ''
+    assetIds: []
   }
-  retireAttachmentUrls.value = []
+  retireAttachmentIds.value = []
 }
 
-function syncRetireDescriptionEditor() {
-  if (!retireDescriptionEditor.value) {
-    return
-  }
-
-  if (retireDescriptionEditor.value.innerHTML !== retireForm.value.description) {
-    retireDescriptionEditor.value.innerHTML = retireForm.value.description || '<p><br></p>'
-  }
-}
-
-function syncRetireDescription() {
-  if (!retireDescriptionEditor.value) {
-    return
-  }
-
-  retireForm.value.description = normalizeRichTextHtml(retireDescriptionEditor.value.innerHTML)
-}
-
-function saveRetireDescriptionSelection() {
-  if (!retireDescriptionEditor.value) {
-    return
-  }
-
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0) {
-    return
-  }
-
-  const range = selection.getRangeAt(0)
-  if (!retireDescriptionEditor.value.contains(range.commonAncestorContainer)) {
-    return
-  }
-
-  retireDescriptionRange.value = range.cloneRange()
-}
-
-function restoreRetireDescriptionSelection() {
-  if (!retireDescriptionEditor.value) {
-    return
-  }
-
-  retireDescriptionEditor.value.focus()
-  const selection = window.getSelection()
-  if (!selection) {
-    return
-  }
-
-  selection.removeAllRanges()
-  if (retireDescriptionRange.value) {
-    selection.addRange(retireDescriptionRange.value)
-    return
-  }
-
-  const range = document.createRange()
-  range.selectNodeContents(retireDescriptionEditor.value)
-  range.collapse(false)
-  selection.addRange(range)
-  retireDescriptionRange.value = range.cloneRange()
-}
-
-function applyRetireRichText(command: string) {
-  restoreRetireDescriptionSelection()
-  document.execCommand(command, false)
-  saveRetireDescriptionSelection()
-  syncRetireDescription()
-}
-
-function clearRetireDescription() {
-  retireForm.value.description = buildRetireArchiveTemplate(selectedVehicle.value)
-  retireDescriptionRange.value = null
-  if (retireDescriptionEditor.value) {
-    retireDescriptionEditor.value.innerHTML = retireForm.value.description
-  }
-}
+function clearRetireDescription() { retireForm.value.description = buildRetireArchiveTemplate(selectedVehicle.value) }
 
 function downloadRetireTemplate() {
-  syncRetireDescription()
+
   if (!selectedVehicle.value) {
     return
   }
@@ -2036,7 +1876,7 @@ function openProfile(vehicle: AdminVehicleRecord) {
   commissionFeeRules.value = commissionEnabled ? Object.entries(vehicleFeeLabels).map(([feeType, label]) => ({ id: '', resourceType: 'vehicle', resourceId: vehicle.id, feeType, excludeFromCommission: false, version: 0, status: 'active', label })) : []
   profileVisible.value = true
   if (commissionEnabled) void loadVehicleCommissionFeeRules(vehicle.id)
-  void nextTick(() => syncProfileDescriptionEditor())
+
 }
 
 async function loadVehicleCommissionFeeRules(vehicleId: string) {
@@ -2089,7 +1929,7 @@ async function openOperations(vehicle: AdminVehicleRecord, tab: VehicleActionTab
     operationsTab.value = tab
     operationsVisible.value = true
     await nextTick()
-    syncRetireDescriptionEditor()
+
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '车辆运营处置加载失败'
   }
@@ -2102,11 +1942,10 @@ async function openOperations(vehicle: AdminVehicleRecord, tab: VehicleActionTab
 function openVehicleCreate(storeId = '') {
   vehicleCreateForm.value = {
     name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0,
-    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', configurations: [], dimensions: {},
+    seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
     storeId: '',
     status: 'offline',
     licensePlate: '',
-    vin: '',
     businessForms: ['rental'],
     sourceType: 'self_operated',
     operationCertificateNo: '',
@@ -2115,7 +1954,6 @@ function openVehicleCreate(storeId = '') {
     inspectionExpireAt: '',
     nextMaintenanceAt: '',
     mileage: undefined,
-    assetOwner: '',
     adminNotes: '',
     telematicsProvider: '',
     telematicsDeviceId: '',
@@ -2134,7 +1972,7 @@ async function handleProfileSubmit() {
     ElMessage.warning('请等待素材上传完成')
     return
   }
-  syncProfileDescription()
+
   syncProfileFeatureText()
   syncProfileTagText()
   profileForm.value.imagesText = profileImageList.value.join('\n')
@@ -2162,7 +2000,7 @@ async function handleProfileSubmit() {
   }
 }
 
-async function handleVehicleCreateSubmit() {
+async function handleVehicleCreateSubmit(mediaUploadSessionIds: string[] = []) {
   if (intakeUploading.value) { ElMessage.warning('请等待图片上传完成'); return }
   const plan = buildVehicleCreatePlan({
     activeVehicleId: activeVehicleId.value,
@@ -2176,7 +2014,7 @@ async function handleVehicleCreateSubmit() {
 
   activeVehicleId.value = 'vehicle-create'
   try {
-    await createAdminVehicle(plan.payload)
+    await createAdminVehicle({ ...plan.payload, mediaUploadSessionIds })
     ElMessage.success('车辆已入库')
     vehicleCreateVisible.value = false
     await loadVehicles()
@@ -2301,7 +2139,7 @@ async function handleManualLockSubmit() {
 }
 
 async function handleOperationRecordSubmit() {
-  operationRecordForm.value.attachmentsText = operationAttachmentUrls.value.join('\n')
+  operationRecordForm.value.assetIds = [...operationAttachmentIds.value]
   const plan = buildVehicleOperationRecordPlan({
     activeVehicleId: activeVehicleId.value,
     vehicleId: selectedVehicle.value?.id,
@@ -2360,8 +2198,8 @@ async function handleTransferSubmit() {
 }
 
 async function handleRetireSubmit() {
-  syncRetireDescription()
-  retireForm.value.attachmentsText = retireAttachmentUrls.value.join('\n')
+
+  retireForm.value.assetIds = [...retireAttachmentIds.value]
   const plan = buildVehicleRetirePlan({
     activeVehicleId: activeVehicleId.value,
     vehicleId: selectedVehicle.value?.id,
@@ -2380,7 +2218,7 @@ async function handleRetireSubmit() {
     await refreshSelectedVehicle()
     resetRetireEditor(selectedVehicle.value)
     await nextTick()
-    syncRetireDescriptionEditor()
+
     await loadVehicles()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '车辆退役失败'
@@ -2416,6 +2254,12 @@ async function uploadVehicleAsset(file: File) {
   return uploaded.url
 }
 
+function uploadProfileDetailMedia(file: File, kind: 'image' | 'video') {
+  const id = selectedVehicle.value?.id
+  if (!id) return Promise.reject(new Error('请先选择车辆'))
+  return uploadAdminVehicleEntityAsset(id, file, kind === 'video' ? 'video' : 'detail')
+}
+
 async function handleProfileCoverUpload(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -2449,8 +2293,9 @@ async function handleProfileImagesUpload(event: Event) {
   }
 
   try {
-    const uploaded = await Promise.all(files.map((file) => uploadVehicleAsset(file)))
-    profileImageList.value = [...profileImageList.value, ...uploaded]
+    const remaining = Math.max(0, 5 - profileImageList.value.length)
+    const uploaded = await Promise.all(files.slice(0, remaining).map((file) => uploadVehicleAsset(file)))
+    profileImageList.value = [...profileImageList.value, ...uploaded].slice(0, 5)
     profileForm.value.imagesText = profileImageList.value.join('\n')
     ElMessage.success('车辆图片已上传')
   } catch (error) {
@@ -2477,8 +2322,22 @@ function dropProfileImage(index: number) {
   profileForm.value.imagesText = profileImageList.value.join('\n')
 }
 
-function openUploadedAsset(url: string) {
-  window.open(url, '_blank', 'noopener,noreferrer')
+async function openPrivateAsset(assetId: string) {
+  const popup = window.open('about:blank', '_blank', 'noopener,noreferrer')
+  try {
+    const blob = await requestBlob(`/v1/media-assets/${encodeURIComponent(assetId)}/content`)
+    const url = URL.createObjectURL(blob)
+    if (popup) {
+      popup.location.href = url
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } else {
+      URL.revokeObjectURL(url)
+      ElMessage.warning('浏览器阻止了附件窗口，请允许弹窗后重试')
+    }
+  } catch (error) {
+    popup?.close()
+    errorMessage.value = error instanceof Error ? error.message : '私有附件打开失败'
+  }
 }
 
 
@@ -2490,19 +2349,25 @@ async function handleOperationAttachmentUpload(event: Event) {
     return
   }
 
+  const vehicleId = selectedVehicle.value?.id
+  if (!vehicleId) {
+    ElMessage.warning('请先选择车辆')
+    return
+  }
+
   try {
-    const uploaded = await Promise.all(files.map((file) => uploadVehicleAsset(file)))
-    operationAttachmentUrls.value = uniqueItems([...operationAttachmentUrls.value, ...uploaded])
-    operationRecordForm.value.attachmentsText = operationAttachmentUrls.value.join('\n')
+    const uploaded = await Promise.all(files.map((file) => uploadAdminVehicleOperationAsset(vehicleId, file)))
+    operationAttachmentIds.value = uniqueItems([...operationAttachmentIds.value, ...uploaded.map((item) => item.assetId)])
+    operationRecordForm.value.assetIds = [...operationAttachmentIds.value]
     ElMessage.success('运营附件已上传')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '运营附件上传失败'
   }
 }
 
-function removeOperationAttachment(url: string) {
-  operationAttachmentUrls.value = operationAttachmentUrls.value.filter((item) => item !== url)
-  operationRecordForm.value.attachmentsText = operationAttachmentUrls.value.join('\n')
+function removeOperationAttachment(assetId: string) {
+  operationAttachmentIds.value = operationAttachmentIds.value.filter((item) => item !== assetId)
+  operationRecordForm.value.assetIds = [...operationAttachmentIds.value]
 }
 
 
@@ -2514,42 +2379,34 @@ async function handleRetireAttachmentUpload(event: Event) {
     return
   }
 
+  const vehicleId = selectedVehicle.value?.id
+  if (!vehicleId) {
+    ElMessage.warning('请先选择车辆')
+    return
+  }
+
   try {
-    const uploaded = await Promise.all(files.map((file) => uploadVehicleAsset(file)))
-    retireAttachmentUrls.value = uniqueItems([...retireAttachmentUrls.value, ...uploaded])
-    retireForm.value.attachmentsText = retireAttachmentUrls.value.join('\n')
+    const uploaded = await Promise.all(files.map((file) => uploadAdminVehicleOperationAsset(vehicleId, file)))
+    retireAttachmentIds.value = uniqueItems([...retireAttachmentIds.value, ...uploaded.map((item) => item.assetId)])
+    retireForm.value.assetIds = [...retireAttachmentIds.value]
     ElMessage.success('归档附件已上传')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '归档附件上传失败'
   }
 }
 
-function removeRetireAttachment(url: string) {
-  retireAttachmentUrls.value = retireAttachmentUrls.value.filter((item) => item !== url)
-  retireForm.value.attachmentsText = retireAttachmentUrls.value.join('\n')
+function removeRetireAttachment(assetId: string) {
+  retireAttachmentIds.value = retireAttachmentIds.value.filter((item) => item !== assetId)
+  retireForm.value.assetIds = [...retireAttachmentIds.value]
 }
-
-watch(profileVisible, (visible) => {
-  if (visible) {
-    void nextTick(() => syncProfileDescriptionEditor())
-  }
-})
 
 watch(operationsVisible, (visible) => {
   if (!visible) {
-    retireDescriptionRange.value = null
     lockEditingEnabled.value = false
     pendingLockDates.value = []
     return
   }
 
-  void nextTick(() => syncRetireDescriptionEditor())
-})
-
-watch(operationsTab, (tab) => {
-  if (tab === 'retire') {
-    void nextTick(() => syncRetireDescriptionEditor())
-  }
 })
 
 watch(stores, () => {
@@ -3061,4 +2918,7 @@ onMounted(() => {
   font-size: 12px;
 }
 </style>
+
+
+
 

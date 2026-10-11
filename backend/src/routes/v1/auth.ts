@@ -28,7 +28,6 @@ const registerSchema = z.object({
   code: z.string().min(4),
   password: z.string().min(6).default('Passw0rd!'),
   nickname: z.string().optional(),
-  avatar: z.string().optional(),
   inviteCode: z.string().trim().min(4).max(32).optional()
 })
 
@@ -49,10 +48,7 @@ const resetPasswordSchema = z.object({
 })
 
 const platformLoginSchema = z.object({
-  code: z.string().min(1),
-  phoneCode: z.string().optional(),
-  encryptedData: z.string().optional(),
-  iv: z.string().optional()
+  code: z.string().min(1)
 })
 const bindWechatIdentitySchema = z.object({ code: z.string().trim().min(1) })
 
@@ -70,6 +66,32 @@ const bindPhoneSchema = z.object({
   code: z.string().optional()
 })
 
+function isAbortError(error: unknown) {
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+}
+
+async function fetchWechatJson<T>(
+  request: { log: { warn: (payload: Record<string, unknown>, message: string) => void } },
+  operation: string,
+  input: string | URL,
+  init?: RequestInit
+): Promise<{ response: Response; payload: T } | { error: 'unavailable' | 'invalid-response' }> {
+  let response: Response
+  try {
+    response = await fetch(input, init)
+  } catch (error) {
+    request.log.warn({ provider: 'wechat', operation, reason: isAbortError(error) ? 'timeout' : 'network' }, '微信开放接口不可达')
+    return { error: 'unavailable' }
+  }
+
+  try {
+    return { response, payload: await response.json() as T }
+  } catch {
+    request.log.warn({ provider: 'wechat', operation, statusCode: response.status }, '微信开放接口返回了无法解析的响应')
+    return { error: 'invalid-response' }
+  }
+}
+
 async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | 'alipay', externalId: string, profile: { displayName?: string; avatar?: string; phone?: string; metadata?: Record<string, unknown> }, refreshTokenTtlDays: number) {
   let result
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -78,7 +100,7 @@ async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | '
     const existing = await tx.customerIdentity.findUnique({ where: { channel_externalId: { channel, externalId } } })
     let account = existing?.accountId ? await tx.account.findUnique({ where: { id: existing.accountId }, include: { driverLicense: true } }) : null
     const isNewUser = !account
-    if (!account) account = await tx.account.create({ data: { phone: profile.phone?.trim() || `${channel}_${createHash('sha256').update(externalId).digest('hex').slice(0, 24)}`, passwordHash: await hashPassword(randomUUID()), nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'), avatar: profile.avatar || 'https://example.com/avatar/default.png', userType: 'customer', roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }] }, include: { driverLicense: true } })
+    if (!account) account = await tx.account.create({ data: { phone: profile.phone?.trim() || `${channel}_${createHash('sha256').update(externalId).digest('hex').slice(0, 24)}`, passwordHash: await hashPassword(randomUUID()), nickname: profile.displayName || (channel === 'wechat' ? '微信用户' : '支付宝用户'), userType: 'customer', roles: [{ id: 1, code: 'normal', name: '普通用户', type: 'customer' }] }, include: { driverLicense: true, avatarAsset: true } })
     if (!account) throw new Error('平台账号创建失败')
     await tx.customerIdentity.upsert({ where: { channel_externalId: { channel, externalId } }, create: { channel, externalId, accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } }, update: { accountId: account.id, displayName: profile.displayName, phone: profile.phone, metadata: { provider: channel, ...profile.metadata } } })
     return { accountId: account.id, isNewUser }
@@ -90,7 +112,7 @@ async function platformIdentityLogin(app: FastifyInstance, channel: 'wechat' | '
   }
   if (!result) throw new Error('平台账号登录事务未完成')
   const { isNewUser } = result
-  const account = await app.prisma.account.findUnique({ where: { id: result.accountId }, include: { driverLicense: true } })
+  const account = await app.prisma.account.findUnique({ where: { id: result.accountId }, include: { driverLicense: true, avatarAsset: true } })
   if (!account) throw new Error('平台账号不存在')
   if (account.status !== 'active' || account.userType !== 'customer') {
     throw Object.assign(new Error('该账号无法使用平台客户登录'), { statusCode: 403 })
@@ -188,7 +210,6 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
       phone: body.phone,
       passwordHash: await hashPassword(body.password),
       nickname: body.nickname ?? `user-${body.phone.slice(-4)}`,
-      avatar: body.avatar ?? 'https://example.com/avatar/default.png',
       inviteCode,
       referredById: referrerId,
       referredAt: referrerId ? now : undefined
@@ -264,23 +285,38 @@ export async function registerAuthRoutes(app: FastifyInstance, options: { refres
     const body = platformLoginSchema.parse(request.body)
     const { config } = await getSystemSettingPayload(prisma, 'wechat')
     const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || config.appId?.trim()
-    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim()
+    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() || config.appSecret?.trim()
     if (!appId || !secret) return reply.status(503).send({ code: 503, message: '微信小程序 AppID/AppSecret 未配置', data: null })
     const query = new URLSearchParams({ appid: appId, secret, js_code: body.code, grant_type: 'authorization_code' })
-    const sessionResponse = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
-    const session = await sessionResponse.json() as { openid?: string; unionid?: string; errcode?: number; errmsg?: string }
+    const upstream = await fetchWechatJson<{ openid?: string; unionid?: string; errcode?: number; errmsg?: string }>(request, 'code2session', `https://api.weixin.qq.com/sns/jscode2session?${query}`, { signal: AbortSignal.timeout(10000) })
+    if ('error' in upstream) return reply.status(upstream.error === 'unavailable' ? 503 : 502).send({ code: upstream.error === 'unavailable' ? 503 : 502, message: upstream.error === 'unavailable' ? '微信服务暂时不可达，请稍后重试' : '微信授权响应无效，请稍后重试', data: null })
+    const { response: sessionResponse, payload: session } = upstream
     if (!sessionResponse.ok || session.errcode || !session.openid) return reply.status(502).send({ code: 502, message: session.errmsg || '微信授权失败，请重试', data: null })
-    let phone: string | undefined
-    if (body.phoneCode) {
-      const tokenResponse = await fetch(`https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(secret)}`, { signal: AbortSignal.timeout(10000) })
-      const token = await tokenResponse.json() as { access_token?: string }
-      if (!tokenResponse.ok || !token.access_token) return reply.status(502).send({ code: 502, message: '微信手机号授权配置无效，请重试', data: null })
-      const phoneResponse = await fetch(`https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=${encodeURIComponent(token.access_token)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: body.phoneCode }), signal: AbortSignal.timeout(10000) })
-      const phonePayload = await phoneResponse.json() as { phone_info?: { phoneNumber?: string }; errcode?: number; errmsg?: string }
-      if (!phoneResponse.ok || phonePayload.errcode || !phonePayload.phone_info?.phoneNumber) return reply.status(502).send({ code: 502, message: phonePayload.errmsg || '微信手机号授权失败，请重试', data: null })
-      phone = phonePayload.phone_info.phoneNumber
-    }
-    return platformIdentityLogin(app, 'wechat', session.openid, { phone, metadata: { appId, unionId: session.unionid ?? null } }, options.refreshTokenTtlDays)
+    return platformIdentityLogin(app, 'wechat', session.openid, { metadata: { appId, unionId: session.unionid ?? null } }, options.refreshTokenTtlDays)
+  })
+
+  app.post('/v1/auth/wechat-phone', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const body = z.object({ code: z.string().trim().min(1) }).parse(request.body)
+    const { config } = await getSystemSettingPayload(prisma, 'wechat')
+    const appId = process.env.WECHAT_MINIPROGRAM_APP_ID?.trim() || config.appId?.trim()
+    const secret = process.env.WECHAT_MINIPROGRAM_APP_SECRET?.trim() || config.appSecret?.trim()
+    if (!appId || !secret) return reply.status(503).send({ code: 503, message: '微信小程序 AppID/AppSecret 未配置', data: null })
+    const tokenUpstream = await fetchWechatJson<{ access_token?: string; errcode?: number; errmsg?: string }>(request, 'access-token', `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(secret)}`, { signal: AbortSignal.timeout(10000) })
+    if ('error' in tokenUpstream) return reply.status(tokenUpstream.error === 'unavailable' ? 503 : 502).send({ code: tokenUpstream.error === 'unavailable' ? 503 : 502, message: tokenUpstream.error === 'unavailable' ? '微信服务暂时不可达，请稍后重试' : '微信授权响应无效，请稍后重试', data: null })
+    const { response: tokenResponse, payload: token } = tokenUpstream
+    if (!tokenResponse.ok || token.errcode || !token.access_token) return reply.status(502).send({ code: 502, message: token.errmsg || '微信手机号授权配置无效，请重试', data: null })
+    const phoneUpstream = await fetchWechatJson<{ phone_info?: { phoneNumber?: string }; errcode?: number; errmsg?: string }>(request, 'phone-number', `https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=${encodeURIComponent(token.access_token)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: body.code }), signal: AbortSignal.timeout(10000) })
+    if ('error' in phoneUpstream) return reply.status(phoneUpstream.error === 'unavailable' ? 503 : 502).send({ code: phoneUpstream.error === 'unavailable' ? 503 : 502, message: phoneUpstream.error === 'unavailable' ? '微信服务暂时不可达，请稍后重试' : '微信手机号授权响应无效，请稍后重试', data: null })
+    const { response: phoneResponse, payload: phonePayload } = phoneUpstream
+    if (!phoneResponse.ok || phonePayload.errcode || !phonePayload.phone_info?.phoneNumber) return reply.status(502).send({ code: 502, message: phonePayload.errmsg || '微信手机号授权失败，请重试', data: null })
+    const phone = phonePayload.phone_info.phoneNumber
+    const existingPhone = await app.prisma.account.findUnique({ where: { phone }, select: { id: true } })
+    if (existingPhone && existingPhone.id !== request.user.sub) return reply.status(409).send({ code: 409, message: '该手机号已绑定其他账号', data: null })
+    await app.prisma.$transaction(async (tx) => {
+      await tx.account.update({ where: { id: request.user.sub }, data: { phone } })
+      await tx.customerIdentity.updateMany({ where: { accountId: request.user.sub }, data: { phone } })
+    })
+    return success({ phone })
   })
 
   app.post('/v1/auth/bind-wechat-identity', { preHandler: [app.authenticate] }, async (request, reply) => {

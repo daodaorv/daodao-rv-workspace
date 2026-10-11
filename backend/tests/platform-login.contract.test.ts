@@ -39,4 +39,18 @@ describe('platform login identity contract', () => {
       expect(response.statusCode).toBe(401)
     } finally { await app.close() }
   })
+
+  it('returns a diagnosable 503 when the WeChat upstream cannot be reached', async () => {
+    vi.stubEnv('WECHAT_MINIPROGRAM_APP_ID', 'wx-contract-login')
+    vi.stubEnv('WECHAT_MINIPROGRAM_APP_SECRET', 'contract-only-secret')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new Error('connect EACCES'), { code: 'EACCES' }) }))
+    const app = await buildTestApp()
+    try {
+      const response = await app.inject({ method: 'POST', url: '/api/v1/auth/wechat-login', payload: { code: 'login-code-network-error' } })
+      expect(response.statusCode).toBe(503)
+      expect(response.json()).toEqual({ code: 503, message: '微信服务暂时不可达，请稍后重试', data: null })
+    } finally {
+      await app.close()
+    }
+  })
 })

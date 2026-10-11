@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -6,6 +7,8 @@ let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
 let customerId = ''
+let adminId = ''
+const mediaAssetIds: string[] = []
 
 const MODEL_ID = 'admin_cf_model_ops_test'
 const PROJECT_NO = 'CFPADMINOPS001'
@@ -27,6 +30,9 @@ async function login(phone: string) {
 }
 
 async function cleanupCrowdfundingOpsFixture() {
+  await prisma.fileAssetReference.deleteMany({ where: { assetId: { in: mediaAssetIds } } })
+  await prisma.fileAsset.deleteMany({ where: { id: { in: mediaAssetIds } } })
+  mediaAssetIds.length = 0
   const projects = await prisma.crowdfundingProject.findMany({
     where: { OR: [{ projectNo: PROJECT_NO }, { modelId: MODEL_ID }] },
     select: { id: true }
@@ -141,6 +147,7 @@ beforeAll(async () => {
     throw new Error('seeded customer missing')
   }
   customerId = customer.id
+  adminId = (await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' } })).id
   adminToken = await login('13900000000')
   customerToken = await login('13800000000')
 })
@@ -171,6 +178,11 @@ describe('admin crowdfunding operations contract', () => {
   })
 
   it('creates and updates crowdfunding models while keeping public model contract clean', async () => {
+    const assets = await Promise.all([
+      prisma.fileAsset.create({ data: { kind: 'crowdfunding-model-cover', url: 'https://media.test/public/crowdfunding/admin_cf_model_ops_test/cover/cover.png', path: 'public/crowdfunding/admin_cf_model_ops_test/cover/cover.png', objectKey: 'public/crowdfunding/admin_cf_model_ops_test/cover/cover.png', filename: 'cover.png', mimeType: 'image/png', size: 1, uploadedBy: adminId, storageProvider: 'oss', mirrorStatus: 'synced' } }),
+      prisma.fileAsset.create({ data: { kind: 'crowdfunding-model-gallery', url: 'https://media.test/public/crowdfunding/admin_cf_model_ops_test/gallery/gallery.png', path: 'public/crowdfunding/admin_cf_model_ops_test/gallery/gallery.png', objectKey: 'public/crowdfunding/admin_cf_model_ops_test/gallery/gallery.png', filename: 'gallery.png', mimeType: 'image/png', size: 1, uploadedBy: adminId, storageProvider: 'oss', mirrorStatus: 'synced' } })
+    ])
+    mediaAssetIds.push(...assets.map(asset => asset.id))
     const createResponse = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/crowdfunding/models',
@@ -181,8 +193,8 @@ describe('admin crowdfunding operations contract', () => {
         id: MODEL_ID,
         name: 'PC 运营车型',
         brand: '叨叨',
-        thumbnail: 'https://example.com/admin-cf-model.jpg',
-        images: ['https://example.com/admin-cf-model.jpg'],
+        thumbnailAssetId: assets[0].id,
+        imageAssetIds: [assets[1].id],
         purchasePrice: 300000,
         suggestedShares: 12,
         suggestedPricePerShare: 25000,

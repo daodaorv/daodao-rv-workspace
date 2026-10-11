@@ -1,3 +1,4 @@
+import { emptyRichContent, type RichContentDocument } from '../lib/rich-content.js'
 import type { Prisma } from '@prisma/client'
 import { createHttpError } from '../routes/admin-helpers.js'
 
@@ -12,8 +13,7 @@ export interface BrandModelInput {
   transmission: string
   features: string[]
   parameters?: Record<string, unknown>
-  configurations?: string[]
-  description: string
+  richContent?: RichContentDocument
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
 }
 
@@ -33,7 +33,8 @@ export async function resolveBrandModel(tx: Prisma.TransactionClient, input: Bra
     brand, model, vehicleType: input.vehicleType, images: [...input.images],
     seats: input.seats, beds: input.beds, fuelType: input.fuelType,
     transmission: input.transmission, features: [...input.features],
-    parameters: input.parameters as Prisma.InputJsonValue ?? {}, configurations: input.configurations ?? [],
-    description: input.description, dimensions: input.dimensions ?? {}, status: 'active'
+    parameters: input.parameters as Prisma.InputJsonValue ?? {},
+    richContent: input.richContent ?? emptyRichContent(), dimensions: input.dimensions ?? {}, status: 'active'
   } })
 }
+

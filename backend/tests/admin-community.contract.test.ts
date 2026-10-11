@@ -9,6 +9,7 @@ let customerAccountId = ''
 
 const TEST_POST_ID = 'post_admin_review_contract'
 const TEST_COMMENT_ID = 'comment_admin_review_contract'
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: `<p>${text}</p>` }], assets: [] })
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -50,7 +51,7 @@ async function resetCommunityModerationFixture() {
       type: 'GUIDE',
       status: 'PENDING',
       title: 'admin community review contract post',
-      content: 'admin community review contract content',
+      richContent: richText('admin community review contract content'),
       images: ['https://example.com/community/admin-review.jpg'],
       tags: ['review', 'contract'],
       location: '杭州',
@@ -172,7 +173,7 @@ describe('admin community moderation contract', () => {
       code: 0,
       data: {
         id: TEST_POST_ID,
-        content: 'admin community review contract content',
+        richContent: richText('admin community review contract content'),
         comments: expect.arrayContaining([
           expect.objectContaining({
             id: TEST_COMMENT_ID,
@@ -249,3 +250,4 @@ describe('admin community moderation contract', () => {
     })
   })
 })
+

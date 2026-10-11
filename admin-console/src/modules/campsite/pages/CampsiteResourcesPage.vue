@@ -149,6 +149,10 @@
               <el-input-number v-model="imageForm.sort" :min="0" :step="1" />
             </el-form-item>
             <div class="drawer-actions">
+              <label class="upload-media-button">
+                <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="!canManageResources || activeImageKey !== ''" @change="uploadImage" />
+                上传到营地目录
+              </label>
               <el-button type="primary" :disabled="!canManageResources" :loading="activeImageKey === `${selectedCampsite.id}:add`" @click="addImage">
                 新增图片
               </el-button>
@@ -262,6 +266,7 @@ import {
 } from 'element-plus'
 import {
   addAdminCampsiteImage,
+  uploadAdminCampsiteImage,
   createAdminCampsite,
   deleteAdminCampsiteImage,
   fetchAdminCampsiteDetail,
@@ -507,6 +512,25 @@ async function addImage() {
   }
 }
 
+async function uploadImage(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const campsite = selectedCampsite.value
+  if (!file || !campsite) return
+  activeImageKey.value = `${campsite.id}:upload`
+  errorMessage.value = ''
+  try {
+    const payload = await uploadAdminCampsiteImage(campsite.id, file)
+    selectedCampsite.value = normalizeCampsiteDetailPayload(payload.campsite)
+    ElMessage.success('图片已上传并归档到营地目录')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '营地图片上传失败'
+  } finally {
+    activeImageKey.value = ''
+  }
+}
+
 async function moveImage(imageUrl: string, offset: number) {
   const images = [...(selectedCampsite.value?.images ?? [])]
   const index = images.indexOf(imageUrl)
@@ -660,4 +684,6 @@ onMounted(loadResources)
   justify-content: flex-end;
   gap: 10px;
 }
+.upload-media-button { position: relative; display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid #dcdfe6; border-radius: 4px; cursor: pointer; color: #409eff; background: #fff; }
+.upload-media-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 </style>

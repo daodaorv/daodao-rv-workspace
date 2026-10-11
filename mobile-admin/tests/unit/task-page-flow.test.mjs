@@ -1,4 +1,4 @@
-﻿import test from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { createTaskPageFlow } from '../../utils/task-page-logic.mjs'
@@ -181,7 +181,7 @@ test('task page flow filters and normalizes task list payload before writing sta
             name: ' Pending '
           },
           orderNo: null,
-          photos: [' /proof-a.jpg ', 42, ' /proof-b.jpg ']
+          assetIds: [' asset-proof-a ', 42, ' https://legacy.example/proof.jpg ', ' asset-proof-b ']
         },
         {
           id: '   ',
@@ -224,7 +224,7 @@ test('task page flow filters and normalizes task list payload before writing sta
         name: 'Pending'
       },
       orderNo: null,
-      photos: ['/proof-a.jpg', '/proof-b.jpg']
+      assetIds: ['asset-proof-a', 'asset-proof-b']
     },
     {
       id: 'task-2',
@@ -715,7 +715,7 @@ test('task page flow submits structured completion result for cleaning repair an
     },
     {
       summary: ' 更换水泵并完成试车 ',
-      photos: ' /repair/a.jpg, /repair/b.jpg '
+       assetIds: ' asset-repair-a, asset-repair-b '
     }
   )
 
@@ -728,7 +728,7 @@ test('task page flow submits structured completion result for cleaning repair an
     {
       resultType: 'onsite_task_completion',
       summary: '更换水泵并完成试车',
-      attachments: ['/repair/a.jpg', '/repair/b.jpg']
+       assetIds: ['asset-repair-a', 'asset-repair-b']
     }
   ])
 })

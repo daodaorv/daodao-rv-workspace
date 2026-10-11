@@ -13,6 +13,7 @@ import { createAdminAuditLog } from './admin-system.js'
 import { applyCommissionRefundAdjustment } from '../services/commission-settlement-service.js'
 import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
 import { createHttpError } from './admin-helpers.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const listAdminToursQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -579,6 +580,39 @@ export async function registerAdminTourRoutes(app: FastifyInstance) {
     })
 
     return success(toAdminTourDetailPayload(updated))
+  })
+
+  app.post('/v1/tours/:id/images/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const query = z.object({ purpose: z.enum(['gallery', 'cover']).default('gallery') }).parse(request.query)
+    const tour = await app.prisma.tour.findUnique({ where: { id } })
+    if (!tour) return reply.status(404).send({ code: 404, message: '旅游线路不存在', data: null })
+    const uploaded = await persistMultipartUpload(app, request, `tour-${id}`, {
+      mediaOnly: true,
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: { domain: 'tours', entityId: id, purpose: query.purpose, visibility: 'public' }
+      ,imageOnly: true
+    })
+    let updated
+    try {
+      updated = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "Tour" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.tour.findUniqueOrThrow({ where: { id } })
+        const nextImages = insertImage(pickImages(current.images), uploaded.url)
+        const saved = await tx.tour.update({
+          where: { id },
+          data: { images: nextImages, ...(query.purpose === 'cover' ? { coverImage: uploaded.url } : {}) },
+          include: { batches: { orderBy: { departureDate: 'asc' } }, _count: { select: { bookings: true } } }
+        })
+        await syncTourImageReferences(tx, id, nextImages, saved.coverImage)
+        return saved
+      })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '旅游图片业务保存失败且 OSS 补偿清理失败') }
+      throw error
+    }
+    return success({ assetId: uploaded.id, url: uploaded.url, tour: toAdminTourDetailPayload(updated) })
   })
 
   app.patch('/v1/tours/:id/images/order', { preHandler: [app.authenticate] }, async (request, reply) => {

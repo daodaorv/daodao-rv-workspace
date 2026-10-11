@@ -166,7 +166,7 @@ export function normalizeCampsiteDetail(input: unknown) {
     facilities: Array.isArray(record.facilities) ? record.facilities.map((item) => normalizeFacility(item)) : [],
     siteTypes: Array.isArray(record.siteTypes) ? record.siteTypes.map((item) => normalizeSiteType(item)) : [],
     description: trimString(record.description),
-    descriptionHtml: trimString(record.descriptionHtml),
+    richContent: record.richContent,
     checkInNotices: pickStringArray(record.checkInNotices),
     cancellationPolicy: Array.isArray(record.cancellationPolicy)
       ? record.cancellationPolicy.map((item) => normalizeCancellationPolicy(item))
@@ -183,3 +183,4 @@ export function normalizeCampsiteReviewsResponse(input: unknown) {
     hasMore: Boolean(record.hasMore)
   }
 }
+

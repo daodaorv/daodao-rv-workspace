@@ -60,6 +60,7 @@ export interface TransferProofRecord {
   paymentId?: string | null
   orderNo: string
   imageUrls: string[]
+  assetIds?: string[]
   remark?: string | null
   reviewStatus?: string | null
   reviewRemark?: string | null

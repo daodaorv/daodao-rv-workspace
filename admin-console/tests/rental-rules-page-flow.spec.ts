@@ -9,6 +9,8 @@ import {
   normalizeRentalRuleDocumentState
 } from '@/modules/content/rental-rules-page-logic'
 
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: [{ type: 'paragraph' as const, html: `<p>${text.trim()}</p>` }], assets: [] })
+
 describe('rental rules page flow guards', () => {
   it('returns busy before loading side effects when the page is already loading', () => {
     expect(evaluateRentalRulesLoad({ loading: true })).toEqual({
@@ -39,7 +41,7 @@ describe('rental rules page flow guards', () => {
                 description: '携带身份证与驾驶证'
               }
             ],
-            content: '如需延时请先联系门店。'
+            richContent: richText('如需延时请先联系门店。')
           }
         ]
       } as any)
@@ -57,7 +59,7 @@ describe('rental rules page flow guards', () => {
               description: '携带身份证与驾驶证'
             }
           ],
-          content: '如需延时请先联系门店。'
+          draftText: '如需延时请先联系门店。'
         }
       ]
     })
@@ -73,7 +75,7 @@ describe('rental rules page flow guards', () => {
             id: 'pickup',
             title: '取还车流程',
             items: 'not-items',
-            content: '  有效内容  '
+            richContent: richText('有效内容')
           }
         ]
       } as any)
@@ -86,7 +88,7 @@ describe('rental rules page flow guards', () => {
           summary: '',
           highlight: '',
           items: [],
-          content: '有效内容'
+          draftText: '有效内容'
         }
       ]
     })
@@ -110,7 +112,7 @@ describe('rental rules page flow guards', () => {
       summary: '',
       highlight: '',
       items: [],
-      content: ''
+      draftText: ''
     })
     expect(createEditableRentalRuleItem()).toEqual({
       title: '',
@@ -138,7 +140,7 @@ describe('rental rules page flow guards', () => {
                 description: ' Check identity and driving license '
               }
             ],
-            content: ' Contact store before delay '
+            richContent: richText('Contact store before delay')
           }
         ]
       } as any)
@@ -156,7 +158,7 @@ describe('rental rules page flow guards', () => {
               description: 'Check identity and driving license'
             }
           ],
-          content: 'Contact store before delay'
+          draftText: 'Contact store before delay'
         }
       ]
     })
@@ -233,7 +235,7 @@ describe('rental rules page flow guards', () => {
             id: 'pickup',
             title: '   ',
             items: [],
-            content: ''
+            draftText: ''
           }
         ]
       })
@@ -260,7 +262,7 @@ describe('rental rules page flow guards', () => {
                 description: '   '
               }
             ],
-            content: ''
+            draftText: ''
           }
         ]
       })
@@ -289,7 +291,7 @@ describe('rental rules page flow guards', () => {
                 description: ' 携带身份证与驾驶证 '
               }
             ],
-            content: ' 如需延时请先联系门店。 '
+            draftText: ' 如需延时请先联系门店。 '
           }
         ]
       })
@@ -310,7 +312,12 @@ describe('rental rules page flow guards', () => {
                 description: '携带身份证与驾驶证'
               }
             ],
-            content: '如需延时请先联系门店。'
+            richContent: {
+              schema: 'daodaorv.rich-content',
+              version: 1,
+              nodes: [{ type: 'paragraph', html: '<p>如需延时请先联系门店。</p>' }],
+              assets: []
+            }
           }
         ]
       }

@@ -429,7 +429,7 @@
 									<text class="item-desc">{{ item.description }}</text>
 								</view>
 							</view>
-							<rich-text v-if="section.content" class="notice-paragraphs" :nodes="section.content" />
+							<rich-text v-if="section.richContent" class="notice-paragraphs" :nodes="renderRichContent(section.richContent)" />
 						</view>
 						<view class="notice-meta" v-if="rentalNotice.version">
 							<text>规则版本：{{ rentalNotice.version }}</text>
@@ -466,6 +466,7 @@
 </template>
 
 <script setup lang="ts">
+import { renderRichContent } from '@/utils/rich-content'
 import { getVehicleTypeLabel } from '@/types/vehicle-types';
 import { logger } from '@/utils/logger';
 import { ref, computed, watch, onUnmounted } from 'vue';
@@ -477,6 +478,7 @@ import { useContactStore } from '@/stores/contact';
 import { getRentalRules } from '@/api/rules';
 import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
+import { downloadPrivateAsset } from '@/utils/private-media';
 import { calculateDistance } from '@/utils/location';
 import { resolveImageUrl, resolveVehicleImageUrl } from '@/utils/image-url';
 import { createSpecialOfferOrder, getSpecialOfferDetail } from '@/api/special-offer';
@@ -1055,11 +1057,19 @@ const onRenterFieldInput = () => {
 	}
 };
 
-const syncLicensePreview = () => {
+const syncLicensePreview = async () => {
 	licensePreview.value = {
 		front: renterForm.value.driverLicenseFront ? resolveLicensePreviewUrl(renterForm.value.driverLicenseFront) : '',
 		back: renterForm.value.driverLicenseBack ? resolveLicensePreviewUrl(renterForm.value.driverLicenseBack) : ''
 	};
+  await Promise.all([
+    renterForm.value.driverLicenseFront
+      ? downloadPrivateAsset(renterForm.value.driverLicenseFront).then((url) => { licensePreview.value.front = url }).catch(() => undefined)
+      : Promise.resolve(),
+    renterForm.value.driverLicenseBack
+      ? downloadPrivateAsset(renterForm.value.driverLicenseBack).then((url) => { licensePreview.value.back = url }).catch(() => undefined)
+      : Promise.resolve()
+  ])
 };
 
 const handleChooseLicense = (type: LicenseSide) => {

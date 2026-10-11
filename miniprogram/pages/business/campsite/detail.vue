@@ -281,6 +281,7 @@ import ShareSheet from '@/components/share/ShareSheet.vue';
 import PosterPreview from '@/components/share/PosterPreview.vue';
 import AnnouncementBar from '@/components/common/AnnouncementBar.vue';
 import TextExpandable from '@/components/common/TextExpandable.vue';
+import { renderRichContent } from '@/utils/rich-content';
 
 // 获取路由参数
 const campsiteId = ref('');
@@ -306,30 +307,7 @@ const campsiteDetail = ref<any>({
   reviews: []
 });
 
-const addRichTextClass = (html: string, tag: string, className: string) => {
-  const openingTag = new RegExp(`<${tag}(\\s[^>]*)?>`, 'gi');
-  return html.replace(openingTag, (match, attributes = '') => {
-    if (/\\sclass=(['"])/i.test(attributes)) {
-      return `<${tag}${attributes.replace(/\\sclass=(['"])([^'"]*)\\1/i, ` class=$1$2 ${className}$1`)}>`;
-    }
-    return `<${tag} class="${className}"${attributes}>`;
-  });
-};
-
-const campsiteDescriptionNodes = computed(() => {
-  let content = String(campsiteDetail.value.descriptionHtml || campsiteDetail.value.description || '');
-  const richTextClasses = [
-    ['p', 'campsite-rich-paragraph'],
-    ['strong', 'campsite-rich-strong'],
-    ['ul', 'campsite-rich-list'],
-    ['li', 'campsite-rich-list-item'],
-    ['h3', 'campsite-rich-heading']
-  ];
-  for (const [tag, className] of richTextClasses) {
-    content = addRichTextClass(content, tag, className);
-  }
-  return content;
-});
+const campsiteDescriptionNodes = computed(() => renderRichContent(campsiteDetail.value.richContent))
 
 // 分享功能
 const {

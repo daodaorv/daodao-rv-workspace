@@ -156,6 +156,12 @@
               type="textarea"
             />
           </el-form-item>
+          <el-form-item v-if="editingOfferId" class="full-span" label="套餐媒体">
+            <input ref="mediaFileInput" class="hidden-file-input" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" @change="handleSpecialOfferFile" />
+            <el-button :loading="mediaUploading" @click="mediaFileInput?.click()">上传封面或相册媒体</el-button>
+            <span class="muted">上传后会按特惠套餐 ID 归档并创建业务引用。</span>
+            <div v-if="uploadedMediaAssetIds.length" class="muted">本次上传资产：{{ uploadedMediaAssetIds.join('、') }}</div>
+          </el-form-item>
         </div>
 
         <div class="drawer-actions">
@@ -191,7 +197,7 @@ import {
   ElTag
 } from 'element-plus'
 import { loadSpecialOfferLookups } from '../special-offer-lookups'
-import { createAdminSpecialOffer, fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer } from '@/api/special-offers'
+import { createAdminSpecialOffer, fetchAdminSpecialOfferDetail, fetchAdminSpecialOffers, updateAdminSpecialOffer, uploadAdminSpecialOfferAsset } from '@/api/special-offers'
 import type { AdminSpecialOfferRecord } from '@/api/types/special-offers'
 import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import type { StoreItem } from '@/api/types/stores'
@@ -217,6 +223,9 @@ const editingOfferId = ref('')
 const editorVisible = ref(false)
 const detailVisible = ref(false)
 const selectedOfferDetailJson = ref('')
+const mediaFileInput = ref<HTMLInputElement | null>(null)
+const mediaUploading = ref(false)
+const uploadedMediaAssetIds = ref<string[]>([])
 
 const draft = ref<EditableAdminSpecialOfferDraft>(createEmptyDraft())
 
@@ -303,12 +312,14 @@ async function showDetail(offer: AdminSpecialOfferRecord) {
 function openEditor(offer: AdminSpecialOfferRecord) {
   editingOfferId.value = offer.id
   draft.value = createEditableAdminSpecialOfferDraft(offer)
+  uploadedMediaAssetIds.value = []
   editorVisible.value = true
 }
 
 function openCreateEditor() {
   editingOfferId.value = ''
   draft.value = createEmptyDraft()
+  uploadedMediaAssetIds.value = []
   editorVisible.value = true
 }
 
@@ -379,6 +390,23 @@ async function saveSpecialOffer() {
     errorMessage.value = error instanceof Error ? error.message : '特惠套餐配置保存失败'
   } finally {
     activeOfferId.value = ''
+  }
+}
+
+async function handleSpecialOfferFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !editingOfferId.value || mediaUploading.value) return
+  mediaUploading.value = true
+  try {
+    const uploaded = await uploadAdminSpecialOfferAsset(editingOfferId.value, file)
+    uploadedMediaAssetIds.value.push(uploaded.assetId)
+    ElMessage.success('特惠媒体上传成功')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '特惠媒体上传失败'
+  } finally {
+    mediaUploading.value = false
   }
 }
 
@@ -454,5 +482,9 @@ onMounted(async () => {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+}
+
+.hidden-file-input {
+  display: none;
 }
 </style>

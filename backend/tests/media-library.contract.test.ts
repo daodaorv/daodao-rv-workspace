@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -26,6 +28,11 @@ describe('media library API contract', () => {
     const assets = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/assets?page=1&pageSize=10', headers })
     expect(assets.statusCode).toBe(200)
     expect(assets.json()).toMatchObject({ code: 0, data: { items: expect.any(Array), pagination: expect.objectContaining({ current: 1 }) } })
+    const scopedAssets = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/assets?domain=community&entityId=post_contract&purpose=gallery&visibility=public&page=1&pageSize=10', headers })
+    expect(scopedAssets.statusCode).toBe(200)
+    expect(scopedAssets.json()).toMatchObject({ code: 0, data: { items: expect.any(Array) } })
+    const invalidScope = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/assets?entityId=post_contract', headers })
+    expect(invalidScope.statusCode).toBe(400)
     const oss = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/oss/objects?prefix=', headers })
     expect(oss.statusCode).toBe(200)
     expect(oss.json()).toMatchObject({ code: 0, data: { configured: expect.any(Boolean), items: expect.any(Array) } })
@@ -38,6 +45,35 @@ describe('media library API contract', () => {
     const response = await app.inject({ method: 'DELETE', url: '/api/admin/v1/media-library/assets/not-found-asset', headers: { authorization: `Bearer ${adminToken}` } })
     expect(response.statusCode).toBe(404)
     expect(response.json()).toMatchObject({ code: 404 })
+  })
+
+  it('provides a dry-run cleanup result and records executed cleanup in audit', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const dryRun = await app.inject({ method: 'POST', url: '/api/admin/v1/media-library/cleanup', headers, payload: { dryRun: true, limit: 10 } })
+    expect(dryRun.statusCode).toBe(200)
+    expect(dryRun.json()).toMatchObject({ code: 0, data: { dryRun: true, inspected: expect.any(Number), cleanedAssets: 0, cleanedSessions: 0, failed: expect.any(Array) } })
+
+    const executed = await app.inject({ method: 'POST', url: '/api/admin/v1/media-library/cleanup', headers, payload: { dryRun: false, limit: 10 } })
+    expect(executed.statusCode).toBe(200)
+    expect(executed.json()).toMatchObject({ code: 0, data: { dryRun: false, inspected: expect.any(Number) } })
+    const audit = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/cleanup/audit?limit=5', headers })
+    expect(audit.statusCode).toBe(200)
+    expect(audit.json()).toMatchObject({ code: 0, data: expect.arrayContaining([expect.objectContaining({ after: expect.objectContaining({ dryRun: false }) })]) })
+  })
+
+  it('rejects arbitrary reference writes and unscoped OSS prefixes', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    const asset = await prisma.fileAsset.create({ data: { kind: 'media-library-test', url: '', path: 'test', filename: 'test.jpg', mimeType: 'image/jpeg', size: 1 } })
+    try {
+      const reference = await app.inject({ method: 'POST', url: `/api/admin/v1/media-library/assets/${asset.id}/references`, headers, payload: { ownerType: 'supplier_settlement', ownerId: 'forged-id', field: 'proof', purpose: 'evidence', visibility: 'private' } })
+      expect(reference.statusCode).toBe(410)
+      expect(reference.json()).toMatchObject({ code: 410 })
+      const privatePrefix = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/oss/objects?prefix=private/users/u1/identity/', headers })
+      expect(privatePrefix.statusCode).toBe(200)
+      expect(privatePrefix.json()).toMatchObject({ code: 0, data: { configured: expect.any(Boolean), items: expect.any(Array) } })
+    } finally {
+      await prisma.fileAsset.delete({ where: { id: asset.id } })
+    }
   })
 
   it('keeps empty folders visible and rejects duplicate names', async () => {

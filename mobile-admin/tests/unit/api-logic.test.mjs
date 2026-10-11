@@ -116,7 +116,14 @@ test('api query and body builders trim optional string parameters before request
       {
         resultType: ' normal ',
         summary: ' 自有车现场核验完成 ',
-        photos: [' /evidence/a.jpg ', 123, '   '],
+        assetIds: [
+          ' asset-evidence-a ',
+          123,
+          ' https://legacy.example/evidence.jpg ',
+          'data:image/png;base64,legacy',
+          'C:\\tmp\\legacy-evidence.jpg',
+          '   '
+        ],
         checklistResults: [
           { code: ' exterior ', checked: true, note: ' 已核验 ' },
           { code: 'bad', note: '缺 checked' }
@@ -125,10 +132,10 @@ test('api query and body builders trim optional string parameters before request
       {
         vin: ' lfv3a24g9p3000001 ',
         licensePlate: ' ZJ-HOC-09 ',
-        signatureAssetUrl: ' /signatures/hoc-1.png ',
+        signatureAssetId: ' asset-signature-hoc-1 ',
         contractNo: ' HT-20260509-001 ',
-        contractFileUrl: ' /contracts/hoc-1.pdf ',
-        photos: [' /evidence/a.jpg '],
+        contractFileAssetId: ' asset-contract-hoc-1 ',
+        photoAssetIds: [' asset-evidence-a ', 'wxfile://legacy-evidence.jpg'],
         revenueSharePercent: '65',
         ignoredNumber: 123
       }
@@ -139,7 +146,7 @@ test('api query and body builders trim optional string parameters before request
       completionResult: {
         resultType: 'normal',
         summary: '自有车现场核验完成',
-        attachments: ['/evidence/a.jpg'],
+        assetIds: ['asset-evidence-a'],
         checklist: [
           { code: 'exterior', passed: true, remark: '已核验' }
         ]
@@ -147,10 +154,10 @@ test('api query and body builders trim optional string parameters before request
       assetIntake: {
         vin: 'LFV3A24G9P3000001',
         licensePlate: 'ZJ-HOC-09',
-        signatureAssetUrl: '/signatures/hoc-1.png',
+        signatureAssetId: 'asset-signature-hoc-1',
         contractNo: 'HT-20260509-001',
-        contractFileUrl: '/contracts/hoc-1.pdf',
-        photos: ['/evidence/a.jpg'],
+        contractFileAssetId: 'asset-contract-hoc-1',
+        photoAssetIds: ['asset-evidence-a'],
         revenueSharePercent: 65
       }
     }
@@ -176,7 +183,7 @@ test('fulfillment status payload preserves mobile onsite evidence metrics and is
         metrics: {
           signature: {
             signerName: ' 张三 ',
-            imageUrl: ' https://assets.example/pickup/signature.png '
+            assetId: ' asset-pickup-signature '
           },
           location: {
             address: ' 杭州西湖门店 ',
@@ -201,11 +208,11 @@ test('fulfillment status payload preserves mobile onsite evidence metrics and is
             severity: ' normal ',
             resolved: false,
             remark: ' 遮阳棚轻微划痕 ',
-            attachments: [' https://assets.example/pickup/scratch.jpg ', '']
+            assetIds: [' asset-pickup-scratch ', 'https://legacy.example/pickup/scratch.jpg', '']
           },
           { code: ' ', remark: 'bad issue' }
         ],
-        attachments: [' https://assets.example/pickup/front.jpg ']
+        assetIds: [' asset-pickup-front ', 'file:///legacy-pickup.jpg']
       }
     ),
     {
@@ -218,7 +225,7 @@ test('fulfillment status payload preserves mobile onsite evidence metrics and is
         metrics: {
           signature: {
             signerName: '张三',
-            imageUrl: 'https://assets.example/pickup/signature.png'
+            assetId: 'asset-pickup-signature'
           },
           location: {
             address: '杭州西湖门店',
@@ -243,10 +250,10 @@ test('fulfillment status payload preserves mobile onsite evidence metrics and is
             severity: 'normal',
             resolved: false,
             remark: '遮阳棚轻微划痕',
-            attachments: ['https://assets.example/pickup/scratch.jpg']
+            assetIds: ['asset-pickup-scratch']
           }
         ],
-        attachments: ['https://assets.example/pickup/front.jpg']
+        assetIds: ['asset-pickup-front']
       }
     }
   )
@@ -346,7 +353,7 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
       sourceId: ' hoc-1 ',
       contactName: ' Alice ',
       contactPhone: ' 13800000000 ',
-      photos: [' /a.jpg ', 123, ' /b.jpg '],
+      assetIds: [' asset-a ', 123, ' https://legacy.example/a.jpg ', ' asset-b '],
       checklist: [
         { code: ' exterior ', label: ' 外观核验 ', required: true },
         { code: 'bad', label: '   ' },
@@ -357,7 +364,7 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
         taskType: ' cleaning ',
         summary: ' 车厢清洁完成 ',
         vin: ' lfv3a24g9p3000001 ',
-        photos: [' /clean/a.jpg ', 123],
+        assetIds: [' asset-clean-a ', 123, 'blob:legacy-clean.jpg'],
         checklistResults: [
           { code: ' interior ', checked: true, note: ' 已清洁 ' },
           { code: 'bad', note: '缺 checked' },
@@ -384,7 +391,7 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
       sourceId: 'hoc-1',
       contactName: 'Alice',
       contactPhone: '13800000000',
-      photos: ['/a.jpg', '/b.jpg'],
+      assetIds: ['asset-a', 'asset-b'],
       checklist: [
         { code: 'exterior', label: '外观核验', required: true }
       ],
@@ -393,7 +400,7 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
         taskType: 'cleaning',
         summary: '车厢清洁完成',
         vin: 'LFV3A24G9P3000001',
-        attachments: ['/clean/a.jpg'],
+        assetIds: ['asset-clean-a'],
         checklist: [
           { code: 'interior', passed: true, remark: '已清洁' }
         ]
@@ -412,4 +419,38 @@ test('normalizeOpsTaskPayload filters malformed tasks and normalizes string stat
     id: 'task-2',
     status: 'completed'
   })
+})
+
+test('normalizeOpsTaskPayload keeps hosting private asset ids and drops legacy URL fields', () => {
+  assert.deepEqual(
+    normalizeOpsTaskPayload({
+      id: ' task-hosting-1 ',
+      taskType: ' hosting_verify ',
+      licenseAssetId: ' license-asset-1 ',
+      photoAssetIds: [' photo-asset-1 ', 42, ' ', 'photo-asset-2'],
+      licenseImage: 'https://assets.example/legacy-license.jpg',
+      photos: ['https://assets.example/legacy-photo.jpg'],
+      assetIds: [' evidence-asset-1 ', false]
+    }),
+    {
+      id: 'task-hosting-1',
+      taskType: 'hosting_verify',
+      licenseAssetId: 'license-asset-1',
+      photoAssetIds: ['photo-asset-1', 'photo-asset-2'],
+      assetIds: ['evidence-asset-1']
+    }
+  )
+
+  assert.deepEqual(
+    normalizeOpsTaskPayload({
+      id: ' task-pickup-1 ',
+      taskType: ' pickup ',
+      licenseImage: 'https://assets.example/legacy-license.jpg'
+    }),
+    {
+      id: 'task-pickup-1',
+      taskType: 'pickup',
+      licenseImage: 'https://assets.example/legacy-license.jpg'
+    }
+  )
 })

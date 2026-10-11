@@ -1,5 +1,6 @@
 import type { AdminHelpArticleRecord, AdminHelpCategoryRecord, UpdateAdminHelpArticleParams, UpdateAdminHelpCategoryParams } from '@/api/types/help'
 import type { PaginationPayload } from '@/api/types/shared'
+import { htmlToRichContentDocument, richContentToEditorHtml, type RichContentDocument } from '@/shared/rich-content'
 
 type UnsafeRecord = Record<string, unknown>
 
@@ -9,7 +10,7 @@ export type EditableHelpArticleDraft = {
   categoryId: string
   title: string
   summary: string
-  content: string
+  draftText: string
   isHot: boolean
   status: 'published' | 'hidden'
   sort: number
@@ -86,7 +87,7 @@ export function normalizeHelpArticlePayload(value: unknown): AdminHelpArticleRec
     categoryName: normalizeString(source.categoryName),
     title: normalizeString(source.title),
     summary: normalizeString(source.summary),
-    content: normalizeString(source.content),
+    richContent: source.richContent ?? null,
     views: normalizeNumber(source.views),
     helpful: normalizeNumber(source.helpful),
     isHot: normalizeBoolean(source.isHot),
@@ -142,7 +143,7 @@ export function createEditableHelpArticleDraft(article: unknown): EditableHelpAr
     categoryId: normalized.categoryId,
     title: normalized.title,
     summary: normalized.summary,
-    content: normalized.content,
+    draftText: richContentToEditorHtml(normalized.richContent as RichContentDocument),
     isHot: normalized.isHot,
     status: normalized.status === 'hidden' ? 'hidden' : 'published',
     sort: normalized.sort
@@ -167,7 +168,7 @@ export function buildHelpArticleUpdatePlan(options: {
   categoryId: unknown
   title: unknown
   summary: unknown
-  content: unknown
+  draftText: unknown
   isHot: unknown
   status: unknown
   sort: unknown
@@ -196,8 +197,8 @@ export function buildHelpArticleUpdatePlan(options: {
     return { status: 'invalid', message: '请填写文章摘要' } as const
   }
 
-  const content = normalizeString(options.content)
-  if (!content) {
+  const draftText = normalizeString(options.draftText)
+  if (!draftText) {
     return { status: 'invalid', message: '请填写文章正文' } as const
   }
 
@@ -211,7 +212,7 @@ export function buildHelpArticleUpdatePlan(options: {
     categoryId,
     title,
     summary,
-    content,
+    richContent: htmlToRichContentDocument(draftText),
     isHot: typeof options.isHot === 'boolean' ? options.isHot : false,
     status,
     sort
@@ -264,3 +265,4 @@ export function buildHelpCategoryUpdatePlan(options: {
     payload
   } as const
 }
+

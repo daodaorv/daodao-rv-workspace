@@ -1,0 +1,91 @@
+{
+  "module": "车辆资源 / 品牌库",
+  "version": "v2026.10.10-brand-library-images-delete",
+  "date": "2026-10-10",
+  "workspace": "D:/codex-xm/daodaorv",
+  "branch": "main",
+  "approval": "用户已确认按图片预览、指定主图和引用保护删除方案执行",
+  "implemented": [
+    "列表显示主图缩略图，点击预览该型号全部图片",
+    "编辑器可指定主图，主图保存在 images[0]，移除旧固定角度标签",
+    "上传和保存期间锁定图片排序、移除及离开操作",
+    "图库满 5 张拒绝追加；cover 上传将新图放在首位",
+    "新增管理员删除接口及中文确认、取消和错误提示",
+    "车辆、商城车源、销售订单任一引用均阻止删除",
+    "删除只清理模板及其媒体引用，不删除媒体资产或 OSS 对象",
+    "商城车源和所有携带品牌模板 ID 的销售订单创建在事务内验证模板并加共享锁"
+  ],
+  "verification": {
+    "admin_console_full_tests": { "files": 106, "tests": 732, "result": "passed" },
+    "backend_targeted_tests": {
+      "files": 4,
+      "tests": 21,
+      "result": "passed",
+      "test_files": [
+        "backend/tests/brand-model-library.test.ts",
+        "backend/tests/brand-model-delete-transaction.test.ts",
+        "backend/tests/brand-model-import-parser.test.ts",
+        "backend/tests/vehicle-rich-content-media.test.ts"
+      ],
+      "database_mode": "内存 Prisma fixture；未连接、创建或修改数据库"
+    },
+    "lint": { "files": 832, "blocking_issues": 0, "existing_warnings": 0, "result": "passed" },
+    "workspace_typecheck": "passed",
+    "admin_console_build": "passed",
+    "browser": {
+      "url": "http://localhost:5175/brand-models",
+      "result": "passed",
+      "verified": [
+        "真实图片缩略图和全图库预览",
+        "图库翻页至 2 / 3",
+        "设为主图后的 DOM 图片次序由 A,B,C 变为 B,A,C",
+        "最终删除确认文案使用车辆或其他业务引用说明",
+        "取消删除后 2 条原记录保留",
+        "验收页面会话过期后重新登录成功，品牌库正常加载"
+      ],
+      "console_errors_or_warnings": 0,
+      "real_save_or_delete": "未执行；成功保存、重开、删除及回滚由运行时和 Fastify 内存 fixture 测试验证"
+    },
+    "runtime": {
+      "backend_ready": { "url": "http://127.0.0.1:3001/ready", "status": 200 },
+      "admin_console": { "url": "http://127.0.0.1:5175/", "status": 200 },
+      "postgres_container": "healthy",
+      "database": "daodao_dev",
+      "migrations": 185,
+      "schema_status": "up to date"
+    },
+    "codebase_index": {
+      "result": "ready",
+      "branch": "main",
+      "completed_at_utc": "2026-10-10T14:27:22.074Z",
+      "processed_files": 2376,
+      "indexed_chunks": 230,
+      "unchanged_chunks": 26116,
+      "removed_stale_chunks": 244,
+      "active_branch_chunks": 26346,
+      "fresh_symbol_verified": "buildBrandModelImages",
+      "unrelated_unindexed_file": "miniprogram/uni_modules/uview-plus/components/u-scroll-list/other.js"
+    }
+  },
+  "agents": [
+    { "name": "brand_library_frontend", "role": "Frontend Developer", "scope": "品牌库页面和真实 Vue / ElementPlus 运行时测试" },
+    { "name": "brand_model_contract", "role": "Backend Architect", "scope": "删除路由、图片次序、引用锁及后端 fixture 测试" },
+    { "name": "brand_library_review", "role": "Code Reviewer", "scope": "独立只读审查；所有订单分支引用锁及中文 403 建议已采纳，无剩余阻断项" },
+    { "name": "Codex", "role": "整合与验收", "scope": "事务回滚测试、文档、独立测试、浏览器检查及最终索引复核" }
+  ],
+  "screenshots": [
+    "outputs/brand-library-list-20261010.jpg",
+    "outputs/brand-library-preview-20261010.jpg",
+    "outputs/brand-library-main-image-20261010.jpg",
+    "outputs/brand-library-delete-confirm-20261010.jpg"
+  ],
+  "boundaries": [
+    "本轮未在 daodao_dev 执行真实保存、上传或删除验收",
+    "真实 PostgreSQL 双事务并发锁行为未实测",
+    "未运行会重建测试库的根或后端测试包装脚本；未创建 daodao_test",
+    "无数据库 schema 或 migration 变更",
+    "移动管理端、小程序真机和生产发布未在本轮验收",
+    "保留现有未提交修改；未推送、合并或发布"
+  ],
+  "rollback": "回退本轮品牌库页面、新增测试、删除和图片路由、商城及销售订单引用锁与结果文档；无数据库回滚步骤，不恢复用户实际删除的记录。"
+}

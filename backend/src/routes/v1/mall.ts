@@ -3,10 +3,17 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { success } from '../../lib/response.js'
 import { createMallInquiry, createMallInquiryInTransaction } from '../../services/mall-reception-service.js'
-import { createHttpError } from '../admin-helpers.js'
+import { createHttpError, ensureAdminActionPermission } from '../admin-helpers.js'
 import { listViewingSlots, validateViewingSlot } from '../../services/mall-viewing-slot-service.js'
 import { mallRequestDigest } from '../../services/mall-request-digest.js'
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../../services/oss-config-service.js'
+import { readOssAssetContent } from '../../services/media-asset-service.js'
+import { matchesMediaObjectKey } from '../../lib/media-key.js'
+
+export function matchesMallApplicationAttachmentKey(objectKey: string | null | undefined, applicationId: string, pathPrefix = '') {
+  return matchesMediaObjectKey(objectKey, { domain: 'mall', entityId: applicationId, purpose: 'attachment', visibility: 'private' }, pathPrefix)
+}
 
 const listingQuery = z.object({
   listingType: z.enum(['new_stock', 'new_preorder', 'used']).optional(),
@@ -138,7 +145,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/mall/sell-applications', { preHandler: [app.authenticate] }, async request => {
-    const body = z.object({ vehicleId: z.string().trim().min(1).optional(), brandModelText: z.string().trim().max(200).optional(), contact: z.record(z.unknown()), vehicleInfo: z.record(z.unknown()), imageUrls: z.array(z.string().trim().min(1)).max(20).default([]), storeId: z.string().trim().min(1).optional() }).strict().parse(request.body)
+    const body = z.object({ vehicleId: z.string().trim().min(1).optional(), brandModelText: z.string().trim().max(200).optional(), contact: z.record(z.unknown()), vehicleInfo: z.record(z.unknown()), storeId: z.string().trim().min(1).optional() }).strict().parse(request.body)
     if (!body.vehicleId && !body.brandModelText) throw createHttpError(400, '请填写车辆或品牌型号资料')
     const application = await app.prisma.$transaction(async tx => {
       if (body.storeId && !await tx.store.findUnique({ where: { id: body.storeId }, select: { id: true } })) throw createHttpError(400, '意向门店不存在')
@@ -150,7 +157,7 @@ export async function registerMallRoutes(app: FastifyInstance) {
         const duplicate = await tx.vehicleSaleApplication.findFirst({ where: { accountId: request.user.sub, vehicleId: body.vehicleId, status: { in: ['submitted', 'reviewing'] } }, select: { id: true } })
         if (duplicate) throw createHttpError(409, '该车辆已有待处理的卖车申请，请勿重复提交')
       }
-      return tx.vehicleSaleApplication.create({ data: { accountId: request.user.sub, vehicleId: body.vehicleId, brandModelText: body.brandModelText, contact: body.contact as Prisma.InputJsonValue, vehicleInfo: body.vehicleInfo as Prisma.InputJsonValue, imageUrls: body.imageUrls as Prisma.InputJsonValue, storeId: body.storeId } })
+      return tx.vehicleSaleApplication.create({ data: { accountId: request.user.sub, vehicleId: body.vehicleId, brandModelText: body.brandModelText, contact: body.contact as Prisma.InputJsonValue, vehicleInfo: body.vehicleInfo as Prisma.InputJsonValue, imageAssetIds: [] as Prisma.InputJsonValue, storeId: body.storeId } })
     })
     return success(application)
   })
@@ -158,15 +165,47 @@ export async function registerMallRoutes(app: FastifyInstance) {
   app.get('/v1/mall/me/sell-applications', { preHandler: [app.authenticate] }, async request => {
     return success(await app.prisma.vehicleSaleApplication.findMany({ where: { accountId: request.user.sub }, orderBy: { createdAt: 'desc' } }))
   })
+  app.get('/v1/mall/sell-applications/:applicationId/images/:assetId/content', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const params = z.object({ applicationId: z.string().min(1), assetId: z.string().min(1) }).parse(request.params)
+    const application = await app.prisma.vehicleSaleApplication.findUnique({ where: { id: params.applicationId }, select: { id: true, accountId: true } })
+    if (!application) return reply.status(404).send({ code: 404, message: '卖车申请不存在', data: null })
+    let allowed = application.accountId === request.user.sub
+    if (!allowed && request.user.userType === 'pc_admin') {
+      await ensureAdminActionPermission(app, request, 'mall.consignments.view')
+      allowed = true
+    }
+    if (!allowed) return reply.status(403).send({ code: 403, message: '无权读取卖车申请图片', data: null })
+    const reference = await app.prisma.fileAssetReference.findFirst({ where: { assetId: params.assetId, ownerType: 'vehicle_sale_application', ownerId: application.id, field: 'imageAssets', visibility: 'private' }, include: { asset: true } })
+    const asset = reference?.asset
+    const config = await resolveOssConfig(app.prisma)
+    if (!asset || asset.storageProvider !== 'oss' || !asset.objectKey || !matchesMallApplicationAttachmentKey(asset.objectKey, application.id, config.pathPrefix)) return reply.status(404).send({ code: 404, message: '图片资产不存在', data: null })
+    const client = createOssClient(config)
+    if (!client || !isOssConfigUsable(config)) return reply.status(503).send({ code: 503, message: 'OSS 当前不可用', data: null })
+    const content = await readOssAssetContent({ objectKey: asset.objectKey, storage: { get: async key => client.get(key) } })
+    reply.header('Content-Type', asset.mimeType).header('Content-Length', content.byteLength).header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff')
+    return reply.send(content)
+  })
   app.post('/v1/mall/sell-applications/:id/images', { preHandler: [app.authenticate] }, async request => {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const application = await app.prisma.vehicleSaleApplication.findFirst({ where: { id, accountId: request.user.sub }, select: { id: true, imageUrls: true } })
+    const application = await app.prisma.vehicleSaleApplication.findFirst({ where: { id, accountId: request.user.sub }, select: { id: true, imageAssetIds: true } })
     if (!application) throw createHttpError(404, '卖车申请不存在')
-    const uploaded = await persistMultipartUpload(app, request, `mall-sell-application-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024 })
-    const imageUrls = Array.isArray(application.imageUrls) ? application.imageUrls.filter((item): item is string => typeof item === 'string') : []
-    if (imageUrls.length >= 20) throw createHttpError(400, '卖车资料最多上传20张图片')
-    const imageUrl = uploaded.url || uploaded.publicPath
-    await app.prisma.vehicleSaleApplication.update({ where: { id }, data: { imageUrls: [...imageUrls, imageUrl] as Prisma.InputJsonValue } })
-    return success({ applicationId: id, imageUrl })
+    const uploaded = await persistMultipartUpload(app, request, `mall-sell-application-${id}`, { mediaOnly: true, imageOnly: true, maxBytes: 10 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'attachment', visibility: 'private' } })
+    const imageAssetIds = Array.isArray(application.imageAssetIds) ? application.imageAssetIds.filter((item): item is string => typeof item === 'string') : []
+    if (imageAssetIds.length >= 20) throw createHttpError(400, '卖车资料最多上传20张图片')
+    try {
+      await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "VehicleSaleApplication" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.vehicleSaleApplication.findFirst({ where: { id, accountId: request.user.sub }, select: { imageAssetIds: true } })
+        if (!current) throw createHttpError(404, '卖车申请不存在')
+        const currentIds = Array.isArray(current.imageAssetIds) ? current.imageAssetIds.filter((item): item is string => typeof item === 'string') : []
+        if (currentIds.length >= 20) throw createHttpError(400, '卖车资料最多上传20张图片')
+        await tx.vehicleSaleApplication.update({ where: { id }, data: { imageAssetIds: [...currentIds, uploaded.id] as Prisma.InputJsonValue } })
+        await tx.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'vehicle_sale_application', ownerId: id, field: 'imageAssets', purpose: 'attachment', sort: currentIds.length, visibility: 'private' } })
+      })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '卖车图片事务失败且 OSS 补偿清理失败') }
+      throw error
+    }
+    return success({ applicationId: id, assetId: uploaded.id })
   })
 }

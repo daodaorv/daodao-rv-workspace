@@ -1,4 +1,7 @@
+import { richContentSchema } from '../lib/rich-content.js'
 import { customAlphabet } from 'nanoid'
+import { Prisma } from '@prisma/client'
+import type { PrismaClient } from '@prisma/client'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
@@ -11,6 +14,7 @@ import { createAdminAuditLog } from './admin-system.js'
 import { applyCommissionRefundAdjustment } from '../services/commission-settlement-service.js'
 import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery-service.js'
 import { createHttpError } from './admin-helpers.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const listAdminCampsitesQuerySchema = z.object({
   status: z.string().trim().optional(),
@@ -36,6 +40,17 @@ const cancellationPolicySchema = z.object({
 
 const supplierTypeSchema = z.enum(['direct', 'agency', 'partner', 'other'])
 
+async function syncCampsiteImageReferences(prisma: Prisma.TransactionClient | PrismaClient, campsiteId: string, images: string[], coverImage: string) {
+  const urls = [...new Set([...images, coverImage])]
+  const assets = await prisma.fileAsset.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } })
+  await prisma.fileAssetReference.deleteMany({ where: { ownerType: 'campsite', ownerId: campsiteId } })
+  const data = assets.flatMap(asset => [
+    ...(images.includes(asset.url) ? [{ assetId: asset.id, ownerType: 'campsite', ownerId: campsiteId, field: 'images', purpose: 'gallery', sort: images.indexOf(asset.url), visibility: 'public' }] : []),
+    ...(asset.url === coverImage ? [{ assetId: asset.id, ownerType: 'campsite', ownerId: campsiteId, field: 'coverImage', purpose: 'cover', sort: 0, visibility: 'public' }] : [])
+  ])
+  if (data.length) await prisma.fileAssetReference.createMany({ data, skipDuplicates: true })
+}
+
 const updateCampsiteSchema = z.object({
   supplierType: supplierTypeSchema.optional(),
   supplierName: z.string().trim().max(120).nullable().optional(),
@@ -52,7 +67,7 @@ const updateCampsiteSchema = z.object({
   status: z.enum(['active', 'inactive']).optional(),
   announcement: z.string().trim().max(300).nullable().optional(),
   description: z.string().trim().min(1).max(1000).optional(),
-  descriptionHtml: z.string().trim().max(4000).nullable().optional(),
+  richContent: richContentSchema.optional(),
   images: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
   tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
   features: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
@@ -340,6 +355,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
       },
       include: { city: { select: { id: true, name: true } }, siteTypes: true, _count: { select: { bookings: true } } }
     })
+    await syncCampsiteImageReferences(app.prisma, created.id, [body.coverImage], body.coverImage)
     await createAdminAuditLog(app, { ...getActor(request), module: 'campsite', action: 'campsite.create', targetType: 'campsite', targetId: created.id, after: toAdminCampsiteDetailPayload(created) })
     return success(toAdminCampsiteDetailPayload(created))
   })
@@ -379,6 +395,39 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
     return success(toAdminCampsiteDetailPayload(campsite))
   })
 
+  app.post('/v1/campsites/:id/images/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
+    if (request.user.userType !== 'pc_admin') return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const query = z.object({ purpose: z.enum(['gallery', 'cover']).default('gallery') }).parse(request.query)
+    const campsite = await app.prisma.campsite.findUnique({ where: { id } })
+    if (!campsite) return reply.status(404).send({ code: 404, message: '营地不存在', data: null })
+    const uploaded = await persistMultipartUpload(app, request, `campsite-${id}`, {
+      mediaOnly: true,
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: { domain: 'campsites', entityId: id, purpose: query.purpose, visibility: 'public' }
+      ,imageOnly: true
+    })
+    let updated
+    try {
+      updated = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "Campsite" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.campsite.findUniqueOrThrow({ where: { id } })
+        const nextImages = insertImage(pickImages(current.images), uploaded.url)
+        const saved = await tx.campsite.update({
+          where: { id },
+          data: { images: nextImages, ...(query.purpose === 'cover' ? { coverImage: uploaded.url } : {}) },
+          include: { city: { select: { id: true, name: true } }, siteTypes: { orderBy: { sort: 'asc' } }, _count: { select: { bookings: true } } }
+        })
+        await syncCampsiteImageReferences(tx, id, nextImages, saved.coverImage)
+        return saved
+      })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '营地图片业务保存失败且 OSS 补偿清理失败') }
+      throw error
+    }
+    return success({ assetId: uploaded.id, url: uploaded.url, campsite: toAdminCampsiteDetailPayload(updated) })
+  })
+
   app.patch('/v1/campsites/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
     if (request.user.userType !== 'pc_admin') {
       return reply.status(403).send({ code: 403, message: 'pc admin permission required', data: null })
@@ -410,7 +459,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
         ...(body.status !== undefined ? { status: body.status } : {}),
         ...(body.announcement !== undefined ? { announcement: body.announcement || null } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
-        ...(body.descriptionHtml !== undefined ? { descriptionHtml: body.descriptionHtml || null } : {}),
+        ...(body.richContent !== undefined ? { richContent: body.richContent } : {}),
         ...(body.images !== undefined ? { images: body.images } : {}),
         ...(body.tags !== undefined ? { tags: body.tags } : {}),
         ...(body.features !== undefined ? { features: body.features } : {}),
@@ -437,6 +486,9 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
         }
       }
     })
+    if (body.images !== undefined || body.coverImage !== undefined) {
+      await syncCampsiteImageReferences(app.prisma, id, Array.isArray(updated.images) ? updated.images.filter((item): item is string => typeof item === 'string') : [], updated.coverImage)
+    }
 
     return success(toAdminCampsiteDetailPayload(updated))
   })
@@ -520,6 +572,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
         _count: { select: { bookings: true } }
       }
     })
+    await syncCampsiteImageReferences(app.prisma, id, nextImages, updated.coverImage)
 
     await createAdminAuditLog(app, {
       ...getActor(request),
@@ -563,6 +616,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
         _count: { select: { bookings: true } }
       }
     })
+    await syncCampsiteImageReferences(app.prisma, id, body.images, updated.coverImage)
 
     await createAdminAuditLog(app, {
       ...getActor(request),
@@ -604,6 +658,7 @@ export async function registerAdminCampsiteRoutes(app: FastifyInstance) {
         _count: { select: { bookings: true } }
       }
     })
+    await syncCampsiteImageReferences(app.prisma, id, nextImages, updated.coverImage)
 
     await createAdminAuditLog(app, {
       ...getActor(request),

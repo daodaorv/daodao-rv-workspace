@@ -8,7 +8,6 @@ import { roleDefinitions } from '../src/services/system-role-service.js'
 
 const TEST_MARK = '[TEST]'
 const DEFAULT_PASSWORD = 'Passw0rd!'
-const DEFAULT_AVATAR = 'https://example.com/avatar/default.png'
 const jsonNull = Prisma.JsonNull
 
 const BASE_ACCOUNT_PHONES = {
@@ -106,7 +105,6 @@ async function upsertAccount(
     update: {
       passwordHash,
       nickname: input.nickname,
-      avatar: DEFAULT_AVATAR,
       userType: input.userType,
       roles: input.roles,
       inviteCode: input.inviteCode ?? null,
@@ -125,7 +123,6 @@ async function upsertAccount(
       phone: input.phone,
       passwordHash,
       nickname: input.nickname,
-      avatar: DEFAULT_AVATAR,
       userType: input.userType,
       roles: input.roles,
       inviteCode: input.inviteCode ?? null,
@@ -646,7 +643,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Hosted vehicle for self-use, owner-car review and dispatch validation.`,
+
       image: testUrl('vehicles/hosted-euro-c-cover.jpg'),
       images: json([
         testUrl('vehicles/hosted-euro-c-cover.jpg'),
@@ -678,7 +675,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Hosted vehicle for self-use, owner-car review and dispatch validation.`,
+
       image: testUrl('vehicles/hosted-euro-c-cover.jpg'),
       images: json([
         testUrl('vehicles/hosted-euro-c-cover.jpg'),
@@ -713,7 +710,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Agency vehicle for rental and transfer validation.`,
+
       image: testUrl('vehicles/agency-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/agency-v90-cover.jpg'),
@@ -750,7 +747,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Agency vehicle for rental and transfer validation.`,
+
       image: testUrl('vehicles/agency-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/agency-v90-cover.jpg'),
@@ -790,7 +787,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Partner vehicle reserved for maintenance and return inspection validation.`,
+
       image: testUrl('vehicles/partner-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/partner-v90-cover.jpg'),
@@ -822,7 +819,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Partner vehicle reserved for maintenance and return inspection validation.`,
+
       image: testUrl('vehicles/partner-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/partner-v90-cover.jpg'),
@@ -857,7 +854,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Locked vehicle for dispatch handoff and calendar blocking verification.`,
+
       image: testUrl('vehicles/locked-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/locked-v90-cover.jpg'),
@@ -889,7 +886,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Locked vehicle for dispatch handoff and calendar blocking verification.`,
+
       image: testUrl('vehicles/locked-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/locked-v90-cover.jpg'),
@@ -924,7 +921,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle under cleaning for return and turn-around verification.`,
+
       image: testUrl('vehicles/cleaning-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/cleaning-v90-cover.jpg'),
@@ -956,7 +953,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle under cleaning for return and turn-around verification.`,
+
       image: testUrl('vehicles/cleaning-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/cleaning-v90-cover.jpg'),
@@ -991,7 +988,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle temporarily offline for dispatch and maintenance verification.`,
+
       image: testUrl('vehicles/offline-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/offline-v90-cover.jpg'),
@@ -1023,7 +1020,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle temporarily offline for dispatch and maintenance verification.`,
+
       image: testUrl('vehicles/offline-v90-cover.jpg'),
       images: json([
         testUrl('vehicles/offline-v90-cover.jpg'),
@@ -1058,7 +1055,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle archived after formal retirement.`,
+
       image: testUrl('vehicles/retired-euro-c-cover.jpg'),
       images: json([
         testUrl('vehicles/retired-euro-c-cover.jpg'),
@@ -1090,7 +1087,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle archived after formal retirement.`,
+
       image: testUrl('vehicles/retired-euro-c-cover.jpg'),
       images: json([
         testUrl('vehicles/retired-euro-c-cover.jpg'),
@@ -1125,7 +1122,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle currently on a live rental for in-use state verification.`,
+
       image: testUrl('vehicles/in-use-euro-c-cover.jpg'),
       images: json([
         testUrl('vehicles/in-use-euro-c-cover.jpg'),
@@ -1157,7 +1154,7 @@ async function seedOperationalResources(
       beds: 4,
       transmission: 'automatic',
       fuelType: 'diesel',
-      description: `${TEST_MARK} Vehicle currently on a live rental for in-use state verification.`,
+
       image: testUrl('vehicles/in-use-euro-c-cover.jpg'),
       images: json([
         testUrl('vehicles/in-use-euro-c-cover.jpg'),
@@ -3706,8 +3703,8 @@ async function seedHostingOperationalData(
       phone: '13800010001',
       cityId: '330100',
       storeId: 'store_hz_001',
-      licenseImage: testUrl('hosting/owner-pending-license.jpg'),
-      photos: json([testUrl('hosting/owner-pending-photo-1.jpg')]),
+      licenseAssetId: 'manual-owner-pending-license',
+      photoAssetIds: json(['manual-owner-pending-photo-1']),
       status: 'pending',
       reviewRemark: null,
       reviewedAt: null,
@@ -3717,8 +3714,6 @@ async function seedHostingOperationalData(
       vehicleId: null,
       bindingId: null,
       contractNo: null,
-      contractFileUrl: null,
-      signatureAssetUrl: null,
       onboardedAt: null,
       assetSnapshot: jsonNull
     },
@@ -3730,8 +3725,8 @@ async function seedHostingOperationalData(
       phone: '13800010002',
       cityId: '330100',
       storeId: 'store_hz_002',
-      licenseImage: testUrl('hosting/owner-verify-license.jpg'),
-      photos: json([testUrl('hosting/owner-verify-photo-1.jpg')]),
+      licenseAssetId: 'manual-owner-verify-license',
+      photoAssetIds: json(['manual-owner-verify-photo-1']),
       status: 'verify_pending',
       reviewRemark: `${TEST_MARK} documents approved, waiting for on-site verification`,
       reviewedAt: date('2026-05-16T10:00:00.000Z'),
@@ -3741,8 +3736,6 @@ async function seedHostingOperationalData(
       vehicleId: null,
       bindingId: null,
       contractNo: null,
-      contractFileUrl: null,
-      signatureAssetUrl: null,
       onboardedAt: null,
       assetSnapshot: json({
         model: 'Maxus V90',
@@ -3758,8 +3751,8 @@ async function seedHostingOperationalData(
       phone: '13800010004',
       cityId: '330100',
       storeId: 'store_hz_002',
-      licenseImage: testUrl('hosting/owner-verified-license.jpg'),
-      photos: json([testUrl('hosting/owner-verified-photo-1.jpg')]),
+      licenseAssetId: 'manual-owner-verified-license',
+      photoAssetIds: json(['manual-owner-verified-photo-1']),
       status: 'verified',
       reviewRemark: `${TEST_MARK} onboarding completed`,
       reviewedAt: date('2026-05-17T11:00:00.000Z'),
@@ -3769,8 +3762,6 @@ async function seedHostingOperationalData(
       vehicleId: resources.hostedVehicleId,
       bindingId: 'test_hosting_binding_hosted_001',
       contractNo: 'TEST-HOST-CONTRACT-001',
-      contractFileUrl: testUrl('hosting/contract-001.pdf'),
-      signatureAssetUrl: testUrl('hosting/contract-001-signature.png'),
       onboardedAt: date('2026-05-17T14:00:00.000Z'),
       assetSnapshot: json({
         vehicleId: resources.hostedVehicleId,

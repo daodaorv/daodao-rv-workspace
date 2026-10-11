@@ -253,6 +253,15 @@ export function addAdminCampsiteImage(data: AddAdminCampsiteImageParams) {
   )
 }
 
+export function uploadAdminCampsiteImage(campsiteId: string, file: File, purpose: 'gallery' | 'cover' = 'gallery') {
+  const form = new FormData()
+  form.append('file', file)
+  return request<{ assetId: string; url: string; campsite: AdminCampsiteDetailPayload }>(
+    `/admin/v1/campsites/${encodeRequiredPathParam(campsiteId, 'campsiteId')}/images/upload?purpose=${purpose}`,
+    { method: 'POST', body: form }
+  )
+}
+
 export function reorderAdminCampsiteImages(data: ReorderAdminCampsiteImagesParams) {
   const input = data as Partial<ReorderAdminCampsiteImagesParams> | null | undefined
   const images = normalizeImageArrayBody(input?.images)

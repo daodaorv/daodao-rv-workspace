@@ -1,4 +1,87 @@
 # 车辆资源模块版本记录
+## 2026-10-11 · v2026.10.11-vehicle-detail-session-quota
+
+- **代码/API**：按用户确认将 `vehicles`、`vehicle-models` 的 `detail` 草稿会话从 9 张提高到 50 张；上传入口和保存晋升读取统一 `media-session-quota` 策略，超量返回中文 413。每会话累计大小仍为 100 MiB（界面称 100 MB），上传时在写入 OSS/数据库前检查实际文件大小，保存时再次检查。没有 schema、migration 或响应字段变更。
+- **影响范围**：新建品牌型号和新建车辆共用草稿流程；已有实体直接上传接口、独立视频会话及其他业务草稿仍沿用既有契约，主轮播最多 5 张。没有修改前端上传回调或清空用户草稿。
+- **文档**：更新 `docs/contract-sync.md`、媒体模块和本模块 CHANGELOG；脱敏验收记录为 `outputs/vehicle-detail-quota-acceptance-20261011.json`。
+- **验证**：后端 5 文件 60/60（额度、车辆详情媒体保存、媒体资产、会话权限、媒体契约）；PC 4 文件 23/23。真实路由内存注入验证两个车辆域第 50 张成功、第 51 张拒绝且不调用持久化；其他用途第 9 个成功、第 10 个拒绝；累计 100 MiB 恰好通过、加 1 字节拒绝；两个业务实体保存 50 张图片与独立视频完整保留。根 lint 833 文件零阻断/零存量警告，根 typecheck 通过；本地 `/ready` 和管理端页面 HTTP 200，浏览器现有登录正常。
+- **协作**：Backend Architect `media_session_backend_audit` 主责统一额度和上传前大小校验；Frontend Developer `media_editor_frontend_audit` 确认共同上传流程没有重复请求；Code Reviewer `media_contract_security_audit` 独立审查领域边界，指出路由 50/51 和总大小测试缺口，已采纳。Codex 补齐路由边界测试并独立验收。并发串行化建议超出本轮额度调整，记录为既有边界。
+- **边界与回滚**：测试使用内存 Prisma/OSS fixture，没有创建测试数据库，也未向 `daodao_dev` 写入、seed/reset 或迁移。本轮没有真实 OSS 50 张批量上传/数据库持久化或并发请求验收；并发上传计数及累计大小竞态未在本轮改造。回退共享额度、路由、晋升服务及本批测试/文档即可；不删除已有媒体或业务资料。
+
+## 2026-10-10 · v2026.10.10-brand-library-images-delete
+
+- 品牌库列表增加车型主图缩略图、全部图片预览以及空图/加载失败中文占位；编辑轮播图提供“设为主图”、主图标记和指定图片预览，移除由上传顺序推断拍摄角度的旧标签。
+- 主图沿用 `images[0]`；保存完整图片次序，上传追加图片保留所选顺序。上传/保存期间锁定排序、移除和离开；后端 `gallery` 满 5 张拒绝继续追加，`cover` 明确指定新图为主图、放在首位并最多保留 5 张。
+- 新增 `DELETE /api/admin/v1/brand-models/:id`：PC 管理员及 `vehicles.manage` 门禁、中文 404/409；任一车辆、商城车源或销售订单引用均阻止删除。只删除模板及该模板的 `brand_model_profile` / `vehicle_model` 媒体引用，保留媒体资产、OSS 对象和其他业务主体。
+- 商城车源与销售订单在事务内对引用模板加共享行锁，删除模板加互斥行锁；销售订单所有传入 `brandModelProfileId` 的分支统一验证存在，避免绕过预售分支保护。无数据库 schema、migration 或跨端字段变更。
+- PC 删除确认取消不发请求，409 保留列表并显示原因，删除末页最后一条后返回有效页。新建车辆复制模板当前图片顺序；已录入车辆保持独立资料。
+- 文档：更新 `docs/contract-sync.md`、`跨端共享业务定义.md`、`docs/项目现状总览.md` 及本版本记录。
+- 验证证据：PC 全量 106 文件、732 项通过，新增品牌库运行时 9 项；后端专项 4 文件、21 项通过（品牌库、事务回滚、导入解析、详情媒体）。根 lint 832 文件零阻断/零存量警告，根 typecheck 与 PC build 通过；浏览器验证真实图片缩略图、图库翻页、主图重排及取消删除，页面无 console error/warn。完整验收与最终索引复核记录见 `outputs/brand-library-acceptance-20261010.json`。
+- Agent：Backend Architect `brand_model_contract` 负责删除、上传及引用锁；Frontend Developer `brand_library_frontend` 负责页面与运行时测试；Code Reviewer `brand_library_review` 独立审查并指出非预售订单也需统一引用锁，已采纳；Codex 整合、文档及独立验收。没有未采纳的阻断建议。
+- 边界：按当前单开发库政策未运行根 `npm test`、未创建测试数据库，也未对 `daodao_dev` 执行保存/删除验收；后端目标测试使用内存 Prisma fixture。真实 PostgreSQL 并发锁与生产发布不在本批已验证范围。
+- 回滚：回退本批品牌库页面、新增测试、删除/图库路由、商城/销售订单引用锁及上述文档。无数据库回滚步骤；不恢复用户实际执行的删除记录，不删除既有媒体对象。
+
+## 2026-10-10 · v2026.10.10-rich-content-media-upload
+
+- 修复车辆详情公众号式编辑器点击图片/视频后提示“请先保存当前内容，再上传媒体”的问题；品牌型号、新增车辆和已有车辆资料三处入口均接入实时媒体上传回调。
+- 新建品牌型号/车辆使用管理员草稿媒体会话，保存时将 `detail/video` 媒体晋升到稳定实体目录，并同步改写 `richContent.assets[].url` 及正文 HTML 中的草稿地址；已有实体直接使用车辆/品牌型号媒体接口。
+- `detail`、`video` 媒体只建立 `FileAssetReference`，不再污染车辆主轮播 `images/image`；主图 `cover/gallery` 行为保持不变。运营归档说明继续禁用公开内嵌媒体，附件保持私有。
+- API：车辆创建/资料更新及品牌型号新增/更新透传 `richContent` 和 `mediaUploadSessionIds`；新增草稿会话上传与车辆/品牌型号详情媒体上传 helper。无新增数据库迁移。
+- 保存与媒体绑定共用一个数据库事务，失败时逆序补偿全部 OSS 移动；原资料保持完整，草稿可以重试。拒绝未携带上传会话的草稿媒体，包含无引号、HTML 实体及 URL 编码地址。三处编辑器在保存期间锁定编辑和追加上传；清空选填品牌关联不再误清理当前草稿会话。
+- 文档：同步 `docs/contract-sync.md`、`docs/modules/media/CHANGELOG.md`，真实验收记录见 `outputs/vehicle-rich-content-acceptance-20261010.json`，截图见 `outputs/vehicle-rich-content-saved-20261010.jpg`。
+- 验证：PC 专项 6 组 51 项、PC 全量 105 文件 723 项通过；backend 纯单元 4 文件 51 项通过；根 lint/typecheck 和 PC build 通过。浏览器真实验证新增品牌型号图片/视频上传→保存→重新编辑、新增车辆上传图片→保存→重新编辑、已有车辆上传视频→更新→重新编辑，排版与正式地址保留，主图未被详情媒体污染，控制台错误 0；图片加载及视频解码成功。本次临时品牌型号、下线车辆、4 个媒体对象、资产与会话已清理。数据库复核只保留 `daodao_dev`；未运行会重建测试库的根测试脚本。
+- 协作：前端 Agent `rich_text_frontend` 完成上传接线；后端 Agent `rich_text_backend` 完成媒体路由；审查 Agent `rich_content_save_review` 定位跨会话回滚及先写资料缺口；Code Reviewer `rich_media_verification` 修复保存期间编辑竞态与清空品牌关联误重置，并审查草稿 HTML 校验。采纳上述结论；Codex 整合事务保存、OSS 补偿并执行独立测试与浏览器验收。没有未采纳的阻断建议。
+- 兼容边界：真实 OSS 验收已完成；移动管理端/小程序真机渲染未在本批验收。新建 POST 已成功但响应丢失后，重复提交不提供请求级幂等恢复，应先查询资料；已有实体 PATCH 重试已覆盖。回滚：回退本批前端上传接线/保存锁定、媒体 helper、车辆/品牌型号媒体路由和文档记录即可，无数据库回滚步骤，不删除既有业务媒体。
+
+## 2026-10-10 · v2026.10.10-recursive-form-update-fix
+
+- 修复车辆结构化资料录入时触发 `Maximum recursive updates exceeded`，根因是子组件与品牌型号/车辆新增/车辆编辑父表单的深度监听回写循环，以及字段键顺序变化导致的无穷差异判断。
+- 使用递归排序快照比较父子草稿，父草稿替换时完整删除缺失字段；自定义选项按编辑会话保留，取消勾选后仍可重新选择，切换资料时清理候选项和未提交输入。
+- 三个入口传入真实编辑会话键：品牌型号编辑序号、新增车辆品牌资料 ID、车辆实体 ID；Element Plus 选项改用 `value`，消除已弃用 API 警告。
+- 页面错误边界保留递归更新的可读提示并记录完整错误，便于后续定位。
+- 验证：admin-console typecheck、build、根 lint 通过；结构化资料运行时挂载测试及车辆相关流程测试共 24 项通过；浏览器品牌型号和车辆库新增车辆均可添加自定义布局且无错误页。
+- 回滚：恢复 `VehicleStructuredFields.vue` 的快照/会话同步、三个入口的会话键和 `AppShell.vue` 错误边界改动即可；无 API 或数据库迁移。
+
+## 2026-10-10 · v2026.10.10-custom-option-rendering
+
+- 修复自定义上装布局、拓展形式、燃料类型、变速箱和标准设备添加后未出现在上方选项列表的问题。
+- 结构化资料控件现在统一渲染预设选项与当前自定义值，三处车辆资料入口同步生效。
+- 验证：admin-console typecheck 通过；相关布局与车辆编辑流程测试 23 项通过；无 API 或数据库变更。
+- 回滚：恢复 `VehicleStructuredFields.vue` 的选项渲染和对应测试即可。
+
+## 2026-10-10 · v2026.10.10-custom-structured-field-sync
+
+- 修复车辆结构化资料中“自定义上装布局/标准设备”等自定义项添加后被父级同步覆盖的问题。
+- 统一数组型自定义项的 trim、空值过滤和顺序去重；品牌型号、车辆新增、车辆编辑三处入口共享修复。
+- 保持 `parameters`、`fuelType`、`transmission` API 与数据库契约不变，无数据库迁移。
+- 验证：admin-console typecheck、build，以及品牌型号布局和车辆编辑流程测试 22 项通过。
+- 回滚：恢复 `VehicleStructuredFields.vue` 的同步与自定义项处理逻辑即可。
+
+## 2026-10-10 · v2026.10.10-structured-fuel-transmission-single-entry
+
+- PC 品牌型号、新增车辆和车辆编辑表单删除基础资料区重复的“燃料类型/变速箱”输入。
+- `VehicleStructuredFields` 保留为三处车辆资料入口中这两个字段的唯一编辑来源，现有同步逻辑继续回写 `fuelType`、`transmission`。
+- 后端 API、数据库字段及小程序/移动管理端契约保留不变；本批无数据库迁移，历史数据无需转换。
+- 验证：admin-console 相关布局与流程测试通过；typecheck、build、根 lint 按本批验证结果记录。
+- 回滚：恢复上述三个 PC 页面/组件中的重复输入及对应测试即可，不涉及数据库或接口回滚。
+
+## 2026-10-08 · v2026.10.08-vehicle-operation-private-media
+
+- PC 车辆运营/退役附件上传使用稳定车辆 ID 的私有 OSS 目录，业务保存只接收 `assetIds` 并建立 `vehicle_operation_record` 引用；读取按 `vehicles.manage` 和车辆门店/城市数据范围授权。
+- 后端车辆运营、车辆退役契约与 PC API/页面测试通过（后端相关 13 项、PC 26 项）；backend/admin-console typecheck 通过。
+- 旧 `attachments` URL 只作为历史记录读模型，不接受新写入；不迁移历史文件或 OSS 对象。真实桶和浏览器上传仍需外部验收。
+- 回滚：回退车辆附件上传、保存与私有读取授权代码；不自动删除已生成对象。
+
+
+## V0.66 — 2026-10-07
+
+- 新增车辆实体媒体上传入口 `POST /api/admin/v1/vehicles/:id/assets/upload`，按 `public/vehicles/{vehicleId}/{purpose}` 写入 OSS。
+- 新增品牌车型实体媒体上传入口 `POST /api/admin/v1/brand-models/:id/assets/upload`，按 `public/vehicle-models/{modelId}/{purpose}` 写入 OSS。
+- 图片用途支持 `cover/gallery/detail`，视频用途支持 `video`；服务端校验 MIME、媒体魔数和 PC 管理员门店数据范围。
+- 上传成功后写入 `FileAssetReference`，车辆图片同步更新 `images/image`；业务事务失败时补偿删除 OSS 对象和资产记录。
+- PC API 新增 `uploadAdminVehicleEntityAsset`；旧资源不迁移、不兼容。
+- 验证：backend 与 admin-console `typecheck` 通过。
+- 回滚：回退本批路由/API/文档改动即可，无数据库迁移。
 
 ## V0.63-vehicle-description-contract-rework4 — 2026-10-03
 
@@ -57,3 +140,85 @@
 - **验证**：admin-console typecheck ✅；96 文件 676 测试全通过；后端 vehicles.contract.test.ts 3/3 通过。lint 0 error。
 - **兼容边界**：参数编辑从键值对（String/Number 强转）改为 JSON 文本域，所有类型原样保留；空对象 `{}` 现在会发送到后端（可清空参数字段），旧行为是省略不发。
 - **回滚**：回退上述文件改动即可；不涉及数据库迁移或后端改动。
+
+## V0.64 - 2026-10-06
+- 统一品牌型号与实车规格契约：新增结构化水电、排量、拓展、驾驶要求、铺位尺寸等参数校验与四端同步字典。
+- 修正车辆创建时模板规格继承：明确传入的空数组、空对象和零值保留，实车保存独立快照。
+- 公共车辆列表、微信详情和移动管理现场任务补齐参数、配置、选装包、尺寸展示；导入字段拆分配置与选装包。
+- 验证：backend vehicle-spec 单元测试、backend/admin-console typecheck、check:vehicle-spec。
+- 回滚：恢复本批新增规格同步文件及路由改动；不涉及数据库迁移。
+
+## V0.65 - 2026-10-06
+- PC 管理端品牌型号新增/编辑、车辆库新增车辆、原有车辆编辑统一接入结构化车辆资料编辑器。
+- 新增上装布局、拓展、排量、驾驶资质、水电容量、设备配置、铺位尺寸、配置和选装包的勾选与自定义录入。
+- 三个入口写入同一 parameters/configurations/features 结构，保留历史自定义参数。
+- 验证：admin-console vue-tsc 类型检查通过。
+- 回滚：移除 VehicleStructuredFields 组件及三个入口的接入即可恢复原界面。
+
+## V0.65.1 - 2026-10-06
+- 修复 VehicleStructuredFields.vue 在 script setup 内导出常量导致的 Vite 编译失败；选项改为组件内部常量，录入字段与 API 不变。
+- 文档：本模块 CHANGELOG.md。
+- 验证：npm --prefix admin-console run build 成功（包含 vue-tsc 与 Vite 编译）；本地 5175 页面刷新后错误遮罩消失。
+- 兼容边界：不涉及数据库 schema、迁移或 API 变更。
+- 回滚：仅本组件声明改动；恢复旧 export 声明会重新触发编译失败。
+
+## V0.65.2 - 2026-10-06
+- 修复结构化录入组件复选框、单选框、铺位尺寸无法回写的问题：改用组件内可写响应式草稿并深度同步父表单。
+- 增加布局、拓展、燃料、变速箱、设备、配置和选装包的自定义录入框。
+- 验证：PC 管理端 build/typecheck、根 lint；浏览器实际勾选“单排卡座”状态变为选中，点击“添加铺位”出现长度、宽度和移除控件。
+- 回滚：恢复 VehicleStructuredFields.vue 上一版本即可。
+
+## V0.65.3 - 2026-10-06
+- 按行业化录入方式重整设备配置：标准配置仅保留设备名称，容量、类型和尺寸改为独立字段。
+- 新增冰箱容量（L）、坐便器类型、滚筒洗衣机重量（kg）、电视尺寸（英寸）、空调类型字段及后端校验。
+- 小程序与四端规格格式化器使用独立字段显示单位，避免把容量和规格拼接在配置名称中。
+- 验证：车辆规格测试 4 项通过，PC 管理端类型检查通过，浏览器品牌型号录入窗口已显示新字段。
+- 兼容边界：旧的自定义 equipment 文本仍保留；历史参数不会自动猜测迁移。
+- 回滚：恢复本次组件、规格格式化器和校验改动即可。
+
+## V0.65.4 - 2026-10-06
+- 驾驶资质改为汽车驾驶证准驾车型勾选：C1、C2、C6、A1、A2、B1、B2；移除蓝牌/黄牌和自由文本录入。
+- 监控标准配置改为“监控”，不再使用“四路监控”等数量描述。
+- 车辆主图统一为最多 5 张主轮播图：全景、左前、右前、左后、右后；品牌型号和车辆库入口均增加 5 张限制与位置说明。
+- 删除 PC 录入组件中的选装包入口；格式化器不再展示选装包。
+- “说明”统一改名为“车辆详情”，编辑器提示改为面向小程序详情页的文字、标题、列表、图片、视频说明。
+- 兼容边界：数据库旧 configurations 字段暂未执行迁移删除，避免直接丢弃既有数据；新录入不再写入和展示该字段，后续统一清理迁移。
+## V0.65.5 - 2026-10-06
+- 驾驶证类型统一为 C1、C2、C6、A1、A2、B1、B2，后端校验与四端车辆规格字典同步。
+- 监控标准配置统一显示为“监控”，移除“有监控”文案。
+- 验证：vehicle-spec 同步检查与车辆规格专项测试。
+- 回滚：恢复车辆规格字典和后端枚举即可。
+## 2026.10.06-rich-content-and-vehicle-spec-final
+
+- 车辆与品牌型号详情统一使用 `richContent` JSON；旧 `description`、`configurations` 运行时字段和接口已删除。
+- 驾驶证类型固定为 C1、C2、C6、A1、A2、B1、B2，监控统一为“监控”，选装包录入项已删除。
+- 数据库迁移：`20261006090000_replace_rich_text_content`，并新增 `20261006120000_drop_campsite_description_html` 清理营地历史 HTML 字段。
+- 验证：后端 678 项、PC 67 项专项、移动管理端和小程序契约测试通过。
+- 回滚：需按迁移顺序回退代码和数据库迁移，不提供旧接口双写。
+
+## 2026.10.06-brand-model-editor-layout
+- 版本：2026.10.06-brand-model-editor-layout。
+- 代码/API：品牌型号资料录入从弹窗改为全页面卡片布局；基础资料、车辆结构化资料、车辆详情、车辆主轮播图分区展示；移除重复的“配置/自定义配置”入口；详情编辑器统一提供正文、标题、颜色、对齐、列表、引用、分隔线、链接、媒体、撤销重做等工具，并在提交边界转换为 `RichContentDocument` JSON。
+- 交付物：`outputs/vehicle-detail-wireframe.svg`、`outputs/vehicle-detail-wireframe.png`，描述小程序车辆详情页主图、核心参数、结构化配置、车辆详情和底部预订栏布局。
+- 验证：`brand-model-library-layout.spec.ts`、`admin-vehicles-page-flow.spec.ts`、`use-rich-text-editor.spec.ts` 共 24 项通过；admin-console typecheck、build、lint 通过。
+- 兼容边界：不新增旧 HTML 双写；数据库字段和四端统一 JSON 契约沿用本批次既定迁移边界。
+- 回滚：回退品牌型号页面、结构化字段组件和富文本命令签名，并移除本次线稿交付物。
+
+## 2026.10.06-vehicle-full-page-and-rich-editor
+- 版本：2026.10.06-vehicle-full-page-and-rich-editor。
+- PC 车辆库的新增车辆、车辆资料、车辆详情和运营处置入口统一改为全屏页面容器，表单按基础资料、车辆档案、结构化资料、车辆详情和操作区分组，宽屏三列、窄屏响应式收缩。
+- 新增共享 `RichContentEditor`，品牌型号、新增车辆、车辆资料、归档车辆详情、帮助文章和租车须知统一使用同一套正文/标题/颜色/对齐/列表/引用/分隔线/链接/图片/视频/撤销重做工具。
+- 富文本编辑边界统一转换为 `RichContentDocument` JSON；普通段落保持可读文本，标题、列表和媒体保留结构。
+- 新增一次性迁移，将车辆资产归属旧文案“道道房车自营”改为“叨叨房车自营”；新建车辆默认使用新文案。
+- 验证：PC 专项 42 项通过，PC typecheck/build 通过；后端数据库迁移文件已生成，未在生产环境执行。
+- 兼容边界：未保留旧的分散编辑器入口；营地普通描述仍按现有普通描述字段保存，未改动其独立契约。
+- 回滚：回退共享编辑器、车辆全屏容器、内容逻辑和资产归属迁移；数据库回滚需按迁移顺序执行。
+## 2026-10-11 · v2026.10.11-vehicle-master-fields-cleanup
+
+- PC 车辆新增与车辆资料编辑删除 VIN 和“资产归属”输入，仅保留“来源”；车辆列表/详情摘要也不再展示 VIN。
+- 车辆主档前端请求构建和后端 `/api/admin/v1/vehicles` 创建、资料更新契约不再接收或写入 `vin`、`assetOwner`。
+- 数据库中的 `Vehicle.vin`、`Vehicle.assetOwner` 暂不删除：托管核验、静态停放、历史迁移和部分销售/合同流程仍把 VIN 作为独立运营识别信息使用；这些字段不属于车辆主档录入契约。
+- 验证：admin-console/backend typecheck；车辆主档页面与 API 契约专项测试；根 lint/typecheck 按交付前基线复核。
+- 兼容边界：旧测试夹具中的 VIN 仅作为历史输入数据保留，新的车辆主档请求会被前端忽略且后端严格拒绝未知字段；不执行数据库字段删除或历史数据清理。
+- 回滚：恢复车辆主档页面字段、前端请求字段和后端 schema/写入映射即可；无数据库回滚步骤。
+

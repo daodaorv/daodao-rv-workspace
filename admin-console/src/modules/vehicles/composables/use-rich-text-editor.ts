@@ -1,8 +1,53 @@
 import { computed, nextTick, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { uploadAdminVehicleAsset } from '@/api/vehicles'
 import { normalizeRichTextHtml } from '../admin-vehicles-page-logic'
 import { createRichImageDrag } from '../rich-image-drag'
+import { createVehicleMediaUploadSession, uploadVehicleDraftMedia } from '@/api/vehicles'
+
+/** A new vehicle/profile can upload detail media before it has a database ID. */
+export function useVehicleDraftMediaUpload(options: {
+  domain: 'vehicle-models' | 'vehicles'
+  visible: Ref<boolean>
+  draftKey: Ref<unknown>
+}) {
+  type Session = {
+    request: ReturnType<typeof createVehicleMediaUploadSession>
+    sessionId?: string
+    hasUploads?: boolean
+  }
+  let sessions = new Map<'image' | 'video', Session>()
+  const reset = () => { sessions = new Map() }
+  watch([options.visible, options.draftKey], reset, { flush: 'sync' })
+  onScopeDispose(reset)
+
+  async function upload(file: File, kind: 'image' | 'video') {
+    if (!options.visible.value) throw new Error('当前资料已关闭，请重新打开后上传')
+    const currentSessions = sessions
+    let session = currentSessions.get(kind)
+    if (!session) {
+      session = { request: createVehicleMediaUploadSession(options.domain, kind) }
+      currentSessions.set(kind, session)
+    }
+    try {
+      const created = await session.request
+      if (currentSessions !== sessions) throw new Error('当前草稿已切换，请重新选择文件')
+      session.sessionId = created.sessionId
+      const uploaded = await uploadVehicleDraftMedia(created.sessionId, file)
+      if (currentSessions === sessions) session.hasUploads = true
+      return uploaded
+    } catch (error) {
+      // Failed session creation can be retried without retaining a rejected promise.
+      if (!session.sessionId && currentSessions.get(kind) === session) currentSessions.delete(kind)
+      throw error
+    }
+  }
+
+  function getSessionIds() {
+    return [...sessions.values()].filter(session => session.hasUploads && session.sessionId).map(session => session.sessionId!)
+  }
+
+  return { upload, getSessionIds }
+}
 
 interface UseRichTextEditorOptions {
   /** Reactive form field that stores the normalized HTML string. */
@@ -12,6 +57,7 @@ interface UseRichTextEditorOptions {
   /** Draft identity — when this changes, the session is invalidated so
    *  stale uploads from a previous draft cannot write to the new one. */
   draftKey?: Ref<unknown>
+  upload?: (file: File, kind: 'image' | 'video') => Promise<{ assetId: string; url: string }>
 }
 
 /**
@@ -142,9 +188,9 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
     rangeRef.value = range.cloneRange()
   }
 
-  function applyCommand(command: string) {
+  function applyCommand(command: string, value?: string) {
     restoreSelection()
-    document.execCommand(command, false)
+    document.execCommand(command, false, value)
     saveSelection()
     syncField()
   }
@@ -211,7 +257,8 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
     uploadCount.value += files.length
     try {
       for (const file of files) {
-        const uploaded = await uploadAdminVehicleAsset(file)
+        if (!options.upload) throw new Error('请先保存当前内容，再上传媒体')
+        const uploaded = await options.upload(file, isVideo ? 'video' : 'image')
         // Session guard: if the editor was closed or the draft changed,
         // discard this result instead of writing to a different draft.
         if (currentSession !== sessionId) {
@@ -219,8 +266,8 @@ export function useRichTextEditor(options: UseRichTextEditorOptions) {
         }
         insertHtml(
           isVideo
-            ? `<p><video controls src="${uploaded.url}"></video></p>`
-            : `<p><img src="${uploaded.url}" alt="" /></p>`
+            ? `<p><video controls data-asset-id="${uploaded.assetId}" src="${uploaded.url}"></video></p>`
+            : `<p><img data-asset-id="${uploaded.assetId}" src="${uploaded.url}" alt="" /></p>`
         )
       }
       if (currentSession === sessionId) {

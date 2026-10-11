@@ -101,9 +101,17 @@
             </el-form-item>
             <el-form-item label="JavaScript API Key" class="form-grid__full">
               <el-input v-model="mapConfig.javascriptApiKey" type="password" show-password placeholder="用于 PC 门店地图预览，域名白名单限制" />
+              <small class="muted">这是浏览器 JavaScript API GL 专用 Key，与 WebService Key 分开配置。该接口不支持 sig/SK 签名，请在腾讯地图控制台配置域名白名单。</small>
             </el-form-item>
             <el-form-item label="安全密钥" class="form-grid__full">
-              <el-input v-model="mapConfig.securityJsCode" type="password" show-password placeholder="仅保留历史高德安全参数；腾讯签名校验暂未接入" />
+              <el-input v-model="mapConfig.securityJsCode" type="password" show-password placeholder="仅用于历史高德安全参数" />
+            </el-form-item>
+            <el-form-item label="腾讯 WebService 签名校验" class="form-grid__full">
+              <el-switch v-model="mapConfig.tencentSignatureEnabled" />
+              <small class="muted">开启后由后端按腾讯 WebService 规则生成 sig；SK 仅保存在服务端，不会下发浏览器。</small>
+            </el-form-item>
+            <el-form-item label="腾讯 WebService SK" class="form-grid__full">
+              <el-input v-model="mapConfig.tencentWebServiceSk" type="password" show-password placeholder="腾讯地图控制台 WebService 签名密钥" />
             </el-form-item>
             <el-form-item label="启用地址解析" class="form-grid__full">
               <el-switch v-model="mapConfig.geocodeEnabled" />
@@ -190,6 +198,9 @@
             </el-form-item>
             <el-form-item label="应用 AppId">
               <el-input v-model="wechatConfig.appId" placeholder="请输入微信 AppId" />
+            </el-form-item>
+            <el-form-item label="小程序 AppSecret">
+              <el-input v-model="wechatConfig.appSecret" type="password" show-password placeholder="用于服务端 wx.login 换取用户身份" />
             </el-form-item>
             <el-form-item label="商户号">
               <el-input v-model="wechatConfig.mchId" placeholder="请输入微信商户号" />

@@ -82,9 +82,10 @@ export interface HostingOwnerCarApplicationRecord {
   cityName: string
   storeId: string
   storeName: string
-  licenseImage?: string | null
-  photos?: string[]
+  licenseAssetId?: string | null
+  photoAssetIds?: string[]
   status: HostingOwnerCarApplicationStatus | (string & {})
+  mediaStatus?: 'pending' | 'ready' | 'failed' | (string & {}) | null
   reviewRemark?: string | null
   createdAt: string
   updatedAt?: string
@@ -100,8 +101,8 @@ export interface HostingOwnerCarApplicationRecord {
   vehicleId?: string | null
   bindingId?: string | null
   contractNo?: string | null
-  contractFileUrl?: string | null
-  signatureAssetUrl?: string | null
+  contractFileAssetId?: string | null
+  signatureAssetId?: string | null
   onboardedAt?: string | null
 }
 

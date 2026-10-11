@@ -1,10 +1,41 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, writeFile, readFile } from 'node:fs/promises'
-import path from 'node:path'
 import type { PrismaClient, ElectronicContract } from '@prisma/client'
 import { JunziqianClient, junziqianConfigFromEnv, type JunziqianSigner } from './junziqian-client.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from './oss-config-service.js'
+import { readOssAssetContent } from './media-asset-service.js'
+import { buildMediaObjectKey } from '../lib/media-key.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
 
 export const contractHash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
+export function matchesContractTemplateAssetKey(objectKey: string | null | undefined, templateId: string, version: number, pathPrefix = '') {
+  return matchesMediaObjectKey(objectKey, { domain: 'contracts', entityId: `template-${templateId}-${version}`, purpose: 'template', visibility: 'private' }, pathPrefix)
+}
+
+export function matchesContractArchiveKey(objectKey: string | null | undefined, contractId: string, pathPrefix = '') {
+  return matchesMediaObjectKey(objectKey, { domain: 'contracts', entityId: contractId, purpose: 'signed', visibility: 'private' }, pathPrefix)
+}
+
+async function readAssetBytes(db: PrismaClient, asset: { storageProvider: string; objectKey: string | null }, templateId: string, templateVersion: number) {
+  if (asset.storageProvider !== 'oss' || !asset.objectKey) throw new Error('合同媒体尚未进入 OSS')
+  const config = await resolveOssConfig(db)
+  const client = createOssClient(config)
+  if (!client || !isOssConfigUsable(config)) throw new Error('OSS 当前不可用')
+  if (!matchesContractTemplateAssetKey(asset.objectKey, templateId, templateVersion, config.pathPrefix)) throw new Error('合同模板目录校验失败')
+  const result = await client.get(asset.objectKey)
+  return Buffer.isBuffer(result.content) ? result.content : Buffer.from(result.content as Uint8Array)
+}
+
+type ContractArchiveAsset = { id: string; storageProvider: string; objectKey: string | null; mimeType: string }
+
+export async function readContractArchiveContent(db: PrismaClient, asset: ContractArchiveAsset) {
+  if (asset.storageProvider !== 'oss' || !asset.objectKey) throw new Error('合同归档尚未进入 OSS')
+  const config = await resolveOssConfig(db)
+  const client = createOssClient(config)
+  if (!client || !isOssConfigUsable(config)) throw new Error('OSS 当前不可用')
+  const reference = await db.fileAssetReference.findFirst({ where: { assetId: asset.id, ownerType: 'electronic-contract', field: 'archive', purpose: 'signed', visibility: 'private' }, select: { ownerId: true } })
+  if (!reference || !matchesContractArchiveKey(asset.objectKey, reference.ownerId, config.pathPrefix)) throw new Error('合同归档目录校验失败')
+  return readOssAssetContent({ objectKey: asset.objectKey, storage: { get: key => client.get(key) } })
+}
 export function contractSummary(record: ElectronicContract) {
   return { id: record.id, businessType: record.businessType, businessId: record.businessId, templateId: record.templateId,
     version: record.version, title: record.title, contentHash: record.contentHash, status: record.status,
@@ -21,7 +52,7 @@ export async function sendContract(db: PrismaClient, id: string, client = new Ju
   try { pdf=JSON.parse(record.html) } catch { throw new Error('请用已发布PDF模板重新准备合同') }
   if(!pdf.fileAssetId||!pdf.fileHash||!pdf.templateVersion||!pdf.templateNo||!pdf.templateParams)throw new Error('旧草稿未绑定已发布PDF，请新建合同版本')
   const asset=await db.fileAsset.findUnique({where:{id:pdf.fileAssetId}})
-  if(!asset||contractHash(await readFile(asset.path))!==pdf.fileHash)throw new Error('冻结PDF文件校验失败')
+  if(!asset||contractHash(await readAssetBytes(db, asset, record.templateId, pdf.templateVersion))!==pdf.fileHash)throw new Error('冻结PDF文件校验失败')
   const signers = record.signers as unknown as Array<JunziqianSigner & { accountId: string }>
   for (const signer of signers.filter(s => s.identityType >= 11)) {
     if (await client.organizationStatus(signer.email!) !== 1) throw new Error('合同企业认证尚未通过')
@@ -61,11 +92,44 @@ export async function downloadContractFile(urlText: string, kind: 'pdf' | 'zip',
   return bytes
 }
 
-export function archiveRoot() {
-  const root = path.resolve(process.env.CONTRACT_PRIVATE_DIR || 'storage/private-contracts')
-  const publicRoot = path.resolve(process.env.UPLOAD_BASE_DIR || 'storage/uploads')
-  if (root === publicRoot || root.startsWith(publicRoot + path.sep)) throw new Error('合同归档不可存入公开上传目录')
-  return root
+async function archiveContractFiles(db: PrismaClient, record: ElectronicContract, pdf: Buffer, evidence: Buffer) {
+  const config = await resolveOssConfig(db)
+  const client = createOssClient(config)
+  if (!client || !isOssConfigUsable(config)) throw new Error('OSS 当前不可用，合同归档失败')
+  const token = randomUUID()
+  const archiveKey = [config.pathPrefix, buildMediaObjectKey({ domain: 'contracts', entityId: record.id, purpose: 'signed', visibility: 'private' }, `${token}.pdf`)].filter(Boolean).join('/')
+  const evidenceKey = [config.pathPrefix, buildMediaObjectKey({ domain: 'contracts', entityId: record.id, purpose: 'evidence', visibility: 'private' }, `${token}.zip`)].filter(Boolean).join('/')
+  const uploaded: string[] = []
+  try {
+    await client.put(archiveKey, pdf, { mime: 'application/pdf', headers: { 'x-oss-object-acl': 'private', 'x-oss-forbid-overwrite': 'true' } })
+    uploaded.push(archiveKey)
+    await client.put(evidenceKey, evidence, { mime: 'application/zip', headers: { 'x-oss-object-acl': 'private', 'x-oss-forbid-overwrite': 'true' } })
+    uploaded.push(evidenceKey)
+    return await db.$transaction(async tx => {
+      const archive = await tx.fileAsset.create({ data: {
+        kind: `electronic-contract:${record.id}:signed`, filename: `${record.id}.pdf`, path: archiveKey, url: '', objectKey: archiveKey,
+        mimeType: 'application/pdf', size: pdf.length, storageProvider: 'oss', mirrorStatus: 'synced', uploadedBy: record.createdBy
+      } })
+      const evidenceAsset = await tx.fileAsset.create({ data: {
+        kind: `electronic-contract:${record.id}:evidence`, filename: `${record.id}-evidence.zip`, path: evidenceKey, url: '', objectKey: evidenceKey,
+        mimeType: 'application/zip', size: evidence.length, storageProvider: 'oss', mirrorStatus: 'synced', uploadedBy: record.createdBy
+      } })
+      await tx.fileAssetReference.create({ data: { assetId: archive.id, ownerType: 'electronic-contract', ownerId: record.id, field: 'archive', purpose: 'signed', visibility: 'private' } })
+      await tx.fileAssetReference.create({ data: { assetId: evidenceAsset.id, ownerType: 'electronic-contract', ownerId: record.id, field: 'evidence', purpose: 'evidence', visibility: 'private' } })
+      await tx.electronicContract.update({ where: { id: record.id }, data: {
+        archiveStatus: 'archived', archiveAssetId: archive.id, evidenceAssetId: evidenceAsset.id,
+        archiveHash: contractHash(pdf), evidenceHash: contractHash(evidence), errorCode: null
+      } })
+      return { archiveAssetId: archive.id, evidenceAssetId: evidenceAsset.id }
+    })
+  } catch (error) {
+    const cleanupErrors: unknown[] = []
+    for (const key of uploaded) {
+      try { await client.delete(key) } catch (cleanupError) { cleanupErrors.push(cleanupError) }
+    }
+    if (cleanupErrors.length) throw new AggregateError([error, ...cleanupErrors], '合同归档写库失败且 OSS 补偿删除失败')
+    throw error
+  }
 }
 
 export async function syncContract(db: PrismaClient, id: string, client = new JunziqianClient(junziqianConfigFromEnv())) {
@@ -88,15 +152,7 @@ export async function syncContract(db: PrismaClient, id: string, client = new Ju
         const signer = (record.signers as unknown as JunziqianSigner[])[0]!
         const pdf = await downloadContractFile(await client.fileLink(record.applyNo), 'pdf')
         const evidence = await downloadContractFile(await client.evidenceLink(record.applyNo, signer), 'zip')
-        const folder = path.join(archiveRoot(), id)
-        await mkdir(folder, { recursive: true })
-        const token = randomUUID()
-        const archivePath = path.join(folder, `${token}.pdf`)
-        const evidencePath = path.join(folder, `${token}.zip`)
-        await writeFile(archivePath, pdf, { flag: 'wx', mode: 0o600 })
-        await writeFile(evidencePath, evidence, { flag: 'wx', mode: 0o600 })
-        await db.electronicContract.update({ where: { id }, data: { archiveStatus: 'archived', archivePath, evidencePath,
-          archiveHash: contractHash(pdf), evidenceHash: contractHash(evidence), errorCode: null } })
+        await archiveContractFiles(db, record, pdf, evidence)
       } catch {
         await db.electronicContract.update({ where: { id }, data: { archiveStatus: 'failed', errorCode: 'ARCHIVE_RETRY_REQUIRED' } })
       }

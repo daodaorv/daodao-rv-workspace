@@ -340,7 +340,7 @@ async function toSystemAccountPayload(app: FastifyInstance, account: {
   id: string
   phone: string
   nickname: string
-  avatar: string
+  avatarAsset?: { url: string } | null
   userType: string
   status: string
   roles: Prisma.JsonValue
@@ -370,7 +370,7 @@ async function toSystemAccountPayload(app: FastifyInstance, account: {
     id: account.id,
     phone: account.phone,
     nickname: account.nickname,
-    avatar: account.avatar,
+    avatar: account.avatarAsset?.url ?? '',
     userType: account.userType,
     status: account.status,
     roles: normalizeRoles(account.roles),
@@ -389,7 +389,7 @@ async function toSystemAccountPermissionExplanationPayload(app: FastifyInstance,
   id: string
   phone: string
   nickname: string
-  avatar: string
+  avatarAsset?: { url: string } | null
   userType: string
   status: string
   roles: Prisma.JsonValue
@@ -430,7 +430,7 @@ async function toSystemAccountPermissionExplanationPayload(app: FastifyInstance,
       id: account.id,
       phone: account.phone,
       nickname: account.nickname,
-      avatar: account.avatar,
+      avatar: account.avatarAsset?.url ?? '',
       userType: account.userType,
       status: account.status,
       roles,
@@ -458,7 +458,8 @@ async function toSystemAccountPermissionExplanationPayload(app: FastifyInstance,
 
 async function findAccountOrThrow(app: FastifyInstance, id: string) {
   const account = await app.prisma.account.findUnique({
-    where: { id }
+    where: { id },
+    include: { avatarAsset: true }
   })
 
   if (!account) {
@@ -563,7 +564,6 @@ export async function registerAdminSystemRoutes(app: FastifyInstance) {
         phone: body.phone,
         passwordHash: await hashPassword(body.password),
         nickname: body.nickname,
-        avatar: '',
         userType: resolveAccountUserTypeForRole(role.code),
         status: 'active',
         roles: [roleRecord] as unknown as Prisma.InputJsonValue,

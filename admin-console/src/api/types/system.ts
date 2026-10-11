@@ -141,6 +141,8 @@ export interface SystemMapSettings {
   webServiceKey: string
   javascriptApiKey: string
   securityJsCode: string
+  tencentSignatureEnabled: boolean
+  tencentWebServiceSk: string
   regionHint: string
 }
 
@@ -165,6 +167,7 @@ export interface SystemStoreFeeSettings {
 export interface SystemWechatSettings {
   enabled: boolean
   appId: string
+  appSecret: string
   mchId: string
   apiV3Key: string
   certSerialNo: string

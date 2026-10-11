@@ -6,6 +6,7 @@ import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { buildPagination, ensureAdminActionPermission } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
+import type { MediaPurpose } from '../lib/media-contract.js'
 
 const contentBlockTypes = [
   'banner',
@@ -334,6 +335,10 @@ const rollbackPageSchema = z.object({
 })
 const pageStateChangeSchema = z.object({ remark: z.string().trim().max(200).optional() })
 const previewQuerySchema = z.object({ versionNo: z.coerce.number().int().min(1).optional() })
+const contentAssetUploadQuerySchema = z.object({
+  pageKey: pageKeySchema,
+  purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery')
+})
 let ensureTablesPromise: Promise<void> | null = null
 
 function createId(prefix: string) {
@@ -465,7 +470,14 @@ function validateContentBlocks(blocks: NormalizedContentBlock[], now = new Date(
     if (link && !isValidJumpPath(link)) {
       errors.push({ blockId: block.id, field: 'config.link', message: '跳转路径无效' })
     }
-    if (block.type === 'banner' && !normalizeOptionalString(block.config.image)) {
+    const image = normalizeOptionalString(block.config.image)
+    const imageAssetId = normalizeOptionalString(block.config.imageAssetId)
+    // New uploaded content media must carry the server-issued asset id. Shipped
+    // /static assets remain valid because they are part of the application bundle.
+    if (image && !image.startsWith('/static/') && !imageAssetId) {
+      errors.push({ blockId: block.id, field: 'config.imageAssetId', message: '媒体必须引用已上传的资源 assetId' })
+    }
+    if (block.type === 'banner' && !image) {
       errors.push({ blockId: block.id, field: 'config.image', message: 'banner 图片不能为空' })
     }
     if (block.type === 'notice' && !normalizeOptionalString(block.config.content)) {
@@ -473,7 +485,7 @@ function validateContentBlocks(blocks: NormalizedContentBlock[], now = new Date(
     }
     if (
       ['visual_hero', 'feature_card', 'empty_state', 'poster_template'].includes(block.type) &&
-      !normalizeOptionalString(block.config.image)
+      !image
     ) {
       errors.push({ blockId: block.id, field: 'config.image', message: '图片不能为空' })
     }
@@ -788,8 +800,19 @@ export async function registerAdminContentRoutes(app: FastifyInstance) {
   app.post('/v1/content/assets/upload', { preHandler: [app.authenticate], config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
     await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
     await ensureContentDecorationTables(app)
-    const uploaded = await persistMultipartUpload(app, request, 'content-pages')
+    const query = contentAssetUploadQuerySchema.parse(request.query)
+    const uploaded = await persistMultipartUpload(app, request, 'content-pages', {
+      mediaOnly: true,
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: {
+        domain: 'content-pages',
+        entityId: query.pageKey,
+        purpose: query.purpose as MediaPurpose,
+        visibility: 'public'
+      }
+    })
     return success({
+      assetId: uploaded.id ?? null,
       url: uploaded.url,
       publicPath: uploaded.publicPath
     })

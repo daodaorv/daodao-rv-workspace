@@ -184,8 +184,10 @@ function isActiveMenuItem(path: string) {
 }
 
 
-onErrorCaptured((error) => {
-  childError.value = error instanceof Error ? error.message : '页面组件发生未知错误'
+onErrorCaptured((error, _instance, info) => {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '页面组件发生未知错误'
+  childError.value = message.includes('Maximum recursive updates exceeded') ? '资料更新异常，请重新加载当前页面。' : message
+  console.error('[PC 管理端页面错误]', error, info)
   return false
 })
 

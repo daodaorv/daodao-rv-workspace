@@ -5730,10 +5730,10 @@
 - `PUT /api/ops/v1/tasks/{id}/status`
 
 ### 当前共享字段约束
-- 自有车托管申请最小提交字段以小程序现状为准：`licenseImage`、`photos`、`ownerName`、`phone`、`cityId`、`storeId`。
-- 小程序申请结果共享字段为：`id`、`applicationNo`、`ownerName`、`phone`、`cityId`、`cityName`、`storeId`、`storeName`、`licenseImage`、`photos`、`status`、`reviewRemark`、`reviewedAt`、`createdAt`、`fulfillmentTaskId`、`fulfillmentTaskNo`、`fulfillmentTaskStatus`、`applicant`。
+- 自有车托管申请最小提交字段以当前媒体契约为准：`licenseAssetId`、`photoAssetIds`、`licenseSessionId`、`photoSessionId`、`ownerName`、`phone`、`cityId`、`storeId`。
+- 小程序申请结果共享字段为：`id`、`applicationNo`、`ownerName`、`phone`、`cityId`、`cityName`、`storeId`、`storeName`、`licenseAssetId`、`photoAssetIds`、`status`、`reviewRemark`、`reviewedAt`、`createdAt`、`fulfillmentTaskId`、`fulfillmentTaskNo`、`fulfillmentTaskStatus`、`applicant`。
 - 自有车托管申请状态现行使用 `pending` / `approved` / `verify_pending` / `verified` / `rejected`；其中 `approved` 仅兼容历史数据，当前 PC 审核通过会进入 `verify_pending` 并生成 `hosting_verify` 任务。
-- `hosting_verify` 任务 payload 中订单字段允许为 `null`，但必须返回 `applicationNo`、`storeId`、`storeName`、`contactName`、`contactPhone`、`licenseImage`、`photos`。
+- `hosting_verify` 任务 payload 中订单字段允许为 `null`，但必须返回 `applicationNo`、`storeId`、`storeName`、`contactName`、`contactPhone`、`licenseAssetId`、`photoAssetIds`。
 - 小程序页面锚点为 `pages/hosting-sub/old-car/index.vue`，城市继续复用 `getCities()`，门店使用 `GET /api/v1/hosting/stores` 真实接口。
 - 行驶证上传继续复用驾驶证上传能力，现行调用为 `uploadDriverLicenseImage(..., 'front')`；车况图继续走通用图片上传。
 
@@ -5852,3 +5852,19 @@ PC 管理端客户增值费用统一由 `ValueFee` 目录维护，包含租车�
 - `pending` 和 `confirmed` 订单均可发起支付；取消订单不可支付。改价后客户端必须重新读取订单详情和最新 `pricingVersion`。
 - 订单金额只展示 `actualAmount` 应付租金，押金和违章押金单独展示为预授权/保证金，不计入应付。
 - 订单详情的支付汇总以 `paymentReconciliation` 为准，展示净收款、待补款和待退款；历史支付金额不会被覆盖。
+# 2026-10-07 OSS 媒体资产引用
+
+- 社区发布的图片上传响应包含 `assetId`；创建帖子请求必须携带 `imageAssetIds`，不能只提交外部 URL。
+- 社区草稿发布响应增加 `mediaStatus`：`pending` 表示媒体晋升任务仍在重试，`ready` 表示图片已归档到 `public/community/{postId}`；发布详情在 `pending` 时图片数组可能为空，客户端不应把草稿 key 当作展示地址。
+- 卖车申请图片上传响应为 `{ applicationId, assetId }`，读取通过本人或授权后台的受保护媒体接口，不能把私有对象 URL 写入业务字段。
+- 历史媒体不迁移、不兼容；本条只约束新上传。
+
+# 2026-10-07 媒体读取与失败边界补充
+
+- 新上传媒体先返回受控 `assetId`，公共媒体由业务读模型返回公开展示地址；证件、付款凭证、履约和售后媒体只能通过带登录态的业务读取接口访问，不把私有 OSS URL 写入小程序业务字段。
+- OSS 不可用时上传接口返回 503，不生成正式本地媒体；上传会话过期且未绑定时由后台清理，客户端不得自行拼接对象路径或调用通用绑定接口。
+# 托管旧车私有媒体（2026-10-08）
+
+`POST /api/v1/hosting/old-car/apply` 不再接收驾驶证或车辆照片 URL。小程序先为驾驶证创建 `driver-license` 私有草稿上传会话、为车辆照片创建 `gallery` 私有草稿上传会话，再提交 `licenseAssetId`、`photoAssetIds` 及两个会话 ID。后端校验当前账号、会话用途/状态、私有 OSS 存储和资产数量，并在申请事务中迁移稳定 key、写入 `FileAssetReference`。
+
+申请刷新和预览只保存资产 ID，通过带登录态的 `/api/v1/media-assets/:id/content` 获取内容；不把永久公开 URL 写入托管申请。旧 `licenseImage/photos`、旧本地文件和旧对象不迁移、不兼容。真实 OSS 桶、微信开发者工具和真机读取仍需独立验收。

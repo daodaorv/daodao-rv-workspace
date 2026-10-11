@@ -271,6 +271,15 @@ export function addAdminTourImage(data: AddAdminTourImageParams) {
   )
 }
 
+export function uploadAdminTourImage(tourId: string, file: File, purpose: 'gallery' | 'cover' = 'gallery') {
+  const form = new FormData()
+  form.append('file', file)
+  return request<{ assetId: string; url: string; tour: AdminTourDetailPayload }>(
+    `/admin/v1/tours/${encodeRequiredPathParam(tourId, 'tourId')}/images/upload?purpose=${purpose}`,
+    { method: 'POST', body: form }
+  )
+}
+
 export function reorderAdminTourImages(data: ReorderAdminTourImagesParams) {
   const input = data as Partial<ReorderAdminTourImagesParams> | null | undefined
   const images = normalizeImageArrayBody(input?.images)

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, ensurePcAdminUser } from './admin-helpers.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 import {
   countSpecialOfferOrders,
   findAdminSpecialOfferById,
@@ -116,6 +117,27 @@ function toSpecialOfferUpdateData(body: z.infer<typeof updateSpecialOfferSchema>
 }
 
 export async function registerAdminSpecialOfferRoutes(app: FastifyInstance) {
+  app.post('/v1/special-offers/:id/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
+    ensurePcAdminUser(request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery') }).parse(request.query).purpose
+    const offer = await app.prisma.specialOfferProduct.findUnique({ where: { id }, select: { id: true } })
+    if (!offer) return reply.status(404).send({ code: 404, message: '特惠套餐不存在', data: null })
+    const uploaded = await persistMultipartUpload(app, request, `special-offer-${id}`, {
+      mediaOnly: true,
+      imageOnly: purpose !== 'video',
+      maxBytes: 50 * 1024 * 1024,
+      mediaDescriptor: { domain: 'special-offers', entityId: id, purpose, visibility: 'public' }
+    })
+    try {
+      await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'special_offer', ownerId: id, field: 'media', purpose, sort: 0, visibility: 'public' } })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '特惠媒体绑定失败且 OSS 补偿清理失败') }
+      throw error
+    }
+    return success({ assetId: uploaded.id, url: uploaded.url, purpose })
+  })
+
   app.get('/v1/special-offers', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const query = listSpecialOffersQuerySchema.parse(request.query)

@@ -116,8 +116,8 @@ export interface SubmitCrowdfundingModelParams {
   id?: string
   name?: string
   brand?: string
-  thumbnail?: string
-  images?: string[]
+  thumbnailAssetId?: string
+  imageAssetIds?: string[]
   purchasePrice?: number
   suggestedShares?: number
   suggestedPricePerShare?: number

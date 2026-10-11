@@ -107,7 +107,7 @@ type AccountSummary = {
   id: string
   phone: string
   nickname: string
-  avatar: string
+  avatarAsset?: { url: string } | null
   inviteCode?: string | null
 }
 
@@ -120,7 +120,7 @@ function toAccountPayload(account?: AccountSummary | null) {
     id: account.id,
     phone: account.phone,
     nickname: account.nickname,
-    avatar: account.avatar,
+    avatar: account.avatarAsset?.url ?? '',
     inviteCode: account.inviteCode ?? ''
   }
 }
@@ -487,7 +487,7 @@ async function getAccountMap(app: FastifyInstance, accountIds: string[]) {
       id: true,
       phone: true,
       nickname: true,
-      avatar: true,
+      avatarAsset: { select: { url: true } },
       inviteCode: true
     }
   })
@@ -820,7 +820,7 @@ export async function registerAdminMarketingShareInviteRoutes(app: FastifyInstan
               id: true,
               phone: true,
               nickname: true,
-              avatar: true,
+              avatarAsset: { select: { url: true } },
               inviteCode: true
             }
           }

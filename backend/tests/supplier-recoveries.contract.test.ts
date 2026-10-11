@@ -1,5 +1,7 @@
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { randomUUID } from 'node:crypto'
-import { unlink } from 'node:fs/promises'
+import { memoryOss } from './fixtures/oss-config-mock.js'
 import { beforeAll, afterAll, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -11,7 +13,7 @@ afterAll(async()=>{await app.close()})
 it('requires private proof and review before reducing receivables, with concurrent over-recovery protection',async()=>{
   const row=await prisma.supplierSettlement.create({data:{subjectId:randomUUID(),subjectType:'supplier',sourceType:'tour',sourceId:randomUUID(),approvedCents:7000,paidCents:10000,status:'paid',privateCostSnapshot:{},createdById:'test'}})
   const base=`/api/admin/v1/supplier-settlements/${row.id}`
-  const assets:Array<{id:string;path:string}>=[]
+  const assets:Array<{id:string;path:string;objectKey:string|null}>=[]
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1cAAAAASUVORK5CYII=','base64')
   const proof=async()=>{
     const boundary=randomUUID()
@@ -61,6 +63,6 @@ it('requires private proof and review before reducing receivables, with concurre
     await prisma.supplierSettlementRecovery.deleteMany({where:{settlementId:row.id}})
     await prisma.supplierSettlement.delete({where:{id:row.id}})
     await prisma.fileAsset.deleteMany({where:{id:{in:assets.map(asset=>asset.id)}}})
-    for(const asset of assets)await unlink(asset.path)
+    for(const asset of assets)if(asset.objectKey)await memoryOss.delete(asset.objectKey)
   }
 })

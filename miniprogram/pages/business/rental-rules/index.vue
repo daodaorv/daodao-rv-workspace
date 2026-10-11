@@ -10,13 +10,14 @@
         <text v-if="section.summary" class="summary">{{ section.summary }}</text>
         <image v-for="(image,index) in section.images || []" :key="`${section.id}-${index}`" class="section-image" :src="image" mode="widthFix" />
         <view v-for="(item,index) in section.items || []" :key="`${section.id}-${index}`" class="item"><text class="item-title">{{ item.title }}</text><text class="item-desc">{{ item.description }}</text></view>
-        <rich-text v-if="section.content" class="paragraph" :nodes="section.content" />
+        <rich-text v-if="section.richContent" class="paragraph" :nodes="renderRichContent(section.richContent)" />
       </view>
     </scroll-view>
   </view>
 </template>
 
 <script setup lang="ts">
+import { renderRichContent } from '@/utils/rich-content'
 import { computed, onMounted, ref } from 'vue'
 import { getRentalRules, type RentalRuleSection } from '@/api/rules'
 import { onLoad } from '@dcloudio/uni-app'

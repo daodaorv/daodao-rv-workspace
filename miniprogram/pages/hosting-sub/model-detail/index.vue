@@ -137,7 +137,7 @@
 						<text class="section-title">车辆详情</text>
 					</view>
 					<view class="description">
-						<rich-text :nodes="model.description" class="description-text"></rich-text>
+						<rich-text :nodes="renderRichContent(model.richContent)" class="description-text"></rich-text>
 					</view>
 				</view>
 
@@ -233,6 +233,7 @@
 </template>
 
 <script>
+import { renderRichContent } from '@/utils/rich-content'
 import { logger } from '@/utils/logger';
 import { getModelDetail, submitModelBooking } from '@/api/hosting'
 import {
@@ -269,6 +270,7 @@ export default {
 		}
 	},
 	methods: {
+		renderRichContent,
 		async loadModelDetail() {
 			try {
 				uni.showLoading({ title: '加载中...' })

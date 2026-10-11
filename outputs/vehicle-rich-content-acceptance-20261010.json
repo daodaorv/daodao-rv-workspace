@@ -1,0 +1,70 @@
+{
+  "verifiedAt": "2026-10-10T11:06:31.054Z",
+  "database": "daodao_dev",
+  "browser": {
+    "modelCreateSaveReopen": true,
+    "vehicleCreateSaveReopen": true,
+    "vehicleProfileUploadSaveReopen": true,
+    "consoleErrors": 0
+  },
+  "persisted": {
+    "modelAssets": 2,
+    "vehicleAssets": 4,
+    "modelImages": [],
+    "vehicleImages": [],
+    "vehicleImage": "",
+    "formattingPreserved": true,
+    "draftUrls": false
+  },
+  "media": [
+    {
+      "id": "cmv22xcrs0004d3dsfsjqvesk",
+      "url": "https://media.daodaorv.com/public/vehicle-models/d40ec04d-520c-4313-a205-a7fa8deaf847/detail/9267dc7d-faba-4972-a851-d96cceb95c57-daodao-rich-test.png",
+      "mimeType": "image/png",
+      "references": [
+        {
+          "ownerType": "vehicle_model",
+          "field": "richContent",
+          "purpose": "detail"
+        }
+      ]
+    },
+    {
+      "id": "cmv22y4en0007d3dsrxxeghe4",
+      "url": "https://media.daodaorv.com/public/vehicle-models/d40ec04d-520c-4313-a205-a7fa8deaf847/video/352e38b8-8908-4da1-8fb3-93b7d8cc7d8a-daodao-rich-test.mp4",
+      "mimeType": "video/mp4",
+      "references": [
+        {
+          "ownerType": "vehicle_model",
+          "field": "richContent",
+          "purpose": "video"
+        }
+      ]
+    },
+    {
+      "id": "cmv233t6p0002d3hcm9flwamv",
+      "url": "https://media.daodaorv.com/public/vehicles/vehicle_td32qxhd0t/detail/cdcdfd96-df99-457f-9bcd-ce6ed1bef66e-daodao-rich-test.png",
+      "mimeType": "image/png",
+      "references": [
+        {
+          "ownerType": "vehicle",
+          "field": "richContent",
+          "purpose": "detail"
+        }
+      ]
+    },
+    {
+      "id": "cmv2afjtt0002d36ww7gswkzs",
+      "url": "https://media.daodaorv.com/public/vehicles/vehicle_td32qxhd0t/video/0e94a5b0-fa3d-497a-ab44-c74955fa0cc8-daodao-rich-test.mp4",
+      "mimeType": "video/mp4",
+      "references": [
+        {
+          "ownerType": "vehicle",
+          "field": "richContent",
+          "purpose": "video"
+        }
+      ]
+    }
+  ],
+  "cleanup": "本次临时品牌型号、下线车辆、4 个媒体对象、资产与会话已清理"
+}

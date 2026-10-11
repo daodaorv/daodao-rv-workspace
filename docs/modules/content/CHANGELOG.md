@@ -1,5 +1,27 @@
 # 内容模块变更记录
 
+## 2026.10.07-content-decoration-oss-assets
+
+- 版本：2026.10.07-content-decoration-oss-assets
+- 代码/API：内容装修图片上传在带页面 `pageKey` 的新调用中按页面稳定标识写入 OSS，并返回 `assetId`；首页装修区块同步保存 `imageAssetId`；发布时拒绝无资源 ID 的非 `/static/` 媒体 URL。
+- 验证：后端与 PC 管理端 typecheck 通过；索引刷新后状态为 ready。内容合同定向测试受本机测试库凭据不匹配影响，未宣称通过。
+- 兼容边界：旧媒体不迁移；PC 新调用使用 descriptor，帮助文章和租车须知富文本仍待独立收口。
+- 回滚：回退内容上传接口、PC API 与页面区块字段即可；不删除已写入 OSS 的对象。
+
+## 2026.10.06-rich-content-finalization
+
+- 版本：2026.10.06-rich-content-finalization
+- 代码/API：四端统一使用 `RichContentDocument`；车辆详情提交 `richContent`，删除选装包旧契约，驾驶证类型固定为 C1/C2/C6/A1/A2/B1/B2，监控统一为“监控”，车辆主图限制 5 张；移动端任务夹具和静态托管入库测试同步新车辆库规则。
+- 验证：后端 142 个测试文件、678 项测试通过；PC 管理端专项 67 项通过；移动管理端完整测试通过；小程序完整测试 133 项通过；数据库迁移已在 `daodao_test` 应用。
+- 兼容边界：不保留旧富文本 HTML 字段、选装包接口或旧索引逻辑；普通评论、通知、客服反馈等普通文本字段继续保留；FlexSearch 实际接入与 CDN 版本治理留待后续节点。
+- 回滚：需同时回退本批次四端代码、Prisma 迁移和契约文档；不执行生产发布或数据删除。
+
+## 2026.10.06-community-empty-state
+
+- 小程序社区：删除无后端来源的本地假帖子兜底数据。接口返回空列表或失败时展示空状态，不再把 `id=1` 等不存在的帖子渲染为可点击内容，避免进入详情后请求 404。
+- 验证：社区后端契约测试 9/9 通过；小程序页面改动通过 `git diff --check`。
+- 回滚：回退社区列表页改动；无数据库迁移。
+
 ## 2026-09-28 社区运营链路启用校正
 
 - 版本：2026.09.28-community-operations-enabled
@@ -40,3 +62,33 @@
 - 验证：管理端 lint；帮助文章页面逻辑与 API 测试；管理端全量 88 个测试文件、659 个测试通过。
 - 兼容边界：已有帮助文章编辑接口和数据结构保持不变；新建文章必须绑定已有分类。
 - 回滚：回退本批次页面/API变更，并恢复重复入口路由前需重新确认唯一事实源。
+
+## 2026-10-06 富文本统一渲染契约
+
+- 版本：2026.10.06-rich-content-contract
+- 变更文档：`docs/modules/content/CHANGELOG.md`、`docs/contract-sync.md`。
+- 代码/API：新增统一 `RichContentDocument` JSON 模型；PC 编辑器在 HTML 边界转换后只提交 JSON，小程序车辆、营地、帮助、社区、租车须知、订单须知和托管车型详情统一渲染 JSON 节点。
+- 验证：根 lint 阻断项 0；backend/admin/mobile-admin typecheck 通过；车辆规格 5 项、PC 富文本编辑器 3 项、miniprogram 合同与 smoke 通过。
+- 兼容边界：Vehicle、BrandModelProfile、HelpArticle、CommunityPost 的旧富文本字段已删除，Campsite 的 `descriptionHtml` 已删除并保留普通 `description`；RentalRule sections 的 `content` 已改为 `richContent`。不保留旧 API 双写或 HTML 回退；FlexSearch 索引与 CDN 版本化资源仍为后续节点。
+- 回滚：移除两端渲染适配器并恢复各页面原有 `rich-text` 节点表达式，不涉及数据库或生产数据。
+## 2026.10.06-rich-content-document-foundation
+
+- 版本：2026.10.06-rich-content-document-foundation
+- 代码/schema/API：新增统一 `RichContentDocument` 校验、纯文本索引派生器和小程序 JSON 节点渲染器；车辆与品牌型号管理端编辑提交结构化 `richContent`；车型、车辆、营地、帮助文章、社区帖子统一使用 JSONB 富文本字段，数据库迁移同步删除旧富文本字段。
+- 验证：根 `npm.cmd run typecheck` 通过；Prisma schema format/generate 通过（使用 `PRISMA_GENERATE_NO_ENGINE=true`）；未执行生产迁移。
+- 兼容边界：FlexSearch 实际索引接入和 CDN 资源版本治理保留为后续节点；当前索引模块输出统一纯文本文档，不改变现有搜索接口。
+- 回滚：回退本批次代码需同时回退数据库迁移并从备份或一次性转换结果恢复旧字段；当前不提供旧 API 双写回滚路径。
+
+## 2026.10.06-统一内容编辑模板
+- 帮助文章与租车须知编辑页接入车辆资源模板的共享 `RichContentEditor`，统一正文、标题、颜色、对齐、列表、引用、分隔线、链接、图片、视频、撤销重做和清空能力。
+- 编辑草稿在 HTML 边界保存为 `RichContentDocument` JSON，保留结构化节点和媒体资源引用；普通段落保持纯文本可读性。
+- 两个内容入口同步改为全屏页面容器，避免窄抽屉遮挡长内容编辑。
+- 验证：帮助文章与租车须知逻辑测试、富文本编辑器测试通过。
+- 兼容边界：未新增旧 HTML 字段或双写接口；营地普通描述继续遵循其独立字段契约。
+# 2026-10-07（帮助与租车须知媒体）
+
+- 版本：content-oss-2026.10.07.1
+- 代码：帮助文章正文媒体使用文章实体上传接口；租车须知正文媒体使用产品类型+区块 ID 上传接口；富文本节点持久化 `assetId`。
+- 兼容边界：仅覆盖新上传，旧 URL 不迁移、不双写；新建对象需先产生稳定实体标识。
+- 验证：admin-console/backend typecheck 通过。
+- 回滚：回滚对应上传路由和编辑器注入器即可。

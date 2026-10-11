@@ -14,15 +14,16 @@ export interface AdminVehicleRecord {
   beds: number
   transmission: string
   fuelType: string
-  description?: string
+  richContent?: unknown
   image?: string
   images?: unknown[]
   features?: unknown[]
   parameters?: Record<string, unknown>
-  configurations?: unknown[]
+  
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tags?: unknown[]
   licensePlate?: string | null
+  /** 仅供托管/静态停放等运营流程读取，车辆主档表单不使用。 */
   vin?: string | null
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {}) | null
   operationCertificateNo?: string | null
@@ -30,7 +31,6 @@ export interface AdminVehicleRecord {
   insuranceExpireAt?: string | null
   inspectionExpireAt?: string | null
   nextMaintenanceAt?: string | null
-  assetOwner?: string | null
   adminNotes?: string | null
   telematicsProvider?: string | null
   telematicsDeviceId?: string | null
@@ -114,7 +114,7 @@ export interface AdminVehicleOperationRecord {
   mileage?: number | null
   handlerName?: string | null
   description?: string | null
-  attachments: string[]
+  assetIds: string[]
   createdById?: string | null
   createdAt?: string
   updatedAt?: string
@@ -362,14 +362,17 @@ export interface UpdateAdminVehicleProfileParams {
   transmission?: string
   fuelType?: string
   description?: string
+  richContent?: unknown
+  mediaUploadSessionIds?: string[]
   image?: string
   images?: string[]
   features?: string[]
   parameters?: Record<string, unknown>
-  configurations?: string[]
+  
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tags?: string[]
   licensePlate?: string
+  /** @deprecated 车辆主档不再提交 VIN。 */
   vin?: string
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {})
   operationCertificateNo?: string
@@ -377,7 +380,6 @@ export interface UpdateAdminVehicleProfileParams {
   insuranceExpireAt?: string
   inspectionExpireAt?: string
   nextMaintenanceAt?: string
-  assetOwner?: string
   adminNotes?: string
   telematicsProvider?: string
   telematicsDeviceId?: string
@@ -411,7 +413,7 @@ export interface CreateAdminVehicleOperationRecordParams {
   mileage?: number
   handlerName?: string
   description?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export interface TransferAdminVehicleParams {
@@ -428,7 +430,7 @@ export interface RetireAdminVehicleParams {
   occurredAt?: string
   reason: string
   description?: string
-  attachments?: string[]
+  assetIds?: string[]
 }
 
 export interface RetireAdminVehicleResult {
@@ -437,6 +439,7 @@ export interface RetireAdminVehicleResult {
 }
 
 export interface CreateAdminVehicleParams extends Omit<UpdateAdminVehicleProfileParams, 'vehicleId' | 'rentalBasePriceCents'> {
+  mediaUploadSessionIds?: string[]
   name: string
   brand: string
   model: string
@@ -445,7 +448,7 @@ export interface CreateAdminVehicleParams extends Omit<UpdateAdminVehicleProfile
   brandModelProfileId?: string
   storeId: string
   licensePlate: string
-  vin: string
   status?: 'available' | 'locked' | 'maintenance' | 'offline' | 'in_use' | 'cleaning' | string
   reason: string
 }
+

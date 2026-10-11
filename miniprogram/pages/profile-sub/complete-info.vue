@@ -102,6 +102,7 @@ import { onLoad } from '@dcloudio/uni-app'
 // 用户信息
 const userInfo = ref({
 	avatar: '',
+	avatarAssetId: '',
 	nickname: '',
 	gender: 0 // 0-未知, 1-男, 2-女
 })
@@ -115,7 +116,7 @@ const fromPage = ref('')
 
 // 是否可以提交
 const canSubmit = computed(() => {
-	return !uploading.value && userInfo.value.nickname.trim().length >= 2 && userInfo.value.avatar !== ''
+	return !uploading.value && userInfo.value.nickname.trim().length >= 2 && userInfo.value.avatarAssetId !== ''
 })
 
 // 页面加载
@@ -137,8 +138,9 @@ onLoad((options) => {
 				: cachedUserInfo
 
 			userInfo.value = {
-				avatar: parsed.avatar || '',
-				nickname: parsed.nickname || '',
+				avatar: parsed.avatar && !parsed.avatar.includes('example.com') ? parsed.avatar : '',
+				avatarAssetId: parsed.avatarAssetId || '',
+				nickname: parsed.nickname && parsed.nickname !== '微信用户' ? parsed.nickname : '',
 				gender: parsed.gender || 0
 			}
 		} catch (error) {
@@ -165,8 +167,9 @@ const uploadAvatar = async (tempFilePath: string) => {
 	uploading.value = true
 
 	try {
-		const avatarUrl = await uploadAvatarImage(tempFilePath)
-		userInfo.value.avatar = avatarUrl
+		const avatarAssetId = await uploadAvatarImage(tempFilePath)
+		userInfo.value.avatarAssetId = avatarAssetId
+		userInfo.value.avatar = avatarPreview.value
 		uni.showToast({
 			title: '头像上传成功',
 			icon: 'success'
@@ -207,7 +210,7 @@ const handleSave = async () => {
 	}
 
 	// 验证头像
-	if (!userInfo.value.avatar) {
+	if (!userInfo.value.avatarAssetId) {
 		uni.showToast({
 			title: '请选择头像',
 			icon: 'none'
@@ -221,7 +224,7 @@ const handleSave = async () => {
 		// 调用更新用户资料接口
 		const result = await updateUserProfile({
 			nickname: userInfo.value.nickname,
-			avatar: userInfo.value.avatar,
+			avatarAssetId: userInfo.value.avatarAssetId,
 			gender: userInfo.value.gender
 		})
 
@@ -237,7 +240,8 @@ const handleSave = async () => {
 			const updatedUserInfo = {
 				...parsed,
 				nickname: userInfo.value.nickname,
-				avatar: userInfo.value.avatar,
+				avatar: result.avatar,
+				avatarAssetId: result.avatarAssetId,
 				gender: userInfo.value.gender
 			}
 
@@ -277,7 +281,7 @@ const handleSkip = async () => {
 	try {
 		loading.value = true
 
-		// 生成默认昵称和头像
+		// 生成默认昵称
 		const cachedUserInfo = uni.getStorageSync('userInfo')
 		const parsed = typeof cachedUserInfo === 'string'
 			? JSON.parse(cachedUserInfo)
@@ -286,14 +290,11 @@ const handleSkip = async () => {
 		// 生成随机编号（3位数）
 		const randomNum = Math.floor(Math.random() * 900) + 100
 		const defaultNickname = `叨叨车友${randomNum}`
-		const defaultAvatar = '/static/logo.png' // 使用叨叨房车logo作为默认头像
-
-		logger.debug('[跳过完善信息] 生成默认信息:', { defaultNickname, defaultAvatar })
+		logger.debug('[跳过完善信息] 生成默认信息:', { defaultNickname })
 
 		// 调用后端API保存默认信息
 		await updateUserProfile({
 			nickname: defaultNickname,
-			avatar: defaultAvatar,
 			gender: 0
 		})
 
@@ -301,7 +302,8 @@ const handleSkip = async () => {
 		const updatedUserInfo = {
 			...parsed,
 			nickname: defaultNickname,
-			avatar: defaultAvatar,
+			avatar: parsed.avatar || '',
+			avatarAssetId: parsed.avatarAssetId || '',
 			gender: 0
 		}
 		uni.setStorageSync('userInfo', updatedUserInfo)

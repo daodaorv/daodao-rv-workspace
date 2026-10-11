@@ -204,8 +204,8 @@ describe('fulfillment task page flow guards', () => {
         equipmentStatus: '钥匙、桌椅、床品齐全',
         documentStatus: '行驶证、保单、交接单齐全',
         customerConfirmation: '客户已签收',
-        photoUrls: 'https://example.com/full-car.jpg',
-        signatureUrl: 'https://example.com/signature.jpg'
+        photoAssetIds: ['asset-full-car'],
+        signatureAssetId: 'asset-signature'
       }
     })
 
@@ -222,9 +222,9 @@ describe('fulfillment task page flow guards', () => {
     expect(plan.payload.completionResult?.checklist?.map((item) => item.label)).toEqual(
       expect.arrayContaining(['外观与车身', '内饰与卫生', '轮胎与仪表', '房车生活系统', '证件资料与客户确认'])
     )
-    expect(plan.payload.completionResult?.attachments).toEqual([
-      'https://example.com/full-car.jpg',
-      'https://example.com/signature.jpg'
+    expect(plan.payload.completionResult?.assetIds).toEqual([
+      'asset-full-car',
+      'asset-signature'
     ])
   })
 
@@ -247,7 +247,7 @@ describe('fulfillment task page flow guards', () => {
         equipmentItems: ['钥匙齐全', '灭火器有效'],
         documentItems: ['行驶证已核对', '保单已核对'],
         customerConfirmationOption: '客户已讲解并签收',
-        photoUrls: 'https://example.com/handover.jpg'
+        photoAssetIds: ['asset-handover']
       }
     })
 
@@ -267,6 +267,36 @@ describe('fulfillment task page flow guards', () => {
         expect.objectContaining({ label: '随车设备', remark: '钥匙齐全；灭火器有效' })
       ])
     )
+  })
+
+  it('rejects permanent URLs instead of treating them as task private assets', () => {
+    const plan = buildFulfillmentTaskActionPlan({
+      task: createTask(),
+      nextStatus: 'completed',
+      acting: false,
+      draft: { summary: '已核验车辆', mileage: '12', photoAssetIds: ['https://example.com/photo.jpg'] }
+    })
+
+    expect(plan).toMatchObject({ status: 'invalid', reason: 'invalid_assets' })
+  })
+
+  it('retains private asset IDs in completion results and nested evidence while dropping legacy attachments', () => {
+    const [task] = normalizeFulfillmentTaskListPayload({ tasks: [createTask({
+      completionResult: {
+        resultType: 'pc_admin_pickup_completion',
+        assetIds: [' asset-photo ', 'asset-photo', '', 42, 'https://example.com/photo.jpg'],
+        attachments: ['https://example.com/legacy.jpg'],
+        checklist: [{ code: 'pickup_signature', assetIds: [' asset-signature '], attachments: ['legacy.jpg'] }],
+        issueReports: [{ code: 'pickup_exception', assetIds: [' asset-photo '], attachments: ['legacy.jpg'] }]
+      }
+    })] }).tasks
+
+    expect(task?.completionResult).toMatchObject({
+      assetIds: ['asset-photo'],
+      checklist: [{ code: 'pickup_signature', assetIds: ['asset-signature'] }],
+      issueReports: [{ code: 'pickup_exception', assetIds: ['asset-photo'] }]
+    })
+    expect(JSON.stringify(task?.completionResult)).not.toContain('attachments')
   })
 
   it('marks accepted tasks as advanceable to in_progress', () => {

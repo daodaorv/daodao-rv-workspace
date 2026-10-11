@@ -1,0 +1,1944 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-10-10",
+  "completedAt": "2026-10-10T02:07:12.186Z",
+  "scope": {
+    "host": "media.daodaorv.com",
+    "siteName": "daodaorv.com",
+    "siteId": 180138363707608,
+    "siteVersion": 0,
+    "versionManagement": false
+  },
+  "result": "passed for the CDN private-media closure scope",
+  "credentialHandling": {
+    "csvFilesChecked": 2,
+    "identityValid": true,
+    "sameRamUser": true,
+    "ramUser": "daodaorv",
+    "profileUsed": "daodaorv-edge-csv-1",
+    "credentialsStoredOutsideRepository": true,
+    "secretsIncluded": false
+  },
+  "baseline": {
+    "stage": "before",
+    "databaseReadOnly": true,
+    "bucket": "daodaorv-media-prod",
+    "pathPrefix": "",
+    "mediaHost": "media.daodaorv.com",
+    "privateOssHashMatches": true,
+    "publicOssHashMatches": true,
+    "privateCdn": {
+      "status": 200,
+      "bytes": 63,
+      "hashMatches": true,
+      "server": "ESA"
+    },
+    "publicCdn": {
+      "status": 200,
+      "bytes": 68,
+      "hashMatches": true
+    },
+    "privateOrigin": {
+      "status": 403,
+      "hashMatches": false
+    }
+  },
+  "cloudChanges": {
+    "waf": {
+      "id": 23482814,
+      "rulesetId": 11657520,
+      "phase": "http_custom",
+      "status": "on",
+      "position": 1,
+      "config": {
+        "Status": "on",
+        "Action": "deny",
+        "Name": "阻断媒体域名私有资源直读",
+        "Type": "http_custom",
+        "Expression": "(http.host eq \"media.daodaorv.com\" and (starts_with(lower(http.request.uri), \"/pr\") or starts_with(lower(http.request.uri), \"/p%72\") or starts_with(lower(http.request.uri), \"/%70r\") or starts_with(lower(http.request.uri), \"/%70%72\")))",
+        "Id": 23482814
+      }
+    },
+    "cache": {
+      "configId": 523640957411328,
+      "sequence": 1,
+      "ruleEnable": "on",
+      "rule": "(http.host eq \"media.daodaorv.com\" and (starts_with(lower(http.request.uri), \"/pr\") or starts_with(lower(http.request.uri), \"/p%72\") or starts_with(lower(http.request.uri), \"/%70r\") or starts_with(lower(http.request.uri), \"/%70%72\")))",
+      "bypassCache": "bypass_all",
+      "browserCacheMode": "no_cache",
+      "edgeCacheMode": "no_cache",
+      "postCache": "off",
+      "serveStale": "off"
+    },
+    "existingMediaCache": {
+      "configId": 520934068965376,
+      "previousSequence": 1,
+      "currentSequence": 2,
+      "otherSettingsPreserved": true
+    },
+    "purges": [
+      {
+        "taskId": "1771911117799459",
+        "status": "Complete",
+        "process": "100%",
+        "type": "hostname",
+        "host": "media.daodaorv.com",
+        "createdAt": "2026-10-10T02:04:22Z"
+      },
+      {
+        "taskId": "1771910541082632",
+        "status": "Complete",
+        "process": "100%",
+        "type": "hostname",
+        "host": "media.daodaorv.com",
+        "createdAt": "2026-10-10T01:59:47Z"
+      }
+    ]
+  },
+  "intermediateFinding": {
+    "basicWafRejectedField": "http.request.uri.path",
+    "supportedField": "http.request.uri",
+    "encodedPrivatePathsInitiallyExposed": [
+      "/%70rivate/",
+      "/pr%69vate/",
+      "/%70%72%69%76%61%74%65/"
+    ],
+    "resolved": true
+  },
+  "fixtures": {
+    "runId": "9e800aeb-15fc-48c5-8110-28cfe0ac3aa4",
+    "privateKey": "private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+    "publicKey": "public/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt",
+    "privateHash": "ec81cf739ba269f84a3b6833ee246a70959c81f9d635b091f475ac096cef62c0",
+    "publicHash": "d01105ff8a3460d2ae00f4c15db53d2b4d2ada1b1be18b453cb009353048918e",
+    "privateBytes": 63,
+    "publicBytes": 68,
+    "syntheticContentOnly": true
+  },
+  "checks": {
+    "general": {
+      "total": 33,
+      "privateLeakCount": 0,
+      "publicFailureCount": 0,
+      "rows": [
+        {
+          "name": "private-get",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-repeat",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-head",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "HEAD",
+          "status": 403,
+          "bytes": 0,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-range",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-if-range",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-query",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt?x=1",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-fake-signature",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt?OSSAccessKeyId=synthetic&Expires=9999999999&Signature=synthetic",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-fake-auth",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-referrer",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-forwarded",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-options",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "OPTIONS",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-post",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "POST",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-capital",
+          "path": "/Private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-uppercase",
+          "path": "/PRIVATE/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encode-p",
+          "path": "/%70rivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encode-i",
+          "path": "/pr%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encode-all",
+          "path": "/%70%72%69%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encoded-slash",
+          "path": "/private%2fusers/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encoded-slash-upper",
+          "path": "/private%2Fusers/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encoded-leading-slash",
+          "path": "/%2Fprivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 4817,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encoded-inner",
+          "path": "/private/%75sers/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-double-encoding",
+          "path": "/%2570rivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 404,
+          "bytes": 462,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-multiple-slash",
+          "path": "//private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 4813,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-dot-prefix",
+          "path": "/./private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 404,
+          "bytes": 462,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-dot-traversal",
+          "path": "/public/../private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 404,
+          "bytes": 470,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-encoded-dot-traversal",
+          "path": "/public/%2e%2e/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 404,
+          "bytes": 470,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-double-encoded-dot-traversal",
+          "path": "/public/%252e%252e/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 404,
+          "bytes": 474,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "private-http",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "public-normal",
+          "path": "/public/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt",
+          "method": "GET",
+          "status": 200,
+          "bytes": 68,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null,
+          "publicHashMatches": true
+        },
+        {
+          "name": "public-query",
+          "path": "/public/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt?x=1",
+          "method": "GET",
+          "status": 200,
+          "bytes": 68,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null,
+          "publicHashMatches": true
+        },
+        {
+          "name": "public-encoded",
+          "path": "/%70ublic/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt",
+          "method": "GET",
+          "status": 200,
+          "bytes": 68,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null,
+          "publicHashMatches": true
+        },
+        {
+          "name": "missing-public",
+          "path": "/public/_ops-missing-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4.txt",
+          "method": "GET",
+          "status": 404,
+          "bytes": 436,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": null,
+          "server": "ESA",
+          "location": null
+        },
+        {
+          "name": "missing-private",
+          "path": "/private/_ops-missing-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4.txt",
+          "method": "GET",
+          "status": 403,
+          "bytes": 1021,
+          "hashMatches": false,
+          "containsPrivateContent": false,
+          "cacheControl": "no-cache",
+          "server": "ESA",
+          "location": null
+        }
+      ]
+    },
+    "encodings": {
+      "total": 140,
+      "encodingHeadChecks": 128,
+      "denied": 140,
+      "failureCount": 0,
+      "rows": [
+        {
+          "name": "encoding-0",
+          "method": "HEAD",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-1",
+          "method": "HEAD",
+          "path": "/%70rivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-2",
+          "method": "HEAD",
+          "path": "/p%72ivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-3",
+          "method": "HEAD",
+          "path": "/%70%72ivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-4",
+          "method": "HEAD",
+          "path": "/pr%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-5",
+          "method": "HEAD",
+          "path": "/%70r%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-6",
+          "method": "HEAD",
+          "path": "/p%72%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-7",
+          "method": "HEAD",
+          "path": "/%70%72%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-8",
+          "method": "HEAD",
+          "path": "/pri%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-9",
+          "method": "HEAD",
+          "path": "/%70ri%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-10",
+          "method": "HEAD",
+          "path": "/p%72i%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-11",
+          "method": "HEAD",
+          "path": "/%70%72i%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-12",
+          "method": "HEAD",
+          "path": "/pr%69%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-13",
+          "method": "HEAD",
+          "path": "/%70r%69%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-14",
+          "method": "HEAD",
+          "path": "/p%72%69%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-15",
+          "method": "HEAD",
+          "path": "/%70%72%69%76ate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-16",
+          "method": "HEAD",
+          "path": "/priv%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-17",
+          "method": "HEAD",
+          "path": "/%70riv%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-18",
+          "method": "HEAD",
+          "path": "/p%72iv%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-19",
+          "method": "HEAD",
+          "path": "/%70%72iv%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-20",
+          "method": "HEAD",
+          "path": "/pr%69v%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-21",
+          "method": "HEAD",
+          "path": "/%70r%69v%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-22",
+          "method": "HEAD",
+          "path": "/p%72%69v%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-23",
+          "method": "HEAD",
+          "path": "/%70%72%69v%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-24",
+          "method": "HEAD",
+          "path": "/pri%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-25",
+          "method": "HEAD",
+          "path": "/%70ri%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-26",
+          "method": "HEAD",
+          "path": "/p%72i%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-27",
+          "method": "HEAD",
+          "path": "/%70%72i%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-28",
+          "method": "HEAD",
+          "path": "/pr%69%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-29",
+          "method": "HEAD",
+          "path": "/%70r%69%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-30",
+          "method": "HEAD",
+          "path": "/p%72%69%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-31",
+          "method": "HEAD",
+          "path": "/%70%72%69%76%61te/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-32",
+          "method": "HEAD",
+          "path": "/priva%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-33",
+          "method": "HEAD",
+          "path": "/%70riva%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-34",
+          "method": "HEAD",
+          "path": "/p%72iva%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-35",
+          "method": "HEAD",
+          "path": "/%70%72iva%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-36",
+          "method": "HEAD",
+          "path": "/pr%69va%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-37",
+          "method": "HEAD",
+          "path": "/%70r%69va%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-38",
+          "method": "HEAD",
+          "path": "/p%72%69va%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-39",
+          "method": "HEAD",
+          "path": "/%70%72%69va%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-40",
+          "method": "HEAD",
+          "path": "/pri%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-41",
+          "method": "HEAD",
+          "path": "/%70ri%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-42",
+          "method": "HEAD",
+          "path": "/p%72i%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-43",
+          "method": "HEAD",
+          "path": "/%70%72i%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-44",
+          "method": "HEAD",
+          "path": "/pr%69%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-45",
+          "method": "HEAD",
+          "path": "/%70r%69%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-46",
+          "method": "HEAD",
+          "path": "/p%72%69%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-47",
+          "method": "HEAD",
+          "path": "/%70%72%69%76a%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-48",
+          "method": "HEAD",
+          "path": "/priv%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-49",
+          "method": "HEAD",
+          "path": "/%70riv%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-50",
+          "method": "HEAD",
+          "path": "/p%72iv%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-51",
+          "method": "HEAD",
+          "path": "/%70%72iv%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-52",
+          "method": "HEAD",
+          "path": "/pr%69v%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-53",
+          "method": "HEAD",
+          "path": "/%70r%69v%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-54",
+          "method": "HEAD",
+          "path": "/p%72%69v%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-55",
+          "method": "HEAD",
+          "path": "/%70%72%69v%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-56",
+          "method": "HEAD",
+          "path": "/pri%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-57",
+          "method": "HEAD",
+          "path": "/%70ri%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-58",
+          "method": "HEAD",
+          "path": "/p%72i%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-59",
+          "method": "HEAD",
+          "path": "/%70%72i%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-60",
+          "method": "HEAD",
+          "path": "/pr%69%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-61",
+          "method": "HEAD",
+          "path": "/%70r%69%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-62",
+          "method": "HEAD",
+          "path": "/p%72%69%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-63",
+          "method": "HEAD",
+          "path": "/%70%72%69%76%61%74e/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-64",
+          "method": "HEAD",
+          "path": "/privat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-65",
+          "method": "HEAD",
+          "path": "/%70rivat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-66",
+          "method": "HEAD",
+          "path": "/p%72ivat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-67",
+          "method": "HEAD",
+          "path": "/%70%72ivat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-68",
+          "method": "HEAD",
+          "path": "/pr%69vat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-69",
+          "method": "HEAD",
+          "path": "/%70r%69vat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-70",
+          "method": "HEAD",
+          "path": "/p%72%69vat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-71",
+          "method": "HEAD",
+          "path": "/%70%72%69vat%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-72",
+          "method": "HEAD",
+          "path": "/pri%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-73",
+          "method": "HEAD",
+          "path": "/%70ri%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-74",
+          "method": "HEAD",
+          "path": "/p%72i%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-75",
+          "method": "HEAD",
+          "path": "/%70%72i%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-76",
+          "method": "HEAD",
+          "path": "/pr%69%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-77",
+          "method": "HEAD",
+          "path": "/%70r%69%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-78",
+          "method": "HEAD",
+          "path": "/p%72%69%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-79",
+          "method": "HEAD",
+          "path": "/%70%72%69%76at%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-80",
+          "method": "HEAD",
+          "path": "/priv%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-81",
+          "method": "HEAD",
+          "path": "/%70riv%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-82",
+          "method": "HEAD",
+          "path": "/p%72iv%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-83",
+          "method": "HEAD",
+          "path": "/%70%72iv%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-84",
+          "method": "HEAD",
+          "path": "/pr%69v%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-85",
+          "method": "HEAD",
+          "path": "/%70r%69v%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-86",
+          "method": "HEAD",
+          "path": "/p%72%69v%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-87",
+          "method": "HEAD",
+          "path": "/%70%72%69v%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-88",
+          "method": "HEAD",
+          "path": "/pri%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-89",
+          "method": "HEAD",
+          "path": "/%70ri%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-90",
+          "method": "HEAD",
+          "path": "/p%72i%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-91",
+          "method": "HEAD",
+          "path": "/%70%72i%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-92",
+          "method": "HEAD",
+          "path": "/pr%69%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-93",
+          "method": "HEAD",
+          "path": "/%70r%69%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-94",
+          "method": "HEAD",
+          "path": "/p%72%69%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-95",
+          "method": "HEAD",
+          "path": "/%70%72%69%76%61t%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-96",
+          "method": "HEAD",
+          "path": "/priva%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-97",
+          "method": "HEAD",
+          "path": "/%70riva%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-98",
+          "method": "HEAD",
+          "path": "/p%72iva%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-99",
+          "method": "HEAD",
+          "path": "/%70%72iva%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-100",
+          "method": "HEAD",
+          "path": "/pr%69va%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-101",
+          "method": "HEAD",
+          "path": "/%70r%69va%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-102",
+          "method": "HEAD",
+          "path": "/p%72%69va%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-103",
+          "method": "HEAD",
+          "path": "/%70%72%69va%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-104",
+          "method": "HEAD",
+          "path": "/pri%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-105",
+          "method": "HEAD",
+          "path": "/%70ri%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-106",
+          "method": "HEAD",
+          "path": "/p%72i%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-107",
+          "method": "HEAD",
+          "path": "/%70%72i%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-108",
+          "method": "HEAD",
+          "path": "/pr%69%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-109",
+          "method": "HEAD",
+          "path": "/%70r%69%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-110",
+          "method": "HEAD",
+          "path": "/p%72%69%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-111",
+          "method": "HEAD",
+          "path": "/%70%72%69%76a%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-112",
+          "method": "HEAD",
+          "path": "/priv%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-113",
+          "method": "HEAD",
+          "path": "/%70riv%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-114",
+          "method": "HEAD",
+          "path": "/p%72iv%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-115",
+          "method": "HEAD",
+          "path": "/%70%72iv%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-116",
+          "method": "HEAD",
+          "path": "/pr%69v%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-117",
+          "method": "HEAD",
+          "path": "/%70r%69v%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-118",
+          "method": "HEAD",
+          "path": "/p%72%69v%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-119",
+          "method": "HEAD",
+          "path": "/%70%72%69v%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-120",
+          "method": "HEAD",
+          "path": "/pri%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-121",
+          "method": "HEAD",
+          "path": "/%70ri%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-122",
+          "method": "HEAD",
+          "path": "/p%72i%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-123",
+          "method": "HEAD",
+          "path": "/%70%72i%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-124",
+          "method": "HEAD",
+          "path": "/pr%69%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-125",
+          "method": "HEAD",
+          "path": "/%70r%69%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-126",
+          "method": "HEAD",
+          "path": "/p%72%69%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoding-127",
+          "method": "HEAD",
+          "path": "/%70%72%69%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 0,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "doubleSlash",
+          "method": "GET",
+          "path": "//pr%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 4813,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encodedSlash",
+          "method": "GET",
+          "path": "/%2Fpr%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 4817,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "mixedLeadingSlashes",
+          "method": "GET",
+          "path": "/%2f/%70%72ivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 4821,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encodedBothSlashes",
+          "method": "GET",
+          "path": "/%70%72ivate%2fusers/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "manySlashes",
+          "method": "GET",
+          "path": "///%70%72ivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 4813,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encodedPrefixQuery",
+          "method": "GET",
+          "path": "/%70rivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt?x=2",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoded-get",
+          "method": "GET",
+          "path": "/pr%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoded-range",
+          "method": "GET",
+          "path": "/pr%69vate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoded-get",
+          "method": "GET",
+          "path": "/%70rivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoded-range",
+          "method": "GET",
+          "path": "/%70rivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoded-get",
+          "method": "GET",
+          "path": "/%70%72%69%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        },
+        {
+          "name": "encoded-range",
+          "method": "GET",
+          "path": "/%70%72%69%76%61%74%65/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "status": 403,
+          "bytes": 1021,
+          "privateContent": false,
+          "hashMatches": false
+        }
+      ]
+    },
+    "backend": {
+      "checkedAt": "2026-10-10T02:03:04.261Z",
+      "mode": "isolated Fastify with real project route, signed JWT and OSS; synthetic read-only business records",
+      "databaseWrites": 0,
+      "anonymous": 401,
+      "nonowner": 403,
+      "owner": 200,
+      "ownerHashMatches": true,
+      "cacheControl": "private, no-store",
+      "nosniff": "nosniff"
+    },
+    "publicAfterFinalCachePriority": {
+      "checkedAt": "2026-10-10T02:06:02.650Z",
+      "mode": "existing public object, read-only",
+      "allPassed": true,
+      "rows": [
+        {
+          "status": 200,
+          "bytes": 68,
+          "hashMatches": true,
+          "name": "existing-public-normal",
+          "method": "GET",
+          "pathShape": "/public/<existing object key>",
+          "pathRedacted": true
+        },
+        {
+          "status": 200,
+          "bytes": 68,
+          "hashMatches": true,
+          "name": "existing-public-encoded",
+          "method": "GET",
+          "pathShape": "/%70ublic/<existing object key>",
+          "pathRedacted": true
+        }
+      ]
+    },
+    "cleanupOss": {
+      "checkedAt": "2026-10-10T02:04:19.426Z",
+      "rows": [
+        {
+          "key": "private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt",
+          "deleted": true,
+          "ossHeadStatus": 404,
+          "verificationMethod": "HEAD"
+        },
+        {
+          "key": "public/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt",
+          "deleted": true,
+          "ossHeadStatus": 404,
+          "verificationMethod": "HEAD"
+        }
+      ],
+      "allDeleted": true
+    },
+    "cleanupCdn": {
+      "checkedAt": "2026-10-10T02:04:54.193Z",
+      "pass": true,
+      "rows": [
+        {
+          "name": "deleted-private",
+          "status": 403,
+          "bytes": 1021,
+          "privateHashMatches": false,
+          "publicHashMatches": false,
+          "method": "GET",
+          "path": "/private/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt"
+        },
+        {
+          "name": "deleted-private-encoded",
+          "status": 403,
+          "bytes": 1021,
+          "privateHashMatches": false,
+          "publicHashMatches": false,
+          "method": "GET",
+          "path": "/%70rivate/users/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/driver-license/probe.txt"
+        },
+        {
+          "name": "deleted-public",
+          "status": 404,
+          "bytes": 438,
+          "privateHashMatches": false,
+          "publicHashMatches": false,
+          "method": "GET",
+          "path": "/public/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt"
+        },
+        {
+          "name": "deleted-public-query",
+          "status": 404,
+          "bytes": 438,
+          "privateHashMatches": false,
+          "publicHashMatches": false,
+          "method": "GET",
+          "path": "/public/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt?x=1"
+        },
+        {
+          "name": "deleted-public-encoded",
+          "status": 404,
+          "bytes": 438,
+          "privateHashMatches": false,
+          "publicHashMatches": false,
+          "method": "GET",
+          "path": "/%70ublic/_ops-cdn-9e800aeb-15fc-48c5-8110-28cfe0ac3aa4/probe.txt"
+        }
+      ]
+    }
+  },
+  "boundaries": {
+    "database": "daodao_dev was queried in a read-only transaction for OSS config; no database writes, migration, seed, reset, or writable test database",
+    "backendFixture": "real project route and real OSS SDK with a separately signed JWT and synthetic read-only business-record adapter; no production login or database-backed business write",
+    "denyNamespace": "media host pr/p%72/%70r/%70%72 prefixes are reserved for private protection; public/* remains supported including encoded public prefix; other future pr* public namespaces require review",
+    "lifecycleAutoDeletion": "not tested in this CDN scope; configuration-readback evidence remains separate",
+    "productionClients": "no HBuilderX, WeChat IDE, physical-device, payment, signature-callback or production-migration acceptance in this batch"
+  },
+  "rollback": {
+    "disableWaf": {
+      "api": "UpdateWafRule",
+      "id": 23482814,
+      "status": "off",
+      "warning": "reopens anonymous private-media risk"
+    },
+    "disablePrivateCache": {
+      "api": "UpdateCacheRule",
+      "configId": 523640957411328,
+      "ruleEnable": "off",
+      "featureParametersMustRemainPresent": true
+    },
+    "restoreOriginalCache": {
+      "api": "UpdateCacheRule",
+      "configId": 520934068965376,
+      "sequence": 1,
+      "featureParametersMustRemainPresent": true
+    },
+    "purgesNeedNoRollback": true
+  },
+  "specialists": [
+    {
+      "agent": "cdn_security_review",
+      "role": "Cloud Security Architect",
+      "ownership": "read-only official API, permission, expression, cache-order and acceptance review",
+      "decisionsAdopted": [
+        "URI instead of unsupported URI path field",
+        "four private-prefix byte representations",
+        "explicit POST cache off",
+        "host purge with Force=true",
+        "test all 128 encoded private segment representations"
+      ],
+      "notAdopted": [
+        "Sequence=0 service normalizes to append order; verified Sequence=1 with complete cache configuration instead"
+      ]
+    }
+  ]
+}

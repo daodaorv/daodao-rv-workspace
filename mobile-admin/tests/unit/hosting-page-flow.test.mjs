@@ -3,6 +3,13 @@ import assert from 'node:assert/strict'
 
 import { createHostingPageFlow } from '../../utils/hosting-page-logic.mjs'
 import { filterHostingTasksByView } from '../../utils/hosting-logic.mjs'
+import {
+  createPendingStaticParkingMedia,
+  hydrateStaticParkingRecords,
+  normalizeStaticParkingMedia,
+  requestPrivateMediaPreview,
+  staticParkingMediaAssetIds
+} from '../../utils/static-parking-media.mjs'
 
 function ref(value) {
   return { value }
@@ -27,14 +34,89 @@ function createState() {
   }
 }
 
+test('static parking media keeps assetId/type and only retains local pending preview', async () => {
+  const pending = createPendingStaticParkingMedia('wxfile://tmp/intake.jpg', 'image')
+  assert.deepEqual(pending, {
+    assetId: '',
+    type: 'image',
+    localPath: 'wxfile://tmp/intake.jpg',
+    previewUrl: 'wxfile://tmp/intake.jpg',
+    pending: true
+  })
+
+  assert.deepEqual(
+    normalizeStaticParkingMedia({ assetId: 'asset-1', type: 'image', url: 'https://oss.example/private.jpg' }),
+    { assetId: 'asset-1', type: 'image', localPath: '', previewUrl: '', pending: false }
+  )
+  assert.deepEqual(staticParkingMediaAssetIds([
+    { assetId: 'asset-1', type: 'image' },
+    { url: 'https://oss.example/should-not-be-submitted.jpg', type: 'image' },
+    pending
+  ]), ['asset-1'])
+})
+
+test('static parking records refresh through the authenticated private media reader', async () => {
+  const reads = []
+  const records = await hydrateStaticParkingRecords([
+    {
+      id: 'record-1',
+      media: [{ assetId: 'asset-1', type: 'image', url: 'https://oss.example/old-permanent-url.jpg' }],
+      updates: [{ id: 'update-1', media: [{ assetId: 'asset-2', type: 'video' }] }]
+    }
+  ], async (media) => {
+    reads.push(media.assetId)
+    return `blob:private-${media.assetId}`
+  })
+
+  assert.deepEqual(reads.sort(), ['asset-1', 'asset-2'])
+  assert.equal(records[0].media[0].previewUrl, 'blob:private-asset-1')
+  assert.equal(records[0].media[0].url, undefined)
+  assert.equal(records[0].updates[0].media[0].type, 'video')
+  assert.equal(records[0].updates[0].media[0].previewUrl, 'blob:private-asset-2')
+})
+
+test('private static parking media rejects cross-account reads instead of falling back to a URL', async () => {
+  const calls = []
+  await assert.rejects(
+    requestPrivateMediaPreview({
+      url: '/ops/v1/hosting/static-parking/application-b/media/asset-a',
+      token: 'worker-a-token',
+      requestImpl: (options) => {
+        calls.push(options)
+        options.success({ statusCode: 404, data: { code: 404, message: '媒体不存在或无权访问' } })
+      },
+      createObjectUrl: () => 'blob:should-not-be-created'
+    }),
+    (error) => error.statusCode === 404 && error.message === '媒体不存在或无权访问'
+  )
+  assert.deepEqual(calls.map((item) => item.header), [{ Authorization: 'Bearer worker-a-token' }])
+})
+
+test('private static parking media preview reads an authenticated binary response', async () => {
+  const calls = []
+  const preview = await requestPrivateMediaPreview({
+    url: '/ops/v1/hosting/static-parking/application-a/media/asset-a',
+    token: 'worker-a-token',
+    requestImpl: (options) => {
+      calls.push(options)
+      options.success({ statusCode: 200, data: new Uint8Array([1, 2, 3]), header: { 'content-type': 'image/png' } })
+    },
+    createObjectUrl: (data, mimeType) => `blob:${mimeType}:${data.byteLength}`
+  })
+
+  assert.equal(preview, 'blob:image/png:3')
+  assert.equal(calls[0].responseType, 'arraybuffer')
+  assert.deepEqual(calls[0].header, { Authorization: 'Bearer worker-a-token' })
+})
+
 const validHostingAssetIntakeInput = {
   vin: 'LFV3A24G9P3000001',
   licensePlate: 'ZJ-HOC-09',
   signerName: '王师傅',
-  signatureImage: '/signatures/hoc-1.png',
+  signatureAssetId: 'asset-signature-1',
   contractConfirmed: true,
   contractArchiveNo: 'HT-20260509-001',
-  contractFileUrl: '/contracts/hoc-1.pdf',
+  contractFileAssetId: 'asset-contract-1',
   vehicleEntryConfirmed: true,
   inventoryLocation: '上海中心仓'
 }
@@ -345,10 +427,10 @@ test('hosting page flow completes owner-car verification and reloads', async () 
       vin: 'LFV3A24G9P3000001',
       licensePlate: 'ZJ-HOC-09',
       signerName: '王师傅',
-      signatureImage: '/signatures/hoc-1.png',
+      signatureAssetId: 'asset-signature-1',
       contractConfirmed: true,
       contractArchiveNo: 'HT-20260509-001',
-      contractFileUrl: '/contracts/hoc-1.pdf',
+      contractFileAssetId: 'asset-contract-1',
       vehicleEntryConfirmed: true,
       inventoryLocation: '上海中心仓'
     }
@@ -369,16 +451,16 @@ test('hosting page flow completes owner-car verification and reloads', async () 
   ])
   assert.deepEqual(calls[1][4], {
     resultType: 'normal',
-    summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库'
+    summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库',
+    assetIds: ['asset-signature-1', 'asset-contract-1']
   })
   assert.deepEqual(calls[1][5], {
     vin: 'LFV3A24G9P3000001',
     licensePlate: 'ZJ-HOC-09',
-    signatureAssetUrl: '/signatures/hoc-1.png',
+    signatureAssetId: 'asset-signature-1',
     contractNo: 'HT-20260509-001',
-    contractFileUrl: '/contracts/hoc-1.pdf',
-    contractSignedAt: '2023-11-14T22:13:20.000Z',
-    photos: ['/signatures/hoc-1.png']
+    contractFileAssetId: 'asset-contract-1',
+    contractSignedAt: '2023-11-14T22:13:20.000Z'
   })
   assert.deepEqual(calls.slice(2), [
     ['fetchOpsTasks', { domain: 'hosting', page: 1, pageSize: 50 }],
@@ -421,10 +503,10 @@ test('hosting page flow blocks formal verification completion when intake fields
     vin: '   ',
     licensePlate: 'ZJ-HOC-09',
     signerName: '王师傅',
-    signatureImage: '/signatures/hoc-1.png',
+    signatureAssetId: '/signatures/hoc-1.png',
     contractConfirmed: false,
     contractArchiveNo: 'HT-20260509-001',
-    contractFileUrl: '/contracts/hoc-1.pdf',
+    contractFileAssetId: '/contracts/hoc-1.pdf',
     vehicleEntryConfirmed: true,
     inventoryLocation: '上海中心仓'
   })

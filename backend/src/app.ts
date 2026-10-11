@@ -89,6 +89,8 @@ import { registerSpecialOfferRoutes } from './routes/v1/special-offers.js'
 import { registerStoreRoutes } from './routes/v1/stores.js'
 import { registerTourRoutes } from './routes/v1/tours.js'
 import { registerUploadRoutes } from './routes/v1/upload.js'
+import { registerMediaUploadSessionRoutes } from './routes/v1/media-upload-sessions.js'
+import { registerMediaAssetRoutes } from './routes/v1/media-assets.js'
 import { registerUserRoutes } from './routes/v1/users.js'
 import { registerVehicleRoutes } from './routes/v1/vehicles.js'
 import { registerWalletRoutes } from './routes/v1/wallet.js'
@@ -194,6 +196,8 @@ export async function buildApp(config: AppConfig) {
     await registerOrderRoutes(instance)
     await registerPaymentRoutes(instance)
     await registerUploadRoutes(instance)
+    await registerMediaUploadSessionRoutes(instance)
+    await registerMediaAssetRoutes(instance)
     await registerPublicStaticParkingCustody(instance)
   }
 

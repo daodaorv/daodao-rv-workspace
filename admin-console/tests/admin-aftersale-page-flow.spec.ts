@@ -60,7 +60,7 @@ describe('admin aftersale page flow', () => {
             orderNo: ' DD1 ',
             reportType: ' breakdown ',
             description: ' failure ',
-            imageUrls: [],
+            imageAssetIds: [],
             contactPhone: '13800000000',
             status: ' reported ',
             customer: {},
@@ -275,7 +275,7 @@ describe('admin aftersale page flow', () => {
             orderNo: ' DD1 ',
             reportType: ' breakdown ',
             description: ' failure ',
-            imageUrls: [],
+            imageAssetIds: [],
             contactPhone: '13800000000',
             status: ' reported ',
             customer: {},
@@ -312,7 +312,7 @@ describe('admin aftersale page flow', () => {
           orderIdOrOrderNo: ' DD202605270001 ',
           reportType: ' rescue ',
           description: ' 协助客户道路救援 ',
-          images: [' https://example.com/admin/rescue-1.jpg ', '', 42],
+          imageAssetIds: [' asset-incident-1 ', '', 42],
           contactPhone: ' 13800000000 ',
           locationAddress: ' 杭州市滨江区江南大道 200 号 ',
           latitude: 30.2085,
@@ -327,7 +327,7 @@ describe('admin aftersale page flow', () => {
         orderIdOrOrderNo: 'DD202605270001',
         reportType: 'rescue',
         description: '协助客户道路救援',
-        images: ['https://example.com/admin/rescue-1.jpg'],
+        imageAssetIds: ['asset-incident-1'],
         contactPhone: '13800000000',
         location: {
           address: '杭州市滨江区江南大道 200 号',
@@ -378,7 +378,7 @@ describe('admin aftersale page flow', () => {
             orderNo: ' DD2 ',
             reportType: ' accident ',
             description: ' bumper damage ',
-            imageUrls: [],
+            imageAssetIds: [],
             contactPhone: '13800000000',
             status: ' reported ',
             customer: {},
@@ -468,7 +468,7 @@ describe('admin aftersale page flow', () => {
             orderNo: ' DDV1 ',
             reportType: ' violation ',
             description: ' traffic violation notice ',
-            imageUrls: [' https://example.com/violation.jpg ', 42],
+            imageAssetIds: [' asset-violation-1 ', 42],
             contactPhone: '13800000000',
             status: ' reported ',
             handlingTemplates: [
@@ -505,7 +505,7 @@ describe('admin aftersale page flow', () => {
       vehicleStatus: 'locked',
       dueAt: '',
       remark: 'IRV1 违章核查处理',
-      attachmentText: 'https://example.com/violation.jpg',
+      assetIdText: 'asset-violation-1',
       operationRecord: {
         recordType: 'inspection',
         title: 'IRV1 违章核查处理',
@@ -530,7 +530,7 @@ describe('admin aftersale page flow', () => {
             orderNo: ' DDS1 ',
             reportType: ' accident ',
             description: ' supplier repair and claim progress ',
-            imageUrls: [],
+            imageAssetIds: [],
             contactPhone: '13800000000',
             status: ' processing ',
             resolutionSummary: {
@@ -613,7 +613,7 @@ describe('admin aftersale page flow', () => {
             orderNo: ' DD3 ',
             reportType: ' accident ',
             description: ' side panel damage ',
-            imageUrls: [],
+            imageAssetIds: [],
             contactPhone: '13800000000',
             status: ' processing ',
             customer: {} ,
@@ -645,7 +645,7 @@ describe('admin aftersale page flow', () => {
             deductGuaranteeAmount: 200,
             resolution: ' customer covers repair gap ',
             negotiationSummary: ' phone confirmed ',
-            attachments: [' https://example.com/claim.jpg ', '', 12 as any],
+            assetIds: [' https://example.com/claim.jpg ', '', 12 as any],
             channelCallback: {
               jobId: ' cb-job-1 ',
               processingStatus: ' retry_scheduled ',
@@ -674,7 +674,7 @@ describe('admin aftersale page flow', () => {
       approvedClaimAmount: 1200,
       compensationAmount: 300,
       deductGuaranteeAmount: 200,
-      attachments: ['https://example.com/claim.jpg'],
+      assetIds: ['https://example.com/claim.jpg'],
       channelCallback: {
         jobId: 'cb-job-1',
         processingStatus: 'retry_scheduled',
@@ -703,7 +703,7 @@ describe('admin aftersale page flow', () => {
           deductGuaranteeAmount: 200,
           resolution: ' customer covers repair gap ',
           negotiationSummary: ' phone confirmed ',
-          attachments: [' https://example.com/claim.jpg ', '', 12 as any],
+          assetIds: [' https://example.com/claim.jpg ', '', 12 as any],
           status: 'confirmed'
         }
       })
@@ -721,7 +721,7 @@ describe('admin aftersale page flow', () => {
         deductGuaranteeAmount: 200,
         resolution: 'customer covers repair gap',
         negotiationSummary: 'phone confirmed',
-        attachments: ['https://example.com/claim.jpg'],
+        assetIds: ['https://example.com/claim.jpg'],
         status: 'confirmed'
       }
     })
@@ -781,7 +781,7 @@ describe('admin aftersale page flow', () => {
             orderNo: ' DD4 ',
             reportType: ' breakdown ',
             description: ' repair invoice ',
-            imageUrls: [],
+            imageAssetIds: [],
             contactPhone: '13800000000',
             status: ' processing ',
             customer: {},
@@ -814,9 +814,9 @@ describe('admin aftersale page flow', () => {
             taxValidationRemark: ' invoice checked ',
             taxValidatedAt: ' 2026-05-06T04:00:00.000Z ',
             taxValidatedById: ' admin-1 ',
-            taxValidationAttachments: [' https://example.com/tax.pdf ', '', 42 as any],
+            taxValidationAssetIds: [' https://example.com/tax.pdf ', '', 42 as any],
             description: ' invoice ',
-            attachments: [' https://example.com/invoice.jpg ', '', 42 as any],
+            assetIds: [' https://example.com/invoice.jpg ', '', 42 as any],
             status: ' pending ',
             createdAt: '2026-05-06T00:00:00.000Z'
           }
@@ -835,8 +835,8 @@ describe('admin aftersale page flow', () => {
       taxValidationRemark: 'invoice checked',
       taxValidatedAt: '2026-05-06T04:00:00.000Z',
       taxValidatedById: 'admin-1',
-      taxValidationAttachments: ['https://example.com/tax.pdf'],
-      attachments: ['https://example.com/invoice.jpg'],
+      taxValidationAssetIds: ['https://example.com/tax.pdf'],
+      assetIds: ['https://example.com/invoice.jpg'],
       status: 'pending'
     })
     expect(
@@ -851,7 +851,7 @@ describe('admin aftersale page flow', () => {
           amount: 980,
           taxAmount: 58.8,
           description: ' invoice ',
-          attachments: [' https://example.com/invoice.jpg ', '', 42 as any]
+          assetIds: [' https://example.com/invoice.jpg ', '', 42 as any]
         }
       })
     ).toEqual({
@@ -866,7 +866,7 @@ describe('admin aftersale page flow', () => {
         amount: 980,
         taxAmount: 58.8,
         description: 'invoice',
-        attachments: ['https://example.com/invoice.jpg']
+        assetIds: ['https://example.com/invoice.jpg']
       }
     })
     expect(
@@ -921,7 +921,7 @@ describe('admin aftersale page flow', () => {
         },
         status: 'valid',
         remark: ' invoice verified ',
-        attachments: [' https://example.com/tax.pdf ', '', 42 as any]
+        assetIds: [' https://example.com/tax.pdf ', '', 42 as any]
       })
     ).toEqual({
       status: 'ready',
@@ -930,7 +930,7 @@ describe('admin aftersale page flow', () => {
         expenseId: 'expense-1',
         status: 'valid',
         remark: 'invoice verified',
-        attachments: ['https://example.com/tax.pdf']
+        assetIds: ['https://example.com/tax.pdf']
       }
     })
     expect(
@@ -1015,12 +1015,12 @@ describe('admin aftersale page flow', () => {
             payeeAccountNo: ' 6222000011112222 ',
             payeeBankName: ' Hangzhou Bank ',
             settlementRemark: ' finance payable ',
-            attachments: [' https://example.com/vendor-invoice.jpg ', '', 42 as any],
+            assetIds: [' https://example.com/vendor-invoice.jpg ', '', 42 as any],
             status: ' pending ',
             paidAmount: 1280,
             paymentMethod: ' bank_transfer ',
             paymentReferenceNo: ' PAY-20260506001 ',
-            paymentProofAttachments: [' https://example.com/payment-proof.jpg ', '', 42 as any],
+            paymentProofAssetIds: [' https://example.com/payment-proof.jpg ', '', 42 as any],
             paymentRemark: ' paid offline ',
             paidAt: ' 2026-05-20T11:00:00.000Z ',
             paidById: ' admin-1 ',
@@ -1039,14 +1039,14 @@ describe('admin aftersale page flow', () => {
       payableAmount: 1280,
       taxAmount: 76.8,
       payeeAccountName: 'Repair vendor C Co.',
-      attachments: ['https://example.com/vendor-invoice.jpg'],
+      assetIds: ['https://example.com/vendor-invoice.jpg'],
       status: 'pending'
     })
     expect(settlements.settlements[0]).toMatchObject({
       paidAmount: 1280,
       paymentMethod: 'bank_transfer',
       paymentReferenceNo: 'PAY-20260506001',
-      paymentProofAttachments: ['https://example.com/payment-proof.jpg'],
+      paymentProofAssetIds: ['https://example.com/payment-proof.jpg'],
       paymentRemark: 'paid offline',
       paidAt: '2026-05-20T11:00:00.000Z',
       paidById: 'admin-1'
@@ -1063,7 +1063,7 @@ describe('admin aftersale page flow', () => {
           payeeBankName: ' Hangzhou Bank ',
           plannedPayAt: ' 2026-05-20T10:00:00.000Z ',
           settlementRemark: ' finance payable ',
-          attachments: [' https://example.com/vendor-invoice.jpg ', '', 42 as any],
+          assetIds: [' https://example.com/vendor-invoice.jpg ', '', 42 as any],
           status: 'pending'
         }
       })
@@ -1079,7 +1079,7 @@ describe('admin aftersale page flow', () => {
         payeeBankName: 'Hangzhou Bank',
         plannedPayAt: '2026-05-20T10:00:00.000Z',
         settlementRemark: 'finance payable',
-        attachments: ['https://example.com/vendor-invoice.jpg'],
+        assetIds: ['https://example.com/vendor-invoice.jpg'],
         status: 'pending'
       }
     })
@@ -1175,7 +1175,7 @@ describe('admin aftersale page flow', () => {
           paidAmount: 1280,
           paymentMethod: ' bank_transfer ',
           paymentReferenceNo: ' PAY-20260506002 ',
-          paymentProofAttachments: [' https://example.com/payment-proof.jpg ', '', 42 as any],
+          paymentProofAssetIds: [' https://example.com/payment-proof.jpg ', '', 42 as any],
           paymentRemark: ' offline bank payment '
         }
       })
@@ -1187,7 +1187,7 @@ describe('admin aftersale page flow', () => {
         paidAmount: 1280,
         paymentMethod: 'bank_transfer',
         paymentReferenceNo: 'PAY-20260506002',
-        paymentProofAttachments: ['https://example.com/payment-proof.jpg'],
+        paymentProofAssetIds: ['https://example.com/payment-proof.jpg'],
         paymentRemark: 'offline bank payment'
       }
     })
@@ -1278,7 +1278,7 @@ describe('admin aftersale page flow', () => {
             compensationAmount: 300,
             deductGuaranteeAmount: 0,
             resolution: ' insurer claim pending ',
-            attachments: [],
+            assetIds: [],
             status: ' confirmed ',
             createdAt: '2026-05-09T00:00:00.000Z'
           }
@@ -1422,7 +1422,7 @@ describe('admin aftersale page flow', () => {
           paidAmount: 1280,
           paymentMethod: ' bank_transfer ',
           paymentReferenceNo: ' PAY-CB-1 ',
-          paymentProofAttachments: [' https://example.com/payment-callback.jpg ', '', 42 as any],
+          paymentProofAssetIds: [' https://example.com/payment-callback.jpg ', '', 42 as any],
           paymentRemark: ' bank callback paid ',
           channel: ' mock_bank ',
           channelTransactionNo: ' BANK-CB-1 ',
@@ -1440,7 +1440,7 @@ describe('admin aftersale page flow', () => {
         paidAmount: 1280,
         paymentMethod: 'bank_transfer',
         paymentReferenceNo: 'PAY-CB-1',
-        paymentProofAttachments: ['https://example.com/payment-callback.jpg'],
+        paymentProofAssetIds: ['https://example.com/payment-callback.jpg'],
         paymentRemark: 'bank callback paid',
         channel: 'mock_bank',
         channelTransactionNo: 'BANK-CB-1',

@@ -7,6 +7,7 @@ import {
   normalizeOptionalStringParam
 } from './params'
 import type { AdminAgreementVersionListPayload, AdminAgreementVersionListQuery, AdminAgreementVersionRecord, CreateAdminAgreementVersionParams, UpdateAdminAgreementVersionParams } from './types/agreements'
+import type { AdminUploadAssetPayload } from './types/shared'
 import type { AdminFeedbackTicketListPayload, AdminFeedbackTicketListQuery, AdminFeedbackTicketRecord, AdminHelpArticleListPayload, AdminHelpArticleListQuery, AdminHelpArticleRecord, AdminHelpCategoryListPayload, AdminHelpCategoryListQuery, AdminHelpCategoryRecord, CreateAdminHelpArticleParams, DeleteAdminHelpArticleResult, UpdateAdminFeedbackTicketParams, UpdateAdminHelpArticleParams, UpdateAdminHelpCategoryParams } from './types/help'
 
 function normalizeOptionalNonNegativeInteger(value: unknown) {
@@ -158,7 +159,7 @@ function buildArticleCreatePayload(params: CreateAdminHelpArticleParams) {
     categoryId: normalizeRequiredHelpString(input.categoryId, 'categoryId'),
     title: normalizeRequiredHelpString(input.title, 'title'),
     summary: normalizeRequiredHelpString(input.summary, 'summary'),
-    content: normalizeRequiredHelpString(input.content, 'content')
+    richContent: input.richContent && typeof input.richContent === 'object' ? input.richContent : (() => { throw new TypeError('richContent is required') })()
   }
 
   assignOptionalString(payload, 'id', input.id)
@@ -175,14 +176,14 @@ function buildArticleUpdatePayload(params: UpdateAdminHelpArticleParams) {
   const categoryId = normalizeOptionalStringParam(input.categoryId)
   const title = normalizeOptionalStringParam(input.title)
   const summary = normalizeOptionalStringParam(input.summary)
-  const content = normalizeOptionalStringParam(input.content)
+  const richContent = input.richContent
   const status = normalizeHelpArticleStatus(input.status)
   const sort = normalizeOptionalNonNegativeInteger(input.sort)
 
   if (categoryId) payload.categoryId = categoryId
   if (title) payload.title = title
   if (summary) payload.summary = summary
-  if (content) payload.content = content
+  if (richContent && typeof richContent === 'object') payload.richContent = richContent
   if (typeof input.isHot === 'boolean') payload.isHot = input.isHot
   if (status) payload.status = status
   if (typeof sort === 'number') payload.sort = sort
@@ -303,6 +304,16 @@ export function updateAdminHelpArticle(articleId: string, params: UpdateAdminHel
       method: 'PATCH',
       body: JSON.stringify(buildArticleUpdatePayload(params))
     }
+  )
+}
+
+export function uploadAdminHelpArticleAsset(articleId: string, file: File, kind: 'image' | 'video' = 'image') {
+  const formData = new FormData()
+  formData.append('file', file)
+  const purpose = kind === 'video' ? 'video' : 'gallery'
+  return request<AdminUploadAssetPayload & { assetId: string }>(
+    `/admin/v1/help/articles/${encodeRequiredPathParam(articleId, 'articleId')}/assets/upload?purpose=${purpose}`,
+    { method: 'POST', body: formData }
   )
 }
 

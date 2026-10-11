@@ -1,5 +1,6 @@
 import type { AdminVehicleListPayload, AdminVehicleInventoryCalendarDay, AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarQuery, AdminVehicleInventoryCalendarSummary, AdminVehicleInventoryCalendarStoreBreakdownItem, AdminVehicleInventoryCalendarStoreRiskAlert, AdminVehicleInventoryCalendarTransferFlowRouteRecord, AdminVehicleInventoryCalendarTransferFlowSummary, AdminVehicleInventoryCalendarTransferFlowStatusItem, AdminVehicleInventoryCalendarVehicle, AdminVehicleInventoryCalendarVehicleDay, AdminVehicleInventoryCalendarVehicleUtilizationItem, AdminVehicleLockRecord, AdminVehicleOperationRecord, AdminVehicleProfileRiskAlert, AdminVehicleRecord, AdminVehicleTelematicsReadiness, AdminVehicleTransferRecord, CreateAdminVehicleParams, CreateAdminVehicleLockParams, CreateAdminVehicleOperationRecordParams, RetireAdminVehicleParams, TransferAdminVehicleParams, UpdateAdminVehicleProfileParams } from '@/api/types/vehicles'
 import type { PaginationPayload } from '@/api/types/shared'
+import { htmlToRichContentDocument, normalizeRichContentHtml, richContentToHtml, type RichContentDocument } from '@/shared/rich-content'
 
 type UnsafeRecord = Record<string, unknown>
 
@@ -21,21 +22,7 @@ function normalizeString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-export function normalizeRichTextHtml(value: unknown) {
-  const normalized = normalizeString(value)
-  if (!normalized) {
-    return ''
-  }
-
-  const hasMedia = /<(img|video|audio|iframe)\b/i.test(normalized)
-  const textContent = normalized
-    .replace(/<br\s*\/?>/gi, '')
-    .replace(/&nbsp;/gi, '')
-    .replace(/<[^>]+>/g, '')
-    .trim()
-
-  return hasMedia || textContent ? normalized : ''
-}
+export const normalizeRichTextHtml = normalizeRichContentHtml
 
 export function normalizeVehicleSourceType(value: unknown) {
   const normalized = normalizeString(value)
@@ -155,7 +142,7 @@ export function normalizeAdminVehicleOperationRecordPayload(value: unknown): Adm
     mileage: normalizeOptionalNumber(source.mileage) ?? null,
     handlerName: normalizeString(source.handlerName) || null,
     description: normalizeString(source.description) || null,
-    attachments: normalizeStringArray(source.attachments),
+    assetIds: normalizeStringArray(source.assetIds),
     createdById: normalizeString(source.createdById) || null,
     createdAt: normalizeString(source.createdAt),
     updatedAt: normalizeString(source.updatedAt)
@@ -236,12 +223,11 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     beds: normalizeNumber(source.beds),
     transmission: normalizeString(source.transmission),
     fuelType: normalizeString(source.fuelType),
-    description: normalizeString(source.description),
+    richContent: source.richContent,
     image: normalizeString(source.image),
     images: Array.isArray(source.images) ? source.images : [],
     features: Array.isArray(source.features) ? source.features : [],
     parameters: isRecord(source.parameters) ? source.parameters : {},
-    configurations: Array.isArray(source.configurations) ? source.configurations : [],
     dimensions: isRecord(source.dimensions) ? {
       lengthMm: normalizeNumber(source.dimensions.lengthMm) || undefined,
       widthMm: normalizeNumber(source.dimensions.widthMm) || undefined,
@@ -249,6 +235,7 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     } : {},
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
+    // 仅供托管/静态停放等运营流程读取；车辆主档表单不再录入或写入。
     vin: normalizeString(source.vin) || null,
     businessForms: Array.isArray(source.businessForms) ? source.businessForms.filter((v): v is string => typeof v === 'string') : [],
     sourceType: normalizeVehicleSourceType(source.sourceType),
@@ -257,7 +244,6 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     insuranceExpireAt: normalizeString(source.insuranceExpireAt) || null,
     inspectionExpireAt: normalizeString(source.inspectionExpireAt) || null,
     nextMaintenanceAt: normalizeString(source.nextMaintenanceAt) || null,
-    assetOwner: normalizeString(source.assetOwner) || null,
     adminNotes: normalizeString(source.adminNotes) || null,
     telematicsProvider: normalizeString(source.telematicsProvider) || null,
     telematicsDeviceId: normalizeString(source.telematicsDeviceId) || null,
@@ -576,18 +562,17 @@ export interface AdminVehicleProfileForm {
   imagesText: string
   featuresText: string
   parametersText: string
-  configurationsText: string
-  dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
+    dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tagsText: string
   licensePlate: string
-  vin: string
+  /** @deprecated 仅兼容旧测试夹具，新增/编辑主档不会读取或提交。 */
+  vin?: string
   sourceType: string
   operationCertificateNo: string
   insuranceStatus: string
   insuranceExpireAt: string
   inspectionExpireAt: string
   nextMaintenanceAt: string
-  assetOwner: string
   adminNotes: string
   telematicsProvider: string
   telematicsDeviceId: string
@@ -614,7 +599,7 @@ export interface AdminVehicleOperationRecordForm {
   mileage?: number
   handlerName?: string
   description?: string
-  attachmentsText?: string
+  assetIds?: string[]
 }
 
 export interface AdminVehicleTransferForm {
@@ -629,7 +614,7 @@ export interface AdminVehicleRetireForm {
   occurredAt?: string
   reason: string
   description?: string
-  attachmentsText?: string
+  assetIds?: string[]
 }
 
 export interface AdminVehicleCreateForm {
@@ -647,20 +632,20 @@ export interface AdminVehicleCreateForm {
   images: string[]
   features: string[]
   parametersText: string
-  configurations?: string[]
+  
   dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
   brandModelProfileId?: string
   storeId: string
   status?: string
   licensePlate: string
-  vin: string
+  /** @deprecated 仅兼容旧测试夹具，新增/编辑主档不会读取或提交。 */
+  vin?: string
   sourceType?: string
   operationCertificateNo?: string
   insuranceStatus?: string
   insuranceExpireAt?: string
   inspectionExpireAt?: string
   nextMaintenanceAt?: string
-  assetOwner?: string
   adminNotes?: string
   telematicsProvider?: string
   telematicsDeviceId?: string
@@ -827,16 +812,14 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     beds: vehicle?.beds ?? 0,
     transmission: vehicle?.transmission ?? '',
     fuelType: vehicle?.fuelType ?? '',
-    description: vehicle?.description ?? '',
+    description: vehicle?.richContent ? richContentToHtml(vehicle.richContent as RichContentDocument) : '',
     image: vehicle?.image ?? '',
     imagesText: normalizeStringArray(vehicle?.images).join('\n'),
     featuresText: normalizeStringArray(vehicle?.features).join('\n'),
     parametersText: vehicle && vehicle.parameters ? JSON.stringify(vehicle.parameters, null, 2) : '',
-    configurationsText: normalizeStringArray(vehicle?.configurations).join('\n'),
     dimensions: vehicle?.dimensions ?? {},
     tagsText: normalizeStringArray(vehicle?.tags).join('\n'),
     licensePlate: vehicle?.licensePlate ?? '',
-    vin: vehicle?.vin ?? '',
     businessForms: vehicle?.businessForms ?? [],
     sourceType: normalizeVehicleSourceType(vehicle?.sourceType),
     operationCertificateNo: vehicle?.operationCertificateNo ?? '',
@@ -844,7 +827,6 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     insuranceExpireAt: normalizeDateInput(vehicle?.insuranceExpireAt),
     inspectionExpireAt: normalizeDateInput(vehicle?.inspectionExpireAt),
     nextMaintenanceAt: normalizeDateInput(vehicle?.nextMaintenanceAt),
-    assetOwner: vehicle?.assetOwner ?? '',
     adminNotes: vehicle?.adminNotes ?? '',
     telematicsProvider: vehicle?.telematicsProvider ?? '',
     telematicsDeviceId: vehicle?.telematicsDeviceId ?? '',
@@ -870,10 +852,9 @@ export function buildVehicleCreatePlan(options: {
   const rentalBasePriceCents = Math.round(options.form.rentalBasePrice * 100)
   const storeId = normalizeString(options.form.storeId)
   const licensePlate = normalizeString(options.form.licensePlate)
-  const vin = normalizeString(options.form.vin)
   const reason = normalizeString(options.form.reason)
 
-  if (!name || !brand || !model || !vehicleType || !Number.isSafeInteger(rentalBasePriceCents) || rentalBasePriceCents < 0 || !options.form.businessForms?.length || !storeId || !licensePlate || !vin || !reason) {
+  if (!name || !brand || !model || !vehicleType || !Number.isSafeInteger(rentalBasePriceCents) || rentalBasePriceCents < 0 || !options.form.businessForms?.length || !storeId || !licensePlate || !reason) {
     return { status: 'invalid', message: 'invalid vehicle create form' } as const
   }
 
@@ -887,15 +868,13 @@ export function buildVehicleCreatePlan(options: {
     brandModelProfileId: options.form.brandModelProfileId,
     seats: options.form.seats, beds: options.form.beds,
     transmission: options.form.transmission, fuelType: options.form.fuelType,
-    description: options.form.description,
+    richContent: htmlToRichContentDocument(options.form.description),
     images: [...options.form.images], features: [...options.form.features],
     parameters: paramResult.value,
-    configurations: [...(options.form.configurations ?? [])],
-    dimensions: options.form.dimensions,
+        dimensions: options.form.dimensions,
     storeId,
     status: normalizeString(options.form.status) || 'offline',
     licensePlate,
-    vin,
     businessForms: options.form.businessForms,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
@@ -903,7 +882,6 @@ export function buildVehicleCreatePlan(options: {
     insuranceExpireAt: normalizeDateTimeInput(options.form.insuranceExpireAt),
     inspectionExpireAt: normalizeDateTimeInput(options.form.inspectionExpireAt),
     nextMaintenanceAt: normalizeDateTimeInput(options.form.nextMaintenanceAt),
-    assetOwner: normalizeString(options.form.assetOwner),
     adminNotes: normalizeString(options.form.adminNotes),
     telematicsProvider: normalizeString(options.form.telematicsProvider),
     telematicsDeviceId: normalizeString(options.form.telematicsDeviceId),
@@ -953,16 +931,14 @@ export function buildVehicleProfileUpdatePlan(options: {
     beds: normalizeNumber(options.form.beds),
     transmission: normalizeString(options.form.transmission),
     fuelType: normalizeString(options.form.fuelType),
-    description: normalizeRichTextHtml(options.form.description),
+    richContent: htmlToRichContentDocument(options.form.description),
     image: normalizeString(options.form.image),
     images: linesToStrings(options.form.imagesText),
     features: linesToStrings(options.form.featuresText),
     parameters: paramResult.value,
-    configurations: linesToStrings(options.form.configurationsText),
     dimensions: options.form.dimensions,
     tags: linesToStrings(options.form.tagsText),
     licensePlate: normalizeString(options.form.licensePlate),
-    vin: normalizeString(options.form.vin),
     businessForms: options.form.businessForms,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
@@ -970,7 +946,6 @@ export function buildVehicleProfileUpdatePlan(options: {
     insuranceExpireAt: normalizeDateTimeInput(options.form.insuranceExpireAt),
     inspectionExpireAt: normalizeDateTimeInput(options.form.inspectionExpireAt),
     nextMaintenanceAt: normalizeDateTimeInput(options.form.nextMaintenanceAt),
-    assetOwner: normalizeString(options.form.assetOwner),
     adminNotes: normalizeString(options.form.adminNotes),
     telematicsProvider: normalizeString(options.form.telematicsProvider),
     telematicsDeviceId: normalizeString(options.form.telematicsDeviceId),
@@ -1054,7 +1029,7 @@ export function buildVehicleOperationRecordPlan(options: {
     mileage: normalizeOptionalNumber(options.form.mileage),
     handlerName: normalizeString(options.form.handlerName),
     description: normalizeString(options.form.description),
-    attachments: linesToStrings(options.form.attachmentsText)
+    assetIds: [...new Set((options.form.assetIds ?? []).map((item) => item.trim()).filter(Boolean))]
   }
 
   const cleaned = Object.fromEntries(
@@ -1128,7 +1103,7 @@ export function buildVehicleRetirePlan(options: {
     occurredAt,
     reason,
     description: normalizeString(options.form.description),
-    attachments: linesToStrings(options.form.attachmentsText)
+    assetIds: [...new Set((options.form.assetIds ?? []).map((item) => item.trim()).filter(Boolean))]
   }
 
   const cleaned = Object.fromEntries(
@@ -1199,3 +1174,5 @@ export function buildVehicleStatusPlan(options: {
     reason
   } as const
 }
+
+

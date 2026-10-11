@@ -11,9 +11,9 @@ beforeAll(async () => {
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13900000000', password: 'Passw0rd!' } })
   token = login.json().data.token
-  const { dimensions: _dims, ...template } = await prisma.vehicle.findFirstOrThrow()
+  const { dimensions: _dims, richContent: _richContent, ...template } = await prisma.vehicle.findFirstOrThrow()
   for (const [suffix, type] of [['new', 'motorhome_a'], ['alias', 'A型房车'], ['broad', 'motorhome']]) {
-    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], parameters: {}, configurations: [], dimensions: {}, tags: [], id: `${prefix}-${suffix}`, vehicleType: type, vin: null, licensePlate: null, status: 'available' } })
+    await prisma.vehicle.create({ data: { ...template, businessForms: ['rental'], images: [], features: [], parameters: {}, dimensions: {}, tags: [], id: `${prefix}-${suffix}`, vehicleType: type, vin: null, licensePlate: null, status: 'available' } })
   }
 })
 afterAll(async () => {
@@ -60,3 +60,4 @@ it('round trips all 7 package types using stable codes', async () => {
   const response = await app.inject({ method: 'GET', url: '/api/v1/hosting/static-parking/plans' })
   expect(response.json().data.plans.filter((plan: { name: string }) => plan.name.startsWith(prefix))).toHaveLength(7)
 })
+

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view class="detail-page">
     <view v-if="loading" class="page-state">
       <u-loading-icon size="32" text="加载中..." />
@@ -170,6 +170,7 @@ import {
   PostType
 } from '@/api/community'
 import { logger } from '@/utils/logger'
+import { renderRichContent } from '@/utils/rich-content'
 
 const defaultAvatar = '/static/default-avatar.png'
 
@@ -227,15 +228,7 @@ const currentUserId = computed(() => {
 
 const isSelfPost = computed(() => currentUserId.value !== '' && currentUserId.value === post.value.userId)
 
-const formattedContent = computed(() => {
-  const escaped = (post.value.content || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\n/g, '<br/>')
-
-  return `<div style="font-size: 16px; line-height: 1.8; color: #333;">${escaped}</div>`
-})
+const formattedContent = computed(() => renderRichContent(post.value.richContent))
 
 function getDetailRedirectUrl() {
   return `/pages/community-sub/detail?id=${postId.value}`

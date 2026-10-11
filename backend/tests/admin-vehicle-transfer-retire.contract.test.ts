@@ -58,6 +58,16 @@ async function resetLifecycleFixtures() {
     }
   })
 
+  const admin = await prisma.account.findUnique({ where: { phone: '13900000000' }, select: { id: true } })
+  if (admin) {
+    await prisma.fileAsset.deleteMany({
+      where: {
+        uploadedBy: admin.id,
+        objectKey: { startsWith: 'private/vehicles/vehicle_001/attachment/' }
+      }
+    })
+  }
+
   await prisma.vehicle.update({
     where: { id: 'vehicle_001' },
     data: {
@@ -192,6 +202,24 @@ describe('admin vehicle transfer and retire contract', () => {
   })
 
   it('retires a vehicle with operation records, audit logs and public availability protection', async () => {
+    const admin = await prisma.account.findUnique({ where: { phone: '13900000000' }, select: { id: true } })
+    if (!admin) throw new Error('admin fixture missing')
+    const assetId = `vehicle-retire-${Date.now()}`
+    await prisma.fileAsset.create({
+      data: {
+        id: assetId,
+        kind: 'vehicle-operation-attachment',
+        url: '',
+        path: `private/vehicles/vehicle_001/attachment/${assetId}.pdf`,
+        objectKey: `private/vehicles/vehicle_001/attachment/${assetId}.pdf`,
+        filename: `${assetId}.pdf`,
+        mimeType: 'application/pdf',
+        size: 10,
+        uploadedBy: admin.id,
+        storageProvider: 'oss',
+        mirrorStatus: 'synced'
+      }
+    })
     const response = await app.inject({
       method: 'POST',
       url: '/api/admin/v1/vehicles/vehicle_001/retire',
@@ -203,7 +231,7 @@ describe('admin vehicle transfer and retire contract', () => {
         occurredAt: '2026-11-01T08:00:00.000Z',
         reason: 'fleet lifecycle complete',
         description: 'Removed from rentable fleet after lifecycle review',
-        attachments: ['https://example.com/retire/review.pdf']
+        assetIds: [assetId]
       }
     })
 
@@ -219,7 +247,7 @@ describe('admin vehicle transfer and retire contract', () => {
           vehicleId: 'vehicle_001',
           recordType: 'retire',
           title: 'fleet lifecycle complete',
-          description: 'Removed from rentable fleet after lifecycle review'
+        description: 'Removed from rentable fleet after lifecycle review'
         }
       }
     })

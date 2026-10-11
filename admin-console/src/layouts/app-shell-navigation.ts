@@ -13,8 +13,8 @@ export interface AppShellMenuGroup {
   items: AppShellMenuItem[]
 }
 
-const cooperationEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true'
-const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'
+const cooperationEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED !== 'false'
+const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED !== 'false'
 
 // 唯一菜单定义：按当前业务事实源归属。
 export const menuGroups: AppShellMenuGroup[] = [
@@ -63,7 +63,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/stores', label: '城市门店', helper: '门店与资源配置', actionCode: 'stores.view' },
   ] },
   { key: 'finance', label: '财务资金', helper: '收付款、分润、供应商应付与审核', items: [
-    { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润方案与结算、供应商应付分账处理', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view', ...(commissionEnabled ? ['commission.manage'] : [])] : [])] },
+    { to: '/finance/settlements', label: '对账与结算中心', helper: '合作应收、分润方案与结算、供应商应付分账处理', actionCode: 'finance.view', anyActionCodes: ['finance.view', ...(cooperationEnabled ? ['cooperation.finance.view'] : []), ...(commissionEnabled ? ['commission.manage'] : [])] },
     { to: '/finance', label: '财务中心', helper: '支付单与流水', actionCode: 'finance.view' },
     { to: '/orders/review', label: '支付审核', helper: '跨业务凭证审核', actionCode: 'payment.review' },
     { to: '/wallet/withdrawals', label: '提现审核', helper: '钱包资金流', actionCode: 'wallet.withdrawals.view' },

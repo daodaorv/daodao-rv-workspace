@@ -173,6 +173,34 @@
           <el-form-item label="门店说明">
             <el-input v-model="editForm.description" type="textarea" :rows="3" :placeholder="STORE_DESCRIPTION_TEMPLATE" />
           </el-form-item>
+          <section class="store-media" aria-labelledby="store-media-title">
+            <h3 id="store-media-title" class="section-title">门店图片</h3>
+            <p v-if="createVisible" class="field-hint">请先保存门店，再上传封面、相册和位置辅助图片。</p>
+            <template v-else-if="selectedStoreDetail">
+              <div class="store-media__controls">
+                <label for="store-image-purpose">图片用途</label>
+                <select id="store-image-purpose" v-model="storeImagePurpose" :disabled="storeImageUploading">
+                  <option value="cover">封面</option>
+                  <option value="gallery">相册</option>
+                  <option value="location">位置辅助图</option>
+                </select>
+                <label for="store-image-file">从本地上传图片</label>
+                <input id="store-image-file" type="file" accept="image/jpeg,image/png,image/webp" :disabled="storeImageUploading || Boolean(activeStoreId)" @change="uploadStoreImage" />
+              </div>
+              <p class="field-hint">支持 JPG、PNG、WebP，单张不超过 20 MB。选取后立即保存；封面会显示在第一张。</p>
+              <p v-if="storeImageUploading" role="status">正在上传门店图片…</p>
+              <p v-if="storeImageError" role="alert" class="store-media__error">{{ storeImageError }}</p>
+              <div v-if="selectedStoreDetail.images?.length" class="store-media__gallery">
+                <figure v-for="(image, index) in (selectedStoreDetail.images ?? [])" :key="image">
+                  <a :href="image" target="_blank" rel="noopener noreferrer" :aria-label="`查看门店图片 ${index + 1}`">
+                    <img :src="image" :alt="`${selectedStoreDetail.name}门店图片 ${index + 1}`" loading="lazy" />
+                  </a>
+                  <figcaption>{{ index === 0 ? '封面' : `图片 ${index + 1}` }}</figcaption>
+                </figure>
+              </div>
+              <p v-else class="empty-hint">暂无门店图片，请从本地上传。</p>
+            </template>
+          </section>
           <el-form-item :label="createVisible ? '创建原因' : '变更原因'">
             <el-input v-model="editForm.reason" />
           </el-form-item>
@@ -411,7 +439,8 @@ import {
   updateAdminCity,
   updateAdminStoreConfiguration,
   updateAdminStoreProfile,
-  updateAdminStoreStatus
+  updateAdminStoreStatus,
+  uploadAdminStoreImage
 } from '@/api/store'
 import { fetchMapClientConfig } from '@/api/system'
 import { fetchAdminVehicles, updateAdminVehicleProfile, updateAdminVehicleStatus } from '@/api/vehicles'
@@ -423,6 +452,7 @@ import {
   buildAdminStoreCreatePlan,
   buildAdminStoreStatusUpdatePlan,
   buildAdminStoreUpdatePlan,
+  buildStoreImageUploadPlan,
   createAdminStoreConfigurationForm,
   createAdminStoreCreateForm,
   createAdminStoreConfigurationSummaryDisplay,
@@ -465,6 +495,9 @@ let storeMapMarker: any = null
 let mapScriptPromise: Promise<void> | null = null
 const storeConfigurationOptions = ref<AdminStoreConfigurationOptionsPayload | null>(null)
 const selectedStoreDetail = ref<AdminStoreRecord | null>(null)
+const storeImagePurpose = ref<'cover' | 'gallery' | 'location'>('gallery')
+const storeImageUploading = ref(false)
+const storeImageError = ref('')
 const savedEditForm = ref(createAdminStoreProfileForm(null))
 const createForm = ref(createAdminStoreCreateForm(null))
 const configForm = ref(createAdminStoreConfigurationForm(null))
@@ -990,6 +1023,8 @@ async function deleteCityByConfirm(city: CityItem) {
 }
 
 async function loadDetail(store: AdminStoreRecord) {
+  storeImageError.value = ''
+  storeImagePurpose.value = 'gallery'
   disposeStoreMap()
   coordinateSource.value = '坐标来源：已保存位置'
   activeStoreId.value = store.id
@@ -1010,6 +1045,37 @@ async function loadDetail(store: AdminStoreRecord) {
     errorMessage.value = error instanceof Error ? error.message : '门店配置详情加载失败'
   } finally {
     activeStoreId.value = ''
+  }
+}
+
+async function uploadStoreImage(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const plan = buildStoreImageUploadPlan({
+    storeId: createVisible.value ? '' : selectedStoreDetail.value?.id ?? '',
+    uploading: storeImageUploading.value || Boolean(activeStoreId.value),
+    file
+  })
+  if (plan.status !== 'ready' || !file) {
+    if (plan.status === 'invalid') storeImageError.value = plan.message
+    return
+  }
+  storeImageUploading.value = true
+  storeImageError.value = ''
+  try {
+    const result = await uploadAdminStoreImage(plan.storeId, file, storeImagePurpose.value)
+    if (!createVisible.value && selectedStoreDetail.value?.id === plan.storeId) {
+      selectedStoreDetail.value = normalizeAdminStorePayload(result.store)
+    }
+    ElMessage.success('门店图片已保存')
+    await loadStores(pagination.value.current)
+  } catch (error) {
+    if (!createVisible.value && selectedStoreDetail.value?.id === plan.storeId) {
+      storeImageError.value = error instanceof Error ? error.message : '门店图片上传失败，请重试'
+    }
+  } finally {
+    storeImageUploading.value = false
   }
 }
 
@@ -1044,7 +1110,10 @@ async function saveCreatedStore() {
     selectedStoreDetail.value = created
     editForm.value = createAdminStoreProfileForm(created)
     configForm.value = createAdminStoreConfigurationForm(created)
-    ElMessage.success('门店已创建')
+    detailVisible.value = true
+    locatedEditAddress.value = normalizeAddressInput(created.address)
+    storeImageError.value = ''
+    ElMessage.success('门店已创建，可以继续上传图片')
     await Promise.all([loadCities(), loadStores(1)])
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '门店创建失败'
@@ -1179,6 +1248,38 @@ onMounted(async () => {
 .edit-form {
   display: grid;
   gap: 16px;
+}
+
+.store-media,
+.store-media__controls {
+  display: grid;
+  gap: 8px;
+}
+
+.store-media__controls select,
+.store-media__controls input {
+  max-width: 100%;
+}
+
+.store-media__gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 12px;
+}
+
+.store-media__gallery figure {
+  margin: 0;
+}
+
+.store-media__gallery img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.store-media__error {
+  color: var(--el-color-danger);
 }
 
 .toolbar {

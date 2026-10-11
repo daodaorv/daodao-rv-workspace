@@ -7,6 +7,8 @@ import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { env } from '../config/env.js'
 import { createHttpError } from './admin-helpers.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
+import { readOssAssetContent } from '../services/media-asset-service.js'
 
 async function remainingRecovery(tx: Prisma.TransactionClient, id: string) {
   const row = await tx.supplierSettlement.findUnique({ where: { id } })
@@ -30,7 +32,7 @@ export function registerSupplierRecoveryRoutes(app: FastifyInstance, authorize: 
     await authorize(request)
     const { id } = params.parse(request.params)
     if (!await app.prisma.supplierSettlement.findUnique({ where: { id }, select: { id: true } })) throw createHttpError(404, '供应商应付不存在')
-    const asset = await persistMultipartUpload(app, request, `supplier-recovery-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024 })
+    const asset = await persistMultipartUpload(app, request, `supplier-recovery-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024, mediaDescriptor: { domain: 'finance', entityId: id, purpose: 'evidence', visibility: 'private' } })
     return success({ id: asset.id, mimeType: asset.mimeType })
   })
   app.get(`${base}/recovery-proofs/:assetId`, { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -39,6 +41,13 @@ export function registerSupplierRecoveryRoutes(app: FastifyInstance, authorize: 
     const record = await app.prisma.supplierSettlementRecovery.findFirst({ where: { settlementId: id, proofAssetId: assetId }, select: { id: true } })
     const asset = await app.prisma.fileAsset.findFirst({ where: { id: assetId, kind: `supplier-recovery-${id}` } })
     if (!record || !asset) throw createHttpError(404, '退回款凭证不存在')
+    if (asset.storageProvider === 'oss' && asset.objectKey) {
+      const config = await resolveOssConfig(app.prisma)
+      const client = createOssClient(config)
+      if (!client || !isOssConfigUsable(config)) throw createHttpError(502, 'OSS 配置不可用')
+      const content = await readOssAssetContent({ objectKey: asset.objectKey, storage: { get: key => client.get(key) } })
+      return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(content)
+    }
     const resolved = path.resolve(asset.path)
     if (!resolved.startsWith(path.resolve(env.UPLOAD_BASE_DIR) + path.sep) || !existsSync(resolved)) throw createHttpError(404, '退回款凭证不存在')
     return reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').type(asset.mimeType).send(createReadStream(resolved))

@@ -8,8 +8,7 @@ import {
   normalizeRequiredStringParam
 } from './params'
 import type { AdminWorkbenchPayload } from './types/dashboard'
-import type { AdminUploadAssetPayload } from './types/shared'
-import type { AssignFulfillmentTaskParams, CreateFulfillmentTaskParams, FulfillmentAssignee, FulfillmentTaskListPayload, FulfillmentTaskQuery, FulfillmentTaskRecord, UpdateFulfillmentTaskStatusParams } from './types/fulfillment'
+import type { AssignFulfillmentTaskParams, CreateFulfillmentTaskParams, FulfillmentAssignee, FulfillmentTaskEvidenceUploadPayload, FulfillmentTaskListPayload, FulfillmentTaskQuery, FulfillmentTaskRecord, UpdateFulfillmentTaskStatusParams } from './types/fulfillment'
 
 function buildTaskQuery(params?: FulfillmentTaskQuery) {
   const query = new URLSearchParams()
@@ -115,7 +114,7 @@ export function uploadFulfillmentTaskEvidence(taskId: string, file: File) {
   const formData = new FormData()
   formData.append('file', file)
 
-  return request<AdminUploadAssetPayload>(
+  return request<FulfillmentTaskEvidenceUploadPayload>(
     `/admin/v1/fulfillment/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/evidence/upload`,
     {
       method: 'POST',

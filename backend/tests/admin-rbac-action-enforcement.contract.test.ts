@@ -70,7 +70,6 @@ async function ensureLimitedAdminAccount() {
       phone: LIMITED_PHONE,
       passwordHash,
       nickname: '受限后台测试账号',
-      avatar: 'https://example.com/avatar/default.png',
       userType: 'pc_admin',
       status: 'active',
       roles: [LIMITED_ROLE]

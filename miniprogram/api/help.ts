@@ -25,7 +25,7 @@ export interface HelpArticle {
   categoryName: string
   title: string
   summary: string
-  content: string
+  richContent: unknown
   views: number
   helpful: number
   isHot: boolean
@@ -117,6 +117,9 @@ export const markArticleHelpful = (id: string) => {
 }
 
 // ==================== Mock 数据 ====================
+
+
+
 
 
 

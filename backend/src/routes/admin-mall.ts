@@ -111,7 +111,8 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { id: true } })
     if (!mandate) throw createHttpError(404, '寄售委托不存在')
-    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-authorization-${id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024 })
+    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-authorization-${id}`, { mediaOnly: false, maxBytes: 15 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'authorization', visibility: 'private' } })
+    await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'consignment_mandate', ownerId: id, field: 'authorization', purpose: 'authorization', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/mall/consignment-mandates/:id/status', { preHandler: [app.authenticate] }, async request => {
@@ -214,7 +215,8 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id }, select: { id: true, settlement: true } })
     if (!mandate || (mandate.settlement as Record<string, unknown> | null)?.status !== 'approved') throw createHttpError(409, '寄售结算尚未复核通过')
-    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024 })
+    const uploaded = await persistMultipartUpload(app, request, `mall-consignment-settlement-${id}`, { mediaOnly: true, maxBytes: 10 * 1024 * 1024, mediaDescriptor: { domain: 'mall', entityId: id, purpose: 'settlement', visibility: 'private' } })
+    await app.prisma.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'consignment_mandate', ownerId: id, field: 'settlement', purpose: 'settlement', visibility: 'private' } })
     return success({ assetId: uploaded.id, mimeType: uploaded.mimeType })
   })
   app.post('/v1/mall/consignment-mandates/:id/settlement/payment-record', { preHandler: [app.authenticate] }, async request => {
@@ -252,6 +254,9 @@ export async function registerAdminMallRoutes(app: FastifyInstance) {
     if (body.listingType === 'new_preorder' && body.vehicleId) throw createHttpError(400, '车型预售不能填写虚构或未确认车辆')
     if (scope.type === 'store') body.storeId = scope.storeId!
     const listing = await app.prisma.$transaction(async tx => {
+      if (body.brandModelProfileId) {
+        await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${body.brandModelProfileId} FOR SHARE`
+      }
       if (body.listingType === 'new_preorder' && !body.brandModelProfileId) throw createHttpError(400, '车型预售必须选择已有车型资料')
       if (body.brandModelProfileId && !await tx.brandModelProfile.findUnique({ where: { id: body.brandModelProfileId } })) throw createHttpError(400, '车型资料不存在')
       if (body.vehicleId) {

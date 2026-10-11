@@ -129,6 +129,19 @@ async function cleanupOrdersForAccount(accountId: string) {
     const orderIds = orders.map((order) => order.id)
     const orderNos = orders.map((order) => order.orderNo)
 
+    const incidents = await prisma.orderIncidentReport.findMany({
+      where: { orderId: { in: orderIds } },
+      select: { id: true }
+    })
+    if (incidents.length > 0) {
+      await prisma.fileAssetReference.deleteMany({
+        where: {
+          ownerType: 'order_incident_report',
+          ownerId: { in: incidents.map((incident) => incident.id) }
+        }
+      })
+    }
+
     await prisma.orderIncidentReport.deleteMany({
       where: {
         orderId: {
@@ -208,6 +221,13 @@ async function cleanupOrdersForAccount(accountId: string) {
         id: {
           in: orderIds
         }
+      }
+    })
+
+    await prisma.fileAsset.deleteMany({
+      where: {
+        uploadedBy: accountId,
+        objectKey: { startsWith: 'private/aftersale/' }
       }
     })
   }
@@ -421,6 +441,23 @@ async function createPendingOrder() {
     orderNo: string
     actualAmount: number
   }
+}
+
+async function createIncidentAssets(orderId: string, count = 6) {
+  return Promise.all(Array.from({ length: count }, (_, index) => prisma.fileAsset.create({
+    data: {
+      kind: `order-incident-${orderId}`,
+      url: '',
+      path: `private/aftersale/${orderId}/evidence/test-${index}.jpg`,
+      objectKey: `private/aftersale/${orderId}/evidence/test-${index}.jpg`,
+      filename: `test-${index}.jpg`,
+      mimeType: 'image/jpeg',
+      size: 128,
+      uploadedBy: customerAccountId,
+      storageProvider: 'oss',
+      mirrorStatus: 'synced'
+    }
+  })))
 }
 
 beforeAll(async () => {
@@ -1699,6 +1736,8 @@ describe('orders contract', () => {
       data: { status: 'in_use' }
     })
 
+    const incidentAssets = await createIncidentAssets(pendingOrder.id)
+
     const response = await app.inject({
       method: 'POST',
       url: `/api/v1/orders/${pendingOrder.id}/incidents`,
@@ -1708,14 +1747,7 @@ describe('orders contract', () => {
       payload: {
         reportType: 'accident',
         description: '高速路段追尾，前保险杠受损，车辆可以缓慢移动。',
-        images: [
-          'https://example.com/report/1.jpg',
-          'https://example.com/report/2.jpg',
-          'https://example.com/report/3.jpg',
-          'https://example.com/report/4.jpg',
-          'https://example.com/report/5.jpg',
-          'https://example.com/report/6.jpg'
-        ],
+        assetIds: incidentAssets.map((asset) => asset.id),
         contactPhone: '13800000000',
         location: {
           address: '杭州市滨江区江南大道 100 号',
@@ -1735,6 +1767,7 @@ describe('orders contract', () => {
         orderNo: pendingOrder.orderNo,
         reportType: 'accident',
         status: 'reported',
+        assetIds: incidentAssets.map((asset) => asset.id),
         contactPhone: '13800000000',
         location: {
           address: '杭州市滨江区江南大道 100 号',
@@ -1749,6 +1782,13 @@ describe('orders contract', () => {
     })
     expect(report).not.toBeNull()
     expect(report?.reportType).toBe('accident')
+    expect(report?.imageUrls).toEqual(incidentAssets.map((asset) => asset.id))
+
+    const references = await prisma.fileAssetReference.findMany({
+      where: { ownerType: 'order_incident_report', ownerId: report?.id ?? '' },
+      orderBy: { sort: 'asc' }
+    })
+    expect(references.map((reference) => reference.assetId)).toEqual(incidentAssets.map((asset) => asset.id))
   })
 
   it('creates expanded incident report types for an active order', async () => {
@@ -1758,6 +1798,8 @@ describe('orders contract', () => {
       where: { id: pendingOrder.id },
       data: { status: 'in_use' }
     })
+
+    const incidentAssets = await createIncidentAssets(pendingOrder.id)
 
     const incidentTypes = [
       { reportType: 'rescue', label: '救援', description: '车辆无法继续行驶，需要平台协助安排救援。' },
@@ -1775,14 +1817,7 @@ describe('orders contract', () => {
         payload: {
           reportType: incidentType.reportType,
           description: incidentType.description,
-          images: [
-            'https://example.com/report/new-type-1.jpg',
-            'https://example.com/report/new-type-2.jpg',
-            'https://example.com/report/new-type-3.jpg',
-            'https://example.com/report/new-type-4.jpg',
-            'https://example.com/report/new-type-5.jpg',
-            'https://example.com/report/new-type-6.jpg'
-          ],
+          assetIds: incidentAssets.map((asset) => asset.id),
           contactPhone: '13800000000',
           location: {
             address: '杭州市滨江区江南大道 200 号',
@@ -1819,6 +1854,38 @@ describe('orders contract', () => {
     }
   })
 
+  it('rejects public incident image URLs without private asset IDs', async () => {
+    const pendingOrder = await createPendingOrder()
+
+    await prisma.order.update({
+      where: { id: pendingOrder.id },
+      data: { status: 'in_use' }
+    })
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/v1/orders/${pendingOrder.id}/incidents`,
+      headers: {
+        authorization: `Bearer ${accessToken}`
+      },
+      payload: {
+        reportType: 'accident',
+        description: '不应接受公开图片地址作为异常申报凭证。',
+        images: [
+          'https://example.com/report/1.jpg',
+          'https://example.com/report/2.jpg',
+          'https://example.com/report/3.jpg'
+        ],
+        contactPhone: '13800000000',
+        location: {
+          address: '杭州市滨江区江南大道 300 号'
+        }
+      }
+    })
+
+    expect(response.statusCode).toBe(400)
+  })
+
   it('exposes expanded incident type labels on order detail timeline', async () => {
     const pendingOrder = await createPendingOrder()
 
@@ -1828,17 +1895,14 @@ describe('orders contract', () => {
     })
 
     const reportedAt = new Date('2026-05-06T08:15:00.000Z')
+    const incidentAssets = await createIncidentAssets(pendingOrder.id, 3)
     await prisma.orderIncidentReport.create({
       data: {
         orderId: pendingOrder.id,
         reportNo: 'IRORDERDETAIL02',
         reportType: 'violation',
         description: '用户收到违章提醒，等待平台核查。',
-        imageUrls: [
-          'https://example.com/customer/violation-1.jpg',
-          'https://example.com/customer/violation-2.jpg',
-          'https://example.com/customer/violation-3.jpg'
-        ],
+        imageUrls: incidentAssets.map((asset) => asset.id),
         contactPhone: '13800000000',
         address: '杭州市滨江区江南大道 200 号',
         status: 'processing',
@@ -1888,6 +1952,7 @@ describe('orders contract', () => {
     const expenseAt = new Date('2026-05-06T12:00:00.000Z')
     const guaranteeAt = new Date('2026-05-06T13:00:00.000Z')
     const settlementAt = new Date('2026-05-06T14:00:00.000Z')
+    const incidentAssets = await createIncidentAssets(pendingOrder.id, 3)
 
     await prisma.orderStatusLog.create({
       data: {
@@ -1904,11 +1969,7 @@ describe('orders contract', () => {
         reportNo: 'IRORDERDETAIL01',
         reportType: 'accident',
         description: '前保险杠剐蹭，等待售后处理。',
-        imageUrls: [
-          'https://example.com/customer/incident-1.jpg',
-          'https://example.com/customer/incident-2.jpg',
-          'https://example.com/customer/incident-3.jpg'
-        ],
+        imageUrls: incidentAssets.map((asset) => asset.id),
         contactPhone: '13800000000',
         address: '杭州市滨江区江南大道 100 号',
         status: 'processing',

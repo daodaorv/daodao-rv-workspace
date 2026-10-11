@@ -153,7 +153,9 @@ export async function registerAdminHostingOwnerCarApplicationRoutes(app: Fastify
             ? 404
             : message === 'owner-car application already reviewed'
               ? 409
-              : 400
+              : message === '托管申请媒体尚未完成，暂不能审核通过'
+                ? 409
+                : 400
 
       return sendError(reply, statusCode, message)
     }

@@ -145,6 +145,7 @@ const content = ref('')
 
 // 上传的图片
 const images = ref<string[]>([])
+const imageAssetIds = ref<string[]>([])
 
 // 可用标签（根据类型动态变化）
 const availableTags = computed(() => {
@@ -203,7 +204,8 @@ const chooseImage = () => {
 			try {
 				uni.showLoading({ title: '上传中...' })
 				const uploaded = await Promise.all(res.tempFilePaths.map((filePath) => uploadRatingImage(filePath)))
-				images.value.push(...uploaded)
+				images.value.push(...uploaded.map((item) => item.url))
+				imageAssetIds.value.push(...uploaded.map((item) => item.assetId))
 				uni.hideLoading()
 			} catch (error) {
 				logger.error('上传评价图片失败:', error)
@@ -222,6 +224,7 @@ const deleteImage = (index: number) => {
 		success: (res) => {
 			if (res.confirm) {
 				images.value.splice(index, 1)
+				imageAssetIds.value.splice(index, 1)
 			}
 		}
 	})
@@ -248,7 +251,8 @@ const handleSubmit = async () => {
 			targetName: targetName.value,
 			rating: rating.value,
 			content: content.value,
-			images: images.value,
+		images: images.value,
+		imageAssetIds: imageAssetIds.value,
 			tags: selectedTags.value
 		})
 

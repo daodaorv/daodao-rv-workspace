@@ -115,9 +115,9 @@
         />
         <input
           class="form-input"
-          :value="getAssetIntakeDraft(item.task).signatureImage"
-          placeholder="请输入电子签字凭证地址"
-          @input="updateAssetIntakeDraft(item.task, 'signatureImage', $event.detail.value)"
+          :value="getAssetIntakeDraft(item.task).signatureAssetId"
+          placeholder="请输入电子签字凭证资产编号"
+          @input="updateAssetIntakeDraft(item.task, 'signatureAssetId', $event.detail.value)"
         />
         <input
           class="form-input"
@@ -127,9 +127,9 @@
         />
         <input
           class="form-input"
-          :value="getAssetIntakeDraft(item.task).contractFileUrl"
-          placeholder="请输入合同归档文件地址"
-          @input="updateAssetIntakeDraft(item.task, 'contractFileUrl', $event.detail.value)"
+          :value="getAssetIntakeDraft(item.task).contractFileAssetId"
+          placeholder="请输入合同归档文件资产编号"
+          @input="updateAssetIntakeDraft(item.task, 'contractFileAssetId', $event.detail.value)"
         />
         <label class="form-switch-row">
           <text>合同已确认归档</text>

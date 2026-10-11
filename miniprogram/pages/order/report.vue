@@ -96,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { createIncidentReport, type OrderIncidentReportType } from '@/api/order'
+import { createIncidentReport, uploadIncidentImage, type OrderIncidentReportType } from '@/api/order'
 import { reverseGeocodeLocation } from '@/config/map'
 import { logger } from '@/utils/logger'
 import { computed, ref } from 'vue'
@@ -128,10 +128,12 @@ const reportType = ref<OrderIncidentReportType>('accident')
 const description = ref('')
 const maxImages = 6
 const imageList = ref<string[]>([])
+const imageAssetIds = ref<string[]>([])
 const contactPhone = ref('')
 const currentAddress = ref('')
 const currentLocation = ref<{ latitude?: number; longitude?: number }>({})
 const submitting = ref(false)
+const uploadingImages = ref(false)
 const locating = ref(false)
 const currentReportTypeText = computed(() => getIncidentReportTypeText(reportType.value))
 
@@ -194,6 +196,7 @@ const clearLocation = () => {
 const resetForm = () => {
   description.value = ''
   imageList.value = []
+  imageAssetIds.value = []
   contactPhone.value = ''
   currentAddress.value = ''
   currentLocation.value = {}
@@ -201,6 +204,7 @@ const resetForm = () => {
 }
 
 const addImages = () => {
+  if (!orderId.value || uploadingImages.value) return
   const remain = maxImages - imageList.value.length
   if (remain <= 0) {
     uni.showToast({ title: `最多可选择${maxImages}张照片`, icon: 'none' })
@@ -210,14 +214,29 @@ const addImages = () => {
     count: remain,
     sizeType: ['compressed', 'original'],
     sourceType: ['album', 'camera'],
-    success: res => {
-      imageList.value = imageList.value.concat(res.tempFilePaths)
+    success: async (res) => {
+      uploadingImages.value = true
+      uni.showLoading({ title: '上传照片中...' })
+      try {
+        for (const filePath of res.tempFilePaths) {
+          const uploaded = await uploadIncidentImage(orderId.value, filePath)
+          imageList.value.push(filePath)
+          imageAssetIds.value.push(uploaded.assetId)
+        }
+      } catch (error) {
+        logger.error('上传异常申报照片失败:', error)
+        uni.showToast({ title: '部分照片上传失败，请重试', icon: 'none' })
+      } finally {
+        uploadingImages.value = false
+        uni.hideLoading()
+      }
     }
   })
 }
 
 const removeImage = (index: number) => {
   imageList.value.splice(index, 1)
+  imageAssetIds.value.splice(index, 1)
 }
 
 const previewImage = (index: number) => {
@@ -231,6 +250,10 @@ const previewImage = (index: number) => {
 const submitReport = async () => {
   if (!orderId.value) {
     uni.showToast({ title: '缺少订单信息', icon: 'none' })
+    return
+  }
+  if (uploadingImages.value) {
+    uni.showToast({ title: '照片上传中，请稍候', icon: 'none' })
     return
   }
   if (!description.value.trim()) {
@@ -253,7 +276,7 @@ const submitReport = async () => {
   const reportData = {
     reportType: reportType.value,
     description: description.value.trim(),
-    images: imageList.value,
+    assetIds: imageAssetIds.value,
     contactPhone: contactPhone.value,
     location: {
       address: currentAddress.value.trim(),
@@ -262,7 +285,12 @@ const submitReport = async () => {
     }
   }
 
-  logger.debug('提交异常申报:', { orderId: orderId.value, orderNo: orderNo.value, ...reportData })
+  logger.debug('提交异常申报:', {
+    orderId: orderId.value,
+    orderNo: orderNo.value,
+    reportType: reportData.reportType,
+    assetCount: reportData.assetIds.length
+  })
 
   try {
     submitting.value = true

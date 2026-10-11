@@ -89,6 +89,11 @@
 					</view>
 				</view>
 
+				<view v-if="vehicle.specificationRows.length" class="section-card">
+					<view class="section-header"><text class="section-title">完整参数</text></view>
+					<view v-for="row in vehicle.specificationRows" :key="row.label" class="parameter-row"><text>{{ row.label }}</text><text>{{ row.value }}</text></view>
+				</view>
+
 				<!-- 车辆配置 (List) -->
 				<view class="section-card">
 					<view class="section-header">
@@ -194,13 +199,14 @@
 
 <script setup lang="ts">
 import { getVehicleTypeLabel } from '@/types/vehicle-types';
+import { formatVehicleSpecification } from '@/types/vehicle-spec';
 import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue';
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app';
 import { getVehicleDetail } from '@/api/vehicle';
 import { useShare } from '@/composables/useShare';
 import { ShareScene } from '@/types/share';
-import { sanitizeHtml } from '@/utils/sanitize';
+import { renderRichContent } from '@/utils/rich-content';
 import { handleShareSource } from '@/utils/share';
 import ShareSheet from '@/components/share/ShareSheet.vue';
 import PosterPreview from '@/components/share/PosterPreview.vue';
@@ -216,6 +222,7 @@ const createDefaultVehicle = () => ({
 	seats: 6,
 	beds: 4,
 	transmission: '自动挡',
+	specificationRows: [],
 	price: 680,
 	tags: ['热门', '新车', '独立卫浴'],
 	rating: 4.8,
@@ -227,6 +234,7 @@ const createDefaultVehicle = () => ({
 		'燃气灶', '太阳能板', '倒车影像', '定速巡航'
 	],
 	description: '',
+richContent: null,
 	reviews: [
 		{ userName: '张先生', date: '2024-11-20', rating: 5, content: '车况很好，配置齐全，客服态度也很好，下次还会选择这家！' },
 		{ userName: '李女士', date: '2024-11-15', rating: 4, content: '整体不错，就是取车时等了一会儿，其他都挺满意的。' }
@@ -298,7 +306,10 @@ const applyVehiclePayload = (payload: unknown) => {
 		storeAddress: trimString(store.address) || trimString(payload.storeAddress) || vehicle.value.storeAddress,
 		announcement: trimString(payload.announcement) || vehicle.value.announcement,
 		features: pickStringArray(payload.features ?? payload.equipment, vehicle.value.features),
+		parameters: isObjectRecord(payload.parameters) ? payload.parameters : (isObjectRecord(specifications.parameters) ? specifications.parameters : {}),
+		dimensions: isObjectRecord(payload.dimensions) ? payload.dimensions : {},
 		description: trimString(payload.description),
+richContent: payload.richContent ?? null,
 		reviews: Array.isArray(payload.reviews) && payload.reviews.length > 0 ? payload.reviews : vehicle.value.reviews
 	};
 
@@ -308,6 +319,7 @@ const applyVehiclePayload = (payload: unknown) => {
 		id: vehicle.value.id || defaultVehicle.id,
 		name: vehicle.value.name || defaultVehicle.name
 	};
+	vehicle.value.specificationRows = formatVehicleSpecification(vehicle.value as any);
 
 	vehicleImages.value = pickStringArray(payload.images, vehicleImages.value.length > 0 ? vehicleImages.value : fallbackVehicleImages);
 };
@@ -335,7 +347,7 @@ const hydrateVehicleFromStorage = (selectedVehicle: unknown) => {
 };
 
 const safeDescriptionHtml = computed(() => {
-	return sanitizeHtml(vehicle.value.description);
+	return renderRichContent(vehicle.value.richContent);
 });
 
 const {
@@ -958,3 +970,5 @@ const handleBook = () => {
 	}
 }
 </style>
+
+

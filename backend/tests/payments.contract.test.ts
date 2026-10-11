@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -148,6 +149,25 @@ async function createPendingOrder() {
     orderNo: string
     actualAmount: number
   }
+}
+
+async function createTransferProofAsset(orderId: string) {
+  const objectKey = `private/payments/${orderId}/transfer-proof/${randomUUID()}.png`
+  const asset = await prisma.fileAsset.create({
+    data: {
+      kind: 'transfer-proof',
+      url: '',
+      path: objectKey,
+      objectKey,
+      filename: 'transfer-proof.png',
+      mimeType: 'image/png',
+      size: 1,
+      uploadedBy: customerAccountId,
+      storageProvider: 'oss',
+      mirrorStatus: 'synced'
+    }
+  })
+  return asset.id
 }
 
 beforeAll(async () => {
@@ -360,7 +380,7 @@ describe('payments contract', () => {
       },
       payload: {
         orderNo: createdOrder.orderNo,
-        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof.jpg'],
+        assetIds: [await createTransferProofAsset(createdOrder.id)],
         remark: 'bank transfer submitted from contract test'
       }
     })
@@ -374,7 +394,7 @@ describe('payments contract', () => {
         paymentNo: expect.any(String),
         orderNo: createdOrder.orderNo,
         status: 'submitted',
-        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof.jpg'],
+        assetIds: expect.any(Array),
         submittedAt: expect.any(String)
       }
     })
@@ -404,13 +424,31 @@ describe('payments contract', () => {
         },
         transferProofs: [
           {
-            imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof.jpg'],
+            imageUrls: [],
+            assetIds: expect.any(Array),
             remark: 'bank transfer submitted from contract test',
             reviewStatus: 'pending'
           }
         ]
       }
     })
+  })
+
+  it('rejects transfer proofs that contain legacy public image URLs without private asset IDs', async () => {
+    const createdOrder = await createPendingOrder()
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/payments/transfer-proof',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        orderNo: createdOrder.orderNo,
+        imageUrls: ['https://example.invalid/legacy-proof.jpg'],
+        remark: 'legacy URL must be rejected'
+      }
+    })
+
+    expect(response.statusCode).toBe(400)
+    expect(response.json().message).toBe('请求参数不符合要求')
   })
 
   it('keeps payment approval in finance review and lets order confirmation create the pickup task handoff', async () => {
@@ -425,7 +463,7 @@ describe('payments contract', () => {
       },
       payload: {
         orderNo: createdOrder.orderNo,
-        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof-approve.jpg'],
+        assetIds: [await createTransferProofAsset(createdOrder.id)],
         remark: 'approve this proof'
       }
     })
@@ -613,7 +651,7 @@ describe('payments contract', () => {
       },
       payload: {
         orderNo: createdOrder.orderNo,
-        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof-existing-task.jpg'],
+        assetIds: [await createTransferProofAsset(createdOrder.id)],
         remark: 'approve against an existing pickup task'
       }
     })
@@ -727,7 +765,7 @@ describe('payments contract', () => {
       },
       payload: {
         orderNo: createdOrder.orderNo,
-        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof-confirm-guard.jpg'],
+        assetIds: [await createTransferProofAsset(createdOrder.id)],
         remark: 'submit proof but do not approve yet'
       }
     })
@@ -781,7 +819,7 @@ describe('payments contract', () => {
       },
       payload: {
         orderNo: createdOrder.orderNo,
-        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof-reject-guard.jpg'],
+        assetIds: [await createTransferProofAsset(createdOrder.id)],
         remark: 'submit proof but do not reject order before finance review'
       }
     })
@@ -891,7 +929,7 @@ describe('payments contract', () => {
       },
       payload: {
         orderNo: createdOrder.orderNo,
-        imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/test-proof-reject.jpg'],
+        assetIds: [await createTransferProofAsset(createdOrder.id)],
         remark: 'reject this proof'
       }
     })

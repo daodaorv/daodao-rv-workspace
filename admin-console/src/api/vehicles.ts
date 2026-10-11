@@ -61,6 +61,49 @@ export function uploadAdminVehicleAsset(file: File) {
   })
 }
 
+export function createVehicleMediaUploadSession(domain: 'vehicle-models' | 'vehicles', kind: 'image' | 'video') {
+  return request<{ sessionId: string; expiresAt: string; status: string }>('/v1/media-upload-sessions', {
+    method: 'POST',
+    body: JSON.stringify({ domain, purpose: kind === 'video' ? 'video' : 'detail', visibility: 'public', ttlMinutes: 1440 })
+  })
+}
+
+export function uploadVehicleDraftMedia(sessionId: string, file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<{ assetId: string; url: string; sessionId: string }>(
+    `/v1/media-upload-sessions/${encodeRequiredPathParam(sessionId, 'sessionId')}/assets`,
+    { method: 'POST', body: formData }
+  )
+}
+
+export function uploadAdminVehicleOperationAsset(vehicleId: string, file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<{ assetId: string; mimeType: string }>(
+    `/admin/v1/vehicles/${encodeRequiredPathParam(vehicleId, 'vehicleId')}/operation-assets/upload`,
+    { method: 'POST', body: formData }
+  )
+}
+
+export function uploadAdminVehicleEntityAsset(vehicleId: string, file: File, purpose: 'cover' | 'gallery' | 'detail' | 'video' = 'gallery') {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<AdminUploadAssetPayload & { assetId: string; purpose: string }>(
+    `/admin/v1/vehicles/${encodeRequiredPathParam(vehicleId, 'vehicleId')}/assets/upload?purpose=${encodeURIComponent(purpose)}`,
+    { method: 'POST', body: formData }
+  )
+}
+
+export function uploadAdminBrandModelAsset(profileId: string, file: File, purpose: 'cover' | 'gallery' | 'detail' | 'video' = 'gallery') {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<AdminUploadAssetPayload & { assetId: string; purpose: string }>(
+    `/admin/v1/brand-models/${encodeRequiredPathParam(profileId, 'profileId')}/assets/upload?purpose=${encodeURIComponent(purpose)}`,
+    { method: 'POST', body: formData }
+  )
+}
+
 export function fetchAdminVehicleDetail(vehicleId: string) {
   return request<AdminVehicleRecord>(`/admin/v1/vehicles/${encodeRequiredPathParam(vehicleId, 'vehicleId')}`)
 }
@@ -108,17 +151,16 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
 
   appendOptionalBodyString(body, 'brandModelProfileId', input?.brandModelProfileId)
   appendOptionalBodyStringArray(body, 'businessForms', input?.businessForms)
+  appendOptionalBodyStringArray(body, 'mediaUploadSessionIds', input?.mediaUploadSessionIds)
   appendOptionalBodyString(body, 'storeId', input?.storeId)
   appendOptionalBodyString(body, 'status', input?.status)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
-  appendOptionalBodyString(body, 'vin', input?.vin)
   appendOptionalBodyString(body, 'sourceType', input?.sourceType)
   appendOptionalBodyString(body, 'operationCertificateNo', input?.operationCertificateNo)
   appendOptionalBodyString(body, 'insuranceStatus', input?.insuranceStatus)
   appendOptionalBodyString(body, 'insuranceExpireAt', input?.insuranceExpireAt)
   appendOptionalBodyString(body, 'inspectionExpireAt', input?.inspectionExpireAt)
   appendOptionalBodyString(body, 'nextMaintenanceAt', input?.nextMaintenanceAt)
-  appendOptionalBodyString(body, 'assetOwner', input?.assetOwner)
   appendOptionalBodyString(body, 'adminNotes', input?.adminNotes)
   appendOptionalBodyString(body, 'telematicsProvider', input?.telematicsProvider)
   appendOptionalBodyString(body, 'telematicsDeviceId', input?.telematicsDeviceId)
@@ -136,13 +178,12 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyNumber(body, 'beds', input?.beds)
   appendOptionalBodyString(body, 'transmission', input?.transmission)
   appendOptionalBodyString(body, 'fuelType', input?.fuelType)
-  appendOptionalBodyString(body, 'description', input?.description)
+  appendOptionalBodyObject(body, 'richContent', input?.richContent)
   appendOptionalBodyString(body, 'image', input?.image)
   appendOptionalBodyStringArray(body, 'images', input?.images)
   appendOptionalBodyStringArray(body, 'features', input?.features)
   appendOptionalBodyObject(body, 'parameters', input?.parameters)
-  appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
-  appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
+    appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
 
   return request<AdminVehicleRecord>('/admin/v1/vehicles', {
@@ -166,23 +207,21 @@ export function updateAdminVehicleProfile(data: UpdateAdminVehicleProfileParams)
   appendOptionalBodyNumber(body, 'beds', input?.beds)
   appendOptionalBodyString(body, 'transmission', input?.transmission)
   appendOptionalBodyString(body, 'fuelType', input?.fuelType)
-  appendOptionalBodyString(body, 'description', input?.description)
+  appendOptionalBodyObject(body, 'richContent', input?.richContent)
+  appendOptionalBodyStringArray(body, 'mediaUploadSessionIds', input?.mediaUploadSessionIds)
   appendOptionalBodyString(body, 'image', input?.image)
   appendOptionalBodyStringArray(body, 'images', input?.images)
   appendOptionalBodyStringArray(body, 'features', input?.features)
   appendOptionalBodyObject(body, 'parameters', input?.parameters)
-  appendOptionalBodyStringArray(body, 'configurations', input?.configurations)
-  appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
+    appendOptionalBodyObject(body, 'dimensions', input?.dimensions)
   appendOptionalBodyStringArray(body, 'tags', input?.tags)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
-  appendOptionalBodyString(body, 'vin', input?.vin)
   appendOptionalBodyString(body, 'sourceType', input?.sourceType)
   appendOptionalBodyString(body, 'operationCertificateNo', input?.operationCertificateNo)
   appendOptionalBodyString(body, 'insuranceStatus', input?.insuranceStatus)
   appendOptionalBodyString(body, 'insuranceExpireAt', input?.insuranceExpireAt)
   appendOptionalBodyString(body, 'inspectionExpireAt', input?.inspectionExpireAt)
   appendOptionalBodyString(body, 'nextMaintenanceAt', input?.nextMaintenanceAt)
-  appendOptionalBodyString(body, 'assetOwner', input?.assetOwner)
   appendOptionalBodyString(body, 'adminNotes', input?.adminNotes)
   appendOptionalBodyString(body, 'telematicsProvider', input?.telematicsProvider)
   appendOptionalBodyString(body, 'telematicsDeviceId', input?.telematicsDeviceId)
@@ -247,7 +286,7 @@ export function createAdminVehicleOperationRecord(data: CreateAdminVehicleOperat
   appendOptionalBodyNumber(body, 'mileage', input?.mileage)
   appendOptionalBodyString(body, 'handlerName', input?.handlerName)
   appendOptionalBodyString(body, 'description', input?.description)
-  appendOptionalBodyStringArray(body, 'attachments', input?.attachments)
+  appendOptionalBodyStringArray(body, 'assetIds', [...new Set(input?.assetIds?.map((id) => id.trim()).filter(Boolean))])
 
   return request<AdminVehicleOperationRecord>(
     `/admin/v1/vehicles/${encodeRequiredPathParam(input?.vehicleId, 'vehicleId')}/operation-records`,
@@ -286,7 +325,7 @@ export function retireAdminVehicle(data: RetireAdminVehicleParams) {
 
   appendOptionalBodyString(body, 'occurredAt', input?.occurredAt)
   appendOptionalBodyString(body, 'description', input?.description)
-  appendOptionalBodyStringArray(body, 'attachments', input?.attachments)
+  appendOptionalBodyStringArray(body, 'assetIds', [...new Set(input?.assetIds?.map((id) => id.trim()).filter(Boolean))])
 
   return request<RetireAdminVehicleResult>(
     `/admin/v1/vehicles/${encodeRequiredPathParam(input?.vehicleId, 'vehicleId')}/retire`,
@@ -316,3 +355,4 @@ export function updateAdminVehicleStatus(data: UpdateAdminVehicleStatusParams) {
     }
   )
 }
+

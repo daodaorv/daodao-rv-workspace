@@ -301,9 +301,9 @@ describe('content api', () => {
 
     const file = new File(['banner-contract'], 'banner-contract.png', { type: 'image/png' })
 
-    await uploadContentAsset(file)
+    await uploadContentAsset(file, 'home', 'gallery')
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/assets/upload')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/assets/upload?pageKey=home&purpose=gallery')
 
     const init = fetchMock.mock.calls[0]?.[1]
     expect(init?.method).toBe('POST')

@@ -84,6 +84,7 @@
         <text class="detail-copy">订单备注：{{ row.display.remarks }}</text>
         <text class="detail-copy">任务备注：{{ row.display.note }}</text>
         <text class="detail-copy">更新时间：{{ row.display.updatedAtText }}</text>
+        <view v-for="item in row.display.specificationRows" :key="item.label" class="detail-copy">{{ item.label }}：{{ item.value }}</view>
 
         <view v-if="canSubmitStructuredResult(row.task)" class="completion-form">
           <text class="detail-title">现场完成结果</text>
@@ -101,9 +102,9 @@
           />
           <input
             class="form-input"
-            :value="getCompletionDraft(row.task).photos"
-            placeholder="凭证图片地址，多个用英文逗号分隔"
-            @input="updateCompletionDraft(row.task, 'photos', $event.detail.value)"
+            :value="getCompletionDraft(row.task).assetIds"
+            placeholder="已上传媒体资产编号，多个用英文逗号分隔"
+            @input="updateCompletionDraft(row.task, 'assetIds', $event.detail.value)"
           />
           <view class="tool-row">
             <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleCapturePhoto(row.task)">
@@ -130,9 +131,9 @@
           />
           <input
             class="form-input"
-            :value="getCompletionDraft(row.task).signatureImage"
-            placeholder="签名凭证 URL，可选"
-            @input="updateCompletionDraft(row.task, 'signatureImage', $event.detail.value)"
+            :value="getCompletionDraft(row.task).signatureAssetId"
+            placeholder="签名凭证资产编号，可选"
+            @input="updateCompletionDraft(row.task, 'signatureAssetId', $event.detail.value)"
           />
           <input
             class="form-input"

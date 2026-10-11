@@ -1,3 +1,5 @@
+import { richContentSchema, normalizeRichContent } from '../../lib/rich-content.js'
+import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../../lib/http-error.js'
 import { Prisma } from '@prisma/client'
@@ -6,6 +8,8 @@ import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { success } from '../../lib/response.js'
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
+import { createOssAssetMover } from '../../services/media-asset-service.js'
+import { enqueueMediaPromotionJob, processMediaPromotionJob } from '../../services/media-promotion-service.js'
 
 const idAlphabet = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', 10)
 const POST_TYPES = ['GUIDE', 'EXPERIENCE', 'ACTIVITY', 'QA'] as const
@@ -33,8 +37,9 @@ const listPostsSchema = z.object({
 const createPostSchema = z.object({
   type: z.enum(POST_TYPES),
   title: z.string().trim().min(1).max(50),
-  content: z.string().trim().min(1).max(5000),
+  richContent: richContentSchema,
   images: z.array(z.string().trim().min(1)).max(9).default([]),
+  imageAssetIds: z.array(z.string().trim().min(1)).max(9).default([]),
   tags: z.array(z.string().trim().min(1).max(20)).max(5).default([]),
   location: z.string().trim().max(60).optional(),
   relatedProduct: z
@@ -43,7 +48,8 @@ const createPostSchema = z.object({
       type: z.enum(['campsite', 'travel', 'rental']),
       name: z.string().trim().min(1)
     })
-    .optional()
+    .optional(),
+  uploadSessionId: z.string().trim().min(1).optional()
 })
 
 const listCommentsSchema = z.object({
@@ -71,16 +77,16 @@ type Viewer = {
 
 type CommunityPostWithAuthor = Prisma.CommunityPostGetPayload<{
   include: {
-    author: true
+    author: { include: { avatarAsset: true } }
   }
 }>
 
 type CommentRecord = Prisma.CommunityCommentGetPayload<{
   include: {
-    author: true
+    author: { include: { avatarAsset: true } }
     parent: {
       include: {
-        author: true
+        author: { include: { avatarAsset: true } }
       }
     }
   }
@@ -130,10 +136,10 @@ function buildPostPayload(
     id: post.id,
     userId: post.authorId,
     userName: post.author.nickname,
-    userAvatar: post.author.avatar,
+    userAvatar: post.author.avatarAsset?.url ?? '',
     type: post.type,
     title: post.title,
-    content: post.content,
+    richContent: normalizeRichContent(post.richContent),
     images: toStringArray(post.images),
     tags: toStringArray(post.tags),
     location: post.location ?? '',
@@ -141,6 +147,7 @@ function buildPostPayload(
     likeCount: post.likeCount,
     commentCount: post.commentCount,
     favoriteCount: post.favoriteCount,
+    mediaStatus: post.mediaStatus ?? 'ready',
     isLiked: options?.likedPostIds?.has(post.id) ?? false,
     isFavorited: options?.favoritedPostIds?.has(post.id) ?? false,
     status: normalizePostStatus(post.status),
@@ -191,7 +198,7 @@ async function findVisiblePost(postId: string, viewer?: Viewer | null) {
   const post = await prisma.communityPost.findUnique({
     where: { id: postId },
     include: {
-      author: true
+      author: { include: { avatarAsset: true } }
     }
   })
 
@@ -231,7 +238,7 @@ async function refreshPostCounters(postId: string) {
       commentCount
     },
     include: {
-      author: true
+      author: { include: { avatarAsset: true } }
     }
   })
 }
@@ -242,7 +249,7 @@ function toCommentPayload(comment: CommentRecord, replies: CommentRecord[] = [])
     postId: comment.postId,
     userId: comment.authorId,
     userName: comment.author.nickname,
-    userAvatar: comment.author.avatar,
+    userAvatar: comment.author.avatarAsset?.url ?? '',
     content: comment.content,
     replyToId: comment.parentId ?? undefined,
     replyToUserId: comment.parent?.authorId ?? undefined,
@@ -256,7 +263,7 @@ function toCommentPayload(comment: CommentRecord, replies: CommentRecord[] = [])
       postId: reply.postId,
       userId: reply.authorId,
       userName: reply.author.nickname,
-      userAvatar: reply.author.avatar,
+      userAvatar: reply.author.avatarAsset?.url ?? '',
       content: reply.content,
       replyToId: reply.parentId ?? undefined,
       replyToUserId: reply.parent?.authorId ?? undefined,
@@ -299,10 +306,10 @@ async function buildCommentsPayload(postId: string, query: z.infer<typeof listCo
       status: 'PUBLISHED'
     },
     include: {
-      author: true,
+      author: { include: { avatarAsset: true } },
       parent: {
         include: {
-          author: true
+          author: { include: { avatarAsset: true } }
         }
       }
     },
@@ -325,10 +332,10 @@ async function buildCommentsPayload(postId: string, query: z.infer<typeof listCo
           }
         },
         include: {
-          author: true,
+          author: { include: { avatarAsset: true } },
           parent: {
             include: {
-              author: true
+              author: { include: { avatarAsset: true } }
             }
           }
         },
@@ -385,7 +392,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       prisma.communityPost.findMany({
         where,
         include: {
-          author: true
+          author: { include: { avatarAsset: true } }
         },
         orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
         skip,
@@ -422,7 +429,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
         }
       },
       include: {
-        author: true
+        author: { include: { avatarAsset: true } }
       }
     })
 
@@ -432,26 +439,74 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
 
   app.post('/v1/community/posts', { preHandler: [app.authenticate] }, async (request) => {
     const body = createPostSchema.parse(request.body)
-    const post: CommunityPostWithAuthor = await prisma.communityPost.create({
+    if (body.imageAssetIds.length !== body.images.length) throw createHttpError(400, '社区图片必须使用已上传的媒体资产')
+    if (body.uploadSessionId && body.imageAssetIds.length === 0) throw createHttpError(400, '社区草稿会话没有可发布的图片')
+    const operationKey = body.uploadSessionId ? `community-post:${request.user.sub}:${body.uploadSessionId}` : null
+    const uploadSessionId = body.uploadSessionId
+    const requestHash = body.uploadSessionId
+      ? createHash('sha256').update(JSON.stringify(body)).digest('hex')
+      : null
+    const result: { post: CommunityPostWithAuthor; jobId: string | null } = await prisma.$transaction(async tx => {
+      if (operationKey) {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${operationKey}))::text`
+        const existingJob = await tx.mediaPromotionJob.findUnique({ where: { operationKey } })
+        if (existingJob) {
+          if (existingJob.actorId !== request.user.sub || existingJob.requestHash !== requestHash) throw createHttpError(409, '媒体晋升操作键已绑定不同的发布参数')
+          const existingPost = await tx.communityPost.findUnique({ where: { id: existingJob.ownerId }, include: { author: { include: { avatarAsset: true } } } })
+          if (!existingPost) throw createHttpError(409, '媒体晋升任务关联的社区帖子不存在')
+          return { post: existingPost, jobId: existingJob.id }
+        }
+      }
+      const assets = body.imageAssetIds.length && !body.uploadSessionId
+        ? await tx.fileAsset.findMany({ where: { id: { in: body.imageAssetIds }, uploadedBy: request.user.sub, storageProvider: 'oss', objectKey: { startsWith: 'public/community/' } }, select: { id: true } })
+        : []
+      if (!body.uploadSessionId && assets.length !== new Set(body.imageAssetIds).size) throw createHttpError(403, '社区图片资源不存在或无权引用')
+      const created = await tx.communityPost.create({
       data: {
         id: `post_${idAlphabet()}`,
         authorId: request.user.sub,
         type: body.type,
         status: 'PENDING',
         title: body.title,
-        content: body.content,
-        images: body.images,
+        richContent: body.richContent,
+        images: body.uploadSessionId ? [] : body.images,
         tags: body.tags,
         location: body.location ?? null,
         relatedProduct: body.relatedProduct ?? Prisma.JsonNull,
-        isFeatured: false
+        isFeatured: false,
+        mediaStatus: body.uploadSessionId ? 'pending' : 'ready',
+        mediaOperationKey: operationKey
       },
       include: {
-        author: true
+        author: { include: { avatarAsset: true } }
       }
+      })
+      if (body.imageAssetIds.length && !body.uploadSessionId) await tx.fileAssetReference.createMany({ data: body.imageAssetIds.map((assetId, sort) => ({ assetId, ownerType: 'community_post', ownerId: created.id, field: 'images', purpose: 'gallery', sort, visibility: 'public' })), skipDuplicates: true })
+      if (!operationKey || !requestHash) return { post: created, jobId: null }
+      const job = await enqueueMediaPromotionJob({
+        tx,
+        operationKey,
+        requestHash,
+        actorId: request.user.sub,
+        ownerType: 'community_post',
+        ownerId: created.id,
+        promotions: [{ sessionId: uploadSessionId as string, field: 'images', purpose: 'gallery', visibility: 'public', assetIds: body.imageAssetIds }]
+      })
+      return { post: created, jobId: job.jobId }
     })
 
-    return success(buildPostPayload(post))
+    if (result.jobId) {
+      try {
+        const storage = await createOssAssetMover(prisma)
+        await processMediaPromotionJob(prisma, storage, result.jobId)
+      } catch (error) {
+        request.log.warn({ err: error, jobId: result.jobId }, '社区媒体晋升未即时完成，将由持久化任务重试')
+      }
+      const updatedPost = await prisma.communityPost.findUnique({ where: { id: result.post.id }, include: { author: { include: { avatarAsset: true } } } })
+      return success(buildPostPayload(updatedPost ?? result.post))
+    }
+
+    return success(buildPostPayload(result.post))
   })
 
   app.post('/v1/community/posts/:id/like', { preHandler: [app.authenticate] }, async (request) => {
@@ -600,10 +655,10 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
         status: 'PUBLISHED'
       },
       include: {
-        author: true,
+        author: { include: { avatarAsset: true } },
         parent: {
           include: {
-            author: true
+            author: { include: { avatarAsset: true } }
           }
         }
       }
@@ -616,7 +671,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
       postId: comment.postId,
       userId: comment.authorId,
       userName: comment.author.nickname,
-      userAvatar: comment.author.avatar,
+      userAvatar: comment.author.avatarAsset?.url ?? '',
       content: comment.content,
       replyToId: comment.parentId ?? undefined,
       replyToUserId: comment.parent?.authorId ?? undefined,
@@ -682,7 +737,8 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     const viewer = await getOptionalViewer(request)
     const { id } = request.params as { id: string }
     const account = await prisma.account.findUnique({
-      where: { id }
+      where: { id },
+      include: { avatarAsset: true }
     })
 
     if (!account) {
@@ -708,7 +764,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
         prisma.communityPost.findMany({
           where: postWhere,
           include: {
-            author: true
+            author: { include: { avatarAsset: true } }
           },
           orderBy: {
             createdAt: 'desc'
@@ -744,7 +800,7 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     return success({
       id: account.id,
       userName: account.nickname,
-      avatar: account.avatar,
+      avatar: account.avatarAsset?.url ?? '',
       bio: '',
       postCount,
       followerCount,
@@ -763,7 +819,8 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
     }
 
     const account = await prisma.account.findUnique({
-      where: { id }
+      where: { id },
+      include: { avatarAsset: true }
     })
 
     if (!account) {
@@ -796,7 +853,8 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
   app.post('/v1/community/users/:id/unfollow', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string }
     const account = await prisma.account.findUnique({
-      where: { id }
+      where: { id },
+      include: { avatarAsset: true }
     })
 
     if (!account) {
@@ -819,8 +877,14 @@ export async function registerCommunityRoutes(app: FastifyInstance) {
   })
 
   app.post('/v1/community/upload/image', { preHandler: [app.authenticate], config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
-    const uploaded = await persistMultipartUpload(app, request, 'community')
+    const uploaded = await persistMultipartUpload(app, request, 'community', {
+      mediaOnly: true,
+      imageOnly: true,
+      maxBytes: 20 * 1024 * 1024,
+      mediaDescriptor: { domain: 'community', entityId: request.user.sub, purpose: 'gallery', visibility: 'public' }
+    })
     return success({
+      assetId: uploaded.id,
       url: uploaded.url,
       thumbnail: uploaded.url
     })

@@ -57,6 +57,7 @@ const adminActionRules: AdminActionRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/orders\/[^/]+\/cancel$/, actionCode: 'orders.detail' },
   { methods: ['DELETE'], pattern: /^\/v1\/orders\/[^/]+$/, actionCode: 'orders.detail' },
   { pattern: /^\/v1\/payments\/review$/, actionCode: 'payment.review' },
+  { pattern: /^\/v1\/payments\/transfer-proof-assets\/[^/]+\/content$/, actionCode: 'payment.review' },
   { methods: ['POST'], pattern: /^\/v1\/finance\/refunds$/, actionCode: 'finance.refunds.create' },
   { methods: ['PATCH'], pattern: /^\/v1\/finance\/refunds\/[^/]+\/review$/, actionCode: 'finance.refunds.review' },
   { methods: ['POST', 'PATCH'], pattern: /^\/v1\/finance\/guarantees(?:\/.*)?$/, actionCode: 'finance.guarantees.manage' },

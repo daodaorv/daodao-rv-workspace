@@ -242,9 +242,9 @@ describe('fulfillment api', () => {
       assetIntake: {
         vin: 'LDDPCVERIFY000001',
         licensePlate: '浙A12345',
-        signatureAssetUrl: 'http://127.0.0.1:3001/uploads/signature.png',
+        signatureAssetId: 'asset-signature-pc',
         contractNo: 'HT-PC-001',
-        contractFileUrl: 'http://127.0.0.1:3001/uploads/contract.pdf'
+        contractFileAssetId: 'asset-contract-pc'
       }
     })
 
@@ -262,9 +262,9 @@ describe('fulfillment api', () => {
         assetIntake: {
           vin: 'LDDPCVERIFY000001',
           licensePlate: '浙A12345',
-          signatureAssetUrl: 'http://127.0.0.1:3001/uploads/signature.png',
+          signatureAssetId: 'asset-signature-pc',
           contractNo: 'HT-PC-001',
-          contractFileUrl: 'http://127.0.0.1:3001/uploads/contract.pdf'
+          contractFileAssetId: 'asset-contract-pc'
         }
       })
     })
@@ -276,8 +276,8 @@ describe('fulfillment api', () => {
 
     fetchMock.mockResolvedValueOnce(
       createSuccessPayload({
-        url: 'http://127.0.0.1:3001/uploads/fulfillment-evidence/pickup.jpg',
-        publicPath: '/uploads/fulfillment-evidence/pickup.jpg'
+        id: 'asset-pickup-evidence',
+        mimeType: 'image/jpeg'
       })
     )
 

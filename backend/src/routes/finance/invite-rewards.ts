@@ -23,7 +23,7 @@ const inviteRewardAccountSelect = {
   id: true,
   phone: true,
   nickname: true,
-  avatar: true,
+  avatarAsset: { select: { url: true } },
   inviteCode: true
 } satisfies Prisma.AccountSelect
 
@@ -80,7 +80,7 @@ function toInviteRewardAccountPayload(account?: InviteRewardAccountSummary | nul
     id: account.id,
     phone: account.phone,
     nickname: account.nickname,
-    avatar: account.avatar,
+    avatar: account.avatarAsset?.url ?? '',
     inviteCode: account.inviteCode ?? ''
   }
 }

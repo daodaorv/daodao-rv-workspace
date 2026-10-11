@@ -4,6 +4,10 @@ import { cleanupOwnerCarTestArtifacts } from '../../scripts/hosting-owner-car-te
 
 const WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
 const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
+const VALID_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+)
 
 function parseEnvFile(filePath) {
   const env = {}
@@ -320,35 +324,56 @@ async function createHostingPurchaseApplication(baseUrl, customerHeaders, modelI
 }
 
 async function createHostingOwnerCarApplication(baseUrl, customerHeaders) {
-  const licenseImage = await uploadAsset(
-    baseUrl,
-    customerHeaders,
-    '/v1/upload/driver-license',
-    'admin-console-owner-car-license.txt',
-    'admin-console smoke owner car license',
-    { side: 'front' }
+  const createUploadSession = (purpose) => requestJson(`${baseUrl}/v1/media-upload-sessions`, {
+    method: 'POST',
+    headers: customerHeaders,
+    body: JSON.stringify({
+      domain: 'hosting',
+      purpose,
+      visibility: 'private'
+    })
+  })
+
+  const uploadPrivateAsset = async (sessionId, filename) => {
+    const formData = new FormData()
+    formData.set('file', new Blob([VALID_PNG], { type: 'image/png' }), filename)
+    const response = await fetch(
+      `${baseUrl}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: customerHeaders.Authorization
+        },
+        body: formData
+      }
+    )
+    const payload = await response.json().catch(() => null)
+    if (!response.ok || payload?.code !== 0 || typeof payload?.data?.assetId !== 'string') {
+      throw new Error(payload?.message ?? `private media upload failed: ${response.status}`)
+    }
+    return payload.data.assetId
+  }
+
+  const suffix = Date.now().toString().slice(-6)
+  const licenseSession = await createUploadSession('driver-license')
+  const licenseAssetId = await uploadPrivateAsset(
+    licenseSession.data.sessionId,
+    `admin-console-owner-car-license-${suffix}.png`
   )
-  const photo1 = await uploadAsset(
-    baseUrl,
-    customerHeaders,
-    '/v1/community/upload/image',
-    'admin-console-owner-car-photo-1.txt',
-    'admin-console smoke owner car photo 1'
-  )
-  const photo2 = await uploadAsset(
-    baseUrl,
-    customerHeaders,
-    '/v1/community/upload/image',
-    'admin-console-owner-car-photo-2.txt',
-    'admin-console smoke owner car photo 2'
-  )
+  const gallerySession = await createUploadSession('gallery')
+  const photoAssetIds = [
+    await uploadPrivateAsset(gallerySession.data.sessionId, `admin-console-owner-car-photo-1-${suffix}.png`),
+    await uploadPrivateAsset(gallerySession.data.sessionId, `admin-console-owner-car-photo-2-${suffix}.png`)
+  ]
 
   return requestJson(`${baseUrl}/v1/hosting/old-car/apply`, {
     method: 'POST',
     headers: customerHeaders,
     body: JSON.stringify({
-      licenseImage,
-      photos: [photo1, photo2],
+      licenseAssetId,
+      photoAssetIds,
+      licenseUploadSessionId: licenseSession.data.sessionId,
+      photoUploadSessionId: gallerySession.data.sessionId,
       ownerName: `admin-console owner car ${Date.now().toString().slice(-6)}`,
       phone: '13800000000',
       cityId: '330100',
@@ -1108,9 +1133,18 @@ process.env.ALLOW_TEST_DATA_MUTATION ||= workspaceEnv.ALLOW_TEST_DATA_MUTATION |
 
 const ownerCarVerificationTaskId = reviewedOwnerCarApplicationPayload.data.fulfillmentTaskId
 const ownerCarAssetId = ownerCarApplicationPayload.data.applicationNo.replace(/[^a-z0-9]/gi, '').toUpperCase()
-const ownerCarAssetPrefix = `https://example.com/admin-console-smoke/${encodeURIComponent(
-  ownerCarApplicationPayload.data.applicationNo
-)}`
+const ownerCarLicenseAssetId = ownerCarApplicationPayload.data.licenseAssetId
+const ownerCarPhotoAssetIds = ownerCarApplicationPayload.data.photoAssetIds
+
+if (
+  typeof ownerCarLicenseAssetId !== 'string' ||
+  !ownerCarLicenseAssetId ||
+  !Array.isArray(ownerCarPhotoAssetIds) ||
+  ownerCarPhotoAssetIds.length < 2
+) {
+  throw new Error('owner-car application response missing private media asset IDs')
+}
+
 const completedOwnerCarVerificationPayload = await requestJson(
   `${normalizedBaseUrl}/admin/v1/fulfillment/tasks/${ownerCarVerificationTaskId}/status`,
   {
@@ -1122,19 +1156,11 @@ const completedOwnerCarVerificationPayload = await requestJson(
       assetIntake: {
         vin: `ADMIN${ownerCarAssetId}`,
         licensePlate: `AC-${ownerCarApplicationPayload.data.applicationNo}`,
-        vehicleName: `Admin Console Owner RV ${ownerCarApplicationPayload.data.applicationNo}`,
-        brand: 'AdminConsole',
-        model: 'OwnerCar',
-        dailyPriceCents: 68000,
-        seats: 4,
-        beds: 2,
-        transmission: 'automatic',
-        fuelType: 'diesel',
-        image: `${ownerCarAssetPrefix}/cover.jpg`,
-        photos: [`${ownerCarAssetPrefix}/cover.jpg`],
-        signatureAssetUrl: `${ownerCarAssetPrefix}/signature.txt`,
+        imageAssetId: ownerCarPhotoAssetIds[0],
+        photoAssetIds: ownerCarPhotoAssetIds,
+        signatureAssetId: ownerCarLicenseAssetId,
         contractNo: `ADMIN-SMOKE-${ownerCarApplicationPayload.data.applicationNo}`,
-        contractFileUrl: `${ownerCarAssetPrefix}/contract.pdf`,
+        contractFileAssetId: ownerCarLicenseAssetId,
         contractSignedAt: '2026-05-25T10:00:00.000Z',
         contractStartDate: '2026-05-25',
         contractEndDate: '2029-05-24',
@@ -1150,7 +1176,7 @@ const completedOwnerCarVerificationPayload = await requestJson(
           {
             code: 'exterior',
             passed: true,
-            attachments: [`${ownerCarAssetPrefix}/cover.jpg`]
+            assetIds: ownerCarPhotoAssetIds
           },
           {
             code: 'vin_signature',
@@ -1158,7 +1184,7 @@ const completedOwnerCarVerificationPayload = await requestJson(
             remark: 'VIN and signature captured by PC admin smoke'
           }
         ],
-        attachments: [`${ownerCarAssetPrefix}/cover.jpg`]
+        assetIds: ownerCarPhotoAssetIds
       }
     })
   }

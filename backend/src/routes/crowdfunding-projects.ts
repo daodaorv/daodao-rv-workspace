@@ -3,10 +3,11 @@ import type { Prisma } from '@prisma/client'
 import { customAlphabet } from 'nanoid'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
-import { buildPagination } from './admin-helpers.js'
+import { buildPagination, createHttpError } from './admin-helpers.js'
 import { createAdminAuditLog } from './admin-system.js'
 import { centsToYuan, yuanToCents } from '../services/hosting-service.js'
 import { reviewCrowdfundingProject, toCrowdfundingProjectPayload } from '../services/crowdfunding-service.js'
+import { persistMultipartUpload } from '../lib/upload-asset.js'
 
 const modelIdAlphabet = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 8)
 
@@ -27,8 +28,12 @@ const modelBodySchema = z.object({
   id: z.string().trim().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(80),
   brand: z.string().trim().min(1).max(50),
-  thumbnail: z.string().trim().url(),
-  images: z.array(z.string().trim().url()).max(8).default([]),
+  // Media is uploaded after the stable model ID exists.  Accepting URL strings
+  // here would let callers bypass the OSS asset/reference contract.
+  thumbnail: z.never().optional(),
+  images: z.never().optional(),
+  thumbnailAssetId: z.string().trim().min(1).optional(),
+  imageAssetIds: z.array(z.string().trim().min(1)).max(8).default([]),
   purchasePrice: z.coerce.number().positive(),
   suggestedShares: z.coerce.number().int().min(1).max(10000),
   suggestedPricePerShare: z.coerce.number().positive(),
@@ -74,7 +79,7 @@ const subscriptionInclude = {
       id: true,
       phone: true,
       nickname: true,
-      avatar: true
+      avatarAsset: { select: { url: true } }
     }
   },
   project: {
@@ -167,8 +172,8 @@ function buildModelCreateData(body: z.infer<typeof modelBodySchema>) {
     id: body.id || generateModelId(),
     name: body.name,
     brand: body.brand,
-    thumbnail: body.thumbnail,
-    images: body.images,
+    thumbnail: '',
+    images: [],
     purchasePrice: yuanToCents(body.purchasePrice),
     suggestedShares: body.suggestedShares,
     suggestedPricePerShare: yuanToCents(body.suggestedPricePerShare),
@@ -186,8 +191,8 @@ function buildModelUpdateData(body: z.infer<typeof updateModelBodySchema>) {
   return {
     name: body.name,
     brand: body.brand,
-    thumbnail: body.thumbnail,
-    images: body.images,
+    thumbnail: undefined,
+    images: undefined,
     purchasePrice: typeof body.purchasePrice === 'number' ? yuanToCents(body.purchasePrice) : undefined,
     suggestedShares: body.suggestedShares,
     suggestedPricePerShare:
@@ -202,6 +207,31 @@ function buildModelUpdateData(body: z.infer<typeof updateModelBodySchema>) {
     sort: body.sort,
     status: body.status
   }
+}
+
+async function resolveCrowdfundingModelAssets(
+  app: FastifyInstance,
+  modelId: string,
+  input: { thumbnailAssetId?: string; imageAssetIds?: string[] }
+) {
+  const ids = Array.from(new Set([
+    ...(input.thumbnailAssetId ? [input.thumbnailAssetId] : []),
+    ...(input.imageAssetIds ?? [])
+  ]))
+  if (!ids.length) return { thumbnail: undefined as string | undefined, images: undefined as string[] | undefined, ids: [] as string[] }
+
+  const assets = await app.prisma.fileAsset.findMany({ where: { id: { in: ids } } })
+  if (assets.length !== ids.length) throw createHttpError(400, '众筹媒体资产不存在')
+  const byId = new Map(assets.map(asset => [asset.id, asset]))
+  for (const id of ids) {
+    const asset = byId.get(id)!
+    if (asset.storageProvider !== 'oss' || !asset.objectKey?.startsWith(`public/crowdfunding/${modelId}/`)) {
+      throw createHttpError(400, '众筹媒体必须是当前车型目录下的 OSS 公共资产')
+    }
+  }
+  const thumbnail = input.thumbnailAssetId ? byId.get(input.thumbnailAssetId)!.url : undefined
+  const images = input.imageAssetIds?.map(id => byId.get(id)!.url)
+  return { thumbnail, images, ids }
 }
 
 function buildSubscriptionWhere(
@@ -246,7 +276,7 @@ function toAdminSubscriptionPayload(subscription: AdminCrowdfundingSubscription)
       id: subscription.account.id,
       phone: subscription.account.phone,
       nickname: subscription.account.nickname,
-      avatar: subscription.account.avatar
+      avatar: subscription.account.avatarAsset?.url ?? ''
     },
     model: {
       id: subscription.project.model.id,
@@ -337,6 +367,33 @@ function buildShareLedgerPayload(subscriptions: AdminCrowdfundingSubscription[])
 }
 
 export async function registerAdminCrowdfundingProjectRoutes(app: FastifyInstance) {
+  app.post('/v1/crowdfunding/models/:id/assets/upload', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const forbidden = ensurePcAdminOrReply(request, reply)
+    if (forbidden) return forbidden
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const purpose = z.object({ purpose: z.enum(['cover', 'gallery', 'detail', 'video']).default('gallery') }).parse(request.query).purpose
+    const model = await app.prisma.crowdfundingModel.findUnique({ where: { id }, select: { id: true, thumbnail: true, images: true } })
+    if (!model) throw createHttpError(404, '众筹车型不存在')
+    const uploaded = await persistMultipartUpload(app, request, `crowdfunding-model-${id}`, {
+      mediaOnly: true, maxBytes: 100 * 1024 * 1024, imageOnly: purpose !== 'video',
+      mediaDescriptor: { domain: 'crowdfunding', entityId: id, purpose, visibility: 'public' }
+    })
+    try {
+      const result = await app.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "CrowdfundingModel" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.crowdfundingModel.findUniqueOrThrow({ where: { id }, select: { thumbnail: true, images: true } })
+        const images = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
+        const nextImages = purpose === 'cover' ? images : [...images, uploaded.url].slice(-8)
+        const saved = await tx.crowdfundingModel.update({ where: { id }, data: purpose === 'cover' ? { thumbnail: uploaded.url } : { images: nextImages }, select: { thumbnail: true, images: true } })
+        await tx.fileAssetReference.create({ data: { assetId: uploaded.id, ownerType: 'crowdfunding_model', ownerId: id, field: purpose === 'cover' ? 'thumbnail' : 'images', purpose, sort: purpose === 'cover' ? 0 : Math.max(0, nextImages.indexOf(uploaded.url)), visibility: 'public' } })
+        return saved
+      })
+      return success({ assetId: uploaded.id, url: uploaded.url, purpose, model: result })
+    } catch (error) {
+      try { await uploaded.cleanup?.() } catch (cleanupError) { throw new AggregateError([error, cleanupError], '众筹车型媒体保存失败且 OSS 补偿清理失败') }
+      throw error
+    }
+  })
   app.get('/v1/crowdfunding/models', { preHandler: [app.authenticate] }, async (request, reply) => {
     const forbidden = ensurePcAdminOrReply(request, reply)
     if (forbidden) {
@@ -390,8 +447,10 @@ export async function registerAdminCrowdfundingProjectRoutes(app: FastifyInstanc
     }
 
     const body = modelBodySchema.parse(request.body)
+    const modelId = body.id || generateModelId()
+    const resolvedAssets = await resolveCrowdfundingModelAssets(app, modelId, body)
     const created = await app.prisma.crowdfundingModel.create({
-      data: buildModelCreateData(body),
+      data: { ...buildModelCreateData(body), id: modelId, thumbnail: resolvedAssets.thumbnail ?? '', images: resolvedAssets.images ?? [] },
       include: {
         _count: {
           select: {
@@ -400,6 +459,20 @@ export async function registerAdminCrowdfundingProjectRoutes(app: FastifyInstanc
         }
       }
     })
+    if (resolvedAssets.ids.length) {
+      await app.prisma.fileAssetReference.createMany({
+        data: resolvedAssets.ids.map((assetId, index) => ({
+          assetId,
+          ownerType: 'crowdfunding_model',
+          ownerId: created.id,
+          field: assetId === body.thumbnailAssetId ? 'thumbnail' : 'images',
+          purpose: assetId === body.thumbnailAssetId ? 'cover' : 'gallery',
+          sort: assetId === body.thumbnailAssetId ? 0 : index,
+          visibility: 'public'
+        })),
+        skipDuplicates: true
+      })
+    }
     const payload = toAdminCrowdfundingModelPayload(created)
 
     await createAdminAuditLog(app, {
@@ -437,9 +510,14 @@ export async function registerAdminCrowdfundingProjectRoutes(app: FastifyInstanc
       return reply.status(404).send({ code: 404, message: 'crowdfunding model not found', data: null })
     }
 
+    const resolvedAssets = await resolveCrowdfundingModelAssets(app, id, body)
     const updated = await app.prisma.crowdfundingModel.update({
       where: { id },
-      data: buildModelUpdateData(body),
+      data: {
+        ...buildModelUpdateData(body),
+        ...(resolvedAssets.thumbnail !== undefined ? { thumbnail: resolvedAssets.thumbnail } : {}),
+        ...(resolvedAssets.images !== undefined ? { images: resolvedAssets.images } : {})
+      },
       include: {
         _count: {
           select: {
@@ -448,6 +526,20 @@ export async function registerAdminCrowdfundingProjectRoutes(app: FastifyInstanc
         }
       }
     })
+    if (resolvedAssets.ids.length) {
+      await app.prisma.fileAssetReference.createMany({
+        data: resolvedAssets.ids.map((assetId, index) => ({
+          assetId,
+          ownerType: 'crowdfunding_model',
+          ownerId: id,
+          field: assetId === body.thumbnailAssetId ? 'thumbnail' : 'images',
+          purpose: assetId === body.thumbnailAssetId ? 'cover' : 'gallery',
+          sort: assetId === body.thumbnailAssetId ? 0 : index,
+          visibility: 'public'
+        })),
+        skipDuplicates: true
+      })
+    }
     const payload = toAdminCrowdfundingModelPayload(updated)
 
     await createAdminAuditLog(app, {
@@ -491,7 +583,7 @@ export async function registerAdminCrowdfundingProjectRoutes(app: FastifyInstanc
             select: {
               id: true,
               nickname: true,
-              avatar: true
+              avatarAsset: { select: { url: true } }
             }
           },
           subscriptions: {

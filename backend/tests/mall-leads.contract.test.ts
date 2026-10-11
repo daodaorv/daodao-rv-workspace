@@ -8,7 +8,7 @@ describe('商城销售线索分配', () => {
     const stores = await app.prisma.store.findMany({ take: 2 })
     const roleCode = `viewing-store-${randomUUID()}`
     const role = await app.prisma.adminRolePermission.create({ data: { roleCode, roleName: '看车接待测试', permissions: ['mall.appointments.manage'] } })
-    const account = await app.prisma.account.create({ data: { phone: `viewing-${randomUUID()}`, passwordHash: 'unused', nickname: '看车接待', avatar: '', userType: 'pc_admin', adminStoreId: stores[0].id, roles: [{ id: 30, code: roleCode, name: '看车接待测试', type: 'admin' }, { id: 31, code: 'store_operator', name: '门店人员', type: 'admin' }] } })
+    const account = await app.prisma.account.create({ data: { phone: `viewing-${randomUUID()}`, passwordHash: 'unused', nickname: '看车接待', userType: 'pc_admin', adminStoreId: stores[0].id, roles: [{ id: 30, code: roleCode, name: '看车接待测试', type: 'admin' }, { id: 31, code: 'store_operator', name: '门店人员', type: 'admin' }] } })
     const listings = await Promise.all(stores.map(store => app.prisma.salesListing.create({ data: { listingType: 'new_preorder', title: '预约范围测试', storeId: store.id, createdById: account.id, media: [], publicSnapshot: {} } })))
     const appointments = await Promise.all(listings.map(listing => app.prisma.vehicleViewingAppointment.create({ data: { accountId: account.id, listingId: listing.id, storeId: listing.storeId, startsAt: new Date(), endsAt: new Date(Date.now() + 3600000), contact: {} } })))
     try {

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 
 const baseUrl = process.env.MINIPROGRAM_TEST_BASE_URL
 
+const VALID_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
 assert.ok(baseUrl, 'MINIPROGRAM_TEST_BASE_URL is required')
 
 const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
@@ -102,7 +104,8 @@ async function listVehiclesAcrossPages(queryString) {
 
 async function uploadAsset(url, headers, filename, content) {
   const formData = new FormData()
-  formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
+  const uploadContent = typeof content === 'string' ? VALID_PNG : content
+  formData.set('file', new Blob([uploadContent], { type: 'image/png' }), filename.replace(/\.[^.]+$/u, '.png'))
 
   const response = await fetch(`${baseUrl}${url}`, {
     method: 'POST',
@@ -113,12 +116,12 @@ async function uploadAsset(url, headers, filename, content) {
   })
   const payload = await response.json().catch(() => null)
 
-  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
+  if (!response.ok || payload?.code !== 0 || !payload?.data?.assetId) {
     const message = payload?.message ?? `upload failed: ${response.status}`
     throw new Error(message)
   }
 
-  return payload.data.url
+  return payload.data
 }
 
 async function login(phone) {
@@ -313,7 +316,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
 
       const detailPayload = await requestJson('/v1/vehicles/vehicle_001')
       assert.equal(detailPayload.data.id, 'vehicle_001')
-      assert.equal(typeof detailPayload.data.description, 'string')
+      assert.equal(detailPayload.data.richContent?.schema, 'daodaorv.rich-content')
       assert.ok(Array.isArray(detailPayload.data.gallery))
       assert.ok(Array.isArray(detailPayload.data.equipment))
       assert.equal(typeof detailPayload.data.specifications?.seats, 'number')
@@ -503,7 +506,8 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         'miniprogram-avatar.txt',
         'miniprogram avatar upload contract'
       )
-      assert.match(uploadAvatarUrl, /\/uploads\/avatar\//)
+      assert.match(uploadAvatarUrl.url, /^https?:\/\//u)
+      assert.equal(typeof uploadAvatarUrl.assetId, 'string')
 
       const uploadDriverLicenseUrl = await uploadAsset(
         '/v1/upload/driver-license',
@@ -511,14 +515,16 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         'miniprogram-driver-license.txt',
         'miniprogram driver license upload contract'
       )
-      assert.match(uploadDriverLicenseUrl, /\/uploads\/driver-license\//)
+      assert.equal(uploadDriverLicenseUrl.url, '')
+      assert.equal(typeof uploadDriverLicenseUrl.assetId, 'string')
       const uploadRatingImageUrl = await uploadAsset(
         '/v1/ratings/upload-image',
         headers,
         'miniprogram-rating-image.txt',
         'miniprogram rating image upload contract'
       )
-      assert.match(uploadRatingImageUrl, /\/uploads\/ratings\//)
+      assert.match(uploadRatingImageUrl.url, /^https?:\/\//u)
+      assert.equal(typeof uploadRatingImageUrl.assetId, 'string')
 
       const walletPayload = await requestJson('/v1/users/wallet', {
         headers
@@ -646,19 +652,19 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
 
       const proofOrder = await createOrder(headers, 21, 'miniprogram contract transfer proof', 'DL-MP-CONTRACT-005')
       const uploadedProofUrl = await uploadAsset(
-        '/v1/payments/transfer-proof/upload',
+        `/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(proofOrder.orderNo)}`,
         headers,
         'miniprogram-transfer-proof.txt',
         'miniprogram transfer proof upload contract'
       )
-      assert.match(uploadedProofUrl, /\/uploads\/transfer-proof\//)
+      assert.equal(uploadedProofUrl.url, '')
 
       const transferProofPayload = await requestJson('/v1/payments/transfer-proof', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           orderNo: proofOrder.orderNo,
-          imageUrls: [uploadedProofUrl],
+          assetIds: [uploadedProofUrl.assetId],
           remark: 'miniprogram contract transfer proof'
         })
       })
@@ -715,7 +721,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
 
       const rejectedProofOrder = await createOrder(headers, 25, 'miniprogram contract rejected transfer proof', 'DL-MP-CONTRACT-006')
       const rejectedProofUrl = await uploadAsset(
-        '/v1/payments/transfer-proof/upload',
+        `/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(rejectedProofOrder.orderNo)}`,
         headers,
         'miniprogram-transfer-proof-rejected.txt',
         'miniprogram transfer proof rejected contract'
@@ -726,7 +732,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         headers,
         body: JSON.stringify({
           orderNo: rejectedProofOrder.orderNo,
-          imageUrls: [rejectedProofUrl],
+          assetIds: [rejectedProofUrl.assetId],
           remark: 'miniprogram contract rejected proof'
         })
       })
@@ -753,7 +759,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(rejectedProofDetailPayload.data.transferProofs[0].reviewRemark, '到账金额不匹配')
 
       const resubmittedProofUrl = await uploadAsset(
-        '/v1/payments/transfer-proof/upload',
+        `/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(rejectedProofOrder.orderNo)}`,
         headers,
         'miniprogram-transfer-proof-resubmit.txt',
         'miniprogram transfer proof resubmit contract'
@@ -764,7 +770,7 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         headers,
         body: JSON.stringify({
           orderNo: rejectedProofOrder.orderNo,
-          imageUrls: [resubmittedProofUrl],
+          assetIds: [resubmittedProofUrl.assetId],
           remark: 'miniprogram contract resubmitted proof'
         })
       })

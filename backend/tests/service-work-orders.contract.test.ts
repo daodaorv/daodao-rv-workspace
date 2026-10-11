@@ -1,3 +1,5 @@
+import { vi } from 'vitest'
+vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -31,7 +33,7 @@ describe('整备维修服务工单', () => {
     const id = created.json().data.id as string
     let temporaryAccountId: string | undefined
     try {
-      const account = await prisma.account.create({ data: { phone: `scope-${id}`, passwordHash: 'not-a-login-hash', nickname: '工单权限测试', avatar: '', userType: 'mobile_admin', roles: [], adminStoreId: 'store_hz_001' } })
+      const account = await prisma.account.create({ data: { phone: `scope-${id}`, passwordHash: 'not-a-login-hash', nickname: '工单权限测试', userType: 'mobile_admin', roles: [], adminStoreId: 'store_hz_001' } })
       temporaryAccountId = account.id
       const token = app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'mobile_admin', roles: [] })
       const headers = { authorization: `Bearer ${token}` }
@@ -57,7 +59,7 @@ describe('整备维修服务工单', () => {
     const phone = `cleaning-scope-${id}`
     let accountId = ''
     try {
-      const account = await prisma.account.create({ data: { phone, passwordHash: 'not-a-login-hash', nickname: '整备权限测试', avatar: '', userType: 'mobile_admin', roles: ['service_cleaning_executor'], adminStore: { connect: { id: 'store_hz_001' } } } })
+      const account = await prisma.account.create({ data: { phone, passwordHash: 'not-a-login-hash', nickname: '整备权限测试', userType: 'mobile_admin', roles: ['service_cleaning_executor'], adminStore: { connect: { id: 'store_hz_001' } } } })
       accountId = account.id
       const token = app.jwt.sign({ sub: account.id, phone, userType: 'mobile_admin', roles: ['service_cleaning_executor'] as any })
       const headers = { authorization: `Bearer ${token}` }
@@ -110,10 +112,20 @@ describe('整备维修服务工单', () => {
     expect(accepted.statusCode).toBe(200)
     const forbiddenUpload = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/evidence/upload`, headers: { authorization: `Bearer ${admin}`, 'content-type': 'multipart/form-data; boundary=boundary' }, payload: '--boundary\r\nContent-Disposition: form-data; name="file"; filename="not-owner.jpg"\r\nContent-Type: image/jpeg\r\n\r\nnot owner\r\n--boundary--\r\n' })
     expect(forbiddenUpload.statusCode).toBe(403)
-    const upload = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/evidence/upload`, headers: { authorization: `Bearer ${executor}`, 'content-type': 'multipart/form-data; boundary=boundary' }, payload: '--boundary\r\nContent-Disposition: form-data; name="file"; filename="service-evidence.jpg"\r\nContent-Type: image/jpeg\r\n\r\nservice evidence\r\n--boundary--\r\n' })
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+    const upload = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/evidence/upload`, headers: { authorization: `Bearer ${executor}`, 'content-type': 'multipart/form-data; boundary=boundary' }, payload: Buffer.concat([Buffer.from('--boundary\r\nContent-Disposition: form-data; name="file"; filename="service-evidence.png"\r\nContent-Type: image/png\r\n\r\n'), png, Buffer.from('\r\n--boundary--\r\n')]) })
     expect(upload.statusCode).toBe(200)
-    expect(upload.json().data.url).toContain('/uploads/service-work-order-evidence/')
-    const completed = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { evidence: [upload.json().data.url] } })
+    const evidenceAssetId = upload.json().data.id
+    expect(evidenceAssetId).toBeTruthy()
+    const evidenceAsset = await prisma.fileAsset.findUniqueOrThrow({ where: { id: evidenceAssetId }, select: { objectKey: true } })
+    const originalObjectKey = evidenceAsset.objectKey
+    if (!originalObjectKey) throw new Error('服务工单证据对象缺少 OSS key')
+    const forgedObjectKey = originalObjectKey.replace('/evidence/', '/attachment/')
+    await prisma.fileAsset.update({ where: { id: evidenceAssetId }, data: { objectKey: forgedObjectKey, path: forgedObjectKey } })
+    const forgedComplete = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { assetIds: [evidenceAssetId] } })
+    expect(forgedComplete.statusCode).toBe(400)
+    await prisma.fileAsset.update({ where: { id: evidenceAssetId }, data: { objectKey: originalObjectKey, path: originalObjectKey } })
+    const completed = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { assetIds: [evidenceAssetId] } })
     expect(completed.statusCode).toBe(200)
     expect(completed.json().data.status).toBe('pending_acceptance')
     const returned = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/return`, headers: adminHeaders, payload: { note: '请补充车内清洁照片并重新处理' } })
@@ -121,7 +133,7 @@ describe('整备维修服务工单', () => {
     expect(returned.json().data.status).toBe('returned_for_rework')
     const reaccepted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/rework-accept`, headers })
     expect(reaccepted.statusCode).toBe(200)
-    const recompleted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { evidence: [upload.json().data.url] } })
+    const recompleted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { assetIds: [evidenceAssetId] } })
     expect(recompleted.statusCode).toBe(200)
     expect(recompleted.json().data.status).toBe('pending_acceptance')
     const approved = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/approve`, headers: adminHeaders, payload: { note: '已核验整备照片和结果' } })

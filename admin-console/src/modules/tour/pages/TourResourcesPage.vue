@@ -194,6 +194,10 @@
               <el-input-number v-model="imageForm.sort" :min="0" :step="1" />
             </el-form-item>
             <div class="drawer-actions">
+              <label class="upload-media-button">
+                <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="!canManageResources || activeImageKey !== ''" @change="uploadImage" />
+                上传到旅游目录
+              </label>
               <el-button type="primary" :disabled="!canManageResources" :loading="activeImageKey === `${selectedTour.id}:add`" @click="addImage">
                 新增图片
               </el-button>
@@ -301,6 +305,7 @@ import {
 } from 'element-plus'
 import {
   addAdminTourImage,
+  uploadAdminTourImage,
   deleteAdminTourImage,
   fetchAdminTourBatchCalendar,
   fetchAdminTourDetail,
@@ -611,6 +616,25 @@ async function addImage() {
   }
 }
 
+async function uploadImage(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const tour = selectedTour.value
+  if (!file || !tour) return
+  activeImageKey.value = `${tour.id}:upload`
+  errorMessage.value = ''
+  try {
+    const payload = await uploadAdminTourImage(tour.id, file)
+    selectedTour.value = normalizeTourDetailPayload(payload.tour)
+    ElMessage.success('图片已上传并归档到旅游目录')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '旅游图片上传失败'
+  } finally {
+    activeImageKey.value = ''
+  }
+}
+
 async function moveImage(imageUrl: string, offset: number) {
   const images = [...(selectedTour.value?.images ?? [])]
   const index = images.indexOf(imageUrl)
@@ -773,6 +797,8 @@ onMounted(loadResources)
   justify-content: flex-end;
   gap: 10px;
 }
+.upload-media-button { position: relative; display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid #dcdfe6; border-radius: 4px; cursor: pointer; color: #409eff; background: #fff; }
+.upload-media-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
 @media (max-width: 720px) {
   .toolbar,

@@ -1,5 +1,59 @@
 # 跨端契约现状
 
+## 2026-10-10 品牌库图片与删除契约
+
+- 品牌型号的 `images` 最多 5 张，`images[0]` 为主图。PC 列表展示主图缩略图并支持全部图片预览；编辑时“设为主图”将所选图片移到第一位，沿用 `PATCH /api/admin/v1/brand-models/:id` 保存完整顺序，不增加独立主图字段。取消固定角度标签，图片顺序不代表拍摄角度。
+- 新建车辆选择品牌型号时复制当前图片顺序，车辆 `image` 沿用第一张图片；品牌资料更新不覆盖已录入车辆的独立资料。
+- `DELETE /api/admin/v1/brand-models/:id` 沿用 PC 管理员及 `vehicles.manage` 门禁。型号不存在返回中文 404；被 `Vehicle`、`SalesListing` 或 `SalesTransactionOrder` 引用时返回中文 409；无引用时删除型号和该型号自身的媒体引用，保留媒体资产及 OSS 对象。托管和众筹不直接引用 `BrandModelProfile`。
+- 删除与商城车源、销售订单的型号引用创建使用同一型号行的互斥/共享锁，引用创建在锁内验证型号仍存在。上传 `gallery` 追加到末尾，达到 5 张时返回中文 409，保留既有主图及全部图片；`cover` 明确指定新上传图片为主图，放在首位并最多保留 5 张。
+- PC 上传或保存期间禁止主图重排、移除图片和离开编辑器；删除前显示中文确认，取消不发送请求，拒绝删除保留列表记录，删除末页最后一条后回到有效页。
+- 本批不改变数据库 schema 或小程序、移动管理端的 API 字段。验证及回滚记录见 `docs/modules/vehicles/CHANGELOG.md` 的 `v2026.10.10-brand-library-images-delete`。
+
+## 2026-10-10 车辆详情富文本媒体上传契约
+
+- PC 管理端车辆详情富文本只提交 `Vehicle.richContent`（RichContentDocument JSON）；图片和视频节点必须带 `assetId`，并在保存前完成上传。
+- 已有车辆/品牌型号使用 `POST /api/admin/v1/vehicles/:id/assets/upload?purpose=detail|video` 或对应品牌型号接口；`detail/video` 只建立 `FileAssetReference(field=richContent)`，不更新主轮播 `images/image`。
+- 新建车辆/品牌型号使用 `POST /api/v1/media-upload-sessions` 创建公开 `detail`、`video` 会话，再向 `.../:sessionId/assets` 上传；保存请求透传 `mediaUploadSessionIds`，后端校验当前 PC 管理员、用途和业务域后晋升稳定对象，并同步改写 `richContent.assets[].url` 及节点 HTML 地址。
+- 车辆与品牌型号的 `detail` 草稿上传会话最多 50 张图片；其他业务域及其他用途的草稿会话仍最多 9 个媒体。上传入口和保存晋升使用同一额度策略，每个会话累计大小仍最多 100 MB。详情图片与视频使用独立会话，主轮播图仍最多 5 张。
+- 本额度约束新建资料的草稿上传会话，不将已有车辆/品牌型号的实体直传或整篇详情改为总共最多 50 张；响应字段、数据库 schema 与各端资料结构均不变。2026-10-11 额度修正的验证记录见车辆及媒体模块的 `v2026.10.11-vehicle-detail-session-quota`。
+- 草稿会话、资产引用和最终业务资料共用数据库事务；任一媒体晋升或资料保存失败时，逆序还原已移动 OSS 对象，数据库撤销全部绑定与资料写入。缺少会话的草稿地址（含无引号 HTML、实体转义或百分号编码）拒绝保存；同实体重试可重写已绑定媒体地址。新建 POST 响应丢失后的请求级幂等恢复尚未提供，应先查询已保存资料。
+- 三处车辆编辑器在保存期间禁止编辑和新增媒体；新增车辆清空选填品牌关联会保留当前媒体会话，真正切换品牌资料则隔离旧草稿。保存前须等媒体上传结束。
+- 车辆主图仍使用 `cover/gallery` 用途并更新主轮播；运营归档详情不开放公开内嵌媒体，私有附件继续走运营附件接口。取消未保存草稿由媒体会话过期清理回收。
+
+## 2026-10-10 媒体晋升管理契约收口
+
+- `GET /api/admin/v1/media-library/promotions` 支持 `status=pending|processing|failed|completed`、`page` 和 `pageSize` 查询，必须同时具备 `content.page_decoration.manage` 与 `pc_admin` 角色；返回任务状态、尝试次数、租约和分页信息，不返回独立的 promotion 审计明细或 `lastError` 诊断字段。
+- `POST /api/admin/v1/media-library/promotions/:id/retry` 仅允许 `failed` 任务，body 必须为严格对象 `{ reason }`，reason 去空格后长度为 2–300；同样要求动作权限和 `pc_admin`。服务层锁定 job、业务记录、上传会话和资产，校验 operation key、操作者、归属、有效期、OSS key 和引用状态，发现业务已变更时返回 stale/冲突错误，不恢复旧任务。
+- 成功重试将任务恢复为 `pending`，清除租约/错误并更新业务媒体状态；同时写入 `AdminAuditLog`，`action=media.promotion.retry`，保存操作者、原因和前后状态。后台 worker 继续消费 pending job。
+- PC 媒体资源中心已接通状态筛选、刷新、失败任务单条重试和审计提示。独立 promotion audit list、死信批量处置、reconciliation 指标、CDN 私有源访问及外部客户端/生产第三方验收仍是后续边界；生命周期规则已在专用测试桶配置并回读，自动删除需等待策略窗口复测。
+
+## 2026-10-09 持久化媒体晋升任务与社区/托管状态
+
+- 托管旧车申请和社区草稿发帖在创建业务记录的同一数据库事务中写入 `MediaPromotionJob`，上传会话进入 `promoting`；OSS move 在事务外由请求首次尝试和后台 worker 执行，短事务 finalize 同时写入稳定 `objectKey/path/url`、全部 `FileAssetReference`、上传会话 `bound` 和业务媒体状态。
+- `MediaPromotionJob` 保存 `operationKey`、`requestHash`、计划、尝试次数、`nextAttemptAt`、租约和错误；租约到期可接管，旧租约不能覆盖新租约。相同操作键且参数一致返回原业务记录，参数、操作人、实体或资产计划漂移返回 409。
+- 托管申请和社区帖子响应增加 `mediaStatus`。OSS 暂时失败时保留申请/帖子和 job，状态为 `pending`；达到重试上限变为 `failed`。社区 `pending/failed` 媒体不能审核为 `PUBLISHED`，返回 409；社区 finalize 后才把 `images` 替换为稳定公共 URL。
+- 过期媒体清理会跳过仍由 `pending/processing` promotion job 持有的 `promoting` 会话，避免清理正在重试的草稿或稳定对象。此机制已在隔离 `_test` 数据库契约和单元测试中验证，不代表 CDN 私有访问控制已经修复。
+
+## 2026-10-09 OSS 浏览器媒体验收与事务补偿
+
+- OSS move 对目标 `PUT`/源对象 `DELETE` 的响应丢失采用内容核对、404 探测和可重试语义；托管旧车申请在外层 Prisma 事务异常回滚时按 move journal 逆序补偿已完成的对象迁移。该机制覆盖已观察到的业务异常回滚，不代表进程崩溃后的完整 after-commit/outbox 对账。
+- PC 媒体资源中心在临时隔离 `_test` 数据库和专用测试桶完成 Chrome 流程：登录、OSS 连接测试、1px PNG 上传、刷新后 `storageProvider=oss`/`mirrorStatus=synced`、公开 URL 字节和 PNG 签名、OSS 目录查看、UI 删除以及刷新后对象 key 消失；结果为 `upload/refresh/publicBytes/ossListed/uiDelete/ossDeleted=true`。
+- 验收只从 `daodao_dev` 读取 OSS `SystemConfig`，未向项目库写入；临时数据库、容器、端口和测试对象均已清理。当前 CDN 对私有对象匿名返回 200/hash 一致仍是外部配置阻断。
+
+## 2026-10-09 OSS 媒体全域收口验收续增
+
+- 媒体私有读取按真实业务外键和稳定对象目录匹配：订单异常分别使用订单 ID/异常报告 ID，车辆运营使用车辆 ID，托管签署资料使用已完成 `hosting_verify` 履约任务 ID；旧目录、错实体、错用途和错误 intake 均拒绝。媒体库 folder、sync、delete 及清理审计对非平台管理员的私有资产和审计记录返回 403；删除事务使用锁定事务客户端；promotion/cleanup 通过 `promoting` 状态和锁后复核避免孤儿草稿对象。
+- 自动化证据：后端媒体/上传/引用/售后/财务 8 个文件 65 项通过；媒体库/履约/服务工单 3 个文件 13 项通过；媒体引用安全 11 项、媒体库私有权限 1 项、后端 typecheck 通过。该历史批次曾使用 `daodao_test`；当前必须使用新建、可销毁的 `*_test` 数据库，不能写入 `daodao_dev`。
+- 真实 OSS 专用桶业务探针：用户驾驶证和支付转账凭证上传 2/2 成功，应用归属读取 2/2 返回 200，跨账号 2/2 返回 403，匿名应用请求 2/2 返回 401，OSS endpoint 匿名请求 2/2 返回 403，ACL 均为 `private`，对象清理 2/2 成功。随后对唯一测试对象补做了响应内容核验：`media.daodaorv.com` 匿名请求返回 200、`text/plain`、23 字节，SHA-256 与刚上传的私有对象完全一致；随机不存在 key 返回 404 XML。因此已确认 CDN/源站公开暴露私有对象，必须修复访问控制并复测，不能宣称私有媒体生产级隔离完成。
+- PostgreSQL 本地运行时已停止使用 `daodao_test`；在停止测试和服务进程、确认无连接并保留备份后，数据库清单只保留项目库 `daodao_dev`、`postgres`、`template0`、`template1`。本地可写测试不得再指向 `daodao_dev`，测试隔离方案需另行设计。
+- 浏览器上传/刷新、HBuilderX、微信开发者工具、真机、微信/支付宝生产支付、君子签生产回调和生产数据库迁移仍是独立验收边界。
+
+## 2026-10-08 OSS 媒体全域收口续接
+
+- 用户资料更新使用 `avatarAssetId`；头像上传响应中的 `assetId` 是唯一业务写入值，`avatar` 仅是由关联公共资产派生的展示字段。用户证件、订单异常、转账凭证和车辆运营附件的新写入均使用 `assetIds`，私有读取必须经过后端业务归属、账号和数据范围校验。
+- PC 车辆运营/退役表单和 API 不再提交 `attachments` URL；小程序完善资料与编辑资料不再提交本地临时头像路径。旧记录的 URL/数组只作为历史读模型，不作为新写入口。
+- 本历史节点曾使用 `daodao_test`；当前本地只保留 `daodao_dev`，真实 OSS 桶、浏览器/HBuilderX/真机和生产第三方回调仍未验收。
+
 ## 2026-10-03 租赁订单库存确认、支付和改价契约
 
 - `Order.inventoryDecisionStatus`（`pending/confirmed/rejected`）独立表示后台库存决策，不能用支付状态替代。
@@ -11,7 +65,7 @@
 ## 2026-10-02 车辆描述字段统一为 description（删除 detailHtml）
 
 - `GET /api/v1/vehicles/:id`：响应只返回 `description`（富文本 HTML），不再返回 `detailHtml`。后端删除 `buildVehicleDetailHtml` 伪生成函数。
-- `Vehicle.description`（String, non-null）为车辆详情的唯一可信来源，直接存储富文本 HTML；小程序 `<rich-text :nodes="description">` 渲染。
+- `Vehicle.richContent`（RichContentDocument JSON）为车辆详情的唯一可信来源；PC 仅在编辑器边界转换 HTML，小程序按结构化节点渲染。
 - 小程序 `detail.vue` 修复空详情时保留旧缓存的问题：`applyVehiclePayload` 中 description 不再回退到 `vehicle.value.description`，payload 为空即为空。
 - PC 管理端新增车辆表单（`VehicleCreateDrawer.vue`）和品牌库编辑表单（`BrandModelLibraryPage.vue`）的说明字段从纯 `textarea` 升级为富文本编辑器（B/I/列表/图片/视频/清空），提取 `composables/use-rich-text-editor.ts` 消除重复；上传中禁止保存。
 - 品牌型号资料修改不影响已创建车辆的 description（车辆 description 来自创建请求体，不是 profile 复制）。
@@ -642,7 +696,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 社区、众筹、营地、旅游、门店等列表/详情数据在进入页面渲染前统一把 `null` 或非数组列表归一化为空数组，避免 `object null is not iterable` 从 `v-for`、列表追加或展开语法处冒出。
 - 优惠券用户侧列表遵守后端分页上限，`/api/v1/coupons/my` 的 `pageSize` 最大为 50；小程序“我的优惠券”不再发送 `pageSize=100`，旧客户端超限请求由后端返回 400 而不是 500。
 - `closeSocket:fail ... code must be 1000 or between 3000 and 4999` 属于开发模式日志通道 WebSocket 连接失败噪声；业务处理优先关注真实 `/api/v1/*` 接口错误、空值归一化和本地后端状态。
-- HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，需执行 `npm --prefix miniprogram run patch:mp-weixin`。该脚本会禁用 8090 开发日志 socket、修正旧产物里的 `1006` close code，给生成运行时的空值数组解构和 props 遍历增加防御，并把旧 `api/content.js`、订单确认页图片占位 URL 及支付页金额来源恢复到当前源码口径；当前自动化覆盖在 `miniprogram/tests/unit/patch-mp-weixin-runtime.test.mjs`。
+- HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，需执行 `（已停用）npm --prefix miniprogram run patch:mp-weixin`。该脚本会禁用 8090 开发日志 socket、修正旧产物里的 `1006` close code，给生成运行时的空值数组解构和 props 遍历增加防御，并把旧 `api/content.js`、订单确认页图片占位 URL 及支付页金额来源恢复到当前源码口径；当前自动化覆盖在 `miniprogram/tests/unit/patch-mp-weixin-runtime.test.mjs`。
 
 ### 4.9 2026-05-25 PC 履约结构化执行验证
 
@@ -1573,3 +1627,42 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 ### 商城寄售评估（2026-10-02）
 
 管理端使用 POST /api/admin/v1/mall/consignment-mandates/:id/assessment 保存结构化评估：里程、车况等级、预估售价、评估发现和评估说明。接口要求 mall.consignments.manage，仅允许提交或评估中的委托，事务锁定委托并记录评估人、时间和审计日志，保存后状态为 valuating。评估记录不等同授权、车辆过户或成交价格；授权仍须消费已签电子协议或受控人工凭证。
+
+# 2026-10-06 富文本与车辆资料统一契约
+
+- 四端富文本统一使用 `RichContentDocument` JSON（`schema=daodaorv.rich-content`、`version=1`、`nodes`、`assets`）；PC 仅在编辑器边界使用 HTML，接口与数据库只接收 JSON。
+- Vehicle、BrandModelProfile、HelpArticle、CommunityPost 使用 `richContent`；Campsite 使用普通摘要 `description` 加结构化 `richContent`；RentalRule sections 使用 `richContent`。
+- 旧富文本字段及租车须知 section `content` 已删除，不保留双写或 HTML 回退。FlexSearch 实际索引和 CDN 版本治理留待后续节点。
+- 驾驶资质固定为 C1、C2、C6、A1、A2、B1、B2，监控统一为“监控”，选装包字段已删除。
+# 2026-10-07 OSS 媒体引用补充
+
+- 社区发帖创建必须同时提交 `images` 展示地址和 `imageAssetIds`，服务端校验资产由当前用户上传、来自 OSS 公共目录，并在帖子事务中创建 `FileAssetReference`；缺少对应资产 ID 返回 400。
+- 卖车申请创建不再接受 `imageUrls`。卖车图片上传返回 `assetId`，服务端将其写入 `imageAssetIds` 并通过 `/api/v1/mall/sell-applications/:applicationId/images/:assetId/content` 做私有鉴权读取。
+- 帮助文章、租车须知正文媒体使用业务实体上传接口，富文本节点保存 `assetId`，私有商城附件不返回永久 URL。
+
+# 2026-10-07 OSS 媒体全域收口续接
+
+- 正式新媒体上传统一先写 OSS，再写 `FileAsset` 和业务 `FileAssetReference`；OSS 不可用时返回 503，不落本地正式文件，不把外部 URL 或临时路径写入新业务字段。
+- 社区草稿会话在帖子事务中将 `draft/{sessionId}` 对象迁移到 `public/community/{postId}` 并创建引用；评价创建和更新都要求 `images` 与 `imageAssetIds` 成对提交，按评价 ID 维护引用。
+- 媒体中心支持业务域、实体 ID、用途、可见性、引用归属筛选和单资产引用查询；存在有效引用的资产删除会被拒绝。过期未绑定草稿由后台清理 worker 重试，当前只做数据库/OSS 补偿，不迁移历史对象。
+- PC 售后、移动端静态停放和履约附件统一以 `assetId` 保存；私有媒体通过带登录态的后端读取并校验业务权限，响应使用 `private, no-store` 和 `nosniff`。特惠媒体上传按特惠活动 ID 绑定，众筹管理字段改为 `thumbnailAssetId/imageAssetIds`。
+- 兼容边界：只覆盖本版本新上传，历史本地文件、旧 URL、旧 OSS key 和已有附件不迁移、不双写；售后费用凭证 PDF 专用上传、合同媒体和真实 OSS 测试桶验收仍需独立阶段完成。
+- 验证：后端媒体服务/会话/媒体库 24 项、社区/媒体库/评价 10 项、特惠 4 项、PC 售后 28 项、移动端静态停放 31 项、众筹页面 10 项及小程序媒体单测 5 项已在 `daodao_test` 或隔离前端测试中通过；真实 OSS 桶、浏览器/HBuilderX 和真机范围未宣称完成。
+
+# 2026-10-07 媒体草稿清理与审计
+
+- PC 媒体中心可调用 `POST /api/admin/v1/media-library/cleanup` 执行过期草稿检查；`dryRun=true` 只返回检查结果，平台管理员才可执行实际 OSS/数据库清理。
+- 清理只针对状态为 `draft`、已过期、无业务引用的 `MediaUploadSession`；OSS 删除或数据库删除失败会在结果中保留待重试项。`GET /api/admin/v1/media-library/cleanup/audit` 返回实际清理审计记录。
+- 该运维接口不迁移、不扫描、不删除历史本地文件和历史 OSS 对象；真实测试桶、浏览器上传刷新和真机私有预览仍按阶段 6 单独验收。
+# 2026-10-08 托管旧车媒体资产契约收口
+
+- `POST /api/v1/hosting/old-car/apply` 只接受 `licenseAssetId`、`photoAssetIds`、`licenseUploadSessionId`、`photoUploadSessionId` 以及车主和门店字段；不再接受 `licenseImage`、`photos` URL。
+- 驾驶证和车辆照片必须来自当前账号创建的私有草稿会话，后端校验用途、数量、OSS 存储和会话状态；申请保存后迁移到稳定业务 key 并写入 `FileAssetReference`。
+- 托管审核、履约核验和四端页面只传递/消费资产 ID。私有媒体通过带登录态的 `/api/v1/media-assets/:id/content` 读取，并按 PC 权限、城市/门店范围和申请关联校验；不返回永久公开 URL。
+- `hosting_verify` 完成结果统一使用 `completionResult.assetIds`、检查项 `assetIds` 和 `assetIntake.photoAssetIds/signatureAssetId/contractFileAssetId`。移动管理端保留非托管历史任务的旧字段归一化，托管任务不再读取旧 URL。
+- 迁移 `20261008100000_hosting_owner_car_media_assets` 直接清理预运营旧申请和旧 URL 字段，不保留兼容层。车辆绑定运营模块的独立历史合同 URL 契约不在本批范围。
+# OSS 媒体外部边界（2026-10-10）
+
+- 应用私有读取继续使用 `/api/v1/media-assets/:id/content` 的登录态、业务归属和 exact object key 校验；私有响应使用 `Cache-Control: private, no-store` 和 `nosniff`。
+- `media.daodaorv.com` 是阿里云 ESA/CDN 入口。桶 ACL `private` 与 `BlockPublicAccess=true` 已核验；2026-10-10 已关闭此前私有对象匿名 200 问题：媒体 host 使用首位 WAF 拒绝 URI 的 `/pr`、`/p%72`、`/%70r`、`/%70%72` 编码前缀，首位私有缓存 bypass/no_cache、POST/stale 关闭，强制域名刷新完成。33+140 项复测无私有正文，公开 `public/*`（含编码前缀）仍可读；未来 `pr*` 公开根目录需重新审查，私有文件仍必须经过后端鉴权读取。
+- OSS 生命周期已配置：`public/draft/`、`private/draft/`、`tmp/generated/` 2 天删除，未完成 multipart 1 天中止；正式 `private/{domain}/{entity}/{purpose}/` 不自动过期。生成类资源当前仍写本地 `UPLOAD_BASE_DIR/generated`，迁 OSS 时必须使用 `tmp/generated/`。

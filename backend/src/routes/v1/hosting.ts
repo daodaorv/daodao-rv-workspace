@@ -6,6 +6,7 @@ import { success } from '../../lib/response.js'
 import {
   centsToYuan,
   createHostingOwnerCarApplication,
+  hostingOwnerCarApplicationInclude,
   createHostingPurchaseApplication,
   toHostingModelDetailPayload,
   toHostingModelSummaryPayload,
@@ -26,6 +27,8 @@ import {
 import { createWalletWithdrawalRequest } from '../../services/wallet-service.js'
 import { createUnifiedBusinessPayment } from '../../services/unified-business-payment-service.js'
 import { createUnifiedBusinessRefundRequest } from '../../services/unified-business-payment-service.js'
+import { createOssAssetMover } from '../../services/media-asset-service.js'
+import { processMediaPromotionJob } from '../../services/media-promotion-service.js'
 
 const phoneSchema = z.string().trim().regex(/^1[3-9]\d{9}$/)
 
@@ -48,8 +51,10 @@ const modelBookingSchema = z.object({
 })
 
 const ownerCarApplySchema = z.object({
-  licenseImage: z.string().trim().url(),
-  photos: z.array(z.string().trim().url()).min(2).max(9),
+  licenseAssetId: z.string().trim().min(1),
+  photoAssetIds: z.array(z.string().trim().min(1)).min(2).max(9),
+  licenseUploadSessionId: z.string().trim().min(1),
+  photoUploadSessionId: z.string().trim().min(1),
   ownerName: z.string().trim().min(1).max(30),
   phone: phoneSchema,
   cityId: z.string().trim().min(1),
@@ -94,6 +99,10 @@ function mapPurchaseErrorStatus(message: string) {
 function mapOwnerCarErrorStatus(message: string) {
   if (message === 'account not found' || message === 'city not found' || message === 'store not found') {
     return 404
+  }
+
+  if (message === '媒体晋升操作键已绑定不同的申请参数' || message === '媒体晋升操作键已绑定不同的媒体参数' || message === '媒体晋升操作键已绑定不同的操作人') {
+    return 409
   }
 
   return 400
@@ -499,6 +508,7 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   app.post('/v1/hosting/old-car/apply', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
       const body = ownerCarApplySchema.parse(request.body)
+      const mediaOperationKey = `hosting-owner-car:${request.user.sub}:${body.licenseUploadSessionId}:${body.photoUploadSessionId}`
       const application = await app.prisma.$transaction((tx) =>
         createHostingOwnerCarApplication(tx, {
           accountId: request.user.sub,
@@ -506,19 +516,41 @@ export async function registerHostingRoutes(app: FastifyInstance) {
           phone: body.phone,
           cityId: body.cityId,
           storeId: body.storeId,
-          licenseImage: body.licenseImage,
-          photos: body.photos
-        })
-      )
+          licenseAssetId: body.licenseAssetId,
+          photoAssetIds: body.photoAssetIds,
+          licenseUploadSessionId: body.licenseUploadSessionId,
+          photoUploadSessionId: body.photoUploadSessionId,
+          mediaOperationKey
+        }), { timeout: 30_000 })
+
+      // Try the first promotion immediately so the normal path remains fast,
+      // while the persisted job and worker cover process crashes or OSS outages.
+      const job = await app.prisma.mediaPromotionJob.findUnique({ where: { operationKey: mediaOperationKey } })
+      if (job) {
+        try {
+          const storage = await createOssAssetMover(app.prisma)
+          await processMediaPromotionJob(app.prisma, storage, job.id)
+        } catch (error) {
+          app.log.warn({ err: error, jobId: job.id }, '托管媒体晋升未即时完成，将由持久化任务重试')
+        }
+      }
+
+      const latestApplication = await app.prisma.hostingOwnerCarApplication.findUnique({
+        where: { id: application.id },
+        include: hostingOwnerCarApplicationInclude
+      })
 
       return success({
-        ...toHostingOwnerCarApplicationPayload(application),
+        ...toHostingOwnerCarApplicationPayload(latestApplication ?? application),
         success: true,
         message: '申请已提交'
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'failed to submit owner-car application'
-      return sendError(reply, mapOwnerCarErrorStatus(message), message)
+      const statusCode = typeof (error as { statusCode?: unknown })?.statusCode === 'number'
+        ? (error as { statusCode: number }).statusCode
+        : mapOwnerCarErrorStatus(message)
+      return sendError(reply, statusCode, message)
     }
   })
 

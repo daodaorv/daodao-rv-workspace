@@ -36,29 +36,32 @@
 
     <section class="card">
       <div class="card__header">
-        <div><h3>须知文章</h3><p>每条须知只维护标题和正文，保存时会保留已有的步骤、图片等历史内容。</p></div>
+        <div><h3>须知文章</h3><p>统一使用内容编辑模板，支持文字排版、图片和视频。</p></div>
         <el-button type="primary" @click="appendSection">新增须知</el-button>
       </div>
       <div v-if="sections.length" class="article-list">
         <article v-for="(row, index) in sectionRows" :key="row.display.rowKey" class="article-row">
-          <div><strong>{{ row.display.title }}</strong><p>{{ row.item.content || row.item.summary || '暂无正文' }}</p></div>
+          <div><strong>{{ row.display.title }}</strong><p>{{ richContentToPlainText(htmlToRichContentDocument(row.item.draftText || '')) || row.item.summary || '暂无正文' }}</p></div>
           <div class="row-actions"><el-button @click="editSection(index)">编辑</el-button><el-button link type="danger" @click="removeSection(index)">删除</el-button></div>
         </article>
       </div>
       <el-empty v-else description="暂无须知，点击“新增须知”开始录入" />
     </section>
 
-    <el-drawer v-model="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'" size="560px">
+    <FullPagePanel v-model="editorVisible" :title="editingIndex === null ? '新增租车须知' : '编辑租车须知'">
       <div v-if="editingIndex !== null" class="drawer-form">
         <label class="field"><span>标题</span><el-input v-model="sections[editingIndex].title" maxlength="60" show-word-limit placeholder="例如：取还车流程" /></label>
-        <label class="field"><span>正文</span><el-input v-model="sections[editingIndex].content" type="textarea" :rows="16" maxlength="4000" show-word-limit placeholder="请输入须知正文" /></label>
-        <div class="drawer-actions"><el-button @click="closeEditor">取消</el-button><el-button type="primary" @click="closeEditor">完成</el-button></div>
+          <label class="field"><span>正文</span><RichContentEditor :model-value="sections[editingIndex].draftText || ''" :visible="editorVisible" :draft-key="sections[editingIndex]?.id" :upload="uploadRentalAsset" @update:model-value="sections[editingIndex!].draftText = $event" @uploading="editorUploading = $event" /></label>
+        <div class="drawer-actions"><el-button @click="closeEditor">取消</el-button><el-button type="primary" :disabled="editorUploading" @click="closeEditor">完成</el-button></div>
       </div>
-    </el-drawer>
+    </FullPagePanel>
   </div>
 </template>
 
 <script setup lang="ts">
+import RichContentEditor from '@/shared/components/RichContentEditor.vue'
+import FullPagePanel from '@/shared/components/FullPagePanel.vue'
+import { htmlToRichContentDocument, richContentToPlainText } from '@/shared/rich-content'
 import {
   ElAlert,
   ElButton,
@@ -66,11 +69,10 @@ import {
   ElInput,
   ElMessage,
   ElRadioButton,
-  ElRadioGroup,
-  ElDrawer
+  ElRadioGroup
 } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
-import { fetchRentalRules, saveRentalRules } from '@/api/content'
+import { fetchRentalRules, saveRentalRules, uploadRentalRuleAsset } from '@/api/content'
 import type { RentalRuleProductType, RentalRuleSection } from '@/api/types/rental-rules'
 import {
   buildRentalRulesSavePlan,
@@ -81,6 +83,13 @@ import {
 } from '../rental-rules-page-logic'
 
 const loading = ref(false)
+
+async function uploadRentalAsset(file: File, kind: 'image' | 'video') {
+  const index = editingIndex.value
+  const section = index === null ? undefined : sections.value[index]
+  if (!section?.id) throw new Error('请先填写并保存当前须知区块，再上传正文媒体')
+  return uploadRentalRuleAsset(productType.value, section.id, file, kind)
+}
 const saving = ref(false)
 const errorMessage = ref('')
 const productType = ref<RentalRuleProductType>('vehicle')
@@ -92,6 +101,7 @@ const sectionRows = computed(() =>
     display: createRentalRuleSectionDisplay(item, index)
   }))
 )
+const editorUploading = ref(false)
 const editorVisible = ref(false)
 const editingIndex = ref<number | null>(null)
 
@@ -140,7 +150,7 @@ function editSection(index: number) { editingIndex.value = index; editorVisible.
 function closeEditor() {
   if (editingIndex.value !== null) {
     const section = sections.value[editingIndex.value]
-    if (section && !section.title.trim() && !section.content?.trim()) {
+    if (section && !section.title.trim() && !section.draftText?.trim()) {
       sections.value.splice(editingIndex.value, 1)
     }
   }

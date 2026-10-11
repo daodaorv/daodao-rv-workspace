@@ -40,29 +40,23 @@
       </el-table-column>
       <el-table-column label="证件照片" min-width="120">
         <template #default="{ row }">
-          <div v-if="row.licenseImage" class="media-cell">
-            <el-image
-              :src="row.licenseImage"
-              :preview-src-list="[row.licenseImage]"
-              fit="cover"
-              preview-teleported
-            />
+          <div v-if="row.licenseAssetId" class="media-cell">
+            <PrivateAssetImage :asset-id="row.licenseAssetId" alt="车主驾驶证" compact />
           </div>
           <span v-else class="placeholder">--</span>
         </template>
       </el-table-column>
       <el-table-column label="车辆照片" min-width="220">
         <template #default="{ row }">
-          <div v-if="row.photos?.length" class="photo-list">
-            <el-image
-              v-for="(photo, index) in row.photos.slice(0, 3)"
-              :key="`${row.id}-${index}`"
-              :src="photo"
-              :preview-src-list="row.photos"
-              fit="cover"
-              preview-teleported
+          <div v-if="row.photoAssetIds?.length" class="photo-list">
+            <PrivateAssetImage
+              v-for="assetId in row.photoAssetIds.slice(0, 3)"
+              :key="`${row.id}-${assetId}`"
+              :asset-id="assetId"
+              alt="托管车辆照片"
+              compact
             />
-            <span v-if="row.photos.length > 3" class="photo-list__count">共 {{ row.photos.length }} 张</span>
+            <span v-if="row.photoAssetIds.length > 3" class="photo-list__count">共 {{ row.photoAssetIds.length }} 张</span>
           </div>
           <span v-else class="placeholder">--</span>
         </template>
@@ -96,10 +90,10 @@
           <div class="summary">
             <strong>{{ row.contractNo || '--' }}</strong>
             <span>
-              <a v-if="row.contractFileUrl" :href="row.contractFileUrl" target="_blank" rel="noreferrer">合同</a>
+              <PrivateAssetLink v-if="row.contractFileAssetId" :asset-id="row.contractFileAssetId" label="合同" />
               <span v-else>合同未归档</span>
               /
-              <a v-if="row.signatureAssetUrl" :href="row.signatureAssetUrl" target="_blank" rel="noreferrer">签名</a>
+              <PrivateAssetImage v-if="row.signatureAssetId" :asset-id="row.signatureAssetId" alt="托管签名" compact />
               <span v-else>签名未上传</span>
             </span>
           </div>
@@ -243,14 +237,14 @@
           <el-form-item label="车主分成（%）">
             <el-input data-testid="owner-car-verification-revenue-share" v-model="verificationDraft.revenueSharePercent" placeholder="选填，0-100" />
           </el-form-item>
-          <el-form-item label="签名凭证 URL">
-            <el-input data-testid="owner-car-verification-signature-url" v-model="verificationDraft.signatureAssetUrl" placeholder="请输入签名凭证 URL" />
+          <el-form-item label="签名凭证资产编号">
+            <el-input data-testid="owner-car-verification-signature-asset-id" v-model="verificationDraft.signatureAssetId" placeholder="请输入签名凭证资产编号" />
           </el-form-item>
           <el-form-item label="合同编号">
             <el-input data-testid="owner-car-verification-contract-no" v-model="verificationDraft.contractNo" placeholder="请输入托管合同编号" />
           </el-form-item>
-          <el-form-item label="合同文件 URL">
-            <el-input data-testid="owner-car-verification-contract-file-url" v-model="verificationDraft.contractFileUrl" placeholder="请输入合同文件 URL" />
+          <el-form-item label="合同文件资产编号">
+            <el-input data-testid="owner-car-verification-contract-file-asset-id" v-model="verificationDraft.contractFileAssetId" placeholder="请输入托管合同文件资产编号" />
           </el-form-item>
           <el-form-item label="合同签署时间">
             <el-date-picker
@@ -306,13 +300,13 @@
               placeholder="选填"
             />
           </el-form-item>
-          <el-form-item label="照片 / 附件 URL">
+          <el-form-item label="照片资产编号">
             <el-input
-              data-testid="owner-car-verification-photo-urls"
-              v-model="verificationDraft.photoUrls"
+              data-testid="owner-car-verification-photo-asset-ids"
+              v-model="verificationDraft.photoAssetIds"
               type="textarea"
               :rows="3"
-              placeholder="每行一个 URL，支持使用申请已上传照片"
+              placeholder="每行一个资产编号，支持使用申请已上传照片"
             />
           </el-form-item>
           <el-form-item label="核验结论摘要">
@@ -347,7 +341,6 @@ import {
   ElDialog,
   ElForm,
   ElFormItem,
-  ElImage,
   ElInput,
   ElMessage,
   ElMessageBox,
@@ -372,6 +365,8 @@ import {
   normalizeHostingOwnerCarStatusFilter,
   type HostingOwnerCarVerificationDraft
 } from '../hosting-owner-car-review-page-logic'
+import PrivateAssetImage from '../components/PrivateAssetImage.vue'
+import PrivateAssetLink from '../components/PrivateAssetLink.vue'
 
 const applications = ref<HostingOwnerCarApplicationRecord[]>([])
 const assignees = ref<FulfillmentAssignee[]>([])

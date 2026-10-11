@@ -28,6 +28,9 @@ async function cleanupContacts(accountId: string) {
   await prisma.contact.deleteMany({
     where: { accountId }
   })
+  await prisma.fileAsset.deleteMany({
+    where: { uploadedBy: accountId, kind: 'driver-license' }
+  })
 }
 
 beforeAll(async () => {
@@ -186,6 +189,15 @@ describe('support contract', () => {
 
     expect(unauthorizedListResponse.statusCode).toBe(401)
 
+    const frontAssetId = `contact-front-${Date.now()}`
+    const backAssetId = `contact-back-${Date.now()}`
+    await prisma.fileAsset.createMany({
+      data: [
+        { id: frontAssetId, kind: 'driver-license', url: '', path: `private/users/${isolatedCustomerId}/driver-license/front.jpg`, filename: 'front.jpg', mimeType: 'image/jpeg', size: 10, uploadedBy: isolatedCustomerId, storageProvider: 'oss', mirrorStatus: 'synced', objectKey: `private/users/${isolatedCustomerId}/driver-license/front.jpg` },
+        { id: backAssetId, kind: 'driver-license', url: '', path: `private/users/${isolatedCustomerId}/driver-license/back.jpg`, filename: 'back.jpg', mimeType: 'image/jpeg', size: 10, uploadedBy: isolatedCustomerId, storageProvider: 'oss', mirrorStatus: 'synced', objectKey: `private/users/${isolatedCustomerId}/driver-license/back.jpg` }
+      ]
+    })
+
     const createResponse = await app.inject({
       method: 'POST',
       url: '/api/v1/contacts',
@@ -197,8 +209,8 @@ describe('support contract', () => {
         phone: '13600000000',
         idCard: '',
         driverLicenseNo: 'DL-CONTACT-001',
-        driverLicenseFront: 'https://example.com/uploads/contact-front.jpg',
-        driverLicenseBack: 'https://example.com/uploads/contact-back.jpg',
+        driverLicenseFront: frontAssetId,
+        driverLicenseBack: backAssetId,
         isDefault: true
       }
     })
@@ -214,8 +226,8 @@ describe('support contract', () => {
         phone: '13600000000',
         idCard: '',
         driverLicenseNo: 'DL-CONTACT-001',
-        driverLicenseFront: 'https://example.com/uploads/contact-front.jpg',
-        driverLicenseBack: 'https://example.com/uploads/contact-back.jpg',
+        driverLicenseFront: frontAssetId,
+        driverLicenseBack: backAssetId,
         isDefault: true
       }
     })
@@ -261,8 +273,17 @@ describe('support contract', () => {
         id: contactId,
         name: '张三',
         phone: '13600000000',
-        driverLicenseFront: 'https://example.com/uploads/contact-front.jpg'
+        driverLicenseFront: frontAssetId
       }
+    })
+
+    const updatedFrontAssetId = `contact-front-updated-${Date.now()}`
+    const updatedBackAssetId = `contact-back-updated-${Date.now()}`
+    await prisma.fileAsset.createMany({
+      data: [
+        { id: updatedFrontAssetId, kind: 'driver-license', url: '', path: `private/users/${isolatedCustomerId}/driver-license/front-updated.jpg`, filename: 'front-updated.jpg', mimeType: 'image/jpeg', size: 10, uploadedBy: isolatedCustomerId, storageProvider: 'oss', mirrorStatus: 'synced', objectKey: `private/users/${isolatedCustomerId}/driver-license/front-updated.jpg` },
+        { id: updatedBackAssetId, kind: 'driver-license', url: '', path: `private/users/${isolatedCustomerId}/driver-license/back-updated.jpg`, filename: 'back-updated.jpg', mimeType: 'image/jpeg', size: 10, uploadedBy: isolatedCustomerId, storageProvider: 'oss', mirrorStatus: 'synced', objectKey: `private/users/${isolatedCustomerId}/driver-license/back-updated.jpg` }
+      ]
     })
 
     const updateResponse = await app.inject({
@@ -277,8 +298,8 @@ describe('support contract', () => {
         phone: '13600000001',
         idCard: '330102199001011234',
         driverLicenseNo: 'DL-CONTACT-002',
-        driverLicenseFront: 'https://example.com/uploads/contact-front-2.jpg',
-        driverLicenseBack: 'https://example.com/uploads/contact-back-2.jpg',
+        driverLicenseFront: updatedFrontAssetId,
+        driverLicenseBack: updatedBackAssetId,
         isDefault: true
       }
     })
@@ -292,8 +313,8 @@ describe('support contract', () => {
         phone: '13600000001',
         idCard: '330102199001011234',
         driverLicenseNo: 'DL-CONTACT-002',
-        driverLicenseFront: 'https://example.com/uploads/contact-front-2.jpg',
-        driverLicenseBack: 'https://example.com/uploads/contact-back-2.jpg',
+        driverLicenseFront: updatedFrontAssetId,
+        driverLicenseBack: updatedBackAssetId,
         isDefault: true
       }
     })

@@ -88,6 +88,7 @@ import { logger } from '@/utils/logger';
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getHelpArticleDetail, getHelpArticles, markArticleHelpful, type HelpArticle } from '@/api/help'
+import { renderRichContent } from '@/utils/rich-content'
 
 // 文章ID
 const articleId = ref('')
@@ -109,7 +110,7 @@ const article = ref<HelpArticle>({
 	categoryName: '',
 	title: '',
 	summary: '',
-	content: '',
+	richContent: null,
 	views: 0,
 	helpful: 0,
 	isHot: false,
@@ -122,29 +123,8 @@ const isHelpful = ref<boolean | null>(null)
 // 相关文章
 const relatedArticles = ref<HelpArticle[]>([])
 
-// 格式化内容（将Markdown转换为富文本）
-const formattedContent = computed(() => {
-	let content = article.value.content
-
-	// 简单的Markdown转换（实际项目中应使用专业的Markdown解析库）
-	// 标题
-	content = content.replace(/^# (.+)$/gm, '<h1 class="article-rich-heading-1">$1</h1>')
-	content = content.replace(/^## (.+)$/gm, '<h2 class="article-rich-heading-2">$1</h2>')
-	content = content.replace(/^### (.+)$/gm, '<h3 class="article-rich-heading-3">$1</h3>')
-
-	// 列表
-	content = content.replace(/^- (.+)$/gm, '<li class="article-rich-list-item">• $1</li>')
-	content = content.replace(/^\d+\. (.+)$/gm, '<li class="article-rich-list-item">$1</li>')
-
-	// 粗体
-	content = content.replace(/\*\*(.+?)\*\*/g, '<strong class="article-rich-strong">$1</strong>')
-
-	// 段落
-	content = content.replace(/\n\n/g, '</p><p class="article-rich-paragraph">')
-	content = '<p class="article-rich-paragraph">' + content + '</p>'
-
-	return content
-})
+// 结构化富文本直接渲染
+const formattedContent = computed(() => renderRichContent(article.value.richContent))
 
 // 标记有帮助
 const markHelpful = async (helpful: boolean) => {
@@ -476,3 +456,6 @@ onLoad((options) => {
 	}
 }
 </style>
+
+
+

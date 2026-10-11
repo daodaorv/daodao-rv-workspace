@@ -8,6 +8,8 @@ import type {
 } from '@/types/order'
 import { get, post } from '@/utils/request'
 import { logger } from '@/utils/logger'
+import { API_BASE_URL } from '@/config/api'
+import { uploadAssetResult, type UploadAssetResult } from '@/api/upload'
 
 const MAX_ORDER_LIST_LIMIT = 50
 
@@ -122,6 +124,7 @@ export interface IncidentReportCreateResult {
   orderNo: string
   reportType: OrderIncidentReportType
   status: string
+  assetIds: string[]
   contactPhone: string
   location: {
     address: string
@@ -144,7 +147,7 @@ export function createRenewal(orderId: string, days: number) {
 export function createIncidentReport(orderId: string, data: {
   reportType: OrderIncidentReportType
   description: string
-  images: string[]
+  assetIds: string[]
   contactPhone: string
   location: {
     address: string
@@ -154,6 +157,10 @@ export function createIncidentReport(orderId: string, data: {
 }) {
   logger.debug('提交订单异常申报', { orderId, reportType: data.reportType })
   return post<IncidentReportCreateResult>(`/v1/orders/${orderId}/incidents`, data).then((response) => response.data)
+}
+
+export function uploadIncidentImage(orderId: string, filePath: string): Promise<UploadAssetResult> {
+  return uploadAssetResult(filePath, `${API_BASE_URL}/v1/orders/${encodeURIComponent(orderId)}/incidents/assets`)
 }
 
 export const orderApi = {
@@ -168,7 +175,8 @@ export const orderApi = {
   unhideOrder,
   calculateRenewal,
   createRenewal,
-  createIncidentReport
+  createIncidentReport,
+  uploadIncidentImage
 }
 
 export default orderApi

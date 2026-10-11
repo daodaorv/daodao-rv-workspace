@@ -5,6 +5,7 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let createdVehicleId = ''
+const richText = (text: string) => ({ schema: 'daodaorv.rich-content' as const, version: 1 as const, nodes: text ? [{ type: 'paragraph' as const, html: text }] : [], assets: [] })
 
 async function login(phone: string, password = 'Passw0rd!') {
   const response = await app.inject({
@@ -83,7 +84,7 @@ describe('independent vehicle intake contract', () => {
         insuranceStatus: 'valid',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
         inspectionExpireAt: '2027-05-31T00:00:00.000Z',
-        assetOwner: '道道房车自营',
+        assetOwner: '叨叨房车自营',
         adminNotes: '车型库创建车辆合同测试',
         reason: 'contract test vehicle create'
       }
@@ -153,8 +154,8 @@ describe('independent vehicle intake contract', () => {
     )
   })
 
-  it('persists and echoes rich-text description on vehicle create', async () => {
-    const richDescription = '<p>测试富文本描述 <strong>加粗</strong></p>'
+  it('persists and echoes structured rich content on vehicle create', async () => {
+    const richDescription = richText('<p>测试富文本描述 <strong>加粗</strong></p>')
 
     const createResponse = await app.inject({
       method: 'POST',
@@ -165,7 +166,7 @@ describe('independent vehicle intake contract', () => {
         vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
         licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
-        sourceType: 'self_operated', description: richDescription, reason: 'description persistence test'
+        sourceType: 'self_operated', richContent: richDescription, reason: 'description persistence test'
       }
     })
 
@@ -179,7 +180,7 @@ describe('independent vehicle intake contract', () => {
     })
 
     expect(adminDetailResponse.statusCode).toBe(200)
-    expect(adminDetailResponse.json().data.description).toBe(richDescription)
+    expect(adminDetailResponse.json().data.richContent).toEqual(richDescription)
 
     const publicDetailResponse = await app.inject({
       method: 'GET',
@@ -187,7 +188,7 @@ describe('independent vehicle intake contract', () => {
     })
 
     expect(publicDetailResponse.statusCode).toBe(200)
-    expect(publicDetailResponse.json().data.description).toBe(richDescription)
+    expect(publicDetailResponse.json().data.richContent).toEqual(richDescription)
     expect(publicDetailResponse.json().data).not.toHaveProperty('detailHtml')
   })
 
@@ -201,7 +202,7 @@ describe('independent vehicle intake contract', () => {
         vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
         licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
-        sourceType: 'self_operated', description: '', reason: 'empty description test'
+        sourceType: 'self_operated', richContent: richText(''), reason: 'empty description test'
       }
     })
 
@@ -214,14 +215,14 @@ describe('independent vehicle intake contract', () => {
     })
 
     expect(publicDetailResponse.statusCode).toBe(200)
-    expect(publicDetailResponse.json().data.description).toBe('')
+    expect(publicDetailResponse.json().data.richContent.nodes).toEqual([])
     expect(publicDetailResponse.json().data).not.toHaveProperty('detailHtml')
   })
 
   it('isolates vehicle description from subsequent brand model profile edits', async () => {
-    const profileDescription = '<p>品牌原始描述</p>'
-    const vehicleDescription = '<p>车辆自身描述</p>'
-    const updatedProfileDescription = '<p>品牌修改后描述</p>'
+    const profileDescription = richText('<p>品牌原始描述</p>')
+    const vehicleDescription = richText('<p>车辆自身描述</p>')
+    const updatedProfileDescription = richText('<p>品牌修改后描述</p>')
 
     const createProfileResponse = await app.inject({
       method: 'POST',
@@ -230,7 +231,7 @@ describe('independent vehicle intake contract', () => {
       payload: {
         brand: '合同测试独立品牌', model: '隔离测试型号',
         vehicleType: 'motorhome_c', seats: 4, beds: 2,
-        description: profileDescription, status: 'active'
+        richContent: profileDescription, status: 'active'
       }
     })
 
@@ -247,7 +248,7 @@ describe('independent vehicle intake contract', () => {
         storeId: 'store_hz_001', status: 'available',
         licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
         sourceType: 'self_operated', brandModelProfileId: profileId,
-        description: vehicleDescription, reason: 'brand isolation test'
+        richContent: vehicleDescription, reason: 'brand isolation test'
       }
     })
 
@@ -260,18 +261,18 @@ describe('independent vehicle intake contract', () => {
       headers: { authorization: `Bearer ${adminToken}` }
     })
 
-    expect(adminDetailBeforeUpdate.json().data.description).toBe(vehicleDescription)
+    expect(adminDetailBeforeUpdate.json().data.richContent).toEqual(vehicleDescription)
 
     const patchProfileResponse = await app.inject({
       method: 'PATCH',
       url: `/api/admin/v1/brand-models/${profileId}`,
       headers: { authorization: `Bearer ${adminToken}` },
-      payload: { description: updatedProfileDescription }
+      payload: { richContent: updatedProfileDescription }
     })
 
     // Assert the brand model profile was actually updated.
     expect(patchProfileResponse.statusCode).toBe(200)
-    expect(patchProfileResponse.json().data.description).toBe(updatedProfileDescription)
+    expect(patchProfileResponse.json().data.richContent).toEqual(updatedProfileDescription)
 
     const adminDetailAfterUpdate = await app.inject({
       method: 'GET',
@@ -280,6 +281,6 @@ describe('independent vehicle intake contract', () => {
     })
 
     // Vehicle description should be isolated from the brand model change.
-    expect(adminDetailAfterUpdate.json().data.description).toBe(vehicleDescription)
+    expect(adminDetailAfterUpdate.json().data.richContent).toEqual(vehicleDescription)
   })
 })

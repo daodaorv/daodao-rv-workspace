@@ -26,13 +26,13 @@
 ## 当前验证基线
 
 ```powershell
-cd E:\codex-xm\daodaorv
+cd D:\codex-xm\daodaorv
 npm run lint
 npm run typecheck
-npm test
+npm run build --prefix admin-console
 ```
 
-截至 2026-07-27，当前 Windows 11 工作副本路径为 `E:\codex-xm\daodaorv`。迁移后的 Git 对象库、Docker Desktop、HBuilderX、微信开发者工具 CLI 和两端 `manifest.json` 已恢复；仓库级 `lint`、`typecheck`、`npm test` 已重新通过。继续开发前仍需复核大量未提交跨端改动的业务范围，并在 HBuilderX 中重新生成两端 `mp-weixin` 产物。
+截至 2026-10-10，当前 Windows 工作副本路径为 `D:\codex-xm\daodaorv`。仓库级 lint、typecheck 和 PC 管理端 build 已通过；根 `npm test` 按当前数据库政策不运行，因为它会创建、迁移并 seed 已删除的 `daodao_test`。需要可写验收时必须使用独立、可销毁且以 `_test` 结尾的测试数据库，不能把 `daodao_dev` 当作测试库。HBuilderX、微信开发者工具、真机和生产第三方验收仍需独立记录。
 
 
 ## 正式小程序支付接入（2026-09-17）
