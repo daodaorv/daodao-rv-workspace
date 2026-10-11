@@ -98,8 +98,7 @@ describe('independent vehicle intake contract', () => {
         brand: '合同测试独立品牌',
         model: 'V90 Plus',
         rentalBasePriceCents: 68000,
-        licensePlate: '浙A-RV777',
-        vin: 'LDDRV202605050777'
+        licensePlate: '浙A-RV777'
       }
     })
 

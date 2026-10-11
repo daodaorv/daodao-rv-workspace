@@ -217,7 +217,6 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         sourceType: 'agency',
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
-        assetOwner: '叨叨房车自营',
         adminNotes: '合同测试车辆资料'
       }
     })
