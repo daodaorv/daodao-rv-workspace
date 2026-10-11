@@ -36,7 +36,11 @@ export function isOssConfigUsable(config: OssRuntimeConfig) {
 
 export function createOssClient(config: OssRuntimeConfig) {
   if (!isOssConfigUsable(config)) return null
-  return new OSS({ region: config.region, endpoint: config.endpoint, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, bucket: config.bucket, secure: true })
+  // Respect an explicitly configured HTTP endpoint for local and CI object
+  // storage. Cloud OSS endpoints remain HTTPS by default when no scheme is
+  // supplied or when the endpoint uses HTTPS.
+  const secure = !config.endpoint.trim().toLowerCase().startsWith('http://')
+  return new OSS({ region: config.region, endpoint: config.endpoint, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, bucket: config.bucket, secure })
 }
 
 export function ossObjectKey(config: OssRuntimeConfig, key: string) {
