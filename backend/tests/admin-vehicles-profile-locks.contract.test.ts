@@ -195,14 +195,12 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         storeId: 'store_hz_002',
         name: '依维柯欧胜 C 型房车 Pro',
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         sourceType: 'agency',
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
         inspectionExpireAt: '2027-05-31T00:00:00.000Z',
         nextMaintenanceAt: '2026-09-01T00:00:00.000Z',
-        assetOwner: '叨叨房车自营',
         adminNotes: '合同测试车辆资料',
         reason: 'contract test profile update'
       }
@@ -216,7 +214,6 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         storeId: 'store_hz_002',
         name: '依维柯欧胜 C 型房车 Pro',
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         sourceType: 'agency',
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
@@ -240,7 +237,6 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         id: 'vehicle_001',
         storeId: 'store_hz_002',
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         sourceType: 'agency',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
         inspectionExpireAt: '2027-05-31T00:00:00.000Z',
@@ -442,7 +438,6 @@ describe('admin vehicle profile, locks and operation records contract', () => {
       },
       payload: {
         licensePlate: '浙A-RV901',
-        vin: 'LDDRV202605050001',
         operationCertificateNo: '浙交运管字RV901',
         adminNotes: '小程序端不应看到',
         reason: 'contract test public guard'

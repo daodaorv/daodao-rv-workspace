@@ -911,11 +911,14 @@ describe('hosting contract', () => {
       headers: { authorization: `Bearer ${adminToken}` }, payload: {
         name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c',
         rentalBasePriceCents: 68000, businessForms: ['consignment_sale'], storeId: 'store_hz_001',
-        licensePlate: 'ZJ-HOC-09', vin: assetVin, seats: 4, beds: 2, status: 'available',
+        licensePlate: 'ZJ-HOC-09', seats: 4, beds: 2, status: 'available',
         images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'], reason: '托管验收前车辆入库'
       } })
     expect(masterResponse.statusCode, masterResponse.body).toBe(200)
     const masterVehicleId = masterResponse.json().data.id
+    // VIN is an operational identifier used by hosting intake, not part of the
+    // vehicle master create contract. Seed it on the fixture before verification.
+    await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { vin: assetVin } })
     expect((await rejectIntake()).statusCode).toBe(409)
     await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { businessForms: ['consignment_sale', 'hosting'] } })
     expect((await rejectIntake({ licensePlate: '其他车牌' })).statusCode).toBe(409)

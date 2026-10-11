@@ -26,8 +26,7 @@ async function resetIntakeFixtures() {
     where: {
       OR: [
         createdVehicleId ? { id: createdVehicleId } : undefined,
-        { licensePlate: '浙A-RV777' },
-        { vin: 'LDDRV202605050777' }
+        { licensePlate: '浙A-RV777' }
       ].filter(Boolean) as never[]
     } as never
   })
@@ -78,13 +77,11 @@ describe('independent vehicle intake contract', () => {
         storeId: 'store_hz_001',
         status: 'available',
         licensePlate: '浙A-RV777',
-        vin: 'LDDRV202605050777',
         sourceType: 'self_operated',
         operationCertificateNo: '浙交运管字RV777',
         insuranceStatus: 'valid',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
         inspectionExpireAt: '2027-05-31T00:00:00.000Z',
-        assetOwner: '叨叨房车自营',
         adminNotes: '车型库创建车辆合同测试',
         reason: 'contract test vehicle create'
       }
@@ -165,7 +162,7 @@ describe('independent vehicle intake contract', () => {
         name: '描述持久化测试', brand: '合同测试独立品牌', model: 'V90 Desc',
         vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
-        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        licensePlate: '浙A-RV777',
         sourceType: 'self_operated', richContent: richDescription, reason: 'description persistence test'
       }
     })
@@ -201,7 +198,7 @@ describe('independent vehicle intake contract', () => {
         name: '空描述测试', brand: '合同测试独立品牌', model: 'V90 Empty',
         vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
-        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        licensePlate: '浙A-RV777',
         sourceType: 'self_operated', richContent: richText(''), reason: 'empty description test'
       }
     })
@@ -246,7 +243,7 @@ describe('independent vehicle intake contract', () => {
         name: '隔离测试车辆', brand: '合同测试独立品牌', model: '隔离测试型号',
         vehicleType: 'motorhome_c', rentalBasePriceCents: 50000, businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
-        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        licensePlate: '浙A-RV777',
         sourceType: 'self_operated', brandModelProfileId: profileId,
         richContent: vehicleDescription, reason: 'brand isolation test'
       }
