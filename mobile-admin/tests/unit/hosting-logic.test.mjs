@@ -14,8 +14,28 @@ import {
   getHostingVerificationChecklist,
   getHostingTaskScopeLabel,
   isHostingTask,
+  normalizeHostingVehicleCandidates,
+  selectHostingVehicleCandidate,
   validateHostingAssetIntakeDraft
 } from '../../utils/hosting-logic.mjs'
+
+test('hosting vehicle candidates keep only complete vehicle identity without VIN data', () => {
+  assert.deepEqual(normalizeHostingVehicleCandidates({
+    vehicles: [
+      { id: 'vehicle-1', name: '自有房车', licensePlate: '浙A12345', storeName: '杭州门店', status: 'offline' },
+      { id: '', name: '无效车辆', licensePlate: '浙A00000' }
+    ]
+  }), [
+    { id: 'vehicle-1', name: '自有房车', licensePlate: '浙A12345', storeName: '杭州门店', status: 'offline', label: '浙A12345 · 自有房车 · 杭州门店' }
+  ])
+})
+
+test('selecting a hosting vehicle sets the canonical id and plate for completion', () => {
+  assert.deepEqual(selectHostingVehicleCandidate({ signerName: '王师傅', vehicleId: 'old' }, [
+    { id: 'vehicle-1', licensePlate: '浙A12345' }
+  ], 0), { signerName: '王师傅', vehicleId: 'vehicle-1', licensePlate: '浙A12345' })
+  assert.equal(selectHostingVehicleCandidate({}, [], 0), null)
+})
 
 const hostingPickupTask = {
   id: 'task-hosting-pickup',
@@ -39,6 +59,7 @@ const hostingVerifyTask = {
   taskType: 'hosting_verify',
   status: 'in_progress',
   applicationNo: 'HOC202604230001',
+  vehicleId: 'vehicle-hosting-1',
   licenseAssetId: 'asset-license-1',
   photoAssetIds: ['asset-photo-1', 'asset-photo-2'],
   remarks: 'hosting-owner-car:HOC202604230001'
@@ -197,7 +218,7 @@ test('owner-car verification tasks expose a safe completion action while open', 
   assert.equal(canCompleteHostingTask({ ...hostingVerifyTask, status: 'completed' }), false)
 
   const intakeDraft = createHostingAssetIntakeDraft(hostingVerifyTask, {
-    vin: ' lfv3a24g9p3000001 ',
+    vehicleId: ' vehicle-hosting-1 ',
     licensePlate: ' ZJ-HOC-09 ',
     signerName: ' 王师傅 ',
     signatureAssetId: ' asset-signature-1 ',
@@ -213,17 +234,17 @@ test('owner-car verification tasks expose a safe completion action while open', 
     now: () => '2026-05-09T14:30:00.000Z'
   }), {
     nextStatus: 'completed',
-    note: '移动管理端已完成自有车现场核验：HOC202604230001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库',
+    note: '移动管理端已完成自有车现场核验：HOC202604230001；车辆 vehicle-hosting-1；合同归档 HT-20260509-001；车辆已入库',
     title: '确认完成核验',
-    content: '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 task-hosting-verify？',
+    content: '确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 task-hosting-verify？',
     completionResult: {
       resultType: 'normal',
-      summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库',
+      summary: '自有车现场核验完成，车辆 vehicle-hosting-1，合同归档 HT-20260509-001，车辆已入库',
       assetIds: ['asset-signature-1', 'asset-contract-1'],
       note: '车况正常'
     },
     assetIntake: {
-      vin: 'LFV3A24G9P3000001',
+      vehicleId: 'vehicle-hosting-1',
       licensePlate: 'ZJ-HOC-09',
       signatureAssetId: 'asset-signature-1',
       contractNo: 'HT-20260509-001',
@@ -238,7 +259,7 @@ test('hosting asset intake draft normalizes and validates formal fields', () => 
   const draft = createHostingAssetIntakeDraft(
     { taskType: 'hosting_verify', contactName: ' 默认签字人 ', storeName: ' 默认库位 ', licensePlate: ' 默认车牌 ' },
     {
-      vin: ' lfv3a24g9p3000001 ',
+      vehicleId: ' vehicle-hosting-1 ',
       signatureAssetId: ' asset-signature-1 ',
       contractArchiveNo: ' HT-20260509-001 ',
       contractFileAssetId: ' asset-contract-1 ',
@@ -249,7 +270,7 @@ test('hosting asset intake draft normalizes and validates formal fields', () => 
   )
 
   assert.deepEqual(draft, {
-    vin: 'LFV3A24G9P3000001',
+    vehicleId: 'vehicle-hosting-1',
     licensePlate: '默认车牌',
     signerName: '默认签字人',
     signatureAssetId: 'asset-signature-1',
@@ -265,10 +286,10 @@ test('hosting asset intake draft normalizes and validates formal fields', () => 
     missingFields: [],
     message: ''
   })
-  assert.deepEqual(validateHostingAssetIntakeDraft({ ...draft, vin: '', contractConfirmed: false }), {
+  assert.deepEqual(validateHostingAssetIntakeDraft({ ...draft, vehicleId: '', contractConfirmed: false }), {
     valid: false,
-    missingFields: ['vin', 'contractConfirmed'],
-    message: '请补全 VIN 和合同确认后再完成核验'
+    missingFields: ['vehicleId', 'contractConfirmed'],
+    message: '请补全 已选车辆 和合同确认后再完成核验'
   })
 })
 
@@ -278,7 +299,7 @@ test('hosting verification checklist prefers backend structured checklist and fa
       taskType: 'hosting_verify',
       checklist: [
         { code: ' exterior ', label: ' 外观核验 ', required: true, copy: ' 拍摄车身四周 ' },
-        { code: 'vin', label: '   ', required: true },
+        { code: 'obsolete_field', label: '   ', required: true },
         'bad-item'
       ]
     }),
@@ -289,7 +310,7 @@ test('hosting verification checklist prefers backend structured checklist and fa
 
   assert.deepEqual(
     getHostingVerificationChecklist({ taskType: 'hosting_verify' }).map((item) => item.code),
-    ['exterior', 'certificate', 'cabin_equipment', 'vin', 'signature', 'contract_archive', 'vehicle_entry']
+    ['exterior', 'certificate', 'cabin_equipment', 'vehicle_signature', 'signature', 'contract_archive', 'vehicle_entry']
   )
   assert.deepEqual(getHostingVerificationChecklist(hostingPickupTask), [])
 })
@@ -312,7 +333,7 @@ test('owner-car verification completion action falls back when application numbe
       taskType: 'hosting_verify',
       status: 'pending'
     }, {
-      vin: 'LFV3A24G9P3000001',
+      vehicleId: 'vehicle-hosting-1',
       licensePlate: 'ZJ-HOC-09',
       signerName: '王师傅',
       signatureAssetId: 'asset-signature-1',
@@ -327,16 +348,16 @@ test('owner-car verification completion action falls back when application numbe
     }),
     {
       nextStatus: 'completed',
-      note: '移动管理端已完成自有车现场核验：TK001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库',
+      note: '移动管理端已完成自有车现场核验：TK001；车辆 vehicle-hosting-1；合同归档 HT-20260509-001；车辆已入库',
       title: '确认完成核验',
-      content: '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK001？',
+      content: '确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK001？',
       completionResult: {
         resultType: 'normal',
-        summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库',
+        summary: '自有车现场核验完成，车辆 vehicle-hosting-1，合同归档 HT-20260509-001，车辆已入库',
         assetIds: ['asset-signature-1', 'asset-contract-1']
       },
       assetIntake: {
-        vin: 'LFV3A24G9P3000001',
+        vehicleId: 'vehicle-hosting-1',
         licensePlate: 'ZJ-HOC-09',
         signatureAssetId: 'asset-signature-1',
         contractNo: 'HT-20260509-001',

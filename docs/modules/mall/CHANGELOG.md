@@ -1,5 +1,23 @@
 # 房车商城模块版本记录
 
+## 2026-10-14 · mall-audit-no-vin
+
+- 版本/日期：`2026.10.14-mall-audit-no-vin-v1`，2026-10-14。
+- 变更文档：本 CHANGELOG、`docs/项目治理台账-2026-10-14.md`。
+- 代码/schema/API：商城只读数据核验不再查询已删除的 `Vehicle.vin`，移除重复 VIN、缺 VIN 两项过期报告字段；保留车牌、门店、车型及关联完整性检查。业务 API 和 schema 不变。
+- 验证：脚本单测先按新契约出现 2 项预期失败，改动后 3/3 通过；未以此替代真实数据库只读运行或四端验收。
+- 兼容边界：使用旧报告字段的仓外消费者未核实；该脚本仅输出审计报告，不写业务数据。
+- 回滚：恢复旧报告前须重新确认 Prisma 是否存在 VIN 列；不涉及数据库恢复。
+
+## 2026-10-12 · mall-contract-candidate-reconciliation
+
+- 版本：`2026.10.12-mall-contract-candidate-reconciliation-v1`。
+- 文档：更新 `docs/项目分域盘点-2026-10-11.md`，将商城预约与卖车申请参数候选改为基于当前源码和契约测试的复核结论。
+- API/字段结论：`storeId` 保留为车源门店一致性保护字段，`leadId` 保留为本人线索关联字段；二者均为可选输入且不能替代服务端从 listing/slot 推导事实。预约 `contact`、卖车 `vehicleInfo` 仍保留为业务快照，但后续需从开放 JSON 收口为明确结构；`vehicleId` 与 `brandModelText` 继续支持平台车辆和外部车辆两种入口。
+- 验证：核对 `backend/src/routes/v1/mall.ts`、`miniprogram/api/mall.ts`、商城详情/卖车页面及 `backend/tests/mall.contract.test.ts`、`backend/tests/mall-viewing-slots.contract.test.ts`；本批未删除商城 API、字段或数据库列。
+- 兼容边界：当前未确认 `vehicleId` 与 `brandModelText` 同时提交时的产品优先级，因此不擅自新增互斥校验；开放 JSON schema 收口需要先定义四端字段边界。
+- 回滚：恢复盘点表和本记录即可，不涉及运行时、数据库或镜像回滚。
+
 ## 2026-10-02 静态停放接口安全体检基线
 
 - 版本：`V0.63-static-parking-security-audit-baseline`。

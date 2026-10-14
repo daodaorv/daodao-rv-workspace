@@ -29,9 +29,7 @@ const createPaymentSchema = z.object({
 const createTransferProofSchema = z.object({
   orderNo: z.string().min(1),
   assetIds: z.array(z.string().min(1)).min(1),
-  remark: z.string().trim().max(200).optional(),
-  orderType: z.string().optional(),
-  projectId: z.string().optional()
+  remark: z.string().trim().max(200).optional()
 }).strict()
 
 function isAdminUser(request: { user: { userType: string } }) {
@@ -398,7 +396,6 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         data: {
           paymentId: payment.id,
           orderNo: orderResult.order.orderNo,
-          imageUrls: [],
           assetIds,
           remark: body.remark || null,
           reviewStatus: 'pending'
@@ -433,7 +430,6 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       paymentNo: proof.payment.paymentNo,
       orderNo: proof.proof.orderNo,
       status: 'submitted',
-      imageUrls: [],
       assetIds: Array.isArray(proof.proof.assetIds) ? proof.proof.assetIds : [],
       remark: proof.proof.remark,
       submittedAt: proof.proof.createdAt.toISOString()

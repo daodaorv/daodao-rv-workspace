@@ -14,7 +14,7 @@
     <template v-else>
       <button size="mini" @click="selected=null">返回车辆列表</button><text class="title">{{selected.licensePlate}} · {{selected.store?.name}}</text>
       <template v-if="mode==='intake'">
-        <input v-model="intake.vin" class="field" placeholder="17位 VIN" maxlength="17" /><input v-model="intake.licensePlate" class="field" placeholder="车牌" />
+        <picker :range="vehicleOptions" range-key="label" @change="selectVehicle($event.detail.value)"><view class="field">{{vehicleOptions[intakeVehicleIndex]?.label || '选择车辆'}}</view></picker><input v-model="intake.licensePlate" class="field" placeholder="车牌" />
         <input v-model="intake.vehicleName" class="field" placeholder="车辆名称" /><input v-model.number="intake.mileage" type="number" class="field" placeholder="里程（公里）" />
         <input v-model="intake.signerName" class="field" placeholder="交车确认人姓名" /><textarea v-model="intake.description" class="field" placeholder="验车结论：车况、油电水、设备及交接情况" />
       </template>
@@ -54,13 +54,14 @@ import {
 } from '@/utils/static-parking-media.mjs'
 const base='/ops/v1/hosting/static-parking'
 const rows=ref([]),selected=ref(null),mode=ref('intake'),loading=ref(false),busy=ref(false),uploading=ref(false),error=ref(''),records=ref([]),media=ref([]),recordId=ref('')
-const intake=ref({vin:'',licensePlate:'',vehicleName:'',mileage:0,signerName:'',description:''}),record=ref({kind:'maintenance',category:'cleaning',description:''}),resolution=ref({status:'processing',description:''})
+const intake=ref({vehicleId:'',licensePlate:'',vehicleName:'',mileage:0,signerName:'',description:''}),intakeVehicleIndex=ref(-1),vehicleOptions=ref([]),record=ref({kind:'maintenance',category:'cleaning',description:''}),resolution=ref({status:'processing',description:''})
 const statusNames={PENDING_REVIEW:'待审核',APPROVED:'待验车入场',ACTIVE:'托管中',REJECTED:'已驳回'}
 const recordStatuses={completed:'已完成',open:'待处理',processing:'处理中',resolved:'已解决'}
 const categories={cleaning:'清洁',battery:'电瓶养护',utilities:'水电补给',inspection:'检查',repair:'维修',damage:'损伤',accident:'事故',weather:'天气',theft:'失窃',other:'其他'}
 const categoryOptions=Object.entries(categories).map(([value,label])=>({value,label}))
-async function load(){if(!getAccessToken()){uni.reLaunch({url:'/pages/login/index'});return}loading.value=true;error.value='';try{const data=await get(`${base}/workbench`);rows.value=Array.isArray(data)?data:[]}catch(e){error.value=e.message||'加载失败'}finally{loading.value=false}}
-async function open(row,nextMode){selected.value=row;mode.value=nextMode;media.value=[];error.value='';if(nextMode==='intake'){intake.value={vin:'',licensePlate:row.licensePlate||'',vehicleName:row.vehicleName||'',mileage:0,signerName:row.ownerName||'',description:''}}else{record.value={kind:'maintenance',category:'cleaning',description:''};try{const data=await get(`${base}/${row.id}/records`);records.value=await hydrateStaticParkingRecords(Array.isArray(data)?data:[], item=>readPrivateMedia(row.id,item))}catch(e){error.value=e.message||'加载记录失败'}}}
+async function load(){if(!getAccessToken()){uni.reLaunch({url:'/pages/login/index'});return}loading.value=true;error.value='';try{const [data,vehicles]=await Promise.all([get(`${base}/workbench`),get(`${base}/workbench/vehicles`)]);rows.value=Array.isArray(data)?data:[];vehicleOptions.value=(Array.isArray(vehicles)?vehicles:[]).map(v=>({ ...v,label:`${v.licensePlate||'未上牌'} · ${v.name||v.id}` }))}catch(e){error.value=e.message||'加载失败'}finally{loading.value=false}}
+function selectVehicle(index){const vehicle=vehicleOptions.value[Number(index)];if(!vehicle)return;intakeVehicleIndex.value=Number(index);intake.value={...intake.value,vehicleId:vehicle.id,licensePlate:vehicle.licensePlate||'',vehicleName:vehicle.name||''}}
+async function open(row,nextMode){selected.value=row;mode.value=nextMode;media.value=[];error.value='';if(nextMode==='intake'){intakeVehicleIndex.value=-1;intake.value={vehicleId:'',licensePlate:row.licensePlate||'',vehicleName:row.vehicleName||'',mileage:0,signerName:row.ownerName||'',description:''}}else{record.value={kind:'maintenance',category:'cleaning',description:''};try{const data=await get(`${base}/${row.id}/records`);records.value=await hydrateStaticParkingRecords(Array.isArray(data)?data:[], item=>readPrivateMedia(row.id,item))}catch(e){error.value=e.message||'加载记录失败'}}}
 function resolve(r){recordId.value=r.id;mode.value='resolve';resolution.value={status:'processing',description:''};media.value=[]}
 function mediaPreview(item){return item?.previewUrl||item?.localPath||''}
 function preview(item,items){const current=mediaPreview(item);const urls=items.filter(m=>m.type==='image').map(mediaPreview).filter(Boolean);if(current&&urls.length)uni.previewImage({current,urls})}

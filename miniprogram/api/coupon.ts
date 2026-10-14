@@ -28,17 +28,6 @@ export interface CouponClaimParams {
   paymentMethod?: string
 }
 
-export interface CouponAvailabilityParams {
-  couponId: string
-  orderId?: string
-  orderAmount?: number
-}
-
-export interface CouponAvailabilityResult {
-  available: boolean
-  reason: string
-}
-
 export interface MyCouponListParams {
   status?: 'unused' | 'used' | 'expired'
   page?: number
@@ -75,25 +64,11 @@ export function getCouponCategories(): Promise<CouponCategoryItem[]> {
   return get('/v1/coupons/categories').then((response) => normalizeCouponCategories(response.data))
 }
 
-export function checkCouponAvailability(params: CouponAvailabilityParams): Promise<CouponAvailabilityResult> {
-  return post('/v1/coupons/check-availability', params).then((response) => {
-    const data = (response.data ?? {}) as Record<string, unknown>
-    return {
-      available: data.available === true,
-      reason: typeof data.reason === 'string' ? data.reason.trim() : ''
-    }
-  })
-}
-
 export function getMyCoupons(params?: MyCouponListParams): Promise<CouponListPayload<UserCouponItem>> {
   const fallbackStatus = normalizeMyCouponStatus(params?.status)
   return get('/v1/coupons/my', normalizeCouponListParams(params)).then((response) =>
     normalizeCouponListPayload(response.data, (item) => normalizeUserCouponItem(item, fallbackStatus))
   )
-}
-
-export function shareCoupon(id: string) {
-  return post(`/v1/coupons/${id}/share`).then((response) => response.data)
 }
 
 export function generateInviteCode() {
@@ -109,14 +84,4 @@ export function getInviteRecords(params?: {
   pageSize?: number
 }) {
   return get('/v1/invite/records', params).then((response) => response.data)
-}
-
-export function getAvailableCoupons(params: {
-  orderAmount: number
-  vehicleId?: string
-  category?: string
-}): Promise<CouponListPayload<UserCouponItem>> {
-  return get('/v1/coupons/available', params).then((response) =>
-    normalizeCouponListPayload(response.data, (item) => normalizeUserCouponItem(item, 'available'))
-  )
 }

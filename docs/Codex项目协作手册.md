@@ -1,15 +1,15 @@
 # Codex 项目协作手册
 
-更新日期：2026-10-06
+更新日期：2026-10-11
 
 本手册给 Codex、Claude 和其它 AI 编码工具使用。`AGENTS.md` 负责短规则，本文件负责把长期开发线程中已经验证过的项目经验沉淀成可执行口径。
 
 ## 1. 项目定位
 
-- 当前 Windows 11 工作副本根目录是 `E:\codex-xm\daodaorv`，不是示例仓库；旧文档中的 `E:\daodaorv` 只作为历史路径引用，执行命令前必须先确认 `pwd` / `Get-Location`。
+- 工作副本可位于任意目录。先在当前工作副本的根目录或子目录打开终端，再执行 `git rev-parse --show-toplevel` 确认根目录，并从该根目录使用本文的相对路径。此命令不能从仓库外自动发现项目；若终端位于仓库外，先通过当前工作副本位置进入项目，不要照搬旧文档中的绝对路径。
 - CRMEB 和其它开源项目只能作为参考，不是迁移目标，也不能替换叨叨房车现有架构。
 - 当前项目已经进入“结果文档沉淀 + 真实环境验证”阶段，不再以堆叠过程性计划文档为主要产出。
-- GitNexus 图谱用于辅助确认修改范围和跨端相关性；使用方法见 `docs/GitNexus代码图谱使用指南.md`。
+- `codebase-index` 用于先收敛相关实现并复核索引状态；GitNexus 图谱可补充分析跨端影响，使用方法见 `docs/GitNexus代码图谱使用指南.md`。
 - 四端职责固定：
   - `miniprogram`：用户侧真实业务锚点。
   - `backend`：统一状态机、接口、上传、seed、合同测试。
@@ -55,9 +55,9 @@
 - 不新增依赖，除非用户明确要求或现有工具无法合理完成任务。
 - 不写明文 seed 密码、真实密钥、真实第三方凭据到文档或测试。
 - 可见界面文案必须中文化，代码标识、接口名、枚举 code 和第三方专名可以保留英文。
-- 修改代码、接口、路由、共享类型或测试前，先用 GitNexus `status` 确认图谱新鲜，再用 `query`、`context`、`impact --include-tests` 明确影响面；若图谱 stale，先重建。
-- GitNexus 结果必须用真实代码和测试复核；关键词搜索可能混入相邻业务域，不允许只凭搜索摘要决定改动范围。
-- 修改后若影响业务代码、API、路由、共享类型、测试或长期文档，交付前重新 `analyze` 并用 `detect-changes` / `status` 确认图谱已更新。
+- 修改代码、接口、路由、共享类型或测试前，先用 `codebase-index` 的 `index_status` 确认索引就绪，再用 `codebase_context` 或 `codebase_edit_context` 收敛目标及直接调用关系；必要时以 GitNexus 图谱补充跨端影响分析。
+- 索引和图谱结论必须用当前源码、测试和运行结果复核；关键词搜索可能混入相邻业务域，不允许仅凭摘要决定删除范围。
+- 每次代码修改后调用 `codebase-index` 的 `index_codebase` 刷新，并再次用 `index_status` 复核当前分支和索引结果；若同时使用 GitNexus，再执行其 `analyze` 与 `detect-changes` / `status`。
 
 ## 4.1 专业 Agent 选择与协作
 
@@ -164,37 +164,7 @@ npm --prefix miniprogram run postinstall
 
 微信开发者工具里若出现 `closeSocket:fail ... code must be either 1000, or between 3000 and 4999. 1006 is neither`，先区分它和业务接口错误。`ws://*:8090/mp-weixin__*` 属于 HBuilderX/uni-app 开发日志通道，不是 `/api/v1`、`/api/admin/v1` 或 `/api/ops/v1` 业务接口。
 
-小程序端当前通过以下脚本修补 HBuilderX 生成到 `miniprogram/unpackage/dist/dev/mp-weixin` 的开发期产物：
-
-1. 把 `common/vendor.js` 里开发日志通道超时关闭码从微信不允许的 `1006` 改为允许的 `1000`。
-2. 禁用 `common/vendor.js` 里可选的 `initRuntimeSocketService()` 启动调用，避免 8090 开发日志 socket 失败继续污染微信开发者工具。
-3. 给 `common/vendor.js` 中 `instance.propsOptions` 解构、`normalizePropsOptions(...)` 递归返回值解构和 `_export_sfc` props 遍历增加空值防御，避免 HBuilderX 生成运行时在渲染层对 `null` 做数组解构或遍历后抛出 `object null is not iterable`。
-4. 修补旧生成产物 `api/content.js` 中页面装修图片直接透传的问题，确保 `example.com` 占位图仍被归一化为本地静态图，并保留 `hosting` 装修 404 时的空装修兜底。
-5. 修补旧生成产物 `pages/order/confirm.js` 和 `pages/order/pay.js` 中的订单确认/支付页逻辑：车辆和证件图片占位 URL 走本地兜底，支付金额以创建订单响应或订单详情中的后端应付金额为准。
-
-```powershell
-（已停用）npm --prefix miniprogram run patch:mp-weixin
-```
-
-如果在 HBuilderX GUI 中重新运行并覆盖了 `miniprogram/unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本。源码侧仍以 `miniprogram/api/content.ts`、`miniprogram/utils/image-url.ts`、`miniprogram/utils/socket-close.ts`、`miniprogram/pages/order/confirm.vue` 和 `miniprogram/pages/order/pay.vue` 为准；脚本只负责把已生成但未刷新到最新源码逻辑的开发产物补齐。
-
-当前移动管理端通过以下脚本修补并关闭 HBuilderX 生成产物中的开发期日志通道问题：
-
-1. 把开发日志通道超时关闭码从微信不允许的 `1006` 改为允许的 `1000`。
-2. 给 `mp-weixin/common/vendor.js` 中的 `instance.propsOptions` 访问、`normalizePropsOptions(...)` 递归返回值解构增加空值防御，避免工具链生成运行时在渲染层对 `null` 做数组解构后抛出 `object null is not iterable`。
-3. 给 `mp-weixin/common/vendor.js` 中的开发日志转发参数增加数组防御，并清理 `mp-weixin/app.js` 里由旧 `App.vue` 生命周期日志生成的转发调用，避免日志通道失败时从 `app.js` 启动栈触发渲染层异常。
-4. 禁用 `mp-weixin/common/vendor.js` 里可选的 `initRuntimeSocketService()` 启动调用。移动管理端业务链路不依赖这个 8090 开发日志 socket，禁用后微信开发者工具不应再出现 `开发模式下日志通道建立 socket 连接失败` 这组日志，也不会再由该通道引发渲染层 `object null is not iterable`。
-5. 给生成运行时 `_export_sfc` 的 `props` 遍历增加数组与条目防御，避免 HBuilderX/插件传入 `null` 或异常 props 条目时在渲染层继续抛同一类可迭代错误。
-
-```powershell
-npm --prefix mobile-admin run dev
-# 或在 HBuilderX 重新生成后单独执行
-（已停用）node mobile-admin/scripts/patch-runtime-socket.mjs
-```
-
-如果直接在 HBuilderX GUI 中重新运行并覆盖了 `unpackage/dist/dev/mp-weixin`，需要在重新导入微信开发者工具前再执行一次上述脚本；脚本会同时处理 `common/vendor.js` 和 `app.js`。
-
-页面渲染层若同时出现 `object null is not iterable`，先分两步排查：业务页列表数据仍按数组边界处理，确认 `mobile-admin` 的工作台、租赁执行和托管任务页把后端 `null` 列表归一化成空数组；若页面边界已经有回归覆盖，再检查 HBuilderX 重新生成后的 `vendor.js` 是否已经执行上述运行时补丁。
+HBuilderX 生成的 `unpackage/dist/dev/mp-weixin` 属于可再生构建产物，不作为业务源码或接口事实源。旧的 `patch:mp-weixin`、`patch-runtime-socket.mjs` 产物补丁流程已停用，不能再写入现行操作步骤；如果生成产物出现运行时异常，应先回到源码、依赖版本和 HBuilderX 编译日志定位，并用微信开发者工具或真机复核。
 
 ### 5.9 Windows 与中文路径
 
@@ -203,7 +173,7 @@ npm --prefix mobile-admin run dev
 - 控制台乱码不等于文件损坏；需要时用 UTF-8 方式读文件验证。
 - 读取中文文档时优先显式使用 `Get-Content -Encoding UTF8`，避免 PowerShell 控制台代码页把中文事实源显示成乱码后误判契约。
 - HBuilderX 使用 `HBUILDERX_PATH` 指向 `HBuilderX.exe`；微信开发者工具使用 `WECHAT_DEVTOOLS_PATH` 指向安装目录下的 `cli.bat`，不要配置成 GUI `exe`。
-- 从 MacBook 迁移过来的 `.env`、IDE 配置和快捷命令若含 `/Applications/...`、`/Users/...` 或旧仓库路径，先按 `docs/development-environment.md` 改成本机 Windows 11 路径后再运行桌面自动化。
+- 从其他设备迁移过来的 `.env`、IDE 配置和快捷命令若含旧设备安装目录或旧仓库路径，先从当前工作副本内用 `git rev-parse --show-toplevel` 定位项目根目录，将项目路径改为基于该根目录的相对路径；HBuilderX、微信开发者工具等外部程序则通过各自环境变量指定本机安装位置，再运行桌面自动化。
 
 ## 6. 推荐验证命令
 
@@ -214,6 +184,8 @@ npm run lint
 npm run typecheck
 npm test
 ```
+
+执行根级 `npm test` 前，按 `AGENTS.md` 与 `docs/development-environment.md` 区分无数据库的纯单元/静态检查、唯一持久开发库 `daodao_dev`、按次创建的 `daodao_test_run_*` 写入测试库。编排器注入本次连接；HTTP 测试须在写入前核对独立测试后端 `/ready/identity`，不能使用开发后端或把测试连接保存到开发 `.env`。连接失败、身份不符或临时库清理异常时失败关闭并记录，不回退开发库。开发库的受控业务迁移与自动测试分开执行。
 
 环境检查：
 

@@ -12,7 +12,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    exclude: [...configDefaults.exclude, 'tests/e2e/**', '**/._*'],
+    exclude: [...configDefaults.exclude, 'tests/e2e/**', '**/._*', 'scripts/real-api-smoke.test.mjs'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary', 'html'],

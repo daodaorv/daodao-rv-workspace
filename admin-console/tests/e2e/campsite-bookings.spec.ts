@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { prisma } from '../../../backend/src/lib/prisma.js'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
 const ADMIN_PHONE = '13900000000'
@@ -57,6 +58,7 @@ function formatDateOnly(offsetDays: number) {
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-campsite-bookings' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -120,6 +122,11 @@ async function createCampsiteBooking(
 }
 
 async function payCampsiteBooking(customerToken: string, bookingNo: string, amount: number) {
+  await prisma.account.update({
+    where: { phone: CUSTOMER_PHONE },
+    data: { balance: Math.ceil((amount + 100) * 100) }
+  })
+
   return requestJson<{
     paymentNo: string
     orderNo: string

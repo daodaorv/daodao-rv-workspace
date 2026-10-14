@@ -40,7 +40,7 @@ describe('test data mutation entry guards', () => {
       account: { findMany }
     }
 
-    await expect(seedManualVerificationTestData(client as never)).rejects.toThrow(/\*_test database/)
+    await expect(seedManualVerificationTestData(client as never)).rejects.toThrow(/uniquely named \*_test_run_\* database/)
     expect(findMany).not.toHaveBeenCalled()
   })
 
@@ -50,7 +50,7 @@ describe('test data mutation entry guards', () => {
       $executeRawUnsafe: executeRawUnsafe
     }
 
-    await expect(clearManualVerificationData(client as never)).rejects.toThrow(/\*_test database/)
+    await expect(clearManualVerificationData(client as never)).rejects.toThrow(/uniquely named \*_test_run_\* database/)
     expect(executeRawUnsafe).not.toHaveBeenCalled()
   })
 
@@ -65,7 +65,7 @@ describe('test data mutation entry guards', () => {
       communityAuthorId: 'author',
       pcAdminId: 'admin',
       mobileAdminId: 'mobile'
-    })).rejects.toThrow(/\*_test database/)
+    })).rejects.toThrow(/uniquely named \*_test_run_\* database/)
     expect(upsert).not.toHaveBeenCalled()
   })
 })

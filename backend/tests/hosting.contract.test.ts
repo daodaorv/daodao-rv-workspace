@@ -84,7 +84,6 @@ async function cleanupHostingArtifacts() {
   `).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "sourceType" = 'owner_car_application'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "id" LIKE 'binding_%'`).catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "Vehicle" WHERE "vin" = 'LDDRV202600000099'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`
     DELETE FROM "HostingOwnerCarApplication"
     WHERE "id" NOT IN (
@@ -622,7 +621,6 @@ describe('hosting contract', () => {
   })
 
   it('creates owner-car applications with real store data and allows admin review', async () => {
-    const assetVin = 'LDDRV202600000099'
     const contractNo = 'HOC-CONTRACT-20260509-01'
     const storeListResponse = await app.inject({
       method: 'GET',
@@ -822,8 +820,8 @@ describe('hosting contract', () => {
                 required: true
               }),
               expect.objectContaining({
-                code: 'vin_signature',
-                label: 'VIN 与签字确认',
+                code: 'vehicle_signature',
+                label: '车辆与签字确认',
                 required: true
               })
             ])
@@ -897,16 +895,17 @@ describe('hosting contract', () => {
     const imageAssetId = await uploadTaskAsset('hosting-image.png')
     const signatureAssetId = await uploadTaskAsset('hosting-signature.png')
     const contractFileAssetId = await uploadTaskAsset('hosting-contract.png')
-    const intakePayload = { vin: assetVin, licensePlate: 'ZJ-HOC-09', imageAssetId, photoAssetIds: [imageAssetId], signatureAssetId, contractNo, contractFileAssetId }
+    let masterVehicleId = 'vehicle_missing_hosting'
+    const intakePayload = { licensePlate: 'ZJ-HOC-09', imageAssetId, photoAssetIds: [imageAssetId], signatureAssetId, contractNo, contractFileAssetId }
     const rejectIntake = async (extra: Record<string, unknown> = {}) => app.inject({
       method: 'PUT', url: `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/status`,
       headers: { authorization: `Bearer ${mobileAdminToken}` },
-      payload: { status: 'completed', assetIntake: { ...intakePayload, ...extra } }
+      payload: { status: 'completed', assetIntake: { ...intakePayload, vehicleId: masterVehicleId, ...extra } }
     })
     const missingVehicle = await rejectIntake()
     expect(missingVehicle.statusCode).toBe(409)
     expect(missingVehicle.json().message).toContain('车辆库')
-    expect(await prisma.vehicle.findUnique({ where: { vin: assetVin } })).toBeNull()
+    expect(await prisma.vehicle.findUnique({ where: { id: masterVehicleId } })).toBeNull()
     const masterResponse = await app.inject({ method: 'POST', url: '/api/admin/v1/vehicles',
       headers: { authorization: `Bearer ${adminToken}` }, payload: {
         name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90', vehicleType: 'motorhome_c',
@@ -915,12 +914,31 @@ describe('hosting contract', () => {
         images: ['https://example.com/vehicle-master.jpg'], features: ['独立配置'], reason: '托管验收前车辆入库'
       } })
     expect(masterResponse.statusCode, masterResponse.body).toBe(200)
-    const masterVehicleId = masterResponse.json().data.id
-    // VIN is an operational identifier used by hosting intake, not part of the
-    // vehicle master create contract. Seed it on the fixture before verification.
-    await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { vin: assetVin } })
+    masterVehicleId = masterResponse.json().data.id
     expect((await rejectIntake()).statusCode).toBe(409)
     await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { businessForms: ['consignment_sale', 'hosting'] } })
+    const candidateUrl = `/api/ops/v1/tasks/${reviewPayload.fulfillmentTaskId}/hosting-vehicles`
+    const readCandidates = (token: string) => app.inject({
+      method: 'GET',
+      url: candidateUrl,
+      headers: { authorization: `Bearer ${token}` }
+    })
+    const candidateResponse = await readCandidates(mobileAdminToken)
+    expect(candidateResponse.statusCode, candidateResponse.body).toBe(200)
+    expect(candidateResponse.json().data.vehicles).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: masterVehicleId, licensePlate: 'ZJ-HOC-09', storeId: 'store_hz_001' })
+    ]))
+    expect(candidateResponse.json().data.vehicles.find((item: { id: string }) => item.id === masterVehicleId)).not.toHaveProperty('vin')
+    expect((await readCandidates(adminToken)).statusCode).toBe(403)
+    expect((await readCandidates(accessToken)).statusCode).toBe(403)
+    const unrelatedCandidateReaderToken = app.jwt.sign({ sub: 'unrelated-mobile-admin', phone: '13700009998', userType: 'mobile_admin', roles: [] })
+    expect((await readCandidates(unrelatedCandidateReaderToken)).statusCode).toBe(404)
+    expect((await rejectIntake({ vehicleId: '' })).statusCode).toBe(400)
+    expect((await rejectIntake({ vehicleId: 'vehicle_missing_hosting' })).statusCode).toBe(409)
+    await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { storeId: 'store_sh_001' } })
+    expect((await readCandidates(mobileAdminToken)).json().data.vehicles.some((item: { id: string }) => item.id === masterVehicleId)).toBe(false)
+    expect((await rejectIntake()).statusCode).toBe(409)
+    await prisma.vehicle.update({ where: { id: masterVehicleId }, data: { storeId: 'store_hz_001' } })
     expect((await rejectIntake({ licensePlate: '其他车牌' })).statusCode).toBe(409)
     // Old template parameters and on-site price edits are explicitly rejected.
     expect((await rejectIntake({ modelCatalogId: 'obsolete' })).statusCode).toBe(400)
@@ -937,7 +955,7 @@ describe('hosting contract', () => {
         status: 'completed',
         note: 'owner-car verification passed',
         assetIntake: {
-          vin: assetVin,
+          vehicleId: masterVehicleId,
           licensePlate: 'ZJ-HOC-09',
           imageAssetId,
           photoAssetIds: [imageAssetId],
@@ -962,9 +980,9 @@ describe('hosting contract', () => {
               assetIds: [imageAssetId]
             },
             {
-              code: 'vin_signature',
+              code: 'vehicle_signature',
               passed: true,
-              remark: 'VIN and e-signature captured'
+              remark: 'Vehicle and e-signature captured'
             }
           ],
           assetIds: [imageAssetId]
@@ -987,13 +1005,12 @@ describe('hosting contract', () => {
           summary: 'owner-car verification passed with formal assets',
           checklist: expect.arrayContaining([
             expect.objectContaining({
-              code: 'vin_signature',
+              code: 'vehicle_signature',
               passed: true
             })
           ]),
           assetIntake: expect.objectContaining({
-            vin: assetVin,
-            vehicleId: expect.any(String),
+            vehicleId: masterVehicleId,
             bindingId: expect.any(String),
             assetStatus: 'onboarded',
             contractNo,
@@ -1010,18 +1027,19 @@ describe('hosting contract', () => {
     expect(onboardedApplication).toMatchObject({
       status: 'verified',
       assetStatus: 'onboarded',
-      vin: assetVin,
+      vehicleId: masterVehicleId,
       contractNo
     })
     expect(onboardedApplication.assetSnapshot).toMatchObject({
       contractFileAssetId,
       signatureAssetId
     })
+    expect(onboardedApplication.assetSnapshot).not.toHaveProperty('vin')
     expect(onboardedApplication.vehicleId).toEqual(expect.any(String))
     expect(onboardedApplication.bindingId).toEqual(expect.any(String))
 
     const onboardedVehicle = await prisma.vehicle.findUniqueOrThrow({
-      where: { vin: assetVin }
+      where: { id: masterVehicleId }
     })
     expect(onboardedVehicle).toMatchObject({
       id: masterVehicleId, name: '独立托管车辆', brand: '托管契约测试品牌', model: 'V90',
@@ -1068,7 +1086,6 @@ describe('hosting contract', () => {
             applicationNo: applyResponse.json().data.applicationNo,
             status: 'verified',
             assetStatus: 'onboarded',
-            vin: assetVin,
             vehicleId: onboardedVehicle.id,
             bindingId: onboardedBinding.id,
             contractNo,

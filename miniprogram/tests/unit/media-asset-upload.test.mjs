@@ -25,7 +25,6 @@ test('upload API exposes a structured asset result', () => {
   assert.match(source, /export function uploadAssetResult/)
   assert.match(source, /export function uploadPrivateAsset[\s\S]*result\.assetId/)
   assert.match(source, /uploadDriverLicenseImage[\s\S]*uploadPrivateAsset/)
-  assert.match(source, /uploadIdentityDocument[\s\S]*uploadPrivateAsset/)
 })
 
 test('transfer proof API submits private asset ids without legacy public URL input', () => {
@@ -34,6 +33,6 @@ test('transfer proof API submits private asset ids without legacy public URL inp
 
   assert.match(params, /assetIds:\s*string\[\]/)
   assert.doesNotMatch(params, /imageUrls\??\s*:/)
-  assert.match(source, /imageUrls:\s*string\[\]/)
+  assert.doesNotMatch(source, /TransferProofResult[\s\S]*imageUrls\??\s*:/)
   assert.match(source, /uploadTransferProof\(data:\s*TransferProofParams\)/)
 })

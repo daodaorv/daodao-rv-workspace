@@ -77,7 +77,6 @@ async function resetVehicleFixtures() {
         description: '适合家庭出游的 C 型房车。',
         image: 'https://example.com/vehicle/1-cover.jpg',
         licensePlate: null,
-        vin: null,
         sourceType: 'self_operated',
         operationCertificateNo: null,
         insuranceStatus: null,
@@ -451,7 +450,6 @@ describe('admin vehicle profile, locks and operation records contract', () => {
     expect(response.statusCode).toBe(200)
     const data = response.json().data
     expect(data.licensePlate).toBeUndefined()
-    expect(data.vin).toBeUndefined()
     expect(data.operationCertificateNo).toBeUndefined()
     expect(data.adminNotes).toBeUndefined()
     expect(data.operationRecords).toBeUndefined()

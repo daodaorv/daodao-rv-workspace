@@ -6,7 +6,6 @@ import {
   encodeRequiredPathParam,
   normalizeOptionalStringParam
 } from './params'
-import type { AdminAgreementVersionListPayload, AdminAgreementVersionListQuery, AdminAgreementVersionRecord, CreateAdminAgreementVersionParams, UpdateAdminAgreementVersionParams } from './types/agreements'
 import type { AdminUploadAssetPayload } from './types/shared'
 import type { AdminFeedbackTicketListPayload, AdminFeedbackTicketListQuery, AdminFeedbackTicketRecord, AdminHelpArticleListPayload, AdminHelpArticleListQuery, AdminHelpArticleRecord, AdminHelpCategoryListPayload, AdminHelpCategoryListQuery, AdminHelpCategoryRecord, CreateAdminHelpArticleParams, DeleteAdminHelpArticleResult, UpdateAdminFeedbackTicketParams, UpdateAdminHelpArticleParams, UpdateAdminHelpCategoryParams } from './types/help'
 
@@ -27,17 +26,6 @@ function normalizeHelpArticleStatus(value: unknown) {
   }
   if (normalized !== 'published' && normalized !== 'hidden') {
     throw new TypeError('status must be published or hidden')
-  }
-  return normalized
-}
-
-function normalizeAgreementStatus(value: unknown) {
-  const normalized = normalizeOptionalStringParam(value)
-  if (!normalized) {
-    return undefined
-  }
-  if (normalized !== 'draft' && normalized !== 'published' && normalized !== 'archived') {
-    throw new TypeError('status must be draft, published, or archived')
   }
   return normalized
 }
@@ -96,21 +84,6 @@ function buildHelpArticleQuery(params?: AdminHelpArticleListQuery) {
 
   if (input) {
     appendOptionalStringParam(query, 'categoryId', input.categoryId, { omitValues: ['all'] })
-    appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
-    appendOptionalStringParam(query, 'keyword', input.keyword)
-    appendOptionalPositiveIntegerParam(query, 'page', input.page)
-    appendOptionalPositiveIntegerParam(query, 'pageSize', input.pageSize)
-  }
-
-  return buildQueryString(query)
-}
-
-function buildAgreementQuery(params?: AdminAgreementVersionListQuery) {
-  const query = new URLSearchParams()
-  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : null
-
-  if (input) {
-    appendOptionalStringParam(query, 'type', input.type, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'status', input.status, { omitValues: ['all'] })
     appendOptionalStringParam(query, 'keyword', input.keyword)
     appendOptionalPositiveIntegerParam(query, 'page', input.page)
@@ -190,41 +163,6 @@ function buildArticleUpdatePayload(params: UpdateAdminHelpArticleParams) {
 
   assertHasPatchFields(payload as unknown as Record<string, unknown>, 'help article')
   return payload
-}
-
-function buildAgreementCreatePayload(params: CreateAdminAgreementVersionParams) {
-  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : {}
-  const status = normalizeAgreementStatus(input.status)
-  const payload: Record<string, unknown> = {
-    type: normalizeRequiredHelpString(input.type, 'type'),
-    version: normalizeRequiredHelpString(input.version, 'version'),
-    title: normalizeRequiredHelpString(input.title, 'title'),
-    content: normalizeRequiredHelpString(input.content, 'content')
-  }
-
-  assignOptionalString(payload, 'summary', input.summary)
-  if (status) payload.status = status
-  assignOptionalString(payload, 'effectiveAt', input.effectiveAt)
-
-  return payload as unknown as CreateAdminAgreementVersionParams
-}
-
-function buildAgreementUpdatePayload(params: UpdateAdminAgreementVersionParams) {
-  const input = params && typeof params === 'object' ? params as unknown as Record<string, unknown> : {}
-  const payload: Record<string, unknown> = {}
-  const status = normalizeAgreementStatus(input.status)
-
-  assignOptionalString(payload, 'title', input.title)
-  assignOptionalString(payload, 'summary', input.summary)
-  assignOptionalString(payload, 'content', input.content)
-  if (status) payload.status = status
-  assignNullableString(payload, 'effectiveAt', input.effectiveAt)
-
-  if (Object.keys(payload).length === 0) {
-    throw new TypeError('agreement version update payload is required')
-  }
-
-  return payload as UpdateAdminAgreementVersionParams
 }
 
 function normalizeOptionalStringArray(value: unknown, fieldName: string) {
@@ -328,27 +266,6 @@ export function deleteAdminHelpArticle(articleId: string) {
   return request<DeleteAdminHelpArticleResult>(
     `/admin/v1/help/articles/${encodeRequiredPathParam(articleId, 'articleId')}`,
     { method: 'DELETE' }
-  )
-}
-
-export function fetchAdminAgreementVersions(params?: AdminAgreementVersionListQuery) {
-  return request<AdminAgreementVersionListPayload>(`/admin/v1/help/agreements${buildAgreementQuery(params)}`)
-}
-
-export function createAdminAgreementVersion(params: CreateAdminAgreementVersionParams) {
-  return request<AdminAgreementVersionRecord>('/admin/v1/help/agreements', {
-    method: 'POST',
-    body: JSON.stringify(buildAgreementCreatePayload(params))
-  })
-}
-
-export function updateAdminAgreementVersion(agreementId: string, params: UpdateAdminAgreementVersionParams) {
-  return request<AdminAgreementVersionRecord>(
-    `/admin/v1/help/agreements/${encodeRequiredPathParam(agreementId, 'agreementId')}`,
-    {
-      method: 'PATCH',
-      body: JSON.stringify(buildAgreementUpdatePayload(params))
-    }
   )
 }
 

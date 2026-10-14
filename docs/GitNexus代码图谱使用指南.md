@@ -2,26 +2,27 @@
 
 更新时间：2026-05-26
 
-本指南记录当前工作站上 GitNexus 的真实部署状态，以及 `E:\daodaorv` 应如何稳定调用它。GitNexus 只用于辅助确认修改范围、调用关系和影响面；权威事实仍以项目文档、真实代码和测试为准。
+本指南记录当前工作站上 GitNexus 的配置约定，以及当前仓库应如何稳定调用它。GitNexus 只用于辅助确认修改范围、调用关系和影响面；权威事实仍以项目文档、真实代码和测试为准。
 
 ## 1. 当前部署结论
 
-本机 GitNexus 源码部署目录：
+GitNexus 源码部署目录由环境变量提供：
 
 ```powershell
-E:\github-xm\gitnexus
+$env:GITNEXUS_HOME
 ```
 
-本机 CLI 入口：
+CLI 入口可由环境变量组合得到：
 
 ```powershell
-node E:\github-xm\gitnexus\gitnexus\dist\cli\index.js
+node (Join-Path $env:GITNEXUS_HOME 'gitnexus\dist\cli\index.js')
 ```
 
 当前项目已提供包装脚本，日常优先使用：
 
 ```powershell
-cd E:\daodaorv
+$repoRoot = git rev-parse --show-toplevel
+Set-Location -LiteralPath $repoRoot
 npm run gitnexus:status
 npm run gitnexus:analyze
 npm run gitnexus:changes
@@ -30,22 +31,23 @@ npm run gitnexus -- query "订单确认 现场执行记录 fulfillment order dec
 
 包装脚本会默认使用：
 
-- GitNexus CLI：`E:\github-xm\gitnexus\gitnexus\dist\cli\index.js`
+- GitNexus CLI：由 `GITNEXUS_HOME` 解析为 `gitnexus\dist\cli\index.js`
 - 仓库名：`daodaorv`
-- 重建命令参数：`analyze --index-only --workers 0 --worker-timeout 180 --name daodaorv E:\daodaorv`
+- 重建命令参数：`analyze --index-only --workers 0 --worker-timeout 180 --name <当前仓库名> <当前仓库根目录>`
 - `detect-changes` 默认范围：`--scope all`
 
 如本机路径不同，可通过环境变量覆盖：
 
 ```powershell
-$env:GITNEXUS_HOME = 'E:\github-xm\gitnexus'
-$env:GITNEXUS_CLI = 'E:\github-xm\gitnexus\gitnexus\dist\cli\index.js'
-$env:GITNEXUS_REPO = 'daodaorv'
+$repoRoot = git rev-parse --show-toplevel
+$env:GITNEXUS_HOME = '<本机 GitNexus 源码目录>'
+$env:GITNEXUS_CLI = Join-Path $env:GITNEXUS_HOME 'gitnexus\dist\cli\index.js'
+$env:GITNEXUS_REPO = Split-Path -Leaf $repoRoot
 ```
 
 ## 2. 2026-05-27 实测状态
 
-`E:\github-xm\gitnexus` 当前本地情况：
+当前配置的 GitNexus 源码目录本地情况：
 
 - GitNexus CLI 版本：`1.6.5`
 - Node：`v24.14.0`
@@ -55,7 +57,7 @@ $env:GITNEXUS_REPO = 'daodaorv'
 - HTTP bridge：默认未运行，`127.0.0.1:4747` 当前没有监听
 - MCP：本仓库未提交共享 MCP 配置；需要时应在个人本地配置中指向本地 CLI，不使用 `npx`
 
-当前 `E:\daodaorv` 已注册为 `daodaorv`。2026-05-27 复核时，包装脚本可正常读取状态并完成增量重建；提交号、文件数和图谱统计会随提交变化，后续以实时命令输出为准：
+当前仓库已注册为对应的仓库名。2026-05-27 复核时，包装脚本可正常读取状态并完成增量重建；提交号、文件数和图谱统计会随提交变化，后续以实时命令输出为准：
 
 - `npm run gitnexus:status`
 - `npm run gitnexus:analyze`
@@ -91,7 +93,8 @@ npx gitnexus ...
 检查索引是否新鲜：
 
 ```powershell
-cd E:\daodaorv
+$repoRoot = git rev-parse --show-toplevel
+Set-Location -LiteralPath $repoRoot
 npm run gitnexus:status
 ```
 
@@ -157,7 +160,8 @@ Invoke-RestMethod http://127.0.0.1:4747/api/repos
 ```toml
 [mcp_servers.gitnexus]
 command = "node"
-args = ["E:\\github-xm\\gitnexus\\gitnexus\\dist\\cli\\index.js", "mcp"]
+# 将 <GITNEXUS_CLI> 替换为本机环境变量 GITNEXUS_CLI 的实际值，不提交个人绝对路径
+args = ["<GITNEXUS_CLI>", "mcp"]
 ```
 
 不要配置成 `npx -y gitnexus@latest mcp`。

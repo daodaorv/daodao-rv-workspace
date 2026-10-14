@@ -35,6 +35,7 @@
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useAddressStore } from '@/stores/address'
+import type { Address, CreateAddressParams } from '@/types/address'
 
 const addressStore = useAddressStore()
 const formRef = ref<any>(null)
@@ -42,7 +43,9 @@ const submitting = ref(false)
 const isEdit = ref(false)
 const addressId = ref('')
 
-const formData = ref({
+type AddressFormData = CreateAddressParams & { region: string; isDefault: boolean }
+
+const formData = ref<AddressFormData>({
   name: '',
   phone: '',
   province: '',
@@ -50,7 +53,8 @@ const formData = ref({
   district: '',
   detail: '',
   tag: '家',
-  isDefault: false
+  isDefault: false,
+  region: ''
 })
 
 const regionText = ref('')
@@ -81,7 +85,7 @@ onLoad(async (options: any) => {
     if (!addressStore.addressList.length) {
       await addressStore.fetchAddresses()
     }
-    const target = addressStore.addressList.find((item: any) => item.id === options.id)
+    const target = addressStore.addressList.find((item: Address) => item.id === options.id)
     if (target) {
       formData.value = {
         name: target.name,
@@ -91,7 +95,8 @@ onLoad(async (options: any) => {
         district: target.district,
         detail: target.detail,
         tag: target.tag || '家',
-        isDefault: !!target.isDefault
+        isDefault: !!target.isDefault,
+        region: `${target.province}${target.city}${target.district}`
       }
       regionText.value = `${target.province}${target.city}${target.district}`
     } else {
@@ -109,6 +114,7 @@ const onRegionChange = (e: any) => {
   formData.value.city = city
   formData.value.district = district
   regionText.value = `${province}${city}${district}`
+  formData.value.region = regionText.value
 }
 
 const onDefaultChange = (e: any) => {
@@ -118,7 +124,8 @@ const onDefaultChange = (e: any) => {
 const handleSubmit = () => {
   formRef.value.validate().then(async () => {
     submitting.value = true
-    const payload = { ...formData.value }
+    const { region, ...payload } = formData.value
+    void region
     let success = false
     if (isEdit.value) {
       success = await addressStore.editAddress(addressId.value, payload)

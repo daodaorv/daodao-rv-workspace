@@ -14,16 +14,16 @@ This workspace is an active four-end implementation repository, not a documentat
 - 如果当前环境没有所需的专业 Agent，必须报告能力缺口、采用的降级方案和未覆盖风险，不得假称已经调用。
 - 交付报告必须记录实际调用的 Agent、各自职责、关键采纳结论、未采纳建议及原因、验证结果和仍需人工/第三方/生产环境验证的边界。专业 Agent 提供指导，不替代 Codex 的独立验收。
 
-Before making changes, read:
+Before making changes, treat the directory containing this root `AGENTS.md` as the project root and read these paths relative to it. In a terminal already inside this checkout, confirm the root with `git rev-parse --show-toplevel`; the command cannot locate the checkout from an unrelated directory.
 
-- `E:\codex-xm\daodaorv\README.md`
-- `E:\codex-xm\daodaorv\docs\文档索引.md`
-- `E:\codex-xm\daodaorv\docs\项目现状总览.md`
-- `E:\codex-xm\daodaorv\docs\contract-sync.md`
-- `E:\codex-xm\daodaorv\docs\Codex项目协作手册.md`
-- `E:\codex-xm\daodaorv\跨端共享业务定义.md`
-- `E:\codex-xm\daodaorv\miniprogram\docs\小程序端API.md`
-- `E:\codex-xm\daodaorv\docs\development-environment.md`
+- `README.md`
+- `docs/文档索引.md`
+- `docs/项目现状总览.md`
+- `docs/contract-sync.md`
+- `docs/Codex项目协作手册.md`
+- `跨端共享业务定义.md`
+- `miniprogram/docs/小程序端API.md`
+- `docs/development-environment.md`
 
 Core rule:
 
@@ -43,14 +43,15 @@ Core rule:
 - “兼容历史数据”不等于“保留旧实现”：确需保留的数据应通过一次性迁移或明确的数据转换处理，业务代码和新契约仍以最新需求为准。无法证明存在真实依赖的旧实现按无依赖处理，优先删除而不是继续兜底。
 - 本规则不授权发布、删除生产数据或执行不可逆外部操作；涉及真实线上环境时，必须先单独确认数据、回滚和发布边界。
 
-Default verification before claiming completion:
+Default verification before claiming completion (run from any directory inside this checkout):
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run lint
 npm run typecheck
-npm test
 ```
+
+`daodao_dev` is the only persistent project database for development and controlled manual acceptance. Read-only checks and pure unit tests do not need a test database. `npm test` is the full verification gate: its write-capable backend and HTTP suites must use a fresh `daodao_test_run_*` database through their repository orchestrators and attempt exact cleanup on exit. Never point automated seed, reset, migration, cleanup, or write-capable tests at `daodao_dev`, the development backend, or a recreated fixed `daodao_test`. Before HTTP writes, verify `/ready/identity` identifies that run's temporary database; if identity, connectivity, or cleanup cannot be verified, fail closed and report the failed gate. `dev:refresh` currently runs Prisma migration against the configured development database: check its target and pending migration impact, and back up when needed before running it. This is not a test operation. See `docs/development-environment.md` for commands and recovery checks.
 
 Do not reintroduce the old public `node:24-alpine` Docker default. The backend build uses the local alias configured through `BACKEND_BASE_IMAGE`.
 

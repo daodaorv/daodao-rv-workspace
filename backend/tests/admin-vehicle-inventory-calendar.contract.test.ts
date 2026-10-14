@@ -153,7 +153,6 @@ async function seedInventoryCalendarFixtures() {
         features: ['inventory-calendar'],
         tags: ['contract-test'],
         licensePlate: 'INV-CAL-A',
-        vin: 'INV-CALENDAR-A-2026',
         sourceType: 'self_operated'
       },
       {
@@ -174,7 +173,6 @@ async function seedInventoryCalendarFixtures() {
         features: ['inventory-calendar'],
         tags: ['contract-test'],
         licensePlate: 'INV-CAL-B',
-        vin: 'INV-CALENDAR-B-2026',
         sourceType: 'self_operated'
       },
       {
@@ -195,7 +193,6 @@ async function seedInventoryCalendarFixtures() {
         features: ['inventory-calendar'],
         tags: ['contract-test'],
         licensePlate: 'INV-CAL-C',
-        vin: 'INV-CALENDAR-C-2026',
         sourceType: 'self_operated'
       }
     ]

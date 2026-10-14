@@ -18,8 +18,8 @@ export function assertTestDataMutationAllowed(env = process.env) {
     throw new Error('test data mutation requires a valid DATABASE_URL')
   }
 
-  if (!/_test$/.test(databaseName)) {
-    throw new Error('test data mutation requires a *_test database')
+  if (!/_test_run_[a-z0-9][a-z0-9-]{2,63}$/.test(databaseName)) {
+    throw new Error('test data mutation requires a uniquely named *_test_run_* database')
   }
 
   return {

@@ -40,6 +40,30 @@ it('rejects free text and broad legacy types without creating a package', async 
   }
   expect(await prisma.staticParkingPlan.count({ where: { name } })).toBe(0)
 })
+it('requires one explicit integer package price and rejects legacy price inputs', async () => {
+  const name = `price-contract-${id}`
+  const missingPackageFee = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: {
+    name, vehicleType: 'motorhome_c', parkingType: 'indoor', months: 1, active: true, benefits: []
+  } })
+  expect(missingPackageFee.statusCode).toBe(400)
+  const legacyPrice = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: {
+    name, vehicleType: 'motorhome_c', parkingType: 'indoor', months: 1, baseMonthlyFee: 10000, periodDiscountBps: 9000, active: true, benefits: []
+  } })
+  expect(legacyPrice.statusCode).toBe(400)
+  const mixedPrice = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: {
+    name, vehicleType: 'motorhome_c', parkingType: 'indoor', months: 1, packageFee: 10000, baseMonthlyFee: 9000, active: true, benefits: []
+  } })
+  expect(mixedPrice.statusCode).toBe(400)
+})
+it('rejects a duplicate parking, vehicle and period combination', async () => {
+  const name = `duplicate-contract-${id}`
+  const body = { name, parkingType: 'outdoor', vehicleType: 'motorhome_c', months: 1, packageFee: 10000, active: true, benefits: [] }
+  expect((await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: body })).statusCode).toBe(200)
+  const duplicate = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: { ...body, name: `${name}-again` } })
+  expect(duplicate.statusCode).toBe(409)
+  const created = await prisma.staticParkingPlan.findFirstOrThrow({ where: { name } })
+  await prisma.staticParkingPlan.delete({ where: { id: created.id } })
+})
 it('configures packages, snapshots price, requires review and debits exactly once', async () => {
   const body = { name: '测试季度套餐', parkingType: 'indoor', vehicleType: 'motorhome_c', months: 3, packageFee: 250000, active: true, benefits: ['电瓶养护'] }
   const forbidden = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(customerToken), payload: body })
@@ -53,7 +77,12 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   const applied = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/apply', headers: headers(customerToken), payload: { planId, ...delivery, totalFee: 1, months: 12 } })
   expect(applied.statusCode).toBe(200)
   applicationId = applied.json().data.id
-  expect(applied.json().data).toMatchObject({ months: 3, totalFee: 249999 })
+  expect(applied.json().data).toMatchObject({ months: 3, totalFee: 250000 })
+  const changedDimensions = await app.inject({ method: 'POST', url: '/api/admin/v1/hosting/static-parking/plans', headers: headers(adminToken), payload: {
+    ...body, id: planId, parkingType: 'outdoor'
+  } })
+  expect(changedDimensions.statusCode).toBe(409)
+  expect((await prisma.staticParkingPlan.findUniqueOrThrow({ where: { id: planId } })).parkingType).toBe('indoor')
   const applications = await app.inject({ method: 'GET', url: '/api/v1/hosting/static-parking/applications?page=1&pageSize=1', headers: headers(customerToken) })
   expect(applications.statusCode).toBe(200)
   expect(applications.json().data).toMatchObject({ applications: [expect.objectContaining({ id: applicationId })], pagination: { current: 1, pageSize: 1, total: 1, pages: 1 } })
@@ -66,9 +95,42 @@ it('configures packages, snapshots price, requires review and debits exactly onc
   expect(other.statusCode).toBe(404)
   expect((await pay()).statusCode).toBe(200)
   expect((await pay()).statusCode).toBe(200)
-  expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(750001)
-  expect(await prisma.staticParkingPayment.count({ where: { applicationId } })).toBe(1)
-  expect(await prisma.walletTransaction.count({ where: { accountId: id } })).toBe(1)
+  await prisma.staticParkingPlan.update({ where: { id: planId }, data: { packageFee: 330000 } })
+  const renewalHeaders = { ...headers(customerToken), 'idempotency-key': `renew-${id}` }
+  const balanceBeforeStaleConfirmation = (await prisma.account.findUniqueOrThrow({ where: { id } })).balance
+  const renewalsBeforeStaleConfirmation = await prisma.staticParkingRenewal.count({ where: { applicationId } })
+  const paymentsBeforeStaleConfirmation = await prisma.staticParkingPayment.count({ where: { applicationId } })
+  const staleConfirmation = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 329999 } })
+  expect(staleConfirmation.statusCode).toBe(409)
+  expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(balanceBeforeStaleConfirmation)
+  expect(await prisma.staticParkingRenewal.count({ where: { applicationId } })).toBe(renewalsBeforeStaleConfirmation)
+  expect(await prisma.staticParkingPayment.count({ where: { applicationId } })).toBe(paymentsBeforeStaleConfirmation)
+  const staleChannelConfirmation = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: { ...headers(customerToken), 'idempotency-key': `renew-channel-stale-${id}` }, payload: { method: 'wechat', months: 3, confirmedAmount: 329999 } })
+  expect(staleChannelConfirmation.statusCode).toBe(409)
+  expect(await prisma.staticParkingRenewal.count({ where: { applicationId } })).toBe(renewalsBeforeStaleConfirmation)
+  expect(await prisma.businessOnlinePayment.count({ where: { accountId: id, businessType: 'static_parking_renewal' } })).toBe(0)
+  const renewal = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330000 } })
+  expect(renewal.statusCode).toBe(200)
+  expect(renewal.json().data).toMatchObject({ months: 3, amount: 330000, status: 'PAID' })
+  const replay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330000 } })
+  expect(replay.statusCode).toBe(200)
+  expect(replay.json().data.id).toBe(renewal.json().data.id)
+  const mismatchedAmountReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330001 } })
+  expect(mismatchedAmountReplay.statusCode).toBe(409)
+  const channelReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'wechat', months: 3, confirmedAmount: 330000 } })
+  expect(channelReplay.statusCode).toBe(200)
+  expect(channelReplay.json().data.id).toBe(renewal.json().data.id)
+  const wrongPeriodReplay = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: renewalHeaders, payload: { method: 'balance', months: 1, confirmedAmount: 330000 } })
+  expect(wrongPeriodReplay.statusCode).toBe(409)
+  const concurrentHeaders = { ...headers(customerToken), 'idempotency-key': `renew-concurrent-${id}` }
+  const concurrent = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: concurrentHeaders, payload: { method: 'balance', months: 3, confirmedAmount: 330000 } })))
+  expect(concurrent.map(result => result.statusCode)).toEqual([200, 200])
+  expect(concurrent[0].json().data.id).toBe(concurrent[1].json().data.id)
+  const missingPlan = await app.inject({ method: 'POST', url: `/api/v1/hosting/static-parking/${applicationId}/renew`, headers: { ...headers(customerToken), 'idempotency-key': `renew-missing-${id}` }, payload: { method: 'balance', months: 12, confirmedAmount: 120000 } })
+  expect(missingPlan.statusCode).toBe(409)
+  expect((await prisma.account.findUniqueOrThrow({ where: { id } })).balance).toBe(90000)
+  expect(await prisma.staticParkingPayment.count({ where: { applicationId } })).toBe(3)
+  expect(await prisma.walletTransaction.count({ where: { accountId: id } })).toBe(3)
   const callback = await app.inject({ method: 'POST', url: '/api/v1/hosting/static-parking/payments/fake/callback' })
   expect(callback.statusCode).toBe(403)
   await prisma.staticParkingPlan.update({ where: { id: planId }, data: { active: false } })

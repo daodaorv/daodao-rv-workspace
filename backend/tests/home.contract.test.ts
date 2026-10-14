@@ -13,42 +13,22 @@ afterAll(async () => {
 })
 
 describe('home content contract', () => {
-  it('returns miniprogram banners for the homepage hero carousel', async () => {
+  it('returns the unified home content page with banner and notice blocks', async () => {
     const response = await app.inject({
       method: 'GET',
-      url: '/api/v1/miniprogram/banners'
+      url: '/api/v1/content/pages/home'
     })
 
     expect(response.statusCode).toBe(200)
     expect(response.json()).toMatchObject({
       code: 0,
       message: 'success',
-      data: [
-        {
-          id: expect.any(String),
-          image: expect.any(String),
-          link: expect.any(String)
-        }
-      ]
-    })
-  })
-
-  it('returns miniprogram notices for the homepage notice banner', async () => {
-    const response = await app.inject({
-      method: 'GET',
-      url: '/api/v1/miniprogram/notices'
-    })
-
-    expect(response.statusCode).toBe(200)
-    expect(response.json()).toMatchObject({
-      code: 0,
-      message: 'success',
-      data: [
-        {
-          id: expect.any(String),
-          content: expect.any(String)
-        }
-      ]
+      data: {
+        blocks: expect.arrayContaining([
+          expect.objectContaining({ type: 'banner' }),
+          expect.objectContaining({ type: 'notice' })
+        ])
+      }
     })
   })
 })

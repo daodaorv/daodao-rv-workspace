@@ -2,7 +2,7 @@
   "module": "车辆资源 / 品牌库",
   "version": "v2026.10.10-brand-library-images-delete",
   "date": "2026-10-10",
-  "workspace": "D:/codex-xm/daodaorv",
+  "workspace": "<git-repository-root>",
   "branch": "main",
   "approval": "用户已确认按图片预览、指定主图和引用保护删除方案执行",
   "implemented": [

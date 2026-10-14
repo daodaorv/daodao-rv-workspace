@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage && node ../scripts/check-admin-coverage.mjs",
     "test:e2e": "playwright test",
-    "test:smoke": "node scripts/real-api-smoke.mjs"
+    "test:smoke": "node scripts/real-api-smoke.mjs",
+    "test:smoke:guard": "node --test scripts/real-api-smoke.test.mjs"
   },
   "dependencies": {
     "axios": "^1.9.0",

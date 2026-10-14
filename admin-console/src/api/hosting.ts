@@ -7,7 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { HostingOwnerCarApplicationListPayload, HostingOwnerCarApplicationListQuery, HostingIncomeLedgerPayload, HostingIncomeLedgerQuery, HostingPurchaseApplicationListPayload, HostingPurchaseApplicationListQuery, HostingVehicleBindingListPayload, HostingVehicleBindingListQuery, ReviewHostingOwnerCarApplicationParams, ReviewHostingOwnerCarApplicationResult, ReviewHostingPurchaseApplicationParams, ReviewHostingPurchaseApplicationResult, SubmitHostingVehicleBindingParams, HostingVehicleBindingRecord, StaticParkingApplicationListPayload, StaticParkingLedgerPayload, StaticParkingReviewParams, StaticParkingRenewParams, StaticParkingRefundParams } from './types/hosting'
+import type { HostingOwnerCarApplicationListPayload, HostingOwnerCarApplicationListQuery, HostingIncomeLedgerPayload, HostingIncomeLedgerQuery, HostingPurchaseApplicationListPayload, HostingPurchaseApplicationListQuery, HostingVehicleBindingListPayload, HostingVehicleBindingListQuery, ReviewHostingOwnerCarApplicationParams, ReviewHostingOwnerCarApplicationResult, ReviewHostingPurchaseApplicationParams, ReviewHostingPurchaseApplicationResult, SubmitHostingVehicleBindingParams, HostingVehicleBindingRecord } from './types/hosting'
 
 function buildApplicationQuery(
   params?:
@@ -187,20 +187,4 @@ export function reviewHostingOwnerCarApplication(data: ReviewHostingOwnerCarAppl
       body: JSON.stringify(buildReviewBody(data))
     }
   )
-}
-
-export function fetchStaticParkingApplications(params?: { status?: string; page?: number; pageSize?: number }) {
-  return request<StaticParkingApplicationListPayload>(`/admin/v1/hosting/static-parking/applications${buildApplicationQuery(params as any)}`)
-}
-export function reviewStaticParkingApplication(data: StaticParkingReviewParams) {
-  return request<StaticParkingApplicationListPayload>(`/admin/v1/hosting/static-parking/applications/${encodeRequiredPathParam(data.id,'id')}/review`, { method:'POST', body: JSON.stringify({ action:data.action, remark:data.remark }) })
-}
-export function renewStaticParking(data: StaticParkingRenewParams) {
-  return request<StaticParkingApplicationListPayload>(`/admin/v1/hosting/static-parking/applications/${encodeRequiredPathParam(data.id,'id')}/renew`, { method:'POST', body: JSON.stringify({ months:data.months }) })
-}
-export function refundStaticParking(data: StaticParkingRefundParams) {
-  return request<StaticParkingLedgerPayload>(`/admin/v1/hosting/static-parking/applications/${encodeRequiredPathParam(data.id,'id')}/refund`, { method:'POST', body: JSON.stringify({ amount:data.amount, reason:data.reason }) })
-}
-export function fetchStaticParkingRefundLedger(params?: { page?: number; pageSize?: number }) {
-  return request<StaticParkingLedgerPayload>(`/admin/v1/hosting/static-parking/refunds${buildApplicationQuery(params as any)}`)
 }

@@ -46,7 +46,7 @@ Sources: [.github/workflows/quality-gate.yml](.github/workflows/quality-gate.yml
 Sources: [AGENTS.md](AGENTS.md#L44-L54)，[README.md](README.md#L29-L36)
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run lint
 npm run typecheck
 npm test

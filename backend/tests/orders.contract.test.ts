@@ -487,6 +487,26 @@ afterAll(async () => {
 })
 
 describe('orders contract', () => {
+  it('rejects the removed flat contact input and requires contactInfo', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/orders',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        vehicleId: 'vehicle_001',
+        pickupStoreId: 'store_hz_001',
+        returnStoreId: 'store_hz_001',
+        pickupTime: '2026-04-20 10:00:00',
+        returnTime: '2026-04-22 10:00:00',
+        contactName: '旧扁平联系人',
+        contactPhone: '13800000000'
+      }
+    })
+
+    expect(response.statusCode).toBe(400)
+    expect(response.json().data).toBeNull()
+  })
+
   it('freezes daily rental adjustments and quotes renewal dates independently', async () => {
     const rule = await prisma.vehicleRentalPriceRule.create({ data: {
       name: '订单快照专项测试', kind: 'custom', amountCents: 10000, priority: 9999,
@@ -582,8 +602,8 @@ describe('orders contract', () => {
       },
       payload: {
         vehicleId: 'vehicle_001',
-        pickupDate: '2026-04-20',
-        returnDate: '2026-04-22',
+        pickupTime: '2026-04-20 10:00:00',
+        returnTime: '2026-04-22 10:00:00',
         insuranceType: 'basic',
         couponId: 'coupon_vehicle_discount_50'
       }
@@ -1636,36 +1656,6 @@ describe('orders contract', () => {
     }
   })
 
-  it('rejects direct pc-admin order status mutation so status follows decision and fulfillment flows', async () => {
-    const createdOrder = await createPendingOrder()
-    const adminToken = await login('13900000000')
-
-    const response = await app.inject({
-      method: 'PUT',
-      url: `/api/v1/orders/${createdOrder.orderNo}/status`,
-      headers: {
-        authorization: `Bearer ${adminToken}`
-      },
-      payload: {
-        status: 'ready'
-      }
-    })
-
-    expect(response.statusCode).toBe(410)
-    expect(response.json()).toMatchObject({
-      code: 410,
-      message: 'order status must be changed through order decision or fulfillment task flow',
-      data: null
-    })
-
-    const order = await prisma.order.findUnique({
-      where: {
-        id: createdOrder.id
-      }
-    })
-    expect(order?.status).toBe('pending')
-  })
-
   it('calculates and creates a renewal request for an active order', async () => {
     const pendingOrder = await createPendingOrder()
 
@@ -2296,44 +2286,4 @@ describe('orders contract', () => {
     expect(serializedTimeline).not.toContain(customerAccountId)
   })
 
-  it('rejects customer-side direct order status mutation so status follows fulfillment flows', async () => {
-    const createdOrder = await createPendingOrder()
-
-    const updateResponse = await app.inject({
-      method: 'PUT',
-      url: `/api/v1/orders/${createdOrder.orderNo}/status`,
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      },
-      payload: {
-        status: 'ready'
-      }
-    })
-
-    expect(updateResponse.statusCode).toBe(410)
-    expect(updateResponse.json()).toMatchObject({
-      code: 410,
-      message: 'order status must be changed through order decision or fulfillment task flow',
-      data: null
-    })
-
-    const detailResponse = await app.inject({
-      method: 'GET',
-      url: `/api/v1/orders/${createdOrder.orderNo}`,
-      headers: {
-        authorization: `Bearer ${accessToken}`
-      }
-    })
-
-    expect(detailResponse.statusCode).toBe(200)
-    expect(detailResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        orderNo: createdOrder.orderNo,
-        status: {
-          code: 'pending'
-        }
-      }
-    })
-  })
 })

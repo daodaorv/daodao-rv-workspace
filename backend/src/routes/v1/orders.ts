@@ -103,10 +103,8 @@ type PublicAftersaleTimelineItem = {
 
 const calculatePriceSchema = z.object({
   vehicleId: z.string().min(1),
-  pickupDate: z.string().optional(),
-  returnDate: z.string().optional(),
-  pickupTime: z.string().optional(),
-  returnTime: z.string().optional(),
+  pickupTime: z.string().min(1),
+  returnTime: z.string().min(1),
   insuranceType: z.string().optional(),
   insurancePlanName: z.string().trim().optional(),
   additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
@@ -124,16 +122,12 @@ const createOrderSchema = z.object({
   additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
   couponId: z.string().optional(),
   remarks: z.string().optional(),
-  contactName: z.string().optional(),
-  contactPhone: z.string().optional(),
-  contactIdCard: z.string().optional(),
-  contactDriverLicense: z.string().optional(),
   contactInfo: z.object({
     name: z.string().min(1),
     phone: z.string().min(1),
     idCard: z.string().optional(),
     driverLicense: z.string().optional()
-  }).optional(),
+  }),
   channelCode: z.string().trim().max(80).optional()
 })
 
@@ -679,8 +673,6 @@ function toOrderPayload(order: OrderWithRelations) {
     contactPhone: order.contactPhone,
     contactIdCard: order.contactIdCard,
     contactDriverLicense: order.contactDriverLicense,
-    pickupContactName: order.contactName,
-    pickupContactPhone: order.contactPhone,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString()
   }
@@ -690,7 +682,6 @@ function toTransferProofPayload(proof: {
   id: string
   paymentId: string | null
   orderNo: string
-  imageUrls: unknown
   assetIds: unknown
   remark: string | null
   reviewStatus: string
@@ -703,7 +694,6 @@ function toTransferProofPayload(proof: {
     id: proof.id,
     paymentId: proof.paymentId,
     orderNo: proof.orderNo,
-    imageUrls: Array.isArray(proof.imageUrls) ? proof.imageUrls : [],
     assetIds: Array.isArray(proof.assetIds) ? proof.assetIds : [],
     remark: proof.remark,
     reviewStatus: proof.reviewStatus,
@@ -1563,8 +1553,8 @@ function canReportIncident(order: OrderWithRelations) {
 export async function registerOrderRoutes(app: FastifyInstance) {
   app.post('/v1/orders/calculate-price', { preHandler: [app.authenticate] }, async (request, reply) => {
     const body = calculatePriceSchema.parse(request.body)
-    const pickupTime = parseDateInput(body.pickupTime ?? body.pickupDate ?? '', '00:00:00')
-    const returnTime = parseDateInput(body.returnTime ?? body.returnDate ?? '', '23:59:59')
+    const pickupTime = parseDateInput(body.pickupTime, '00:00:00')
+    const returnTime = parseDateInput(body.returnTime, '23:59:59')
 
     if (!pickupTime || !returnTime || returnTime <= pickupTime) {
       return reply.status(400).send({ code: 400, message: '订单时间范围无效', data: null })
@@ -1697,23 +1687,6 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     }
 
     const contact = body.contactInfo
-      ? {
-          name: body.contactInfo.name,
-          phone: body.contactInfo.phone,
-          idCard: body.contactInfo.idCard,
-          driverLicense: body.contactInfo.driverLicense
-        }
-      : {
-          name: body.contactName,
-          phone: body.contactPhone,
-          idCard: body.contactIdCard,
-          driverLicense: body.contactDriverLicense
-        }
-
-    if (!contact.name || !contact.phone) {
-      return reply.status(400).send({ code: 400, message: '联系人信息缺失', data: null })
-    }
-
     const contactName = contact.name
     const contactPhone = contact.phone
 
@@ -2341,11 +2314,4 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     })
   })
 
-  app.put('/v1/orders/:orderNo/status', { preHandler: [app.authenticate] }, async (_, reply) => {
-    return reply.status(410).send({
-      code: 410,
-      message: 'order status must be changed through order decision or fulfillment task flow',
-      data: null
-    })
-  })
 }

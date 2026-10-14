@@ -147,7 +147,7 @@ export interface FulfillmentTaskEvidenceUploadPayload {
 }
 
 export interface FulfillmentTaskAssetIntakeInput {
-  vin: string
+  vehicleId: string
   licensePlate: string
   vehicleStatus?: 'available' | 'maintenance' | 'offline'
   imageAssetId?: string

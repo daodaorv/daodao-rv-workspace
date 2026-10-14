@@ -67,13 +67,8 @@ test('onsite tooling captures and uploads a photo before appending the backend e
   assert.equal(nextDraft.photoWatermarkText, '叨叨房车现场验车 / 任务 TK202605260001 / 门店 杭州西湖门店 / 时间 2026-05-26T10:00:00.000Z')
 })
 
-test('onsite tooling fills scan and location fields from native tool results', async () => {
+test('onsite tooling fills location fields from native tool results', async () => {
   const uniApi = {
-    scanCode(options) {
-      options.success({
-        result: ' VIN-LFV3A24G9P3000001 '
-      })
-    },
     getLocation(options) {
       assert.equal(options.type, 'gcj02')
       options.success({
@@ -85,16 +80,8 @@ test('onsite tooling fills scan and location fields from native tool results', a
   }
   const tooling = createOnsiteTooling({ uniApi })
 
-  const scannedDraft = await tooling.scanVehicleCode({ id: 'task-1' }, {})
-  assert.deepEqual(scannedDraft, {
-    scanCode: 'VIN-LFV3A24G9P3000001',
-    scanSource: 'vehicle_vin'
-  })
-
-  const locatedDraft = await tooling.collectCurrentLocation({ id: 'task-1' }, scannedDraft)
+  const locatedDraft = await tooling.collectCurrentLocation({ id: 'task-1' }, {})
   assert.deepEqual(locatedDraft, {
-    scanCode: 'VIN-LFV3A24G9P3000001',
-    scanSource: 'vehicle_vin',
     latitude: '30.2501',
     longitude: '120.1551',
     locationAddress: '杭州西湖门店'

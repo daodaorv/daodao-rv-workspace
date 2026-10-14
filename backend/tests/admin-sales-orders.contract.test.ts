@@ -19,13 +19,40 @@ beforeAll(async () => {
   const { dimensions: _dims, richContent: _richContent, ...template } = await app.prisma.vehicle.findFirstOrThrow()
   saleVehicleId = `sales-fixture-${randomUUID()}`
   await app.prisma.vehicle.create({ data: { ...template, id: saleVehicleId,
-    brandModelProfileId: null, licensePlate: null, vin: null,
+    brandModelProfileId: null, licensePlate: null,
     telematicsDeviceId: null, businessForms: ['used_vehicle_sale'], images: [], features: [], parameters: {}, dimensions: {}, tags: [] } })
   await app.prisma.vehicleCostRecord.create({ data: { vehicleId: saleVehicleId, costType: 'used_vehicle_sale', amountCents: 9000000, effectiveFrom: new Date('2020-01-01T00:00:00Z'), source: '测试成本凭据', remark: '验证销售成本快照' } })
 })
 afterAll(async () => { if (orderId) { const settlements = await app.prisma.supplierSettlement.findMany({ where: { sourceId: { startsWith: orderId } }, select: { id: true } }); await app.prisma.supplierSettlementCredit.deleteMany({ where: { settlementId: { in: settlements.map(item => item.id) } } }); await app.prisma.commissionAdjustment.deleteMany({ where: { orderId } }); await app.prisma.commissionAllocation.deleteMany({ where: { orderId } }); await app.prisma.supplierSettlement.deleteMany({ where: { sourceId: { startsWith: orderId } } }); await app.prisma.salesTransactionFinancialEvent.deleteMany({ where: { orderId } }); await app.prisma.salesTransactionOrder.delete({ where: { id: orderId } }).catch(() => undefined) }; if (commissionPlanId) await app.prisma.commissionPlan.delete({ where: { id: commissionPlanId } }).catch(() => undefined); if (saleVehicleId) await app.prisma.vehicle.deleteMany({ where: { id: saleVehicleId } }); await app?.close() })
 
 describe('sales transaction orders', () => {
+  it.each([
+    ['/payment', { amountCents: 1 }],
+    ['/refund', { amountCents: 1 }],
+    ['/delivery', {}],
+    ['/complete', {}]
+  ])('rejects VIN in %s evidence before writing a financial event', async (suffix, fields) => {
+    const response = await app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/nonexistent-vin-check${suffix}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { reference: `VIN-CHECK-${randomUUID()}`, ...fields, evidence: { scan: [{ source: 'vehicle_vin', code: 'LFV3A24G9P3000001' }] } }
+    })
+    expect(response.statusCode, response.body).toBe(400)
+  })
+
+  it.each([
+    { resourceSnapshot: { vehicleVin: 'LFV3A24G9P3000001' } },
+    { resourceSnapshot: { scan: { source: 'vehicle_vin', code: 'LFV3A24G9P3000001' } } },
+    { attributionSnapshot: { requested: [{ vehicle_vin: 'LFV3A24G9P3000001' }] } },
+    { supplierSettlementSnapshot: { audit: { vin: 'LFV3A24G9P3000001' } } }
+  ])('rejects VIN hidden in sales order JSON: %j', async (snapshot) => {
+    const response = await app.inject({ method: 'POST', url: '/api/admin/v1/sales-orders', headers: { authorization: `Bearer ${token}` }, payload: {
+      businessType: 'used_vehicle_sale', buyerAccountId, resourceId: saleVehicleId, totalAmountCents: 100,
+      resourceSnapshot: {}, feeSnapshot: [{ id: 'sale-price', feeType: 'sale_price', name: '成交价', amountCents: 100, excludeFromCommission: false }],
+      ...snapshot
+    } })
+    expect(response.statusCode, response.body).toBe(400)
+  })
+
   it('invalidates approved consignment settlement on refund and blocks refunds after owner payment', async () => {
     const mandate = await app.prisma.consignmentMandate.create({ data: { ownerAccountId: buyerAccountId, status: 'settlement_pending', evaluation: {}, authorization: {}, settlement: {} } })
     const order = await app.prisma.salesTransactionOrder.create({ data: { orderNo: `SETTLEMENT-REFUND-${randomUUID()}`, businessType: 'consignment_sale', buyerAccountId, consignmentMandateId: mandate.id, resourceSnapshot: {}, feeSnapshot: [], totalAmountCents: 10000, paidAmountCents: 10000, status: 'completed', createdById: 'test' } })
@@ -70,7 +97,7 @@ describe('sales transaction orders', () => {
     try {
       const link = () => app.inject({ method: 'POST', url: `/api/admin/v1/sales-orders/${preorder.id}/vehicle`, headers: { authorization: `Bearer ${token}` }, payload: { vehicleId: saleVehicleId, reason: '已核对交付车辆' } })
       expect((await link()).statusCode).toBe(400)
-      await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: profile.id, vin: `TEST-${randomUUID()}`, businessForms: ['new_vehicle_sale'] } })
+      await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: profile.id, businessForms: ['new_vehicle_sale'] } })
       const response = await link()
       expect(response.statusCode, response.body).toBe(200)
       expect(response.json().data.vehicleId).toBe(saleVehicleId)
@@ -78,7 +105,7 @@ describe('sales transaction orders', () => {
       expect((await link()).json().data.resourceSnapshot).toEqual(response.json().data.resourceSnapshot)
     } finally {
       await app.prisma.salesTransactionOrder.delete({ where: { id: preorder.id } })
-      await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: vehicle.brandModelProfileId, vin: vehicle.vin, businessForms: Array.isArray(vehicle.businessForms) ? vehicle.businessForms : [] } })
+      await app.prisma.vehicle.update({ where: { id: saleVehicleId }, data: { brandModelProfileId: vehicle.brandModelProfileId, businessForms: Array.isArray(vehicle.businessForms) ? vehicle.businessForms : [] } })
       await app.prisma.brandModelProfile.delete({ where: { id: profile.id } })
     }
   })

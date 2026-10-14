@@ -23,8 +23,6 @@ export interface AdminVehicleRecord {
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tags?: unknown[]
   licensePlate?: string | null
-  /** 仅供托管/静态停放等运营流程读取，车辆主档表单不使用。 */
-  vin?: string | null
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {}) | null
   operationCertificateNo?: string | null
   insuranceStatus?: string | null
@@ -372,8 +370,6 @@ export interface UpdateAdminVehicleProfileParams {
   dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tags?: string[]
   licensePlate?: string
-  /** @deprecated 车辆主档不再提交 VIN。 */
-  vin?: string
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {})
   operationCertificateNo?: string
   insuranceStatus?: string

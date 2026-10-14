@@ -234,18 +234,6 @@ export const shareApi = {
   },
 
   /**
-   * 获取分享历史记录
-   * @param params 查询参数
-   */
-  getShareHistory(params?: {
-    page?: number
-    pageSize?: number
-    scene?: string
-  }): Promise<ShareRecordResponse> {
-    return get<ShareRecord>('/v1/share/history', params)
-  },
-
-  /**
    * 获取邀请记录
    * @param params 查询参数
    */
@@ -315,16 +303,6 @@ export const shareApi = {
   },
 
   /**
-   * 绑定邀请关系
-   * @param data 邀请码
-   */
-  bindInviteRelation(data: {
-    inviteCode: string
-  }): Promise<ShareRecordResponse> {
-    return post<ShareRecord>('/v1/invite/bind', data)
-  },
-
-  /**
    * 获取分享成就列表
    * @returns 成就列表
    */
@@ -382,30 +360,5 @@ export const shareApi = {
         }
         throw error
       })
-  },
-
-  /**
-   * 验证分享行为（防作弊）
-   * @param data 验证数据
-   */
-  verifyShare(data: {
-    scene: string
-    businessId: string
-    timestamp: number
-  }): Promise<ShareRecordResponse> {
-    return post<ShareRecord>('/v1/share/verify', data)
-  },
-
-  /**
-   * 上报异常分享行为
-   * @param data 异常数据
-   */
-  reportAbnormalShare(data: {
-    scene: string
-    businessId: string
-    reason: string
-    timestamp: number
-  }): Promise<ShareRecordResponse> {
-    return post<ShareRecord>('/v1/share/report-abnormal', data)
   }
 }

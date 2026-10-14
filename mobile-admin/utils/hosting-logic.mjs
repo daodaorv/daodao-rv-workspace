@@ -16,7 +16,7 @@ export function normalizeHostingViewCode(activeView = 'all') {
 export const HOSTING_SCOPE_ITEMS = [
   '当前托管范围只覆盖自有车现场核验；普通租赁取还车属于租赁履约任务。',
   '自有车托管申请仍由 PC 管理端审核，本页只处理审核后生成的托管现场任务。',
-  '现场核验完成时必须采集 VIN、电子签字、合同归档和车辆入库结果。'
+  '现场核验完成时必须核对已选车辆、电子签字、合同归档和车辆入库结果。'
 ]
 
 export const HOSTING_CHECKLIST_ITEMS = [
@@ -39,9 +39,9 @@ export const HOSTING_CHECKLIST_ITEMS = [
     required: true
   },
   {
-    code: 'vin',
-    label: '正式 VIN',
-    copy: '现场核对车架号并录入正式 VIN，提交后由后端资产化节点写入车辆台账。',
+    code: 'vehicle_signature',
+    label: '车辆与签字',
+    copy: '按任务已选车辆核对车牌、门店和托管业务形态，再采集签字凭证。',
     required: true
   },
   {
@@ -65,7 +65,7 @@ export const HOSTING_CHECKLIST_ITEMS = [
 ]
 
 const HOSTING_ASSET_INTAKE_FIELDS = [
-  ['vin', 'VIN'],
+  ['vehicleId', '已选车辆'],
   ['licensePlate', '车牌号'],
   ['signerName', '签字人'],
   ['signatureAssetId', '电子签字凭证资产编号'],
@@ -80,8 +80,37 @@ function normalizeChecklistString(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function normalizeVin(value) {
-  return normalizeChecklistString(value).toUpperCase()
+export function normalizeHostingVehicleCandidates(payload) {
+  const vehicles = Array.isArray(payload?.vehicles) ? payload.vehicles : []
+  return vehicles
+    .filter((vehicle) => normalizeChecklistString(vehicle?.id) && normalizeChecklistString(vehicle?.licensePlate))
+    .map((vehicle) => {
+      const id = normalizeChecklistString(vehicle.id)
+      const name = normalizeChecklistString(vehicle.name)
+      const licensePlate = normalizeChecklistString(vehicle.licensePlate)
+      const storeName = normalizeChecklistString(vehicle.storeName)
+      const status = normalizeChecklistString(vehicle.status)
+      return {
+        id,
+        name,
+        licensePlate,
+        storeName,
+        status,
+        label: [licensePlate, name, storeName].filter(Boolean).join(' · ')
+      }
+    })
+}
+
+export function selectHostingVehicleCandidate(draft, candidates, index) {
+  const candidate = Array.isArray(candidates) && Number.isInteger(index) ? candidates[index] : null
+  if (!normalizeChecklistString(candidate?.id) || !normalizeChecklistString(candidate?.licensePlate)) {
+    return null
+  }
+  return {
+    ...(draft && typeof draft === 'object' ? draft : {}),
+    vehicleId: candidate.id,
+    licensePlate: candidate.licensePlate
+  }
 }
 
 function normalizeAssetIdList(value) {
@@ -286,7 +315,7 @@ export function createHostingAssetIntakeDraft(task, input = {}) {
   const defaultLicensePlate = normalizeChecklistString(task?.licensePlate)
 
   return {
-    vin: normalizeVin(source.vin),
+    vehicleId: normalizeChecklistString(source.vehicleId) || normalizeChecklistString(task?.vehicleId),
     licensePlate: normalizeChecklistString(source.licensePlate) || defaultLicensePlate,
     signerName: normalizeChecklistString(source.signerName) || defaultSignerName,
     signatureAssetId: normalizeChecklistString(source.signatureAssetId),
@@ -356,7 +385,7 @@ export function buildHostingVerifyCompleteAction(task, intakeDraft, options = {}
   const signedAt = typeof options.now === 'function'
     ? new Date(options.now()).toISOString()
     : new Date().toISOString()
-  const summary = `自有车现场核验完成，VIN ${normalizedDraft.vin}，合同归档 ${normalizedDraft.contractArchiveNo}，车辆已入库`
+  const summary = `自有车现场核验完成，车辆 ${normalizedDraft.vehicleId}，合同归档 ${normalizedDraft.contractArchiveNo}，车辆已入库`
   const completionAssetIds = normalizeAssetIdList([
     normalizedDraft.signatureAssetId,
     normalizedDraft.contractFileAssetId
@@ -364,9 +393,9 @@ export function buildHostingVerifyCompleteAction(task, intakeDraft, options = {}
 
   return {
     nextStatus: 'completed',
-    note: `移动管理端已完成自有车现场核验：${identity}；VIN ${normalizedDraft.vin}；合同归档 ${normalizedDraft.contractArchiveNo}；车辆已入库`,
+    note: `移动管理端已完成自有车现场核验：${identity}；车辆 ${normalizedDraft.vehicleId}；合同归档 ${normalizedDraft.contractArchiveNo}；车辆已入库`,
     title: '确认完成核验',
-    content: `确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 ${task.taskNo || task.id}？`,
+    content: `确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 ${task.taskNo || task.id}？`,
     completionResult: {
       resultType: 'normal',
       summary,
@@ -374,7 +403,7 @@ export function buildHostingVerifyCompleteAction(task, intakeDraft, options = {}
       ...(normalizedDraft.note ? { note: normalizedDraft.note } : {})
     },
     assetIntake: {
-      vin: normalizedDraft.vin,
+      vehicleId: normalizedDraft.vehicleId,
       licensePlate: normalizedDraft.licensePlate,
       signatureAssetId: normalizedDraft.signatureAssetId,
       contractNo: normalizedDraft.contractArchiveNo,

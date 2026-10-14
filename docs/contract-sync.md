@@ -1,5 +1,20 @@
 # 跨端契约现状
 
+> 当前数据库与历史数据边界（2026-10-14）：固定 `daodao_test` 已删除，写入型测试仅使用按次创建的 `daodao_test_run_*` 临时库；当前合同模板、业务 schema 和运行代码不再使用 VIN。历史 migration/changelog 作为演进证据保留，仓内可写归档和备份按用户确认范围清理，外部 OSS/第三方签署归档需在对应平台逐对象核验。
+
+## 2026-10-14 自有车托管核验车辆关联与合同 VIN 收口（已被全域清除决议取代）
+
+- 自有车托管核验全流程以已选 `vehicleId` 关联车辆，不要求输入 VIN。PC 与移动管理端不显示或提交托管核验 VIN；后端继续校验申请门店、车牌、托管业务形态、可用状态及车主绑定。
+- 本节早期收口记录曾保留车辆库 VIN、历史申请 VIN 和历史快照；该边界已被本文末的“VIN 全域清除契约”取代。当前以全域清除契约为准。
+- 验证：后端电子合同测试 6/6、移动管理端完整单元/工具链/smoke 通过；均使用隔离临时测试库或隔离后端身份。HBuilderX/微信/支付宝产物、真机和君子签真实签署未在本轮验证。
+
+## 2026-10-13 自有车托管核验车辆关联收口（源码已收口，端侧待验）
+
+- 【历史快照，已被本文末“VIN 全域清除契约”取代】PC 与移动管理端核验不再要求录入 VIN；核验任务提交 `assetIntake.vehicleId`，后端按所选车辆校验申请门店、车牌、托管业务形态、可用状态及车主绑定。旧 `assetIntake.vin` 输入由严格校验拒绝。该历史记录中的“车辆库已有 VIN 可保留”不再适用于当前 schema、数据或运行契约。
+- 移动管理端通过 /api/ops/v1/tasks/:id/hosting-vehicles 按任务加载候选车辆，仅当前指派的移动管理员能读取；非指派人 404，PC 管理员与普通用户 403。候选只含申请门店、车牌非空、已勾选托管、非退役且未被其他车主有效绑定的车辆，不返回 VIN、成本或私有资料。提交时后端仍在事务中重新校验。
+- 核验照片、签名与合同附件须属于当前核验任务和操作员，不能直接复用车主申请上传的资产 ID。PC 浏览器 E2E、小程序真实 API 合同及移动端就绪/数据库身份 smoke 已通过临时库隔离编排；移动端 smoke 不执行现场核验业务流，HBuilderX/微信/支付宝产物和真机仍待验，因此不宣称四端全流程验收完成。
+- 版本、证据及回滚边界见 `docs/modules/hosting/CHANGELOG.md`。
+
 ## 2026-10-10 品牌库图片与删除契约
 
 - 品牌型号的 `images` 最多 5 张，`images[0]` 为主图。PC 列表展示主图缩略图并支持全部图片预览；编辑时“设为主图”将所选图片移到第一位，沿用 `PATCH /api/admin/v1/brand-models/:id` 保存完整顺序，不增加独立主图字段。取消固定角度标签，图片顺序不代表拍摄角度。
@@ -43,16 +58,16 @@
 ## 2026-10-09 OSS 媒体全域收口验收续增
 
 - 媒体私有读取按真实业务外键和稳定对象目录匹配：订单异常分别使用订单 ID/异常报告 ID，车辆运营使用车辆 ID，托管签署资料使用已完成 `hosting_verify` 履约任务 ID；旧目录、错实体、错用途和错误 intake 均拒绝。媒体库 folder、sync、delete 及清理审计对非平台管理员的私有资产和审计记录返回 403；删除事务使用锁定事务客户端；promotion/cleanup 通过 `promoting` 状态和锁后复核避免孤儿草稿对象。
-- 自动化证据：后端媒体/上传/引用/售后/财务 8 个文件 65 项通过；媒体库/履约/服务工单 3 个文件 13 项通过；媒体引用安全 11 项、媒体库私有权限 1 项、后端 typecheck 通过。该历史批次曾使用 `daodao_test`；当前必须使用新建、可销毁的 `*_test` 数据库，不能写入 `daodao_dev`。
+- 自动化证据：后端媒体/上传/引用/售后/财务 8 个文件 65 项通过；媒体库/履约/服务工单 3 个文件 13 项通过；媒体引用安全 11 项、媒体库私有权限 1 项、后端 typecheck 通过。该历史批次曾使用 `daodao_test`；当前必须使用每次新建的 `daodao_test_run_*` 临时库，不能写入 `daodao_dev` 或既有 `daodao_test`。
 - 真实 OSS 专用桶业务探针：用户驾驶证和支付转账凭证上传 2/2 成功，应用归属读取 2/2 返回 200，跨账号 2/2 返回 403，匿名应用请求 2/2 返回 401，OSS endpoint 匿名请求 2/2 返回 403，ACL 均为 `private`，对象清理 2/2 成功。随后对唯一测试对象补做了响应内容核验：`media.daodaorv.com` 匿名请求返回 200、`text/plain`、23 字节，SHA-256 与刚上传的私有对象完全一致；随机不存在 key 返回 404 XML。因此已确认 CDN/源站公开暴露私有对象，必须修复访问控制并复测，不能宣称私有媒体生产级隔离完成。
-- PostgreSQL 本地运行时已停止使用 `daodao_test`；在停止测试和服务进程、确认无连接并保留备份后，数据库清单只保留项目库 `daodao_dev`、`postgres`、`template0`、`template1`。本地可写测试不得再指向 `daodao_dev`，测试隔离方案需另行设计。
+- PostgreSQL 本地运行时由 `daodao_dev` 提供开发服务；固定测试库已删除。自动化不得写入 `daodao_dev`；后端契约和真实 HTTP 测试须每次创建 `daodao_test_run_*` 临时库，核验后端身份并仅清理本次库。
 - 浏览器上传/刷新、HBuilderX、微信开发者工具、真机、微信/支付宝生产支付、君子签生产回调和生产数据库迁移仍是独立验收边界。
 
 ## 2026-10-08 OSS 媒体全域收口续接
 
 - 用户资料更新使用 `avatarAssetId`；头像上传响应中的 `assetId` 是唯一业务写入值，`avatar` 仅是由关联公共资产派生的展示字段。用户证件、订单异常、转账凭证和车辆运营附件的新写入均使用 `assetIds`，私有读取必须经过后端业务归属、账号和数据范围校验。
 - PC 车辆运营/退役表单和 API 不再提交 `attachments` URL；小程序完善资料与编辑资料不再提交本地临时头像路径。旧记录的 URL/数组只作为历史读模型，不作为新写入口。
-- 本历史节点曾使用 `daodao_test`；当前本地只保留 `daodao_dev`，真实 OSS 桶、浏览器/HBuilderX/真机和生产第三方回调仍未验收。
+- 本历史节点曾使用固定的 `daodao_test`；当前后端契约测试已改用一次性临时库，保留库不得自动改写。真实 OSS 桶、浏览器/HBuilderX/真机和生产第三方回调仍未验收。
 
 ## 2026-10-03 租赁订单库存确认、支付和改价契约
 
@@ -157,7 +172,7 @@ PC唯一入口为“系统管理 → 合同与协议中心” `/system/contract-
 
 模板资产与签署实例职责分开，但使用同一模板登记源。模板上传要求已登记业务、整数版本和15MB以内的PDF文件（检查文件头，内容、表单域与签署位置仍需人工核对），保存在合同私有目录的templates子目录。同一版本不能覆盖；发布须确认核对，电子签模板必须绑定君子签PDF模板编号，阅读协议无需供应商编号。发布后不可改绑，修改需新版本。模板保存使用事务锁防止并发更新丢失；新车/二手车/寄售可维护模板，但签约业务创建仍只开放租赁和托管。
 
-合同创建必须传templateVersion，引用已发布且绑定供应商的模板；冻结本地资产ID、PDF摘要、模板版本、供应商编号与必要业务参数。普通租赁仅从订单及车辆生成orderNo、tenantName、tenantIdentity、vehicleName、vehiclePlateNumber、vehicleVin六个字段，不采信客户端覆盖值，不加入油量、里程及金额。发起前再次检查冻结PDF文件摘要；未绑定资产的旧草稿不能继续发送，需准备新版本；已签历史合同查询与归档不变。
+合同创建必须传templateVersion，引用已发布且绑定供应商的模板；冻结本地资产ID、PDF摘要、模板版本、供应商编号与必要业务参数。普通租赁仅从订单及车辆生成orderNo、tenantName、tenantIdentity、vehicleId、vehicleName、vehiclePlateNumber六个字段，不采信客户端覆盖值，不加入油量、里程及金额。发起前再次检查冻结PDF文件摘要；未绑定资产的旧草稿不能继续发送，需准备新版本；已签历史合同查询与归档不变。
 
 小程序登录、注册和设置中的用户协议/隐私政策旧阅读地址现打开统一发布PDF，公共读取只允许user_agreement和privacy_policy。未发布时明确提示，不回退旧帮助文本。当前不新增协议阅读同意的版本留痕机制，不把PDF打开等同用户同意或电子签完成。
 
@@ -439,11 +454,16 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 ## 2026-09-14 静态停放套餐与余额收费
 
 - 场地为 `outdoor/indoor`；车型为统一房车业务分类编码，由管理端下拉选择；周期为 1、3、12 个月。`packageFee` 为整套餐总价，单位分，不根据月价推导折扣。
+- 2026-10-13 价格契约：每个场地 × 标准车型 × 1/3/12 个月组合只有一个套餐，管理端分别提交正整数分 `packageFee`；写入接口拒绝旧月价、倍率和折扣字段，重复组合返回 409，已有套餐的场地、车型和周期不可改。临时测试库已应用新增 migration，后端定向测试和 PC 静态停放浏览器专项已通过；保留库与生产迁移未执行，完整隔离 HTTP 批次仍有其他失败，详见模块 CHANGELOG。
+- 申请创建时后端只从上架套餐读取周期和整价，写入 `StaticParkingApplication.months/totalFee`；客户端附带的金额或周期不参与计价。已有申请以 `totalFee` 为成交快照，调价不回写；已有支付金额也不重算。
+- `POST /api/v1/hosting/static-parking/:id/renew` 需本人已审核且已支付的申请、有效 `idempotency-key`，请求周期只允许 1/3/12，`confirmedAmount` 为用户确认的正整数分，`method` 为 `balance/wechat/alipay`（省略时默认余额）。新续费按原申请套餐的场地、车型和请求周期查找当前 `active=true` 且 `packageFee>0` 的套餐，仅在 `confirmedAmount` 与当前整价一致时写入 `StaticParkingRenewal.amount`；调价、缺失或下架返回 409，且不创建续费、不扣余额、不创建支付单。余额路径同事务扣款并记已支付，渠道路径以同一冻结金额创建待支付续费及支付单；同一幂等键的重放沿用原续费金额，确认金额不一致返回 409。旧续费的 `amount` 保留，不用新价格回算。
+- 上述续费状态包括 `APPROVED`（审核付款后尚未入场）和 `ACTIVE`（已入场）。入场前已付续费计入首次入场期限；入场后余额或渠道付款成功时延长 `endAt/nextRenewalAt`，按 UTC 截月底加月，重复回调不重复延长。原申请首次付款仍限定 `APPROVED`。
+- 小程序依据公开上架套餐筛选同场地、同车型的可续费周期，确认前重新读取价格；前端展示与阻断不替代后端最终计价。移动管理端不维护价格。静态停放专项隔离库合同测试已通过；跨端完整 HTTP、HBuilderX/真机和真实支付仍按各自边界单独记录。
+- “我的停放申请”使用现有分页查询，前端每页请求 20 条并提供加载更多；旧申请须能通过后续页展示、支付或续费，不把默认第一页视为完整列表。
 - PC 管理端 `GET/POST /api/admin/v1/hosting/static-parking/plans` 查询、创建、修改和上下架套餐，要求 `hosting.operations.manage`。
 - 小程序 `GET /api/v1/hosting/static-parking/plans` 仅返回上架且价格有效的套餐；申请提交 `planId`，服务端固定 `months/totalFee`，不接受客户端计价。
-- 用户及管理端分别通过各自前缀的 `/v1/hosting/static-parking/applications` 查询申请。管理端 `POST /:id/review` 审核，用户 `POST /:id/pay` 提交 `{ method: 'balance' }`，只有本人审核通过的申请可以支付。
-- 余额扣减、支付记录、钱包支出流水在同一事务提交；重复付款不重复扣款。支付不自动伪造合同签署或现场入场。未经验证的旧支付回调固定拒绝。
-- 本轮已验证真实数据库的套餐配置、权限、金额快照、审核前拦截、余额付款及重复支付。微信直接支付、合同与现场履约仍需另行完善，不能视为已完成生产闭环。
+- 用户及管理端分别通过各自前缀的 `/v1/hosting/static-parking/applications` 查询申请。管理端 `POST /:id/review` 审核；用户 `POST /:id/pay` 可选 `balance/wechat/alipay`，只有本人审核通过的申请可以支付。渠道是否可用仍取决于商户配置和真实联调。
+- 余额扣减、支付记录、钱包支出流水在同一事务提交；重复付款不重复扣款。支付不自动伪造合同签署或现场入场。未经验证的旧支付回调固定拒绝。真实微信/支付宝支付、合同与现场履约尚未验收，不能视为生产闭环。
 
 更新日期：2026-07-24
 
@@ -478,7 +498,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 
 - 小程序端是当前真实业务锚点
 - PC 管理端负责审核、配置、调度、财务、运营，也必须具备取车、还车、自有车托管核验等履约节点的桌面兜底执行能力
-- 移动管理端负责现场移动执行，发挥拍照、扫码、定位、签名和现场快速提交优势，但不是唯一履约执行入口
+- 移动管理端负责现场移动执行，发挥拍照、定位、签名和现场快速提交优势，但不是唯一履约执行入口；当前契约不提供扫码填入或 VIN 现场识别字段
 - 后端负责统一状态机、接口、上传、seed 和合同测试
 
 ### 2.2 接口边界
@@ -526,7 +546,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 社区图片上传现行请求体是 `multipart/form-data` + `file`，不再接受 JSON `{ filePath }` 假上传。
 - 首页社区精选直接复用 `GET /api/v1/community/posts?featured=true&page=1&pageSize=4`，不再单造首页精选接口。
 - 众筹统计现行路径是 `GET /api/v1/crowdfunding/statistics`，不是旧草案中的 `GET /api/v1/crowdfunding/stats`。
-- 2026-05-10 历史快照曾标注众筹份额市场、收益提现、自用预约仍是 400 占位；当前 2026-05-20 基线已由 `backend/src/routes/v1/crowdfunding.ts`、`backend/tests/crowdfunding.contract.test.ts` 和 `miniprogram/tests/contract/p2-crowdfunding-contract.test.mjs` 覆盖为真实闭环。当前有效路径包括 `GET /api/v1/crowdfunding/shares/{id}`、`GET /api/v1/crowdfunding/share-market`、`POST /api/v1/crowdfunding/shares/sell`、`POST /api/v1/crowdfunding/shares/:id/buy`、`POST /api/v1/crowdfunding/shares/:id/cancel`、`GET /api/v1/crowdfunding/income-records`、`POST /api/v1/crowdfunding/withdraw`、`GET /api/v1/crowdfunding/self-use/available-dates`、`POST /api/v1/crowdfunding/self-use/book`。
+- 2026-05-10 历史快照曾标注众筹份额市场、收益提现、自用预约仍是 400 占位；当前有效路径包括 `GET /api/v1/crowdfunding/shares/{id}`、`GET /api/v1/crowdfunding/share-market`、`POST /api/v1/crowdfunding/shares/sell`、`POST /api/v1/crowdfunding/shares/:id/buy`、`POST /api/v1/crowdfunding/shares/:id/cancel`、`GET /api/v1/crowdfunding/income-records`、`POST /api/v1/crowdfunding/withdraw`。众筹自用预约实体已删除，旧 self-use 路由不再注册。
 - `GET /api/v1/users/crowdfunding/assets` 不存在；不要按旧草案补这个入口。
 
 ### 2.6 UI 约束
@@ -541,7 +561,8 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 小程序页面装修统一由 PC 管理端 `/content/home` 的“页面装修”承载，不再拆成多个分散内容入口
 - 用户侧页面装修统一读取 `GET /api/v1/content/pages/{key}`，当前有效 `pageKey` 为 `home`、`coupon_mall`、`membership`、`community`、`hosting`、`promotion_center`
 - 首页 Banner/公告、优惠券商城轮播、会员视觉图、社区业务入口卡、托管公告与空状态、推广海报模板均纳入同一装修域
-- 旧 `GET /api/v1/miniprogram/banners` 与 `GET /api/v1/miniprogram/notices` 可继续保留兼容，但当前页面主读取口径以 `content/pages` 为准
+- 区块启停唯一使用 `blocks[].enabled` 外层字段；`blocks[].config` 只保存具体展示配置，`config.enabled` 为无效影子字段，保存时会被丢弃，不参与发布校验、公开过滤或回显
+- 旧 `/api/v1/miniprogram/banners`、`/api/v1/miniprogram/notices` 及其写入接口已删除；首页 Banner/公告统一通过 `content/pages/home` 读取和管理，不得恢复旧兼容入口
 
 ## 3. 当前已闭环业务域
 
@@ -585,7 +606,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 ### 4.3 仓库级闸门已通过
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run lint
 npm run typecheck
 npm test
@@ -593,12 +614,14 @@ npm test
 
 当前结论：截至 2026-05-18，本仓库没有新的跨端阻断性失败留在主验证闸门内。
 
-### 4.4 本地测试库与 `[TEST]` 验收数据基线
+### 4.4 历史本地测试库与 `[TEST]` 验收数据基线
+
+本小节记录当时的命令与实现，不是当前可直接照做的写库步骤。`db:reset:test-data` 和管理端测试数据 seed/clear 入口不得对 `daodao_dev` 或既有 `daodao_test` 执行；重新验收须先完成本次 `daodao_test_run_*` 临时库、测试后端身份核验与结束清理。
 
 - 新增根命令：`npm run db:reset:test-data`
 - 新增重置脚本：`scripts/reset-test-database.mjs`
 - 新增人工验收 seed：`backend/prisma/manual-verification-seed.ts`
-- 当前本地重置链路采用“基础 seed + 人工验收 seed”双层策略：
+- 当时本地重置链路采用“基础 seed + 人工验收 seed”双层策略：
   1. `backend/prisma/seed.ts` 保持自动化测试所需基线
   2. `backend/prisma/manual-verification-seed.ts` 只负责四端手工验收数据
 - 所有人工验收数据统一使用 `[TEST]`、`TEST-`、`test_` 标记，避免与正式业务概念混淆
@@ -644,7 +667,7 @@ npm test
   - 后端在订单确认事务内自动创建或复用 `pickup` 取车交付记录；该记录是现场执行记录，不是普通订单主流程的人工派单前置条件
   - 取车交付记录进入 `accepted` 或 `in_progress` 时，订单可联动到 `ready`；取车完成后订单进入 `in_use`
   - 还车回收记录完成后订单进入 `completed`，车辆锁定释放，并由后端自动发布 `cleaning` 整备记录；整备验收完成后车辆回到 `available`，维修、巡检、异常跟进仍作为现场或售后补充记录，不直接污染订单状态
-  - `PUT /api/v1/orders/{orderNo}/status` 与 PC 管理端旧状态直改路由均只保留为废弃兼容保护，固定返回 410；订单状态必须由支付、订单确认、现场节点完成或售后单据产生
+  - `PUT /api/v1/orders/{orderNo}/status` 与 PC 管理端旧状态直改路由已删除且不再注册；订单状态必须由支付、订单确认、现场节点完成或售后单据产生
   - `/fulfillment/tasks` 更名为“现场执行记录”，保留为自动生成记录回看、人员补录和异常兜底入口，不再表达为普通订单唯一调度主流程
 - 营地预订主流程：
   - `pending_payment` 用户提交预订并待支付
@@ -673,7 +696,7 @@ npm test
 以下验证基于 2026-05-20 当前代码与重建后的本地 Docker 后端完成：
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm --prefix admin-console run typecheck
 npm --prefix admin-console test -- order-detail-page-flow.spec.ts order-review-flow.spec.ts order-list-page-flow.spec.ts fulfillment-page-flow.spec.ts hosting-owner-car-page-flow.spec.ts fulfillment.api.spec.ts fulfillment-task-focus.spec.ts
 npm --prefix backend test -- fulfillment.contract.test.ts hosting.contract.test.ts hosting-owner-car-guards.contract.test.ts
@@ -696,7 +719,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - 社区、众筹、营地、旅游、门店等列表/详情数据在进入页面渲染前统一把 `null` 或非数组列表归一化为空数组，避免 `object null is not iterable` 从 `v-for`、列表追加或展开语法处冒出。
 - 优惠券用户侧列表遵守后端分页上限，`/api/v1/coupons/my` 的 `pageSize` 最大为 50；小程序“我的优惠券”不再发送 `pageSize=100`，旧客户端超限请求由后端返回 400 而不是 500。
 - `closeSocket:fail ... code must be 1000 or between 3000 and 4999` 属于开发模式日志通道 WebSocket 连接失败噪声；业务处理优先关注真实 `/api/v1/*` 接口错误、空值归一化和本地后端状态。
-- HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，需执行 `（已停用）npm --prefix miniprogram run patch:mp-weixin`。该脚本会禁用 8090 开发日志 socket、修正旧产物里的 `1006` close code，给生成运行时的空值数组解构和 props 遍历增加防御，并把旧 `api/content.js`、订单确认页图片占位 URL 及支付页金额来源恢复到当前源码口径；当前自动化覆盖在 `miniprogram/tests/unit/patch-mp-weixin-runtime.test.mjs`。
+- HBuilderX 重新生成 `miniprogram/unpackage/dist/dev/mp-weixin` 后，生成目录只作为可再生构建产物使用，不执行已移除的产物补丁脚本；出现运行时异常时回到源码、依赖版本和 HBuilderX 编译日志定位，再用微信开发者工具或真机复核。
 
 ### 4.9 2026-05-25 PC 履约结构化执行验证
 
@@ -882,9 +905,9 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 本轮把运营侧主动发起异常单补成真实 PC 管理端入口，并保持 `/api/admin/v1/*` 管理端边界：
 
-- 后端新增 `POST /api/admin/v1/orders/incidents`，请求体包含 `orderIdOrOrderNo`、`reportType`、`description`、`images?`、`contactPhone?`、`location?` 和 `status?`，可为 `paid`、`confirmed`、`ready`、`in_use`、`completed` 订单创建五类异常单。
+- 后端 `POST /api/admin/v1/orders/incidents` 当前请求体包含 `orderIdOrOrderNo`、`reportType`、`description`、`imageAssetIds?`、`contactPhone?`、`location?` 和 `status?`，可为 `paid`、`confirmed`、`ready`、`in_use`、`completed` 订单创建五类异常单；旧版 URL 字段 `images` 已失效。
 - 新建接口真实写入 `OrderIncidentReport`，同时写入订单状态日志“运营新建{类型}异常单”和 `AdminAuditLog`，动作权限归属 `orders.aftersale.incidents.handle`。
-- PC 管理端 `/orders/aftersale` 新增“新建异常单”抽屉，支持事故、故障、救援、违章和争议五类类型；前端 API 会清洗订单号、描述、联系电话、位置和附件 URL 后提交。
+- PC 管理端 `/orders/aftersale` 的“新建异常单”抽屉支持事故、故障、救援、违章和争议五类类型；前端 API 清洗订单号、描述、联系电话、位置和附件资产 ID 后提交。
 - 新建后的异常单继续复用 `GET /api/admin/v1/orders/incidents` 的 `handlingTemplates`、既有工单派发、理赔/赔付、费用凭证和供应商结算链路，不新增 mock、页面壳或假成功态。
 - 当前已通过验证：
   - `npm --prefix backend test -- admin-order-aftersale.contract.test.ts -t "pc admin create"`
@@ -1316,13 +1339,11 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 本轮继续推进“真机与工具链复核”中可由仓库内自动化闭环的准备度部分，不把缺少真实设备的环境伪装为已验收：
 
-- 新增根命令 `npm run toolchain:readiness`，脚本为 `scripts/native-toolchain-readiness.mjs`。
-- readiness 检查项覆盖 HBuilderX 路径、微信开发者工具 `cli.bat`、CLI 帮助输出中的 `open/preview/upload`、小程序 `mp-weixin` 产物补丁、移动管理端 `mp-weixin` 产物补丁、端侧 API 基址和后端 `/ready`。
-- 脚本复用 `miniprogram/scripts/patch-mp-weixin-runtime.mjs` 和 `mobile-admin/scripts/patch-runtime-socket.mjs` 的补丁函数，只读判断当前生成产物是否仍需补丁；检查本身不悄悄改文件。
+- 根命令 `npm run toolchain:readiness` 当前由 `scripts/toolchain-readiness.mjs` 提供。
+- readiness 检查项以当前 `scripts/toolchain-readiness.mjs` 为准，覆盖 Docker CLI、Docker Compose、HBuilderX 路径和微信开发者工具 CLI 路径；不再检查或执行已移除的 `mp-weixin` 产物补丁。
 - 本地 `127.0.0.1` / `localhost` API 基址会返回 `manual`，提醒真机前必须切到同网段可访问地址或 HTTPS 预发域名。
-- 当前节点只固定工具链准备度和生成产物补丁验收闸门，不代表拍照权限、图片像素水印、原生扫码、原生定位、离线队列或微信基础库行为已经在真实设备上验收。
+- 当前节点只固定工具链路径准备度，不代表拍照权限、图片像素水印、原生扫码、原生定位、离线队列或微信基础库行为已经在真实设备上验收。
 - 当前已通过验证：
-  - `node --test scripts\native-toolchain-readiness.test.mjs`
   - `npm run toolchain:readiness`
   - `npm run toolchain:readiness -- --no-wechat-cli-probe --no-backend-probe`
 
@@ -1375,6 +1396,9 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 本轮继续推进“营地、旅游、租车一体化套餐，支持附加购、保险、装备、司机、清洁包”中的普通租赁订单费用追溯部分，仍不把外部承保、设备配送或供应商服务伪装为已完成：
 
 - 普通租赁 `POST /api/v1/orders/calculate-price` 和 `POST /api/v1/orders` 支持 `insurancePlanName` 与 `additionalServices[]`；保险类型继续使用 `insuranceType`，`comprehensive` 会归一为 `full`，兼容旧 `premium`。
+- 普通租赁价格试算和订单创建统一使用 `pickupTime`、`returnTime` 可解析时间字符串；`pickupDate`、`returnDate` 仅保留为小程序页面表单状态，不再作为后端价格试算参数。
+- 普通租赁订单创建统一要求嵌套 `contactInfo`；扁平 `contactName`、`contactPhone`、`contactIdCard`、`contactDriverLicense` 输入参数已删除。订单表中的同名字段仍作为历史快照和运营读取字段保留。
+- 标准租赁订单响应统一返回 `contactName/contactPhone`；历史 `pickupContactName/pickupContactPhone` 响应别名已删除，小程序订单详情不再回退读取别名。
 - 后端 `Order` 已持久化 `insurancePlanName`、`additionalServices` 和 `serviceFee`；对外金额仍为元，数据库内部仍为分。
 - 用户侧订单列表/详情返回 `insurancePlanId`、`insurancePlanName`、`insurancePlan`、`additionalServices`、`insuranceFee` 和 `serviceFee`；普通租赁使用 `serviceFee`，区别于营地/旅游的 `servicesFee`。
 - 小程序订单确认页会随下单提交保险方案名称和附加服务明细；订单详情页展示保险费用、服务费用和服务名称。
@@ -1471,15 +1495,15 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 - PC 订单契约新增保留 `archiveCapabilities.canArchive/canUnarchive` 明确布尔值；后端显式返回 `false` 时，页面不得用订单终态或 `archivedAt` 本地推导覆盖。
 - PC 订单详情取消、归档和恢复动作使用不可变订单快照；路由切换会使旧异步动作失效，禁止旧订单请求回写新详情页状态。
 - 仓库测试收集统一排除 Mac AppleDouble `._*` 文件；这些迁移元数据不是业务源码。
-- 本地验证数据统一写入 `TEST_DATABASE_URL` 指向的 `*_test` 隔离数据库，当前 Windows 环境为 `daodao_test`；Docker backend、PC smoke、移动管理端 smoke 和小程序合同测试使用同一数据库事实源。
-- `npm run db:reset:test-data` 已兼容 Windows npm 子进程启动，并继续在任何迁移、seed 或清理前执行测试数据写入保护。
+- 本段为历史验证记录，当时使用固定 `daodao_test`。当前写入型测试必须使用每次新建的 `daodao_test_run_*` 临时库；Docker、PC、移动端与小程序验收须分别核对实际后端数据库身份，不能沿用旧库假设。
+- 历史 `npm run db:reset:test-data` 曾兼容 Windows npm 子进程启动并执行测试数据写入保护；这不授权对现有保留库重跑。当前写入型验收须走本次临时库编排并核对测试后端身份。
 - 当前仓库级 `npm run lint`、`npm run typecheck`、`npm test` 已通过。
 
 ## 5. 当前已知边界
 
 以下事项不是仓库代码基线失败，但仍需要单独认识：
 
-1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核；`npm run toolchain:readiness` 已能检查本机工具路径、两端生成产物补丁、端侧 API 基址和后端 ready，但不替代真实设备验收
+1. 真机、小程序 IDE、HBuilderX 行为仍需人工复核；`npm run toolchain:readiness` 已能检查本机 Docker、HBuilderX 和微信工具路径，但不替代真实设备验收
 2. 真实支付、供应商付款、短信、微信订阅消息、客服、电子合同、地图等第三方渠道仍需按环境继续联调；支付侧已具备 readiness 体检脚本、微信/支付宝账单样例文件字段检查、本地差异识别工具、PC 差异入库、差异处理审核流、调整凭证第一版和经营报表税务准备度摘要，其中账单样例字段检查和本地差异识别已支持 CSV/TXT/XLSX 以及文本/HTML 形式的 `.xls`；短信、订阅消息、客服、电子合同和地图已具备 `third-party:readiness` 准备度闸门，但这些都不替代真实商户渠道验证、真实发送/签署/回调、渠道账单自动下载、真实开票/报税或完整审批税务闭环
 3. 生产数据、费率、审批策略、渠道配置属于环境与运营层问题，不由当前仓库基线自动完成
 4. 车联网 GPS、电子围栏、轨迹、电量、碰撞、拖车和异常移动告警仍需真实设备事件、协议和部署环境；当前车辆档案健康提示只读取车辆档案和运营记录，不替代设备联调
@@ -1493,7 +1517,7 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 如果继续推进，优先顺序建议为：
 
-1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 清掉本机工具链和生成产物补丁问题，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
+1. 移动端真机工具链复核：先运行 `npm run toolchain:readiness` 检查本机工具路径，再把拍照权限、图片像素水印、扫码、定位和离线队列放到 HBuilderX/真机环境下冒烟
 2. 第三方渠道真实联调：优先用 `npm run payment:readiness` 补齐支付商户参数、供应商付款通道、HTTPS 回调和对账样例；用 `npm run third-party:readiness` 补齐短信、微信订阅消息、客服、电子合同和地图配置后再做真实环境冒烟
 3. 运营规则与报表数据治理：库存日历、车辆级利用率明细、调拨流程状态摘要、经营报表和站内分享邀请归因摘要已上线，渠道账期摘要、渠道账单 CSV/TXT/XLSX 样例字段 readiness、本地差异识别工具、PC 差异入库、差异处理审核流第一版和经营报表税务准备度摘要已接入，后续继续接入真实渠道账单自动下载、正式账务调整凭证、正式分账付款、真实开票/报税、外部渠道码和生产级运营策略校准
 4. 履约服务继续按复杂度拆分更细领域服务
@@ -1501,9 +1525,11 @@ npm --prefix admin-console run test:e2e -- payment-review-handoff.spec.ts hostin
 
 ## 正式小程序支付接入（2026-09-17）
 
+本节为当前支付接口与能力边界；后续渠道退款代码接入已并入本节，不以标题中的首次接入日期判断现行能力。
+
 租车、营地和旅游支付现接入微信 APIv3 / 支付宝 RSA2 正式下单协议，替换 status_refresh 占位参数；缺商户配置拒绝下单。创建支付增加可选 `authCode`（在线支付必需，余额无需），由后端交换付款人身份。回调固定 `/api/v1/payments/notify/wechat`（原始 JSON、验签解密、成功 204）和 `/api/v1/payments/notify/alipay`（form 表单、RSA2 验签、成功纯文本 success），不使用自定义 CHANNEL_CALLBACK_SECRETS。
 
-重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。未实现自动关单、渠道退款、公钥自动轮换或完整平台账号绑定。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
+重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。微信/支付宝渠道退款申请、结果通知和查询代码已接入，财务审核通过时按原渠道提交；真实商户退款仍未验收。自动关单、公钥自动轮换和完整平台账号绑定尚未完成。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
 
 材料、配置、Docker 复现和验收边界见[正式支付准备清单](小程序正式支付准备清单.md)；配置检查使用 `npm run payment:online-readiness`。代码对接不等于真实商户联调完成，仍需凭证、公网 HTTPS 回调和两平台真机验收。
 ## 2026-09-19 合同与协议统一 PDF 模板
@@ -1651,6 +1677,8 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 
 # 2026-10-07 媒体草稿清理与审计
 
+> 2026-10-14 契约收口：`POST /api/admin/v1/media-library/assets/:id/references` 原为固定 410 的旧入口，现已取消注册，请求返回 404；`GET` 同路径仍用于查询业务引用。媒体清理与审计接口保持不变。
+
 - PC 媒体中心可调用 `POST /api/admin/v1/media-library/cleanup` 执行过期草稿检查；`dryRun=true` 只返回检查结果，平台管理员才可执行实际 OSS/数据库清理。
 - 清理只针对状态为 `draft`、已过期、无业务引用的 `MediaUploadSession`；OSS 删除或数据库删除失败会在结果中保留待重试项。`GET /api/admin/v1/media-library/cleanup/audit` 返回实际清理审计记录。
 - 该运维接口不迁移、不扫描、不删除历史本地文件和历史 OSS 对象；真实测试桶、浏览器上传刷新和真机私有预览仍按阶段 6 单独验收。
@@ -1666,3 +1694,10 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - 应用私有读取继续使用 `/api/v1/media-assets/:id/content` 的登录态、业务归属和 exact object key 校验；私有响应使用 `Cache-Control: private, no-store` 和 `nosniff`。
 - `media.daodaorv.com` 是阿里云 ESA/CDN 入口。桶 ACL `private` 与 `BlockPublicAccess=true` 已核验；2026-10-10 已关闭此前私有对象匿名 200 问题：媒体 host 使用首位 WAF 拒绝 URI 的 `/pr`、`/p%72`、`/%70r`、`/%70%72` 编码前缀，首位私有缓存 bypass/no_cache、POST/stale 关闭，强制域名刷新完成。33+140 项复测无私有正文，公开 `public/*`（含编码前缀）仍可读；未来 `pr*` 公开根目录需重新审查，私有文件仍必须经过后端鉴权读取。
 - OSS 生命周期已配置：`public/draft/`、`private/draft/`、`tmp/generated/` 2 天删除，未完成 multipart 1 天中止；正式 `private/{domain}/{entity}/{purpose}/` 不自动过期。生成类资源当前仍写本地 `UPLOAD_BASE_DIR/generated`，迁 OSS 时必须使用 `tmp/generated/`。
+
+# 2026-10-14 VIN 全域清除契约
+
+- 车辆主档、托管申请、静态停放车辆不再保存 VIN；托管核验、静态停放入场和销售预售交付统一使用已核验的 `vehicleId`，业务展示使用车辆名称、门店和车牌。
+- 四端不得录入、提交、返回或搜索 VIN；普通现场任务完成结果、托管资产快照、销售资源快照和审计 JSON 中的 `vin` 键一并清除。历史 migration 只作为演进证据保留，不回写或删除。
+- 新 migration `20261014100000_remove_business_vin_fields` 负责清理已知 JSON 快照和现场任务指标中的 `vin`、`vehicleVin`、`vehicle_vin` 键，删除三张业务表列及相关索引；仓内可写合同归档和备份已按用户确认范围清理，历史 migration/changelog 不改写；外部 OSS/第三方签署归档须在对应平台逐对象核验。
+- 静态停放现场入场必须提交 `vehicleId`、车牌和验车资料；后端继续校验门店、车牌、状态、业务形态和在场唯一性。旧 VIN 请求不提供兼容别名。

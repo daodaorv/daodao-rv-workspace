@@ -72,7 +72,7 @@ function toProofPayload(proof: PaymentDetailWithRelations['proofs'][number]) {
     id: proof.id,
     paymentId: proof.paymentId,
     orderNo: proof.orderNo,
-    imageUrls: proof.imageUrls,
+    assetIds: Array.isArray(proof.assetIds) ? proof.assetIds : [],
     remark: proof.remark,
     reviewStatus: proof.reviewStatus,
     reviewRemark: proof.reviewRemark,

@@ -2,6 +2,20 @@
 
 本文只记录统一接待模块已经进入代码、迁移、契约或正式项目文档的变动。规划中的微信、支付宝真实渠道接入不提前记为已交付。
 
+## 2026-10-13 · v2026.10.13-v02-evidence-fold
+
+- 版本/日期：`2026.10.13-v02-evidence-fold-v1`，2026-10-13。
+- 变更文件：本 CHANGELOG、`docs/项目现状总览.md`、`docs/项目治理基线与清理计划.md`、`docs/项目分域盘点-2026-10-11.md`；删除重复阶段说明 `docs/modules/unified-reception/V0.2-PC-INBOX.md`，`docs/contract-sync.md` 未改。
+- 代码/schema/API：无变更；本批只将 V0.2 交付说明的历史证据完整承接到下方“V0.2 原始交付证据”，现行接口与渠道语义以 `docs/contract-sync.md` 和实际源码为准。
+- 验证：逐段对照 V0.2 原文的页面/API 表、历史聚合类型、关系图、隔离库与各层测试、浏览器操作、模拟边界、回滚及下一阶段建议；精确检索仓内直接引用并检查相对链接，执行 `git diff --check`。未重跑历史测试、浏览器或真机验收。
+- 兼容与回滚：历史数字和 `daodao_test` 仅表示 2026-09-25 当时的验证，不是当前测试指令；当前写入型测试须使用新建的 `daodao_test_run_*` 临时库。原文受 Git 跟踪，可从删除前版本恢复；若回退文档归并，须同时恢复源文件、原引用和本版本记录，不改业务或数据。
+
+## 2026-10-13 · v2026.10.13-wechat-probe-history-status-note
+
+- 变更文档：`docs/modules/unified-reception/V0.3-WECHAT-PROBE.md`、本 CHANGELOG；代码、schema、API、运行数据未改。
+- 状态勘误：V0.3 文档中的“真机待验”明确为 2026-09-25 当时状态；后续 V0.4 文档记录用户已确认 V0.3 双向真机收发。本批只核对文档记录，不独立重演真机或企微手机验收。
+- 验证与回滚：核对 V0.3/V0.4 记录及引用；回滚仅恢复本批文字，不得把历史状态当作当前验收结论。
+
 ## v0.4.1-attention-decoupling - 2026-09-28
 
 - 从微信 adapter 提取通用文本入站事务到 `conversation-inbound.ts`，提交后生成 `ReceptionInboundNotice` 并进入 `operator-attention.ts`；微信不再引用 WeCom notifier。
@@ -96,7 +110,7 @@
 
 ### 本版本同步文档
 
-- `docs/modules/unified-reception/V0.2-PC-INBOX.md`
+- 原 V0.2 阶段说明已归并至本 CHANGELOG 的“V0.2 原始交付证据”；原文件可从 Git 历史恢复。
 - `docs/项目现状总览.md`
 - `docs/contract-sync.md`
 - `docs/modules/unified-reception/CHANGELOG.md`
@@ -182,3 +196,93 @@
 
 - Feature branch：`feature/unified-reception-mvp`
 - 初始功能提交：`ddefe4e`
+## 2026-10-12 · pc-orphan-context-helper-cleanup
+
+- 版本/日期：`2026.10.12-pc-orphan-context-helper-cleanup-v1`，2026-10-12。
+- 代码/API：删除 PC 管理端没有调用方的 `fetchAdminConversationContext` 及专用响应类型；保留真实后台上下文接口、契约测试和文档，因为它们仍属于统一接待契约，未来页面可按当前契约重新接入。
+- 验证：以 `codebase-index` 和仓库精确引用核对后清除；PC 类型检查通过、PC 全量测试 105 个文件/714 项通过；未修改会话详情、回复、关闭和需求更新接口。
+- 回滚：恢复 PC API 封装和 `AdminConversationContextPayload` 类型即可。
+
+## 2026.10.12-unified-reception-history-fold-v1 - 2026-10-12
+
+- 变更文档：`docs/项目现状总览.md`、本模块 CHANGELOG；代码、schema、API、测试和运行数据库未变。
+- 文档治理：将 V0.1 领域骨架和 V0.2 PC 单页的重复阶段叙述折叠为一条历史版本入口；保留“模拟回复不代表渠道送达”的边界，并明确当时未交付事项不等于当前版本状态。
+- 证据承接：V0.1/V0.2 的模型、接口、隔离库 120 条迁移、seed、数据库契约、浏览器操作和回滚证据见本 CHANGELOG 对应版本；V0.2 细节由下方历史证据段完整承接，重复阶段说明已移除。当前接口口径由 `docs/contract-sync.md` 承接。
+- 验证与兼容边界：逐段核对上述结果文档和相对链接；本批为文档折叠，未重新运行历史浏览器或真机验收。若需恢复详细阶段叙述，可从本模块版本记录及 Git 历史找回，不影响业务数据。
+
+### V0.2 原始交付证据（2026-09-25 历史快照）
+
+以下保留当时的页面、类型、数据库关系和验收层级，不把 V0.2 时“尚无真实渠道”等阶段边界解释为当前版本状态。原交付分支为 `feature/unified-reception-mvp`；v0.2.1 随后把开发/测试演示订单改为待支付、实付 0，避免其金额进入托管经营收入汇总。
+
+- 页面入口与权限：PC `内容与社区 → 统一接待`，`/customer-service/reception`，复用 `content.customer_service.manage`。三栏工作台左侧显示开放会话，中间显示消息流和模拟人工回复，右侧显示客户来源、Inquiry 与关联订单；支持客户、订单、消息关键词过滤，Inquiry 编辑/保存/确认、订单详情跳转和二次确认关闭会话。关闭后不在开放列表显示且不能继续回复。
+- 复用与新增：复用 PC `AppShell`、导航、路由守卫、登录态、`request`、Element Plus 控件，`Account`、`Order` 只读上下文、`AdminAuditLog` 及 V0.1 的 `CustomerIdentity`、`Conversation`、`ConversationMessage`、`Inquiry` 和六个后台 API。V0.2 新增 `UnifiedReceptionPage.vue`、`conversations.ts`、`unified-reception-page-logic.ts`，分别承载三栏页、API 客户端和 Inquiry 草稿/可回复/渠道展示逻辑；增加页面、API、seed、导航及路由测试。没有新增客服模型、表、字段、migration，也不改变订单、支付、履约或退款状态机。
+- 演示数据：development/test-only seed 建立 3 个模拟来源身份、3 个开放会话、5 条初始消息、1 条 Inquiry 和 1 个关联演示订单；模拟微信/支付宝标签及回复只写本地会话消息，绝不表示渠道已发送或送达。
+
+| V0.2 页面操作 | 当时 API | 当时请求 | 当时响应/作用 |
+| --- | --- | --- | --- |
+| 开放会话列表 | `GET /api/admin/v1/conversations` | `status=open`、`keyword`、`page`、`pageSize` | `conversations[]`、`pagination` |
+| 会话详情 | `GET /api/admin/v1/conversations/{id}` | 路径 `id` | 会话、客户身份、消息、Inquiry、可空订单 |
+| 上下文 | `GET /api/admin/v1/conversations/{id}/context` | 路径 `id` | `customerIdentity`、`inquiry`、`linkedOrder` |
+| 模拟回复 | `POST /api/admin/v1/conversations/{id}/replies` | `{ content }` | 新建 `ConversationMessage` |
+| 保存/确认需求 | `PATCH /api/admin/v1/conversations/{id}/inquiry` | `{ type, status, summary, details }` | `Inquiry` |
+| 关闭会话 | `POST /api/admin/v1/conversations/{id}/close` | `{ reason? }` | 已关闭 `Conversation` |
+
+原文的页面聚合类型如下，仅为 V0.2 快照；当时指向的 `admin-console/src/api/types.ts` 不再作为当前类型入口，现行字段须核对源码和跨端契约。
+
+```ts
+type ConversationRecord = {
+  id: string
+  subject: string | null
+  status: 'open' | 'closed'
+  customerIdentity: {
+    id: string
+    channel: string
+    externalId: string
+    displayName: string | null
+    phone: string | null
+    account: { id: string; phone: string; nickname: string | null; status: string } | null
+  }
+  messages?: Array<{
+    id: string
+    direction: 'inbound' | 'outbound'
+    authorType: 'customer' | 'admin' | 'system'
+    content: string
+    createdAt: string
+  }>
+  inquiry: {
+    type: string
+    status: 'collecting' | 'confirmed' | 'cancelled'
+    summary: string | null
+    details: Record<string, unknown>
+  } | null
+  linkedOrder: {
+    id: string
+    orderNo: string
+    status: string
+    contactName: string
+    contactPhone: string
+  } | null
+}
+```
+
+V0.2 沿用 V0.1 的数据库关系，没有新增表或关系：
+
+```mermaid
+erDiagram
+  Account ||--o{ CustomerIdentity : "可选绑定客户账号"
+  CustomerIdentity ||--o{ Conversation : "发起"
+  Conversation ||--o{ ConversationMessage : "包含"
+  Account ||--o{ ConversationMessage : "可选后台作者"
+  Conversation ||--o| Inquiry : "最多一条需求"
+  Order ||--o{ Conversation : "可选只读上下文"
+  Account ||--o{ Conversation : "可选关闭人"
+  Account ||--o{ AdminAuditLog : "复用审计操作者"
+```
+
+- 数据库层（当时）：PostgreSQL 16.15 隔离实例 `127.0.0.1:55432/daodao_test` 连接成功；`prisma migrate deploy` 发现 120 个 migration、无待执行项，`20260925090000_unified_reception_mvp` 已应用；seed 后核对为 3/3/5/1。此库现为保留库，不得按此旧记录重新执行写入型测试。
+- 后端与静态层（当时）：2 个后端数据库契约文件、5 项通过，覆盖鉴权、列表/详情/上下文、回复、Inquiry、审计、幂等关闭及错误分支；后端 TypeScript 类型检查通过。
+- PC 单测与构建层（当时）：API 2 项、页面逻辑 3 项、路由 4 项、导航 47 项通过；PC production build 通过。
+- 浏览器运行层（当时）：以现有管理员登录，看到 3 个开放会话；完成模拟回复、Inquiry 确认、关联订单详情跳转、关闭会话，开放会话由 3 变 2，控制台无 error。这证明当时本地演示操作，不证明生产或真实渠道。
+- 当时未交付：真实微信/支付宝进线、验签、发送、送达回执、重试及渠道账号配置；AI、WebSocket、SLA、分派/抢单、队列、未读数、附件、引用消息、撤回及 Inquiry 转订单。演示 seed 只可在 `NODE_ENV=development|test` 使用。后续版本的实现与验收须单独阅读后续条目。
+- 当时回滚：应用层移除 PC 路由、导航、页面、API 客户端及本版 seed 调用；V0.2 没有结构变更，不需回滚 migration。仅当时可丢弃的隔离演示数据可重新 seed；这不是当前保留库的清理指令。
+- 当时下一阶段探针建议：先只读核对微信/支付宝开发者账号、回调可达、验签材料、事件样例及重试规则；入站事件验签后规范化为客户身份、会话和入站消息，以平台消息 ID 幂等；分别覆盖重复、乱序、空/长文本及不支持的媒体；入站稳定后再区分本地模拟与出站 `pending/sent/failed` 和渠道消息 ID，最后以开发者工具和真机证据确认真实渠道。该建议属于当时规划，不替代后续 V0.3/V0.4 的实际状态。

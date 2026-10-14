@@ -281,36 +281,6 @@ async function syncCommunityPostCounters(postId: string) {
   })
 }
 
-async function seedHomeContent() {
-  await prisma.contentBanner.deleteMany()
-  await prisma.contentNotice.deleteMany()
-
-  await prisma.contentBanner.createMany({
-    data: [
-      {
-        id: 'banner_home_spring',
-        title: '春季房车出行',
-        image: 'https://example.com/content/banner-spring.jpg',
-        link: '/pages/business/special-offer/list',
-        sort: 1,
-        active: true
-      }
-    ]
-  })
-
-  await prisma.contentNotice.createMany({
-    data: [
-      {
-        id: 'notice_home_pickup',
-        content: '五一假期热门门店已开放预约，提前锁定更稳妥。',
-        link: '/pages/business/booking/index',
-        sort: 1,
-        active: true
-      }
-    ]
-  })
-}
-
 async function seedRentalRules() {
   await prisma.rentalRuleDocument.upsert({
     where: { productType: 'vehicle' },
@@ -2424,7 +2394,6 @@ async function main() {
       features: asJson(['独立卫浴', '冷暖空调', '车载冰箱']),
       tags: asJson(['热门', '新车']),
       licensePlate: '浙A-RV001',
-      vin: 'LDDRVSEED20260001',
       sourceType: 'self_operated',
       operationCertificateNo: '浙交运管字RV001',
       insuranceStatus: 'valid',
@@ -2455,7 +2424,6 @@ async function main() {
       features: asJson(['独立卫浴', '冷暖空调', '车载冰箱']),
       tags: asJson(['热门', '新车']),
       licensePlate: '浙A-RV001',
-      vin: 'LDDRVSEED20260001',
       sourceType: 'self_operated',
       operationCertificateNo: '浙交运管字RV001',
       insuranceStatus: 'valid',
@@ -2489,7 +2457,6 @@ async function main() {
       features: asJson(['倒车影像', '车载逆变器', '太阳能面板']),
       tags: asJson(['高配', '长租推荐']),
       licensePlate: '沪A-RV002',
-      vin: 'LDDRVSEED20260002',
       sourceType: 'self_operated',
       operationCertificateNo: '沪交运管字RV002',
       insuranceStatus: 'valid',
@@ -2520,7 +2487,6 @@ async function main() {
       features: asJson(['倒车影像', '车载逆变器', '太阳能面板']),
       tags: asJson(['高配', '长租推荐']),
       licensePlate: '沪A-RV002',
-      vin: 'LDDRVSEED20260002',
       sourceType: 'self_operated',
       operationCertificateNo: '沪交运管字RV002',
       insuranceStatus: 'valid',
@@ -2532,7 +2498,6 @@ async function main() {
     }
   })
 
-  await seedHomeContent()
   await seedCampsites()
   await seedTours()
   await seedHostingModels()

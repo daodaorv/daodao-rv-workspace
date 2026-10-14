@@ -1140,21 +1140,4 @@ describe('crowdfunding contract', () => {
     })
   })
 
-  it('rejects retired crowdfunding self-use endpoints', async () => {
-    const availabilityResponse = await app.inject({
-      method: 'GET',
-      url: '/api/v1/crowdfunding/self-use/available-dates?projectId=retired&shareId=retired',
-      headers: { authorization: `Bearer ${customerToken}` }
-    })
-    expect(availabilityResponse.statusCode).toBe(410)
-
-    const bookingResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/crowdfunding/self-use/book',
-      headers: { authorization: `Bearer ${customerToken}` },
-      payload: { projectId: 'retired', shareId: 'retired', startDate: '2030-06-01', endDate: '2030-06-02' }
-    })
-    expect(bookingResponse.statusCode).toBe(410)
-    expect(bookingResponse.json()).toMatchObject({ code: 410, data: null })
-  })
 })

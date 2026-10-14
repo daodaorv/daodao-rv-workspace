@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-const BACKEND_PORT = process.env.ADMIN_CONSOLE_E2E_BACKEND_PORT ?? process.env.PORT ?? '3001'
-const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? `http://127.0.0.1:${BACKEND_PORT}/api`
+const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
 const ADMIN_PHONE = '13900000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
@@ -56,6 +55,7 @@ async function requestJson<T>(
 async function login() {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-system-accounts' },
     body: JSON.stringify({
       phone: ADMIN_PHONE,
       password: DEFAULT_PASSWORD
@@ -63,7 +63,7 @@ async function login() {
   })
 }
 
-test('system account operations page shows invitation, password, and registration review flows', async ({ page }) => {
+test('system account operations page shows invitation and password reset flows', async ({ page }) => {
   test.setTimeout(60_000)
   const adminSession = await login()
   const uniquePhone = `138${String(Date.now()).slice(-8)}`
@@ -112,9 +112,9 @@ test('system account operations page shows invitation, password, and registratio
   await page.goto('/system/accounts')
 
   await expect(page.getByRole('heading', { name: '账号状态与角色绑定' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '邀请未注册手机号' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '批量通过' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '批量驳回' })).toBeVisible()
+  await page.getByRole('button', { name: '新增系统账号' }).click()
+  await expect(page.getByRole('textbox', { name: '手机号', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '发送邀请并发放密码' })).toBeVisible()
 
   const invitedRow = page.locator('tr').filter({ hasText: uniquePhone }).first()
   await expect(invitedRow).toBeVisible()

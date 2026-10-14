@@ -1,17 +1,36 @@
-import json, shutil, csv, re
+import argparse, json, shutil, csv, re
+import os
 from pathlib import Path
 from PIL import Image
 from ultralytics import YOLO
 import cv2,numpy as np
-manifest=Path(r'C:\Users\daodaorv\.sclaw\workspace\21rv\data\images_manifest.jsonl')
-root=Path(r'E:\codex-xm\房车资料\21rv_房车图集')
-out=Path(r'E:\codex-xm\房车资料\21rv_车型图片批量处理_审核版'); out.mkdir(parents=True,exist_ok=True)
+
+
+def parse_args():
+    project_root = Path(__file__).resolve().parents[2]
+    parser = argparse.ArgumentParser(description='根据 21RV 素材清单生成车型审核图片。')
+    parser.add_argument('--manifest', type=Path, default=Path(os.environ.get('RV_MEDIA_MANIFEST', project_root / 'artifacts/21rv-brand-import/images_manifest.jsonl')))
+    parser.add_argument('--source-root', type=Path, default=Path(os.environ.get('RV_MEDIA_SOURCE_ROOT', project_root / 'artifacts/21rv-brand-import/source')))
+    parser.add_argument('--output-root', type=Path, default=Path(os.environ.get('RV_MEDIA_OUTPUT_ROOT', project_root / 'artifacts/21rv-brand-import/review-output')))
+    parser.add_argument('--model-path', type=Path, default=Path(os.environ.get('RV_MEDIA_MODEL_PATH', project_root / 'yolo11n-seg.pt')))
+    return parser.parse_args()
+
+
+args = parse_args()
+manifest = args.manifest.resolve()
+root = args.source_root.resolve()
+out = args.output_root.resolve()
+model_path = args.model_path.resolve()
+for required in (manifest, root, model_path):
+    if not required.exists():
+        raise FileNotFoundError(f'路径不存在，请通过参数或 RV_MEDIA_* 环境变量提供: {required}')
+out.mkdir(parents=True,exist_ok=True)
 rows={}
 for line in manifest.read_text(encoding='utf8').splitlines():
  if line.strip():
   x=json.loads(line); p=root/x['path'];
   if p.exists(): rows.setdefault(str(x['id']),[]).append(x)
-model=YOLO('yolo11n-seg.pt')
+model=YOLO(str(model_path))
 summary=[]; csvrows=[]
 for idx,(vid,items) in enumerate(rows.items(),1):
  folder=out/f'车型_{vid}'; folder.mkdir(exist_ok=True)

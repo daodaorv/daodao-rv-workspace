@@ -263,7 +263,6 @@ function buildVehicleWhere(query: z.infer<typeof listVehiclesQuerySchema>) {
       { brand: { contains: query.keyword } },
       { model: { contains: query.keyword } },
       { licensePlate: { contains: query.keyword } },
-      { vin: { contains: query.keyword } }
     ]
   }
 

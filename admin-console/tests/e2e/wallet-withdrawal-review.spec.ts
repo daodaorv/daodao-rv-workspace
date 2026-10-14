@@ -48,6 +48,7 @@ async function requestJson<T>(
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-wallet-withdrawal' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -283,7 +284,7 @@ test('wallet withdrawal review page keeps approved withdrawal visible after relo
     const approvedRow = page.locator('tr').filter({ hasText: withdrawal.withdrawalNo }).first()
     await expect(approvedRow).toBeVisible()
     await expect(approvedRow).toContainText('已通过')
-    await expect(approvedRow).toContainText('已处理')
+    await expect(approvedRow.getByRole('button', { name: '提交微信转账' })).toBeVisible()
     await expect(approvedRow.getByRole('button', { name: '审核通过' })).toHaveCount(0)
     await expect(approvedRow.getByRole('button', { name: '驳回' })).toHaveCount(0)
 
@@ -293,7 +294,7 @@ test('wallet withdrawal review page keeps approved withdrawal visible after relo
     const reloadedApprovedRow = page.locator('tr').filter({ hasText: withdrawal.withdrawalNo }).first()
     await expect(reloadedApprovedRow).toBeVisible()
     await expect(reloadedApprovedRow).toContainText('已通过')
-    await expect(reloadedApprovedRow).toContainText('已处理')
+    await expect(reloadedApprovedRow.getByRole('button', { name: '提交微信转账' })).toBeVisible()
     await expect(reloadedApprovedRow.getByRole('button', { name: '审核通过' })).toHaveCount(0)
     await expect(reloadedApprovedRow.getByRole('button', { name: '驳回' })).toHaveCount(0)
 

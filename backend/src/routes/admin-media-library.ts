@@ -184,11 +184,6 @@ export async function registerAdminMediaLibraryRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post('/v1/media-library/assets/:id/references', { preHandler: [app.authenticate] }, async (request, reply) => {
-    await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
-    return reply.status(410).send({ code: 410, message: '通用媒体引用写入已移除，请在具体业务保存事务中绑定媒体', data: null })
-  })
-
   app.post('/v1/media-library/cleanup', { preHandler: [app.authenticate] }, async (request, reply) => {
     await ensureAdminActionPermission(app, request, 'content.page_decoration.manage')
     const auth = await getAdminAuthorizationContext(app, request, 'content.page_decoration.manage')

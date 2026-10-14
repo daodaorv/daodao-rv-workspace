@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  DEFAULT_HBUILDERX_CANDIDATES,
-  DEFAULT_WECHAT_CLI_CANDIDATES,
+  getDefaultHBuilderXCandidates,
+  getDefaultWechatCliCandidates,
   createToolchainFailureMessage,
   parseWechatCliHelpOutput,
   resolveWindowsToolPath
@@ -12,7 +12,7 @@ import {
 test('resolveWindowsToolPath prefers an existing configured path', () => {
   const result = resolveWindowsToolPath({
     configuredPath: 'D:\\custom\\HBuilderX.exe',
-    candidates: DEFAULT_HBUILDERX_CANDIDATES,
+    candidates: getDefaultHBuilderXCandidates({ ProgramFiles: 'D:\\Program Files', 'ProgramFiles(x86)': 'D:\\Program Files (x86)' }),
     existsSync: (target) => target === 'D:\\custom\\HBuilderX.exe'
   })
 
@@ -24,10 +24,11 @@ test('resolveWindowsToolPath prefers an existing configured path', () => {
 })
 
 test('resolveWindowsToolPath falls back to known candidates when configured path is missing', () => {
-  const fallback = DEFAULT_WECHAT_CLI_CANDIDATES[1]
+  const candidates = getDefaultWechatCliCandidates({ ProgramFiles: 'D:\\Program Files', 'ProgramFiles(x86)': 'D:\\Program Files (x86)' })
+  const fallback = candidates[1]
   const result = resolveWindowsToolPath({
     configuredPath: 'D:\\missing\\cli.bat',
-    candidates: DEFAULT_WECHAT_CLI_CANDIDATES,
+    candidates,
     existsSync: (target) => target === fallback
   })
 

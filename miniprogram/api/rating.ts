@@ -117,16 +117,6 @@ export const getMyRatings = (params: RatingListParams) => {
 }
 
 /**
- * 获取评价详情
- */
-export const getRatingDetail = (id: string) => {
-  return request<Rating>({
-    url: `/v1/ratings/${id}`,
-    method: 'GET'
-  }).then((response) => response.data)
-}
-
-/**
  * 更新评价
  */
 export const updateRating = (id: string, data: UpdateRatingParams) => {

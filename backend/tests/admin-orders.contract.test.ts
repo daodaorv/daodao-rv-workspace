@@ -1106,7 +1106,7 @@ describe('admin orders contract', () => {
       data: {
         paymentId: payment.id,
         orderNo: pending.orderNo,
-        imageUrls: ['https://example.com/task7-summary-proof.jpg'],
+        assetIds: [],
         reviewStatus: 'pending',
         createdAt: new Date('2026-07-05T08:00:00.000Z')
       }
@@ -1260,7 +1260,7 @@ describe('admin orders contract', () => {
         data: {
           paymentId: payment.id,
           orderNo: order.orderNo,
-          imageUrls: ['https://example.com/task7-top-n-proof.jpg'],
+          assetIds: [],
           reviewStatus: 'pending',
           createdAt
         }

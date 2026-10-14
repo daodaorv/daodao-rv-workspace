@@ -1,6 +1,36 @@
 import { describe, expect, it } from 'vitest'
 
 describe('fulfillment service helpers', () => {
+  it('rejects a VIN scan source with surrounding whitespace', async () => {
+    const { buildFulfillmentTaskCompletionResultWriteInput } = await import('../src/services/fulfillment-service.js')
+    expect(() => buildFulfillmentTaskCompletionResultWriteInput({
+      taskId: 'task-1', taskType: 'pickup', taskStatus: 'completed', operatorId: 'operator-1',
+      completionResult: { metrics: { scan: { source: ' Vehicle_Vin ', code: 'LFV3A24G9P3000001' } } }
+    })).toThrow()
+  })
+
+  it.each([
+    { metrics: { vin: 'LFV3A24G9P3000001' } },
+    { metrics: { scan: { vehicleVin: 'LFV3A24G9P3000001' } } },
+    { metrics: { scans: [{ vehicle_vin: 'LFV3A24G9P3000001' }] } },
+    { metrics: { scan: { source: 'vehicle_vin', code: 'LFV3A24G9P3000001' } } },
+    { assetIntake: { nested: { vin: 'LFV3A24G9P3000001' } } }
+  ])('rejects VIN in completion JSON before building a database write: %j', async ({ metrics, assetIntake }) => {
+    const { buildFulfillmentTaskCompletionResultWriteInput } = await import('../src/services/fulfillment-service.js')
+    expect(() => buildFulfillmentTaskCompletionResultWriteInput({
+      taskId: 'task-1', taskType: 'pickup', taskStatus: 'completed', operatorId: 'operator-1',
+      completionResult: { metrics }, assetIntake
+    })).toThrow()
+  })
+
+  it('retains ordinary scan metadata and source values in completion JSON', async () => {
+    const { buildFulfillmentTaskCompletionResultWriteInput } = await import('../src/services/fulfillment-service.js')
+    const write = buildFulfillmentTaskCompletionResultWriteInput({
+      taskId: 'task-1', taskType: 'pickup', taskStatus: 'completed', operatorId: 'operator-1',
+      completionResult: { metrics: { scan: { source: 'license_plate', code: '浙A12345' } } }
+    })
+    expect(write.create.metrics).toEqual({ scan: { source: 'license_plate', code: '浙A12345' } })
+  })
   it('builds completion result write data with metrics, asset intake snapshot, and operator traceability', async () => {
     const service = await import('../src/services/fulfillment-service.js') as Record<string, unknown>
     const build = service.buildFulfillmentTaskCompletionResultWriteInput as

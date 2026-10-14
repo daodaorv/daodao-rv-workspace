@@ -1,7 +1,6 @@
 import { request, type ResponseData } from '@/utils/request'
 import {
   normalizeTourDetail,
-  normalizeTourListItem,
   normalizeTourListResponse
 } from '@/utils/tour'
 
@@ -362,23 +361,3 @@ export const getTourPaymentStatus = (
     url: `/v1/tours/payments/${paymentNo}/status`,
     method: 'GET'
   })
-
-export const getHotTours = (limit = 10): Promise<ResponseData<Tour[]>> =>
-  request({
-    url: '/v1/tours/hot',
-    method: 'GET',
-    data: { limit }
-  }).then((response) => ({
-    ...response,
-    data: Array.isArray(response.data) ? response.data.map((item) => normalizeTourListItem(item)) as Tour[] : []
-  }))
-
-export const getRecommendedTours = (limit = 10): Promise<ResponseData<Tour[]>> =>
-  request({
-    url: '/v1/tours/recommended',
-    method: 'GET',
-    data: { limit }
-  }).then((response) => ({
-    ...response,
-    data: Array.isArray(response.data) ? response.data.map((item) => normalizeTourListItem(item)) as Tour[] : []
-  }))

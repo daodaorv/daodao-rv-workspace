@@ -1,12 +1,41 @@
 # 本地环境与验证
 
-## 当前数据库政策（2026-10-09）
+## 路径定位约定
 
-本地运行时只保留项目数据库 `daodao_dev`。不得对它执行 seed、reset、可写契约测试或测试迁移；需要写入数据库的验证必须使用新建、可销毁的 `*_test` 数据库，完成后停止连接并删除。本文后续旧日期章节中的 `daodao_test`、`db:reset:test-data` 和浏览器脚本命令是历史记录，当前不可直接执行，除非先按该隔离政策重构并重新确认目标库。
+本文所有仓库命令都以当前 Git 工作副本的根目录为基准，不依赖固定盘符。先在当前工作副本的根目录或任意子目录打开终端，再执行：
+
+```powershell
+$repoRoot = git rev-parse --show-toplevel
+if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw '请先进入当前项目的 Git 工作副本' }
+Set-Location -LiteralPath $repoRoot
+```
+
+`git rev-parse` 不能从仓库外自动发现项目。若终端位于仓库外，先通过文件管理器或开发工具打开当前工作副本并在该目录启动终端；不要把旧机器的盘符或目录名复制为操作目标。
+
+## 当前数据库政策（2026-10-12 复核）
+
+当前 PostgreSQL 实例仅保留开发库 `daodao_dev`（另有系统库 `postgres`）。不得对 `daodao_dev` 执行 seed、reset、可写契约测试或测试迁移。`npm --prefix backend test` 现在每次创建并清理带 `daodao_test_run_` 前缀的临时库；真实 HTTP 验收使用 `npm run test:isolated-http`，由同一编排器选择可绑定的本机端口启动测试后端并核验其实际数据库身份。该流程不会触碰 `daodao_dev`。未通过隔离编排器时，小程序 `test:contract` 只跳过真实 HTTP 套件；即使单独以真实 HTTP 模式调用，也必须在任何 seed 前用隔离令牌向目标后端 `/ready/identity` 核对本次临时库，身份不一致即拒绝。历史 `daodao_test` 已删除，旧的固定测试库命令不得恢复或重用。
+
+### 调用与连接规则
+
+| 用途 | 数据库与入口 | 禁止事项 |
+| --- | --- | --- |
+| 日常开发、受控人工验收 | 唯一长期项目库 `daodao_dev`；由本地开发后端/Compose 使用 | 不通过自动测试脚本 seed、reset、清表或改写 |
+| lint、typecheck、纯单元及只读检查 | 不创建测试库；只读检查须确认目标 | 不为图省事把会写入的检查归为只读 |
+| 后端写入型自动测试 | 从仓库根目录执行 `npm.cmd --prefix backend test`，由编排器按次创建、迁移、播种和回收 `daodao_test_run_*` | 不手填 `daodao_dev` 或固定 `daodao_test` 为 `TEST_DATABASE_URL` |
+| 浏览器、小程序真实 HTTP 与移动端隔离探针 | 从仓库根目录执行 `npm.cmd run test:isolated-http`；独立测试后端和本次临时库身份一致 | 不复用开发后端、开发端口或已有前端服务 |
+
+根级 `npm.cmd test` 包含上述写入型批次，因此也必须满足临时库条件。测试编排器负责注入本次数据库连接；不要将测试 `DATABASE_URL`、`TEST_DATABASE_URL` 或隔离令牌持久写进开发 `.env`。开发服务连接异常时先从仓库根目录执行 `npm.cmd run dev:status` 和 `npm.cmd run docker:ps`，核对 PostgreSQL、后端和实际端口，再检查本机环境变量；不要通过切换数据库名掩盖连接问题。当前 `dev:status` 的 HTTP 探针固定检查宿主机 3001；若 Compose 实际映射为其他端口，以 `docker:ps` 显示的映射和该端口 `/ready` 为准，不能仅凭 `dev:status` 的 DOWN 判定服务不可用。测试开始前检查目标库名、后端 `/ready/identity` 和连接状态；不一致、连接失败或端口被占用时让测试失败，先排查 Docker/PostgreSQL、端口、环境变量和残留测试进程，不得自动回退到 `daodao_dev`。异常退出后先确认测试后端已停，再只读核对本次临时库是否残留；编排器会尝试精确清理本次库，但若进程仍占用连接或清理报错，必须报告并人工核实，绝不使用宽泛前缀批量删除。正式运营前可另行规划开发数据整理，但不能用未来清理替代当次测试隔离。
+
+## 临时 HTTP 验收
+
+从当前工作副本根目录运行 `npm.cmd run test:isolated-http`。流程新建本次 `daodao_test_run_<标识>` 数据库，应用当前 migration、执行 seed，在可绑定的 127.0.0.1 临时端口启动后端，通过临时 token 的数据库身份探针确认后端连接正确，再顺序运行 PC 管理端 E2E、小程序真实契约和移动管理端就绪/数据库身份 smoke。若同名库已存在，建库会拒绝且不会删除该已有库；只有本次创建成功后，编排器才会在退出时尝试停止测试进程并精确删除本次库。清理失败须核对并报告。移动管理端这一 smoke 只验证后端就绪与数据库身份，不等同于现场任务业务流或 HBuilderX/真机验收。PC E2E 直接运行（包括 `--list`）会在配置加载时拒绝，必须由隔离编排器注入目标；Playwright 不再自行启动或复用后端，前端也不复用已有服务。测试端口不可用、身份不匹配或数据库连接不是本次临时库时，流程必须失败关闭。旧固定 3119 端口位于本机 Windows 排除范围内；历史独立脚本若仍写死 3119，不属于当前统一隔离编排器。
+
+若 PC 浏览器批次因外部服务失败而阻断后续契约，可在当前 PowerShell 会话中设置 `$env:ISOLATED_HTTP_SUITES='mini'` 后重新运行同一命令；仅跑 PC 时设为 `pc`，仅跑移动管理端就绪/身份探针时设为 `mobile`。省略该变量顺序运行三组；其他取值会直接拒绝。单组通过只证明所选组，不能代替完整 HTTP 验收。根目录 `npm.cmd test` 现在包含后端/各端单元测试和本编排器；独立 `npm --prefix mobile-admin test` 不再访问 3001，移动端真实 HTTP 探针由本编排器执行。PC 的独立 `test:smoke` 也会在首次登录前要求显式临时库 URL、匹配的 `DATABASE_URL`、隔离令牌和独立本机后端，并通过该后端 `/ready/identity` 核对库名；默认开发服务会拒绝。
 
 ## 2026-10-04 PC、后端与数据库本地刷新
 
-本地快速刷新范围只包括 PC 管理端、后端和本地 PostgreSQL。执行 `npm.cmd run dev:refresh` 会启动 Docker PostgreSQL、执行后端 Prisma migration，然后启动宿主机后端 `tsx watch` 与 PC 管理端 Vite。执行 `npm.cmd run dev:status` 可查看当前 Git SHA、源码时间、PC/后端响应、Docker 容器和 migration 状态。
+本地快速刷新范围只包括 PC 管理端、后端和本地 PostgreSQL。执行 `npm.cmd run dev:refresh` 会启动 Docker PostgreSQL、对配置目标执行后端 Prisma migration，然后启动宿主机后端 `tsx watch` 与 PC 管理端 Vite；它不是纯启动命令。运行前先用 `npm.cmd run dev:status` 确认迁移状态和目标确为 `daodao_dev`，若有待执行迁移，先审查迁移影响并按风险备份；不要让开发刷新替代受控迁移审核。`dev:status` 可查看 Git SHA、源码时间、Docker 容器和 migration 状态，但其 HTTP 探针当前固定检查宿主机 3001。Compose 内部后端端口固定为 `3001`；宿主机端口由 `BACKEND_PORT` 决定。本机 Windows 当前禁止绑定宿主机 `3001`，已验证运行实例使用 `BACKEND_PORT=3201`（访问 `http://127.0.0.1:3201`），不得据此修改容器内部端口或数据库目标。
 
 小程序端和移动管理端不由根启动器生成产物。H5、微信和支付宝端均使用 HBuilderX 根据当前源码直接重新生成；HBuilderX 的生成结果不纳入 PC/后端本地服务状态判断。
 
@@ -29,7 +58,7 @@ PC 管理端固定使用 http://localhost:5175；用户 H5 固定使用 http://l
 
 ## 合作方资料隔离浏览器验收（2026-09-21）
 
-运行 `node --env-file=.env --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-cooperation-partners.mts`。脚本只允许本地 `TEST_DATABASE_URL` 的 `daodao_test` 库，自行启动3119后端和5180管理端，并使用已安装Edge。需要这两个端口空闲、测试库已迁移及测试管理员种子存在；不可与根测试或其他重置测试库操作并行。密码可由 `COOPERATION_TEST_PASSWORD` 指定，默认只用于隔离种子账号。
+此历史脚本不再允许直接按旧命令运行。它只接受本次创建的 `daodao_test_run_*` 临时库与隔离令牌，并核对 3119 后端的数据库身份；当前统一隔离编排器尚未接入该脚本，因此本项浏览器验收暂不可复现。历史通过记录仅作追溯，不得写入或重置保留库 `daodao_dev`。
 
 验证真实登录、档案录入、提交与审核、身份保存、脱敏结算账户、车辆来源绑定及比例、刷新后读取与数据库核对。账户还覆盖编辑时账号输入为空、完整新账号保存、银行资料刷新持久化、停用后列表移除及数据库软停用。营地和旅游覆盖供应商身份、80%自定义比例、生效/失效时间、刷新后资源关联及数据库保存。结束关闭本次服务，仅清理本次创建的合作方及关联数据。已通过；该脚本不覆盖订单支付、退款、正式对账或真机。
 
@@ -37,11 +66,11 @@ PC 管理端固定使用 http://localhost:5175；用户 H5 固定使用 http://l
 
 ## 合作财务隔离验证（2026-09-18）
 
-续增迁移`20260918000500_cooperation_finance_adjustments`，原累计收款和减免不改写，新增退款/冲销计数及原申请关联约束，数据库按净额限制余额。仅在`daodao_test`执行；不要通过回滚字段删除已审批财务历史。浏览器脚本已覆盖线下退款登记、收款冲销、减免撤销和两人复核，账单截图包含净额与累计数。新增调整权限须单独配置，未修改真实账号。
+续增迁移`20260918000500_cooperation_finance_adjustments`，原累计收款和减免不改写，新增退款/冲销计数及原申请关联约束，数据库按净额限制余额。该历史批次仅在当时的隔离库执行；不要通过回滚字段删除已审批财务历史。浏览器脚本已覆盖线下退款登记、收款冲销、减免撤销和两人复核，账单截图包含净额与累计数。新增调整权限须单独配置，未修改真实账号。
 
 迁移`20260918000400_cooperation_finance`新增唯一服务账单、申请/复核、余额限制和有效到账流水防重，仅应用隔离库。`private-cooperation-finance`位于上传目录的同级私有目录，新增`daodao-cooperation-finance-private`持久卷映射`/app/storage/private-cooperation-finance`；备份须包含数据库与该卷，不挂公开静态站点。
 
-`scripts/verify-cooperation-finance.mts`固定本地3119/5180及daodao_test，密码读取`COOPERATION_TEST_PASSWORD`。用真实登录/权限，创建并清理本次隔离历史服务及临时复核人员，测试出账、凭证上传读取、独立审核部分收款和减免；截图写到独立临时目录。不要与重置测试库的根测试并行。临时用户及凭证仅用于隔离验证，不改变真实人员权限。
+`scripts/verify-cooperation-finance.mts` 是历史浏览器验收脚本，当前统一隔离编排器尚未接入，不能直接运行。脚本现要求一次性 `daodao_test_run_*` 临时库、隔离令牌与 3119 后端数据库身份一致。以下记录仅为历史验收结果，不代表当前已重新运行。
 
 根级lint/typecheck/test、PC构建、真实浏览器与Compose配置验证通过；没有生产迁移、真实收款或容器重建。财务新增权限需按人员职责配置，禁止为绕过双人复核共享账号。此批仅改PC财务及后台接口，现场/客户财务隔离由真实接口测试覆盖，不代表新增真机验收。
 
@@ -53,13 +82,13 @@ PC 管理端固定使用 http://localhost:5175；用户 H5 固定使用 http://l
 
 第七项合作验收迁移 `20260918000200_cooperation_parking_execution` 仅应用本地隔离测试库，增加服务授权、实际区间、任务关联和在场冲突约束。未部署生产。四端需同时启用合作业务及统一验收开关（客户端为对应 `VITE_` 名称），默认均关闭。
 
-隔离浏览器脚本 `scripts/verify-cooperation-services.mts` 设置 `COOPERATION_TEST_PARKING=true` 后增加委托确认、指派、实际入场/离场、金额状态与订单节点联动检查。仅允许本地3119后端、5180管理端及daodao_test库，密码从 `COOPERATION_TEST_PASSWORD` 读取；仅清理脚本自身数据。不要与会重新初始化数据库的根级测试并行运行。
+历史浏览器脚本 `scripts/verify-cooperation-services.mts` 的停车模式使用 `COOPERATION_TEST_PARKING=true`；当前尚未接入统一隔离编排器，不得直接运行。它只接受一次性临时库、隔离令牌及匹配的 3119 后端数据库身份。
 
 ## 合作服务预约隔离验证（2026-09-18）
 
-后端指向本地 `daodao_test` 并在3119运行，开启 `COOPERATION_MANAGEMENT_ENABLED=true`；PC以 `VITE_API_BASE_URL=http://127.0.0.1:3119/api`、`VITE_COOPERATION_MANAGEMENT_ENABLED=true` 在5180运行。禁止把验证脚本指向正式业务库或现有3001业务服务。
+本节为历史验收记录；固定测试库已删除，不能作为脚本写入目标。重新验收须先将脚本接入统一临时库编排器，完成迁移、播种、身份探针及自动清理，再开启业务开关；不得指向开发服务。
 
-`scripts/verify-cooperation-services.mts` 使用已安装Edge执行真实页面验证。设置隔离测试账号密码环境变量 `COOPERATION_TEST_PASSWORD` 后运行 `node --env-file=.env --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-cooperation-services.mts`。脚本要求本地测试库和固定隔离端口，创建带独立编号的测试合作方/规则，验证付款方式切换、预约创建、北京时间及刷新持久化；结束只清理本次编号的测试记录，截图保存在新建临时目录。不要与会重新初始化测试库的根测试同时运行。
+`scripts/verify-cooperation-services.mts` 的旧直接运行命令已停用。该脚本历史上使用 Edge 验证预约创建、北京时间和持久化；重新验收必须通过尚待接入的临时库编排器执行，不得对保留库运行。
 
 本轮根lint/typecheck/test及PC正式构建通过；浏览器验证通过。脚本使用服务端真实用户资料和权限初始化登录状态，不用空权限会话代替真实登录。未做生产迁移、部署或实体设备验证。
 
@@ -112,7 +141,7 @@ Docker Compose已透传上述环境变量；已有容器须按常规构建/重�
 - HBuilderX
 - 微信开发者工具 CLI
 
-当前 Windows 11 工作副本根目录为 `E:\codex-xm\daodaorv`。旧文档或历史记录中的 `E:\daodaorv`、`/Users/...`、`/Applications/...` 只作为迁移前路径参考；复制命令前先用 `Get-Location` 确认当前位置，避免把验证跑到旧目录或 MacBook 路径。
+工作副本可位于任意目录。以下命令应从本仓库内执行，并用 `git rev-parse --show-toplevel` 定位当前根目录；端目录均相对于该根目录。旧文档中的绝对路径只作历史参考，复制命令前先确认 `Get-Location` 位于预期仓库。
 
 Windows 终端读取中文文档时优先显式指定 UTF-8，例如：
 
@@ -143,26 +172,28 @@ Get-Content -Raw -Encoding UTF8 docs\development-environment.md
 - `HBUILDERX_PATH`
 - `WECHAT_DEVTOOLS_PATH`
 
-默认本地 API 基址为 `http://127.0.0.1:3001/api`。
+默认本地 API 基址由 `BACKEND_PORT` 决定；当前工作副本因 Windows 端口保留使用 `http://127.0.0.1:3201/api`，容器内部仍监听 3001。
 
 ## 推荐启动方式
 
 ### 1. 安装依赖
 
 ```powershell
-cd E:\codex-xm\daodaorv\backend; npm install
-cd E:\codex-xm\daodaorv\admin-console; npm install
-cd E:\codex-xm\daodaorv\mobile-admin; npm install
-cd E:\codex-xm\daodaorv\miniprogram; npm install
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
+npm --prefix backend install
+npm --prefix admin-console install
+npm --prefix mobile-admin install
+npm --prefix miniprogram install
 ```
 
 ### 2. 启动数据库与后端
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run docker:up
 docker compose ps
-Invoke-RestMethod http://127.0.0.1:3001/ready
+$backendPort = if ($env:BACKEND_PORT) { $env:BACKEND_PORT } else { '3001' }
+Invoke-RestMethod ("http://127.0.0.1:{0}/ready" -f $backendPort)
 ```
 
 说明：
@@ -171,43 +202,21 @@ Invoke-RestMethod http://127.0.0.1:3001/ready
 - backend 容器内固定监听 `3001`
 - 不要把 backend Docker 默认基镜像改回公共 `node:24-alpine`
 
-### 2.5 清空并重建本地测试库
+### 2.5 测试库准备
 
-```powershell
-cd E:\codex-xm\daodaorv
-npm run db:reset:test-data
-```
-
-说明：
-
-- 历史说明：该命令曾清空根级 `.env` 中 `TEST_DATABASE_URL` 指向的 `daodao_test`；当前命令停用，不得执行，也不会以任何方式写入 `daodao_dev`
-- 自动执行 Prisma migrate reset、基础 seed 与人工验收 seed
-- Windows 下通过当前 npm CLI 的 Node 入口执行 Prisma 与 seed，避免直接 `spawn npm` / `spawn npm.cmd` 的 `ENOENT` 或 `EINVAL`
-- 所有人工验收数据统一带 `[TEST]`、`TEST-`、`test_` 标记
-- 重置完成后会自动等待 `http://127.0.0.1:3001/ready`
-
-详细覆盖范围见 [测试数据初始化与验收清单](测试数据初始化与验收清单.md)。
+测试库迁移与 seed 应由隔离测试流程执行，并先核对数据库名和 HTTP 测试后端的连接目标。历史 `db:reset:test-data` 命令不再作为本地推荐步骤；人工验收数据范围见[测试数据初始化与验收清单](测试数据初始化与验收清单.md)。
 
 ### 3. 前端与端内验证
 
-- `admin-console`：`npm run dev`
-- `mobile-admin`：使用 HBuilderX 打开 `E:\codex-xm\daodaorv\mobile-admin`
-- `miniprogram`：使用 HBuilderX 打开 `E:\codex-xm\daodaorv\miniprogram`
+- `admin-console`：`npm run dev`；API 地址必须与当前 `BACKEND_PORT` 对应
+- `mobile-admin`：使用 HBuilderX 打开仓库根目录下的 `mobile-admin/`
+- `miniprogram`：使用 HBuilderX 打开仓库根目录下的 `miniprogram/`
 
 移动管理端与用户端小程序不能在微信开发者工具中复用同一个 AppID。当前 `mobile-admin` 使用独立 AppID `wx22adb9162e896132`；不要将其清空为 `touristappid`，否则开发者工具会拒绝加载页面。若两个项目误用同一 AppID，微信开发者工具也可能显示页面路径正常但模拟器白屏。
 
 HBuilderX 每次热编译都会直接生成移动管理端运行时；当前不再对生成产物执行任何补丁脚本。移动管理端的 `postinstall` 同时会给 `uview-plus` 补上 `harmony`、`harmonyos`、`ohos` 平台识别，避免依赖重新安装后恢复鸿蒙兼容告警。
 
-如果 HBuilderX 重新生成或覆盖了小程序端 `unpackage/dist/dev/mp-weixin`，在导入微信开发者工具前至少执行一次：
-
-```powershell
-cd E:\codex-xm\daodaorv
-```
-
-HBuilderX 开启自动编译时会反复覆盖生成产物，应另开一个本地终端持续运行：
-
-```powershell
-```
+HBuilderX 生成的 `unpackage/dist/dev/mp-weixin` 属于可再生构建产物，不作为业务源码或接口事实源；重新生成后直接以本次源码产物导入微信开发者工具，不执行已停用的旧产物补丁脚本。需要定位仓库时，先在当前工作副本内执行 `git rev-parse --show-toplevel`，再使用仓库相对路径。
 
 小程序内置的 `uview-plus` 已对鸿蒙版微信显式识别 `harmony`、`harmonyos` 和 `ohos`。`miniprogram/scripts/sync-uview-plus.js` 会在依赖同步后自动保留这项兼容修复，避免 HBuilderX 报“platform/UA 检测逻辑可能未适配鸿蒙系统”。重新安装依赖后若再次出现该告警，应先确认 `postinstall` 已成功完成，不要直接点击“忽略”。
 
@@ -215,27 +224,25 @@ HBuilderX 开启自动编译时会反复覆盖生成产物，应另开一个本�
 
 帮助文章和营地详情等 `rich-text` 页面会在富文本节点中写入语义 class，并只通过 class 选择器设置排版。排查类似告警时必须同时扫描 `unpackage/dist/dev/mp-weixin/**/*.wxss`；仅搜索 Vue 源码中的普通 CSS 选择器可能漏掉 `:deep(p)` 编译展开后的标签选择器。
 
-监听器会在生成目录发生变化后自动重跑补丁，避免 8090 日志 WebSocket、非法 `1006` 关闭码或在线图标字体在热编译后重新出现。它只用于本地开发，退出 HBuilderX 后可一并结束。
+当前验证以源码、HBuilderX 编译结果和微信开发者工具/真机结果为准；不再把旧生成目录监听补丁当作必需运行时。HBuilderX 生成产物发生问题时，应先记录生成版本和实际日志，再修复源码或工具链配置。
 
-补丁只修改开发期生成产物：关闭 8090 HBuilderX 日志 socket 噪声、修正微信不允许的 `1006` close code，给生成运行时的空值数组解构和 props 遍历增加防御，把旧产物里页面装修、订单确认页图片 `example.com` 占位图透传恢复成本地静态图兜底，并让旧支付页产物以订单详情中的后端应付金额为准。业务接口仍以 `/api/v1/*` 和当前源码为准。
-
-微信会拒绝 CSS 中直接引用 `/static/*.ttf` 的本地字体路径，在线阿里 CDN 字体也可能出现 `ERR_CACHE_MISS`。当前补丁读取随包文件 `miniprogram/static/uicon-iconfont.ttf`，并在生成的 `u-icon.wxss` 中转换为 Base64 Data URL，因此运行时不再依赖外部字体网络。若图标统一显示为方框，应先确认监听器正在运行，并检查生成产物中是否仍含 `at.alicdn.com`，不要改动各页面的图标名称。
+微信可能拒绝 CSS 中直接引用 `/static/*.ttf` 的本地字体路径，在线字体也可能出现 `ERR_CACHE_MISS`。若图标显示为方框，应核对当前源码的字体处理脚本、HBuilderX 编译日志和生成产物，不再依赖已停用的运行时监听补丁。
 
 ## 推荐验证命令
 
 ### 仓库级总闸门
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run lint
 npm run typecheck
-# 根 npm test 当前会创建/写入已删除的 daodao_test；按隔离 *_test 数据库分段运行专项测试
+# 根 npm test 包含迁移、seed 和写入；只允许每次新建 daodao_test_run_* 临时库，HTTP 后端身份必须匹配，禁止使用 daodao_dev 或既有 daodao_test
 ```
 
 ### 其他常用入口
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run doctor
 npm run test:contract
 npm run test:smoke
@@ -249,12 +256,12 @@ npm run payment:reconciliation-diff
 
 `npm run third-party:readiness` 用于预发/生产联调前检查地图、短信、微信订阅消息、客服通知和电子合同准备度。可通过 `--settings <json>` 读取 PC 系统配置导出的 `settings[]` 或直接读取 `{ map, notification, wechat, contract }` 结构；同时读取 `AMAP_WEBSERVICE_KEY` / `TENCENT_MAP_WEBSERVICE_KEY`、`SMS_GATEWAY_ACCESS_KEY_ID`、`SMS_GATEWAY_ACCESS_KEY_SECRET`、`WECHAT_SUBSCRIBE_APP_SECRET`、`CONTRACT_PROVIDER_PRIVATE_KEY_PATH` 和 `CHANNEL_CALLBACK_SECRETS`。当前开发环境缺真实供应商凭证或 HTTPS 回调时返回 blocked 属于预期结果，不代表代码基线失败。
 
-`npm run toolchain:readiness` 用于 HBuilderX/微信开发者工具和真机冒烟前的代码侧准备度检查。它会检查 `HBUILDERX_PATH`、`WECHAT_DEVTOOLS_PATH`、微信开发者工具 CLI 的 `open/preview/upload` 帮助输出、小程序与移动管理端 `mp-weixin` 生成产物补丁是否已生效、端侧 API 基址是否以 `/api` 结尾，以及对应后端 `/ready` 状态。本地 `127.0.0.1` / `localhost` API 基址会被标记为 `manual`，表示适合开发者工具但真机仍需切换为同网段可访问地址或 HTTPS 预发域名；脚本通过不等于真机权限、基础库和实际扫码/定位/拍照已完成。
+`npm run toolchain:readiness` 由 `scripts/toolchain-readiness.mjs` 提供，用于 HBuilderX/微信开发者工具和真机冒烟前的代码侧准备度检查。它会检查 Docker CLI、Docker Compose、`HBUILDERX_PATH` 和 `WECHAT_DEVTOOLS_PATH`；不再检查或修改 HBuilderX 生成产物。脚本通过不等于真机权限、基础库和实际扫码/定位/拍照已完成。
 
 如果你希望把浏览器、微信开发者工具和现有验证串成一条入口，可直接使用：
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run desktop:check
 npm run desktop:browser
 npm run desktop:wechat
@@ -293,26 +300,27 @@ npm run desktop:workflow
 ### 分端入口
 
 ```powershell
-cd E:\codex-xm\daodaorv\backend
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) "backend")
 npm run typecheck
 npm test
 ```
 
 ```powershell
-cd E:\codex-xm\daodaorv\admin-console
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) "admin-console")
 npm run typecheck
 npm test
-npm run test:e2e
+# 写入型浏览器验收统一从仓库根目录运行隔离编排器：
+npm.cmd run test:isolated-http
 ```
 
 ```powershell
-cd E:\codex-xm\daodaorv\mobile-admin
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) "mobile-admin")
 npm run typecheck
 npm test
 ```
 
 ```powershell
-cd E:\codex-xm\daodaorv\miniprogram
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) "miniprogram")
 npm run test:contract
 npm run test:smoke
 ```
@@ -327,7 +335,7 @@ npm run test:smoke
 不要把本流程用于其他迁移。先把 `DATABASE_URL` 指向发生迁移失败的目标库，再确认 Prisma 记录的失败迁移；下面使用 PowerShell，连接串必须替换为目标环境的真实值：
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 $env:DATABASE_URL = 'postgresql://USER:PASSWORD@HOST:5432/DATABASE?schema=public'
 npm --prefix backend exec -- prisma migrate status --schema backend/prisma/schema.prisma
 ```
@@ -411,7 +419,7 @@ npm --prefix backend exec -- prisma migrate deploy --schema backend/prisma/schem
 ### Readiness 体检
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run telematics:readiness
 ```
 
@@ -437,8 +445,8 @@ npm run telematics:readiness
 - 2026-07-26 已使用 `origin/main` 的完整对象库重建当前工作副本 Git 元数据，`git status`、`git diff`、`git fetch` 与 `git fsck --full` 已恢复可用；迁移前损坏的 `.git` 保留在仓库同级备份目录中，当前大量未提交跨端改动继续保留，后续提交前必须按业务节点审计范围，禁止整仓无差别暂存。
 - 真机、小程序 IDE、HBuilderX 运行表现仍需人工复核
 - 真实支付渠道、真实消息渠道和生产环境配置需要按环境继续联调
-- 2026-07-26 当前 Docker Desktop 安装在 `C:\Users\daodaorv\AppData\Local\Programs\DockerDesktop`，Linux engine、PostgreSQL 和 backend 已启动并通过 `/ready` 检查。
-- 2026-07-26 当前 HBuilderX 为 `C:\Program Files (x86)\HBuilderX\HBuilderX.exe`，微信开发者工具 CLI 为 `C:\Program Files (x86)\Tencent\微信web开发者工具\cli.bat`，路径已写入根级 `.env` 并通过 `npm.cmd run toolchain:readiness`。小程序端与移动管理端 `manifest.json` 已按远端权威版本恢复；两端 `mp-weixin` 生成产物仍需在 HBuilderX 中重新生成后再执行对应运行时补丁。
+- 2026-07-26 Docker Desktop、Linux engine、PostgreSQL 和 backend 已启动并通过 `/ready` 检查；具体安装位置属于本机环境，不写入项目路径基线。
+- 2026-07-26 HBuilderX 与微信开发者工具 CLI 的位置由根级 `.env` 中的 `HBUILDERX_PATH`、`WECHAT_DEVTOOLS_PATH` 提供，并通过 `npm.cmd run toolchain:readiness` 检查。小程序端与移动管理端 `manifest.json` 已按远端权威版本恢复；`mp-weixin` 生成产物由 HBuilderX 重新生成，不再执行旧运行时补丁。
 - 2026-07-27 根级 `.env` 已把本机 Docker backend 和真实 API smoke 统一指向隔离库 `daodao_test`；`npm.cmd run db:reset:test-data`、PC 管理端测试、移动管理端真实 API smoke、小程序真实合同测试和仓库级总闸门均已通过。Mac 迁移遗留的 `._*` AppleDouble 文件已在 Git 与 Vitest 收集边界排除。
 - `docker compose ps` 在受限执行上下文中可能出现噪声告警，交互式 shell 复核结果优先
 - PowerShell 执行策略可能拦截 `npm.ps1`；本机已验证 `npm.cmd run toolchain:readiness` 可绕过该问题并正常返回 Docker/HBuilderX/微信开发者工具 readiness。
@@ -446,11 +454,7 @@ npm run telematics:readiness
 
 ## 正式小程序支付接入（2026-09-17）
 
-租车、营地和旅游支付现接入微信 APIv3 / 支付宝 RSA2 正式下单协议，替换 status_refresh 占位参数；缺商户配置拒绝下单。创建支付增加可选 `authCode`（在线支付必需，余额无需），由后端交换付款人身份。回调固定 `/api/v1/payments/notify/wechat`（原始 JSON、验签解密、成功 204）和 `/api/v1/payments/notify/alipay`（form 表单、RSA2 验签、成功纯文本 success），不使用自定义 CHANNEL_CALLBACK_SECRETS。
-
-重复通知在数据库事务中防重；状态回查可向渠道查单补记。取消订单迟到收款只记录待财务核查，不恢复订单。未实现自动关单、渠道退款、公钥自动轮换或完整平台账号绑定。PC 财务沿用现有事实源，移动管理端不新增支付审核功能。正式环境禁用原平台快捷登录的默认测试账号，暂用手机号登录。
-
-材料、配置、Docker 复现和验收边界见[正式支付准备清单](小程序正式支付准备清单.md)；配置检查使用 `npm run payment:online-readiness`。代码对接不等于真实商户联调完成，仍需凭证、公网 HTTPS 回调和两平台真机验收。
+从仓库根目录运行 `npm run payment:online-readiness` 检查配置；凭证、Docker 复现、公网回调和真机验收步骤见[正式支付准备清单](小程序正式支付准备清单.md)。接口事实与未实现能力见[跨端契约现状](contract-sync.md#正式小程序支付接入2026-09-17)。检查通过不等于真实商户联调完成。
 ## 2026-09-21 合作方浏览器脚本覆盖扩展
 
 新增退回款页面验收要求迁移`20260921000300_supplier_recoveries`。脚本以隔离应付模拟已付款后的应收退费，实际操作图片上传、登记及复核核销，核对核销金额且原付款金额不变；finally清理本次退回款、文件资产及测试图片。该操作不调用银行，不是正式资金验收。最新Edge回归已通过。
@@ -459,6 +463,6 @@ npm run telematics:readiness
 
 本脚本继续扩展供应商应付调整：隔离准备未付款应付，在PC提交退费依据、复核通过，并核对提交前后应付和实际付款金额。通过后清理调整台账及隔离应付。运行前须已应用`20260921000200_supplier_settlement_credits`迁移；本次根测试、Docker重建和Edge均通过。不实际收款或付款。
 
-`node --env-file=.env --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-cooperation-partners.mts` 现同时覆盖营地/旅游底价新增编辑、数据库金额和版本核对、平台余额展示及禁止入钱包。要求本地隔离`daodao_test`，测试与其他重置测试库脚本串行执行；运行结束清理本次主体、底价和隔离分录。平台分录由脚本创建，仅验证页面展示，不执行真实支付或钱包入账。本轮实际Edge执行通过。
+历史 Edge 验收曾通过 `scripts/verify-cooperation-partners.mts` 覆盖营地/旅游底价、数据库金额与版本、平台余额及入钱包限制。旧直接运行命令已停用；重新验收须接入一次性临时库编排器。历史记录不代表当前重跑，也不允许写入保留库 `daodao_test`。
 
 合同与协议中心（2026-09-22）：沿用CONTRACT_PRIVATE_DIR及Docker合同私有卷，templates子目录与数据库一并备份；无新增数据库迁移。专项运行 `npm.cmd --prefix backend test -- contract-template-management.contract.test.ts contract-template-registry.test.ts electronic-contracts.test.ts junziqian-signing-adapter.test.ts` 与 `npm.cmd --prefix admin-console test -- contract-center.spec.ts`。测试发布只发生在隔离测试库，不提交君子签。GitNexus配置路径在本机不存在，不能宣称图谱已重建。

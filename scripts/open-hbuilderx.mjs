@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { run } from './docker-utils.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 import {
-  DEFAULT_HBUILDERX_CANDIDATES,
+  getDefaultHBuilderXCandidates,
   resolveWindowsToolPath
 } from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
 
@@ -16,10 +16,10 @@ const hbuilderx =
   process.platform === 'win32'
     ? resolveWindowsToolPath({
         configuredPath: env.HBUILDERX_PATH,
-        candidates: DEFAULT_HBUILDERX_CANDIDATES,
+        candidates: getDefaultHBuilderXCandidates(env),
         existsSync
       }).path
-    : env.HBUILDERX_PATH || '/Applications/HBuilderX.app'
+    : env.HBUILDERX_PATH
 
 const projects = {
   miniprogram: path.join(root, 'miniprogram'),

@@ -1,4 +1,8 @@
-const apiBase = process.env.TEST_API_BASE_URL || 'http://127.0.0.1:3001/api'
+import { verifyTestDataBackendIdentity } from './test-data-verification-guard.mjs'
+
+await verifyTestDataBackendIdentity()
+
+const apiBase = process.env.TEST_API_BASE_URL
 const password = process.env.TEST_ACCOUNT_PASSWORD || 'Passw0rd!'
 
 async function request(path, options = {}) {

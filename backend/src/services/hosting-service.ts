@@ -232,7 +232,6 @@ export function toHostingOwnerCarApplicationPayload(application: HostingOwnerCar
     status: application.status,
     mediaStatus: application.mediaStatus ?? 'ready',
     assetStatus: application.assetStatus ?? 'pending',
-    vin: application.vin ?? null,
     vehicleId: application.vehicleId ?? null,
     bindingId: application.bindingId ?? null,
     contractNo: application.contractNo ?? null,

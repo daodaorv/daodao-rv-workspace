@@ -22,6 +22,11 @@
       </view>
     </view>
 
+    <view class="empty-state" v-else-if="loadError">
+      <text class="empty-text">地址加载失败，请重试</text>
+      <button class="retry-btn" @tap="loadAddresses">重试</button>
+    </view>
+
     <view class="empty-state" v-else-if="!loading">
       <image class="empty-image" src="/static/empty-contacts.png" mode="aspectFit" />
       <text class="empty-text">暂未保存收货地址</text>
@@ -38,10 +43,12 @@ import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useAddressStore } from '@/stores/address'
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth'
+import type { Address } from '@/types/address'
 
 const addressStore = useAddressStore()
-const addressList = ref<any[]>([])
+const addressList = ref<Address[]>([])
 const loading = ref(true)
+const loadError = ref(false)
 const pageReady = ref(false)
 const redirectUrl = ref('/pages/profile-sub/address')
 let cachedRouteParams: Record<string, any> | null = null
@@ -54,9 +61,12 @@ const loadAddresses = async () => {
   }
 
   loading.value = true
+  loadError.value = false
   const res = await addressStore.fetchAddresses()
-  if (res) {
+  if (res !== null) {
     addressList.value = res
+  } else {
+    loadError.value = true
   }
   loading.value = false
 }
@@ -102,13 +112,13 @@ const handleAdd = () => {
   })
 }
 
-const handleEdit = (address: any) => {
+const handleEdit = (address: Address) => {
   uni.navigateTo({
     url: `/pages/profile-sub/address-edit?id=${address.id}`
   })
 }
 
-const handleDelete = (address: any) => {
+const handleDelete = (address: Address) => {
   uni.showModal({
     title: '提示',
     content: '确定要删除该地址吗？',
@@ -126,7 +136,7 @@ const handleDelete = (address: any) => {
   })
 }
 
-const formatAddress = (address: any) => {
+const formatAddress = (address: Address) => {
   return `${address.province || ''}${address.city || ''}${address.district || ''}${address.detail || ''}`
 }
 </script>

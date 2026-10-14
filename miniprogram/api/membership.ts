@@ -97,16 +97,6 @@ export const getMembershipPackages = () => {
 }
 
 /**
- * 获取会员权益列表
- */
-export const getMembershipBenefits = () => {
-  return request<MemberBenefit[]>({
-    url: '/v1/membership/benefits',
-    method: 'GET'
-  }).then((response) => response.data)
-}
-
-/**
  * 购买会员
  */
 export const purchaseMembership = (data: PurchaseMembershipParams) => {

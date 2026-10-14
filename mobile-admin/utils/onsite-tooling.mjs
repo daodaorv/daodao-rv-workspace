@@ -107,10 +107,6 @@ function buildPhotoWatermarkText(task, nowValue) {
   return parts.join(' / ')
 }
 
-function normalizeScanCodeResult(result) {
-  return normalizeString(result?.result || result?.scanResult || result?.code)
-}
-
 function normalizeLocationAddress(result) {
   return normalizeString(result?.address || result?.name || result?.poiName || result?.street)
 }
@@ -187,26 +183,6 @@ export function createOnsiteTooling({
     }
   }
 
-  async function scanVehicleCode(task, draft = {}) {
-    normalizeTaskId(task)
-    const result = await callUniMethod(
-      uniApi,
-      'scanCode',
-      {},
-      '扫码不可用'
-    )
-    const scanCode = normalizeScanCodeResult(result)
-    if (!scanCode) {
-      throw new Error('扫码结果为空')
-    }
-
-    return {
-      ...draft,
-      scanCode,
-      scanSource: 'vehicle_vin'
-    }
-  }
-
   async function collectCurrentLocation(task, draft = {}) {
     normalizeTaskId(task)
     const result = await callUniMethod(
@@ -257,7 +233,6 @@ export function createOnsiteTooling({
 
   return {
     captureEvidencePhoto,
-    scanVehicleCode,
     collectCurrentLocation,
     saveOfflineDraft,
     loadOfflineDraft,

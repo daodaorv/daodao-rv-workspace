@@ -240,7 +240,7 @@ describe('fulfillment api', () => {
         summary: ' 已完成交车 '
       },
       assetIntake: {
-        vin: 'LDDPCVERIFY000001',
+        vehicleId: 'vehicle-hosting-1',
         licensePlate: '浙A12345',
         signatureAssetId: 'asset-signature-pc',
         contractNo: 'HT-PC-001',
@@ -260,7 +260,7 @@ describe('fulfillment api', () => {
           summary: ' 已完成交车 '
         },
         assetIntake: {
-          vin: 'LDDPCVERIFY000001',
+          vehicleId: 'vehicle-hosting-1',
           licensePlate: '浙A12345',
           signatureAssetId: 'asset-signature-pc',
           contractNo: 'HT-PC-001',

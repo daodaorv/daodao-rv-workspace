@@ -6,6 +6,7 @@ const CUSTOMER_PHONE = '13800000000'
 const MOBILE_ADMIN_PHONE = '13700000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
+const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 const createdOrdersForCleanup: Array<{ token: string; orderId: string }> = []
 let transferProofOrderIndex = 0
 
@@ -65,6 +66,7 @@ function formatDate(offsetDays: number, hour: string) {
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-payment-handoff' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -72,15 +74,15 @@ async function login(phone: string) {
   })
 }
 
-async function uploadTransferProofFile(token: string) {
+async function uploadTransferProofFile(token: string, orderNo: string) {
   const formData = new FormData()
   formData.set(
     'file',
-    new Blob(['playwright payment review handoff proof'], { type: 'text/plain' }),
-    'playwright-payment-review-proof.txt'
+    new Blob([TEST_PNG], { type: 'image/png' }),
+    'playwright-payment-review-proof.png'
   )
 
-  const response = await fetch(`${API_BASE_URL}/v1/payments/transfer-proof/upload`, {
+  const response = await fetch(`${API_BASE_URL}/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(orderNo)}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`
@@ -89,12 +91,12 @@ async function uploadTransferProofFile(token: string) {
   })
   const payload = await response.json().catch(() => null)
 
-  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
+  if (!response.ok || payload?.code !== 0 || !payload?.data?.assetId) {
     const message = payload?.message ?? `upload failed: ${response.status}`
     throw new Error(message)
   }
 
-  return payload.data.url as string
+  return payload.data.assetId as string
 }
 
 async function createTransferProofOrder(customerToken: string) {
@@ -125,7 +127,7 @@ async function createTransferProofOrder(customerToken: string) {
 
   createdOrdersForCleanup.push({ token: customerToken, orderId: order.id })
 
-  const proofUrl = await uploadTransferProofFile(customerToken)
+  const proofAssetId = await uploadTransferProofFile(customerToken, order.orderNo)
 
   await requestJson(`${API_BASE_URL}/v1/payments/transfer-proof`, {
     method: 'POST',
@@ -134,7 +136,7 @@ async function createTransferProofOrder(customerToken: string) {
     },
     body: JSON.stringify({
       orderNo: order.orderNo,
-      imageUrls: [proofUrl],
+      assetIds: [proofAssetId],
       remark: 'playwright payment review handoff proof'
     })
   })
@@ -332,13 +334,26 @@ async function expectAndAssignFocusedTask(
     )
   })
 
-  const orderInput = page.locator('.fulfillment-form-grid .el-form-item').nth(0).locator('input').first()
+  const supplementForm = page.locator('article.fulfillment-form-card').filter({
+    has: page.getByRole('heading', { name: '补录或改派执行人' })
+  })
+  const orderInput = supplementForm.getByRole('textbox', { name: '订单号' })
   await expect(orderInput).toHaveValue(input.orderNo)
   await expect(orderInput).toBeDisabled()
 
-  const assigneeField = page.locator('.fulfillment-form-grid .el-form-item').nth(2)
-  const assigneeInput = assigneeField.locator('input').first()
+  const assigneeInput = supplementForm.getByRole('combobox', { name: '执行人' })
   await expect(assigneeInput).toHaveValue('')
+  await expect(assigneeInput).toBeEnabled()
+
+  await expect(page.locator('.el-loading-mask')).toBeHidden()
+  const assigneeSelect = supplementForm.locator('.el-form-item').filter({ hasText: /^执行人/ }).locator('.el-select__wrapper')
+  await expect(assigneeSelect).toHaveCount(1)
+  await assigneeSelect.click()
+  const assigneeOption = page.locator('.el-select-dropdown:visible .el-select-dropdown__item').filter({
+    hasText: input.mobileAdminAssignee.phone
+  })
+  await expect(assigneeOption).toBeVisible()
+  await assigneeOption.click()
 
   const assignRequest = page.waitForResponse((response) => {
     return (
@@ -346,9 +361,6 @@ async function expectAndAssignFocusedTask(
       response.request().method() === 'PUT'
     )
   })
-
-  await assigneeField.locator('.el-select').click()
-  await page.locator('.el-select-dropdown__item').filter({ hasText: input.mobileAdminAssignee.phone }).first().click()
   await page.getByRole('button', { name: '保存调整' }).click()
 
   const assignResponse = await assignRequest

@@ -1,4 +1,47 @@
 # 车辆资源模块版本记录
+
+## 2026-10-14 · v2026.10.14-current-plan-vin-and-scan-terminology
+
+- 文档：修正《后续开发目标与执行计划》的现行进度、统一履约验收字段和移动端工具链口径。
+- 契约：当前托管核验以 `vehicleId`、门店、车牌和业务形态为车辆关联依据；不再把 VIN 作为输入、展示或存储字段。移动端现场扫码填入入口及 `scanCode`/`scanSource` 业务字段已从当前契约中移除，拍照、定位、签名、离线草稿和异常上报仍保留。
+- 验证与边界：只修正文档中的现行段落，带明确历史日期的旧验收记录保留为历史证据；不修改代码、数据库或外部归档。索引刷新状态以交付前实时复核为准。
+
+## 2026-10-14 · v2026.10.14-vin-plan-status-consolidation
+
+- 文档：更新 VIN 全域清除实施计划的任务状态，并将跨端契约中的旧 VIN 保留表述明确标记为历史快照；当前规则以全域清除契约、190 条迁移和两处保留库核验结果为准。
+- 验证与边界：代码、schema、`daodao_dev`、`daodao_test` 和隔离测试结果已有治理台账证据；微信开发者工具交互授权、真机/生产验收及最新 structural index 刷新仍未完成。
+
+## 2026-10-14 · v2026.10.14-preserved-database-vin-migration
+
+- 版本/日期：`2026.10.14-preserved-database-vin-migration-v1`，2026-10-14。
+- 变更文档：本 CHANGELOG、`docs/contract-sync.md`、`docs/项目治理台账-2026-10-14.md`。
+- 代码/schema/API：修正第 190 条迁移内 PL/pgSQL 变量命名歧义；在分别完成 custom-format 备份及独立恢复验证后，对 `daodao_dev` 与既有 `daodao_test` 应用第 189/190 条。两库 VIN 列已删除，原有车辆行数分别为 0、2；未清空其他业务表。
+- 验证：两库各有 190 条已完成迁移，未完成且未回滚的迁移 0，`information_schema` 中 `vin` 列 0。备份位于 `artifacts/db-backups/vin-clearance-20261014/`，分别恢复到临时库验证后删除。开发库第一次执行第 190 条时发现 SQL 歧义，按 Prisma 失败迁移流程标记回滚、修正后成功重试；测试库一次通过。
+- 兼容边界：旧候选后端镜像构建于迁移 SQL 修正前，不可用于后续 Compose 切换；合同冻结正文、PDF、OSS 和备份仍按已确认范围保留。实际 HBuilderX/真机和生产环境未验证。
+- 回滚：需使用各库本次迁移前的独立备份恢复，不能靠旧代码或反向迁移找回已删除的 VIN 值；恢复前先核对备份文件与目标库身份。
+
+## 2026-10-14 · v2026.10.14-vin-json-migration-coverage
+
+- 版本/日期：`2026.10.14-vin-json-migration-coverage-v1`，2026-10-14。
+- 变更文档：本 CHANGELOG、`docs/contract-sync.md`、`docs/项目治理台账-2026-10-14.md`。
+- 代码/schema/API：尚未应用到保留库的第 190 条迁移扩展 JSON 清理范围：除 `vin` 外删除 `vehicleVin`、`vehicle_vin` 键，并覆盖现场任务 `metrics/checklist/issueReports` 及销售 `feeSnapshot`。三张业务表删列范围不变；业务 API 不变。
+- 验证：从既有 `daodao_test` 只读克隆到专用临时库，在克隆库上连续应用第 189/190 条迁移成功；完成迁移 190 条、VIN 列 0、原有车辆 2 行仍在。临时克隆库已删除，`daodao_dev` 与既有 `daodao_test` 未迁移。此复核未在含目标 JSON 键的存量行上验证键清理效果。
+- 兼容边界：此迁移只清理列举业务表的 JSON 键，不能声称任意自由文本、签署 PDF、OSS 归档或备份中的 VIN 已清除。另需阻止运行时重新写入。
+- 回滚：在保留库执行前可恢复迁移文件；执行后删列和值清理不能靠回退代码复原，必须使用经验证的迁移前备份。
+
+## 2026-10-14 · v2026.10.14-vehicle-plan-consolidation
+
+- 文档治理：将历史车辆主数据与车辆级定价实施计划的 Task 1–6、预定文件/模块路径、任务顺序和验收意图承接到 `docs/superpowers/specs/2026-09-24-vehicle-master-data-pricing-design.md` 第 12 节；历史勾选状态和旧路径不再作为当前实现事实。
+- 文档边界：原实施计划无仓内引用，独有内容已承接后删除；车辆当前实现、未完成项和验证结果仍以现行源码、测试、`docs/项目现状总览.md`、`docs/contract-sync.md` 和本 CHANGELOG 为准。
+- 索引与验证：复核项目根动态解析、结构化 codebase index 状态、原计划精确引用和 Git 工作树；删除后须再次刷新索引并检查文档引用。
+- 兼容与回滚：仅删除一份已承接的历史计划文档，不修改代码、数据库、接口或运行资源；如需恢复，可从 Git 恢复该文档，设计规格中的承接记录保留不变。
+## 2026-10-13 · v2026.10.13-vehicle-spec-check-windows-line-endings
+
+- 变更文档：本模块 CHANGELOG。代码只调整 `scripts/sync-vehicle-spec.mjs` 的检查模式，并移除 PC 生成目标多出的一个末尾空行；车辆规格字段、API、数据库 schema 和生成内容不变。
+- 原因：Windows 检出的 CRLF 与同步脚本生成的 LF 逐字节比较会误报未同步。检查模式现在仅统一换行符后比较，仍会识别字段或其他正文差异。
+- 验证：`npm run check:vehicle-spec` 通过；`git diff --check` 无错误。后端手写格式化器与移动任务页规格展示的数据流尚未并入本次修复，需在后续车辆规格清理中单独核对。
+- 兼容与回滚：仅影响本地同步检查和 PC 生成文件末尾空白，不影响线上请求或数据；回滚脚本比较逻辑会恢复 Windows 误报，未执行数据库操作。
+
 ## 2026-10-11 · v2026.10.11-vehicle-detail-session-quota
 
 - **代码/API**：按用户确认将 `vehicles`、`vehicle-models` 的 `detail` 草稿会话从 9 张提高到 50 张；上传入口和保存晋升读取统一 `media-session-quota` 策略，超量返回中文 413。每会话累计大小仍为 100 MiB（界面称 100 MB），上传时在写入 OSS/数据库前检查实际文件大小，保存时再次检查。没有 schema、migration 或响应字段变更。
@@ -221,4 +264,28 @@
 - 验证：admin-console/backend typecheck；车辆主档页面与 API 契约专项测试；根 lint/typecheck 按交付前基线复核。
 - 兼容边界：旧测试夹具中的 VIN 仅作为历史输入数据保留，新的车辆主档请求会被前端忽略且后端严格拒绝未知字段；不执行数据库字段删除或历史数据清理。
 - 回滚：恢复车辆主档页面字段、前端请求字段和后端 schema/写入映射即可；无数据库回滚步骤。
+
+## 2026-10-11 · v2026.10.11-store-vehicle-vin-cleanup
+
+- PC 门店车辆列表和编辑抽屉删除 VIN 展示、输入和提交参数，避免调用不接收 VIN 的车辆主档更新接口并造成静默丢弃。
+- 数据库 `Vehicle.vin`、其他运营域读取和车辆主档 API 契约不变；托管、验收、销售和历史数据核验继续单独处理。
+- 验证：待本批 admin-console typecheck、门店相关页面测试和索引刷新完成后补录结果。
+- 回滚：恢复 `StoreListPage.vue` 的展示、表单和提交字段即可，不涉及数据库回滚。
+
+## 2026-10-14 · v2026.10.14-business-vin-removal
+
+- 决议：按用户最终确认删除所有业务 VIN 字段与历史数据；车辆身份改由车辆 ID、车辆名称、门店和车牌组成。
+- 代码/schema：删除 `Vehicle.vin`、`HostingOwnerCarApplication.vin`、`StaticParkingVehicle.vin` 及索引；销售快照、托管返回、后台搜索和电子合同车辆标识不再读写 VIN。
+- 迁移：新增 `20261014100000_remove_business_vin_fields`，先递归清理已知业务 JSON 中的 `vin` 键，再删除列；历史 migration 不改写。合同冻结正文、签署归档和备份副本另按留存策略处理。
+- 验证：静态停放 3/3、销售订单 12/12、电子合同 6/6、托管 8/8；后端 typecheck、PC typecheck、移动端相关单元测试 200/200 通过，均使用新建 `daodao_test_run_*` 临时库或本地测试环境。
+- 边界：尚未迁移 `daodao_dev`/既有 `daodao_test`，尚未执行 Docker 切换、HBuilderX/真机和生产合同/归档清理；小程序本轮没有发现 VIN 运行时调用。
+
+# 2026-10-14 VIN 历史备份清除与单库收口
+
+- 版本：vehicles-2026.10.14-vin-retention-closure
+- 文档：更新车辆现状、治理台账和数据库环境说明，明确业务库仅保留 `daodao_dev`。
+- 代码/schema/API：沿用第 190 条迁移后的无 VIN 业务 schema；未改写历史 migration。
+- 验证：`daodao_dev` 190/190 migration，业务 `vin` 列 0；旧 `daodao_test` 已删除；迁移前含 VIN 的仓库/已知安全转储已清理；迁移后开发库 dump 可用。
+- 兼容边界：历史 migration、changelog、合同模板保留；外部 OSS 或第三方签署归档不在本机可验证范围。
+- 回滚：仅可使用迁移后开发库恢复点或重新构建前向环境；旧 VIN 备份已按用户确认删除。
 

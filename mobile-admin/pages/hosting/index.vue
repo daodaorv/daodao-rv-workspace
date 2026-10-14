@@ -95,17 +95,24 @@
 
       <view v-if="canCompleteHostingTask(item.task)" class="asset-intake-form">
         <text class="section-title section-title--small">正式采集</text>
-        <input
-          class="form-input"
-          :value="getAssetIntakeDraft(item.task).vin"
-          placeholder="请输入正式 VIN"
-          @input="updateAssetIntakeDraft(item.task, 'vin', $event.detail.value)"
-        />
+        <button class="ghost-btn" size="mini" @click="loadVehicleCandidates(item.task)">
+          {{ vehicleCandidates[item.task.id] ? '刷新可选车辆' : '加载可选车辆' }}
+        </button>
+        <picker
+          v-if="vehicleCandidates[item.task.id]?.length"
+          mode="selector"
+          :range="vehicleCandidates[item.task.id]"
+          range-key="label"
+          @change="selectVehicleCandidate(item.task, $event.detail.value)"
+        >
+          <view class="form-input">{{ selectedVehicleLabel(item.task) || '请选择车辆' }}</view>
+        </picker>
+        <text v-else class="panel-copy">请先加载并选择本任务门店的托管车辆</text>
         <input
           class="form-input"
           :value="getAssetIntakeDraft(item.task).licensePlate"
-          placeholder="请输入车牌号"
-          @input="updateAssetIntakeDraft(item.task, 'licensePlate', $event.detail.value)"
+          disabled
+          placeholder="选择车辆后自动带出车牌"
         />
         <input
           class="form-input"
@@ -170,6 +177,7 @@
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow, onLoad } from '@dcloudio/uni-app'
 import {
+  fetchHostingTaskVehicles,
   fetchOpsTasks,
   getTaskStatusCode,
   getTaskStatusName,
@@ -185,7 +193,9 @@ import {
   filterHostingTasksByView,
   HOSTING_CHECKLIST_ITEMS,
   HOSTING_SCOPE_ITEMS,
-  HOSTING_VIEW_CHIPS
+  HOSTING_VIEW_CHIPS,
+  normalizeHostingVehicleCandidates,
+  selectHostingVehicleCandidate
 } from '@/utils/hosting-logic.mjs'
 import {
   createHostingPageFlow,
@@ -207,6 +217,7 @@ const errorText = ref('')
 const lastUpdatedAt = ref('')
 const activeTaskId = ref('')
 const assetIntakeDrafts = ref({})
+const vehicleCandidates = ref({})
 onLoad((options) => { if (options?.mode === 'static-parking') goToStaticParking() })
 
 const scopeItems = computed(() => ensureArray(HOSTING_SCOPE_ITEMS, 'hosting.scopeItems'))
@@ -254,6 +265,37 @@ function updateAssetIntakeDraft(task, field, value) {
       [field]: value
     }
   }
+}
+
+function selectedVehicleLabel(task) {
+  const vehicleId = getAssetIntakeDraft(task).vehicleId
+  return vehicleCandidates.value[getHostingTaskId(task)]?.find((item) => item.id === vehicleId)?.label || ''
+}
+
+async function loadVehicleCandidates(task) {
+  const taskId = getHostingTaskId(task)
+  if (!taskId) return
+  try {
+    const payload = await fetchHostingTaskVehicles(taskId)
+    const candidates = normalizeHostingVehicleCandidates(payload)
+    vehicleCandidates.value = { ...vehicleCandidates.value, [taskId]: candidates }
+    if (!candidates.some((item) => item.id === getAssetIntakeDraft(task).vehicleId)) {
+      updateAssetIntakeDraft(task, 'vehicleId', '')
+    }
+    if (!candidates.length) uni.showToast({ title: '当前门店暂无可选托管车辆', icon: 'none' })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '可选车辆加载失败', icon: 'none' })
+  }
+}
+
+function selectVehicleCandidate(task, value) {
+  const taskId = getHostingTaskId(task)
+  const nextDraft = selectHostingVehicleCandidate(
+    getAssetIntakeDraft(task),
+    vehicleCandidates.value[taskId],
+    Number(value)
+  )
+  if (nextDraft) assetIntakeDrafts.value = { ...assetIntakeDrafts.value, [taskId]: nextDraft }
 }
 
 function confirmAction(title, content) {

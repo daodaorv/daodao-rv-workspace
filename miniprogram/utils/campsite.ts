@@ -174,13 +174,3 @@ export function normalizeCampsiteDetail(input: unknown) {
     reviews: Array.isArray(record.reviews) ? record.reviews.map((item) => normalizeReview(item)) : []
   }
 }
-
-export function normalizeCampsiteReviewsResponse(input: unknown) {
-  const record = asRecord(input)
-  return {
-    list: Array.isArray(record.list) ? record.list.map((item) => normalizeReview(item)) : [],
-    total: pickNumber(record.total),
-    hasMore: Boolean(record.hasMore)
-  }
-}
-

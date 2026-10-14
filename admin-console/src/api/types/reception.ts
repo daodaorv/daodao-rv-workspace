@@ -65,13 +65,6 @@ export interface AdminConversationListPayload {
   pagination: PaginationPayload
 }
 
-export interface AdminConversationContextPayload {
-  conversationId: string
-  customerIdentity: AdminCustomerIdentitySummary
-  linkedOrder?: AdminConversationOrderContext | null
-  inquiry?: AdminConversationInquiry | null
-}
-
 export interface UpdateAdminConversationInquiryParams {
   type?: string
   status?: 'collecting' | 'confirmed' | 'cancelled'

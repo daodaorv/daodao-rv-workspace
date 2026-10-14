@@ -3,15 +3,10 @@ import assert from 'node:assert/strict'
 
 import {
   buildFulfillmentTaskStatusPayload,
+  buildHostingTaskVehiclesPath,
   buildFulfillmentTaskStatusPath,
   buildLoginPayload,
   buildOpsTaskListQueryParams,
-  buildOrderCancelPayload,
-  buildOrderCancelPath,
-  buildOrderDeletePath,
-  buildOrderDetailPath,
-  buildOrderListQueryParams,
-  buildStoreQueryParams,
   getOrderStatusCode,
   getOrderStatusName,
   getTaskStatusCode,
@@ -54,10 +49,8 @@ test('task status and type helpers normalize padded or malformed backend codes',
 })
 
 test('api path builders trim required path parameters before encoding', () => {
-  assert.equal(buildOrderDetailPath('  DD202604270001  '), '/v1/orders/DD202604270001')
-  assert.equal(buildOrderCancelPath('  order-1  '), '/v1/orders/order-1/cancel')
-  assert.equal(buildOrderDeletePath('  order-1  '), '/v1/orders/order-1')
   assert.equal(buildFulfillmentTaskStatusPath('  task-1  '), '/ops/v1/tasks/task-1/status')
+  assert.equal(buildHostingTaskVehiclesPath('  task-1  '), '/ops/v1/tasks/task-1/hosting-vehicles')
 })
 
 test('login payload builder trims credentials before request', () => {
@@ -86,25 +79,12 @@ test('api path builders reject blank and malformed path parameters before reques
   const samples = ['   ', '', null, undefined, 123]
 
   for (const sample of samples) {
-    assert.throws(() => buildOrderDetailPath(sample), /orderIdOrOrderNo is required/)
-    assert.throws(() => buildOrderCancelPath(sample), /orderId is required/)
-    assert.throws(() => buildOrderDeletePath(sample), /orderId is required/)
     assert.throws(() => buildFulfillmentTaskStatusPath(sample), /taskId is required/)
+    assert.throws(() => buildHostingTaskVehiclesPath(sample), /taskId is required/)
   }
 })
 
 test('api query and body builders trim optional string parameters before request', () => {
-  assert.deepEqual(buildStoreQueryParams('  city-1  '), { cityId: 'city-1' })
-  assert.equal(buildStoreQueryParams('   '), undefined)
-  assert.equal(buildStoreQueryParams(null), undefined)
-  assert.equal(buildStoreQueryParams(123), undefined)
-
-  assert.deepEqual(buildOrderCancelPayload('  customer changed plan  '), {
-    reason: 'customer changed plan'
-  })
-  assert.deepEqual(buildOrderCancelPayload('   '), {})
-  assert.deepEqual(buildOrderCancelPayload(null), {})
-
   assert.deepEqual(buildFulfillmentTaskStatusPayload('  completed  ', '  all set  '), {
     status: 'completed',
     note: 'all set'
@@ -130,7 +110,7 @@ test('api query and body builders trim optional string parameters before request
         ]
       },
       {
-        vin: ' lfv3a24g9p3000001 ',
+        vehicleId: ' vehicle-hosting-1 ',
         licensePlate: ' ZJ-HOC-09 ',
         signatureAssetId: ' asset-signature-hoc-1 ',
         contractNo: ' HT-20260509-001 ',
@@ -152,7 +132,7 @@ test('api query and body builders trim optional string parameters before request
         ]
       },
       assetIntake: {
-        vin: 'LFV3A24G9P3000001',
+        vehicleId: 'vehicle-hosting-1',
         licensePlate: 'ZJ-HOC-09',
         signatureAssetId: 'asset-signature-hoc-1',
         contractNo: 'HT-20260509-001',
@@ -189,10 +169,6 @@ test('fulfillment status payload preserves mobile onsite evidence metrics and is
             address: ' 杭州西湖门店 ',
             latitude: '30.2501',
             longitude: '120.1551'
-          },
-          scan: {
-            code: ' VIN-LFV3A24G9P3000001 ',
-            source: ' vehicle_vin '
           },
           offlineDraft: {
             id: ' pickup-draft-1 ',
@@ -232,10 +208,6 @@ test('fulfillment status payload preserves mobile onsite evidence metrics and is
             latitude: 30.2501,
             longitude: 120.1551
           },
-          scan: {
-            code: 'VIN-LFV3A24G9P3000001',
-            source: 'vehicle_vin'
-          },
           offlineDraft: {
             id: 'pickup-draft-1',
             savedAt: '2026-05-26T09:00:00.000Z'
@@ -269,22 +241,7 @@ test('api body builders require normalized status before request', () => {
   }
 })
 
-test('api list query builders trim filters and numeric pagination before request', () => {
-  assert.deepEqual(
-    buildOrderListQueryParams({
-      status: '  pending_payment  ',
-      page: ' 2 ',
-      pageSize: ' 10 ',
-      limit: 5
-    }),
-    {
-      status: 'pending_payment',
-      page: 2,
-      pageSize: 10,
-      limit: 5
-    }
-  )
-
+test('ops task query builder trims filters and numeric pagination before request', () => {
   assert.deepEqual(
     buildOpsTaskListQueryParams({
       status: '  accepted  ',
@@ -305,23 +262,7 @@ test('api list query builders trim filters and numeric pagination before request
   )
 })
 
-test('api list query builders omit blank, all, malformed, and unknown list params', () => {
-  assert.equal(buildOrderListQueryParams(null), undefined)
-  assert.equal(buildOrderListQueryParams('status=pending'), undefined)
-  assert.equal(buildOrderListQueryParams({ status: ' all ', page: ' ', pageSize: 'abc' }), undefined)
-  assert.deepEqual(
-    buildOrderListQueryParams({
-      status: ' paid ',
-      page: 0,
-      pageSize: -1,
-      limit: 1.5,
-      ignored: 'keep-out'
-    }),
-    {
-      status: 'paid'
-    }
-  )
-
+test('ops task query builder omits blank, all, malformed, and unknown list params', () => {
   assert.equal(
     buildOpsTaskListQueryParams({
       status: ' all ',
@@ -363,7 +304,6 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
         resultType: ' onsite_task_completion ',
         taskType: ' cleaning ',
         summary: ' 车厢清洁完成 ',
-        vin: ' lfv3a24g9p3000001 ',
         assetIds: [' asset-clean-a ', 123, 'blob:legacy-clean.jpg'],
         checklistResults: [
           { code: ' interior ', checked: true, note: ' 已清洁 ' },
@@ -399,7 +339,6 @@ test('normalizeOpsTaskPayload trims task list fields and preserves nullable back
         resultType: 'onsite_task_completion',
         taskType: 'cleaning',
         summary: '车厢清洁完成',
-        vin: 'LFV3A24G9P3000001',
         assetIds: ['asset-clean-a'],
         checklist: [
           { code: 'interior', passed: true, remark: '已清洁' }

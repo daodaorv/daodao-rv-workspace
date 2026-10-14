@@ -7,25 +7,46 @@ import { fileURLToPath } from 'node:url'
 import {
   buildBackendTestCommandPlan,
   buildBackendTestEnvironment,
-  deriveTestDatabaseUrl,
-  ensureTestDatabaseExists
+  buildTemporaryBackendTestEnvironment,
+  deriveTestDatabaseUrl
 } from './run-backend-tests.mjs'
 
-test('derives an isolated test database from the development database URL', () => {
+test('builds a fresh isolated database URL without reusing the preserved test database', () => {
+  const result = buildTemporaryBackendTestEnvironment({
+    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public'
+  }, 'run-abc123')
+
+  assert.equal(result.databaseName, 'daodao_test_run_run-abc123')
+  assert.match(result.env.DATABASE_URL, /\/daodao_test_run_run-abc123\?schema=public$/)
+  assert.equal(result.env.NODE_ENV, 'test')
+  assert.equal(result.env.ALLOW_TEST_DATA_MUTATION, 'true')
+  assert.match(result.env.ISOLATED_TEST_TOKEN, /^isolated-/)
+})
+
+test('rejects a non-local source URL for temporary test databases', () => {
+  assert.throws(
+    () => buildTemporaryBackendTestEnvironment({
+      DATABASE_URL: 'postgresql://user:secret@db.example.internal:5432/daodao_dev'
+    }, 'run-abc123'),
+    /local development database/
+  )
+})
+
+test('derives a uniquely named temporary test database from the development database URL', () => {
   assert.equal(
-    deriveTestDatabaseUrl('postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public'),
-    'postgresql://daodao:secret@127.0.0.1:5432/daodao_test?schema=public'
+    deriveTestDatabaseUrl('postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public', 'run-abc123'),
+    'postgresql://daodao:secret@127.0.0.1:5432/daodao_test_run_run-abc123?schema=public'
   )
 })
 
 test('derives only from localhost and IPv6 loopback development databases', () => {
   assert.equal(
-    deriveTestDatabaseUrl('postgresql://daodao:secret@localhost:5432/custom_development?schema=public'),
-    'postgresql://daodao:secret@localhost:5432/custom_test?schema=public'
+    deriveTestDatabaseUrl('postgresql://daodao:secret@localhost:5432/custom_development?schema=public', 'run-abc123'),
+    'postgresql://daodao:secret@localhost:5432/custom_test_run_run-abc123?schema=public'
   )
   assert.equal(
-    deriveTestDatabaseUrl('postgresql://daodao:secret@[::1]:5432/custom_dev?schema=public'),
-    'postgresql://daodao:secret@[::1]:5432/custom_test?schema=public'
+    deriveTestDatabaseUrl('postgresql://daodao:secret@[::1]:5432/custom_dev?schema=public', 'run-abc123'),
+    'postgresql://daodao:secret@[::1]:5432/custom_test_run_run-abc123?schema=public'
   )
 })
 
@@ -76,18 +97,18 @@ test('builds the guarded backend test environment without mutating its input', (
   })
   assert.equal(result.NODE_ENV, 'test')
   assert.equal(result.ALLOW_TEST_DATA_MUTATION, 'true')
-  assert.match(result.DATABASE_URL, /\/daodao_test\?schema=public$/)
+  assert.match(result.DATABASE_URL, /\/daodao_test_run_[a-z0-9-]+\?schema=public$/)
 })
 
 test('prefers an explicitly supplied isolated TEST_DATABASE_URL', () => {
   const result = buildBackendTestEnvironment({
     DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public',
-    TEST_DATABASE_URL: 'postgresql://ci:secret@database.ci.internal:5432/ci_test?schema=public'
+    TEST_DATABASE_URL: 'postgresql://ci:secret@database.ci.internal:5432/ci_test_run_run-abc123?schema=public'
   })
 
   assert.equal(
     result.DATABASE_URL,
-    'postgresql://ci:secret@database.ci.internal:5432/ci_test?schema=public'
+    'postgresql://ci:secret@database.ci.internal:5432/ci_test_run_run-abc123?schema=public'
   )
 })
 
@@ -97,68 +118,8 @@ test('rejects an explicitly supplied non-test TEST_DATABASE_URL', () => {
       DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public',
       TEST_DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/production?schema=public'
     }),
-    /\*_test database/
+    /\*_test_run_\* database/
   )
-})
-
-test('creates only the missing isolated database through the postgres catalog', async () => {
-  const constructorOptions = []
-  const queryRawUnsafe = async () => []
-  const executeRawUnsafeCalls = []
-  let disconnected = false
-
-  class FakePrismaClient {
-    constructor(options) {
-      constructorOptions.push(options)
-    }
-
-    $queryRawUnsafe(...args) {
-      return queryRawUnsafe(...args)
-    }
-
-    async $executeRawUnsafe(...args) {
-      executeRawUnsafeCalls.push(args)
-      return 1
-    }
-
-    async $disconnect() {
-      disconnected = true
-    }
-  }
-
-  await ensureTestDatabaseExists({
-    NODE_ENV: 'test',
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_test?schema=public',
-    ALLOW_TEST_DATA_MUTATION: 'true'
-  }, FakePrismaClient)
-
-  assert.match(constructorOptions[0].datasources.db.url, /\/postgres\?schema=public$/)
-  assert.deepEqual(executeRawUnsafeCalls, [['CREATE DATABASE "daodao_test"']])
-  assert.equal(disconnected, true)
-})
-
-test('does not recreate an isolated database that already exists', async () => {
-  let executeCount = 0
-
-  class FakePrismaClient {
-    async $queryRawUnsafe() {
-      return [{ exists: 1 }]
-    }
-
-    async $executeRawUnsafe() {
-      executeCount += 1
-    }
-
-    async $disconnect() {}
-  }
-
-  await ensureTestDatabaseExists({
-    NODE_ENV: 'test',
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_test?schema=public',
-    ALLOW_TEST_DATA_MUTATION: 'true'
-  }, FakePrismaClient)
-
-  assert.equal(executeCount, 0)
 })
 
 test('plans migrate, guarded seed, and vitest in that order', () => {
@@ -184,7 +145,7 @@ test('plans migrate, guarded seed, and vitest in that order', () => {
     'physical deletion'
   ])
   for (const step of plan) {
-    assert.match(step.env.DATABASE_URL, /\/daodao_test\?schema=public$/)
+    assert.match(step.env.DATABASE_URL, /\/daodao_test_run_[a-z0-9-]+\?schema=public$/)
     assert.equal(step.env.ALLOW_TEST_DATA_MUTATION, 'true')
   }
 })
@@ -200,7 +161,7 @@ test('backend package scripts route tests through the guarded runner', () => {
 
 test('direct Vitest setup fails closed on database mutation safety', () => {
   const source = readFileSync(new URL('../backend/tests/setup.ts', import.meta.url), 'utf8')
-  const testDatabaseForwardIndex = source.indexOf('process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL')
+  const testDatabaseForwardIndex = source.indexOf('process.env.TEST_DATABASE_URL?.trim() || process.env.DATABASE_URL')
   const guardIndex = source.indexOf('assertTestDataMutationAllowed()')
 
   assert.ok(testDatabaseForwardIndex >= 0, 'direct Vitest must require an explicit test database environment')
@@ -234,15 +195,16 @@ test('direct Vitest from the repository root rejects a development database befo
   const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
 
   assert.equal(result.signal, null, `direct Vitest guard probe timed out:\n${output}`)
-  assert.match(output, /test data mutation requires a \*_test database/)
+  assert.match(output, /test data mutation requires a uniquely named \*_test_run_\* database/)
   assert.notEqual(result.status, 0, 'direct Vitest must fail before loading test hooks')
 })
 
 for (const envExample of ['../.env.example', '../backend/.env.example']) {
-  test(`${envExample} documents a test database without enabling mutation by default`, () => {
+  test(`${envExample} does not resurrect the deleted fixed test database`, () => {
     const source = readFileSync(new URL(envExample, import.meta.url), 'utf8')
 
-    assert.match(source, /^TEST_DATABASE_URL=.*\/_?[^\s/]*_test\?schema=public$/m)
+    assert.doesNotMatch(source, /^TEST_DATABASE_URL=.*\/daodao_test(?:\?|\s|$)/m)
+    assert.match(source, /daodao_test_run_\*+/)
     assert.match(source, /^ALLOW_TEST_DATA_MUTATION=false$/m)
     assert.doesNotMatch(source, /^ALLOW_TEST_DATA_MUTATION=true$/m)
   })

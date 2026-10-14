@@ -110,7 +110,7 @@ test('private static parking media preview reads an authenticated binary respons
 })
 
 const validHostingAssetIntakeInput = {
-  vin: 'LFV3A24G9P3000001',
+  vehicleId: 'vehicle-hosting-1',
   licensePlate: 'ZJ-HOC-09',
   signerName: '王师傅',
   signatureAssetId: 'asset-signature-1',
@@ -424,7 +424,7 @@ test('hosting page flow completes owner-car verification and reloads', async () 
       applicationNo: 'HOC001'
     },
     {
-      vin: 'LFV3A24G9P3000001',
+      vehicleId: 'vehicle-hosting-1',
       licensePlate: 'ZJ-HOC-09',
       signerName: '王师傅',
       signatureAssetId: 'asset-signature-1',
@@ -441,21 +441,21 @@ test('hosting page flow completes owner-car verification and reloads', async () 
   assert.deepEqual(calls[0], [
     'confirmAction',
     '确认完成核验',
-    '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'
+    '确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'
   ])
   assert.deepEqual(calls[1].slice(0, 4), [
     'updateFulfillmentTaskStatus',
     'task-1',
     'completed',
-    '移动管理端已完成自有车现场核验：HOC001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库'
+    '移动管理端已完成自有车现场核验：HOC001；车辆 vehicle-hosting-1；合同归档 HT-20260509-001；车辆已入库'
   ])
   assert.deepEqual(calls[1][4], {
     resultType: 'normal',
-    summary: '自有车现场核验完成，VIN LFV3A24G9P3000001，合同归档 HT-20260509-001，车辆已入库',
+    summary: '自有车现场核验完成，车辆 vehicle-hosting-1，合同归档 HT-20260509-001，车辆已入库',
     assetIds: ['asset-signature-1', 'asset-contract-1']
   })
   assert.deepEqual(calls[1][5], {
-    vin: 'LFV3A24G9P3000001',
+    vehicleId: 'vehicle-hosting-1',
     licensePlate: 'ZJ-HOC-09',
     signatureAssetId: 'asset-signature-1',
     contractNo: 'HT-20260509-001',
@@ -500,7 +500,7 @@ test('hosting page flow blocks formal verification completion when intake fields
     status: 'in_progress',
     applicationNo: 'HOC001'
   }, {
-    vin: '   ',
+    vehicleId: '   ',
     licensePlate: 'ZJ-HOC-09',
     signerName: '王师傅',
     signatureAssetId: '/signatures/hoc-1.png',
@@ -514,11 +514,11 @@ test('hosting page flow blocks formal verification completion when intake fields
   assert.deepEqual(result, {
     kind: 'invalid',
     reason: 'missing_asset_intake',
-    message: '请补全 VIN 和合同确认后再完成核验',
-    missingFields: ['vin', 'contractConfirmed']
+    message: '请补全 已选车辆 和合同确认后再完成核验',
+    missingFields: ['vehicleId', 'contractConfirmed']
   })
   assert.equal(state.activeTaskId.value, '')
-  assert.deepEqual(calls, [['showToast', { title: '请补全 VIN 和合同确认后再完成核验', icon: 'none' }]])
+  assert.deepEqual(calls, [['showToast', { title: '请补全 已选车辆 和合同确认后再完成核验', icon: 'none' }]])
 })
 
 test('hosting page flow refreshes summary and keeps the active view after verification succeeds', async () => {
@@ -587,8 +587,8 @@ test('hosting page flow refreshes summary and keeps the active view after verifi
   assert.deepEqual(filterHostingTasksByView(state.allHostingTasks.value, state.activeView.value), [])
   assert.equal(state.activeTaskId.value, '')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
-    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库'],
+    ['confirmAction', '确认完成核验', '确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001；车辆 vehicle-hosting-1；合同归档 HT-20260509-001；车辆已入库'],
     ['fetchOpsTasks', { domain: 'hosting', page: 1, pageSize: 50 }],
     ['showToast', { title: '核验已完成', icon: 'success' }]
   ])
@@ -653,8 +653,8 @@ test('hosting page flow keeps existing page data when verification reload fails 
   })
   assert.equal(state.activeTaskId.value, '')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
-    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001；VIN LFV3A24G9P3000001；合同归档 HT-20260509-001；车辆已入库'],
+    ['confirmAction', '确认完成核验', '确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
+    ['updateFulfillmentTaskStatus', 'task-1', 'completed', '移动管理端已完成自有车现场核验：HOC001；车辆 vehicle-hosting-1；合同归档 HT-20260509-001；车辆已入库'],
     ['showToast', { title: 'reload failed', icon: 'none' }]
   ])
 })
@@ -823,7 +823,7 @@ test('hosting page flow returns unauthorized when verification action loses sess
   assert.equal(state.activeTaskId.value, '')
   assert.equal(state.errorText.value, 'session expired')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
+    ['confirmAction', '确认完成核验', '确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
     'clearSession',
     ['showToast', { title: 'session expired', icon: 'none' }],
     ['reLaunch', { url: '/pages/login/index' }]
@@ -873,7 +873,7 @@ test('hosting page flow returns error message when verification action fails ord
   assert.equal(state.activeTaskId.value, '')
   assert.equal(state.errorText.value, 'service unavailable')
   assert.deepEqual(calls, [
-    ['confirmAction', '确认完成核验', '确认提交 VIN、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
+    ['confirmAction', '确认完成核验', '确认提交已选车辆、电子签字、合同归档和车辆入库结果，并完成自有车现场核验 TK1？'],
     ['showToast', { title: 'service unavailable', icon: 'none' }]
   ])
 })

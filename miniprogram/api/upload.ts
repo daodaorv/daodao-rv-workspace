@@ -8,7 +8,6 @@ import { API_BASE_URL } from '@/config/api'
 type DriverLicenseSide = 'front' | 'back';
 
 const UPLOAD_ENDPOINT = `${API_BASE_URL}/v1/upload/driver-license`;
-const IDENTITY_DOCUMENT_ENDPOINT = `${API_BASE_URL}/v1/upload/identity-document`;
 const BUSINESS_LICENSE_ENDPOINT = `${API_BASE_URL}/v1/upload/business-license`;
 const AVATAR_ENDPOINT = `${API_BASE_URL}/v1/upload/avatar`;
 
@@ -66,10 +65,6 @@ export function uploadPrivateAsset(filePath: string, url: string, formData: Reco
 
 export function uploadDriverLicenseImage(filePath: string, side: DriverLicenseSide): Promise<string> {
 	return uploadPrivateAsset(filePath, UPLOAD_ENDPOINT, { side });
-}
-
-export function uploadIdentityDocument(filePath: string, side: string): Promise<string> {
-	return uploadPrivateAsset(filePath, IDENTITY_DOCUMENT_ENDPOINT, { side });
 }
 
 export function uploadBusinessLicenseImage(filePath: string): Promise<string> {

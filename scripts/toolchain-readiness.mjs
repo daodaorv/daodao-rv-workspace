@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { findDocker, findCompose, runSync } from './docker-utils.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 import {
-  DEFAULT_HBUILDERX_CANDIDATES,
-  DEFAULT_WECHAT_CLI_CANDIDATES,
+  getDefaultHBuilderXCandidates,
+  getDefaultWechatCliCandidates,
   resolveWindowsToolPath
 } from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
 
@@ -49,12 +49,12 @@ try {
 if (process.platform === 'win32') {
   const hbuilderx = resolveWindowsToolPath({
     configuredPath: env.HBUILDERX_PATH,
-    candidates: DEFAULT_HBUILDERX_CANDIDATES,
+    candidates: getDefaultHBuilderXCandidates(env),
     existsSync
   })
   const wechatDevtools = resolveWindowsToolPath({
     configuredPath: env.WECHAT_DEVTOOLS_PATH,
-    candidates: DEFAULT_WECHAT_CLI_CANDIDATES,
+    candidates: getDefaultWechatCliCandidates(env),
     existsSync
   })
 
@@ -65,12 +65,13 @@ if (process.platform === 'win32') {
     wechatDevtools.path || 'set WECHAT_DEVTOOLS_PATH to cli.bat'
   )
 } else {
-  add('hbuilderx', existsSync(env.HBUILDERX_PATH || '/Applications/HBuilderX.app') ? 'ready' : 'manual')
+  add('hbuilderx', existsSync(env.HBUILDERX_PATH || '') ? 'ready' : 'manual', 'set HBUILDERX_PATH to the local HBuilderX executable')
   add(
     'wechat_devtools',
-    existsSync(env.WECHAT_DEVTOOLS_PATH || '/Applications/wechatwebdevtools.app/Contents/MacOS/cli')
+    existsSync(env.WECHAT_DEVTOOLS_PATH || '')
       ? 'ready'
-      : 'manual'
+      : 'manual',
+    'set WECHAT_DEVTOOLS_PATH to the local cli executable'
   )
 }
 

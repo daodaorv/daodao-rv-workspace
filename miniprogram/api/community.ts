@@ -65,7 +65,7 @@ export interface Comment {
   userId: string
   userName: string
   userAvatar: string
-  richContent: unknown
+  content: string
   replyToId?: string
   replyToUserId?: string
   replyToUserName?: string
@@ -77,7 +77,7 @@ export interface Comment {
 }
 
 export interface CommentParams extends Record<string, unknown> {
-  richContent: unknown
+  content: string
   replyToId?: string
   replyToUserId?: string
 }
@@ -118,25 +118,6 @@ export interface GetPostsParams {
   featured?: boolean
   page?: number
   pageSize?: number
-}
-
-export interface ReportCommunityTargetParams extends Record<string, unknown> {
-  targetType: 'post' | 'comment'
-  targetId: string
-  reason: 'spam' | 'abuse' | 'illegal' | 'other' | (string & {})
-  description?: string
-}
-
-export interface ReportCommunityTargetResult {
-  id: string
-  reporterId: string
-  targetType: 'post' | 'comment'
-  targetId: string
-  reason: string
-  description: string
-  status: string
-  duplicate?: boolean
-  createdAt: string
 }
 
 const COMMUNITY_DEFAULTS = {
@@ -290,15 +271,6 @@ export async function uploadImage(filePath: string, sessionId?: string): Promise
       }
     })
   })
-}
-
-export async function reportCommunityTarget(params: ReportCommunityTargetParams): Promise<ReportCommunityTargetResult> {
-  const response = await request<ReportCommunityTargetResult>({
-    url: '/v1/community/reports',
-    method: 'POST',
-    data: params
-  })
-  return response.data
 }
 
 export async function getPosts(params: GetPostsParams = {}): Promise<PaginatedResult<CommunityPost>> {

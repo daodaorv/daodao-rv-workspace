@@ -30,7 +30,7 @@
       <el-table-column label="帖子" min-width="280">
         <template #default="{ row }">
           <strong>{{ row.title }}</strong>
-          <small class="muted">{{ row.content }}</small>
+          <small class="muted">{{ row.displayContent }}</small>
         </template>
       </el-table-column>
       <el-table-column label="作者" min-width="170">
@@ -84,7 +84,7 @@
             <p class="eyebrow">{{ getPostTypeLabel(selectedPost.type) }} · {{ getPostStatusLabel(selectedPost.status) }}</p>
             <h3>{{ selectedPost.title }}</h3>
           </div>
-          <p>{{ selectedPost.content }}</p>
+          <p>{{ selectedPost.displayContent }}</p>
           <div class="tags">
             <el-tag v-for="tag in selectedPost.tags" :key="tag" type="info">{{ tag }}</el-tag>
           </div>
@@ -126,7 +126,7 @@
             <el-table-column label="评论" min-width="260">
               <template #default="{ row }">
                 <strong>{{ row.author.nickname || '--' }}</strong>
-                <small class="muted">{{ row.content }}</small>
+                <small class="muted">{{ row.displayContent }}</small>
               </template>
             </el-table-column>
             <el-table-column label="点赞" prop="likeCount" min-width="80" />

@@ -51,6 +51,7 @@ async function requestJson<T>(
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-tour-bookings' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -60,10 +61,16 @@ async function login(phone: string) {
 
 async function registerTourCustomer() {
   const phone = `136${Date.now().toString().slice(-8)}`
+  const challenge = await requestJson<{ code: string }>(`${API_BASE_URL}/v1/auth/send-code`, {
+    method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-tour-bookings' },
+    body: JSON.stringify({ phone, type: 'register' })
+  })
   const session = await requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/register`, {
     method: 'POST',
     body: JSON.stringify({
       phone,
+      code: challenge.code,
       password: DEFAULT_PASSWORD,
       nickname: `tour-${phone.slice(-4)}`
     })

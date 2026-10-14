@@ -639,12 +639,4 @@ export async function registerCrowdfundingRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post('/v1/crowdfunding/self-use/book', { preHandler: [app.authenticate] }, async (_request, reply) =>
-    reply.status(410).send({ code: 410, message: '众筹车辆自用预约已取消，请使用普通租赁订单和日租抵用券', data: null })
-  )
-
-  app.get('/v1/crowdfunding/self-use/available-dates', { preHandler: [app.authenticate] }, async (_request, reply) =>
-    reply.status(410).send({ code: 410, message: '众筹车辆自用预约已取消，请使用普通租赁订单和日租抵用券', data: null })
-  )
-
 }

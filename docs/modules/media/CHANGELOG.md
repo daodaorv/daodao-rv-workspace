@@ -1,5 +1,31 @@
 # 媒体资源模块变更记录
 
+## 2026-10-14 · v2026.10.14-remove-dead-reference-write
+
+- 版本/日期：`2026.10.14-remove-dead-reference-write-v1`，2026-10-14。
+- 变更文档：本 CHANGELOG、`docs/contract-sync.md`、`docs/项目治理台账-2026-10-14.md`。
+- 代码/schema/API：删除始终返回 410 的 `POST /api/admin/v1/media-library/assets/:id/references` 注册；旧请求现在返回 404。保留同资源 GET 引用查询及媒体清理、审计接口。数据库 schema 不变。
+- 验证证据：先将契约测试改为预期 POST 404、GET 200，定向运行出现预期红灯（实际 410）；删除路由后同文件 5/5 通过，写入型测试使用每次新建的 `daodao_test_run_*` 临时库。
+- 兼容边界：这是无生产调用的旧拒绝入口清理；未证明仓外不存在调用者。GET 查询与媒体业务引用写入服务不受影响。
+- 回滚：如发现真实外部消费者需先确认其业务契约，再恢复路由及对应测试；不涉及数据库或 OSS 对象恢复。
+
+## 2026-10-13 · v2026.10.13-isolated-http-oss
+
+- 版本/日期：`2026.10.13-isolated-http-oss-v1`，2026-10-13。
+- 变更文档：本 CHANGELOG；生产媒体契约和 schema/API 均未变。
+- 代码/schema/API：隔离 HTTP 测试运行器为每次临时库运行启动独立本地 OSS 内存替身、测试 Bucket 和端口，并覆盖继承的 OSS 凭据；测试结束关闭替身。PC 媒体库浏览器测试按本次临时媒体地址检查预览和对象目录。正式上传路径、CI 替身、数据库结构与对外 API 不变。
+- 验证证据：运行器单测 7/7；使用新建 `daodao_test_run_*` 库的 PC 媒体库 E2E 上传、预览、列举和删除通过。整个 PC 隔离 HTTP 批次 19/22，另有售后回调参数、托管车核验字段、付款交接文案三项失败，未归因于本替身，也不宣称整批通过。
+- 兼容边界：该替身只用于隔离测试，不验证真实 OSS、CDN、微信/支付宝支付、HBuilderX 或真机；`daodao_dev` 与既有 `daodao_test` 未被改写。
+- 回滚：回退隔离运行器与对应浏览器测试即可；不删除保留库或真实 OSS 对象。
+
+## 2026-10-12 · v2026.10.12-database-topology-fact-correction
+
+- **当前数据库事实**：本地 PostgreSQL 当前存在项目开发库 `daodao_dev`、隔离测试库 `daodao_test` 和系统库。此前 2026-10-09/10-10 历史条目中“测试库已删除/仅剩开发库”仅描述当时验收批次结束后的瞬时状态，不代表当前拓扑。
+- **安全边界**：3001 后端当前连接 `daodao_dev`；不得对其执行 seed、reset 或可写契约测试。所有可写媒体验收必须显式使用与 HTTP 测试后端相同的 `_test` 数据库，并在结束后核对连接、备份和依赖后再决定是否回收临时库。
+- **代码/schema/API**：本条不修改媒体代码、schema、API、OSS 对象或数据库；仅校正当前事实来源和历史记录语境。
+- **验证**：只读数据库查询确认 `daodao_dev`、`daodao_test` 均存在且各有 188 条已完成 migration；项目治理基线、项目现状总览和 OSS 验收报告均已采用相同边界。
+- **兼容与回滚**：历史验收记录保留原文用于审计；回滚仅需恢复本条文档，不涉及数据库或媒体对象。不得据历史条目直接删除 `daodao_test`、数据库卷或备份。
+
 ## 2026-10-11 · v2026.10.11-vehicle-detail-session-quota
 
 - **代码/schema/API**：新增共享 `media-session-quota` 策略，只有 `vehicles/vehicle-models + detail` 草稿会话最多 50 张，其他域和用途仍最多 9 个；上传和 `promoteDraftAssets` 保存晋升共用策略。总大小仍为 100 MiB/会话，上传使用 `validateFile` 在持久化前校验实际字节，保存再次校验；数量超限文案明确为“车辆详情图片每个上传会话最多 50 张”。不新增 schema、migration、前端额度字段或会话拆分逻辑。

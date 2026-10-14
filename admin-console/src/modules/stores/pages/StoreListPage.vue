@@ -372,7 +372,7 @@
       </div>
       <el-alert v-if="storeVehiclesError" type="error" :closable="false" :title="storeVehiclesError" />
       <el-table v-loading="storeVehiclesLoading" :data="storeVehicles" border empty-text="该门店暂无车辆">
-        <el-table-column label="车辆" min-width="220"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.vin || '未录入 VIN' }}</small></template></el-table-column>
+        <el-table-column label="车辆" min-width="220"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.licensePlate || '未录入车牌' }}</small></template></el-table-column>
         <el-table-column label="业务形态" min-width="150"><template #default="{ row }">{{ (row.businessForms || []).join('、') || '-' }}</template></el-table-column>
         <el-table-column label="状态" prop="status" min-width="100" />
         <el-table-column label="操作" width="100"><template #default="{ row }"><el-button link type="primary" @click="openStoreVehicleEdit(row)">编辑</el-button></template></el-table-column>
@@ -385,7 +385,6 @@
         <el-form-item label="品牌"><el-input v-model="storeVehicleEditForm.brand" /></el-form-item>
         <el-form-item label="型号"><el-input v-model="storeVehicleEditForm.model" /></el-form-item>
         <el-form-item label="车牌"><el-input v-model="storeVehicleEditForm.licensePlate" /></el-form-item>
-        <el-form-item label="VIN"><el-input v-model="storeVehicleEditForm.vin" /></el-form-item>
         <el-form-item label="初始里程（公里）"><el-input-number v-model="storeVehicleEditForm.mileage" :min="0" :precision="0" /></el-form-item>
         <el-form-item label="状态"><el-select v-model="storeVehicleEditForm.status"><el-option label="可租" value="available" /><el-option label="下线" value="offline" /><el-option label="维修" value="maintenance" /><el-option label="清洁" value="cleaning" /><el-option label="锁定" value="locked" /></el-select></el-form-item>
         <el-form-item label="保险状态"><el-checkbox v-model="storeVehicleEditForm.insured" true-value="insured" false-value="uninsured">在保</el-checkbox></el-form-item>
@@ -537,7 +536,7 @@ const storeVehicles = ref<any[]>([])
 const storeVehiclesStoreId = ref('')
 const storeVehicleEditVisible = ref(false)
 const storeVehicleEditSaving = ref(false)
-const storeVehicleEditForm = ref<any>({ id: '', name: '', brand: '', model: '', licensePlate: '', vin: '', mileage: undefined, status: 'available', insured: 'uninsured', insuranceExpireAt: '', telematicsBindingStatus: 'unbound' })
+const storeVehicleEditForm = ref<any>({ id: '', name: '', brand: '', model: '', licensePlate: '', mileage: undefined, status: 'available', insured: 'uninsured', insuranceExpireAt: '', telematicsBindingStatus: 'unbound' })
 
 async function openStoreVehicles(store: { id: string; name: string }) {
   storeVehiclesStoreId.value = store.id
@@ -565,7 +564,7 @@ function openStoreVehicleCreate() {
 }
 
 function openStoreVehicleEdit(vehicle: any) {
-  storeVehicleEditForm.value = { id: vehicle.id, name: vehicle.name || '', brand: vehicle.brand || '', model: vehicle.model || '', licensePlate: vehicle.licensePlate || '', vin: vehicle.vin || '', mileage: vehicle.mileage, status: vehicle.status || 'available', insured: vehicle.insuranceStatus === 'insured' ? 'insured' : 'uninsured', insuranceExpireAt: vehicle.insuranceExpireAt || '', telematicsBindingStatus: vehicle.telematicsBindingStatus || 'unbound' }
+  storeVehicleEditForm.value = { id: vehicle.id, name: vehicle.name || '', brand: vehicle.brand || '', model: vehicle.model || '', licensePlate: vehicle.licensePlate || '', mileage: vehicle.mileage, status: vehicle.status || 'available', insured: vehicle.insuranceStatus === 'insured' ? 'insured' : 'uninsured', insuranceExpireAt: vehicle.insuranceExpireAt || '', telematicsBindingStatus: vehicle.telematicsBindingStatus || 'unbound' }
   storeVehicleEditVisible.value = true
 }
 
@@ -574,7 +573,7 @@ async function saveStoreVehicleEdit() {
   if (!form.id) return
   storeVehicleEditSaving.value = true
   try {
-    await updateAdminVehicleProfile({ vehicleId: form.id, name: form.name, brand: form.brand, model: form.model, licensePlate: form.licensePlate, vin: form.vin, mileage: form.mileage, insuranceStatus: form.insured, insuranceExpireAt: form.insuranceExpireAt, telematicsBindingStatus: form.telematicsBindingStatus })
+    await updateAdminVehicleProfile({ vehicleId: form.id, name: form.name, brand: form.brand, model: form.model, licensePlate: form.licensePlate, mileage: form.mileage, insuranceStatus: form.insured, insuranceExpireAt: form.insuranceExpireAt, telematicsBindingStatus: form.telematicsBindingStatus })
     await updateAdminVehicleStatus({ vehicleId: form.id, status: form.status })
     storeVehicleEditVisible.value = false
     if (storeVehiclesStoreId.value) await openStoreVehicles({ id: storeVehiclesStoreId.value, name: '' })

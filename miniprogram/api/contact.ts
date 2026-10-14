@@ -12,13 +12,6 @@ export function getContacts() {
 }
 
 /**
- * 获取联系人详情
- */
-export function getContactDetail(id: string) {
-    return get(`/v1/contacts/${id}`);
-}
-
-/**
  * 创建联系人
  */
 export function createContact(data: Record<string, any>) {

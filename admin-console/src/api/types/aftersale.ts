@@ -1,4 +1,4 @@
-import type { AdminChannelCallbackStatus, AdminProductionChannelSignatureFields, PaginationPayload } from './shared'
+import type { AdminChannelCallbackStatus, PaginationPayload } from './shared'
 
 export interface AdminAftersaleAssetUploadPayload {
   id: string
@@ -255,11 +255,6 @@ export interface SubmitAdminIncidentResolutionClaimCallbackParams {
   callbackPayload?: Record<string, unknown>
 }
 
-export type SubmitAdminIncidentProductionResolutionClaimCallbackParams = Omit<
-  SubmitAdminIncidentResolutionClaimCallbackParams,
-  keyof AdminProductionChannelSignatureFields
-> & AdminProductionChannelSignatureFields
-
 export type AdminIncidentExpenseType =
   | 'repair_invoice'
   | 'repair_quote'
@@ -454,11 +449,6 @@ export interface SubmitAdminIncidentVendorSettlementPaymentCallbackParams extend
   signature?: string
   callbackPayload?: Record<string, unknown>
 }
-
-export type SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams = Omit<
-  SubmitAdminIncidentVendorSettlementPaymentCallbackParams,
-  keyof AdminProductionChannelSignatureFields
-> & AdminProductionChannelSignatureFields
 
 export interface AdminIncidentReconciliationExportQuery {
   from?: string

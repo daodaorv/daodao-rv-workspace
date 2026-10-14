@@ -2,16 +2,16 @@
 
 This workspace is an active four-end implementation repository, not a documentation-only repo.
 
-Before making changes, read:
+Before making changes, read these paths relative to the current repository root (`git rev-parse --show-toplevel`):
 
-- `E:\codex-xm\daodaorv\README.md`
-- `E:\codex-xm\daodaorv\docs\文档索引.md`
-- `E:\codex-xm\daodaorv\docs\项目现状总览.md`
-- `E:\codex-xm\daodaorv\docs\contract-sync.md`
-- `E:\codex-xm\daodaorv\docs\Codex项目协作手册.md`
-- `E:\codex-xm\daodaorv\跨端共享业务定义.md`
-- `E:\codex-xm\daodaorv\miniprogram\docs\小程序端API.md`
-- `E:\codex-xm\daodaorv\docs\development-environment.md`
+- `README.md`
+- `docs/文档索引.md`
+- `docs/项目现状总览.md`
+- `docs/contract-sync.md`
+- `docs/Codex项目协作手册.md`
+- `跨端共享业务定义.md`
+- `miniprogram/docs/小程序端API.md`
+- `docs/development-environment.md`
 
 Core rule:
 
@@ -25,10 +25,11 @@ Core rule:
 Default verification before claiming completion:
 
 ```powershell
-cd E:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run lint
 npm run typecheck
-npm test
 ```
+
+`npm test` is the full verification gate. Before running it, confirm `TEST_DATABASE_URL` and the HTTP test backend both target the same isolated `*_test` database; never run write-capable contract tests against the development backend. If isolation is unavailable, report the unrun gate.
 
 Do not reintroduce the old public `node:24-alpine` Docker default. The backend build uses the local alias configured through `BACKEND_BASE_IMAGE`.

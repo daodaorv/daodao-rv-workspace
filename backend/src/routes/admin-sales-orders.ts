@@ -11,6 +11,7 @@ import { recoverInviteRewardForRefund } from '../services/invite-reward-recovery
 import { resolveDistributionChannel } from '../services/distribution-channel-service.js'
 import { resolveResourceAttribution } from '../services/cooperation-attribution-service.js'
 import { snapshotVehicleCosts } from '../services/vehicle-cost-service.js'
+import { assertVinFreeJson } from '../services/fulfillment-service.js'
 
 const businessTypes = ['new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale'] as const
 const statuses = ['draft', 'pending_payment', 'paid', 'delivered', 'completed', 'cancelled', 'refunded'] as const
@@ -22,6 +23,7 @@ const createSchema = z.object({
 function parseCreate(value: unknown) {
   const parsed = createSchema.safeParse(value)
   if (!parsed.success) throw createHttpError(400, parsed.error.issues[0]?.message ?? '销售交易订单内容无效')
+  assertVinFreeJson(parsed.data)
   return parsed.data
 }
 
@@ -102,7 +104,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
         const costs = await snapshotVehicleCosts(tx, vehicle.id, new Date())
         const costType = body.businessType === 'consignment_sale' ? 'consignment_settlement' : body.businessType
         const applicableCost = costs.records.find(record => record.costType === costType)
-        resourceSnapshot = { vehicleId: vehicle.id, vehicleType: vehicle.vehicleType, businessForms: vehicle.businessForms, storeId: vehicle.storeId, storeName: vehicle.store.name, name: vehicle.name, brand: vehicle.brand, model: vehicle.model, licensePlate: vehicle.licensePlate, vin: vehicle.vin,
+        resourceSnapshot = { vehicleId: vehicle.id, vehicleType: vehicle.vehicleType, businessForms: vehicle.businessForms, storeId: vehicle.storeId, storeName: vehicle.store.name, name: vehicle.name, brand: vehicle.brand, model: vehicle.model, licensePlate: vehicle.licensePlate,
           costSnapshot: { capturedAt: costs.capturedAt, costType, status: applicableCost ? 'recorded' : 'missing', record: applicableCost ?? null } }
       }
       const suppliedAttribution = body.attributionSnapshot as { channelCode?: unknown; partners?: unknown } | undefined
@@ -116,6 +118,9 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
         ...(channel ? [{ partnerId: channel.partnerId, relationRole: 'distributor', basisPoints: channel.basisPoints }] : [])
       ]
       const attributionSnapshot = { source: 'server_resolved', partners, channel: channel ? { id: channel.id, code: channel.code, partnerId: channel.partnerId, basisPoints: channel.basisPoints } : null, resource: resourceAttribution, requested: body.attributionSnapshot ?? null }
+      assertVinFreeJson(resourceSnapshot)
+      assertVinFreeJson(listingSnapshot)
+      assertVinFreeJson(attributionSnapshot)
       return tx.salesTransactionOrder.create({ data: { ...body, quoteId: resolvedQuoteId, vehicleId: body.saleMode === 'stock' ? body.resourceId : null, orderNo: `SO-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`, resourceSnapshot: { ...(resourceSnapshot as Record<string, unknown>), ...listingSnapshot } as Prisma.InputJsonValue, feeSnapshot: body.feeSnapshot as Prisma.InputJsonValue, attributionSnapshot: attributionSnapshot as Prisma.InputJsonValue, supplierSettlementSnapshot: body.supplierSettlementSnapshot as Prisma.InputJsonValue | undefined, createdById: request.user.sub } })
     })
     return success(order)
@@ -191,12 +196,13 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
       }
       await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${body.vehicleId} FOR UPDATE`
       const vehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId }, include: { store: true } })
-      if (!vehicle || !vehicle.vin?.trim()) throw createHttpError(400, '请关联已登记真实VIN的交付车辆')
+      if (!vehicle) throw createHttpError(400, '请关联有效的交付车辆')
       if (!order.brandModelProfileId || vehicle.brandModelProfileId !== order.brandModelProfileId) throw createHttpError(400, '交付车辆与预售车型资料不一致')
       if (!Array.isArray(vehicle.businessForms) || !vehicle.businessForms.includes('new_vehicle_sale')) throw createHttpError(409, '该车辆未启用新车销售业务')
       if (await tx.vehicleSalesReservation.findFirst({ where: { vehicleId: vehicle.id, status: { in: ['active', 'sold'] } }, select: { id: true } })) throw createHttpError(409, '交付车辆已被其他订单占用或成交')
       const original = order.resourceSnapshot as Record<string, unknown>
-      const updated = await tx.salesTransactionOrder.update({ where: { id: order.id }, data: { vehicleId: vehicle.id, resourceId: vehicle.id, resourceSnapshot: { ...original, preorderSnapshot: original, deliveryVehicle: { vehicleId: vehicle.id, brandModelProfileId: vehicle.brandModelProfileId, vin: vehicle.vin, licensePlate: vehicle.licensePlate, storeId: vehicle.storeId, storeName: vehicle.store.name, capturedAt: new Date().toISOString() } } as Prisma.InputJsonValue } })
+      assertVinFreeJson(original)
+      const updated = await tx.salesTransactionOrder.update({ where: { id: order.id }, data: { vehicleId: vehicle.id, resourceId: vehicle.id, resourceSnapshot: { ...original, preorderSnapshot: original, deliveryVehicle: { vehicleId: vehicle.id, brandModelProfileId: vehicle.brandModelProfileId, licensePlate: vehicle.licensePlate, storeId: vehicle.storeId, storeName: vehicle.store.name, capturedAt: new Date().toISOString() } } as Prisma.InputJsonValue } })
       await tx.adminAuditLog.create({ data: { module: 'sales_order', action: 'sales_order.preorder.vehicle.link', actorId: request.user.sub, targetType: 'sales_transaction_order', targetId: order.id, reason: body.reason, after: { vehicleId: vehicle.id } } })
       return updated
     })
@@ -206,6 +212,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive(), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
@@ -225,6 +232,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reference: z.string().trim().min(3).max(120), amountCents: z.number().int().positive(), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
       const linkedOrder = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] }, select: { consignmentMandateId: true } })
       if (linkedOrder?.consignmentMandateId) await tx.$queryRaw`SELECT "id" FROM "ConsignmentMandate" WHERE "id" = ${linkedOrder.consignmentMandateId} FOR UPDATE`
@@ -306,6 +314,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })
@@ -339,6 +348,7 @@ export async function registerAdminSalesOrderRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reference: z.string().trim().min(3).max(120), evidence: z.record(z.unknown()).default({}) }).strict().parse(request.body)
+    assertVinFreeJson(body.evidence)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "SalesTransactionOrder" WHERE "id" = ${id} OR "orderNo" = ${id} ORDER BY "id" FOR UPDATE`
       const order = await tx.salesTransactionOrder.findFirst({ where: { OR: [{ id }, { orderNo: id }] } })

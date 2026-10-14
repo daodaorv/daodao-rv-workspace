@@ -420,13 +420,15 @@ function toPagePayload(
 }
 function normalizeContentBlock(input: unknown): NormalizedContentBlock {
   const parsed = contentBlockSchema.parse(input)
+  const config = { ...parsed.config }
+  delete config.enabled
   return {
     id: parsed.id || createId('content_block'),
     type: parsed.type,
     title: parsed.title ?? '',
     sort: parsed.sort,
     enabled: parsed.enabled,
-    config: parsed.config
+    config
   }
 }
 function getSnapshotBlocks(snapshot: unknown): NormalizedContentBlock[] {
@@ -918,7 +920,6 @@ export async function registerAdminContentRoutes(app: FastifyInstance) {
   }
 
   app.put('/v1/content/pages/:key/draft', saveDraftHandler)
-  app.post('/v1/content/pages/:key/draft', saveDraftHandler)
 
   app.get('/v1/content/pages/:key/preview', async (request, reply) => {
     await ensureContentDecorationTables(app)

@@ -4,11 +4,13 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { assertCooperationScriptTarget, verifyCooperationBackendIdentity } from './isolated-http-test.lib.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require('../admin-console/node_modules/@playwright/test')
 const { PrismaClient } = require('../backend/node_modules/@prisma/client')
 const databaseUrl = process.env.TEST_DATABASE_URL
-if (!databaseUrl || new URL(databaseUrl).pathname !== '/daodao_test' || !['localhost', '127.0.0.1'].includes(new URL(databaseUrl).hostname)) throw new Error('只允许本地 daodao_test 隔离测试库')
+assertCooperationScriptTarget(databaseUrl, process.env.ISOLATED_TEST_TOKEN)
+await verifyCooperationBackendIdentity(databaseUrl, process.env.ISOLATED_TEST_TOKEN)
 const api = process.env.COOPERATION_TEST_API || 'http://127.0.0.1:3119/api'
 const site = process.env.COOPERATION_TEST_SITE || 'http://127.0.0.1:5180'
 if (new URL(api).origin !== 'http://127.0.0.1:3119' || new URL(site).origin !== 'http://127.0.0.1:5180') throw new Error('请使用隔离测试后端3119和管理端5180')

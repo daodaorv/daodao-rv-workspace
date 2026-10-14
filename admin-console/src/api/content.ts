@@ -7,16 +7,8 @@ import {
   normalizeRequiredStringParam
 } from './params'
 import type { AdminUploadAssetPayload } from './types/shared'
-import type { ContentPageBlockRecord, ContentPageListPayload, ContentPageListQuery, ContentPagePreviewPayload, ContentPageRecord, ContentBannerItem, CreateContentPageParams, PublishContentPageParams, ContentNoticeItem, RollbackContentPageParams, SaveContentPageDraftParams } from './types/content'
+import type { ContentPageBlockRecord, ContentPageListPayload, ContentPageListQuery, ContentPagePreviewPayload, ContentPageRecord, CreateContentPageParams, PublishContentPageParams, RollbackContentPageParams, SaveContentPageDraftParams } from './types/content'
 import type { RentalRuleDocument, RentalRuleProductType } from './types/rental-rules'
-
-function requireArray<T>(value: T[], fieldName: string) {
-  if (!Array.isArray(value)) {
-    throw new TypeError(`${fieldName} must be an array`)
-  }
-
-  return value
-}
 
 function normalizeRentalRuleDocument(document: RentalRuleDocument) {
   if (!document || typeof document !== 'object' || Array.isArray(document)) {
@@ -185,30 +177,6 @@ export function uploadContentAsset(file: File, pageKey?: string, purpose: 'cover
   return request<AdminUploadAssetPayload>(`/admin/v1/content/assets/upload${query}`, {
     method: 'POST',
     body: formData
-  })
-}
-
-export function fetchBanners() {
-  return request<ContentBannerItem[]>('/v1/miniprogram/banners')
-}
-
-export function saveBanners(items: ContentBannerItem[]) {
-  const banners = requireArray(items, 'banners')
-  return request<ContentBannerItem[]>('/v1/miniprogram/banners', {
-    method: 'PUT',
-    body: JSON.stringify(banners)
-  })
-}
-
-export function fetchNotices() {
-  return request<ContentNoticeItem[]>('/v1/miniprogram/notices')
-}
-
-export function saveNotices(items: ContentNoticeItem[]) {
-  const notices = requireArray(items, 'notices')
-  return request<ContentNoticeItem[]>('/v1/miniprogram/notices', {
-    method: 'PUT',
-    body: JSON.stringify(notices)
   })
 }
 

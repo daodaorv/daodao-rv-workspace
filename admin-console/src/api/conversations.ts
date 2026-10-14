@@ -1,5 +1,5 @@
 import { request } from './http'
-import type { AdminConversationContextPayload, AdminConversationInquiry, AdminConversationListPayload, AdminConversationMessage, AdminConversationRecord, UpdateAdminConversationInquiryParams } from './types/reception'
+import type { AdminConversationInquiry, AdminConversationListPayload, AdminConversationMessage, AdminConversationRecord, UpdateAdminConversationInquiryParams } from './types/reception'
 
 function id(value: string) {
   const normalized = value.trim()
@@ -20,10 +20,6 @@ export function fetchAdminConversations(params: { status?: string; channel?: str
 
 export function fetchAdminConversationDetail(conversationId: string, signal?: AbortSignal) {
   return request<AdminConversationRecord>(`/admin/v1/conversations/${id(conversationId)}`, { signal })
-}
-
-export function fetchAdminConversationContext(conversationId: string) {
-  return request<AdminConversationContextPayload>(`/admin/v1/conversations/${id(conversationId)}/context`)
 }
 
 export function replyAdminConversation(conversationId: string, content: string) {

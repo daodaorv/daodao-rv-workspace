@@ -164,10 +164,6 @@ function normalizePayloadBoolean(value) {
   return undefined
 }
 
-function normalizeVin(value) {
-  return normalizePayloadString(value).toUpperCase()
-}
-
 function normalizeCompletionPhotoPayload(value) {
   return normalizeAssetIdArray(value)
 }
@@ -246,7 +242,7 @@ function normalizeAssetIntakePayload(value) {
 
   const normalized = {}
   const stringFields = [
-    'vin',
+    'vehicleId',
     'licensePlate',
     'vehicleName',
     'vehicleType',
@@ -272,9 +268,7 @@ function normalizeAssetIntakePayload(value) {
   const numberFields = ['dailyPriceCents', 'seats', 'beds', 'revenueSharePercent']
 
   for (const field of stringFields) {
-    const normalizedValue = field === 'vin'
-      ? normalizeVin(value[field])
-      : assetIdFields.has(field)
+    const normalizedValue = assetIdFields.has(field)
         ? normalizeAssetId(value[field])
         : normalizePayloadString(value[field])
     if (normalizedValue) {
@@ -406,11 +400,6 @@ function normalizeCompletionResultPayload(value) {
     }
   }
 
-  const vin = normalizeVin(value.vin)
-  if (vin) {
-    normalized.vin = vin
-  }
-
   const signature = normalizeCompletionNestedRecord(value.signature, {
     signerName: normalizePayloadString,
     signedAt: normalizePayloadString,
@@ -522,39 +511,12 @@ export function buildLoginPayload(payload) {
   }
 }
 
-export function buildOrderDetailPath(orderIdOrOrderNo) {
-  return `/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}`
-}
-
-export function buildOrderCancelPath(orderId) {
-  return `/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}/cancel`
-}
-
-export function buildOrderDeletePath(orderId) {
-  return `/v1/orders/${encodeRequiredPathParam(orderId, 'orderId')}`
-}
-
 export function buildFulfillmentTaskStatusPath(taskId) {
   return `/ops/v1/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/status`
 }
 
-export function buildStoreQueryParams(cityId) {
-  const normalizedCityId = normalizeOptionalStringParam(cityId)
-  return normalizedCityId ? { cityId: normalizedCityId } : undefined
-}
-
-export function buildOrderListQueryParams(params) {
-  if (!params || typeof params !== 'object') {
-    return undefined
-  }
-
-  const query = {}
-  appendOptionalStringParam(query, 'status', params.status, { omitValues: ['all'] })
-  appendOptionalIntegerParam(query, 'page', params.page)
-  appendOptionalIntegerParam(query, 'pageSize', params.pageSize)
-  appendOptionalIntegerParam(query, 'limit', params.limit)
-
-  return compactQueryParams(query)
+export function buildHostingTaskVehiclesPath(taskId) {
+  return `/ops/v1/tasks/${encodeRequiredPathParam(taskId, 'taskId')}/hosting-vehicles`
 }
 
 export function buildOpsTaskListQueryParams(params) {
@@ -571,11 +533,6 @@ export function buildOpsTaskListQueryParams(params) {
   appendOptionalIntegerParam(query, 'pageSize', params.pageSize)
 
   return compactQueryParams(query)
-}
-
-export function buildOrderCancelPayload(reason) {
-  const normalizedReason = normalizeOptionalStringParam(reason)
-  return normalizedReason ? { reason: normalizedReason } : {}
 }
 
 export function buildFulfillmentTaskStatusPayload(status, note, completionResult, assetIntake) {

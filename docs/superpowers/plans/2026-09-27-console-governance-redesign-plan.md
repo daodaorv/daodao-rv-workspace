@@ -1,5 +1,7 @@
 # 运营控制台业务治理与旧契约删除实施计划
 
+> 历史实施快照：静态停放公式价格任务已由 2026-10-13 独立整价与用户确认金额契约取代，不再作为待实施任务；当前规则与验收边界见 `docs/contract-sync.md`、`docs/modules/static-parking/CHANGELOG.md`。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** 按已确认设计删除 33 条批注涉及的无效旧契约，并重做必要的资源、合作、财务、内容和权限流程。

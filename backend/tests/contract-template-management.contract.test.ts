@@ -25,7 +25,7 @@ it('拒绝未授权和伪PDF，发布不可改绑，创建引用发布版本并�
  expect((await publish('REMOTE-PDF-9220')).statusCode).toBe(200)
  expect((await publish('REMOTE-PDF-9220')).statusCode).toBe(200)
  expect((await publish('CHANGED')).statusCode).toBe(409)
- const v=await prisma.vehicle.findFirstOrThrow({where:{vin:{not:null},licensePlate:{not:null}}})
+ const v=await prisma.vehicle.findFirstOrThrow({where:{licensePlate:{not:null}}})
  const owner=await prisma.account.findUniqueOrThrow({where:{phone:'13800000000'}})
  const order=await prisma.order.create({data:{orderNo:'PDF-'+crypto.randomUUID(),accountId:owner.id,vehicleId:v.id,pickupStoreId:v.storeId,returnStoreId:v.storeId,pickupTime:new Date(),returnTime:new Date(Date.now()+86400000),status:'pending_payment',totalAmount:100,actualAmount:100,contactName:'测试承租人',contactPhone:owner.phone!,contactIdCard:'PDF-IDENTITY'}});orders.push(order.id)
  const body={businessType:'rental',businessId:order.id,templateId:'rental-pdf-v1',templateVersion:version,version:1,fields:{tenantName:'伪造姓名',fuel:'90'},signers:[{accountId:owner.id,fullName:order.contactName,identityType:1,identityCard:'PDF-IDENTITY',mobile:owner.phone,searchKey:'承租方签署处'},{accountId:adminId,fullName:'测试企业',identityType:12,identityCard:'PDF-COMPANY',email:'pdf@example.test',searchKey:'出租方签署处'}]}

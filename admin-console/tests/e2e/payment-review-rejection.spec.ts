@@ -5,6 +5,7 @@ const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
+const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
 interface LoginPayload {
   token: string
@@ -85,6 +86,7 @@ function formatDate(offsetDays: number, hour: string) {
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-payment-rejection' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -92,15 +94,15 @@ async function login(phone: string) {
   })
 }
 
-async function uploadTransferProofFile(token: string) {
+async function uploadTransferProofFile(token: string, orderNo: string) {
   const formData = new FormData()
   formData.set(
     'file',
-    new Blob(['playwright payment review rejection proof'], { type: 'text/plain' }),
-    'playwright-payment-review-rejection-proof.txt'
+    new Blob([TEST_PNG], { type: 'image/png' }),
+    'playwright-payment-review-rejection-proof.png'
   )
 
-  const response = await fetch(`${API_BASE_URL}/v1/payments/transfer-proof/upload`, {
+  const response = await fetch(`${API_BASE_URL}/v1/payments/transfer-proof/upload?orderNo=${encodeURIComponent(orderNo)}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`
@@ -109,12 +111,12 @@ async function uploadTransferProofFile(token: string) {
   })
   const payload = await response.json().catch(() => null)
 
-  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
+  if (!response.ok || payload?.code !== 0 || !payload?.data?.assetId) {
     const message = payload?.message ?? `upload failed: ${response.status}`
     throw new Error(message)
   }
 
-  return payload.data.url as string
+  return payload.data.assetId as string
 }
 
 async function createTransferProofOrder(customerToken: string) {
@@ -140,7 +142,7 @@ async function createTransferProofOrder(customerToken: string) {
     })
   })
 
-  const proofUrl = await uploadTransferProofFile(customerToken)
+  const proofAssetId = await uploadTransferProofFile(customerToken, order.orderNo)
 
   await requestJson(`${API_BASE_URL}/v1/payments/transfer-proof`, {
     method: 'POST',
@@ -149,7 +151,7 @@ async function createTransferProofOrder(customerToken: string) {
     },
     body: JSON.stringify({
       orderNo: order.orderNo,
-      imageUrls: [proofUrl],
+      assetIds: [proofAssetId],
       remark: 'playwright payment review rejection proof'
     })
   })

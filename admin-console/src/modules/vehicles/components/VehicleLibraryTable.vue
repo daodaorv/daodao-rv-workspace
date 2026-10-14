@@ -1,6 +1,6 @@
 <template>
   <el-table v-loading="loading" :data="vehicles" row-key="id" border empty-text="暂无车辆数据">
-    <el-table-column label="车辆" min-width="240"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.brand }} {{ row.model }}</small><small class="muted">{{ row.licensePlate || '未录入车牌' }} / {{ row.vin || '未录入 VIN' }}</small></template></el-table-column>
+    <el-table-column label="车辆" min-width="240"><template #default="{ row }"><strong>{{ row.name }}</strong><small class="muted">{{ row.brand }} {{ row.model }}</small><small class="muted">{{ row.licensePlate || '未录入车牌' }}</small></template></el-table-column>
     <el-table-column label="门店" min-width="160"><template #default="{ row }">{{ row.store.name }}</template></el-table-column>
     <el-table-column label="来源" min-width="130"><template #default="{ row }">{{ getVehicleSourceTypeLabel(row.sourceType) }}</template></el-table-column>
     <el-table-column label="证照" min-width="220"><template #default="{ row }"><span>{{ row.operationCertificateNo || '未录入运营证' }}</span><small class="muted">保险 {{ row.insuranceStatus || '-' }} / 年检 {{ row.inspectionExpireAt || '-' }}</small></template></el-table-column>

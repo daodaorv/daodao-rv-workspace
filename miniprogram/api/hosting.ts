@@ -1,5 +1,6 @@
-import { get, post } from '@/utils/request'
+import { get, post, request } from '@/utils/request'
 import { API_BASE_URL } from '@/config/api'
+import { normalizeVehicleType } from '@/types/vehicle-types'
 import {
   buildHostingWithdrawPayload,
   normalizeHostingIncomeDetailPayload,
@@ -109,8 +110,52 @@ export async function downloadHostingAsset(assetId: string): Promise<string> {
     })
   })
 }
-export const submitStaticParkingApplication = (data: { planId: string; storeId: string; ownerName: string; contactPhone: string; licensePlate: string; vehicleName: string }) =>
-  post('/v1/hosting/static-parking/apply', data).then((response) => response.data)
+export type StaticParkingMonths = 1 | 3 | 12
+export type StaticParkingPaymentMethod = 'balance' | 'wechat' | 'alipay'
+export type StaticParkingPlan = {
+  id: string; name: string; parkingType: string; vehicleType: string
+  months: number; packageFee: number; benefits: string[]
+}
+export type StaticParkingApplication = {
+  id: string; plan: StaticParkingPlan; months: number; totalFee: number
+  status: string; paymentStatus: string; licensePlate: string | null
+  store: { name: string } | null; vehicle: { id: string } | null; endAt: string | null
+}
+export type StaticParkingRenewal = { id: string; months: number; amount: number; status: string }
+export type StaticParkingRenewalResult = StaticParkingRenewal | {
+  renewal: StaticParkingRenewal; paymentNo: string; paymentParams: Record<string, unknown> | null
+}
+
+export const getStaticParkingPlans = () =>
+  get<{ plans: StaticParkingPlan[] }>('/v1/hosting/static-parking/plans').then(response => response.data?.plans ?? [])
+
+export type StaticParkingApplicationsPage = {
+  applications: StaticParkingApplication[]
+  pagination: { current: number; pageSize: number; total: number; pages: number }
+}
+
+export const getStaticParkingApplications = (page = 1) =>
+  get<StaticParkingApplicationsPage>('/v1/hosting/static-parking/applications', { page, pageSize: 20 })
+    .then(response => response.data)
+
+export function getStaticParkingRenewalOptions(application: Pick<StaticParkingApplication, 'plan'>, plans: StaticParkingPlan[]) {
+  return plans.filter(plan =>
+    plan.parkingType === application.plan.parkingType &&
+    normalizeVehicleType(plan.vehicleType) === normalizeVehicleType(application.plan.vehicleType) &&
+    (plan.months === 1 || plan.months === 3 || plan.months === 12) &&
+    Number.isSafeInteger(plan.packageFee) && plan.packageFee > 0
+  ).sort((a, b) => a.months - b.months)
+}
+
+export const renewStaticParking = (
+  applicationId: string, months: StaticParkingMonths, method: StaticParkingPaymentMethod,
+  confirmedAmount: number, idempotencyKey: string, authCode?: string
+) => request<StaticParkingRenewalResult>({
+  url: `/v1/hosting/static-parking/${encodeURIComponent(applicationId)}/renew`,
+  method: 'POST',
+  header: { 'idempotency-key': idempotencyKey },
+  data: { months, method, confirmedAmount, ...(authCode ? { authCode } : {}) }
+}).then(response => response.data)
 
 export const submitNewCarApplication = (data: NewCarApplicationPayload) => {
   return post<HostingPurchaseApplication>('/v1/hosting/new-car/apply', data).then((response) => response.data)
@@ -155,7 +200,9 @@ export default {
   getHostingIncome,
   getHostingVehicles,
   submitOldCarApplication,
-  submitStaticParkingApplication,
+  getStaticParkingPlans,
+  getStaticParkingApplications,
+  renewStaticParking,
   submitNewCarApplication,
   getIncomeDetail,
   withdrawIncome,

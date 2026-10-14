@@ -22,4 +22,3 @@ export function formatVehicleSpecification(input: VehicleSpecificationInput) {
   return rows
 }
 
-

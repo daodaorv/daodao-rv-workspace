@@ -65,17 +65,11 @@ test('miniprogram P1 community and home content contract stays aligned with back
     Authorization: `Bearer ${token}`
   }
 
-  const bannersPayload = await requestJson('/v1/miniprogram/banners')
-  assert.ok(Array.isArray(bannersPayload.data))
-  assert.ok(bannersPayload.data.length > 0)
-  assert.equal(typeof bannersPayload.data[0].id, 'string')
-  assert.equal(typeof bannersPayload.data[0].image, 'string')
-
-  const noticesPayload = await requestJson('/v1/miniprogram/notices')
-  assert.ok(Array.isArray(noticesPayload.data))
-  assert.ok(noticesPayload.data.length > 0)
-  assert.equal(typeof noticesPayload.data[0].id, 'string')
-  assert.equal(typeof noticesPayload.data[0].content, 'string')
+  const homeContentPayload = await requestJson('/v1/content/pages/home')
+  assert.equal(homeContentPayload.data.pageKey, 'home')
+  assert.ok(Array.isArray(homeContentPayload.data.blocks))
+  assert.ok(homeContentPayload.data.blocks.some((block) => block.type === 'banner'))
+  assert.ok(homeContentPayload.data.blocks.some((block) => block.type === 'notice'))
 
   const featuredPayload = await requestJson('/v1/community/posts?featured=true&page=1&pageSize=4')
   assert.ok(Array.isArray(featuredPayload.data.list))

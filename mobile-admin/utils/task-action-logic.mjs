@@ -84,8 +84,6 @@ export function buildStructuredCompletionResult(task, input = {}) {
   const locationAddress = normalizeString(source.locationAddress || source.locationName)
   const latitude = normalizeOptionalNumber(source.latitude)
   const longitude = normalizeOptionalNumber(source.longitude)
-  const scanCode = normalizeString(source.scanCode)
-  const scanSource = normalizeString(source.scanSource)
   const offlineDraftId = normalizeString(source.offlineDraftId)
   const offlineSavedAt = normalizeString(source.offlineSavedAt)
   const photoWatermarkText = normalizeString(source.photoWatermarkText)
@@ -96,7 +94,6 @@ export function buildStructuredCompletionResult(task, input = {}) {
     ? source.checklistResults.map((item) => normalizeChecklistResult(item)).filter(Boolean)
     : []
   const inspectionNote = normalizeString(source.inspectionNote)
-  const vin = normalizeString(source.vin).toUpperCase()
   const attachments = uniqueStrings([...assetIds, signatureAssetId, ...exceptionAssetIds])
   const metrics = {}
 
@@ -115,12 +112,6 @@ export function buildStructuredCompletionResult(task, input = {}) {
     }
   }
 
-  if (scanCode || scanSource) {
-    metrics.scan = {
-      ...(scanCode ? { code: scanCode } : {}),
-      ...(scanSource ? { source: scanSource } : {})
-    }
-  }
 
   if (offlineDraftId || offlineSavedAt) {
     metrics.offlineDraft = {
@@ -165,7 +156,6 @@ export function buildStructuredCompletionResult(task, input = {}) {
     ...(isMobileInspection ? { taskType } : {}),
     ...(summary ? { summary } : {}),
     ...(note ? { note } : {}),
-    ...(vin ? { vin } : {}),
     ...(attachments.length > 0 ? { assetIds: attachments } : {}),
     ...(checklist.length > 0 ? { checklist } : {}),
     ...(Object.keys(metrics).length > 0 ? { metrics } : {}),
