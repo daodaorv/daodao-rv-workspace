@@ -1011,10 +1011,6 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     return success(toOrderArchiveActionPayload(unarchivedOrder))
   })
 
-  app.put('/v1/orders/:id/status', { preHandler: [app.authenticate] }, async () => {
-    throw createHttpError(410, 'order status must be changed through order decision or fulfillment task flow')
-  })
-
   app.post('/v1/orders/:id/cancel', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const { id } = request.params as { id: string }

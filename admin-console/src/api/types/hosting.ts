@@ -97,7 +97,6 @@ export interface HostingOwnerCarApplicationRecord {
   fulfillmentAssigneeName?: string | null
   fulfillmentAssigneePhone?: string | null
   assetStatus?: string | null
-  vin?: string | null
   vehicleId?: string | null
   bindingId?: string | null
   contractNo?: string | null
@@ -313,33 +312,3 @@ export interface HostingIncomeLedgerPayload {
     pages: number
   }
 }
-
-export type StaticParkingStatus = 'pending' | 'approved' | 'rejected' | 'active' | 'expired' | 'cancelled' | (string & {})
-
-export interface StaticParkingApplicationRecord {
-  id: string
-  applicationNo?: string
-  accountId: string
-  vehicleId?: string | null
-  planType: 'outdoor' | 'indoor' | (string & {})
-  months: number
-  amount: number
-  status: StaticParkingStatus
-  reviewRemark?: string | null
-  contractNo?: string | null
-  contractUrl?: string | null
-  startDate?: string | null
-  endDate?: string | null
-  createdAt: string
-  updatedAt?: string
-}
-
-export interface StaticParkingApplicationListPayload { applications: StaticParkingApplicationRecord[]; pagination?: { current:number; pageSize:number; total:number; pages:number } }
-
-export interface StaticParkingLedgerPayload { records: StaticParkingApplicationRecord[]; pagination?: { current:number; pageSize:number; total:number; pages:number } }
-
-export interface StaticParkingReviewParams { id:string; action:'approve'|'reject'; remark?:string }
-
-export interface StaticParkingRenewParams { id:string; months:number }
-
-export interface StaticParkingRefundParams { id:string; amount?:number; reason?:string }

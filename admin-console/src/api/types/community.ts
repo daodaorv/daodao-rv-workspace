@@ -50,7 +50,8 @@ export interface AdminCommunityPostRecord {
   type: AdminCommunityPostType
   status: AdminCommunityPostStatus
   title: string
-  content: string
+  richContent: unknown
+  displayContent: string
   images: string[]
   tags: string[]
   location: string

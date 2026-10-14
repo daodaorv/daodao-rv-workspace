@@ -1,5 +1,52 @@
 # 内容模块变更记录
 
+## 2026-10-14-content-block-config-enabled-cleanup
+
+- 代码/API：内容装修区块的启停唯一使用外层 `enabled`；后端保存草稿、生成预览和发布快照时从 `config` 丢弃无效影子键 `config.enabled`。外层 `enabled`、`sort`、`title`、其他合法 `config` 字段和数据库结构不变。
+- 影响范围：PC 编辑端、小程序公开读取和后端发布校验均继续读取外层 `enabled`；移动管理端未发现内容装修调用。历史 `ContentPageVersion.snapshot` 和既有 JSONB 存量不做批量清洗，也不删除整个开放 `config`。
+- 验证：先以包含 `config.enabled` 的后端契约请求确认原行为失败，再实现归一化；实现后 `backend/tests/admin-content-operations.contract.test.ts` 9/9 通过，并在每次运行新建的 `daodao_test_run_*` 临时库中应用 189 条迁移验证。`daodao_dev` 与既有 `daodao_test` 未被写入。
+- 兼容与回滚：保存时忽略该无效键而非拒绝请求，降低旧客户端偶发传入的影响；不涉及 Prisma schema、migration、数据库数据或公开接口路径。回退后端归一化、测试和本条文档记录即可恢复原 JSON 透传行为。
+
+## 2026-10-13-content-draft-post-removal
+
+- 版本/日期：`2026-10-13-content-draft-post-removal`，2026-10-13。
+- 变更文档：`docs/项目分域盘点-2026-10-11.md`、本模块 CHANGELOG；API 删除重复的 `POST /api/admin/v1/content/pages/:key/draft`，schema 未改，PC 与小程序调用不变。
+- 事实与验证：后端该方法与 `PUT` 共用处理器，仓内产品端仅使用 `PUT`；原无效发布数据测试迁至 `PUT`，新增 `POST` 返回 404 断言。隔离临时库中定向后端契约 9/9 通过；仓外调用方未验证。
+- 兼容边界与回滚：未正式运营阶段不保留重复方法别名。若发现真实仓外消费者，应先核实依赖与迁移窗口，再评估恢复路由；不涉及数据库数据回滚。
+
+## 2026-10-13-content-draft-visibility-audit
+
+- 版本/日期：`2026-10-13-content-draft-visibility-audit`，2026-10-13。
+- 变更文档：`docs/项目分域盘点-2026-10-11.md`、本模块 CHANGELOG；代码、schema 和 API 行为未改。
+- 事实与范围：记录六个默认内容页面在开发库中均为未发布草稿、公开 API 却返回草稿 blocks 的运行证据；区分必须保留的 `PUT /draft`、待清理的 `POST /draft` 方法、待确认的页面 `/archive` 与必须保留的版本历史归档语义。
+- 验证：只读查询 `ContentPage` 状态，并对六个公开接口核对 HTTP 200、`status=draft` 和非空 blocks；定向核对后端路由、PC 调用和契约测试。未执行写库测试、真实设备或生产验收。
+- 兼容边界与回滚：此处仅记审计证据，尚未改变草稿可见性或归档生命周期；回滚只需移除本条和盘点段落，不涉及业务数据。
+
+## 2026-10-13-content-block-type-document-alignment
+
+- 版本/日期：`2026-10-13-content-block-type-document-alignment`，2026-10-13。
+- 变更文档：`miniprogram/docs/小程序端API.md`、本模块 CHANGELOG；代码、schema、API 行为未改。
+- 事实校正：旧 DDR-50 段落补全后端管理端当前允许的 11 种 block 类型，并明确允许配置类型与小程序六个页面实际消费的六种类型不同；不恢复旧 Banner/公告专用接口。
+- 验证：对照 `backend/src/routes/admin-content.ts` 的类型白名单、`miniprogram/api/content.ts` 的类型定义和 API 文档的页面锚点；未执行写库或真机验收。
+- 兼容边界与回滚：仅修正文档列表；若类型契约变化须同步后端、PC、小程序和文档，不以历史列表作为兼容依据。
+
+## 2026-10-12-content-contract-test-page-key
+
+- 版本：2026-10-12-content-contract-test-page-key
+- 代码/API：将小程序 P1 内容真实契约测试中残留的 `data.key` 断言收口为当前统一响应字段 `data.pageKey`；不改变后端接口、数据库或前端运行时行为。
+- 验证：已核对 `backend/src/routes/admin-content.ts`、`miniprogram/api/content.ts`、`miniprogram/docs/小程序端API.md` 及全仓精确引用；隔离 `daodao_test` 后端与内存 OSS 下，小程序真实 HTTP 契约 P0/P1/P2 七组、14 项全部通过；小程序 UI/单元测试 136/136 通过。
+- 兼容边界：不新增 `key` 兼容字段；`pageKey` 是内容页面响应的唯一字段。
+- 回滚：仅需回退本测试断言和本条记录，不涉及运行数据或数据库迁移。
+
+## 2026-10-11-content-decoration-legacy-api-removal
+
+- 版本：2026-10-11-content-decoration-legacy-api-removal
+- 代码/schema/API：删除旧 Banner/公告 GET/PUT 路由、PC 旧 API 封装、旧类型、旧页面逻辑、旧 seed 和 `ContentBanner`/`ContentNotice` 模型；小程序与测试统一使用 `content/pages/home`。
+- 数据库：新增删除旧内容表的 migration；开发库执行前需完成本批备份和 schema 验证，已应用历史 migration 保留不改写。
+- 验证：后端首页契约、四端精确引用检查、PC 内容 API 测试和类型检查；HBuilderX、微信开发者工具、真机和生产迁移仍需独立验收。
+- 兼容边界：未正式运营阶段不保留旧接口别名、双写或隐式回退；现有统一内容页面 blocks 为唯一事实源。
+- 回滚：通过开发库备份恢复被删除表数据，并回退本批代码与新增 migration；不执行生产回滚或发布。
+
 ## 2026.10.07-content-decoration-oss-assets
 
 - 版本：2026.10.07-content-decoration-oss-assets
@@ -92,3 +139,20 @@
 - 兼容边界：仅覆盖新上传，旧 URL 不迁移、不双写；新建对象需先产生稳定实体标识。
 - 验证：admin-console/backend typecheck 通过。
 - 回滚：回滚对应上传路由和编辑器注入器即可。
+
+# 2026-10-11（旧首页内容接口清理边界复核）
+
+- 版本：content-cleanup-audit-2026.10.11.1
+- 代码/schema/API：确认统一 `content/pages` 已是小程序主读取链路，但旧 `/v1/miniprogram/banners`、`/v1/miniprogram/notices` 仍被 PC API、契约测试、RBAC 测试和 smoke 使用；本批不删除，转为迁移后清除候选。
+- 验证：完成全仓精确引用核对；此前误判“无调用方”的盘点结论已修正。
+- 兼容边界：在调用方、数据表和测试迁移完成前保留旧接口，不新增调用；不得直接删除 `ContentBanner`/`ContentNotice` 读写链路。
+- 回滚：本批仅修改盘点和契约说明，无数据库或运行接口变更。
+
+# 2026-10-12（旧首页内容接口正式收口）
+
+- 版本：`content-cleanup-final-2026.10.12.1`
+- 当前事实：旧 `/v1/miniprogram/banners`、`/v1/miniprogram/notices` 及对应写入链路已完成清除；当前小程序首页统一使用 `content/pages/home`。`ContentBanner`、`ContentNotice` 运行模型已由 `20261011120000_drop_legacy_content_banner_notice` migration 删除。
+- 文档修正：上一条 2026-10-11 记录保留当时的迁移前核查结论，不再作为当前状态；`docs/contract-sync.md`、项目分域盘点和本条记录共同构成当前依据。
+- 验证：当前业务源码、四端 API、测试和契约文档精确检索未发现旧路由、旧封装或旧模型运行时引用；历史 migration 文件按治理规则保留，不作为运行实现。
+- 兼容边界：不恢复旧兼容入口，不保留双读/双写；外部调用方若未来被证明存在，必须另立迁移契约，不直接恢复旧路由。
+- 回滚：仅可通过前向迁移和新契约恢复业务能力；不得通过回滚或重放历史 migration 恢复已删除表，也不得修改 `_prisma_migrations`。

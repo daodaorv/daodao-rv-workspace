@@ -1,5 +1,13 @@
 # 优惠券模块变更记录
 
+## V2026.10.12-orphan-api-cleanup · 2026-10-12
+
+- 代码/API：删除 `miniprogram/api/coupon.ts` 中没有任何仓库内调用、且后端未注册对应 `/v1/coupons/:id/share` 路由的 `shareCoupon` 包装函数；保留优惠券领取、可用性、我的优惠券、邀请统计和分享中心已注册接口。
+- 影响范围：未修改后端路由、Prisma schema、数据库数据、邀请分享接口或优惠券页面。
+- 验证：`codebase-index` 预编辑上下文确认无直接调用；精确检索确认无 `shareCoupon`/`coupons/:id/share` 业务引用或注册路由；小程序 UI/单元测试 133/133 通过，`git diff --check` 通过。
+- 兼容边界：仓库外调用方未在本次源码证据范围内；如确有外部需求，应按现行后端契约重新设计，不恢复无后端实现的旧包装。
+- 回滚：恢复该函数即可，无数据库或运行时回滚。
+
 ## V0.1.1 · 2026-09-26
 
 - 变更文档：`docs/modules/coupons/CHANGELOG.md`，记录并发领取的修复与验证边界。
@@ -71,3 +79,10 @@
 - 规则纠正：日租抵用券严格按“1 张券 = 1 个可使用日”处理。PC 创建日租券时不再填写多日数量，后端发放实例固定为 1 个可用日；`quantity` 不再作为单张用户券的余额。
 - 兼容边界：现有已发放多单位测试数据不会被自动拆分；真实运营数据启用前需按一张一日重新生成或迁移。
 - 验证：backend、admin-console typecheck 通过；小程序优惠券测试需重新执行。
+## 2026-10-12 · miniprogram-orphan-availability-helper-cleanup
+
+- 版本/日期：`2026.10.12-miniprogram-orphan-availability-helper-cleanup-v1`，2026-10-12。
+- 代码/API：删除小程序 `miniprogram/api/coupon.ts` 中没有调用方的 `checkCouponAvailability` 及其专用参数/结果类型；后端 `/v1/coupons/check-availability` 和后端契约测试保留，不把客户端封装清除误判为后端接口下线。
+- 验证：删除前以 `codebase-index` 调用关系和全仓精确检索核对；小程序 UI/单元测试 133/133 通过，索引刷新后 `main` 为 `ready` 且无陈旧条目；其余优惠券列表、详情、领取、我的优惠券和邀请链路未修改。
+- 兼容边界：仓库外客户端调用不在当前源码证据范围；新增页面应重新按现行后端契约接入。
+- 回滚：从 Git 历史恢复 helper 与两个类型即可。

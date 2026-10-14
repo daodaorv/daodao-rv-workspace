@@ -48,7 +48,7 @@
         <el-form-item v-else label="其他付款方名称"><el-input v-model="payerName" maxlength="120" placeholder="仅记录本单付款责任方，不创建合作方账号" /></el-form-item>
         <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" maxlength="1000" /></el-form-item>
       </el-form>
-      <p>车架号在接收核验时补齐，不要求现场手工录入。创建预约不产生租金、押金或停车应收。</p>
+      <p>请从车辆库选择所属门店车辆并核对车牌。创建预约不产生租金、押金或停车应收。</p>
       <template #footer><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="loadingOptions" @click="save">提交预约</el-button></template>
     </el-dialog>
   </section>

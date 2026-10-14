@@ -61,13 +61,15 @@ describe('media library API contract', () => {
     expect(audit.json()).toMatchObject({ code: 0, data: expect.arrayContaining([expect.objectContaining({ after: expect.objectContaining({ dryRun: false }) })]) })
   })
 
-  it('rejects arbitrary reference writes and unscoped OSS prefixes', async () => {
+  it('does not expose generic reference writes while keeping reference reads and scoped OSS listing', async () => {
     const headers = { authorization: `Bearer ${adminToken}` }
     const asset = await prisma.fileAsset.create({ data: { kind: 'media-library-test', url: '', path: 'test', filename: 'test.jpg', mimeType: 'image/jpeg', size: 1 } })
     try {
       const reference = await app.inject({ method: 'POST', url: `/api/admin/v1/media-library/assets/${asset.id}/references`, headers, payload: { ownerType: 'supplier_settlement', ownerId: 'forged-id', field: 'proof', purpose: 'evidence', visibility: 'private' } })
-      expect(reference.statusCode).toBe(410)
-      expect(reference.json()).toMatchObject({ code: 410 })
+      expect(reference.statusCode).toBe(404)
+      const referenceList = await app.inject({ method: 'GET', url: `/api/admin/v1/media-library/assets/${asset.id}/references`, headers })
+      expect(referenceList.statusCode).toBe(200)
+      expect(referenceList.json()).toMatchObject({ code: 0, data: [] })
       const privatePrefix = await app.inject({ method: 'GET', url: '/api/admin/v1/media-library/oss/objects?prefix=private/users/u1/identity/', headers })
       expect(privatePrefix.statusCode).toBe(200)
       expect(privatePrefix.json()).toMatchObject({ code: 0, data: { configured: expect.any(Boolean), items: expect.any(Array) } })

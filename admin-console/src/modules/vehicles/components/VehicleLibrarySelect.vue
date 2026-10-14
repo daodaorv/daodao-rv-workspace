@@ -4,8 +4,8 @@
     <el-select v-model="storeId" :disabled="disabled || loading" filterable clearable placeholder="请选择门店" @change="changeStore">
       <el-option v-for="item in stores" :key="item.id" :label="item.name" :value="item.id" />
     </el-select>
-    <el-select :model-value="modelValue || undefined" :disabled="disabled || !storeId || loading" :loading="loading" filterable clearable placeholder="请选择车辆（车牌 / VIN）" @update:model-value="selectVehicle">
-      <el-option v-for="item in options" :key="item.id" :value="item.id" :label="`${item.licensePlate || '未上牌'} · ${item.name} · ${item.vin || item.id}`" />
+    <el-select :model-value="modelValue || undefined" :disabled="disabled || !storeId || loading" :loading="loading" filterable clearable placeholder="请选择车辆（车牌 / 名称）" @update:model-value="selectVehicle">
+      <el-option v-for="item in options" :key="item.id" :value="item.id" :label="`${item.licensePlate || '未上牌'} · ${item.name}`" />
     </el-select>
     <small v-if="!loading && !error && storeId && !options.length">该门店下暂无可选车辆，请先在车辆库入库。</small>
   </div>

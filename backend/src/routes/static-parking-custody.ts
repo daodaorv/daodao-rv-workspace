@@ -7,6 +7,7 @@ import { createHttpError, getAdminDataScope, ensureAdminActionPermission } from 
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { readOssAssetContent } from '../services/media-asset-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
+import { addStaticParkingPeriods } from '../lib/static-parking-months.js'
 
 const base = '/v1/hosting/static-parking'
 const params = z.object({ id: z.string().min(1) })
@@ -141,6 +142,17 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
     const scope = await parkingStaffScope(app, request)
     return success(await app.prisma.staticParkingApplication.findMany({ where: scope, include: includeApplication, orderBy: { createdAt: 'desc' }, take: 200 }))
   })
+  app.get(`${base}/workbench/vehicles`, { preHandler: [app.authenticate] }, async request => {
+    const scope = await parkingStaffScope(app, request)
+    const storeId = scope.storeId
+    if (typeof storeId !== 'string' || !storeId) return success([])
+    return success(await app.prisma.vehicle.findMany({
+      where: { storeId, licensePlate: { not: null }, status: { not: 'retired' } },
+      select: { id: true, name: true, licensePlate: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: 200
+    }))
+  })
   app.post(`${base}/:id/media`, { preHandler: [app.authenticate] }, async request => {
     const { id } = params.parse(request.params)
     await staffApplication(app, request, id)
@@ -161,7 +173,7 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
   app.post(`${base}/:id/intake`, { preHandler: [app.authenticate] }, async request => {
     const { id } = params.parse(request.params)
     const a = await staffApplication(app, request, id)
-    const body = z.object({ vin: z.string().trim().toUpperCase().regex(/^[A-HJ-NPR-Z0-9]{17}$/), licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80), mileage: z.number().int().min(0).max(10000000), description: text, mediaIds: mediaIds.refine(ids => ids.length > 0, '请上传验车照片或视频'), signerName: z.string().trim().min(1).max(40) }).parse(request.body)
+    const body = z.object({ vehicleId: z.string().trim().min(1), licensePlate: z.string().trim().toUpperCase().min(5).max(15), vehicleName: z.string().trim().min(1).max(80), mileage: z.number().int().min(0).max(10000000), description: text, mediaIds: mediaIds.refine(ids => ids.length > 0, '请上传验车照片或视频'), signerName: z.string().trim().min(1).max(40) }).parse(request.body)
     if (!a.storeId) throw createHttpError(409, '缺少交付门店')
     if (a.store?.status !== 'active' || !((a.parkingType || a.plan.parkingType) === 'indoor' ? a.store.staticParkingIndoor : a.store.staticParkingOutdoor)) throw createHttpError(409, '交付门店当前不能提供该场地服务，请联系管理人员')
     if (a.vehicle) throw createHttpError(409, '车辆已经入场')
@@ -171,19 +183,16 @@ async function defineStaffStaticParkingCustody(app: FastifyInstance) {
       const claimed = await tx.staticParkingApplication.updateMany({ where: { id, status: 'APPROVED', paymentStatus: 'PAID', storeId: a.storeId, assigneeId: a.assigneeId }, data: { status: 'ACTIVE' } })
       if (!claimed.count) throw createHttpError(409, '需审核通过并支付后才能验车入场，或任务已变更')
       const startAt = new Date()
-      const endAt = new Date(startAt)
-      const day = endAt.getUTCDate()
-      endAt.setUTCDate(1); endAt.setUTCMonth(endAt.getUTCMonth() + a.months)
-      const lastDay = new Date(Date.UTC(endAt.getUTCFullYear(), endAt.getUTCMonth() + 1, 0)).getUTCDate()
-      endAt.setUTCDate(Math.min(day, lastDay))
+      const prepaidRenewals = await tx.staticParkingRenewal.findMany({ where: { applicationId: id, status: 'PAID' }, select: { months: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+      const endAt = addStaticParkingPeriods(startAt, [a.months, ...prepaidRenewals.map(renewal => renewal.months)])
       await tx.staticParkingApplication.update({ where: { id }, data: { startAt, endAt } })
       const media = await resolveMedia(tx, body.mediaIds, id, request.user.sub)
-      const libraryVehicle = await tx.vehicle.findUnique({ where: { vin: body.vin } })
+      const libraryVehicle = await tx.vehicle.findUnique({ where: { id: body.vehicleId } })
       if (!libraryVehicle) throw createHttpError(409, '请先在车辆库完成入库，再选择车辆验收入场')
       if (libraryVehicle.storeId !== a.storeId || libraryVehicle.licensePlate !== body.licensePlate) throw createHttpError(409, '车辆库中的门店或车牌与交付资料不一致')
       const uses = Array.isArray(libraryVehicle.businessForms) ? libraryVehicle.businessForms.filter((v): v is string => typeof v === 'string') : []
       await tx.vehicle.update({ where: { id: libraryVehicle.id }, data: { businessForms: [...new Set([...uses, 'static_hosting'])] } })
-      const vehicle = await tx.staticParkingVehicle.create({ data: { libraryVehicleId: libraryVehicle.id, applicationId: id, vin: body.vin, licensePlate: body.licensePlate, vehicleName: libraryVehicle.name, mileage: body.mileage, inspectorId: request.user.sub } })
+      const vehicle = await tx.staticParkingVehicle.create({ data: { libraryVehicleId: libraryVehicle.id, applicationId: id, licensePlate: body.licensePlate, vehicleName: libraryVehicle.name, mileage: body.mileage, inspectorId: request.user.sub } })
       const record = await tx.staticParkingRecord.create({ data: { vehicleId: vehicle.id, kind: 'intake', category: 'inspection', description: `${body.description}\n交车确认人：${body.signerName}`, occurredAt: startAt, media, authorId: request.user.sub } })
       await createMediaReferences(tx, media, 'static-parking-record', record.id, 'media', 'evidence')
       await audit(tx, request, 'intake', vehicle.id)
@@ -229,7 +238,7 @@ async function registerCustodyRoutes(app: FastifyInstance, defineRoutes: (instan
   await app.register(async instance => {
     instance.setErrorHandler((error: FastifyError, request, reply) => {
       if (error instanceof z.ZodError) return reply.status(400).send({ code: 400, message: '请检查必填信息、格式及日期', data: null })
-      if (error.code === 'P2002') return reply.status(409).send({ code: 409, message: '该车辆已入场或车牌、VIN已被占用', data: null })
+      if (error.code === 'P2002') return reply.status(409).send({ code: 409, message: '该车辆已入场或车牌已被占用', data: null })
       const status = error.statusCode || 500
       request.log.error(error)
       return reply.status(status).send({ code: status, message: status === 500 ? '托管服务处理失败' : error.message, data: null })

@@ -4,9 +4,7 @@
 
 import {
   normalizeCampsiteDetail,
-  normalizeCampsiteListItem,
-  normalizeCampsiteListResponse,
-  normalizeCampsiteReviewsResponse
+  normalizeCampsiteListResponse
 } from '@/utils/campsite';
 import { request, type ResponseData } from '@/utils/request';
 
@@ -71,7 +69,6 @@ export interface CampsiteDetail {
   facilities: Facility[];
   siteTypes: SiteType[];
   description: string;
-  richContent?: unknown;
   richContent?: unknown;
   checkInNotices: string[]; // 入住须知列表（从后端获取）
   cancellationPolicy: CancellationPolicy[]; // 取消政策列表（从后端获取）
@@ -246,47 +243,6 @@ export interface CampsiteCancelResult {
 }
 
 /**
- * 价格计算参数
- */
-export interface PriceCalculateParams extends Record<string, unknown> {
-  campsiteId: string;
-  siteTypeId: string;
-  checkInDate: string;
-  checkOutDate: string;
-  guests: number;
-}
-
-/**
- * 价格计算响应
- */
-export interface PriceCalculateResponse {
-  siteFee: number;
-  cleaningFee: number;
-  serviceFee: number;
-  totalPrice: number;
-  nights: number;
-}
-
-/**
- * 营位可用性检查参数
- */
-export interface AvailabilityCheckParams extends Record<string, unknown> {
-  campsiteId: string;
-  siteTypeId: string;
-  checkInDate: string;
-  checkOutDate: string;
-}
-
-/**
- * 营位可用性响应
- */
-export interface AvailabilityCheckResponse {
-  available: boolean;
-  remainingCount: number;
-  message?: string;
-}
-
-/**
  * 获取营地列表
  * @param params 查询参数
  */
@@ -361,88 +317,3 @@ export const cancelCampsiteBooking = (orderNo: string, reason?: string): Promise
     }
   }).then((response) => response.data);
 };
-
-/**
- * 计算营地预订价格
- * @param params 价格计算参数
- */
-export const calculateCampsitePrice = (params: PriceCalculateParams): Promise<ResponseData<PriceCalculateResponse>> => {
-  return request({
-    url: '/v1/campsites/calculate-price',
-    method: 'POST',
-    data: params
-  });
-};
-
-/**
- * 检查营位可用性
- * @param params 可用性检查参数
- */
-export const checkCampsiteAvailability = (params: AvailabilityCheckParams): Promise<ResponseData<AvailabilityCheckResponse>> => {
-  return request({
-    url: '/v1/campsites/check-availability',
-    method: 'POST',
-    data: params
-  });
-};
-
-/**
- * 获取营地评价列表
- * @param campsiteId 营地ID
- * @param page 页码
- * @param pageSize 每页数量
- */
-export const getCampsiteReviews = (
-  campsiteId: string,
-  page: number = 1,
-  pageSize: number = 10
-): Promise<ResponseData<{ list: Review[]; total: number; hasMore: boolean }>> => {
-  return request({
-    url: `/v1/campsites/${campsiteId}/reviews`,
-    method: 'GET',
-    data: { page, pageSize }
-  }).then((response) => ({
-    ...response,
-    data: normalizeCampsiteReviewsResponse(response.data) as { list: Review[]; total: number; hasMore: boolean }
-  }));
-};
-
-/**
- * 获取附近营地
- * @param latitude 纬度
- * @param longitude 经度
- * @param radius 半径（公里）
- * @param limit 返回数量
- */
-export const getNearbyCampsites = (
-  latitude: number,
-  longitude: number,
-  radius: number = 50,
-  limit: number = 10
-): Promise<ResponseData<Campsite[]>> => {
-  return request({
-    url: '/v1/campsites/nearby',
-    method: 'GET',
-    data: { latitude, longitude, radius, limit }
-  }).then((response) => ({
-    ...response,
-    data: Array.isArray(response.data) ? response.data.map((item) => normalizeCampsiteListItem(item)) as Campsite[] : []
-  }));
-};
-
-/**
- * 获取热门营地
- * @param limit 返回数量
- */
-export const getHotCampsites = (limit: number = 10): Promise<ResponseData<Campsite[]>> => {
-  return request({
-    url: '/v1/campsites/hot',
-    method: 'GET',
-    data: { limit }
-  }).then((response) => ({
-    ...response,
-    data: Array.isArray(response.data) ? response.data.map((item) => normalizeCampsiteListItem(item)) as Campsite[] : []
-  }));
-};
-
-

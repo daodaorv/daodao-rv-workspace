@@ -56,7 +56,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
   app.post('/v1/cooperation/services', { preHandler: [app.authenticate] }, async request => {
     const scope = await scopeFor(app, request)
     const parsed = serviceInput.safeParse(request.body)
-    if (!parsed.success) throw createHttpError(400, '请完整填写车辆、服务、付款责任方及有效预约时间；不接受预计费用或手动车架号')
+    if (!parsed.success) throw createHttpError(400, '请完整填写车辆、服务、付款责任方及有效预约时间；不接受预计费用或额外字段')
     const { requestId, payer, ...body } = parsed.data
     if (scope.type !== 'platform' && scope.storeId !== body.storeId) throw createHttpError(403, '无权为该门店录入服务')
     const id = 'cs-' + requestId

@@ -22,6 +22,7 @@ services:
 
   backend:
     container_name: daodao-backend
+    image: daodaorvremote-latest-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile

@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process'
 
 import { parseSimpleEnvSource } from '../../scripts/docker-backend.lib.mjs'
 import {
-  DEFAULT_HBUILDERX_CANDIDATES,
-  DEFAULT_WECHAT_CLI_CANDIDATES,
+  getDefaultHBuilderXCandidates,
+  getDefaultWechatCliCandidates,
   createToolchainFailureMessage,
   parseWechatCliHelpOutput,
   resolveWindowsToolPath
@@ -86,12 +86,12 @@ if (process.platform !== 'win32') {
 const env = loadToolchainEnv({ projectRoot, workspaceRoot })
 const hbuilderxResolution = resolveWindowsToolPath({
   configuredPath: env.HBUILDERX_PATH,
-  candidates: DEFAULT_HBUILDERX_CANDIDATES,
+  candidates: getDefaultHBuilderXCandidates(env),
   existsSync: fs.existsSync
 })
 const wechatCliResolution = resolveWindowsToolPath({
   configuredPath: env.WECHAT_DEVTOOLS_PATH,
-  candidates: DEFAULT_WECHAT_CLI_CANDIDATES,
+  candidates: getDefaultWechatCliCandidates(env),
   existsSync: fs.existsSync
 })
 

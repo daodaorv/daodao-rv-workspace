@@ -8,7 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { AdminAftersaleAssetUploadPayload, AdminIncidentListPayload, AdminIncidentListQuery, AdminIncidentRecord, AdminIncidentExpenseListPayload, AdminIncidentExpenseListQuery, AdminIncidentExpenseRecord, AdminIncidentReconciliationExportPayload, AdminIncidentReconciliationExportQuery, AdminIncidentVendorSettlementListPayload, AdminIncidentVendorSettlementListQuery, AdminIncidentVendorSettlementRecord, AdminIncidentResolutionListPayload, AdminIncidentResolutionListQuery, AdminIncidentResolutionRecord, AdminRenewalListPayload, AdminRenewalListQuery, AdminRenewalRecord, CreateAdminIncidentReportParams, CreateAdminIncidentExpenseParams, CreateAdminIncidentResolutionParams, CreateAdminIncidentVendorSettlementParams, ReviewAdminIncidentExpenseParams, ReviewAdminRenewalParams, SubmitAdminIncidentProductionResolutionClaimCallbackParams, SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams, SubmitAdminIncidentResolutionClaimCallbackParams, SubmitAdminIncidentVendorSettlementPaymentCallbackParams, UpdateAdminIncidentExpenseTaxValidationParams, UpdateAdminIncidentResolutionStatusParams, UpdateAdminIncidentVendorSettlementPaymentProofParams, UpdateAdminIncidentVendorSettlementStatusParams, UpdateAdminIncidentStatusParams } from './types/aftersale'
+import type { AdminAftersaleAssetUploadPayload, AdminIncidentListPayload, AdminIncidentListQuery, AdminIncidentRecord, AdminIncidentExpenseListPayload, AdminIncidentExpenseListQuery, AdminIncidentExpenseRecord, AdminIncidentReconciliationExportPayload, AdminIncidentReconciliationExportQuery, AdminIncidentVendorSettlementListPayload, AdminIncidentVendorSettlementListQuery, AdminIncidentVendorSettlementRecord, AdminIncidentResolutionListPayload, AdminIncidentResolutionListQuery, AdminIncidentResolutionRecord, AdminRenewalListPayload, AdminRenewalListQuery, AdminRenewalRecord, CreateAdminIncidentReportParams, CreateAdminIncidentExpenseParams, CreateAdminIncidentResolutionParams, CreateAdminIncidentVendorSettlementParams, ReviewAdminIncidentExpenseParams, ReviewAdminRenewalParams, SubmitAdminIncidentResolutionClaimCallbackParams, SubmitAdminIncidentVendorSettlementPaymentCallbackParams, UpdateAdminIncidentExpenseTaxValidationParams, UpdateAdminIncidentResolutionStatusParams, UpdateAdminIncidentVendorSettlementPaymentProofParams, UpdateAdminIncidentVendorSettlementStatusParams, UpdateAdminIncidentStatusParams } from './types/aftersale'
 
 export type { AdminAftersaleAssetUploadPayload } from './types/aftersale'
 
@@ -420,10 +420,6 @@ export function bindAdminIncidentAssets(incidentId: string, assetIds: string[]) 
   })
 }
 
-export function uploadAdminIncidentResolutionAsset(resolutionId: string, file: File) {
-  return uploadAftersaleAsset(`/admin/v1/orders/incidents/resolutions/${encodeRequiredPathParam(resolutionId, 'resolutionId')}/assets/upload`, file)
-}
-
 export function uploadAdminIncidentExpenseAsset(expenseId: string, file: File, purpose: 'invoice' | 'evidence' | 'attachment' = 'invoice') {
   return uploadAftersaleAsset(`/admin/v1/orders/incidents/expenses/${encodeRequiredPathParam(expenseId, 'expenseId')}/assets/upload?purpose=${purpose}`, file)
 }
@@ -513,19 +509,6 @@ export function submitAdminIncidentResolutionClaimCallback(data: SubmitAdminInci
   const input = data as Partial<SubmitAdminIncidentResolutionClaimCallbackParams> | null | undefined
   return request<AdminIncidentResolutionRecord>(
     `/admin/v1/orders/incidents/resolutions/${encodeRequiredPathParam(input?.resolutionId, 'resolutionId')}/claim-callback`,
-    {
-      method: 'POST',
-      body: JSON.stringify(buildIncidentClaimCallbackBody(input))
-    }
-  )
-}
-
-export function submitAdminIncidentProductionResolutionClaimCallback(
-  data: SubmitAdminIncidentProductionResolutionClaimCallbackParams
-) {
-  const input = data as Partial<SubmitAdminIncidentProductionResolutionClaimCallbackParams> | null | undefined
-  return request<AdminIncidentResolutionRecord>(
-    `/admin/v1/orders/incidents/resolutions/${encodeRequiredPathParam(input?.resolutionId, 'resolutionId')}/production-claim-callback`,
     {
       method: 'POST',
       body: JSON.stringify(buildIncidentClaimCallbackBody(input))
@@ -629,19 +612,6 @@ export function submitAdminIncidentVendorSettlementPaymentCallback(
   const input = data as Partial<SubmitAdminIncidentVendorSettlementPaymentCallbackParams> | null | undefined
   return request<AdminIncidentVendorSettlementRecord>(
     `/admin/v1/orders/incidents/vendor-settlements/${encodeRequiredPathParam(input?.settlementId, 'settlementId')}/payment-callback`,
-    {
-      method: 'POST',
-      body: JSON.stringify(buildIncidentVendorSettlementPaymentCallbackBody(input))
-    }
-  )
-}
-
-export function submitAdminIncidentProductionVendorSettlementPaymentCallback(
-  data: SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams
-) {
-  const input = data as Partial<SubmitAdminIncidentProductionVendorSettlementPaymentCallbackParams> | null | undefined
-  return request<AdminIncidentVendorSettlementRecord>(
-    `/admin/v1/orders/incidents/vendor-settlements/${encodeRequiredPathParam(input?.settlementId, 'settlementId')}/production-payment-callback`,
     {
       method: 'POST',
       body: JSON.stringify(buildIncidentVendorSettlementPaymentCallbackBody(input))

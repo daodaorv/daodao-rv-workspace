@@ -20,16 +20,20 @@ export interface Address {
   district: string
   /** 详细地址 */
   detail: string
+  /** 地址标签 */
+  tag?: string
   /** 是否为默认地址 */
   isDefault: boolean
   /** 创建时间 */
   createdAt?: string
+  /** 更新时间 */
+  updatedAt?: string
 }
 
 /**
  * 创建地址参数
  */
-export interface CreateAddressParams extends Record<string, unknown> {
+export interface CreateAddressParams {
   /** 收货人姓名 */
   name: string
   /** 手机号 */
@@ -42,6 +46,8 @@ export interface CreateAddressParams extends Record<string, unknown> {
   district: string
   /** 详细地址 */
   detail: string
+  /** 地址标签 */
+  tag?: string
   /** 是否设为默认 */
   isDefault?: boolean
 }
@@ -49,7 +55,7 @@ export interface CreateAddressParams extends Record<string, unknown> {
 /**
  * 更新地址参数
  */
-export interface UpdateAddressParams extends Record<string, unknown> {
+export interface UpdateAddressParams {
   /** 收货人姓名 */
   name?: string
   /** 手机号 */
@@ -62,6 +68,8 @@ export interface UpdateAddressParams extends Record<string, unknown> {
   district?: string
   /** 详细地址 */
   detail?: string
+  /** 地址标签 */
+  tag?: string
   /** 是否设为默认 */
   isDefault?: boolean
 }

@@ -435,18 +435,6 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.ok(statusesPayload.data.some((item) => item.code === 'ready'))
       assert.ok(statusesPayload.data.some((item) => item.code === 'in_use'))
 
-      const updatePayload = await requestJsonAllowFailure(`/v1/orders/${createdOrder.orderNo}/status`, {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify({ status: 'ready' })
-      })
-      assert.equal(updatePayload.status, 410)
-      assert.equal(updatePayload.payload.code, 410)
-      assert.equal(
-        updatePayload.payload.message,
-        'order status must be changed through order decision or fulfillment task flow'
-      )
-
       const readyDetailPayload = await requestJson(`/v1/orders/${createdOrder.orderNo}`, {
         headers
       })
@@ -682,6 +670,8 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
       assert.equal(proofDetailPayload.data.latestTransferProofReviewStatus, 'pending')
       assert.ok(Array.isArray(proofDetailPayload.data.transferProofs))
       assert.ok(proofDetailPayload.data.transferProofs.length > 0)
+      assert.deepEqual(proofDetailPayload.data.transferProofs[0].assetIds, [uploadedProofUrl.assetId])
+      assert.equal('imageUrls' in proofDetailPayload.data.transferProofs[0], false)
       assert.equal(proofDetailPayload.data.transferProofs[0].remark, 'miniprogram contract transfer proof')
       assert.equal(proofDetailPayload.data.transferProofs[0].reviewStatus, 'pending')
 

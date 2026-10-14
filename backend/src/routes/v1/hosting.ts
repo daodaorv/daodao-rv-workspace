@@ -1,4 +1,5 @@
 import { createBusinessHttpError } from '../../lib/http-error.js'
+import { addStaticParkingMonths } from '../../lib/static-parking-months.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
@@ -212,35 +213,66 @@ export async function registerHostingRoutes(app: FastifyInstance) {
   app.post('/v1/hosting/static-parking/payments/:paymentId/callback', async (_req, reply) => sendError(reply, 403, '不支持未经验证的支付回调'))
   app.post('/v1/hosting/static-parking/:id/renew', { preHandler: [app.authenticate] }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params)
-    const body = z.object({ months: z.number().int().min(1).max(36) }).parse(req.body)
+    const body = z.object({
+      months: z.union([z.literal(1), z.literal(3), z.literal(12)]),
+      confirmedAmount: z.number().int().positive(),
+      method: z.enum(['balance', 'wechat', 'alipay']).default('balance'),
+      authCode: z.string().trim().optional()
+    }).parse(req.body)
     const idempotencyKey = String(req.headers['idempotency-key'] ?? '').trim()
     if (!idempotencyKey || idempotencyKey.length > 120) return sendError(reply, 400, '请提供有效的幂等键')
-    const methodBody = z.object({ method: z.enum(['balance', 'wechat', 'alipay']).default('balance'), authCode: z.string().trim().optional() }).parse(req.body)
-    if (methodBody.method === 'wechat' || methodBody.method === 'alipay') {
+    const previous = await app.prisma.staticParkingRenewal.findUnique({ where: { idempotencyKey } })
+    if (previous) {
+      const ownedApplication = await app.prisma.staticParkingApplication.findFirst({ where: { id: previous.applicationId, accountId: req.user.sub } })
+      if (!ownedApplication) throw createBusinessHttpError(409, '幂等键已用于其他申请')
+      if (previous.applicationId !== id || previous.months !== body.months || previous.amount !== body.confirmedAmount) throw createBusinessHttpError(409, '幂等键已用于其他续费请求')
+      if (previous.status === 'PAID') return success(previous)
+      if (body.method === 'balance') throw createBusinessHttpError(409, '该续费已有在线支付处理中')
+      const payment = await createUnifiedBusinessPayment({ businessType: 'static_parking_renewal', businessId: previous.id, accountId: req.user.sub, provider: body.method, amount: previous.amount, authCode: body.authCode ?? '' })
+      return success({ renewal: previous, paymentNo: payment.paymentNo, paymentParams: payment.paymentParams })
+    }
+    if (body.method === 'wechat' || body.method === 'alipay') {
       const application = await app.prisma.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub }, include: { plan: true } })
       if (!application) throw createBusinessHttpError(404, '申请不存在')
-      if (application.status !== 'APPROVED' || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')
-      const amount = application.plan.monthlyFee * body.months
+      if (!['APPROVED', 'ACTIVE'].includes(application.status) || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')
+      const currentPlan = await app.prisma.staticParkingPlan.findFirst({ where: { parkingType: application.plan.parkingType, vehicleType: application.plan.vehicleType, months: body.months, active: true, packageFee: { gt: 0 } } })
+      if (!currentPlan) throw createBusinessHttpError(409, '当前续费周期暂无上架套餐')
+      const amount = currentPlan.packageFee
+      if (body.confirmedAmount !== amount) throw createBusinessHttpError(409, '套餐价格已更新，请重新确认金额')
       const renewal = await app.prisma.staticParkingRenewal.upsert({ where: { idempotencyKey }, update: {}, create: { applicationId: id, months: body.months, amount, status: 'PENDING', idempotencyKey } })
+      if (renewal.applicationId !== id || renewal.months !== body.months || renewal.amount !== body.confirmedAmount) throw createBusinessHttpError(409, '幂等键已用于其他续费请求')
       if (renewal.status === 'PAID') return success(renewal)
-      const payment = await createUnifiedBusinessPayment({ businessType: 'static_parking_renewal', businessId: renewal.id, accountId: req.user.sub, provider: methodBody.method, amount, authCode: methodBody.authCode ?? '' })
+      const payment = await createUnifiedBusinessPayment({ businessType: 'static_parking_renewal', businessId: renewal.id, accountId: req.user.sub, provider: body.method, amount: renewal.amount, authCode: body.authCode ?? '' })
       return success({ renewal, paymentNo: payment.paymentNo, paymentParams: payment.paymentParams })
     }
     const renewal = await app.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`static_parking_renewal:${idempotencyKey}`}, 0))`
       const existing = await tx.staticParkingRenewal.findUnique({ where: { idempotencyKey } })
-      if (existing) return existing
+      if (existing) {
+        if (existing.applicationId !== id || existing.months !== body.months || existing.amount !== body.confirmedAmount) throw createBusinessHttpError(409, '幂等键已用于其他续费请求')
+        return existing
+      }
+      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${req.user.sub} FOR UPDATE`
+      await tx.$queryRaw`SELECT "id" FROM "StaticParkingApplication" WHERE "id" = ${id} FOR UPDATE`
       const application = await tx.staticParkingApplication.findFirst({ where: { id, accountId: req.user.sub }, include: { plan: true } })
       if (!application) throw createBusinessHttpError(404, '申请不存在')
-      if (application.status !== 'APPROVED' || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')
-      const amount = application.plan.monthlyFee * body.months
+      if (!['APPROVED', 'ACTIVE'].includes(application.status) || application.paymentStatus !== 'PAID') throw createBusinessHttpError(409, '申请当前状态不可续费')
+      const currentPlan = await tx.staticParkingPlan.findFirst({ where: { parkingType: application.plan.parkingType, vehicleType: application.plan.vehicleType, months: body.months, active: true, packageFee: { gt: 0 } } })
+      if (!currentPlan) throw createBusinessHttpError(409, '当前续费周期暂无上架套餐')
+      const amount = currentPlan.packageFee
+      if (body.confirmedAmount !== amount) throw createBusinessHttpError(409, '套餐价格已更新，请重新确认金额')
       const debited = await tx.account.updateMany({ where: { id: req.user.sub, balance: { gte: amount } }, data: { balance: { decrement: amount } } })
       if (!debited.count) throw createBusinessHttpError(409, '余额不足，请先充值')
       const account = await tx.account.findUniqueOrThrow({ where: { id: req.user.sub } })
       const created = await tx.staticParkingRenewal.create({ data: { applicationId: application.id, months: body.months, amount, status: 'PAID', idempotencyKey } })
       await tx.staticParkingPayment.create({ data: { applicationId: application.id, amount, status: 'PAID', transactionNo: `BAL-RENEW-${created.id}` } })
       await tx.walletTransaction.create({ data: { accountId: req.user.sub, type: 'expense', source: 'static_parking', status: 'completed', amount: -amount, balanceAfter: account.balance, description: '静态停放续费', relatedType: 'static_parking_renewal', relatedId: created.id } })
+      if (application.endAt) {
+        const next = addStaticParkingMonths(application.endAt, body.months)
+        await tx.staticParkingApplication.update({ where: { id }, data: { endAt: next, nextRenewalAt: next } })
+      }
       return created
-    }, { isolationLevel: 'Serializable' })
+    }, { isolationLevel: 'ReadCommitted' })
     return success(renewal)
   })
   app.post('/v1/hosting/static-parking/:id/refund', { preHandler: [app.authenticate] }, async (req, reply) => {

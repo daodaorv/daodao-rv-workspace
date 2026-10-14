@@ -1,4 +1,14 @@
 # 认证模块变更记录
+
+## 2026-10-12 · remove-unregistered-auth-implementation
+
+- 版本/日期：`2026.10.12-remove-unregistered-auth-implementation-v1`，2026-10-12。
+- 代码/API：删除旧 `backend/src/modules/auth/` 中剩余的 `service.ts`、`schemas.ts`，以及仅供旧 service 使用的 `backend/src/utils/password.ts`、`tokens.ts`；不更改当前 `backend/src/routes/v1/auth.ts`、`backend/src/lib/auth.ts`、会话服务或已注册接口。
+- 证据：旧 `modules/auth/routes.ts` 已在前批删除；当前 `backend/src/app.ts` 注册 `routes/v1/auth.ts`。全仓精确引用检索未发现四文件被当前源码、测试、seed 或脚本调用；旧 service 还包含与当前认证政策不一致的默认密码路径。
+- 验证（历史快照）：后端类型检查通过；认证契约测试在 `daodao_test` 经当时 187 条迁移状态核对、隔离 seed 后 7/7 通过；根 lint 检查 823 文件，阻断项与警告均为 0。当前迁移状态和索引状态以项目治理基线及实时命令为准。
+- 兼容边界：仅清除未注册的旧实现；不删除 `backend/src/lib/auth.ts` 或认证安全契约。若发现仓库外依赖，先确认调用入口与授权边界，再决定是否恢复。
+- 回滚：可从 Git 历史恢复四文件；不得直接恢复已删除的旧路由或默认密码登录行为。
+
 ## v0.7.0 - 2026-10-08
 
 - 后端：`Account.avatar` URL 字段删除，新增可空唯一 `avatarAssetId` 关联 `FileAsset`；个人资料只接受当前账号上传的公共 OSS 头像资产 ID，校验 OSS、图片 MIME、`public/users/{accountId}/avatar` 目录和引用替换事务。
@@ -6,6 +16,14 @@
 - 小程序：头像上传、完善资料和编辑资料只保存资产 ID，临时路径只用于本地预览；跳过完善资料不写默认 URL。
 - 验证：头像契约测试 2/2、小程序 source-hygiene 21/21、backend typecheck 通过；真实 OSS、真机和微信开发者工具仍需外部验收。
 - 兼容边界：仅处理新上传头像；历史头像 URL 不迁移、不双写；未注册的旧 `modules/auth` 实现不作为当前 API 入口。
+
+# 2026-10-11（删除未注册认证旧实现）
+
+- 版本：auth-cleanup-2026.10.11.1
+- 代码：删除未被应用注册、且全仓无调用方的 `backend/src/modules/auth/routes.ts`；当前认证入口保持为 `backend/src/routes/v1/auth.ts`。
+- 验证：已核对应用注册入口、源码、测试、seed、脚本和文档路径引用；删除后执行后端类型检查和认证相关契约测试。
+- 兼容边界：未修改当前认证路由、数据库、登录协议或第三方回调；历史计划文档中的路径仅作为清理记录保留。
+- 回滚：恢复被删除文件即可；不涉及数据库回滚。
 - 回滚：回退头像字段迁移、资料接口和小程序头像提交代码；不删除既有媒体对象。
 
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { assertIsolatedContractEnvironment, verifyIsolatedBackendIdentity } from './run-contract-tests-guard.mjs'
 
 function parseEnvFile(filePath) {
   const env = {}
@@ -78,6 +79,7 @@ function reseedBackendIfAvailable(rootDir, workspaceEnv) {
 const root = process.cwd()
 const env = parseEnvFile(path.join(root, '.env'))
 const workspaceEnv = parseEnvFile(path.resolve(root, '../.env'))
+const requireRealApi = process.env.MINIPROGRAM_REQUIRE_REAL_API === '1'
 const baseUrl = (
   process.env.MINIPROGRAM_TEST_BASE_URL ||
   process.env.VITE_API_BASE_URL ||
@@ -100,7 +102,15 @@ if (!baseUrl.endsWith('/api')) {
   throw new Error('VITE_API_BASE_URL must end with /api')
 }
 
-const requireRealApi = process.env.MINIPROGRAM_REQUIRE_REAL_API === '1'
+assertIsolatedContractEnvironment({
+  baseUrl: process.env.MINIPROGRAM_TEST_BASE_URL,
+  testDatabaseUrl: process.env.TEST_DATABASE_URL || workspaceEnv.TEST_DATABASE_URL,
+  requireRealApi
+})
+if (!requireRealApi) {
+  console.log(JSON.stringify({ skipped: true, reason: 'real-api-contracts-require-isolated-runner' }, null, 2))
+  process.exit(0)
+}
 const ready = await isBackendReady(url.origin)
 const contractFiles = [
   'tests/contract/p0-api-contract.test.mjs',
@@ -130,6 +140,12 @@ if (!ready) {
   )
   process.exit(0)
 }
+
+await verifyIsolatedBackendIdentity({
+  baseUrl,
+  testDatabaseUrl: process.env.TEST_DATABASE_URL || workspaceEnv.TEST_DATABASE_URL,
+  token: process.env.ISOLATED_TEST_TOKEN
+})
 
 for (const contractFile of contractFiles) {
   reseedBackendIfAvailable(root, workspaceEnv)

@@ -110,19 +110,10 @@
             <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleCapturePhoto(row.task)">
               拍照上传
             </button>
-            <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleScanCode(row.task)">
-              扫码填入
-            </button>
             <button class="ghost-btn tool-btn" size="mini" :disabled="isBusy(row.task)" @click.stop="handleCollectLocation(row.task)">
               读取定位
             </button>
           </view>
-          <input
-            class="form-input"
-            :value="getCompletionDraft(row.task).vin"
-            placeholder="关联 VIN，可选"
-            @input="updateCompletionDraft(row.task, 'vin', $event.detail.value)"
-          />
           <input
             class="form-input"
             :value="getCompletionDraft(row.task).signatureSigner"
@@ -152,18 +143,6 @@
             :value="getCompletionDraft(row.task).longitude"
             placeholder="经度，可选"
             @input="updateCompletionDraft(row.task, 'longitude', $event.detail.value)"
-          />
-          <input
-            class="form-input"
-            :value="getCompletionDraft(row.task).scanCode"
-            placeholder="扫码结果，可选"
-            @input="updateCompletionDraft(row.task, 'scanCode', $event.detail.value)"
-          />
-          <input
-            class="form-input"
-            :value="getCompletionDraft(row.task).scanSource"
-            placeholder="扫码来源，例如 vehicle_vin，可选"
-            @input="updateCompletionDraft(row.task, 'scanSource', $event.detail.value)"
           />
           <input
             class="form-input"
@@ -418,15 +397,6 @@ function handleCapturePhoto(task) {
     onsiteTooling.captureEvidencePhoto,
     '照片已上传',
     '照片上传失败'
-  )
-}
-
-function handleScanCode(task) {
-  return runCompletionTool(
-    task,
-    onsiteTooling.scanVehicleCode,
-    '扫码已填入',
-    '扫码失败'
   )
 }
 

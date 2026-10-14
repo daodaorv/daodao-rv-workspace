@@ -1,22 +1,30 @@
 import path from 'node:path'
 
-export const DEFAULT_HBUILDERX_CANDIDATES = [
-  'D:\\Program Files (x86)\\HBuilderX\\HBuilderX.exe',
-  'D:\\Program Files\\HBuilderX\\HBuilderX.exe',
-  'C:\\Program Files (x86)\\HBuilderX\\HBuilderX.exe',
-  'C:\\Program Files\\HBuilderX\\HBuilderX.exe'
-]
+function unique(values) {
+  return [...new Set(values.filter(Boolean))]
+}
 
-export const DEFAULT_WECHAT_CLI_CANDIDATES = [
-  'D:\\Program Files (x86)\\Tencent\\微信web开发者工具\\cli.bat',
-  'D:\\Program Files\\Tencent\\微信web开发者工具\\cli.bat',
-  'D:\\Program Files (x86)\\WeChat DevTools\\cli.bat',
-  'D:\\Program Files\\WeChat DevTools\\cli.bat',
-  'C:\\Program Files (x86)\\Tencent\\微信web开发者工具\\cli.bat',
-  'C:\\Program Files\\Tencent\\微信web开发者工具\\cli.bat',
-  'C:\\Program Files (x86)\\WeChat DevTools\\cli.bat',
-  'C:\\Program Files\\WeChat DevTools\\cli.bat'
-]
+function windowsProgramRoots(env) {
+  return unique([env.ProgramFiles, env['ProgramFiles(x86)'], env.ProgramW6432])
+}
+
+export function getDefaultHBuilderXCandidates(env = process.env) {
+  return unique(
+    windowsProgramRoots(env).flatMap((programRoot) => [
+      path.join(programRoot, 'HBuilderX', 'HBuilderX.exe'),
+      path.join(programRoot, 'HBuilderX', 'cli.exe')
+    ])
+  )
+}
+
+export function getDefaultWechatCliCandidates(env = process.env) {
+  return unique(
+    windowsProgramRoots(env).flatMap((programRoot) => [
+      path.join(programRoot, 'Tencent', '微信web开发者工具', 'cli.bat'),
+      path.join(programRoot, 'WeChat DevTools', 'cli.bat')
+    ])
+  )
+}
 
 function normalizeWindowsPath(value) {
   if (typeof value !== 'string') {

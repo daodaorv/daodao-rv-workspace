@@ -4,7 +4,7 @@ import type { HostingOwnerCarApplicationListPayload, HostingOwnerCarApplicationR
 export type HostingOwnerCarReviewAction = 'approve' | 'reject'
 
 export type HostingOwnerCarVerificationDraft = {
-  vin: string
+  vehicleId: string
   licensePlate: string
   vehicleStatus: FulfillmentTaskAssetIntakeInput['vehicleStatus']
   photoAssetIds: string
@@ -30,7 +30,10 @@ export type HostingOwnerCarVerificationPlan =
       reason:
         | 'missing_task_id'
         | 'invalid_status'
-        | 'missing_vin'
+        | 'missing_vehicle'
+        | 'vehicle_store_mismatch'
+        | 'vehicle_plate_mismatch'
+        | 'vehicle_not_hosting'
         | 'missing_license_plate'
         | 'missing_signature'
         | 'missing_contract_no'
@@ -167,7 +170,6 @@ export function normalizeHostingOwnerCarApplicationPayload(
     fulfillmentAssigneeName: normalizeTrimmedNullableString(application.fulfillmentAssigneeName),
     fulfillmentAssigneePhone: normalizeTrimmedNullableString(application.fulfillmentAssigneePhone),
     assetStatus: normalizeTrimmedNullableString(application.assetStatus),
-    vin: normalizeTrimmedNullableString(application.vin),
     vehicleId: normalizeTrimmedNullableString(application.vehicleId),
     bindingId: normalizeTrimmedNullableString(application.bindingId),
     contractNo: normalizeTrimmedNullableString(application.contractNo),
@@ -274,7 +276,7 @@ export function buildDefaultHostingOwnerCarVerificationDraft(
   application?: HostingOwnerCarApplicationRecord | null
 ): HostingOwnerCarVerificationDraft {
   return {
-    vin: application?.vin ?? '',
+    vehicleId: application?.vehicleId ?? '',
     licensePlate: '',
     vehicleStatus: 'available',
     photoAssetIds: Array.isArray(application?.photoAssetIds) ? application.photoAssetIds.join('\n') : '',
@@ -298,6 +300,12 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
   acting: boolean
   application: HostingOwnerCarApplicationRecord
   draft: HostingOwnerCarVerificationDraft
+  selectedVehicle?: {
+    id: string
+    storeId: string
+    licensePlate?: string | null
+    businessForms?: readonly string[]
+  } | null
 }): HostingOwnerCarVerificationPlan {
   if (options.acting) {
     return {
@@ -322,13 +330,18 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
     }
   }
 
-  const vin = options.draft.vin.trim().toUpperCase()
-  if (!vin) {
+  const vehicleId = options.draft.vehicleId.trim()
+  const selectedVehicle = options.selectedVehicle
+  if (!vehicleId || selectedVehicle?.id !== vehicleId) {
     return {
       status: 'invalid',
-      reason: 'missing_vin',
-      message: '请填写 VIN'
+      reason: 'missing_vehicle',
+      message: '请从车辆库选择车辆'
     }
+  }
+
+  if (selectedVehicle.storeId !== options.application.storeId) {
+    return { status: 'invalid', reason: 'vehicle_store_mismatch', message: '车辆属于其他门店，请先完成车辆调拨' }
   }
 
   const licensePlate = options.draft.licensePlate.trim()
@@ -338,6 +351,12 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
       reason: 'missing_license_plate',
       message: '请填写车牌号'
     }
+  }
+  if (selectedVehicle.licensePlate?.trim() !== licensePlate) {
+    return { status: 'invalid', reason: 'vehicle_plate_mismatch', message: '车牌与车辆库不一致，请先核对车辆资料' }
+  }
+  if (!selectedVehicle.businessForms?.includes('hosting')) {
+    return { status: 'invalid', reason: 'vehicle_not_hosting', message: '请先在车辆库为该车辆勾选托管业务形态' }
   }
 
   const signatureAssetId = options.draft.signatureAssetId.trim()
@@ -386,7 +405,7 @@ export function buildHostingOwnerCarVerificationCompletionPlan(options: {
   }
 
   const assetIntake: FulfillmentTaskAssetIntakeInput = {
-    vin,
+    vehicleId,
     licensePlate,
     vehicleStatus: options.draft.vehicleStatus || 'available',
     signatureAssetId,

@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 import { assertTestDataMutationAllowed } from '../backend/src/lib/test-data-mutation-guard.js'
 
-const SMOKE_VIN = 'LFV3A24G9P3000001'
 const SMOKE_PLATE = 'ZJ-SMOKE-001'
 
 function loadBackendDatabaseUrl() {
@@ -25,7 +24,7 @@ function loadBackendDatabaseUrl() {
   }
 }
 
-export async function cleanupOwnerCarTestArtifacts({ customerPhone } = {}) {
+export async function cleanupOwnerCarTestArtifacts({ customerPhone, testVehicleId } = {}) {
   loadBackendDatabaseUrl()
   assertTestDataMutationAllowed()
 
@@ -38,8 +37,7 @@ export async function cleanupOwnerCarTestArtifacts({ customerPhone } = {}) {
         OR: [
           customerPhone ? { phone: customerPhone } : undefined,
           { ownerName: { contains: 'mobile admin smoke owner' } },
-          { contractNo: { startsWith: 'SMOKE-' } },
-          { vin: SMOKE_VIN }
+          { contractNo: { startsWith: 'SMOKE-' } }
         ].filter(Boolean)
       },
       select: {
@@ -59,8 +57,8 @@ export async function cleanupOwnerCarTestArtifacts({ customerPhone } = {}) {
           bindingIds.length ? { id: { in: bindingIds } } : undefined,
           { contractNo: { startsWith: 'SMOKE-' } },
           { plateNumber: SMOKE_PLATE },
-          { vehicle: { vin: SMOKE_VIN } },
-          { vehicle: { licensePlate: SMOKE_PLATE } }
+          { vehicle: { licensePlate: SMOKE_PLATE } },
+          testVehicleId ? { vehicleId: testVehicleId } : undefined
         ].filter(Boolean)
       },
       select: {
@@ -76,7 +74,7 @@ export async function cleanupOwnerCarTestArtifacts({ customerPhone } = {}) {
 
     const smokeVehicles = await prisma.vehicle.findMany({
       where: {
-        OR: [{ id: { in: vehicleIds } }, { vin: SMOKE_VIN }, { licensePlate: SMOKE_PLATE }]
+        OR: [{ id: { in: vehicleIds } }, { licensePlate: SMOKE_PLATE }, testVehicleId ? { id: testVehicleId } : undefined].filter(Boolean)
       },
       select: {
         id: true
@@ -97,11 +95,6 @@ export async function cleanupOwnerCarTestArtifacts({ customerPhone } = {}) {
       }
 
       if (uniqueBindingIds.length) {
-        await tx.hostingSelfUseRequest.deleteMany({
-          where: {
-            bindingId: { in: uniqueBindingIds }
-          }
-        })
         await tx.hostingVehicleBinding.deleteMany({
           where: {
             id: { in: uniqueBindingIds }
@@ -128,7 +121,10 @@ export async function cleanupOwnerCarTestArtifacts({ customerPhone } = {}) {
         await tx.vehicle.deleteMany({
           where: {
             id: { in: uniqueVehicleIds },
-            OR: [{ vin: SMOKE_VIN }, { licensePlate: SMOKE_PLATE }]
+            OR: [
+              { licensePlate: SMOKE_PLATE },
+              ...(testVehicleId ? [{ id: testVehicleId, licensePlate: { startsWith: 'PW-OWNER-' } }] : [])
+            ]
           }
         })
       }

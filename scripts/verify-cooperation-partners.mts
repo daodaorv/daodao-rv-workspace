@@ -4,10 +4,11 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { unlink } from 'node:fs/promises'
+import { assertCooperationScriptTarget, verifyCooperationBackendIdentity } from './isolated-http-test.lib.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require('../admin-console/node_modules/@playwright/test')
 const databaseUrl = process.env.TEST_DATABASE_URL
-if (!databaseUrl || new URL(databaseUrl).pathname !== '/daodao_test' || !['127.0.0.1','localhost'].includes(new URL(databaseUrl).hostname)) throw new Error('只允许本地隔离测试库')
+assertCooperationScriptTarget(databaseUrl, process.env.ISOLATED_TEST_TOKEN)
 process.env.DATABASE_URL = databaseUrl
 process.env.COOPERATION_MANAGEMENT_ENABLED = 'true'
 process.env.COMMISSION_MANAGEMENT_ENABLED = 'true'
@@ -22,6 +23,7 @@ let browser: any
 let frontend: ReturnType<typeof spawn> | undefined
 try {
   await app.listen({host:'127.0.0.1',port:3119})
+  await verifyCooperationBackendIdentity(databaseUrl, process.env.ISOLATED_TEST_TOKEN)
   frontend = spawn(process.execPath, ['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5180','--strictPort'], {
     cwd: fileURLToPath(new URL('../admin-console',import.meta.url)), windowsHide:true,stdio:'ignore',
     env:{...process.env,VITE_API_BASE_URL:'http://127.0.0.1:3119/api',VITE_COOPERATION_MANAGEMENT_ENABLED:'true',VITE_COMMISSION_MANAGEMENT_ENABLED:'true'}

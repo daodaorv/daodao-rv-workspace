@@ -16,7 +16,9 @@ import {
   syncFulfillmentOrderAfterTaskCompletion,
   syncFulfillmentOrderAfterTaskProgress,
   syncHostingAssetIntake,
+  listHostingVerificationVehicleCandidates,
   bindFulfillmentPrivateAssets,
+  assertVinFreeJson,
   writeFulfillmentTaskCompletionResult
 } from '../services/fulfillment-service.js'
 import { WALLET_WITHDRAWAL_PENDING_STATUSES } from '../services/wallet-service.js'
@@ -56,9 +58,9 @@ const HOSTING_VERIFY_CHECKLIST = [
     required: true
   },
   {
-    code: 'vin_signature',
-    label: 'VIN 与签字确认',
-    copy: '当前仅提示现场人员核对 VIN 与签字材料，正式 VIN 入库、电子签名和合同归档仍属后续节点。',
+    code: 'vehicle_signature',
+    label: '车辆与签字确认',
+    copy: '核对已选车辆与签字材料，车辆以车辆库记录为准。',
     required: true
   }
 ] as const
@@ -141,7 +143,7 @@ const completionResultSchema = z.object({
 }).strict()
 
 const assetIntakeSchema = z.object({
-  vin: z.string().trim().min(5).max(40).transform((value) => value.toUpperCase()),
+  vehicleId: z.string().trim().min(1),
   licensePlate: z.string().trim().min(1).max(40),
   vehicleStatus: z.enum(['available', 'maintenance', 'offline']).optional(),
   imageAssetId: assetIdSchema.optional(),
@@ -705,6 +707,7 @@ async function updateTaskStatusForActor(
   const parsed = updateTaskStatusSchema.safeParse(request.body)
   if (!parsed.success) throw createHttpError(400, '核验提交格式不正确，请检查必填资料；车辆配置和价格请在车辆库维护')
   const body = parsed.data
+  assertVinFreeJson(body)
   const task = await findTaskOrThrow(taskId)
 
   assertTaskAccessibleForActor(task, request.user)
@@ -1134,6 +1137,34 @@ export async function registerOpsFulfillmentRoutes(app: FastifyInstance) {
         total,
         pages: total === 0 ? 0 : Math.ceil(total / pageSize)
       }
+    })
+  })
+
+  app.get('/v1/tasks/:id/hosting-vehicles', { preHandler: [app.authenticate] }, async (request) => {
+    ensureOpsUser(request)
+
+    const { id } = request.params as { id: string }
+    const task = await findTaskOrThrow(id)
+    if (request.user.userType !== 'mobile_admin') {
+      throw createHttpError(403, 'mobile admin permission required')
+    }
+    if (task.assigneeId !== request.user.sub) {
+      throw createHttpError(404, 'task not found')
+    }
+
+    if (task.taskType !== 'hosting_verify' || !task.hostingOwnerCarApplication) {
+      throw createHttpError(404, 'task not found')
+    }
+
+    if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
+      throw createHttpError(409, '车辆候选只在未完成的托管核验任务中可用')
+    }
+
+    return success({
+      vehicles: await listHostingVerificationVehicleCandidates(prisma, {
+        storeId: task.hostingOwnerCarApplication.storeId,
+        accountId: task.hostingOwnerCarApplication.accountId
+      })
     })
   })
 

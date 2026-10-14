@@ -48,6 +48,7 @@ async function requestJson<T>(
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-crowdfunding-review' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD

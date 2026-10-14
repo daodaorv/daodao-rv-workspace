@@ -1,21 +1,21 @@
 import { existsSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 
-const dockerCandidates = [
-  process.env.DOCKER,
-  'C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe',
-  '/usr/local/bin/docker',
-  '/opt/homebrew/bin/docker',
-  '/Applications/Docker.app/Contents/Resources/bin/docker'
-].filter(Boolean)
-
-const composeCandidates = [
-  process.env.DOCKER_COMPOSE,
-  'C:\\Program Files\\Docker\\Docker\\resources\\cli-plugins\\docker-compose.exe',
-  '/usr/local/bin/docker-compose',
-  '/opt/homebrew/bin/docker-compose',
-  '/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose'
-].filter(Boolean)
+function configuredCandidates() {
+  const windowsDockerRoot = process.platform === 'win32'
+    ? process.env.ProgramFiles || process.env.ProgramW6432
+    : ''
+  return {
+    docker: [
+      process.env.DOCKER,
+      windowsDockerRoot && `${windowsDockerRoot}\\Docker\\Docker\\resources\\bin\\docker.exe`
+    ].filter(Boolean),
+    compose: [
+      process.env.DOCKER_COMPOSE,
+      windowsDockerRoot && `${windowsDockerRoot}\\Docker\\Docker\\resources\\cli-plugins\\docker-compose.exe`
+    ].filter(Boolean)
+  }
+}
 
 function commandExists(command) {
   const result =
@@ -30,7 +30,7 @@ export function findDocker() {
   const fromPath = commandExists('docker')
   if (fromPath) return fromPath
 
-  for (const candidate of dockerCandidates) {
+  for (const candidate of configuredCandidates().docker) {
     if (candidate && existsSync(candidate)) return candidate
   }
 
@@ -41,7 +41,7 @@ export function findCompose() {
   const fromPath = commandExists('docker-compose')
   if (fromPath) return { command: fromPath, prefixArgs: [] }
 
-  for (const candidate of composeCandidates) {
+  for (const candidate of configuredCandidates().compose) {
     if (candidate && existsSync(candidate)) return { command: candidate, prefixArgs: [] }
   }
 
@@ -50,11 +50,6 @@ export function findCompose() {
 }
 
 export function run(command, args, options = {}) {
-  const dockerPath =
-    process.platform === 'win32'
-      ? 'C:\\Program Files\\Docker\\Docker\\resources\\bin'
-      : '/Applications/Docker.app/Contents/Resources/bin'
-
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       stdio: 'inherit',
@@ -62,7 +57,7 @@ export function run(command, args, options = {}) {
       ...options,
       env: {
         ...process.env,
-        PATH: `${dockerPath}:${process.env.PATH || ''}`,
+        PATH: process.env.PATH || '',
         ...options.env
       }
     })
@@ -76,17 +71,12 @@ export function run(command, args, options = {}) {
 }
 
 export function runSync(command, args, options = {}) {
-  const dockerPath =
-    process.platform === 'win32'
-      ? 'C:\\Program Files\\Docker\\Docker\\resources\\bin'
-      : '/Applications/Docker.app/Contents/Resources/bin'
-
   return spawnSync(command, args, {
     encoding: 'utf8',
     ...options,
     env: {
       ...process.env,
-      PATH: `${dockerPath}:${process.env.PATH || ''}`,
+      PATH: process.env.PATH || '',
       ...options.env
     }
   })

@@ -19,6 +19,15 @@ afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
 afterAll(async()=>{await prisma.electronicContractEvent.deleteMany({where:{contractId:{in:ids}}});await prisma.electronicContract.deleteMany({where:{id:{in:ids}}});await prisma.fileAsset.deleteMany({where:{id:{in:archiveAssets}}});await prisma.fileAsset.delete({where:{id:assetId}});await memoryOss.delete(templateKey);await app.close()})
 async function fixture(status='draft'){const row=await prisma.electronicContract.create({data:{businessType:'rental',businessId:'TEST-JZQ-'+crypto.randomUUID(),accountId:ownerId,storeId,templateId:'rental-pdf-v1',version:1,title:'测试PDF合同',html:JSON.stringify({format:'pdf',fileAssetId:assetId,fileHash:contractHash(pdfBytes),templateVersion:1,templateNo:'TPL-1',templateParams:{orderNo:'TEST-1'}}),contentHash:'test',status,signers:[{accountId:ownerId,identityType:1,fullName:'测试',identityCard:'TEST-ID',mobile:'13800000000',searchKey:'承租方签署处'}],createdBy:adminId}});ids.push(row.id);return row}
 describe('电子合同 PDF 模板流程',()=>{
+ it('托管合同不以车辆 VIN 作为签约前置条件',async()=>{
+  const binding=await prisma.hostingVehicleBinding.findFirstOrThrow({where:{accountId:ownerId},include:{vehicle:true}})
+  const vehicle=binding.vehicle
+  vi.spyOn(templateRegistry,'readPdfTemplates').mockResolvedValue([{id:'hosting-pdf-v1',title:'测试托管协议',businessType:'hosting',version:1,fileAssetId:assetId,fileHash:contractHash(pdfBytes),status:'published',providerTemplateNo:'TEST-HOSTING',updatedAt:new Date().toISOString()}])
+   const response=await app.inject({method:'POST',url:'/api/admin/v1/electronic-contracts',headers:{authorization:`Bearer ${adminToken}`},payload:{businessType:'hosting',businessId:binding.id,templateId:'hosting-pdf-v1',version:1,templateVersion:1,fields:{},signers:[{accountId:ownerId,fullName:'测试车主',identityType:1,identityCard:'TEST-HOSTING-OWNER-ID',mobile:'13800000000',searchKey:'委托人签署处'},{accountId:adminId,fullName:'测试企业',identityType:11,identityCard:'TEST-HOSTING-ENTERPRISE-ID',email:'test@example.test',searchKey:'运营方签署处'}]}})
+   expect(response.statusCode,response.body).toBe(200)
+   ids.push(response.json().data.id)
+   expect(response.json().data.status).toBe('draft')
+ })
  it('待授权委托可以创建授权协议，草稿合同不使委托自动生效',async()=>{
   const vehicle=await prisma.vehicle.findFirstOrThrow({where:{storeId}})
   const mandate=await prisma.consignmentMandate.create({data:{ownerAccountId:ownerId,storeId,vehicleId:vehicle.id,status:'pending_authorization',evaluation:{},authorization:{},settlement:{}}})

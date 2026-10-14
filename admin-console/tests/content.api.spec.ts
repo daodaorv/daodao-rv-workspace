@@ -28,118 +28,6 @@ describe('content api', () => {
     )
   })
 
-  it('requests homepage content resources with auth headers', async () => {
-    const { fetchBanners, fetchNotices, fetchRentalRules } = await import('@/api/content')
-
-    fetchMock
-      .mockResolvedValueOnce(
-        createSuccessPayload([
-          {
-            id: 'banner-1',
-            image: '/banner-1.jpg',
-            link: '/pages/business/special-offer/list'
-          }
-        ])
-      )
-      .mockResolvedValueOnce(
-        createSuccessPayload([
-          {
-            id: 'notice-1',
-            content: 'notice content',
-            link: '/pages/business/membership/index'
-          }
-        ])
-      )
-      .mockResolvedValueOnce(
-        createSuccessPayload({
-          productType: 'vehicle',
-          version: '2026.04.17',
-          sections: [
-            {
-              id: 'pickup',
-              title: '取还车流程'
-            }
-          ]
-        })
-      )
-
-    await fetchBanners()
-    await fetchNotices()
-    await fetchRentalRules('vehicle')
-
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/v1/miniprogram/banners')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/v1/miniprogram/notices')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/v1/rules/rental?productType=vehicle')
-
-    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
-    expect(headers.get('authorization')).toBe('Bearer token-1')
-  })
-
-  it('saves homepage banners and notices back to the backend', async () => {
-    const { saveBanners, saveNotices, saveRentalRules } = await import('@/api/content')
-
-    fetchMock
-      .mockResolvedValueOnce(createSuccessPayload([{ id: 'banner-1' }]))
-      .mockResolvedValueOnce(createSuccessPayload([{ id: 'notice-1' }]))
-      .mockResolvedValueOnce(
-        createSuccessPayload({
-          productType: 'vehicle',
-          version: '2026.04.contract',
-          sections: [
-            {
-              id: 'pickup',
-              title: '取还车流程'
-            }
-          ]
-        })
-      )
-
-    await saveBanners([
-      {
-        id: 'banner-1',
-        image: '/banner-1.jpg',
-        link: '/pages/business/special-offer/list',
-        sort: 1
-      }
-    ])
-
-    await saveNotices([
-      {
-        id: 'notice-1',
-        content: 'notice content',
-        link: '/pages/business/membership/index',
-        sort: 1
-      }
-    ])
-
-    await saveRentalRules({
-      productType: 'vehicle',
-      version: '2026.04.contract',
-      sections: [
-        {
-          id: 'pickup',
-          title: '取还车流程'
-        }
-      ]
-    })
-
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/v1/miniprogram/banners')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/v1/miniprogram/notices')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/v1/rules/rental')
-
-    const bannerInit = fetchMock.mock.calls[0]?.[1]
-    expect(bannerInit?.method).toBe('PUT')
-    expect(new Headers(bannerInit?.headers).get('content-type')).toBe('application/json')
-
-    const noticeInit = fetchMock.mock.calls[1]?.[1]
-    expect(noticeInit?.method).toBe('PUT')
-    expect(new Headers(noticeInit?.headers).get('content-type')).toBe('application/json')
-
-    const rentalRulesInit = fetchMock.mock.calls[2]?.[1]
-    expect(rentalRulesInit?.method).toBe('PUT')
-    expect(new Headers(rentalRulesInit?.headers).get('content-type')).toBe('application/json')
-  })
-
   it('normalizes rental rule product type before request', async () => {
     const { fetchRentalRules } = await import('@/api/content')
 
@@ -190,12 +78,10 @@ describe('content api', () => {
   })
 
   it('guards malformed content save payloads before request', async () => {
-    const { saveBanners, saveNotices, saveRentalRules } = await import('@/api/content')
+    const { saveRentalRules } = await import('@/api/content')
 
     fetchMock.mockResolvedValue(createSuccessPayload({}))
 
-    expect(() => saveBanners({} as any)).toThrow('banners must be an array')
-    expect(() => saveNotices('not-array' as any)).toThrow('notices must be an array')
     expect(() => saveRentalRules(null as any)).toThrow('rental rules document is required')
     expect(() =>
       saveRentalRules({

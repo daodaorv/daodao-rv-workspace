@@ -23,12 +23,6 @@
       "count": 1
     },
     {
-      "file": "admin-console/src/modules/cooperation/CooperationPartnersPage.vue",
-      "rule": "@typescript-eslint/no-unused-vars",
-      "message": "'listPartnerServiceQuotes' is defined but never used. Allowed unused vars must match /^_/u.",
-      "count": 1
-    },
-    {
       "file": "admin-console/src/modules/cooperation/ServiceWorkOrdersPage.vue",
       "rule": "@typescript-eslint/no-unused-vars",
       "message": "'CommissionFeeRule' is defined but never used. Allowed unused vars must match /^_/u.",

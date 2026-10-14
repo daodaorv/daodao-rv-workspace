@@ -63,6 +63,7 @@ model Account {
   vehicleLocks                            VehicleLock[]
   orders                                  Order[]
   contacts                                Contact[]
+  addresses                               AccountAddress[]
   assignedFulfillmentTasks                FulfillmentTask[]                     @relation("FulfillmentTaskAssignee")
   assignedMallDeliveryTasks               MallDeliveryTask[]                    @relation("MallDeliveryAssignee")
   communityPosts                          CommunityPost[]                       @relation("CommunityPostAuthor")
@@ -1086,7 +1087,6 @@ model Vehicle {
   dimensions              Json?                     @default("{}")
   tags                    Json
   licensePlate            String?                   @unique
-  vin                     String?                   @unique
   sourceType              String                    @default("self_operated")
   operationCertificateNo  String?
   insuranceStatus         String?
@@ -1301,7 +1301,6 @@ model HostingOwnerCarApplication {
   mediaOperationKey String?           @unique
   licenseUploadSessionId String?
   photoUploadSessionId   String?
-  vin               String?
   vehicleId         String?
   bindingId         String?
   contractNo        String?
@@ -1320,7 +1319,6 @@ model HostingOwnerCarApplication {
   @@index([storeId, createdAt])
   @@index([status, createdAt])
   @@index([assetStatus, updatedAt])
-  @@index([vin])
   @@index([vehicleId])
   @@index([bindingId])
 }
@@ -2328,7 +2326,6 @@ model TransferProof {
   id           String    @id @default(cuid())
   paymentId    String?
   orderNo      String
-  imageUrls    Json
   assetIds     Json       @default("[]")
   remark       String?
   reviewStatus String    @default("pending")
@@ -3041,6 +3038,25 @@ model Contact {
   @@index([accountId, updatedAt])
 }
 
+model AccountAddress {
+  id         String   @id @default(cuid())
+  accountId  String
+  name       String
+  phone      String
+  province   String
+  city       String
+  district   String
+  detail     String
+  tag        String?
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, updatedAt])
+  @@index([accountId, createdAt])
+}
+
 model Coupon {
   id                 String             @id
   name               String
@@ -3096,27 +3112,6 @@ model UserCoupon {
   @@unique([accountId, couponId])
   @@index([accountId, status, claimedAt])
   @@index([couponId, status, claimedAt])
-}
-
-model ContentBanner {
-  id        String   @id
-  title     String?
-  image     String
-  link      String?
-  sort      Int      @default(0)
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model ContentNotice {
-  id        String   @id
-  content   String
-  link      String?
-  sort      Int      @default(0)
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 }
 
 model ContentPage {
@@ -3901,19 +3896,17 @@ model StaticParkingPlan {
   parkingType          String                     @default("outdoor")
   vehicleType          String                     @default("房车")
   months               Int                        @default(1)
-  baseMonthlyFee       Int                        @default(0)
-  vehicleMultiplierBps Int                        @default(10000)
-  periodDiscountBps    Int                        @default(10000)
-  packageFee           Int                        @default(0)
+  packageFee           Int
   id                   String                     @id
   code                 String                     @unique
   name                 String
-  monthlyFee           Int
   benefits             Json
   active               Boolean                    @default(true)
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt
   applications         StaticParkingApplication[]
+
+  @@unique([parkingType, vehicleType, months])
 }
 
 model StaticParkingApplication {
@@ -3999,7 +3992,6 @@ model StaticParkingVehicle {
   id               String                   @id @default(cuid())
   applicationId    String                   @unique
   application      StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
-  vin              String
   licensePlate     String
   vehicleName      String
   mileage          Int

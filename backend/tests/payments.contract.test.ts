@@ -424,7 +424,6 @@ describe('payments contract', () => {
         },
         transferProofs: [
           {
-            imageUrls: [],
             assetIds: expect.any(Array),
             remark: 'bank transfer submitted from contract test',
             reviewStatus: 'pending'
@@ -444,6 +443,25 @@ describe('payments contract', () => {
         orderNo: createdOrder.orderNo,
         imageUrls: ['https://example.invalid/legacy-proof.jpg'],
         remark: 'legacy URL must be rejected'
+      }
+    })
+
+    expect(response.statusCode).toBe(400)
+    expect(response.json().message).toBe('请求参数不符合要求')
+  })
+
+  it('rejects order navigation metadata from the transfer proof submission contract', async () => {
+    const createdOrder = await createPendingOrder()
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/payments/transfer-proof',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        orderNo: createdOrder.orderNo,
+        assetIds: [await createTransferProofAsset(createdOrder.id)],
+        orderType: 'crowdfunding',
+        projectId: 'project-navigation-only',
+        remark: 'navigation metadata must not be part of submission'
       }
     })
 

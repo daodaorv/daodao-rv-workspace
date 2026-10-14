@@ -23,10 +23,8 @@ export function analyzeMallData(input) {
     mode: 'read_only',
     counts: { vehicles: vehicles.length, models: models.length, stores: stores.length, accounts: accounts.length, listings: listings.length, mandates: mandates.length, orders: orders.length },
     issues: {
-      duplicateVinGroups: duplicateGroups(vehicles, row => normalized(row.vin)),
       duplicatePlateGroups: duplicateGroups(vehicles, row => normalized(row.licensePlate)),
       duplicateModelNameGroups: duplicateGroups(models, row => normalized(row.brand) && normalized(row.model) ? JSON.stringify([normalized(row.brand), normalized(row.model)]) : ''),
-      vehiclesWithoutVin: vehicles.filter(row => !normalized(row.vin)).map(row => row.id),
       vehiclesWithoutPlate: vehicles.filter(row => !normalized(row.licensePlate)).map(row => row.id),
       vehicleMissingStore: missing(vehicles, 'storeId', storeIds),
       vehicleMissingModel: missing(vehicles, 'brandModelProfileId', modelIds),
@@ -54,7 +52,7 @@ export async function collectMallAudit(prisma) {
   return prisma.$transaction(async tx => {
     await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
     const [vehicles, models, stores, accounts, listings, mandates, orders] = await Promise.all([
-      tx.vehicle.findMany({ select: { id: true, vin: true, licensePlate: true, brandModelProfileId: true, storeId: true } }),
+      tx.vehicle.findMany({ select: { id: true, licensePlate: true, brandModelProfileId: true, storeId: true } }),
       tx.brandModelProfile.findMany({ select: { id: true, brand: true, model: true } }),
       tx.store.findMany({ select: { id: true } }), tx.account.findMany({ select: { id: true } }),
       tx.salesListing.findMany({ select: { id: true, status: true, vehicleId: true, brandModelProfileId: true, storeId: true, consignmentMandateId: true } }),

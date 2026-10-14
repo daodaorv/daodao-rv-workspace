@@ -235,8 +235,6 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     } : {},
     tags: Array.isArray(source.tags) ? source.tags : [],
     licensePlate: normalizeString(source.licensePlate) || null,
-    // 仅供托管/静态停放等运营流程读取；车辆主档表单不再录入或写入。
-    vin: normalizeString(source.vin) || null,
     businessForms: Array.isArray(source.businessForms) ? source.businessForms.filter((v): v is string => typeof v === 'string') : [],
     sourceType: normalizeVehicleSourceType(source.sourceType),
     operationCertificateNo: normalizeString(source.operationCertificateNo) || null,
@@ -565,8 +563,6 @@ export interface AdminVehicleProfileForm {
     dimensions: { lengthMm?: number; widthMm?: number; heightMm?: number }
   tagsText: string
   licensePlate: string
-  /** @deprecated 仅兼容旧测试夹具，新增/编辑主档不会读取或提交。 */
-  vin?: string
   sourceType: string
   operationCertificateNo: string
   insuranceStatus: string
@@ -638,8 +634,6 @@ export interface AdminVehicleCreateForm {
   storeId: string
   status?: string
   licensePlate: string
-  /** @deprecated 仅兼容旧测试夹具，新增/编辑主档不会读取或提交。 */
-  vin?: string
   sourceType?: string
   operationCertificateNo?: string
   insuranceStatus?: string

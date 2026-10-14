@@ -475,7 +475,7 @@ describe('order detail page flow guards', () => {
           {
             id: ' proof-1 ',
             orderNo: ' DD202604270204 ',
-            imageUrls: [' https://example.com/a.jpg ', 123],
+            assetIds: [' asset-1 '],
             remark: ' 已上传 ',
             createdAt: ' 2026-05-01T11:00:00.000Z '
           }
@@ -539,7 +539,7 @@ describe('order detail page flow guards', () => {
         {
           id: 'proof-1',
           orderNo: 'DD202604270204',
-          imageUrls: ['https://example.com/a.jpg'],
+          assetIds: ['asset-1'],
           remark: '已上传',
           createdAt: '2026-05-01T11:00:00.000Z'
         }

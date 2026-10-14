@@ -1,18 +1,3 @@
-export interface ContentBannerItem {
-  id?: string
-  title?: string
-  image: string
-  link?: string
-  sort?: number
-}
-
-export interface ContentNoticeItem {
-  id?: string
-  content: string
-  link?: string
-  sort?: number
-}
-
 export type ContentPageStatus = 'draft' | 'published' | 'offline' | 'archived' | (string & {})
 
 export type ContentPageBlockType =

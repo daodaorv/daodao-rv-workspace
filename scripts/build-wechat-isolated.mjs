@@ -3,13 +3,13 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_HBUILDERX_CANDIDATES, resolveWindowsToolPath } from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
+import { getDefaultHBuilderXCandidates, resolveWindowsToolPath } from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const localEnvPath = path.join(root, '.env')
 const localEnv = existsSync(localEnvPath) ? parseSimpleEnvSource(readFileSync(localEnvPath, 'utf8')) : {}
-const hbuilder = resolveWindowsToolPath({ configuredPath: process.env.HBUILDERX_PATH || localEnv.HBUILDERX_PATH || '', candidates: DEFAULT_HBUILDERX_CANDIDATES, existsSync }).path
+const hbuilder = resolveWindowsToolPath({ configuredPath: process.env.HBUILDERX_PATH || localEnv.HBUILDERX_PATH || '', candidates: getDefaultHBuilderXCandidates(process.env), existsSync }).path
 if (!hbuilder) throw new Error('未找到HBuilderX，请配置HBUILDERX_PATH')
 const pluginDir = path.join(path.dirname(hbuilder), 'plugins', 'uniapp-cli-vite')
 const runtime = path.join(pluginDir, '..', 'node', 'node.exe')

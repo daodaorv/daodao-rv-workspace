@@ -51,7 +51,7 @@ export interface TransferProofRecord {
   id: string
   paymentId?: string | null
   orderNo: string
-  imageUrls: string[]
+  assetIds: string[]
   remark?: string | null
   reviewStatus?: string | null
   reviewRemark?: string | null
@@ -250,8 +250,6 @@ export interface OrderRecord {
   contactPhone?: string
   contactIdCard?: string
   contactDriverLicense?: string
-  pickupContactName?: string
-  pickupContactPhone?: string
   isRated?: boolean
   paymentSummary?: PaymentSummary | null
   transferProofSubmitted?: boolean
@@ -276,10 +274,8 @@ export interface OrderAdditionalService {
 
 export interface CalculatePriceParams extends Record<string, unknown> {
   vehicleId: string
-  pickupDate?: string
-  returnDate?: string
-  pickupTime?: string
-  returnTime?: string
+  pickupTime: string
+  returnTime: string
   insuranceType?: string
   insurancePlanName?: string
   additionalServices?: OrderAdditionalService[]
@@ -317,11 +313,7 @@ export interface CreateOrderParams extends Record<string, unknown> {
   additionalServices?: OrderAdditionalService[]
   couponId?: string
   remarks?: string
-  contactInfo?: ContactInfo
-  contactName?: string
-  contactPhone?: string
-  contactIdCard?: string
-  contactDriverLicense?: string
+  contactInfo: ContactInfo
 }
 
 export interface OrderListParams extends Record<string, unknown> {

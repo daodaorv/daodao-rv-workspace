@@ -10,6 +10,7 @@ export interface AppConfig {
   publicBaseUrl: string
   uploadBaseDir: string
   corsAllowedOrigins: string[]
+  isolatedTestToken: string
 }
 
 export function getConfig(): AppConfig {
@@ -24,5 +25,6 @@ export function getConfig(): AppConfig {
     publicBaseUrl: env.PUBLIC_BASE_URL,
     uploadBaseDir: env.UPLOAD_BASE_DIR,
     corsAllowedOrigins
+    ,isolatedTestToken: env.ISOLATED_TEST_TOKEN
   }
 }

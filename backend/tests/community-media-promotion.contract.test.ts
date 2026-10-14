@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 vi.mock('../src/services/oss-config-service.js', () => import('./fixtures/oss-config-mock.js'))
 
 import { createApp } from '../src/app.js'
+import { assertTestDataMutationAllowed } from '../src/lib/test-data-mutation-guard.js'
 import { prisma } from '../src/lib/prisma.js'
 import { createOssAssetMover } from '../src/services/media-asset-service.js'
 import { processMediaPromotionJob } from '../src/services/media-promotion-service.js'
@@ -57,8 +58,7 @@ async function cleanup() {
 }
 
 beforeAll(async () => {
-  const database = decodeURIComponent(new URL(process.env.DATABASE_URL ?? '').pathname.slice(1))
-  if (!database.endsWith('_test') || database === 'daodao_dev' || database === 'daodao_test') throw new Error('community promotion contract requires a disposable *_test database')
+  assertTestDataMutationAllowed()
   app = await createApp()
   await app.ready()
   const account = await prisma.account.findUnique({ where: { phone: '13800000000' }, select: { id: true } })
@@ -71,6 +71,7 @@ beforeAll(async () => {
 beforeEach(async () => { await cleanup() })
 
 afterAll(async () => {
+  if (!app) return
   await cleanup()
   await app.close()
 })

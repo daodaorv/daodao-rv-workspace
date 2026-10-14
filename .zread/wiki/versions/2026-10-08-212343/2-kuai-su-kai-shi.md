@@ -78,7 +78,7 @@ Sources: [package.json](package.json#L6-L40) · [docs/development-environment.md
 根目录维护跨工程公共脚本与公共环境变量，四端各自独立安装依赖。首次安装的顺序是：先在根目录 `npm ci`，再安装四端依赖；根目录的 ESLint、Vue/TS 解析器和 Prettier 会被 CI 与 `npm run lint` 使用。
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm ci
 
 npm install --prefix backend
@@ -114,7 +114,7 @@ Sources: [docs/development-environment.md](docs/development-environment.md#L9-L1
 复制命令（Windows PowerShell）：
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 Copy-Item .env.example .env
 Copy-Item backend\.env.example backend\.env
 Copy-Item admin-console\.env.example admin-console\.env.example.bak   # 按需
@@ -129,7 +129,7 @@ Sources: [.env.example](.env.example#L1-L49) · [backend/.env.example](backend/.
 后端与 PostgreSQL 由 Docker Compose 编排：`postgres` 使用 `postgres:16-alpine`，`backend` 通过 `depends_on` 等数据库健康检查通过后再启动，容器内固定监听 `3001`。推荐入口 `npm run docker:up` 会先准备后端 base 镜像，再启动 `postgres` 与 `backend`，最后等待 `/ready` 就绪。
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run docker:up
 docker compose ps
 Invoke-RestMethod http://127.0.0.1:3001/ready
@@ -144,7 +144,7 @@ Sources: [docker-compose.yml](docker-compose.yml#L1-L70) · [package.json](packa
 容器方式起的是空库，登录前需要初始化测试数据。`npm run db:reset:test-data` 会清空根级 `.env` 中 `TEST_DATABASE_URL` 指向的隔离测试库（当前为 `daodao_test`，不会清 `daodao_dev`），依次执行 Prisma migrate reset、基础 seed 与人工验收 seed，所有人工验收数据都带 `[TEST]` / `TEST-` / `test_` 标记。
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run db:reset:test-data
 ```
 
@@ -157,7 +157,7 @@ Sources: [package.json](package.json#L18-L19) · [scripts/reset-test-database-co
 如果你要改后厨代码并想即时热编译，用 `npm run dev:refresh`（等价 `dev:all`）：它会启动 Docker PostgreSQL、对后端执行 `prisma migrate deploy`，再在宿主机上拉起后端 `tsx watch` 与 PC 管理端 Vite（固定 5175）。启动后可以用 `npm run dev:status` 查看当前 Git SHA、源码更新时间、后端/PC 服务状态和迁移状态。
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run dev:refresh
 # 另开一个终端
 npm run dev:status
@@ -172,7 +172,7 @@ Sources: [package.json](package.json#L32-L34) · [scripts/start-dev-all.mjs](scr
 PC 管理端用 Vite 开发服务器固定跑在 `5175`，本地地址是 `http://localhost:5175`。单独启动它用 `npm run dev:admin`（或进 `admin-console` 执行 `npm run dev`）。
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run dev:admin
 # 浏览器打开 http://localhost:5175
 ```
@@ -194,14 +194,14 @@ Sources: [admin-console/vite.config.ts](admin-console/vite.config.ts#L12-L15) ·
 
 ```powershell
 # HBuilderX 打开目录（任选其一，也可用 npm 脚本）
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run desktop:hbuilderx
 ```
 
 如果你只想在浏览器里快速看 H5 效果，可先构建 H5 再用内置静态服务器预览：用户端 H5 固定 `5174`，移动管理端 H5 固定 `5173`。
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run build:h5 --prefix miniprogram
 npm run dev:h5 --prefix miniprogram      # http://localhost:5174
 
@@ -243,7 +243,7 @@ Sources: [README.md](README.md#L7-L24) · [docs/文档索引.md](docs/文档索�
 工程能跑起来之后，跑一遍仓库级三件套确认基线与你的本地一致：`npm run lint`、`npm run typecheck`、`npm test`。这三个命令会分别执行 ESLint 与车辆类型同步、四端类型检查、以及按后端→PC→移动管理端→小程序顺序的测试；测试期间不重启后端、按顺序串行执行。
 
 ```powershell
-cd D:\codex-xm\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm run lint
 npm run typecheck
 npm test

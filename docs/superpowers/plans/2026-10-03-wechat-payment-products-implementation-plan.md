@@ -1,5 +1,7 @@
 # 微信支付产品对接实施方案
 
+> 2026-10-03 历史实施快照：下列“当前状态”和未勾选任务不是今天的开发待办。钱包、会员、静态停放统一业务支付及渠道退款代码已有后续实现；现行接口和完成边界以 `docs/contract-sync.md`、`docs/modules/finance/CHANGELOG.md` 为准。真实商户收款、退款、对账及手机端验收仍需独立证明。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在现有 API v3 支付、统一退款和四端契约基础上，完成钱包、会员、静态停放的微信小程序支付与退款闭环，并为钱包提现预留并实现可控的微信商家转账用户确认链路。

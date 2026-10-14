@@ -94,7 +94,12 @@
                 普通租赁订单由库存确认、用户支付、取车交付、还车回收等业务节点推进；用户支付与后台库存确认可以先后发生。
               </p>
               <p v-if="detail && canReviewOrderDecision(detail)" class="section-copy section-copy--warning">
-                请先核实车辆库存；确认有库存后允许用户支付，确认无库存则关闭订单并按已支付金额进入退款处理。
+                <template v-if="lifecycleStep.currentStatus === 'paid'">
+                  当前订单已付款，请先核实车辆库存；有库存请确认订单，无库存请拒绝订单并按已支付金额进入退款待处理。
+                </template>
+                <template v-else>
+                  请先核实车辆库存；库存确认与用户支付可先后进行。有库存请确认订单，无库存请拒绝订单。
+                </template>
               </p>
             </div>
             <div v-if="fulfillmentQueryPlan.status === 'ready'" class="section-actions">
@@ -358,16 +363,6 @@
                   :key="`asset-${assetId}`"
                   :asset-id="assetId"
                 />
-                <a
-                  v-for="image in proof.imageUrls"
-                  :key="image"
-                  class="proof-image"
-                  :href="image"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <img :src="image" alt="transfer proof" />
-                </a>
               </div>
             </article>
           </div>

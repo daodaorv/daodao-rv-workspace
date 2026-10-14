@@ -1,6 +1,5 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import { cleanupOwnerCarTestArtifacts } from '../../scripts/hosting-owner-car-test-cleanup.mjs'
+import { submitTransferProof } from './transfer-proof-smoke.mjs'
 
 const WALLET_WITHDRAWAL_APPROVE_SECOND_CONFIRM_TEXT = '确认通过提现审核'
 const WALLET_WITHDRAWAL_REJECT_SECOND_CONFIRM_TEXT = '确认驳回提现审核'
@@ -8,29 +7,6 @@ const VALID_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64'
 )
-
-function parseEnvFile(filePath) {
-  const env = {}
-  const source = fs.readFileSync(filePath, 'utf8')
-
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('#')) {
-      continue
-    }
-
-    const separatorIndex = line.indexOf('=')
-    if (separatorIndex === -1) {
-      continue
-    }
-
-    const key = line.slice(0, separatorIndex).trim()
-    const value = line.slice(separatorIndex + 1).trim()
-    env[key] = value
-  }
-
-  return env
-}
 
 async function expectOnlinePaymentUnavailable(url, options) {
   const response = await fetch(url, { ...options, headers: { ...options.headers, 'content-type': 'application/json' } })
@@ -61,37 +37,58 @@ async function requestJson(url, options = {}) {
   return payload
 }
 
-async function uploadAsset(baseUrl, headers, url, filename, content, extraFormData = {}) {
-  const formData = new FormData()
-  formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
-
-  for (const [key, value] of Object.entries(extraFormData)) {
-    formData.set(key, value)
-  }
-
-  const response = await fetch(`${baseUrl}${url}`, {
-    method: 'POST',
-    headers: {
-      Authorization: headers.Authorization
-    },
-    body: formData
-  })
-  const payload = await response.json().catch(() => null)
-
-  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
-    const message = payload?.message ?? `upload failed: ${response.status}`
-    throw new Error(message)
-  }
-
-  return payload.data.url
-}
-
 async function isBackendReady(origin) {
   try {
     const response = await fetch(`${origin}/ready`)
     return response.ok
   } catch {
     return false
+  }
+}
+
+function requireIsolatedDatabaseName(databaseUrl, label) {
+  let parsed
+  try {
+    parsed = new URL(databaseUrl)
+  } catch {
+    throw new Error(`${label} must be a valid PostgreSQL URL for this test run`)
+  }
+  const databaseName = decodeURIComponent(parsed.pathname.slice(1))
+  if (!['postgres:', 'postgresql:'].includes(parsed.protocol) || !/^daodao_test_run_[a-zA-Z0-9_-]+$/.test(databaseName)) {
+    throw new Error(`${label} must target a daodao_test_run_* database`)
+  }
+  return databaseName
+}
+
+async function assertIsolatedSmokeTarget(baseUrl) {
+  const testDatabaseUrl = process.env.TEST_DATABASE_URL
+  const token = process.env.ISOLATED_TEST_TOKEN
+  if (!testDatabaseUrl) throw new Error('TEST_DATABASE_URL is required for PC smoke')
+  const databaseName = requireIsolatedDatabaseName(testDatabaseUrl, 'TEST_DATABASE_URL')
+  if (!token?.trim()) throw new Error('ISOLATED_TEST_TOKEN is required for PC smoke')
+  if (process.env.DATABASE_URL !== testDatabaseUrl) {
+    throw new Error('DATABASE_URL must equal TEST_DATABASE_URL for PC smoke cleanup')
+  }
+  if (!baseUrl) throw new Error('VITE_API_BASE_URL must explicitly target the isolated test backend')
+  const target = new URL(baseUrl)
+  if (
+    target.protocol !== 'http:' ||
+    !['127.0.0.1', 'localhost'].includes(target.hostname) ||
+    !target.port || target.port === '3001' ||
+    target.pathname !== '/api' || target.search || target.hash || target.username || target.password
+  ) {
+    throw new Error('VITE_API_BASE_URL must target an independent loopback test backend /api')
+  }
+  if (!await isBackendReady(target.origin)) {
+    throw new Error(`isolated backend not ready at ${target.origin}/ready`)
+  }
+  const response = await fetch(`${target.origin}/ready/identity`, {
+    headers: { 'x-isolated-test-token': token },
+    signal: AbortSignal.timeout(5000)
+  })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok || payload?.code !== 0 || payload?.data?.databaseName !== databaseName) {
+    throw new Error('PC smoke backend database identity does not match TEST_DATABASE_URL')
   }
 }
 
@@ -403,6 +400,28 @@ async function cleanupPendingSelfUseRequests(baseUrl, adminHeaders) {
       })
     }).catch(() => null)
   }
+}
+
+async function fetchOwnerCarVerificationVehicle(baseUrl, adminHeaders, application) {
+  const storeId = application.storeId
+  const accountId = application.applicant?.id
+  if (!storeId || !accountId) throw new Error('owner-car application missing store or applicant for vehicle selection')
+
+  for (let page = 1; ; page++) {
+    const query = new URLSearchParams({ storeId, businessForm: 'hosting', page: String(page), pageSize: '50' })
+    const payload = await requestJson(`${baseUrl}/admin/v1/vehicles?${query}`, { headers: adminHeaders })
+    const vehicles = payload?.data?.vehicles
+    if (!Array.isArray(vehicles) || typeof payload?.data?.pagination?.total !== 'number') {
+      throw new Error('admin vehicle list response invalid for owner-car verification')
+    }
+    const vehicle = vehicles.find(item => item?.id && item.storeId === storeId && item.status !== 'retired' &&
+      typeof item.licensePlate === 'string' && item.licensePlate.trim() &&
+      Array.isArray(item.businessForms) && item.businessForms.includes('hosting') &&
+      Array.isArray(item.hostingBindings) && !item.hostingBindings.some(binding => binding.status === 'active' && binding.accountId !== accountId))
+    if (vehicle) return { vehicleId: vehicle.id, licensePlate: vehicle.licensePlate }
+    if (page * 50 >= payload.data.pagination.total) break
+  }
+  throw new Error(`no eligible hosting vehicle in store ${storeId} for owner-car verification`)
 }
 
 async function fetchAvailableSelfUseVehicleSeed(baseUrl, customerHeaders) {
@@ -755,35 +774,6 @@ async function createCustomerOrder(baseUrl, headers, offsetDays = 5) {
   }
 }
 
-async function submitTransferProof(baseUrl, customerHeaders, orderNo, remark, filename) {
-  const proofUrl = await uploadAsset(
-    baseUrl,
-    customerHeaders,
-    '/v1/payments/transfer-proof/upload',
-    filename,
-    `${remark} asset`
-  )
-
-  const payload = await requestJson(`${baseUrl}/v1/payments/transfer-proof`, {
-    method: 'POST',
-    headers: customerHeaders,
-    body: JSON.stringify({
-      orderNo,
-      imageUrls: [proofUrl],
-      remark
-    })
-  })
-
-  if (payload?.data?.status !== 'submitted') {
-    throw new Error(`transfer proof submit response invalid for order ${orderNo}`)
-  }
-
-  return {
-    proofUrl,
-    payload
-  }
-}
-
 async function reviewOrderTransferProof(baseUrl, adminHeaders, orderNo, action, remark) {
   return requestJson(`${baseUrl}/admin/v1/payments/review`, {
     method: 'POST',
@@ -854,13 +844,10 @@ async function fetchOpsWorkbench(baseUrl, headers) {
   })
 }
 
-const root = process.cwd()
-const envPath = path.join(root, '.env')
-const env = parseEnvFile(envPath)
-const baseUrl = process.env.VITE_API_BASE_URL ?? env.VITE_API_BASE_URL
+const baseUrl = process.env.VITE_API_BASE_URL
 
 if (!baseUrl) {
-  throw new Error('VITE_API_BASE_URL missing in admin-console/.env')
+  throw new Error('VITE_API_BASE_URL must explicitly target the isolated test backend')
 }
 
 const normalizedBaseUrl = baseUrl.replace(/\/+$/, '')
@@ -880,27 +867,7 @@ if (!normalizedBaseUrl.endsWith('/api')) {
   throw new Error('VITE_API_BASE_URL must end with /api')
 }
 
-const requireRealApi = process.env.ADMIN_CONSOLE_REQUIRE_REAL_API === '1'
-const ready = await isBackendReady(url.origin)
-
-if (!ready) {
-  if (requireRealApi) {
-    throw new Error(`backend not ready at ${url.origin}/ready`)
-  }
-
-  console.log(
-    JSON.stringify(
-      {
-        skipped: true,
-        reason: 'backend-not-ready',
-        readyUrl: `${url.origin}/ready`
-      },
-      null,
-      2
-    )
-  )
-  process.exit(0)
-}
+await assertIsolatedSmokeTarget(normalizedBaseUrl)
 
 const customerToken = await login(normalizedBaseUrl, '13800000000', 'Passw0rd!')
 const adminToken = await login(normalizedBaseUrl, '13900000000', 'Passw0rd!')
@@ -1125,14 +1092,8 @@ if (
   throw new Error('admin owner-car verify-pending list missing reviewed application task linkage')
 }
 
-const workspaceEnv = parseEnvFile(path.resolve(process.cwd(), '../.env'))
-process.env.NODE_ENV ||= workspaceEnv.NODE_ENV || 'test'
-process.env.TEST_DATABASE_URL ||= workspaceEnv.TEST_DATABASE_URL
-process.env.DATABASE_URL ||= process.env.TEST_DATABASE_URL
-process.env.ALLOW_TEST_DATA_MUTATION ||= workspaceEnv.ALLOW_TEST_DATA_MUTATION || 'true'
-
 const ownerCarVerificationTaskId = reviewedOwnerCarApplicationPayload.data.fulfillmentTaskId
-const ownerCarAssetId = ownerCarApplicationPayload.data.applicationNo.replace(/[^a-z0-9]/gi, '').toUpperCase()
+const ownerCarVehicle = await fetchOwnerCarVerificationVehicle(normalizedBaseUrl, adminHeaders, verifyPendingOwnerCarApplication)
 const ownerCarLicenseAssetId = ownerCarApplicationPayload.data.licenseAssetId
 const ownerCarPhotoAssetIds = ownerCarApplicationPayload.data.photoAssetIds
 
@@ -1154,8 +1115,8 @@ const completedOwnerCarVerificationPayload = await requestJson(
       status: 'completed',
       note: 'admin-console smoke owner-car verification completed',
       assetIntake: {
-        vin: `ADMIN${ownerCarAssetId}`,
-        licensePlate: `AC-${ownerCarApplicationPayload.data.applicationNo}`,
+        vehicleId: ownerCarVehicle.vehicleId,
+        licensePlate: ownerCarVehicle.licensePlate,
         imageAssetId: ownerCarPhotoAssetIds[0],
         photoAssetIds: ownerCarPhotoAssetIds,
         signatureAssetId: ownerCarLicenseAssetId,
@@ -1179,9 +1140,9 @@ const completedOwnerCarVerificationPayload = await requestJson(
             assetIds: ownerCarPhotoAssetIds
           },
           {
-            code: 'vin_signature',
+            code: 'vehicle_signature',
             passed: true,
-            remark: 'VIN and signature captured by PC admin smoke'
+            remark: 'Vehicle and signature checked by PC admin smoke'
           }
         ],
         assetIds: ownerCarPhotoAssetIds
@@ -1736,13 +1697,14 @@ if (
 const { orderId, orderNo } = await createCustomerOrder(normalizedBaseUrl, customerHeaders, 5)
 
 const approvedProofOrder = await createCustomerOrder(normalizedBaseUrl, customerHeaders, 9)
-const approvedProofSubmission = await submitTransferProof(
-  normalizedBaseUrl,
-  customerHeaders,
-  approvedProofOrder.orderNo,
-  'admin-console smoke approved transfer proof',
-  'admin-console-smoke-approved-proof.txt'
-)
+const approvedProofSubmission = await submitTransferProof({
+  baseUrl: normalizedBaseUrl,
+  authorization: customerHeaders.Authorization,
+  orderNo: approvedProofOrder.orderNo,
+  remark: 'admin-console smoke approved transfer proof',
+  filename: 'admin-console-smoke-approved-proof.png',
+  pngBytes: VALID_PNG
+})
 const approvedProofReviewPayload = await reviewOrderTransferProof(
   normalizedBaseUrl,
   adminHeaders,
@@ -1846,13 +1808,14 @@ const approvedProofDetailPayload = await fetchOrderDetail(normalizedBaseUrl, adm
   }
 
 const rejectedProofOrder = await createCustomerOrder(normalizedBaseUrl, customerHeaders, 13)
-const rejectedProofSubmission = await submitTransferProof(
-  normalizedBaseUrl,
-  customerHeaders,
-  rejectedProofOrder.orderNo,
-  'admin-console smoke rejected transfer proof',
-  'admin-console-smoke-rejected-proof.txt'
-)
+const rejectedProofSubmission = await submitTransferProof({
+  baseUrl: normalizedBaseUrl,
+  authorization: customerHeaders.Authorization,
+  orderNo: rejectedProofOrder.orderNo,
+  remark: 'admin-console smoke rejected transfer proof',
+  filename: 'admin-console-smoke-rejected-proof.png',
+  pngBytes: VALID_PNG
+})
 const rejectedProofReviewRemark = 'admin-console smoke reject mismatch'
 const rejectedProofReviewPayload = await reviewOrderTransferProof(
   normalizedBaseUrl,
@@ -1884,13 +1847,14 @@ if (
   throw new Error('rejected transfer proof order detail response invalid')
 }
 
-const resubmittedProofSubmission = await submitTransferProof(
-  normalizedBaseUrl,
-  customerHeaders,
-  rejectedProofOrder.orderNo,
-  'admin-console smoke resubmitted transfer proof',
-  'admin-console-smoke-resubmitted-proof.txt'
-)
+const resubmittedProofSubmission = await submitTransferProof({
+  baseUrl: normalizedBaseUrl,
+  authorization: customerHeaders.Authorization,
+  orderNo: rejectedProofOrder.orderNo,
+  remark: 'admin-console smoke resubmitted transfer proof',
+  filename: 'admin-console-smoke-resubmitted-proof.png',
+  pngBytes: VALID_PNG
+})
 
 if (
   resubmittedProofSubmission?.payload?.data?.status !== 'submitted' ||
@@ -2087,9 +2051,9 @@ console.log(
         resubmittedProofTaskNo: approvedResubmittedProofTaskNo,
         approvedWalletWithdrawalNo: approvedWalletWithdrawalPayload.data.withdrawalNo,
         rejectedWalletWithdrawalNo: rejectedWalletWithdrawalPayload.data.withdrawalNo,
-        approvedProofUrl: approvedProofSubmission.proofUrl,
-        rejectedProofUrl: rejectedProofSubmission.proofUrl,
-        resubmittedProofUrl: resubmittedProofSubmission.proofUrl,
+        approvedProofAssetId: approvedProofSubmission.proofAssetId,
+        rejectedProofAssetId: rejectedProofSubmission.proofAssetId,
+        resubmittedProofAssetId: resubmittedProofSubmission.proofAssetId,
         adminVisibleOrders: orders.length
     },
     null,

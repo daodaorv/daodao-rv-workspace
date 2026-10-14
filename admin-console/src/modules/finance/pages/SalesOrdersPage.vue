@@ -50,7 +50,7 @@
         <el-form-item label="销售订单">{{ vehicleLinkOrder?.orderNo }}</el-form-item>
         <el-form-item label="交付车辆"><VehicleLibrarySelect v-model="vehicleLinkForm.vehicleId" /></el-form-item>
         <el-form-item label="核对说明"><el-input v-model="vehicleLinkForm.reason" type="textarea" maxlength="300" placeholder="请填写车辆身份、车型及交付资料核对结果" /></el-form-item>
-        <el-alert title="需选择已登记真实VIN且与预售车型资料一致的车辆。保存后请锁车；换车需单独审核。" type="info" :closable="false" />
+        <el-alert title="需选择与预售车型资料一致的车辆。保存后请锁车；换车需单独审核。" type="info" :closable="false" />
       </el-form>
       <template #footer><el-button @click="vehicleLinkVisible=false">返回</el-button><el-button type="primary" :loading="vehicleLinkSaving" @click="saveVehicleLink">确认关联</el-button></template>
     </el-dialog>

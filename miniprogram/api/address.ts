@@ -4,7 +4,7 @@
 
 import { get, post, put, del } from '@/utils/request'
 
-export interface AddressPayload extends Record<string, unknown> {
+export interface AddressPayload {
   name: string
   phone: string
   province: string
@@ -17,10 +17,6 @@ export interface AddressPayload extends Record<string, unknown> {
 
 export const getAddresses = () => {
   return get('/v1/addresses')
-}
-
-export const getAddressDetail = (id: string) => {
-  return get(`/v1/addresses/${id}`)
 }
 
 export const createAddress = (data: AddressPayload) => {
@@ -37,7 +33,6 @@ export const deleteAddress = (id: string) => {
 
 export default {
   getAddresses,
-  getAddressDetail,
   createAddress,
   updateAddress,
   deleteAddress

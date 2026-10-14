@@ -125,7 +125,6 @@ describe('independent vehicle intake contract', () => {
     expect(publicDetailResponse.statusCode).toBe(200)
     const publicDetail = publicDetailResponse.json().data
     expect(publicDetail.licensePlate).toBeUndefined()
-    expect(publicDetail.vin).toBeUndefined()
     expect(publicDetail.adminNotes).toBeUndefined()
     expect(publicDetail.modelCatalogId).toBeUndefined()
 

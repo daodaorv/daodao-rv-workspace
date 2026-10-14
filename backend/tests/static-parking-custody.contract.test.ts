@@ -42,11 +42,10 @@ beforeAll(async () => {
     parameters: {},
     dimensions: {},
     tags: [],
-    vin: 'LTEST123456789012',
     licensePlate: '测B12345',
     businessForms: []
   } })
-  await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '现场测试季套餐', monthlyFee: 59800, packageFee: 179400, months: 3, vehicleType: '测试车型', parkingType: 'outdoor', benefits: ['月度清洁'] } })
+  await prisma.staticParkingPlan.create({ data: { id: planId, code: planId, name: '现场测试季套餐', packageFee: 179400, months: 3, vehicleType: '测试车型', parkingType: 'outdoor', benefits: ['月度清洁'] } })
 })
 afterAll(async () => {
   const recordIds = (await prisma.staticParkingRecord.findMany({ where: { vehicle: { application: { accountId: ownerId } } }, select: { id: true } })).map(r => r.id)
@@ -84,7 +83,7 @@ it('enforces assignment, verified media and paid intake without making a rental 
   expect((await app.inject({ url: `${ops}/${applicationId}/records`, headers: headers(worker) })).statusCode).toBe(404)
   expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/review`, headers: headers(admin), payload: { decision: 'APPROVED' } })).statusCode).toBe(200)
   expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/assign`, headers: headers(admin), payload: { assigneeId: workerId } })).statusCode).toBe(200)
-  const intake = { vin: 'LTEST123456789012', licensePlate: '测B12345', vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
+  const intake = { vehicleId: libraryVehicleId, licensePlate: '测B12345', vehicleName: '测试房车', mileage: 123, signerName: '车主', description: '车身无新增损伤，水电及设备正常', mediaIds: ['unknown'] }
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(409)
   expect((await app.inject({ method: 'POST', url: `${api}/${applicationId}/pay`, headers: headers(owner), payload: { method: 'balance' } })).statusCode).toBe(200)
   expect((await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: intake })).statusCode).toBe(400)
@@ -93,14 +92,16 @@ it('enforces assignment, verified media and paid intake without making a rental 
   expect(image.statusCode).toBe(200)
   const fake = await upload('image/png', Buffer.from('<html>not an image</html>'))
   expect(fake.statusCode).toBe(400)
+  const prepaidRenewal = await app.inject({ method: 'POST', url: `${api}/${applicationId}/renew`, headers: { ...headers(owner), 'idempotency-key': `before-intake-${key}` }, payload: { months: 3, confirmedAmount: 179400, method: 'balance' } })
+  expect(prepaidRenewal.statusCode).toBe(200)
   const result = await app.inject({ method: 'POST', url: `${ops}/${applicationId}/intake`, headers: headers(worker), payload: { ...intake, mediaIds: [image.json().data.id] } })
   expect(result.statusCode).toBe(200)
   vehicleId = result.json().data.id
-  expect(await prisma.vehicle.count({ where: { vin: intake.vin } })).toBe(1)
+  expect((await prisma.staticParkingVehicle.findUniqueOrThrow({ where: { id: vehicleId } })).libraryVehicleId).toBe(libraryVehicleId)
   const saved = await prisma.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })
   expect(saved.status).toBe('ACTIVE')
   expect(saved.startAt).not.toBeNull()
-  expect(saved.endAt!.getTime() - saved.startAt!.getTime()).toBeGreaterThan(80 * 86400000)
+  expect(saved.endAt!.getTime() - saved.startAt!.getTime()).toBeGreaterThan(170 * 86400000)
   expect((await app.inject({ method: 'POST', url: `${pc}/${applicationId}/intake`, headers: headers(admin), payload: { ...intake, mediaIds: [image.json().data.id] } })).statusCode).toBe(409)
 })
 it('shares maintenance evidence only with the owner and appends incident resolution history', async () => {

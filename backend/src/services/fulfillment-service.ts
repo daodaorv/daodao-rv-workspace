@@ -1,6 +1,6 @@
 import { customAlphabet } from 'nanoid'
 import { createBusinessHttpError } from '../lib/http-error.js'
-import type { Prisma } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@prisma/client'
 import { finalizeDailyRentalCoupon } from './coupon-service.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
@@ -45,7 +45,7 @@ export type FulfillmentCompletionResultForWrite = FulfillmentCompletionResultFor
 }
 
 export type FulfillmentAssetIntakeInput = FulfillmentAssetIntakeForAudit & {
-  vin: string
+  vehicleId: string
   licensePlate: string
   vehicleStatus?: string
   contractNo: string
@@ -109,8 +109,75 @@ export type FulfillmentTaskCompletionWriteInput = {
   assetIntake?: Prisma.InputJsonValue
 }
 
+type HostingVerificationVehicleApplicationScope = {
+  storeId: string
+  accountId: string
+}
+
+export type HostingVerificationVehicleCandidate = {
+  id: string
+  name: string
+  brand: string
+  model: string
+  licensePlate: string | null
+  status: string
+  storeId: string
+  storeName: string
+}
+
+export async function listHostingVerificationVehicleCandidates(
+  client: Pick<PrismaClient, 'vehicle'>,
+  application: HostingVerificationVehicleApplicationScope
+): Promise<HostingVerificationVehicleCandidate[]> {
+  const vehicles = await client.vehicle.findMany({
+    where: {
+      storeId: application.storeId,
+      status: { not: 'retired' },
+      licensePlate: { not: null },
+      businessForms: { array_contains: ['hosting'] },
+      hostingBindings: {
+        none: {
+          status: 'active',
+          accountId: { not: application.accountId }
+        }
+      }
+    },
+    include: {
+      store: {
+        select: { name: true }
+      }
+    },
+    orderBy: [{ licensePlate: 'asc' }, { createdAt: 'asc' }]
+  })
+
+  return vehicles.map((vehicle) => ({
+    id: vehicle.id,
+    name: vehicle.name,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    licensePlate: vehicle.licensePlate,
+    status: vehicle.status,
+    storeId: vehicle.storeId,
+    storeName: vehicle.store.name
+  }))
+}
+
 function createServiceError(statusCode: number, message: string) {
   return createBusinessHttpError(statusCode, message)
+}
+
+export function assertVinFreeJson(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const item of value) assertVinFreeJson(item)
+    return
+  }
+  if (value === null || typeof value !== 'object') return
+  for (const [key, child] of Object.entries(value)) {
+    if (/^(?:vin|vehicle_?vin)$/i.test(key) || (key.toLowerCase() === 'source' && typeof child === 'string' && child.trim().toLowerCase() === 'vehicle_vin')) {
+      throw createServiceError(400, '业务资料不得包含 VIN')
+    }
+    assertVinFreeJson(child)
+  }
 }
 
 function addEvidenceAsset(ids: Set<string>, id: string | undefined) {
@@ -333,6 +400,8 @@ export function buildFulfillmentCompletionMetrics(completionResult?: Fulfillment
 
 export function buildFulfillmentTaskCompletionResultWriteInput(input: FulfillmentTaskCompletionWriteInput) {
   const completionResult = input.completionResult
+  assertVinFreeJson(completionResult)
+  assertVinFreeJson(input.assetIntake)
   const data: Prisma.FulfillmentTaskCompletionResultUncheckedUpdateInput = {
     taskType: input.taskType,
     resultType: completionResult?.resultType ?? 'normal',
@@ -445,9 +514,8 @@ export async function syncHostingAssetIntake(
     throw createServiceError(400, 'contractEndDate must be after contractStartDate')
   }
 
-  // The VIN identifies an existing master vehicle; verification must not manufacture another asset.
-  const existingVehicle = await tx.vehicle.findUnique({ where: { vin: assetIntake.vin } })
-  if (!existingVehicle) throw createServiceError(409, '请先在车辆库录入该 VIN 对应的车辆，并勾选托管业务形态')
+  const existingVehicle = await tx.vehicle.findUnique({ where: { id: assetIntake.vehicleId } })
+  if (!existingVehicle) throw createServiceError(409, '所选车辆不在车辆库中，请先录入车辆并勾选托管业务形态')
   await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${existingVehicle.id} FOR UPDATE`
   const currentVehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: existingVehicle.id } })
   if (currentVehicle.storeId !== application.storeId) throw createServiceError(409, '车辆属于其他门店，请先完成车辆调拨')
@@ -518,7 +586,6 @@ export async function syncHostingAssetIntake(
 
   const snapshot = {
     assetStatus: 'onboarded',
-    vin: assetIntake.vin,
     vehicleId: vehicle.id,
     bindingId: binding.id,
     licensePlate: assetIntake.licensePlate,
@@ -539,7 +606,6 @@ export async function syncHostingAssetIntake(
     data: {
       status: 'verified',
       assetStatus: 'onboarded',
-      vin: assetIntake.vin,
       vehicleId: vehicle.id,
       bindingId: binding.id,
       contractNo: assetIntake.contractNo,

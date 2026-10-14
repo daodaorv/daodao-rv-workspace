@@ -106,7 +106,6 @@ async function ensureCrossStoreVehicleFixture() {
       features: ['scope-test'],
       tags: ['scope-test'],
       licensePlate: CROSS_STORE_LICENSE_PLATE,
-      vin: CROSS_STORE_VIN
     }
   })
 }

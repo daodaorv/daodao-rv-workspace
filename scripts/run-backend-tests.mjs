@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, mkdirSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { createIsolatedDatabaseName, withTemporaryDatabase } from './isolated-http-test.lib.mjs'
 
 import { assertTestDataMutationAllowed } from '../backend/src/lib/test-data-mutation-guard.js'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
@@ -11,7 +13,39 @@ const LOCAL_DATABASE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const TEST_DATABASE_DERIVATION_ERROR =
   'backend tests require an explicit TEST_DATABASE_URL or a local development DATABASE_URL'
 
-export function deriveTestDatabaseUrl(databaseUrl) {
+function getDatabaseName(databaseUrl) {
+  const parsed = new URL(databaseUrl)
+  return decodeURIComponent(parsed.pathname.split('/').filter(Boolean).at(-1) ?? '')
+}
+
+export function buildTemporaryBackendTestEnvironment(env = process.env, runId) {
+  const sourceUrl = String(env.DATABASE_URL ?? '').trim()
+  let parsed
+  try {
+    parsed = new URL(sourceUrl)
+  } catch {
+    throw new Error('temporary backend tests require a valid local development database URL')
+  }
+
+  if (!LOCAL_DATABASE_HOSTS.has(parsed.hostname) || !/_(?:dev|development)$/.test(getDatabaseName(sourceUrl))) {
+    throw new Error('temporary backend tests require a local development database URL')
+  }
+
+  const databaseName = createIsolatedDatabaseName(runId)
+  parsed.pathname = `/${encodeURIComponent(databaseName)}`
+  return {
+    databaseName,
+    env: {
+      ...env,
+      NODE_ENV: 'test',
+      DATABASE_URL: parsed.toString(),
+      ALLOW_TEST_DATA_MUTATION: 'true',
+      ISOLATED_TEST_TOKEN: `isolated-${randomUUID()}`
+    }
+  }
+}
+
+export function deriveTestDatabaseUrl(databaseUrl, runId = randomUUID().replaceAll('-', '').slice(0, 24)) {
   let parsed
   try {
     parsed = new URL(String(databaseUrl ?? ''))
@@ -30,7 +64,7 @@ export function deriveTestDatabaseUrl(databaseUrl) {
     throw new Error(TEST_DATABASE_DERIVATION_ERROR)
   }
 
-  const testDatabaseName = databaseName.replace(/_(?:dev|development)$/, '_test')
+  const testDatabaseName = `${databaseName.replace(/_(?:dev|development)$/, '')}_test_run_${runId}`
   parsed.pathname = `/${encodeURIComponent(testDatabaseName)}`
   return parsed.toString()
 }
@@ -52,37 +86,6 @@ export function buildBackendTestEnvironment(env = process.env) {
 function readDatabaseName(databaseUrl) {
   const parsed = new URL(databaseUrl)
   return decodeURIComponent(parsed.pathname.split('/').filter(Boolean).at(-1) ?? '')
-}
-
-function quoteIdentifier(value) {
-  return `"${value.replaceAll('"', '""')}"`
-}
-
-export async function ensureTestDatabaseExists(env, PrismaClient) {
-  assertTestDataMutationAllowed(env)
-  const databaseName = readDatabaseName(env.DATABASE_URL)
-  const adminUrl = new URL(env.DATABASE_URL)
-  adminUrl.pathname = '/postgres'
-
-  const client = new PrismaClient({
-    datasources: {
-      db: {
-        url: adminUrl.toString()
-      }
-    }
-  })
-
-  try {
-    const existing = await client.$queryRawUnsafe(
-      'SELECT 1 AS exists FROM pg_database WHERE datname = $1',
-      databaseName
-    )
-    if (existing.length === 0) {
-      await client.$executeRawUnsafe(`CREATE DATABASE ${quoteIdentifier(databaseName)}`)
-    }
-  } finally {
-    await client.$disconnect()
-  }
 }
 
 export function buildBackendTestCommandPlan({ root, env, testArgs = [] }) {
@@ -137,22 +140,25 @@ async function main() {
   const fileEnv = existsSync(backendEnvPath)
     ? parseSimpleEnvSource(readFileSync(backendEnvPath, 'utf8'))
     : {}
-  const env = buildBackendTestEnvironment({
+  const sourceEnv = {
     ...fileEnv,
     ...process.env
-  })
-
-  const lockPath = path.join(os.tmpdir(), `daodaorv-backend-test-${readDatabaseName(env.DATABASE_URL)}.lock`)
+  }
+  const runId = randomUUID().replaceAll('-', '').slice(0, 24)
+  const isolated = buildTemporaryBackendTestEnvironment(sourceEnv, runId)
+  const env = isolated.env
+  const lockPath = path.join(os.tmpdir(), `daodaorv-backend-test-${isolated.databaseName}.lock`)
   try { mkdirSync(lockPath) } catch { throw new Error(`backend test database is already in use: ${readDatabaseName(env.DATABASE_URL)}`) }
 
   try {
     const { PrismaClient } = await import('../backend/node_modules/@prisma/client/index.js')
-    await ensureTestDatabaseExists(env, PrismaClient)
-    const plan = buildBackendTestCommandPlan({ root, env, testArgs: process.argv.slice(2) })
-    for (const step of plan) {
-      console.log(`[backend-test] ${step.label}`)
-      await run(step.command, step.args, { cwd: step.cwd, env: step.env })
-    }
+    await withTemporaryDatabase(env.DATABASE_URL, isolated.databaseName, PrismaClient, async () => {
+      const plan = buildBackendTestCommandPlan({ root, env, testArgs: process.argv.slice(2) })
+      for (const step of plan) {
+        console.log(`[backend-test] ${step.label}`)
+        await run(step.command, step.args, { cwd: step.cwd, env: step.env })
+      }
+    })
   } finally {
     rmSync(lockPath, { recursive: true, force: true })
   }

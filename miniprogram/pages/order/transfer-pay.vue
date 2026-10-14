@@ -356,9 +356,7 @@ const handleSubmit = async () => {
     await uploadTransferProof({
       orderNo: orderNo.value,
       assetIds: proofAssetIds,
-      remark: remark.value,
-      orderType: orderType.value,
-      projectId: projectId.value
+      remark: remark.value
     })
     uni.hideLoading()
 

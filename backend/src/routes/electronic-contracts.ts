@@ -65,8 +65,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       const binding = await app.prisma.hostingVehicleBinding.findUnique({ where: { id: body.businessId }, include: { vehicle: true } })
       if (!binding) throw createHttpError(400, '托管车辆绑定不存在')
       accountId = binding.accountId; storeId = binding.vehicle.storeId
-      fixedFields = { vehicleIdentification: `${binding.vehicle.name} / ${binding.plateNumber} / ${binding.vehicle.vin || 'VIN待核验'}` }
-      if (!binding.vehicle.vin) throw createHttpError(400, '车辆VIN尚未核验')
+      fixedFields = { vehicleIdentification: `${binding.vehicle.name} / ${binding.plateNumber}` }
     } else if (body.businessType === 'consignment') {
       const mandate = await app.prisma.consignmentMandate.findUnique({ where: { id: body.businessId } })
       if (!mandate || !['pending_authorization', 'authorized', 'vehicle_linked', 'listed', 'sold', 'settlement_pending', 'settled'].includes(mandate.status)) throw createHttpError(400, '寄售委托不存在或尚未进入授权阶段')
@@ -74,7 +73,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       if (!vehicle) throw createHttpError(400, '寄售委托尚未关联真实车辆')
       accountId = mandate.ownerAccountId
       storeId = mandate.storeId || vehicle.storeId
-      fixedFields = { vehicleIdentification: `${vehicle.name} / ${vehicle.licensePlate || '车牌待核验'} / ${vehicle.vin || 'VIN待核验'}` }
+      fixedFields = { vehicleIdentification: `${vehicle.name} / ${vehicle.licensePlate || '车牌待核验'}` }
     } else {
       const order = await app.prisma.salesTransactionOrder.findUnique({ where: { id: body.businessId } })
       if (!order || order.businessType !== body.businessType || ['cancelled', 'refunded'].includes(order.status)) throw createHttpError(400, '销售订单不存在、业务类型不匹配或已取消')
@@ -86,7 +85,7 @@ export async function registerElectronicContractAdminRoutes(app: FastifyInstance
       accountId = order.buyerAccountId
       storeId = vehicle?.storeId || (order.resourceSnapshot as { storeId?: string } | null)?.storeId || ''
       if (!storeId) throw createHttpError(400, '销售订单缺少门店关系')
-      fixedFields = { buyerName: (body.signers.find(s => s.accountId === accountId)?.fullName || ''), vehicleIdentification: vehicle ? `${vehicle.name} / ${vehicle.licensePlate || '车牌待核验'} / ${vehicle.vin || 'VIN待核验'}` : `${model?.model || '车型预售'} / 预售车辆待交付` }
+      fixedFields = { buyerName: (body.signers.find(s => s.accountId === accountId)?.fullName || ''), vehicleIdentification: vehicle ? `${vehicle.name} / ${vehicle.licensePlate || '车牌待核验'}` : `${model?.model || '车型预售'} / 预售车辆待交付` }
     }
     await ensureAdminStoreScope(app, req, auth.dataScope, { actionCode: 'system.settings.manage', targetType: 'contract_business', targetId: body.businessId, storeId })
     if (new Set(body.signers.map(s => s.identityCard)).size !== body.signers.length || new Set(body.signers.map(s => s.accountId)).size !== body.signers.length) throw createHttpError(400, '签署身份不能重复')

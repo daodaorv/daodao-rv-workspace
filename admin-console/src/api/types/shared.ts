@@ -17,12 +17,6 @@ export interface AdminUploadAssetPayload {
   publicPath?: string
 }
 
-export interface AdminProductionChannelSignatureFields {
-  timestamp: string
-  nonce: string
-  signature: string
-}
-
 export interface AdminChannelCallbackStatus {
   jobId: string
   processingStatus: string

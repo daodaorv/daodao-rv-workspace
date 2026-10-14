@@ -80,8 +80,8 @@
       <el-table-column label="现场入库结果" min-width="240">
         <template #default="{ row }">
           <div class="summary">
-            <strong>VIN {{ row.vin || '--' }}</strong>
-            <span>{{ getAssetStatusLabel(row.assetStatus) }} / 车辆 {{ row.vehicleId || '--' }}</span>
+            <strong>车辆 {{ row.vehicleId || '--' }}</strong>
+            <span>{{ getAssetStatusLabel(row.assetStatus) }}</span>
           </div>
         </template>
       </el-table-column>
@@ -219,13 +219,13 @@
           <span>{{ activeVerificationApplication?.ownerName || '--' }} / {{ activeVerificationApplication?.phone || '--' }}</span>
         </div>
 
-        <el-alert title="请先在车辆库完成录入并勾选托管业务形态；核验时按 VIN 和车牌关联具体车辆。车辆品牌、配置和租赁价格统一在车辆库维护。" type="info" :closable="false" />
+        <el-alert title="请先在车辆库完成录入并勾选托管业务形态；核验时选择本门店车辆并核对车牌。车辆品牌、配置和租赁价格统一在车辆库维护。" type="info" :closable="false" />
         <el-form :model="verificationDraft" label-position="top" class="verify-form">
-          <el-form-item label="VIN">
-            <el-input data-testid="owner-car-verification-vin" v-model="verificationDraft.vin" placeholder="请输入车辆 VIN" />
+          <el-form-item label="托管车辆">
+            <VehicleLibrarySelect v-model="verificationDraft.vehicleId" :store="activeVerificationApplication?.storeId || ''" business-form="hosting" @change="selectVerificationVehicle" />
           </el-form-item>
           <el-form-item label="车牌号">
-            <el-input data-testid="owner-car-verification-license-plate" v-model="verificationDraft.licensePlate" placeholder="请输入车牌号" />
+            <el-input data-testid="owner-car-verification-license-plate" v-model="verificationDraft.licensePlate" readonly placeholder="选择车辆后显示车牌号" />
           </el-form-item>
           <el-form-item label="车辆状态">
             <el-select v-model="verificationDraft.vehicleStatus">
@@ -354,6 +354,7 @@ import {
 import { fetchHostingOwnerCarApplications, reviewHostingOwnerCarApplication } from '@/api/hosting'
 import type { FulfillmentAssignee } from '@/api/types/fulfillment'
 import type { HostingOwnerCarApplicationRecord, HostingOwnerCarApplicationStatus } from '@/api/types/hosting'
+import type { AdminVehicleRecord } from '@/api/types/vehicles'
 import { formatDateTime } from '@/modules/orders/order-utils'
 import {
   buildDefaultHostingOwnerCarVerificationDraft,
@@ -367,6 +368,7 @@ import {
 } from '../hosting-owner-car-review-page-logic'
 import PrivateAssetImage from '../components/PrivateAssetImage.vue'
 import PrivateAssetLink from '../components/PrivateAssetLink.vue'
+import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
 
 const applications = ref<HostingOwnerCarApplicationRecord[]>([])
 const assignees = ref<FulfillmentAssignee[]>([])
@@ -394,6 +396,7 @@ const assignDraft = ref({
 const verificationDraft = ref<HostingOwnerCarVerificationDraft>(
   buildDefaultHostingOwnerCarVerificationDraft()
 )
+const selectedVerificationVehicle = ref<AdminVehicleRecord | null>(null)
 
 const activeAssignApplication = computed(() =>
   applications.value.find((item) => item.id === assignTargetApplicationId.value) ?? null
@@ -527,6 +530,12 @@ function closeVerificationDialog() {
   verificationDialogVisible.value = false
   verificationTargetApplicationId.value = ''
   verificationDraft.value = buildDefaultHostingOwnerCarVerificationDraft()
+  selectedVerificationVehicle.value = null
+}
+
+function selectVerificationVehicle(vehicle: AdminVehicleRecord | undefined) {
+  selectedVerificationVehicle.value = vehicle ?? null
+  verificationDraft.value.licensePlate = vehicle?.licensePlate ?? ''
 }
 
 function startCompleteVerification(application: HostingOwnerCarApplicationRecord) {
@@ -537,6 +546,7 @@ function startCompleteVerification(application: HostingOwnerCarApplicationRecord
 
   verificationTargetApplicationId.value = application.id
   verificationDraft.value = buildDefaultHostingOwnerCarVerificationDraft(application)
+  selectedVerificationVehicle.value = null
   verificationDialogVisible.value = true
 }
 
@@ -551,7 +561,8 @@ async function submitCompleteVerification() {
   const completionPlan = buildHostingOwnerCarVerificationCompletionPlan({
     acting: Boolean(verifyingTaskId.value),
     application,
-    draft: verificationDraft.value
+    draft: verificationDraft.value,
+    selectedVehicle: selectedVerificationVehicle.value
   })
 
   if (completionPlan.status === 'busy') {

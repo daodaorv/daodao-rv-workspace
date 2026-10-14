@@ -26,16 +26,6 @@ export const listSupplierSettlements = (params: { page?: number; subjectId?: str
   request<{ items: SupplierSettlement[]; total: number }>(
     `/admin/v1/supplier-settlements?${new URLSearchParams(Object.entries(params).filter(([,value])=>value!==undefined&&value!=='').map(([key,value])=>[key,String(value)])).toString()}`,
   );
-export const createSupplierSettlement = (body: Record<string, unknown>) =>
-  request<SupplierSettlement>("/admin/v1/supplier-settlements", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-export const approveSupplierSettlement = (id: string) =>
-  request<SupplierSettlement>(
-    `/admin/v1/supplier-settlements/${encodeURIComponent(id)}/approve`,
-    { method: "POST" },
-  );
 export interface SupplierCredit { id:string; reference:string; amountCents:number; reason:string; status:string; reviewReason?:string|null }
 export const listSupplierCredits=(id:string)=>request<SupplierCredit[]>(`/admin/v1/supplier-settlements/${encodeURIComponent(id)}/credits`);
 export const createSupplierCredit=(id:string,body:{reference:string;amountCents:number;reason:string})=>request<SupplierCredit>(`/admin/v1/supplier-settlements/${encodeURIComponent(id)}/credits`,{method:'POST',body:JSON.stringify(body)});

@@ -235,11 +235,11 @@
                 ><el-select v-model="scope.role" clearable placeholder="全部身份"><el-option label="合作商" value="partner" /><el-option label="供应商" value="supplier" /><el-option label="服务执行方" value="service_provider" /><el-option label="车辆来源方" value="vehicle_source" /><el-option label="分销商" value="distributor" /><el-option label="合作门店" value="store" /></el-select
                 ><el-button link type="danger" :disabled="planScopes.length <= 1" @click="planScopes.splice(index, 1)">删除</el-button></div
                 ><el-button size="small" @click="addPlanScope">添加适用范围</el-button></div></el-form-item
-            ><el-form-item label="平台分成比例（%）"
+            ><el-form-item label="平台分成比例（基点）"
               ><el-input-number
                 v-model="platformPoints"
                 :min="0"
-                :max="10000" /></el-form-item
+                :max="10000" /><span class="field-help">当前：{{ (platformPoints / 100).toFixed(2) }}%</span></el-form-item
             ><el-divider content-position="left">审批前金额试算</el-divider
             ><el-form-item label="试算收费项"><div class="preview-fees"><div v-for="item in previewFeeItems" :key="item.id" class="preview-fee-row"
               ><el-input v-model="item.name" placeholder="收费项名称" /><el-input-number v-model="item.amountYuan" :min="0" :precision="2" :step="10" /><span>元</span><el-checkbox v-model="item.excludeFromCommission">不参与分润</el-checkbox></div

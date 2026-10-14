@@ -1,0 +1,106 @@
+const ISOLATED_DATABASE_PREFIX = 'daodao_test_run_'
+const ISOLATED_DATABASE_PATTERN = /^daodao_test_run_[a-z0-9][a-z0-9-]{2,63}$/
+
+export function createIsolatedDatabaseName(runId) {
+  const normalized = String(runId ?? '').trim().toLowerCase()
+  const name = `${ISOLATED_DATABASE_PREFIX}${normalized}`
+  assertSafeIsolatedDatabaseName(name)
+  return name
+}
+
+export function assertSafeIsolatedDatabaseName(name) {
+  if (!ISOLATED_DATABASE_PATTERN.test(String(name ?? ''))) {
+    throw new Error('isolated database name must be a registered run database')
+  }
+  return name
+}
+
+export function assertCooperationScriptTarget(databaseUrl, token) {
+  let parsed
+  try { parsed = new URL(databaseUrl) } catch { throw new Error('cooperation test requires a temporary database URL') }
+  const name = decodeURIComponent(parsed.pathname.slice(1))
+  if (!['localhost', '127.0.0.1'].includes(parsed.hostname) || !ISOLATED_DATABASE_PATTERN.test(name)) {
+    throw new Error('cooperation test requires a local temporary run database')
+  }
+  if (!token) throw new Error('cooperation test requires an isolated run token')
+  return name
+}
+
+export async function verifyCooperationBackendIdentity(databaseUrl, token, fetchImpl = fetch) {
+  const databaseName = assertCooperationScriptTarget(databaseUrl, token)
+  const response = await fetchImpl('http://127.0.0.1:3119/ready/identity', {
+    headers: { 'x-isolated-test-token': token }
+  })
+  const payload = await response.json()
+  if (!response.ok || payload?.data?.databaseName !== databaseName) {
+    throw new Error('cooperation backend identity does not match the temporary run database')
+  }
+  return databaseName
+}
+
+export function createCleanupGuard(databaseName) {
+  assertSafeIsolatedDatabaseName(databaseName)
+
+  return {
+    assert(candidate) {
+      if (candidate !== databaseName) {
+        throw new Error('cleanup target must be the registered run database')
+      }
+      return candidate
+    }
+  }
+}
+
+function quoteIdentifier(value) {
+  return `"${String(value).replaceAll('"', '""')}"`
+}
+
+function getAdminDatabaseUrl(databaseUrl) {
+  const parsed = new URL(databaseUrl)
+  parsed.pathname = '/postgres'
+  return parsed.toString()
+}
+
+function getDatabaseName(databaseUrl) {
+  const parsed = new URL(databaseUrl)
+  return decodeURIComponent(parsed.pathname.split('/').filter(Boolean).at(-1) ?? '')
+}
+
+export async function ensureTemporaryDatabase(databaseUrl, PrismaClient) {
+  const databaseName = getDatabaseName(databaseUrl)
+  assertSafeIsolatedDatabaseName(databaseName)
+  const client = new PrismaClient({ datasources: { db: { url: getAdminDatabaseUrl(databaseUrl) } } })
+
+  try {
+    const existing = await client.$queryRawUnsafe(
+      'SELECT 1 AS exists FROM pg_database WHERE datname = $1',
+      databaseName
+    )
+    if (existing.length !== 0) throw new Error(`temporary run database already exists: ${databaseName}`)
+    await client.$executeRawUnsafe(`CREATE DATABASE ${quoteIdentifier(databaseName)}`)
+  } finally {
+    await client.$disconnect()
+  }
+}
+
+export async function withTemporaryDatabase(databaseUrl, registeredDatabaseName, PrismaClient, run) {
+  createCleanupGuard(registeredDatabaseName).assert(getDatabaseName(databaseUrl))
+  await ensureTemporaryDatabase(databaseUrl, PrismaClient)
+  try {
+    return await run()
+  } finally {
+    await dropTemporaryDatabase(databaseUrl, registeredDatabaseName, PrismaClient)
+  }
+}
+
+export async function dropTemporaryDatabase(databaseUrl, registeredDatabaseName, PrismaClient) {
+  const guard = createCleanupGuard(registeredDatabaseName)
+  const databaseName = guard.assert(getDatabaseName(databaseUrl))
+  const client = new PrismaClient({ datasources: { db: { url: getAdminDatabaseUrl(databaseUrl) } } })
+
+  try {
+    await client.$executeRawUnsafe(`DROP DATABASE ${quoteIdentifier(databaseName)}`)
+  } finally {
+    await client.$disconnect()
+  }
+}

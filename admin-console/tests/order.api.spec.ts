@@ -256,7 +256,7 @@ describe('order api', () => {
             {
               id: 'proof-1',
               orderNo: 'DD202604150001',
-              imageUrls: ['http://127.0.0.1:3001/uploads/transfer-proof/proof-1.jpg'],
+              assetIds: ['asset-1'],
               createdAt: '2026-04-16T01:00:00.000Z'
             }
           ]

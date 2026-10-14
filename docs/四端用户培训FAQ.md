@@ -385,7 +385,7 @@ PC 管理端负责订单确认、记录回看、人员补录和异常兜底，�
 在本地培训环境中，先检查 Docker Desktop 和容器状态，再访问 ready 接口：
 
 ```powershell
-cd E:\daodaorv
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 docker compose ps
 docker compose up -d postgres backend
 Invoke-RestMethod http://127.0.0.1:3001/ready

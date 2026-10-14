@@ -2,27 +2,11 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../../lib/response.js'
 import { buildPagination, createHttpError, toIsoString } from '../admin-helpers.js'
-import { createNotificationMessage, normalizeNotificationMetadata } from '../../services/notification-service.js'
 
 const paginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   type: z.string().trim().optional()
-})
-
-const sendNotificationSchema = z.object({
-  type: z.string().trim().min(1).max(40),
-  orderNo: z.string().trim().min(1).max(80).optional(),
-  userId: z.string().trim().min(1),
-  title: z.string().trim().min(1).max(120).optional(),
-  content: z.string().trim().min(1).max(1000).optional(),
-  metadata: z.unknown().optional()
-})
-
-const notifyStoreSchema = z.object({
-  storeId: z.string().trim().min(1),
-  orderNo: z.string().trim().min(1).max(80),
-  type: z.enum(['new_order', 'payment_success'])
 })
 
 function toNotificationPayload(message: {
@@ -59,66 +43,7 @@ function toNotificationPayload(message: {
   }
 }
 
-function createOrderFallback(type: string, orderNo?: string) {
-  const suffix = orderNo ? ` ${orderNo}` : ''
-  return {
-    title: `Order${suffix} notification`,
-    content: `Order${suffix} status was updated.`
-  }
-}
-
 export async function registerNotificationRoutes(app: FastifyInstance) {
-  app.post('/v1/notifications/send', { preHandler: [app.authenticate] }, async (request) => {
-    const body = sendNotificationSchema.parse(request.body)
-    if (body.userId !== request.user.sub && request.user.userType !== 'pc_admin') {
-      throw createHttpError(403, 'cannot send notification for another user')
-    }
-
-    const recipient = await app.prisma.account.findUnique({ where: { id: body.userId } })
-    if (!recipient) {
-      throw createHttpError(404, 'recipient account not found')
-    }
-
-    const fallback = createOrderFallback(body.type, body.orderNo)
-    const metadata = normalizeNotificationMetadata({
-      ...(body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata) ? body.metadata : {}),
-      ...(body.orderNo ? { orderNo: body.orderNo } : {})
-    })
-    const message = await createNotificationMessage(app.prisma, {
-      recipientAccountId: body.userId,
-      type: body.type,
-      channel: 'in_app',
-      title: body.title ?? fallback.title,
-      content: body.content ?? fallback.content,
-      metadata
-    })
-
-    return success(toNotificationPayload(message))
-  })
-
-  app.post('/v1/notifications/notify-store', { preHandler: [app.authenticate] }, async (request) => {
-    const body = notifyStoreSchema.parse(request.body)
-    const store = await app.prisma.store.findUnique({ where: { id: body.storeId } })
-    if (!store) {
-      throw createHttpError(404, 'store not found')
-    }
-
-    const actionText = body.type === 'payment_success' ? 'payment success' : 'new order'
-    const message = await createNotificationMessage(app.prisma, {
-      storeId: body.storeId,
-      type: body.type,
-      channel: 'in_app',
-      title: `Store ${actionText}: ${body.orderNo}`,
-      content: `Store ${store.name} received ${actionText} notification for order ${body.orderNo}.`,
-      metadata: normalizeNotificationMetadata({
-        orderNo: body.orderNo,
-        storeId: body.storeId
-      })
-    })
-
-    return success(toNotificationPayload(message))
-  })
-
   app.get('/v1/notifications', { preHandler: [app.authenticate] }, async (request) => {
     const query = paginationQuerySchema.parse(request.query)
     const skip = (query.page - 1) * query.limit

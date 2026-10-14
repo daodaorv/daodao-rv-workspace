@@ -39,11 +39,11 @@
 - `npm.cmd run build --prefix admin-console`：Vite 构建通过。
 - 媒体 promotion 管理路由契约直接在隔离 `_test` 环境变量下运行 5/5：平台管理员查询、非平台管理员拒绝、平台管理员重试成功、非平台管理员重试拒绝和 reason 校验均通过；该测试只使用 Fastify 注入与 service mock，未连接数据库。
 - 交接的完整 backend 回归为 158 个测试文件、798/798 通过；PC 媒体资源中心专项为 5/5。两项均使用独立可销毁的 `_test`/隔离浏览器环境，不能解释为对 `daodao_dev` 的可写测试。
-- `ALLOW_TEST_DATA_MUTATION=true` 且 `DATABASE_URL` 指向独立未使用的 `_test` 名称时，直接运行 `backend/tests/media-asset-service.test.ts`：24/24 通过；未连接或写入 `daodao_dev`。
+- `ALLOW_TEST_DATA_MUTATION=true` 且 `DATABASE_URL` 指向独立未使用的 `_test_run_*` 名称时，直接运行 `backend/tests/media-asset-service.test.ts`：24/24 通过；未连接或写入 `daodao_dev`。
 - 相关媒体/契约/售后定向证据：既有分段结果另见历史条目；本次在一次新的临时 `_test` 数据库中运行 5 个文件共 50/50：`hosting.contract.test.ts` 8/8、`hosting-owner-car-guards.contract.test.ts` 8/8、`media-promotion.contract.test.ts` 4/4、`media-asset-service.test.ts` 24/24、`media-promotion-service.test.ts` 6/6；数据库迁移、seed 和清理均完成，未写入 `daodao_dev`。
 - `npm.cmd --prefix admin-console exec -- playwright test tests/e2e/media-library-oss.spec.ts --list`：1 个用例解析通过。
 
-根 `npm test` 未运行。该命令会自动创建、迁移并 seed `daodao_test`，与当前“只保留项目数据库 `daodao_dev`”边界冲突；不能用未运行的根编排测试冒充通过，也没有把测试改指向 `daodao_dev`。
+根 `npm test` 未在本验收批次运行。该命令会自动创建、迁移并 seed `daodao_test`，必须先确认 `TEST_DATABASE_URL` 与接受 HTTP 请求的测试后端指向同一隔离库；不能把未运行的根编排测试冒充通过，也不能把写入型测试改指向 `daodao_dev`。
 
 ## 真实 OSS 与浏览器证据
 
@@ -90,8 +90,8 @@
 
 ## 数据库边界
 
-- 本地运行时只保留项目库 `daodao_dev`，以及 PostgreSQL 系统库 `postgres`、`template0`、`template1`。
-- `daodao_test` 已在停止测试/服务进程、核对无连接并保留备份后删除；备份位于 `outputs/database-backups/20261009-070128-before-daodao-test-drop/daodao_test.dump`。
+- 当前实例只读复核存在项目开发库 `daodao_dev`、隔离测试库 `daodao_test`，以及 PostgreSQL 系统库 `postgres`、`template0`、`template1`。
+- 历史验收批次曾在停止测试/服务进程并保留备份后回收当时使用的临时测试库；该历史结果不授权删除当前仍被测试流程引用的 `daodao_test`。历史备份路径保留为证据索引，不作为当前数据库状态判断。
 - 本轮没有对 `daodao_dev` 执行迁移、seed、reset、管理员登录或媒体写入。
 
 ## 验收边界与后续专项

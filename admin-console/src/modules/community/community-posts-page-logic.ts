@@ -1,5 +1,6 @@
 import type { AdminCommunityAuthor, AdminCommunityCommentRecord, AdminCommunityPostRecord, ReviewAdminCommunityPostParams } from '@/api/types/community'
 import type { PaginationPayload } from '@/api/types/shared'
+import { richContentPlainText } from '@/shared/rich-content'
 
 type UnsafeRecord = Record<string, unknown>
 
@@ -82,7 +83,8 @@ export function normalizeCommunityPostPayload(value: unknown): AdminCommunityPos
     type: normalizeString(source.type),
     status: normalizeString(source.status),
     title: normalizeString(source.title),
-    content: normalizeString(source.content),
+    richContent: source.richContent ?? null,
+    displayContent: richContentPlainText(source.richContent),
     images: normalizeStringArray(source.images),
     tags: normalizeStringArray(source.tags),
     location: normalizeString(source.location),

@@ -46,8 +46,6 @@ export interface TransferProofParams {
   orderNo: string
   assetIds: string[]
   remark?: string
-  orderType?: string
-  projectId?: string
 }
 
 export interface TransferProofResult {
@@ -55,7 +53,6 @@ export interface TransferProofResult {
   paymentNo?: string
   orderNo: string
   status: 'submitted'
-  imageUrls: string[]
   assetIds?: string[]
   remark?: string
   submittedAt: string

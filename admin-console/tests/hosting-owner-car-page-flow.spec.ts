@@ -42,7 +42,6 @@ function createApplication(
     fulfillmentTaskNo: null,
     fulfillmentTaskStatus: null,
     assetStatus: 'pending',
-    vin: null,
     vehicleId: null,
     bindingId: null,
     contractNo: null,
@@ -153,7 +152,6 @@ describe('hosting owner-car page flow guards', () => {
         fulfillmentTaskNo: null,
         fulfillmentTaskStatus: 456,
         assetStatus: ' onboarded ',
-        vin: ' LDDRV202605100001 ',
         vehicleId: ' vehicle_001 ',
         bindingId: ' binding_001 ',
         contractNo: ' HC-2026-001 ',
@@ -184,7 +182,6 @@ describe('hosting owner-car page flow guards', () => {
       fulfillmentAssigneeName: undefined,
       fulfillmentAssigneePhone: undefined,
       assetStatus: 'onboarded',
-      vin: 'LDDRV202605100001',
       vehicleId: 'vehicle_001',
       bindingId: 'binding_001',
       contractNo: 'HC-2026-001',
@@ -350,7 +347,7 @@ describe('hosting owner-car page flow guards', () => {
         }),
         draft: {
           ...buildDefaultHostingOwnerCarVerificationDraft(),
-          vin: ' lddrv202605240001 ',
+          vehicleId: ' vehicle-1 ',
           licensePlate: ' 浙A12345 ',
           vehicleStatus: 'available',
           photoAssetIds: 'asset-car-1\nasset-car-2',
@@ -367,6 +364,12 @@ describe('hosting owner-car page flow guards', () => {
           inspectionExpireAt: '2027-04-30',
           nextMaintenanceAt: '2026-08-01',
           summary: ' 车辆资料齐全，准予入库运营 '
+        },
+        selectedVehicle: {
+          id: 'vehicle-1',
+          storeId: 'store_hz_001',
+          licensePlate: '浙A12345',
+          businessForms: ['rental', 'hosting']
         }
       })
     ).toEqual({
@@ -390,7 +393,7 @@ describe('hosting owner-car page flow guards', () => {
           assetIds: ['asset-car-1', 'asset-car-2']
         },
         assetIntake: {
-          vin: 'LDDRV202605240001',
+          vehicleId: 'vehicle-1',
           licensePlate: '浙A12345',
           vehicleStatus: 'available',
           imageAssetId: 'asset-car-1',
@@ -442,5 +445,21 @@ describe('hosting owner-car page flow guards', () => {
       reason: 'invalid_status',
       message: '只有待现场核验的申请可以在 PC 端完成核验'
     })
+  })
+
+  it.each([
+    [null, 'missing_vehicle'],
+    [{ id: 'vehicle-other', storeId: 'store_hz_001', licensePlate: '浙A12345', businessForms: ['hosting'] }, 'missing_vehicle'],
+    [{ id: 'vehicle-1', storeId: 'store_other', licensePlate: '浙A12345', businessForms: ['hosting'] }, 'vehicle_store_mismatch'],
+    [{ id: 'vehicle-1', storeId: 'store_hz_001', licensePlate: '浙A99999', businessForms: ['hosting'] }, 'vehicle_plate_mismatch'],
+    [{ id: 'vehicle-1', storeId: 'store_hz_001', licensePlate: '浙A12345', businessForms: ['rental'] }, 'vehicle_not_hosting']
+  ] as const)('rejects invalid selected hosting vehicle: %s', (selectedVehicle, reason) => {
+    const result = buildHostingOwnerCarVerificationCompletionPlan({
+      acting: false,
+      application: createApplication({ status: 'verify_pending', fulfillmentTaskId: 'task-1' }),
+      draft: { ...buildDefaultHostingOwnerCarVerificationDraft(), vehicleId: 'vehicle-1', licensePlate: '浙A12345' },
+      selectedVehicle
+    })
+    expect(result).toMatchObject({ status: 'invalid', reason })
   })
 })

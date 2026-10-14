@@ -151,8 +151,6 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
         locationAddress: ' 杭州西湖门店 ',
         latitude: '30.2501',
         longitude: '120.1551',
-        scanCode: ' VIN-LFV3A24G9P3000001 ',
-        scanSource: ' vehicle_vin ',
         offlineDraftId: ' pickup-draft-1 ',
         offlineSavedAt: '2026-05-26T09:00:00.000Z',
         photoWatermarkText: '叨叨房车现场验车 / 任务 TK1 / 时间 2026-05-26T09:00:00.000Z',
@@ -194,10 +192,6 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
             latitude: 30.2501,
             longitude: 120.1551
           },
-          scan: {
-            code: 'VIN-LFV3A24G9P3000001',
-            source: 'vehicle_vin'
-          },
           offlineDraft: {
             id: 'pickup-draft-1',
             savedAt: '2026-05-26T09:00:00.000Z'
@@ -217,6 +211,20 @@ test('buildCompleteTaskAction attaches mobile inspection evidence for rental han
         ]
       },
       successMessage: '现场记录已完成'
+    }
+  )
+})
+
+test('hosting verification completion ignores unsupported legacy input fields', () => {
+  assert.deepEqual(
+    buildStructuredCompletionResult(
+      { taskType: 'hosting_verify' },
+      { summary: '托管车辆现场核验完成', legacyField: 'ignored' }
+    ),
+    {
+      resultType: 'mobile_onsite_inspection',
+      taskType: 'hosting_verify',
+      summary: '托管车辆现场核验完成'
     }
   )
 })

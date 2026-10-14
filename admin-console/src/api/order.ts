@@ -8,7 +8,7 @@ import {
   normalizeRequiredStringParam,
   normalizeReviewActionParam
 } from './params'
-import type { ArchiveOrderParams, OrderArchiveResult, OrderListPayload, OrderListQuery, OrderRecord, OrderStatusItem, ReviewAdminOrderDecisionParams, ReviewAdminOrderDecisionResult, ReviewTransferProofParams, ReviewTransferProofResult } from './types/orders'
+import type { ArchiveOrderParams, OrderArchiveResult, OrderListPayload, OrderListQuery, OrderRecord, ReviewAdminOrderDecisionParams, ReviewAdminOrderDecisionResult, ReviewTransferProofParams, ReviewTransferProofResult } from './types/orders'
 import type { AssignOrderFulfillmentParams, AssignOrderFulfillmentResult } from './types/fulfillment'
 
 function buildOrderQuery(params?: OrderListQuery) {
@@ -38,10 +38,6 @@ export function fetchOrders(params?: OrderListQuery) {
 
 export function fetchOrderDetail(orderIdOrOrderNo: string) {
   return request<OrderRecord>(`/admin/v1/orders/${encodeRequiredPathParam(orderIdOrOrderNo, 'orderIdOrOrderNo')}`)
-}
-
-export function fetchOrderStatuses() {
-  return request<OrderStatusItem[]>('/admin/v1/orders/statuses')
 }
 
 export function cancelOrder(orderId: string, reason?: string) {

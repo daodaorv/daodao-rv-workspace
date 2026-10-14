@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto'
 const require = createRequire(import.meta.url)
 const { chromium, expect } = require('../admin-console/node_modules/@playwright/test')
 const databaseUrl = process.env.TEST_DATABASE_URL
-if (!databaseUrl || new URL(databaseUrl).pathname !== '/daodao_test' || !['127.0.0.1', 'localhost'].includes(new URL(databaseUrl).hostname)) throw new Error('只允许本地隔离测试库')
+const databaseName = databaseUrl ? new URL(databaseUrl).pathname.slice(1) : ''
+if (!databaseUrl || !/^daodao_test_run_[a-z0-9][a-z0-9-]{2,63}$/.test(databaseName) || !['127.0.0.1', 'localhost'].includes(new URL(databaseUrl).hostname)) throw new Error('只允许一次性 daodao_test_run_* 隔离测试库')
 process.env.DATABASE_URL = databaseUrl
 const { prisma } = await import('../backend/src/lib/prisma.js')
 const marker = 'TEST-STORE-UI-' + randomUUID()

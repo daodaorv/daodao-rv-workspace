@@ -1423,6 +1423,20 @@ describe('fulfillment contract', () => {
     })
   })
 
+  it.each([
+    { scan: { source: 'vehicle_vin', code: 'LFV3A24G9P3000001' } },
+    { nested: [{ vehicleVin: 'LFV3A24G9P3000001' }] }
+  ])('rejects VIN in ops completion metrics without advancing the task: %j', async (metrics) => {
+    const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
+    const response = await app.inject({
+      method: 'PUT', url: `/api/ops/v1/tasks/${pickupTaskId}/status`,
+      headers: { authorization: `Bearer ${mobileAdminToken}` },
+      payload: { status: 'accepted', completionResult: { metrics } }
+    })
+    expect(response.statusCode, response.body).toBe(400)
+    expect((await prisma.fulfillmentTask.findUniqueOrThrow({ where: { id: pickupTaskId } })).status).toBe('pending')
+  })
+
   it('persists mobile onsite inspection evidence when ops completes a pickup task', async () => {
     const { pickupTaskId } = await createConfirmedOrderWithPickupTask()
     const onsiteEvidenceIds = await Promise.all([
@@ -1454,8 +1468,8 @@ describe('fulfillment contract', () => {
               longitude: 120.1551
             },
             scan: {
-              code: 'VIN-LFV3A24G9P3000001',
-              source: 'vehicle_vin'
+              code: '浙A12345',
+              source: 'license_plate'
             },
             offlineDraft: {
               id: 'pickup-draft-1',
@@ -1506,8 +1520,8 @@ describe('fulfillment contract', () => {
               longitude: 120.1551
             },
             scan: {
-              code: 'VIN-LFV3A24G9P3000001',
-              source: 'vehicle_vin'
+              code: '浙A12345',
+              source: 'license_plate'
             },
             offlineDraft: {
               id: 'pickup-draft-1',
@@ -1559,8 +1573,8 @@ describe('fulfillment contract', () => {
         longitude: 120.1551
       },
       scan: {
-        code: 'VIN-LFV3A24G9P3000001',
-        source: 'vehicle_vin'
+        code: '浙A12345',
+        source: 'license_plate'
       },
       offlineDraft: {
         id: 'pickup-draft-1',

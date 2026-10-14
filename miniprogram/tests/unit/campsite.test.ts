@@ -6,8 +6,7 @@ import {
   buildCampsiteOrderCache,
   getCampsiteOrderCacheKey,
   normalizeCampsiteDetail,
-  normalizeCampsiteListResponse,
-  normalizeCampsiteReviewsResponse
+  normalizeCampsiteListResponse
 } from '../../utils/campsite.ts'
 
 test('buildCampsiteOrderCache keeps core campsite order fields and tags orderType', () => {
@@ -106,6 +105,4 @@ test('campsite normalizers rewrite placeholder images and null lists before rend
   assert.deepEqual(detail.cancellationPolicy, [])
   assert.equal(detail.reviews[0].userAvatar, '/static/default-avatar.png')
   assert.deepEqual(detail.reviews[0].images, ['/static/images/campsite-1.jpg'])
-
-  assert.deepEqual(normalizeCampsiteReviewsResponse({ list: null }).list, [])
 })

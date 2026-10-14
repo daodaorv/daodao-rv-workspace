@@ -5,11 +5,13 @@ import {unlink} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {randomUUID,randomInt} from 'node:crypto'
+import {assertCooperationScriptTarget,verifyCooperationBackendIdentity} from './isolated-http-test.lib.mjs'
 const require=createRequire(import.meta.url)
 const {chromium}=require('../admin-console/node_modules/@playwright/test')
 const {PrismaClient}=require('../backend/node_modules/@prisma/client')
 const databaseUrl=process.env.TEST_DATABASE_URL
-if(!databaseUrl||new URL(databaseUrl).pathname!=='/daodao_test'||!['localhost','127.0.0.1'].includes(new URL(databaseUrl).hostname))throw new Error('仅允许本地隔离测试库')
+assertCooperationScriptTarget(databaseUrl,process.env.ISOLATED_TEST_TOKEN)
+await verifyCooperationBackendIdentity(databaseUrl,process.env.ISOLATED_TEST_TOKEN)
 const password=process.env.COOPERATION_TEST_PASSWORD
 if(!password)throw new Error('请设置隔离测试密码COOPERATION_TEST_PASSWORD')
 const api='http://127.0.0.1:3119/api',site='http://127.0.0.1:5180'

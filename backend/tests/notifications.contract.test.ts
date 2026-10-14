@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { createNotificationMessage } from '../src/services/notification-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let customerToken = ''
@@ -83,15 +84,15 @@ describe('notifications public contract', () => {
       }
     })
 
-    expect(sendResponse.statusCode).toBe(200)
-    expect(sendResponse.json()).toMatchObject({
-      code: 0,
-      data: {
-        recipientAccountId: customerAccountId,
-        title: 'Public contract notification',
-        status: 'sent',
-        readAt: null
-      }
+    expect(sendResponse.statusCode).toBe(404)
+
+    await createNotificationMessage(prisma, {
+      recipientAccountId: customerAccountId,
+      type: 'order',
+      channel: 'in_app',
+      title: 'Public contract notification',
+      content: 'Order DD-PUBLIC-001 is ready',
+      metadata: { orderNo: 'DD-PUBLIC-001' }
     })
 
     const listResponse = await app.inject({
@@ -167,7 +168,7 @@ describe('notifications public contract', () => {
     })
   })
 
-  it('records store notifications', async () => {
+  it('does not allow customers to forge store notifications', async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/notifications/notify-store',
@@ -181,15 +182,8 @@ describe('notifications public contract', () => {
       }
     })
 
-    expect(response.statusCode).toBe(200)
-    expect(response.json()).toMatchObject({
-      code: 0,
-      data: {
-        storeId: 'store_hz_001',
-        type: 'new_order',
-        title: expect.stringContaining('DD-STORE-001'),
-        status: 'sent'
-      }
-    })
+    expect(response.statusCode).toBe(404)
+    const count = await prisma.notificationMessage.count({ where: { storeId: 'store_hz_001', type: 'new_order' } })
+    expect(count).toBe(0)
   })
 })

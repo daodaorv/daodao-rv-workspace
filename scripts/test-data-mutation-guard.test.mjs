@@ -21,6 +21,7 @@ function runUnsafeMutationScript(entry, { env = {}, nodeArgs = [] } = {}) {
       ...process.env,
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:1/daodao_dev?schema=public',
+      npm_execpath: node,
       TEST_DATABASE_URL: '',
       ALLOW_TEST_DATA_MUTATION: 'true',
       ...env
@@ -33,7 +34,7 @@ function assertRejectedByDatabaseNameGuard(result) {
   const output = `${result.stdout}\n${result.stderr}`
 
   assert.notEqual(result.status, 0)
-  assert.match(output, /test data mutation requires a \*_test database/)
+  assert.match(output, /test data mutation requires a uniquely named \*_test_run_\* database/)
   assert.doesNotMatch(
     output,
     /ECONNREFUSED|Docker CLI not found|PrismaClientInitializationError|Can't reach database server|P1001/i
@@ -68,7 +69,7 @@ test('rejects test data mutation for a non-test database', () => {
       DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:5432/daodao_dev?schema=public',
       ALLOW_TEST_DATA_MUTATION: 'true'
     }),
-    /\*_test database/
+    /\*_test_run_\* database/
   )
 })
 
@@ -93,17 +94,25 @@ test('rejects a case-insensitive imitation of the explicit opt-in', () => {
   )
 })
 
-test('allows test data mutation only when all three guards pass', () => {
-  assert.deepEqual(
-    assertTestDataMutationAllowed({
+test('rejects mutation against the preserved existing test database', () => {
+  assert.throws(
+    () => assertTestDataMutationAllowed({
       NODE_ENV: 'test',
       DATABASE_URL: TEST_DATABASE_URL,
       ALLOW_TEST_DATA_MUTATION: 'true'
     }),
-    {
-      nodeEnv: 'test',
-      databaseName: 'daodao_test'
-    }
+    /\*_test_run_\* database/
+  )
+})
+
+test('allows mutation in a uniquely named temporary test database', () => {
+  assert.equal(
+    assertTestDataMutationAllowed({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_run-abc123',
+      ALLOW_TEST_DATA_MUTATION: 'true'
+    }).databaseName,
+    'daodao_test_run_run-abc123'
   )
 })
 
@@ -122,12 +131,17 @@ for (const entry of ['backend/prisma/seed.ts', 'backend/prisma/manual-verificati
     })
 
     assert.notEqual(result.status, 0)
-    assert.match(`${result.stdout}\n${result.stderr}`, /test data mutation requires a \*_test database/)
+    assert.match(`${result.stdout}\n${result.stderr}`, /test data mutation requires a uniquely named \*_test_run_\* database/)
   })
 }
 
+test('retired reset command rejects before any external connection', () => {
+  const result = runUnsafeMutationScript('scripts/reset-test-database.mjs')
+  assert.notEqual(result.status, 0)
+  assert.match(`${result.stdout}\n${result.stderr}`, /legacy reset command is retired/)
+})
+
 for (const entry of [
-  'scripts/reset-test-database.mjs',
   'scripts/hosting-owner-car-test-cleanup.mjs'
 ]) {
   test(`${entry} rejects a non-test database before an external connection`, () => {
@@ -164,7 +178,7 @@ test('reset script rejects before its controlled run seam is called', () => {
   const marker = path.join(trapDir, 'external-command-ran')
   const fakeDockerUtils = path.join(trapDir, 'fake-docker-utils.mjs')
   const loader = path.join(trapDir, 'docker-utils-import-trap.mjs')
-  const loaderArgs = ['--experimental-loader', loader]
+  const loaderArgs = ['--experimental-loader', pathToFileURL(loader).href]
 
   try {
     writeFileSync(fakeDockerUtils, `
@@ -189,22 +203,29 @@ export async function resolve(specifier, context, nextResolve) {
     const control = runUnsafeMutationScript('scripts/reset-test-database.mjs', {
       env: {
         EXTERNAL_COMMAND_MARKER: marker,
-        TEST_DATABASE_URL
+        TEST_DATABASE_URL: 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_guard123?schema=public'
       },
       nodeArgs: loaderArgs
     })
 
     assert.notEqual(control.status, 0)
-    assert.match(`${control.stdout}\n${control.stderr}`, /EXTERNAL_COMMAND_ATTEMPTED/)
-    assert.equal(existsSync(marker), true, 'safe control must prove the run trap is active')
-    rmSync(marker)
+    assert.match(`${control.stdout}\n${control.stderr}`, /legacy reset command is retired/)
+    assert.equal(existsSync(marker), false, 'retired reset must not call external commands for a temporary database')
+
+    const preserved = runUnsafeMutationScript('scripts/reset-test-database.mjs', {
+      env: { EXTERNAL_COMMAND_MARKER: marker, TEST_DATABASE_URL },
+      nodeArgs: loaderArgs
+    })
+    assert.notEqual(preserved.status, 0)
+    assert.match(`${preserved.stdout}\n${preserved.stderr}`, /legacy reset command is retired/)
+    assert.equal(existsSync(marker), false, 'preserved test database must be rejected before external commands')
 
     const result = runUnsafeMutationScript('scripts/reset-test-database.mjs', {
       env: { EXTERNAL_COMMAND_MARKER: marker },
       nodeArgs: loaderArgs
     })
 
-    assertRejectedByDatabaseNameGuard(result)
+    assert.match(`${result.stdout}\n${result.stderr}`, /legacy reset command is retired/)
     assert.doesNotMatch(`${result.stdout}\n${result.stderr}`, /EXTERNAL_COMMAND_ATTEMPTED/)
     assert.equal(existsSync(marker), false, 'reset script must not call run before the guard passes')
   } finally {
@@ -216,7 +237,7 @@ test('hosting cleanup rejects before its controlled Prisma-import seam runs', ()
   const trapDir = mkdtempSync(path.join(tmpdir(), 'daodao-cleanup-guard-'))
   const marker = path.join(trapDir, 'prisma-imported')
   const loader = path.join(trapDir, 'prisma-import-trap.mjs')
-  const loaderArgs = ['--experimental-loader', loader]
+  const loaderArgs = ['--experimental-loader', pathToFileURL(loader).href]
   const loaderEnv = {
     ...process.env,
     PRISMA_IMPORT_MARKER: marker
@@ -263,19 +284,6 @@ export async function resolve(specifier, context, nextResolve) {
   } finally {
     rmSync(trapDir, { recursive: true, force: true })
   }
-})
-
-test('reset script checks the guard before starting Docker or Prisma commands', () => {
-  const source = readFileSync(path.join(root, 'scripts/reset-test-database.mjs'), 'utf8')
-  const testUrlIndex = source.indexOf('TEST_DATABASE_URL')
-  const guardIndex = source.indexOf('assertTestDataMutationAllowed()')
-  const firstCommandIndex = source.indexOf("await run(")
-
-  assert.ok(testUrlIndex >= 0, 'reset script must honor TEST_DATABASE_URL')
-  assert.ok(guardIndex >= 0, 'reset script must call assertTestDataMutationAllowed')
-  assert.ok(firstCommandIndex >= 0, 'reset script must execute a command')
-  assert.ok(testUrlIndex < guardIndex, 'test database URL must be selected before the guard runs')
-  assert.ok(guardIndex < firstCommandIndex, 'guard must run before the first reset command')
 })
 
 test('hosting cleanup checks the guard before importing or constructing Prisma', () => {

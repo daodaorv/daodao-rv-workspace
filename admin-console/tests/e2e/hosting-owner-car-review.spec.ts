@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 // @ts-ignore shared workspace test helper is authored in plain ESM .mjs
 import { cleanupOwnerCarTestArtifacts } from '../../../scripts/hosting-owner-car-test-cleanup.mjs'
@@ -8,7 +9,10 @@ const CUSTOMER_PHONE = '13800000000'
 const MOBILE_ADMIN_PHONE = '13700000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'
-const VALID_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+const VALID_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+)
 
 interface LoginPayload {
   token: string
@@ -61,6 +65,7 @@ async function requestJson<T>(
 async function login(phone: string) {
   return requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-hosting-owner-review' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -164,35 +169,59 @@ async function updateOpsTaskStatus(
   })
 }
 
-async function uploadAsset(
-  token: string,
-  url: string,
-  filename: string,
-  content: string,
-  extraFormData: Record<string, string> = {}
-) {
+async function uploadTaskEvidence(token: string, taskId: string, filename: string) {
   const formData = new FormData()
-  formData.set('file', new Blob([content], { type: 'text/plain' }), filename)
+  formData.set('file', new Blob([VALID_PNG], { type: 'image/png' }), filename)
 
-  for (const [key, value] of Object.entries(extraFormData)) {
-    formData.set(key, value)
-  }
-
-  const response = await fetch(`${API_BASE_URL}${url}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`
-    },
-    body: formData
-  })
+  const response = await fetch(
+    `${API_BASE_URL}/admin/v1/fulfillment/tasks/${encodeURIComponent(taskId)}/evidence/upload`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`
+      },
+      body: formData
+    }
+  )
   const payload = await response.json().catch(() => null)
 
-  if (!response.ok || payload?.code !== 0 || !payload?.data?.url) {
+  if (!response.ok || payload?.code !== 0 || typeof payload?.data?.id !== 'string') {
     const message = payload?.message ?? `upload failed: ${response.status}`
     throw new Error(message)
   }
 
-  return payload.data.url as string
+  return payload.data.id as string
+}
+
+async function createHostingVehicle(adminToken: string, storeId: string) {
+  const suffix = randomUUID().slice(0, 10)
+  const vehicleId = `vehicle_pw_owner_${suffix}`
+  const licensePlate = `PW-OWNER-${suffix.toUpperCase()}`
+  const vehicle = await requestJson<{
+    id: string
+    licensePlate: string
+    businessForms: string[]
+    storeId: string
+  }>(`${API_BASE_URL}/admin/v1/vehicles`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      id: vehicleId,
+      storeId,
+      name: `Playwright 托管车辆 ${suffix}`,
+      brand: `PW${suffix}`,
+      model: '托管核验测试车',
+      vehicleType: 'motorhome_c',
+      businessForms: ['hosting'],
+      sourceType: 'hosting',
+      licensePlate,
+      status: 'offline',
+      rentalBasePriceCents: 10000,
+      reason: '隔离浏览器核验测试创建车辆'
+    })
+  })
+  expect(vehicle).toMatchObject({ id: vehicleId, licensePlate, storeId, businessForms: ['hosting'] })
+  return vehicle
 }
 
 async function createHostingUploadSession(token: string, purpose: 'driver-license' | 'gallery') {
@@ -212,11 +241,14 @@ async function createHostingUploadSession(token: string, purpose: 'driver-licens
 async function uploadPrivateAsset(token: string, sessionId: string, filename: string) {
   const formData = new FormData()
   formData.set('file', new Blob([VALID_PNG], { type: 'image/png' }), filename.replace(/\.[^.]+$/u, '.png'))
-  const response = await fetch(`${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData
-  })
+  const response = await fetch(
+    `${API_BASE_URL}/v1/media-upload-sessions/${encodeURIComponent(sessionId)}/assets`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData
+    }
+  )
   const payload = await response.json().catch(() => null)
   if (!response.ok || payload?.code !== 0 || typeof payload?.data?.assetId !== 'string') {
     throw new Error(payload?.message ?? `upload failed: ${response.status}`)
@@ -227,10 +259,22 @@ async function uploadPrivateAsset(token: string, sessionId: string, filename: st
 async function createOwnerCarApplication(customerToken: string) {
   const suffix = Date.now().toString().slice(-6)
   const licenseUploadSession = await createHostingUploadSession(customerToken, 'driver-license')
-  const licenseAsset = await uploadPrivateAsset(customerToken, licenseUploadSession.sessionId, `pw-owner-license-${suffix}.png`)
+  const licenseAsset = await uploadPrivateAsset(
+    customerToken,
+    licenseUploadSession.sessionId,
+    `pw-owner-license-${suffix}.png`
+  )
   const photoUploadSession = await createHostingUploadSession(customerToken, 'gallery')
-  const photo1 = await uploadPrivateAsset(customerToken, photoUploadSession.sessionId, `pw-owner-photo-1-${suffix}.png`)
-  const photo2 = await uploadPrivateAsset(customerToken, photoUploadSession.sessionId, `pw-owner-photo-2-${suffix}.png`)
+  const photo1 = await uploadPrivateAsset(
+    customerToken,
+    photoUploadSession.sessionId,
+    `pw-owner-photo-1-${suffix}.png`
+  )
+  const photo2 = await uploadPrivateAsset(
+    customerToken,
+    photoUploadSession.sessionId,
+    `pw-owner-photo-2-${suffix}.png`
+  )
 
   return requestJson<OwnerCarApplicationPayload>(`${API_BASE_URL}/v1/hosting/old-car/apply`, {
     method: 'POST',
@@ -281,11 +325,12 @@ async function cleanupPendingOwnerCarApplications(adminToken: string) {
   }
 }
 
-async function cleanupOwnerCarE2eArtifacts(adminToken: string) {
+async function cleanupOwnerCarE2eArtifacts(adminToken: string, vehicleId?: string) {
   await cleanupPendingOwnerCarApplications(adminToken)
   await cleanupOwnerCarTestArtifacts({
-    customerPhone: CUSTOMER_PHONE
-  }).catch(() => null)
+    customerPhone: CUSTOMER_PHONE,
+    testVehicleId: vehicleId
+  })
 }
 
 async function seedAdminSession(page: Page, adminSession: LoginPayload) {
@@ -306,7 +351,10 @@ async function seedAdminSession(page: Page, adminSession: LoginPayload) {
 
 async function switchStatusFilter(page: Page, label: string) {
   await page.locator('.toolbar .el-select').click()
-  await page.locator('.el-select-dropdown:visible .el-select-dropdown__item').filter({ hasText: label }).click()
+  await page
+    .locator('.el-select-dropdown:visible .el-select-dropdown__item')
+    .filter({ hasText: label })
+    .click()
 }
 
 async function fillFieldByTestId(page: Page, testId: string, value: string) {
@@ -330,9 +378,9 @@ test('owner-car review approval creates a verification task and keeps verified t
   const mobileAdminSession = await login(MOBILE_ADMIN_PHONE)
   const mobileAdminAssignee = await fetchMobileAdminAssignee(adminSession.token)
 
-  await cleanupOwnerCarE2eArtifacts(adminSession.token)
   const application = await createOwnerCarApplication(customerSession.token)
   await seedAdminSession(page, adminSession)
+  let testVehicleId: string | undefined
 
   if (!mobileAdminAssignee?.id) {
     throw new Error('missing seeded mobile admin assignee')
@@ -390,7 +438,11 @@ test('owner-car review approval creates a verification task and keeps verified t
     })
 
     await assigneeField.locator('.el-select').click()
-    await page.locator('.el-select-dropdown__item').filter({ hasText: mobileAdminAssignee.phone }).first().click()
+    await page
+      .locator('.el-select-dropdown__item')
+      .filter({ hasText: mobileAdminAssignee.phone })
+      .first()
+      .click()
     await page.getByRole('button', { name: '保存指派' }).click()
 
     const assignResponse = await assignRequest
@@ -464,17 +516,20 @@ test('owner-car review approval creates a verification task and keeps verified t
     await expect(reloadedVerifyPendingRow).toContainText(mobileAdminAssignee.nickname)
     await expect(reloadedVerifyPendingRow).toContainText('已处理')
 
-    const mobileAdminCompletionResponse = await fetch(`${API_BASE_URL}/admin/v1/fulfillment/tasks/${taskId}/status`, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${mobileAdminSession.token}`,
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({
-        status: 'completed',
-        note: 'mobile admin should not use pc admin fulfillment endpoint'
-      })
-    })
+    const mobileAdminCompletionResponse = await fetch(
+      `${API_BASE_URL}/admin/v1/fulfillment/tasks/${taskId}/status`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${mobileAdminSession.token}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          status: 'completed',
+          note: 'mobile admin should not use pc admin fulfillment endpoint'
+        })
+      }
+    )
     const mobileAdminCompletionPayload = await mobileAdminCompletionResponse.json()
     expect(mobileAdminCompletionResponse.status).toBe(403)
     expect(mobileAdminCompletionPayload).toMatchObject({
@@ -484,18 +539,43 @@ test('owner-car review approval creates a verification task and keeps verified t
     })
 
     const completionNote = 'playwright owner-car verification completed through pc console'
-    const assetId = application.applicationNo.replace(/[^a-z0-9]/gi, '').toUpperCase()
+    const vehicle = await createHostingVehicle(adminSession.token, 'store_hz_001')
+    testVehicleId = vehicle.id
+    const evidenceIds = await Promise.all([
+      uploadTaskEvidence(adminSession.token, taskId, 'owner-photo-1.png'),
+      uploadTaskEvidence(adminSession.token, taskId, 'owner-photo-2.png'),
+      uploadTaskEvidence(adminSession.token, taskId, 'owner-signature.png'),
+      uploadTaskEvidence(adminSession.token, taskId, 'owner-contract.png')
+    ])
     const pcVerificationButton = reloadedVerifyPendingRow.getByTestId('owner-car-pc-verification-button')
     await expect(pcVerificationButton).toBeVisible()
     await pcVerificationButton.click()
     await expect(page.getByTestId('owner-car-pc-verification-dialog')).toBeVisible()
-    await fillFieldByTestId(page, 'owner-car-verification-vin', `PW${assetId}`)
-    await fillFieldByTestId(page, 'owner-car-verification-license-plate', `PW-${application.applicationNo}`)
-    await fillFieldByTestId(page, 'owner-car-verification-vehicle-name', `Playwright Owner RV ${application.applicationNo}`)
-    await fillFieldByTestId(page, 'owner-car-verification-photo-asset-ids', application.photoAssetIds.join('\n'))
-    await fillFieldByTestId(page, 'owner-car-verification-signature-asset-id', application.licenseAssetId)
-    await fillFieldByTestId(page, 'owner-car-verification-contract-no', `PW-CONTRACT-${application.applicationNo}`)
-    await fillFieldByTestId(page, 'owner-car-verification-contract-file-asset-id', application.licenseAssetId)
+    const vehicleSelect = page
+      .getByTestId('owner-car-pc-verification-dialog')
+      .locator('.vehicle-library-select .el-select')
+      .nth(1)
+    await expect(vehicleSelect).toBeEnabled()
+    await vehicleSelect.click()
+    await page
+      .locator('.el-select-dropdown:visible .el-select-dropdown__item')
+      .filter({ hasText: vehicle.licensePlate })
+      .click()
+    await expect(page.getByTestId('owner-car-verification-license-plate')).toHaveValue(
+      vehicle.licensePlate
+    )
+    await fillFieldByTestId(
+      page,
+      'owner-car-verification-photo-asset-ids',
+      evidenceIds.slice(0, 2).join('\n')
+    )
+    await fillFieldByTestId(page, 'owner-car-verification-signature-asset-id', evidenceIds[2])
+    await fillFieldByTestId(
+      page,
+      'owner-car-verification-contract-no',
+      `PW-CONTRACT-${application.applicationNo}`
+    )
+    await fillFieldByTestId(page, 'owner-car-verification-contract-file-asset-id', evidenceIds[3])
     await fillFieldByTestId(page, 'owner-car-verification-summary', completionNote)
     const pcCompletionRequest = page.waitForResponse((response) => {
       return (
@@ -505,16 +585,29 @@ test('owner-car review approval creates a verification task and keeps verified t
     })
     await page.getByTestId('owner-car-pc-verification-submit').click()
     const pcCompletionResponse = await pcCompletionRequest
+    const completionRequestPayload = pcCompletionResponse.request().postDataJSON()
     const completePayload = (await pcCompletionResponse.json()).data
     expect(pcCompletionResponse.status()).toBe(200)
     expect(completePayload.id).toBe(taskId)
     expect(completePayload.taskType).toBe('hosting_verify')
     expect(completePayload.status.code).toBe('completed')
     expect(completePayload.note).toBe(completionNote)
+    expect(completionRequestPayload).toMatchObject({
+      assetIntake: {
+        vehicleId: vehicle.id,
+        licensePlate: vehicle.licensePlate
+      }
+    })
     expect(completePayload.completionResult).toMatchObject({
       resultType: 'pc_admin_hosting_verification',
       summary: completionNote,
-      assetIds: application.photoAssetIds
+      assetIds: evidenceIds.slice(0, 2)
+    })
+    expect(completePayload.completionResult.assetIntake).toMatchObject({
+      vehicleId: vehicle.id,
+      licensePlate: vehicle.licensePlate,
+      signatureAssetId: evidenceIds[2],
+      contractFileAssetId: evidenceIds[3]
     })
 
     const verifiedList = await requestJson<{
@@ -523,7 +616,6 @@ test('owner-car review approval creates a verification task and keeps verified t
         applicationNo: string
         status: string
         assetStatus?: string | null
-        vin?: string | null
         vehicleId?: string | null
         bindingId?: string | null
         contractNo?: string | null
@@ -544,9 +636,7 @@ test('owner-car review approval creates a verification task and keeps verified t
           item.applicationNo === application.applicationNo &&
           item.status === 'verified' &&
           item.assetStatus === 'onboarded' &&
-          item.vin === `PW${assetId}` &&
-          typeof item.vehicleId === 'string' &&
-          item.vehicleId.length > 0 &&
+          item.vehicleId === vehicle.id &&
           typeof item.bindingId === 'string' &&
           item.bindingId.length > 0 &&
           item.contractNo === `PW-CONTRACT-${application.applicationNo}` &&
@@ -576,7 +666,13 @@ test('owner-car review approval creates a verification task and keeps verified t
     await expect(reloadedVerifiedRow).toContainText('已完成')
     await expect(reloadedVerifiedRow).toContainText('已处理')
   } finally {
-    await cleanupOwnerCarE2eArtifacts(adminSession.token)
+    await cleanupOwnerCarE2eArtifacts(adminSession.token, testVehicleId)
+    if (testVehicleId) {
+      const response = await fetch(`${API_BASE_URL}/admin/v1/vehicles/${encodeURIComponent(testVehicleId)}`, {
+        headers: { Authorization: `Bearer ${adminSession.token}` }
+      })
+      expect(response.status).toBe(404)
+    }
   }
 })
 
@@ -586,7 +682,6 @@ test('owner-car review rejection keeps the remark in rejected list', async ({ pa
   const adminSession = await login(ADMIN_PHONE)
   const customerSession = await login(CUSTOMER_PHONE)
 
-  await cleanupOwnerCarE2eArtifacts(adminSession.token)
   const application = await createOwnerCarApplication(customerSession.token)
   await seedAdminSession(page, adminSession)
 

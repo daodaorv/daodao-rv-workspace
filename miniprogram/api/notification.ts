@@ -7,45 +7,7 @@ import { logger } from '@/utils/logger'
 
 // ==================== 类型定义 ====================
 
-interface NotificationData {
-  type: string;
-  orderNo: string;
-  userId: string;
-  title?: string;
-  content?: string;
-}
-
-interface StoreNotificationData {
-  storeId: string;
-  orderNo: string;
-  type: 'new_order' | 'payment_success';
-}
-
 // ==================== API 函数 ====================
-
-/**
- * 发送通知
- */
-export function sendNotification(data: NotificationData) {
-  logger.debug('发送通知', data);
-  return request({
-    url: '/v1/notifications/send',
-    method: 'POST',
-    data
-  });
-}
-
-/**
- * 通知门店（新订单）
- */
-export function notifyStore(data: StoreNotificationData) {
-  logger.debug('通知门店', data);
-  return request({
-    url: '/v1/notifications/notify-store',
-    method: 'POST',
-    data
-  });
-}
 
 /**
  * 获取用户通知列表
@@ -85,8 +47,6 @@ export function getUnreadCount() {
 
 // 默认导出对象，方便使用 notificationApi.xxx() 的方式调用
 export const notificationApi = {
-  sendNotification,
-  notifyStore,
   getNotifications,
   markNotificationRead,
   getUnreadCount

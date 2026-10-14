@@ -448,7 +448,6 @@ describe('admin vehicles page flow', () => {
             transmission: ' automatic ',
             fuelType: ' diesel ',
             licensePlate: ' 浙A-RV001 ',
-            vin: ' LDDRV001 ',
             sourceType: ' self_operated ',
             operationCertificateNo: ' 运证001 ',
             insuranceStatus: ' valid ',
@@ -521,7 +520,6 @@ describe('admin vehicles page flow', () => {
 
     expect(vehicle).toMatchObject({
       licensePlate: '浙A-RV001',
-      vin: 'LDDRV001',
       sourceType: 'self_operated',
       summary: expect.objectContaining({
         latestMileage: 12880,
@@ -677,7 +675,6 @@ describe('admin vehicles page flow', () => {
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
-        vin: ' LDDRV202605050777 ',
         sourceType: ' partner ',
         telematicsProvider: ' iot_vendor ',
         telematicsDeviceId: ' IMEI-860000000000002 ',
@@ -708,7 +705,6 @@ describe('admin vehicles page flow', () => {
         name: '', brand: '', model: '', vehicleType: '', rentalBasePrice: 0, seats: 1, beds: 0, transmission: '', fuelType: '', description: '', images: [], features: [], parametersText: '', dimensions: {},
         storeId: '',
         licensePlate: '',
-        vin: '',
         reason: ''
       }
     })).toMatchObject({ status: 'invalid' })
@@ -724,7 +720,6 @@ describe('admin vehicles page flow', () => {
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
-        vin: ' LDDRV202605050777 ',
         sourceType: ' self_operated ',
         reason: ' 新增车辆 '
       }
@@ -764,7 +759,6 @@ describe('admin vehicles page flow', () => {
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
-        vin: ' LDDRV202605050777 ',
         sourceType: ' self_operated ',
         reason: ' 新增车辆 '
       }
@@ -785,7 +779,6 @@ describe('admin vehicles page flow', () => {
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
-        vin: ' LDDRV202605050777 ',
         sourceType: ' self_operated ',
         reason: ' 新增车辆 '
       }
@@ -814,7 +807,6 @@ describe('admin vehicles page flow', () => {
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
-        vin: ' LDDRV202605050777 ',
         sourceType: ' self_operated ',
         reason: ' 新增车辆 '
       }
@@ -841,7 +833,6 @@ describe('admin vehicles page flow', () => {
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
-        vin: ' LDDRV202605050777 ',
         sourceType: ' self_operated ',
         reason: ' 新增车辆 '
       }
@@ -862,7 +853,6 @@ describe('admin vehicles page flow', () => {
         storeId: ' store_hz_001 ',
         status: ' available ',
         licensePlate: ' 浙A-RV777 ',
-        vin: ' LDDRV202605050777 ',
         sourceType: ' self_operated ',
         reason: ' 新增车辆 '
       }
@@ -895,7 +885,7 @@ describe('admin vehicles page flow', () => {
         parametersText: '', dimensions: dims,
         businessForms: ['rental'],
         storeId: 'store_hz_001', status: 'available',
-        licensePlate: '浙A-RV777', vin: 'LDDRV202605050777',
+        licensePlate: '浙A-RV777',
         sourceType: 'self_operated', reason: '新增'
       }
     })

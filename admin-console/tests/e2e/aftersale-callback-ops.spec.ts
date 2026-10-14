@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { prisma } from '../../../backend/src/lib/prisma.js'
 
 const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
 const ADMIN_PHONE = '13900000000'
@@ -75,6 +76,7 @@ function formatDate(offsetDays: number, hour: string) {
 async function login(phone: string) {
   const session = await requestJson<LoginPayload>(`${API_BASE_URL}/v1/auth/login`, {
     method: 'POST',
+    headers: { 'x-contract-test': 'pc-e2e-aftersale-callback' },
     body: JSON.stringify({
       phone,
       password: DEFAULT_PASSWORD
@@ -117,15 +119,9 @@ async function createOrder(customerToken: string) {
 }
 
 async function payOrder(customerToken: string, order: { id: string; orderNo: string; actualAmount: number }) {
-  await requestJson(`${API_BASE_URL}/v1/wallet/recharge`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${customerToken}`
-    },
-    body: JSON.stringify({
-      paymentMethod: 'wechat',
-      amount: Math.ceil(order.actualAmount + 100)
-    })
+  await prisma.account.update({
+    where: { phone: CUSTOMER_PHONE },
+    data: { balance: Math.ceil((order.actualAmount + 100) * 100) }
   })
 
   await requestJson(`${API_BASE_URL}/v1/payments`, {
@@ -154,20 +150,17 @@ async function confirmOrder(adminToken: string, orderNo: string) {
   })
 }
 
-async function createIncident(customerToken: string, orderId: string) {
-  return requestJson<{ reportId: string; reportNo: string }>(`${API_BASE_URL}/v1/orders/${orderId}/incidents`, {
+async function createIncident(adminToken: string, orderId: string) {
+  return requestJson<{ id: string; reportNo: string }>(`${API_BASE_URL}/admin/v1/orders/incidents`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${customerToken}`
+      Authorization: `Bearer ${adminToken}`
     },
     body: JSON.stringify({
+      orderIdOrOrderNo: orderId,
       reportType: 'breakdown',
       description: 'playwright 售后回调测试故障',
-      images: [
-        'https://example.com/aftersale-callback-incident-1.jpg',
-        'https://example.com/aftersale-callback-incident-2.jpg',
-        'https://example.com/aftersale-callback-incident-3.jpg'
-      ],
+      imageAssetIds: [],
       contactPhone: CUSTOMER_PHONE,
       location: {
         address: '杭州西湖门店',
@@ -210,9 +203,9 @@ test('aftersale operator submits claim and vendor payment callbacks from PC page
   try {
     await payOrder(customerSession.token, order)
     await confirmOrder(adminSession.token, order.orderNo)
-    const incident = await createIncident(customerSession.token, order.id)
+    const incident = await createIncident(adminSession.token, order.id)
     const resolution = await requestJson<{ id: string; resolutionNo: string }>(
-      `${API_BASE_URL}/admin/v1/orders/incidents/${incident.reportId}/resolution`,
+      `${API_BASE_URL}/admin/v1/orders/incidents/${incident.id}/resolution`,
       {
         method: 'POST',
         headers: adminHeaders,
@@ -229,7 +222,7 @@ test('aftersale operator submits claim and vendor payment callbacks from PC page
       }
     )
     const expense = await requestJson<{ id: string; expenseNo: string }>(
-      `${API_BASE_URL}/admin/v1/orders/incidents/${incident.reportId}/expenses`,
+      `${API_BASE_URL}/admin/v1/orders/incidents/${incident.id}/expenses`,
       {
         method: 'POST',
         headers: adminHeaders,

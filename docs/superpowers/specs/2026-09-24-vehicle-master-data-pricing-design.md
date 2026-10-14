@@ -346,3 +346,22 @@ npm test
 
 
 补充验证：仓库级lint和typecheck通过；PC全量87个测试文件、656项通过。根测试在后端阶段出现7项失败：已修复字符串数组字段导致的测试数据清理SQL错误，并更新不再适用的车型模板入库断言，相关3个文件20项复测通过。另5项取还车履约验收用例独立复测仍失败（预期200、实际409），尚未完成排查。根测试因后端失败未进入其余端，不能标注全量通过；PC测试为后续单独执行结果。
+
+## 12. 历史实施计划承接记录（2026-10-14）
+
+原实施计划 `docs/superpowers/plans/2026-09-24-vehicle-master-data-pricing-plan.md` 的任务拆分已并入本设计文档，原计划不再作为独立实施事实源。该计划的独有信息是历史任务台账，不是当前完成状态：
+
+### 12.1 历史任务与文件/测试映射
+
+- Task 1 数据模型与历史迁移：原计划预定修改 `backend/prisma/schema.prisma`，新增 `backend/prisma/migrations/<timestamp>_vehicle_master_data_pricing/migration.sql`、`backend/prisma/migrate-vehicle-master-data.ts`，并新增 `backend/tests/vehicle-master-data-migration.contract.test.ts`。要求包括输出无法推导成本的补录清单、Prisma 生成检查和迁移契约测试。当前实际 schema、migration、迁移脚本和测试路径必须以仓内现状核对；原计划中的占位路径不是现行文件名。
+- Task 2 后端车辆、品牌和成本接口：原计划映射 `backend/src/routes/admin-vehicles.ts`、新增 `backend/src/routes/admin-brand-models.ts`、新增 `backend/src/services/vehicle-cost-service.ts`，以及 `backend/src/routes/fulfillment.ts`、`backend/src/routes/static-parking-custody.ts`；测试预定为 `backend/tests/admin-vehicles.contract.test.ts`。托管、静态托管和销售按车辆 ID 的影响范围必须一并核对，不能只查车辆路由。
+- Task 3 统一租赁报价和订单快照：原计划映射新增 `backend/src/services/vehicle-rental-pricing-service.ts`、修改 `backend/src/routes/v1/orders.ts` 和 `backend/prisma/schema.prisma`，测试为 `backend/tests/vehicle-rental-pricing.contract.test.ts` 与 `backend/tests/orders.contract.test.ts`。重叠季节规则必须按明确优先级选出唯一结果；已生成订单继续使用快照，续租按新日期区间重新报价。
+- Task 4 PC 管理端：原计划映射 `admin-console/src/modules/vehicles/pages/AdminVehiclesPage.vue`、`admin-console/src/modules/vehicles/admin-vehicles-page-logic.ts`、`admin-console/src/api/vehicles.ts`，新增 `admin-console/src/modules/vehicles/pages/BrandModelLibraryPage.vue`，测试为 `admin-console/tests/admin-vehicles-page-flow.spec.ts`。当前目录若已拆分或改名，须记录原计划路径与当前实际路径的对应关系。
+- Task 5 移动管理端、小程序和契约同步：原计划映射 `mobile-admin/src/**`（实际车辆和托管录入路径）、`miniprogram/api/**`、`miniprogram/pages/order/**`、`miniprogram/types/**`、`跨端共享业务定义.md`、`docs/contract-sync.md`，测试范围为 `mobile-admin/tests/**` 与 `miniprogram/tests/contract/**`。托管 VIN 收口等后续决议已改变部分边界，不能把原计划文本直接当作当前契约。
+- Task 6 删除旧代码与全量验证：原计划要求清理旧 `businessUses` 运行时读写、旧车型模板业务选择器和直接 `dailyPrice` 报价路径，并按“精确搜索残留→根 lint/typecheck/test→四端专项契约测试→记录未覆盖边界”的顺序验收。该项是清理目标，不得仅凭历史计划或一次局部测试宣称完成。
+
+### 12.2 历史状态与当前状态的分界
+
+计划的 Task 1–6 勾选框全部为空，只能说明计划未维护完成标记，不能证明六项均未实现。原第 11 节的“已接入”“尚需收口”和历史测试失败属于 2026-09-24 核验时点；当前结论须以现行源码、测试、`docs/项目现状总览.md`、`docs/contract-sync.md` 和本 CHANGELOG 为准。当前源码已存在车辆、品牌资料、车辆成本和车辆级报价的部分实现，但订单路由仍出现 `dailyPrice` 等旧语义迹象，不能宣称整体架构切换已完成。
+
+本承接记录保留原计划的预定文件/模块路径、测试映射、任务顺序、优先级裁决和验收意图，不复制历史勾选状态，也不把历史测试失败当作当前结果。后续任何车辆主数据改动必须更新本设计规格或现行模块 CHANGELOG，并以项目文档索引中的现行事实文档为入口。

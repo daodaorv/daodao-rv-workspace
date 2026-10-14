@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
+import { addStaticParkingMonths } from '../lib/static-parking-months.js'
 import { paymentError, prepareOnlinePayment, submitOnlineRefund, type PaymentNotice, type PaymentProvider, type RefundNotice } from './online-payment-gateway.js'
 import { issueMembershipEntitlementsForPackage } from './membership-service.js'
 import { createWalletTransaction, generateWalletFreezeNo, getWalletAvailability } from './wallet-service.js'
@@ -98,12 +99,12 @@ export async function settleUnifiedBusinessPayment(notice: PaymentNotice) {
       const applicationId = payment.businessType === 'static_parking' ? payment.businessId : (await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })).applicationId
       if (payment.businessType === 'static_parking_renewal') await tx.staticParkingRenewal.update({ where: { id: payment.businessId }, data: { status: 'PAID' } })
       const application = await tx.staticParkingApplication.findUniqueOrThrow({ where: { id: applicationId } })
-      if (application.status !== 'APPROVED') throw paymentError('停放申请状态已变化，请财务核查', 409)
+      if (payment.businessType === 'static_parking' ? application.status !== 'APPROVED' : !['APPROVED', 'ACTIVE'].includes(application.status)) throw paymentError('停放申请状态已变化，请财务核查', 409)
       await tx.staticParkingApplication.update({ where: { id: applicationId }, data: { paymentStatus: 'PAID' } })
       await tx.staticParkingPayment.create({ data: { applicationId, amount: payment.amount, status: 'PAID', transactionNo: notice.transactionId } })
       if (payment.businessType === 'static_parking_renewal' && application.endAt) {
         const renewal = await tx.staticParkingRenewal.findUniqueOrThrow({ where: { id: payment.businessId } })
-        const next = new Date(application.endAt); next.setMonth(next.getMonth() + renewal.months)
+        const next = addStaticParkingMonths(application.endAt, renewal.months)
         await tx.staticParkingApplication.update({ where: { id: applicationId }, data: { endAt: next, nextRenewalAt: next } })
       }
     }

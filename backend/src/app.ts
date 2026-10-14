@@ -68,6 +68,7 @@ import { registerAdminWalletWithdrawalRoutes } from './routes/wallet-withdrawals
 import { registerAuthRoutes } from './routes/v1/auth.js'
 import { registerCampsiteRoutes } from './routes/v1/campsites.js'
 import { registerContactRoutes } from './routes/v1/contacts.js'
+import { registerAddressRoutes } from './routes/v1/addresses.js'
 import { registerCommunityRoutes } from './routes/v1/community.js'
 import { registerContentRoutes } from './routes/v1/content.js'
 import { registerCouponRoutes } from './routes/v1/coupons.js'
@@ -78,7 +79,6 @@ import { registerHelpRoutes } from './routes/v1/help.js'
 import { registerLogRoutes } from './routes/v1/logs.js'
 import { registerLocationRoutes } from './routes/v1/location.js'
 import { registerMembershipRoutes } from './routes/v1/membership.js'
-import { registerMiniprogramRoutes } from './routes/v1/miniprogram.js'
 import { registerNotificationRoutes } from './routes/v1/notifications.js'
 import { registerOrderRoutes } from './routes/v1/orders.js'
 import { registerPaymentRoutes } from './routes/v1/payments.js'
@@ -159,7 +159,7 @@ export async function buildApp(config: AppConfig) {
   await app.register(authPlugin, { jwtSecret: config.jwtSecret })
   await registerPaymentNotifications(app)
   await registerWechatCustomerMessageRoutes(app)
-  await registerHealthRoutes(app)
+  await registerHealthRoutes(app, config)
   await registerElectronicContractCallback(app)
 
   const registerV1Routes = async (instance: FastifyInstance) => {
@@ -172,6 +172,7 @@ export async function buildApp(config: AppConfig) {
     await registerStoreRoutes(instance)
     await registerRuleRoutes(instance)
     await registerContactRoutes(instance)
+    await registerAddressRoutes(instance)
     await registerVehicleRoutes(instance)
     await registerCouponRoutes(instance)
     await registerWalletRoutes(instance)
@@ -185,7 +186,6 @@ export async function buildApp(config: AppConfig) {
     await registerTourRoutes(instance)
     await registerSpecialOfferRoutes(instance)
     await registerHelpRoutes(instance)
-    await registerMiniprogramRoutes(instance)
     await registerNotificationRoutes(instance)
     await registerCommunityRoutes(instance)
     await registerContentRoutes(instance)

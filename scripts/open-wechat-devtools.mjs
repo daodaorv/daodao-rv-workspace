@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { run } from './docker-utils.mjs'
 import { parseSimpleEnvSource } from './docker-backend.lib.mjs'
 import {
-  DEFAULT_WECHAT_CLI_CANDIDATES,
+  getDefaultWechatCliCandidates,
   resolveWindowsToolPath
 } from '../mobile-admin/scripts/toolchain-smoke.lib.mjs'
 
@@ -16,12 +16,11 @@ const cli =
   process.platform === 'win32'
     ? resolveWindowsToolPath({
         configuredPath: env.WECHAT_DEVTOOLS_PATH || env.WECHAT_DEVTOOLS_CLI,
-        candidates: DEFAULT_WECHAT_CLI_CANDIDATES,
+        candidates: getDefaultWechatCliCandidates(env),
         existsSync
       }).path
     : env.WECHAT_DEVTOOLS_PATH ||
-      env.WECHAT_DEVTOOLS_CLI ||
-      '/Applications/wechatwebdevtools.app/Contents/MacOS/cli'
+      env.WECHAT_DEVTOOLS_CLI
 
 const projects = {
   miniprogram: path.join(root, 'miniprogram', 'unpackage', 'dist', 'dev', 'mp-weixin'),

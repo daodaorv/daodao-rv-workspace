@@ -277,7 +277,8 @@ describe('admin content page decoration contracts', () => {
             config: {
               image: 'https://example.com/content/hero.jpg',
               imageAssetId: 'asset_content_ops_hero',
-              link: '/pages/index/index'
+              link: '/pages/index/index',
+              enabled: false
             }
           },
           {
@@ -297,6 +298,11 @@ describe('admin content page decoration contracts', () => {
     })
 
     expect(saveDraftResponse.statusCode).toBe(200)
+    expect(saveDraftResponse.json().data.blocks[0].config).toEqual({
+      image: 'https://example.com/content/hero.jpg',
+      imageAssetId: 'asset_content_ops_hero',
+      link: '/pages/index/index'
+    })
     expect(saveDraftResponse.json()).toMatchObject({
       code: 0,
       data: {
@@ -310,7 +316,7 @@ describe('admin content page decoration contracts', () => {
     })
 
     const invalidPublish = await app.inject({
-      method: 'POST',
+      method: 'PUT',
       url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
@@ -340,6 +346,14 @@ describe('admin content page decoration contracts', () => {
         ]
       }
     })
+
+    const obsoletePost = await app.inject({
+      method: 'POST',
+      url: `/api/admin/v1/content/pages/${encodeURIComponent(TEST_DECORATION_PAGE_KEY)}/draft`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { blocks: [] }
+    })
+    expect(obsoletePost.statusCode).toBe(404)
 
     const previewResponse = await app.inject({
       method: 'GET',

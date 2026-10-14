@@ -145,6 +145,7 @@ export const permissionCatalog: SystemPermissionCatalogItem[] = [
     riskLevel: 'high',
     requiresSecondConfirm: true
   },
+  { actionCode: 'finance.supplier_settlements.manage', moduleCode: 'finance', label: '供应商应付与结算管理', dataScopeType: 'platform', riskLevel: 'high' },
   { actionCode: 'wallet.withdrawals.view', moduleCode: 'wallet', label: '提现列表查看', dataScopeType: 'platform' },
   {
     actionCode: 'wallet.withdrawals.review',
@@ -261,6 +262,7 @@ export const roleDefinitions: SystemRoleDefinition[] = [
       'finance.invite_rewards.settle',
       'finance.reconciliation.export',
       'finance.reconciliation.adjust',
+      'finance.supplier_settlements.manage',
       'wallet.withdrawals.view',
       'wallet.withdrawals.review'
     ]

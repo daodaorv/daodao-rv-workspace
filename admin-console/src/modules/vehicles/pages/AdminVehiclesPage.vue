@@ -8,7 +8,7 @@
         <template>
           <el-select v-if="!calendarOnly" v-model="libraryStoreFilter" clearable filterable placeholder="全部门店" @change="loadVehicles"><el-option v-for="item in stores" :key="item.id" :value="item.id" :label="item.name" /></el-select>
           <el-select v-if="!calendarOnly" v-model="businessFormFilter" clearable placeholder="全部业务形态" @change="loadVehicles"><el-option v-for="item in businessForms" :key="item.value" :value="item.value" :label="item.label" /></el-select>
-          <el-input v-if="!calendarOnly" v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌 / VIN" @keyup.enter="loadVehicles" />
+          <el-input v-if="!calendarOnly" v-model="keyword" clearable placeholder="车辆 / 品牌 / 型号 / 车牌" @keyup.enter="loadVehicles" />
           <el-select v-if="!calendarOnly" v-model="statusFilter" placeholder="状态" @change="loadVehicles">
             <el-option label="全部状态" value="all" />
             <el-option label="可租" value="available" />
@@ -277,7 +277,7 @@
       <div class="vehicle-library-panel__header">
         <div>
           <h3>车辆库</h3>
-          <p class="muted">车辆实体、车牌 VIN、门店归属、资源状态、锁定与车联网就绪度。</p>
+        <p class="muted">车辆实体、车牌、门店归属、资源状态、锁定与车联网就绪度。</p>
         </div>
         <el-button type="primary" @click="openVehicleCreate()">新增车辆</el-button>
       </div>

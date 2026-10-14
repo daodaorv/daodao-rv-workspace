@@ -501,7 +501,6 @@ function buildBindingWhere(query: z.infer<typeof listBindingsQuerySchema>) {
       { account: { nickname: { contains: query.keyword, mode: 'insensitive' } } },
       { vehicle: { name: { contains: query.keyword, mode: 'insensitive' } } },
       { vehicle: { licensePlate: { contains: query.keyword, mode: 'insensitive' } } },
-      { vehicle: { vin: { contains: query.keyword, mode: 'insensitive' } } }
     ]
   }
 
@@ -769,16 +768,25 @@ export async function registerAdminHostingOperationsRoutes(app: FastifyInstance)
       id: z.string().optional(), name: z.string().trim().min(1).max(80),
       parkingType: z.enum(['outdoor', 'indoor']), vehicleType: vehicleTypeSchema,
       months: z.union([z.literal(1), z.literal(3), z.literal(12)]),
-      baseMonthlyFee: z.number().int().positive().max(100000000).optional(), vehicleMultiplierBps: z.number().int().min(1).max(100000).default(10000), periodDiscountBps: z.number().int().min(1).max(100000).default(10000), packageFee: z.number().int().positive().max(100000000).optional(), active: z.boolean(),
+      packageFee: z.number().int().positive().max(100000000), active: z.boolean(),
       benefits: z.array(z.string().trim().min(1).max(100)).max(20)
-    }).parse(request.body)
+    }).strict().parse(request.body)
     const { id, ...data } = body
-    const baseMonthlyFee = body.baseMonthlyFee ?? Math.round((body.packageFee ?? 0) / body.months)
-    const packageFee = Math.round(baseMonthlyFee * body.vehicleMultiplierBps / 10000 * body.months * body.periodDiscountBps / 10000)
-    const values = { ...data, baseMonthlyFee, packageFee, monthlyFee: Math.round(packageFee / body.months) }
-    return success(id
-      ? await app.prisma.staticParkingPlan.update({ where: { id }, data: values })
-      : await app.prisma.staticParkingPlan.create({ data: { ...values, id: crypto.randomUUID(), code: crypto.randomUUID() } }))
+    try {
+      if (id) {
+        const original = await app.prisma.staticParkingPlan.findUnique({ where: { id } })
+        if (!original) throw createBusinessHttpError(404, '套餐不存在')
+        if (original.parkingType !== data.parkingType || original.vehicleType !== data.vehicleType || original.months !== data.months) {
+          throw createBusinessHttpError(409, '已有套餐的场地、车型和周期不可修改，请新建套餐')
+        }
+      }
+      return success(id
+        ? await app.prisma.staticParkingPlan.update({ where: { id }, data })
+        : await app.prisma.staticParkingPlan.create({ data: { ...data, id: crypto.randomUUID(), code: crypto.randomUUID() } }))
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') throw createBusinessHttpError(409, '该场地、车型和周期套餐已存在')
+      throw error
+    }
   })
   app.get('/v1/hosting/vehicle-bindings', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
