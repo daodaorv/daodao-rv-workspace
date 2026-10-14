@@ -35,6 +35,33 @@ describe('admin vehicles page flow', () => {
     expect(form.parametersText).toContain('001')
     expect(form.dimensions).toEqual({ lengthMm: 5990, widthMm: 2100, heightMm: 2800 })
   })
+
+  it('preserves and submits the vehicle intake time', () => {
+    const vehicle = normalizeAdminVehiclePayload({
+      id: 'vehicle-intake-time', storeId: 'store-1', name: '房车', brand: '品牌', model: '型号',
+      vehicleType: 'motorhome_c', status: 'available', rentalBasePriceCents: 68000,
+      intakeAt: '2026-10-14T08:30:00.000Z', store: {}, summary: {}
+    })
+    const form = buildVehicleProfileForm(vehicle)
+    expect(form.intakeAt).toBe('2026-10-14T08:30:00.000Z')
+    expect(buildVehicleProfileUpdatePlan({ activeVehicleId: '', vehicleId: vehicle.id, form: { ...form, reason: '补录资料' } })).toMatchObject({
+      status: 'ready',
+      payload: { intakeAt: '2026-10-14T08:30:00.000Z' }
+    })
+  })
+
+  it('preserves the selected source owner for partner vehicles', () => {
+    const vehicle = normalizeAdminVehiclePayload({
+      id: 'vehicle-source-owner', storeId: 'store-1', name: '合作房车', brand: '品牌', model: '型号',
+      vehicleType: 'motorhome_c', status: 'available', rentalBasePriceCents: 68000,
+      sourceType: 'partner', sourceOwnerId: 'partner-1', store: {}, summary: {}
+    })
+    const form = buildVehicleProfileForm(vehicle)
+    expect(form.sourceOwnerId).toBe('partner-1')
+    expect(buildVehicleProfileUpdatePlan({ activeVehicleId: '', vehicleId: vehicle.id, form: { ...form, reason: '补录合作方' } })).toMatchObject({
+      status: 'ready', payload: { sourceType: 'partner', sourceOwnerId: 'partner-1' }
+    })
+  })
   it('guards duplicate loads and normalizes status filters', () => {
     expect(evaluateAdminVehicleLoad({ loading: true })).toEqual({ status: 'busy' })
     expect(evaluateAdminVehicleLoad({ loading: false })).toEqual({ status: 'ready' })

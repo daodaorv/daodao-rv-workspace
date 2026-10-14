@@ -1088,6 +1088,8 @@ model Vehicle {
   tags                    Json
   licensePlate            String?                   @unique
   sourceType              String                    @default("self_operated")
+  sourceOwnerId           String?
+  intakeAt                DateTime?
   operationCertificateNo  String?
   insuranceStatus         String?
   insuranceExpireAt       DateTime?

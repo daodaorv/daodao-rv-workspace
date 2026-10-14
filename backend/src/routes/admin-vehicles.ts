@@ -36,6 +36,14 @@ const listVehiclesQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20)
 })
 
+const sourceOwnersQuerySchema = z.object({
+  type: z.enum(['hosting', 'agency', 'partner']).optional(),
+  keyword: z.string().trim().max(120).default(''),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(2000).default(2000)
+})
+type SourceOwner = { id: string; type: 'hosting' | 'agency' | 'partner'; label: string }
+
 const inventoryCalendarQuerySchema = z.object({
   startDate: z.string().trim().min(1),
   endDate: z.string().trim().min(1),
@@ -77,6 +85,8 @@ const updateVehicleProfileSchema = z.object({
   tags: z.array(z.string().trim()).optional(),
   licensePlate: optionalText,
   sourceType: vehicleSourceTypeSchema.optional(),
+  sourceOwnerId: optionalText,
+  intakeAt: optionalText,
   operationCertificateNo: optionalText,
   insuranceStatus: optionalText,
   insuranceExpireAt: optionalText,
@@ -146,7 +156,7 @@ const createVehicleSchema = updateVehicleProfileSchema.extend({
   richContent: richContentSchema.optional(), image: optionalText,
   images: z.array(z.string().trim()).optional(), features: z.array(z.string().trim()).optional(), tags: z.array(z.string().trim()).optional(),
   parameters: vehicleParametersSchema.optional(),
-  sourceType: vehicleSourceTypeSchema.optional(), operationCertificateNo: optionalText, insuranceStatus: optionalText,
+  sourceType: vehicleSourceTypeSchema.optional(), sourceOwnerId: optionalText, intakeAt: optionalText, operationCertificateNo: optionalText, insuranceStatus: optionalText,
   insuranceExpireAt: optionalText, inspectionExpireAt: optionalText, nextMaintenanceAt: optionalText, adminNotes: optionalText,
   telematicsProvider: optionalText, telematicsDeviceId: optionalText, telematicsBindingStatus: z.enum(['unbound', 'pending', 'bound', 'suspended']).optional(),
   telematicsActivatedAt: optionalText, telematicsLastEventAt: optionalText,
@@ -158,6 +168,36 @@ const createVehicleSchema = updateVehicleProfileSchema.extend({
 }).strict()
 
 const vehicleIdGenerator = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
+
+async function validateVehicleSourceOwner(tx: Prisma.TransactionClient, sourceType: string | undefined, sourceOwnerId: string | undefined) {
+  if (!sourceType || sourceType === 'self_operated') {
+    if (sourceOwnerId) throw createHttpError(400, '自有车辆不能填写来源主体')
+    return null
+  }
+  if (!sourceOwnerId) throw createHttpError(400, '请选择具体来源主体')
+  if (sourceType === 'hosting') {
+    const account = await tx.account.findFirst({ where: { id: sourceOwnerId, status: 'active' }, select: { id: true, nickname: true, phone: true } })
+    if (!account) throw createHttpError(400, '托管车主不存在或已停用')
+    return { kind: 'hosting' as const, account }
+  }
+  const requiredRole = sourceType === 'agency' ? 'distributor' : 'vehicle_source'
+  const partner = await tx.cooperationPartner.findFirst({ where: { id: sourceOwnerId, status: 'active', roles: { some: { role: requiredRole, status: 'active' } } }, select: { id: true, name: true } })
+  if (!partner) throw createHttpError(400, sourceType === 'agency' ? '代理商不存在或未登记分销商身份' : '合作商不存在或未登记车辆来源方身份')
+  return { kind: 'partner' as const, partner }
+}
+
+async function syncVehicleSourceBinding(tx: Prisma.TransactionClient, input: { vehicleId: string; sourceType?: string; sourceOwnerId?: string; plateNumber: string; storeName?: string | null }) {
+  const owner = await validateVehicleSourceOwner(tx, input.sourceType, input.sourceOwnerId)
+  await tx.hostingVehicleBinding.updateMany({ where: { vehicleId: input.vehicleId, status: { not: 'terminated' } }, data: { status: 'terminated' } })
+  await tx.cooperationResourceBinding.updateMany({ where: { resourceType: 'vehicle', resourceId: input.vehicleId, relationRole: { in: ['vehicle_source', 'distributor'] }, status: 'active' }, data: { status: 'inactive' } })
+  if (!owner) return
+  if (owner.kind === 'hosting') {
+    await tx.hostingVehicleBinding.upsert({ where: { accountId_vehicleId: { accountId: owner.account.id, vehicleId: input.vehicleId } }, create: { accountId: owner.account.id, vehicleId: input.vehicleId, sourceType: 'owner_car', plateNumber: input.plateNumber, location: input.storeName ?? null }, update: { status: 'active', plateNumber: input.plateNumber, location: input.storeName ?? null } })
+    return
+  }
+  const relationRole = input.sourceType === 'agency' ? 'distributor' : 'vehicle_source'
+  await tx.cooperationResourceBinding.upsert({ where: { partnerId_resourceType_resourceId_relationRole: { partnerId: owner.partner.id, resourceType: 'vehicle', resourceId: input.vehicleId, relationRole } }, create: { partnerId: owner.partner.id, resourceType: 'vehicle', resourceId: input.vehicleId, relationRole }, update: { status: 'active' } })
+}
 
 const vehicleInclude = {
   store: {
@@ -587,6 +627,8 @@ function toAuditVehicleSnapshot(vehicle: VehicleWithRelations) {
     rentalBasePriceCents: vehicle.rentalBasePriceCents,
     licensePlate: vehicle.licensePlate,
     sourceType: vehicle.sourceType,
+    sourceOwnerId: vehicle.sourceOwnerId,
+    intakeAt: toIsoString(vehicle.intakeAt),
     operationCertificateNo: vehicle.operationCertificateNo,
     insuranceStatus: vehicle.insuranceStatus,
     insuranceExpireAt: toIsoString(vehicle.insuranceExpireAt),
@@ -756,6 +798,8 @@ async function toVehicleListItem(app: FastifyInstance, vehicle: VehicleWithRelat
     tags: normalizeJsonArray(vehicle.tags),
     licensePlate: vehicle.licensePlate,
     sourceType: vehicle.sourceType,
+    sourceOwnerId: vehicle.sourceOwnerId,
+    intakeAt: toIsoString(vehicle.intakeAt),
     operationCertificateNo: vehicle.operationCertificateNo,
     insuranceStatus: vehicle.insuranceStatus,
     insuranceExpireAt: toIsoString(vehicle.insuranceExpireAt),
@@ -1722,6 +1766,8 @@ function buildVehicleProfileUpdateData(body: z.infer<typeof updateVehicleProfile
   assignStringField(data, 'image', body.image, { nullable: false })
   assignStringField(data, 'licensePlate', body.licensePlate, { nullable: true })
   assignStringField(data, 'sourceType', body.sourceType, { nullable: false })
+  assignStringField(data, 'sourceOwnerId', body.sourceOwnerId, { nullable: true })
+  assignDateField(data, 'intakeAt', body.intakeAt)
   if (body.businessForms) data.businessForms = [...new Set(body.businessForms)]
   assignStringField(data, 'operationCertificateNo', body.operationCertificateNo, { nullable: true })
   assignStringField(data, 'insuranceStatus', body.insuranceStatus, { nullable: true })
@@ -1792,6 +1838,8 @@ function buildVehicleCreateData(body: z.infer<typeof createVehicleSchema>): Pris
     tags: body.tags ?? [],
     licensePlate: body.licensePlate,
     sourceType: body.sourceType || 'self_operated',
+    sourceOwnerId: body.sourceOwnerId || null,
+    intakeAt: parseDateOrThrow(body.intakeAt, 'intakeAt'),
     operationCertificateNo: body.operationCertificateNo || null,
     insuranceStatus: body.insuranceStatus || null,
     insuranceExpireAt: parseDateOrThrow(body.insuranceExpireAt, 'insuranceExpireAt'),
@@ -1913,6 +1961,42 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     })
   })
 
+  app.get('/v1/vehicles/source-owners', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    const query = sourceOwnersQuerySchema.parse(request.query)
+    const keyword = query.keyword || undefined
+    const types: Array<'hosting' | 'agency' | 'partner'> = query.type ? [query.type] : ['hosting', 'agency', 'partner']
+    const ownerGroups: Array<{ type: SourceOwner['type']; total: number; owners: SourceOwner[] }> = await Promise.all(types.map(async type => {
+      if (type === 'hosting') {
+        const where: Prisma.AccountWhereInput = {
+          status: 'active',
+          ...(keyword ? { OR: [{ nickname: { contains: keyword } }, { phone: { contains: keyword } }] } : {})
+        }
+        const [total, items] = await Promise.all([
+          app.prisma.account.count({ where }),
+          app.prisma.account.findMany({ where, select: { id: true, nickname: true, phone: true }, orderBy: [{ nickname: 'asc' }, { id: 'asc' }], skip: query.type ? (query.page - 1) * query.pageSize : 0, take: query.type ? query.pageSize : 2000 })
+        ])
+        return { type, total, owners: items.map<SourceOwner>(item => ({ id: item.id, type, label: `${item.nickname || '未命名车主'}${item.phone ? ` · ${item.phone}` : ''}` })) }
+      }
+      const role = type === 'agency' ? 'distributor' : 'vehicle_source'
+      const where: Prisma.CooperationPartnerWhereInput = {
+        status: 'active',
+        roles: { some: { status: 'active', role } },
+        ...(keyword ? { OR: [{ name: { contains: keyword } }, { partnerNo: { contains: keyword } }] } : {})
+      }
+      const [total, items] = await Promise.all([
+        app.prisma.cooperationPartner.count({ where }),
+        app.prisma.cooperationPartner.findMany({ where, select: { id: true, name: true, partnerNo: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: query.type ? (query.page - 1) * query.pageSize : 0, take: query.type ? query.pageSize : 2000 })
+      ])
+      return { type, total, owners: items.map<SourceOwner>(item => ({ id: item.id, type, label: `${item.name} · ${item.partnerNo}` })) }
+    }))
+    const allOwners: SourceOwner[] = ownerGroups.flatMap(group => group.owners)
+    allOwners.sort((left, right) => left.label.localeCompare(right.label, 'zh-CN') || left.id.localeCompare(right.id))
+    const owners = query.type ? allOwners : allOwners.slice((query.page - 1) * query.pageSize, query.page * query.pageSize)
+    const total = query.type ? ownerGroups[0]?.total ?? 0 : ownerGroups.reduce((sum, group) => sum + group.total, 0)
+    return success({ owners, pagination: buildPagination({ page: query.page, pageSize: query.pageSize, total }) })
+  })
+
   app.post('/v1/vehicles', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const body = createVehicleSchema.parse(request.body)
@@ -1946,7 +2030,9 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
       }
       const inherited = inheritVehicleSpecification({ seats: body.seats, beds: body.beds, transmission: body.transmission ?? undefined, fuelType: body.fuelType ?? undefined, features: body.features, parameters: body.parameters, dimensions: body.dimensions }, { seats: profile.seats, beds: profile.beds, transmission: profile.transmission, fuelType: profile.fuelType, features: Array.isArray(profile.features) ? profile.features.filter((item): item is string => typeof item === 'string') : [], parameters: profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters as Record<string, unknown> : {}, dimensions: profile.dimensions && typeof profile.dimensions === 'object' && !Array.isArray(profile.dimensions) ? profile.dimensions as { lengthMm?: number; widthMm?: number; heightMm?: number } : {} })
       const mergedBody = { ...body, id: vehicleId, richContent: content, ...inherited, parameters: inherited.parameters ?? {}, features: inherited.features ?? [], dimensions: inherited.dimensions ?? {} }
-      return tx.vehicle.create({ data: { ...buildVehicleCreateData(mergedBody), brandModelProfileId: profile.id }, include: vehicleInclude })
+      const created = await tx.vehicle.create({ data: { ...buildVehicleCreateData(mergedBody), brandModelProfileId: profile.id }, include: vehicleInclude })
+      await syncVehicleSourceBinding(tx, { vehicleId, sourceType: body.sourceType, sourceOwnerId: body.sourceOwnerId ?? undefined, plateNumber: body.licensePlate })
+      return created
       }
     })
     await createVehicleAuditLog(app, request, {
@@ -2097,9 +2183,21 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
     await saveVehicleRichContentMedia({
         app, actorId: request.user.sub, ownerType: 'vehicle', ownerId: id,
         sessionIds: body.mediaUploadSessionIds, richContent: (body.richContent ?? beforeVehicle.richContent ?? emptyRichContent()) as z.infer<typeof richContentSchema>,
-        save: (tx, content) => tx.vehicle.update({ where: { id }, data: {
-          ...data, ...(body.richContent !== undefined || body.mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {})
-        } })
+        save: async (tx, content) => {
+          const updated = await tx.vehicle.update({ where: { id }, data: {
+            ...data, ...(body.richContent !== undefined || body.mediaUploadSessionIds?.length ? { richContent: content as Prisma.InputJsonValue } : {})
+          }, include: { store: true } })
+          if (body.sourceType !== undefined || body.sourceOwnerId !== undefined) {
+            await syncVehicleSourceBinding(tx, {
+              vehicleId: id,
+              sourceType: updated.sourceType,
+              sourceOwnerId: updated.sourceOwnerId ?? undefined,
+              plateNumber: updated.licensePlate ?? '',
+              storeName: updated.store.name
+            })
+          }
+          return updated
+        }
     })
 
     const updated = await findVehicleOrThrow(app, id)

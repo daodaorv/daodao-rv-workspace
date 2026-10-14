@@ -5,6 +5,7 @@ import { prisma } from '../src/lib/prisma.js'
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
 let customerToken = ''
+let agencyPartnerId = ''
 const rangeYear = new Date().getUTCFullYear() + 1
 
 async function login(phone: string, password = 'Passw0rd!') {
@@ -78,6 +79,7 @@ async function resetVehicleFixtures() {
         image: 'https://example.com/vehicle/1-cover.jpg',
         licensePlate: null,
         sourceType: 'self_operated',
+        sourceOwnerId: null,
         operationCertificateNo: null,
         insuranceStatus: null,
         insuranceExpireAt: null,
@@ -152,6 +154,13 @@ beforeAll(async () => {
   await app.ready()
   adminToken = await login('13900000000')
   customerToken = await login('13800000000')
+  const agency = await prisma.cooperationPartner.create({ data: {
+    partnerNo: `TEST-VEHICLE-AGENCY-${Date.now()}`,
+    name: '车辆资料测试代理商', entityType: 'company', entityName: '车辆资料测试代理商',
+    contactName: '测试', contactPhone: '13900000000', status: 'active',
+    createdById: 'test', updatedById: 'test', roles: { create: { role: 'distributor' } }
+  } })
+  agencyPartnerId = agency.id
 })
 
 beforeEach(async () => {
@@ -163,10 +172,50 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
+  await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: agencyPartnerId } })
+  await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: agencyPartnerId } })
+  await prisma.cooperationPartner.delete({ where: { id: agencyPartnerId } })
   await app.close()
 })
 
 describe('admin vehicle profile, locks and operation records contract', () => {
+  it('searches and paginates source owner candidates by source type', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/v1/vehicles/source-owners?type=agency&keyword=%E8%BD%A6%E8%BE%86%E8%B5%84%E6%96%99&page=1&pageSize=1',
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      code: 0,
+      data: {
+        owners: [expect.objectContaining({ id: agencyPartnerId, type: 'agency' })],
+        pagination: { current: 1, pageSize: 1, total: 1, pages: 1 }
+      }
+    })
+  })
+
+  it('keeps existing source bindings unchanged when editing unrelated vehicle fields', async () => {
+    const before = await prisma.hostingVehicleBinding.findMany({
+      where: { vehicleId: 'vehicle_001' },
+      select: { id: true, status: true }, orderBy: { id: 'asc' }
+    })
+    expect(before.length).toBeGreaterThan(0)
+
+    const response = await app.inject({
+      method: 'PATCH', url: '/api/admin/v1/vehicles/vehicle_001/profile',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { rentalBasePriceCents: 69000, reason: '测试仅修改价格' }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(await prisma.hostingVehicleBinding.findMany({
+      where: { vehicleId: 'vehicle_001' },
+      select: { id: true, status: true }, orderBy: { id: 'asc' }
+    })).toEqual(before)
+  })
+
   it('rejects non PC admins for vehicle profile mutations', async () => {
     const response = await app.inject({
       method: 'PATCH',
@@ -195,6 +244,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         name: '依维柯欧胜 C 型房车 Pro',
         licensePlate: '浙A-RV901',
         sourceType: 'agency',
+        sourceOwnerId: agencyPartnerId,
         operationCertificateNo: '浙交运管字RV901',
         insuranceStatus: 'valid',
         insuranceExpireAt: '2026-12-31T00:00:00.000Z',
@@ -219,6 +269,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         adminNotes: '合同测试车辆资料'
       }
     })
+    expect(await prisma.cooperationResourceBinding.findFirst({ where: { resourceId: 'vehicle_001', partnerId: agencyPartnerId, status: 'active' } })).toMatchObject({ relationRole: 'distributor' })
 
     const detailResponse = await app.inject({
       method: 'GET',
