@@ -33,11 +33,11 @@ jobs:
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci_ephemeral_only
-          POSTGRES_DB: daodaorv_ci_test
+          POSTGRES_DB: daodao_dev
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ci -d daodaorv_ci_test"
+          --health-cmd "pg_isready -U ci -d daodao_dev"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -63,32 +63,19 @@ jobs:
           npm ci --prefix mobile-admin
           npm ci --prefix miniprogram
           npm --prefix backend exec prisma generate -- --schema backend/prisma/schema.prisma
+          (cd admin-console && npx playwright install --with-deps chromium)
 
       - name: Verify and test
         env:
-          TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodaorv_ci_test?schema=public
+          DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodao_dev?schema=public
+          TEST_DATABASE_URL: ''
         run: |
           npm run lint
           npm run typecheck
-          # The API smoke tests require a live, isolated backend and local env files.
-          printf 'NODE_ENV=test\nDATABASE_URL=%s\nTEST_DATABASE_URL=%s\nALLOW_TEST_DATA_MUTATION=true\nUNIFIED_ACCEPTANCE_ENABLED=false\nCOOPERATION_MANAGEMENT_ENABLED=true\nCOMMISSION_MANAGEMENT_ENABLED=true\n' "$TEST_DATABASE_URL" "$TEST_DATABASE_URL" > .env
-          cp .env backend/.env
-          printf 'VITE_API_BASE_URL=http://127.0.0.1:3001/api\n' > mobile-admin/.env
           export VITE_COOPERATION_MANAGEMENT_ENABLED=true
           export VITE_COMMISSION_MANAGEMENT_ENABLED=true
-          npm --prefix backend test
-          npm --prefix admin-console test
-          (cd backend && NODE_ENV=test DATABASE_URL="$TEST_DATABASE_URL" ALLOW_TEST_DATA_MUTATION=true UNIFIED_ACCEPTANCE_ENABLED=true COOPERATION_MANAGEMENT_ENABLED=true COMMISSION_MANAGEMENT_ENABLED=true nohup node node_modules/tsx/dist/cli.mjs src/index.ts > /tmp/ci-backend.log 2>&1 &)
-          trap 'cat /tmp/ci-backend.log | tail -60' ERR
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:3001/ready >/dev/null; then break; fi
-            if [ "$attempt" = 30 ]; then echo 'CI backend did not become ready'; exit 1; fi
-            sleep 1
-          done
-          export MOBILE_ADMIN_REQUIRE_REAL_API=1
-          export MINIPROGRAM_REQUIRE_REAL_API=1
-          npm --prefix mobile-admin test
-          npm --prefix miniprogram test
+          npm test
+          npm --prefix admin-console run test:coverage
 
       - name: Build PC management console
         env:

@@ -18,8 +18,8 @@
 
 ```text
 提交并推送 main
-  → Linux 临时 PostgreSQL + 迁移 + 测试种子
-  → lint / typecheck / 四端测试 / 发布失败恢复测试
+  → Linux 临时 PostgreSQL + 按次创建的隔离测试库
+  → lint / typecheck / 四端测试 / PC 覆盖率 / 发布失败恢复测试
   → 构建 PC（VITE_API_BASE_URL=/api）并生成 SHA256SUMS
   → SSH 上传带 commit、run ID、attempt 的唯一发布包
   → 服务器核验哈希与发布入口版本 → 构建后端镜像
@@ -51,9 +51,9 @@ GitHub `production` Environment 保存 `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_U
 
 ## 独立测试库：绝不使用生产连接
 
-每次 Actions 创建临时 PostgreSQL 16 服务，测试连接为 runner 本机 `127.0.0.1:5432/daodaorv_ci_test`。`TEST_DATABASE_URL` 是临时服务连接，不取生产 Secret。
+每次 Actions 创建 runner 内的临时 PostgreSQL 16 服务，初始 `daodao_dev` 仅提供本机数据库连接。后端测试由 `scripts/run-backend-tests.mjs`、跨端真实 API 测试由 `scripts/run-isolated-http-tests.mjs` 各自按次创建 `daodao_test_run_*` 数据库，在其中迁移、seed、测试并尝试精确回收。工作流不使用固定测试库或生产 Secret，也不对初始库运行写入型测试。
 
-`scripts/run-backend-tests.mjs` 检查测试数据库名，执行 `prisma migrate deploy` 初始化表，再生成测试种子。Actions 为真实 API 测试启动 runner 内后端，生成的 `.env` 仅含临时测试配置。两个小程序的 API 检查必须连接该后端，不允许后端未启动时静默跳过。CI 环境和数据库在任务结束后销毁。
+真实 API 编排器启动独立后端并在写入前通过 `/ready/identity` 核对数据库；PC 浏览器、移动管理端和小程序合同检查共用该运行的隔离目标。质量门禁与发布前验证显式安装 Playwright Chromium。发布工作流独立运行完整根级测试和 PC 覆盖率检查；GitHub Actions 的质量门禁与发布仍为并行工作流，生产迁移/恢复边界另按本文件的备份与发布章节核验。
 
 小程序依赖安装现在从 `miniprogram/scripts/uview-overrides/` 重放经审核的 SVG 图标组件，避免 `npm ci` 覆盖适配。该目录是图标覆盖的维护入口，不能只改生成的 `uni_modules` 副本。
 

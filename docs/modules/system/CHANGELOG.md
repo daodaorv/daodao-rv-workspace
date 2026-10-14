@@ -1584,3 +1584,9 @@
 - 代码/schema/API：测试编排器在同名临时库存在时拒绝启动；仅在本次建库成功后进入精确清理路径，移除后端测试脚本中的旧复用式建库函数。业务 schema/API、开发库和 Compose 连接不变。
 - 验证：新增同名拒绝、非本次创建不删库、测试体异常时清理的失败先行单测；本条最终全量门禁以本批交付时实时结果为准。
 - 兼容/回滚：历史验收记录保留为历史；若隔离环境不可用，应报告未运行门禁，不以开发库代替。文档回滚不得放宽写入保护。
+## 2026-10-14 · v2026.10.14-ci-isolated-database-workflows
+
+- 变更文档：`docs/github-actions-baota-deployment.md` 与本记录；工作流：`.github/workflows/quality-gate.yml`、`.github/workflows/unified-reception-test.yml`、`.github/workflows/deploy-production.yml`。业务 schema/API 不变。
+- CI：三个工作流以 runner 内 `daodao_dev` 作为本机连接源，由仓库编排器按次创建、迁移、seed、核对身份并回收 `daodao_test_run_*`；发布前验证改用根级 `npm test` 并执行 PC 覆盖率门禁。完整测试入口安装锁文件对应的 Playwright Chromium。
+- 验证：本地 YAML 解析、`git diff --check` 与 `npm run check:reception`；GitHub Actions 实跑结果以对应 PR 检查为准。
+- 兼容/回滚：不更改业务接口或生产数据库；若 CI 回退，须保持写入型测试仅使用按次临时库，不恢复固定测试库或绕过 `/ready/identity`。
