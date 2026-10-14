@@ -161,7 +161,7 @@ test('backend package scripts route tests through the guarded runner', () => {
 
 test('direct Vitest setup fails closed on database mutation safety', () => {
   const source = readFileSync(new URL('../backend/tests/setup.ts', import.meta.url), 'utf8')
-  const testDatabaseForwardIndex = source.indexOf('process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL')
+  const testDatabaseForwardIndex = source.indexOf('process.env.TEST_DATABASE_URL?.trim() || process.env.DATABASE_URL')
   const guardIndex = source.indexOf('assertTestDataMutationAllowed()')
 
   assert.ok(testDatabaseForwardIndex >= 0, 'direct Vitest must require an explicit test database environment')
