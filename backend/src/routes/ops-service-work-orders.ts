@@ -31,7 +31,7 @@ async function executorDirectories(
           : []),
       ],
     },
-    select: { id: true },
+    select: { id: true, stores: { select: { storeId: true } }, types: { select: { serviceCatalogItem: { select: { serviceCode: true } } } } },
   });
 }
 
@@ -108,13 +108,28 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
       const directoryIds = directories.map((item) => item.id);
       const where: Prisma.ServiceWorkOrderWhereInput = {
         ...(query.status ? { status: query.status } : {}),
-        executorDirectoryId: { in: directoryIds },
-        OR: [
-          { assigneeId: request.user.sub },
+        AND: [
           {
-            assigneeId: null,
-            status: "published",
-            ...(account?.adminStoreId ? { storeId: account.adminStoreId } : {}),
+            OR: [
+              { executorDirectoryId: { in: directoryIds }, assigneeId: request.user.sub },
+              {
+                executorDirectoryId: { in: directoryIds },
+                assigneeId: null,
+                status: "published",
+                ...(account?.adminStoreId ? { storeId: account.adminStoreId } : {}),
+              },
+              ...directories.map((directory): Prisma.ServiceWorkOrderWhereInput => ({
+                executorDirectoryId: null,
+                assigneeId: null,
+                status: "published",
+                serviceCode: "cleaning",
+                AND: [
+                  { serviceCode: { in: directory.types.map(item => item.serviceCatalogItem.serviceCode) } },
+                  { storeId: directory.stores.length ? { in: directory.stores.map(item => item.storeId) } : { not: null } },
+                  ...(account?.adminStoreId ? [{ storeId: account.adminStoreId }] : []),
+                ],
+              })),
+            ],
           },
         ],
       };
@@ -167,19 +182,22 @@ export async function registerOpsServiceWorkOrderRoutes(app: FastifyInstance) {
         select: { executorDirectoryId: true, serviceType: true, serviceCode: true, storeId: true, status: true },
       });
       if (!workOrder) throw createHttpError(404, "服务工单不存在");
-      await requireExecutorDirectory(app, request.user.sub, workOrder);
+      const directories = await executorDirectories(app, request.user.sub, workOrder.serviceCode ?? workOrder.serviceType, workOrder.storeId ?? undefined);
+      if (!directories.length) throw createHttpError(403, "当前账号无权执行该工单");
+      if (workOrder.executorDirectoryId && !directories.some(item => item.id === workOrder.executorDirectoryId)) throw createHttpError(403, "当前账号无权执行该工单");
+      if (!workOrder.executorDirectoryId && ((workOrder.serviceCode ?? workOrder.serviceType) !== 'cleaning' || !workOrder.storeId)) throw createHttpError(403, "该服务须先由管理员指定执行主体");
       await app.prisma.$transaction(async tx => {
         const row = await tx.serviceWorkOrder.updateMany({
           where: {
             id,
-            executorDirectoryId: workOrder.executorDirectoryId,
             status: { in: ["published", "returned_for_rework"] },
+            executorDirectoryId: workOrder.executorDirectoryId,
             OR: [
               { assigneeId: null, status: "published", ...(account?.adminStoreId ? { storeId: account.adminStoreId } : {}) },
               { assigneeId: request.user.sub },
             ],
           },
-          data: { status: "accepted", assigneeId: request.user.sub, acceptedAt: new Date(), acceptedById: request.user.sub },
+          data: { status: "accepted", assigneeId: request.user.sub, executorDirectoryId: workOrder.executorDirectoryId ?? directories[0].id, acceptedAt: new Date(), acceptedById: request.user.sub },
         });
         if (row.count !== 1) throw createHttpError(409, "工单已被其他人员接单或不再可接");
         await tx.adminAuditLog.create({ data: { module: 'fulfillment', action: 'service_work_order.accept', actorId: request.user.sub, targetType: 'service_work_order', targetId: id, before: { status: workOrder.status }, after: { status: 'accepted', assigneeId: request.user.sub } } });

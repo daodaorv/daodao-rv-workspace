@@ -473,13 +473,13 @@ import { ref, computed, watch, onUnmounted } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { storeToRefs } from 'pinia';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
-import { createOrder } from '@/api/order';
+import { calculatePrice, createOrder } from '@/api/order';
+import type { PriceDetail } from '@/types/order';
 import { useContactStore } from '@/stores/contact';
 import { getRentalRules } from '@/api/rules';
 import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
 import { downloadPrivateAsset } from '@/utils/private-media';
-import { calculateDistance } from '@/utils/location';
 import { resolveImageUrl, resolveVehicleImageUrl } from '@/utils/image-url';
 import { createSpecialOfferOrder, getSpecialOfferDetail } from '@/api/special-offer';
 import {
@@ -597,105 +597,6 @@ const getStoreIdByName = (storeName: string): string | null => {
 	return STORE_NAME_TO_ID[storeName] || null;
 };
 
-// 门店GPS坐标数据
-const STORE_COORDINATES: Record<string, { lat: number; lng: number }> = {
-	// 北京门店
-	'101': { lat: 39.9219, lng: 116.4436 },
-	'102': { lat: 39.9590, lng: 116.2987 },
-	'103': { lat: 39.7280, lng: 116.3410 },
-	// 上海门店
-	'201': { lat: 31.1974, lng: 121.3284 },
-	'202': { lat: 31.2231, lng: 121.5397 },
-	'203': { lat: 31.2752, lng: 121.1965 },
-	// 成都门店
-	'301': { lat: 30.5785, lng: 103.9476 },
-	'302': { lat: 30.6598, lng: 104.0657 },
-	'303': { lat: 30.6622, lng: 104.0657 },
-	// 深圳门店
-	'401': { lat: 22.5551, lng: 113.8840 },
-	'402': { lat: 22.5329, lng: 113.9344 },
-	'403': { lat: 22.7208, lng: 114.2468 },
-	// 广州门店
-	'501': { lat: 23.1620, lng: 113.2988 },
-	'502': { lat: 23.1353, lng: 113.3235 },
-	'503': { lat: 22.9388, lng: 113.3838 },
-	// 杭州门店
-	'601': { lat: 30.2294, lng: 120.2344 },
-	'602': { lat: 30.2591, lng: 120.1294 },
-	// 重庆门店
-	'701': { lat: 29.5750, lng: 106.6047 },
-	'702': { lat: 29.6027, lng: 106.5300 },
-	// 西安门店
-	'801': { lat: 34.3853, lng: 108.9486 },
-	'802': { lat: 34.2250, lng: 108.9486 },
-	// 武汉门店
-	'901': { lat: 30.5100, lng: 114.4070 },
-	'902': { lat: 30.5844, lng: 114.2734 },
-	// 长沙门店
-	'1001': { lat: 28.2353, lng: 112.9388 },
-	'1002': { lat: 28.1353, lng: 113.0353 },
-	// 南京门店
-	'1101': { lat: 31.9522, lng: 118.7969 },
-	'1102': { lat: 32.0603, lng: 118.7780 },
-	// 苏州门店
-	'1201': { lat: 31.2625, lng: 120.6197 },
-	'1202': { lat: 31.3167, lng: 120.6853 },
-	// 天津门店
-	'1301': { lat: 39.0851, lng: 117.7070 },
-	'1302': { lat: 39.1235, lng: 117.1633 },
-	// 青岛门店
-	'1401': { lat: 36.0671, lng: 120.3826 },
-	'1402': { lat: 36.1067, lng: 120.4594 },
-	// 厦门门店
-	'1501': { lat: 24.4798, lng: 118.0894 },
-	'1502': { lat: 24.5127, lng: 118.1279 },
-	// 昆明门店
-	'1601': { lat: 25.0406, lng: 102.7123 },
-	'1602': { lat: 25.0858, lng: 102.7123 },
-	// 三亚门店
-	'1701': { lat: 18.2528, lng: 109.5117 },
-	'1702': { lat: 18.4055, lng: 109.7543 },
-	// 海口门店
-	'1801': { lat: 20.0444, lng: 110.1999 },
-	'1802': { lat: 20.0311, lng: 110.3185 }
-};
-
-/**
- * 计算异地还车距离(公里)
- */
-const calculateRemoteReturnDistance = (pickupStore: string, returnStore: string): number => {
-	// 如果取还车门店相同,返回0
-	if (pickupStore === returnStore) {
-		return 0;
-	}
-
-	// 获取门店ID
-	const pickupStoreId = getStoreIdByName(pickupStore);
-	const returnStoreId = getStoreIdByName(returnStore);
-
-	// 如果门店ID不存在,返回0
-	if (!pickupStoreId || !returnStoreId) {
-		return 0;
-	}
-
-	// 获取门店坐标
-	const pickupCoords = STORE_COORDINATES[pickupStoreId];
-	const returnCoords = STORE_COORDINATES[returnStoreId];
-
-	// 如果坐标不存在,返回0
-	if (!pickupCoords || !returnCoords) {
-		return 0;
-	}
-
-	// 计算距离
-	return calculateDistance(
-		pickupCoords.lat,
-		pickupCoords.lng,
-		returnCoords.lat,
-		returnCoords.lng
-	);
-};
-
 const contactStore = useContactStore();
 const { contactList } = storeToRefs(contactStore);
 type LicenseSide = 'front' | 'back';
@@ -794,6 +695,7 @@ const detailPopup = ref({
 	subtitle: '',
 	content: ''
 });
+const serverPriceDetail = ref<PriceDetail | null>(null);
 
 // 计算租赁天数
 const rentalDays = computed(() => {
@@ -857,23 +759,12 @@ const remoteReturnDistance = computed(() => {
 		return 0;
 	}
 
-	// 计算取还车门店之间的距离
-	return calculateRemoteReturnDistance(
-		orderData.value.pickupStore,
-		orderData.value.returnStore
-	);
+	return serverPriceDetail.value?.crossStoreReturnDistanceKm ?? 0;
 });
 
 // 计算异地还车费用
 const remoteReturnFee = computed(() => {
-	const distance = remoteReturnDistance.value;
-	if (distance === 0) {
-		return 0;
-	}
-
-	// 异地还车费率: 2.5元/公里
-	const REMOTE_RETURN_RATE = 2.5;
-	return Math.round(distance * REMOTE_RETURN_RATE);
+	return serverPriceDetail.value?.crossStoreReturnFee ?? 0;
 });
 
 // 计算优惠券抵扣
@@ -1287,6 +1178,30 @@ const loadRentalNotices = async () => {
 	}
 };
 
+const refreshServerPrice = async () => {
+	if (isSpecialOffer.value || !orderData.value.vehicleId || !orderData.value.pickupStoreId || !orderData.value.returnStoreId) {
+		serverPriceDetail.value = null;
+		return;
+	}
+
+	try {
+		serverPriceDetail.value = await calculatePrice({
+			vehicleId: orderData.value.vehicleId,
+			pickupStoreId: orderData.value.pickupStoreId,
+			returnStoreId: orderData.value.returnStoreId,
+			pickupTime: `${orderData.value.pickupDate} ${orderData.value.pickupTime}:00`,
+			returnTime: `${orderData.value.returnDate} ${orderData.value.returnTime}:00`,
+			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
+			insurancePlanName: insurancePlans.value[selectedInsurance.value]?.name || '',
+			additionalServices: selectedAdditionalServices.value,
+			couponId: selectedCoupon.value?.id || ''
+		});
+	} catch (error) {
+		serverPriceDetail.value = null;
+		logger.warn('服务端订单报价暂不可用，提交时将由服务端重新校验', error);
+	}
+};
+
 const openNoticePopup = async () => {
 	if (!rentalNotice.value.sections.length && !noticesLoading.value) {
 		await loadRentalNotices();
@@ -1428,6 +1343,7 @@ const setupOrderPage = async (options: any) => {
 	}
 
 	resetRenterForm();
+	await refreshServerPrice();
 	if (contactList.value.length) {
 		tryPrefillFromContacts();
 	} else {

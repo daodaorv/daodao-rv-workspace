@@ -580,6 +580,89 @@ describe('orders contract', () => {
     })
   })
 
+  it('validates cross-store return capability and freezes the platform rule in the order snapshot', async () => {
+    const returnStore = await prisma.store.findUniqueOrThrow({ where: { id: 'store_hz_002' } })
+    const existingFee = await prisma.valueFee.findUnique({ where: { code: 'rental-cross-store-return' } })
+    const fee = existingFee ?? await prisma.valueFee.create({
+      data: {
+        code: 'rental-cross-store-return',
+        name: '异地还车费（合同测试）',
+        businessLine: 'rental',
+        feeType: 'cross_store_return',
+        pricingUnit: 'per_order',
+        priceCents: 5000,
+        scopeType: 'platform',
+        scope: { baseFeeCents: 5000, freeDistanceKm: 10, perKmFeeCents: 200, roundingKm: 1 },
+        status: 'active'
+      }
+    })
+
+    try {
+      await prisma.store.update({ where: { id: returnStore.id }, data: { status: 'active', supportsCrossStoreReturn: false } })
+      const blocked = await app.inject({
+        method: 'POST',
+        url: '/api/v1/orders/calculate-price',
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: {
+          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
+          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic'
+        }
+      })
+      expect(blocked.statusCode).toBe(400)
+      expect(blocked.json().message).toBe('目标门店不支持异地还车')
+
+      await prisma.store.update({ where: { id: returnStore.id }, data: { supportsCrossStoreReturn: true, latitude: 30.2741, longitude: 120.1551 } })
+      const priced = await app.inject({
+        method: 'POST',
+        url: '/api/v1/orders/calculate-price',
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: {
+          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
+          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic'
+        }
+      })
+      expect(priced.statusCode).toBe(200)
+      expect(priced.json().data).toMatchObject({
+        crossStoreReturnFee: expect.any(Number),
+        crossStoreReturnDistanceKm: expect.any(Number)
+      })
+
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/orders',
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: {
+          vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: returnStore.id,
+          pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00', insuranceType: 'basic',
+          couponId: '', contactInfo: { name: '跨店测试', phone: '13800000000', idCard: '330102199001011234', driverLicense: 'DL-CROSS-001' }
+        }
+      })
+      expect(created.statusCode, created.body).toBe(200)
+      const order = await prisma.order.findUniqueOrThrow({ where: { orderNo: created.json().data.orderNo } })
+      expect(order.pricingSnapshot).toMatchObject({
+        crossStoreReturn: {
+          feeId: fee.id,
+          ruleVersion: fee.version,
+          pickupStoreId: 'store_hz_001',
+          returnStoreId: returnStore.id,
+          distanceKm: expect.any(Number),
+          billableDistanceKm: expect.any(Number),
+          amountCents: expect.any(Number)
+        }
+      })
+      expect(order.commissionFeeSnapshot).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'cross_store_return_fee', feeType: 'cross_store_return_fee', amountCents: expect.any(Number) })
+      ]))
+    } finally {
+      await prisma.store.update({ where: { id: returnStore.id }, data: { status: returnStore.status, supportsCrossStoreReturn: returnStore.supportsCrossStoreReturn, latitude: returnStore.latitude, longitude: returnStore.longitude } })
+      if (existingFee) {
+        await prisma.valueFee.update({ where: { id: existingFee.id }, data: { status: existingFee.status, version: existingFee.version, scope: existingFee.scope as never, priceCents: existingFee.priceCents } })
+      } else {
+        await prisma.valueFee.delete({ where: { id: fee.id } })
+      }
+    }
+  })
+
   it('freezes each vehicle rental fee item for commission calculation', async () => {
     const created = await createPendingOrder()
     const stored = await prisma.order.findUniqueOrThrow({ where: { id: created.id } })

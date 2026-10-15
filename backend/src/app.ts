@@ -22,6 +22,8 @@ import { registerAdminMediaLibraryRoutes } from './routes/admin-media-library.js
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
 import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
 import { registerCooperationManagementRoutes } from './routes/cooperation-management.js'
+import { registerVehicleOperatingAssignmentReadRoutes, registerVehicleOperatingAssignmentRoutes } from './routes/vehicle-operating-assignments.js'
+import { registerAdminCooperationInquiryRoutes, registerPartnerCooperationInquiryRoutes } from './routes/cooperation-service-inquiries.js'
 import { registerCooperationServiceOrderRoutes } from './routes/cooperation-service-orders.js'
 import { registerCooperationParkingRoutes } from './routes/cooperation-parking.js'
 import { registerCooperationFinanceRoutes } from './routes/cooperation-finance.js'
@@ -203,7 +205,9 @@ export async function buildApp(config: AppConfig) {
 
   const registerV1RoutesPlugin: FastifyPluginAsync = async (instance) => {
     await registerV1Routes(instance)
+    await registerVehicleOperatingAssignmentReadRoutes(instance)
     await registerCooperationPartnerServiceRoutes(instance)
+    await registerPartnerCooperationInquiryRoutes(instance)
   }
 
   const registerAdminRoutesPlugin: FastifyPluginAsync = async (instance) => {
@@ -221,6 +225,8 @@ export async function buildApp(config: AppConfig) {
     await registerAdminCrowdfundingProjectRoutes(instance)
     await registerAdminEnterpriseBookingRoutes(instance)
     await registerCooperationManagementRoutes(instance)
+    await registerVehicleOperatingAssignmentRoutes(instance)
+    await registerAdminCooperationInquiryRoutes(instance)
     await registerCooperationServiceOrderRoutes(instance)
     await registerCooperationParkingRoutes(instance, 'admin')
     await registerCooperationFinanceRoutes(instance)

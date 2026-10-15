@@ -16,6 +16,7 @@ import { resolveActiveCommissionPlan } from '../../services/commission-plan-serv
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
+import { calculateCrossStoreReturnFee, haversineDistanceKm, parseCrossStoreReturnRule, type Coordinates } from '../../services/cross-store-return-pricing.js'
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
 import { resolveOssConfig } from '../../services/oss-config-service.js'
@@ -103,6 +104,8 @@ type PublicAftersaleTimelineItem = {
 
 const calculatePriceSchema = z.object({
   vehicleId: z.string().min(1),
+  pickupStoreId: z.string().min(1).optional(),
+  returnStoreId: z.string().min(1).optional(),
   pickupTime: z.string().min(1),
   returnTime: z.string().min(1),
   insuranceType: z.string().optional(),
@@ -1509,6 +1512,25 @@ function calculateOrderPrice(input: {
   }
 }
 
+async function resolveCrossStoreReturnCharge(
+  db: Prisma.TransactionClient | typeof prisma,
+  pickupStore: { id: string; status: string; latitude: number; longitude: number },
+  returnStore: { id: string; status: string; latitude: number; longitude: number; supportsCrossStoreReturn: boolean }
+) {
+  if (pickupStore.id === returnStore.id) return null
+  if (returnStore.status !== 'active' || !returnStore.supportsCrossStoreReturn) throw new Error('目标门店不支持异地还车')
+  const coordinates = [pickupStore.latitude, pickupStore.longitude, returnStore.latitude, returnStore.longitude]
+  if (coordinates.some(value => !Number.isFinite(value) || value === 0)) throw new Error('异地还车门店缺少有效定位')
+  const fee = await findActiveValueFeeByCode(db, 'rental-cross-store-return', 'rental') ?? await findActiveValueFeeByCode(db, 'cross-store-return', 'rental')
+  if (!fee || fee.scopeType !== 'platform') throw new Error('异地还车费用规则未在增值费用中心正确配置')
+  const rule = parseCrossStoreReturnRule(fee)
+  const distanceKm = haversineDistanceKm(
+    { latitude: pickupStore.latitude, longitude: pickupStore.longitude } satisfies Coordinates,
+    { latitude: returnStore.latitude, longitude: returnStore.longitude } satisfies Coordinates
+  )
+  return { ...calculateCrossStoreReturnFee(rule, distanceKm), rule, pickupStoreId: pickupStore.id, returnStoreId: returnStore.id }
+}
+
 async function resolveRentalInsuranceRate(insuranceType?: string) {
   const normalized = normalizeInsuranceType(insuranceType)
   if (!normalized) return undefined
@@ -1568,6 +1590,20 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(404).send({ code: 404, message: '车辆不存在', data: null })
     }
 
+    let crossStoreReturnCharge: Awaited<ReturnType<typeof resolveCrossStoreReturnCharge>> = null
+    if (body.pickupStoreId && body.returnStoreId) {
+      const [pickupStore, returnStore] = await Promise.all([
+        prisma.store.findUnique({ where: { id: body.pickupStoreId } }),
+        prisma.store.findUnique({ where: { id: body.returnStoreId } })
+      ])
+      if (!pickupStore || !returnStore) return reply.status(404).send({ code: 404, message: '门店不存在', data: null })
+      try {
+        crossStoreReturnCharge = await resolveCrossStoreReturnCharge(prisma, pickupStore, returnStore)
+      } catch (error) {
+        return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '异地还车费用计算失败', data: null })
+      }
+    }
+
     let couponDiscountCents = 0
     const rentalDays = getRentalDays(pickupTime, returnTime)
     let additionalServices: RentalAdditionalService[]
@@ -1592,6 +1628,10 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       additionalServices,
       insuranceFeePerDayCents
     })
+    if (crossStoreReturnCharge) {
+      basePrice.totalAmount += crossStoreReturnCharge.amountCents
+      basePrice.actualAmount += crossStoreReturnCharge.amountCents
+    }
 
     if (body.couponId) {
       const availability = await getCouponAvailability(prisma, {
@@ -1624,12 +1664,18 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       couponDiscountCents,
       insuranceFeePerDayCents
     })
+    if (crossStoreReturnCharge) {
+      price.totalAmount += crossStoreReturnCharge.amountCents
+      price.actualAmount += crossStoreReturnCharge.amountCents
+    }
 
     return success({
       rentalPricing: rentalQuote,
       rentalFee: centsToYuan(price.rentalFee),
       insuranceFee: centsToYuan(price.insuranceFee),
       serviceFee: centsToYuan(price.serviceFee),
+      crossStoreReturnFee: crossStoreReturnCharge ? centsToYuan(crossStoreReturnCharge.amountCents) : 0,
+      crossStoreReturnDistanceKm: crossStoreReturnCharge?.distanceKm ?? 0,
       insurancePlan: {
         id: normalizeInsuranceType(body.insuranceType) || body.insuranceType || '',
         name: getInsurancePlanName(body.insuranceType, body.insurancePlanName),
@@ -1681,6 +1727,13 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       return reply.status(400).send({ code: 400, message: '取车门店与车辆所属门店不一致', data: null })
     }
 
+    let crossStoreReturnCharge: Awaited<ReturnType<typeof resolveCrossStoreReturnCharge>> = null
+    try {
+      crossStoreReturnCharge = await resolveCrossStoreReturnCharge(prisma, pickupStore, returnStore)
+    } catch (error) {
+      return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '异地还车费用计算失败', data: null })
+    }
+
     const lockable = await assertVehicleAvailableForWindow(body.vehicleId, pickupTime, returnTime)
     if (!lockable.ok) {
       return reply.status(lockable.statusCode).send({ code: lockable.statusCode, message: lockable.message, data: null })
@@ -1713,6 +1766,10 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       additionalServices,
       insuranceFeePerDayCents
     })
+    if (crossStoreReturnCharge) {
+      basePrice.totalAmount += crossStoreReturnCharge.amountCents
+      basePrice.actualAmount += crossStoreReturnCharge.amountCents
+    }
 
     let couponDiscountCents = 0
     let dailyRentalRedeemedDays = 0
@@ -1748,6 +1805,10 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       couponDiscountCents,
       insuranceFeePerDayCents
     })
+    if (crossStoreReturnCharge) {
+      price.totalAmount += crossStoreReturnCharge.amountCents
+      price.actualAmount += crossStoreReturnCharge.amountCents
+    }
     const insuranceType = normalizeInsuranceType(body.insuranceType) || body.insuranceType?.trim() || ''
     const insurancePlanName = getInsurancePlanName(insuranceType, body.insurancePlanName)
 
@@ -1757,10 +1818,15 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         throw createBusinessHttpError(409, '车辆价格已变化，请重新确认报价')
       }
       const vehicleCostSnapshot = await snapshotVehicleCosts(tx, vehicle.id, new Date())
+      const frozenCrossStoreReturnCharge = await resolveCrossStoreReturnCharge(tx, pickupStore, returnStore)
+      if (JSON.stringify(frozenCrossStoreReturnCharge) !== JSON.stringify(crossStoreReturnCharge)) {
+        throw createBusinessHttpError(409, '异地还车费用规则已变化，请重新确认报价')
+      }
       const orderNo = generateOrderNo()
       const commissionFeeItems = [
         { id: 'rental_fee', feeType: 'rental_fee', name: '车辆租赁费', amountCents: price.rentalFee },
         { id: 'insurance_fee', feeType: 'insurance_fee', name: '保险费', amountCents: price.insuranceFee },
+        ...(frozenCrossStoreReturnCharge ? [{ id: 'cross_store_return_fee', feeType: 'cross_store_return_fee', name: '异地还车费', amountCents: frozenCrossStoreReturnCharge.amountCents }] : []),
         ...additionalServices.map((service) => ({
           id: `service_fee:${service.id}`,
           feeType: 'service_fee',
@@ -1786,7 +1852,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           status: 'pending',
           paymentDeadline: new Date(Date.now() + 30 * 60 * 1000),
           totalAmount: price.totalAmount,
-          pricingSnapshot: { ...frozenQuote, dailyRentalRedeemedDays },
+          pricingSnapshot: { ...frozenQuote, dailyRentalRedeemedDays, crossStoreReturn: frozenCrossStoreReturnCharge ? { feeId: frozenCrossStoreReturnCharge.rule.feeId, ruleVersion: frozenCrossStoreReturnCharge.rule.version, pickupStoreId: frozenCrossStoreReturnCharge.pickupStoreId, returnStoreId: frozenCrossStoreReturnCharge.returnStoreId, distanceKm: frozenCrossStoreReturnCharge.distanceKm, billableDistanceKm: frozenCrossStoreReturnCharge.billableDistanceKm, amountCents: frozenCrossStoreReturnCharge.amountCents } : null },
           vehicleCostSnapshot,
           actualAmount: price.actualAmount,
           insuranceType: insuranceType || null,

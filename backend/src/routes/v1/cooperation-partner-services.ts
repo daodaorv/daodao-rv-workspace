@@ -43,6 +43,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, include: { stores: { select: { storeId: true } } } })
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const body = quoteInputSchema.parse(request.body)
+    if (body.serviceCode === 'cleaning') throw createHttpError(400, '整备使用固定价套餐任务，不接受报价')
     if (body.storeScopeMode === 'selected_stores' && body.storeIds.length === 0) throw createHttpError(400, '请选择至少一个报价适用门店')
     const allowedStoreIds = partner.storeScopeMode === 'all_stores' ? (await app.prisma.store.findMany({ select: { id: true } })).map(item => item.id) : partner.stores.map(item => item.storeId)
     if (body.storeIds.some(storeId => !allowedStoreIds.includes(storeId))) throw createHttpError(403, '报价门店超出合作方适用范围')

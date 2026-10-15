@@ -8,6 +8,8 @@
       <text class="line">{{ item.workOrderNo }} · {{ labels[item.serviceCode || item.serviceType] || item.serviceCode || item.serviceType }}</text>
       <text class="line">来源：{{ item.sourceType || '人工任务' }} {{ item.sourceNo || '' }}</text>
       <text class="line">状态：{{ statuses[item.status] || item.status }}；执行费：¥{{ (item.executorAmountCents / 100).toFixed(2) }}</text>
+      <text v-if="item.requirementSnapshot?.packageSnapshot" class="line">整备套餐：{{ item.requirementSnapshot.packageSnapshot.name }}（固定价 ¥{{ (item.requirementSnapshot.packageSnapshot.fixedAmountCents / 100).toFixed(2) }}）</text>
+      <text v-if="item.requirementSnapshot?.packageSnapshot" class="line">服务内容：{{ item.requirementSnapshot.packageSnapshot.items.map(entry => entry.name).join('、') }}</text>
       <text class="line">{{ item.requirementSnapshot?.copy || '请按工单要求完成服务并上传证据' }}</text>
       <view v-if="photos[item.id]?.length" class="photos">
         <image v-for="previewUrl in photos[item.id]" :key="previewUrl" :src="previewUrl" mode="aspectFill" class="photo" />
@@ -38,7 +40,14 @@ type WorkOrder = {
   status: string
   assigneeId?: string | null
   executorAmountCents: number
-  requirementSnapshot?: { copy?: string }
+  requirementSnapshot?: {
+    copy?: string
+    packageSnapshot?: {
+      name: string
+      fixedAmountCents: number
+      items: Array<{ code: string; name: string; required?: boolean }>
+    }
+  }
   evidence?: unknown
 }
 

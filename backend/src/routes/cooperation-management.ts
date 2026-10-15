@@ -7,6 +7,7 @@ import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
 import { cooperationRuleSchema, partnerInputSchema, partnerTransitions } from '../services/cooperation-rules.js'
 import { quoteStatuses } from '../services/cooperation-service-quotes.js'
+import { requiredVehicleSourceRoles } from '../services/vehicle-source-rules.js'
 
 async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
   if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
@@ -26,7 +27,7 @@ function settlementAccountPayload<T extends { accountNumber: string }>(account: 
 }
 
 export async function registerCooperationManagementRoutes(app: FastifyInstance) {
-  const roleSchema = z.enum(['supplier','distributor','vehicle_source','operator','store','service_provider'])
+  const roleSchema = z.enum(['supplier','agency','distributor','vehicle_source','operator','store','service_provider'])
   const resourceSchema = z.object({ resourceType: z.enum(['vehicle','campsite','tour','store','service']), resourceId: z.string().trim().min(1), relationRole: z.string().trim().min(1).max(60), basisPoints: z.number().int().min(0).max(10000).nullable().optional(), effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(), effectiveTo: z.string().datetime({ offset: true }).nullable().optional() }).strict()
   const supplierProductSchema = z.object({
     code: z.string().trim().min(2).max(80),
@@ -100,6 +101,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = quoteSchema.parse(request.body)
+    if (body.serviceCode === 'cleaning') throw createHttpError(400, '整备使用固定价套餐任务，不接受报价')
     if (body.storeScopeMode === 'selected_stores' && body.storeIds.length === 0) throw createHttpError(400, '请选择至少一个报价适用门店')
     await validateStores(app, body.storeIds)
     if (body.validFrom && body.validTo && new Date(body.validFrom) > new Date(body.validTo)) throw createHttpError(400, '报价生效时间不能晚于失效时间')
@@ -162,11 +164,11 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
   app.get('/v1/cooperation/partners/:id/profile', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, include: { stores: true, roles: { where: { status: 'active' } }, settlementAccounts: { where: { status: 'active' } }, resourceBindings: { where: { status: 'active' }, orderBy: { createdAt: 'desc' } }, serviceCapabilities: { where: { status: 'active' }, include: { serviceCatalogItem: true } }, serviceQuotes: { include: { serviceCatalogItem: true }, orderBy: [{ updatedAt: 'desc' }, { version: 'desc' }] } } })
+    const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, include: { stores: true, ownedStores: { include: { city: { select: { name: true } } }, orderBy: [{ cityId: 'asc' }, { name: 'asc' }] }, roles: { where: { status: 'active' } }, settlementAccounts: { where: { status: 'active' } }, resourceBindings: { where: { status: 'active' }, orderBy: { createdAt: 'desc' } }, serviceCapabilities: { where: { status: 'active' }, include: { serviceCatalogItem: true } }, serviceQuotes: { include: { serviceCatalogItem: true }, orderBy: [{ updatedAt: 'desc' }, { version: 'desc' }] } } })
     if (!partner) throw createHttpError(404, '合作方不存在')
     const vehicleIds = partner.resourceBindings.filter(item => item.resourceType === 'vehicle').map(item => item.resourceId)
     const vehicles = vehicleIds.length ? await app.prisma.vehicle.findMany({ where: { id: { in: vehicleIds } }, select: { id: true, name: true, licensePlate: true, status: true, intakeAt: true, store: { select: { name: true } } } }) : []
-    return success({ ...payload(partner), accountId: partner.accountId, roles: partner.roles, settlementAccounts: partner.settlementAccounts.map(({ accountNumber, ...account }) => ({ ...account, accountNumber: accountNumber.length > 4 ? `${'*'.repeat(Math.max(0, accountNumber.length - 4))}${accountNumber.slice(-4)}` : accountNumber })), resourceBindings: partner.resourceBindings, vehicles: vehicles.map(vehicle => ({ ...vehicle, intakeAt: vehicle.intakeAt?.toISOString() ?? null, storeName: vehicle.store.name })), serviceQuotes: partner.serviceQuotes })
+    return success({ ...payload(partner), accountId: partner.accountId, roles: partner.roles, ownedStores: partner.ownedStores.map(store => ({ id: store.id, name: store.name, cityName: store.city.name, storeType: store.storeType, status: store.status, supportsCrossStoreReturn: store.supportsCrossStoreReturn })), settlementAccounts: partner.settlementAccounts.map(({ accountNumber, ...account }) => ({ ...account, accountNumber: accountNumber.length > 4 ? `${'*'.repeat(Math.max(0, accountNumber.length - 4))}${accountNumber.slice(-4)}` : accountNumber })), resourceBindings: partner.resourceBindings, vehicles: vehicles.map(vehicle => ({ ...vehicle, intakeAt: vehicle.intakeAt?.toISOString() ?? null, storeName: vehicle.store.name })), serviceQuotes: partner.serviceQuotes })
   })
   app.post('/v1/cooperation/partners/:id/account', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
@@ -246,6 +248,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = resourceSchema.parse(request.body)
+    if (body.resourceType === 'vehicle' && body.relationRole === 'vehicle_source') throw createHttpError(400, '车辆来源统一在车辆库维护，不能通过通用资源关联修改')
     if (body.effectiveFrom && body.effectiveTo && new Date(body.effectiveFrom).getTime() > new Date(body.effectiveTo).getTime()) throw createHttpError(400, '资源关系生效时间不能晚于失效时间')
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, select: { status: true, roles: { where: { status: 'active' }, select: { role: true } } } })
     if (!partner || partner.status === 'terminated') throw createHttpError(404, '合作方不存在或已终止')
@@ -260,9 +263,44 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     if (!resourceExists) throw createHttpError(400, '关联资源不存在')
     return success(await app.prisma.cooperationResourceBinding.upsert({ where: { partnerId_resourceType_resourceId_relationRole: { partnerId: id, resourceType: body.resourceType, resourceId: body.resourceId, relationRole: body.relationRole } }, create: { partnerId: id, resourceType: body.resourceType, resourceId: body.resourceId, relationRole: body.relationRole, basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null }, update: { status: 'active', basisPoints: body.basisPoints ?? null, effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null, effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null } }))
   })
+  app.patch('/v1/cooperation/partners/:id/resources/:bindingId/source-terms', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id, bindingId } = z.object({ id: z.string().min(1), bindingId: z.string().min(1) }).parse(request.params)
+    const body = z.object({
+      basisPoints: z.number().int().min(0).max(10000).nullable(),
+      effectiveFrom: z.string().datetime({ offset: true }).nullable(),
+      effectiveTo: z.string().datetime({ offset: true }).nullable(),
+      reason: z.string().trim().min(2).max(200)
+    }).strict().parse(request.body)
+    if (body.effectiveFrom && body.effectiveTo && new Date(body.effectiveFrom) > new Date(body.effectiveTo)) throw createHttpError(400, '来源分成生效时间不能晚于失效时间')
+    const record = await app.prisma.$transaction(async tx => {
+      const binding = await tx.cooperationResourceBinding.findFirst({ where: { id: bindingId, partnerId: id, resourceType: 'vehicle', relationRole: 'vehicle_source', status: 'active' } })
+      if (!binding) throw createHttpError(404, '有效车辆来源关系不存在')
+      // 与车辆库来源写入共用车辆行锁，等待后重新核对当前来源；条款入口不可建立或换绑来源。
+      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${binding.resourceId} FOR UPDATE`
+      const currentBinding = await tx.cooperationResourceBinding.findFirst({ where: { id: bindingId, partnerId: id, status: 'active' } })
+      if (!currentBinding) throw createHttpError(409, '来源关系已变更，请刷新重试')
+      const vehicle = await tx.vehicle.findUnique({ where: { id: binding.resourceId }, select: { sourceType: true, sourceOwnerId: true } })
+      if (!vehicle || !['partner', 'agency'].includes(vehicle.sourceType) || vehicle.sourceOwnerId !== id) throw createHttpError(409, '该关系已不是当前车辆来源，请刷新后在车辆库核对')
+      const partner = await tx.cooperationPartner.findFirst({ where: { id, status: 'active', AND: requiredVehicleSourceRoles(vehicle.sourceType).map(role => ({ roles: { some: { role, status: 'active' } } })) }, select: { id: true } })
+      if (!partner) throw createHttpError(409, '当前来源主体或所需身份已失效')
+      const updated = await tx.cooperationResourceBinding.updateMany({ where: { id: bindingId, partnerId: id, status: 'active' }, data: {
+        basisPoints: body.basisPoints,
+        effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null,
+        effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null
+      } })
+      if (!updated.count) throw createHttpError(409, '来源关系已变更，请刷新重试')
+      const after = await tx.cooperationResourceBinding.findUniqueOrThrow({ where: { id: bindingId } })
+      await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.vehicle_source.terms.update', actorId: request.user.sub, targetType: 'cooperation_resource_binding', targetId: bindingId, reason: body.reason, before: { basisPoints: currentBinding.basisPoints, effectiveFrom: currentBinding.effectiveFrom?.toISOString() ?? null, effectiveTo: currentBinding.effectiveTo?.toISOString() ?? null }, after: { basisPoints: after.basisPoints, effectiveFrom: after.effectiveFrom?.toISOString() ?? null, effectiveTo: after.effectiveTo?.toISOString() ?? null } } })
+      return after
+    })
+    return success(record)
+  })
   app.delete('/v1/cooperation/partners/:id/resources/:bindingId', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id, bindingId } = z.object({ id: z.string().min(1), bindingId: z.string().min(1) }).parse(request.params)
+    const binding = await app.prisma.cooperationResourceBinding.findFirst({ where: { id: bindingId, partnerId: id }, select: { resourceType: true, relationRole: true } })
+    if (binding?.resourceType === 'vehicle' && binding.relationRole === 'vehicle_source') throw createHttpError(400, '车辆来源统一在车辆库维护，不能通过通用资源关联停用')
     await app.prisma.cooperationResourceBinding.updateMany({ where: { id: bindingId, partnerId: id }, data: { status: 'inactive' } })
     return success({ updated: true })
   })

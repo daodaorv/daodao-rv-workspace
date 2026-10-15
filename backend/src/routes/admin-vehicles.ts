@@ -23,6 +23,7 @@ import { createAdminAuditLog } from './admin-system.js'
 import { resolveBrandModel } from '../services/brand-model-service.js'
 import { normalizeRichContent, richContentSchema, emptyRichContent } from '../lib/rich-content.js'
 import { saveVehicleRichContentMedia } from '../services/vehicle-rich-content-media.js'
+import { requiredVehicleSourceRoles, vehicleSourceRelationRole } from '../services/vehicle-source-rules.js'
 
 const businessFormSchema = z.enum(['rental', 'new_vehicle_sale', 'used_vehicle_sale', 'consignment_sale', 'hosting', 'static_hosting'])
 
@@ -174,28 +175,29 @@ async function validateVehicleSourceOwner(tx: Prisma.TransactionClient, sourceTy
     if (sourceOwnerId) throw createHttpError(400, '自有车辆不能填写来源主体')
     return null
   }
+  if (!sourceOwnerId && sourceType === 'hosting') return null
   if (!sourceOwnerId) throw createHttpError(400, '请选择具体来源主体')
   if (sourceType === 'hosting') {
     const account = await tx.account.findFirst({ where: { id: sourceOwnerId, status: 'active' }, select: { id: true, nickname: true, phone: true } })
     if (!account) throw createHttpError(400, '托管车主不存在或已停用')
     return { kind: 'hosting' as const, account }
   }
-  const requiredRole = sourceType === 'agency' ? 'distributor' : 'vehicle_source'
-  const partner = await tx.cooperationPartner.findFirst({ where: { id: sourceOwnerId, status: 'active', roles: { some: { role: requiredRole, status: 'active' } } }, select: { id: true, name: true } })
-  if (!partner) throw createHttpError(400, sourceType === 'agency' ? '代理商不存在或未登记分销商身份' : '合作商不存在或未登记车辆来源方身份')
+  const requiredRoles = requiredVehicleSourceRoles(sourceType)
+  const partner = await tx.cooperationPartner.findFirst({ where: { id: sourceOwnerId, status: 'active', AND: requiredRoles.map(role => ({ roles: { some: { role, status: 'active' } } })) }, select: { id: true, name: true } })
+  if (!partner) throw createHttpError(400, sourceType === 'agency' ? '代理商须同时具备有效代理商与车辆来源方身份' : '合作商不存在或未登记车辆来源方身份')
   return { kind: 'partner' as const, partner }
 }
 
 async function syncVehicleSourceBinding(tx: Prisma.TransactionClient, input: { vehicleId: string; sourceType?: string; sourceOwnerId?: string; plateNumber: string; storeName?: string | null }) {
   const owner = await validateVehicleSourceOwner(tx, input.sourceType, input.sourceOwnerId)
   await tx.hostingVehicleBinding.updateMany({ where: { vehicleId: input.vehicleId, status: { not: 'terminated' } }, data: { status: 'terminated' } })
-  await tx.cooperationResourceBinding.updateMany({ where: { resourceType: 'vehicle', resourceId: input.vehicleId, relationRole: { in: ['vehicle_source', 'distributor'] }, status: 'active' }, data: { status: 'inactive' } })
+  await tx.cooperationResourceBinding.updateMany({ where: { resourceType: 'vehicle', resourceId: input.vehicleId, relationRole: 'vehicle_source', status: 'active' }, data: { status: 'inactive' } })
   if (!owner) return
   if (owner.kind === 'hosting') {
     await tx.hostingVehicleBinding.upsert({ where: { accountId_vehicleId: { accountId: owner.account.id, vehicleId: input.vehicleId } }, create: { accountId: owner.account.id, vehicleId: input.vehicleId, sourceType: 'owner_car', plateNumber: input.plateNumber, location: input.storeName ?? null }, update: { status: 'active', plateNumber: input.plateNumber, location: input.storeName ?? null } })
     return
   }
-  const relationRole = input.sourceType === 'agency' ? 'distributor' : 'vehicle_source'
+  const relationRole = vehicleSourceRelationRole(input.sourceType ?? '')
   await tx.cooperationResourceBinding.upsert({ where: { partnerId_resourceType_resourceId_relationRole: { partnerId: owner.partner.id, resourceType: 'vehicle', resourceId: input.vehicleId, relationRole } }, create: { partnerId: owner.partner.id, resourceType: 'vehicle', resourceId: input.vehicleId, relationRole }, update: { status: 'active' } })
 }
 
@@ -1978,10 +1980,9 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
         ])
         return { type, total, owners: items.map<SourceOwner>(item => ({ id: item.id, type, label: `${item.nickname || '未命名车主'}${item.phone ? ` · ${item.phone}` : ''}` })) }
       }
-      const role = type === 'agency' ? 'distributor' : 'vehicle_source'
       const where: Prisma.CooperationPartnerWhereInput = {
         status: 'active',
-        roles: { some: { status: 'active', role } },
+        AND: requiredVehicleSourceRoles(type).map(role => ({ roles: { some: { status: 'active', role } } })),
         ...(keyword ? { OR: [{ name: { contains: keyword } }, { partnerNo: { contains: keyword } }] } : {})
       }
       const [total, items] = await Promise.all([

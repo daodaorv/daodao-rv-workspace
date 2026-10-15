@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
+import { randomUUID } from 'node:crypto'
+import { resolveResourceAttribution } from '../src/services/cooperation-attribution-service.js'
 
 let app: Awaited<ReturnType<typeof createApp>>
 let adminToken = ''
@@ -60,22 +62,20 @@ async function resetVehicleFixtures() {
     }
   })
 
-  try {
-    await prisma.vehicle.update({
+  await prisma.vehicle.update({
       where: { id: 'vehicle_001' },
       data: {
         storeId: 'store_hz_001',
         name: '依维柯欧胜 C 型房车',
         brand: '依维柯',
         model: '欧胜 C 型',
-        type: 'motorhome_c',
+        vehicleType: 'motorhome_c',
         status: 'available',
         rentalBasePriceCents: 68_000,
         seats: 6,
         beds: 4,
         transmission: 'automatic',
         fuelType: 'diesel',
-        description: '适合家庭出游的 C 型房车。',
         image: 'https://example.com/vehicle/1-cover.jpg',
         licensePlate: null,
         sourceType: 'self_operated',
@@ -87,21 +87,8 @@ async function resetVehicleFixtures() {
         nextMaintenanceAt: null,
         assetOwner: null,
         adminNotes: null
-      } as never
-    })
-  } catch (error) {
-    if (!String(error).includes('Unknown argument')) {
-      throw error
-    }
-
-    await prisma.vehicle.update({
-      where: { id: 'vehicle_001' },
-      data: {
-        storeId: 'store_hz_001',
-        status: 'available'
       }
     })
-  }
 }
 
 async function listPublicVehiclesForRange() {
@@ -158,7 +145,7 @@ beforeAll(async () => {
     partnerNo: `TEST-VEHICLE-AGENCY-${Date.now()}`,
     name: '车辆资料测试代理商', entityType: 'company', entityName: '车辆资料测试代理商',
     contactName: '测试', contactPhone: '13900000000', status: 'active',
-    createdById: 'test', updatedById: 'test', roles: { create: { role: 'distributor' } }
+    createdById: 'test', updatedById: 'test', roles: { create: [{ role: 'agency' }, { role: 'vehicle_source' }] }
   } })
   agencyPartnerId = agency.id
 })
@@ -179,6 +166,64 @@ afterAll(async () => {
 })
 
 describe('admin vehicle profile, locks and operation records contract', () => {
+  it('revokes either agency supply qualification for new attribution without rewriting a persisted order snapshot', async () => {
+    const previous = process.env.COOPERATION_MANAGEMENT_ENABLED
+    process.env.COOPERATION_MANAGEMENT_ENABLED = 'true'
+    const headers = { authorization: `Bearer ${adminToken}` }
+    let orderId: string | undefined
+    try {
+      const account = await prisma.account.findUniqueOrThrow({ where: { phone: '13800000000' }, select: { id: true } })
+      const order = await prisma.order.create({ data: {
+        orderNo: 'AGENCY-SOURCE-' + randomUUID(), accountId: account.id, vehicleId: 'vehicle_001',
+        pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001', pickupTime: new Date('2026-01-01T00:00:00Z'), returnTime: new Date('2026-01-02T00:00:00Z'),
+        status: 'cancelled', totalAmount: 10000, actualAmount: 10000, contactName: '来源快照验收', contactPhone: '13800000000'
+      } })
+      orderId = order.id
+      const saved = await app.inject({ method: 'PATCH', url: '/api/admin/v1/vehicles/vehicle_001/profile', headers, payload: { sourceType: 'agency', sourceOwnerId: agencyPartnerId, reason: '核验撤销供车身份后的归因' } })
+      expect(saved.statusCode, saved.body).toBe(200)
+      const frozen = await prisma.$transaction(tx => resolveResourceAttribution(tx, 'vehicle', 'vehicle_001'))
+      expect(frozen.partners).toEqual(expect.arrayContaining([expect.objectContaining({ partnerId: agencyPartnerId, relationRole: 'vehicle_source' })]))
+      await prisma.order.update({ where: { id: order.id }, data: { attributionSnapshot: frozen } })
+      for (const role of ['agency', 'vehicle_source']) {
+        const url = '/api/admin/v1/cooperation/partners/' + agencyPartnerId + '/roles/' + role
+        expect((await app.inject({ method: 'DELETE', url, headers })).statusCode).toBe(200)
+        expect((await prisma.$transaction(tx => resolveResourceAttribution(tx, 'vehicle', 'vehicle_001'))).partners.some(item => item.partnerId === agencyPartnerId)).toBe(false)
+        expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { attributionSnapshot: true } })).attributionSnapshot).toEqual(frozen)
+        expect((await app.inject({ method: 'POST', url: '/api/admin/v1/cooperation/partners/' + agencyPartnerId + '/roles', headers, payload: { role } })).statusCode).toBe(200)
+        expect((await prisma.$transaction(tx => resolveResourceAttribution(tx, 'vehicle', 'vehicle_001'))).partners.some(item => item.partnerId === agencyPartnerId)).toBe(true)
+      }
+    } finally {
+      if (previous === undefined) delete process.env.COOPERATION_MANAGEMENT_ENABLED
+      else process.env.COOPERATION_MANAGEMENT_ENABLED = previous
+      if (orderId) await prisma.order.delete({ where: { id: orderId } })
+      await prisma.cooperationPartnerRole.updateMany({ where: { partnerId: agencyPartnerId }, data: { status: 'active' } })
+    }
+  })
+
+  it('does not substitute a distributor or a single supply role for an agency vehicle source', async () => {
+    const headers = { authorization: `Bearer ${adminToken}` }
+    try {
+      for (const roles of [['distributor'], ['vehicle_source'], ['agency'], ['agency', 'vehicle_source']]) {
+        await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: agencyPartnerId } })
+        await prisma.cooperationPartnerRole.createMany({ data: roles.map(role => ({ partnerId: agencyPartnerId, role })) })
+        const candidates = await app.inject({ method: 'GET', url: '/api/admin/v1/vehicles/source-owners?type=agency&keyword=' + encodeURIComponent('车辆资料测试代理商'), headers })
+        expect(candidates.statusCode, candidates.body).toBe(200)
+        const qualified = roles.includes('agency') && roles.includes('vehicle_source')
+        expect(candidates.json().data.owners.some((item: { id: string }) => item.id === agencyPartnerId)).toBe(qualified)
+        const saved = await app.inject({ method: 'PATCH', url: '/api/admin/v1/vehicles/vehicle_001/profile', headers, payload: { sourceType: 'agency', sourceOwnerId: agencyPartnerId, reason: '核验代理商供车资格' } })
+        expect(saved.statusCode, saved.body).toBe(qualified ? 200 : 400)
+        if (qualified) {
+          expect(await prisma.vehicle.findUnique({ where: { id: 'vehicle_001' }, select: { sourceType: true, sourceOwnerId: true } })).toEqual({ sourceType: 'agency', sourceOwnerId: agencyPartnerId })
+        } else {
+          expect(await prisma.vehicle.findUnique({ where: { id: 'vehicle_001' }, select: { sourceType: true, sourceOwnerId: true } })).toEqual({ sourceType: 'self_operated', sourceOwnerId: null })
+        }
+      }
+    } finally {
+      await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: agencyPartnerId } })
+      await prisma.cooperationPartnerRole.createMany({ data: ['agency', 'vehicle_source'].map(role => ({ partnerId: agencyPartnerId, role })) })
+    }
+  })
+
   it('searches and paginates source owner candidates by source type', async () => {
     const response = await app.inject({
       method: 'GET',
@@ -269,7 +314,7 @@ describe('admin vehicle profile, locks and operation records contract', () => {
         adminNotes: '合同测试车辆资料'
       }
     })
-    expect(await prisma.cooperationResourceBinding.findFirst({ where: { resourceId: 'vehicle_001', partnerId: agencyPartnerId, status: 'active' } })).toMatchObject({ relationRole: 'distributor' })
+    expect(await prisma.cooperationResourceBinding.findFirst({ where: { resourceId: 'vehicle_001', partnerId: agencyPartnerId, status: 'active', relationRole: 'vehicle_source' } })).toMatchObject({ relationRole: 'vehicle_source' })
 
     const detailResponse = await app.inject({
       method: 'GET',

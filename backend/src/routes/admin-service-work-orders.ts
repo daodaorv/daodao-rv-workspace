@@ -9,12 +9,24 @@ import { resolveResourceAttribution } from '../services/cooperation-attribution-
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { isCommissionFeeTypeAllowed } from '../services/commission-fee-catalog.js'
 import { requireActiveServiceCatalogItem } from '../services/service-catalog.js'
+import { validateFixedServicePackage } from '../services/service-package.js'
 
 const createSchema = z.object({
   serviceType: z.enum(['cleaning', 'repair', 'maintenance', 'inspection']), vehicleId: z.string().trim().optional(), storeId: z.string().trim().optional(), sourceId: z.string().trim().optional(),
   publishedAmountCents: z.number().int().nonnegative().max(2147483647), executorAmountCents: z.number().int().nonnegative().max(2147483647), platformFeeCents: z.number().int().nonnegative().max(2147483647).default(0), materialAmountCents: z.number().int().nonnegative().max(2147483647).default(0),
   feeSnapshot: z.array(z.object({ id: z.string().trim().min(1), feeType: z.string().trim().min(1), name: z.string().trim().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).max(50).optional(), executorDirectoryId: z.string().trim().min(1).optional(),
-  requirementSnapshot: z.record(z.unknown()).default({})
+  requirementSnapshot: z.record(z.unknown()).default({}), packageId: z.string().trim().min(1).optional()
+}).strict()
+
+const packageInputSchema = z.object({
+  serviceCode: z.literal('cleaning'),
+  name: z.string().trim().min(2).max(120),
+  storeScopeMode: z.enum(['all_stores', 'selected_stores']).default('all_stores'),
+  storeIds: z.array(z.string().trim().min(1)).max(200).default([]),
+  fixedAmountCents: z.number().int().nonnegative().max(2147483647),
+  items: z.array(z.object({ code: z.string().trim().min(1), name: z.string().trim().min(1), required: z.boolean().default(true) }).strict()).min(1).max(50),
+  standardMinutes: z.number().int().positive().max(10080).optional(),
+  evidenceRules: z.record(z.unknown()).default({}),
 }).strict()
 
 async function platformOrStore(app: FastifyInstance, request: Parameters<typeof getAdminDataScope>[1]) {
@@ -25,6 +37,24 @@ async function platformOrStore(app: FastifyInstance, request: Parameters<typeof 
 }
 
 export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) {
+  app.get('/v1/service-packages', { preHandler: [app.authenticate] }, async request => {
+    const scope = await platformOrStore(app, request)
+    const query = z.object({ serviceCode: z.string().trim().optional(), status: z.string().trim().optional() }).parse(request.query)
+    const packages = await app.prisma.servicePackage.findMany({ where: { ...(query.serviceCode ? { serviceCode: query.serviceCode } : {}), ...(query.status ? { status: query.status } : { status: 'active' }), ...(scope.type === 'store' && scope.storeId ? { OR: [{ storeScopeMode: 'all_stores' }, { storeIds: { array_contains: [scope.storeId] } }] } : {}) }, orderBy: [{ serviceCode: 'asc' }, { version: 'desc' }] })
+    return success(packages)
+  })
+
+  app.post('/v1/service-packages', { preHandler: [app.authenticate] }, async request => {
+    const scope = await platformOrStore(app, request)
+    if (scope.type !== 'platform') throw createHttpError(403, '整备套餐由平台授权人员维护')
+    const body = packageInputSchema.parse(request.body)
+    if (body.storeScopeMode === 'selected_stores' && body.storeIds.length === 0) throw createHttpError(400, '请选择整备套餐适用门店')
+    if (body.storeIds.length && await app.prisma.store.count({ where: { id: { in: body.storeIds } } }) !== body.storeIds.length) throw createHttpError(400, '整备套餐适用门店不存在')
+    const latest = await app.prisma.servicePackage.findFirst({ where: { serviceCode: body.serviceCode, name: body.name }, orderBy: { version: 'desc' }, select: { version: true } })
+    const row = await app.prisma.servicePackage.create({ data: { packageNo: `PKG-${new Date().toISOString().slice(0,10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`, serviceCode: body.serviceCode, name: body.name, version: (latest?.version ?? 0) + 1, storeScopeMode: body.storeScopeMode, storeIds: body.storeIds as Prisma.InputJsonValue, fixedAmountCents: body.fixedAmountCents, items: body.items as Prisma.InputJsonValue, standardMinutes: body.standardMinutes, evidenceRules: body.evidenceRules as Prisma.InputJsonValue, createdById: request.user.sub, updatedById: request.user.sub } })
+    return success(row)
+  })
+
   app.get('/v1/service-work-orders', { preHandler: [app.authenticate] }, async request => {
     const scope = await platformOrStore(app, request)
     const query = z.object({ status: z.string().trim().optional(), serviceType: z.string().trim().optional(), serviceCode: z.string().trim().optional(), sourceType: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
@@ -36,9 +66,17 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
   app.post('/v1/service-work-orders', { preHandler: [app.authenticate] }, async request => {
     const scope = await platformOrStore(app, request)
     const body = createSchema.parse(request.body)
+    const storeId = body.storeId || (scope.type !== 'platform' ? scope.storeId : undefined)
+    if (scope.type !== 'platform' && storeId !== scope.storeId) throw createHttpError(403, '只能向所属门店发布工单')
+    if (body.serviceType === 'cleaning' && (!storeId || !body.packageId)) throw createHttpError(400, '整备任务必须指定门店和启用套餐，不接受自填套餐快照')
+    if (body.serviceType === 'cleaning' && body.executorDirectoryId) throw createHttpError(400, '整备任务发布时不需要指定执行主体，由整备人员接单时自动绑定')
+    const selectedPackage = body.packageId ? await app.prisma.servicePackage.findFirst({ where: { id: body.packageId, serviceCode: body.serviceType, status: 'active', ...(storeId ? { OR: [{ storeScopeMode: 'all_stores' }, { storeIds: { array_contains: [storeId] } }] } : {}) } }) : null
+    if (body.packageId && !selectedPackage) throw createHttpError(400, '整备套餐不存在、已停用或不适用于当前门店')
+    const packageSnapshotInput = selectedPackage ? { id: selectedPackage.id, version: selectedPackage.version, name: selectedPackage.name, fixedAmountCents: selectedPackage.fixedAmountCents, items: selectedPackage.items as Array<{ code: string; name: string; required?: boolean }> } : undefined
+    const packageSnapshot = validateFixedServicePackage({ serviceCode: body.serviceType, executorAmountCents: body.executorAmountCents, packageSnapshot: packageSnapshotInput })
+    const { packageId: _packageId, ...workOrderBody } = body
     const catalogItem = await requireActiveServiceCatalogItem(app.prisma, body.serviceType)
     if (!catalogItem || !['fulfillment', 'aftersale'].includes(catalogItem.category)) throw createHttpError(400, '服务项目未在统一服务目录中启用')
-    const storeId = body.storeId || (scope.type !== 'platform' ? scope.storeId : undefined)
     if (scope.type !== 'platform' && storeId !== scope.storeId) throw createHttpError(403, '只能向所属门店发布工单')
     if (storeId && !await app.prisma.store.findUnique({ where: { id: storeId }, select: { id: true } })) throw createHttpError(400, '所选门店不存在')
     if (body.executorDirectoryId) { const directory = await app.prisma.serviceExecutorDirectory.findUnique({ where: { id: body.executorDirectoryId }, include: { types: { include: { serviceCatalogItem: { select: { serviceCode: true } } } }, stores: true } }); if (!directory || directory.status !== 'active') throw createHttpError(400, '所选服务执行主体当前不可用'); if (!directory.types.some(item => item.serviceCatalogItem.serviceCode === body.serviceType)) throw createHttpError(400, '执行主体不支持当前服务类型'); if (directory.stores.length > 0 && (!storeId || !directory.stores.some(item => item.storeId === storeId))) throw createHttpError(400, '执行主体不在当前门店范围内') }
@@ -66,7 +104,8 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
         plan: plan ? { id: plan.id, version: plan.version, participants: plan.participants, snapshot: plan.snapshot } : null,
         sourcePartners: attribution.partners.filter(item => item.relationRole === 'vehicle_source' && item.basisPoints !== null).map(item => ({ partnerId: item.partnerId, basisPoints: item.basisPoints }))
       }
-      return tx.serviceWorkOrder.create({ data: { id, workOrderNo, ...body, serviceCode: catalogItem.serviceCode, serviceCatalogVersion: catalogItem.version, sourceType: 'manual', feeSnapshot: resolved?.feeSnapshot ?? feeSnapshot as Prisma.InputJsonValue, commissionSnapshot: commissionSnapshot as Prisma.InputJsonValue, storeId, requirementSnapshot: body.requirementSnapshot as Prisma.InputJsonValue, createdById: request.user.sub } })
+      const requirementSnapshot = { ...body.requirementSnapshot, ...(packageSnapshot ? { packageSnapshot } : {}) }
+      return tx.serviceWorkOrder.create({ data: { id, workOrderNo, ...workOrderBody, serviceCode: catalogItem.serviceCode, serviceCatalogVersion: catalogItem.version, sourceType: 'manual', feeSnapshot: resolved?.feeSnapshot ?? feeSnapshot as Prisma.InputJsonValue, commissionSnapshot: commissionSnapshot as Prisma.InputJsonValue, storeId, requirementSnapshot: requirementSnapshot as Prisma.InputJsonValue, createdById: request.user.sub } })
     })
     return success(row)
   })

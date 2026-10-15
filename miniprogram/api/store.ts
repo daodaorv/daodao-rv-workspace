@@ -15,8 +15,11 @@ export function getCities() {
 /**
  * 获取门店列表
  */
-export function getStores(cityId: string) {
-    return get<any>('/v1/stores', { cityId }).then((response) => normalizeStoreList(response.data));
+export function getStores(cityId: string, options?: { supportsCrossStoreReturn?: boolean }) {
+    return get<any>('/v1/stores', {
+        cityId,
+        ...(options?.supportsCrossStoreReturn ? { supportsCrossStoreReturn: 'true' } : {})
+    }).then((response) => normalizeStoreList(response.data));
 }
 
 /**

@@ -77,9 +77,11 @@
         ><el-form-item label="服务项目"
           ><el-select v-model="form.serviceType"
             ><el-option v-for="item in catalogItems" :key="item.serviceCode" :label="item.name" :value="item.serviceCode" /></el-select></el-form-item
+        ><el-form-item v-if="form.serviceType === 'cleaning'" label="固定整备套餐"
+          ><el-select v-model="form.packageId" clearable filterable placeholder="选择固定整备套餐" style="width:100%"><el-option v-for="item in packages" :key="item.id" :label="`${item.name}（¥${(item.fixedAmountCents / 100).toFixed(2)}）`" :value="item.id" /></el-select></el-form-item
         ><el-form-item label="服务门店"
           ><el-select v-model="form.storeId" clearable filterable placeholder="选择服务门店" style="width:100%"><el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item
-        ><el-form-item label="执行主体"
+        ><el-form-item v-if="form.serviceType !== 'cleaning'" label="执行主体"
           ><el-select
             v-model="form.executorDirectoryId"
             clearable
@@ -101,6 +103,7 @@
             v-model="form.executorAmount"
             :min="0"
             :precision="2"
+            :disabled="form.serviceType === 'cleaning' && Boolean(form.packageId)"
           /><el-checkbox v-model="form.excludeExecutorAmount"
             >不参与分润</el-checkbox
           ></el-form-item
@@ -170,8 +173,10 @@ import {
   approveServiceWorkOrder,
   createServiceWorkOrder,
   listServiceWorkOrders,
+  listServicePackages,
   returnServiceWorkOrder,
   type ServiceWorkOrder,
+  type ServicePackage,
 } from "../../api/service-work-orders";
 import {
   listServiceExecutors,
@@ -195,12 +200,14 @@ const route = useRoute()
 const executors = ref<ServiceExecutorDirectory[]>([]);
 const catalogItems = ref<ServiceCatalogItem[]>([]);
 const stores = ref<Array<{ id: string; name: string }>>([]);
+const packages = ref<ServicePackage[]>([]);
 const statusLabels: Record<string, string> = { draft: '草稿', pending_source: '待生成执行', published: '待接单', accepted: '已接单', pending_acceptance: '待验收', returned_for_rework: '整改中', completed: '已完成', cancelled: '已取消' };
 const sourceLabels: Record<string, string> = { manual: '人工发布', cooperation_service_order: '合作服务预约', order_incident_report: '售后异常', fulfillment_task: '履约任务' };
 const serviceName = (code: string) => catalogItems.value.find(item => item.serviceCode === code)?.name || ({ cleaning: '整备清洁', repair: '维修', maintenance: '维护', inspection: '检查', handover: '取还车服务', parking: '停车服务' }[code] || code);
 const executorName = (id?: string | null) => executors.value.find(item => item.id === id)?.name || (id ? '已绑定执行主体' : '未指派');
 const form = ref({
   serviceType: "cleaning",
+  packageId: "",
   storeId: "",
   vehicleId: "",
   executorDirectoryId: "",
@@ -212,6 +219,16 @@ const form = ref({
   materialAmount: 0,
   excludeMaterialAmount: true,
   requirement: "",
+});
+const selectedPackage = computed(() => packages.value.find(item => item.id === form.value.packageId));
+watch(() => form.value.packageId, () => {
+  const selected = selectedPackage.value;
+  if (form.value.serviceType === 'cleaning' && selected) {
+    form.value.publishedAmount = selected.fixedAmountCents / 100;
+    form.value.executorAmount = selected.fixedAmountCents / 100;
+    form.value.platformFee = 0;
+    form.value.materialAmount = 0;
+  }
 });
 const availableExecutors = computed(() =>
   executors.value.filter(
@@ -259,7 +276,7 @@ function changeStatus() {
   void load();
 }
 async function create() {
-  if (!form.value.executorDirectoryId) {
+  if (form.value.serviceType !== 'cleaning' && !form.value.executorDirectoryId) {
     error.value = "请选择执行主体";
     return;
   }
@@ -277,9 +294,10 @@ async function create() {
   try {
     await createServiceWorkOrder({
       serviceType: form.value.serviceType,
+      ...(form.value.serviceType === 'cleaning' && form.value.packageId ? { packageId: form.value.packageId } : {}),
       storeId: form.value.storeId || undefined,
       vehicleId: form.value.vehicleId || undefined,
-      executorDirectoryId: form.value.executorDirectoryId || undefined,
+      executorDirectoryId: form.value.serviceType === 'cleaning' ? undefined : form.value.executorDirectoryId || undefined,
       publishedAmountCents: Math.round(form.value.publishedAmount * 100),
       executorAmountCents: Math.round(form.value.executorAmount * 100),
       platformFeeCents: Math.round(form.value.platformFee * 100),
@@ -373,6 +391,7 @@ async function returnForRework(row: ServiceWorkOrder) {
 onMounted(async () => {
   const catalog = await listServiceCatalog({ status: 'active' });
   catalogItems.value = catalog.filter(item => item.requiresExecutor);
+  packages.value = await listServicePackages('cleaning');
   const { fetchAdminStores } = await import('../../api/store');
   const [, , storeResult] = await Promise.all([load(), loadExecutors(), fetchAdminStores({ page: 1, pageSize: 50 })]);
   stores.value = storeResult.stores;
