@@ -939,6 +939,7 @@
       :vehicle-types="intakeVehicleTypes"
       :feature-options="VEHICLE_FEATURE_OPTIONS"
       :source-options="VEHICLE_SOURCE_TYPE_OPTIONS"
+      :source-owners="sourceOwners"
       :business-form-options="businessForms"
       :store-selection="vehicleCreateStoreSelection"
       :store-options="storeTreeOptions"
@@ -1162,6 +1163,7 @@ const commissionFeeRules = ref<Array<CommissionFeeRule & { label: string }>>([])
 const vehicleFeeLabels: Record<string, string> = { rental_fee: '租赁费', service_fee: '服务费', insurance_fee: '保险费', cleaning_fee: '整备清洁费', repair_fee: '维修费' }
 interface IntakeProfile { id: string; brand: string; model: string; vehicleType: string; seats: number; beds: number; transmission: string; fuelType: string; description: string; richContent?: unknown; images: string[]; features: string[]; parameters?: Record<string, unknown>; dimensions?: { lengthMm?: number; widthMm?: number; heightMm?: number }; status: string }
 const intakeProfiles = ref<IntakeProfile[]>([])
+const sourceOwners = ref<Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }>>([])
 const intakeProfilesLoading = ref(false)
 const intakeUploading = ref(false)
 let intakeSearchVersion = 0
@@ -1845,6 +1847,15 @@ async function loadStoreOptions() {
   }
 }
 
+async function loadSourceOwners() {
+  try {
+    const result = await request<{ owners: Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }> }>('/admin/v1/vehicles/source-owners')
+    sourceOwners.value = result.owners
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '来源主体加载失败'
+  }
+}
+
 async function refreshSelectedVehicle() {
   if (!selectedVehicle.value?.id) {
     return
@@ -1948,6 +1959,7 @@ function openVehicleCreate(storeId = '') {
     licensePlate: '',
     businessForms: ['rental'],
     sourceType: 'self_operated',
+    sourceOwnerId: '',
     operationCertificateNo: '',
     insuranceStatus: '',
     insuranceExpireAt: '',
@@ -1964,6 +1976,7 @@ function openVehicleCreate(storeId = '') {
   }
   vehicleCreateForm.value.storeId = storeId
   vehicleCreateStoreSelection.value = storeId ? buildStoreSelection(storeId) : []
+  void loadSourceOwners()
   vehicleCreateVisible.value = true
 }
 

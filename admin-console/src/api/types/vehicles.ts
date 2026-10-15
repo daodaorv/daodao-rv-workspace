@@ -24,6 +24,8 @@ export interface AdminVehicleRecord {
   tags?: unknown[]
   licensePlate?: string | null
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {}) | null
+  sourceOwnerId?: string | null
+  intakeAt?: string | null
   operationCertificateNo?: string | null
   insuranceStatus?: string | null
   insuranceExpireAt?: string | null
@@ -371,6 +373,8 @@ export interface UpdateAdminVehicleProfileParams {
   tags?: string[]
   licensePlate?: string
   sourceType?: 'self_operated' | 'hosting' | 'agency' | 'partner' | (string & {})
+  sourceOwnerId?: string
+  intakeAt?: string
   operationCertificateNo?: string
   insuranceStatus?: string
   insuranceExpireAt?: string

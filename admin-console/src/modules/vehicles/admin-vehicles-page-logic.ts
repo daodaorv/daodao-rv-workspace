@@ -237,6 +237,8 @@ export function normalizeAdminVehiclePayload(value: unknown): AdminVehicleRecord
     licensePlate: normalizeString(source.licensePlate) || null,
     businessForms: Array.isArray(source.businessForms) ? source.businessForms.filter((v): v is string => typeof v === 'string') : [],
     sourceType: normalizeVehicleSourceType(source.sourceType),
+    sourceOwnerId: normalizeString(source.sourceOwnerId) || null,
+    intakeAt: normalizeString(source.intakeAt) || null,
     operationCertificateNo: normalizeString(source.operationCertificateNo) || null,
     insuranceStatus: normalizeString(source.insuranceStatus) || null,
     insuranceExpireAt: normalizeString(source.insuranceExpireAt) || null,
@@ -564,6 +566,8 @@ export interface AdminVehicleProfileForm {
   tagsText: string
   licensePlate: string
   sourceType: string
+  sourceOwnerId: string
+  intakeAt: string
   operationCertificateNo: string
   insuranceStatus: string
   insuranceExpireAt: string
@@ -635,6 +639,8 @@ export interface AdminVehicleCreateForm {
   status?: string
   licensePlate: string
   sourceType?: string
+  sourceOwnerId?: string
+  intakeAt?: string
   operationCertificateNo?: string
   insuranceStatus?: string
   insuranceExpireAt?: string
@@ -816,6 +822,8 @@ export function buildVehicleProfileForm(vehicle: AdminVehicleRecord | undefined)
     licensePlate: vehicle?.licensePlate ?? '',
     businessForms: vehicle?.businessForms ?? [],
     sourceType: normalizeVehicleSourceType(vehicle?.sourceType),
+    sourceOwnerId: normalizeString(vehicle?.sourceOwnerId),
+    intakeAt: normalizeDateTimeInput(vehicle?.intakeAt),
     operationCertificateNo: vehicle?.operationCertificateNo ?? '',
     insuranceStatus: vehicle?.insuranceStatus ?? '',
     insuranceExpireAt: normalizeDateInput(vehicle?.insuranceExpireAt),
@@ -871,6 +879,8 @@ export function buildVehicleCreatePlan(options: {
     licensePlate,
     businessForms: options.form.businessForms,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
+    sourceOwnerId: normalizeString(options.form.sourceOwnerId),
+    intakeAt: normalizeDateTimeInput(options.form.intakeAt),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),
     insuranceExpireAt: normalizeDateTimeInput(options.form.insuranceExpireAt),
@@ -935,6 +945,8 @@ export function buildVehicleProfileUpdatePlan(options: {
     licensePlate: normalizeString(options.form.licensePlate),
     businessForms: options.form.businessForms,
     sourceType: normalizeVehicleSourceType(options.form.sourceType),
+    sourceOwnerId: normalizeString(options.form.sourceOwnerId),
+    intakeAt: normalizeDateTimeInput(options.form.intakeAt),
     operationCertificateNo: normalizeString(options.form.operationCertificateNo),
     insuranceStatus: normalizeString(options.form.insuranceStatus),
     insuranceExpireAt: normalizeDateTimeInput(options.form.insuranceExpireAt),
