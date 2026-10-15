@@ -278,7 +278,7 @@ describe('admin stores contract', () => {
       },
       payload: {
         cityId: createdCrudCityId,
-        storeType: 'agency',
+        storeType: 'direct',
         name: ' Test CRUD Store ',
         address: ' No. 100 Test Road ',
         phone: ' 0571-00000000 ',
@@ -311,7 +311,7 @@ describe('admin stores contract', () => {
       id: expect.stringMatching(/^store_/),
       cityId: createdCrudCityId,
       cityName: 'Test Store CRUD City',
-      storeType: 'agency',
+      storeType: 'direct',
       name: 'Test CRUD Store',
       latitude: 30.1234,
       longitude: 120.5678,
@@ -338,7 +338,7 @@ describe('admin stores contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        storeType: 'partner',
+        storeType: 'direct',
         latitude: 30.4321,
         longitude: 120.8765,
         businessHours: '10:00-19:00',
@@ -355,7 +355,7 @@ describe('admin stores contract', () => {
       code: 0,
       data: {
         id: createdCrudStoreId,
-        storeType: 'partner',
+        storeType: 'direct',
         latitude: 30.4321,
         longitude: 120.8765,
         businessHours: '10:00-19:00',
@@ -389,7 +389,7 @@ describe('admin stores contract', () => {
       code: 0,
       data: {
         id: createdCrudStoreId,
-        storeType: 'partner',
+        storeType: 'direct',
         status: 'disabled',
         auditLogs: expect.arrayContaining([
           expect.objectContaining({
@@ -537,7 +537,7 @@ describe('admin stores contract', () => {
         authorization: `Bearer ${adminToken}`
       },
       payload: {
-        storeType: 'agency',
+        storeType: 'direct',
         phone: '0571-88990000',
         businessHours: '08:30-19:30',
         facilities: ['停车场', '交付区'],
@@ -550,7 +550,7 @@ describe('admin stores contract', () => {
       code: 0,
       data: {
         id: STORE_ID,
-        storeType: 'agency',
+        storeType: 'direct',
         phone: '0571-88990000',
         businessHours: '08:30-19:30',
         facilities: ['停车场', '交付区'],

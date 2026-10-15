@@ -5,7 +5,7 @@ import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
-import { listSystemSettingPayloads, getSystemSettingPayload } from '../services/system-settings-service.js'
+import { validateStoreOwnerSelection } from '../services/store-ownership-rules.js'
 import {
   buildPagination,
   createHttpError,
@@ -45,6 +45,8 @@ const createStoreSchema = z.object({
   id: z.string().trim().min(1).max(80).optional(),
   cityId: z.string().trim().min(1).max(40),
   storeType: z.enum(['direct', 'agency', 'partner']).default('direct'),
+  ownerPartnerId: z.string().trim().min(1).max(80).nullable().optional(),
+  supportsCrossStoreReturn: z.boolean().default(false),
   name: z.string().trim().min(1).max(80),
   address: z.string().trim().min(1).max(200),
   phone: z.string().trim().min(1).max(40),
@@ -86,6 +88,8 @@ const defaultAssigneeSchema = z.object({
 const updateStoreSchema = z.object({
   cityId: z.string().trim().min(1).max(40).optional(),
   storeType: z.enum(['direct', 'agency', 'partner']).optional(),
+  ownerPartnerId: z.string().trim().min(1).max(80).nullable().optional(),
+  supportsCrossStoreReturn: z.boolean().optional(),
   name: z.string().trim().min(1).max(80).optional(),
   address: z.string().trim().min(1).max(200).optional(),
   phone: z.string().trim().min(1).max(40).optional(),
@@ -116,6 +120,19 @@ const updateStoreStatusSchema = z.object({
 
 const storeInclude = {
   city: true,
+  ownerPartner: {
+    select: {
+      id: true,
+      partnerNo: true,
+      name: true,
+      entityName: true,
+      status: true,
+      roles: {
+        where: { status: 'active' },
+        select: { role: true }
+      }
+    }
+  },
   operationLogs: {
     orderBy: { createdAt: 'desc' },
     take: 20
@@ -407,6 +424,8 @@ function toStoreAuditSnapshot(store: StoreWithRelations) {
     id: store.id,
     cityId: store.cityId,
     storeType: store.storeType,
+    ownerPartnerId: store.ownerPartnerId,
+    supportsCrossStoreReturn: store.supportsCrossStoreReturn,
     name: store.name,
     address: store.address,
     phone: store.phone,
@@ -430,6 +449,18 @@ function toStorePayload(store: StoreWithRelations) {
     cityId: store.cityId,
     cityName: store.city.name,
     storeType: store.storeType,
+    ownerPartnerId: store.ownerPartnerId,
+    ownerPartner: store.ownerPartner
+      ? {
+          id: store.ownerPartner.id,
+          partnerNo: store.ownerPartner.partnerNo,
+          name: store.ownerPartner.name,
+          entityName: store.ownerPartner.entityName,
+          status: store.ownerPartner.status,
+          roles: store.ownerPartner.roles.map(role => role.role)
+        }
+      : null,
+    supportsCrossStoreReturn: store.supportsCrossStoreReturn,
     name: store.name,
     address: store.address,
     phone: store.phone,
@@ -493,6 +524,36 @@ async function ensureCityExists(app: FastifyInstance, cityId: string) {
   }
 
   return city
+}
+
+async function validateStoreOwnerOrThrow(
+  app: FastifyInstance,
+  storeType: string,
+  ownerPartnerId: string | null | undefined
+) {
+  const owner = ownerPartnerId
+    ? await app.prisma.cooperationPartner.findUnique({
+        where: { id: ownerPartnerId },
+        select: {
+          id: true,
+          status: true,
+          roles: {
+            where: { status: 'active' },
+            select: { role: true }
+          }
+        }
+      })
+    : null
+  const result = validateStoreOwnerSelection({
+    storeType,
+    ownerPartnerId,
+    ownerRoles: owner?.status === 'active' ? owner.roles.map(item => item.role) : []
+  })
+  if (!result.ok) throw createHttpError(400, result.message)
+  if (result.ownerPartnerId && (!owner || owner.status !== 'active')) {
+    throw createHttpError(400, '所选合作方不存在或已停用')
+  }
+  return result.ownerPartnerId
 }
 
 export async function registerAdminStoreRoutes(app: FastifyInstance) {
@@ -606,11 +667,47 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     })
   })
 
+  app.get('/v1/stores/owner-partners', { preHandler: [app.authenticate] }, async (request) => {
+    ensurePcAdminUser(request)
+    const query = z.object({
+      storeType: z.enum(['agency', 'partner']),
+      keyword: z.string().trim().max(120).default(''),
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(20)
+    }).parse(request.query)
+    const role = query.storeType === 'agency' ? 'distributor' : 'store'
+    const where = {
+      status: 'active',
+      roles: { some: { role, status: 'active' } },
+      ...(query.keyword
+        ? { OR: [{ name: { contains: query.keyword } }, { partnerNo: { contains: query.keyword } }, { entityName: { contains: query.keyword } }] }
+        : {})
+    } satisfies Prisma.CooperationPartnerWhereInput
+    const skip = (query.page - 1) * query.pageSize
+    const [total, partners] = await Promise.all([
+      app.prisma.cooperationPartner.count({ where }),
+      app.prisma.cooperationPartner.findMany({
+        where,
+        select: { id: true, partnerNo: true, name: true, entityName: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip,
+        take: query.pageSize
+      })
+    ])
+    return success({
+      items: partners,
+      pagination: buildPagination({ page: query.page, pageSize: query.pageSize, total })
+    })
+  })
+
   app.get('/v1/stores/configuration-options', { preHandler: [app.authenticate] }, async (request) => {
     ensurePcAdminUser(request)
     const scope = await getAdminDataScope(app, request)
-    const [systemSettings, activeAccounts] = await Promise.all([
-      listSystemSettingPayloads(app.prisma),
+    const [activeValueFees, activeAccounts] = await Promise.all([
+      app.prisma.valueFee.findMany({
+        where: { businessLine: 'rental', scopeType: 'platform', status: 'active', code: { in: ['rental-store-service', 'rental-cross-store-return', 'store-service', 'cross-store-return'] } },
+        orderBy: [{ sort: 'asc' }, { updatedAt: 'desc' }]
+      }),
       app.prisma.account.findMany({
         where: {
           status: 'active',
@@ -627,7 +724,8 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         take: 200
       })
     ])
-    const systemStoreFee = systemSettings.find((item) => item.category === 'store_fee') ?? (await getSystemSettingPayload(app.prisma, 'store_fee'))
+    const serviceFees = activeValueFees.filter(item => item.code.includes('store-service'))
+    const crossStoreFee = activeValueFees.find(item => item.code.includes('cross-store-return'))
     const notificationAccounts = activeAccounts
       .filter((account) => account.userType === 'pc_admin')
       .map((account) => ({
@@ -650,7 +748,12 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     void scope
 
     return success({
-      storeFee: systemStoreFee.config,
+      storeFee: {
+        enabled: activeValueFees.length > 0,
+        serviceFeeRules: serviceFees.map(item => ({ code: item.code, name: item.name, amount: item.priceCents / 100, unit: item.pricingUnit, enabled: true, description: item.description ?? '' })),
+        crossStoreReturnRules: crossStoreFee ? { enabled: true, pricingMode: crossStoreFee.pricingUnit === 'per_km' ? 'distance' : 'fixed', baseFee: crossStoreFee.priceCents / 100, perKmFee: crossStoreFee.pricingUnit === 'per_km' ? crossStoreFee.priceCents / 100 : 0, freeDistanceKm: 0, description: crossStoreFee.description ?? '' } : { enabled: false, pricingMode: 'fixed', baseFee: 0, perKmFee: 0, freeDistanceKm: 0, description: '' },
+        description: '费用规则由增值费用中心按平台范围统一维护，全国门店共用。'
+      },
       notificationAccounts,
       assignees,
       channelOptions: [
@@ -672,6 +775,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     const storeId = body.id || (await generateUniqueStoreId(app))
     const scope = await getAdminDataScope(app, request)
     await ensureCityExists(app, body.cityId)
+    const ownerPartnerId = await validateStoreOwnerOrThrow(app, body.storeType, body.ownerPartnerId)
     await ensureAdminStoreScope(app, request, scope, {
       actionCode: 'stores.view',
       targetType: 'store',
@@ -686,6 +790,8 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
           id: storeId,
           cityId: body.cityId,
           storeType: body.storeType,
+          ownerPartnerId,
+          supportsCrossStoreReturn: body.supportsCrossStoreReturn,
           name: body.name,
           address: body.address,
           phone: body.phone,
@@ -803,13 +909,18 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
         organizationId: body.cityId
       })
     }
+    const nextStoreType = body.storeType ?? previous.storeType
+    const nextOwnerPartnerId = body.ownerPartnerId !== undefined ? body.ownerPartnerId : previous.ownerPartnerId
+    const ownerPartnerId = await validateStoreOwnerOrThrow(app, nextStoreType, nextOwnerPartnerId)
 
     const updated = await app.prisma.$transaction(async (tx) => {
       const next = await tx.store.update({
         where: { id },
         data: {
-        ...(body.cityId !== undefined ? { cityId: body.cityId } : {}),
-        ...(body.storeType !== undefined ? { storeType: body.storeType } : {}),
+          ...(body.cityId !== undefined ? { cityId: body.cityId } : {}),
+          ...(body.storeType !== undefined ? { storeType: body.storeType } : {}),
+          ownerPartnerId,
+          ...(body.supportsCrossStoreReturn !== undefined ? { supportsCrossStoreReturn: body.supportsCrossStoreReturn } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.address !== undefined ? { address: body.address } : {}),
           ...(body.phone !== undefined ? { phone: body.phone } : {}),

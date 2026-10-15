@@ -949,6 +949,7 @@ model Store {
   mallViewingSlots                MallViewingSlot[]
   cooperationParkingIntervals     CooperationParkingInterval[]
   cooperationPartners             CooperationPartnerStore[]
+  ownerPartner                    CooperationPartner?             @relation("StoreOwner", fields: [ownerPartnerId], references: [id], onDelete: Restrict)
   cooperationServiceOrders        CooperationServiceOrder[]
   cooperationBills                CooperationBill[]
   electronicContracts             ElectronicContract[]
@@ -958,6 +959,8 @@ model Store {
   id                              String                          @id
   cityId                          String
   storeType                       String                          @default("direct")
+  ownerPartnerId                  String?
+  supportsCrossStoreReturn        Boolean                         @default(false)
   name                            String
   address                         String
   phone                           String
@@ -1118,6 +1121,7 @@ model Vehicle {
   operationRecords        VehicleOperationRecord[]
   transferRecords         VehicleTransferRecord[]
   costRecords             VehicleCostRecord[]
+  operatingAssignments    VehicleOperatingAssignment[]
 
   @@index([brandModelProfileId])
   @@index([storeId, status])
@@ -2466,6 +2470,9 @@ model CooperationPartner {
   supplierProducts    CooperationSupplierProduct[]
   serviceCapabilities CooperationPartnerServiceCapability[]
   serviceQuotes       CooperationPartnerServiceQuote[]
+  inquiryResponses    CooperationServiceInquiryResponse[]
+  ownedStores         Store[]                    @relation("StoreOwner")
+  vehicleOperatingAssignments VehicleOperatingAssignment[]
 
   @@index([status, createdAt])
 }
@@ -2531,6 +2538,49 @@ model CooperationPartnerServiceQuote {
   @@index([serviceCatalogItemId, status, validFrom, validTo])
 }
 
+model CooperationServiceInquiry {
+  id              String                              @id @default(cuid())
+  inquiryNo       String                              @unique
+  businessType    String
+  serviceType     String
+  serviceName     String
+  storeScopeMode  String                              @default("selected_stores")
+  storeIds        Json                                @default("[]")
+  requirement     Json                                @default("{}")
+  status          String                              @default("published")
+  responseDueAt   DateTime?
+  selectionSnapshot Json                              @default("{}")
+  selectedAt      DateTime?
+  selectedById    String?
+  createdById     String
+  createdAt       DateTime                            @default(now())
+  updatedAt       DateTime                            @updatedAt
+  responses       CooperationServiceInquiryResponse[]
+
+  @@index([businessType, serviceType, status, createdAt], map: "CooperationInquiry_business_service_status_created_idx")
+  @@index([status, responseDueAt])
+}
+
+model CooperationServiceInquiryResponse {
+  id          String                @id @default(cuid())
+  inquiryId   String
+  partnerId   String
+  priceCents  Int?
+  pricingUnit String                @default("fixed")
+  note        String                @default("")
+  status      String                @default("invited")
+  submittedById String?
+  submittedAt DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  inquiry     CooperationServiceInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  partner     CooperationPartner   @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@unique([inquiryId, partnerId])
+  @@index([partnerId, status, createdAt], map: "CooperationInquiryResponse_partner_status_created_idx")
+  @@index([inquiryId, status, priceCents], map: "CooperationInquiryResponse_inquiry_status_price_idx")
+}
+
 model DistributionChannelCode {
   id          String             @id @default(cuid())
   code        String             @unique
@@ -2563,6 +2613,27 @@ model CooperationResourceBinding {
 
   @@unique([partnerId, resourceType, resourceId, relationRole])
   @@index([resourceType, resourceId, status])
+}
+
+model VehicleOperatingAssignment {
+  id            String              @id @default(cuid())
+  vehicleId     String
+  partnerId     String
+  basisPoints   Int?
+  config        Json                @default("{}")
+  startedAt     DateTime            @default(now())
+  endedAt       DateTime?
+  createdById   String
+  endedById     String?
+  reason        String
+  endReason     String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  vehicle       Vehicle             @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  partner       CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, endedAt])
+  @@index([partnerId, endedAt])
 }
 
 model CooperationSupplierProduct {
@@ -2794,6 +2865,28 @@ model ServiceCatalogItem {
 
   @@index([category, status])
   @@index([customerVisible, status])
+}
+
+model ServicePackage {
+  id              String   @id @default(cuid())
+  packageNo       String   @unique
+  serviceCode     String
+  name            String
+  version         Int      @default(1)
+  storeScopeMode  String   @default("all_stores")
+  storeIds        Json     @default("[]")
+  fixedAmountCents Int
+  items           Json
+  standardMinutes Int?
+  evidenceRules   Json     @default("{}")
+  status          String   @default("active")
+  createdById     String
+  updatedById     String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([serviceCode, status, version])
+  @@index([status, createdAt])
 }
 
 model CooperationPartnerServiceCapability {

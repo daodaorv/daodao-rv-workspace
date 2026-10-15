@@ -47,16 +47,7 @@
         </label>
         <label>车牌<el-input v-model="form.licensePlate" /></label>
         <label>业务形态<el-checkbox-group v-model="form.businessForms"><el-checkbox v-for="item in businessFormOptions" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
-        <label>来源
-          <el-select v-model="form.sourceType" @change="form.sourceOwnerId = ''">
-            <el-option v-for="option in sourceOptions" :key="option.value" :label="option.label" :value="option.value" />
-          </el-select>
-        </label>
-        <label v-if="form.sourceType !== 'self_operated'">来源主体
-          <el-select v-model="form.sourceOwnerId" filterable clearable :placeholder="form.sourceType === 'hosting' ? '选择托管车主' : '选择代理商或合作商'">
-            <el-option v-for="owner in filteredSourceOwners" :key="owner.id" :label="owner.label" :value="owner.id" />
-          </el-select>
-        </label>
+        <VehicleSourceFields :form="form" :owners="sourceOwners" :options="sourceOptions" />
         <label>车辆入库时间<el-date-picker v-model="form.intakeAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" /></label>
         <label>运营证号<el-input v-model="form.operationCertificateNo" /></label>
         <label>保险状态
@@ -94,6 +85,7 @@ import type { AdminVehicleCreateForm } from '../admin-vehicles-page-logic'
 import RichContentEditor from '@/shared/components/RichContentEditor.vue'
 import FullPagePanel from '@/shared/components/FullPagePanel.vue'
 import VehicleStructuredFields from './VehicleStructuredFields.vue'
+import VehicleSourceFields from './VehicleSourceFields.vue'
 import { useVehicleDraftMediaUpload } from '../composables/use-rich-text-editor'
 
 type IntakeProfile = { id: string; brand: string; model: string }
@@ -101,7 +93,6 @@ type IntakeProfile = { id: string; brand: string; model: string }
 const props = defineProps<{ visible: boolean; form: AdminVehicleCreateForm; featureDraft: string; profiles: IntakeProfile[]; profilesLoading: boolean; uploading: boolean; vehicleTypes: readonly { value: string; label: string }[]; featureOptions: string[]; sourceOptions: readonly { value: string; label: string }[]; sourceOwners?: Array<{ id: string; type: 'hosting' | 'agency' | 'partner'; label: string }>; businessFormOptions: { value: string; label: string }[]; storeSelection: string[]; storeOptions: unknown[]; cascaderProps: Record<string, unknown>; activeId: string }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean]; 'update:feature-draft': [value: string]; searchProfiles: [value: string]; applyProfile: [value: string]; addFeature: []; uploadImages: [event: Event]; 'update:store-selection': [value: string[]]; storeChange: [value: unknown]; submitCreate: [mediaUploadSessionIds: string[]] }>()
 const emitSearchProfiles = (value: string) => emit('searchProfiles', value)
-const filteredSourceOwners = computed(() => (props.sourceOwners ?? []).filter(owner => props.form.sourceType === 'hosting' ? owner.type === 'hosting' : owner.type === props.form.sourceType))
 const structuredDraft = computed({
   get: () => { let parameters: Record<string, any> = {}; try { const parsed = JSON.parse(props.form.parametersText || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parameters = parsed } catch { /* 保存时统一校验 */ } return { ...parameters, fuelType: props.form.fuelType, transmission: props.form.transmission, features: props.form.features, layouts: parameters.layouts ?? [], equipment: parameters.equipment ?? [], berths: parameters.berths ?? [] } },
   set: (value: Record<string, any>) => { const { features, fuelType, transmission, ...parameters } = value; props.form.fuelType = typeof fuelType === 'string' ? fuelType : ''; props.form.transmission = typeof transmission === 'string' ? transmission : ''; props.form.features = Array.isArray(features) ? features : []; props.form.parametersText = JSON.stringify(parameters) }

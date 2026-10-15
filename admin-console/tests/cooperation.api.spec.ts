@@ -1,7 +1,17 @@
 import { afterEach,describe,expect,it,vi } from 'vitest'
+import { updatePartnerVehicleSourceTerms } from '../src/api/cooperation'
 import { approveCooperationRule,changePartnerStatus,createCooperationRule,listCooperationRules,listPartners,savePartner,createCooperationService,fetchCooperationServiceOptions,changeCooperationServiceStatus } from '../src/api/cooperation'
 afterEach(()=>{vi.unstubAllGlobals();localStorage.clear()})
 describe('合作业务PC接口',()=>{
+  it('来源分成PATCH编码主体与关联编号且仅提交四个允许字段',async()=>{
+    const fetch=vi.fn().mockResolvedValue(new Response(JSON.stringify({code:0,data:{id:'binding-1'}})))
+    vi.stubGlobal('fetch',fetch)
+    const input={basisPoints:null,effectiveFrom:null,effectiveTo:null,reason:'双方确认',resourceId:'不得提交',relationRole:'不得提交'}
+    await updatePartnerVehicleSourceTerms('p/1','b/1',input)
+    expect(fetch.mock.calls[0][0]).toContain('/admin/v1/cooperation/partners/p%2F1/resources/b%2F1/source-terms')
+    expect(fetch.mock.calls[0][1].method).toBe('PATCH')
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({basisPoints:null,effectiveFrom:null,effectiveTo:null,reason:'双方确认'})
+  })
   it('合作预约保留提交编号与付款方式，预计时间不转换成金额',async()=>{
     const fetch=vi.fn().mockImplementation(()=>Promise.resolve(new Response(JSON.stringify({code:0,data:{id:'s1'}}),{status:200})))
     vi.stubGlobal('fetch',fetch)

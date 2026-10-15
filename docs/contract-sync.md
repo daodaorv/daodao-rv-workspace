@@ -2,6 +2,33 @@
 
 > 当前数据库与历史数据边界（2026-10-14）：固定 `daodao_test` 已删除，写入型测试仅使用按次创建的 `daodao_test_run_*` 临时库；当前合同模板、业务 schema 和运行代码不再使用 VIN。历史 migration/changelog 作为演进证据保留，仓内可写归档和备份按用户确认范围清理，外部 OSS/第三方签署归档需在对应平台逐对象核验。
 
+## 2026-10-15 供应商采购询价契约（本轮增量，整体业务仍在开发）
+
+- 平台接口：`GET/POST /api/admin/v1/cooperation/service-inquiries`；`GET .../options?serviceType=repair|maintenance|campsite|tour&storeIds=门店ID逗号分隔`；`POST .../:id/select`（`responseId/reason`）；`POST .../:id/cancel`（`reason`）。平台范围与 `cooperation.services.manage` 权限同时校验，沿用合作业务开关。
+- 新建请求包含 `businessType`（`service|campsite|tour`）、`serviceType`、`serviceName`、非空 `storeIds/partnerIds`、`requirement.description` 和可选 `responseDueAt`；维修/维保使用 `service` 业务类型。整备 `cleaning` 明确拒绝。供应商须启用、覆盖全部询价门店，维修/维保具有有效服务能力，营地/旅游具有有效对应供应产品。
+- 供应商接口：`GET /api/v1/cooperation/my-service-inquiries`、`POST .../:id/responses`（非负整数分 `priceCents`、`pricingUnit`、`note`）。由登录账号关联合作方，不接受请求自填其他主体。仅返回本人邀请及报价，不返回其他供应商响应、选定快照或内部采购理由。
+- 邀请即预建唯一响应，未报价金额为空；截止、取消、选定后禁止修改报价。回复、选定与取消锁定同一询价行串行处理；同一选定操作可幂等重试，不重复生成选定审计。选定冻结金额、单位、说明、回复时间及操作依据，不直接生成付款或供应商应付。
+- PC 平台页面为 `/cooperation/service-inquiries`；合作方本人回复页面为 `/partner/service-inquiries`。有效合作方登录资料自动提供 `cooperation.inquiries.self`，不因此获得平台采购或档案管理权限；本人接口仍以实时有效账号绑定为准，主体停用后拒绝访问。页面展示本人受邀需求及报价、分页和状态筛选，元金额严格转换为整数分；截止、取消或选定后禁止编辑及提交，提交失败保留草稿并刷新服务端状态。采购履约验收与应付衔接仍未交付，不得把平台选定报价视为整体采购闭环完成。
+- 维修/维保服务能力 `selected_stores` 未配置 `configSnapshot.storeIds` 时沿用合作方主体门店范围；显式数组是进一步限制，空数组、非数组或包含非法成员均不放行。无论能力是否配置全部门店，均不能超出主体覆盖范围。候选、发布、回复、选定使用相同判定。PC 档案保留整备服务能力登记，但报价候选和保存动作拒绝 `cleaning`，整备转固定套餐任务。
+
+## 2026-10-15 门店归属与异地还车资格契约
+
+- 门店唯一归属使用 `Store.ownerPartnerId`：直营店为空，代理商门店绑定 active 且具备 `distributor` 身份的合作方，合作商门店绑定 active 且具备 `store` 身份的合作方。既有 `CooperationPartnerStore` 继续表示服务覆盖/资源关联，不等同于门店唯一归属。
+- `Store.supportsCrossStoreReturn` 表示门店是否进入异地还车候选范围；公共门店接口可按该字段筛选，并要求门店启用且坐标有效。最终订单创建仍必须由后端重新校验，不能只信任前端列表。
+- 门店服务费与异地还车费属于增值费用中心维护的全国统一平台规则，门店页面只展示摘要和候选资格，不保存门店级费用例外。订单费用规则版本、距离和金额快照仍是下一阶段订单链路的必做项。
+- `GET /api/admin/v1/stores/owner-partners` 支持 `storeType`、`keyword`、`page`、`pageSize`，用于主体候选的搜索分页；合作方档案的 `ownedStores` 与服务覆盖 `storeIds` 分开返回。
+
+## 2026-10-15 合作车辆来源与固定整备任务契约
+
+- 车辆来源继续由 `Vehicle.sourceType/sourceOwnerId` 表达：合作商、代理商、托管车主均可作为车辆来源主体；不增加产权方概念，代理商可以供车或经营平台分配车辆。平台统一录入车辆，合作方不自主新增车辆；跨城市、跨门店经营不自动改变来源，需保留调拨/关系历史。
+- 车辆来源绑定的 `relationRole` 统一为 `vehicle_source`；代理商使用独立 `agency` 身份，代理商供车须同时具备有效 `agency` 与 `vehicle_source`，候选及保存均使用全部满足校验。`distributor` 只表示分销渠道，不能替代代理商或车辆来源资格。合作商供车仍要求有效 `vehicle_source`；托管来源绑定有效车主账号，不新增产权方。
+- 车辆来源唯一权威为 `Vehicle.sourceType/sourceOwnerId`。通用合作资源接口禁止新增或停用车辆 `vehicle_source` 关系，统一从车辆库变更并同步关系；新订单来源归因须与权威字段匹配、主体和所有所需身份有效，遗留错误关系不能额外获得来源分润。停用主体/身份不改写既有订单快照。
+- 来源分成条款由 `PATCH /api/admin/v1/cooperation/partners/:id/resources/:bindingId/source-terms` 维护，需平台范围及合作档案管理权限；请求仅含 `basisPoints`（0–10000 或 null）、`effectiveFrom/effectiveTo`（带时区 ISO 时间或 null）、2–200 字 `reason`。仅更新当前权威来源对应的有效既有关系，车辆行锁后重新核验来源和资格，不允许新建、换绑或通过请求改写资源主体；与车辆来源变更竞争后不匹配返回 409。条款与变更前后审计同事务保存，不重算既有订单收益。
+- 来源、经营分配和渠道推广是独立关系；代理商自供车记录为 `agency + 来源主体ID`，代理商经营平台分配车不改变原来源。当前独立经营分配 API/页面及经营收益快照尚待交付；现有 `operator/distributor` 通用关系不视为该闭环完成，不把所有分销主体批量迁为代理商。门店代理身份仍有另一批 `distributor` 契约，需明确交接同步，不能宣称身份全域迁移已完成。
+- 整备使用 `ServicePackage` 固定套餐：套餐由平台配置服务项目、版本、适用门店、固定执行价和完工证据规则。发布 `cleaning` 工单必须指定门店和有效 `packageId`；禁止自填顶层 `packageSnapshot`，需求中内嵌快照会被服务端权威套餐覆盖；执行价必须等于数据库套餐固定执行价。工单发布后将套餐内容和版本写入 `requirementSnapshot`，不进入询价/报价流程。原平台及合作方服务报价写入口也拒绝 `cleaning`。
+- 整备执行复用统一服务工单状态：发布、接单、上传私有证据、提交完工、验收通过或退回整改；维修工单仍可使用原有维修费用和供应商结算流程。整备完成后的外部合作执行应付与订单分润保持独立。
+- 整备工单发布时不绑定 `executorDirectoryId`；移动管理端按门店、服务目录和执行主体范围展示所有可接整备任务，首位接单者在事务中写入执行主体和执行人。整备套餐明细从 `requirementSnapshot.packageSnapshot` 读取，移动端不得自行改写固定金额或服务项目。
+
 ## 2026-10-14 自有车托管核验车辆关联与合同 VIN 收口（已被全域清除决议取代）
 
 - 自有车托管核验全流程以已选 `vehicleId` 关联车辆，不要求输入 VIN。PC 与移动管理端不显示或提交托管核验 VIN；后端继续校验申请门店、车牌、托管业务形态、可用状态及车主绑定。
@@ -1628,7 +1655,7 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 
 编辑继续区分基础资料和运营配置保存，但保存一部分不再覆盖另一部分未提交的草稿。新增/编辑统一使用同一套字段规范化与账号选项。
 
-异地还车仍由系统管理的 `store_fee.crossStoreReturnRules` 统一管理。现场验证其开关、保存接口与重新加载均正常；原门店页仅有只读摘要且缓存费用，缺少直达入口，易误认为不能启用。现增加“配置异地还车及费用”入口，直接打开系统门店费用页签；每次打开门店配置重新请求费用，并提供手动刷新。没有新增相互冲突的门店级费用开关，也未改变订单计费算法。
+异地还车由增值费用中心的 active 平台级 `ValueFee` 统一管理。旧 `store_fee.crossStoreReturnRules` 只通过一次性迁移转换为 `rental-cross-store-return`；可识别规则写入基础费、免费距离、每公里费用和进位单位，无法识别的规则写入 `ValueFeeMigrationIssue`，不再作为订单运行时事实源。门店页只展示统一费用摘要，不提供门店级例外费率。
 
 验证：后端创建配置契约回归通过；本地 Docker 后端已重建并通过 `/ready`。`node --env-file=.env --import ./backend/node_modules/tsx/dist/loader.mjs scripts/verify-store-editor.mts` 在本地隔离测试库使用 Edge 实际完成创建、重新编辑、双向草稿保留、异地还车开关保存与门店摘要回显，最终清理测试门店、恢复原费用。仅外部地图定位响应使用固定测试坐标，业务保存/查询均连接运行中的后端；不代表真实地图服务或移动真机验收。全仓检查结果待本轮结束记录。
 # 2026-09-28 统一增值费用中心契约

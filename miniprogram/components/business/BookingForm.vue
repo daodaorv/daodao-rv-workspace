@@ -122,6 +122,7 @@ interface StoreOption {
   cityId?: string
   latitude?: number
   longitude?: number
+  supportsCrossStoreReturn?: boolean
 }
 
 interface DatePickerPayload {
@@ -242,7 +243,8 @@ function normalizeStoreList(payload: unknown): StoreOption[] {
       address: typeof item.address === 'string' ? item.address : undefined,
       cityId: typeof item.cityId === 'string' ? item.cityId : undefined,
       latitude: typeof item.latitude === 'number' ? item.latitude : undefined,
-      longitude: typeof item.longitude === 'number' ? item.longitude : undefined
+      longitude: typeof item.longitude === 'number' ? item.longitude : undefined,
+      supportsCrossStoreReturn: item.supportsCrossStoreReturn === true
     }))
     .filter((item) => item.id && item.name)
 }
@@ -307,7 +309,7 @@ async function loadStoreOptions() {
 
     const storeEntries = await Promise.allSettled(
       cities.value.map(async (city) => {
-        const stores = await getStores(city.id)
+        const stores = await getStores(city.id, { supportsCrossStoreReturn: false })
         return [city.id, normalizeStoreList(stores)] as const
       })
     )
@@ -412,7 +414,7 @@ function openStorePicker(target: PickerTarget) {
     return
   }
 
-  const cityStores = getSafeStores(cityId)
+  const cityStores = getSafeStores(cityId).filter((store) => target === 'pickup' || store.supportsCrossStoreReturn)
   currentPickerTarget.value = target
   pickerType.value = 'store'
   pickerTitle.value = target === 'pickup' ? '选择取车门店' : '选择还车门店'

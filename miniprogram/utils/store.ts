@@ -66,6 +66,7 @@ export function normalizeStoreItem(input: unknown) {
     rating: pickNumber(record.rating),
     reviewCount: pickNumber(record.reviewCount),
     isRecommended: Boolean(record.isRecommended),
+    supportsCrossStoreReturn: Boolean(record.supportsCrossStoreReturn),
     description: trimString(record.description)
   }
 }

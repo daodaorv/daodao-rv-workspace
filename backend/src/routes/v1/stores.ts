@@ -27,10 +27,11 @@ export async function registerStoreRoutes(app: FastifyInstance) {
   })
 
   app.get('/v1/stores', async (request) => {
-    const query = request.query as { cityId?: string }
+    const query = request.query as { cityId?: string; supportsCrossStoreReturn?: string }
     const stores = await prisma.store.findMany({
       where: {
         status: 'active',
+        ...(query.supportsCrossStoreReturn === 'true' ? { supportsCrossStoreReturn: true, NOT: [{ latitude: 0, longitude: 0 }] } : {}),
         ...(query.cityId ? { cityId: query.cityId } : {})
       },
       include: { city: true },
@@ -52,7 +53,8 @@ export async function registerStoreRoutes(app: FastifyInstance) {
         facilities: store.facilities,
         services: store.services,
         vehicleCount: store.vehicleCount,
-        rating: store.rating
+        rating: store.rating,
+        supportsCrossStoreReturn: store.supportsCrossStoreReturn
       }))
     )
   })
@@ -88,7 +90,8 @@ export async function registerStoreRoutes(app: FastifyInstance) {
       services: store.services,
       vehicleCount: store.vehicleCount,
       rating: store.rating,
-      reviewCount: store.reviewCount
+      reviewCount: store.reviewCount,
+      supportsCrossStoreReturn: store.supportsCrossStoreReturn
     })
   })
 }

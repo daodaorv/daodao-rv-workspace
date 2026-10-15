@@ -7,7 +7,7 @@ import {
   normalizeOptionalStringParam,
   normalizeRequiredStringParam
 } from './params'
-import type { AdminStoreConfigurationOptionsPayload, CreateAdminCityParams, DeleteAdminCityPayload, CreateAdminStoreParams, AdminStoreDetailPayload, AdminStoreListPayload, AdminStoreListQuery, AdminStoreServiceArea, CityItem, LocationGeocodePayload, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams, UpdateAdminCityParams } from './types/stores'
+import type { AdminStoreConfigurationOptionsPayload, AdminStoreOwnerPartnerOption, CreateAdminCityParams, DeleteAdminCityPayload, CreateAdminStoreParams, AdminStoreDetailPayload, AdminStoreListPayload, AdminStoreListQuery, AdminStoreServiceArea, CityItem, LocationGeocodePayload, StoreItem, UpdateAdminStoreConfigurationParams, UpdateAdminStoreProfileParams, UpdateAdminStoreStatusParams, UpdateAdminCityParams } from './types/stores'
 
 export function fetchCities() {
   return request<CityItem[]>('/v1/stores/cities')
@@ -156,6 +156,14 @@ export function fetchAdminStoreConfigurationOptions() {
   return request<AdminStoreConfigurationOptionsPayload>('/admin/v1/stores/configuration-options')
 }
 
+export function fetchAdminStoreOwnerPartners(params: { storeType: 'agency' | 'partner'; keyword?: string; page?: number; pageSize?: number }) {
+  const query = new URLSearchParams({ storeType: params.storeType })
+  if (params.keyword) query.set('keyword', params.keyword)
+  if (params.page) query.set('page', String(params.page))
+  if (params.pageSize) query.set('pageSize', String(params.pageSize))
+  return request<{ items: AdminStoreOwnerPartnerOption[]; pagination: { page: number; pageSize: number; total: number; pages: number } }>(`/admin/v1/stores/owner-partners?${query.toString()}`)
+}
+
 export function createAdminCity(data: CreateAdminCityParams) {
   const input = data as Partial<CreateAdminCityParams> | null | undefined
   const body: CreateAdminCityParams = {
@@ -206,6 +214,8 @@ export function createAdminStore(data: CreateAdminStoreParams) {
     facilities: normalizeStringArrayBody(input?.facilities) ?? [],
     services: normalizeStringArrayBody(input?.services) ?? []
   }
+  if (input && Object.prototype.hasOwnProperty.call(input, 'ownerPartnerId')) body.ownerPartnerId = normalizeOptionalStringParam(input.ownerPartnerId) ?? null
+  if (input && Object.prototype.hasOwnProperty.call(input, 'supportsCrossStoreReturn')) body.supportsCrossStoreReturn = normalizeBooleanBody(input.supportsCrossStoreReturn)
   const serviceCapabilities = normalizeCapabilityArrayBody(input?.serviceCapabilities)
   const notificationReceivers = normalizeNotificationReceiverArrayBody(input?.notificationReceivers)
   const defaultAssignees = normalizeDefaultAssigneeArrayBody(input?.defaultAssignees)
@@ -242,6 +252,13 @@ export function updateAdminStoreProfile(data: UpdateAdminStoreProfileParams) {
     if (normalized) {
       body[field] = normalized
     }
+  }
+
+  if (input && Object.prototype.hasOwnProperty.call(input, 'ownerPartnerId')) {
+    body.ownerPartnerId = normalizeOptionalStringParam(input.ownerPartnerId) ?? null
+  }
+  if (input && Object.prototype.hasOwnProperty.call(input, 'supportsCrossStoreReturn')) {
+    body.supportsCrossStoreReturn = normalizeBooleanBody(input.supportsCrossStoreReturn)
   }
 
   if (input && Object.prototype.hasOwnProperty.call(input, 'openingDate')) {

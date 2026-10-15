@@ -14,10 +14,11 @@ describe('service work order publishing scope', () => {
     app.decorate('authenticate', async (request: any) => { request.user = { sub: 'publisher', userType: 'pc_admin' } })
     const catalogItem = { serviceCode: 'cleaning', category: 'fulfillment', version: 1, status: 'active' }
     const tx = { serviceWorkOrder: { create }, commissionPlan: { findMany: vi.fn().mockResolvedValue([]) }, serviceCatalogItem: { findUnique: vi.fn().mockResolvedValue(catalogItem) } }
-    app.decorate('prisma', { store: { findUnique: vi.fn().mockResolvedValue({ id: 'store-a' }) }, serviceCatalogItem: { findUnique: vi.fn().mockResolvedValue(catalogItem) }, $transaction: vi.fn(async callback => callback(tx)) } as any)
+    const servicePackage = { id: 'package-a', name: '标准整备', version: 1, fixedAmountCents: 6000, items: [{ code: 'clean', name: '清洁' }] }
+    app.decorate('prisma', { servicePackage: { findFirst: vi.fn().mockResolvedValue(servicePackage) }, store: { findUnique: vi.fn().mockResolvedValue({ id: 'store-a' }) }, serviceCatalogItem: { findUnique: vi.fn().mockResolvedValue(catalogItem) }, $transaction: vi.fn(async callback => callback(tx)) } as any)
     try {
       await registerAdminServiceWorkOrderRoutes(app)
-      const payload = { serviceType: 'cleaning', publishedAmountCents: 6000, executorAmountCents: 6000 }
+      const payload = { serviceType: 'cleaning', packageId: 'package-a', publishedAmountCents: 6000, executorAmountCents: 6000 }
       const denied = await app.inject({ method: 'POST', url: '/v1/service-work-orders', payload: { ...payload, storeId: 'store-b' } })
       expect(denied.statusCode).toBe(403)
       expect(create).not.toHaveBeenCalled()

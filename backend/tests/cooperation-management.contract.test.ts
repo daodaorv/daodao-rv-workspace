@@ -7,11 +7,16 @@ import { resolveDistributionChannel } from '../src/services/distribution-channel
 let app:Awaited<ReturnType<typeof createApp>>,admin='',customer='',partnerId=''
 const prefix='TEST-COOP-'+randomUUID(),rules:string[]=[],quotes:string[]=[]
 const bindingIds:string[]=[]
+let originalVehicleSource: { id: string; sourceType: string; sourceOwnerId: string | null } | null = null
 const previous=process.env.COOPERATION_MANAGEMENT_ENABLED
 const headers=()=>({authorization:'Bearer '+admin})
 const partner={name:prefix,entityType:'company',entityName:'测试结算主体',contactName:'测试经办人',contactPhone:'13800000000',storeIds:['store_hz_001'],remark:'隔离测试'}
 beforeAll(async()=>{process.env.COOPERATION_MANAGEMENT_ENABLED='true';app=await createApp();for(const phone of ['13900000000','13800000000']){const result=await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{phone,password:'Passw0rd!'}});expect(result.statusCode).toBe(200);if(phone==='13900000000')admin=result.json().data.token;else customer=result.json().data.token}})
 afterAll(async()=>{
+  if (originalVehicleSource) {
+    const { id, ...data } = originalVehicleSource
+    await prisma.vehicle.update({ where: { id }, data })
+  }
   if(previous===undefined)delete process.env.COOPERATION_MANAGEMENT_ENABLED;else process.env.COOPERATION_MANAGEMENT_ENABLED=previous
   await prisma.adminAuditLog.deleteMany({where:{targetId:{in:[partnerId,...rules].filter(Boolean)}}})
   if (quotes.length) await prisma.cooperationPartnerServiceQuote.deleteMany({where:{id:{in:quotes}}})
@@ -144,6 +149,29 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect(saved.statusCode,saved.body).toBe(200);rules.push(saved.json().data.id)
     expect(saved.json().data.config).toMatchObject(consignment)
   })
+  it('代理商身份独立登记，通用资源不能添加或停用车辆来源', async () => {
+    const partnerUrl = '/api/admin/v1/cooperation/partners/' + partnerId
+    const agency = await app.inject({ method: 'POST', url: partnerUrl + '/roles', headers: headers(), payload: { role: 'agency' } })
+    expect(agency.statusCode, agency.body).toBe(200)
+    expect(await prisma.cooperationPartnerRole.findUnique({ where: { partnerId_role: { partnerId, role: 'distributor' } } })).toBeNull()
+    await prisma.cooperationPartnerRole.upsert({ where: { partnerId_role: { partnerId, role: 'vehicle_source' } }, create: { partnerId, role: 'vehicle_source' }, update: { status: 'active' } })
+    const vehicle = await prisma.vehicle.findFirstOrThrow({ select: { id: true, sourceType: true, sourceOwnerId: true } })
+    originalVehicleSource = vehicle
+    const rejected = await app.inject({ method: 'POST', url: partnerUrl + '/resources', headers: headers(), payload: { resourceType: 'vehicle', resourceId: vehicle.id, relationRole: 'vehicle_source' } })
+    expect(rejected.statusCode, rejected.body).toBe(400)
+    expect(await prisma.cooperationResourceBinding.count({ where: { partnerId, resourceType: 'vehicle', resourceId: vehicle.id, relationRole: 'vehicle_source' } })).toBe(0)
+    const binding = await prisma.cooperationResourceBinding.create({ data: { partnerId, resourceType: 'vehicle', resourceId: vehicle.id, relationRole: 'vehicle_source' } })
+    try {
+      const stopped = await app.inject({ method: 'DELETE', url: partnerUrl + '/resources/' + binding.id, headers: headers() })
+      expect(stopped.statusCode, stopped.body).toBe(400)
+      expect(await prisma.cooperationResourceBinding.findUnique({ where: { id: binding.id }, select: { status: true } })).toEqual({ status: 'active' })
+      // 即使历史关系有错误，也不能把非当前来源方计入新订单。
+      const attribution = await prisma.$transaction(tx => resolveResourceAttribution(tx, 'vehicle', vehicle.id))
+      expect(attribution.partners.some(item => item.partnerId === partnerId)).toBe(false)
+    } finally {
+      await prisma.cooperationResourceBinding.delete({ where: { id: binding.id } })
+    }
+  })
   it('资源关联校验有效期，过期/未生效/停用关系不进入新订单归因',async()=>{
     const partnerUrl='/api/admin/v1/cooperation/partners/'+partnerId
     expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role:'vehicle_source'}})).statusCode).toBe(200)
@@ -163,8 +191,21 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect(future.statusCode,future.body).toBe(200);bindingIds.push(future.json().data.id)
     const expired=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'operator',basisPoints:1000,effectiveFrom:'2020-01-01T00:00:00.000Z',effectiveTo:'2020-12-31T23:59:59.000Z'}})
     expect(expired.statusCode,expired.body).toBe(200);bindingIds.push(expired.json().data.id)
-    const active=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'vehicle_source',basisPoints:1000,effectiveFrom:'2026-01-01T00:00:00.000+08:00',effectiveTo:null}})
-    expect(active.statusCode,active.body).toBe(200);bindingIds.push(active.json().data.id)
+    // 来源由车辆库维护；直接准备有效来源 fixture，不通过已取消的通用资源写入口。
+    await prisma.vehicle.update({ where: { id: vehicle!.id }, data: { sourceType: 'partner', sourceOwnerId: partnerId } })
+    const active = await prisma.cooperationResourceBinding.create({ data: { partnerId, resourceType: 'vehicle', resourceId: vehicle!.id, relationRole: 'vehicle_source', basisPoints: 1000, effectiveFrom: new Date('2026-01-01T00:00:00.000+08:00') } })
+    bindingIds.push(active.id)
+    const termsUrl = resourceUrl + '/' + active.id + '/source-terms'
+    const terms = { basisPoints: 1200, effectiveFrom: '2026-01-01T00:00:00.000Z', effectiveTo: null, reason: '核实车辆来源分成约定' }
+    const changedTerms = await app.inject({ method: 'PATCH', url: termsUrl, headers: headers(), payload: terms })
+    expect(changedTerms.statusCode, changedTerms.body).toBe(200)
+    expect(changedTerms.json().data).toMatchObject({ id: active.id, partnerId, resourceId: vehicle!.id, basisPoints: 1200 })
+    expect((await prisma.$transaction(tx => resolveResourceAttribution(tx, 'vehicle', vehicle!.id))).partners).toEqual([{ partnerId, relationRole: 'vehicle_source', basisPoints: 1200, config: {} }])
+    await prisma.vehicle.update({ where: { id: vehicle!.id }, data: { sourceType: 'self_operated', sourceOwnerId: null } })
+    expect((await app.inject({ method: 'PATCH', url: termsUrl, headers: headers(), payload: { ...terms, basisPoints: 9999 } })).statusCode).toBe(409)
+    expect(await prisma.cooperationResourceBinding.findUnique({ where: { id: active.id }, select: { basisPoints: true } })).toEqual({ basisPoints: 1200 })
+    await prisma.vehicle.update({ where: { id: vehicle!.id }, data: { sourceType: 'partner', sourceOwnerId: partnerId } })
+    expect((await app.inject({ method: 'PATCH', url: termsUrl, headers: headers(), payload: { ...terms, basisPoints: 1000 } })).statusCode).toBe(200)
     const beforeDisable=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
     expect(beforeDisable.partners).toEqual([{partnerId,relationRole:'vehicle_source',basisPoints:1000,config:{}}])
     expect(beforeDisable.partners).not.toEqual(expect.arrayContaining([{partnerId,relationRole:'supplier',basisPoints:1000,config:{}}]))
@@ -179,11 +220,11 @@ describe('合作方与收费分润规则正式持久化',()=>{
     const roleDisabled=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
     expect(roleDisabled.partners).toHaveLength(0)
     // 停用身份不删除关系或改写已经取出的冻结内容。
-    expect(await prisma.cooperationResourceBinding.count({where:{id:active.json().data.id,status:'active'}})).toBe(1)
+    expect(await prisma.cooperationResourceBinding.count({where:{id:active.id,status:'active'}})).toBe(1)
     expect(beforeDisable.partners).toEqual([{partnerId,relationRole:'vehicle_source',basisPoints:1000,config:{}}])
     expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role:'vehicle_source'}})).statusCode).toBe(200)
     expect((await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))).partners).toEqual(beforeDisable.partners)
-    expect((await app.inject({method:'DELETE',url:resourceUrl+'/'+active.json().data.id,headers:headers()})).statusCode).toBe(200)
+    await prisma.cooperationResourceBinding.update({ where: { id: active.id }, data: { status: 'inactive' } })
     const afterDisable=await prisma.$transaction(tx=>resolveResourceAttribution(tx,'vehicle',vehicle!.id))
     expect(afterDisable.partners).toHaveLength(0)
     const channelUrl=partnerUrl+'/channel-codes'

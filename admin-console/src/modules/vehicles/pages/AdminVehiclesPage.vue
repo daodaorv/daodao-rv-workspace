@@ -516,11 +516,7 @@
         <label>床位<el-input-number v-model="profileForm.beds" :min="0" /></label>
         <h3 class="full">车辆档案与运营资料</h3><label>车牌<el-input v-model="profileForm.licensePlate" /></label>
         <label>业务形态<el-checkbox-group v-model="profileForm.businessForms"><el-checkbox v-for="item in businessForms" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox></el-checkbox-group></label>
-        <label>来源
-          <el-select v-model="profileForm.sourceType">
-            <el-option v-for="option in VEHICLE_SOURCE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-          </el-select>
-        </label>
+        <VehicleSourceFields :form="profileForm" :owners="sourceOwners" />
         <label>运营证号<el-input v-model="profileForm.operationCertificateNo" /></label>
         <label>保险状态<el-input v-model="profileForm.insuranceStatus" /></label>
         <label>保险到期<el-date-picker v-model="profileForm.insuranceExpireAt" type="date" value-format="YYYY-MM-DD" /></label>
@@ -1009,6 +1005,7 @@ import {
 import type { AdminVehicleInventoryCalendarPayload, AdminVehicleInventoryCalendarVehicleDay, AdminVehicleRecord } from '@/api/types/vehicles'
 import VehicleLibraryTable from '../components/VehicleLibraryTable.vue'
 import VehicleCreateDrawer from '../components/VehicleCreateDrawer.vue'
+import VehicleSourceFields from '../components/VehicleSourceFields.vue'
 import VehicleStructuredFields from '../components/VehicleStructuredFields.vue'
 import type { CityItem, StoreItem } from '@/api/types/stores'
 import {
@@ -1878,6 +1875,7 @@ async function loadDetail(vehicle: AdminVehicleRecord) {
 }
 
 function openProfile(vehicle: AdminVehicleRecord) {
+  void loadSourceOwners()
   selectedVehicle.value = vehicle
   profileForm.value = buildVehicleProfileForm(vehicle)
   profileImageList.value = normalizeImageList(profileForm.value.imagesText)

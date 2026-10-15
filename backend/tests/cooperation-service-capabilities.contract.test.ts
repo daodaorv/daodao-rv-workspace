@@ -28,7 +28,7 @@ afterAll(async () => {
 describe('合作方服务能力契约', () => {
   it('creates a draft quote and prevents it from being used before approval', async () => {
     const headers = { authorization: `Bearer ${admin}` }
-    const created = await app.inject({ method: 'POST', url: `/api/admin/v1/cooperation/partners/${partnerId}/service-quotes`, headers, payload: { serviceCode: 'cleaning', storeScopeMode: 'all_stores', priceCents: 6800, pricingUnit: 'per_service' } })
+    const created = await app.inject({ method: 'POST', url: `/api/admin/v1/cooperation/partners/${partnerId}/service-quotes`, headers, payload: { serviceCode: 'repair', storeScopeMode: 'all_stores', priceCents: 6800, pricingUnit: 'per_service' } })
     expect(created.statusCode, created.body).toBe(200)
     expect(created.json().data).toMatchObject({ status: 'draft', priceCents: 6800, pricingUnit: 'per_service' })
     const list = await app.inject({ method: 'GET', url: `/api/admin/v1/cooperation/partners/${partnerId}/service-quotes`, headers })
@@ -48,6 +48,12 @@ describe('合作方服务能力契约', () => {
     const profile = await app.inject({ method: 'GET', url: `/api/admin/v1/cooperation/partners/${partnerId}/profile`, headers })
     expect(profile.statusCode).toBe(200)
     expect(profile.json().data.serviceCapabilities).toHaveLength(1)
+  })
+
+  it('拒绝整备报价，整备只能按固定套餐发布任务', async () => {
+    const result = await app.inject({ method: 'POST', url: `/api/admin/v1/cooperation/partners/${partnerId}/service-quotes`, headers: { authorization: `Bearer ${admin}` }, payload: { serviceCode: 'cleaning', storeScopeMode: 'all_stores', priceCents: 6800 } })
+    expect(result.statusCode, result.body).toBe(400)
+    expect(await prisma.cooperationPartnerServiceQuote.count({ where: { partnerId, serviceCatalogItem: { serviceCode: 'cleaning' } } })).toBe(0)
   })
 
   it('rejects unknown services and invalid validity ranges', async () => {

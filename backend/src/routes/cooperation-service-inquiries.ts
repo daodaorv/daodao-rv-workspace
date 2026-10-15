@@ -1,0 +1,179 @@
+import { randomUUID } from 'node:crypto'
+import { Prisma } from '@prisma/client'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { z } from 'zod'
+import { success } from '../lib/response.js'
+import { createHttpError, getAdminDataScope } from './admin-helpers.js'
+
+const serviceTypes = ['repair', 'maintenance', 'campsite', 'tour'] as const
+const createSchema = z.object({
+  businessType: z.enum(['service', 'campsite', 'tour']),
+  serviceType: z.enum(serviceTypes),
+  serviceName: z.string().trim().min(2).max(160),
+  storeIds: z.array(z.string().trim().min(1)).min(1).max(200).refine(ids => new Set(ids).size === ids.length),
+  partnerIds: z.array(z.string().trim().min(1)).min(1).max(100).refine(ids => new Set(ids).size === ids.length),
+  requirement: z.object({ description: z.string().trim().min(2).max(5000) }).catchall(z.unknown()),
+  responseDueAt: z.string().datetime({ offset: true }).optional(),
+}).strict().refine(body => body.businessType === (['repair', 'maintenance'].includes(body.serviceType) ? 'service' : body.serviceType), '服务项目与采购业务类型不一致')
+const replySchema = z.object({
+  priceCents: z.number().int().nonnegative().max(2147483647),
+  pricingUnit: z.enum(['fixed', 'per_service', 'per_day', 'per_hour', 'per_item', 'per_person', 'per_group']).default('fixed'),
+  note: z.string().trim().max(5000).default(''),
+}).strict()
+const listSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  status: z.enum(['published', 'awarded', 'cancelled']).optional(),
+}).strict()
+const paramsSchema = z.object({ id: z.string().min(1) })
+
+function requireEnabled() {
+  if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
+}
+async function requirePlatform(app: FastifyInstance, request: FastifyRequest) {
+  requireEnabled()
+  const scope = await getAdminDataScope(app, request)
+  if (scope.type !== 'platform') throw createHttpError(403, '供应商采购询价由平台授权人员管理')
+}
+async function requirePartner(app: FastifyInstance, request: FastifyRequest) {
+  requireEnabled()
+  const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
+  if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
+  return partner
+}
+
+// Every recipient must cover the requested stores and have a live matching supply capability.
+async function findEligiblePartners(db: Prisma.TransactionClient, partnerIds: string[] | null, serviceType: string, storeIds: string[]) {
+  const now = new Date()
+  const partners = await db.cooperationPartner.findMany({ where: { ...(partnerIds ? { id: { in: partnerIds } } : {}), status: 'active' }, include: {
+    stores: true,
+    serviceCapabilities: { where: { status: 'active', AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }, { OR: [{ validTo: null }, { validTo: { gte: now } }] }], serviceCatalogItem: { serviceCode: serviceType, status: 'active' } } },
+    supplierProducts: { where: { status: 'active', businessType: serviceType, AND: [{ OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] }, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }] } },
+  } })
+  return partners.filter(partner => {
+    if (partner.storeScopeMode !== 'all_stores' && storeIds.some(id => !partner.stores.some(store => store.storeId === id))) return false
+    if (serviceType === 'campsite' || serviceType === 'tour') return partner.supplierProducts.length > 0
+    return partner.serviceCapabilities.some(capability => {
+      const configured = (capability.configSnapshot as Record<string, unknown>)?.storeIds
+      if (capability.storeScopeMode === 'all_stores') return true
+      if (capability.storeScopeMode !== 'selected_stores') return false
+      // Without an explicit child scope the PC form means “inherit the partner scope”.
+      // The parent boundary was checked above; explicit empty/malformed scopes stay closed.
+      if (configured === undefined) return true
+      return Array.isArray(configured) && configured.every(id => typeof id === 'string' && id.trim().length > 0) && storeIds.every(id => configured.includes(id))
+    })
+  })
+}
+async function requireEligiblePartners(db: Prisma.TransactionClient, partnerIds: string[], serviceType: string, storeIds: string[]) {
+  const eligible = await findEligiblePartners(db, partnerIds, serviceType, storeIds)
+  if (eligible.length !== partnerIds.length) throw createHttpError(400, '供应商已停用、未开通对应服务能力或不覆盖询价门店')
+}
+
+export async function registerAdminCooperationInquiryRoutes(app: FastifyInstance) {
+  app.get('/v1/cooperation/service-inquiries/options', { preHandler: [app.authenticate] }, async request => {
+    await requirePlatform(app, request)
+    const query = z.object({ serviceType: z.enum(serviceTypes), storeIds: z.string().min(1).max(15000).transform(value => value.split(',')).refine(ids => ids.length <= 200 && ids.every(Boolean) && new Set(ids).size === ids.length) }).strict().parse(request.query)
+    if (await app.prisma.store.count({ where: { id: { in: query.storeIds } } }) !== query.storeIds.length) throw createHttpError(400, '询价门店不存在')
+    const partners = await findEligiblePartners(app.prisma, null, query.serviceType, query.storeIds)
+    return success({ partners: partners.map(partner => ({ id: partner.id, name: partner.name, partnerNo: partner.partnerNo })) })
+  })
+  app.get('/v1/cooperation/service-inquiries', { preHandler: [app.authenticate] }, async request => {
+    await requirePlatform(app, request)
+    const query = listSchema.parse(request.query)
+    const where = query.status ? { status: query.status } : {}
+    const [items, total] = await Promise.all([
+      app.prisma.cooperationServiceInquiry.findMany({ where, skip: (query.page - 1) * query.pageSize, take: query.pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { responses: { include: { partner: { select: { id: true, name: true, partnerNo: true } } }, orderBy: { createdAt: 'asc' } } } }),
+      app.prisma.cooperationServiceInquiry.count({ where }),
+    ])
+    return success({ items, total, page: query.page, pageSize: query.pageSize })
+  })
+
+  app.post('/v1/cooperation/service-inquiries', { preHandler: [app.authenticate] }, async request => {
+    await requirePlatform(app, request)
+    const body = createSchema.parse(request.body)
+    if (body.responseDueAt && Date.parse(body.responseDueAt) <= Date.now()) throw createHttpError(400, '询价回复截止时间必须晚于当前时间')
+    return success(await app.prisma.$transaction(async tx => {
+      if (await tx.store.count({ where: { id: { in: body.storeIds } } }) !== body.storeIds.length) throw createHttpError(400, '询价门店不存在')
+      await requireEligiblePartners(tx, body.partnerIds, body.serviceType, body.storeIds)
+      const row = await tx.cooperationServiceInquiry.create({ data: {
+        inquiryNo: `INQ-${randomUUID().replaceAll('-', '').toUpperCase()}`,
+        businessType: body.businessType, serviceType: body.serviceType, serviceName: body.serviceName,
+        storeIds: body.storeIds, requirement: body.requirement as Prisma.InputJsonValue,
+        responseDueAt: body.responseDueAt ? new Date(body.responseDueAt) : null, createdById: request.user.sub,
+        responses: { create: body.partnerIds.map(partnerId => ({ partnerId })) },
+      }, include: { responses: true } })
+      await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.inquiry.create', actorId: request.user.sub, targetType: 'cooperation_inquiry', targetId: row.id, after: { partnerIds: body.partnerIds, serviceType: body.serviceType, storeIds: body.storeIds } } })
+      return row
+    }))
+  })
+
+  app.post('/v1/cooperation/service-inquiries/:id/select', { preHandler: [app.authenticate] }, async request => {
+    await requirePlatform(app, request)
+    const { id } = paramsSchema.parse(request.params)
+    const body = z.object({ responseId: z.string().min(1), reason: z.string().trim().min(2).max(1000) }).strict().parse(request.body)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceInquiry" WHERE "id" = ${id} FOR UPDATE`
+      const inquiry = await tx.cooperationServiceInquiry.findUnique({ where: { id } })
+      if (!inquiry) throw createHttpError(404, '询价单不存在')
+      if (inquiry.status === 'awarded' && (inquiry.selectionSnapshot as Record<string, unknown>).responseId === body.responseId) return inquiry
+      if (inquiry.status !== 'published') throw createHttpError(409, '当前询价单不允许选定报价')
+      const quote = await tx.cooperationServiceInquiryResponse.findFirst({ where: { id: body.responseId, inquiryId: id, status: 'submitted' } })
+      if (!quote || quote.priceCents === null) throw createHttpError(409, '只能选定本询价单已提交的报价')
+      await requireEligiblePartners(tx, [quote.partnerId], inquiry.serviceType, inquiry.storeIds as string[])
+      const selectedAt = new Date()
+      const selectionSnapshot = { responseId: quote.id, partnerId: quote.partnerId, priceCents: quote.priceCents, pricingUnit: quote.pricingUnit, note: quote.note, submittedAt: quote.submittedAt?.toISOString(), reason: body.reason, selectedAt: selectedAt.toISOString() }
+      await tx.cooperationServiceInquiryResponse.updateMany({ where: { inquiryId: id }, data: { status: 'not_selected' } })
+      await tx.cooperationServiceInquiryResponse.update({ where: { id: quote.id }, data: { status: 'selected' } })
+      const row = await tx.cooperationServiceInquiry.update({ where: { id }, data: { status: 'awarded', selectionSnapshot, selectedAt, selectedById: request.user.sub } })
+      await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.inquiry.select', actorId: request.user.sub, targetType: 'cooperation_inquiry', targetId: id, reason: body.reason, after: selectionSnapshot } })
+      return row
+    }))
+  })
+
+  app.post('/v1/cooperation/service-inquiries/:id/cancel', { preHandler: [app.authenticate] }, async request => {
+    await requirePlatform(app, request)
+    const { id } = paramsSchema.parse(request.params)
+    const body = z.object({ reason: z.string().trim().min(2).max(1000) }).strict().parse(request.body)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceInquiry" WHERE "id" = ${id} FOR UPDATE`
+      const inquiry = await tx.cooperationServiceInquiry.findUnique({ where: { id } })
+      if (!inquiry) throw createHttpError(404, '询价单不存在')
+      if (inquiry.status === 'cancelled') return inquiry
+      if (inquiry.status !== 'published') throw createHttpError(409, '已选定的采购不能通过取消询价撤销')
+      const row = await tx.cooperationServiceInquiry.update({ where: { id }, data: { status: 'cancelled' } })
+      await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.inquiry.cancel', actorId: request.user.sub, targetType: 'cooperation_inquiry', targetId: id, reason: body.reason, after: { status: row.status } } })
+      return row
+    }))
+  })
+}
+
+export async function registerPartnerCooperationInquiryRoutes(app: FastifyInstance) {
+  app.get('/v1/cooperation/my-service-inquiries', { preHandler: [app.authenticate] }, async request => {
+    const partner = await requirePartner(app, request)
+    const query = listSchema.parse(request.query)
+    const where = { ...(query.status ? { status: query.status } : {}), responses: { some: { partnerId: partner.id } } }
+    const [items, total] = await Promise.all([
+      app.prisma.cooperationServiceInquiry.findMany({ where, skip: (query.page - 1) * query.pageSize, take: query.pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, inquiryNo: true, businessType: true, serviceType: true, serviceName: true, storeIds: true, requirement: true, status: true, responseDueAt: true, createdAt: true, responses: { where: { partnerId: partner.id }, select: { id: true, partnerId: true, priceCents: true, pricingUnit: true, note: true, status: true, submittedAt: true } } } }),
+      app.prisma.cooperationServiceInquiry.count({ where }),
+    ])
+    return success({ items, total, page: query.page, pageSize: query.pageSize })
+  })
+
+  app.post('/v1/cooperation/my-service-inquiries/:id/responses', { preHandler: [app.authenticate] }, async request => {
+    const partner = await requirePartner(app, request)
+    const { id } = paramsSchema.parse(request.params)
+    const body = replySchema.parse(request.body)
+    return success(await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceInquiry" WHERE "id" = ${id} FOR UPDATE`
+      const invitation = await tx.cooperationServiceInquiryResponse.findUnique({ where: { inquiryId_partnerId: { inquiryId: id, partnerId: partner.id } }, include: { inquiry: true } })
+      if (!invitation) throw createHttpError(404, '询价单不存在或未邀请当前合作方')
+      const inquiry = invitation.inquiry
+      if (inquiry.status !== 'published' || (inquiry.responseDueAt && inquiry.responseDueAt <= new Date())) throw createHttpError(409, '询价已截止、取消或已选定报价')
+      await requireEligiblePartners(tx, [partner.id], inquiry.serviceType, inquiry.storeIds as string[])
+      const row = await tx.cooperationServiceInquiryResponse.update({ where: { id: invitation.id }, data: { ...body, status: 'submitted', submittedAt: new Date(), submittedById: request.user.sub } })
+      await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.inquiry.respond', actorId: request.user.sub, targetType: 'cooperation_inquiry', targetId: id, before: { priceCents: invitation.priceCents, status: invitation.status }, after: { responseId: row.id, partnerId: partner.id, ...body } } })
+      return row
+    }))
+  })
+}

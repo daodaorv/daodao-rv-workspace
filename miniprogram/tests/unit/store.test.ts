@@ -40,6 +40,7 @@ test('store normalizers rewrite placeholder images and null lists before render'
       rating: 0,
       reviewCount: 0,
       isRecommended: false,
+      supportsCrossStoreReturn: false,
       description: ''
     }
   )
@@ -53,4 +54,9 @@ test('store normalizers rewrite placeholder images and null lists before render'
   assert.deepEqual(detail.images, ['/static/logo.png'])
   assert.deepEqual(detail.facilities, [])
   assert.deepEqual(detail.services, [])
+})
+
+test('store normalizer preserves the server-side cross-store return capability', () => {
+  assert.equal(normalizeStoreList({ list: [{ id: 'store-cross', name: '可异地还车', supportsCrossStoreReturn: true }] })[0].supportsCrossStoreReturn, true)
+  assert.equal(normalizeStoreList({ list: [{ id: 'store-local', name: '仅本店还车' }] })[0].supportsCrossStoreReturn, false)
 })

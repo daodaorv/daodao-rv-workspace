@@ -50,6 +50,8 @@ export type AdminStoreTableRowDisplay = StoreTableRowDisplay & {
 
 export type AdminStoreProfileForm = {
   storeType: string
+  ownerPartnerId?: string | null
+  supportsCrossStoreReturn?: boolean
   address: string
   phone: string
   businessHours: string
@@ -484,6 +486,8 @@ export function normalizeStorePayload(item: unknown): StoreItem {
     cityId: normalizeString(source.cityId),
     cityName: normalizeString(source.cityName),
     storeType: normalizeStoreType(source.storeType),
+    ...(Object.prototype.hasOwnProperty.call(source, 'ownerPartnerId') ? { ownerPartnerId: typeof source.ownerPartnerId === 'string' ? source.ownerPartnerId : null } : {}),
+    ...(Object.prototype.hasOwnProperty.call(source, 'supportsCrossStoreReturn') ? { supportsCrossStoreReturn: normalizeBoolean(source.supportsCrossStoreReturn) } : {}),
     name: normalizeString(source.name),
     address: normalizeString(source.address),
     phone: normalizeString(source.phone),
@@ -701,6 +705,8 @@ export function createAdminStoreProfileForm(store: AdminStoreRecord | null | und
   return {
     address: normalizedStore.address,
     storeType: normalizeStoreType(normalizedStore.storeType),
+    ...(Object.prototype.hasOwnProperty.call(normalizedStore, 'ownerPartnerId') ? { ownerPartnerId: normalizedStore.ownerPartnerId ?? null } : {}),
+    ...(Object.prototype.hasOwnProperty.call(normalizedStore, 'supportsCrossStoreReturn') ? { supportsCrossStoreReturn: normalizedStore.supportsCrossStoreReturn ?? false } : {}),
     phone: normalizedStore.phone,
     businessHours: normalizedStore.businessHours,
     openingDate: normalizedStore.openingDate,
@@ -842,6 +848,8 @@ export function buildAdminStoreUpdatePlan(options: {
   const payload: UpdateAdminStoreProfileParams = {
     storeId,
     storeType: normalizeStoreType(form.storeType),
+    ...(Object.prototype.hasOwnProperty.call(form, 'ownerPartnerId') ? { ownerPartnerId: typeof form.ownerPartnerId === 'string' && form.ownerPartnerId ? form.ownerPartnerId : null } : {}),
+    ...(Object.prototype.hasOwnProperty.call(form, 'supportsCrossStoreReturn') ? { supportsCrossStoreReturn: normalizeBoolean(form.supportsCrossStoreReturn) } : {}),
     openingDate: normalizeString(form.openingDate) || null,
     description: normalizeString(form.description) || null,
     facilities: splitTextList(form.facilitiesText),
@@ -912,6 +920,8 @@ export function buildAdminStoreCreatePlan(options: {
   const payload: CreateAdminStoreParams = {
     cityId,
     storeType: normalizeStoreType(form.storeType),
+    ...(Object.prototype.hasOwnProperty.call(form, 'ownerPartnerId') ? { ownerPartnerId: typeof form.ownerPartnerId === 'string' && form.ownerPartnerId ? form.ownerPartnerId : null } : {}),
+    ...(Object.prototype.hasOwnProperty.call(form, 'supportsCrossStoreReturn') ? { supportsCrossStoreReturn: normalizeBoolean(form.supportsCrossStoreReturn) } : {}),
     name,
     address,
     phone,

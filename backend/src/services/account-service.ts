@@ -93,8 +93,10 @@ export async function toUserPayload(account: AccountWithLicense) {
     where: { accountId: account.id },
     select: { status: true }
   })
-  if (partner?.status === 'active' && !permissions.includes('commission.earnings.self')) {
-    permissions.push('commission.earnings.self')
+  if (partner?.status === 'active') {
+    for (const action of ['commission.earnings.self', 'cooperation.inquiries.self', 'cooperation.vehicles.self']) {
+      if (!permissions.includes(action)) permissions.push(action)
+    }
   }
 
   return {

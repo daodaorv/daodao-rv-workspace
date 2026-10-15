@@ -12,6 +12,9 @@ export interface StoreItem {
   cityId: string
   cityName: string
   storeType?: 'direct' | 'agency' | 'partner' | (string & {})
+  ownerPartnerId?: string | null
+  ownerPartner?: AdminStoreOwnerPartner | null
+  supportsCrossStoreReturn?: boolean
   name: string
   address: string
   phone: string
@@ -23,6 +26,22 @@ export interface StoreItem {
   images?: string[]
   facilities?: string[]
   services?: string[]
+}
+
+export interface AdminStoreOwnerPartner {
+  id: string
+  partnerNo: string
+  name: string
+  entityName: string
+  status: string
+  roles: string[]
+}
+
+export interface AdminStoreOwnerPartnerOption {
+  id: string
+  partnerNo: string
+  name: string
+  entityName: string
 }
 
 export interface AdminStoreSummary {
@@ -163,6 +182,8 @@ export interface CreateAdminStoreParams extends Omit<UpdateAdminStoreConfigurati
   id?: string
   cityId: string
   storeType?: 'direct' | 'agency' | 'partner' | (string & {})
+  ownerPartnerId?: string | null
+  supportsCrossStoreReturn?: boolean
   name: string
   address: string
   phone: string
@@ -188,6 +209,8 @@ export interface UpdateAdminStoreProfileParams {
   storeId: string
   cityId?: string
   storeType?: 'direct' | 'agency' | 'partner' | (string & {})
+  ownerPartnerId?: string | null
+  supportsCrossStoreReturn?: boolean
   name?: string
   address?: string
   phone?: string

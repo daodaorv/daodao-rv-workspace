@@ -49,6 +49,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/hosting/crowdfunding', label: '众筹运营', helper: '托管车辆项目、认购与份额', actionCode: 'crowdfunding.operations.manage' },
   ] },
   { key: 'cooperation-services', label: '合作与服务', helper: '合作方、服务目录、服务订单与履约', items: [
+    ...(cooperationEnabled ? [{ to: '/cooperation/service-inquiries', label: '供应商采购询价', helper: '维修维保、营地和旅游路线的定向询报价', actionCode: 'cooperation.services.manage' }] : []),
     ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案', helper: '主体身份、资源关联、结算账户和服务能力', actionCode: 'cooperation.partners.manage' }] : []),
     ...(cooperationEnabled ? [{ to: '/cooperation/service-catalog', label: '平台服务项目目录', helper: '维护服务项目、业务类别和适用业务线', actionCode: 'cooperation.services.manage' }] : []),
     ...(cooperationEnabled ? [{ to: '/cooperation/service-center', label: '服务中心', helper: '服务预约、统一履约工单和验收状态', actionCode: 'cooperation.services.manage' }] : []),
@@ -95,6 +96,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/system/audit-logs', label: '审计日志', helper: '敏感操作追踪', actionCode: 'system.audit.view' },
   ] },
   { key: 'partner-workbench', label: '合作方工作台', helper: '本人收益与结算进度', items: [
+    ...(cooperationEnabled ? [{ to: '/partner/service-inquiries', label: '我的询价', helper: '仅查看受邀采购需求并回复本人报价', actionCode: 'cooperation.inquiries.self' }] : []),
     { to: '/partner/earnings', label: '我的分润', helper: '仅查看本人分润、调整和结算状态', actionCode: 'commission.earnings.self' },
   ] },
 ].filter(group => group.items.length > 0)

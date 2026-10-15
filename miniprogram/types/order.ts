@@ -241,6 +241,20 @@ export interface OrderRecord {
   } | null
   insuranceFee?: number
   serviceFee?: number
+  crossStoreReturnFee?: number
+  crossStoreReturnDistanceKm?: number
+  pricingSnapshot?: {
+    crossStoreReturn?: {
+      feeId: string
+      ruleVersion: number
+      pickupStoreId: string
+      returnStoreId: string
+      distanceKm: number
+      billableDistanceKm: number
+      amountCents: number
+    } | null
+    [key: string]: unknown
+  } | null
   depositAmount?: number
   totalAmount: number
   actualAmount: number
@@ -274,11 +288,14 @@ export interface OrderAdditionalService {
 
 export interface CalculatePriceParams extends Record<string, unknown> {
   vehicleId: string
+  pickupStoreId?: string
+  returnStoreId?: string
   pickupTime: string
   returnTime: string
   insuranceType?: string
   insurancePlanName?: string
   additionalServices?: OrderAdditionalService[]
+  couponId?: string
 }
 
 export interface PriceDetail {
@@ -293,6 +310,10 @@ export interface PriceDetail {
   additionalServices?: OrderAdditionalService[]
   depositAmount: number
   totalAmount: number
+  actualAmount?: number
+  couponDiscount?: number
+  crossStoreReturnFee?: number
+  crossStoreReturnDistanceKm?: number
 }
 
 export interface ContactInfo {

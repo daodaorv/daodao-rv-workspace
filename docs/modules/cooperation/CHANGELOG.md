@@ -1,5 +1,58 @@
 # 合作方与渠道模块变更记录
 
+## 2026-10-15 · agency-source-authority-v1
+
+- 版本/日期：`2026.10.15-agency-source-authority-v1`，2026-10-15。
+- 变更文档：`docs/contract-sync.md`、`跨端共享业务定义.md`、`docs/后续开发目标与执行计划.md`、本 CHANGELOG。
+- 业务与代码：新增独立 `agency` 主体身份，代理商可提供车辆；来源候选和保存均要求有效 `agency` 与 `vehicle_source`，保留 `distributor` 渠道语义，不增加产权方。通用资源禁止新增、停用车辆来源，归因解析匹配 `Vehicle.sourceType/sourceOwnerId` 且重验全部资格，错误遗留关系不进入新来源分润。
+- API：新增来源分成条款 `PATCH .../partners/:id/resources/:bindingId/source-terms`，只维护当前有效来源关系的比例/有效期，车辆行锁后重读来源、关系及资格，同事务记录原因和前后审计，不提供创建/换绑能力。主体或来源变化返回 409，不改写既有订单快照。无新增 schema/migration，不自动把历史分销身份改为代理商。
+- 专业协作：Hooke 负责后端身份/来源审查，采纳 AND 资格、权威来源过滤和补齐合法条款维护入口；Fermat 负责 PC 身份、来源表单、只读绑定约束和条款操作；Codex 实现后端、隔离合同回归和最终整合。经营分配表/接口、经营收益叠加规则及门店代理身份切换不在本批混改。
+- 红绿与验证：已复现分销身份被当作代理商、独立 agency 不受支持、通用来源旁路及条款路由缺失，再实现修复。后端来源/管理/询价/分润专项 29/29；PC 专项 48/48，全量 781/781，根 lint/typecheck 及 PC build 通过。浏览器顺序复测 24/25：新增代理商自供车、PC 来源条款修改为 1200 基点、修改后来源不变通过，截图已检查；旧门店表单用例找不到“开始营业”仍失败。初次高并行验证曾有本人用例加载等待和营地事务超时，顺序复测均通过，不因此宣称性能验收完成。
+- 测试隔离修复：来源档案测试夹具移除已失效 `type/description` 字段及吞掉 Unknown argument 的回退，确保每例真实重置来源；新增历史快照断言自建订单，不依赖可能被其他测试删除的种子订单。已有订单快照保留测试使用自建持久化快照 fixture，不替代新订单全流程与并发撤权验收。所有可写测试由编排器创建并清理临时 `daodao_test_run_*` 库，未向开发库写入测试数据。
+- 证据与最终门禁：`output/cooperation-agency-final-focused.log`、`output/cooperation-agency-pc-focused.log`、`output/cooperation-agency-pc-all-final.log`、`output/cooperation-agency-browser-final.log`、`output/cooperation-agency-typecheck-final.log`、`output/cooperation-agency-pc-build-final.log`。根 `npm test` 最终复测后端 882/884，仅 `admin-stores.contract.test.ts` 的 creates cities and stores / returns store detail and updates profile fields 两项仍因当前门店归属契约返回 400 而未过；未改其他任务门店实现或放宽断言，后续端因根串行门禁未执行到，PC 与浏览器另行运行。根日志 `output/cooperation-agency-final-gate-rerun.log`；不能把专项通过视为整个持续目标完成。
+- 风险/回滚：不迁移开发库、不写生产数据、不发布或付款。暂停主体或任一来源资格后顺序执行的新归因会排除来源，但撤权与订单提交的严格并发屏障尚未建立。历史订单快照不回填；若回滚，来源资格及 PC 编辑入口须一起撤回，保留新建 agency 身份和审计记录，不通过删库/批量改分销身份回滚。本人车辆、经营分配、整备和采购全链路仍在原持续目标中。
+
+## 2026-10-15 · partner-inquiry-workbench-v1
+
+- 版本/日期：`2026.10.15-partner-inquiry-workbench-v1`，2026-10-15。
+- 变更文档：`docs/contract-sync.md`、`docs/后续开发目标与执行计划.md`、本 CHANGELOG。
+- 代码/API：新增合作方 PC 本人询价 API 封装、`/partner/service-inquiries` 页面、菜单及 `cooperation.inquiries.self` 目录权限；有效绑定合作方自动获得本人入口，不增加平台管理权限，实际请求仍实时检查主体状态与邀请。支持分页、状态筛选、本人报价、金额元/分校验、截止与选定禁改、防重复提交、失败保留草稿并刷新。无新增 schema/migration。
+- 资格修复：服务能力指定门店且未配置独立 `storeIds` 时按 PC 明示语义沿用主体范围；显式子范围继续收紧，非法或空配置拒绝，不能扩大主体门店权限。候选、发布、回复、选定共用规则。
+- 整备边界：合作方档案报价下拉排除整备，保存动作防御拒绝残留 `cleaning` 值；保留整备服务能力登记及既有归属门店显示，说明固定套餐任务入口。
+- 红绿与验证：先复现默认能力被排除、非法子范围被放行、本人权限缺失、导航入口缺失及整备报价残留，再实现修复。后端询价/服务能力/本人收益专项 20/20，Codex 独立 PC 专项 29/29、PC 全量 762/762，根 lint/typecheck 和 PC build 通过。隔离浏览器 23/24，新增供应商真实登录、报价 `123.45元→12345分`、平台选定后刷新保持金额且禁改通过，截图已检查；失败仍为旧门店表单用例找不到“开始营业”。移动端常规测试 200/200 与 smoke 守卫 3/3、小程序常规测试及隔离真实 HTTP 契约、移动端隔离就绪/数据库身份探针均通过；后者不等同整备现场全流程或真机验收。各次写测试由编排器创建并清理临时库，未写开发库。
+- 总闸门边界：根 `npm test` 后端 879/881，剩余 `admin-stores.contract.test.ts` 新增/编辑两项因门店归属新契约返回 400 未通过；本批不覆盖其他工作区门店改动或放宽业务校验。根链路因此未执行后续端，PC 全量与移动/小程序常规测试另行运行，不能标记完整门禁通过。日志：`output/cooperation-workbench-full-gate.log`、`output/cooperation-inquiry-workbench-contracts.log`、`output/cooperation-workbench-pc-focused.log`、`output/cooperation-workbench-pc-all.log`、`output/cooperation-workbench-browser.log`。
+- 专业协作：Hooke 负责资格/权限只读审查及 PC 整备报价清理；Fermat 负责本人询价页面、封装和 runtime 测试；Codex 实现资格、权限、导航，独立运行测试、增加真实浏览器闭环并整合文档。采纳主体范围优先、显式子范围不回退及选定后只读；跨主体车辆转配和收益叠加不在本批擅自开放。
+- 未完成/回滚：本人车辆与获配车、独立代理身份和经营分配、整备套餐管理/移动发布/通知/视频、采购履约应付及全量财务验收仍是原目标未完成项。本批未迁移开发库、未发布或付款；回滚需撤除新增本人页面/菜单/权限及对应封装，保留询价、报价和审计记录，不通过删库回滚。索引查询出现超时，最终刷新/复核结果须单独补记，不能以旧 ready 认定新文件已收录。
+
+## 2026-10-15 · procurement-inquiry-and-cleaning-scope-v1
+
+- 版本/日期：`2026.10.15-procurement-inquiry-and-cleaning-scope-v1`，2026-10-15。
+- 变更文档：`docs/contract-sync.md`、`docs/后续开发目标与执行计划.md`、本 CHANGELOG。
+- schema/migration：完成 `CooperationServiceInquiry/Response` 关联、邀请状态及可空待报价金额、选定快照；新增 `20261015150000_cooperation_service_inquiries`。仅在隔离临时测试库迁移，不迁移开发库。
+- API/页面：新增平台定向采购询价、有效供应商候选、本人报价回复、报价选定与取消；按账号、有效能力、合作门店、截止及状态隔离，供应商不返回其他报价或选定快照；回复与选定/取消通过父行锁串行化。PC 增加供应商采购询价页面和菜单，选定不生成付款或应付。
+- 整备安全：必须选门店和数据库启用套餐，阻断客户端自填快照；按目录的服务/门店组合过滤可抢整备单；接单条件精确比较读取时执行目录，变更后冲突而非覆盖新指派；旧平台及合作方报价接口禁止整备。补套餐权限钩子，PC 整备提交不携带残留执行主体。
+- 验证证据：本批六个后端专项文件 28/28（含营地/旅游、并发选定、来源绑定及整备范围）；PC 全部单测 733/733（询价接口 2 项）；根 lint/typecheck、PC build 和 Prisma validate 通过。隔离 PC 浏览器复测 22/23，通过新增询价页真实列表及供应商候选请求；门店表单旧用例找不到“开始营业”失败，未修改其他工作区门店页面以掩盖失败。
+- 总闸门边界：根 `npm test` 在后端停下，初次 874/879，失败涉及来源关系旧断言、门店两项、租金和钱包两项；来源断言已按新需求修正并专项复测。租金/钱包两组单独运行 33/33，表明仍需排查全量执行中的跨用例状态影响，不能视为全量通过。移动端与小程序及完整隔离 HTTP 未在根命令中执行到。日志：`output/cooperation-goal-verification.log`、`output/cooperation-focused-tests.log`、`output/cooperation-pricing-isolation.log`、`output/cooperation-pc-tests.log`、`output/cooperation-pc-isolated-rerun.log`。
+- 专业协作：后端/权限 Agent Hooke 只读审查整备门店泄露、套餐伪造和接单/指派竞态；采纳前两项修复及第三项精确比较更新方案。Codex 实现并独立运行隔离合同测试；未以 Agent 静态结论代替动态验证。
+- 未完成：供应商 PC 工作台、采购履约与应付、整备套餐管理/移动发布/通知/视频、来源与经营分配全链路及财务完整验收。HBuilderX、真机、外部通知和正式资金渠道未验收。
+- 兼容/回滚：不增加产权方，不回写历史分润。回滚需同时撤下新增页面、路由和接口，保留已形成的询价及审计数据；不得通过删除开发库或业务记录完成回滚。既有开发库尚未应用新增询价迁移，旧运行后端未自动更新。
+
+## 2026-10-15 · store-ownership-profile-view-v1
+
+- 版本/日期：`2026.10.15-store-ownership-profile-view-v1`，2026-10-15。
+- 代码/API：合作方档案新增只读“归属门店”数据，读取 `Store.ownerPartnerId` 关系并返回城市、门店类型、状态和异地还车资格；不复用合作方的服务覆盖门店列表。
+- 验证与边界：后端与 PC typecheck、PC 构建通过；合作方归属门店的隔离 HTTP 合同及完整浏览器验收尚待补充。
+
+## 2026-10-15 · fixed-service-package-work-order-v1
+
+- 版本/日期：`2026.10.15-fixed-service-package-work-order-v1`，2026-10-15。
+- 业务规则：整备清洁使用平台维护的固定套餐和固定执行价；平台或门店发布任务时选择启用套餐，执行人员接单、上传照片/视频、提交完工，门店/平台验收或退回整改。整备不进入询价、报价和比价流程。维修、营地、旅游路线仍保留各自的报价或采购边界。
+- 代码/schema/API：新增 `ServicePackage` 固定整备套餐模型和迁移；新增 `/api/admin/v1/service-packages` 查询/创建接口；整备工单发布支持 `packageId`，服务项目、版本和固定金额写入工单需求快照；车辆来源规则允许代理商作为车辆来源方，车辆来源绑定统一使用 `vehicle_source` 关系。
+- 执行规则：整备发布不绑定具体执行主体；所有符合门店和服务目录范围的整备人员均可看到待接单工单，首位接单者在事务中自动绑定执行主体。维修等服务仍按原规则要求指定执行主体；车辆来源变更不影响已有独立代理经营关系。
+- 前端：PC 统一服务工单发布页增加整备套餐选择，选择套餐后自动带出固定执行价且不再要求选择执行主体；移动管理端展示套餐名称、固定价格和服务项目，并继续复用接单、证据上传、完工提交和退回整改链路。
+- 验证：后端 typecheck、PC/mobile typecheck、根 lint、固定套餐价格与车辆来源规则单测、服务工单合同测试 9/9、PC 隔离浏览器测试 22/22 通过；写入型测试均通过仓库临时 `daodao_test_run_*` 测试库编排器运行。
+- 兼容/回滚：新增表和接口为增量变更；旧维修工单不要求套餐；若回滚应用代码，迁移表和既有工单数据保留，不删除历史服务工单或结算记录。
+
 ## 2026-10-14 · v2026.10.14-service-vehicle-copy-no-vin
 
 - 版本/日期：`2026.10.14-service-vehicle-copy-no-vin-v1`，2026-10-14。

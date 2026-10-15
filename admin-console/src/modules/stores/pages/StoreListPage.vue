@@ -104,7 +104,11 @@
       @size-change="handlePageSizeChange"
     />
 
-    <el-drawer v-model="editorVisible" size="640px" :title="createVisible ? '新增门店' : '门店配置'" @opened="renderStoreMap(editForm)" @close="disposeStoreMap">
+    <section v-if="editorVisible" class="store-editor-page">
+      <header class="store-editor-page__header">
+        <div><p class="eyebrow">门店资料</p><h2>{{ createVisible ? '新增门店' : '门店配置' }}</h2></div>
+        <el-button @click="editorVisible = false">返回门店列表</el-button>
+      </header>
       <div v-if="createVisible || selectedStoreDetail" class="drawer-body">
         <el-descriptions v-if="!createVisible && selectedStoreDetail" :column="1" border>
           <el-descriptions-item label="门店">{{ selectedStoreDetail.name }}</el-descriptions-item>
@@ -127,9 +131,19 @@
             <el-form-item label="门店名称"><el-input v-model="createForm.name" /></el-form-item>
           </template>
           <el-form-item label="门店类型">
-            <el-select v-model="editForm.storeType">
+            <el-select v-model="editForm.storeType" @change="handleStoreTypeChange">
               <el-option v-for="option in STORE_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
             </el-select>
+          </el-form-item>
+          <el-form-item v-if="editForm.storeType !== 'direct'" :label="editForm.storeType === 'agency' ? '所属代理商' : '所属合作商'" required>
+            <el-select v-model="editForm.ownerPartnerId" filterable remote clearable :remote-method="searchOwnerPartners" :loading="ownerPartnerLoading" placeholder="搜索并选择对应合作方" @focus="loadOwnerPartners">
+              <el-option v-for="option in ownerPartnerOptions" :key="option.id" :label="`${option.name}（${option.partnerNo}）`" :value="option.id" />
+            </el-select>
+            <small class="field-hint">该归属主体会在合作方资料中反向显示此门店，并用于后续分润归集。</small>
+          </el-form-item>
+          <el-form-item label="异地还车">
+            <el-checkbox v-model="editForm.supportsCrossStoreReturn">支持作为异地还车门店</el-checkbox>
+            <small class="field-hint">费用规则由增值费用中心全国统一配置，门店这里只维护是否参与门店候选范围。</small>
           </el-form-item>
           <el-form-item label="地址">
             <el-input v-model="editForm.address">
@@ -364,7 +378,7 @@
           </div>
         </el-form>
       </div>
-    </el-drawer>
+    </section>
 
     <el-drawer v-model="storeVehiclesVisible" size="720px" title="门店车辆">
       <div class="drawer-actions">
@@ -432,6 +446,7 @@ import {
   deleteAdminCity,
   fetchAdminStoreConfigurationOptions,
   fetchAdminStoreDetail,
+  fetchAdminStoreOwnerPartners,
   fetchAdminStores,
   fetchCities,
   geocodeAddress,
@@ -443,7 +458,7 @@ import {
 } from '@/api/store'
 import { fetchMapClientConfig } from '@/api/system'
 import { fetchAdminVehicles, updateAdminVehicleProfile, updateAdminVehicleStatus } from '@/api/vehicles'
-import type { AdminStoreConfigurationOptionsPayload, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types/stores'
+import type { AdminStoreConfigurationOptionsPayload, AdminStoreOwnerPartnerOption, AdminStoreRecord, CityItem, LocationGeocodePayload } from '@/api/types/stores'
 import {
   buildAdminCityDeletePlan,
   buildAdminCityUpdatePlan,
@@ -521,6 +536,9 @@ const notificationAccountOptions = computed(() => storeConfigurationOptions.valu
 const assigneeOptions = computed(() => storeConfigurationOptions.value?.assignees ?? [])
 const channelOptions = computed(() => storeConfigurationOptions.value?.channelOptions ?? [])
 const taskTypeOptions = computed(() => storeConfigurationOptions.value?.taskTypeOptions ?? [])
+const ownerPartnerOptions = ref<AdminStoreOwnerPartnerOption[]>([])
+const ownerPartnerKeyword = ref('')
+const ownerPartnerLoading = ref(false)
 
 const storeRows = computed(() =>
   stores.value.map((store) => ({
@@ -893,6 +911,41 @@ async function openCreateDrawer() {
   createForm.value = createAdminStoreCreateForm(null)
   locatedCreateAddress.value = ''
   createVisible.value = true
+  ownerPartnerOptions.value = []
+  await nextTick()
+  void renderStoreMap(createForm.value)
+}
+
+async function loadOwnerPartners(keyword = ownerPartnerKeyword.value) {
+  const storeType = editForm.value.storeType
+  if (storeType !== 'agency' && storeType !== 'partner') {
+    ownerPartnerOptions.value = []
+    return
+  }
+  ownerPartnerLoading.value = true
+  ownerPartnerKeyword.value = keyword
+  try {
+    const result = await fetchAdminStoreOwnerPartners({ storeType, keyword, page: 1, pageSize: 100 })
+    ownerPartnerOptions.value = result.items
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '合作方列表加载失败'
+  } finally {
+    ownerPartnerLoading.value = false
+  }
+}
+
+function searchOwnerPartners(keyword: string) {
+  void loadOwnerPartners(keyword)
+}
+
+function handleStoreTypeChange(value: string) {
+  if (value === 'direct') {
+    editForm.value.ownerPartnerId = null
+    ownerPartnerOptions.value = []
+    return
+  }
+  editForm.value.ownerPartnerId = null
+  void loadOwnerPartners('')
 }
 
 function getCityOperationMessage(message: string) {
@@ -1248,6 +1301,31 @@ onMounted(async () => {
   display: grid;
   gap: 16px;
 }
+
+.store-editor-page {
+  display: grid;
+  gap: 18px;
+  min-height: calc(100vh - 32px);
+  padding: 24px;
+  background: var(--dd-card, #fff);
+  border: 1px solid var(--dd-line);
+  border-radius: 16px;
+}
+
+.store-editor-page__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-bottom: 14px;
+  background: var(--dd-card, #fff);
+  border-bottom: 1px solid var(--dd-line);
+}
+
+.store-editor-page__header h2 { margin: 0; }
 
 .store-media,
 .store-media__controls {
