@@ -59,6 +59,7 @@ describe('本人询价真实 Vue 页面', () => {
     let resolveReply!: (value: Response) => void
     let posts = 0
     const fetch = vi.fn().mockImplementation((_url: string, init: RequestInit) => {
+      if (_url.includes('/my-procurement-orders')) return Promise.resolve(json({ items: [], total: 0 }))
       if (init.method === 'POST') { posts++; return new Promise<Response>(resolve => { resolveReply = resolve }) }
       return Promise.resolve(json({ items: [inquiry()], total: 1 }))
     })
@@ -73,7 +74,7 @@ describe('本人询价真实 Vue 页面', () => {
     expect(JSON.parse(fetch.mock.calls.find(call => call[1].method === 'POST')![1].body)).toEqual({ priceCents: 12345, pricingUnit: 'per_person', note: '包工包料' })
     resolveReply(json({ id: 'r1' })); await flush()
     expect(host.textContent).toContain('报价已提交')
-    expect(fetch.mock.calls.filter(call => call[1].method !== 'POST')).toHaveLength(2)
+    expect(fetch.mock.calls.filter(call => call[1].method !== 'POST')).toHaveLength(3)
   })
 
   it.each(['1.001', '-1', '1e3', '21474836.48', ''])('拒绝无效金额 %s，不发写请求', async amount => {
@@ -104,6 +105,7 @@ describe('本人询价真实 Vue 页面', () => {
   it('冲突后保留金额和说明，刷新为已选定并禁止再提交', async () => {
     let reads = 0
     const fetch = vi.fn().mockImplementation((_url: string, init: RequestInit) => {
+      if (_url.includes('/my-procurement-orders')) return Promise.resolve(json({ items: [], total: 0 }))
       if (init.method === 'POST') return Promise.resolve(json('询价已选定报价', 409))
       reads++
       return Promise.resolve(json({ items: [inquiry(reads > 1 ? { status: 'awarded' } : {})], total: 1 }))
@@ -126,6 +128,7 @@ describe('本人询价真实 Vue 页面', () => {
   it('刷新失败展示错误并保留草稿，成功重试后可恢复回复', async () => {
     let reads = 0
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init: RequestInit) => {
+      if (_url.includes('/my-procurement-orders')) return Promise.resolve(json({ items: [], total: 0 }))
       if (init.method === 'POST') return Promise.resolve(json('网络繁忙', 503))
       reads++
       return Promise.resolve(reads === 2 ? json('刷新失败', 503) : json({ items: [inquiry()], total: 1 }))

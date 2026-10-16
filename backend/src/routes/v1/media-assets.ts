@@ -243,6 +243,17 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       const contact = await app.prisma.contact.findFirst({ where: { id: reference.ownerId, accountId: request.user.sub }, select: { accountId: true, driverLicenseFront: true, driverLicenseBack: true } })
       const config = await resolveOssConfig(app.prisma)
       return Boolean(contact && (reference.field === 'driverLicenseFront' ? contact.driverLicenseFront : contact.driverLicenseBack) === asset.id && matchesMediaObjectKey(asset.objectKey, { domain: 'users', entityId: contact.accountId, purpose: 'driver-license', visibility: 'private' }, config.pathPrefix))
+    })),
+    ...privateReferences.filter((reference: any) => reference.ownerType === 'cooperation_procurement_order').map((reference: any) => tryCheck(async () => {
+      if (reference.field !== 'completionEvidence' || reference.purpose !== 'completion-evidence') return false
+      const order = await app.prisma.cooperationProcurementOrder.findUnique({ where: { id: reference.ownerId }, select: { id: true, partnerId: true, evidenceAssetIds: true } })
+      const config = await resolveOssConfig(app.prisma)
+      if (!order || !containsAsset(order.evidenceAssetIds, asset.id) || !matchesMediaObjectKey(asset.objectKey, { domain: 'cooperation-procurement-orders', entityId: order.id, purpose: 'completion-evidence', visibility: 'private' }, config.pathPrefix)) return false
+      const partner = await app.prisma.cooperationPartner.findUnique({ where: { id: order.partnerId }, select: { accountId: true, status: true } })
+      if (partner?.accountId === request.user.sub && partner.status === 'active') return true
+      if (request.user.userType !== 'pc_admin') return false
+      await ensureAdminActionPermission(app, request as any, 'cooperation.services.manage')
+      return true
     }))
   ])
 

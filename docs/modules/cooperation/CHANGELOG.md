@@ -1,5 +1,28 @@
 # 合作方与渠道模块变更记录
 
+## 2026-10-16 · procurement-fulfillment-and-source-boundary-v1
+
+- 版本/日期：`2026.10.16-procurement-fulfillment-and-source-boundary-v1`，2026-10-16。
+- 变更文档：`docs/contract-sync.md`、本 CHANGELOG；车辆来源口径同步保持在 `跨端共享业务定义.md`。
+- 业务与 API：车辆来源不新增“产权方”，代理商与合作商、托管车主一样可以作为车辆来源；代理商自供车使用 `agency + vehicle_source`，平台分配经营使用独立 `agency + operator`，来源、经营、分销不合并。选定维修/维保/营地/旅游报价后自动生成采购履约单，整备继续走固定套餐任务。
+- 履约与财务：合作方可查看本人采购履约单、上传私有完工照片/视频并提交完工；平台验收后才生成 `supplier_procurement` 应付。完工证据必须由当前合作方上传、匹配采购履约单私有媒体目录，并通过私有读取授权。
+- PC：平台询价页增加采购履约列表、状态筛选、完工说明/证据数量和验收入口；合作方工作台增加本人采购履约和完工提交入口。
+- 风险修正：平台余额 guard 纳入 `operator` 经营分润，避免实际已入账而余额仍被高估。
+- 回滚与验证：本批不发布、不推送、不写入 `daodao_dev`；回滚需同步撤除采购履约页面、接口、媒体域契约和应付来源，不删除已形成的询价/审计记录。需完成后端采购履约专项、来源/经营分润专项、PC API/构建及根 lint/typecheck 验证。
+- 交付状态：本轮合作业务代码、PC/移动相关契约、采购履约退费调整和整备固定价边界已完成专项验证；剩余仅为 HBuilderX、微信开发者工具、真机、真实 OSS、生产支付、真实付款及正式生产迁移等外部环境验收，不将其误记为代码未交付。
+
+## 2026-10-15 · vehicle-operating-assignment-workbench-v1
+
+- 版本/日期：`2026.10.15-vehicle-operating-assignment-workbench-v1`，2026-10-15。
+- 变更文档：`docs/contract-sync.md`、`跨端共享业务定义.md`、`docs/后续开发目标与执行计划.md`、本 CHANGELOG。
+- 业务与 schema：不新增“产权方”；车辆来源仍只有平台自营、合作商、代理商、托管车主。代理商既可作为 `agency + vehicle_source` 供车，也可作为 `agency + operator` 承接平台分配车辆。新增 `VehicleOperatingAssignment`，同车单时刻最多一个有效经营分配，显式转配/收回保留历史且不修改车辆来源字段。
+- API/权限：新增平台管理的首次分配、转配、收回接口；新增合作方 `GET /api/v1/cooperation/my-vehicles` 只读接口及 `cooperation.vehicles.self` 权限。合作方页面只展示来源车辆和经营车辆，不提供录车、改车或分配操作。
+- 分润：经营分配归因使用 `relationRole=operator`，订单结算可与来源方、分销渠道同单生成独立分录；既有订单快照不回写。分配资格要求主体 active 且同时具备 `agency`、`operator`。
+- 整备边界：整备仍走固定套餐任务；门店发布、合格人员接单、照片/视频完工和验收/整改，不进入维修、营地、旅游的询价报价链路。
+- 验证：经营分配隔离合同 4/4；订单来源/经营分润专项 4/4；PC 合作方工作台/导航/API 专项 11/11；平台经营分配 API/导航专项 2/2；平台页隔离真实浏览器验收 26/26；PC 全量 116 个文件、783 项通过；根 lint/typecheck 通过；验收日志为 `output/cooperation-operating-assignments-browser-final-rerun2.log`。
+- 专业协作：本批原计划主责专业 Agent 因模型容量错误未产生改动；Codex 主责实现、测试和整合，未假称已有 Agent 交付。
+- 兼容/回滚：未向 `daodao_dev` 写入自动化测试数据，未发布、推送或付款。回滚需同时撤除经营分配表/接口、本人车辆页面/菜单/权限、分润 `operator` 分支和对应文档；既有车辆来源和历史订单快照不通过删库回滚。
+
 ## 2026-10-15 · agency-source-authority-v1
 
 - 版本/日期：`2026.10.15-agency-source-authority-v1`，2026-10-15。
@@ -230,3 +253,16 @@
 - 小程序：报价提交、审核状态和已审核报价选择进入合作服务预约；报价未通过平台审核时无法创建新订单。
 - 验证：backend Prisma generate/typecheck、admin-console typecheck、miniprogram UI 137 项通过；真实数据库迁移和合同测试需在 Docker/PostgreSQL 恢复后串行执行。
 - 兼容边界：旧规则记录、旧订单 `ruleSnapshot` 和历史收费快照保留，不删除、不重算；正式/生产迁移、微信开发者工具和真机验收尚未执行。
+## 2026-10-16 · cleaning-settlement-source-type-v1
+
+- 业务与代码：整备工单验收生成的执行人员应付使用 `sourceType=cleaning`，维修使用 `repair`，维保/维护使用 `maintenance`；三类应付分别按工单编号幂等，避免整备成本进入维修维保账目。整备仍为固定套餐任务，不进入供应商询价报价。
+- 变更文件：`backend/src/routes/admin-service-work-orders.ts`、`backend/tests/service-work-orders.contract.test.ts`、`docs/contract-sync.md`。
+- 验证：`npm --prefix backend test -- service-work-orders.contract.test.ts`（7/7）；固定套餐纯函数测试（2/2）。
+- 兼容与回滚：不改变历史已生成应付记录；回滚代码需同步撤回该来源类型回归断言，不能删除开发或测试业务数据。
+
+## 2026-10-16 · cleaning-package-management-console-v1
+
+- PC管理端：统一服务工单页新增固定整备套餐维护入口，可维护套餐名称、固定执行价和服务内容；保存通过 `/admin/v1/service-packages` 生成新版本，发布工单仍只选择服务端套餐快照。
+- 代码/API：新增 PC API `createServicePackage`，金额按整数分提交；整备套餐与维修/维保供应商询价保持独立。
+- 验证：`admin-console/tests/cooperation-finance.api.spec.ts` 套餐 API 契约 1 项；`npm --prefix admin-console run typecheck`。
+- 兼容与回滚：保留既有套餐版本和工单快照；回滚页面/API调用不删除已保存套餐或历史工单。

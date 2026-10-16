@@ -1,0 +1,209 @@
+{
+  "id": "2026-10-15-223649",
+  "generated_at": "2026-10-15T14:36:49.7012897Z",
+  "language": "zh",
+  "pages": [
+    {
+      "slug": "1-xiang-mu-zong-lan",
+      "title": "项目总览",
+      "file": "1-xiang-mu-zong-lan.md",
+      "section": "快速开始",
+      "level": "Beginner"
+    },
+    {
+      "slug": "2-kuai-su-qi-dong",
+      "title": "快速启动",
+      "file": "2-kuai-su-qi-dong.md",
+      "section": "快速开始",
+      "level": "Beginner"
+    },
+    {
+      "slug": "3-ben-di-huan-jing-yu-gong-ju-lian",
+      "title": "本地环境与工具链",
+      "file": "3-ben-di-huan-jing-yu-gong-ju-lian.md",
+      "section": "快速开始",
+      "group": "开发环境与验证",
+      "level": "Beginner"
+    },
+    {
+      "slug": "4-shu-ju-ku-yu-ce-shi-ge-chi",
+      "title": "数据库与测试隔离",
+      "file": "4-shu-ju-ku-yu-ce-shi-ge-chi.md",
+      "section": "快速开始",
+      "group": "开发环境与验证",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "5-chang-yong-kai-fa-yu-yan-zheng-ming-ling",
+      "title": "常用开发与验证命令",
+      "file": "5-chang-yong-kai-fa-yu-yan-zheng-ming-ling.md",
+      "section": "快速开始",
+      "group": "开发环境与验证",
+      "level": "Beginner"
+    },
+    {
+      "slug": "6-ci-cd-yu-sheng-chan-fa-bu",
+      "title": "CI/CD 与生产发布",
+      "file": "6-ci-cd-yu-sheng-chan-fa-bu.md",
+      "section": "快速开始",
+      "group": "开发环境与验证",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "7-si-duan-tong-gou-yu-fen-gong",
+      "title": "四端同构与分工",
+      "file": "7-si-duan-tong-gou-yu-fen-gong.md",
+      "section": "深入解析",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "8-hou-duan-jie-kou-jia-gou-yu-lu-you-bian-jie",
+      "title": "后端接口架构与路由边界",
+      "file": "8-hou-duan-jie-kou-jia-gou-yu-lu-you-bian-jie.md",
+      "section": "深入解析",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "9-shu-ju-ku-mo-xing-yu-gong-xiang-ye-wu-dui-xiang",
+      "title": "数据库模型与共享业务对象",
+      "file": "9-shu-ju-ku-mo-xing-yu-gong-xiang-ye-wu-dui-xiang.md",
+      "section": "深入解析",
+      "level": "Advanced"
+    },
+    {
+      "slug": "10-kua-duan-qi-yue-yu-dan-shi-shi-yuan",
+      "title": "跨端契约与单一事实源",
+      "file": "10-kua-duan-qi-yue-yu-dan-shi-shi-yuan.md",
+      "section": "深入解析",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "11-che-liang-zhu-shu-ju-yu-pin-pai-che-xing-ku",
+      "title": "车辆主数据与品牌车型库",
+      "file": "11-che-liang-zhu-shu-ju-yu-pin-pai-che-xing-ku.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "12-zu-ren-ding-dan-ku-cun-yu-zhi-fu-tui-kuan",
+      "title": "租赁订单、库存与支付退款",
+      "file": "12-zu-ren-ding-dan-ku-cun-yu-zhi-fu-tui-kuan.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Advanced"
+    },
+    {
+      "slug": "13-tuo-guan-che-zhu-he-yan-yu-jing-tai-ting-fang",
+      "title": "托管、车主核验与静态停放",
+      "file": "13-tuo-guan-che-zhu-he-yan-yu-jing-tai-ting-fang.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "14-shang-cheng-xiao-shou-yu-zhong-chou",
+      "title": "商城、销售与众筹",
+      "file": "14-shang-cheng-xiao-shou-yu-zhong-chou.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Advanced"
+    },
+    {
+      "slug": "15-ying-di-lu-you-yu-qi-ye-fu-wu",
+      "title": "营地、旅游与企业服务",
+      "file": "15-ying-di-lu-you-yu-qi-ye-fu-wu.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "16-shou-hou-lu-yue-ren-wu-yu-yan-shou-qian-shu",
+      "title": "售后、履约任务与验收签署",
+      "file": "16-shou-hou-lu-yue-ren-wu-yu-yan-shou-qian-shu.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "17-she-qu-nei-rong-yu-bang-zhu-zhong-xin",
+      "title": "社区、内容与帮助中心",
+      "file": "17-she-qu-nei-rong-yu-bang-zhu-zhong-xin.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "18-cai-wu-fen-run-yu-gong-ying-shang-jie-suan",
+      "title": "财务分润与供应商结算",
+      "file": "18-cai-wu-fen-run-yu-gong-ying-shang-jie-suan.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Advanced"
+    },
+    {
+      "slug": "19-ying-xiao-zeng-chang-yu-yong-hu-quan-yi",
+      "title": "营销增长与用户权益",
+      "file": "19-ying-xiao-zeng-chang-yu-yong-hu-quan-yi.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "20-tong-jie-dai-yu-ke-hu-fu-wu",
+      "title": "统一接待与客户服务",
+      "file": "20-tong-jie-dai-yu-ke-hu-fu-wu.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "21-dian-zi-he-tong-yu-xie-yi-zhong-xin",
+      "title": "电子合同与协议中心",
+      "file": "21-dian-zi-he-tong-yu-xie-yi-zhong-xin.md",
+      "section": "深入解析",
+      "group": "核心业务域",
+      "level": "Advanced"
+    },
+    {
+      "slug": "22-mei-ti-zi-yuan-yu-oss-bi-huan",
+      "title": "媒体资源与 OSS 闭环",
+      "file": "22-mei-ti-zi-yuan-yu-oss-bi-huan.md",
+      "section": "深入解析",
+      "group": "基础设施与工程质量",
+      "level": "Advanced"
+    },
+    {
+      "slug": "23-zhang-hao-quan-xian-shen-ji-yu-an-quan-ji-xian",
+      "title": "账号权限、审计与安全基线",
+      "file": "23-zhang-hao-quan-xian-shen-ji-yu-an-quan-ji-xian.md",
+      "section": "深入解析",
+      "group": "基础设施与工程质量",
+      "level": "Advanced"
+    },
+    {
+      "slug": "24-ce-shi-ti-xi-yu-yan-shou-men-jin",
+      "title": "测试体系与验收门禁",
+      "file": "24-ce-shi-ti-xi-yu-yan-shou-men-jin.md",
+      "section": "深入解析",
+      "group": "基础设施与工程质量",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "25-bu-shu-yun-wei-yu-bei-fen-hui-fu",
+      "title": "部署、运维与备份恢复",
+      "file": "25-bu-shu-yun-wei-yu-bei-fen-hui-fu.md",
+      "section": "深入解析",
+      "group": "基础设施与工程质量",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "26-wen-dang-zhi-li-yu-mo-kuai-ban-ben-ji-lu",
+      "title": "文档治理与模块版本记录",
+      "file": "26-wen-dang-zhi-li-yu-mo-kuai-ban-ben-ji-lu.md",
+      "section": "深入解析",
+      "group": "基础设施与工程质量",
+      "level": "Beginner"
+    }
+  ]
+}

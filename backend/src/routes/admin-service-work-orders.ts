@@ -123,9 +123,12 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
       const directory = await tx.serviceExecutorDirectory.findUnique({ where: { id: workOrder.executorDirectoryId } }); if (!directory) throw createHttpError(409, '执行主体不存在，不能生成应付')
       const acceptanceSnapshot = { acceptedById: request.user.sub, acceptedAt: new Date().toISOString(), note: body.note, executorDirectoryId: directory.id, executorAmountCents: workOrder.executorAmountCents, evidence: workOrder.evidence }
       const updated = await tx.serviceWorkOrder.update({ where: { id }, data: { status: 'completed', acceptanceSnapshot } })
+      const serviceCode = workOrder.serviceCode ?? workOrder.serviceType
+      const payableSourceType = serviceCode === 'cleaning' ? 'cleaning' : serviceCode === 'repair' ? 'repair' : 'maintenance'
+      const payableSubjectId = directory.subjectType === 'partner' ? directory.partnerId! : directory.accountId!
       await tx.supplierSettlement.upsert({
-        where: { subjectId_sourceType_sourceId: { subjectId: directory.subjectType === 'partner' ? directory.partnerId! : directory.accountId!, sourceType: (workOrder.serviceCode ?? workOrder.serviceType) === 'repair' ? 'repair' : 'maintenance', sourceId: workOrder.id } },
-        create: { subjectId: directory.subjectType === 'partner' ? directory.partnerId! : directory.accountId!, subjectType: directory.subjectType, sourceType: (workOrder.serviceCode ?? workOrder.serviceType) === 'repair' ? 'repair' : 'maintenance', sourceId: workOrder.id, sourceNo: workOrder.workOrderNo, quotedCents: workOrder.executorAmountCents, approvedCents: workOrder.executorAmountCents, privateCostSnapshot: { workOrderNo: workOrder.workOrderNo, serviceType: workOrder.serviceCode ?? workOrder.serviceType, executorDirectoryId: directory.id, subjectType: directory.subjectType, subjectId: directory.subjectType === 'partner' ? directory.partnerId : directory.accountId, assigneeId: workOrder.assigneeId, executorAmountCents: workOrder.executorAmountCents, note: body.note }, createdById: request.user.sub },
+        where: { subjectId_sourceType_sourceId: { subjectId: payableSubjectId, sourceType: payableSourceType, sourceId: workOrder.id } },
+        create: { subjectId: payableSubjectId, subjectType: directory.subjectType, sourceType: payableSourceType, sourceId: workOrder.id, sourceNo: workOrder.workOrderNo, quotedCents: workOrder.executorAmountCents, approvedCents: workOrder.executorAmountCents, privateCostSnapshot: { workOrderNo: workOrder.workOrderNo, serviceType: serviceCode, executorDirectoryId: directory.id, subjectType: directory.subjectType, subjectId: payableSubjectId, assigneeId: workOrder.assigneeId, executorAmountCents: workOrder.executorAmountCents, note: body.note }, createdById: request.user.sub },
         update: {}
       })
       const sourcePartners = !workOrder.commissionSnapshot && workOrder.vehicleId

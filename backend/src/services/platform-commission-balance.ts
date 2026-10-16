@@ -13,7 +13,7 @@ export function calculatePlatformCommissionBalance(platform: Allocation, allocat
   if (!snapshot) return null
   const operatingCents = platform.amountCents - platform.adjustmentCents
   if (!Array.isArray(snapshot.partners) && !Array.isArray(snapshot.sourcePartners)) return null
-  const extras = (snapshot.partners ?? []).filter(item => ['vehicle_source', 'distributor'].includes(item.relationRole) && item.basisPoints > 0)
+  const extras = (snapshot.partners ?? []).filter(item => ['vehicle_source', 'operator', 'distributor'].includes(item.relationRole) && item.basisPoints > 0)
     .map(item => ({ partyId: item.partnerId, partyRole: item.relationRole }))
     .concat((snapshot.sourcePartners ?? []).filter(item => item.basisPoints > 0).map(item => ({ partyId: item.partnerId, partyRole: 'vehicle_source' })))
   let extraCommissionCents = 0

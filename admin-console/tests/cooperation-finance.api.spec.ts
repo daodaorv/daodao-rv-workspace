@@ -78,4 +78,10 @@ describe('合作财务与现场工单 API 契约', () => {
     await workOrders.getServiceWorkOrderTimeline('work/a')
     expect(mocks.request).toHaveBeenLastCalledWith('/admin/v1/service-work-orders/work%2Fa/timeline')
   })
+
+  it('整备套餐维护使用独立固定价接口并以分提交', async () => {
+    const body = { serviceCode: 'cleaning', name: '标准回场整备', fixedAmountCents: 6000, items: [{ code: 'clean', name: '车内清洁', required: true }] }
+    await workOrders.createServicePackage(body)
+    expect(mocks.request).toHaveBeenLastCalledWith('/admin/v1/service-packages', { method: 'POST', body: JSON.stringify(body) })
+  })
 })

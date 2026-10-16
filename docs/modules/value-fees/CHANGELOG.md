@@ -10,3 +10,4 @@
 - **兼容与回滚**：`store_fee` 仅保留读取摘要，写入返回 410；迁移失败行写入 `ValueFeeMigrationIssue`，可依据台账修正后重跑迁移。发布前需在隔离库完成全量测试并复核真实数据备份。
 - **2026-10-15 / 0.2.0**：补齐旧 `store_fee.crossStoreReturnRules` 到平台级 `rental-cross-store-return` 的增量迁移；规则解析为基础费、免费距离、每公里费用和 1 公里进位单位，无法映射的启用规则写入 `ValueFeeMigrationIssue`。
 - **验证与边界**：订单创建和报价只读取 active 的平台统一规则，并把规则版本、距离和金额冻结到 `Order.pricingSnapshot`；迁移已通过临时测试库的全量迁移链路，未对 `daodao_dev` 执行写入。旧系统配置仍可只读审计，不能作为运行时计费事实源。
+- **2026-10-15 缺陷修复**：统一费用迁移对旧 `pricingMode=fixed` 规则写入 `perKmFeeCents=0`，运行时同时读取 `ValueFee.pricingUnit` 并确保 `per_order` 仅收基础费用；新增固定计费回归测试。兼容边界为已生成但尚未使用的错误费用项需重新应用迁移或人工核对后修正，已冻结的历史订单金额不回填。

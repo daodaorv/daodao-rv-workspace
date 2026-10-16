@@ -2471,6 +2471,7 @@ model CooperationPartner {
   serviceCapabilities CooperationPartnerServiceCapability[]
   serviceQuotes       CooperationPartnerServiceQuote[]
   inquiryResponses    CooperationServiceInquiryResponse[]
+  procurementOrders   CooperationProcurementOrder[]
   ownedStores         Store[]                    @relation("StoreOwner")
   vehicleOperatingAssignments VehicleOperatingAssignment[]
 
@@ -2556,6 +2557,7 @@ model CooperationServiceInquiry {
   createdAt       DateTime                            @default(now())
   updatedAt       DateTime                            @updatedAt
   responses       CooperationServiceInquiryResponse[]
+  procurementOrder CooperationProcurementOrder?
 
   @@index([businessType, serviceType, status, createdAt], map: "CooperationInquiry_business_service_status_created_idx")
   @@index([status, responseDueAt])
@@ -2575,10 +2577,45 @@ model CooperationServiceInquiryResponse {
   updatedAt   DateTime              @updatedAt
   inquiry     CooperationServiceInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
   partner     CooperationPartner   @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  procurementOrder CooperationProcurementOrder?
 
   @@unique([inquiryId, partnerId])
   @@index([partnerId, status, createdAt], map: "CooperationInquiryResponse_partner_status_created_idx")
   @@index([inquiryId, status, priceCents], map: "CooperationInquiryResponse_inquiry_status_price_idx")
+}
+
+model CooperationProcurementOrder {
+  id                    String                         @id
+  procurementNo         String                         @unique
+  inquiryId             String                         @unique
+  responseId            String                         @unique
+  partnerId             String
+  businessType          String
+  serviceType           String
+  serviceName           String
+  storeIds              Json
+  requirementSnapshot   Json
+  quotedCents           Int
+  pricingUnit           String
+  quoteSnapshot         Json
+  status                String                         @default("pending_fulfillment")
+  completionNote        String?
+  evidenceAssetIds      Json                           @default("[]")
+  completedAt           DateTime?
+  acceptanceSnapshot    Json?
+  acceptedAt            DateTime?
+  acceptedById          String?
+  createdById           String
+  updatedById           String
+  createdAt             DateTime                       @default(now())
+  updatedAt             DateTime                       @updatedAt
+  inquiry               CooperationServiceInquiry     @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  response              CooperationServiceInquiryResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  partner               CooperationPartner            @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, status, createdAt])
+  @@index([status, createdAt])
+  @@index([businessType, serviceType, status])
 }
 
 model DistributionChannelCode {
