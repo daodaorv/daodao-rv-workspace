@@ -8,7 +8,7 @@
 - 新建请求包含 `businessType`（`service|campsite|tour`）、`serviceType`、`serviceName`、非空 `storeIds/partnerIds`、`requirement.description` 和可选 `responseDueAt`；维修/维保使用 `service` 业务类型。整备 `cleaning` 明确拒绝。供应商须启用、覆盖全部询价门店，维修/维保具有有效服务能力，营地/旅游具有有效对应供应产品。
 - 供应商接口：`GET /api/v1/cooperation/my-service-inquiries`、`POST .../:id/responses`（非负整数分 `priceCents`、`pricingUnit`、`note`）。由登录账号关联合作方，不接受请求自填其他主体。仅返回本人邀请及报价，不返回其他供应商响应、选定快照或内部采购理由。
 - 邀请即预建唯一响应，未报价金额为空；截止、取消、选定后禁止修改报价。回复、选定与取消锁定同一询价行串行处理；同一选定操作可幂等重试，不重复生成选定审计。选定冻结金额、单位、说明、回复时间及操作依据，不直接生成付款或供应商应付。
-- PC 平台页面为 `/cooperation/service-inquiries`；合作方本人回复页面为 `/partner/service-inquiries`。有效合作方登录资料自动提供 `cooperation.inquiries.self`，不因此获得平台采购或档案管理权限；本人接口仍以实时有效账号绑定为准，主体停用后拒绝访问。页面展示本人受邀需求及报价、分页和状态筛选，元金额严格转换为整数分；截止、取消或选定后禁止编辑及提交，提交失败保留草稿并刷新服务端状态。采购履约验收与应付衔接仍未交付，不得把平台选定报价视为整体采购闭环完成。
+- PC 平台页面为 `/cooperation/service-inquiries`；合作方本人回复页面为 `/partner/service-inquiries`。有效合作方登录资料自动提供 `cooperation.inquiries.self`，不因此获得平台采购或档案管理权限；本人接口仍以实时有效账号绑定为准，主体停用后拒绝访问。页面展示本人受邀需求及报价、分页和状态筛选，元金额严格转换为整数分；截止、取消或选定后禁止编辑及提交，提交失败保留草稿并刷新服务端状态。选定报价后自动创建采购履约单，供应商可查看本人履约单、上传私有完工证据并提交完工，平台验收通过后才生成 `SupplierSettlement.sourceType=supplier_procurement` 应付；整备不进入此询价链路，继续使用固定价套餐任务。
 - 维修/维保服务能力 `selected_stores` 未配置 `configSnapshot.storeIds` 时沿用合作方主体门店范围；显式数组是进一步限制，空数组、非数组或包含非法成员均不放行。无论能力是否配置全部门店，均不能超出主体覆盖范围。候选、发布、回复、选定使用相同判定。PC 档案保留整备服务能力登记，但报价候选和保存动作拒绝 `cleaning`，整备转固定套餐任务。
 
 ## 2026-10-15 门店归属与异地还车资格契约
@@ -24,8 +24,9 @@
 - 车辆来源绑定的 `relationRole` 统一为 `vehicle_source`；代理商使用独立 `agency` 身份，代理商供车须同时具备有效 `agency` 与 `vehicle_source`，候选及保存均使用全部满足校验。`distributor` 只表示分销渠道，不能替代代理商或车辆来源资格。合作商供车仍要求有效 `vehicle_source`；托管来源绑定有效车主账号，不新增产权方。
 - 车辆来源唯一权威为 `Vehicle.sourceType/sourceOwnerId`。通用合作资源接口禁止新增或停用车辆 `vehicle_source` 关系，统一从车辆库变更并同步关系；新订单来源归因须与权威字段匹配、主体和所有所需身份有效，遗留错误关系不能额外获得来源分润。停用主体/身份不改写既有订单快照。
 - 来源分成条款由 `PATCH /api/admin/v1/cooperation/partners/:id/resources/:bindingId/source-terms` 维护，需平台范围及合作档案管理权限；请求仅含 `basisPoints`（0–10000 或 null）、`effectiveFrom/effectiveTo`（带时区 ISO 时间或 null）、2–200 字 `reason`。仅更新当前权威来源对应的有效既有关系，车辆行锁后重新核验来源和资格，不允许新建、换绑或通过请求改写资源主体；与车辆来源变更竞争后不匹配返回 409。条款与变更前后审计同事务保存，不重算既有订单收益。
-- 来源、经营分配和渠道推广是独立关系；代理商自供车记录为 `agency + 来源主体ID`，代理商经营平台分配车不改变原来源。当前独立经营分配 API/页面及经营收益快照尚待交付；现有 `operator/distributor` 通用关系不视为该闭环完成，不把所有分销主体批量迁为代理商。门店代理身份仍有另一批 `distributor` 契约，需明确交接同步，不能宣称身份全域迁移已完成。
-- 整备使用 `ServicePackage` 固定套餐：套餐由平台配置服务项目、版本、适用门店、固定执行价和完工证据规则。发布 `cleaning` 工单必须指定门店和有效 `packageId`；禁止自填顶层 `packageSnapshot`，需求中内嵌快照会被服务端权威套餐覆盖；执行价必须等于数据库套餐固定执行价。工单发布后将套餐内容和版本写入 `requirementSnapshot`，不进入询价/报价流程。原平台及合作方服务报价写入口也拒绝 `cleaning`。
+- 来源、经营分配和渠道推广是独立关系；代理商自供车记录为 `agency + 来源主体ID`，代理商经营平台分配车不改变原来源。平台通过 `POST /api/admin/v1/cooperation/vehicle-operating-assignments` 首次分配，通过 `POST /api/admin/v1/cooperation/vehicle-operating-assignments/:id/transfer` 显式转配，通过 `POST /api/admin/v1/cooperation/vehicle-operating-assignments/:id/end` 收回；同一车辆同一时刻最多一个有效经营分配，分配变更保留历史，且不改写 `Vehicle.sourceType/sourceOwnerId`。合作方账号通过 `GET /api/v1/cooperation/my-vehicles` 只读查看自己作为来源方或经营方的车辆，不能录入、修改或分配车辆。经营方需同时具备有效 `agency` 与 `operator` 身份；经营分配归因使用 `relationRole=operator`，订单结算可与 `vehicle_source`、`distributor` 同单生成独立分录并分别快照，不把所有分销主体批量迁为代理商。门店代理身份仍有另一批 `distributor` 契约，需明确交接同步，不能宣称身份全域迁移已完成。
+- 平台经营分配查询接口为 `GET /api/admin/v1/cooperation/vehicle-operating-assignments`，仅需 `cooperation.partners.manage`，支持 `status`、`vehicleId`、`partnerId` 和分页；平台 PC 页面支持按车辆名称/车牌、代理商名称/编号搜索，候选请求遵守车辆列表分页上限。合作方本人工作台仍只使用 `cooperation.vehicles.self`。
+- 整备使用 `ServicePackage` 固定套餐：套餐由平台配置服务项目、版本、适用门店、固定执行价和完工证据规则。发布 `cleaning` 工单必须指定门店和有效 `packageId`；禁止自填顶层 `packageSnapshot`，需求中内嵌快照会被服务端权威套餐覆盖；执行价必须等于数据库套餐固定执行价，验收后应付按独立的 `cleaning` 来源类型登记，不与维修/维保应付混账。工单发布后将套餐内容和版本写入 `requirementSnapshot`，不进入询价/报价流程。原平台及合作方服务报价写入口也拒绝 `cleaning`。
 - 整备执行复用统一服务工单状态：发布、接单、上传私有证据、提交完工、验收通过或退回整改；维修工单仍可使用原有维修费用和供应商结算流程。整备完成后的外部合作执行应付与订单分润保持独立。
 - 整备工单发布时不绑定 `executorDirectoryId`；移动管理端按门店、服务目录和执行主体范围展示所有可接整备任务，首位接单者在事务中写入执行主体和执行人。整备套餐明细从 `requirementSnapshot.packageSnapshot` 读取，移动端不得自行改写固定金额或服务项目。
 

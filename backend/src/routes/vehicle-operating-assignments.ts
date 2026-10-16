@@ -25,7 +25,7 @@ async function requirePartner(app: FastifyInstance, request: FastifyRequest) {
 }
 
 function assignmentPayload(item: { id: string; vehicleId: string; partnerId: string; basisPoints: number | null; config: unknown; startedAt: Date; endedAt: Date | null; createdById: string; endedById: string | null; reason: string; endReason: string | null }) {
-  return { ...item, startedAt: item.startedAt.toISOString(), endedAt: item.endedAt?.toISOString() ?? null }
+  return { ...item, status: item.endedAt ? 'ended' : 'active', startedAt: item.startedAt.toISOString(), endedAt: item.endedAt?.toISOString() ?? null }
 }
 
 type PartnerVehicleItem = {
@@ -57,6 +57,21 @@ export async function registerVehicleOperatingAssignmentReadRoutes(app: FastifyI
 }
 
 export async function registerVehicleOperatingAssignmentRoutes(app: FastifyInstance) {
+  app.get('/v1/cooperation/vehicle-operating-assignments', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const query = z.object({ vehicleId: z.string().trim().min(1).optional(), partnerId: z.string().trim().min(1).optional(), status: z.enum(['active', 'ended', 'all']).default('active'), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
+    const where = {
+      ...(query.vehicleId ? { vehicleId: query.vehicleId } : {}),
+      ...(query.partnerId ? { partnerId: query.partnerId } : {}),
+      ...(query.status === 'active' ? { endedAt: null } : query.status === 'ended' ? { endedAt: { not: null } } : {})
+    }
+    const [items, total] = await Promise.all([
+      app.prisma.vehicleOperatingAssignment.findMany({ where, include: { vehicle: { select: { id: true, name: true, licensePlate: true, sourceType: true, sourceOwnerId: true } }, partner: { select: { id: true, name: true, status: true } } }, orderBy: [{ startedAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      app.prisma.vehicleOperatingAssignment.count({ where })
+    ])
+    return success({ items: items.map(item => ({ ...assignmentPayload(item), vehicle: item.vehicle, partner: item.partner })), total, page: query.page, pageSize: query.pageSize })
+  })
+
   app.post('/v1/cooperation/vehicle-operating-assignments', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const body = assignmentInput.parse(request.body)
@@ -68,11 +83,7 @@ export async function registerVehicleOperatingAssignmentRoutes(app: FastifyInsta
         const partner = await tx.cooperationPartner.findFirst({ where: { id: body.partnerId, status: 'active', AND: [{ roles: { some: { role: 'agency', status: 'active' } } }, { roles: { some: { role: 'operator', status: 'active' } } }] }, select: { id: true } })
         if (!partner) throw createHttpError(400, '经营代理商不存在或未登记代理商、代运营身份')
         const current = await tx.vehicleOperatingAssignment.findFirst({ where: { vehicleId: body.vehicleId, endedAt: null } })
-        if (current?.partnerId === body.partnerId) {
-          if (current.basisPoints === body.basisPoints) return current
-          throw createHttpError(409, '该车辆已分配给当前代理商，请使用条款维护入口')
-        }
-        if (current) await tx.vehicleOperatingAssignment.update({ where: { id: current.id }, data: { endedAt: new Date(), endedById: request.user.sub, endReason: '转配：' + body.reason } })
+        if (current) throw createHttpError(409, '该车辆已有有效经营分配，请使用转配操作')
         const created = await tx.vehicleOperatingAssignment.create({ data: { vehicleId: body.vehicleId, partnerId: body.partnerId, basisPoints: body.basisPoints, createdById: request.user.sub, reason: body.reason } })
         return tx.vehicleOperatingAssignment.update({ where: { id: created.id }, data: { config: { assignmentId: created.id } } })
       })
@@ -81,6 +92,23 @@ export async function registerVehicleOperatingAssignmentRoutes(app: FastifyInsta
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw createHttpError(409, '车辆已被其他经营分配占用，请刷新后重试')
       throw error
     }
+  })
+
+  app.post('/v1/cooperation/vehicle-operating-assignments/:id/transfer', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ partnerId: z.string().trim().min(1), basisPoints: z.number().int().min(0).max(10000).nullable().default(null), reason: z.string().trim().min(2).max(200) }).strict().parse(request.body)
+    const saved = await app.prisma.$transaction(async tx => {
+      const current = await tx.vehicleOperatingAssignment.findUnique({ where: { id }, select: { vehicleId: true, endedAt: true } })
+      if (!current || current.endedAt) throw createHttpError(409, '经营分配不存在或已结束')
+      await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${current.vehicleId} FOR UPDATE`
+      const partner = await tx.cooperationPartner.findFirst({ where: { id: body.partnerId, status: 'active', AND: [{ roles: { some: { role: 'agency', status: 'active' } } }, { roles: { some: { role: 'operator', status: 'active' } } }] }, select: { id: true } })
+      if (!partner) throw createHttpError(400, '经营代理商不存在或未登记代理商、代运营身份')
+      await tx.vehicleOperatingAssignment.update({ where: { id }, data: { endedAt: new Date(), endedById: request.user.sub, endReason: '转配：' + body.reason } })
+      const created = await tx.vehicleOperatingAssignment.create({ data: { vehicleId: current.vehicleId, partnerId: body.partnerId, basisPoints: body.basisPoints, createdById: request.user.sub, reason: body.reason } })
+      return tx.vehicleOperatingAssignment.update({ where: { id: created.id }, data: { config: { assignmentId: created.id } } })
+    })
+    return success(assignmentPayload(saved))
   })
 
   app.post('/v1/cooperation/vehicle-operating-assignments/:id/end', { preHandler: [app.authenticate] }, async request => {

@@ -66,7 +66,7 @@ SELECT
   'platform', jsonb_build_object(
     'baseFeeCents', ROUND(base_fee * 100)::integer,
     'freeDistanceKm', free_distance_km,
-    'perKmFeeCents', ROUND(per_km_fee * 100)::integer,
+    'perKmFeeCents', CASE WHEN pricing_mode = 'distance' THEN ROUND(per_km_fee * 100)::integer ELSE 0 END,
     'roundingKm', 1
   ), false, false, 'system_settings', 'store_fee.crossStoreReturnRules', 'active', NOW(), NOW()
 FROM normalized

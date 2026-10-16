@@ -21,6 +21,7 @@
       ><el-button @click="load">刷新</el-button
       ><el-button type="primary" @click="createVisible = true"
         >发布服务工单</el-button
+      ><el-button @click="packageVisible = true">维护整备套餐</el-button
       >
     </div>
     <el-table :data="items" v-loading="loading" empty-text="暂无服务工单">
@@ -139,6 +140,15 @@
         ></template
       >
     </el-dialog>
+    <el-dialog v-model="packageVisible" title="维护固定整备套餐" width="560px">
+      <el-alert title="套餐内容和固定执行价由平台维护；发布整备任务时只选择套餐，整备不进入供应商询价。" type="info" :closable="false" />
+      <el-form label-position="top" style="margin-top: 16px">
+        <el-form-item label="套餐名称"><el-input v-model="packageForm.name" maxlength="120" /></el-form-item>
+        <el-form-item label="固定执行价（元）"><el-input-number v-model="packageForm.fixedAmount" :min="0" :precision="2" /></el-form-item>
+        <el-form-item label="服务内容（每行一项）"><el-input v-model="packageForm.itemsText" type="textarea" :rows="5" placeholder="车内清洁\n车外清洗\n消毒" /></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="packageVisible = false">取消</el-button><el-button type="primary" :loading="packageSaving" @click="savePackage">保存并生成新版本</el-button></template>
+    </el-dialog>
     <el-dialog v-model="ruleVisible" title="服务工单收费项规则" width="460px"
       ><div v-if="selectedRuleWorkOrder">
         <p>工单：{{ selectedRuleWorkOrder.workOrderNo }}</p>
@@ -172,6 +182,7 @@ import {
 import {
   approveServiceWorkOrder,
   createServiceWorkOrder,
+  createServicePackage,
   listServiceWorkOrders,
   listServicePackages,
   returnServiceWorkOrder,
@@ -191,6 +202,8 @@ const items = ref<ServiceWorkOrder[]>([]),
   error = ref(""),
   createVisible = ref(false),
   creating = ref(false),
+  packageVisible = ref(false),
+  packageSaving = ref(false),
   ruleVisible = ref(false),
   ruleSaving = ref(false),
   selectedRuleWorkOrder = ref<ServiceWorkOrder>(),
@@ -220,7 +233,20 @@ const form = ref({
   excludeMaterialAmount: true,
   requirement: "",
 });
+const packageForm = ref({ name: '', fixedAmount: 0, itemsText: '' });
 const selectedPackage = computed(() => packages.value.find(item => item.id === form.value.packageId));
+async function savePackage() {
+  const items = packageForm.value.itemsText.split(/\r?\n/).map((name, index) => ({ code: `item_${index + 1}`, name: name.trim(), required: true })).filter(item => item.name);
+  if (!packageForm.value.name.trim() || !items.length) { error.value = '请填写套餐名称和至少一项服务内容'; return; }
+  packageSaving.value = true;
+  try {
+    await createServicePackage({ serviceCode: 'cleaning', name: packageForm.value.name.trim(), fixedAmountCents: Math.round(packageForm.value.fixedAmount * 100), items, storeScopeMode: 'all_stores', storeIds: [], evidenceRules: {} });
+    packages.value = await listServicePackages('cleaning');
+    packageForm.value = { name: '', fixedAmount: 0, itemsText: '' };
+    packageVisible.value = false;
+  } catch (e) { error.value = e instanceof Error ? e.message : '整备套餐保存失败'; }
+  finally { packageSaving.value = false; }
+}
 watch(() => form.value.packageId, () => {
   const selected = selectedPackage.value;
   if (form.value.serviceType === 'cleaning' && selected) {

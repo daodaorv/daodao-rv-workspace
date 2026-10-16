@@ -77,13 +77,16 @@ describe('车辆经营分配契约', () => {
     const mine = await app.inject({ method: 'GET', url: '/api/v1/cooperation/my-vehicles', headers: { authorization: `Bearer ${app.jwt.sign({ sub: accountId, phone: '13800000000', userType: 'customer', roles: [] })}` } })
     expect(mine.statusCode, mine.body).toBe(200)
     expect(mine.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: vehicleId, relationType: 'operating', partnerId: agencyOneId })]))
+    const managed = await app.inject({ method: 'GET', url: '/api/admin/v1/cooperation/vehicle-operating-assignments?status=active&page=1&pageSize=20', headers: { authorization: `Bearer ${adminToken}` } })
+    expect(managed.statusCode, managed.body).toBe(200)
+    expect(managed.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({ vehicle: expect.objectContaining({ id: vehicleId }), partner: expect.objectContaining({ id: agencyOneId }), status: 'active' })]))
   })
 
   it('转配在事务中结束旧关系并保留历史，任何时刻只有一个有效经营代理商', async () => {
     const response = await app.inject({
-      method: 'POST', url: '/api/admin/v1/cooperation/vehicle-operating-assignments',
+      method: 'POST', url: `/api/admin/v1/cooperation/vehicle-operating-assignments/${(await assignmentDb().findFirstOrThrow({ where: { vehicleId, endedAt: null } })).id}/transfer`,
       headers: { authorization: `Bearer ${adminToken}` },
-      payload: { vehicleId, partnerId: agencyTwoId, basisPoints: 2200, reason: '运营代理商转配' }
+      payload: { partnerId: agencyTwoId, basisPoints: 2200, reason: '运营代理商转配' }
     })
     expect(response.statusCode, response.body).toBe(200)
     const rows = await assignmentDb().findMany({ where: { vehicleId }, orderBy: { startedAt: 'asc' } })
@@ -102,5 +105,17 @@ describe('车辆经营分配契约', () => {
     expect(response.statusCode, response.body).toBe(200)
     expect((await assignmentDb().findUniqueOrThrow({ where: { id: current.id } })).endedAt).not.toBeNull()
     expect(await prisma.vehicle.findUnique({ where: { id: vehicleId }, select: { sourceType: true, sourceOwnerId: true } })).toEqual({ sourceType: 'self_operated', sourceOwnerId: null })
+  })
+
+  it('并发分配同一车辆只允许一个代理商成功', async () => {
+    const payload = (partnerId: string) => ({ vehicleId, partnerId, basisPoints: 1000, reason: '并发分配竞争测试' })
+    const responses = await Promise.all([
+      app.inject({ method: 'POST', url: '/api/admin/v1/cooperation/vehicle-operating-assignments', headers: { authorization: `Bearer ${adminToken}` }, payload: payload(agencyOneId) }),
+      app.inject({ method: 'POST', url: '/api/admin/v1/cooperation/vehicle-operating-assignments', headers: { authorization: `Bearer ${adminToken}` }, payload: payload(agencyTwoId) })
+    ])
+    expect(responses.map(response => response.statusCode).sort()).toEqual([200, 409])
+    expect(await assignmentDb().count({ where: { vehicleId, endedAt: null } })).toBe(1)
+    const current = await assignmentDb().findFirstOrThrow({ where: { vehicleId, endedAt: null } })
+    await app.inject({ method: 'POST', url: `/api/admin/v1/cooperation/vehicle-operating-assignments/${current.id}/end`, headers: { authorization: `Bearer ${adminToken}` }, payload: { reason: '结束并发测试分配' } })
   })
 })

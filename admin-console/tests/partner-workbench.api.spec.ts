@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listMyServiceInquiries, respondToMyServiceInquiry } from '../src/api/partner-workbench'
+import { listMyServiceInquiries, listMyVehicles, respondToMyServiceInquiry } from '../src/api/partner-workbench'
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
 describe('合作方本人询价 API', () => {
+  it('车辆工作台只调用本人车辆列表接口', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 0, data: { items: [], total: 0 } })))
+    vi.stubGlobal('fetch', fetch)
+    await listMyVehicles()
+    expect(fetch.mock.calls[0]![0]).toMatch(/\/v1\/cooperation\/my-vehicles$/)
+    expect(fetch.mock.calls[0]![0]).not.toContain('partnerId')
+  })
+
   it('使用本人接口分页筛选，全部状态不发送无效空值', async () => {
     const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 0, data: { items: [], total: 0 } }))))
     vi.stubGlobal('fetch', fetch)

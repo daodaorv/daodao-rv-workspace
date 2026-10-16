@@ -99,7 +99,7 @@ export async function settleOrderCommission(tx: Prisma.TransactionClient, order:
   const participants = [...(plan.participants as unknown as CommissionParticipant[])]
   const attribution = order.attributionSnapshot as { partners?: Array<{ partnerId: string; relationRole: string; basisPoints: number }> } | null | undefined
   const extraParticipants = (attribution?.partners ?? [])
-    .filter(partner => (partner.relationRole === 'distributor' || partner.relationRole === 'vehicle_source') && partner.basisPoints > 0)
+    .filter(partner => (partner.relationRole === 'distributor' || partner.relationRole === 'vehicle_source' || partner.relationRole === 'operator') && partner.basisPoints > 0)
     .map(partner => ({ partyId: partner.partnerId, role: partner.relationRole, basisPoints: partner.basisPoints }))
   const feeItems = (order.commissionFeeSnapshot ?? [
     { id: `order:${order.id}`, feeType: 'order_total', name: '订单可分润收入', amountCents: order.actualAmount }

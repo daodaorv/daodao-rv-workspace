@@ -17,7 +17,7 @@ import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../service
 import { readOssAssetContent } from '../services/media-asset-service.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 
-const participantRoleSchema = z.enum(['platform', 'partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'])
+const participantRoleSchema = z.enum(['platform', 'partner', 'supplier', 'vehicle_source', 'operator', 'distributor', 'store', 'service_provider', 'user'])
 
 export function matchesCommissionSettlementProofKey(objectKey: string | null | undefined, batchId: string, pathPrefix = '') {
   return matchesMediaObjectKey(objectKey, { domain: 'finance', entityId: batchId, purpose: 'transfer-proof', visibility: 'private' }, pathPrefix)
@@ -42,7 +42,7 @@ async function validateParticipantParties(app: FastifyInstance, value: unknown) 
     select: { id: true, roles: { where: { status: 'active' }, select: { role: true } } }
   })
   const partnerRoles = new Map(partners.map(partner => [partner.id, new Set(partner.roles.map(item => item.role))]))
-  const roleMapping: Record<string, string> = { partner: 'operator', supplier: 'supplier', vehicle_source: 'vehicle_source', distributor: 'distributor', store: 'store', service_provider: 'service_provider' }
+  const roleMapping: Record<string, string> = { partner: 'operator', supplier: 'supplier', vehicle_source: 'vehicle_source', operator: 'operator', distributor: 'distributor', store: 'store', service_provider: 'service_provider' }
   for (const participant of partnerRows) {
     if (!partnerRoles.get(participant.partyId)?.has(roleMapping[participant.role]!)) throw createHttpError(400, `分润主体未登记有效的${participant.role}身份`)
   }

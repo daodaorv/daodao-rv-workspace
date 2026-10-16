@@ -92,6 +92,8 @@ const titleMap: Record<string, { title: string; section: string }> = {
   'settlement-center': { title: '对账与结算中心', section: '财务资金' },
   mall: { title: '房车商城', section: '房车商城' },
   'partner-earnings': { title: '我的分润', section: '合作方工作台' },
+  'partner-vehicles': { title: '我的车辆', section: '合作方工作台' },
+  'vehicle-operating-assignments': { title: '车辆经营分配', section: '合作与服务' },
   dashboard: { title: '运营工作台', section: '工作台' },
   'crowdfunding-projects': { title: '众筹运营台账', section: '托管中心' },
   'campsite-bookings': { title: '营地预订工作台', section: '营地预订' },

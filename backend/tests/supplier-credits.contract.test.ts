@@ -48,6 +48,22 @@ it.each([false,true])('reviews supplier credits once, without inventing cash rec
   } finally {await prisma.supplierSettlementCredit.deleteMany({where:{settlementId:row.id}});await prisma.supplierSettlement.delete({where:{id:row.id}})}
 })
 
+it('采购履约应付沿用退费调整与待追回规则，不混入客户退款',async()=>{
+  const row=await prisma.supplierSettlement.create({data:{subjectId:randomUUID(),subjectType:'supplier',sourceType:'supplier_procurement',sourceId:randomUUID(),quotedCents:12000,approvedCents:12000,paidCents:12000,status:'paid',privateCostSnapshot:{procurementNo:'PO-TEST'},createdById:'test'}})
+  const url=`/api/admin/v1/supplier-settlements/${row.id}/credits`
+  try {
+    const submitted=await app.inject({method:'POST',url,headers,payload:{reference:randomUUID(),amountCents:2500,reason:'采购履约验收后供应商确认退费'}})
+    expect(submitted.statusCode).toBe(200)
+    const reviewed=await app.inject({method:'POST',url:`${url}/${submitted.json().data.id}/review`,headers,payload:{approved:true,reason:'采购履约退费已核对'}})
+    expect(reviewed.statusCode).toBe(200)
+    const saved=await prisma.supplierSettlement.findUniqueOrThrow({where:{id:row.id}})
+    expect(saved).toMatchObject({sourceType:'supplier_procurement',approvedCents:9500,paidCents:12000})
+    const list=await app.inject({method:'GET',url:`/api/admin/v1/supplier-settlements?subjectId=${row.subjectId}&sourceType=supplier_procurement`,headers})
+    expect(list.statusCode).toBe(200)
+    expect(list.json().data.items[0]).toMatchObject({sourceType:'supplier_procurement',recoveryDueCents:2500,remainingPayableCents:0})
+  } finally {await prisma.supplierSettlementCredit.deleteMany({where:{settlementId:row.id}});await prisma.supplierSettlement.delete({where:{id:row.id}})}
+})
+
 it('cancels an unpaid batch, preserves its evidence and permits adjustment and regrouping',async()=>{
   const batch=await prisma.settlementBatch.create({data:{batchNo:randomUUID(),batchType:'supplier',status:'approved',totalCents:10000,createdById:'test'}})
   const row=await prisma.supplierSettlement.create({data:{subjectId:randomUUID(),subjectType:'supplier',sourceType:'tour',sourceId:randomUUID(),approvedCents:10000,status:'approved',batchId:batch.id,privateCostSnapshot:{},createdById:'test'}})

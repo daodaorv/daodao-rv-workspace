@@ -45,19 +45,26 @@
           <button type="submit" :disabled="busy || loading || Boolean(blockedReason)">{{ busy ? '正在提交…' : '提交本人报价' }}</button>
         </form>
       </section>
+      <section class="detail" aria-labelledby="procurement-title">
+        <div class="toolbar"><h2 id="procurement-title">我的采购履约</h2><button :disabled="busy || loading" @click="loadProcurements">刷新</button></div>
+        <p v-if="procurementError" role="alert" class="error">{{ procurementError }}</p>
+        <div class="table-wrap"><table><caption class="sr-only">本人采购履约单</caption><thead><tr><th>采购单号</th><th>采购事项</th><th>报价</th><th>状态</th><th>证据</th><th>操作</th></tr></thead><tbody><tr v-for="order in procurements" :key="order.id"><td>{{ order.procurementNo }}</td><td>{{ order.serviceName }}</td><td>¥{{ (order.quotedCents / 100).toFixed(2) }} / {{ unitLabel(order.pricingUnit) }}</td><td>{{ procurementStatuses[order.status] || order.status }}</td><td>{{ order.evidenceAssetIds?.length || 0 }} 项</td><td><button v-if="['pending_fulfillment','in_progress'].includes(order.status)" :disabled="busy" @click="openCompletion(order)">提交完工</button><span v-else>—</span></td></tr><tr v-if="!procurements.length"><td colspan="6">{{ procurementLoading ? '正在加载…' : '暂无采购履约单' }}</td></tr></tbody></table></div>
+        <div v-if="completionOrder" class="detail completion"><h3>{{ completionOrder.procurementNo }} · 提交完工</h3><label>完工说明<textarea v-model="completionNote" rows="4" maxlength="5000" :disabled="busy"></textarea></label><label>完工照片/视频<input type="file" accept="image/*,video/mp4,video/quicktime" :disabled="busy || evidenceAssetIds.length >= 50" @change="uploadEvidence" /></label><p>已上传 {{ evidenceAssetIds.length }} 项证据</p><p v-if="completionError" role="alert" class="error">{{ completionError }}</p><button :disabled="busy || !completionNote.trim() || evidenceAssetIds.length === 0" @click="submitCompletion">提交完工验收</button></div>
+      </section>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { listMyServiceInquiries, respondToMyServiceInquiry, type InquiryPricingUnit, type MyInquiryStatus, type MyServiceInquiry } from '../../api/partner-workbench'
+import { completeMyProcurementOrder, listMyProcurementOrders, listMyServiceInquiries, respondToMyServiceInquiry, uploadMyProcurementEvidence, type InquiryPricingUnit, type MyInquiryStatus, type MyProcurementOrder, type MyServiceInquiry } from '../../api/partner-workbench'
 
 const enabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED !== 'false'
 const statuses = { published: '询价中', awarded: '已选定', cancelled: '已取消' }
 const services = { repair: '维修', maintenance: '维保', campsite: '营地', tour: '旅游路线' }
 const units: Record<InquiryPricingUnit, string> = { fixed: '固定总价', per_service: '每次服务', per_day: '每天', per_hour: '每小时', per_item: '每项', per_person: '每人', per_group: '每团' }
 const responseStatuses: Record<string, string> = { invited: '待报价', submitted: '已报价', selected: '已选中', not_selected: '未选中' }
+const procurementStatuses: Record<string, string> = { pending_fulfillment: '待履约', in_progress: '履约中', pending_acceptance: '待平台验收', completed: '已完成', cancelled: '已取消' }
 const items = ref<MyServiceInquiry[]>([])
 const selected = ref<MyServiceInquiry | null>(null)
 const page = ref(1)
@@ -73,12 +80,17 @@ const pricingUnit = ref<InquiryPricingUnit>('fixed')
 const note = ref('')
 const detailFresh = ref(false)
 const now = ref(Date.now())
+const procurements = ref<MyProcurementOrder[]>([]), procurementLoading = ref(false), procurementError = ref(''), completionOrder = ref<MyProcurementOrder | null>(null), completionNote = ref(''), evidenceAssetIds = ref<string[]>([]), completionError = ref('')
 let timer: ReturnType<typeof setInterval> | undefined
 let requestVersion = 0
 
 function deadline(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '不限制回复时间' }
 function unitLabel(value: string) { return units[value as InquiryPricingUnit] || value }
 function responseLabel(item: MyServiceInquiry) { return responseStatuses[item.responses[0]?.status ?? ''] || '状态待确认' }
+async function loadProcurements() { procurementLoading.value = true; procurementError.value = ''; try { procurements.value = (await listMyProcurementOrders()).items } catch (e) { procurementError.value = e instanceof Error ? e.message : '采购履约加载失败' } finally { procurementLoading.value = false } }
+function openCompletion(order: MyProcurementOrder) { completionOrder.value = order; completionNote.value = order.completionNote || ''; evidenceAssetIds.value = [...(order.evidenceAssetIds ?? [])]; completionError.value = '' }
+async function uploadEvidence(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file || !completionOrder.value) return; if (file.size > 50 * 1024 * 1024) { completionError.value = '单个文件不能超过50MB'; input.value = ''; return }; busy.value = true; completionError.value = ''; try { const asset = await uploadMyProcurementEvidence(completionOrder.value.id, file); if (!asset.id) throw new Error('上传未返回资产编号'); evidenceAssetIds.value.push(asset.id) } catch (e) { completionError.value = e instanceof Error ? e.message : '证据上传失败' } finally { busy.value = false; input.value = '' } }
+async function submitCompletion() { if (!completionOrder.value || busy.value) return; if (completionNote.value.trim().length < 2 || !evidenceAssetIds.value.length) { completionError.value = '请填写完工说明并至少上传一项证据'; return }; busy.value = true; completionError.value = ''; try { await completeMyProcurementOrder(completionOrder.value.id, { completionNote: completionNote.value.trim(), evidenceAssetIds: evidenceAssetIds.value }); completionOrder.value = null; await loadProcurements() } catch (e) { completionError.value = e instanceof Error ? e.message : '提交完工失败' } finally { busy.value = false } }
 const blockedReason = computed(() => {
   if (!selected.value) return '请选择询价'
   if (!detailFresh.value) return '详情尚未刷新，请刷新后重试'
@@ -150,6 +162,7 @@ async function submitReply() {
 onMounted(() => {
   if (!enabled) return
   void load()
+  void loadProcurements()
   timer = setInterval(() => { now.value = Date.now() }, 1000)
 })
 onUnmounted(() => { requestVersion++; if (timer) clearInterval(timer) })

@@ -53,6 +53,7 @@ export const menuGroups: AppShellMenuGroup[] = [
     ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案', helper: '主体身份、资源关联、结算账户和服务能力', actionCode: 'cooperation.partners.manage' }] : []),
     ...(cooperationEnabled ? [{ to: '/cooperation/service-catalog', label: '平台服务项目目录', helper: '维护服务项目、业务类别和适用业务线', actionCode: 'cooperation.services.manage' }] : []),
     ...(cooperationEnabled ? [{ to: '/cooperation/service-center', label: '服务中心', helper: '服务预约、统一履约工单和验收状态', actionCode: 'cooperation.services.manage' }] : []),
+    ...(cooperationEnabled ? [{ to: '/cooperation/vehicle-operating-assignments', label: '车辆经营分配', helper: '平台分配、转配和收回代理商经营车辆', actionCode: 'cooperation.partners.manage' }] : []),
   ] },
   { key: 'vehicles', label: '车辆资源', helper: '车型模板与车辆资源状态', items: [
     { to: '/brand-models', label: '品牌库', helper: '品牌型号资料与录入参考', actionCode: 'vehicles.manage' },
@@ -97,6 +98,7 @@ export const menuGroups: AppShellMenuGroup[] = [
   ] },
   { key: 'partner-workbench', label: '合作方工作台', helper: '本人收益与结算进度', items: [
     ...(cooperationEnabled ? [{ to: '/partner/service-inquiries', label: '我的询价', helper: '仅查看受邀采购需求并回复本人报价', actionCode: 'cooperation.inquiries.self' }] : []),
+    ...(cooperationEnabled ? [{ to: '/partner/vehicles', label: '我的车辆', helper: '查看本人作为来源方或经营方的车辆', actionCode: 'cooperation.vehicles.self' }] : []),
     { to: '/partner/earnings', label: '我的分润', helper: '仅查看本人分润、调整和结算状态', actionCode: 'commission.earnings.self' },
   ] },
 ].filter(group => group.items.length > 0)

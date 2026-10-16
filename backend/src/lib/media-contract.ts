@@ -2,12 +2,12 @@ export const MEDIA_DOMAINS = [
   'media-library', 'vehicle-models', 'vehicles', 'campsites', 'tours', 'community', 'ratings',
   'content-pages', 'help', 'rental-rules', 'stores', 'crowdfunding', 'special-offers',
   'mall', 'users', 'fulfillment', 'service-work-orders', 'vehicle-acceptance', 'static-parking',
-  'finance', 'payments', 'aftersale', 'contracts', 'vehicle-documents', 'hosting'
+  'finance', 'payments', 'aftersale', 'contracts', 'vehicle-documents', 'hosting', 'cooperation-procurement-orders'
 ] as const
 
 export const MEDIA_PURPOSES = [
   'gallery', 'cover', 'detail', 'location', 'video', 'avatar', 'identity', 'driver-license',
-  'business-license', 'evidence', 'paper', 'transfer-proof', 'authorization',
+  'business-license', 'evidence', 'paper', 'completion-evidence', 'transfer-proof', 'authorization',
   'settlement', 'invoice', 'archive', 'attachment', 'photo', 'check-in', 'custody', 'check-out', 'template', 'signed'
 ] as const
 
@@ -42,7 +42,8 @@ const MEDIA_PURPOSE_POLICY: Record<MediaDomain, readonly MediaPurpose[]> = {
   aftersale: ['evidence', 'attachment', 'video', 'invoice', 'settlement', 'transfer-proof'],
   contracts: ['template', 'signed', 'archive', 'evidence', 'attachment'],
   'vehicle-documents': ['identity', 'evidence', 'attachment'],
-  hosting: ['driver-license', 'gallery']
+  hosting: ['driver-license', 'gallery'],
+  'cooperation-procurement-orders': ['completion-evidence']
 }
 
 export function isMediaPurposeAllowed(domain: MediaDomain, purpose: MediaPurpose) {

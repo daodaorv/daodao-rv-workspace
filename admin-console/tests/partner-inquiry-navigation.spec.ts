@@ -3,6 +3,15 @@ import { canAccessRoute } from '../src/router/permission'
 import { routes } from '../src/router/routes'
 
 describe('合作方本人询价授权入口', () => {
+  it('本人车辆权限只能进入只读车辆工作台', () => {
+    const pages = routes.flatMap(route => route.children ?? [])
+    const own = pages.find(route => route.path === 'partner/vehicles')
+    expect(own).toBeDefined()
+    expect(own?.meta?.actionCode).toBe('cooperation.vehicles.self')
+    expect(canAccessRoute(own, new Set(['cooperation.vehicles.self']))).toBe(true)
+    expect(canAccessRoute(own, new Set(['cooperation.inquiries.self']))).toBe(false)
+  })
+
   it('本人权限可进入询价回复页，但不能进入平台采购页或档案管理页', () => {
     const pages = routes.flatMap(route => route.children ?? [])
     const own = pages.find(route => route.path === 'partner/service-inquiries')
