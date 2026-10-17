@@ -1,6 +1,6 @@
 import { afterEach,describe,expect,it,vi } from 'vitest'
 import { updatePartnerVehicleSourceTerms } from '../src/api/cooperation'
-import { approveCooperationRule,changePartnerStatus,createCooperationRule,listCooperationRules,listPartners,savePartner,createCooperationService,fetchCooperationServiceOptions,changeCooperationServiceStatus } from '../src/api/cooperation'
+import { approveCooperationRule,changePartnerStatus,createCooperationRule,deletePartner,listCooperationRules,listPartners,savePartner,createCooperationService,fetchCooperationServiceOptions,changeCooperationServiceStatus } from '../src/api/cooperation'
 afterEach(()=>{vi.unstubAllGlobals();localStorage.clear()})
 describe('合作业务PC接口',()=>{
   it('来源分成PATCH编码主体与关联编号且仅提交四个允许字段',async()=>{
@@ -45,5 +45,12 @@ describe('合作业务PC接口',()=>{
     const config={businessType:'consignment',parkingWaived:true,payer:'consignor'}
     await createCooperationRule('寄售规则',config);expect(JSON.parse(fetch.mock.calls[3]![1].body)).toEqual({name:'寄售规则',config})
     await approveCooperationRule('r1','核实比例后批准');expect(JSON.parse(fetch.mock.calls[4]![1].body)).toEqual({reason:'核实比例后批准'})
+  })
+  it('删除合作方使用DELETE并编码主体编号',async()=>{
+    const fetch=vi.fn().mockResolvedValue(new Response(JSON.stringify({code:0,data:{deleted:true}}),{status:200}))
+    vi.stubGlobal('fetch',fetch)
+    await deletePartner('p/1')
+    expect(fetch.mock.calls[0]![0]).toContain('/admin/v1/cooperation/partners/p%2F1')
+    expect(fetch.mock.calls[0]![1].method).toBe('DELETE')
   })
 })

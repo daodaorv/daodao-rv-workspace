@@ -14,6 +14,31 @@ export const SERVICE_CATALOG = [
 
 export type ServiceCode = typeof SERVICE_CATALOG[number]['serviceCode']
 
+export type SupportedServiceFlow = 'appointment' | 'inquiry' | 'work_order' | 'fixed_package'
+type ExecutionStandard = { serviceCode: string; category: string; status: string; customerVisible: boolean }
+
+/** Handler capabilities, not partner authorization or a promise of available supply.
+ * Appointment: cooperation-service-orders / v1/cooperation-partner-services.
+ * Inquiry: cooperation-service-inquiries (repair/maintenance only; campsite/tour use supplier products).
+ * Work orders: admin-service-work-orders, cooperation-service-orders, aftersale/incidents.
+ * Fixed packages: admin-service-work-orders accepts cleaning packages only.
+ */
+export function supportedServiceFlows(item: ExecutionStandard): SupportedServiceFlow[] {
+  if (item.status !== 'active') return []
+  const flows: SupportedServiceFlow[] = []
+  const cooperation = ['parking', 'handover'].includes(item.serviceCode) && item.category === 'cooperation'
+  if (cooperation && item.customerVisible) flows.push('appointment')
+  if (['repair', 'maintenance'].includes(item.serviceCode)) flows.push('inquiry')
+  if (cooperation || item.serviceCode === 'incident_followup' ||
+    (['cleaning', 'repair', 'maintenance', 'inspection'].includes(item.serviceCode) && ['fulfillment', 'aftersale'].includes(item.category))) flows.push('work_order')
+  if (item.serviceCode === 'cleaning' && flows.includes('work_order')) flows.push('fixed_package')
+  return flows
+}
+
+export function withSupportedServiceFlows<T extends ExecutionStandard>(item: T) {
+  return { ...item, supportedFlows: supportedServiceFlows(item) }
+}
+
 /** 将尚未升级的合作预约明细转换为统一服务事实；原始值应另存于来源快照。 */
 export function normalizeCooperationServiceCodes(values: readonly string[]) {
   return [...new Set(values.map(value => value === 'pickup' || value === 'return' ? 'handover' : value))] as ServiceCode[]
@@ -27,7 +52,7 @@ export function serviceCodeFromLegacyType(serviceType: string): ServiceCode | nu
 }
 
 export async function listActiveServiceCatalog(prisma: PrismaClient, options: { category?: string; customerVisible?: boolean } = {}) {
-  return prisma.serviceCatalogItem.findMany({
+  const items = await prisma.serviceCatalogItem.findMany({
     where: {
       status: 'active',
       ...(options.category ? { category: options.category } : {}),
@@ -35,6 +60,7 @@ export async function listActiveServiceCatalog(prisma: PrismaClient, options: { 
     },
     orderBy: [{ category: 'asc' }, { serviceCode: 'asc' }],
   })
+  return items.map(withSupportedServiceFlows)
 }
 
 export async function requireActiveServiceCatalogItem(prisma: CatalogReader, serviceCode: string) {

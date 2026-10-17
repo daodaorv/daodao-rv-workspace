@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js'
 import { prisma } from '../src/lib/prisma.js'
 import { resolveResourceAttribution } from '../src/services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../src/services/distribution-channel-service.js'
-let app:Awaited<ReturnType<typeof createApp>>,admin='',customer='',partnerId=''
+let app:Awaited<ReturnType<typeof createApp>>,admin='',customer='',partnerId='',allStoresPartnerId=''
 const prefix='TEST-COOP-'+randomUUID(),rules:string[]=[],quotes:string[]=[]
 const bindingIds:string[]=[]
 let originalVehicleSource: { id: string; sourceType: string; sourceOwnerId: string | null } | null = null
@@ -25,6 +25,7 @@ afterAll(async()=>{
   await prisma.cooperationBusinessRule.deleteMany({where:{id:{in:rules}}})
   if(partnerId) await prisma.distributionChannelCode.deleteMany({where:{partnerId}})
   if(partnerId){await prisma.cooperationResourceBinding.deleteMany({where:{partnerId}});await prisma.cooperationPartnerRole.deleteMany({where:{partnerId}});await prisma.cooperationSettlementAccount.deleteMany({where:{partnerId}});await prisma.cooperationPartnerStore.deleteMany({where:{partnerId}});await prisma.cooperationPartner.delete({where:{id:partnerId}})}
+  if(allStoresPartnerId){await prisma.distributionChannelCode.deleteMany({where:{partnerId:allStoresPartnerId}});await prisma.adminAuditLog.deleteMany({where:{targetId:allStoresPartnerId}});await prisma.cooperationPartner.delete({where:{id:allStoresPartnerId}})}
   await app?.close();await prisma.$disconnect()
 })
 describe('合作方与收费分润规则正式持久化',()=>{
@@ -38,6 +39,20 @@ describe('合作方与收费分润规则正式持久化',()=>{
   })
   it('验证门店并保存合作方，过期版本不能覆盖，禁止直接激活草稿',async()=>{
     const url='/api/admin/v1/cooperation/partners'
+    const {storeIds: _storeIds,...partnerWithoutStores}=partner
+    const allStores=await app.inject({method:'POST',url,headers:headers(),payload:{...partnerWithoutStores,name:prefix+'-all-stores',storeScopeMode:'all_stores',requestId:randomUUID()}})
+    expect(allStores.statusCode,allStores.body).toBe(200)
+    allStoresPartnerId=allStores.json().data.id
+    expect(allStores.json().data).toMatchObject({storeScopeMode:'all_stores',storeIds:[]})
+    const allStoresUpdated=await app.inject({method:'PUT',url:url+'/'+allStoresPartnerId,headers:headers(),payload:{...partnerWithoutStores,name:prefix+'-all-stores',storeScopeMode:'all_stores',storeIds:[],expectedVersion:1}})
+    expect(allStoresUpdated.statusCode,allStoresUpdated.body).toBe(200)
+    expect(allStoresUpdated.json().data).toMatchObject({storeScopeMode:'all_stores',storeIds:[],version:2})
+    const deletable=await app.inject({method:'POST',url,headers:headers(),payload:{...partnerWithoutStores,name:prefix+'-deletable',storeScopeMode:'all_stores',requestId:randomUUID()}})
+    expect(deletable.statusCode,deletable.body).toBe(200)
+    const deletableId=deletable.json().data.id as string
+    const deleted=await app.inject({method:'DELETE',url:url+'/'+deletableId,headers:headers()})
+    expect(deleted.statusCode,deleted.body).toBe(200)
+    expect((await app.inject({method:'GET',url:url+'/'+deletableId+'/profile',headers:headers()})).statusCode).toBe(404)
     const requestId=randomUUID()
     expect((await app.inject({method:'POST',url,headers:headers(),payload:{...partner,requestId,storeIds:['missing']}})).statusCode).toBe(400)
     const created=await app.inject({method:'POST',url,headers:headers(),payload:{...partner,requestId}})
@@ -50,6 +65,7 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect((await app.inject({method:'PUT',url:url+'/'+partnerId,headers:headers(),payload:{...partner,expectedVersion:1}})).statusCode).toBe(409)
     expect((await app.inject({method:'POST',url:url+'/'+partnerId+'/status',headers:headers(),payload:{expectedVersion:2,status:'pending',reason:'提交合作主体审核'}})).statusCode).toBe(200)
     expect((await app.inject({method:'POST',url:url+'/'+partnerId+'/status',headers:headers(),payload:{expectedVersion:3,status:'active',reason:'主体资料核实通过'}})).statusCode).toBe(200)
+    expect((await app.inject({method:'DELETE',url:url+'/'+partnerId,headers:headers()})).statusCode).toBe(409)
     const customerAccount=await prisma.account.findUniqueOrThrow({where:{phone:'13800000000'},select:{id:true}})
     const customerHeaders = { authorization: 'Bearer ' + customer }
     const bindUrl=url+'/'+partnerId+'/account'
@@ -123,7 +139,7 @@ describe('合作方与收费分润规则正式持久化',()=>{
     }
     expect((await app.inject({method:'PUT',url:url+'/'+partnerId,headers:headers(),payload:{...partner,expectedVersion:4}})).statusCode).toBe(409)
     const list=await app.inject({method:'GET',url:url+'?keyword='+encodeURIComponent(prefix),headers:headers()})
-    expect(list.json().data.items).toHaveLength(1)
+    expect(list.json().data.items).toHaveLength(2)
   })
   it('不同业务规则不串价；分润主体及合计校验，版本只新增不覆盖',async()=>{
     const url='/api/admin/v1/cooperation/rules'
@@ -189,8 +205,8 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect(invalid.statusCode,invalid.body).toBe(400)
     const future=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'supplier',basisPoints:1000,effectiveFrom:'2099-01-01T00:00:00.000Z',effectiveTo:null}})
     expect(future.statusCode,future.body).toBe(200);bindingIds.push(future.json().data.id)
-    const expired=await app.inject({method:'POST',url:resourceUrl,headers:headers(),payload:{resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'operator',basisPoints:1000,effectiveFrom:'2020-01-01T00:00:00.000Z',effectiveTo:'2020-12-31T23:59:59.000Z'}})
-    expect(expired.statusCode,expired.body).toBe(200);bindingIds.push(expired.json().data.id)
+    const expired=await prisma.cooperationResourceBinding.create({data:{partnerId,resourceType:'vehicle',resourceId:vehicle!.id,relationRole:'operator',basisPoints:1000,effectiveFrom:new Date('2020-01-01T00:00:00.000Z'),effectiveTo:new Date('2020-12-31T23:59:59.000Z')}})
+    bindingIds.push(expired.id)
     // 来源由车辆库维护；直接准备有效来源 fixture，不通过已取消的通用资源写入口。
     await prisma.vehicle.update({ where: { id: vehicle!.id }, data: { sourceType: 'partner', sourceOwnerId: partnerId } })
     const active = await prisma.cooperationResourceBinding.create({ data: { partnerId, resourceType: 'vehicle', resourceId: vehicle!.id, relationRole: 'vehicle_source', basisPoints: 1000, effectiveFrom: new Date('2026-01-01T00:00:00.000+08:00') } })
@@ -237,5 +253,14 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect(await prisma.$transaction(tx=>resolveDistributionChannel(tx,channelPayload.code))).toBeNull()
     expect((await app.inject({method:'POST',url:partnerUrl+'/roles',headers:headers(),payload:{role:'store'}})).statusCode).toBe(200)
     expect(await prisma.$transaction(tx=>resolveDistributionChannel(tx,channelPayload.code))).toMatchObject({partnerId,basisPoints:1250})
+  })
+  it('通用资源写入口禁止新建和停用车辆经营关系，来源条款入口独立保留', async () => {
+    const binding = await prisma.cooperationResourceBinding.findFirstOrThrow({ where: { partnerId, resourceType: 'vehicle', relationRole: 'operator' } })
+    const url = `/api/admin/v1/cooperation/partners/${partnerId}/resources`
+    const created = await app.inject({ method: 'POST', url, headers: headers(), payload: { resourceType: 'vehicle', resourceId: binding.resourceId, relationRole: 'operator' } })
+    expect(created.statusCode, created.body).toBe(400)
+    const stopped = await app.inject({ method: 'DELETE', url: `${url}/${binding.id}`, headers: headers() })
+    expect(stopped.statusCode, stopped.body).toBe(400)
+    expect((await prisma.cooperationResourceBinding.findUniqueOrThrow({ where: { id: binding.id } })).status).toBe('active')
   })
 })

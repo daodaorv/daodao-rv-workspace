@@ -1,26 +1,38 @@
 <template>
   <section class="page">
-    <div class="page-header"><div><h1>服务中心</h1><p class="intro">合作服务预约与统一履约工单在同一条服务链路中查看。预约创建后自动生成工单，验收结果回写原服务单。</p></div><el-button type="primary" @click="createWorkOrder">新增服务工单</el-button></div>
-    <el-tabs v-model="tab" @tab-change="load">
-      <el-tab-pane label="服务预约" name="orders"><el-table :data="orders" v-loading="loading"><el-table-column prop="serviceNo" label="服务单号"/><el-table-column label="服务项目"><template #default="{row}">{{ serviceLabels[row.serviceCode || ''] || row.serviceCode || '服务项目' }}</template></el-table-column><el-table-column label="来源"><template #default="{row}">{{ row.source === 'partner' ? '合作方提交' : '平台录入' }}</template></el-table-column><el-table-column label="统一工单"><template #default="{row}">{{ row.workOrderNo || '待生成' }}</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{ orderStatusLabels[row.status] || row.status }}</template></el-table-column></el-table></el-tab-pane>
-      <el-tab-pane label="履约工单" name="work-orders"><el-table :data="workOrders" v-loading="loading"><el-table-column prop="workOrderNo" label="工单号"/><el-table-column label="服务项目"><template #default="{row}">{{ serviceLabels[row.serviceCode || row.serviceType] || row.serviceCode || row.serviceType }}</template></el-table-column><el-table-column label="来源"><template #default="{row}">{{ sourceLabels[row.sourceType || ''] || row.sourceType || '人工创建' }} · {{ row.sourceNo || '' }}</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{ workOrderStatusLabels[row.status] || row.status }}</template></el-table-column><el-table-column label="执行主体"><template #default="{row}">{{ row.assigneeId ? '已指派' : '待指派' }}</template></el-table-column></el-table></el-tab-pane>
+    <h1>服务履约中心</h1>
+    <p>服务预约为合作方应收；平台采购验收形成供应商应付；整备与维修共用工单流程。</p>
+    <el-tabs v-if="tabs.length" v-model="tab" @tab-change="syncTab">
+      <el-tab-pane v-for="item in tabs" :key="item.value" :name="item.value" :label="item.label" />
     </el-tabs>
+    <CooperationServicesPage v-if="tab === 'orders' && canPurchase" />
+    <ServiceInquiriesPanel v-if="tab === 'inquiries' && canPurchase" />
+    <ProcurementFulfillmentsPanel v-if="tab === 'procurements' && canPurchase" />
+    <ServiceWorkOrdersPanel v-if="tab === 'work-orders' && canDispatch" />
+    <el-empty v-if="!tabs.length" description="暂无服务履约权限" />
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { listCooperationServices, type CooperationServiceOrder } from '../../api/cooperation'
-import { listServiceWorkOrders, type ServiceWorkOrder } from '../../api/service-work-orders'
-const tab=ref<'orders'|'work-orders'>('orders'), loading=ref(false), orders=ref<CooperationServiceOrder[]>([]), workOrders=ref<ServiceWorkOrder[]>([])
-const router = useRouter()
-function createWorkOrder(){ void router.push('/cooperation/service-work-orders?create=1') }
-const serviceLabels:Record<string,string>={handover:'取还车服务',parking:'停车服务',cleaning:'整备清洁',repair:'维修处理',maintenance:'维修保养',inspection:'巡检'}
-const sourceLabels:Record<string,string>={cooperation_service_order:'合作服务预约',after_sale:'订单售后',manual:'人工创建'}
-const orderStatusLabels:Record<string,string>={pending:'待确认',confirmed:'已确认',in_progress:'履约中',completed:'已完成',rejected:'已驳回',withdrawn:'已撤回'}
-const workOrderStatusLabels:Record<string,string>={pending_source:'待生成执行',published:'待接单',accepted:'已接单',pending_acceptance:'待验收',returned_for_rework:'整改中',completed:'已完成',cancelled:'已取消'}
-async function load(){loading.value=true;try{if(tab.value==='orders')orders.value=(await listCooperationServices('',1)).items;else workOrders.value=(await listServiceWorkOrders(1)).items}catch(error){ElMessage.error(error instanceof Error ? error.message : '加载服务列表失败，请稍后重试')}finally{loading.value=false}}
-onMounted(load)
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '../../stores/auth'
+import { cooperationManagementEnabled } from '../../config/business-features'
+import CooperationServicesPage from './CooperationServicesPage.vue'
+import ServiceInquiriesPanel from './components/ServiceInquiriesPanel.vue'
+import ProcurementFulfillmentsPanel from './components/ProcurementFulfillmentsPanel.vue'
+import ServiceWorkOrdersPanel from './components/ServiceWorkOrdersPanel.vue'
+const auth = useAuthStore(), route = useRoute(), router = useRouter()
+const canPurchase = computed(() => cooperationManagementEnabled && auth.hasPermission('cooperation.services.manage'))
+const canDispatch = computed(() => auth.hasPermission('fulfillment.dispatch'))
+const tabs = computed(() => [
+  ...(canPurchase.value ? [{ value: 'orders', label: '服务预约' }, { value: 'inquiries', label: '采购询价' }, { value: 'procurements', label: '采购履约' }] : []),
+  ...(canDispatch.value ? [{ value: 'work-orders', label: '履约工单' }] : []),
+])
+const tab = ref('')
+watch([() => route.query.tab, tabs], () => {
+  const requested = String(route.query.tab || '')
+  tab.value = tabs.value.find(item => item.value === requested)?.value || tabs.value[0]?.value || ''
+}, { immediate: true })
+function syncTab() { void router.replace({ query: { ...route.query, tab: tab.value } }) }
 </script>
-<style scoped>.page{padding:24px}.page-header{display:flex;justify-content:space-between;align-items:flex-start}.intro{color:#64748b;margin:8px 0 20px}</style>
+<style scoped>.page{padding:24px;min-width:0;overflow-x:auto}.page>p{color:#64748b}.page :deep(.toolbar),.page :deep(.filters){display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.page :deep(.el-dialog__body){max-height:calc(100vh - 180px);overflow-y:auto}.page :deep(.el-table){min-width:980px}.page :deep(.table-scroll){min-width:0;overflow-x:auto}</style>

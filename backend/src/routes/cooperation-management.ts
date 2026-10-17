@@ -164,11 +164,15 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
   app.get('/v1/cooperation/partners/:id/profile', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    const { vehiclesPage, vehiclesPageSize } = z.object({ vehiclesPage: z.coerce.number().int().min(1).default(1), vehiclesPageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, include: { stores: true, ownedStores: { include: { city: { select: { name: true } } }, orderBy: [{ cityId: 'asc' }, { name: 'asc' }] }, roles: { where: { status: 'active' } }, settlementAccounts: { where: { status: 'active' } }, resourceBindings: { where: { status: 'active' }, orderBy: { createdAt: 'desc' } }, serviceCapabilities: { where: { status: 'active' }, include: { serviceCatalogItem: true } }, serviceQuotes: { include: { serviceCatalogItem: true }, orderBy: [{ updatedAt: 'desc' }, { version: 'desc' }] } } })
     if (!partner) throw createHttpError(404, '合作方不存在')
-    const vehicleIds = partner.resourceBindings.filter(item => item.resourceType === 'vehicle').map(item => item.resourceId)
-    const vehicles = vehicleIds.length ? await app.prisma.vehicle.findMany({ where: { id: { in: vehicleIds } }, select: { id: true, name: true, licensePlate: true, status: true, intakeAt: true, store: { select: { name: true } } } }) : []
-    return success({ ...payload(partner), accountId: partner.accountId, roles: partner.roles, ownedStores: partner.ownedStores.map(store => ({ id: store.id, name: store.name, cityName: store.city.name, storeType: store.storeType, status: store.status, supportsCrossStoreReturn: store.supportsCrossStoreReturn })), settlementAccounts: partner.settlementAccounts.map(({ accountNumber, ...account }) => ({ ...account, accountNumber: accountNumber.length > 4 ? `${'*'.repeat(Math.max(0, accountNumber.length - 4))}${accountNumber.slice(-4)}` : accountNumber })), resourceBindings: partner.resourceBindings, vehicles: vehicles.map(vehicle => ({ ...vehicle, intakeAt: vehicle.intakeAt?.toISOString() ?? null, storeName: vehicle.store.name })), serviceQuotes: partner.serviceQuotes })
+    const vehicleWhere = { sourceType: { in: ['partner', 'agency'] }, sourceOwnerId: id }
+    const [vehicles, vehiclesTotal] = await app.prisma.$transaction([
+      app.prisma.vehicle.findMany({ where: vehicleWhere, select: { id: true, name: true, licensePlate: true, status: true, intakeAt: true, store: { select: { name: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (vehiclesPage - 1) * vehiclesPageSize, take: vehiclesPageSize }),
+      app.prisma.vehicle.count({ where: vehicleWhere })
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
+    return success({ ...payload(partner), accountId: partner.accountId, roles: partner.roles, ownedStores: partner.ownedStores.map(store => ({ id: store.id, name: store.name, cityName: store.city.name, storeType: store.storeType, status: store.status, supportsCrossStoreReturn: store.supportsCrossStoreReturn })), settlementAccounts: partner.settlementAccounts.map(({ accountNumber, ...account }) => ({ ...account, accountNumber: accountNumber.length > 4 ? `${'*'.repeat(Math.max(0, accountNumber.length - 4))}${accountNumber.slice(-4)}` : accountNumber })), resourceBindings: partner.resourceBindings, vehicles: vehicles.map(vehicle => ({ ...vehicle, intakeAt: vehicle.intakeAt?.toISOString() ?? null, storeName: vehicle.store.name })), vehiclesTotal, vehiclesPage, vehiclesPageSize, serviceQuotes: partner.serviceQuotes })
   })
   app.post('/v1/cooperation/partners/:id/account', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
@@ -249,12 +253,13 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = resourceSchema.parse(request.body)
     if (body.resourceType === 'vehicle' && body.relationRole === 'vehicle_source') throw createHttpError(400, '车辆来源统一在车辆库维护，不能通过通用资源关联修改')
+    if (body.resourceType === 'vehicle' && body.relationRole === 'operator') throw createHttpError(400, '车辆经营关系统一通过经营分配维护')
     if (body.effectiveFrom && body.effectiveTo && new Date(body.effectiveFrom).getTime() > new Date(body.effectiveTo).getTime()) throw createHttpError(400, '资源关系生效时间不能晚于失效时间')
     const partner = await app.prisma.cooperationPartner.findUnique({ where: { id }, select: { status: true, roles: { where: { status: 'active' }, select: { role: true } } } })
     if (!partner || partner.status === 'terminated') throw createHttpError(404, '合作方不存在或已终止')
     const roles = new Set(partner.roles.map(item => item.role))
     const allowedByRole: Record<string, string[]> = {
-      vehicle_source: ['vehicle'], operator: ['vehicle'], store: ['store'], service_provider: ['service'],
+      store: ['store'], service_provider: ['service'],
       supplier: ['vehicle', 'campsite', 'tour', 'service', 'store'],
       distributor: ['vehicle', 'campsite', 'tour', 'store']
     }
@@ -301,6 +306,7 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
     const { id, bindingId } = z.object({ id: z.string().min(1), bindingId: z.string().min(1) }).parse(request.params)
     const binding = await app.prisma.cooperationResourceBinding.findFirst({ where: { id: bindingId, partnerId: id }, select: { resourceType: true, relationRole: true } })
     if (binding?.resourceType === 'vehicle' && binding.relationRole === 'vehicle_source') throw createHttpError(400, '车辆来源统一在车辆库维护，不能通过通用资源关联停用')
+    if (binding?.resourceType === 'vehicle' && binding.relationRole === 'operator') throw createHttpError(400, '车辆经营关系统一通过经营分配维护')
     await app.prisma.cooperationResourceBinding.updateMany({ where: { id: bindingId, partnerId: id }, data: { status: 'inactive' } })
     return success({ updated: true })
   })
@@ -338,6 +344,42 @@ export async function registerCooperationManagementRoutes(app: FastifyInstance) 
       return record
     })
     return success(payload(saved))
+  })
+  app.delete('/v1/cooperation/partners/:id', { preHandler: [app.authenticate] }, async request => {
+    await platformOnly(app, request)
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    await app.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${id} FOR UPDATE`
+      const partner = await tx.cooperationPartner.findUnique({ where: { id }, include: { stores: true } })
+      if (!partner) throw createHttpError(404, '合作方不存在')
+      if (!['draft', 'rejected'].includes(partner.status)) throw createHttpError(409, '仅草稿或驳回合作方可删除，请使用停用或终止')
+      const [roles, settlementAccounts, resourceBindings, channelCodes, serviceExecutors, supplierProducts, serviceCapabilities, serviceQuotes, inquiryResponses, procurementOrders, serviceOrders, vehicleAssignments, ownedStores, vehicles, commissionAllocations, commissionBatches, supplierSettlements] = await Promise.all([
+        tx.cooperationPartnerRole.count({ where: { partnerId: id } }),
+        tx.cooperationSettlementAccount.count({ where: { partnerId: id } }),
+        tx.cooperationResourceBinding.count({ where: { partnerId: id } }),
+        tx.distributionChannelCode.findMany({ where: { partnerId: id }, select: { code: true } }),
+        tx.serviceExecutorDirectory.count({ where: { partnerId: id } }),
+        tx.cooperationSupplierProduct.count({ where: { partnerId: id } }),
+        tx.cooperationPartnerServiceCapability.count({ where: { partnerId: id } }),
+        tx.cooperationPartnerServiceQuote.count({ where: { partnerId: id } }),
+        tx.cooperationServiceInquiryResponse.count({ where: { partnerId: id } }),
+        tx.cooperationProcurementOrder.count({ where: { partnerId: id } }),
+        tx.cooperationServiceOrder.count({ where: { partnerId: id } }),
+        tx.vehicleOperatingAssignment.count({ where: { partnerId: id } }),
+        tx.store.count({ where: { ownerPartnerId: id } }),
+        tx.vehicle.count({ where: { sourceType: { in: ['partner', 'agency'] }, sourceOwnerId: id } }),
+        tx.commissionAllocation.count({ where: { partyId: id } }),
+        tx.commissionSettlementBatch.count({ where: { partyId: id } }),
+        tx.supplierSettlement.count({ where: { subjectId: id } })
+      ])
+      if ([roles, settlementAccounts, resourceBindings, serviceExecutors, supplierProducts, serviceCapabilities, serviceQuotes, inquiryResponses, procurementOrders, serviceOrders, vehicleAssignments, ownedStores, vehicles, commissionAllocations, commissionBatches, supplierSettlements].some(count => count > 0) || channelCodes.some(item => item.code !== `P-${partner.partnerNo}`) || partner.accountId) {
+        throw createHttpError(409, '合作方已有业务关联，不能删除，请使用停用或终止')
+      }
+      await tx.distributionChannelCode.deleteMany({ where: { partnerId: id } })
+      await tx.cooperationPartner.delete({ where: { id } })
+      await tx.adminAuditLog.create({ data: { module: 'cooperation', action: 'cooperation.partner.delete', actorId: request.user.sub, targetType: 'cooperation_partner', targetId: id, before: payload(partner) as Prisma.InputJsonValue } })
+    })
+    return success({ deleted: true })
   })
   app.put('/v1/cooperation/partners/:id', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app,request)

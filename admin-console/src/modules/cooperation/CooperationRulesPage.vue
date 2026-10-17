@@ -33,7 +33,7 @@ import { ref,onMounted } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { request } from '../../api/http'
 import { listCooperationRules,createCooperationRule,approveCooperationRule,type CooperationRule,type CooperationPartner } from '../../api/cooperation'
-const enabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'
+import { cooperationManagementEnabled as enabled } from '../../config/business-features'
 const businessType=ref<'temporary'|'managed'|'consignment'>('temporary'),items=ref<CooperationRule[]>([]),page=ref(1),total=ref(0),busy=ref(false),error=ref(''),visible=ref(false),saving=ref(false),formError=ref('')
 const name=ref(''),commissionMode=ref<'fixed'|'percentage'>('percentage'),commissionValue=ref(0),waiverConditions=ref('有效寄售托管期间免收停放费'),handoverPairYuan=ref(375),parkingDayYuan=ref(10),shares=ref<Array<{partyId:string;percent:number}>>([]),partners=ref<CooperationPartner[]>([])
 async function load(){if(!enabled)return;busy.value=true;error.value='';try{const result=await listCooperationRules(businessType.value,page.value);items.value=result.items;total.value=result.total}catch(e){error.value=e instanceof Error?e.message:'加载失败'}finally{busy.value=false}}

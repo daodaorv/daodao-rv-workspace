@@ -65,7 +65,7 @@ beforeEach(async () => {
   const vm = app.use(ElementPlus).mount(host)
   state = (vm.$ as unknown as { setupState: PageState }).setupState
   await vi.waitFor(() => expect(host.textContent).toContain('测试合作方'))
-  button('关联管理').click()
+  button('查看详情').click()
   await vi.waitFor(() => expect(document.body.querySelector('.quote-form')).toBeTruthy())
   await flush()
 })
@@ -86,6 +86,11 @@ async function dropdownOptions(formClass: string) {
 }
 
 describe('合作方报价入口（真实 Vue runtime）', () => {
+  it('有效合作方显示停用和终止合作操作', () => {
+    expect(document.body.textContent).toContain('停用')
+    expect(document.body.textContent).toContain('终止合作')
+    expect(document.body.textContent).not.toContain('审核通过/恢复')
+  })
   it('来源分成按钮打开仅含分成参数的弹窗，严格提交PATCH', async () => {
     button('维护来源分成').click(); await flush()
     const form = document.body.querySelector('.source-terms-form')!
@@ -162,19 +167,19 @@ describe('合作方报价入口（真实 Vue runtime）', () => {
     expect(api.request.mock.calls.some(([path, init]) => path.endsWith('/roles/distributor') && init?.method === 'DELETE')).toBe(false)
   })
 
-  it('通用车辆资源关联排除来源身份，保留经营和渠道关系', () => {
+  it('通用车辆资源关联排除来源和经营身份，仅保留渠道关系', () => {
     expect(state.resourceRoleOptions.map(item => item.value)).not.toContain('vehicle_source')
-    expect(state.resourceRoleOptions.map(item => item.value)).toContain('operator')
+    expect(state.resourceRoleOptions.map(item => item.value)).not.toContain('operator')
     expect(state.resourceRoleOptions.map(item => item.value)).toContain('distributor')
     expect(document.body.textContent).toContain('统一从车辆库修改来源')
   })
 
-  it('来源关系没有解除入口，其他关系仍可解除', () => {
+  it('来源和经营关系都没有通用解除入口', () => {
     const sourceRow = [...document.body.querySelectorAll('tr')].find(node => node.textContent?.includes('v1') && node.textContent?.includes('vehicle_source'))!
     const operatorRow = [...document.body.querySelectorAll('tr')].find(node => node.textContent?.includes('v2') && node.textContent?.includes('operator'))!
     expect(sourceRow).toBeTruthy()
     expect(sourceRow.textContent).not.toContain('解除')
-    expect(operatorRow.textContent).toContain('解除')
+    expect(operatorRow.textContent).not.toContain('解除')
   })
 
   it('残留状态不能通过通用入口新增或解除车辆来源关系', async () => {

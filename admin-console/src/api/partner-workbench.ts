@@ -35,21 +35,4 @@ export function completeMyProcurementOrder(id: string, body: { completionNote: s
   return request<MyProcurementOrder>(`/v1/cooperation/my-procurement-orders/${encodeURIComponent(id)}/complete`, { method: 'POST', body: JSON.stringify(body) })
 }
 
-export type MyVehicleRelationType = 'source' | 'operating'
-export interface MyVehicle {
-  id: string
-  name: string
-  licensePlate: string | null
-  status: string
-  storeName: string
-  sourceType: 'self_operated' | 'partner' | 'agency' | 'hosting' | string
-  sourceOwnerId: string | null
-  relationType: MyVehicleRelationType
-  partnerId: string
-  assignmentId: string | null
-  basisPoints?: number | null
-}
-
-export function listMyVehicles() {
-  return request<{ items: MyVehicle[]; total: number }>('/v1/cooperation/my-vehicles')
-}
+export { listMyVehicles, type MyVehicle, type MyVehicleRelationType } from './partner-vehicles'

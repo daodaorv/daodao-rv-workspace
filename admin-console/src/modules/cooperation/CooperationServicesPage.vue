@@ -67,7 +67,8 @@ import CooperationParkingPanel from './CooperationParkingPanel.vue'
 import { confirmCooperationParking,confirmCooperationHandover } from '../../api/cooperation'
 import { getVehicleTypeLabel } from '../../shared/vehicle-types'
 import { changeCooperationServiceStatus,createCooperationService,fetchCooperationServiceOptions,listCooperationServices,type CooperationServiceInput,type CooperationServiceOptions,type CooperationServiceOrder } from '../../api/cooperation'
-const enabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'
+import { cooperationManagementEnabled } from '../../config/business-features'
+const enabled=cooperationManagementEnabled
 const parkingEnabled=enabled&&import.meta.env.VITE_UNIFIED_ACCEPTANCE_ENABLED==='true'
 const parkingPanel=ref<InstanceType<typeof CooperationParkingPanel>|null>(null),confirmVisible=ref(false),confirmBusy=ref(false),confirmError=ref(''),confirmRow=ref<CooperationServiceOrder|null>(null)
 const confirmation=ref({signerPhone:'',assigneePhone:'',authorizationRef:'',checkedAuthorization:false})

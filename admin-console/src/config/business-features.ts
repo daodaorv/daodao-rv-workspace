@@ -1,0 +1,2 @@
+// 合作域须显式开启；共享目录和现场工单不属于该开关的关闭范围。
+export const cooperationManagementEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true'

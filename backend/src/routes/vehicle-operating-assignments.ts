@@ -36,7 +36,7 @@ type PartnerVehicleItem = {
   storeName: string
   sourceType: string
   sourceOwnerId: string | null
-  relationType: 'source' | 'operating'
+  relationTypes: Array<'source' | 'operating'>
   partnerId: string
   assignmentId: string | null
   basisPoints?: number | null
@@ -49,9 +49,13 @@ export async function registerVehicleOperatingAssignmentReadRoutes(app: FastifyI
       app.prisma.vehicle.findMany({ where: { OR: [{ sourceType: 'partner', sourceOwnerId: partner.id }, { sourceType: 'agency', sourceOwnerId: partner.id }] }, include: { store: { select: { name: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
       app.prisma.vehicleOperatingAssignment.findMany({ where: { partnerId: partner.id, endedAt: null }, include: { vehicle: { include: { store: { select: { name: true } } } } }, orderBy: [{ startedAt: 'desc' }, { id: 'desc' }] })
     ])
-    const source: PartnerVehicleItem[] = sourceVehicles.map(vehicle => ({ id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status, storeName: vehicle.store.name, sourceType: vehicle.sourceType, sourceOwnerId: vehicle.sourceOwnerId, relationType: 'source', partnerId: partner.id, assignmentId: null }))
-    const operating: PartnerVehicleItem[] = assignments.map(item => ({ id: item.vehicle.id, name: item.vehicle.name, licensePlate: item.vehicle.licensePlate, status: item.vehicle.status, storeName: item.vehicle.store.name, sourceType: item.vehicle.sourceType, sourceOwnerId: item.vehicle.sourceOwnerId, relationType: 'operating', partnerId: partner.id, assignmentId: item.id, basisPoints: item.basisPoints }))
-    const byId = new Map(source.concat(operating).map(item => [item.id, item]))
+    const source: PartnerVehicleItem[] = sourceVehicles.map(vehicle => ({ id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status, storeName: vehicle.store.name, sourceType: vehicle.sourceType, sourceOwnerId: vehicle.sourceOwnerId, relationTypes: ['source'], partnerId: partner.id, assignmentId: null }))
+    const byId = new Map(source.map(item => [item.id, item]))
+    for (const item of assignments) {
+      const vehicle = item.vehicle
+      const existing = byId.get(vehicle.id)
+      byId.set(vehicle.id, { id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status, storeName: vehicle.store.name, sourceType: vehicle.sourceType, sourceOwnerId: vehicle.sourceOwnerId, relationTypes: existing ? ['source', 'operating'] : ['operating'], partnerId: partner.id, assignmentId: item.id, basisPoints: item.basisPoints })
+    }
     return success({ items: [...byId.values()], total: byId.size })
   })
 }

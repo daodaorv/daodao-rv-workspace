@@ -1,6 +1,6 @@
 <template>
   <section class="page">
-    <h1>统一服务工单</h1>
+    <h2>履约工单</h2>
     <el-alert
       title="执行人员应付仅在管理端验收通过后生成；不合格工单必须退回整改。"
       type="info"
@@ -18,13 +18,18 @@
           value="completed" /><el-option
           label="整改中"
           value="returned_for_rework" /></el-select
-      ><el-button @click="load">刷新</el-button
+      ><el-button @click="load">{{ error ? '重试' : '刷新' }}</el-button
       ><el-button type="primary" @click="createVisible = true"
-        >发布服务工单</el-button
-      ><el-button @click="packageVisible = true">维护整备套餐</el-button
+        >人工补录任务</el-button
+      ><router-link v-if="auth.hasPermission('cooperation.services.manage')" to="/cooperation/service-catalog?tab=packages">查看整备套餐</router-link
       >
     </div>
-    <el-table :data="items" v-loading="loading" empty-text="暂无服务工单">
+    <div class="toolbar">
+      <el-select v-model="serviceCode" clearable placeholder="全部服务类型" @change="changeStatus"><el-option label="整备清洁" value="cleaning" /><el-option label="维修" value="repair" /><el-option label="维保" value="maintenance" /><el-option label="巡检" value="inspection" /></el-select>
+      <el-input v-model="storeFilter" placeholder="门店编号" @keyup.enter="changeStatus" />
+      <el-input v-model="sourceNo" placeholder="工单或关联单号" @keyup.enter="changeStatus" /><el-button @click="changeStatus">查询</el-button>
+    </div>
+    <div class="table-scroll"><el-table :data="items" v-loading="loading" empty-text="暂无服务工单">
       <el-table-column prop="workOrderNo" label="工单号" min-width="190" />
       <el-table-column label="服务项目" width="150"><template #default="{ row }">{{ serviceName(row.serviceCode || row.serviceType) }}</template></el-table-column>
       <el-table-column label="来源业务" width="170"><template #default="{ row }">{{ sourceLabels[row.sourceType || ''] || '人工发布' }}</template></el-table-column>
@@ -48,7 +53,7 @@
       >
       <el-table-column label="操作" width="300" fixed="right"
         ><template #default="{ row }"
-          ><el-button link type="info" @click="editFeeRule(row)"
+          ><el-button link @click="openDetail(row)">查看详情</el-button><el-button v-if="auth.hasPermission('commission.manage')" link type="info" @click="editFeeRule(row)"
             >收费项规则</el-button
           ><el-button
             v-if="row.status === 'pending_acceptance'"
@@ -65,7 +70,7 @@
           ></template
         ></el-table-column
       >
-    </el-table>
+    </el-table></div>
     <el-pagination
       v-model:current-page="page"
       :page-size="20"
@@ -73,16 +78,17 @@
       layout="prev, pager, next, total"
       @current-change="load"
     />
-    <el-dialog v-model="createVisible" title="发布服务工单" width="560px">
+    <el-dialog v-model="createVisible" title="人工补录任务" width="560px">
       <el-form label-position="top"
-        ><el-form-item label="服务项目"
+        ><el-form-item label="人工补录原因（必填）"><el-input v-model="form.manualReason" type="textarea" maxlength="500" /></el-form-item><el-form-item label="关联单号（必填）"><el-input v-model="form.sourceNo" maxlength="120" /></el-form-item><el-form-item label="关联车辆或门店至少选择一项"><span>用于核对实际履约对象</span></el-form-item><el-form-item label="服务项目"
           ><el-select v-model="form.serviceType"
             ><el-option v-for="item in catalogItems" :key="item.serviceCode" :label="item.name" :value="item.serviceCode" /></el-select></el-form-item
         ><el-form-item v-if="form.serviceType === 'cleaning'" label="固定整备套餐"
           ><el-select v-model="form.packageId" clearable filterable placeholder="选择固定整备套餐" style="width:100%"><el-option v-for="item in packages" :key="item.id" :label="`${item.name}（¥${(item.fixedAmountCents / 100).toFixed(2)}）`" :value="item.id" /></el-select></el-form-item
-        ><el-form-item label="服务门店"
+        ><el-form-item v-if="canManageCooperation" label="服务门店"
           ><el-select v-model="form.storeId" clearable filterable placeholder="选择服务门店" style="width:100%"><el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item
-        ><el-form-item v-if="form.serviceType !== 'cleaning'" label="执行主体"
+        ><el-form-item v-else label="服务门店"><span>当前权限仅可调度已有工单，门店选择需合作业务权限</span></el-form-item
+        ><el-form-item v-if="form.serviceType !== 'cleaning' && canManageCooperation" label="执行主体"
           ><el-select
             v-model="form.executorDirectoryId"
             clearable
@@ -92,7 +98,7 @@
               :key="item.id"
               :label="item.name"
               :value="item.id" /></el-select></el-form-item
-        ><el-form-item label="车辆库"
+        ><el-form-item v-if="canManageCooperation" label="车辆库"
           ><VehicleLibrarySelect v-model="form.vehicleId" /></el-form-item
         ><el-form-item label="发布金额（元）"
           ><el-input-number
@@ -140,15 +146,6 @@
         ></template
       >
     </el-dialog>
-    <el-dialog v-model="packageVisible" title="维护固定整备套餐" width="560px">
-      <el-alert title="套餐内容和固定执行价由平台维护；发布整备任务时只选择套餐，整备不进入供应商询价。" type="info" :closable="false" />
-      <el-form label-position="top" style="margin-top: 16px">
-        <el-form-item label="套餐名称"><el-input v-model="packageForm.name" maxlength="120" /></el-form-item>
-        <el-form-item label="固定执行价（元）"><el-input-number v-model="packageForm.fixedAmount" :min="0" :precision="2" /></el-form-item>
-        <el-form-item label="服务内容（每行一项）"><el-input v-model="packageForm.itemsText" type="textarea" :rows="5" placeholder="车内清洁\n车外清洗\n消毒" /></el-form-item>
-      </el-form>
-      <template #footer><el-button @click="packageVisible = false">取消</el-button><el-button type="primary" :loading="packageSaving" @click="savePackage">保存并生成新版本</el-button></template>
-    </el-dialog>
     <el-dialog v-model="ruleVisible" title="服务工单收费项规则" width="460px"
       ><div v-if="selectedRuleWorkOrder">
         <p>工单：{{ selectedRuleWorkOrder.workOrderNo }}</p>
@@ -168,32 +165,39 @@
         </div>
       </div></el-dialog
     >
+    <el-dialog v-model="detailVisible" title="工单详情与验收证据" width="720px" @closed="clearPreview">
+      <template v-if="detail"><p>{{ detail.workOrderNo }} · {{ serviceName(detail.serviceCode || detail.serviceType) }}</p><p>关联单号：{{ detail.sourceNo || '无' }}</p><p>工作要求：{{ detail.requirementSnapshot.copy || '无' }}</p><p>整改要求：{{ detail.requirementSnapshot.lastReworkNote || '无' }}</p>
+      <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
+      <el-button v-for="(assetId, index) in detail.evidence || []" :key="assetId" @click="viewEvidence(assetId)">查看证据 {{ index + 1 }}</el-button>
+      <img v-if="preview && previewType.startsWith('image/')" :src="preview" alt="工单完工证据" style="display:block;max-width:100%;max-height:480px" /><video v-else-if="preview" :src="preview" controls style="max-width:100%" />
+      </template>
+    </el-dialog>
   </section>
 </template>
 <script setup lang="ts">
 import VehicleLibrarySelect from '@/modules/vehicles/components/VehicleLibrarySelect.vue'
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from 'vue-router'
 import { ElMessageBox } from "element-plus";
 import {
   listCommissionFeeRules,
   saveCommissionFeeRule,
-} from "../../api/commission";
+} from "../../../api/commission";
 import {
   approveServiceWorkOrder,
   createServiceWorkOrder,
-  createServicePackage,
   listServiceWorkOrders,
+  getServiceWorkOrderTimeline,
   listServicePackages,
   returnServiceWorkOrder,
   type ServiceWorkOrder,
   type ServicePackage,
-} from "../../api/service-work-orders";
+} from "../../../api/service-work-orders";
 import {
   listServiceExecutors,
   type ServiceExecutorDirectory,
-} from "../../api/service-executors";
-import { listServiceCatalog, type ServiceCatalogItem } from "../../api/service-catalog";
+} from "../../../api/service-executors";
+import { listServiceCatalog, type ServiceCatalogItem } from "../../../api/service-catalog";
 const items = ref<ServiceWorkOrder[]>([]),
   loading = ref(false),
   status = ref(""),
@@ -202,16 +206,33 @@ const items = ref<ServiceWorkOrder[]>([]),
   error = ref(""),
   createVisible = ref(false),
   creating = ref(false),
-  packageVisible = ref(false),
-  packageSaving = ref(false),
   ruleVisible = ref(false),
   ruleSaving = ref(false),
   selectedRuleWorkOrder = ref<ServiceWorkOrder>(),
   ruleExclude = ref(false),
   ruleVersion = ref(0);
+import { useAuthStore } from '../../../stores/auth'
+import { requestBlob } from '../../../api/http'
+const auth = useAuthStore()
+const canManageCooperation = computed(() => auth.hasPermission('cooperation.services.manage'))
+const serviceCode = ref(''), storeFilter = ref(''), sourceNo = ref('')
+const detail = ref<ServiceWorkOrder>(), detailVisible = ref(false), detailError = ref(''), preview = ref(''), previewType = ref('')
+let evidenceRequest = 0
+function clearPreview() { evidenceRequest++; if (preview.value) URL.revokeObjectURL(preview.value); preview.value = '' }
+async function openDetail(row: ServiceWorkOrder) {
+  clearPreview(); detail.value = row; detailVisible.value = true; detailError.value = ''
+  try { detail.value = (await getServiceWorkOrderTimeline(row.id)).workOrder } catch (e) { detailError.value = e instanceof Error ? e.message : '详情加载失败，可重新查看' }
+}
+async function viewEvidence(id: string) {
+  if (!detail.value) return
+  clearPreview(); const request = evidenceRequest; detailError.value = ''
+  try { const blob = await requestBlob('/admin/v1/service-work-orders/' + encodeURIComponent(detail.value.id) + '/evidence/' + encodeURIComponent(id) + '/content'); if (request === evidenceRequest) { previewType.value = blob.type; preview.value = URL.createObjectURL(blob) } }
+  catch (e) { if (request === evidenceRequest) detailError.value = e instanceof Error ? e.message : '证据读取失败，请重试' }
+}
+onBeforeUnmount(clearPreview)
 const route = useRoute()
 const executors = ref<ServiceExecutorDirectory[]>([]);
-const catalogItems = ref<ServiceCatalogItem[]>([]);
+const catalogItems = ref<Array<Pick<ServiceCatalogItem, 'serviceCode' | 'name'>>>([]);
 const stores = ref<Array<{ id: string; name: string }>>([]);
 const packages = ref<ServicePackage[]>([]);
 const statusLabels: Record<string, string> = { draft: '草稿', pending_source: '待生成执行', published: '待接单', accepted: '已接单', pending_acceptance: '待验收', returned_for_rework: '整改中', completed: '已完成', cancelled: '已取消' };
@@ -232,21 +253,10 @@ const form = ref({
   materialAmount: 0,
   excludeMaterialAmount: true,
   requirement: "",
+  manualReason: "",
+  sourceNo: "",
 });
-const packageForm = ref({ name: '', fixedAmount: 0, itemsText: '' });
 const selectedPackage = computed(() => packages.value.find(item => item.id === form.value.packageId));
-async function savePackage() {
-  const items = packageForm.value.itemsText.split(/\r?\n/).map((name, index) => ({ code: `item_${index + 1}`, name: name.trim(), required: true })).filter(item => item.name);
-  if (!packageForm.value.name.trim() || !items.length) { error.value = '请填写套餐名称和至少一项服务内容'; return; }
-  packageSaving.value = true;
-  try {
-    await createServicePackage({ serviceCode: 'cleaning', name: packageForm.value.name.trim(), fixedAmountCents: Math.round(packageForm.value.fixedAmount * 100), items, storeScopeMode: 'all_stores', storeIds: [], evidenceRules: {} });
-    packages.value = await listServicePackages('cleaning');
-    packageForm.value = { name: '', fixedAmount: 0, itemsText: '' };
-    packageVisible.value = false;
-  } catch (e) { error.value = e instanceof Error ? e.message : '整备套餐保存失败'; }
-  finally { packageSaving.value = false; }
-}
 watch(() => form.value.packageId, () => {
   const selected = selectedPackage.value;
   if (form.value.serviceType === 'cleaning' && selected) {
@@ -288,7 +298,7 @@ async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const result = await listServiceWorkOrders(page.value, status.value);
+    const result = await listServiceWorkOrders(page.value, status.value, '', serviceCode.value, storeFilter.value, sourceNo.value);
     items.value = result.items;
     total.value = result.total;
   } catch (e) {
@@ -302,6 +312,8 @@ function changeStatus() {
   void load();
 }
 async function create() {
+  if (!form.value.manualReason.trim() || !form.value.sourceNo.trim() || (!form.value.storeId && !form.value.vehicleId)) { error.value = '请填写人工补录原因、关联单号，并选择门店或车辆'; return; }
+  if (form.value.serviceType === 'cleaning' && !form.value.packageId) { error.value = '请选择固定整备套餐'; return; }
   if (form.value.serviceType !== 'cleaning' && !form.value.executorDirectoryId) {
     error.value = "请选择执行主体";
     return;
@@ -320,6 +332,7 @@ async function create() {
   try {
     await createServiceWorkOrder({
       serviceType: form.value.serviceType,
+      sourceNo: form.value.sourceNo.trim(),
       ...(form.value.serviceType === 'cleaning' && form.value.packageId ? { packageId: form.value.packageId } : {}),
       storeId: form.value.storeId || undefined,
       vehicleId: form.value.vehicleId || undefined,
@@ -351,7 +364,7 @@ async function create() {
           excludeFromCommission: form.value.excludeMaterialAmount,
         },
       ],
-      requirementSnapshot: { copy: form.value.requirement },
+      requirementSnapshot: { copy: form.value.requirement, manualReason: form.value.manualReason.trim(), relatedNo: form.value.sourceNo.trim() },
     });
     createVisible.value = false;
     await load();
@@ -414,15 +427,23 @@ async function returnForRework(row: ServiceWorkOrder) {
       error.value = e instanceof Error ? e.message : "退回失败";
   }
 }
-onMounted(async () => {
-  const catalog = await listServiceCatalog({ status: 'active' });
-  catalogItems.value = catalog.filter(item => item.requiresExecutor);
-  packages.value = await listServicePackages('cleaning');
-  const { fetchAdminStores } = await import('../../api/store');
-  const [, , storeResult] = await Promise.all([load(), loadExecutors(), fetchAdminStores({ page: 1, pageSize: 50 })]);
-  stores.value = storeResult.stores;
-  if (route.query.create === '1') createVisible.value = true
-});
+async function loadCreationOptions() {
+  try {
+    if (!canManageCooperation.value) {
+      catalogItems.value = [{ serviceCode: 'cleaning', name: '整备清洁' }];
+      packages.value = await listServicePackages('cleaning');
+      stores.value = [];
+      executors.value = [];
+      return;
+    }
+    const [catalog, packageRows, storeResult] = await Promise.all([listServiceCatalog({ status: 'active' }), listServicePackages('cleaning'), import('../../../api/store').then(api => api.fetchAdminStores({ page: 1, pageSize: 50 }))]);
+    catalogItems.value = catalog.filter(item => item.supportedFlows.includes('work_order') && ['cleaning', 'repair', 'maintenance', 'inspection'].includes(item.serviceCode));
+    packages.value = packageRows; stores.value = storeResult.stores;
+    await loadExecutors();
+  } catch (e) { error.value = e instanceof Error ? e.message : '创建选项加载失败，请重新打开'; }
+}
+watch(createVisible, visible => { if (visible) void loadCreationOptions(); });
+onMounted(() => { void load(); if (route.query.create === '1') createVisible.value = true; });
 </script>
 <style scoped>
 .page {
@@ -430,9 +451,12 @@ onMounted(async () => {
 }
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin: 20px 0;
 }
+.table-scroll { min-width: 0; overflow-x: auto; }
+.table-scroll :deep(.el-table) { min-width: 1660px; }
 .page h1 {
   margin-top: 0;
 }

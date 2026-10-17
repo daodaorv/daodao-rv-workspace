@@ -1,6 +1,6 @@
 import type { ApiResponse } from './types/shared'
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '')
-const API_BASE_URL = trimTrailingSlash(import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3001/api')
+const API_BASE_URL = trimTrailingSlash(import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3201/api')
 function getAuthToken() {
   try {
     const parsed = JSON.parse(localStorage.getItem('daodao-admin-auth') || 'null') as {

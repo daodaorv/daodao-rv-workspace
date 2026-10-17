@@ -1,5 +1,42 @@
 # 合作方与渠道模块变更记录
 
+## 2026-10-16 · docker-runtime-rebuild-and-ownership-v1
+
+- 版本/日期：`2026.10.16-docker-runtime-rebuild-and-ownership-v1`，2026-10-16。
+- 根因：Docker CLI 和 Docker Desktop 实际已安装；部分失败来自 Linux 引擎暂未就绪，另有旧工作区与当前工作区共用 Compose 项目名/固定容器名，导致 PostgreSQL 容器工作目录标签指向旧 checkout；后端容器也可能停留在旧镜像。
+- 代码：新增 `scripts/docker-dev-up.mjs` 并将 `npm.cmd run docker:up` 固化为唯一容器刷新入口。流程检查 `desktop-linux`、启动并等待 PostgreSQL healthy、核对 Compose 工作目录、只读检查迁移、显式 `--build` 重建后端并等待 `/ready`。不删除数据卷、不自动 reset/seed、不在 pending migration 时自动部署。
+- 文档：补充 `docs/development-environment.md` 的 Docker Desktop 启动、上下文、端口、镜像重建、旧容器归属、错误分类和安全边界；更新项目现状中的当前运行事实。
+- 实测：当前 Docker Desktop 4.94.0 / Engine 29.8.2，`desktop-linux`；当前 PostgreSQL 容器工作目录为 `D:\codex-xm\daodaorv` 且 healthy，后端镜像在本次源码状态下重新生成，`3201 -> 3001`，`/ready` 返回 200，198 条迁移 up to date。
+- 处理边界：为纠正旧 checkout 容器归属，仅删除了旧 `daodao-postgres` 容器实例并保留原数据卷，随后由当前 Compose 重建容器；没有执行 `down -v`、卷删除、数据库 reset、seed、发布或生产操作。
+
+## 2026-10-16 · information-architecture-implementation-v1（验收中）
+
+- 版本/日期：`2026.10.16-information-architecture-implementation-v1`，2026-10-16。
+- 文档：设计规格、实施计划、`docs/contract-sync.md`、本记录；完成后回填现状、共享定义、开发环境及唯一需求入口。
+- 代码/API：档案权威来源与经营分页、本人双关系、履约面板、目录标准、统一开关及三菜单正在实现；无新增 schema/migration，尚不声明整个流程完成。
+- 协作：Boole（车辆关系）、Parfit（PC 档案）、Noether（服务履约）、Socrates（服务目录）、Chandrasekhar（运行脚本）；Codex 整合导航、权限与验收，Euclid 独立审查导航并发现开关覆盖遗漏，Hypatia 负责修复。
+- 验证：导航首轮 57/57、后续入口专项 9/9；根 lint 通过（855 文件、0 阻断、0 存量警告）。中途 typecheck 发现面板接口仍待集成，未用专项结果宣称整体通过。
+- 运行/风险：当前 3201 ready200、未登录询价401，不能将旧截图404归因为当前旧容器；开发库198迁移已同步。本地仅开启合作管理，未开启支付或真实付款；容器更新前仍复核迁移。自动写测试只允许临时库。
+- 回滚：仅撤回本批作用域文件及本地合作开关，不覆盖 `http.ts` 和 `.env.example` 原有改动；不删业务数据、历史快照、证据或审计。
+
+## 2026-10-16 · information-architecture-plan-v1
+
+- 版本/日期：`2026.10.16-information-architecture-plan-v1`，2026-10-16。
+- 文档：新增 `docs/superpowers/plans/2026-10-16-cooperation-information-architecture.md`；补充本目录设计规格的后端审查结论及书面规格确认状态，更新本记录。
+- 范围：形成六项实施任务，明确 API/组件接口、文件分工、失败测试及隔离验证；纳入共享目录边界、布尔查询、编码/版本及启动迁移风险。
+- 专业协作：产品流程 James、后端/API/运行 Carson 已完成只读审查；采纳共享标准与交易执行分离、经营唯一入口、跨页权限隔离及迁移前置检查。不把不可连接时的旧镜像假设当确定根因。
+- 代码/schema/API：本批仅规格补充与计划，接口形态为实施目标，尚无产品代码、数据库或运行配置修改。
+- 验证/兼容/回滚：已检查实际 API 实现与测试入口，未执行写测试；计划待审阅和执行方式选择。撤回本批文档即可回滚，不触碰开发库和用户已有修改。
+
+## 2026-10-16 · information-architecture-spec-v1
+
+- 版本/日期：`2026.10.16-information-architecture-spec-v1`，2026-10-16。
+- 变更文档：新增本目录 `信息架构与履约调整规格.md`，更新本 CHANGELOG。
+- 内容：将已确认聊天方案整理为三菜单职责、档案内车辆与经营、服务定义与具体履约边界、固定价整备、供应商采购、本地开关及运行一致性、四端验收标准。
+- 代码/schema/API：本批仅设计规格，无业务代码、数据库、接口或运行配置变更；规格待用户书面审阅，未进入实现。
+- 验证：定向核对 PC 导航、档案开关、服务中心及服务目录源码和后端 profile 读取逻辑；未运行本批功能测试，不以旧专项记录宣称新页面或运行故障已修复。
+- 兼容/回滚：保留已有预约业务及财务事实，旧入口清理须先核对四端引用；撤回本规格及本条记录即可回滚文档，不涉及开发库及其他未提交改动。
+
 ## 2026-10-16 · procurement-fulfillment-and-source-boundary-v1
 
 - 版本/日期：`2026.10.16-procurement-fulfillment-and-source-boundary-v1`，2026-10-16。
@@ -266,3 +303,38 @@
 - 代码/API：新增 PC API `createServicePackage`，金额按整数分提交；整备套餐与维修/维保供应商询价保持独立。
 - 验证：`admin-console/tests/cooperation-finance.api.spec.ts` 套餐 API 契约 1 项；`npm --prefix admin-console run typecheck`。
 - 兼容与回滚：保留既有套餐版本和工单快照；回滚页面/API调用不删除已保存套餐或历史工单。
+## 2026-10-16 · information-architecture-implementation-v1（当前验收结果）
+
+- 版本/日期：`2026.10.16-information-architecture-implementation-v1`，2026-10-16。
+- 业务与页面：合作方档案承接来源车辆、经营车辆和分配历史；取消独立“车辆经营分配”菜单；服务中心承接询价、采购履约、预约和整备/维修工单；服务目录统一为“平台服务项目目录”，固定整备套餐在目录配置，整备执行不进入询价。
+- API/权限：车辆来源以 `Vehicle.sourceType/sourceOwnerId` 为权威；代理商可作为供车来源，也可接受经营分配；来源、经营、分销独立。合作业务开关严格使用 `VITE_COOPERATION_MANAGEMENT_ENABLED === 'true'`，共享目录和独立履约调度不被误关；渠道码和合作规则直达页同样受开关保护。
+- 代码变更：完成车辆来源/经营分页与本人双关系、合作方详情内车辆面板、服务目录能力映射、采购履约证据入口、整备固定套餐工单、旧顶级页面/路由移除及运行脚本保护。无本批 schema/migration 变更。
+- 验证：PC 合作专项 9 个文件/62 项通过；PC 构建通过；backend/admin-console typecheck 通过；根 lint 通过（854 文件、0 阻断、0 存量警告）；运行脚本测试 19/19 通过。后端写入契约测试因本机 Docker Desktop Linux 引擎未运行、`127.0.0.1:5432` 不可达而未执行，不能把后端代码状态称为数据库验收通过；isolated HTTP 与真实浏览器验收同样待 Docker 恢复后执行。
+- 协作：Boole 车辆 API、Parfit 合作方档案、Noether 履约、Socrates 目录、Chandrasekhar 运行脚本和 Hypatia 导航修复均曾按文件分工派发；本轮多个 Agent 因模型容量中断，Codex 保留检查点并完成导航缺口、PC 集成和测试整合，未将中断 Agent 误记为完成。
+- 兼容/回滚：未提交、推送、发布或触碰 `daodao_dev`；保留用户已有 `.env.example` 与 `http.ts` 修改。若回滚，需同步撤回档案内车辆面板、服务中心页签、目录能力映射、开关/路由和对应测试，不删除既有订单、询价、证据或审计记录。
+
+## 2026-10-17 · partner-scope-save-fix-v1
+
+- 代码/API：合作方档案的 `storeIds` 统一默认为空数组；`all_stores` 允许省略或提交空数组，`selected_stores` 仍必须至少选择一个门店。PC API 提交端同步显式补齐空数组，避免运行时因字段缺失进入泛化的“请完整填写合作方主体、联系人与适用门店”错误。
+- 变更文件：`backend/src/services/cooperation-rules.ts`、`backend/tests/cooperation-management.contract.test.ts`、`admin-console/src/api/cooperation.ts`、`docs/contract-sync.md`。
+- 验证：覆盖全门店创建（省略 `storeIds`）、全门店更新（空数组）以及既有指定门店校验；后端写入测试需使用临时 `daodao_test_run_*` 数据库并在 Docker 重建后执行。
+- 兼容与回滚：不改变已有合作方数据和门店关联；回滚需同步撤回 schema 默认值、PC payload 归一化、专项测试和契约文档，不删除任何业务数据。
+
+## 2026-10-17 · partner-delete-and-lifecycle-actions-v1
+
+- 业务与 API：合作方档案新增 `DELETE /api/admin/v1/cooperation/partners/:id`。仅草稿、驳回状态允许物理删除；角色、账户、资源、车辆来源/经营、门店、询价、采购、服务单、分润或结算等业务关联会阻断删除并返回 409，不级联历史业务。默认自动渠道码可随无关联草稿清理，非默认渠道码视为业务关联。
+- PC：草稿/驳回档案操作区新增“删除”，二次确认后调用删除接口；有效档案显示“停用”“终止合作”，暂停档案显示“恢复合作”“终止合作”，终止只保留历史并不提供删除。
+- 变更文件：`backend/src/routes/cooperation-management.ts`、`backend/tests/cooperation-management.contract.test.ts`、`admin-console/src/api/cooperation.ts`、`admin-console/src/modules/cooperation/CooperationPartnersPage.vue`、相关 PC API/runtime 测试、`docs/contract-sync.md`。
+- 验证与边界：后端删除契约覆盖无关联草稿删除和有效档案拒删；PC API 覆盖 DELETE 编码，runtime 覆盖有效状态按钮文案。后端改动必须通过临时 `daodao_test_run_*` 数据库测试并重建 Docker 镜像后再做本地浏览器验收；本批不删除开发库数据、不发布。
+- 兼容与回滚：终止/暂停及已有订单、询价、采购、分润、结算历史不删除；如回滚需同步撤回 DELETE 路由、页面按钮、API 封装、测试和契约文档，不通过数据库清理回滚。
+
+## 2026-10-17 · cooperation-data-linkage-and-layout-v1
+
+- 数据修复：开发库合作方 `CP217E9A2D37314B9F` 的结算主体错误写入了用户确认语句，已按精确编号和旧值条件修正为合作方名称；未删除合作方或历史业务记录。
+- 服务目录：平台服务项目操作区新增删除；后端检查合作方服务能力、执行主体和报价引用，存在关联返回 409，要求停用保留历史，不级联删除。
+- 询价关联：维修/维保页面改为选择平台服务项目；营地/旅游改为选择合作方供应产品并自动关联对应供应商。后端校验关联对象和有效状态，并冻结规范化项目/产品名称；保留旧请求按业务类型解析现有标准的过渡边界，避免历史契约测试和既有调用立即中断。
+- 页面布局：合作方档案、平台服务项目目录、服务履约中心及履约工单增加横向滚动边界、筛选栏换行和弹窗纵向滚动，减少依赖页面级滚动条。
+- 变更文件：`backend/src/routes/admin-service-catalog.ts`、`backend/src/routes/cooperation-service-inquiries.ts`、相关 API、`ServiceCatalogPage.vue`、`ServiceInquiriesPanel.vue`、`ServiceCenterPage.vue`、`ServiceWorkOrdersPanel.vue`、`CooperationPartnersPage.vue`、专项测试及本记录。
+- 验证：服务目录契约 15/15；询价契约 12/12；PC 服务目录与合作方运行时 26/26；backend/admin-console typecheck 通过。后端修改后需重建 Docker 并验收 `/ready`；完整浏览器多分辨率验收仍需人工滚动检查。
+- 兼容与回滚：不删除已有询价、采购、服务目录历史或合作方资料；回滚需同步撤回删除接口、关联字段校验、页面下拉选择和布局样式，不通过数据库重置回滚。
+

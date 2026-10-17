@@ -44,6 +44,19 @@ afterAll(async () => {
 })
 
 describe('平台采购供应商询报价', () => {
+  it('询价与采购列表按门店及关联单号过滤，不能默默忽略过滤条件', async () => {
+    const inquiry = await createInquiry()
+    const saved = await prisma.cooperationServiceInquiry.findUniqueOrThrow({ where: { id: inquiry.id } })
+    const found = await app.inject({ method: 'GET', url: `${adminBase}?storeId=store_hz_001&sourceNo=${encodeURIComponent(saved.inquiryNo)}`, headers: headers() })
+    expect(found.statusCode, found.body).toBe(200)
+    expect(found.json().data.items.map((row: { id: string }) => row.id)).toEqual([inquiry.id])
+    const absent = await app.inject({ method: 'GET', url: `${adminBase}?storeId=missing-store`, headers: headers() })
+    expect(absent.statusCode, absent.body).toBe(200)
+    expect(absent.json().data.total).toBe(0)
+    const procurement = await app.inject({ method: 'GET', url: '/api/admin/v1/cooperation/procurement-orders?storeId=missing-store&sourceNo=missing-no', headers: headers() })
+    expect(procurement.statusCode, procurement.body).toBe(200)
+    expect(procurement.json().data.total).toBe(0)
+  })
   it('仅有效合作方获得本人询价工作台权限，不授予平台管理权限，停用即时撤销', async () => {
     const profile = () => app.inject({ method: 'GET', url: '/api/v1/users/profile', headers: headers(tokens[0]) })
     const active = await profile()
@@ -177,6 +190,13 @@ describe('平台采购供应商询报价', () => {
     expect(list.statusCode, list.body).toBe(200)
     const order = list.json().data.items.find((item: { inquiryId: string }) => item.inquiryId === inquiry.id)
     expect(order).toMatchObject({ partnerId: partners[0], status: 'pending_fulfillment', quotedCents: 15600 })
+    for (const query of ['storeId=missing-store', 'sourceNo=does-not-exist-task3']) {
+      const filtered = await app.inject({ method: 'GET', url: '/api/admin/v1/cooperation/procurement-orders?' + query, headers: headers() })
+      expect(filtered.statusCode, filtered.body).toBe(200)
+      expect(filtered.json().data.total).toBe(0)
+    }
+    const matched = await app.inject({ method: 'GET', url: '/api/admin/v1/cooperation/procurement-orders?storeId=store_hz_001&sourceNo=' + encodeURIComponent(order.procurementNo), headers: headers() })
+    expect(matched.json().data.items.map((row: { id: string }) => row.id)).toEqual([order.id])
     const own = await app.inject({ method: 'GET', url: '/api/v1/cooperation/my-procurement-orders', headers: headers(tokens[0]) })
     expect(own.statusCode, own.body).toBe(200)
     expect(own.json().data.items.map((item: { id: string }) => item.id)).toContain(order.id)

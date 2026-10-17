@@ -64,7 +64,8 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import {getCooperationStatement,type CooperationStatement} from '../../api/cooperation-finance'
 import { useAuthStore } from '../../stores/auth'
 import { listCooperationBills,listUnbilledCooperation,getCooperationBill,issueCooperationBill,submitBillApplication,reviewBillApplication,setBillDispute,uploadBillProof,readBillProof,type CooperationBill,type UnbilledService,type FinanceRequest,type FinanceKind,type BillApplication,isFinanceAdjustment } from '../../api/cooperation-finance'
-const auth=useAuthStore(),enabled=import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED==='true'
+import { cooperationManagementEnabled as enabled } from '../../config/business-features'
+const auth=useAuthStore()
 const statementVisible=ref(false),statementBusy=ref(false),statementError=ref(''),statementDates=ref<string[]>([]),statement=ref<CooperationStatement|null>(null)
 function showStatement(){statementVisible.value=true}
 async function queryStatement(){

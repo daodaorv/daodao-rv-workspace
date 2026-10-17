@@ -15,10 +15,11 @@ import { computed, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../../stores/auth'
 import { authorizedSettlementTabs } from '../settlement-navigation'
+import { cooperationManagementEnabled } from '../../../config/business-features'
 const CooperationFinancePage = defineAsyncComponent(() => import('../../cooperation/CooperationFinancePage.vue'))
 const CommissionSettlementPage = defineAsyncComponent(() => import('../../cooperation/CommissionSettlementPage.vue'))
 const route = useRoute(), router = useRouter(), auth = useAuthStore()
-const tabs = computed(() => authorizedSettlementTabs(auth.permissionSet, import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED === 'true', import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'))
+const tabs = computed(() => authorizedSettlementTabs(auth.permissionSet, cooperationManagementEnabled, import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED === 'true'))
 const activeTab = computed(() => tabs.value.find(item => item.key === route.query.tab)?.key ?? tabs.value[0]?.key ?? '')
 function changeTab(tab: string | number) { void router.replace({ path: '/finance/settlements', query: { tab: String(tab) } }) }
 </script>

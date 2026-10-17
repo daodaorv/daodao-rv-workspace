@@ -1,3 +1,5 @@
+import { cooperationManagementEnabled as cooperationEnabled } from '../config/business-features'
+
 export interface AppShellMenuItem {
   to: string
   label: string
@@ -13,7 +15,6 @@ export interface AppShellMenuGroup {
   items: AppShellMenuItem[]
 }
 
-const cooperationEnabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED !== 'false'
 const commissionEnabled = import.meta.env.VITE_COMMISSION_MANAGEMENT_ENABLED !== 'false'
 
 // 唯一菜单定义：按当前业务事实源归属。
@@ -49,11 +50,9 @@ export const menuGroups: AppShellMenuGroup[] = [
     { to: '/hosting/crowdfunding', label: '众筹运营', helper: '托管车辆项目、认购与份额', actionCode: 'crowdfunding.operations.manage' },
   ] },
   { key: 'cooperation-services', label: '合作与服务', helper: '合作方、服务目录、服务订单与履约', items: [
-    ...(cooperationEnabled ? [{ to: '/cooperation/service-inquiries', label: '供应商采购询价', helper: '维修维保、营地和旅游路线的定向询报价', actionCode: 'cooperation.services.manage' }] : []),
     ...(cooperationEnabled ? [{ to: '/cooperation/partners', label: '合作方档案', helper: '主体身份、资源关联、结算账户和服务能力', actionCode: 'cooperation.partners.manage' }] : []),
-    ...(cooperationEnabled ? [{ to: '/cooperation/service-catalog', label: '平台服务项目目录', helper: '维护服务项目、业务类别和适用业务线', actionCode: 'cooperation.services.manage' }] : []),
-    ...(cooperationEnabled ? [{ to: '/cooperation/service-center', label: '服务中心', helper: '服务预约、统一履约工单和验收状态', actionCode: 'cooperation.services.manage' }] : []),
-    ...(cooperationEnabled ? [{ to: '/cooperation/vehicle-operating-assignments', label: '车辆经营分配', helper: '平台分配、转配和收回代理商经营车辆', actionCode: 'cooperation.partners.manage' }] : []),
+    { to: '/cooperation/service-catalog', label: '平台服务项目目录', helper: '服务标准、适用业务线与固定套餐', actionCode: 'cooperation.services.manage' },
+    { to: '/cooperation/service-center', label: '服务履约中心', helper: '采购询价、采购履约、预约与整备维修工单', actionCode: 'fulfillment.dispatch', anyActionCodes: ['fulfillment.dispatch', ...(cooperationEnabled ? ['cooperation.services.manage'] : [])] },
   ] },
   { key: 'vehicles', label: '车辆资源', helper: '车型模板与车辆资源状态', items: [
     { to: '/brand-models', label: '品牌库', helper: '品牌型号资料与录入参考', actionCode: 'vehicles.manage' },

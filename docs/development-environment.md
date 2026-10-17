@@ -1,5 +1,78 @@
 # 本地环境与验证
 
+## 2026-10-16 合作与服务验收运行边界
+
+合作与服务本地验收必须使用本批实际后端端口和隔离测试编排器：开发容器内部后端仍为 `3001`，当前宿主机约定为 `3201`；写入型后端契约测试和 `test:isolated-http` 只允许使用本次创建的 `daodao_test_run_*` 临时库，不得写入 `daodao_dev`。启动前先运行 `npm.cmd run dev:status`，确认 Docker、数据库、迁移和 `/ready` 均通过；Docker 不可用时应停止并报告阻断，不应把前端单元测试结果当作端到端验收。
+
+## Docker Desktop 启动、重建与调用（当前唯一流程）
+
+### 先确认 Docker Desktop 和 Linux 引擎
+
+本项目使用 Docker Desktop 的 Linux 容器引擎，必须从仓库根目录执行命令：
+
+```powershell
+docker version
+docker context show
+docker compose version
+```
+
+`docker version` 必须同时出现 `Client` 和 `Server`，`docker context show` 必须是 `desktop-linux`。如果 Docker CLI 存在但只有 Client，或出现 `dockerDesktopLinuxEngine` pipe 不存在，说明 Docker Desktop 尚未完全启动，不是“没有安装”。打开 Docker Desktop，等待 Engine running 后再重试；必要时执行 `docker context use desktop-linux`。不要切换到 `default` 上下文绕过错误，也不要使用 `docker compose down -v`。
+
+### 后端修改后的强制重建命令
+
+只要修改了 `backend/src`、`backend/prisma`、`backend/Dockerfile`、后端依赖、迁移或后端运行配置，必须执行：
+
+```powershell
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
+npm.cmd run docker:up
+npm.cmd run docker:ps
+Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3201/ready
+```
+
+`npm.cmd run docker:up` 是项目唯一的后端容器刷新入口，固定执行：准备本地基础镜像、启动并等待 PostgreSQL healthy、检查容器归属、只读检查 Prisma migration status、使用当前工作区源码执行 `docker compose up -d --build backend`，最后等待 `/ready` 200 并输出实际镜像 ID。它不会删除数据库卷，不会 reset、seed 或清空 `daodao_dev`；pending migration 必须先审查影响后再执行受控迁移。
+
+### 端口和 PC 管理端
+
+Compose 容器内后端始终监听 `3001`，Windows 宿主机使用 `BACKEND_PORT=3201` 映射为 `3201 -> 3001`。PC 管理端调用容器后端时使用：
+
+```powershell
+$env:VITE_API_BASE_URL='http://127.0.0.1:3201/api'
+npm.cmd run dev:admin
+```
+
+`npm.cmd run dev:all` / `dev:refresh` 是宿主机 `tsx watch` 后端流程，不会自动重建 Docker 镜像；后端代码已经进入容器验收范围时，不要用它们代替 `npm.cmd run docker:up`。
+
+### 工作区归属和旧容器
+
+多个工作区不能共用一个固定容器名而不核对来源。检查容器是否属于当前仓库：
+
+```powershell
+docker inspect daodao-postgres --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+docker inspect daodao-backend --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+```
+
+路径应指向当前 `git rev-parse --show-toplevel`。发现旧工作区容器时，先核对挂载卷，再只移除旧容器实例，由当前 Compose 重建；禁止删除卷：
+
+```powershell
+docker inspect daodao-postgres --format '{{range .Mounts}}{{.Name}} -> {{.Destination}}{{end}}'
+docker rm -f daodao-postgres
+npm.cmd run docker:up
+```
+
+`docker rm` 只删除容器实例，不等于删除数据卷；严禁追加 `-v`，严禁使用 `docker system prune` 或模糊批量删除。
+
+### 常见错误分类
+
+| 现象 | 实际含义 | 处理 |
+| --- | --- | --- |
+| `docker` command not found | CLI 不在 PATH | 检查 Docker Desktop 安装和 Docker CLI PATH |
+| `dockerDesktopLinuxEngine pipe ... not found` | Docker Desktop/Linux 引擎尚未就绪 | 打开 Docker Desktop，等待 Engine running，再检查 `docker version` |
+| 只有 Client 没有 Server | CLI 可用但引擎不可用 | 不执行 Compose，先恢复 Linux 引擎 |
+| 容器 Up 但 `/ready` 失败 | 后端仍在迁移/启动，或镜像异常 | 查看 `docker logs --tail 120 daodao-backend` |
+| `/ready` 200 但代码像旧版本 | 容器未重建或连接到旧工作区容器 | 执行 `npm.cmd run docker:up`，检查镜像 ID 和 working_dir |
+| 端口 3001 绑定失败 | Windows 保留端口范围限制 | 保持容器端口 3001，使用宿主 `BACKEND_PORT=3201` |
+| migration pending | 当前数据库落后于源码 | 停止启动，审查迁移后执行受控 migration，不用 reset/seed 绕过 |
+
 ## 路径定位约定
 
 本文所有仓库命令都以当前 Git 工作副本的根目录为基准，不依赖固定盘符。先在当前工作副本的根目录或任意子目录打开终端，再执行：
@@ -35,7 +108,7 @@ Set-Location -LiteralPath $repoRoot
 
 ## 2026-10-04 PC、后端与数据库本地刷新
 
-本地快速刷新范围只包括 PC 管理端、后端和本地 PostgreSQL。执行 `npm.cmd run dev:refresh` 会启动 Docker PostgreSQL、对配置目标执行后端 Prisma migration，然后启动宿主机后端 `tsx watch` 与 PC 管理端 Vite；它不是纯启动命令。运行前先用 `npm.cmd run dev:status` 确认迁移状态和目标确为 `daodao_dev`，若有待执行迁移，先审查迁移影响并按风险备份；不要让开发刷新替代受控迁移审核。`dev:status` 可查看 Git SHA、源码时间、Docker 容器和 migration 状态，但其 HTTP 探针当前固定检查宿主机 3001。Compose 内部后端端口固定为 `3001`；宿主机端口由 `BACKEND_PORT` 决定。本机 Windows 当前禁止绑定宿主机 `3001`，已验证运行实例使用 `BACKEND_PORT=3201`（访问 `http://127.0.0.1:3201`），不得据此修改容器内部端口或数据库目标。
+本地快速刷新分为两条明确路径：后端容器验收使用上面的 `npm.cmd run docker:up`，它每次显式重建镜像；宿主机热调试使用 `npm.cmd run dev:all`，它只启动宿主机 `tsx watch` 和 PC Vite，不代表 Docker 镜像已更新。运行前先用 `npm.cmd run dev:status` 确认迁移状态和目标确为 `daodao_dev`，若有待执行迁移，先审查迁移影响并按风险备份。`dev:status` 可查看 Git SHA、源码时间、Docker 容器和 migration 状态；Compose 内部后端端口固定为 `3001`，宿主机端口由 `BACKEND_PORT` 决定，本机使用 `3201`。
 
 小程序端和移动管理端不由根启动器生成产物。H5、微信和支付宝端均使用 HBuilderX 根据当前源码直接重新生成；HBuilderX 的生成结果不纳入 PC/后端本地服务状态判断。
 

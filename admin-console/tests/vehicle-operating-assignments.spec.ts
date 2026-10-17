@@ -5,12 +5,12 @@ import { routes } from '../src/router/routes'
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
-describe('平台车辆经营分配工作台契约', () => {
-  it('平台菜单和路由使用合作方管理权限，合作方本人权限不获得平台入口', () => {
+describe('合作方档案内部车辆经营契约', () => {
+  it('独立经营路由和菜单移除，业务从档案内部操作', () => {
     const pages = routes.flatMap(route => route.children ?? [])
     const route = pages.find(item => item.path === 'cooperation/vehicle-operating-assignments')
-    expect(route?.meta?.actionCode).toBe('cooperation.partners.manage')
-    expect(buildAuthorizedMenuItems(new Set(['cooperation.partners.manage'])).map(item => item.to)).toContain('/cooperation/vehicle-operating-assignments')
+    expect(route).toBeUndefined()
+    expect(buildAuthorizedMenuItems(new Set(['cooperation.partners.manage'])).map(item => item.to)).not.toContain('/cooperation/vehicle-operating-assignments')
     expect(buildAuthorizedMenuItems(new Set(['cooperation.vehicles.self'])).map(item => item.to)).not.toContain('/cooperation/vehicle-operating-assignments')
   })
 

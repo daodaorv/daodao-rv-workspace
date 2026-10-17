@@ -3,6 +3,14 @@ import { createServiceInquiry, listServiceInquiries, selectInquiryResponse, canc
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 describe('供应商采购询价 PC 接口', () => {
+  it('门店和关联单号过滤经过编码传至真实列表接口', async () => {
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 0, data: { items: [], total: 0 } }), { status: 200 })))
+    vi.stubGlobal('fetch', fetch)
+    await listServiceInquiries(2, '', 'store/1', 'INQ & 1')
+    await listProcurementOrders(3, '', 'store/1', 'PO & 1')
+    expect(fetch.mock.calls[0]![0]).toContain('storeId=store%2F1&sourceNo=INQ%20%26%201')
+    expect(fetch.mock.calls[1]![0]).toContain('storeId=store%2F1&sourceNo=PO%20%26%201')
+  })
   it('传递定向供应商、截止时间与采购需求，不将整备套餐转换为报价', async () => {
     const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 0, data: { id: 'i1' } }), { status: 200 })))
     vi.stubGlobal('fetch', fetch)

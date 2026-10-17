@@ -9,10 +9,13 @@ import { resolveResourceAttribution } from '../services/cooperation-attribution-
 import { resolveActiveCommissionPlan } from '../services/commission-plan-service.js'
 import { isCommissionFeeTypeAllowed } from '../services/commission-fee-catalog.js'
 import { requireActiveServiceCatalogItem } from '../services/service-catalog.js'
+import { matchesMediaObjectKey } from '../lib/media-key.js'
+import { readOssAssetContent } from '../services/media-asset-service.js'
+import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../services/oss-config-service.js'
 import { validateFixedServicePackage } from '../services/service-package.js'
 
 const createSchema = z.object({
-  serviceType: z.enum(['cleaning', 'repair', 'maintenance', 'inspection']), vehicleId: z.string().trim().optional(), storeId: z.string().trim().optional(), sourceId: z.string().trim().optional(),
+  serviceType: z.enum(['cleaning', 'repair', 'maintenance', 'inspection']), vehicleId: z.string().trim().optional(), storeId: z.string().trim().optional(), sourceId: z.string().trim().optional(), sourceNo: z.string().trim().min(1).max(120).optional(),
   publishedAmountCents: z.number().int().nonnegative().max(2147483647), executorAmountCents: z.number().int().nonnegative().max(2147483647), platformFeeCents: z.number().int().nonnegative().max(2147483647).default(0), materialAmountCents: z.number().int().nonnegative().max(2147483647).default(0),
   feeSnapshot: z.array(z.object({ id: z.string().trim().min(1), feeType: z.string().trim().min(1), name: z.string().trim().min(1), amountCents: z.number().int().nonnegative(), excludeFromCommission: z.boolean().default(false) }).strict()).max(50).optional(), executorDirectoryId: z.string().trim().min(1).optional(),
   requirementSnapshot: z.record(z.unknown()).default({}), packageId: z.string().trim().min(1).optional()
@@ -57,8 +60,9 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
 
   app.get('/v1/service-work-orders', { preHandler: [app.authenticate] }, async request => {
     const scope = await platformOrStore(app, request)
-    const query = z.object({ status: z.string().trim().optional(), serviceType: z.string().trim().optional(), serviceCode: z.string().trim().optional(), sourceType: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
-    const where: Prisma.ServiceWorkOrderWhereInput = { ...(query.status ? { status: query.status } : {}), ...(query.serviceCode || query.serviceType ? { serviceCode: query.serviceCode ?? query.serviceType } : {}), ...(query.sourceType ? { sourceType: query.sourceType } : {}), ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) }
+    const query = z.object({ status: z.string().trim().optional(), serviceType: z.string().trim().optional(), serviceCode: z.string().trim().optional(), sourceType: z.string().trim().optional(), storeId: z.string().trim().min(1).optional(), sourceNo: z.string().trim().min(1).max(120).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20) }).parse(request.query)
+    if (scope.type === 'store' && query.storeId && query.storeId !== scope.storeId) throw createHttpError(403, '只能查询所属门店工单')
+    const where: Prisma.ServiceWorkOrderWhereInput = { ...(query.storeId ? { storeId: query.storeId } : {}), ...(query.sourceNo ? { OR: [{ sourceNo: { contains: query.sourceNo, mode: 'insensitive' } }, { workOrderNo: { contains: query.sourceNo, mode: 'insensitive' } }] } : {}), ...(query.status ? { status: query.status } : {}), ...(query.serviceCode || query.serviceType ? { serviceCode: query.serviceCode ?? query.serviceType } : {}), ...(query.sourceType ? { sourceType: query.sourceType } : {}), ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) }
     const [items, total] = await Promise.all([app.prisma.serviceWorkOrder.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { fulfillmentTasks: { select: { id: true, taskNo: true, status: true, taskType: true } } } }), app.prisma.serviceWorkOrder.count({ where })])
     return success({ items, total, page: query.page, pageSize: query.pageSize })
   })
@@ -108,6 +112,20 @@ export async function registerAdminServiceWorkOrderRoutes(app: FastifyInstance) 
       return tx.serviceWorkOrder.create({ data: { id, workOrderNo, ...workOrderBody, serviceCode: catalogItem.serviceCode, serviceCatalogVersion: catalogItem.version, sourceType: 'manual', feeSnapshot: resolved?.feeSnapshot ?? feeSnapshot as Prisma.InputJsonValue, commissionSnapshot: commissionSnapshot as Prisma.InputJsonValue, storeId, requirementSnapshot: requirementSnapshot as Prisma.InputJsonValue, createdById: request.user.sub } })
     })
     return success(row)
+  })
+
+  app.get('/v1/service-work-orders/:id/evidence/:assetId/content', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const scope = await platformOrStore(app, request)
+    const { id, assetId } = z.object({ id: z.string().min(1), assetId: z.string().min(1) }).parse(request.params)
+    const order = await app.prisma.serviceWorkOrder.findFirst({ where: { id, ...(scope.type === 'store' && scope.storeId ? { storeId: scope.storeId } : {}) }, select: { evidence: true } })
+    if (!order || !Array.isArray(order.evidence) || !order.evidence.includes(assetId)) throw createHttpError(404, '工单证据不存在')
+    const asset = await app.prisma.fileAsset.findUnique({ where: { id: assetId } })
+    const config = await resolveOssConfig(app.prisma)
+    if (!asset || asset.storageProvider !== 'oss' || !asset.objectKey || !matchesMediaObjectKey(asset.objectKey, { domain: 'service-work-orders', entityId: id, purpose: 'evidence', visibility: 'private' }, config.pathPrefix)) throw createHttpError(404, '工单证据不存在')
+    const client = createOssClient(config)
+    if (!client || !isOssConfigUsable(config)) throw createHttpError(503, 'OSS 当前不可用')
+    const content = await readOssAssetContent({ objectKey: asset.objectKey, storage: { get: async key => client.get(key) } })
+    return reply.header('Content-Type', asset.mimeType).header('Content-Length', content.byteLength).header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff').send(content)
   })
 
   app.post('/v1/service-work-orders/:id/approve', { preHandler: [app.authenticate] }, async request => {
