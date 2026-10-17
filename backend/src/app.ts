@@ -22,6 +22,7 @@ import { registerAdminMediaLibraryRoutes } from './routes/admin-media-library.js
 import { registerAdminCouponRoutes } from './routes/admin-coupons.js'
 import { registerAdminEnterpriseBookingRoutes } from './routes/admin-enterprise-bookings.js'
 import { registerCooperationManagementRoutes } from './routes/cooperation-management.js'
+import { registerCooperationAccountBindingRoutes } from './routes/cooperation-account-bindings.js'
 import { registerVehicleOperatingAssignmentReadRoutes, registerVehicleOperatingAssignmentRoutes } from './routes/vehicle-operating-assignments.js'
 import { registerAdminCooperationInquiryRoutes, registerPartnerCooperationInquiryRoutes } from './routes/cooperation-service-inquiries.js'
 import { registerCooperationServiceOrderRoutes } from './routes/cooperation-service-orders.js'
@@ -225,6 +226,7 @@ export async function buildApp(config: AppConfig) {
     await registerAdminCrowdfundingProjectRoutes(instance)
     await registerAdminEnterpriseBookingRoutes(instance)
     await registerCooperationManagementRoutes(instance)
+    await registerCooperationAccountBindingRoutes(instance)
     await registerVehicleOperatingAssignmentRoutes(instance)
     await registerAdminCooperationInquiryRoutes(instance)
     await registerCooperationServiceOrderRoutes(instance)

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
+import { requireActiveCooperationPartner } from '../services/cooperation-partner-identity-service.js'
 
 const assignmentInput = z.object({
   vehicleId: z.string().trim().min(1),
@@ -19,9 +20,7 @@ async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
 
 async function requirePartner(app: FastifyInstance, request: FastifyRequest) {
   if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
-  const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
-  if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
-  return partner
+  return requireActiveCooperationPartner(app.prisma, request.user.sub)
 }
 
 function assignmentPayload(item: { id: string; vehicleId: string; partnerId: string; basisPoints: number | null; config: unknown; startedAt: Date; endedAt: Date | null; createdById: string; endedById: string | null; reason: string; endReason: string | null }) {

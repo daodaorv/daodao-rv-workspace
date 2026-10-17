@@ -21,7 +21,7 @@ beforeAll(async () => {
   }
   await prisma.cooperationPartner.create({ data: { id: partnerId, partnerNo: partnerId, name: '测试合作方', entityType: 'company', entityName: '测试付款主体', contactName: '测试经办人', contactPhone: '13800000000', status: 'active', createdById: 'test', updatedById: 'test', stores: { create: { storeId: 'store_hz_001' } } } })
   await prisma.cooperationPartnerServiceCapability.createMany({ data: [
-    { partnerId, serviceCatalogItemId: 'svc_handover', storeScopeMode: 'selected_stores', configSnapshot: { storeIds: ['store_hz_001'] }, status: 'active' },
+    { partnerId, serviceCatalogItemId: 'svc_handover', storeScopeMode: 'selected_stores', configSnapshot: {}, status: 'active' },
     { partnerId, serviceCatalogItemId: 'svc_parking', storeScopeMode: 'selected_stores', configSnapshot: { storeIds: ['store_hz_001'] }, status: 'active' },
   ] })
   const last = await prisma.cooperationBusinessRule.findFirst({ where: { businessType: 'temporary' }, orderBy: { version: 'desc' } })

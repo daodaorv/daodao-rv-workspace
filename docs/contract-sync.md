@@ -1735,6 +1735,14 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - `media.daodaorv.com` 是阿里云 ESA/CDN 入口。桶 ACL `private` 与 `BlockPublicAccess=true` 已核验；2026-10-10 已关闭此前私有对象匿名 200 问题：媒体 host 使用首位 WAF 拒绝 URI 的 `/pr`、`/p%72`、`/%70r`、`/%70%72` 编码前缀，首位私有缓存 bypass/no_cache、POST/stale 关闭，强制域名刷新完成。33+140 项复测无私有正文，公开 `public/*`（含编码前缀）仍可读；未来 `pr*` 公开根目录需重新审查，私有文件仍必须经过后端鉴权读取。
 - OSS 生命周期已配置：`public/draft/`、`private/draft/`、`tmp/generated/` 2 天删除，未完成 multipart 1 天中止；正式 `private/{domain}/{entity}/{purpose}/` 不自动过期。生成类资源当前仍写本地 `UPLOAD_BASE_DIR/generated`，迁 OSS 时必须使用 `tmp/generated/`。
 
+# 2026-10-17 合作方成员、服务能力与银行分润契约
+
+- 合作方服务能力以 `POST /api/admin/v1/cooperation/partners/:id/service-capabilities/batch` 接收 `{items:[{serviceCode,storeScopeMode,...}]}`，响应 `{items:[...]}`；同一批原子新增/更新，不删除未提交项。单项 POST 已移除。`PATCH /service-capabilities/:capabilityId` 接收 `{status:"active"|"inactive"}`，DELETE 真正删除能力关联，不删除服务目录及历史快照。
+- 登录成员管理独立于结算账户。合作方管理权限下查询专用 `GET /account-options?keyword=&page=&pageSize=`，查询绑定 `GET /account-bindings`，批量绑定 `POST /account-bindings/batch {accountIds:[...]}`，绑定级 PATCH 启停、DELETE 解绑。路径均位于上述合作方 `:id` 下；旧单账号 `/account` 移除。
+- `profile.accountBindings` 返回绑定及最小账号摘要，回显不依赖用户列表第一页；一个账号最多归属一个合作方。成员状态、合作方状态与账号状态在每次业务请求时复核，停用后旧 token 不再获得合作方业务访问权。
+- 合作方登录成员只提供 PC 授权，不作为钱包收款账号。合作方分润要求有效银行结算账户，经结算单复核后登记线下银行转账流水和付款凭证；不写用户余额或钱包流水。单条合作方分润不得走 `/allocations/:id/settle` 钱包路径；个人用户既有钱包分润不受影响。
+- 本批不执行真实银行付款，不迁改历史已结算资金。旧单账号数据一次性迁移到成员绑定表，开发库迁移前备份，不通过 reset/seed 验收。自动测试必须使用临时 `daodao_test_run_*` 库；实现和验证状态以合作模块 CHANGELOG 为准。
+
 # 2026-10-14 VIN 全域清除契约
 
 - 车辆主档、托管申请、静态停放车辆不再保存 VIN；托管核验、静态停放入场和销售预售交付统一使用已核验的 `vehicleId`，业务展示使用车辆名称、门店和车牌。

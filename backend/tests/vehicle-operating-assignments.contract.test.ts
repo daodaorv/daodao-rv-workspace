@@ -16,6 +16,7 @@ const originalVehicle = { sourceType: 'self_operated', sourceOwnerId: null as st
 const fixtureVehicleIds: string[] = []
 let operatingOnlyId = ''
 let frozenOrder: { id: string; attributionSnapshot: unknown; commissionFeeSnapshot: unknown } | null = null
+let fallbackOrderId = ''
 const ownHeaders = () => ({ authorization: `Bearer ${app.jwt.sign({ sub: accountId, phone: '13800000000', userType: 'customer', roles: [] })}` })
 const adminHeaders = () => ({ authorization: `Bearer ${adminToken}` })
 const profile = (query = '') => app.inject({ method: 'GET', url: `/api/admin/v1/cooperation/partners/${agencyOneId}/profile${query}`, headers: adminHeaders() })
@@ -36,7 +37,7 @@ async function createAgency(index: number) {
       partnerNo: `${prefix}-${index}`,
       name: `经营代理商${index}`,
       entityType: 'company', entityName: `经营代理商${index}`,
-      contactName: '测试联系人', contactPhone: '13800000000', status: 'active', accountId: account.id,
+      contactName: '测试联系人', contactPhone: '13800000000', status: 'active', accountBindings: { create: { accountId: account.id, createdById: 'test', updatedById: 'test' } },
       createdById: 'test', updatedById: 'test',
       roles: { create: [{ role: 'agency' }, { role: 'operator' }] }
     }
@@ -71,6 +72,17 @@ beforeAll(async () => {
   await assignmentDb().create({ data: { vehicleId: operatingOnlyId, partnerId: agencyOneId, createdById: 'test', reason: '纯经营分页隔离' } })
   await prisma.cooperationResourceBinding.create({ data: { partnerId: agencyOneId, resourceType: 'vehicle', resourceId: operatingOnlyId, relationRole: 'operator' } })
   frozenOrder = await prisma.order.findFirst({ where: { vehicleId }, select: { id: true, attributionSnapshot: true, commissionFeeSnapshot: true } })
+  if (!frozenOrder) {
+    fallbackOrderId = `${prefix}-order`
+    const fallback = await prisma.order.create({ data: {
+      id: fallbackOrderId, orderNo: `${prefix}-order-no`, accountId, vehicleId,
+      pickupStoreId: template.storeId, returnStoreId: template.storeId,
+      pickupTime: new Date(), returnTime: new Date(Date.now() + 86400000),
+      status: 'completed', totalAmount: 0, actualAmount: 0,
+      contactName: '测试订单', contactPhone: '13800000000'
+    }, select: { id: true, attributionSnapshot: true, commissionFeeSnapshot: true } })
+    frozenOrder = fallback
+  }
   expect(frozenOrder).not.toBeNull()
   await prisma.vehicle.update({ where: { id: vehicleId }, data: { sourceType: 'self_operated', sourceOwnerId: null } })
 })
@@ -81,6 +93,7 @@ afterAll(async () => {
   await assignmentDb().deleteMany({ where: { vehicleId: { in: fixtureVehicleIds } } })
   await prisma.cooperationResourceBinding.deleteMany({ where: { partnerId: { in: [agencyOneId, agencyTwoId] } } })
   await prisma.vehicle.deleteMany({ where: { id: { in: fixtureVehicleIds } } })
+  if (fallbackOrderId) await prisma.order.delete({ where: { id: fallbackOrderId } }).catch(() => undefined)
   await prisma.cooperationPartnerRole.deleteMany({ where: { partnerId: { in: [agencyOneId, agencyTwoId] } } })
   await prisma.cooperationPartner.deleteMany({ where: { id: { in: [agencyOneId, agencyTwoId] } } })
   if (accountId) await prisma.account.delete({ where: { id: accountId } }).catch(() => undefined)

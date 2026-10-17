@@ -10,7 +10,7 @@ datasource db {
 model Account {
   mallSalesLeads                          SalesLead[]                           @relation("MallLeadCustomer")
   assignedMallSalesLeads                  SalesLead[]                           @relation("MallLeadAssignee")
-  cooperationPartner                      CooperationPartner?                   @relation("CooperationPartnerAccount")
+  cooperationPartnerAccountBinding        CooperationPartnerAccountBinding?
   serviceExecutorDirectories              ServiceExecutorDirectory[]            @relation("ServiceExecutorAccount")
   cooperationSigningServices              CooperationServiceOrder[]             @relation("CooperationSigner")
   cooperationAssignedServices             CooperationServiceOrder[]             @relation("CooperationAssignee")
@@ -2457,9 +2457,8 @@ model CooperationPartner {
   updatedById         String
   createdAt           DateTime                              @default(now())
   updatedAt           DateTime                              @updatedAt
-  accountId           String?                               @unique
   storeScopeMode      String                                @default("selected_stores")
-  account             Account?                              @relation("CooperationPartnerAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  accountBindings     CooperationPartnerAccountBinding[]
   stores              CooperationPartnerStore[]
   serviceOrders       CooperationServiceOrder[]
   roles               CooperationPartnerRole[]
@@ -2476,6 +2475,21 @@ model CooperationPartner {
   vehicleOperatingAssignments VehicleOperatingAssignment[]
 
   @@index([status, createdAt])
+}
+
+model CooperationPartnerAccountBinding {
+  id          String             @id @default(cuid())
+  accountId   String             @unique
+  partnerId   String
+  status      String             @default("active")
+  createdById String
+  updatedById String
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  account     Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  partner     CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, status])
 }
 
 model CooperationPartnerRole {

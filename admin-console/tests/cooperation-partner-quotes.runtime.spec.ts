@@ -9,7 +9,7 @@ const partner = {
   id: 'partner-1', partnerNo: 'CP-1', name: '测试合作方', entityType: 'company',
   entityName: '测试公司', contactName: '联系人', contactPhone: '13800000000',
   storeScopeMode: 'selected_stores', storeIds: ['store-1'], remark: '', status: 'active', version: 1,
-  accountId: null, roles: [{ id: 'role-source', role: 'vehicle_source', status: 'active' }, { id: 'role-channel', role: 'distributor', status: 'active' }, { id: 'role-operator', role: 'operator', status: 'active' }], settlementAccounts: [], resourceBindings: [
+  roles: [{ id: 'role-source', role: 'vehicle_source', status: 'active' }, { id: 'role-channel', role: 'distributor', status: 'active' }, { id: 'role-operator', role: 'operator', status: 'active' }], settlementAccounts: [], resourceBindings: [
     { id: 'source-binding', resourceType: 'vehicle', resourceId: 'v1', relationRole: 'vehicle_source', status: 'active', basisPoints: null, effectiveFrom: null, effectiveTo: null },
     { id: 'operator-binding', resourceType: 'vehicle', resourceId: 'v2', relationRole: 'operator', status: 'active', basisPoints: null, effectiveFrom: null, effectiveTo: null },
   ], vehicles: [],
@@ -26,7 +26,7 @@ type PageState = {
   resourceRoleOptions: Array<{ value: string; label: string }>
   deleteResource: (id: string) => Promise<void>
   sourceTermsForm: { basisPoints: number | null; effectiveFrom: string | null; effectiveTo: string | null; reason: string }
-  capabilityCode: string
+  capabilityCodes: string[]
   quoteForm: { serviceCode: string; storeScopeMode: string; storeIds: string[]; priceCents: number; pricingUnit: string }
 }
 let app: App | undefined
@@ -45,7 +45,7 @@ beforeEach(async () => {
   vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', 'true')
   errors = []
   api.request.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
-    if (init?.method === 'POST' && /\/(service-quotes|service-capabilities)$/.test(path)) return { id: 'saved' }
+    if (init?.method === 'POST' && /\/(service-quotes|service-capabilities\/batch)$/.test(path)) return { items: [{ id: 'saved' }] }
     if (init?.method === 'POST' && /\/(roles|resources)$/.test(path)) return { id: 'saved' }
     if (init?.method === 'DELETE') return { updated: true }
     if (init?.method === 'PATCH' && path.endsWith('/source-terms')) return { id: 'source-binding' }
@@ -199,11 +199,11 @@ describe('合作方报价入口（真实 Vue runtime）', () => {
 
   it('保留整备能力选项并可保存能力，归属门店继续显示', async () => {
     expect(await dropdownOptions('.capability-form')).toContain('整备（cleaning）')
-    state.capabilityCode = 'cleaning'
+    state.capabilityCodes = ['cleaning']
     await flush()
     button('保存能力').click()
-    await vi.waitFor(() => expect(posts('/service-capabilities')).toHaveLength(1))
-    expect(JSON.parse(posts('/service-capabilities')[0][1].body)).toEqual({ serviceCode: 'cleaning', storeScopeMode: 'selected_stores' })
+    await vi.waitFor(() => expect(posts('/service-capabilities/batch')).toHaveLength(1))
+    expect(JSON.parse(posts('/service-capabilities/batch')[0][1].body)).toEqual({ items: [{ serviceCode: 'cleaning', storeScopeMode: 'selected_stores' }] })
     expect(document.body.textContent).toContain('归属门店一')
     expect(errors).toEqual([])
   })

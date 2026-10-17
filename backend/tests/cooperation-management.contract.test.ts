@@ -68,9 +68,9 @@ describe('合作方与收费分润规则正式持久化',()=>{
     expect((await app.inject({method:'DELETE',url:url+'/'+partnerId,headers:headers()})).statusCode).toBe(409)
     const customerAccount=await prisma.account.findUniqueOrThrow({where:{phone:'13800000000'},select:{id:true}})
     const customerHeaders = { authorization: 'Bearer ' + customer }
-    const bindUrl=url+'/'+partnerId+'/account'
-    expect((await app.inject({method:'POST',url:bindUrl,headers:headers(),payload:{accountId:'missing-account'}})).statusCode).toBe(400)
-    const bound=await app.inject({method:'POST',url:bindUrl,headers:headers(),payload:{accountId:customerAccount.id}})
+    const bindUrl=url+'/'+partnerId+'/account-bindings/batch'
+    expect((await app.inject({method:'POST',url:bindUrl,headers:headers(),payload:{accountIds:['missing-account']}})).statusCode).toBe(400)
+    const bound=await app.inject({method:'POST',url:bindUrl,headers:headers(),payload:{accountIds:[customerAccount.id]}})
     expect(bound.statusCode,bound.body).toBe(200)
     const settlementUrl=url+'/'+partnerId+'/settlement-accounts'
     const createdSettlement=await app.inject({method:'POST',url:settlementUrl,headers:headers(),payload:{accountType:'bank',accountName:'测试结算主体',accountNumber:'6222000012345678',bankName:'测试银行',isDefault:true}})
@@ -79,18 +79,24 @@ describe('合作方与收费分润规则正式持久化',()=>{
     const settlementId=createdSettlement.json().data.id as string
     const listedSettlements=await app.inject({method:'GET',url:settlementUrl,headers:headers()})
     expect(listedSettlements.json().data.items).toEqual(expect.arrayContaining([expect.objectContaining({id:settlementId,accountNumber:'************5678'})]))
-    const updatedSettlement=await app.inject({method:'PUT',url:settlementUrl+'/'+settlementId,headers:headers(),payload:{accountType:'alipay',accountName:'测试结算主体二',accountNumber:'alipay-9988',bankName:'',isDefault:true}})
+    expect((await app.inject({method:'PUT',url:settlementUrl+'/'+settlementId,headers:headers(),payload:{accountType:'alipay',accountName:'测试结算主体二',accountNumber:'alipay-9988',bankName:'',isDefault:true}})).statusCode).toBe(400)
+    const missingBank=await app.inject({method:'POST',url:settlementUrl,headers:headers(),payload:{accountType:'bank',accountName:'测试结算主体',accountNumber:'6222000012345678',isDefault:true}})
+    expect(missingBank.statusCode,missingBank.body).toBe(400)
+    expect(missingBank.body).toContain('请填写开户行')
+    const updatedSettlement=await app.inject({method:'PUT',url:settlementUrl+'/'+settlementId,headers:headers(),payload:{accountType:'bank',accountName:'测试结算主体二',accountNumber:'622200009988',bankName:'测试开户行',isDefault:true}})
     expect(updatedSettlement.statusCode,updatedSettlement.body).toBe(200)
-    expect(updatedSettlement.json().data).toMatchObject({accountType:'alipay',accountNumber:'*******9988'})
+    expect(updatedSettlement.json().data).toMatchObject({accountType:'bank',accountNumber:'********9988'})
     expect((await app.inject({method:'DELETE',url:settlementUrl+'/'+settlementId,headers:headers()})).statusCode).toBe(200)
     expect((await app.inject({method:'GET',url:settlementUrl,headers:headers()})).json().data.items).not.toEqual(expect.arrayContaining([expect.objectContaining({id:settlementId})]))
-    expect((await app.inject({method:'GET',url:url+'/'+partnerId+'/profile',headers:headers()})).json().data.accountId).toBe(customerAccount.id)
+    const profile=(await app.inject({method:'GET',url:url+'/'+partnerId+'/profile',headers:headers()})).json().data
+    expect(profile.accountBindings).toEqual(expect.arrayContaining([expect.objectContaining({accountId:customerAccount.id,status:'active'})]))
+    expect(profile).not.toHaveProperty('accountId')
     const partnerServiceRule = await app.inject({method:'POST',url:'/api/admin/v1/cooperation/rules',headers:headers(),payload:{name:prefix+'-partner-service',config:{businessType:'temporary',handoverPairCents:42000,parkingDayCents:1000,longStayRule:'calendar_boundary_eight_hours',revenueShare:[{partyId:'platform',basisPoints:10000}]}}})
     expect(partnerServiceRule.statusCode,partnerServiceRule.body).toBe(200)
     const partnerServiceRuleId = partnerServiceRule.json().data.id as string
     rules.push(partnerServiceRuleId)
     expect((await app.inject({method:'POST',url:'/api/admin/v1/cooperation/rules/'+partnerServiceRuleId+'/approve',headers:headers(),payload:{reason:'合作方自助服务规则核验通过'}})).statusCode).toBe(200)
-    expect((await app.inject({method:'POST',url:'/api/admin/v1/cooperation/partners/'+partnerId+'/service-capabilities',headers:headers(),payload:{serviceCode:'parking',storeScopeMode:'selected_stores',configSnapshot:{storeIds:['store_hz_001']}}})).statusCode).toBe(200)
+    expect((await app.inject({method:'POST',url:'/api/admin/v1/cooperation/partners/'+partnerId+'/service-capabilities/batch',headers:headers(),payload:{items:[{serviceCode:'parking',storeScopeMode:'selected_stores'}]}})).statusCode).toBe(200)
     const quoteDraft = await app.inject({method:'POST',url:'/api/admin/v1/cooperation/partners/'+partnerId+'/service-quotes',headers:headers(),payload:{serviceCode:'parking',storeScopeMode:'selected_stores',storeIds:['store_hz_001'],priceCents:1000,pricingUnit:'per_day'}})
     expect(quoteDraft.statusCode,quoteDraft.body).toBe(200)
     const quoteId = quoteDraft.json().data.id as string; quotes.push(quoteId)
@@ -127,8 +133,9 @@ describe('合作方与收费分润规则正式持久化',()=>{
       for (const field of ['feeSnapshot', 'planSnapshot', 'privateCostSnapshot', 'basisCents', 'basisPoints', 'attributionSnapshot']) {
         expect(ownItems[0]).not.toHaveProperty(field)
       }
-      expect((await app.inject({ method: 'POST', url: bindUrl, headers: customerHeaders, payload: { accountId: null } })).statusCode).toBe(403)
-      expect((await app.inject({ method: 'POST', url: bindUrl, headers: headers(), payload: { accountId: null } })).statusCode).toBe(200)
+      const unbindUrl=url+'/'+partnerId+'/account-bindings/'+bound.json().data[0].id
+      expect((await app.inject({ method: 'DELETE', url: unbindUrl, headers: customerHeaders })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'DELETE', url: unbindUrl, headers: headers() })).statusCode).toBe(200)
       const unbound = await readEarnings()
       expect(unbound.statusCode).toBe(200)
       expect(unbound.json().data.items.some((item: { orderId: string }) => item.orderId === earningsOrderId)).toBe(false)

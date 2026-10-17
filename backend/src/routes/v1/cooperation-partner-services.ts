@@ -10,6 +10,8 @@ import { resolveResourceAttribution } from '../../services/cooperation-attributi
 import { normalizeCooperationServiceCodes, requireActiveServiceCatalogItem } from '../../services/service-catalog.js'
 import { ensureUnifiedServiceWorkOrder } from '../../services/service-work-order-service.js'
 import { quoteStatuses, quoteSnapshot } from '../../services/cooperation-service-quotes.js'
+import { capabilityCoversStores } from '../../services/cooperation-service-capabilities.js'
+import { requireActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 
 const inputSchema = z.object({
   requestId: z.string().uuid(), storeId: z.string().min(1), ruleId: z.string().min(1).optional(), quoteId: z.string().min(1),
@@ -33,14 +35,14 @@ const quoteInputSchema = z.object({
 export async function registerCooperationPartnerServiceRoutes(app: FastifyInstance) {
   app.get('/v1/cooperation/my-service-quotes', { preHandler: [app.authenticate] }, async request => {
     if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true } })
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner) throw createHttpError(403, '当前账号未绑定合作方')
     const query = z.object({ status: z.enum(quoteStatuses).optional() }).parse(request.query)
     return success(await app.prisma.cooperationPartnerServiceQuote.findMany({ where: { partnerId: partner.id, ...(query.status ? { status: query.status } : {}) }, include: { serviceCatalogItem: true }, orderBy: [{ updatedAt: 'desc' }, { version: 'desc' }] }))
   })
   app.post('/v1/cooperation/my-service-quotes', { preHandler: [app.authenticate] }, async request => {
     if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, include: { stores: { select: { storeId: true } } } })
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const body = quoteInputSchema.parse(request.body)
     if (body.serviceCode === 'cleaning') throw createHttpError(400, '整备使用固定价套餐任务，不接受报价')
@@ -59,7 +61,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
   })
   app.get('/v1/cooperation/my-services', { preHandler: [app.authenticate] }, async request => {
     if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, include: { stores: { select: { storeId: true } } } })
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner) throw createHttpError(403, '当前账号未绑定合作方')
     const query = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     const where = { partnerId: partner.id }
@@ -81,7 +83,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
 
   app.post('/v1/cooperation/my-services', { preHandler: [app.authenticate] }, async request => {
     if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, include: { stores: { select: { storeId: true } } } })
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const body = inputSchema.parse(request.body)
     if (partner.storeScopeMode !== 'all_stores' && !partner.stores.some(store => store.storeId === body.storeId)) throw createHttpError(403, '只能提交合作方适用门店的服务')
@@ -114,10 +116,7 @@ export async function registerCooperationPartnerServiceRoutes(app: FastifyInstan
       const capability = await tx.cooperationPartnerServiceCapability.findUnique({ where: { partnerId_serviceCatalogItemId: { partnerId: partner.id, serviceCatalogItemId: catalogItem.id } } })
       const now = new Date()
       if (!capability || capability.status !== 'active' || (capability.validFrom && capability.validFrom > now) || (capability.validTo && capability.validTo < now)) throw createHttpError(400, '当前合作方没有该服务能力或能力已过期')
-      if (capability.storeScopeMode === 'selected_stores') {
-        const configuredStoreIds = Array.isArray((capability.configSnapshot as { storeIds?: unknown }).storeIds) ? (capability.configSnapshot as { storeIds: unknown[] }).storeIds.map(String) : []
-        if (!configuredStoreIds.includes(body.storeId)) throw createHttpError(400, '该服务能力不适用于当前门店')
-      }
+      if (!capabilityCoversStores(capability, [body.storeId])) throw createHttpError(400, '该服务能力不适用于当前门店')
       const saved = await tx.cooperationServiceOrder.create({ data: {
         id, partnerId: partner.id, source: 'partner', storeId: body.storeId, ruleId: body.ruleId, quoteId: quote.id, externalOrderNo: body.externalOrderNo || null,
         vehicleName: body.vehicleName, licensePlate: body.licensePlate, vehicleType: body.vehicleType, contactName: body.contactName, contactPhone: body.contactPhone,

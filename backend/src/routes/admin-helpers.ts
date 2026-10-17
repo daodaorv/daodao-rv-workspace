@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { createBusinessHttpError } from '../lib/http-error.js'
 import type { Prisma } from '@prisma/client'
 import { normalizeRoleValues, resolveRolePermissions } from '../services/system-role-service.js'
+import { requireActiveCooperationPartner, partnerSelfPermissions } from '../services/cooperation-partner-identity-service.js'
 
 export function centsToYuan(value: number) {
   return Number((value / 100).toFixed(2))
@@ -82,6 +83,10 @@ export async function getAdminAuthorizationContext(
   request: FastifyRequest,
   actionCode?: string
 ): Promise<AdminAuthorizationContext> {
+  if (actionCode && partnerSelfPermissions.some(action => action === actionCode)) {
+    await requireActiveCooperationPartner(app.prisma, request.user.sub)
+    return { roles: [], permissions: [...partnerSelfPermissions], dataScope: { type: 'store', storeId: null, organizationId: null } }
+  }
   ensurePcAdminUser(request)
 
   const account = await app.prisma.account.findUnique({

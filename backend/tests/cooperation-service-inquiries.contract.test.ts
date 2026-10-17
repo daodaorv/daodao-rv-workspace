@@ -26,7 +26,7 @@ beforeAll(async () => {
     const account = await prisma.account.create({ data: { phone: `inquiry-${suffix}-${i}`, nickname: '供应商报价测试', passwordHash: 'not-a-login-hash', userType: 'customer', roles: [] } })
     accounts.push(account.id)
     tokens.push(app.jwt.sign({ sub: account.id, phone: account.phone, userType: 'customer', roles: [] }))
-    const partner = await prisma.cooperationPartner.create({ data: { partnerNo: `INQ-${suffix}-${i}`, name: `测试维修供应商${i}`, entityType: 'company', entityName: '测试供应主体', contactName: '测试人', contactPhone: '13800000000', status: 'active', accountId: account.id, createdById: 'test', updatedById: 'test', stores: { create: { storeId: 'store_hz_001' } }, serviceCapabilities: { create: { serviceCatalogItemId: 'svc_repair', storeScopeMode: 'all_stores' } } } })
+    const partner = await prisma.cooperationPartner.create({ data: { partnerNo: `INQ-${suffix}-${i}`, name: `测试维修供应商${i}`, entityType: 'company', entityName: '测试供应主体', contactName: '测试人', contactPhone: '13800000000', status: 'active', accountBindings: { create: { accountId: account.id, createdById: 'test', updatedById: 'test' } }, createdById: 'test', updatedById: 'test', stores: { create: { storeId: 'store_hz_001' } }, serviceCapabilities: { create: { serviceCatalogItemId: 'svc_repair', storeScopeMode: 'all_stores' } } } })
     partners.push(partner.id)
   }
 })

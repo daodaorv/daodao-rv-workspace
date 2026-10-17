@@ -10,6 +10,7 @@ import { resolveResourceAttribution } from '../services/cooperation-attribution-
 import { normalizeCooperationServiceCodes, requireActiveServiceCatalogItem } from '../services/service-catalog.js'
 import { ensureUnifiedServiceWorkOrder } from '../services/service-work-order-service.js'
 import { quoteSnapshot } from '../services/cooperation-service-quotes.js'
+import { capabilityCoversStores } from '../services/cooperation-service-capabilities.js'
 
 const payerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('partner'), partnerId: z.string().min(1) }).strict(),
@@ -85,10 +86,7 @@ export async function registerCooperationServiceOrderRoutes(app: FastifyInstance
         const capability = await tx.cooperationPartnerServiceCapability.findUnique({ where: { partnerId_serviceCatalogItemId: { partnerId: body.partnerId, serviceCatalogItemId: catalogItem.id } } })
         const now = new Date()
         if (!capability || capability.status !== 'active' || (capability.validFrom && capability.validFrom > now) || (capability.validTo && capability.validTo < now)) throw createHttpError(400, '合作方当前没有该服务能力或能力已过期')
-        if (capability.storeScopeMode === 'selected_stores') {
-          const configuredStoreIds = Array.isArray((capability.configSnapshot as { storeIds?: unknown }).storeIds) ? (capability.configSnapshot as { storeIds: unknown[] }).storeIds.map(String) : []
-          if (!configuredStoreIds.includes(body.storeId)) throw createHttpError(400, '合作方服务能力不适用于当前门店')
-        }
+        if (!capabilityCoversStores(capability, [body.storeId])) throw createHttpError(400, '合作方服务能力不适用于当前门店')
         const quote = await tx.cooperationPartnerServiceQuote.findFirst({ where: { id: body.quoteId, partnerId: body.partnerId, serviceCatalogItemId: catalogItem.id, status: 'approved' } })
         if (!quote) throw createHttpError(400, '请选择平台已审核通过的合作方报价')
         if ((quote.validFrom && quote.validFrom > now) || (quote.validTo && quote.validTo < now)) throw createHttpError(400, '所选合作方报价当前不在有效期内')

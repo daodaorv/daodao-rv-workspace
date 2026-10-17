@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { findActiveCooperationPartner, requireActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 import { readExcludedCommissionFees } from '../../services/commission-fee-snapshot.js'
 import path from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -400,7 +401,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const to = query.to ? new Date(query.to) : undefined
     if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw createHttpError(400, '收益账期日期格式无效')
     if (from && to && from > to) throw createHttpError(400, '收益账期起止日期无效')
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true } })
+    const partner = await findActiveCooperationPartner(app.prisma, request.user.sub)
     const partyIds = partner ? [request.user.sub, partner.id] : [request.user.sub]
     const businessPlans = query.businessType
       ? await app.prisma.commissionPlan.findMany({ where: { businessType: query.businessType }, select: { id: true } })
@@ -468,7 +469,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
   app.get('/v1/commission/my-settlement-batches', { preHandler: [app.authenticate] }, async request => {
     const query = z.object({ partyRole: z.string().trim().optional(), status: z.string().trim().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(request.query)
     if (query.partyRole && !['partner', 'supplier', 'vehicle_source', 'distributor', 'store', 'service_provider', 'user'].includes(query.partyRole)) throw createHttpError(400, '收益身份无效')
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const where = { partyId: { in: [request.user.sub, partner.id] }, ...(query.partyRole ? { partyRole: query.partyRole } : {}), ...(query.status ? { status: query.status } : {}) }
     const [items, total] = await Promise.all([
@@ -480,7 +481,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
 
   app.get('/v1/commission/my-settlement-batches/:id', { preHandler: [app.authenticate] }, async request => {
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const batch = await app.prisma.commissionSettlementBatch.findFirst({ where: { id, partyId: { in: [request.user.sub, partner.id] } }, select: { id: true, statementNo: true, partyRole: true, periodFrom: true, periodTo: true, totalCents: true, status: true, paymentReference: true, paidAt: true, createdAt: true, allocations: { select: { id: true, orderId: true, orderNo: true, partyRole: true, amountCents: true, adjustmentCents: true, status: true, settledAt: true, createdAt: true } } } })
     if (!batch) throw createHttpError(404, '结算单不存在')
@@ -500,7 +501,7 @@ export async function registerShareRoutes(app: FastifyInstance) {
     const to = query.to ? new Date(query.to) : undefined
     if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) throw createHttpError(400, '收益账期日期格式无效')
     if (from && to && from > to) throw createHttpError(400, '收益账期起止日期无效')
-    const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
+    const partner = await requireActiveCooperationPartner(app.prisma, request.user.sub)
     if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
     const businessPlans = query.businessType
       ? await app.prisma.commissionPlan.findMany({ where: { businessType: query.businessType }, select: { id: true } })

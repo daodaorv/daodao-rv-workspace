@@ -7,6 +7,8 @@ import { createHttpError, getAdminDataScope } from './admin-helpers.js'
 import { persistMultipartUpload } from '../lib/upload-asset.js'
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { resolveOssConfig } from '../services/oss-config-service.js'
+import { capabilityCoversStores } from '../services/cooperation-service-capabilities.js'
+import { requireActiveCooperationPartner } from '../services/cooperation-partner-identity-service.js'
 
 const serviceTypes = ['repair', 'maintenance', 'campsite', 'tour'] as const
 const createSchema = z.object({
@@ -42,9 +44,7 @@ async function requirePlatform(app: FastifyInstance, request: FastifyRequest) {
 }
 async function requirePartner(app: FastifyInstance, request: FastifyRequest) {
   requireEnabled()
-  const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
-  if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
-  return partner
+  return requireActiveCooperationPartner(app.prisma, request.user.sub)
 }
 
 // Every recipient must cover the requested stores and have a live matching supply capability.
@@ -58,15 +58,7 @@ async function findEligiblePartners(db: Prisma.TransactionClient, partnerIds: st
   return partners.filter(partner => {
     if (partner.storeScopeMode !== 'all_stores' && storeIds.some(id => !partner.stores.some(store => store.storeId === id))) return false
     if (serviceType === 'campsite' || serviceType === 'tour') return partner.supplierProducts.length > 0
-    return partner.serviceCapabilities.some(capability => {
-      const configured = (capability.configSnapshot as Record<string, unknown>)?.storeIds
-      if (capability.storeScopeMode === 'all_stores') return true
-      if (capability.storeScopeMode !== 'selected_stores') return false
-      // Without an explicit child scope the PC form means “inherit the partner scope”.
-      // The parent boundary was checked above; explicit empty/malformed scopes stay closed.
-      if (configured === undefined) return true
-      return Array.isArray(configured) && configured.every(id => typeof id === 'string' && id.trim().length > 0) && storeIds.every(id => configured.includes(id))
-    })
+    return partner.serviceCapabilities.some(capability => capabilityCoversStores(capability, storeIds))
   })
 }
 async function requireEligiblePartners(db: Prisma.TransactionClient, partnerIds: string[], serviceType: string, storeIds: string[]) {

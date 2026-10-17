@@ -4,6 +4,7 @@ import { normalizeRoleValues, resolveRolePermissions } from './system-role-servi
 import { matchesMediaObjectKey } from '../lib/media-key.js'
 import { resolveOssConfig } from './oss-config-service.js'
 import { createBusinessHttpError } from '../lib/http-error.js'
+import { findActiveCooperationPartner, partnerSelfPermissions } from './cooperation-partner-identity-service.js'
 
 type RoleRecord = Array<{ id: number; code: string; name: string; type: string }>
 export type AccountWithLicense = Account & { driverLicense: DriverLicense | null; avatarAsset: FileAsset | null }
@@ -89,12 +90,9 @@ export async function updateProfile(
 export async function toUserPayload(account: AccountWithLicense) {
   const roles = normalizeRoleValues(account.roles) as RoleRecord
   const permissions = await resolveRolePermissions(prisma, roles)
-  const partner = await prisma.cooperationPartner.findUnique({
-    where: { accountId: account.id },
-    select: { status: true }
-  })
-  if (partner?.status === 'active') {
-    for (const action of ['commission.earnings.self', 'cooperation.inquiries.self', 'cooperation.vehicles.self']) {
+  const partner = await findActiveCooperationPartner(prisma, account.id)
+  if (partner) {
+    for (const action of partnerSelfPermissions) {
       if (!permissions.includes(action)) permissions.push(action)
     }
   }

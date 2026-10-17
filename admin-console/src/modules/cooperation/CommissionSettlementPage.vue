@@ -120,7 +120,7 @@
               /><el-table-column prop="adjustmentCents" label="退款调整" /><el-table-column prop="payableCents" label="可结算"
               /><el-table-column label="平台分佣后余额（元）" min-width="180"><template #default="s"><template v-if="s.row.partyId === 'platform'"><span>{{ s.row.platformBalance ? (s.row.platformBalance.retainedCents / 100).toFixed(2) : '待核对快照' }}</span><div v-if="s.row.platformBalance">额外分佣：{{ (s.row.platformBalance.extraCommissionCents / 100).toFixed(2) }}元</div><small>未扣供应商应付及其他成本</small></template><span v-else>—</span></template></el-table-column><el-table-column prop="status" label="状态" /><el-table-column
                 label="操作"
-                width="100"
+                width="200"
                 ><template #default="s"
                   ><el-button
                     v-if="s.row.status === 'pending_review'"
@@ -129,7 +129,7 @@
                     @click="approveAllocation(String(s.row.id))"
                     >审批</el-button
                   ><el-button v-if="s.row.status === 'adjusted'" link type="warning" @click="reviewAdjustment(String(s.row.id))">复核调整</el-button
-                  ><el-button v-if="s.row.status === 'approved' && s.row.partyId !== 'platform' && s.row.partyRole !== 'platform' && s.row.payableCents > 0 && !s.row.settlementBatchId" link type="success" @click="settleAllocation(String(s.row.id))">结算入钱包</el-button></template
+                  ><el-button v-if="canSettleToWallet(s.row)" link type="success" :disabled="settlingAllocation" @click="settleAllocation(String(s.row.id))">结算入钱包</el-button><span v-else-if="s.row.status === 'approved' && s.row.settlementMethod === 'bank_transfer'">{{ s.row.settlementBatchId ? '请到分润结算单登记银行付款' : '请选择分录生成银行结算单' }}</span></template
                 ></el-table-column
               ></el-table
             ></el-tab-pane
@@ -553,7 +553,9 @@ const createBatch = async () => {
 };
 const selectedAllocations = ref<CommissionAllocation[]>([]);
 const creatingStatement = ref(false);
+const settlingAllocation = ref(false);
 const canAddToStatement = (row: CommissionAllocation) => row.status === 'approved' && !row.settlementBatchId && row.partyId !== 'platform' && row.partyRole !== 'platform' && row.payableCents > 0;
+const canSettleToWallet = (row: CommissionAllocation) => canAddToStatement(row) && row.settlementMethod === 'wallet';
 async function createStatement() {
   if (creatingStatement.value || !selectedAllocations.value.length) return;
   const first = selectedAllocations.value[0];
@@ -732,16 +734,25 @@ const approveAllocation = async (id: string) => {
   }
 };
 const settleAllocation = async (id: string) => {
+  if (settlingAllocation.value) return;
+  const row = allocations.value.find(item => item.id === id);
+  if (!row || !canSettleToWallet(row)) {
+    error.value = row?.settlementMethod === 'bank_transfer' ? '合作方分润请生成银行结算单，复核后登记银行付款' : '该分录不能结算入钱包，请刷新核对结算方式及状态';
+    return;
+  }
+  settlingAllocation.value = true;
   try {
     await settleCommissionAllocation(id);
     await loadAllocations();
   } catch (e) {
     error.value = message(e);
+  } finally {
+    settlingAllocation.value = false;
   }
 };
 const reviewAdjustment = async (id: string) => {
   try {
-    const result = await ElMessageBox.prompt('请输入退款调整复核意见。通过后才允许结算入钱包。', '复核分润调整', { inputValidator: value => Boolean(value?.trim()) || '请填写复核意见', confirmButtonText: '通过并恢复可结算', cancelButtonText: '保持待复核' })
+    const result = await ElMessageBox.prompt('请输入退款调整复核意见。通过后按主体结算方式处理：合作方生成银行结算单，用户结算入钱包。', '复核分润调整', { inputValidator: value => Boolean(value?.trim()) || '请填写复核意见', confirmButtonText: '通过并恢复可结算', cancelButtonText: '保持待复核' })
     await reviewCommissionAdjustment(id, { approved: true, reason: result.value })
     ElMessage.success('调整复核通过，已恢复为可结算')
     await loadAllocations()

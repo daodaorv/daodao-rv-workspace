@@ -6,6 +6,7 @@ import { createHttpError } from "./admin-helpers.js";
 import { persistMultipartUpload } from "../lib/upload-asset.js";
 import { matchesMediaObjectKey } from "../lib/media-key.js";
 import { resolveOssConfig } from "../services/oss-config-service.js";
+import { findActiveCooperationPartner } from '../services/cooperation-partner-identity-service.js'
 
 async function executorDirectories(
   app: FastifyInstance,
@@ -13,10 +14,13 @@ async function executorDirectories(
   serviceType?: string,
   storeId?: string,
 ) {
+  const partner = await findActiveCooperationPartner(app.prisma, accountId)
+  const account = await app.prisma.account.findUnique({ where: { id: accountId }, select: { status: true } })
+  if (account?.status !== 'active') throw createHttpError(403, '当前账号已停用')
   return app.prisma.serviceExecutorDirectory.findMany({
     where: {
       status: "active",
-      OR: [{ accountId }, { partner: { accountId } }],
+      OR: [{ accountId }, ...(partner ? [{ partnerId: partner.id }] : [])],
       AND: [
         ...(serviceType ? [{ types: { some: { serviceCatalogItem: { serviceCode: serviceType } } } }] : []),
         ...(storeId
