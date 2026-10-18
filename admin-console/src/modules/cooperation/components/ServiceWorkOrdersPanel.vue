@@ -214,8 +214,9 @@ const items = ref<ServiceWorkOrder[]>([]),
 import { useAuthStore } from '../../../stores/auth'
 import { requestBlob } from '../../../api/http'
 const auth = useAuthStore()
+const route = useRoute()
 const canManageCooperation = computed(() => auth.hasPermission('cooperation.services.manage'))
-const serviceCode = ref(''), storeFilter = ref(''), sourceNo = ref('')
+const serviceCode = ref(''), storeFilter = ref(''), sourceNo = ref(typeof route.query.sourceNo==='string'?route.query.sourceNo:'')
 const detail = ref<ServiceWorkOrder>(), detailVisible = ref(false), detailError = ref(''), preview = ref(''), previewType = ref('')
 let evidenceRequest = 0
 function clearPreview() { evidenceRequest++; if (preview.value) URL.revokeObjectURL(preview.value); preview.value = '' }
@@ -230,13 +231,12 @@ async function viewEvidence(id: string) {
   catch (e) { if (request === evidenceRequest) detailError.value = e instanceof Error ? e.message : '证据读取失败，请重试' }
 }
 onBeforeUnmount(clearPreview)
-const route = useRoute()
 const executors = ref<ServiceExecutorDirectory[]>([]);
 const catalogItems = ref<Array<Pick<ServiceCatalogItem, 'serviceCode' | 'name'>>>([]);
 const stores = ref<Array<{ id: string; name: string }>>([]);
 const packages = ref<ServicePackage[]>([]);
 const statusLabels: Record<string, string> = { draft: '草稿', pending_source: '待生成执行', published: '待接单', accepted: '已接单', pending_acceptance: '待验收', returned_for_rework: '整改中', completed: '已完成', cancelled: '已取消' };
-const sourceLabels: Record<string, string> = { manual: '人工发布', cooperation_service_order: '合作服务预约', order_incident_report: '售后异常', fulfillment_task: '履约任务' };
+const sourceLabels: Record<string, string> = { manual: '人工发布', cooperation_service_order: '合作服务预约', cooperation_procurement_order: '采购履约', order_incident_report: '售后异常', fulfillment_task: '履约任务' };
 const serviceName = (code: string) => catalogItems.value.find(item => item.serviceCode === code)?.name || ({ cleaning: '整备清洁', repair: '维修', maintenance: '维护', inspection: '检查', handover: '取还车服务', parking: '停车服务' }[code] || code);
 const executorName = (id?: string | null) => executors.value.find(item => item.id === id)?.name || (id ? '已绑定执行主体' : '未指派');
 const form = ref({

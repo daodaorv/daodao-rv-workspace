@@ -34,6 +34,7 @@
     <el-dialog :model-value="Boolean(selected)" title="询价详情与供应商回复" width="880px" @close="selected = null">
       <template v-if="selected">
         <h3>{{ selected.serviceName }}</h3><p class="requirement">{{ selected.requirement.description }}</p>
+        <el-button v-if="selected.status==='awarded'" @click="viewProcurement(selected)">查看采购履约</el-button>
         <p>状态：{{ statuses[selected.status] }}；回复截止：{{ formatTime(selected.responseDueAt) }}</p>
         <el-table :data="selected.responses" empty-text="暂无供应商回复">
           <el-table-column label="供应商" min-width="150"><template #default="{ row }">{{ row.partner?.name || row.partnerId }}</template></el-table-column>
@@ -50,6 +51,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { fetchStores } from '../../../api/store'
 import { listServiceCatalog, type ServiceCatalogItem } from '../../../api/service-catalog'
@@ -63,7 +65,9 @@ const items = ref<ServiceInquiry[]>([]), total = ref(0), page = ref(1), status =
 const stores = ref<Array<{ id: string; name: string }>>([]), suppliers = ref<Array<{ id: string; name: string; partnerNo: string }>>([]), products = ref<Array<{ id: string; partnerId: string; code: string; name: string; businessType: string }>>([]), catalogItems = ref<ServiceCatalogItem[]>([]), suppliersLoading = ref(false)
 const emptyForm = () => ({ serviceType: 'repair' as InquiryServiceType, serviceCatalogItemId: '', supplierProductId: '', storeIds: [] as string[], partnerIds: [] as string[], description: '', responseDueAt: null as Date | null })
 const form = ref(emptyForm())
-const storeId = ref(''), sourceNo = ref('')
+const route=useRoute(),router=useRouter()
+const storeId = ref(''), sourceNo = ref(typeof route.query.sourceNo==='string'?route.query.sourceNo:'')
+function viewProcurement(inquiry:ServiceInquiry){void router.push({query:{...route.query,tab:'procurements',sourceNo:inquiry.inquiryNo}})}
 let optionsRequest = 0
 const formatTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN') : '不限'
 async function load() {

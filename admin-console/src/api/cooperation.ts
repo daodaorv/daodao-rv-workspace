@@ -7,14 +7,23 @@ export interface CooperationRule {id:string;businessType:'temporary'|'managed'|'
 const base='/admin/v1/cooperation'
 export type CooperationPayer = {kind:'partner';partnerId:string} | {kind:'other';name:string}
 export interface CooperationServiceInput {
-  requestId:string;partnerId:string;quoteId:string;ruleId?:string;storeId:string;externalOrderNo:string;
+  requestId:string;partnerId:string;quoteId:string;ruleId?:string;storeId:string;externalOrderNo:string;vehicleId?:string;
   vehicleName:string;licensePlate:string;vehicleType:string;contactName:string;contactPhone:string;
   services:Array<'handover'|'pickup'|'return'|'parking'>;expectedStartAt:string;expectedEndAt:string|null;payer:CooperationPayer;remark:string
 }
 export interface CooperationServiceOrder extends Omit<CooperationServiceInput,'requestId'|'payer'> {
   id:string;serviceNo:string;serviceCode?:string|null;serviceCatalogVersion?:number|null;workOrderId?:string|null;workOrderNo?:string|null;workOrderStatus?:string|null;acceptanceSnapshot?:unknown;version:number;payer:{kind:'partner'|'other';partnerId?:string;name:string};partnerSnapshot:{name:string};createdAt:string
 }
-export interface CooperationServiceOptions { partners:Array<{id:string;name:string;partnerNo:string;storeIds:string[]}>;quotes:Array<{id:string;partnerId:string;serviceCode:string;serviceName:string;version:number;priceCents:number;pricingUnit:string;storeIds:string[]}>;stores:Array<{id:string;name:string}> }
+export interface CooperationAppointmentOrder {
+  id:string;orderNo:string;orderType:'platform'|'external';vehicleId:string;vehicleName:string;licensePlate:string;vehicleType:string;
+  vehicleSourceType:string;vehicleSourceName:string;partnerId:string;storeId:string;contactName:string;contactPhone:string
+}
+export interface OrderCooperationServiceInput {
+  requestId:string;orderId?:string;orderType:'platform'|'external';externalOrderNo?:string;vehicleId:string;storeId:string;serviceCode:string;
+  expectedStartAt:string;expectedEndAt:string|null;remark:string
+}
+export interface CooperationServiceOptions { orders?:CooperationAppointmentOrder[];orderAppointmentEnabled?:boolean;partners:Array<{id:string;name:string;partnerNo:string;storeIds:string[]}>;quotes:Array<{id:string;partnerId:string;serviceCode:string;serviceName:string;version:number;priceCents:number;pricingUnit:string;storeIds:string[]}>;stores:Array<{id:string;name:string}> }
+export const createOrderCooperationService=(input:OrderCooperationServiceInput)=>request<CooperationServiceOrder>(`${base}/services`,{method:'POST',body:JSON.stringify(input)})
 export const fetchCooperationServiceOptions=(keyword='')=>request<CooperationServiceOptions>(`${base}/service-options?keyword=${encodeURIComponent(keyword)}`)
 export const listCooperationServices=(keyword='',page=1)=>request<{items:CooperationServiceOrder[];total:number}>(`${base}/services?keyword=${encodeURIComponent(keyword)}&page=${page}`)
 export const createCooperationService=(input:CooperationServiceInput)=>request<CooperationServiceOrder>(`${base}/services`,{method:'POST',body:JSON.stringify(input)})

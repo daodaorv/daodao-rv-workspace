@@ -38,6 +38,7 @@ export interface ProcurementOrder {
   id: string
   procurementNo: string
   inquiryId: string
+  inquiryNo?: string
   partnerId: string
   partner?: { id: string; name: string; partnerNo: string }
   businessType: string

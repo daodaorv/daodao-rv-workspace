@@ -2030,7 +2030,9 @@ async function handleVehicleCreateSubmit(mediaUploadSessionIds: string[] = []) {
     vehicleCreateVisible.value = false
     await loadVehicles()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '车辆入库失败'
+    const message = error instanceof Error ? error.message : '车辆入库失败'
+    errorMessage.value = message
+    ElMessage.error(message)
   } finally {
     activeVehicleId.value = ''
   }

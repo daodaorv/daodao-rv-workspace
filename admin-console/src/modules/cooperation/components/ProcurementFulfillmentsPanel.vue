@@ -7,6 +7,7 @@
     <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev, pager, next, total" @current-change="load" />
     <el-dialog v-model="visible" title="采购履约详情与验收" width="720px" @closed="clearPreview">
       <template v-if="selected"><p>{{ selected.procurementNo }} · {{ selected.serviceName }}</p><p>冻结采购价：¥{{ (selected.quotedCents / 100).toFixed(2) }} / {{ units[selected.pricingUnit] || selected.pricingUnit }}</p><p>完工说明：{{ selected.completionNote || '尚未提交完工' }}</p><p>询价关联：{{ selected.inquiryId }}</p>
+        <div class="filters"><el-button v-if="selected.inquiryNo" @click="viewInquiry">查看采购询价</el-button><el-button v-if="auth.hasPermission('fulfillment.dispatch')" @click="viewWorkOrders">查看履约工单</el-button></div>
         <el-button v-for="(assetId, index) in selected.evidenceAssetIds || []" :key="assetId" :loading="evidenceLoading" @click="viewEvidence(assetId)">查看证据 {{ index + 1 }}</el-button>
         <el-alert v-if="evidenceError" :title="evidenceError" type="error" :closable="false" />
         <img v-if="preview && previewType.startsWith('image/')" :src="preview" alt="采购完工证据" class="evidence" /><video v-else-if="preview" :src="preview" controls class="evidence" />
@@ -18,11 +19,16 @@
 </template>
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { useRoute,useRouter } from 'vue-router'
+import { useAuthStore } from '../../../stores/auth'
 import { acceptProcurementOrder, listProcurementOrders, type ProcurementOrder } from '../../../api/cooperation-inquiries'
 import { requestBlob } from '../../../api/http'
 const statuses: Record<string, string> = { pending_fulfillment: '待履约', in_progress: '履约中', pending_acceptance: '待验收', completed: '已完成', cancelled: '已取消' }
 const units: Record<string, string> = { fixed: '整单', per_service: '次', per_day: '天', per_hour: '小时', per_item: '件', per_person: '人', per_group: '团' }
-const items = ref<ProcurementOrder[]>([]), selected = ref<ProcurementOrder>(), page = ref(1), total = ref(0), status = ref(''), storeId = ref(''), sourceNo = ref(''), loading = ref(false), busy = ref(false), error = ref(''), visible = ref(false), note = ref(''), preview = ref(''), previewType = ref(''), evidenceError = ref(''), evidenceLoading = ref(false)
+const route=useRoute(),router=useRouter(),auth=useAuthStore()
+function viewWorkOrders(){if(selected.value)void router.push({query:{...route.query,tab:'work-orders',sourceNo:selected.value.procurementNo}})}
+function viewInquiry(){if(selected.value?.inquiryNo)void router.push({query:{...route.query,tab:'inquiries',sourceNo:selected.value.inquiryNo}})}
+const items = ref<ProcurementOrder[]>([]), selected = ref<ProcurementOrder>(), page = ref(1), total = ref(0), status = ref(''), storeId = ref(''), sourceNo = ref(typeof route.query.sourceNo==='string'?route.query.sourceNo:''), loading = ref(false), busy = ref(false), error = ref(''), visible = ref(false), note = ref(''), preview = ref(''), previewType = ref(''), evidenceError = ref(''), evidenceLoading = ref(false)
 async function load() {
   loading.value = true; error.value = ''
   try { const result = await listProcurementOrders(page.value, status.value, storeId.value, sourceNo.value); items.value = result.items; total.value = result.total }

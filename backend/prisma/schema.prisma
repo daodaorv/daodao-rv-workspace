@@ -1122,6 +1122,7 @@ model Vehicle {
   transferRecords         VehicleTransferRecord[]
   costRecords             VehicleCostRecord[]
   operatingAssignments    VehicleOperatingAssignment[]
+  cooperationServices     CooperationServiceOrder[]
 
   @@index([brandModelProfileId])
   @@index([storeId, status])
@@ -1618,6 +1619,7 @@ model Order {
   refunds                   PaymentRefund[]
   guaranteeLedgers          OrderGuaranteeLedger[]
   statusLogs                OrderStatusLog[]
+  cooperationServices       CooperationServiceOrder[]
   fulfillmentTasks          FulfillmentTask[]
   extensionRequests         OrderExtensionRequest[]
   incidentReports           OrderIncidentReport[]
@@ -2613,6 +2615,8 @@ model CooperationProcurementOrder {
   pricingUnit           String
   quoteSnapshot         Json
   status                String                         @default("pending_fulfillment")
+  workOrderId           String?                        @unique
+  workOrder             ServiceWorkOrder?              @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
   completionNote        String?
   evidenceAssetIds      Json                           @default("[]")
   completedAt           DateTime?
@@ -2865,6 +2869,12 @@ model CooperationServiceOrder {
   bill                  CooperationBill?
   source                String                          @default("pc")
   externalOrderNo       String?
+  orderType             String?
+  orderId               String?
+  order                 Order?                          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  vehicleId             String?
+  vehicle               Vehicle?                        @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  settlementDirection   String?
   vehicleName           String
   licensePlate          String
   vehicleType           String
@@ -2896,6 +2906,7 @@ model CooperationServiceOrder {
   @@index([storeId, status, createdAt])
   @@index([partnerId, createdAt])
   @@index([serviceCode, status, createdAt])
+  @@index([orderType, orderId])
 }
 
 model ServiceCatalogItem {
@@ -3947,6 +3958,7 @@ model ServiceWorkOrder {
   executorDirectory        ServiceExecutorDirectory? @relation(fields: [executorDirectoryId], references: [id], onDelete: SetNull)
   fulfillmentTasks         FulfillmentTask[]
   cooperationServiceOrders CooperationServiceOrder[]
+  cooperationProcurementOrder CooperationProcurementOrder?
   incidentReport           OrderIncidentReport?      @relation("IncidentServiceWorkOrders", fields: [incidentReportId], references: [id], onDelete: SetNull)
   incidentReportId         String?
   executorSnapshot         Json?

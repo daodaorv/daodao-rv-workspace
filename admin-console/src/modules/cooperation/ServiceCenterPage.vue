@@ -1,8 +1,9 @@
 <template>
   <section class="page">
     <h1>服务履约中心</h1>
-    <p>服务预约为合作方应收；平台采购验收形成供应商应付；整备与维修共用工单流程。</p>
-    <el-tabs v-if="tabs.length" v-model="tab" @tab-change="syncTab">
+    <p v-if="canPurchase">按订单预约服务：外部订单为平台应收，平台订单为合作门店应付。采购询价选定后进入采购履约，再查看关联履约工单。</p>
+    <p v-else-if="canDispatch">查看履约工单，跟进执行、证据及验收进度。</p>
+    <el-tabs v-if="tabs.length" :model-value="tab" @tab-click="syncTab">
       <el-tab-pane v-for="item in tabs" :key="item.value" :name="item.value" :label="item.label" />
     </el-tabs>
     <CooperationServicesPage v-if="tab === 'orders' && canPurchase" />
@@ -14,7 +15,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { cooperationManagementEnabled } from '../../config/business-features'
 import CooperationServicesPage from './CooperationServicesPage.vue'
@@ -33,6 +34,10 @@ watch([() => route.query.tab, tabs], () => {
   const requested = String(route.query.tab || '')
   tab.value = tabs.value.find(item => item.value === requested)?.value || tabs.value[0]?.value || ''
 }, { immediate: true })
-function syncTab() { void router.replace({ query: { ...route.query, tab: tab.value } }) }
+function syncTab(pane: { props: { name?: string | number } }) {
+  const query: LocationQueryRaw = { ...route.query, tab: String(pane.props.name || tab.value) }
+  delete query.sourceNo
+  void router.replace({ query })
+}
 </script>
-<style scoped>.page{padding:24px;min-width:0;overflow-x:auto}.page>p{color:#64748b}.page :deep(.toolbar),.page :deep(.filters){display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.page :deep(.el-dialog__body){max-height:calc(100vh - 180px);overflow-y:auto}.page :deep(.el-table){min-width:980px}.page :deep(.table-scroll){min-width:0;overflow-x:auto}</style>
+<style scoped>.page{padding:24px;min-width:0;max-width:100%;box-sizing:border-box}.page>p{color:#64748b}.page :deep(section){min-width:0;max-width:100%;box-sizing:border-box}.page :deep(.toolbar),.page :deep(.filters){display:flex;flex-wrap:wrap;gap:12px;margin:16px 0;min-width:0}.page :deep(.toolbar .el-input),.page :deep(.filters .el-input){width:200px;max-width:100%}.page :deep(.el-dialog){max-width:calc(100vw - 32px)}.page :deep(.el-dialog__body){max-height:calc(100vh - 180px);overflow-y:auto}.page :deep(.el-table){width:100%;min-width:0;max-width:100%}.page :deep(.table-scroll){min-width:0;max-width:100%;overflow-x:auto}.page :deep(.el-pagination){flex-wrap:wrap}@media(max-width:640px){.page{padding:12px}.page :deep(.service-page),.page :deep(.page){padding:0}}</style>

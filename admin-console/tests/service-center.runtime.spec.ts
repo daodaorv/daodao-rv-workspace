@@ -10,6 +10,7 @@ vi.mock('../src/config/business-features', () => ({ get cooperationManagementEna
 let app: App, host: HTMLDivElement
 const requests: string[] = []
 let failed = false
+let appointmentOptions = false
 async function settle() { for (let i = 0; i < 8; i++) { await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() } }
 async function mount(query = '') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/cooperation/services', component: ServiceCenterPage }, { path: '/cooperation/service-catalog', component: { template: '<div />' } }] })
@@ -22,7 +23,7 @@ async function click(text: string) {
   expect(el, text).toBeTruthy(); el!.click(); await settle()
 }
 beforeEach(() => {
-  requests.length = 0; failed = false; state.permissions = ['fulfillment.dispatch']; state.enabled = true
+  requests.length = 0; failed = false; appointmentOptions = false; state.permissions = ['fulfillment.dispatch']; state.enabled = true
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     requests.push(String(url))
@@ -34,6 +35,12 @@ beforeEach(() => {
     ]
     if (url.includes('service-packages') || url.includes('service-executors')) data = []
     if (url.includes('/stores')) data = { stores: [] }
+    if (url.includes('/vehicles')) data = { vehicles: [{ id: 'v2', name: '外部订单车辆', licensePlate: '浙B12345', vehicleType: 'motorhome_c', sourceType: 'partner', sourceOwnerId: 'p2', storeId: 's1', store: { id: 's1', name: '服务门店' } }, { id: 'v3', name: '平台自营车辆', licensePlate: '浙C12345', vehicleType: 'motorhome_c', sourceType: 'self_operated', sourceOwnerId: null, storeId: 's1', store: { id: 's1', name: '服务门店' } }], pagination: { total: 2, page: 1, pageSize: 50 } }
+    if (appointmentOptions && url.includes('service-options')) data = { partners: [], quotes: [], stores: [{ id: 's1', name: '服务门店' }], orders: [
+      { id: 'o1', orderNo: 'DD-001', orderType: 'platform', vehicleId: 'v1', vehicleName: '平台订单车辆', licensePlate: '浙A12345', vehicleType: 'motorhome_c', vehicleSourceType: 'hosting', vehicleSourceName: '张先生托管车辆', partnerId: 'p1', storeId: 's1', contactName: '联系人', contactPhone: '13800000000' },
+      { id: 'o2', orderNo: 'EXT-001', orderType: 'external', vehicleId: 'v2', vehicleName: '外部订单车辆', licensePlate: '浙B12345', vehicleType: 'motorhome_c', vehicleSourceType: 'partner', vehicleSourceName: '合作方车辆', partnerId: 'p2', storeId: 's1', contactName: '外部客户', contactPhone: '13800000001' },
+    ] }
+    if (appointmentOptions && url.includes('service-catalog')) data = [{ id: 'parking', name: '目录停车名称', serviceCode: 'parking', status: 'active', supportedFlows: ['appointment'] }, { id: 'handover', name: '目录取还名称', serviceCode: 'handover', status: 'active', supportedFlows: ['appointment'] }, { id: 'repair', name: '不能预约的维修', serviceCode: 'repair', status: 'active', supportedFlows: ['inquiry'] }]
     if (url.includes('procurement-orders?')) data = { items: [{ id: 'po1', procurementNo: 'PO-001', serviceName: '空调维修', quotedCents: 10000, pricingUnit: 'fixed', status: 'pending_acceptance', partnerId: 'p1', evidenceAssetIds: ['asset/1'] }], total: 41 }
     if (url.includes('/media-assets/')) return new Response('proof', { headers: { 'content-type': 'image/png' } })
     return new Response(JSON.stringify({ code: 0, data }), { status: 200 })
@@ -41,6 +48,62 @@ beforeEach(() => {
 })
 afterEach(() => { app?.unmount(); document.body.innerHTML = ''; vi.unstubAllGlobals() })
 describe('服务履约中心运行行为', () => {
+  it('预约先选订单，自动回显车辆来源和资金方向，服务项目读取平台目录', async () => {
+    state.permissions = ['cooperation.services.manage']; appointmentOptions = true
+    await mount(); await click('录入服务预约')
+    const dialog = document.querySelector('.service-dialog')!
+    expect(dialog.textContent).toContain('订单来源')
+    expect(dialog.textContent).not.toContain('车辆所属合作方')
+    expect(dialog.textContent).not.toContain('付款责任方')
+    const select = dialog.querySelector<HTMLElement>('[data-testid="appointment-order"] .el-select__wrapper')!
+    select.click(); await settle(); await clickOption('DD-001')
+    expect(dialog.textContent).toContain('张先生托管车辆')
+    expect(dialog.textContent).toContain('合作门店应付')
+    expect((dialog.querySelector('input[aria-label="车辆名称"]') as HTMLInputElement).value).toBe('平台订单车辆')
+    expect(dialog.textContent).toContain('目录停车名称')
+    expect(dialog.textContent).not.toContain('不能预约的维修')
+    expect(dialog.textContent).not.toContain('不能预约的维修')
+    expect(requests.some(url => url.includes('/vehicles'))).toBe(false)
+  })
+  it('外部订单选择门店和车辆后提交平台应收预约', async () => {
+    state.permissions = ['cooperation.services.manage']; appointmentOptions = true
+    await mount(); await click('录入服务预约')
+    const dialog = document.querySelector('.service-dialog')!
+    ;[...dialog.querySelectorAll<HTMLElement>('.el-radio')].find(el => el.textContent?.includes('外部订单'))!.click(); await settle()
+    const externalNo = dialog.querySelector<HTMLInputElement>('input[placeholder="填写合作商侧订单号"]')!
+    setInput(externalNo, 'EXT-900')
+    const selects = [...dialog.querySelectorAll<HTMLElement>('.vehicle-library-select .el-select__wrapper')]
+    selects[0].click(); await settle(); await clickOption('服务门店')
+    selects[1].click(); await settle(); expect(document.body.textContent).not.toContain('平台自营车辆'); await clickOption('外部订单车辆')
+    ;[...dialog.querySelectorAll<HTMLElement>('.el-radio')].find(el => el.textContent?.includes('目录停车名称'))!.click(); await settle()
+    const start = dialog.querySelector<HTMLInputElement>('.el-date-editor input')!
+    setInput(start, '2026-10-17 10:00:00')
+    expect(dialog.textContent).toContain('平台应收')
+    expect(dialog.textContent).toContain('合作商车辆')
+    const submit = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === '提交预约')!
+    expect(submit.disabled).toBe(false)
+    submit.click(); await settle()
+    const post = vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST')
+    expect(post).toBeTruthy()
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ orderType: 'external', externalOrderNo: 'EXT-900', vehicleId: 'v2', storeId: 's1', serviceCode: 'parking' })
+  })
+  it('采购详情可定位关联询价和履约工单，并传递过滤编号', async () => {
+    state.permissions = ['cooperation.services.manage', 'fulfillment.dispatch']
+    await mount('?tab=procurements'); await click('查看'); await click('查看履约工单')
+    expect(requests.some(url => url.includes('service-work-orders?') && url.includes('sourceNo=PO-001'))).toBe(true)
+    await click('采购询价')
+    expect(requests.filter(url => url.includes('service-inquiries?')).at(-1)).not.toContain('sourceNo=PO-001')
+  })
+  it('订单预约未填写服务项目时不提交旧接口', async () => {
+    state.permissions = ['cooperation.services.manage']; appointmentOptions = true
+    await mount(); await click('录入服务预约')
+    await clickOptionAfterOpeningOrder('DD-001')
+    const dialog = document.querySelector('.service-dialog')!
+    expect(dialog.textContent).not.toContain('订单预约接口尚未就绪')
+    const submit = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === '提交预约')!
+    expect(submit.disabled).toBe(true)
+    expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+  })
   it('仅调度权限只请求工单，不请求采购、预约或收费规则', async () => {
     await mount()
     expect(requests.some(url => url.includes('service-work-orders?'))).toBe(true)
@@ -103,3 +166,15 @@ describe('服务履约中心运行行为', () => {
     expect(requests.some(url => url.includes('service-packages'))).toBe(true)
   })
 })
+async function clickOption(text: string) {
+  const option = [...document.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(el => el.textContent?.includes(text))
+  expect(option, text).toBeTruthy(); option!.click(); await settle()
+}
+async function clickOptionAfterOpeningOrder(text: string) {
+  document.querySelector<HTMLElement>('[data-testid="appointment-order"] .el-select__wrapper')!.click()
+  await settle(); await clickOption(text)
+}
+function setInput(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  setter.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true }))
+}

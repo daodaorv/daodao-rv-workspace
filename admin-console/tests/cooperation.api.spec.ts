@@ -1,8 +1,17 @@
 import { afterEach,describe,expect,it,vi } from 'vitest'
-import { updatePartnerVehicleSourceTerms } from '../src/api/cooperation'
+import { createOrderCooperationService, updatePartnerVehicleSourceTerms } from '../src/api/cooperation'
 import { approveCooperationRule,changePartnerStatus,createCooperationRule,deletePartner,listCooperationRules,listPartners,savePartner,createCooperationService,fetchCooperationServiceOptions,changeCooperationServiceStatus } from '../src/api/cooperation'
 afterEach(()=>{vi.unstubAllGlobals();localStorage.clear()})
 describe('合作业务PC接口',()=>{
+  it('订单预约提交订单身份和目录服务，不伪造旧付款方或车辆来源',async()=>{
+    const fetch=vi.fn().mockResolvedValue(new Response(JSON.stringify({code:0,data:{id:'s1'}})))
+    vi.stubGlobal('fetch',fetch)
+    const input={requestId:'request-1',orderId:'o1',orderType:'platform' as const,vehicleId:'v1',storeId:'s1',serviceCode:'parking',expectedStartAt:'2026-10-18T10:00:00+08:00',expectedEndAt:null,remark:'按订单预约'}
+    await createOrderCooperationService(input)
+    expect(fetch.mock.calls[0][0]).toContain('/admin/v1/cooperation/services')
+    expect(fetch.mock.calls[0][1].method).toBe('POST')
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(input)
+  })
   it('来源分成PATCH编码主体与关联编号且仅提交四个允许字段',async()=>{
     const fetch=vi.fn().mockResolvedValue(new Response(JSON.stringify({code:0,data:{id:'binding-1'}})))
     vi.stubGlobal('fetch',fetch)
