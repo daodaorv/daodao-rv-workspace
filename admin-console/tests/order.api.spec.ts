@@ -51,7 +51,7 @@ describe('order api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders?status=paid&page=2&pageSize=50'
+      'http://127.0.0.1:3201/api/admin/v1/orders?status=paid&page=2&pageSize=50'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -91,9 +91,9 @@ describe('order api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders?status=paid&keyword=%E5%BC%A0+%E4%B8%89&page=2&pageSize=50'
+      'http://127.0.0.1:3201/api/admin/v1/orders?status=paid&keyword=%E5%BC%A0+%E4%B8%89&page=2&pageSize=50'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders')
   })
 
   it('returns backend full-match summary fields without deriving them from the page rows', async () => {
@@ -146,7 +146,7 @@ describe('order api', () => {
     expect(payload.summary.riskQueue[0]?.kind).toBe('return_overdue')
     expect(payload.summary.riskQueue[0]?.orderNo).toBe('DD-RISK-001')
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders?keyword=DD-RISK'
+      'http://127.0.0.1:3201/api/admin/v1/orders?keyword=DD-RISK'
     )
   })
 
@@ -170,9 +170,9 @@ describe('order api', () => {
     await fetchOrders({ archiveStatus: 'all' })
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      'http://127.0.0.1:3001/api/admin/v1/orders?archiveStatus=active',
-      'http://127.0.0.1:3001/api/admin/v1/orders?archiveStatus=archived',
-      'http://127.0.0.1:3001/api/admin/v1/orders?archiveStatus=all'
+      'http://127.0.0.1:3201/api/admin/v1/orders?archiveStatus=active',
+      'http://127.0.0.1:3201/api/admin/v1/orders?archiveStatus=archived',
+      'http://127.0.0.1:3201/api/admin/v1/orders?archiveStatus=all'
     ])
   })
 
@@ -227,7 +227,7 @@ describe('order api', () => {
     expect(payload.orders[0]?.latestTransferProofReviewRemark).toBe('到账金额不匹配')
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders?page=1&pageSize=50')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders?page=1&pageSize=50')
   })
 
   it('requests order detail, payment review, cancel, archive, and unarchive against the backend order endpoints', async () => {
@@ -317,11 +317,11 @@ describe('order api', () => {
     expect(archiveResult.archivedById).toBe('admin-1')
     expect(archiveResult.archiveReason).toBe('订单已取消，转入历史记录')
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/DD202604150001')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/payments/review')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/order-1/cancel')
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/order-1/archive')
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/order-1/unarchive')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/DD202604150001')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/payments/review')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/order-1/cancel')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/order-1/archive')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/order-1/unarchive')
 
     const reviewInit = fetchMock.mock.calls[1]?.[1]
     expect(reviewInit?.method).toBe('POST')
@@ -385,11 +385,11 @@ describe('order api', () => {
     await archiveOrder({ id: ' order-1 ', reason: '  历史订单定期归档  ' })
     await unarchiveOrder(' order-1 ')
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/DD202604290001')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/payments/review')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/order-1/cancel')
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/order-1/archive')
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/order-1/unarchive')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/DD202604290001')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/payments/review')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/order-1/cancel')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/order-1/archive')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/order-1/unarchive')
 
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -429,7 +429,7 @@ describe('order api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/DD202606040001/fulfillment-assignment'
+      'http://127.0.0.1:3201/api/admin/v1/orders/DD202606040001/fulfillment-assignment'
     )
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       method: 'PUT'

@@ -22,8 +22,8 @@ describe('unified reception api', () => {
     await api.updateAdminConversationInquiry('conversation/1', { status: 'confirmed', summary: '五天行程', details: { city: '杭州' } })
     await api.closeAdminConversation('conversation/1', ' 演示完成 ')
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/conversations?status=open&channel=manual&keyword=%E5%9B%BD%E5%BA%86&page=1&pageSize=50')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/conversations/conversation%2F1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/conversations?status=open&channel=manual&keyword=%E5%9B%BD%E5%BA%86&page=1&pageSize=50')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/conversations/conversation%2F1')
     expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ content: '已收到' }) })
     expect(fetchMock.mock.calls[3]?.[1]).toMatchObject({ method: 'PATCH' })
     expect(fetchMock.mock.calls[4]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ reason: '演示完成' }) })

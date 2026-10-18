@@ -66,11 +66,11 @@ describe('community api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/posts?status=PENDING&type=GUIDE&keyword=%E6%94%BB%E7%95%A5&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/community/posts?status=PENDING&type=GUIDE&keyword=%E6%94%BB%E7%95%A5&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/posts/post%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/posts/post%2F1')
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/posts/post%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/community/posts/post%2F1/review'
     )
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
@@ -108,7 +108,7 @@ describe('community api', () => {
       pageSize: 'abc' as any
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/posts')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/posts')
   })
 
   it('rejects malformed community post path params and review actions before request', async () => {
@@ -189,18 +189,18 @@ describe('community api', () => {
     await deleteAdminCommunityRecommendation(' rec/1 ')
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/topics?status=active&keyword=%E8%87%AA%E9%A9%BE'
+      'http://127.0.0.1:3201/api/admin/v1/community/topics?status=active&keyword=%E8%87%AA%E9%A9%BE'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/topics')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/topics')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ name: '自驾', description: '热门路线', sort: 2, active: false }))
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/topics/topic%2F1')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/topics/topic%2F1')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ description: '更新', sort: 0, active: true }))
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/recommendations?status=inactive&slot=home_top&keyword=%E6%94%BB%E7%95%A5&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/community/recommendations?status=inactive&slot=home_top&keyword=%E6%94%BB%E7%95%A5&page=2&pageSize=10'
     )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/recommendations')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/recommendations')
     expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
       JSON.stringify({
@@ -214,7 +214,7 @@ describe('community api', () => {
         endsAt: null
       })
     )
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/recommendations/rec%2F1')
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/recommendations/rec%2F1')
     expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(
       JSON.stringify({
@@ -226,7 +226,7 @@ describe('community api', () => {
         endsAt: '2026-05-11T00:00:00.000Z'
       })
     )
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/recommendations/rec%2F1')
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/recommendations/rec%2F1')
     expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('DELETE')
   })
 

@@ -51,7 +51,7 @@ describe('wallet api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/wallet/withdrawals?status=pending&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/wallet/withdrawals?status=pending&page=2&pageSize=10'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -89,9 +89,9 @@ describe('wallet api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/wallet/withdrawals?status=pending&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/wallet/withdrawals?status=pending&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/wallet/withdrawals')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/wallet/withdrawals')
   })
 
   it('returns withdrawal list with review traceability fields', async () => {
@@ -140,7 +140,7 @@ describe('wallet api', () => {
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/wallet/withdrawals?status=approved&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/wallet/withdrawals?status=approved&page=1&pageSize=20'
     )
   })
 
@@ -170,7 +170,7 @@ describe('wallet api', () => {
     expect(payload.restoredAmount).toBe(100)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/wallet/withdrawals/withdrawal-1/review'
+      'http://127.0.0.1:3201/api/admin/v1/wallet/withdrawals/withdrawal-1/review'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -206,7 +206,7 @@ describe('wallet api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/wallet/withdrawals/withdrawal%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/wallet/withdrawals/withdrawal%2F1/review'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({

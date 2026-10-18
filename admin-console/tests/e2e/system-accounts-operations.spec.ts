@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
+const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
 const ADMIN_PHONE = '13900000000'
 const DEFAULT_PASSWORD = 'Passw0rd!'
 const AUTH_STORAGE_KEY = 'daodao-admin-auth'

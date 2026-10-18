@@ -73,8 +73,8 @@ describe('admin notifications api', () => {
       reason: ' manual send '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/notifications/templates')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/notifications/templates')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/notifications/templates')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/notifications/templates')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -90,7 +90,7 @@ describe('admin notifications api', () => {
         reason: 'create template'
       })
     )
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/notifications/templates/template%2F1')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/notifications/templates/template%2F1')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
@@ -100,9 +100,9 @@ describe('admin notifications api', () => {
       })
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/notifications/messages?type=order&status=sent&keyword=13800000000&page=1&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/notifications/messages?type=order&status=sent&keyword=13800000000&page=1&pageSize=10'
     )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/notifications/messages/send')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/notifications/messages/send')
     expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
       JSON.stringify({
@@ -137,7 +137,7 @@ describe('admin notifications api', () => {
       pageSize: ''
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/notifications/messages')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/notifications/messages')
 
     expect(() =>
       createAdminNotificationTemplate({
@@ -198,7 +198,7 @@ describe('admin notifications api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/notifications/templates/template%2F1/preview'
+      'http://127.0.0.1:3201/api/admin/v1/notifications/templates/template%2F1/preview'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -209,7 +209,7 @@ describe('admin notifications api', () => {
       })
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/notifications/templates/template%2F1/status'
+      'http://127.0.0.1:3201/api/admin/v1/notifications/templates/template%2F1/status'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -218,7 +218,7 @@ describe('admin notifications api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/notifications/messages/test-send'
+      'http://127.0.0.1:3201/api/admin/v1/notifications/messages/test-send'
     )
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
@@ -231,7 +231,7 @@ describe('admin notifications api', () => {
       })
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/notifications/messages/message%2F1/retry'
+      'http://127.0.0.1:3201/api/admin/v1/notifications/messages/message%2F1/retry'
     )
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ reason: 'retry send' }))
   })

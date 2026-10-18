@@ -117,9 +117,9 @@ describe('campsite api', () => {
       servicesFee: 188
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/campsites/bookings?status=pending_payment&campsiteId=campsite_001&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/campsites/bookings?status=pending_payment&campsiteId=campsite_001&page=1&pageSize=20'
     )
 
     const headers = new Headers(fetchMock.mock.calls[1]?.[1]?.headers)
@@ -130,7 +130,7 @@ describe('campsite api', () => {
     const { createAdminCampsite } = await import('@/api/campsite')
     fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'campsite_new' }))
     await createAdminCampsite({ name: '新营地', type: '房车营地', address: '杭州', latitude: 30.2, longitude: 120.1, coverImage: 'https://example.com/camp.jpg', minPrice: 288, description: '营地说明' })
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
   })
 
@@ -223,7 +223,7 @@ describe('campsite api', () => {
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/campsites/bookings?status=paid&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/campsites/bookings?status=paid&page=1&pageSize=20'
     )
   })
 
@@ -258,9 +258,9 @@ describe('campsite api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/campsites/bookings?status=paid&campsiteId=campsite_001&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/campsites/bookings?status=paid&campsiteId=campsite_001&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/bookings')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/bookings')
   })
 
   it('requests campsite resource filters, details and profile updates', async () => {
@@ -300,10 +300,10 @@ describe('campsite api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/campsites?status=all&keyword=%E5%8D%83%E5%B2%9B%E6%B9%96'
+      'http://127.0.0.1:3201/api/admin/v1/campsites?status=all&keyword=%E5%8D%83%E5%B2%9B%E6%B9%96'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/campsite%2F1')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/campsite%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/campsite%2F1')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/campsite%2F1')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
@@ -339,7 +339,7 @@ describe('campsite api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/campsites/site-types/site%2Ftype-1'
+      'http://127.0.0.1:3201/api/admin/v1/campsites/site-types/site%2Ftype-1'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -401,19 +401,19 @@ describe('campsite api', () => {
       remark: ' 审核通过 '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/campsite%2F1/images')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/campsite%2F1/images')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ url: 'https://example.com/camp.jpg', sort: 1 }))
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/campsite%2F1/images/order')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/campsite%2F1/images/order')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ images: ['https://example.com/cover.jpg', 'https://example.com/camp.jpg'] }))
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/campsite%2F1/images')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/campsite%2F1/images')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('DELETE')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ url: 'https://example.com/camp.jpg' }))
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/campsites/site-types/site%2Ftype-1/calendar?startDate=2026-06-01&endDate=2026-06-02'
+      'http://127.0.0.1:3201/api/admin/v1/campsites/site-types/site%2Ftype-1/calendar?startDate=2026-06-01&endDate=2026-06-02'
     )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/site-types/site%2Ftype-1/calendar')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/site-types/site%2Ftype-1/calendar')
     expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('PUT')
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
       JSON.stringify({
@@ -423,10 +423,10 @@ describe('campsite api', () => {
         ]
       })
     )
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/bookings/CS202605100001/refunds')
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/bookings/CS202605100001/refunds')
     expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ amount: 120.5, reason: '用户申请取消' }))
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/campsites/refunds/CR202605100001/review')
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/campsites/refunds/CR202605100001/review')
     expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: '审核通过' }))
   })

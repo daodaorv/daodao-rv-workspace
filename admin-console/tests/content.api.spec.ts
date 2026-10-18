@@ -42,7 +42,7 @@ describe('content api', () => {
     await fetchRentalRules(' vehicle ' as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/v1/rules/rental?productType=vehicle'
+      'http://127.0.0.1:3201/api/v1/rules/rental?productType=vehicle'
     )
 
     fetchMock.mockClear()
@@ -69,7 +69,7 @@ describe('content api', () => {
     })
 
     const init = fetchMock.mock.calls[0]?.[1]
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/v1/rules/rental')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/v1/rules/rental')
     expect(JSON.parse(String(init?.body))).toEqual({
       productType: 'vehicle',
       version: 'v1',
@@ -149,11 +149,11 @@ describe('content api', () => {
     await rollbackContentPage(' home ', { versionNo: '1' as any, remark: ' 回滚 ' })
     await offlineContentPage(' home ', { remark: ' 下线 ' })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages?channel=miniprogram&status=draft&keyword=%E9%A6%96%E9%A1%B5&page=2&pageSize=10')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages?channel=miniprogram&status=draft&keyword=%E9%A6%96%E9%A1%B5&page=2&pageSize=10')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages')
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ key: 'home', title: '首页', channel: 'miniprogram', description: '首页装修' })
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages/home')
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages/home/draft')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages/home')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages/home/draft')
     expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('PUT')
     expect(JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body))).toEqual({
       blocks: [
@@ -169,10 +169,10 @@ describe('content api', () => {
       action: 'save_draft',
       remark: '保存草稿'
     })
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages/home/preview?versionNo=2')
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages/home/publish')
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages/home/rollback')
-    expect(fetchMock.mock.calls[7]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/pages/home/offline')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages/home/preview?versionNo=2')
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages/home/publish')
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages/home/rollback')
+    expect(fetchMock.mock.calls[7]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/pages/home/offline')
   })
 
   it('uploads content decoration assets with FormData and auth headers', async () => {
@@ -180,7 +180,7 @@ describe('content api', () => {
 
     fetchMock.mockResolvedValueOnce(
       createSuccessPayload({
-        url: 'http://127.0.0.1:3001/uploads/content-pages/banner-contract.png',
+        url: 'http://127.0.0.1:3201/uploads/content-pages/banner-contract.png',
         publicPath: '/uploads/content-pages/banner-contract.png'
       })
     )
@@ -189,7 +189,7 @@ describe('content api', () => {
 
     await uploadContentAsset(file, 'home', 'gallery')
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/content/assets/upload?pageKey=home&purpose=gallery')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/content/assets/upload?pageKey=home&purpose=gallery')
 
     const init = fetchMock.mock.calls[0]?.[1]
     expect(init?.method).toBe('POST')

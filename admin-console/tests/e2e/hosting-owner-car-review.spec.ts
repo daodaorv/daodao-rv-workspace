@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 // @ts-ignore shared workspace test helper is authored in plain ESM .mjs
 import { cleanupOwnerCarTestArtifacts } from '../../../scripts/hosting-owner-car-test-cleanup.mjs'
 
-const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
+const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
 const ADMIN_PHONE = '13900000000'
 const CUSTOMER_PHONE = '13800000000'
 const MOBILE_ADMIN_PHONE = '13700000000'

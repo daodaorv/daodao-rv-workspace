@@ -89,10 +89,10 @@ describe('community reports api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/comments?status=PUBLISHED&type=GUIDE&keyword=%E8%AF%84%E8%AE%BA&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/community/comments?status=PUBLISHED&type=GUIDE&keyword=%E8%AF%84%E8%AE%BA&page=2&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/comments/comment%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/community/comments/comment%2F1/review'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
@@ -102,10 +102,10 @@ describe('community reports api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/reports?status=pending&targetType=comment&reason=spam&keyword=%E8%AF%84%E8%AE%BA&page=3&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/community/reports?status=pending&targetType=comment&reason=spam&keyword=%E8%AF%84%E8%AE%BA&page=3&pageSize=10'
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/community/reports/report%2F1/handle'
+      'http://127.0.0.1:3201/api/admin/v1/community/reports/report%2F1/handle'
     )
     expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
@@ -142,8 +142,8 @@ describe('community reports api', () => {
       pageSize: 'abc' as any
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/comments')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/community/reports')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/comments')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/community/reports')
   })
 
   it('rejects malformed path params and moderation actions before request', async () => {

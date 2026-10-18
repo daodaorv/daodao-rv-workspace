@@ -39,13 +39,13 @@ describe('admin aftersale api', () => {
     await fetchAdminIncidentReports({ incidentId: ' incident/1 ', reportNo: ' IR202605270001 ', page: 1, pageSize: 20 } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/renewals?status=pending_payment&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/orders/renewals?status=pending_payment&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents?status=reported&reportType=breakdown&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents?status=reported&reportType=breakdown&page=2&pageSize=10'
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents?incidentId=incident%2F1&reportNo=IR202605270001&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents?incidentId=incident%2F1&reportNo=IR202605270001&page=1&pageSize=20'
     )
   })
 
@@ -68,7 +68,7 @@ describe('admin aftersale api', () => {
       status: ' reported '
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/orders/incidents')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/orders/incidents')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
@@ -103,13 +103,13 @@ describe('admin aftersale api', () => {
     const preview = await readAdminAftersaleAsset('asset/incident-1')
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/assets/upload?purpose=evidence'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/incident%2F1/assets/upload?purpose=evidence'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBeInstanceOf(FormData)
     expect((fetchMock.mock.calls[0]?.[1]?.body as FormData).get('file')).toBe(file)
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/v1/media-assets/asset%2Fincident-1/content'
+      'http://127.0.0.1:3201/api/v1/media-assets/asset%2Fincident-1/content'
     )
     expect(preview).toBeInstanceOf(Blob)
   })
@@ -136,12 +136,12 @@ describe('admin aftersale api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/renewals/renewal%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/orders/renewals/renewal%2F1/review'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: 'ok' }))
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/status'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/incident%2F1/status'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
@@ -183,7 +183,7 @@ describe('admin aftersale api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F2/status'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/incident%2F2/status'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -230,7 +230,7 @@ describe('admin aftersale api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/resolutions?incidentId=incident%2F1&status=confirmed&responsibility=customer&claimStatus=submitted&orderNo=DD20260506001&accountId=account-1&page=1&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/resolutions?incidentId=incident%2F1&status=confirmed&responsibility=customer&claimStatus=submitted&orderNo=DD20260506001&accountId=account-1&page=1&pageSize=10'
     )
   })
 
@@ -262,7 +262,7 @@ describe('admin aftersale api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/resolution'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/incident%2F1/resolution'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -281,7 +281,7 @@ describe('admin aftersale api', () => {
       })
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/resolutions/resolution%2F1/status'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/resolutions/resolution%2F1/status'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ status: 'settled', remark: 'offline settled' }))
@@ -327,10 +327,10 @@ describe('admin aftersale api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses?incidentId=incident%2F1&status=pending&expenseType=repair_invoice&orderNo=DD20260506001&vendorName=Repair+vendor+B&accountId=account-1&page=1&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/expenses?incidentId=incident%2F1&status=pending&expenseType=repair_invoice&orderNo=DD20260506001&vendorName=Repair+vendor+B&accountId=account-1&page=1&pageSize=10'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/incident%2F1/expenses'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/incident%2F1/expenses'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
@@ -346,7 +346,7 @@ describe('admin aftersale api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses/expense%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/expenses/expense%2F1/review'
     )
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: 'verified' }))
@@ -365,7 +365,7 @@ describe('admin aftersale api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses/expense%2F1/tax-validation'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/expenses/expense%2F1/tax-validation'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -416,10 +416,10 @@ describe('admin aftersale api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements?expenseId=expense%2F1&status=pending&orderNo=DD20260506001&vendorName=Repair+vendor+B&page=1&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/vendor-settlements?expenseId=expense%2F1&status=pending&orderNo=DD20260506001&vendorName=Repair+vendor+B&page=1&pageSize=10'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses/expense%2F1/vendor-settlement'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/expenses/expense%2F1/vendor-settlement'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
@@ -436,7 +436,7 @@ describe('admin aftersale api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/status'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/status'
     )
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ status: 'confirmed', remark: 'finance confirmed' }))
@@ -463,7 +463,7 @@ describe('admin aftersale api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/payment-proof'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/payment-proof'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -513,7 +513,7 @@ describe('admin aftersale api', () => {
     await retryAdminIncidentVendorPaymentCallback(' cb-job/1 ')
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/resolutions/resolution%2F1/claim-callback'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/resolutions/resolution%2F1/claim-callback'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -528,7 +528,7 @@ describe('admin aftersale api', () => {
       })
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/payment-callback'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/vendor-settlements/settlement%2F1/payment-callback'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
@@ -544,7 +544,7 @@ describe('admin aftersale api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/channel-callback-jobs/cb-job%2F1/retry'
+      'http://127.0.0.1:3201/api/admin/v1/finance/channel-callback-jobs/cb-job%2F1/retry'
     )
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
   })
@@ -569,7 +569,7 @@ describe('admin aftersale api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/reconciliation/export?from=2026-01-01&to=2026-12-31&status=confirmed&expenseType=repair_invoice&orderNo=DD20260506001&vendorName=Repair+vendor+C'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/reconciliation/export?from=2026-01-01&to=2026-12-31&status=confirmed&expenseType=repair_invoice&orderNo=DD20260506001&vendorName=Repair+vendor+C'
     )
   })
 })

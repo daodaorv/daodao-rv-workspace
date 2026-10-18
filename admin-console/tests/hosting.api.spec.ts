@@ -51,7 +51,7 @@ describe('hosting api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/purchase-applications?status=pending&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/purchase-applications?status=pending&page=2&pageSize=10'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -92,10 +92,10 @@ describe('hosting api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/purchase-applications?status=pending&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/purchase-applications?status=pending&page=2&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/owner-car-applications'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/owner-car-applications'
     )
   })
 
@@ -141,7 +141,7 @@ describe('hosting api', () => {
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/purchase-applications?status=approved&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/purchase-applications?status=approved&page=1&pageSize=20'
     )
   })
 
@@ -198,10 +198,10 @@ describe('hosting api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/vehicle-bindings?status=active&keyword=HOST2&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/vehicle-bindings?status=active&keyword=HOST2&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/income-ledger?accountId=account%2F1&vehicleId=vehicle_002&startDate=2026-05-01&endDate=2026-05-31&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/income-ledger?accountId=account%2F1&vehicleId=vehicle_002&startDate=2026-05-01&endDate=2026-05-31&page=2&pageSize=10'
     )
   })
 
@@ -253,7 +253,7 @@ describe('hosting api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/vehicle-bindings'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/vehicle-bindings'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
@@ -274,7 +274,7 @@ describe('hosting api', () => {
       })
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/vehicle-bindings/binding%2F1'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/vehicle-bindings/binding%2F1'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -309,7 +309,7 @@ describe('hosting api', () => {
     expect(payload.status).toBe('rejected')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/purchase-applications/application-1/review'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/purchase-applications/application-1/review'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -346,7 +346,7 @@ describe('hosting api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/owner-car-applications?status=pending&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/owner-car-applications?status=pending&page=1&pageSize=20'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -401,7 +401,7 @@ describe('hosting api', () => {
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/owner-car-applications?status=verified&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/owner-car-applications?status=verified&page=1&pageSize=20'
     )
   })
 
@@ -434,7 +434,7 @@ describe('hosting api', () => {
     expect(payload.fulfillmentTaskStatus).toBe('pending')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/owner-car-applications/owner-car-application-1/review'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/owner-car-applications/owner-car-application-1/review'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -471,7 +471,7 @@ describe('hosting api', () => {
     expect(payload.status).toBe('rejected')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/owner-car-applications/owner-car-application-2/review'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/owner-car-applications/owner-car-application-2/review'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -521,7 +521,7 @@ describe('hosting api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/purchase-applications/purchase%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/purchase-applications/purchase%2F1/review'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
@@ -530,7 +530,7 @@ describe('hosting api', () => {
       })
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/hosting/owner-car-applications/owner-car%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/hosting/owner-car-applications/owner-car%2F1/review'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({

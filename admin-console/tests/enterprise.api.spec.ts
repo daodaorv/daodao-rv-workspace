@@ -57,7 +57,7 @@ describe('enterprise booking api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/enterprise-bookings?status=pending&businessScenario=team_building&settlementStatus=blocked&keyword=%E5%8F%A8%E5%8F%A8%E4%BC%81%E4%B8%9A&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/enterprise-bookings?status=pending&businessScenario=team_building&settlementStatus=blocked&keyword=%E5%8F%A8%E5%8F%A8%E4%BC%81%E4%B8%9A&page=2&pageSize=20'
     )
     const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
     expect(headers.get('authorization')).toBe('Bearer token-enterprise')
@@ -103,7 +103,7 @@ describe('enterprise booking api', () => {
       reviewRemark: ' 已通过商务评估 '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/enterprise-bookings')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/enterprise-bookings')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
       accountId: 'account_001',
@@ -125,7 +125,7 @@ describe('enterprise booking api', () => {
     })
 
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/enterprise-bookings/EB202605300001'
+      'http://127.0.0.1:3201/api/admin/v1/enterprise-bookings/EB202605300001'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({

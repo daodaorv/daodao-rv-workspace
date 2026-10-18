@@ -74,13 +74,13 @@ describe('help api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/help/categories?keyword=%E5%8D%8F%E8%AE%AE&status=active'
+      'http://127.0.0.1:3201/api/admin/v1/help/categories?keyword=%E5%8D%8F%E8%AE%AE&status=active'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/help/articles?categoryId=cat%2F1&status=published&keyword=%E9%80%80%E6%AC%BE&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/help/articles?categoryId=cat%2F1&status=published&keyword=%E9%80%80%E6%AC%BE&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/articles/help%2F1')
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/articles/help%2F1')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/articles/help%2F1')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/articles/help%2F1')
     expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
       JSON.stringify({
@@ -93,7 +93,7 @@ describe('help api', () => {
         sort: 0
       })
     )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/categories/cat%2F1')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/categories/cat%2F1')
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
       JSON.stringify({
         name: '协议',
@@ -126,8 +126,8 @@ describe('help api', () => {
       pageSize: 'bad' as any
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/categories')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/articles')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/categories')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/articles')
   })
 
   it('rejects malformed help params before request', async () => {
@@ -194,7 +194,7 @@ describe('help api', () => {
       quickReplyId: ' deposit_explained '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/articles')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/articles')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual(
       {
@@ -208,14 +208,14 @@ describe('help api', () => {
         sort: 3
       }
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/articles/help%2F2')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/articles/help%2F2')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('DELETE')
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/help/feedback?status=pending&priority=high&category=help_article&keyword=%E9%80%80%E6%AC%BE&page=3&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/help/feedback?status=pending&priority=high&category=help_article&keyword=%E9%80%80%E6%AC%BE&page=3&pageSize=20'
     )
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/feedback/ticket%2F1')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/feedback/ticket%2F1')
     expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('GET')
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/help/feedback/ticket%2F1')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/help/feedback/ticket%2F1')
     expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(String(fetchMock.mock.calls[4]?.[1]?.body))).toEqual(
       {
