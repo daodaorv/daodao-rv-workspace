@@ -39,10 +39,10 @@ describe('tour api', () => {
     await fetchAdminTourSuppliers('tour_new')
     await saveAdminTourSupplierLine({ tourId: 'tour_new', supplierProductId: 'product_1', role: 'guide' })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour_new/suppliers')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour_new/suppliers')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour_new/suppliers')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour_new/suppliers')
   })
 
   it('requests tour resources and filtered booking list against admin endpoints', async () => {
@@ -148,9 +148,9 @@ describe('tour api', () => {
       servicesFee: 168
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/tours/bookings?status=pending_payment&batchStatus=recruiting&tourId=tour_001&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/tours/bookings?status=pending_payment&batchStatus=recruiting&tourId=tour_001&page=1&pageSize=20'
     )
 
     const headers = new Headers(fetchMock.mock.calls[1]?.[1]?.headers)
@@ -249,7 +249,7 @@ describe('tour api', () => {
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/tours/bookings?status=paid&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/tours/bookings?status=paid&page=1&pageSize=20'
     )
   })
 
@@ -286,9 +286,9 @@ describe('tour api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/tours/bookings?status=paid&batchStatus=recruiting&tourId=tour_001&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/tours/bookings?status=paid&batchStatus=recruiting&tourId=tour_001&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/bookings')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/bookings')
   })
 
   it('requests tour resource filters, details and profile updates', async () => {
@@ -331,10 +331,10 @@ describe('tour api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/tours?status=all&keyword=%E7%A8%BB%E5%9F%8E'
+      'http://127.0.0.1:3201/api/admin/v1/tours?status=all&keyword=%E7%A8%BB%E5%9F%8E'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour%2F1')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour%2F1')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
@@ -373,7 +373,7 @@ describe('tour api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/tours/batches/batch%2F1'
+      'http://127.0.0.1:3201/api/admin/v1/tours/batches/batch%2F1'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
@@ -435,19 +435,19 @@ describe('tour api', () => {
       remark: ' 已过无损取消期限 '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1/images')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour%2F1/images')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ url: 'https://example.com/tour.jpg', sort: 1 }))
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1/images/order')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour%2F1/images/order')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ images: ['https://example.com/cover.jpg', 'https://example.com/tour.jpg'] }))
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/tour%2F1/images')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/tour%2F1/images')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('DELETE')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ url: 'https://example.com/tour.jpg' }))
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/tours/batches/batch%2F1/calendar?startDate=2026-06-18&endDate=2026-06-19'
+      'http://127.0.0.1:3201/api/admin/v1/tours/batches/batch%2F1/calendar?startDate=2026-06-18&endDate=2026-06-19'
     )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/batches/batch%2F1/calendar')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/batches/batch%2F1/calendar')
     expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('PUT')
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
       JSON.stringify({
@@ -457,10 +457,10 @@ describe('tour api', () => {
         ]
       })
     )
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/bookings/TR202605100001/refunds')
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/bookings/TR202605100001/refunds')
     expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ amount: 500.5, reason: '游客行程变更' }))
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/tours/refunds/TR202605100001/review')
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/tours/refunds/TR202605100001/review')
     expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ action: 'reject', remark: '已过无损取消期限' }))
   })

@@ -81,10 +81,10 @@ describe('fulfillment api', () => {
       pageSize: 20
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/workbench')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/assignees')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/workbench')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/fulfillment/assignees')
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks?status=pending&taskType=pickup&orderNo=DD202604180001&domain=rental&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks?status=pending&taskType=pickup&orderNo=DD202604180001&domain=rental&page=2&pageSize=20'
     )
 
     for (const [, init] of fetchMock.mock.calls) {
@@ -126,9 +126,9 @@ describe('fulfillment api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks?status=accepted&taskType=pickup&orderNo=DD202604180001&domain=rental&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks?status=accepted&taskType=pickup&orderNo=DD202604180001&domain=rental&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks')
   })
 
   it('creates a fulfillment task and assigns an existing task against the admin endpoints', async () => {
@@ -163,8 +163,8 @@ describe('fulfillment api', () => {
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks/task-1/assign')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks/task-1/assign')
 
     const createInit = fetchMock.mock.calls[0]?.[1]
     expect(createInit?.method).toBe('POST')
@@ -208,7 +208,7 @@ describe('fulfillment api', () => {
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
         orderNo: 'DD202605200001',
@@ -249,7 +249,7 @@ describe('fulfillment api', () => {
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks/task-9/status')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks/task-9/status')
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       method: 'PUT',
       body: JSON.stringify({
@@ -285,7 +285,7 @@ describe('fulfillment api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks/task%2F9/evidence/upload'
+      'http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks/task%2F9/evidence/upload'
     )
     const init = fetchMock.mock.calls[0]?.[1]
     expect(init?.method).toBe('POST')
@@ -325,7 +325,7 @@ describe('fulfillment api', () => {
       dueAt: '   '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks')
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
         orderNo: 'DD202604290001',
@@ -334,7 +334,7 @@ describe('fulfillment api', () => {
       })
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/fulfillment/tasks/task%2F1/assign'
+      'http://127.0.0.1:3201/api/admin/v1/fulfillment/tasks/task%2F1/assign'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({

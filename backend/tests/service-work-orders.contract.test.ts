@@ -42,9 +42,34 @@ afterAll(async () => {
 })
 
 describe('整备维修服务工单', () => {
+  it('按门店及关联单号组合过滤并分页，不忽略未知关联号', async () => {
+    const headers = { authorization: `Bearer ${admin}` }
+    const ids: string[] = []
+    try {
+      for (let i = 0; i < 2; i++) {
+        const created = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers, payload: { serviceType: 'cleaning', packageId, storeId: 'store_hz_001', publishedAmountCents: 6000, executorAmountCents: 6000 } })
+        expect(created.statusCode, created.body).toBe(200)
+        ids.push(created.json().data.id)
+        await prisma.serviceWorkOrder.update({ where: { id: ids[i] }, data: { sourceNo: 'TASK3-FILTER' } })
+      }
+      const response = await app.inject({ method: 'GET', url: '/api/admin/v1/service-work-orders?storeId=store_hz_001&sourceNo=TASK3-FILTER&page=2&pageSize=1', headers })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(response.json().data).toMatchObject({ total: 2, page: 2, pageSize: 1 })
+      expect(response.json().data.items).toHaveLength(1)
+      const foreign = await app.inject({ method: 'GET', url: '/api/admin/v1/service-work-orders?storeId=missing-store&sourceNo=TASK3-FILTER', headers })
+      expect(foreign.json().data).toMatchObject({ items: [], total: 0 })
+      const absent = await app.inject({ method: 'GET', url: '/api/admin/v1/service-work-orders?sourceNo=does-not-exist-task3', headers })
+      expect(absent.json().data).toMatchObject({ items: [], total: 0 })
+    } finally { await prisma.serviceWorkOrder.deleteMany({ where: { id: { in: ids } } }) }
+  })
+
   it('整备只能使用服务端启用且适用门店的套餐，不能自填快照或省略门店', async () => {
     const headers = { authorization: `Bearer ${admin}` }
     const base = { serviceType: 'cleaning', storeId: 'store_hz_001', publishedAmountCents: 6000, executorAmountCents: 6000 }
+    const noPackage = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers, payload: base })
+    expect(noPackage.statusCode, noPackage.body).toBe(400)
+    const changedPrice = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers, payload: { ...base, packageId, executorAmountCents: 5000 } })
+    expect(changedPrice.statusCode, changedPrice.body).toBe(400)
     const fakeSnapshot = { id: 'fake', version: 1, name: '伪造套餐', fixedAmountCents: 6000, items: [{ code: 'fake', name: '伪造内容' }] }
     const forged = await app.inject({ method: 'POST', url: '/api/admin/v1/service-work-orders', headers, payload: { ...base, packageSnapshot: fakeSnapshot } })
     expect(forged.statusCode, forged.body).toBe(400)
@@ -221,6 +246,14 @@ describe('整备维修服务工单', () => {
     const recompleted = await app.inject({ method: 'POST', url: `/api/ops/v1/service-work-orders/${workOrderId}/complete`, headers, payload: { assetIds: [evidenceAssetId] } })
     expect(recompleted.statusCode).toBe(200)
     expect(recompleted.json().data.status).toBe('pending_acceptance')
+    const evidenceRead = await app.inject({ method: 'GET', url: `/api/admin/v1/service-work-orders/${workOrderId}/evidence/${evidenceAssetId}/content`, headers: adminHeaders })
+    expect(evidenceRead.statusCode, evidenceRead.body).toBe(200)
+    expect(evidenceRead.headers['cache-control']).toBe('private, no-store')
+    expect(evidenceRead.rawPayload).toEqual(png)
+    const deniedEvidence = await app.inject({ method: 'GET', url: `/api/admin/v1/service-work-orders/${workOrderId}/evidence/${evidenceAssetId}/content`, headers })
+    expect(deniedEvidence.statusCode).toBe(403)
+    const alienEvidence = await app.inject({ method: 'GET', url: `/api/admin/v1/service-work-orders/${workOrderId}/evidence/not-this-order/content`, headers: adminHeaders })
+    expect(alienEvidence.statusCode).toBe(404)
     const approved = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/approve`, headers: adminHeaders, payload: { note: '已核验整备照片和结果' } })
     expect(approved.statusCode).toBe(200)
     expect(approved.json().data.status).toBe('completed')
@@ -233,6 +266,7 @@ describe('整备维修服务工单', () => {
     expect(allocations.every(item => item.basisCents === 1000)).toBe(true)
     const repeat = await app.inject({ method: 'POST', url: `/api/admin/v1/service-work-orders/${workOrderId}/approve`, headers: adminHeaders, payload: { note: '重复验收幂等检查' } })
     expect(repeat.statusCode).toBe(200)
+    expect(await prisma.supplierSettlement.count({ where: { sourceId: workOrderId } })).toBe(1)
     expect(
       await prisma.adminAuditLog.count({
         where: {

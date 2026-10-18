@@ -38,7 +38,7 @@ describe('售后费用 PDF 媒体控件', () => {
     const { uploadAdminIncidentExpenseAsset } = await import('@/api/aftersale')
     await uploadAdminIncidentExpenseAsset('expense/1', new File([Buffer.from('%PDF-1.7\n%%EOF')], 'invoice.pdf', { type: 'application/pdf' }))
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/orders/incidents/expenses/expense%2F1/assets/upload?purpose=invoice'
+      'http://127.0.0.1:3201/api/admin/v1/orders/incidents/expenses/expense%2F1/assets/upload?purpose=invoice'
     )
   })
 })

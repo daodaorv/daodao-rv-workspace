@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from './admin-helpers.js'
+import { requireActiveCooperationPartner } from '../services/cooperation-partner-identity-service.js'
 
 const assignmentInput = z.object({
   vehicleId: z.string().trim().min(1),
@@ -19,9 +20,7 @@ async function platformOnly(app: FastifyInstance, request: FastifyRequest) {
 
 async function requirePartner(app: FastifyInstance, request: FastifyRequest) {
   if (process.env.COOPERATION_MANAGEMENT_ENABLED !== 'true') throw createHttpError(503, '合作业务尚未完成上线验收')
-  const partner = await app.prisma.cooperationPartner.findUnique({ where: { accountId: request.user.sub }, select: { id: true, status: true } })
-  if (!partner || partner.status !== 'active') throw createHttpError(403, '当前账号未绑定有效合作方')
-  return partner
+  return requireActiveCooperationPartner(app.prisma, request.user.sub)
 }
 
 function assignmentPayload(item: { id: string; vehicleId: string; partnerId: string; basisPoints: number | null; config: unknown; startedAt: Date; endedAt: Date | null; createdById: string; endedById: string | null; reason: string; endReason: string | null }) {
@@ -36,7 +35,7 @@ type PartnerVehicleItem = {
   storeName: string
   sourceType: string
   sourceOwnerId: string | null
-  relationType: 'source' | 'operating'
+  relationTypes: Array<'source' | 'operating'>
   partnerId: string
   assignmentId: string | null
   basisPoints?: number | null
@@ -49,9 +48,13 @@ export async function registerVehicleOperatingAssignmentReadRoutes(app: FastifyI
       app.prisma.vehicle.findMany({ where: { OR: [{ sourceType: 'partner', sourceOwnerId: partner.id }, { sourceType: 'agency', sourceOwnerId: partner.id }] }, include: { store: { select: { name: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
       app.prisma.vehicleOperatingAssignment.findMany({ where: { partnerId: partner.id, endedAt: null }, include: { vehicle: { include: { store: { select: { name: true } } } } }, orderBy: [{ startedAt: 'desc' }, { id: 'desc' }] })
     ])
-    const source: PartnerVehicleItem[] = sourceVehicles.map(vehicle => ({ id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status, storeName: vehicle.store.name, sourceType: vehicle.sourceType, sourceOwnerId: vehicle.sourceOwnerId, relationType: 'source', partnerId: partner.id, assignmentId: null }))
-    const operating: PartnerVehicleItem[] = assignments.map(item => ({ id: item.vehicle.id, name: item.vehicle.name, licensePlate: item.vehicle.licensePlate, status: item.vehicle.status, storeName: item.vehicle.store.name, sourceType: item.vehicle.sourceType, sourceOwnerId: item.vehicle.sourceOwnerId, relationType: 'operating', partnerId: partner.id, assignmentId: item.id, basisPoints: item.basisPoints }))
-    const byId = new Map(source.concat(operating).map(item => [item.id, item]))
+    const source: PartnerVehicleItem[] = sourceVehicles.map(vehicle => ({ id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status, storeName: vehicle.store.name, sourceType: vehicle.sourceType, sourceOwnerId: vehicle.sourceOwnerId, relationTypes: ['source'], partnerId: partner.id, assignmentId: null }))
+    const byId = new Map(source.map(item => [item.id, item]))
+    for (const item of assignments) {
+      const vehicle = item.vehicle
+      const existing = byId.get(vehicle.id)
+      byId.set(vehicle.id, { id: vehicle.id, name: vehicle.name, licensePlate: vehicle.licensePlate, status: vehicle.status, storeName: vehicle.store.name, sourceType: vehicle.sourceType, sourceOwnerId: vehicle.sourceOwnerId, relationTypes: existing ? ['source', 'operating'] : ['operating'], partnerId: partner.id, assignmentId: item.id, basisPoints: item.basisPoints })
+    }
     return success({ items: [...byId.values()], total: byId.size })
   })
 }

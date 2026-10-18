@@ -7,7 +7,7 @@ export interface ServiceInquiryInput {
   serviceName: string
   storeIds: string[]
   partnerIds: string[]
-  requirement: { description: string }
+  requirement: { description: string; serviceCatalogItemId?: string; supplierProductId?: string }
   responseDueAt?: string
 }
 export interface InquiryResponse {
@@ -38,6 +38,7 @@ export interface ProcurementOrder {
   id: string
   procurementNo: string
   inquiryId: string
+  inquiryNo?: string
   partnerId: string
   partner?: { id: string; name: string; partnerNo: string }
   businessType: string
@@ -55,11 +56,11 @@ export interface ProcurementOrder {
   createdAt: string
 }
 const base = '/admin/v1/cooperation/service-inquiries'
-export const listServiceInquiries = (page = 1, status = '') => request<{ items: ServiceInquiry[]; total: number }>(`${base}?page=${page}&pageSize=20${status ? `&status=${encodeURIComponent(status)}` : ''}`)
+export const listServiceInquiries = (page = 1, status = '', storeId = '', sourceNo = '') => request<{ items: ServiceInquiry[]; total: number }>(`${base}?page=${page}&pageSize=20${status ? `&status=${encodeURIComponent(status)}` : ''}${storeId ? `&storeId=${encodeURIComponent(storeId)}` : ''}${sourceNo ? `&sourceNo=${encodeURIComponent(sourceNo)}` : ''}`)
 export const createServiceInquiry = (input: ServiceInquiryInput) => request<ServiceInquiry>(base, { method: 'POST', body: JSON.stringify(input) })
 export const selectInquiryResponse = (id: string, responseId: string, reason: string) => request<ServiceInquiry>(`${base}/${encodeURIComponent(id)}/select`, { method: 'POST', body: JSON.stringify({ responseId, reason }) })
 export const cancelServiceInquiry = (id: string, reason: string) => request<ServiceInquiry>(`${base}/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) })
-export const getInquirySupplierOptions = (serviceType: InquiryServiceType, storeIds: string[]) => request<{ partners: Array<{ id: string; name: string; partnerNo: string }> }>(`${base}/options?serviceType=${encodeURIComponent(serviceType)}&storeIds=${encodeURIComponent(storeIds.join(','))}`)
+export const getInquirySupplierOptions = (serviceType: InquiryServiceType, storeIds: string[]) => request<{ partners: Array<{ id: string; name: string; partnerNo: string }>; products: Array<{ id: string; partnerId: string; code: string; name: string; businessType: string }> }>(`${base}/options?serviceType=${encodeURIComponent(serviceType)}&storeIds=${encodeURIComponent(storeIds.join(','))}`)
 const procurementBase = '/admin/v1/cooperation/procurement-orders'
-export const listProcurementOrders = (page = 1, status = '') => request<{ items: ProcurementOrder[]; total: number }>(`${procurementBase}?page=${page}&pageSize=20${status ? `&status=${encodeURIComponent(status)}` : ''}`)
+export const listProcurementOrders = (page = 1, status = '', storeId = '', sourceNo = '') => request<{ items: ProcurementOrder[]; total: number }>(`${procurementBase}?page=${page}&pageSize=20${status ? `&status=${encodeURIComponent(status)}` : ''}${storeId ? `&storeId=${encodeURIComponent(storeId)}` : ''}${sourceNo ? `&sourceNo=${encodeURIComponent(sourceNo)}` : ''}`)
 export const acceptProcurementOrder = (id: string, note: string) => request<ProcurementOrder>(`${procurementBase}/${encodeURIComponent(id)}/accept`, { method: 'POST', body: JSON.stringify({ note }) })

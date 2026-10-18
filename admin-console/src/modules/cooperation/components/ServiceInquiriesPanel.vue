@@ -1,11 +1,11 @@
 <template>
   <section class="page">
-    <div class="toolbar"><h1>供应商采购询价</h1><el-button type="primary" @click="openCreate">发起询价</el-button></div>
+    <div class="toolbar"><h2>采购询价</h2><el-button type="primary" @click="openCreate">发起询价</el-button></div>
     <el-alert title="适用于维修维保、营地和旅游路线采购。整备使用固定价套餐任务，不参与询报价。选定报价不会直接付款。" type="info" :closable="false" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div class="toolbar">
       <el-select v-model="status" clearable placeholder="全部状态" @change="changeFilter"><el-option v-for="(label, value) in statuses" :key="value" :label="label" :value="value" /></el-select>
-      <el-button :disabled="loading" @click="load">刷新</el-button>
+      <el-input v-model="storeId" placeholder="门店编号" @keyup.enter="changeFilter" /><el-input v-model="sourceNo" placeholder="询价单号" @keyup.enter="changeFilter" /><el-button @click="changeFilter">查询</el-button><el-button :disabled="loading" @click="load">{{ error ? '重试' : '刷新' }}</el-button>
     </div>
     <el-table :data="items" v-loading="loading" empty-text="暂无采购询价">
       <el-table-column prop="inquiryNo" label="询价单号" min-width="220" />
@@ -18,25 +18,11 @@
     </el-table>
     <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev, pager, next, total" @current-change="load" />
 
-    <div class="toolbar"><h2>采购履约</h2><el-select v-model="procurementStatus" clearable placeholder="全部履约状态" @change="loadProcurements"><el-option v-for="(label, value) in procurementStatuses" :key="value" :label="label" :value="value" /></el-select></div>
-    <el-table :data="procurements" v-loading="procurementLoading" empty-text="暂无采购履约单">
-      <el-table-column prop="procurementNo" label="采购单号" min-width="245" />
-      <el-table-column label="供应商" min-width="150"><template #default="{ row }">{{ row.partner?.name || row.partnerId }}</template></el-table-column>
-      <el-table-column prop="serviceName" label="采购事项" min-width="180" />
-      <el-table-column label="报价" width="120"><template #default="{ row }">¥{{ (row.quotedCents / 100).toFixed(2) }} / {{ units[row.pricingUnit] || row.pricingUnit }}</template></el-table-column>
-      <el-table-column label="状态" width="120"><template #default="{ row }">{{ procurementStatuses[row.status] || row.status }}</template></el-table-column>
-      <el-table-column label="证据" width="80"><template #default="{ row }">{{ row.evidenceAssetIds?.length || 0 }} 项</template></el-table-column>
-      <el-table-column label="操作" width="150"><template #default="{ row }"><el-button link @click="openProcurement(row)">查看</el-button><el-button v-if="row.status === 'pending_acceptance'" link type="primary" :disabled="busy" @click="accept(row)">验收通过</el-button></template></el-table-column>
-    </el-table>
-
-    <el-dialog v-model="procurementVisible" title="采购履约详情" width="720px">
-      <template v-if="selectedProcurement"><el-descriptions :column="2" border><el-descriptions-item label="采购单号">{{ selectedProcurement.procurementNo }}</el-descriptions-item><el-descriptions-item label="服务商">{{ selectedProcurement.partner?.name || selectedProcurement.partnerId }}</el-descriptions-item><el-descriptions-item label="采购事项">{{ selectedProcurement.serviceName }}</el-descriptions-item><el-descriptions-item label="报价">¥{{ (selectedProcurement.quotedCents / 100).toFixed(2) }} / {{ units[selectedProcurement.pricingUnit] || selectedProcurement.pricingUnit }}</el-descriptions-item><el-descriptions-item label="完工说明" :span="2">{{ selectedProcurement.completionNote || '供应商尚未提交完工' }}</el-descriptions-item><el-descriptions-item label="证据数量" :span="2">{{ selectedProcurement.evidenceAssetIds?.length || 0 }} 项私有证据</el-descriptions-item></el-descriptions></template>
-    </el-dialog>
-
     <el-dialog v-model="creating" title="发起采购询价" width="680px" top="4vh" :close-on-click-modal="false">
       <el-form label-position="top" class="inquiry-form">
         <el-form-item label="采购类别"><el-select v-model="form.serviceType" @change="refreshSuppliers"><el-option v-for="(label, value) in services" :key="value" :label="label" :value="value" /></el-select></el-form-item>
-        <el-form-item label="采购事项"><el-input v-model="form.serviceName" maxlength="160" /></el-form-item>
+        <el-form-item v-if="['repair','maintenance'].includes(form.serviceType)" label="平台服务项目"><el-select v-model="form.serviceCatalogItemId" filterable placeholder="请选择平台服务项目"><el-option v-for="item in catalogItems.filter(item => item.serviceCode === form.serviceType)" :key="item.id" :label="`${item.name}（${item.serviceCode}）`" :value="item.id" /></el-select></el-form-item>
+        <el-form-item v-else label="合作方供应产品"><el-select v-model="form.supplierProductId" filterable :disabled="!products.length" placeholder="先选择门店，再选择供应商产品" @change="syncProductPartner"><el-option v-for="item in products" :key="item.id" :label="`${item.name}（${item.code}）· ${partnerName(item.partnerId)}`" :value="item.id" /></el-select></el-form-item>
         <el-form-item label="适用门店"><el-select v-model="form.storeIds" multiple filterable @change="refreshSuppliers"><el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
         <el-form-item label="定向邀请供应商"><el-select v-model="form.partnerIds" multiple filterable :loading="suppliersLoading" placeholder="先选择门店，列表仅显示具备对应合作能力的供应商"><el-option v-for="partner in suppliers" :key="partner.id" :label="`${partner.name}（${partner.partnerNo}）`" :value="partner.id" /></el-select></el-form-item>
         <el-form-item label="服务需求"><el-input v-model="form.description" type="textarea" :rows="5" maxlength="5000" show-word-limit /></el-form-item>
@@ -48,6 +34,7 @@
     <el-dialog :model-value="Boolean(selected)" title="询价详情与供应商回复" width="880px" @close="selected = null">
       <template v-if="selected">
         <h3>{{ selected.serviceName }}</h3><p class="requirement">{{ selected.requirement.description }}</p>
+        <el-button v-if="selected.status==='awarded'" @click="viewProcurement(selected)">查看采购履约</el-button>
         <p>状态：{{ statuses[selected.status] }}；回复截止：{{ formatTime(selected.responseDueAt) }}</p>
         <el-table :data="selected.responses" empty-text="暂无供应商回复">
           <el-table-column label="供应商" min-width="150"><template #default="{ row }">{{ row.partner?.name || row.partnerId }}</template></el-table-column>
@@ -64,61 +51,60 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { fetchStores } from '../../api/store'
-import { acceptProcurementOrder, cancelServiceInquiry, createServiceInquiry, getInquirySupplierOptions, listProcurementOrders, listServiceInquiries, selectInquiryResponse, type InquiryResponse, type InquiryServiceType, type ProcurementOrder, type ServiceInquiry } from '../../api/cooperation-inquiries'
+import { fetchStores } from '../../../api/store'
+import { listServiceCatalog, type ServiceCatalogItem } from '../../../api/service-catalog'
+import { cancelServiceInquiry, createServiceInquiry, getInquirySupplierOptions, listServiceInquiries, selectInquiryResponse, type InquiryResponse, type InquiryServiceType, type ServiceInquiry } from '../../../api/cooperation-inquiries'
 
 const services = { repair: '车辆维修', maintenance: '车辆维保', campsite: '营地服务', tour: '旅游路线' }
 const statuses = { published: '询价中', awarded: '已选定报价', cancelled: '已取消' }
 const responseStatuses: Record<string, string> = { invited: '待回复', submitted: '已报价', selected: '已选定', not_selected: '未选定' }
-const procurementStatuses: Record<string, string> = { pending_fulfillment: '待履约', in_progress: '履约中', pending_acceptance: '待验收', completed: '已完成', cancelled: '已取消' }
 const units: Record<string, string> = { fixed: '整单', per_service: '次', per_day: '天', per_hour: '小时', per_item: '件', per_person: '人', per_group: '团' }
 const items = ref<ServiceInquiry[]>([]), total = ref(0), page = ref(1), status = ref(''), error = ref(''), loading = ref(false), busy = ref(false), creating = ref(false), selected = ref<ServiceInquiry | null>(null)
-const stores = ref<Array<{ id: string; name: string }>>([]), suppliers = ref<Array<{ id: string; name: string; partnerNo: string }>>([]), suppliersLoading = ref(false)
-const procurements = ref<ProcurementOrder[]>([]), procurementStatus = ref(''), procurementLoading = ref(false), selectedProcurement = ref<ProcurementOrder | null>(null), procurementVisible = ref(false)
-const emptyForm = () => ({ serviceType: 'repair' as InquiryServiceType, serviceName: '', storeIds: [] as string[], partnerIds: [] as string[], description: '', responseDueAt: null as Date | null })
+const stores = ref<Array<{ id: string; name: string }>>([]), suppliers = ref<Array<{ id: string; name: string; partnerNo: string }>>([]), products = ref<Array<{ id: string; partnerId: string; code: string; name: string; businessType: string }>>([]), catalogItems = ref<ServiceCatalogItem[]>([]), suppliersLoading = ref(false)
+const emptyForm = () => ({ serviceType: 'repair' as InquiryServiceType, serviceCatalogItemId: '', supplierProductId: '', storeIds: [] as string[], partnerIds: [] as string[], description: '', responseDueAt: null as Date | null })
 const form = ref(emptyForm())
+const route=useRoute(),router=useRouter()
+const storeId = ref(''), sourceNo = ref(typeof route.query.sourceNo==='string'?route.query.sourceNo:'')
+function viewProcurement(inquiry:ServiceInquiry){void router.push({query:{...route.query,tab:'procurements',sourceNo:inquiry.inquiryNo}})}
 let optionsRequest = 0
 const formatTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN') : '不限'
 async function load() {
   loading.value = true; error.value = ''
-  try { const result = await listServiceInquiries(page.value, status.value); items.value = result.items; total.value = result.total }
+  try { const result = await listServiceInquiries(page.value, status.value, storeId.value, sourceNo.value); items.value = result.items; total.value = result.total }
   catch (e) { error.value = e instanceof Error ? e.message : '采购询价加载失败' }
   finally { loading.value = false }
 }
-async function loadProcurements() {
-  procurementLoading.value = true
-  try { procurements.value = (await listProcurementOrders(1, procurementStatus.value)).items } catch (e) { ElMessage.error(e instanceof Error ? e.message : '采购履约加载失败') } finally { procurementLoading.value = false }
-}
-function openProcurement(order: ProcurementOrder) { selectedProcurement.value = order; procurementVisible.value = true }
-async function accept(order: ProcurementOrder) {
-  try { const note = (await ElMessageBox.prompt('请填写验收意见', '验收采购履约', { inputValue: '已核验服务完成及证据', inputValidator: value => Boolean(value && value.trim().length >= 2) || '请至少填写两个字' })).value.trim(); busy.value = true; await acceptProcurementOrder(order.id, note); ElMessage.success('采购履约已验收，应付已生成'); await loadProcurements() } catch (e) { if (e !== 'cancel') ElMessage.error(e instanceof Error ? e.message : '验收失败') } finally { busy.value = false }
-}
 function changeFilter() { page.value = 1; void load() }
 async function openCreate() {
-  form.value = emptyForm(); suppliers.value = []; creating.value = true
-  try { stores.value = await fetchStores() } catch (e) { ElMessage.error(e instanceof Error ? e.message : '门店加载失败') }
+  form.value = emptyForm(); suppliers.value = []; products.value = []; creating.value = true
+  try { [stores.value, catalogItems.value] = await Promise.all([fetchStores(), listServiceCatalog({ status: 'active' })]) } catch (e) { ElMessage.error(e instanceof Error ? e.message : '门店或服务目录加载失败') }
 }
 async function refreshSuppliers() {
   const requestId = ++optionsRequest
-  form.value.partnerIds = []; suppliers.value = []
+  form.value.partnerIds = []; products.value = []; suppliers.value = []
   if (!form.value.storeIds.length) { suppliersLoading.value = false; return }
   suppliersLoading.value = true
-  try { const result = await getInquirySupplierOptions(form.value.serviceType, form.value.storeIds); if (requestId === optionsRequest) suppliers.value = result.partners }
+  try { const result = await getInquirySupplierOptions(form.value.serviceType, form.value.storeIds); if (requestId === optionsRequest) { suppliers.value = result.partners; products.value = result.products } }
   catch (e) { if (requestId === optionsRequest) ElMessage.error(e instanceof Error ? e.message : '供应商加载失败') }
   finally { if (requestId === optionsRequest) suppliersLoading.value = false }
 }
 async function publish() {
   if (busy.value) return
-  if (form.value.serviceName.trim().length < 2 || form.value.description.trim().length < 2 || !form.value.storeIds.length || !form.value.partnerIds.length) { ElMessage.warning('请填写采购事项、服务需求、门店和供应商'); return }
+  const selectedCatalog = catalogItems.value.find(item => item.id === form.value.serviceCatalogItemId)
+  const selectedProduct = products.value.find(item => item.id === form.value.supplierProductId)
+  if ((!selectedCatalog && !selectedProduct) || form.value.description.trim().length < 2 || !form.value.storeIds.length || !form.value.partnerIds.length) { ElMessage.warning('请选择平台服务项目或合作方供应产品，并填写服务需求、门店和供应商'); return }
   busy.value = true
   try {
     const serviceType = form.value.serviceType
-    await createServiceInquiry({ serviceType, businessType: serviceType === 'campsite' || serviceType === 'tour' ? serviceType : 'service', serviceName: form.value.serviceName.trim(), storeIds: form.value.storeIds, partnerIds: form.value.partnerIds, requirement: { description: form.value.description.trim() }, responseDueAt: form.value.responseDueAt?.toISOString() })
+    await createServiceInquiry({ serviceType, businessType: serviceType === 'campsite' || serviceType === 'tour' ? serviceType : 'service', serviceName: selectedCatalog?.name || selectedProduct!.name, storeIds: form.value.storeIds, partnerIds: form.value.partnerIds, requirement: { description: form.value.description.trim(), ...(selectedCatalog ? { serviceCatalogItemId: selectedCatalog.id } : { supplierProductId: selectedProduct!.id }) }, responseDueAt: form.value.responseDueAt?.toISOString() })
     creating.value = false; page.value = 1; ElMessage.success('询价已发布'); await load()
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : '询价发布失败') }
   finally { busy.value = false }
 }
+const partnerName = (id: string) => suppliers.value.find(item => item.id === id)?.name || id
+function syncProductPartner(id: string) { const product = products.value.find(item => item.id === id); if (product) form.value.partnerIds = [product.partnerId] }
 async function choose(response: InquiryResponse) {
   if (!selected.value || busy.value) return
   const inquiryId = selected.value.id
@@ -137,7 +123,7 @@ async function cancel(inquiry: ServiceInquiry) {
   catch (e) { ElMessage.error(e instanceof Error ? e.message : '取消失败') }
   finally { busy.value = false }
 }
-onMounted(() => { void load(); void loadProcurements() })
+onMounted(load)
 </script>
 <style scoped>
 .page { padding: 24px; display: grid; gap: 16px; }

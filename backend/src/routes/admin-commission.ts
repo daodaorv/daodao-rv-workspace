@@ -199,7 +199,8 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const names = new Map<string, string>(partners.map(item => [item.id, `${item.name}（${item.partnerNo}）`]))
     for (const account of accounts) names.set(account.id, account.nickname || account.phone)
     const businessTypes = new Map(plans.map(item => [item.id, item.businessType]))
-    return success({ items: items.map(item => {
+    return success({ items: items.map(row => {
+      const item = { ...row, settlementMethod: row.partyId === 'platform' || row.partyRole === 'platform' ? 'internal' : partners.some(partner => partner.id === row.partyId) ? 'bank_transfer' : 'wallet' }
       const excludedItems = readExcludedCommissionFees(item.feeSnapshot)
       const excludedCents = excludedItems.reduce((sum, fee) => sum + fee.amountCents, 0)
       return { ...item, platformBalance: item.partyId === 'platform' && item.partyRole === 'platform' ? platformBalances.get(item.orderId) ?? null : null, businessType: businessTypes.get(item.planId) ?? null, partyName: item.partyId === 'platform' ? '平台' : (names.get(item.partyId) ?? item.partyId), excludedItems, excludedCents, payableCents: item.partyId === 'platform' || item.partyRole === 'platform' ? 0 : Math.max(0, item.amountCents - item.adjustmentCents) }
@@ -258,10 +259,15 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       if (first.partyId === 'platform' || first.partyRole === 'platform') throw createHttpError(409, '平台经营分录不能生成结算单')
       if (allocations.some(item => item.status !== 'approved' || item.settlementBatchId || item.partyId !== first.partyId || item.partyRole !== first.partyRole || item.amountCents <= item.adjustmentCents)) throw createHttpError(409, '分润记录状态、主体或可结算金额不一致')
        const totalCents = allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
-       const partner = await tx.cooperationPartner.findUnique({ where: { id: first.partyId }, select: { id: true, settlementAccounts: { where: { status: 'active', isDefault: true }, take: 1, select: { id: true } } } })
-       if (partner && !partner.settlementAccounts[0]) throw createHttpError(409, '合作方尚未配置有效的默认结算账户')
+       await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${first.partyId} FOR SHARE`
+       await tx.$queryRaw`SELECT "id" FROM "CooperationSettlementAccount" WHERE "partnerId" = ${first.partyId} ORDER BY "id" FOR SHARE`
+       const partner = await tx.cooperationPartner.findUnique({ where: { id: first.partyId }, select: { id: true, status: true, settlementAccounts: { where: { status: 'active', isDefault: true, accountType: 'bank' }, take: 1, select: { id: true, accountName: true, accountNumber: true, bankName: true } } } })
+       const bank = partner?.settlementAccounts[0]
+       if (partner && (partner.status !== 'active' || !bank?.accountName.trim() || !bank.accountNumber.trim() || !bank.bankName?.trim())) throw createHttpError(409, '合作方未启用或尚未配置有效的默认银行结算账户')
        const batch = await tx.commissionSettlementBatch.create({ data: { statementNo: `CS-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`, partyId: first.partyId, partyRole: first.partyRole, periodFrom: body.periodFrom ? new Date(body.periodFrom) : null, periodTo: body.periodTo ? new Date(body.periodTo) : null, totalCents, settlementAccountId: partner?.settlementAccounts[0]?.id ?? null, createdById: request.user.sub } })
-      await tx.commissionAllocation.updateMany({ where: { id: { in: allocations.map(item => item.id) }, status: 'approved', settlementBatchId: null }, data: { settlementBatchId: batch.id } })
+      const attached = await tx.commissionAllocation.updateMany({ where: { id: { in: allocations.map(item => item.id) }, status: 'approved', settlementBatchId: null }, data: { settlementBatchId: batch.id } })
+      if (attached.count !== allocations.length) throw createHttpError(409, '分润记录已变化，请刷新后重试')
+      await tx.adminAuditLog.create({ data: { module: 'commission', action: 'commission.settlement_batch.create', actorId: request.user.sub, targetType: 'commission_settlement_batch', targetId: batch.id, after: { totalCents, settlementAccountId: batch.settlementAccountId, allocationIds: allocations.map(item => item.id) } } })
       return tx.commissionSettlementBatch.findUniqueOrThrow({ where: { id: batch.id }, include: { allocations: true } })
     })
     return success(result)
@@ -270,9 +276,13 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
   app.post('/v1/commission/settlement-batches/:id/review', { preHandler: [app.authenticate] }, async request => {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
-    const updated = await app.prisma.commissionSettlementBatch.updateMany({ where: { id, status: 'draft' }, data: { status: 'approved', reviewedById: request.user.sub, reviewedAt: new Date() } })
-    if (updated.count !== 1) throw createHttpError(409, '结算单不存在或已复核')
-    return success(await app.prisma.commissionSettlementBatch.findUniqueOrThrow({ where: { id }, include: { allocations: true } }))
+    const result = await app.prisma.$transaction(async tx => {
+      const updated = await tx.commissionSettlementBatch.updateMany({ where: { id, status: 'draft' }, data: { status: 'approved', reviewedById: request.user.sub, reviewedAt: new Date() } })
+      if (updated.count !== 1) throw createHttpError(409, '结算单不存在或已复核')
+      await tx.adminAuditLog.create({ data: { module: 'commission', action: 'commission.settlement_batch.review', actorId: request.user.sub, targetType: 'commission_settlement_batch', targetId: id, before: { status: 'draft' }, after: { status: 'approved' } } })
+      return tx.commissionSettlementBatch.findUniqueOrThrow({ where: { id }, include: { allocations: true } })
+    })
+    return success(result)
   })
 
   app.post('/v1/commission/settlement-batches/:id/payment-proofs', { preHandler: [app.authenticate] }, async request => {
@@ -310,33 +320,41 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
     const body = z.object({ paymentReference: z.string().trim().min(3).max(120), paymentProofAssetIds: z.array(z.string().min(1)).max(10).default([]) }).strict().parse(request.body)
     const result = await app.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "CommissionSettlementBatch" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT "id" FROM "CommissionAllocation" WHERE "settlementBatchId" = ${id} ORDER BY "id" FOR UPDATE`
       const batch = await tx.commissionSettlementBatch.findUnique({ where: { id }, include: { allocations: true } })
       if (!batch || batch.status !== 'approved') throw createHttpError(409, '结算单不存在或未复核')
-      if (!batch.allocations.length || batch.allocations.some(item => item.status !== 'approved' || item.settledAt)) throw createHttpError(409, '结算单明细状态异常')
+      if (batch.partyId === 'platform' || batch.partyRole === 'platform') throw createHttpError(409, '平台经营分录仅用于内部核算，不能付款')
+      if (!batch.allocations.length || batch.allocations.some(item => item.status !== 'approved' || item.settledAt || item.partyId !== batch.partyId || item.partyRole !== batch.partyRole || item.amountCents <= item.adjustmentCents)) throw createHttpError(409, '结算单明细状态、主体或金额异常')
       const payableTotal = batch.allocations.reduce((sum, item) => sum + Math.max(0, item.amountCents - item.adjustmentCents), 0)
-      if (payableTotal !== batch.totalCents) throw createHttpError(409, '结算单金额与当前明细不一致，请重新生成结算单')
+      if (payableTotal <= 0 || payableTotal !== batch.totalCents) throw createHttpError(409, '结算单金额与当前明细不一致，请重新生成结算单')
+      await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${batch.partyId} FOR SHARE`
+      const partner = await tx.cooperationPartner.findUnique({ where: { id: batch.partyId }, select: { id: true, status: true } })
+      if (partner && body.paymentProofAssetIds.length === 0) throw createHttpError(400, '银行付款必须提供至少一个付款凭证')
       if (body.paymentProofAssetIds.length > 0) {
         const proofs = await tx.fileAsset.findMany({ where: { id: { in: body.paymentProofAssetIds }, kind: `commission-settlement-${id}` }, select: { id: true } })
         if (proofs.length !== body.paymentProofAssetIds.length) throw createHttpError(400, '付款凭证不存在或不属于当前结算单')
       }
-       const partner = await tx.cooperationPartner.findUnique({ where: { id: batch.partyId }, select: { accountId: true } })
-       if (batch.settlementAccountId) {
-         const settlementAccount = await tx.cooperationSettlementAccount.findFirst({ where: { id: batch.settlementAccountId, partnerId: batch.partyId, status: 'active' }, select: { id: true } })
-         if (!settlementAccount) throw createHttpError(409, '结算账户已停用或不属于当前合作方，请重新生成结算单')
-       } else if (partner) {
-         throw createHttpError(409, '结算单未绑定合作方结算账户，请重新生成结算单')
-       }
-      const accountId = partner?.accountId ?? batch.partyId
-      const account = (await tx.$queryRaw<Array<{ id: string; balance: number }>>`SELECT "id", "balance" FROM "Account" WHERE "id" = ${accountId} FOR UPDATE`)[0]
-      if (!account) throw createHttpError(409, '分润主体尚未绑定可收款账号')
-      let balance = account.balance
-      for (const allocation of batch.allocations) {
-        const amount = Math.max(0, allocation.amountCents - allocation.adjustmentCents)
-        balance += amount
-        await tx.commissionAllocation.update({ where: { id: allocation.id }, data: { status: 'settled', settledAt: new Date() } })
-        await createWalletTransaction(tx, { accountId: account.id, type: 'INCOME', source: 'commission', status: 'success', amount, balanceAfter: balance, description: `分润结算单${batch.statementNo}`, relatedType: 'commission_allocation', relatedId: allocation.id })
+      if (partner || batch.settlementAccountId) {
+        if (!partner || partner.status !== 'active' || !batch.settlementAccountId) throw createHttpError(409, '合作方未启用或结算单未绑定银行结算账户，请重新生成结算单')
+        await tx.$queryRaw`SELECT "id" FROM "CooperationSettlementAccount" WHERE "id" = ${batch.settlementAccountId} FOR SHARE`
+        const bank = await tx.cooperationSettlementAccount.findFirst({ where: { id: batch.settlementAccountId, partnerId: batch.partyId, status: 'active', accountType: 'bank' } })
+        if (!bank?.accountName.trim() || !bank.accountNumber.trim() || !bank.bankName?.trim()) throw createHttpError(409, '银行结算账户无效、已停用或不属于当前合作方')
       }
-      await tx.account.update({ where: { id: account.id }, data: { balance } })
+      if (!partner) {
+        const accountId = batch.partyId
+        const account = (await tx.$queryRaw<Array<{ id: string; balance: number }>>`SELECT "id", "balance" FROM "Account" WHERE "id" = ${accountId} FOR UPDATE`)[0]
+        if (!account) throw createHttpError(409, '收款账号不存在')
+        let balance = account.balance
+        for (const allocation of batch.allocations) {
+          const amount = Math.max(0, allocation.amountCents - allocation.adjustmentCents)
+          balance += amount
+          await createWalletTransaction(tx, { accountId: account.id, type: 'INCOME', source: 'commission', status: 'success', amount, balanceAfter: balance, description: `分润结算单${batch.statementNo}`, relatedType: 'commission_allocation', relatedId: allocation.id })
+        }
+        await tx.account.update({ where: { id: account.id }, data: { balance } })
+      }
+      const paidAt = new Date()
+      await tx.commissionAllocation.updateMany({ where: { settlementBatchId: id }, data: { status: 'settled', settledAt: paidAt } })
+      await tx.adminAuditLog.create({ data: { module: 'commission', action: 'commission.settlement_batch.pay', actorId: request.user.sub, targetType: 'commission_settlement_batch', targetId: id, before: { status: batch.status }, after: { status: 'paid', totalCents: payableTotal, settlementMethod: partner ? 'bank_transfer' : 'wallet', settlementAccountId: batch.settlementAccountId, paymentReference: body.paymentReference, paymentProofAssetIds: body.paymentProofAssetIds } } })
       return tx.commissionSettlementBatch.update({ where: { id }, data: { status: 'paid', paymentReference: body.paymentReference, paymentProofAssetIds: body.paymentProofAssetIds as Prisma.InputJsonValue, paidAt: new Date() }, include: { allocations: true } })
     })
     return success(result)
@@ -381,9 +399,9 @@ export async function registerAdminCommissionRoutes(app: FastifyInstance) {
       if (!allocation || allocation.status !== 'approved') throw createHttpError(409, '分润记录未审核、待调整复核或已结算')
       if (allocation.partyId === 'platform' || allocation.partyRole === 'platform') throw createHttpError(409, '平台经营分录仅用于内部核算，不能结算入钱包')
       if (allocation.settlementBatchId) throw createHttpError(409, '分润记录已加入结算单，请通过结算单付款')
-      const partner = allocation.partyId === 'platform' ? null : await tx.cooperationPartner.findUnique({ where: { id: allocation.partyId }, select: { accountId: true } })
-      const accountId = partner?.accountId ?? (allocation.partyId === 'platform' ? null : allocation.partyId)
-      if (!accountId) throw createHttpError(409, '分润主体尚未绑定可收款账号')
+      const partner = await tx.cooperationPartner.findUnique({ where: { id: allocation.partyId }, select: { id: true } })
+      if (partner) throw createHttpError(409, '合作方分润必须通过银行结算单登记付款流水和凭证，不能单条结算入钱包')
+      const accountId = allocation.partyId
       const payableCents = Math.max(0, allocation.amountCents - allocation.adjustmentCents)
       if (payableCents <= 0) throw createHttpError(409, '分润可结算金额为零')
       const existing = await tx.walletTransaction.findFirst({ where: { relatedType: 'commission_allocation', relatedId: allocation.id }, select: { id: true } })

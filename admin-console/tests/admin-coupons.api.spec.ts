@@ -40,7 +40,7 @@ describe('admin coupons api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/coupons?keyword=%E6%88%BF%E8%BD%A6&status=inactive&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/coupons?keyword=%E6%88%BF%E8%BD%A6&status=inactive&page=2&pageSize=10'
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-coupons')
   })
@@ -79,13 +79,13 @@ describe('admin coupons api', () => {
       reason: ' 复制端午活动 '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/coupons/coupon%2F1')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/coupons/coupon%2F1/operations')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/coupons/coupon%2F1/preview?accountId=account%2F1&orderAmount=350&productType=vehicle')
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/coupons/coupon%2F1/status')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/coupons/coupon%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/coupons/coupon%2F1/operations')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/coupons/coupon%2F1/preview?accountId=account%2F1&orderAmount=350&productType=vehicle')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/coupons/coupon%2F1/status')
     expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ status: 'paused', reason: '节假日预算暂停' }))
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/coupons/coupon%2F1/copy')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/coupons/coupon%2F1/copy')
     expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(JSON.stringify({ reason: '复制端午活动' }))
   })
@@ -94,7 +94,7 @@ describe('admin coupons api', () => {
     const { createAdminCoupon } = await import('@/api/coupons')
     fetchMock.mockResolvedValueOnce(createSuccessPayload({ id: 'coupon_new', status: 'draft' }))
     await createAdminCoupon({ name: '新券', type: 'discount', amount: 5000, scope: '房车', categoryCode: 'discount', categoryName: '满减券' })
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/coupons')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/coupons')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
   })
 

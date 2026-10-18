@@ -20,14 +20,14 @@
         <caption class="sr-only">本人车辆列表</caption>
         <thead><tr><th>车辆名称</th><th>车牌号</th><th>车辆来源</th><th>本人关系</th><th>经营门店</th><th>车辆状态</th><th>经营分成</th></tr></thead>
         <tbody>
-          <tr v-for="item in items" :key="`${item.id}:${item.relationType}`">
+          <tr v-for="item in items" :key="item.id">
             <td>{{ item.name }}</td>
             <td>{{ item.licensePlate || '未登记' }}</td>
             <td>{{ sourceLabels[item.sourceType] || item.sourceType }}</td>
-            <td>{{ item.relationType === 'source' ? '来源车辆' : '经营车辆' }}</td>
+            <td>{{ item.relationTypes.map(type => type === 'source' ? '来源车辆' : '经营车辆').join('、') }}</td>
             <td>{{ item.storeName || '未分配门店' }}</td>
             <td>{{ statusLabels[item.status] || item.status }}</td>
-            <td>{{ item.relationType === 'operating' ? basisLabel(item.basisPoints) : '—' }}</td>
+            <td>{{ item.relationTypes.includes('operating') ? basisLabel(item.basisPoints) : '—' }}</td>
           </tr>
           <tr v-if="!items.length"><td colspan="7">{{ loading ? '正在加载…' : '暂无名下车辆' }}</td></tr>
         </tbody>
@@ -38,15 +38,15 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { listMyVehicles, type MyVehicle } from '../../api/partner-workbench'
+import { listMyVehicles, type MyVehicle } from '../../api/partner-vehicles'
 
 const items = ref<MyVehicle[]>([])
 const loading = ref(false)
 const error = ref('')
 const sourceLabels: Record<string, string> = { self_operated: '平台自营', partner: '合作商', agency: '代理商', hosting: '托管车主' }
 const statusLabels: Record<string, string> = { available: '可租', rented: '已出租', maintenance: '维保中', inactive: '停用', pending: '待启用' }
-const sourceVehicles = computed(() => items.value.filter(item => item.relationType === 'source'))
-const operatingVehicles = computed(() => items.value.filter(item => item.relationType === 'operating'))
+const sourceVehicles = computed(() => items.value.filter(item => item.relationTypes.includes('source')))
+const operatingVehicles = computed(() => items.value.filter(item => item.relationTypes.includes('operating')))
 function basisLabel(value: number | null | undefined) { return value == null ? '按经营协议结算' : `${(value / 100).toFixed(2)}%` }
 async function load() {
   loading.value = true

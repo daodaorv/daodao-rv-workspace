@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { findActiveCooperationPartner } from '../../services/cooperation-partner-identity-service.js'
 import { z } from 'zod'
 import { createOssClient, isOssConfigUsable, resolveOssConfig } from '../../services/oss-config-service.js'
 import { readOssAssetContent } from '../../services/media-asset-service.js'
@@ -249,8 +250,8 @@ export async function authorizePrivateMediaAssetRead(app: FastifyInstance, reque
       const order = await app.prisma.cooperationProcurementOrder.findUnique({ where: { id: reference.ownerId }, select: { id: true, partnerId: true, evidenceAssetIds: true } })
       const config = await resolveOssConfig(app.prisma)
       if (!order || !containsAsset(order.evidenceAssetIds, asset.id) || !matchesMediaObjectKey(asset.objectKey, { domain: 'cooperation-procurement-orders', entityId: order.id, purpose: 'completion-evidence', visibility: 'private' }, config.pathPrefix)) return false
-      const partner = await app.prisma.cooperationPartner.findUnique({ where: { id: order.partnerId }, select: { accountId: true, status: true } })
-      if (partner?.accountId === request.user.sub && partner.status === 'active') return true
+      const partner = await findActiveCooperationPartner(app.prisma, request.user.sub)
+      if (partner?.id === order.partnerId) return true
       if (request.user.userType !== 'pc_admin') return false
       await ensureAdminActionPermission(app, request as any, 'cooperation.services.manage')
       return true

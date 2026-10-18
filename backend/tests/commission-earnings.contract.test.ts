@@ -5,14 +5,16 @@ let app: Awaited<ReturnType<typeof createApp>>
 let token = ''
 let partnerId = ''
 let planId = ''
+const previousCooperationEnabled = process.env.COOPERATION_MANAGEMENT_ENABLED
 
 beforeAll(async () => {
+  process.env.COOPERATION_MANAGEMENT_ENABLED = 'true'
   app = await createApp()
   const login = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '13800000000', password: 'Passw0rd!' } })
   token = login.json().data.token
   const accountId = login.json().data.user.id as string
-  const existing = await app.prisma.cooperationPartner.findUnique({ where: { accountId } })
-  const partner = existing ?? await app.prisma.cooperationPartner.create({ data: { partnerNo: 'TEST-EARNINGS-PARTNER', name: '收益测试合作方', entityType: 'company', entityName: '收益测试合作方', contactName: '测试联系人', contactPhone: '13800000000', status: 'active', createdById: accountId, updatedById: accountId, accountId, roles: { create: [{ role: 'distributor' }, { role: 'store' }] } } })
+  const existing = await app.prisma.cooperationPartner.findFirst({ where: { accountBindings: { some: { accountId } } } })
+  const partner = existing ?? await app.prisma.cooperationPartner.create({ data: { partnerNo: 'TEST-EARNINGS-PARTNER', name: '收益测试合作方', entityType: 'company', entityName: '收益测试合作方', contactName: '测试联系人', contactPhone: '13800000000', status: 'active', createdById: accountId, updatedById: accountId, accountBindings: { create: { accountId, createdById: 'test', updatedById: 'test' } }, roles: { create: [{ role: 'distributor' }, { role: 'store' }] } } })
   if (partner.status !== 'active') await app.prisma.cooperationPartner.update({ where: { id: partner.id }, data: { status: 'active' } })
   partnerId = partner.id
   const plan = await app.prisma.commissionPlan.create({ data: { planNo: `TEST-EARNINGS-${Date.now()}`, version: 1, businessType: 'vehicle_rental', status: 'approved', basisType: 'order_fee_items', participants: [{ partyId: partner.id, role: 'distributor', basisPoints: 1000 }], settlementTrigger: 'paid', settlementCycle: 'monthly', refundAdjustmentRule: 'proportional', snapshot: {}, createdById: accountId, scopes: { create: { resourceType: 'vehicle', resourceId: 'commission-earnings-test-only' } } } })
@@ -24,6 +26,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  if (previousCooperationEnabled === undefined) delete process.env.COOPERATION_MANAGEMENT_ENABLED
+  else process.env.COOPERATION_MANAGEMENT_ENABLED = previousCooperationEnabled
   if (planId) {
     await app.prisma.commissionAllocation.deleteMany({ where: { planId } })
     await app.prisma.commissionPlanScope.deleteMany({ where: { planId } })

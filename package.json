@@ -11,7 +11,7 @@
     "contract:check:sandbox": "node --env-file=.env --experimental-strip-types scripts/junziqian-sandbox-check.mjs",
     "docker:compose": "node scripts/docker-compose.mjs",
     "docker:prepare": "node scripts/docker-prepare-backend-base.mjs",
-    "docker:up": "npm run docker:prepare && node scripts/docker-compose.mjs up -d --build postgres backend && node scripts/wait-for-backend.mjs",
+    "docker:up": "npm run docker:prepare && node scripts/docker-dev-up.mjs",
     "docker:down": "node scripts/docker-compose.mjs down",
     "docker:ps": "node scripts/docker-compose.mjs ps",
     "docker:logs": "node scripts/docker-compose.mjs logs --tail=120",

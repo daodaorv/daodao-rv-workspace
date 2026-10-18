@@ -156,6 +156,7 @@ export function createAdminVehicle(data: CreateAdminVehicleParams) {
   appendOptionalBodyString(body, 'status', input?.status)
   appendOptionalBodyString(body, 'licensePlate', input?.licensePlate)
   appendOptionalBodyString(body, 'sourceType', input?.sourceType)
+  appendOptionalBodyString(body, 'sourceOwnerId', input?.sourceOwnerId)
   appendOptionalBodyString(body, 'operationCertificateNo', input?.operationCertificateNo)
   appendOptionalBodyString(body, 'insuranceStatus', input?.insuranceStatus)
   appendOptionalBodyString(body, 'insuranceExpireAt', input?.insuranceExpireAt)

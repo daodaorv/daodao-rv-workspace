@@ -51,10 +51,10 @@ describe('admin finance api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/payments?status=success&paymentMethod=balance&orderNo=DD202605&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/finance/payments?status=success&paymentMethod=balance&orderNo=DD202605&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/wallet-transactions?type=EXPENSE&status=success&accountId=account-1&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/finance/wallet-transactions?type=EXPENSE&status=success&accountId=account-1&page=2&pageSize=10'
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
   })
@@ -133,21 +133,21 @@ describe('admin finance api', () => {
     } as any)
     const file = await downloadAdminFinanceReconciliationFile(' file/1 ')
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/payments/PM%2F1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/finance/payments/PM%2F1')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/refunds?status=pending&orderNo=DD1&paymentNo=PM1&accountId=account-1&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/finance/refunds?status=pending&orderNo=DD1&paymentNo=PM1&accountId=account-1&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31&status=success&paymentMethod=balance'
+      'http://127.0.0.1:3201/api/admin/v1/finance/reconciliation/export?from=2026-01-01&to=2026-12-31&status=success&paymentMethod=balance'
     )
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/guarantees?guaranteeType=rental_deposit&status=frozen&orderNo=DD1&accountId=account-1&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/finance/guarantees?guaranteeType=rental_deposit&status=frozen&orderNo=DD1&accountId=account-1&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[4]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/operating-report?from=2026-06-01&to=2026-06-30&storeId=store_hz_001'
+      'http://127.0.0.1:3201/api/admin/v1/finance/operating-report?from=2026-06-01&to=2026-06-30&storeId=store_hz_001'
     )
     expect(fetchMock.mock.calls[5]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/channel-diffs'
+      'http://127.0.0.1:3201/api/admin/v1/finance/reconciliation/channel-diffs'
     )
     expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[5]?.[1]?.body as string)).toEqual({
@@ -157,7 +157,7 @@ describe('admin finance api', () => {
       channelStatementCsv: 'trade_no,amount\nPM1,1.00'
     })
     expect(fetchMock.mock.calls[6]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/channel-differences/diff%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/finance/reconciliation/channel-differences/diff%2F1/review'
     )
     expect(fetchMock.mock.calls[6]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[6]?.[1]?.body as string)).toEqual({
@@ -165,7 +165,7 @@ describe('admin finance api', () => {
       remark: '已核对手续费差异'
     })
     expect(fetchMock.mock.calls[7]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/channel-differences/diff%2F1/adjustment'
+      'http://127.0.0.1:3201/api/admin/v1/finance/reconciliation/channel-differences/diff%2F1/adjustment'
     )
     expect(fetchMock.mock.calls[7]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[7]?.[1]?.body as string)).toEqual({
@@ -173,7 +173,7 @@ describe('admin finance api', () => {
       secondConfirmText: '确认生成渠道对账调整凭证'
     })
     expect(fetchMock.mock.calls[8]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/reconciliation/files/file%2F1/download'
+      'http://127.0.0.1:3201/api/admin/v1/finance/reconciliation/files/file%2F1/download'
     )
     expect(new Headers(fetchMock.mock.calls[8]?.[1]?.headers).get('authorization')).toBe('Bearer token-finance')
     expect(file).toEqual({
@@ -204,7 +204,7 @@ describe('admin finance api', () => {
       secondConfirmText: ' 确认通过退款审核 '
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/refunds')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/finance/refunds')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       paymentNo: 'PM1',
@@ -213,7 +213,7 @@ describe('admin finance api', () => {
       secondConfirmText: '确认创建退款单'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/refunds/refund%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/finance/refunds/refund%2F1/review'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
@@ -351,7 +351,7 @@ describe('admin finance api', () => {
       secondConfirmText: ' 确认释放保证金 '
     } as any)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/finance/guarantees')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/finance/guarantees')
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       orderNo: 'DD1',
@@ -361,7 +361,7 @@ describe('admin finance api', () => {
       secondConfirmText: '确认冻结保证金'
     })
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/guarantees/guarantee%2F1/action'
+      'http://127.0.0.1:3201/api/admin/v1/finance/guarantees/guarantee%2F1/action'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('PATCH')
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({
@@ -459,10 +459,10 @@ describe('admin finance api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/invite-rewards?status=pending&source=register&keyword=13800000000&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/finance/invite-rewards?status=pending&source=register&keyword=13800000000&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/finance/invite-rewards/reward%2F1/settle'
+      'http://127.0.0.1:3201/api/admin/v1/finance/invite-rewards/reward%2F1/settle'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual({

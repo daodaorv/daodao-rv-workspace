@@ -78,18 +78,18 @@ describe('admin share invite api', () => {
       reason: ' update rule '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/share-invite/summary')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/share-invite/summary')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/marketing/share-records?scene=invite&keyword=13800000000&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/marketing/share-records?scene=invite&keyword=13800000000&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/marketing/invite-rewards?status=pending&source=register&keyword=13600000000&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/marketing/invite-rewards?status=pending&source=register&keyword=13600000000&page=2&pageSize=10'
     )
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/share-achievements')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/share-achievements')
     expect(fetchMock.mock.calls[4]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/marketing/share-invite/operation-logs?action=marketing.invite_reward.status.update&targetType=invite_reward_ledger&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/marketing/share-invite/operation-logs?action=marketing.invite_reward.status.update&targetType=invite_reward_ledger&page=1&pageSize=20'
     )
-    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-rewards/reward%2F1/status')
+    expect(fetchMock.mock.calls[5]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/invite-rewards/reward%2F1/status')
     expect(fetchMock.mock.calls[5]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(
       JSON.stringify({
@@ -97,7 +97,7 @@ describe('admin share invite api', () => {
         reason: 'verified reward'
       })
     )
-    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/share-achievements/achievement%2F1')
+    expect(fetchMock.mock.calls[6]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/share-achievements/achievement%2F1')
     expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(
       JSON.stringify({
         name: 'Share Pro',
@@ -137,8 +137,8 @@ describe('admin share invite api', () => {
       pageSize: undefined
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/share-records')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-rewards')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/share-records')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/invite-rewards')
 
     expect(() => updateAdminInviteRewardStatus({ rewardId: '', status: 'granted', reason: 'ok' })).toThrow('rewardId is required')
     expect(() => updateAdminInviteRewardStatus({ rewardId: 'reward-1', status: 'unknown' as any, reason: 'ok' })).toThrow(
@@ -186,8 +186,8 @@ describe('admin share invite api', () => {
       reason: ' pause rule '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-reward-rules')
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-reward-rules')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/invite-reward-rules')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/invite-reward-rules')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
       id: 'invite-rule-1',
@@ -204,7 +204,7 @@ describe('admin share invite api', () => {
       sort: 5,
       reason: 'launch rule'
     })
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/marketing/invite-reward-rules/invite-rule-1')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/marketing/invite-reward-rules/invite-rule-1')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({

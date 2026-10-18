@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test.use({ channel: 'chrome' })
 
-const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3001/api'
+const API_BASE_URL = process.env.ADMIN_CONSOLE_E2E_API_BASE_URL ?? 'http://127.0.0.1:3201/api'
 
 test('opens static parking package configuration with independent prices for all three terms', async ({ page, request }) => {
   const login = await request.post(`${API_BASE_URL}/v1/auth/login`, { data: { phone: '13900000000', password: 'Passw0rd!' }, headers: { 'x-contract-test': 'pc-e2e-static-parking' } })

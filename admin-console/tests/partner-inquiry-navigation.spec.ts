@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+vi.hoisted(() => { vi.stubEnv('VITE_COOPERATION_MANAGEMENT_ENABLED', 'true') })
+afterAll(() => { vi.unstubAllEnvs() })
 import { canAccessRoute } from '../src/router/permission'
 import { routes } from '../src/router/routes'
 
@@ -18,9 +20,16 @@ describe('合作方本人询价授权入口', () => {
     expect(own).toBeDefined()
     expect(canAccessRoute(own, new Set(['cooperation.inquiries.self']))).toBe(true)
     expect(canAccessRoute(own, new Set(['commission.earnings.self']))).toBe(false)
-    for (const path of ['cooperation/partners', 'cooperation/service-inquiries']) {
-      expect(canAccessRoute(pages.find(route => route.path === path), new Set(['cooperation.inquiries.self']))).toBe(false)
+    for (const path of ['cooperation/partners', 'cooperation/service-center']) {
+      const platform = pages.find(route => route.path === path)
+      expect(platform).toBeDefined()
+      expect(canAccessRoute(platform, new Set(['cooperation.inquiries.self']))).toBe(false)
     }
+  })
+
+  it('旧平台询价独立入口不再注册', () => {
+    const pages = routes.flatMap(route => route.children ?? [])
+    expect(pages.some(route => route.path === 'cooperation/service-inquiries')).toBe(false)
   })
 
   it('业务开关开启时本人菜单可见，普通账号无入口；关闭时隐藏', async () => {

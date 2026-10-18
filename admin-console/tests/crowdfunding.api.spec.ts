@@ -51,7 +51,7 @@ describe('crowdfunding api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/projects?status=pending&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/projects?status=pending&page=2&pageSize=10'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -88,9 +88,9 @@ describe('crowdfunding api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/projects?status=funding&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/projects?status=funding&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/crowdfunding/projects')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/crowdfunding/projects')
   })
 
   it('returns crowdfunding projects list with review traceability fields', async () => {
@@ -138,7 +138,7 @@ describe('crowdfunding api', () => {
     expect(payload.pagination.total).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/projects?status=funding&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/projects?status=funding&page=1&pageSize=20'
     )
   })
 
@@ -166,7 +166,7 @@ describe('crowdfunding api', () => {
     expect(payload.reviewedAt).toBe('2026-04-20T09:00:00.000Z')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/projects/project-1/review'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/projects/project-1/review'
     )
 
     const init = fetchMock.mock.calls[0]?.[1]
@@ -200,7 +200,7 @@ describe('crowdfunding api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/projects/project%2F1/review'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/projects/project%2F1/review'
     )
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
@@ -284,9 +284,9 @@ describe('crowdfunding api', () => {
     } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/models?status=active&keyword=V90&page=2&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/models?status=active&keyword=V90&page=2&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/crowdfunding/models')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/crowdfunding/models')
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
@@ -308,7 +308,7 @@ describe('crowdfunding api', () => {
       })
     )
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/models/model%2F1'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/models/model%2F1'
     )
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
@@ -332,10 +332,10 @@ describe('crowdfunding api', () => {
     await fetchCrowdfundingShareLedger({ projectId: ' project-1 ', accountId: ' user-1 ', page: '2', pageSize: '10' } as any)
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/subscriptions?projectId=project-1&keyword=138&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/subscriptions?projectId=project-1&keyword=138&page=1&pageSize=20'
     )
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/share-ledger?projectId=project-1&accountId=user-1&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/share-ledger?projectId=project-1&accountId=user-1&page=2&pageSize=10'
     )
   })
 })

@@ -57,9 +57,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { cooperationManagementEnabled as enabled } from '../../config/business-features'
 import { completeMyProcurementOrder, listMyProcurementOrders, listMyServiceInquiries, respondToMyServiceInquiry, uploadMyProcurementEvidence, type InquiryPricingUnit, type MyInquiryStatus, type MyProcurementOrder, type MyServiceInquiry } from '../../api/partner-workbench'
 
-const enabled = import.meta.env.VITE_COOPERATION_MANAGEMENT_ENABLED !== 'false'
 const statuses = { published: '询价中', awarded: '已选定', cancelled: '已取消' }
 const services = { repair: '维修', maintenance: '维保', campsite: '营地', tour: '旅游路线' }
 const units: Record<InquiryPricingUnit, string> = { fixed: '固定总价', per_service: '每次服务', per_day: '每天', per_hour: '每小时', per_item: '每项', per_person: '每人', per_group: '每团' }

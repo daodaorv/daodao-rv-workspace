@@ -71,10 +71,10 @@ describe('special offers api', () => {
     })
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/special-offers?keyword=%E7%89%B9%E6%83%A0&status=active&page=1&pageSize=20'
+      'http://127.0.0.1:3201/api/admin/v1/special-offers?keyword=%E7%89%B9%E6%83%A0&status=active&page=1&pageSize=20'
     )
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/special-offers/offer%2F1')
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/special-offers/offer%2F1')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/special-offers/offer%2F1')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/special-offers/offer%2F1')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
       JSON.stringify({
@@ -113,7 +113,7 @@ describe('special offers api', () => {
       pageSize: 'bad' as any
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/special-offers')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/special-offers')
     expect(() => fetchAdminSpecialOfferDetail('   ')).toThrow('offerId is required')
     expect(() => updateAdminSpecialOffer('   ', {} as any)).toThrow('offerId is required')
     expect(fetchMock).toHaveBeenCalledTimes(1)

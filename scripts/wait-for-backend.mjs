@@ -1,4 +1,4 @@
-const baseUrl = process.env.BACKEND_READY_URL || 'http://127.0.0.1:3001/ready'
+const baseUrl = process.env.BACKEND_READY_URL || 'http://127.0.0.1:3201/ready'
 const timeoutMs = Number(process.env.BACKEND_READY_TIMEOUT_MS || 120000)
 const startedAt = Date.now()
 

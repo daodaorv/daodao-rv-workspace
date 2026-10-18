@@ -23,7 +23,7 @@ let intakeSign: { expectedVersion: number; contentHash: string; confirmed: boole
 const headers = (token = admin) => ({ authorization: 'Bearer ' + token })
 const api = '/api/admin/v1/cooperation', opsApi = '/api/ops/v1/cooperation', userApi = '/api/v1/cooperation'
 async function createService(selectedServices: string[] = ['parking']) {
-  const response = await app.inject({ method: 'POST', url: api + '/services', headers: headers(), payload: { requestId: randomUUID(), partnerId, ruleId, quoteId: selectedServices.some(service => ['handover', 'pickup', 'return'].includes(service)) ? handoverQuoteId : quoteId, storeId: 'store_hz_001', vehicleName: '停车闭环测试房车', licensePlate: testPlate, vehicleType: 'motorhome_c', contactName: '测试联系人', contactPhone: '13800000000', services: selectedServices, expectedStartAt: '2026-10-02T15:00:00+08:00', expectedEndAt: '2026-10-16T09:00:00+08:00', payer: { kind: 'partner', partnerId } } })
+  const response = await app.inject({ method: 'POST', url: api + '/services', headers: headers(), payload: { requestId: randomUUID(), orderType: 'external', externalOrderNo: `PARK-${randomUUID()}`, vehicleId: 'vehicle_001', partnerId, ruleId, quoteId: selectedServices.some(service => ['handover', 'pickup', 'return'].includes(service)) ? handoverQuoteId : quoteId, storeId: 'store_hz_001', vehicleName: '停车闭环测试房车', licensePlate: testPlate, vehicleType: 'motorhome_c', contactName: '测试联系人', contactPhone: '13800000000', services: selectedServices, expectedStartAt: '2026-10-02T15:00:00+08:00', expectedEndAt: '2026-10-16T09:00:00+08:00', payer: { kind: 'partner', partnerId } } })
   expect(response.statusCode, response.body).toBe(200)
   services.push(response.json().data.id)
   return response.json().data

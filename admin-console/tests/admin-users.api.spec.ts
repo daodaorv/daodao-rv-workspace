@@ -58,11 +58,11 @@ describe('admin users api', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/users?keyword=13800000000&userType=customer&page=2&pageSize=10'
+      'http://127.0.0.1:3201/api/admin/v1/users?keyword=13800000000&userType=customer&page=2&pageSize=10'
     )
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer token-users')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/users/export?keyword=13800000000&userType=customer&status=active&riskLevel=watch&pageSize=100'
+      'http://127.0.0.1:3201/api/admin/v1/users/export?keyword=13800000000&userType=customer&status=active&riskLevel=watch&pageSize=100'
     )
   })
 
@@ -145,16 +145,16 @@ describe('admin users api', () => {
       reason: ' manual referrer correction '
     })
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/users/user%2F1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1')
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/driver-license/review'
+      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/driver-license/review'
     )
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ action: 'approve', remark: 'verified' }))
-    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/users/user%2F1/status')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1/status')
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ status: 'frozen', reason: 'risk' }))
-    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/users/user%2F1/risk')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1/risk')
     expect(fetchMock.mock.calls[3]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(
       JSON.stringify({
@@ -165,7 +165,7 @@ describe('admin users api', () => {
         secondConfirmText: '确认阻断用户下单'
       })
     )
-    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3001/api/admin/v1/users/user%2F1/wallet-freezes')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe('http://127.0.0.1:3201/api/admin/v1/users/user%2F1/wallet-freezes')
     expect(fetchMock.mock.calls[4]?.[1]?.method).toBe('POST')
     expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(
       JSON.stringify({
@@ -177,15 +177,15 @@ describe('admin users api', () => {
       })
     )
     expect(fetchMock.mock.calls[5]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/wallet-freezes/freeze%2F1/release'
+      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/wallet-freezes/freeze%2F1/release'
     )
     expect(fetchMock.mock.calls[5]?.[1]?.body).toBe(JSON.stringify({ reason: 'manual review cleared' }))
     expect(fetchMock.mock.calls[6]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/wallet-freezes/freeze%2F2/deduct'
+      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/wallet-freezes/freeze%2F2/deduct'
     )
     expect(fetchMock.mock.calls[6]?.[1]?.body).toBe(JSON.stringify({ reason: 'incident compensation confirmed' }))
     expect(fetchMock.mock.calls[7]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/invite-relation'
+      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/invite-relation'
     )
     expect(fetchMock.mock.calls[7]?.[1]?.method).toBe('PATCH')
     expect(fetchMock.mock.calls[7]?.[1]?.body).toBe(
@@ -195,7 +195,7 @@ describe('admin users api', () => {
       })
     )
     expect(fetchMock.mock.calls[8]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/users/user%2F1/invite-relation'
+      'http://127.0.0.1:3201/api/admin/v1/users/user%2F1/invite-relation'
     )
     expect(fetchMock.mock.calls[8]?.[1]?.body).toBe(
       JSON.stringify({

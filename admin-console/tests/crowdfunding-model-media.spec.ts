@@ -32,7 +32,7 @@ describe('众筹车型媒体控件', () => {
     const { uploadCrowdfundingModelAsset } = await import('@/api/crowdfunding')
     await uploadCrowdfundingModelAsset('model/1', new File([Buffer.from('png')], 'cover.png', { type: 'image/png' }), 'cover')
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'http://127.0.0.1:3001/api/admin/v1/crowdfunding/models/model%2F1/assets/upload?purpose=cover'
+      'http://127.0.0.1:3201/api/admin/v1/crowdfunding/models/model%2F1/assets/upload?purpose=cover'
     )
   })
 })

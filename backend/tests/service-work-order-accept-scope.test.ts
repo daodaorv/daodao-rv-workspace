@@ -20,10 +20,13 @@ describe("service work order atomic acceptance scope", () => {
     });
     const prisma = {
       account: {
-        findUnique: vi.fn().mockResolvedValue({ adminStoreId: "store-a" }),
+        findUnique: vi.fn().mockResolvedValue({ adminStoreId: "store-a", status: "active" }),
       },
       serviceExecutorDirectory: {
         findMany: vi.fn().mockResolvedValue([{ id: "directory-a" }]),
+      },
+      cooperationPartnerAccountBinding: {
+        findUnique: vi.fn().mockResolvedValue(null),
       },
       serviceWorkOrder: { findUnique, updateMany },
     } as any;

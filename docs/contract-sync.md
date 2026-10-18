@@ -1,5 +1,15 @@
 # 跨端契约现状
 
+## 2026-10-16 合作与服务信息架构调整（实施验收中）
+
+- PC 入口收敛为合作方档案、平台服务项目目录、服务履约中心。原独立车辆经营、采购询价、服务预约及工单页面路由移除，能力由档案或履约中心面板承接，不新增旧路由兼容别名。平台询价入口为 `/cooperation/service-center?tab=inquiries`，采购履约为 `tab=procurements`，工单为 `tab=work-orders`；合作方本人询价仍为 `/partner/service-inquiries`。
+- 档案车辆以 `Vehicle.sourceType in [partner,agency]` 与 `sourceOwnerId` 为准，不再由通用资源绑定反推来源。profile 支持 `vehiclesPage/vehiclesPageSize` 并返回对应分页字段及 `vehiclesTotal`。经营及历史使用现有 assignments 分页接口；通用 operator 车辆绑定不再提供分配旁路。
+- 本人车辆仍按车辆去重，以 `relationTypes: ('source'|'operating')[]` 同时表达来源和经营，不保留会覆盖双关系的单值字段。PC 消费者同步；小程序及移动端未发现此接口消费者。
+- PC 合作域开关统一显式 true，缺失默认关闭；共享目录和授权工单不随合作开关整体关闭。菜单及页面权限不代替后端身份、门店范围、开关校验。
+- 合作方档案生命周期由平台管理：`DELETE /api/admin/v1/cooperation/partners/:id` 仅允许 `draft`、`rejected` 档案使用，页面必须二次确认；存在角色、结算账户、资源/车辆来源、经营关系、门店归属、询价/采购/服务单、分润或结算等业务引用时返回 409，禁止级联删除。默认自动渠道码可随无业务关联草稿一并删除，非默认渠道码视为业务关联。`active` 使用“停用”进入 `paused`，`paused` 使用“恢复合作”回到 `active`，`active/paused` 可使用“终止合作”进入 `terminated`；暂停和终止均保留历史，不提供物理删除入口。
+- 服务目录提供只读支持流程信息，标准编码保持稳定，修改内容递增版本；`customerVisible=false` 按真实布尔解析。整备按启用套餐冻结执行价，不询价、不在发布时临时附加金额；采购验收和工单验收不得重复生成同项供应商应付。
+- 本节是本批实施目标与契约调整记录，完成证据、未通过门禁及外部边界以 `docs/modules/cooperation/CHANGELOG.md` 本批最终记录为准，不能据此提前认定运行实例已更新。
+
 > 当前数据库与历史数据边界（2026-10-14）：固定 `daodao_test` 已删除，写入型测试仅使用按次创建的 `daodao_test_run_*` 临时库；当前合同模板、业务 schema 和运行代码不再使用 VIN。历史 migration/changelog 作为演进证据保留，仓内可写归档和备份按用户确认范围清理，外部 OSS/第三方签署归档需在对应平台逐对象核验。
 
 ## 2026-10-15 供应商采购询价契约（本轮增量，整体业务仍在开发）
@@ -7,6 +17,7 @@
 - 平台接口：`GET/POST /api/admin/v1/cooperation/service-inquiries`；`GET .../options?serviceType=repair|maintenance|campsite|tour&storeIds=门店ID逗号分隔`；`POST .../:id/select`（`responseId/reason`）；`POST .../:id/cancel`（`reason`）。平台范围与 `cooperation.services.manage` 权限同时校验，沿用合作业务开关。
 - 新建请求包含 `businessType`（`service|campsite|tour`）、`serviceType`、`serviceName`、非空 `storeIds/partnerIds`、`requirement.description` 和可选 `responseDueAt`；维修/维保使用 `service` 业务类型。整备 `cleaning` 明确拒绝。供应商须启用、覆盖全部询价门店，维修/维保具有有效服务能力，营地/旅游具有有效对应供应产品。
 - 供应商接口：`GET /api/v1/cooperation/my-service-inquiries`、`POST .../:id/responses`（非负整数分 `priceCents`、`pricingUnit`、`note`）。由登录账号关联合作方，不接受请求自填其他主体。仅返回本人邀请及报价，不返回其他供应商响应、选定快照或内部采购理由。
+- 平台发起维修/维保询价时必须选择有效的平台服务项目；营地/旅游询价必须选择有效的合作方供应产品，产品会绑定其供应商并自动收敛邀请对象。服务端再次校验服务目录/供应产品、供应商、业务类型和有效状态，并以规范项目/产品名称写入询价快照；旧请求未携带关联 ID 时仅允许服务端按业务类型解析现有标准/供应产品，不接受任意手填名称作为业务事实。
 - 邀请即预建唯一响应，未报价金额为空；截止、取消、选定后禁止修改报价。回复、选定与取消锁定同一询价行串行处理；同一选定操作可幂等重试，不重复生成选定审计。选定冻结金额、单位、说明、回复时间及操作依据，不直接生成付款或供应商应付。
 - PC 平台页面为 `/cooperation/service-inquiries`；合作方本人回复页面为 `/partner/service-inquiries`。有效合作方登录资料自动提供 `cooperation.inquiries.self`，不因此获得平台采购或档案管理权限；本人接口仍以实时有效账号绑定为准，主体停用后拒绝访问。页面展示本人受邀需求及报价、分页和状态筛选，元金额严格转换为整数分；截止、取消或选定后禁止编辑及提交，提交失败保留草稿并刷新服务端状态。选定报价后自动创建采购履约单，供应商可查看本人履约单、上传私有完工证据并提交完工，平台验收通过后才生成 `SupplierSettlement.sourceType=supplier_procurement` 应付；整备不进入此询价链路，继续使用固定价套餐任务。
 - 维修/维保服务能力 `selected_stores` 未配置 `configSnapshot.storeIds` 时沿用合作方主体门店范围；显式数组是进一步限制，空数组、非数组或包含非法成员均不放行。无论能力是否配置全部门店，均不能超出主体覆盖范围。候选、发布、回复、选定使用相同判定。PC 档案保留整备服务能力登记，但报价候选和保存动作拒绝 `cleaning`，整备转固定套餐任务。
@@ -28,6 +39,7 @@
 - 平台经营分配查询接口为 `GET /api/admin/v1/cooperation/vehicle-operating-assignments`，仅需 `cooperation.partners.manage`，支持 `status`、`vehicleId`、`partnerId` 和分页；平台 PC 页面支持按车辆名称/车牌、代理商名称/编号搜索，候选请求遵守车辆列表分页上限。合作方本人工作台仍只使用 `cooperation.vehicles.self`。
 - 整备使用 `ServicePackage` 固定套餐：套餐由平台配置服务项目、版本、适用门店、固定执行价和完工证据规则。发布 `cleaning` 工单必须指定门店和有效 `packageId`；禁止自填顶层 `packageSnapshot`，需求中内嵌快照会被服务端权威套餐覆盖；执行价必须等于数据库套餐固定执行价，验收后应付按独立的 `cleaning` 来源类型登记，不与维修/维保应付混账。工单发布后将套餐内容和版本写入 `requirementSnapshot`，不进入询价/报价流程。原平台及合作方服务报价写入口也拒绝 `cleaning`。
 - 整备执行复用统一服务工单状态：发布、接单、上传私有证据、提交完工、验收通过或退回整改；维修工单仍可使用原有维修费用和供应商结算流程。整备完成后的外部合作执行应付与订单分润保持独立。
+- PC 合作方档案、平台服务项目目录和服务履约中心的表格均提供明确的横向滚动边界，筛选工具栏允许换行，详情弹窗限制视口内纵向滚动；合作方详情按资料区域使用 Tab，避免所有关联表格同时撑开页面。
 - 整备工单发布时不绑定 `executorDirectoryId`；移动管理端按门店、服务目录和执行主体范围展示所有可接整备任务，首位接单者在事务中写入执行主体和执行人。整备套餐明细从 `requirementSnapshot.packageSnapshot` 读取，移动端不得自行改写固定金额或服务项目。
 
 ## 2026-10-14 自有车托管核验车辆关联与合同 VIN 收口（已被全域清除决议取代）
@@ -431,7 +443,7 @@ PC与现场 `POST {prefix}/v1/cooperation/parking-services/:id/movements` 严格
 - 后端`COOPERATION_MANAGEMENT_ENABLED=true`及PC`VITE_COOPERATION_MANAGEMENT_ENABLED=true`控制开发入口；正式服务单、停车账本与财务结算尚未接入，不在生产启用。
 - PC合作业务新增合作方档案与收费分润规则两个页面；后端分别使用`cooperation.partners.manage`、`cooperation.rules.manage`独立权限且限定平台范围。未自动修改现有账号角色或授权。
 - 2026-09-19分润核心骨架已接入：合作方、角色、结算账户、车辆/营地/旅游资源绑定、版本化分润方案、收费项反向排除和车辆/营地/旅游订单归属快照已接入；PC 支持合作方录入及关联管理。资源选择器、完整产品线方案配置、推广归因、正式订单核算和供应商应付全链路仍未完成，正式比例、适用收费项、争议期和付款周期确认前不得启用。
-- `/api/admin/v1/cooperation/partners` GET分页查询、POST创建。创建需固定UUID `requestId`，同请求同资料重试返回原档案，不同资料复用编号报冲突。PUT `/:id`仅编辑草稿/驳回，需`expectedVersion`；POST `/:id/status`须版本和原因，按草稿→待审核→有效、驳回、暂停、终止的允许转换执行，状态变化均审计。有效档案不代表协议已激活或车辆可租。
+- `/api/admin/v1/cooperation/partners` GET分页查询、POST创建。创建需固定UUID `requestId`，同请求同资料重试返回原档案，不同资料复用编号报冲突。`storeScopeMode=all_stores` 时 `storeIds` 可省略或为空数组；`selected_stores` 时必须至少提供一个门店。PUT `/:id`仅编辑草稿/驳回，需`expectedVersion`；POST `/:id/status`须版本和原因，按草稿→待审核→有效、驳回、暂停、终止的允许转换执行，状态变化均审计。有效档案不代表协议已激活或车辆可租。
 - 合作方保存结算主体类型/名称、联系人/电话、多门店适用范围、备注与状态。没有删除接口；门店外键Restrict保护引用。
 - `/api/admin/v1/cooperation/rules` GET按业务分页、POST新增草稿版本；`/:id/approve` POST批准，已批准版本不可覆盖。临时合作固定取还整组37500分、日价1000分和首尾8小时口径；代运营须多主体分润合计10000基点；寄售佣金可固定额或比例，停车减免条件必填，付款责任方固定寄售方，拒收合作车辆收费字段。
 - 分润主体仅平台或有效合作方，保存主体名称快照，批准时再次验证主体有效性。版本分配事务串行，重复最新同内容草稿不增加版本。规则配置不直接产生账单、付款、核销或收益计提。
@@ -1722,6 +1734,14 @@ PC 门店新增、编辑统一使用营业时间范围选择器，按 `HH:mm-HH:
 - 应用私有读取继续使用 `/api/v1/media-assets/:id/content` 的登录态、业务归属和 exact object key 校验；私有响应使用 `Cache-Control: private, no-store` 和 `nosniff`。
 - `media.daodaorv.com` 是阿里云 ESA/CDN 入口。桶 ACL `private` 与 `BlockPublicAccess=true` 已核验；2026-10-10 已关闭此前私有对象匿名 200 问题：媒体 host 使用首位 WAF 拒绝 URI 的 `/pr`、`/p%72`、`/%70r`、`/%70%72` 编码前缀，首位私有缓存 bypass/no_cache、POST/stale 关闭，强制域名刷新完成。33+140 项复测无私有正文，公开 `public/*`（含编码前缀）仍可读；未来 `pr*` 公开根目录需重新审查，私有文件仍必须经过后端鉴权读取。
 - OSS 生命周期已配置：`public/draft/`、`private/draft/`、`tmp/generated/` 2 天删除，未完成 multipart 1 天中止；正式 `private/{domain}/{entity}/{purpose}/` 不自动过期。生成类资源当前仍写本地 `UPLOAD_BASE_DIR/generated`，迁 OSS 时必须使用 `tmp/generated/`。
+
+# 2026-10-17 合作方成员、服务能力与银行分润契约
+
+- 合作方服务能力以 `POST /api/admin/v1/cooperation/partners/:id/service-capabilities/batch` 接收 `{items:[{serviceCode,storeScopeMode,...}]}`，响应 `{items:[...]}`；同一批原子新增/更新，不删除未提交项。单项 POST 已移除。`PATCH /service-capabilities/:capabilityId` 接收 `{status:"active"|"inactive"}`，DELETE 真正删除能力关联，不删除服务目录及历史快照。
+- 登录成员管理独立于结算账户。合作方管理权限下查询专用 `GET /account-options?keyword=&page=&pageSize=`，查询绑定 `GET /account-bindings`，批量绑定 `POST /account-bindings/batch {accountIds:[...]}`，绑定级 PATCH 启停、DELETE 解绑。路径均位于上述合作方 `:id` 下；旧单账号 `/account` 移除。
+- `profile.accountBindings` 返回绑定及最小账号摘要，回显不依赖用户列表第一页；一个账号最多归属一个合作方。成员状态、合作方状态与账号状态在每次业务请求时复核，停用后旧 token 不再获得合作方业务访问权。
+- 合作方登录成员只提供 PC 授权，不作为钱包收款账号。合作方分润要求有效银行结算账户，经结算单复核后登记线下银行转账流水和付款凭证；不写用户余额或钱包流水。单条合作方分润不得走 `/allocations/:id/settle` 钱包路径；个人用户既有钱包分润不受影响。
+- 本批不执行真实银行付款，不迁改历史已结算资金。旧单账号数据一次性迁移到成员绑定表，开发库迁移前备份，不通过 reset/seed 验收。自动测试必须使用临时 `daodao_test_run_*` 库；实现和验证状态以合作模块 CHANGELOG 为准。
 
 # 2026-10-14 VIN 全域清除契约
 
