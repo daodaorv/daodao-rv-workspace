@@ -22,8 +22,8 @@ test('合作方真实登录后回复本人询价，平台选定后报价只读�
   })
   await post(`partners/${partner.id}/status`, { expectedVersion: 1, status: 'pending', reason: '提交浏览器测试主体' })
   await post(`partners/${partner.id}/status`, { expectedVersion: 2, status: 'active', reason: '核对浏览器测试主体' })
-  await post(`partners/${partner.id}/account`, { accountId: customer.id })
-  await post(`partners/${partner.id}/service-capabilities`, { serviceCode: 'repair', storeScopeMode: 'selected_stores' })
+  await post(`partners/${partner.id}/account-bindings/batch`, { accountIds: [customer.id] })
+  await post(`partners/${partner.id}/service-capabilities/batch`, { items: [{ serviceCode: 'repair', storeScopeMode: 'selected_stores' }] })
   const inquiry = await post('service-inquiries', {
     businessType: 'service', serviceType: 'repair', serviceName: '浏览器验收空调检修',
     storeIds: ['store_hz_001'], partnerIds: [partner.id], requirement: { description: '检查空调制冷并说明材料和工时' },
