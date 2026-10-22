@@ -17,21 +17,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
-      postgres:
-        image: postgres:16-alpine
+      mysql:
+        image: mysql:8.4
         env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci_ephemeral_only
-          POSTGRES_DB: daodao_dev
+          MYSQL_ROOT_PASSWORD: ci_ephemeral_only
+          MYSQL_DATABASE: daodao_dev
         ports:
-          - 5432:5432
+          - 3306:3306
         options: >-
-          --health-cmd "pg_isready -U ci -d daodao_dev"
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci_ephemeral_only"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
     env:
-      DATABASE_URL: postgresql://ci:ci_ephemeral_only@127.0.0.1:5432/daodao_dev?schema=public
+      DATABASE_URL: mysql://root:ci_ephemeral_only@127.0.0.1:3306/daodao_dev
       TEST_DATABASE_URL: ''
       ALLOW_TEST_DATA_MUTATION: 'true'
       NODE_ENV: test
