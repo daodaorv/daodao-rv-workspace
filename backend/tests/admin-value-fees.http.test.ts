@@ -39,10 +39,11 @@ describe('增值费用删除和封顶接口', () => {
     expect((await remove(item.id, 1, 'invalid')).statusCode).toBe(401)
   })
 
-  it('protects fee codes referenced by customer order and store configuration', async () => {
+  it('deletes a formerly reserved service code and retains its audit snapshot', async () => {
     const item = await createFee('rental-service-delete-reference')
-    expect((await remove(item.id)).statusCode).toBe(409)
-    expect(await prisma.valueFee.findUnique({ where: { id: item.id } })).not.toBeNull()
+    expect((await remove(item.id)).statusCode).toBe(200)
+    expect(await prisma.valueFee.findUnique({ where: { id: item.id } })).toBeNull()
+    expect(await prisma.adminAuditLog.findFirst({ where: { action: 'value-fees.delete', targetId: item.id } })).toMatchObject({ before: { code: item.code } })
   })
 
   it('rejects an administrator without the delete action permission', async () => {
@@ -78,11 +79,12 @@ describe('增值费用删除和封顶接口', () => {
     expect(response.json().data).toMatchObject({ maxDays: 5, sort: 2 })
   })
 
-  it('does not allow referenced codes to be renamed to bypass deletion protection', async () => {
+  it('allows a formerly reserved insurance code to be renamed with versioned audit', async () => {
     const item = await createFee('rental-insurance-delete-bypass')
     const response = await app.inject({ method: 'PATCH', url: `/api/admin/v1/value-fees/${item.id}`, headers: { authorization: `Bearer ${token}` }, payload: { ...input, code: 'unreferenced-now', version: 1 } })
-    expect(response.statusCode).toBe(409)
-    expect((await prisma.valueFee.findUniqueOrThrow({ where: { id: item.id } })).code).toBe('rental-insurance-delete-bypass')
+    expect(response.statusCode).toBe(200)
+    expect(await prisma.valueFee.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ code: 'unreferenced-now', version: 2 })
+    expect(await prisma.adminAuditLog.findFirst({ where: { action: 'value-fees.update', targetId: item.id } })).toMatchObject({ before: { code: item.code }, after: { code: 'unreferenced-now' } })
   })
 
   it('allows only one concurrent update using the same version', async () => {
