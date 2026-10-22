@@ -483,7 +483,8 @@ import { uploadDriverLicenseImage } from '@/api/upload';
 import { downloadPrivateAsset } from '@/utils/private-media';
 import { resolveImageUrl, resolveVehicleImageUrl } from '@/utils/image-url';
 import { createSpecialOfferOrder, getSpecialOfferDetail, calculateSpecialOfferQuote } from '@/api/special-offer';
-import { getCustomerValueFees, buildFeeSelections, type CustomerValueFeeOption } from '@/api/value-fees';
+import { getCustomerValueFees, type CustomerValueFeeOption } from '@/api/value-fees';
+import { buildFeeSelections } from '@/utils/value-fee-contract';
 import { getRentalQuoteAmounts, normalizeSpecialOfferQuote } from '@/utils/rental-quote';
 import {
 	buildSpecialOfferPickupDateTime,
