@@ -29,7 +29,8 @@ export async function loadVehicleRentalQuote(tx: Prisma.TransactionClient, input
   } })
   const adjustments = rules.map(rule => {
     if (rule.kind !== 'city' && rule.kind !== 'season' && rule.kind !== 'custom') throw createHttpError(409, '调价规则类别无效')
-    return { ...rule, kind: rule.kind } as RentalPriceAdjustment
+    if (!Array.isArray(rule.vehicleIds) || rule.vehicleIds.some(id => typeof id !== 'string')) throw createHttpError(409, '调价规则车辆范围无效')
+    return { ...rule, kind: rule.kind, vehicleIds: rule.vehicleIds as string[] } as RentalPriceAdjustment
   })
   return quoteVehicleRental({ ...input, cityId: vehicle.store.cityId,
     basePriceCents: vehicle.rentalBasePriceCents, adjustments })

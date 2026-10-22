@@ -19,7 +19,7 @@ export async function registerHealthRoutes(app: FastifyInstance, config: Pick<Ap
     if (!canExposeIsolatedDatabaseIdentity(config, typeof token === 'string' ? token : undefined)) {
       return reply.status(404).send({ code: 404, message: 'not found', data: null })
     }
-    const rows = await prisma.$queryRaw<Array<{ databaseName: string }>>`SELECT current_database() AS "databaseName"`
+    const rows = await prisma.$queryRaw<Array<{ databaseName: string }>>`SELECT DATABASE() AS \`databaseName\``
     return reply.send(success({ databaseName: rows[0]?.databaseName ?? '' }))
   })
 }

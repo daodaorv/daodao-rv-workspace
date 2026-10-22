@@ -14,7 +14,7 @@ import {
 
 test('builds one API target and forwards the temporary database identity token', () => {
   const result = buildIsolatedHttpEnvironment({
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev'
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev'
   }, 'run-abc123', 3119)
 
   assert.equal(result.databaseName, 'daodao_test_run_run-abc123')
@@ -29,7 +29,7 @@ test('builds one API target and forwards the temporary database identity token',
 
 test('isolated OSS settings replace inherited credentials and target only the local test server', () => {
   const result = buildIsolatedHttpEnvironment({
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev',
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev',
     OSS_ENDPOINT: 'https://real-oss.example',
     OSS_ACCESS_KEY_ID: 'real-id',
     OSS_ACCESS_KEY_SECRET: 'real-secret',
@@ -69,13 +69,15 @@ test('starts the OSS substitute on loopback and stops it after serving an object
 
 test('rejects the development HTTP target and malformed API targets', () => {
   assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:3001/api'), /isolated HTTP target/)
+  assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:3201/api'), /isolated HTTP target/)
+  assert.throws(() => assertIsolatedHttpTarget('https://remote.example:3119/api'), /isolated HTTP target/)
   assert.throws(() => assertIsolatedHttpTarget('http://127.0.0.1:3119'), /must end with \/api/)
   assert.doesNotThrow(() => assertIsolatedHttpTarget('http://127.0.0.1:3119/api'))
 })
 
 test('passes one isolated backend identity to the PC E2E runner', () => {
   const isolated = buildIsolatedHttpEnvironment({
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev'
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev'
   }, 'run-pc123', 3119)
 
   const env = buildAdminE2EEnvironment(isolated, 5180)
@@ -92,7 +94,7 @@ test('passes one isolated backend identity to the PC E2E runner', () => {
 
 test('isolated HTTP runner forwards a nonreserved loopback backend port across clients', () => {
   const isolated = buildIsolatedHttpEnvironment({
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev'
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev'
   }, 'run-dynamic123', 43127)
   const pc = buildAdminE2EEnvironment(isolated)
   assert.equal(isolated.env.PORT, '43127')

@@ -214,6 +214,24 @@ afterAll(async () => {
 })
 
 describe('special offers contract', () => {
+  it('caps configured daily insurance in special-offer quotes and order snapshots', async () => {
+    const fee = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-insurance-standard' } })
+    try {
+      await prisma.valueFee.update({ where: { id: fee.id }, data: { priceCents: 5000, maxDays: 1 } })
+      const input = { offerId: 'offer_hz_qdh_3d', pickupDate: '2026-05-20', pickupTime: '09:00', insuranceType: 'standard' }
+      const quote = await app.inject({ method: 'POST', url: '/api/v1/special-offers/calculate-price', headers: { authorization: `Bearer ${accessToken}` }, payload: input })
+      expect(quote.statusCode).toBe(200)
+      expect(quote.json().data.insuranceFee).toBe(50)
+      const created = await app.inject({ method: 'POST', url: '/api/v1/special-offers/orders', headers: { authorization: `Bearer ${accessToken}` }, payload: { ...input, contactInfo: { name: '封顶测试', phone: '13800000000' } } })
+      expect(created.statusCode).toBe(200)
+      expect(created.json().data.amount.insuranceFee).toBe(50)
+      const stored = await prisma.order.findUniqueOrThrow({ where: { id: created.json().data.orderId } })
+      expect(stored.pricingSnapshot).toMatchObject({ valueFees: { insurance: { maxDays: 1, rentalDays: 3, billableDays: 1, amountCents: 5000 } } })
+    } finally {
+      await prisma.valueFee.update({ where: { id: fee.id }, data: { priceCents: fee.priceCents, maxDays: fee.maxDays } })
+    }
+  })
+
   it('lists special offers with miniprogram-compatible payload', async () => {
     const response = await app.inject({
       method: 'GET',

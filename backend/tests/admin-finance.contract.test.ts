@@ -82,11 +82,11 @@ async function cleanupFinanceFixture() {
     select: { id: true }
   }).catch(() => [])
 
-  await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "orderNo" = $1', ORDER_NO).catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "FinancialPostingLedger" WHERE "relatedType" = $1', 'channel_reconciliation_difference').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "ChannelReconciliationDifference"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "ChannelReconciliationBatch"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "ReconciliationFile" WHERE "scope" = $1', 'finance').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `FinancialPostingLedger` WHERE `orderNo` = ?", ORDER_NO).catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `FinancialPostingLedger` WHERE `relatedType` = ?", 'channel_reconciliation_difference').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `ChannelReconciliationDifference`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `ChannelReconciliationBatch`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `ReconciliationFile` WHERE `scope` = ?", 'finance').catch(() => undefined)
   await prisma.walletFreezeLedger.deleteMany({
     where: {
       relatedType: 'order_guarantee_ledger',
@@ -125,13 +125,13 @@ async function cleanupFinanceFixture() {
   await prisma.inviteRewardLedger.deleteMany({
     where: { rewardSource: { startsWith: INVITE_REWARD_SOURCE } }
   }).catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "OrderGuaranteeLedger" WHERE "orderNo" = '${ORDER_NO}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`OrderGuaranteeLedger\` WHERE \`orderNo\` = '${ORDER_NO}'`).catch(() => undefined)
   await prisma
     .$executeRawUnsafe(
-      `DELETE FROM "WalletTransaction" WHERE "relatedType" = 'payment_refund' AND "relatedId" IN (SELECT "id" FROM "PaymentRefund" WHERE "orderNo" = '${ORDER_NO}')`
+      `DELETE FROM \`WalletTransaction\` WHERE \`relatedType\` = 'payment_refund' AND \`relatedId\` IN (SELECT \`id\` FROM \`PaymentRefund\` WHERE \`orderNo\` = '${ORDER_NO}')`
     )
     .catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "PaymentRefund" WHERE "orderNo" = '${ORDER_NO}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`PaymentRefund\` WHERE \`orderNo\` = '${ORDER_NO}'`).catch(() => undefined)
   await prisma.paymentRefund.deleteMany({
     where: {
       orderNo: {
@@ -236,9 +236,7 @@ async function cleanupFinanceFixture() {
 
 async function getFinancialPostings(relatedType: string, relatedId: string) {
   return prisma.$queryRawUnsafe<FinancialPostingRow[]>(
-    'SELECT "postingType", "direction", "status", "amount", "accountId", "orderNo", "relatedType", "relatedId", "channel", "channelTransactionNo", "idempotencyKey", "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName", "metadata" FROM "FinancialPostingLedger" WHERE "relatedType" = $1 AND "relatedId" = $2 ORDER BY "createdAt" ASC',
-    relatedType,
-    relatedId
+    "SELECT `postingType`, `direction`, `status`, `amount`, `accountId`, `orderNo`, `relatedType`, `relatedId`, `channel`, `channelTransactionNo`, `idempotencyKey`, `debitAccountCode`, `debitAccountName`, `creditAccountCode`, `creditAccountName`, `metadata` FROM `FinancialPostingLedger` WHERE `relatedType` = ? AND `relatedId` = ? ORDER BY `createdAt` ASC", relatedType, relatedId
   )
 }
 
@@ -1342,8 +1340,7 @@ describe('admin finance contract', () => {
       status: string
       internalFileId: string | null
     }>>(
-      'SELECT "id", "batchNo", "provider", "status", "internalFileId" FROM "ChannelReconciliationBatch" WHERE "id" = $1',
-      payload.data.batch.id
+      "SELECT `id`, `batchNo`, `provider`, `status`, `internalFileId` FROM `ChannelReconciliationBatch` WHERE `id` = ?", payload.data.batch.id
     )
     expect(storedBatches).toHaveLength(1)
     expect(storedBatches[0]).toMatchObject({
@@ -1359,8 +1356,7 @@ describe('admin finance contract', () => {
       internalAmount: number | null
       channelAmount: number | null
     }>>(
-      'SELECT "differenceType", "transactionId", "internalAmount", "channelAmount" FROM "ChannelReconciliationDifference" WHERE "batchId" = $1 ORDER BY "differenceType" ASC',
-      payload.data.batch.id
+      "SELECT `differenceType`, `transactionId`, `internalAmount`, `channelAmount` FROM `ChannelReconciliationDifference` WHERE `batchId` = ? ORDER BY `differenceType` ASC", payload.data.batch.id
     )
     expect(storedDifferences).toEqual([
       {
@@ -1478,8 +1474,7 @@ describe('admin finance contract', () => {
       reviewedById: string | null
       reviewedAt: Date | null
     }>>(
-      'SELECT "status", "reviewRemark", "reviewedById", "reviewedAt" FROM "ChannelReconciliationDifference" WHERE "batchId" = $1 ORDER BY "differenceType" ASC',
-      importPayload.data.batch.id
+      "SELECT `status`, `reviewRemark`, `reviewedById`, `reviewedAt` FROM `ChannelReconciliationDifference` WHERE `batchId` = ? ORDER BY `differenceType` ASC", importPayload.data.batch.id
     )
     expect(storedRows).toEqual([
       expect.objectContaining({
@@ -2142,32 +2137,12 @@ describe('admin finance contract', () => {
     const legacyPostingNo = `FPL-LEGACY-${Date.now()}`
 
     await prisma.$executeRawUnsafe(
-      'ALTER TABLE "FinancialPostingLedger" ALTER COLUMN "postingType" DROP NOT NULL'
+      'ALTER TABLE `FinancialPostingLedger` MODIFY COLUMN `postingType` VARCHAR(191) NULL'
     )
 
     try {
       await prisma.$executeRawUnsafe(
-        `
-          INSERT INTO "FinancialPostingLedger" (
-            "id", "postingNo", "postingType", "direction", "status", "amount",
-            "accountId", "orderId", "orderNo", "relatedType", "relatedId",
-            "channel", "channelTransactionNo", "idempotencyKey",
-            "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName",
-            "description", "postedAt", "createdAt", "updatedAt"
-          ) VALUES (
-            $1, $2, NULL, 'legacy_outbound', 'posted', 1200,
-            $3, $4, $5, 'legacy_fixture', $1,
-            NULL, NULL, $6,
-            NULL, NULL, NULL, NULL,
-            'legacy posting row', NOW(), NOW(), NOW()
-          )
-        `,
-        legacyPostingId,
-        legacyPostingNo,
-        customerId,
-        orderId,
-        ORDER_NO,
-        `legacy-idempotency-${legacyPostingId}`
+        "\n          INSERT INTO `FinancialPostingLedger` (\n            `id`, `postingNo`, `postingType`, `direction`, `status`, `amount`,\n            `accountId`, `orderId`, `orderNo`, `relatedType`, `relatedId`,\n            `channel`, `channelTransactionNo`, `idempotencyKey`,\n            `debitAccountCode`, `debitAccountName`, `creditAccountCode`, `creditAccountName`,\n            `description`, `postedAt`, `createdAt`, `updatedAt`\n          ) VALUES (\n            ?, ?, NULL, 'legacy_outbound', 'posted', 1200,\n            ?, ?, ?, 'legacy_fixture', ?,\n            NULL, NULL, ?,\n            NULL, NULL, NULL, NULL,\n            'legacy posting row', NOW(3), NOW(3), NOW(3)\n          )\n        ", legacyPostingId, legacyPostingNo, customerId, orderId, ORDER_NO, legacyPostingId, `legacy-idempotency-${legacyPostingId}`
       )
 
       const response = await app.inject({
@@ -2200,11 +2175,10 @@ describe('admin finance contract', () => {
       })
     } finally {
       await prisma.$executeRawUnsafe(
-        'DELETE FROM "FinancialPostingLedger" WHERE "id" = $1',
-        legacyPostingId
+        "DELETE FROM `FinancialPostingLedger` WHERE `id` = ?", legacyPostingId
       ).catch(() => undefined)
       await prisma.$executeRawUnsafe(
-        'ALTER TABLE "FinancialPostingLedger" ALTER COLUMN "postingType" SET NOT NULL'
+        'ALTER TABLE `FinancialPostingLedger` MODIFY COLUMN `postingType` VARCHAR(191) NOT NULL'
       )
     }
   })

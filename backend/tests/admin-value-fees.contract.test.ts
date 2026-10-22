@@ -36,4 +36,12 @@ describe('统一增值费用目录契约', () => {
     expect(calculateValueFeeAmount({ priceCents: 5000, pricingUnit: 'per_day' }, 3)).toBe(15000)
     expect(calculateValueFeeAmount({ priceCents: 8000, pricingUnit: 'per_order' }, 3)).toBe(8000)
   })
+
+  it('caps daily charges at the configured maximum number of days', () => {
+    expect(calculateValueFeeAmount({ priceCents: 5000, pricingUnit: 'per_day', maxDays: 5 }, 3)).toBe(15000)
+    expect(calculateValueFeeAmount({ priceCents: 5000, pricingUnit: 'per_day', maxDays: 5 }, 5)).toBe(25000)
+    expect(calculateValueFeeAmount({ priceCents: 5000, pricingUnit: 'per_day', maxDays: 5 }, 9)).toBe(25000)
+    expect(calculateValueFeeAmount({ priceCents: 5000, pricingUnit: 'per_day', maxDays: null }, 9)).toBe(45000)
+    expect(calculateValueFeeAmount({ priceCents: 5000, pricingUnit: 'per_person', maxDays: 5 }, 9)).toBe(45000)
+  })
 })

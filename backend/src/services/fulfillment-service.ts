@@ -516,7 +516,7 @@ export async function syncHostingAssetIntake(
 
   const existingVehicle = await tx.vehicle.findUnique({ where: { id: assetIntake.vehicleId } })
   if (!existingVehicle) throw createServiceError(409, '所选车辆不在车辆库中，请先录入车辆并勾选托管业务形态')
-  await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${existingVehicle.id} FOR UPDATE`
+  await tx.$queryRaw`SELECT id FROM \`Vehicle\` WHERE id = ${existingVehicle.id} FOR UPDATE`
   const currentVehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: existingVehicle.id } })
   if (currentVehicle.storeId !== application.storeId) throw createServiceError(409, '车辆属于其他门店，请先完成车辆调拨')
   if (currentVehicle.licensePlate !== assetIntake.licensePlate) throw createServiceError(409, '车牌与车辆库不一致，请先核对车辆资料')

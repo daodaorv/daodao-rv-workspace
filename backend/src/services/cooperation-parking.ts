@@ -21,7 +21,7 @@ export function parkingQuoteFromSnapshot(snapshot: Prisma.JsonValue, enteredAt: 
 
 /** 签字只完成业务节点，不改写现场记录的物理时间、不生成收款。 */
 export async function completeCooperationParkingAcceptance(tx: Prisma.TransactionClient, serviceId: string, actorId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "CooperationServiceOrder" WHERE "id" = ${serviceId} FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${serviceId} FOR UPDATE`
   const service = await tx.cooperationServiceOrder.findUniqueOrThrow({ where: { id: serviceId }, include: { parking: true, tasks: true } })
   if (isHandoverPair(service.services) && service.tasks.length === 2 && ['cooperation_pickup','cooperation_return'].every(type => service.tasks.some(task => task.taskType === type && task.status === 'completed')) && service.status !== 'completed') {
     const rule = snapshotSchema.parse(service.ruleSnapshot)

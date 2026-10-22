@@ -1,0 +1,18 @@
+type RentalQuote = { rentalFee?: number; insuranceFee?: number; serviceFee?: number; couponDiscount?: number; totalAmount?: number; actualAmount?: number }
+type SpecialOfferQuote = { packageFee: number; insuranceFee: number; serviceFee: number; discount: number; totalAmount: number }
+
+export function getRentalQuoteAmounts(quote: RentalQuote | null) {
+  return {
+    rentalFee: quote?.rentalFee ?? 0,
+    insuranceFee: quote?.insuranceFee ?? 0,
+    serviceFee: quote?.serviceFee ?? 0,
+    couponDiscount: quote?.couponDiscount ?? 0,
+    payableAmount: quote?.actualAmount ?? quote?.totalAmount ?? 0
+  }
+}
+
+export function normalizeSpecialOfferQuote(quote: SpecialOfferQuote) {
+  return { rentalFee: quote.packageFee, insuranceFee: quote.insuranceFee, serviceFee: quote.serviceFee,
+    couponDiscount: quote.discount, actualAmount: quote.totalAmount,
+    totalAmount: quote.packageFee + quote.insuranceFee + quote.serviceFee, depositAmount: 0 }
+}

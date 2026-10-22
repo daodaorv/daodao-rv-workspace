@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
@@ -855,7 +856,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
     })
     try {
       const updated = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`Store\` WHERE \`id\` = ${id} FOR UPDATE`
         const current = await tx.store.findUniqueOrThrow({ where: { id }, include: storeInclude })
         const currentImages = normalizeJsonStringArray(current.images)
         const nextImages = purpose === 'cover' ? [uploaded.url, ...currentImages.filter(item => item !== uploaded.url)] : [...currentImages, uploaded.url]
@@ -978,7 +979,7 @@ export async function registerAdminStoreRoutes(app: FastifyInstance) {
 
     const updated = await app.prisma.$transaction(async (tx) => {
       if (body.mallViewingCapacity !== undefined) {
-        await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${`mall-viewing:${id}`}, 0))`
+        await acquireTransactionLock(tx, `mall-viewing:${id}`)
         const appointments = await tx.vehicleViewingAppointment.findMany({ where: { storeId: id, status: { in: ['requested', 'confirmed'] }, endsAt: { gt: new Date() } }, select: { startsAt: true, endsAt: true } })
         const events = appointments.flatMap(item => [{ time: item.startsAt.getTime(), delta: 1 }, { time: item.endsAt.getTime(), delta: -1 }]).sort((left, right) => left.time - right.time || left.delta - right.delta)
         let occupied = 0

@@ -16,10 +16,12 @@ import { resolveActiveCommissionPlan } from '../../services/commission-plan-serv
 import { resolveResourceAttribution } from '../../services/cooperation-attribution-service.js'
 import { resolveDistributionChannel } from '../../services/distribution-channel-service.js'
 import { findActiveValueFeeByCode } from '../../services/value-fee-service.js'
+import { buildRentalValueFeeCharge, type RentalValueFeeCharge } from '../../services/rental-value-fee-pricing.js'
 import { calculateCrossStoreReturnFee, haversineDistanceKm, parseCrossStoreReturnRule, type Coordinates } from '../../services/cross-store-return-pricing.js'
 import { persistMultipartUpload } from '../../lib/upload-asset.js'
 import { matchesMediaObjectKey } from '../../lib/media-key.js'
 import { resolveOssConfig } from '../../services/oss-config-service.js'
+import { listCustomerValueFeeOptions, quoteCustomerValueFees, type CustomerFeeSelection } from '../../services/customer-value-fee-service.js'
 
 const ORDER_STATUS_DEFINITIONS = [
   { code: 'pending', name: '待支付' },
@@ -80,6 +82,9 @@ type RentalAdditionalService = {
   perDay: boolean
   price: number
   totalPrice: number
+  maxDays?: number | null
+  billableDays?: number | null
+  feeSnapshot?: RentalValueFeeCharge
 }
 
 const rentalAdditionalServiceSchema = z.object({
@@ -111,6 +116,8 @@ const calculatePriceSchema = z.object({
   insuranceType: z.string().optional(),
   insurancePlanName: z.string().trim().optional(),
   additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
+  feeSelections: z.array(z.object({ feeId: z.string().min(1), version: z.coerce.number().int().min(1), quantity: z.coerce.number().int().min(1).max(100).optional() })).max(50).optional(),
+  quoteVersion: z.string().trim().length(64).optional(),
   couponId: z.string().optional()
 })
 
@@ -123,6 +130,8 @@ const createOrderSchema = z.object({
   insuranceType: z.string().optional(),
   insurancePlanName: z.string().trim().optional(),
   additionalServices: z.array(rentalAdditionalServiceSchema).max(10).optional(),
+  feeSelections: z.array(z.object({ feeId: z.string().min(1), version: z.coerce.number().int().min(1), quantity: z.coerce.number().int().min(1).max(100).optional() })).max(50).optional(),
+  quoteVersion: z.string().trim().length(64).optional(),
   couponId: z.string().optional(),
   remarks: z.string().optional(),
   contactInfo: z.object({
@@ -259,13 +268,14 @@ function calculateRentalAdditionalServicesFee(additionalServices: RentalAddition
   return additionalServices.reduce((sum, item) => sum + yuanToCents(item.totalPrice), 0)
 }
 
-async function resolveRentalAdditionalServices(additionalServices: RentalAdditionalService[], rentalDays: number) {
+async function resolveRentalAdditionalServices(additionalServices: RentalAdditionalService[], rentalDays: number, db: Prisma.TransactionClient | typeof prisma = prisma) {
   const resolved = await Promise.all(additionalServices.map(async (item) => {
-    const fee = await findActiveValueFeeByCode(prisma, `rental-service-${item.id.replaceAll('_', '-')}`, 'rental')
+    const fee = await findActiveValueFeeByCode(db, `rental-service-${item.id.replaceAll('_', '-')}`, 'rental')
     if (!fee) throw new Error(`附加服务未在增值费用中心配置：${item.id}`)
     const perDay = fee.pricingUnit === 'per_day'
-    const billableQuantity = perDay ? item.quantity * rentalDays : item.quantity
-    return { ...item, perDay, price: fee.priceCents / 100, totalPrice: Number(((fee.priceCents / 100) * billableQuantity).toFixed(2)) }
+    const feeSnapshot = buildRentalValueFeeCharge(fee, rentalDays, item.quantity)
+    return { ...item, perDay, price: fee.priceCents / 100, totalPrice: feeSnapshot.amountCents / 100,
+      maxDays: feeSnapshot.maxDays, billableDays: feeSnapshot.billableDays, feeSnapshot }
   }))
   return resolved
 }
@@ -291,7 +301,9 @@ function normalizeStoredRentalAdditionalServices(value: unknown): RentalAddition
         quantity,
         perDay,
         price,
-        totalPrice
+        totalPrice,
+        ...(typeof item.maxDays === 'number' || item.maxDays === null ? { maxDays: item.maxDays as number | null } : {}),
+        ...(typeof item.billableDays === 'number' || item.billableDays === null ? { billableDays: item.billableDays as number | null } : {})
       }
     })
     .filter((item) => item.id && item.name && item.quantity > 0)
@@ -304,7 +316,10 @@ function toRentalAdditionalServicesJson(additionalServices: RentalAdditionalServ
     quantity: item.quantity,
     perDay: item.perDay,
     price: item.price,
-    totalPrice: item.totalPrice
+    totalPrice: item.totalPrice,
+    ...(item.maxDays !== undefined ? { maxDays: item.maxDays } : {}),
+    ...(item.billableDays !== undefined ? { billableDays: item.billableDays } : {}),
+    ...(item.feeSnapshot ? { feeSnapshot: item.feeSnapshot } : {})
   }))
 }
 
@@ -608,12 +623,16 @@ function toOrderPayload(order: OrderWithRelations) {
   const storedAdditionalServices = normalizeStoredRentalAdditionalServices(order.additionalServices)
   const rentalInsuranceType = normalizeInsuranceType(order.insuranceType)
   const insurancePlanName = getInsurancePlanName(order.insuranceType, order.insurancePlanName)
+  const frozenValueFees = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
+    ? (order.pricingSnapshot as { valueFees?: { insurance?: RentalValueFeeCharge } }).valueFees
+    : undefined
   const price = calculateOrderPrice({
         rentalFeeCents: 0,
         pickupTime: order.pickupTime,
         returnTime: order.returnTime,
         insuranceType: rentalInsuranceType || undefined,
-        additionalServices: storedAdditionalServices
+        additionalServices: storedAdditionalServices,
+        insuranceCharge: frozenValueFees?.insurance
       })
   const rentalServiceFee = order.serviceFee > 0 ? order.serviceFee : calculateRentalAdditionalServicesFee(storedAdditionalServices)
   const frozenPricing = order.pricingSnapshot && typeof order.pricingSnapshot === 'object' && !Array.isArray(order.pricingSnapshot)
@@ -1490,11 +1509,12 @@ function calculateOrderPrice(input: {
   additionalServices?: RentalAdditionalService[]
   couponDiscountCents?: number
   insuranceFeePerDayCents?: number
+  insuranceCharge?: RentalValueFeeCharge
 }) {
   const rentalDays = getRentalDays(input.pickupTime, input.returnTime)
   const rentalFee = input.rentalFeeCents
   const insuranceType = normalizeInsuranceType(input.insuranceType)
-  const insuranceFee = (insuranceType ? (input.insuranceFeePerDayCents ?? INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
+  const insuranceFee = input.insuranceCharge?.amountCents ?? (insuranceType ? (input.insuranceFeePerDayCents ?? INSURANCE_FEE_CENTS_PER_DAY[insuranceType] ?? 0) : 0) * rentalDays
   const serviceFee = calculateRentalAdditionalServicesFee(input.additionalServices ?? [])
   const totalAmount = rentalFee + insuranceFee + serviceFee
   const couponDiscount = Math.max(0, input.couponDiscountCents ?? 0)
@@ -1531,12 +1551,30 @@ async function resolveCrossStoreReturnCharge(
   return { ...calculateCrossStoreReturnFee(rule, distanceKm), rule, pickupStoreId: pickupStore.id, returnStoreId: returnStore.id }
 }
 
-async function resolveRentalInsuranceRate(insuranceType?: string) {
+async function resolveRentalInsuranceRate(insuranceType: string | undefined, rentalDays: number, db: Prisma.TransactionClient | typeof prisma = prisma) {
   const normalized = normalizeInsuranceType(insuranceType)
   if (!normalized) return undefined
-  const fee = await findActiveValueFeeByCode(prisma, `rental-insurance-${normalized}`, 'rental')
+  const fee = await findActiveValueFeeByCode(db, `rental-insurance-${normalized}`, 'rental')
   if (!fee) throw new Error(`保险费用未在增值费用中心配置：${normalized}`)
-  return fee.priceCents
+  return buildRentalValueFeeCharge(fee, rentalDays)
+}
+
+async function resolveCustomerRentalFees(
+  db: Prisma.TransactionClient | typeof prisma,
+  input: { feeSelections: CustomerFeeSelection[]; rentalDays: number; pickupStoreId?: string; returnStoreId?: string; vehicleId: string }
+) {
+  const fees = await listCustomerValueFeeOptions(db, {
+    businessLine: 'rental', scene: 'rental', storeId: input.pickupStoreId,
+    resourceType: 'vehicle', resourceId: input.vehicleId
+  })
+  const quote = quoteCustomerValueFees({
+    businessLine: 'rental', scene: 'rental', storeId: input.pickupStoreId,
+    resourceType: 'vehicle', resourceId: input.vehicleId, fees,
+    measures: { days: input.rentalDays }, selections: input.feeSelections
+  })
+  const insurance = quote.items.filter(item => item.feeType.toLowerCase().includes('insurance'))
+  const services = quote.items.filter(item => !item.feeType.toLowerCase().includes('insurance'))
+  return { quote, insurance, services }
 }
 
 function generateOrderNo() {
@@ -1606,15 +1644,27 @@ export async function registerOrderRoutes(app: FastifyInstance) {
 
     let couponDiscountCents = 0
     const rentalDays = getRentalDays(pickupTime, returnTime)
-    let additionalServices: RentalAdditionalService[]
+    let additionalServices: RentalAdditionalService[] = []
+    let dynamicFeeQuote: Awaited<ReturnType<typeof resolveCustomerRentalFees>> | undefined
+    if (body.feeSelections) {
+      try {
+        dynamicFeeQuote = await resolveCustomerRentalFees(prisma, { feeSelections: body.feeSelections, rentalDays, pickupStoreId: body.pickupStoreId, returnStoreId: body.returnStoreId, vehicleId: vehicle.id })
+        additionalServices = dynamicFeeQuote.services.map(item => ({ id: item.feeId, name: item.name, quantity: item.quantity, perDay: item.pricingUnit === 'per_day', price: item.priceCents / 100, totalPrice: item.amountCents / 100, maxDays: item.maxDays, billableDays: item.pricingUnit === 'per_day' ? Math.min(rentalDays, item.maxDays ?? rentalDays) : undefined }))
+      } catch (error) {
+        return reply.status(error instanceof Error && 'statusCode' in error ? Number((error as { statusCode?: number }).statusCode) || 400 : 400).send({ code: 400, message: error instanceof Error ? error.message : '增值费用计算失败', data: null })
+      }
+      if (body.quoteVersion && body.quoteVersion !== dynamicFeeQuote?.quote.quoteVersion) {
+        return reply.status(409).send({ code: 409, message: '费用配置已变化，请重新确认报价', data: null })
+      }
+    }
     try {
-      additionalServices = await resolveRentalAdditionalServices(normalizeRentalAdditionalServices(body.additionalServices, rentalDays), rentalDays)
+      if (!dynamicFeeQuote) additionalServices = await resolveRentalAdditionalServices(normalizeRentalAdditionalServices(body.additionalServices, rentalDays), rentalDays)
     } catch (error) {
       return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '附加服务未配置', data: null })
     }
-    let insuranceFeePerDayCents: number | undefined
+    let insuranceCharge: RentalValueFeeCharge | undefined
     try {
-      insuranceFeePerDayCents = await resolveRentalInsuranceRate(body.insuranceType)
+      insuranceCharge = dynamicFeeQuote?.insurance[0] ? { feeId: dynamicFeeQuote.insurance[0].feeId, code: dynamicFeeQuote.insurance[0].code, version: dynamicFeeQuote.insurance[0].version, pricingUnit: dynamicFeeQuote.insurance[0].pricingUnit, priceCents: dynamicFeeQuote.insurance[0].priceCents, maxDays: dynamicFeeQuote.insurance[0].maxDays, rentalDays, billableDays: dynamicFeeQuote.insurance[0].pricingUnit === 'per_day' ? Math.min(rentalDays, dynamicFeeQuote.insurance[0].maxDays ?? rentalDays) : null, quantity: dynamicFeeQuote.insurance[0].quantity, amountCents: dynamicFeeQuote.insurance[0].amountCents } : await resolveRentalInsuranceRate(body.insuranceType, rentalDays)
     } catch (error) {
       return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
     }
@@ -1626,7 +1676,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       returnTime,
       insuranceType: body.insuranceType,
       additionalServices,
-      insuranceFeePerDayCents
+      insuranceCharge
     })
     if (crossStoreReturnCharge) {
       basePrice.totalAmount += crossStoreReturnCharge.amountCents
@@ -1662,7 +1712,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       insuranceType: body.insuranceType,
       additionalServices,
       couponDiscountCents,
-      insuranceFeePerDayCents
+      insuranceCharge
     })
     if (crossStoreReturnCharge) {
       price.totalAmount += crossStoreReturnCharge.amountCents
@@ -1686,6 +1736,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       depositAmount: centsToYuan(price.depositAmount),
       totalAmount: centsToYuan(price.totalAmount),
       actualAmount: centsToYuan(price.actualAmount)
+      ,valueFees: dynamicFeeQuote?.quote.items ?? [], quoteVersion: dynamicFeeQuote?.quote.quoteVersion ?? null
     })
   })
 
@@ -1744,15 +1795,28 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const contactPhone = contact.phone
 
     const rentalDays = getRentalDays(pickupTime, returnTime)
-    let additionalServices: RentalAdditionalService[]
+    let additionalServices: RentalAdditionalService[] = []
+    let dynamicFeeQuote: Awaited<ReturnType<typeof resolveCustomerRentalFees>> | undefined
+    if (body.feeSelections) {
+      try {
+        dynamicFeeQuote = await resolveCustomerRentalFees(prisma, { feeSelections: body.feeSelections, rentalDays, pickupStoreId: body.pickupStoreId, returnStoreId: body.returnStoreId, vehicleId: vehicle.id })
+        additionalServices = dynamicFeeQuote.services.map(item => ({ id: item.feeId, name: item.name, quantity: item.quantity, perDay: item.pricingUnit === 'per_day', price: item.priceCents / 100, totalPrice: item.amountCents / 100, maxDays: item.maxDays, billableDays: item.pricingUnit === 'per_day' ? Math.min(rentalDays, item.maxDays ?? rentalDays) : undefined }))
+      } catch (error) {
+        const statusCode = error instanceof Error && 'statusCode' in error ? Number((error as { statusCode?: number }).statusCode) || 400 : 400
+        return reply.status(statusCode).send({ code: statusCode, message: error instanceof Error ? error.message : '增值费用计算失败', data: null })
+      }
+      if (body.quoteVersion && body.quoteVersion !== dynamicFeeQuote?.quote.quoteVersion) {
+        return reply.status(409).send({ code: 409, message: '费用配置已变化，请重新确认报价', data: null })
+      }
+    }
     try {
-      additionalServices = await resolveRentalAdditionalServices(normalizeRentalAdditionalServices(body.additionalServices, rentalDays), rentalDays)
+      if (!dynamicFeeQuote) additionalServices = await resolveRentalAdditionalServices(normalizeRentalAdditionalServices(body.additionalServices, rentalDays), rentalDays)
     } catch (error) {
       return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '附加服务未配置', data: null })
     }
-    let insuranceFeePerDayCents: number | undefined
+    let insuranceCharge: RentalValueFeeCharge | undefined
     try {
-      insuranceFeePerDayCents = await resolveRentalInsuranceRate(body.insuranceType)
+      insuranceCharge = dynamicFeeQuote?.insurance[0] ? { feeId: dynamicFeeQuote.insurance[0].feeId, code: dynamicFeeQuote.insurance[0].code, version: dynamicFeeQuote.insurance[0].version, pricingUnit: dynamicFeeQuote.insurance[0].pricingUnit, priceCents: dynamicFeeQuote.insurance[0].priceCents, maxDays: dynamicFeeQuote.insurance[0].maxDays, rentalDays, billableDays: dynamicFeeQuote.insurance[0].pricingUnit === 'per_day' ? Math.min(rentalDays, dynamicFeeQuote.insurance[0].maxDays ?? rentalDays) : null, quantity: dynamicFeeQuote.insurance[0].quantity, amountCents: dynamicFeeQuote.insurance[0].amountCents } : await resolveRentalInsuranceRate(body.insuranceType, rentalDays)
     } catch (error) {
       return reply.status(400).send({ code: 400, message: error instanceof Error ? error.message : '保险费用未配置', data: null })
     }
@@ -1764,7 +1828,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       returnTime,
       insuranceType: body.insuranceType,
       additionalServices,
-      insuranceFeePerDayCents
+      insuranceCharge
     })
     if (crossStoreReturnCharge) {
       basePrice.totalAmount += crossStoreReturnCharge.amountCents
@@ -1803,7 +1867,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       insuranceType: body.insuranceType,
       additionalServices,
       couponDiscountCents,
-      insuranceFeePerDayCents
+      insuranceCharge
     })
     if (crossStoreReturnCharge) {
       price.totalAmount += crossStoreReturnCharge.amountCents
@@ -1813,6 +1877,12 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     const insurancePlanName = getInsurancePlanName(insuranceType, body.insurancePlanName)
 
     const createdOrder = await prisma.$transaction(async (tx) => {
+      const frozenDynamic = body.feeSelections ? await resolveCustomerRentalFees(tx, { feeSelections: body.feeSelections, rentalDays, pickupStoreId: body.pickupStoreId, returnStoreId: body.returnStoreId, vehicleId: vehicle.id }) : undefined
+      const frozenInsurance = frozenDynamic?.insurance[0] ? { ...frozenDynamic.insurance[0] } : await resolveRentalInsuranceRate(body.insuranceType, rentalDays, tx)
+      const frozenServices = frozenDynamic ? frozenDynamic.services.map(item => ({ id: item.feeId, name: item.name, quantity: item.quantity, perDay: item.pricingUnit === 'per_day', price: item.priceCents / 100, totalPrice: item.amountCents / 100, maxDays: item.maxDays, billableDays: item.pricingUnit === 'per_day' ? Math.min(rentalDays, item.maxDays ?? rentalDays) : undefined })) : await resolveRentalAdditionalServices(additionalServices, rentalDays, tx)
+      if (body.feeSelections ? frozenDynamic?.quote.quoteVersion !== dynamicFeeQuote?.quote.quoteVersion : JSON.stringify(frozenInsurance) !== JSON.stringify(insuranceCharge) || JSON.stringify(frozenServices) !== JSON.stringify(additionalServices)) {
+        throw createBusinessHttpError(409, '增值费用规则已变化，请重新确认报价')
+      }
       const frozenQuote = await loadVehicleRentalQuote(tx, { vehicleId: vehicle.id, pickupTime, returnTime })
       if (JSON.stringify(frozenQuote) !== JSON.stringify(rentalQuote)) {
         throw createBusinessHttpError(409, '车辆价格已变化，请重新确认报价')
@@ -1852,7 +1922,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           status: 'pending',
           paymentDeadline: new Date(Date.now() + 30 * 60 * 1000),
           totalAmount: price.totalAmount,
-          pricingSnapshot: { ...frozenQuote, dailyRentalRedeemedDays, crossStoreReturn: frozenCrossStoreReturnCharge ? { feeId: frozenCrossStoreReturnCharge.rule.feeId, ruleVersion: frozenCrossStoreReturnCharge.rule.version, pickupStoreId: frozenCrossStoreReturnCharge.pickupStoreId, returnStoreId: frozenCrossStoreReturnCharge.returnStoreId, distanceKm: frozenCrossStoreReturnCharge.distanceKm, billableDistanceKm: frozenCrossStoreReturnCharge.billableDistanceKm, amountCents: frozenCrossStoreReturnCharge.amountCents } : null },
+          pricingSnapshot: { ...frozenQuote, dailyRentalRedeemedDays, valueFees: frozenDynamic?.quote.items ?? { insurance: insuranceCharge ?? null, services: frozenServices }, quoteVersion: frozenDynamic?.quote.quoteVersion ?? body.quoteVersion ?? null, crossStoreReturn: frozenCrossStoreReturnCharge ? { feeId: frozenCrossStoreReturnCharge.rule.feeId, ruleVersion: frozenCrossStoreReturnCharge.rule.version, pickupStoreId: frozenCrossStoreReturnCharge.pickupStoreId, returnStoreId: frozenCrossStoreReturnCharge.returnStoreId, distanceKm: frozenCrossStoreReturnCharge.distanceKm, billableDistanceKm: frozenCrossStoreReturnCharge.billableDistanceKm, amountCents: frozenCrossStoreReturnCharge.amountCents } : null },
           vehicleCostSnapshot,
           actualAmount: price.actualAmount,
           insuranceType: insuranceType || null,

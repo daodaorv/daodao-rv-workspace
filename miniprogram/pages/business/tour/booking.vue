@@ -151,9 +151,12 @@ import {
 import { buildRedirectUrl, isLoggedIn, requireLogin } from '@/utils/auth'
 import { logger } from '@/utils/logger'
 import { buildTourOrderCache, getTourOrderCacheKey } from '@/utils/tour'
+import { NEXT_API_BASE_URL } from '@/config/api'
+import { getNextValueFees } from '@/api/value-fees'
 
 const tourId = ref('')
 const batchId = ref('')
+const idempotencyKey = ref('')
 const channelCode = ref('')
 const redirectUrl = ref('/pages/business/tour/booking')
 const submitting = ref(false)
@@ -275,6 +278,18 @@ const loadBookingContext = async () => {
     tour.pricePerPerson = detail.pricePerPerson
     tour.childPrice = detail.childPrice
     tour.fees = detail.fees || []
+    if (NEXT_API_BASE_URL) {
+      const [insuranceCatalog, serviceCatalog] = await Promise.all([
+        getNextValueFees('tour_insurance'),
+        getNextValueFees('tour_service')
+      ])
+      if (insuranceCatalog.code === 0 && serviceCatalog.code === 0) {
+        tour.fees = [
+          ...insuranceCatalog.data.map((fee) => ({ id: String(fee.id), name: fee.name, price: Number(fee.price), description: '以当前生效费用目录为准', feeType: 'insurance_fee', pricingUnit: fee.pricingUnit, excludeFromCommission: false })),
+          ...serviceCatalog.data.map((fee) => ({ id: String(fee.id), name: fee.name, price: Number(fee.price), description: '以当前生效费用目录为准', feeType: 'services_fee', pricingUnit: fee.pricingUnit, excludeFromCommission: false }))
+        ]
+      }
+    }
     additionalServices.value = tour.fees
       .filter((fee) => fee.feeType === 'services_fee')
       .map((fee) => ({ id: fee.id, name: fee.name, price: fee.price, description: fee.description || '以旅游产品费用目录说明为准', perPerson: fee.pricingUnit === 'per_person' || fee.pricingUnit === 'per_child', selected: false }))
@@ -307,7 +322,10 @@ const refreshPricing = async () => {
     const availabilityResponse = await checkTourAvailability({
       tourId: tourId.value,
       batchId: batchId.value,
-      people: form.adults + form.children
+      people: form.adults + form.children,
+      serviceDate: batch.departureDate,
+      adults: form.adults,
+      children: form.children
     })
 
     if (availabilityResponse.code === 0 && availabilityResponse.data) {
@@ -319,6 +337,7 @@ const refreshPricing = async () => {
       batchId: batchId.value,
       adults: form.adults,
       children: form.children,
+      serviceDate: batch.departureDate,
       insurancePlanId: selectedInsurancePlan.value.id,
       insurancePlanName: selectedInsurancePlan.value.name,
       additionalServices: selectedAdditionalServices.value,
@@ -409,6 +428,9 @@ const submitBooking = async () => {
   uni.showLoading({ title: '提交中...' })
 
   try {
+    if (!idempotencyKey.value) {
+      idempotencyKey.value = `tour-${tourId.value}-${batchId.value}-${Date.now()}`
+    }
     const response = await createTourBooking({
       tourId: tourId.value,
       batchId: batchId.value,
@@ -423,7 +445,10 @@ const submitBooking = async () => {
       insurancePlanId: selectedInsurancePlan.value.id,
       insurancePlanName: selectedInsurancePlan.value.name,
       additionalServices: selectedAdditionalServices.value,
-      channelCode: channelCode.value || undefined
+      channelCode: channelCode.value || undefined,
+      serviceDate: batch.departureDate,
+      amountSnapshot: pricing.quote.totalPrice,
+      idempotencyKey: idempotencyKey.value
     })
 
     if (response.code !== 0 || !response.data) {

@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
@@ -76,12 +77,12 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
       const parsed = z.object({ expectedVersion: z.number().int().positive(), signerPhone: z.string().regex(/^1[3-9]\d{9}$/), assigneePhone: z.string().regex(/^1[3-9]\d{9}$/), authorizationRef: z.string().trim().min(5).max(500), checkedAuthorization: z.literal(true) }).strict().safeParse(request.body)
       if (!parsed.success) throw createHttpError(400, '请核验授权材料，填写签署人、现场员工手机号和授权档案编号/保管位置')
       return success(await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "CooperationServiceOrder" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${id} FOR UPDATE`
         const service = await tx.cooperationServiceOrder.findFirst({ where: { AND: [scope, { id }] } })
         if (!service) throw createHttpError(404, '服务单不存在')
         if (service.status !== 'pending' || service.version !== parsed.data.expectedVersion) throw createHttpError(409, '预约已更新，请刷新核对')
         if (!(mode === 'parking' ? isParkingOnly(service.services) : isHandoverPair(service.services))) throw createHttpError(409, '请选择对应的独立停车或完整取还车一组服务；混合项目尚未开放执行')
-        await tx.$queryRaw`SELECT "id" FROM "CooperationPartner" WHERE "id" = ${service.partnerId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`CooperationPartner\` WHERE \`id\` = ${service.partnerId} FOR UPDATE`
         if (!await tx.cooperationPartner.findFirst({ where: { id: service.partnerId, status: 'active', OR: [{ storeScopeMode: 'all_stores' }, { stores: { some: { storeId: service.storeId } } }] } })) throw createHttpError(409, '合作方已暂停或不再适用该门店，不能确认新业务')
         const signer = await tx.account.findFirst({ where: { phone: parsed.data.signerPhone, userType: 'customer', status: 'active' } })
         const staff = await tx.account.findFirst({ where: { phone: parsed.data.assigneePhone, userType: 'mobile_admin', status: 'active' } })
@@ -101,7 +102,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
     if (!parsed.success) throw createHttpError(400, '请从服务单确认现场取还车动作，不接受费用或代签字段')
     const body = parsed.data
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationServiceOrder" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${id} FOR UPDATE`
       const service = await tx.cooperationServiceOrder.findFirst({ where: { AND: [scope, { id }] }, include })
       if (!service) throw createHttpError(404, '服务单不存在')
       if (!isHandoverPair(service.services)) throw createHttpError(409, '此动作仅适用于一组取还车服务')
@@ -126,7 +127,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
     const body = parsed.data
     try {
       return success(await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "CooperationServiceOrder" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`CooperationServiceOrder\` WHERE \`id\` = ${id} FOR UPDATE`
         const service = await tx.cooperationServiceOrder.findFirst({ where: { AND: [scope, { id }] }, include })
         if (!service) throw createHttpError(404, '服务单不存在')
         if (!isParkingOnly(service.services)) throw createHttpError(409, '实际停车进出场必须使用独立停车服务，不以取还验收动作代替')
@@ -139,7 +140,7 @@ export async function registerCooperationParkingRoutes(app: FastifyInstance, aud
         const taskType = body.action === 'entry' ? 'cooperation_intake' : 'cooperation_exit'
         if (body.action === 'entry') {
           if (service.status !== 'confirmed' || parking) throw createHttpError(409, '此服务单不能重复入场')
-          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'cooperation-parking:' + service.licensePlate}))::text`
+          await acquireTransactionLock(tx, 'cooperation-parking:' + service.licensePlate)
           if (await tx.cooperationParkingInterval.findFirst({ where: { licensePlate: service.licensePlate, exitedAt: null } })) throw createHttpError(409, '该车牌存在未关闭的在场记录，请核验车辆与已有业务，不得重复开单计费')
         } else {
           if (service.status !== 'in_progress' || !parking || parking.exitedAt) throw createHttpError(409, '没有可结束的在场记录')

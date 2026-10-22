@@ -1,18 +1,19 @@
 import dotenv from 'dotenv'
 import { z } from 'zod'
+import { assertMySqlDatabaseUrl } from '../lib/mysql-database-readiness.js'
 
 dotenv.config()
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().default(3001),
+  PORT: z.coerce.number().default(3201),
   JWT_SECRET: z.string().min(16).default('dev_access_secret_replace_me'),
   CORS_ALLOWED_ORIGINS: z.string().default(''),
   JWT_EXPIRES_IN: z.string().default('1h'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().default(30),
   DATABASE_URL: z.string().min(1),
   UPLOAD_BASE_DIR: z.string().default('./storage/uploads'),
-  PUBLIC_BASE_URL: z.string().url().default('http://127.0.0.1:3001'),
+  PUBLIC_BASE_URL: z.string().url().default('http://127.0.0.1:3201'),
   OSS_ENDPOINT: z.string().default(''),
   OSS_REGION: z.string().default('cn-shenzhen'),
   OSS_BUCKET: z.string().default('daodaorv-media-prod'),
@@ -25,3 +26,4 @@ const schema = z.object({
 })
 
 export const env = schema.parse(process.env)
+assertMySqlDatabaseUrl(env.DATABASE_URL)

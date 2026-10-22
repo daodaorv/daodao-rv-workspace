@@ -27,7 +27,7 @@ export function buildTemporaryBackendTestEnvironment(env = process.env, runId) {
     throw new Error('temporary backend tests require a valid local development database URL')
   }
 
-  if (!LOCAL_DATABASE_HOSTS.has(parsed.hostname) || !/_(?:dev|development)$/.test(getDatabaseName(sourceUrl))) {
+  if (parsed.protocol !== 'mysql:' || !LOCAL_DATABASE_HOSTS.has(parsed.hostname) || !/_(?:dev|development)$/.test(getDatabaseName(sourceUrl))) {
     throw new Error('temporary backend tests require a local development database URL')
   }
 
@@ -60,11 +60,11 @@ export function deriveTestDatabaseUrl(databaseUrl, runId = randomUUID().replaceA
     throw new Error('backend tests require a database name')
   }
 
-  if (!LOCAL_DATABASE_HOSTS.has(parsed.hostname) || !/_(?:dev|development)$/.test(databaseName)) {
+  if (parsed.protocol !== 'mysql:' || !LOCAL_DATABASE_HOSTS.has(parsed.hostname) || !/_(?:dev|development)$/.test(databaseName)) {
     throw new Error(TEST_DATABASE_DERIVATION_ERROR)
   }
 
-  const testDatabaseName = `${databaseName.replace(/_(?:dev|development)$/, '')}_test_run_${runId}`
+  const testDatabaseName = createIsolatedDatabaseName(runId)
   parsed.pathname = `/${encodeURIComponent(testDatabaseName)}`
   return parsed.toString()
 }

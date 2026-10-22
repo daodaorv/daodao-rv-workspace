@@ -101,6 +101,7 @@ import type { CrowdfundingProject } from '@/types/crowdfunding'
 
 const projectId = ref('')
 const submitting = ref(false)
+const clientRequestId = ref('')
 const riskConfirmed = ref(false)
 const suitabilityAnswers = ref<Record<string, boolean>>({})
 const project = ref<CrowdfundingProject>(createEmptyCrowdfundingProject())
@@ -214,6 +215,9 @@ async function submitParticipation() {
 
   submitting.value = true
   try {
+    if (!clientRequestId.value) {
+      clientRequestId.value = `crowdfunding-${projectId.value}-${Date.now()}`
+    }
     const payload = buildCrowdfundingParticipationPayload({
       projectId: projectId.value,
       shareCount,
@@ -223,6 +227,7 @@ async function submitParticipation() {
       riskDisclosureVersion: project.value.riskDisclosure.version,
       riskConfirmed: true,
       riskConfirmText: project.value.riskDisclosure.requiredConfirmText,
+      clientRequestId: clientRequestId.value,
       suitabilityAnswers: project.value.riskDisclosure.suitabilityQuestions.map((question) => ({
         questionId: question.id,
         answer: suitabilityAnswers.value[question.id] === true

@@ -13,7 +13,7 @@ export function assertTestDataVerificationTarget(env = process.env) {
     throw new Error('test data verification requires a temporary run database URL')
   }
   const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1))
-  if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
+  if (databaseUrl.protocol !== 'mysql:' ||
     !['localhost', '127.0.0.1'].includes(databaseUrl.hostname)) {
     throw new Error('test data verification requires a local temporary run database')
   }

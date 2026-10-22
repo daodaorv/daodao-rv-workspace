@@ -363,10 +363,10 @@ describe('admin commission plans', () => {
     const headers = { authorization: `Bearer ${token}` }
     const account = await prisma.account.findUniqueOrThrow({ where: { phone: '13900000000' }, select: { id: true } })
     const prefix = `TEST-COMMISSION-BATCH-${Date.now()}`
-    const allocations = await prisma.commissionAllocation.createManyAndReturn({ data: [
+    const allocations = await Promise.all([
       { orderId: `${prefix}-1`, orderNo: `${prefix}-1`, planId: 'test-settlement-plan', planVersion: 1, partyId: account.id, partyRole: 'distributor', basisCents: 10000, basisPoints: 1000, amountCents: 1000, status: 'approved', feeSnapshot: [], planSnapshot: {} },
       { orderId: `${prefix}-2`, orderNo: `${prefix}-2`, planId: 'test-settlement-plan', planVersion: 1, partyId: account.id, partyRole: 'distributor', basisCents: 20000, basisPoints: 1000, amountCents: 2000, adjustmentCents: 200, status: 'approved', feeSnapshot: [], planSnapshot: {} }
-    ] })
+    ].map(data => prisma.commissionAllocation.create({ data })))
     commissionSettlementAllocationIds = allocations.map(item => item.id)
     const create = () => app.inject({ method: 'POST', url: '/api/admin/v1/commission/settlement-batches', headers, payload: { allocationIds: commissionSettlementAllocationIds } })
     const attempts = await Promise.all([create(), create()])

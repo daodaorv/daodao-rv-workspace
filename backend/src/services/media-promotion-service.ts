@@ -69,7 +69,7 @@ function ensureDomain(domain: string, ownerType: string) {
 }
 
 async function lockSession(tx: any, id: string) {
-  if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT "id" FROM "MediaUploadSession" WHERE "id" = ${id} FOR UPDATE`
+  if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT \`id\` FROM \`MediaUploadSession\` WHERE \`id\` = ${id} FOR UPDATE`
 }
 
 async function buildSessionPlan(
@@ -179,14 +179,14 @@ export async function retryMediaPromotionJob(prisma: any, input: {
   jobId: string; actorId: string; actorPhone: string; reason: string
 }) {
   return prisma.$transaction(async (tx: any) => {
-    await tx.$queryRaw`SELECT "id" FROM "MediaPromotionJob" WHERE "id" = ${input.jobId} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`MediaPromotionJob\` WHERE \`id\` = ${input.jobId} FOR UPDATE`
     const job = await tx.mediaPromotionJob.findUnique({ where: { id: input.jobId } })
     if (!job) throw createBusinessHttpError(404, '媒体处理任务不存在')
     if (job.status !== 'failed') throw createBusinessHttpError(409, '只有失败的媒体处理任务可以人工重试')
     if (job.ownerType === 'hosting_owner_car_application') {
-      await tx.$queryRaw`SELECT "id" FROM "HostingOwnerCarApplication" WHERE "id" = ${job.ownerId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`HostingOwnerCarApplication\` WHERE \`id\` = ${job.ownerId} FOR UPDATE`
     } else if (job.ownerType === 'community_post') {
-      await tx.$queryRaw`SELECT "id" FROM "CommunityPost" WHERE "id" = ${job.ownerId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CommunityPost\` WHERE \`id\` = ${job.ownerId} FOR UPDATE`
     }
     const owner = job.ownerType === 'hosting_owner_car_application'
       ? await tx.hostingOwnerCarApplication.findUnique({ where: { id: job.ownerId } })
@@ -209,7 +209,7 @@ export async function retryMediaPromotionJob(prisma: any, input: {
         throw createBusinessHttpError(409, '媒体处理计划与上传会话不一致')
       }
       for (const asset of plan.assets) {
-        await tx.$queryRaw`SELECT "id" FROM "FileAsset" WHERE "id" = ${asset.assetId} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`FileAsset\` WHERE \`id\` = ${asset.assetId} FOR UPDATE`
         const existing = await tx.fileAsset.findUnique({ where: { id: asset.assetId }, include: { references: true } })
         if (!existing || existing.uploadSessionId !== plan.sessionId || existing.uploadedBy !== job.actorId || existing.storageProvider !== 'oss' || existing.references.length || ![asset.sourceKey, asset.targetKey].includes(existing.objectKey)) {
           throw createBusinessHttpError(409, '媒体资产已回收、引用或归属已变更，请重新上传')

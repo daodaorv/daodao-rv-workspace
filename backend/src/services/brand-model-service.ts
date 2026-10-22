@@ -1,3 +1,5 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { emptyRichContent, type RichContentDocument } from '../lib/rich-content.js'
 import type { Prisma } from '@prisma/client'
 import { createHttpError } from '../routes/admin-helpers.js'
@@ -23,9 +25,9 @@ export async function resolveBrandModel(tx: Prisma.TransactionClient, input: Bra
   if (!brand || !model) throw createHttpError(400, '品牌和型号不能为空')
   // Transaction advisory lock serializes first-time creation without changing existing profiles.
   const identity = JSON.stringify([brand.toLowerCase(), model.toLowerCase()])
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))::text`
+  await acquireTransactionLock(tx, identity)
   const matches = await tx.brandModelProfile.findMany({ where: {
-    brand: { equals: brand, mode: 'insensitive' }, model: { equals: model, mode: 'insensitive' }, status: 'active'
+    AND: [await insensitiveWhere(tx, 'BrandModelProfile', ['brand'], brand, 'equals'), await insensitiveWhere(tx, 'BrandModelProfile', ['model'], model, 'equals')], status: 'active'
   }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 2 })
   if (matches.length > 1) throw createHttpError(409, '存在多个同名品牌型号，请明确选择资料版本')
   if (matches[0]) return matches[0]

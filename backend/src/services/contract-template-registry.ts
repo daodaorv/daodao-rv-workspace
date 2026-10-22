@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { PrismaClient, Prisma } from '@prisma/client'
 import { createHttpError } from '../routes/admin-helpers.js'
 import type { ContractTemplateDefinition } from './contract-templates.js'
@@ -17,7 +18,7 @@ export async function readPdfTemplates(db:PrismaClient|Prisma.TransactionClient)
 }
 export async function mutatePdfTemplates(db:PrismaClient, actor:string, change:(rows:PdfTemplateVersion[])=>PdfTemplateVersion[]) {
  return db.$transaction(async tx=>{
- await tx.$executeRaw`SELECT pg_advisory_xact_lock(7192201)`
+ await acquireTransactionLock(tx, 7192201)
  const templates=change(await readPdfTemplates(tx))
  const value={templates} as unknown as Prisma.InputJsonValue
  await tx.systemConfig.upsert({where:{category:'contract_templates'},create:{category:'contract_templates',value,updatedById:actor},update:{value,updatedById:actor}})

@@ -126,19 +126,19 @@ function buildFinancialPostingExportWhereSql(input: {
   const conditions: Prisma.Sql[] = []
 
   if (input.status) {
-    conditions.push(Prisma.sql`"status" = ${input.status}`)
+    conditions.push(Prisma.sql`\`status\` = ${input.status}`)
   }
   if (input.orderNo) {
-    conditions.push(Prisma.sql`COALESCE("orderNo", '') LIKE ${`%${input.orderNo}%`}`)
+    conditions.push(Prisma.sql`COALESCE(\`orderNo\`, '') LIKE ${`%${input.orderNo}%`}`)
   }
   if (input.accountId) {
-    conditions.push(Prisma.sql`"accountId" = ${input.accountId}`)
+    conditions.push(Prisma.sql`\`accountId\` = ${input.accountId}`)
   }
   if (input.from) {
-    conditions.push(Prisma.sql`COALESCE("postedAt", "createdAt") >= ${input.from}`)
+    conditions.push(Prisma.sql`COALESCE(\`postedAt\`, \`createdAt\`) >= ${input.from}`)
   }
   if (input.to) {
-    conditions.push(Prisma.sql`COALESCE("postedAt", "createdAt") <= ${input.to}`)
+    conditions.push(Prisma.sql`COALESCE(\`postedAt\`, \`createdAt\`) <= ${input.to}`)
   }
 
   return conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty
@@ -158,25 +158,25 @@ async function listFinancialPostingsForReconciliation(
 
   return prismaClient.$queryRaw<FinancialPostingExportRow[]>(Prisma.sql`
     SELECT
-      COALESCE("postingNo", '') AS "postingNo",
-      COALESCE("postingType", '') AS "postingType",
-      COALESCE("direction", '') AS "direction",
-      COALESCE("status", '') AS "status",
-      "amount" AS "amount",
-      COALESCE("accountId", '') AS "accountId",
-      COALESCE("orderNo", '') AS "orderNo",
-      COALESCE("relatedType", '') AS "relatedType",
-      COALESCE("relatedId", '') AS "relatedId",
-      COALESCE("channel", '') AS "channel",
-      COALESCE("debitAccountCode", '') AS "debitAccountCode",
-      COALESCE("debitAccountName", '') AS "debitAccountName",
-      COALESCE("creditAccountCode", '') AS "creditAccountCode",
-      COALESCE("creditAccountName", '') AS "creditAccountName",
-      COALESCE("postedAt", "createdAt") AS "occurredAt",
-      COALESCE("description", '') AS "description"
-    FROM "FinancialPostingLedger"
+      COALESCE(\`postingNo\`, '') AS \`postingNo\`,
+      COALESCE(\`postingType\`, '') AS \`postingType\`,
+      COALESCE(\`direction\`, '') AS \`direction\`,
+      COALESCE(\`status\`, '') AS \`status\`,
+      \`amount\` AS \`amount\`,
+      COALESCE(\`accountId\`, '') AS \`accountId\`,
+      COALESCE(\`orderNo\`, '') AS \`orderNo\`,
+      COALESCE(\`relatedType\`, '') AS \`relatedType\`,
+      COALESCE(\`relatedId\`, '') AS \`relatedId\`,
+      COALESCE(\`channel\`, '') AS \`channel\`,
+      COALESCE(\`debitAccountCode\`, '') AS \`debitAccountCode\`,
+      COALESCE(\`debitAccountName\`, '') AS \`debitAccountName\`,
+      COALESCE(\`creditAccountCode\`, '') AS \`creditAccountCode\`,
+      COALESCE(\`creditAccountName\`, '') AS \`creditAccountName\`,
+      COALESCE(\`postedAt\`, \`createdAt\`) AS \`occurredAt\`,
+      COALESCE(\`description\`, '') AS \`description\`
+    FROM \`FinancialPostingLedger\`
     ${whereSql}
-    ORDER BY "createdAt" DESC, "id" DESC
+    ORDER BY \`createdAt\` DESC, \`id\` DESC
     LIMIT 500
   `)
 }

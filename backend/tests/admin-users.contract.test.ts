@@ -24,7 +24,7 @@ async function login(phone: string, password = 'Passw0rd!') {
 }
 
 async function resetCustomerState() {
-  await prisma.$executeRawUnsafe(`DELETE FROM "WalletFreezeLedger" WHERE "accountId" = '${customerId}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`WalletFreezeLedger\` WHERE \`accountId\` = '${customerId}'`).catch(() => undefined)
   await prisma.walletTransaction.deleteMany({
     where: {
       accountId: customerId,

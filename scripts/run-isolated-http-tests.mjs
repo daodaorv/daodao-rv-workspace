@@ -18,7 +18,7 @@ export function assertIsolatedHttpTarget(baseUrl) {
   } catch {
     throw new Error('isolated HTTP target must be a valid URL')
   }
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.port === '3001') {
+  if (!['http:', 'https:'].includes(parsed.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) || ['3001', '3201', process.env.BACKEND_PORT].includes(parsed.port)) {
     throw new Error('isolated HTTP target cannot use the development backend')
   }
   if (!baseUrl.endsWith('/api')) throw new Error('isolated HTTP target must end with /api')
@@ -135,7 +135,7 @@ export async function chooseIsolatedBackendPort() {
   let port
   do {
     port = await findAvailableLoopbackPort()
-  } while (port === 3001 || port === 3119)
+  } while (port === 3001 || port === 3119 || port === 3201 || String(port) === process.env.BACKEND_PORT)
   return port
 }
 
@@ -221,9 +221,9 @@ async function waitForBackend(origin, token, databaseName) {
   let lastError = 'backend did not become ready'
   while (Date.now() < deadline) {
     try {
-      const ready = await fetch(`${origin}/ready`)
+      const ready = await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5_000) })
       if (ready.ok) {
-        const identity = await fetch(`${origin}/ready/identity`, { headers: { 'x-isolated-test-token': token } })
+        const identity = await fetch(`${origin}/ready/identity`, { headers: { 'x-isolated-test-token': token }, signal: AbortSignal.timeout(5_000) })
         const payload = await identity.json()
         if (!identity.ok || payload?.data?.databaseName !== databaseName) {
           throw new Error('backend database identity did not match the temporary database')

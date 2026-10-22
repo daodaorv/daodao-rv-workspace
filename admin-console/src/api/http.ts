@@ -1,5 +1,6 @@
 import type { ApiResponse } from './types/shared'
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '')
+// 默认连接宿主机 Node.js 开发后端；也可通过 VITE_API_BASE_URL 显式指定。
 const API_BASE_URL = trimTrailingSlash(import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3201/api')
 function getAuthToken() {
   try {

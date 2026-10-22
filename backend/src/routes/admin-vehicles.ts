@@ -1894,7 +1894,7 @@ export async function registerAdminVehicleRoutes(app: FastifyInstance) {
 
     try {
       const result = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${id} FOR UPDATE`
         const current = await tx.vehicle.findUniqueOrThrow({ where: { id }, select: { images: true, image: true } })
         const currentImages = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
         const nextImages = ['cover', 'gallery'].includes(purpose) ? [...currentImages, uploaded.url].slice(-5) : currentImages

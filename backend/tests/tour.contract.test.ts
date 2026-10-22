@@ -59,8 +59,8 @@ async function login(phone: string) {
 }
 
 async function cleanupTourArtifacts() {
-  await prisma.$executeRawUnsafe('DELETE FROM "TourBookingPayment"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "TourBooking"').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `TourBookingPayment`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `TourBooking`").catch(() => undefined)
 }
 
 async function resetCustomerBalance(balance = TOUR_TEST_BALANCE) {

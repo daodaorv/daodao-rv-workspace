@@ -323,6 +323,10 @@ export function buildCrowdfundingParticipationPayload(
       : []
   }
 
+  if (input.clientRequestId) {
+    payload.clientRequestId = trimString(input.clientRequestId)
+  }
+
   const remark = trimOptionalString(input.remark)
   if (remark) {
     payload.remark = remark
@@ -338,6 +342,7 @@ export function buildShareForSalePayload(input: ListShareForSaleParams): ListSha
     exitConfirmed: true,
     exitConfirmText: trimString(input.exitConfirmText)
   }
+  if (input.clientRequestId) payload.clientRequestId = trimString(input.clientRequestId)
 
   const shareId = trimOptionalString(input.shareId)
   const projectId = trimOptionalString(input.projectId)
@@ -368,6 +373,7 @@ export function buildCrowdfundingWithdrawPayload(input: CrowdfundingWithdrawPara
   if (projectId) {
     payload.projectId = projectId
   }
+  if (input.clientRequestId) payload.clientRequestId = trimString(input.clientRequestId)
 
   return payload
 }

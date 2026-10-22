@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient, ValueFee } from '@prisma/client'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import { createHttpError } from '../routes/admin-helpers.js'
 
@@ -15,10 +16,11 @@ export const valueFeeBaseSchema = z.object({
   scope: z.record(z.unknown()).default({}),
   required: z.boolean().default(false),
   defaultSelected: z.boolean().default(false),
+  sort: z.number().int().min(0).max(100000).default(0),
   maxDays: z.number().int().positive().max(365).nullable().default(null)
 }).strict()
 
-export const valueFeeCreateSchema = valueFeeBaseSchema.superRefine((value, ctx) => {
+export function validateValueFeeRules(value: z.infer<typeof valueFeeBaseSchema>, ctx: z.RefinementCtx) {
   if (value.scopeType === 'store' && !Array.isArray(value.scope.storeIds)) {
     ctx.addIssue({ code: 'custom', path: ['scope', 'storeIds'], message: '门店范围必须选择至少一个门店' })
   }
@@ -26,9 +28,11 @@ export const valueFeeCreateSchema = valueFeeBaseSchema.superRefine((value, ctx) 
     ctx.addIssue({ code: 'custom', path: ['scope', 'resourceType'], message: '资源范围必须选择资源类型' })
   }
   if (value.pricingUnit !== 'per_day' && value.maxDays !== null) {
-    ctx.addIssue({ code: 'custom', path: ['maxDays'], message: '只有按天计费可以设置最长天数' })
+    ctx.addIssue({ code: 'custom', path: ['maxDays'], message: '只有按日计费可以设置收费封顶天数' })
   }
-})
+}
+
+export const valueFeeCreateSchema = valueFeeBaseSchema.superRefine(validateValueFeeRules)
 
 export type ValueFeeCreateInput = z.infer<typeof valueFeeCreateSchema>
 
@@ -58,7 +62,7 @@ export function toValueFeePayload(item: Pick<ValueFee, 'id' | 'code' | 'name' | 
 
 export async function listValueFees(prisma: Prisma.TransactionClient | PrismaClient, input: { page: number; pageSize: number; keyword?: string; businessLine?: string; status?: string; pricingUnit?: string }) {
   const where: Prisma.ValueFeeWhereInput = {
-    ...(input.keyword ? { OR: [{ name: { contains: input.keyword, mode: 'insensitive' } }, { code: { contains: input.keyword, mode: 'insensitive' } }] } : {}),
+    ...(input.keyword ? await insensitiveWhere(prisma, 'ValueFee', ['name', 'code'], input.keyword) : {}),
     ...(input.businessLine ? { businessLine: input.businessLine } : {}),
     ...(input.status ? { status: input.status } : {}),
     ...(input.pricingUnit ? { pricingUnit: input.pricingUnit } : {})
@@ -84,10 +88,13 @@ export async function findActiveValueFeeByCode(
   })
 }
 
-export function calculateValueFeeAmount(item: Pick<ValueFee, 'priceCents' | 'pricingUnit'>, quantity: number) {
+export function calculateValueFeeAmount(item: Pick<ValueFee, 'priceCents' | 'pricingUnit'> & { maxDays?: number | null }, quantity: number) {
   const normalizedQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1
+  const billableQuantity = item.pricingUnit === 'per_day' && item.maxDays != null
+    ? Math.min(normalizedQuantity, item.maxDays)
+    : normalizedQuantity
   return item.pricingUnit === 'per_day' || item.pricingUnit === 'per_person' || item.pricingUnit === 'per_km'
-    ? Math.round(item.priceCents * normalizedQuantity)
+    ? Math.round(item.priceCents * billableQuantity)
     : item.priceCents
 }
 

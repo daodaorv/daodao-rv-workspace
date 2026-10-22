@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 
 export async function hasActiveSupplierBinding(tx: Prisma.TransactionClient, resourceType: 'campsite' | 'tour', resourceId: string, supplierIds: string[]) {
   if (!supplierIds.length) return true
@@ -95,6 +96,7 @@ export async function createProductSupplierSettlements(
   tx: Prisma.TransactionClient,
   input: { resourceType: 'campsite' | 'tour'; resourceId: string; sourceType: 'campsite' | 'tour'; sourceId: string; sourceNo: string; createdById: string; supplierCostSnapshot?: unknown }
 ) {
+  await acquireTransactionLock(tx, `supplier-settlement:${input.sourceType}:${input.sourceId}`)
   const rules = input.supplierCostSnapshot
     ? (input.supplierCostSnapshot as Array<{ supplierId: string; feeType: string; quotedCents: number; ruleVersion: number }>).map(rule => ({ ...rule, id: `${rule.supplierId}:${rule.feeType}`, version: rule.ruleVersion }))
     : []

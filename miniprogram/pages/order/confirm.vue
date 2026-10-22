@@ -457,10 +457,10 @@
 				<text class="total-label">总计</text>
 				<view class="total-price">
 					<text class="currency">¥</text>
-					<text class="price">{{ totalPrice }}</text>
+					<text class="price">{{ quoteLoading ? '计算中' : serverPriceDetail ? totalPrice : '待试算' }}</text>
 				</view>
 			</view>
-			<button class="submit-btn" @tap="handleSubmit">提交订单</button>
+			<button class="submit-btn" :disabled="quoteLoading || isSubmitting" @tap="handleSubmit">提交订单</button>
 		</view>
 	</view>
 </template>
@@ -474,6 +474,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import { storeToRefs } from 'pinia';
 import { requireLogin, isLoggedIn, buildRedirectUrl } from '@/utils/auth';
 import { calculatePrice, createOrder } from '@/api/order';
+import { NEXT_API_BASE_URL } from '@/config/api';
 import type { PriceDetail } from '@/types/order';
 import { useContactStore } from '@/stores/contact';
 import { getRentalRules } from '@/api/rules';
@@ -481,7 +482,9 @@ import type { RentalRuleResponse } from '@/api/rules';
 import { uploadDriverLicenseImage } from '@/api/upload';
 import { downloadPrivateAsset } from '@/utils/private-media';
 import { resolveImageUrl, resolveVehicleImageUrl } from '@/utils/image-url';
-import { createSpecialOfferOrder, getSpecialOfferDetail } from '@/api/special-offer';
+import { createSpecialOfferOrder, getSpecialOfferDetail, calculateSpecialOfferQuote } from '@/api/special-offer';
+import { getCustomerValueFees, buildFeeSelections, type CustomerValueFeeOption } from '@/api/value-fees';
+import { getRentalQuoteAmounts, normalizeSpecialOfferQuote } from '@/utils/rental-quote';
 import {
 	buildSpecialOfferPickupDateTime,
 	createEmptySpecialOfferDetail,
@@ -492,6 +495,9 @@ import {
 const orderType = ref<'normal' | 'special-offer'>('normal');
 const isSpecialOffer = computed(() => orderType.value === 'special-offer');
 const pageReady = ref(false);
+const feeCatalogError = ref('');
+const customerFeeOptions = ref<CustomerValueFeeOption[]>([]);
+const customerFeeQuoteVersion = ref('');
 const redirectUrl = ref('/pages/order/confirm');
 const channelCode = ref('');
 
@@ -686,6 +692,24 @@ const additionalServices = ref([
 	}
 ]);
 
+const loadCustomerFeeOptions = async () => {
+	feeCatalogError.value = '';
+	try {
+		const response = await getCustomerValueFees('rental', 'rental', { storeId: orderData.value.pickupStoreId || undefined, resourceType: 'vehicle', resourceId: orderData.value.vehicleId || undefined });
+		customerFeeOptions.value = response.data;
+		const insurance = response.data.filter(item => item.feeType.toLowerCase().includes('insurance'));
+		const services = response.data.filter(item => !item.feeType.toLowerCase().includes('insurance'));
+		if (insurance.length) {
+			insurancePlans.value = insurance.map(item => ({ code: item.feeId, name: item.name, price: item.price || 0, description: item.description || '' }));
+			selectedInsurance.value = Math.max(0, insurance.findIndex(item => item.defaultSelected || item.required));
+		}
+		additionalServices.value = services.map(item => ({ id: item.feeId, name: item.name, price: item.price || 0, unit: item.pricingUnit === 'per_day' ? '天' : item.pricingUnit === 'per_night' ? '晚' : item.pricingUnit === 'per_person' ? '人' : '次', selected: item.defaultSelected || item.required, description: item.description || '' }));
+	} catch (error) {
+		feeCatalogError.value = '费用目录加载失败，请稍后重试';
+		logger.warn(feeCatalogError.value, error);
+	}
+};
+
 // 优惠券
 const selectedCoupon = ref<any>(null);
 // 详情弹窗
@@ -696,6 +720,10 @@ const detailPopup = ref({
 	content: ''
 });
 const serverPriceDetail = ref<PriceDetail | null>(null);
+const quoteLoading = ref(false);
+let quoteRequestId = 0;
+const quotedAmounts = computed(() => getRentalQuoteAmounts(serverPriceDetail.value));
+const orderIdempotencyKey = ref('');
 
 // 计算租赁天数
 const rentalDays = computed(() => {
@@ -712,26 +740,17 @@ const rentalDays = computed(() => {
 
 // 计算基础租金
 const basePrice = computed(() => {
-	if (isSpecialOffer.value) {
-		// 特惠套餐使用套餐价格
-		return specialOfferData.value.packagePrice;
-	}
-	return orderData.value.dailyPrice * rentalDays.value;
+	return quotedAmounts.value.rentalFee;
 });
 
 // 计算保险费用
 const insurancePrice = computed(() => {
-	return insurancePlans.value[selectedInsurance.value].price * rentalDays.value;
+	return quotedAmounts.value.insuranceFee;
 });
 
 // 计算附加服务费用
 const servicesPrice = computed(() => {
-	return additionalServices.value.reduce((total, service) => {
-		if (service.selected) {
-			return total + (service.unit === '天' ? service.price * rentalDays.value : service.price);
-		}
-		return total;
-	}, 0);
+	return quotedAmounts.value.serviceFee;
 });
 
 const selectedAdditionalServices = computed(() => {
@@ -746,6 +765,15 @@ const selectedAdditionalServices = computed(() => {
 			totalPrice: Number((service.price * (service.unit === '天' ? rentalDays.value : 1)).toFixed(2))
 		}));
 });
+
+const selectedFeeSelections = computed(() => buildFeeSelections([
+	...customerFeeOptions.value.map(item => ({
+		feeId: item.feeId,
+		version: item.version,
+		quantity: item.feeId === insurancePlans.value[selectedInsurance.value]?.code ? 1 : (additionalServices.value.find(service => service.id === item.feeId)?.selected ? 1 : 1),
+		selected: item.feeId === insurancePlans.value[selectedInsurance.value]?.code || Boolean(additionalServices.value.find(service => service.id === item.feeId)?.selected)
+	}))
+]));
 
 // 计算异地还车距离(公里)
 const remoteReturnDistance = computed(() => {
@@ -769,22 +797,12 @@ const remoteReturnFee = computed(() => {
 
 // 计算优惠券抵扣
 const couponDiscount = computed(() => {
-	if (!selectedCoupon.value || isSpecialOffer.value) return 0;
-    // 优惠券返回 amount 或 discount，优先使用 amount。
-	const coupon = selectedCoupon.value;
-	if (typeof coupon.amount === 'number') {
-		return coupon.amount;
-	}
-	if (typeof coupon.discount === 'number') {
-		return coupon.discount;
-	}
-	return 0;
+	return quotedAmounts.value.couponDiscount;
 });
 
 // 计算总价
 const totalPrice = computed(() => {
-	const total = basePrice.value + insurancePrice.value + servicesPrice.value + remoteReturnFee.value - couponDiscount.value;
-	return Math.max(total, 0);
+	return quotedAmounts.value.payableAmount;
 });
 
 const contactActions = computed(() => {
@@ -1179,28 +1197,52 @@ const loadRentalNotices = async () => {
 };
 
 const refreshServerPrice = async () => {
-	if (isSpecialOffer.value || !orderData.value.vehicleId || !orderData.value.pickupStoreId || !orderData.value.returnStoreId) {
-		serverPriceDetail.value = null;
+	const requestId = ++quoteRequestId;
+	serverPriceDetail.value = null;
+	quoteLoading.value = false;
+	if (!orderData.value.vehicleId || !orderData.value.pickupStoreId || !orderData.value.returnStoreId) {
 		return;
 	}
 
+	quoteLoading.value = true;
 	try {
-		serverPriceDetail.value = await calculatePrice({
+		if (feeCatalogError.value) throw new Error(feeCatalogError.value);
+		const quote = isSpecialOffer.value ? normalizeSpecialOfferQuote(await calculateSpecialOfferQuote({
+			offerId: specialOfferData.value.id,
+			pickupDate: orderData.value.pickupDate,
+			pickupTime: orderData.value.pickupTime,
+			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
+			selectedServices: [], couponCode: ''
+		})) : await calculatePrice({
 			vehicleId: orderData.value.vehicleId,
 			pickupStoreId: orderData.value.pickupStoreId,
 			returnStoreId: orderData.value.returnStoreId,
 			pickupTime: `${orderData.value.pickupDate} ${orderData.value.pickupTime}:00`,
 			returnTime: `${orderData.value.returnDate} ${orderData.value.returnTime}:00`,
+			feeSelections: selectedFeeSelections.value,
 			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
 			insurancePlanName: insurancePlans.value[selectedInsurance.value]?.name || '',
 			additionalServices: selectedAdditionalServices.value,
 			couponId: selectedCoupon.value?.id || ''
 		});
+		if (requestId !== quoteRequestId) return;
+		serverPriceDetail.value = quote;
+		if (serverPriceDetail.value) serverPriceDetail.value.priceVersion = String((serverPriceDetail.value as any).priceVersion || '');
+		customerFeeQuoteVersion.value = String((serverPriceDetail.value as any).quoteVersion || '');
 	} catch (error) {
+		if (requestId !== quoteRequestId) return;
 		serverPriceDetail.value = null;
-		logger.warn('服务端订单报价暂不可用，提交时将由服务端重新校验', error);
+		logger.warn('服务端订单报价暂不可用，请重新试算后提交', error);
+	} finally {
+		if (requestId === quoteRequestId) quoteLoading.value = false;
 	}
 };
+
+watch([selectedInsurance, selectedAdditionalServices, selectedCoupon,
+	() => orderData.value.pickupDate, () => orderData.value.pickupTime,
+	() => orderData.value.returnDate, () => orderData.value.returnTime], () => {
+	if (pageReady.value) void refreshServerPrice();
+}, { deep: true });
 
 const openNoticePopup = async () => {
 	if (!rentalNotice.value.sections.length && !noticesLoading.value) {
@@ -1370,11 +1412,13 @@ onLoad(async (options: any) => {
 		return;
 	}
 	await setupOrderPage(cachedRouteParams);
+	await loadCustomerFeeOptions();
 });
 
 onShow(async () => {
 	if (!pageReady.value && cachedRouteParams && isLoggedIn()) {
 		await setupOrderPage(cachedRouteParams);
+			await loadCustomerFeeOptions();
 	}
 });
 
@@ -1468,10 +1512,14 @@ const handleSubmit = async () => {
 	uni.showLoading({ title: '提交中...' });
 
 	try {
+		await refreshServerPrice();
+		if (quoteLoading.value || !serverPriceDetail.value) throw new Error('订单报价暂不可用，请稍后重试');
+		const submittedQuoteId = quoteRequestId;
 		// 联系人保存和订单创建必须处于同一条可恢复的提交链路中。
 		// 联系人接口返回 401 时，request 层会清理本地会话；此处统一捕获，
 		// 避免异常发生在 try 外导致按钮看起来无响应。
 		const contactId = await persistContactIfNeeded();
+		if (submittedQuoteId !== quoteRequestId || quoteLoading.value || !serverPriceDetail.value) throw new Error('订单选项已变化，请确认最新报价后重新提交');
 		const renterInfo = {
 			id: contactId,
 			contactId,
@@ -1498,6 +1546,8 @@ const handleSubmit = async () => {
 			returnStoreId,
 			pickupTime,
 			returnTime,
+			feeSelections: selectedFeeSelections.value,
+			quoteVersion: customerFeeQuoteVersion.value || undefined,
 			insuranceType: insurancePlans.value[selectedInsurance.value]?.code || '',
 			insurancePlanName: insurancePlans.value[selectedInsurance.value]?.name || '',
 			additionalServices: selectedAdditionalServices.value,
@@ -1510,6 +1560,17 @@ const handleSubmit = async () => {
 			},
 			remarks: `租车人：${renterInfo.name}，电话：${renterInfo.phone}`
 		};
+		if (NEXT_API_BASE_URL) {
+			if (!serverPriceDetail.value?.priceVersion || !Number.isFinite(Number(serverPriceDetail.value.totalAmount))) {
+				throw new Error('订单价格版本缺失，请重新试算');
+			}
+			orderIdempotencyKey.value ||= `rental-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+			Object.assign(orderParams, {
+				totalAmount: serverPriceDetail.value.totalAmount,
+				priceVersion: serverPriceDetail.value.priceVersion,
+				idempotencyKey: orderIdempotencyKey.value
+			});
+		}
 
 		if (!orderParams.pickupStoreId || !orderParams.returnStoreId) {
 			throw new Error('门店信息缺失，请返回重新选择门店');

@@ -225,7 +225,7 @@ function buildMessageWhere(query: z.infer<typeof listMessagesQuerySchema>) {
       { id: { contains: query.keyword } },
       { title: { contains: query.keyword } },
       { content: { contains: query.keyword } },
-      { metadata: { path: ['failureReason'], string_contains: query.keyword } },
+      { metadata: { path: "$.failureReason", string_contains: query.keyword } },
       {
         recipient: {
           is: {

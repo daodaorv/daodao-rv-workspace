@@ -38,8 +38,8 @@ async function login(phone: string) {
 }
 
 async function cleanupCampsiteArtifacts() {
-  await prisma.$executeRawUnsafe('DELETE FROM "CampsiteBookingPayment"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "CampsiteBooking"').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CampsiteBookingPayment`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `CampsiteBooking`").catch(() => undefined)
   await prisma.walletTransaction.deleteMany({ where: { accountId: customerId, source: 'campsite_payment' } }).catch(() => undefined)
   await prisma.account.update({
     where: { id: customerId },

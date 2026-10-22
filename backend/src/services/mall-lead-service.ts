@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { insensitiveWhere } from '../lib/mysql-search.js'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { createHttpError, getAdminDataScope } from '../routes/admin-helpers.js'
@@ -11,7 +12,7 @@ export async function registerMallLeadActions(app: FastifyInstance) {
     const lead = await app.prisma.salesLead.findUnique({ where: { id }, include: { listing: { select: { storeId: true } } } })
     if (!lead) throw createHttpError(404, '销售线索不存在')
     if (scope.type === 'store' && (!scope.storeId || lead.listing?.storeId !== scope.storeId)) throw createHttpError(403, '不能查看其他门店接待人员')
-    return success(await app.prisma.account.findMany({ where: { userType: { in: ['pc_admin', 'mobile_admin'] }, status: 'active', OR: [{ userType: 'pc_admin', adminStoreId: null }, ...(lead.listing?.storeId ? [{ adminStoreId: lead.listing.storeId }] : [])], ...(keyword ? { nickname: { contains: keyword, mode: 'insensitive' as const } } : {}) }, select: { id: true, nickname: true }, take: 50, orderBy: [{ nickname: 'asc' }, { id: 'asc' }] }))
+    return success(await app.prisma.account.findMany({ where: { userType: { in: ['pc_admin', 'mobile_admin'] }, status: 'active', OR: [{ userType: 'pc_admin', adminStoreId: null }, ...(lead.listing?.storeId ? [{ adminStoreId: lead.listing.storeId }] : [])], ...(keyword ? await insensitiveWhere(app.prisma, 'Account', ['nickname'], keyword) : {}) }, select: { id: true, nickname: true }, take: 50, orderBy: [{ nickname: 'asc' }, { id: 'asc' }] }))
   })
   for (const action of ['assign', 'stage'] as const) {
     app.post(`/v1/mall/leads/:id/${action}`, { preHandler: [app.authenticate] }, async (request: FastifyRequest) => {
@@ -19,7 +20,7 @@ export async function registerMallLeadActions(app: FastifyInstance) {
       const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
       const body = z.object({ assigneeId: z.string().min(1).optional(), status: z.enum(['new', 'contacted', 'viewing', 'negotiating', 'won', 'lost']).optional(), expectedVersion: z.coerce.date(), reason: z.string().trim().min(1).max(300) }).strict().parse(request.body)
       const result = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "SalesLead" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`SalesLead\` WHERE \`id\` = ${id} FOR UPDATE`
         const lead = await tx.salesLead.findUnique({ where: { id }, include: { listing: { select: { storeId: true } } } })
         if (!lead) throw createHttpError(404, '销售线索不存在')
         if (scope.type === 'store' && (!scope.storeId || lead.listing?.storeId !== scope.storeId)) throw createHttpError(403, '不能操作其他门店线索')

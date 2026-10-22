@@ -72,7 +72,7 @@ export async function updateProfile(
   }
   const ossConfig = await resolveOssConfig(prisma)
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${accountId} FOR UPDATE`
+    await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${accountId} FOR UPDATE`
     const asset = input.avatarAssetId ? await tx.fileAsset.findUnique({ where: { id: input.avatarAssetId } }) : null
     if (input.avatarAssetId && (!asset || asset.uploadedBy !== accountId || asset.storageProvider !== 'oss' || !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(asset.mimeType) || !matchesMediaObjectKey(asset.objectKey, { domain: 'users', entityId: accountId, purpose: 'avatar', visibility: 'public' }, ossConfig.pathPrefix))) {
       throw createBusinessHttpError(400, '头像资源不存在或无权使用')

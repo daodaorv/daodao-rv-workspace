@@ -12,14 +12,14 @@ import {
 } from './isolated-http-test.lib.mjs'
 
 test('cooperation scripts reject preserved databases and missing run token', () => {
-  const url = 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_run-abc123'
+  const url = 'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_run-abc123'
   assert.throws(() => assertCooperationScriptTarget(url.replace('daodao_test_run_run-abc123', 'daodao_test'), 'token'), /temporary/)
   assert.throws(() => assertCooperationScriptTarget(url, ''), /token/)
   assert.equal(assertCooperationScriptTarget(url, 'token'), 'daodao_test_run_run-abc123')
 })
 
 test('cooperation scripts reject a backend connected to another database', async () => {
-  const url = 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_run-abc123'
+  const url = 'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_run-abc123'
   await assert.rejects(
     verifyCooperationBackendIdentity(url, 'token', async () => ({ ok: true, json: async () => ({ data: { databaseName: 'daodao_dev' } }) })),
     /identity/
@@ -56,17 +56,18 @@ test('creates and drops only the registered temporary database through the admin
     async $disconnect() { calls.push(['disconnect']) }
   }
 
-  const databaseUrl = 'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_run-abc123'
+  const databaseUrl = 'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_run-abc123'
   await ensureTemporaryDatabase(databaseUrl, FakePrismaClient)
   await dropTemporaryDatabase(databaseUrl, 'daodao_test_run_run-abc123', FakePrismaClient)
 
   assert.deepEqual(calls, [
-    ['constructor', 'postgresql://tester:secret@127.0.0.1:5432/postgres'],
-    ['query', 'SELECT 1 AS exists FROM pg_database WHERE datname = $1', 'daodao_test_run_run-abc123'],
-    ['execute', 'CREATE DATABASE "daodao_test_run_run-abc123"'],
+    ['constructor', 'mysql://tester:secret@127.0.0.1:3306/information_schema'],
+    ['query', 'SELECT 1 AS found FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', 'daodao_test_run_run-abc123'],
+    ['execute', 'CREATE DATABASE `daodao_test_run_run-abc123` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'],
     ['disconnect'],
-    ['constructor', 'postgresql://tester:secret@127.0.0.1:5432/postgres'],
-    ['execute', 'DROP DATABASE "daodao_test_run_run-abc123"'],
+    ['constructor', 'mysql://tester:secret@127.0.0.1:3306/information_schema'],
+    ['execute', 'DROP DATABASE `daodao_test_run_run-abc123`'],
+    ['query', 'SELECT 1 AS found FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', 'daodao_test_run_run-abc123'],
     ['disconnect']
   ])
 })
@@ -80,10 +81,37 @@ test('rejects an existing run database instead of reusing it', async () => {
   }
 
   await assert.rejects(
-    ensureTemporaryDatabase('postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_run-abc123', FakePrismaClient),
+    ensureTemporaryDatabase('mysql://tester:secret@127.0.0.1:3306/daodao_test_run_run-abc123', FakePrismaClient),
     /already exists/
   )
   assert.deepEqual(calls, [])
+})
+
+test('rejects non-MySQL and remote administration before constructing a client', async () => {
+  class ForbiddenClient { constructor() { throw new Error('must not connect') } }
+  for (const url of [
+    'postgresql://tester:secret@127.0.0.1:5432/daodao_test_run_run-abc123',
+    'mysql://tester:secret@remote.example:3306/daodao_test_run_run-abc123'
+  ]) {
+    await assert.rejects(ensureTemporaryDatabase(url, ForbiddenClient), /local MySQL/)
+  }
+})
+
+test('fails closed when cleanup cannot verify that the exact run database is gone', async () => {
+  class FakePrismaClient {
+    async $executeRawUnsafe() {}
+    async $queryRawUnsafe() { return [{ found: 1 }] }
+    async $disconnect() {}
+  }
+  await assert.rejects(dropTemporaryDatabase(
+    'mysql://tester:secret@127.0.0.1:3306/daodao_test_run_run-abc123',
+    'daodao_test_run_run-abc123', FakePrismaClient
+  ), /cleanup could not be verified/)
+})
+
+test('rejects database names exceeding the MySQL 64 character limit', () => {
+  assert.throws(() => createIsolatedDatabaseName('a'.repeat(49)), /isolated database name/)
+  assert.equal(createIsolatedDatabaseName('a'.repeat(48)).length, 64)
 })
 
 test('does not drop a run database when this invocation did not create it', async () => {
@@ -95,7 +123,7 @@ test('does not drop a run database when this invocation did not create it', asyn
     async $disconnect() {}
   }
   const databaseName = 'daodao_test_run_run-abc123'
-  const databaseUrl = `postgresql://tester:secret@127.0.0.1:5432/${databaseName}`
+  const databaseUrl = `mysql://tester:secret@127.0.0.1:3306/${databaseName}`
 
   await assert.rejects(
     withTemporaryDatabase(databaseUrl, databaseName, FakePrismaClient, async () => { throw new Error('must not run') }),
@@ -113,14 +141,14 @@ test('drops the owned run database when the test body fails', async () => {
     async $disconnect() {}
   }
   const databaseName = 'daodao_test_run_run-abc123'
-  const databaseUrl = `postgresql://tester:secret@127.0.0.1:5432/${databaseName}`
+  const databaseUrl = `mysql://tester:secret@127.0.0.1:3306/${databaseName}`
 
   await assert.rejects(
     withTemporaryDatabase(databaseUrl, databaseName, FakePrismaClient, async () => { throw new Error('test body failed') }),
     /test body failed/
   )
   assert.deepEqual(calls, [
-    `CREATE DATABASE "${databaseName}"`,
-    `DROP DATABASE "${databaseName}"`
+    'CREATE DATABASE `' + databaseName + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+    'DROP DATABASE `' + databaseName + '`'
   ])
 })

@@ -20,7 +20,7 @@ export function costPeriodsOverlap(a: { effectiveFrom: Date; effectiveTo: Date |
 
 export async function createVehicleCost(tx: Prisma.TransactionClient, vehicleId: string, createdById: string, input: z.output<typeof vehicleCostSchema>) {
   // Serialize changes for a vehicle so concurrent requests cannot introduce overlapping costs.
-  const vehicles = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`
+  const vehicles = await tx.$queryRaw<Array<{ id: string }>>`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${vehicleId} FOR UPDATE`
   if (!vehicles.length) throw createHttpError(404, '车辆不存在')
   const records = await tx.vehicleCostRecord.findMany({ where: { vehicleId, costType: input.costType } })
   if (records.some(record => costPeriodsOverlap(record, input))) throw createHttpError(409, '成本生效区间与已有记录重叠')
@@ -43,7 +43,7 @@ export async function snapshotVehicleCosts(tx: Prisma.TransactionClient, vehicle
 }
 
 export async function reviseVehicleCost(tx: Prisma.TransactionClient, vehicleId: string, recordId: string, createdById: string, input: z.output<typeof vehicleCostSchema>) {
-  await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`Vehicle\` WHERE \`id\` = ${vehicleId} FOR UPDATE`
   const previous = await tx.vehicleCostRecord.findFirst({ where: { id: recordId, vehicleId } })
   if (!previous) throw createHttpError(404, '成本记录不存在')
   if (previous.costType !== input.costType || previous.effectiveTo !== null || input.effectiveFrom <= previous.effectiveFrom) {

@@ -50,7 +50,7 @@ export async function registerAdminSupplierSettlementRoutes(app: FastifyInstance
     await financeOnly(app, request)
     const body = z.object({ settlementIds: z.array(z.string().min(1)).min(1).max(500) }).strict().parse(request.body)
     const batch = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupplierSettlement" WHERE "id" IN (${Prisma.join(body.settlementIds)}) ORDER BY "id" FOR UPDATE`)
+      await tx.$queryRaw(Prisma.sql`SELECT \`id\` FROM \`SupplierSettlement\` WHERE \`id\` IN (${Prisma.join(body.settlementIds)}) ORDER BY \`id\` FOR UPDATE`)
        const rows = await tx.supplierSettlement.findMany({ where: { id: { in: body.settlementIds }, status: 'approved', batchId: null, approvedCents: { gt: 0 } }, select: { id: true, subjectId: true, approvedCents: true } })
        if (rows.length !== body.settlementIds.length) throw createHttpError(409, '存在未批准、已入批次或不存在的应付记录')
        const subjectIds = [...new Set(rows.map(row => row.subjectId))]
@@ -77,7 +77,7 @@ export async function registerAdminSupplierSettlementRoutes(app: FastifyInstance
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ paymentReference: z.string().trim().min(1).max(120), paymentProofAssetIds: z.array(z.string().trim().min(1).max(200)).max(20).default([]) }).strict().parse(request.body)
     const batch = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SettlementBatch" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SettlementBatch\` WHERE \`id\` = ${id} FOR UPDATE`
        const current = await tx.settlementBatch.findFirst({ where: { id, batchType: 'supplier', status: 'approved' }, select: { id: true, totalCents: true, settlementAccountId: true } })
        if (!current) throw createHttpError(409, '结算批次不存在、未复核或已登记付款')
        if (current.settlementAccountId) {
@@ -104,10 +104,10 @@ export async function registerAdminSupplierSettlementRoutes(app: FastifyInstance
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SettlementBatch" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SettlementBatch\` WHERE \`id\` = ${id} FOR UPDATE`
       const batch = await tx.settlementBatch.findFirst({ where: { id, batchType: 'supplier' } })
       if (!batch || !['draft', 'approved'].includes(batch.status)) throw createHttpError(409, '只能撤回尚未登记付款的批次')
-      await tx.$queryRaw`SELECT "id" FROM "SupplierSettlement" WHERE "batchId" = ${id} ORDER BY "id" FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SupplierSettlement\` WHERE \`batchId\` = ${id} ORDER BY \`id\` FOR UPDATE`
       const settlements = await tx.supplierSettlement.findMany({ where: { batchId: id } })
       if (!settlements.length || settlements.some(row => row.paidCents !== 0 || row.status !== 'approved')) throw createHttpError(409, '批次明细状态异常，不能撤回')
       await tx.adminAuditLog.create({ data: { module: 'supplier_settlement', action: 'supplier.batch.cancel', actorId: request.user.sub,
@@ -167,7 +167,7 @@ export async function registerAdminSupplierSettlementRoutes(app: FastifyInstance
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const body = z.object({ reference: z.string().trim().min(1).max(120), amountCents: z.number().int().positive().max(2147483647), reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SupplierSettlement" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SupplierSettlement\` WHERE \`id\` = ${id} FOR UPDATE`
       const settlement = await tx.supplierSettlement.findUnique({ where: { id } })
       if (!settlement) throw createHttpError(404, '供应商应付不存在')
       const existing = await tx.supplierSettlementCredit.findUnique({ where: { settlementId_reference: { settlementId: id, reference: body.reference } } })
@@ -184,7 +184,7 @@ export async function registerAdminSupplierSettlementRoutes(app: FastifyInstance
     const { id, creditId } = z.object({ id: z.string().min(1), creditId: z.string().min(1) }).parse(request.params)
     const body = z.object({ approved: z.boolean(), reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
     return success(await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "SupplierSettlement" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`SupplierSettlement\` WHERE \`id\` = ${id} FOR UPDATE`
       const settlement = await tx.supplierSettlement.findUnique({ where: { id } })
       const credit = await tx.supplierSettlementCredit.findFirst({ where: { id: creditId, settlementId: id } })
       if (!settlement || !credit) throw createHttpError(404, '应付或调整记录不存在')

@@ -78,36 +78,32 @@ async function cleanupContentOperationsFixture() {
     }
   })
   await ignoreMissingTable(
-    prisma.$executeRawUnsafe('DELETE FROM "ContentPagePublication" WHERE "pageKey" = $1', TEST_DECORATION_PAGE_KEY)
+    prisma.$executeRawUnsafe("DELETE FROM `ContentPagePublication` WHERE `pageKey` = ?", TEST_DECORATION_PAGE_KEY)
   )
   await ignoreMissingTable(
-    prisma.$executeRawUnsafe('DELETE FROM "ContentPageVersion" WHERE "pageKey" = $1', TEST_DECORATION_PAGE_KEY)
+    prisma.$executeRawUnsafe("DELETE FROM `ContentPageVersion` WHERE `pageKey` = ?", TEST_DECORATION_PAGE_KEY)
   )
   await ignoreMissingTable(
-    prisma.$executeRawUnsafe('DELETE FROM "ContentPageBlock" WHERE "pageKey" = $1', TEST_DECORATION_PAGE_KEY)
+    prisma.$executeRawUnsafe("DELETE FROM `ContentPageBlock` WHERE `pageKey` = ?", TEST_DECORATION_PAGE_KEY)
   )
   await ignoreMissingTable(
-    prisma.$executeRawUnsafe('DELETE FROM "ContentPage" WHERE "key" = $1', TEST_DECORATION_PAGE_KEY)
+    prisma.$executeRawUnsafe("DELETE FROM `ContentPage` WHERE `key` = ?", TEST_DECORATION_PAGE_KEY)
   )
   await ignoreMissingTable(
     prisma.$executeRawUnsafe(
-      'DELETE FROM "UserFeedbackTicket" WHERE "title" LIKE $1 OR "content" LIKE $2',
-      '%content ops contract%',
-      '%content ops contract%'
+      "DELETE FROM `UserFeedbackTicket` WHERE `title` LIKE ? OR `content` LIKE ?", '%content ops contract%', '%content ops contract%'
     )
   )
   await ignoreMissingTable(
     prisma.$executeRawUnsafe(
-      'DELETE FROM "AgreementVersion" WHERE "type" = $1 AND "version" = $2',
-      TEST_AGREEMENT_TYPE,
-      TEST_AGREEMENT_VERSION
+      "DELETE FROM `AgreementVersion` WHERE `type` = ? AND `version` = ?", TEST_AGREEMENT_TYPE, TEST_AGREEMENT_VERSION
     )
   )
   await ignoreMissingTable(
-    prisma.$executeRawUnsafe('DELETE FROM "CommunityRecommendation" WHERE "postId" = $1', TEST_POST_ID)
+    prisma.$executeRawUnsafe("DELETE FROM `CommunityRecommendation` WHERE `postId` = ?", TEST_POST_ID)
   )
   await ignoreMissingTable(
-    prisma.$executeRawUnsafe('DELETE FROM "CommunityTopic" WHERE "name" = $1', TEST_TOPIC_NAME)
+    prisma.$executeRawUnsafe("DELETE FROM `CommunityTopic` WHERE `name` = ?", TEST_TOPIC_NAME)
   )
   await prisma.helpArticle.deleteMany({ where: { id: TEST_HELP_ARTICLE_ID } })
   await prisma.helpCategory.deleteMany({ where: { id: TEST_HELP_CATEGORY_ID } })
@@ -198,16 +194,16 @@ describe('admin content page decoration contracts', () => {
     expect(warmupResponse.statusCode).toBe(200)
 
     await ignoreMissingTable(
-      prisma.$executeRawUnsafe('DELETE FROM "ContentPagePublication" WHERE "pageKey" = $1', 'hosting')
+      prisma.$executeRawUnsafe("DELETE FROM `ContentPagePublication` WHERE `pageKey` = ?", 'hosting')
     )
     await ignoreMissingTable(
-      prisma.$executeRawUnsafe('DELETE FROM "ContentPageVersion" WHERE "pageKey" = $1', 'hosting')
+      prisma.$executeRawUnsafe("DELETE FROM `ContentPageVersion` WHERE `pageKey` = ?", 'hosting')
     )
     await ignoreMissingTable(
-      prisma.$executeRawUnsafe('DELETE FROM "ContentPageBlock" WHERE "pageKey" = $1', 'hosting')
+      prisma.$executeRawUnsafe("DELETE FROM `ContentPageBlock` WHERE `pageKey` = ?", 'hosting')
     )
     await ignoreMissingTable(
-      prisma.$executeRawUnsafe('DELETE FROM "ContentPage" WHERE "key" = $1', 'hosting')
+      prisma.$executeRawUnsafe("DELETE FROM `ContentPage` WHERE `key` = ?", 'hosting')
     )
 
     const response = await app.inject({

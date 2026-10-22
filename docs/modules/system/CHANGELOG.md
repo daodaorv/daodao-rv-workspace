@@ -1590,3 +1590,13 @@
 - CI：三个工作流以 runner 内 `daodao_dev` 作为本机连接源，由仓库编排器按次创建、迁移、seed、核对身份并回收 `daodao_test_run_*`；发布前验证改用根级 `npm test` 并执行 PC 覆盖率门禁。完整测试入口安装锁文件对应的 Playwright Chromium。
 - 验证：本地 YAML 解析、`git diff --check` 与 `npm run check:reception`；GitHub Actions 实跑结果以对应 PR 检查为准。
 - 兼容/回滚：不更改业务接口或生产数据库；若 CI 回退，须保持写入型测试仅使用按次临时库，不恢复固定测试库或绕过 `/ready/identity`。
+
+## 2026-10-21 · v2026.10.21-local-mysql-node
+
+- 代码/数据库：Prisma 切换 MySQL，独立基线及业务约束迁移，保留原 PostgreSQL 200 条迁移归档；事务锁、JSON/原生 SQL、seed 和临时测试库编排改为 MySQL。新增启动时连接协议、实际数据库身份及 MySQL 8.4+ 版本门禁；后端默认端口改为 3201。会员权益来源保留普通索引，允许一次购买发放多项权益；显式大小写无关搜索用参数化 LOWER 恢复，唯一键继续 binary。
+- 本地入口：`dev:all` / `dev:refresh` / `dev:status` 不调用 Docker，只读核对本地 MySQL 迁移状态后启动本机后端及管理端；管理端默认访问 `127.0.0.1:3201/api`，保留环境变量覆盖。原 PostgreSQL Compose 不支持当前 MySQL 后端，不能直接用于启动本工作区。
+- 数据证据：转换工具备份经 `pg_restore --list` 检查；182 表、314 行逐行 SHA-256 比对通过，278 个外键关系无孤儿；校正时间字段时显式按 UTC 处理，并兼容 Windows MySQL 元数据表名小写。备份及验证报告在忽略目录 `backend/storage/db-backups/mysql-conversion-2026-10-21T14-11-00-680Z`。未重置开发库，其他项目数据库保持不变。
+- 验证：根 lint/typecheck、PC build、Prisma generate 和完整 `npm test` 均退出 0；后端 181 文件/963 项，PC 单元 124 文件/850 项，Chromium 26 项，运行脚本门禁 78 项全部通过，其余端与隔离 HTTP 完成。独立临时库额外通过 MySQL schema/约束/回滚检查并精确清理。索引异常恢复后增量刷新成功、MCP 状态 ready。具体日志和验收边界见 `docs/development-environment.md` 同批记录。
+- 文档：更新根 `AGENTS.md`、`README.md`、`docs/development-environment.md`、`docs/项目现状总览.md`、`docs/文档索引.md`、`docs/项目治理台账-2026-10-14.md`；实施计划留档，不作为当前运行事实源。
+- 专业协作：前阶段数据库/运行时/测试工具 Agent 分工实施；最终 `local_mysql_final_review`（Code Reviewer）只读审查锁、隔离、启动和搜索，采纳搜索回归发现；`mysql_membership_fix`、`mysql_search_fix`（Backend Architect）分别修复会员和非会员搜索，Codex 独立整合、数据校验及全量验收。未采纳建议：无；生产发布不在本批范围。
+- 兼容与回滚：API 和权限契约不变；原库、Docker 卷/镜像及文件副本保留。恢复旧链路需使用改造前代码和 PostgreSQL schema，不能把当前 MySQL 后端直接连旧库。宽泛搜索暂以匹配 ID 中间集组合原筛选，大数据量性能待另行验收。生产数据库迁移、真实支付/电子签/微信及真机不在本批授权范围。

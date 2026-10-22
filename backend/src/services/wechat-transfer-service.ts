@@ -17,7 +17,7 @@ export async function submitWalletWechatTransfer(input: { withdrawalId: string }
     const existing = await tx.walletTransfer.findUnique({ where: { withdrawalId: withdrawal.id } })
     if (existing) return existing
     const identity = await tx.customerIdentity.findFirst({
-      where: { accountId: withdrawal.accountId, channel: 'wechat', metadata: { path: ['appId'], equals: config.appId } },
+      where: { accountId: withdrawal.accountId, channel: 'wechat', metadata: { path: "$.appId", equals: config.appId } },
       orderBy: { updatedAt: 'desc' }
     })
     if (!identity?.externalId) throw paymentError('未绑定当前支付小程序的微信身份，请重新授权后申请提现', 409)

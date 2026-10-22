@@ -101,8 +101,8 @@ async function resetWalletBalance(accountId: string, balance = 500000) {
 }
 
 async function cleanupWalletArtifacts(accountId: string) {
-  await prisma.$executeRawUnsafe(`DELETE FROM "WalletWithdrawal" WHERE "accountId" = '${accountId}'`).catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "WalletTransaction" WHERE "accountId" = '${accountId}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`WalletWithdrawal\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`WalletTransaction\` WHERE \`accountId\` = '${accountId}'`).catch(() => undefined)
 }
 
 async function createPendingOrder() {

@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import type { FastifyInstance } from 'fastify'
 import { notifyInboundAttention } from './operator-attention.js'
 import type { ReceptionInboundNotice } from './reception-inbound-notice.js'
@@ -14,7 +15,7 @@ type InboundText = {
 export async function receiveConversationInbound(app: FastifyInstance, input: InboundText) {
   const externalMessageId = `${input.channel}:${input.externalMessageId}`
   const result = await app.prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${input.channel}:${input.externalCustomerId}`}))`
+    await acquireTransactionLock(tx, `${input.channel}:${input.externalCustomerId}`)
     const duplicate = await tx.conversationMessage.findUnique({ where: { externalMessageId } })
     if (duplicate) return { duplicate: true as const, messageId: duplicate.id }
     const identity = await tx.customerIdentity.upsert({

@@ -1,13 +1,32 @@
 export const pricingUnitLabels = {
-  per_order: '每单',
-  per_day: '每天',
-  per_km: '每公里',
-  per_person: '每人',
-  fixed: '固定金额'
+  per_order: '元/单',
+  per_day: '元/日',
+  per_km: '元/公里',
+  per_person: '元/人',
+  fixed: '元/次'
 } as const
 
 export function pricingUnitLabel(value: string) {
   return pricingUnitLabels[value as keyof typeof pricingUnitLabels] || value
+}
+
+export const feeTypeLabels: Record<string, string> = {
+  insurance: '保险费',
+  service: '服务费',
+  store_service: '门店服务费',
+  additional_service: '附加服务费',
+  cross_city_return: '异地还车费',
+  cross_store_return: '跨门店还车费'
+}
+
+export function feeTypeLabel(value: string) {
+  return feeTypeLabels[value] || `待确认类型（${value}）`
+}
+
+export function valueFeePriceLabel(item: { priceCents: number; pricingUnit: string; maxDays: number | null }) {
+  const price = `${Number((item.priceCents / 100).toFixed(2))}${pricingUnitLabel(item.pricingUnit)}`
+  if (item.pricingUnit !== 'per_day') return price
+  return item.maxDays === null ? `${price}，不封顶` : `${price}，${item.maxDays}日封顶（最高${Number((item.priceCents * item.maxDays / 100).toFixed(2))}元）`
 }
 
 export function buildValueFeeQuery(input: { keyword?: string; businessLine?: string; status?: string; pricingUnit?: string; page?: number; pageSize?: number }) {
@@ -34,7 +53,7 @@ export function normalizeValueFeeDraft(input: { name: string; businessLine: stri
     description: input.description?.trim() || '',
     required: Boolean(input.required),
     defaultSelected: Boolean(input.defaultSelected),
-    maxDays: input.maxDays ?? null,
+    maxDays: input.pricingUnit === 'per_day' ? input.maxDays ?? null : null,
     sort: input.sort ?? 0
   }
 }

@@ -70,23 +70,23 @@ async function createHostingMediaFixture() {
 
 async function cleanupHostingArtifacts() {
   await prisma.$executeRawUnsafe(`
-    DELETE FROM "Vehicle"
-    WHERE "id" IN (
-      SELECT "vehicleId"
-      FROM "HostingOwnerCarApplication"
-      WHERE "id" NOT IN (
+    DELETE FROM \`Vehicle\`
+    WHERE \`id\` IN (
+      SELECT \`vehicleId\`
+      FROM \`HostingOwnerCarApplication\`
+      WHERE \`id\` NOT IN (
         'owner_car_seed_pending',
         'owner_car_seed_verify_pending',
         'owner_car_seed_verified'
       )
-      AND "vehicleId" IS NOT NULL
+      AND \`vehicleId\` IS NOT NULL
     )
   `).catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "sourceType" = 'owner_car_application'`).catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "HostingVehicleBinding" WHERE "id" LIKE 'binding_%'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`HostingVehicleBinding\` WHERE \`sourceType\` = 'owner_car_application'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`HostingVehicleBinding\` WHERE \`id\` LIKE 'binding_%'`).catch(() => undefined)
   await prisma.$executeRawUnsafe(`
-    DELETE FROM "HostingOwnerCarApplication"
-    WHERE "id" NOT IN (
+    DELETE FROM \`HostingOwnerCarApplication\`
+    WHERE \`id\` NOT IN (
       'owner_car_seed_pending',
       'owner_car_seed_verify_pending',
       'owner_car_seed_verified'
@@ -95,9 +95,9 @@ async function cleanupHostingArtifacts() {
   await prisma.mediaPromotionJob.deleteMany({ where: { ownerType: 'hosting_owner_car_application' } }).catch(() => undefined)
   await prisma.fileAsset.deleteMany({ where: { uploadedBy: customerAccountId, kind: 'test-hosting' } }).catch(() => undefined)
   await prisma.mediaUploadSession.deleteMany({ where: { createdBy: customerAccountId, domain: 'hosting' } }).catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "HostingPurchaseApplication"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "WalletWithdrawal"').catch(() => undefined)
-  await prisma.$executeRawUnsafe('DELETE FROM "WalletTransaction"').catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `HostingPurchaseApplication`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `WalletWithdrawal`").catch(() => undefined)
+  await prisma.$executeRawUnsafe("DELETE FROM `WalletTransaction`").catch(() => undefined)
 
   if (!customerAccountId) {
     return
@@ -188,18 +188,18 @@ async function cleanupHostingArtifacts() {
 
 async function ensureHostingVehicleBinding(vehicleId = 'vehicle_001') {
   await prisma.$executeRawUnsafe(`
-    INSERT INTO "HostingVehicleBinding" (
-      "id",
-      "accountId",
-      "vehicleId",
-      "status",
-      "sourceType",
-      "plateNumber",
-      "location",
-      "insuranceStatus",
-      "nextMaintenanceAt",
-      "createdAt",
-      "updatedAt"
+    INSERT INTO \`HostingVehicleBinding\` (
+      \`id\`,
+      \`accountId\`,
+      \`vehicleId\`,
+      \`status\`,
+      \`sourceType\`,
+      \`plateNumber\`,
+      \`location\`,
+      \`insuranceStatus\`,
+      \`nextMaintenanceAt\`,
+      \`createdAt\`,
+      \`updatedAt\`
     )
     VALUES (
       'binding_${vehicleId}',
@@ -210,19 +210,18 @@ async function ensureHostingVehicleBinding(vehicleId = 'vehicle_001') {
       '${vehicleId === 'vehicle_001' ? '浙A-RV001' : '沪A-RV002'}',
       '${vehicleId === 'vehicle_001' ? '杭州西湖门店' : '上海虹桥门店'}',
       '有效至 2026-12-31',
-      NOW() + INTERVAL '30 days',
-      NOW(),
-      NOW()
+      NOW(3) + INTERVAL 30 DAY,
+      NOW(3),
+      NOW(3)
     )
-    ON CONFLICT ("accountId", "vehicleId")
-    DO UPDATE SET
-      "status" = EXCLUDED."status",
-      "sourceType" = EXCLUDED."sourceType",
-      "plateNumber" = EXCLUDED."plateNumber",
-      "location" = EXCLUDED."location",
-      "insuranceStatus" = EXCLUDED."insuranceStatus",
-      "nextMaintenanceAt" = EXCLUDED."nextMaintenanceAt",
-      "updatedAt" = NOW()
+    ON DUPLICATE KEY UPDATE
+      \`status\` = VALUES(\`status\`),
+      \`sourceType\` = VALUES(\`sourceType\`),
+      \`plateNumber\` = VALUES(\`plateNumber\`),
+      \`location\` = VALUES(\`location\`),
+      \`insuranceStatus\` = VALUES(\`insuranceStatus\`),
+      \`nextMaintenanceAt\` = VALUES(\`nextMaintenanceAt\`),
+      \`updatedAt\` = NOW(3)
   `)
 }
 

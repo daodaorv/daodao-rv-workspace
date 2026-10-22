@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
@@ -18,12 +18,12 @@ model Account {
   electronicContracts                     ElectronicContract[]
   id                                      String                                @id @default(cuid())
   phone                                   String                                @unique
-  passwordHash                            String
-  nickname                                String
+  passwordHash                            String @db.LongText
+  nickname                                String @db.LongText
   avatarAssetId                           String?                               @unique
   avatarAsset                             FileAsset?                            @relation("AccountAvatar", fields: [avatarAssetId], references: [id], onDelete: SetNull)
   gender                                  Int?
-  userType                                String
+  userType                                String @db.LongText
   status                                  String                                @default("active")
   roles                                   Json
   adminStoreId                            String?
@@ -32,10 +32,10 @@ model Account {
   balance                                 Int                                   @default(0)
   riskLevel                               String                                @default("normal")
   riskTags                                Json                                  @default("[]")
-  riskRemark                              String?
+  riskRemark                              String? @db.LongText
   riskUpdatedAt                           DateTime?
-  riskUpdatedById                         String?
-  memberTagName                           String?
+  riskUpdatedById                         String? @db.LongText
+  memberTagName                           String? @db.LongText
   memberStartedAt                         DateTime?
   memberEndsAt                            DateTime?
   memberAutoRenew                         Boolean                               @default(false)
@@ -52,9 +52,9 @@ model Account {
   referredById                            String?
   referredAt                              DateTime?
   inviteRelationStatus                    String                                @default("active")
-  inviteRelationRemark                    String?
+  inviteRelationRemark                    String? @db.LongText
   inviteRelationUpdatedAt                 DateTime?
-  inviteRelationUpdatedById               String?
+  inviteRelationUpdatedById               String? @db.LongText
   createdAt                               DateTime                              @default(now())
   updatedAt                               DateTime                              @updatedAt
   driverLicense                           DriverLicense?
@@ -134,7 +134,7 @@ model Account {
 
 model AdminRolePermission {
   roleCode    String   @id
-  roleName    String
+  roleName    String @db.LongText
   roleType    String   @default("admin")
   permissions Json
   createdAt   DateTime @default(now())
@@ -146,11 +146,11 @@ model AdminAuditLog {
   module     String
   action     String
   actorId    String?
-  actorPhone String?
-  actorName  String?
+  actorPhone String? @db.LongText
+  actorName  String? @db.LongText
   targetType String
   targetId   String?
-  reason     String?
+  reason     String? @db.LongText
   before     Json?
   after      Json?
   metadata   Json?
@@ -167,7 +167,7 @@ model CustomerIdentity {
   channel        String
   externalId     String
   accountId      String?
-  displayName    String?
+  displayName    String? @db.LongText
   phone          String?
   metadata       Json           @default("{}")
   createdAt      DateTime       @default(now())
@@ -184,7 +184,7 @@ model Conversation {
   id                 String                @id @default(cuid())
   customerIdentityId String
   linkedOrderId      String?
-  subject            String?
+  subject            String? @db.LongText
   status             String                @default("open")
   lastMessageAt      DateTime?
   closedAt           DateTime?
@@ -206,12 +206,12 @@ model Conversation {
 model ConversationMessage {
   id                String       @id @default(cuid())
   conversationId    String
-  direction         String
-  authorType        String
+  direction         String @db.LongText
+  authorType        String @db.LongText
   authorAccountId   String?
-  content           String
+  content           String @db.LongText
   externalMessageId String?      @unique
-  sendStatus        String?
+  sendStatus        String? @db.LongText
   metadata          Json         @default("{}")
   createdAt         DateTime     @default(now())
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -227,7 +227,7 @@ model Inquiry {
   conversationId String       @unique
   type           String       @default("general")
   status         String       @default("collecting")
-  summary        String?
+  summary        String? @db.LongText
   details        Json         @default("{}")
   updatedById    String?
   createdAt      DateTime     @default(now())
@@ -242,7 +242,7 @@ model Inquiry {
 model SystemConfig {
   category    String   @id
   value       Json
-  updatedById String?
+  updatedById String? @db.LongText
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -253,22 +253,22 @@ model FinancialPostingLedger {
   id                   String   @id @default(cuid())
   postingNo            String   @unique
   postingType          String
-  direction            String
+  direction            String @db.LongText
   status               String   @default("posted")
   amount               Int
   accountId            String?
-  orderId              String?
+  orderId              String? @db.LongText
   orderNo              String?
   relatedType          String
   relatedId            String
   channel              String?
   channelTransactionNo String?
   idempotencyKey       String   @unique
-  debitAccountCode     String?
-  debitAccountName     String?
-  creditAccountCode    String?
-  creditAccountName    String?
-  description          String
+  debitAccountCode     String? @db.LongText
+  debitAccountName     String? @db.LongText
+  creditAccountCode    String? @db.LongText
+  creditAccountName    String? @db.LongText
+  description          String @db.LongText
   callbackPayload      Json?
   metadata             Json?
   postedAt             DateTime @default(now())
@@ -288,7 +288,7 @@ model ChannelCallbackJob {
   businessType         String
   channel              String
   channelTransactionNo String
-  signatureStatus      String
+  signatureStatus      String @db.LongText
   processingStatus     String
   retryCount           Int       @default(0)
   maxRetryCount        Int       @default(3)
@@ -297,7 +297,7 @@ model ChannelCallbackJob {
   idempotencyKey       String    @unique
   requestPayload       Json
   responsePayload      Json?
-  errorMessage         String?
+  errorMessage         String? @db.LongText
   nextRetryAt          DateTime?
   processedAt          DateTime?
   createdAt            DateTime  @default(now())
@@ -313,13 +313,13 @@ model ReconciliationFile {
   id          String   @id @default(cuid())
   fileNo      String   @unique
   scope       String
-  fileName    String
-  contentType String
+  fileName    String @db.LongText
+  contentType String @db.LongText
   query       Json?
   summary     Json?
   rowCount    Int
   byteSize    Int
-  csvText     String
+  csvText     String @db.LongText
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -332,10 +332,10 @@ model ChannelReconciliationBatch {
   provider                 String
   status                   String                            @default("pending_review")
   internalFileId           String?
-  internalFileName         String?
-  channelStatementFileName String
+  internalFileName         String? @db.LongText
+  channelStatementFileName String @db.LongText
   summary                  Json
-  createdById              String?
+  createdById              String? @db.LongText
   createdAt                DateTime                          @default(now())
   updatedAt                DateTime                          @updatedAt
   differences              ChannelReconciliationDifference[]
@@ -352,16 +352,16 @@ model ChannelReconciliationDifference {
   transactionId       String
   internalAmount      Int?
   channelAmount       Int?
-  internalStatus      String?
-  channelStatus       String?
+  internalStatus      String? @db.LongText
+  channelStatus       String? @db.LongText
   channelRowCount     Int?
-  reviewAction        String
-  reviewRemark        String?
+  reviewAction        String @db.LongText
+  reviewRemark        String? @db.LongText
   reviewedById        String?
   reviewedAt          DateTime?
   adjustmentPostingId String?
-  adjustmentPostingNo String?
-  adjustmentRemark    String?
+  adjustmentPostingNo String? @db.LongText
+  adjustmentRemark    String? @db.LongText
   adjustedById        String?
   adjustedAt          DateTime?
   status              String                     @default("pending_review")
@@ -380,11 +380,11 @@ model ChannelReconciliationDifference {
 
 model MembershipBenefit {
   id              String                     @id
-  name            String
-  description     String
-  icon            String
-  type            String
-  value           String?
+  name            String @db.LongText
+  description     String @db.LongText
+  icon            String @db.LongText
+  type            String @db.LongText
+  value           String? @db.LongText
   grantQuantity   Int                        @default(1)
   validityDays    Int?
   active          Boolean                    @default(true)
@@ -397,7 +397,7 @@ model MembershipBenefit {
 
 model MembershipPackage {
   id                   String                     @id
-  name                 String
+  name                 String @db.LongText
   price                Int
   originalPrice        Int
   durationMonths       Int
@@ -433,7 +433,7 @@ model MembershipEntitlement {
   packageId         String?
   sourceType        String
   sourceId          String?
-  reason            String
+  reason            String @db.LongText
   status            String                       @default("active")
   totalQuantity     Int                          @default(1)
   remainingQuantity Int                          @default(0)
@@ -448,7 +448,6 @@ model MembershipEntitlement {
   package           MembershipPackage?           @relation("MembershipEntitlementPackage", fields: [packageId], references: [id], onDelete: SetNull)
   events            MembershipEntitlementEvent[]
 
-  @@unique([sourceType, sourceId])
   @@index([accountId, status, expiresAt])
   @@index([benefitId, status])
   @@index([packageId, issuedAt])
@@ -462,7 +461,7 @@ model MembershipEntitlementEvent {
   quantity        Int?
   beforeRemaining Int?
   afterRemaining  Int?
-  reason          String
+  reason          String @db.LongText
   operatorId      String?
   metadata        Json?
   createdAt       DateTime              @default(now())
@@ -480,7 +479,7 @@ model MembershipOrder {
   accountId     String
   packageId     String
   orderType     String
-  paymentMethod String
+  paymentMethod String @db.LongText
   amount        Int
   autoRenew     Boolean            @default(false)
   status        String             @default("paid")
@@ -505,13 +504,13 @@ model MembershipRefund {
   id           String          @id @default(cuid())
   refundNo     String          @unique
   orderId      String
-  orderNo      String
+  orderNo      String @db.LongText
   accountId    String
   amount       Int
-  reason       String
+  reason       String @db.LongText
   status       String          @default("pending")
   statusText   String          @default("待审核")
-  reviewRemark String?
+  reviewRemark String? @db.LongText
   reviewedAt   DateTime?
   reviewedById String?
   createdAt    DateTime        @default(now())
@@ -533,7 +532,7 @@ model MembershipGrowthLedger {
   sourceId     String?
   points       Int
   balanceAfter Int
-  reason       String
+  reason       String @db.LongText
   operatorId   String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -549,8 +548,8 @@ model MembershipGrowthLedger {
 model SpecialOfferProduct {
   id                 String   @id
   routeKey           String
-  routeFrom          String
-  routeTo            String
+  routeFrom          String @db.LongText
+  routeTo            String @db.LongText
   vehicleId          String
   pickupStoreId      String
   returnStoreId      String
@@ -558,9 +557,9 @@ model SpecialOfferProduct {
   originalPriceCents Int
   rentalDays         Int
   totalQuota         Int
-  availableStartDate String
-  availableEndDate   String
-  announcement       String
+  availableStartDate String @db.LongText
+  availableEndDate   String @db.LongText
+  announcement       String @db.LongText
   packageIncludes    Json
   bookingNotices     Json
   cancellationPolicy Json
@@ -593,9 +592,9 @@ model Session {
 model DriverLicense {
   id         String   @id @default(cuid())
   accountId  String   @unique
-  licenseNo  String?
-  frontImage String?
-  backImage  String?
+  licenseNo  String? @db.LongText
+  frontImage String? @db.LongText
+  backImage  String? @db.LongText
   status     String   @default("pending")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -604,7 +603,7 @@ model DriverLicense {
 
 model City {
   id                          String                       @id
-  name                        String
+  name                        String @db.LongText
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
   stores                      Store[]
@@ -616,17 +615,17 @@ model Campsite {
   id                   String                 @id
   cityId               String?
   supplierType         String                 @default("direct")
-  supplierName         String?
-  supplierContactName  String?
-  supplierContactPhone String?
-  supplierProductName  String?
-  supplierProductCode  String?
-  name                 String
-  type                 String
-  coverImage           String
+  supplierName         String? @db.LongText
+  supplierContactName  String? @db.LongText
+  supplierContactPhone String? @db.LongText
+  supplierProductName  String? @db.LongText
+  supplierProductCode  String? @db.LongText
+  name                 String @db.LongText
+  type                 String @db.LongText
+  coverImage           String @db.LongText
   images               Json
   tags                 Json
-  address              String
+  address              String @db.LongText
   latitude             Float
   longitude            Float
   rating               Float                  @default(4.8)
@@ -634,8 +633,8 @@ model Campsite {
   distance             Float                  @default(0)
   minPrice             Int
   isHot                Boolean                @default(false)
-  announcement         String?
-  description          String
+  announcement         String? @db.LongText
+  description          String @db.LongText
   richContent Json @default("{\"schema\":\"daodaorv.rich-content\",\"version\":1,\"nodes\":[],\"assets\":[]}")
   features             Json
   facilities           Json
@@ -656,8 +655,8 @@ model Campsite {
 model CampsiteSiteType {
   id          String                 @id
   campsiteId  String
-  name        String
-  description String
+  name        String @db.LongText
+  description String @db.LongText
   area        Int
   capacity    Int
   price       Int
@@ -682,13 +681,13 @@ model CampsiteBooking {
   checkInDate           DateTime
   checkOutDate          DateTime
   guests                Int
-  contactName           String
-  contactPhone          String
-  remark                String?
-  couponId              String?
-  contactId             String?
-  insurancePlanId       String?
-  insurancePlanName     String?
+  contactName           String @db.LongText
+  contactPhone          String @db.LongText
+  remark                String? @db.LongText
+  couponId              String? @db.LongText
+  contactId             String? @db.LongText
+  insurancePlanId       String? @db.LongText
+  insurancePlanName     String? @db.LongText
   additionalServices    Json
   nights                Int
   siteFee               Int
@@ -698,7 +697,7 @@ model CampsiteBooking {
   couponDiscount        Int                      @default(0)
   totalAmount           Int
   actualAmount          Int
-  commissionPlanId      String?
+  commissionPlanId      String? @db.LongText
   commissionPlanVersion Int?
   commissionFeeSnapshot Json?
   attributionSnapshot   Json?
@@ -723,10 +722,10 @@ model CampsiteBookingPayment {
   id            String                  @id @default(cuid())
   paymentNo     String                  @unique
   bookingId     String
-  orderNo       String
-  paymentMethod String
+  orderNo       String @db.LongText
+  paymentMethod String @db.LongText
   amount        Int
-  status        String
+  status        String @db.LongText
   paymentParams Json?
   paidAt        DateTime?
   createdAt     DateTime                @default(now())
@@ -744,7 +743,7 @@ model CampsiteSiteCalendar {
   price      Int
   stock      Int
   status     String           @default("available")
-  remark     String?
+  remark     String? @db.LongText
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
   siteType   CampsiteSiteType @relation(fields: [siteTypeId], references: [id], onDelete: Cascade)
@@ -759,12 +758,12 @@ model CampsiteBookingRefund {
   bookingId    String
   orderNo      String
   paymentId    String
-  paymentNo    String
+  paymentNo    String @db.LongText
   accountId    String
   amount       Int
-  reason       String
+  reason       String @db.LongText
   status       String                 @default("pending")
-  reviewRemark String?
+  reviewRemark String? @db.LongText
   reviewedAt   DateTime?
   reviewedById String?
   createdAt    DateTime               @default(now())
@@ -783,23 +782,23 @@ model CampsiteBookingRefund {
 model Tour {
   id                   String               @id
   supplierType         String               @default("direct")
-  supplierName         String?
-  supplierContactName  String?
-  supplierContactPhone String?
-  supplierProductName  String?
-  supplierProductCode  String?
-  title                String
-  coverImage           String
+  supplierName         String? @db.LongText
+  supplierContactName  String? @db.LongText
+  supplierContactPhone String? @db.LongText
+  supplierProductName  String? @db.LongText
+  supplierProductCode  String? @db.LongText
+  title                String @db.LongText
+  coverImage           String @db.LongText
   images               Json
   tags                 Json
   days                 Int
   minPeople            Int
   maxPeople            Int
-  destination          String
+  destination          String @db.LongText
   pricePerPerson       Int
   childPrice           Int
   isHot                Boolean              @default(false)
-  announcement         String?
+  announcement         String? @db.LongText
   itinerary            Json
   priceIncludes        Json
   priceExcludes        Json
@@ -842,7 +841,7 @@ model TourBatchCalendar {
   childPrice Int
   stock      Int
   status     String    @default("available")
-  remark     String?
+  remark     String? @db.LongText
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   batch      TourBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
@@ -860,16 +859,16 @@ model TourBooking {
   adults                Int
   children              Int
   guests                Int
-  contactName           String
-  contactPhone          String
-  idCard                String
-  emergencyContact      String
-  emergencyPhone        String
-  remark                String?
-  couponId              String?
-  contactId             String?
-  insurancePlanId       String?
-  insurancePlanName     String?
+  contactName           String @db.LongText
+  contactPhone          String @db.LongText
+  idCard                String @db.LongText
+  emergencyContact      String @db.LongText
+  emergencyPhone        String @db.LongText
+  remark                String? @db.LongText
+  couponId              String? @db.LongText
+  contactId             String? @db.LongText
+  insurancePlanId       String? @db.LongText
+  insurancePlanName     String? @db.LongText
   additionalServices    Json
   adultFee              Int
   childFee              Int
@@ -878,7 +877,7 @@ model TourBooking {
   couponDiscount        Int                  @default(0)
   totalAmount           Int
   actualAmount          Int
-  commissionPlanId      String?
+  commissionPlanId      String? @db.LongText
   commissionPlanVersion Int?
   commissionFeeSnapshot Json?
   attributionSnapshot   Json?
@@ -903,10 +902,10 @@ model TourBookingPayment {
   id            String              @id @default(cuid())
   paymentNo     String              @unique
   bookingId     String
-  orderNo       String
-  paymentMethod String
+  orderNo       String @db.LongText
+  paymentMethod String @db.LongText
   amount        Int
-  status        String
+  status        String @db.LongText
   paymentParams Json?
   paidAt        DateTime?
   createdAt     DateTime            @default(now())
@@ -923,12 +922,12 @@ model TourBookingRefund {
   bookingId    String
   orderNo      String
   paymentId    String
-  paymentNo    String
+  paymentNo    String @db.LongText
   accountId    String
   amount       Int
-  reason       String
+  reason       String @db.LongText
   status       String             @default("pending")
-  reviewRemark String?
+  reviewRemark String? @db.LongText
   reviewedAt   DateTime?
   reviewedById String?
   createdAt    DateTime           @default(now())
@@ -961,14 +960,14 @@ model Store {
   storeType                       String                          @default("direct")
   ownerPartnerId                  String?
   supportsCrossStoreReturn        Boolean                         @default(false)
-  name                            String
-  address                         String
-  phone                           String
+  name                            String @db.LongText
+  address                         String @db.LongText
+  phone                           String @db.LongText
   latitude                        Float
   longitude                       Float
-  businessHours                   String
-  openingDate                     String?
-  description                     String?
+  businessHours                   String @db.LongText
+  openingDate                     String? @db.LongText
+  description                     String? @db.LongText
   images                          Json
   facilities                      Json
   services                        Json
@@ -1007,19 +1006,19 @@ model EnterpriseBookingRequest {
   id               String    @id @default(cuid())
   requestNo        String    @unique
   accountId        String
-  companyName      String
-  contactName      String
-  contactPhone     String
-  contactEmail     String?
+  companyName      String @db.LongText
+  contactName      String @db.LongText
+  contactPhone     String @db.LongText
+  contactEmail     String? @db.LongText
   businessScenario String
   vehicleCount     Int
   attendeeCount    Int
   startTime        DateTime
   endTime          DateTime
-  pickupCity       String?
+  pickupCity       String? @db.LongText
   pickupStoreId    String?
   returnStoreId    String?
-  itinerary        String?
+  itinerary        String? @db.LongText
   budgetAmount     Int?
   contractRequired Boolean   @default(true)
   invoiceRequired  Boolean   @default(true)
@@ -1030,8 +1029,8 @@ model EnterpriseBookingRequest {
   creditStatus     String    @default("not_required")
   settlementStatus String    @default("pending")
   status           String    @default("pending")
-  riskNotes        String?
-  reviewRemark     String?
+  riskNotes        String? @db.LongText
+  reviewRemark     String? @db.LongText
   reviewedAt       DateTime?
   reviewedById     String?
   approvedAt       DateTime?
@@ -1056,8 +1055,8 @@ model StoreOperationLog {
   id         String   @id @default(cuid())
   storeId    String
   action     String
-  operatorId String?
-  reason     String?
+  operatorId String? @db.LongText
+  reason     String? @db.LongText
   before     Json?
   after      Json?
   createdAt  DateTime @default(now())
@@ -1073,17 +1072,17 @@ model Vehicle {
   businessForms           Json                      @default("[\"rental\"]")
   brandModelProfileId     String?
   storeId                 String
-  name                    String
-  brand                   String
-  model                   String
+  name                    String @db.LongText
+  brand                   String @db.LongText
+  model                   String @db.LongText
   status                  String
   rentalBasePriceCents    Int
   seats                   Int
   beds                    Int
-  transmission            String
-  fuelType                String
+  transmission            String @db.LongText
+  fuelType                String @db.LongText
   richContent Json @default("{\"schema\":\"daodaorv.rich-content\",\"version\":1,\"nodes\":[],\"assets\":[]}")
-  image                   String
+  image                   String @db.LongText
   images                  Json
   features                Json
   parameters              Json?
@@ -1091,15 +1090,15 @@ model Vehicle {
   tags                    Json
   licensePlate            String?                   @unique
   sourceType              String                    @default("self_operated")
-  sourceOwnerId           String?
+  sourceOwnerId           String? @db.LongText
   intakeAt                DateTime?
-  operationCertificateNo  String?
-  insuranceStatus         String?
+  operationCertificateNo  String? @db.LongText
+  insuranceStatus         String? @db.LongText
   insuranceExpireAt       DateTime?
   inspectionExpireAt      DateTime?
   nextMaintenanceAt       DateTime?
-  assetOwner              String?
-  adminNotes              String?
+  assetOwner              String? @db.LongText
+  adminNotes              String? @db.LongText
   telematicsProvider      String?
   telematicsDeviceId      String?                   @unique
   telematicsBindingStatus String                    @default("unbound")
@@ -1163,9 +1162,9 @@ model VehicleCostRecord {
   amountCents   Int
   effectiveFrom DateTime
   effectiveTo   DateTime?
-  source        String?
-  remark        String?
-  createdById   String?
+  source        String? @db.LongText
+  remark        String? @db.LongText
+  createdById   String? @db.LongText
   createdAt     DateTime  @default(now())
   vehicle       Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
 
@@ -1188,15 +1187,15 @@ model VehicleOperationRecord {
   id                        String                                @id @default(cuid())
   vehicleId                 String
   recordType                String
-  title                     String
+  title                     String @db.LongText
   status                    String                                @default("completed")
   occurredAt                DateTime                              @default(now())
   costCents                 Int                                   @default(0)
   mileage                   Int?
-  handlerName               String?
-  description               String?
+  handlerName               String? @db.LongText
+  description               String? @db.LongText
   attachments               Json
-  createdById               String?
+  createdById               String? @db.LongText
   createdAt                 DateTime                              @default(now())
   updatedAt                 DateTime                              @updatedAt
   vehicle                   Vehicle                               @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
@@ -1213,11 +1212,11 @@ model VehicleTransferRecord {
   vehicleId           String
   fromStoreId         String
   toStoreId           String
-  statusAfterTransfer String?
-  reason              String
+  statusAfterTransfer String? @db.LongText
+  reason              String @db.LongText
   scheduledAt         DateTime?
   transferredAt       DateTime         @default(now())
-  createdById         String?
+  createdById         String? @db.LongText
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
   batchId             String?
@@ -1233,26 +1232,26 @@ model VehicleTransferRecord {
 
 model HostingVehicleModel {
   id                    String                       @id
-  name                  String
-  brand                 String
-  image                 String
+  name                  String @db.LongText
+  brand                 String @db.LongText
+  image                 String @db.LongText
   images                Json
   price                 Int
   seats                 Int
   beds                  Int
-  transmission          String
+  transmission          String @db.LongText
   length                Int
   width                 Int
   height                Int
   weight                Int
-  fuelType              String
-  displacement          String
+  fuelType              String @db.LongText
+  displacement          String @db.LongText
   minMonthlyIncome      Int
   profitShare           Int
   estimatedYearlyIncome Int
-  subsidyPolicy         String
-  insurance             String
-  description           String
+  subsidyPolicy         String @db.LongText
+  insurance             String @db.LongText
+  description           String @db.LongText
   detailedFeatures      Json
   isPopular             Boolean                      @default(false)
   sort                  Int                          @default(0)
@@ -1267,15 +1266,15 @@ model HostingPurchaseApplication {
   applicationNo  String              @unique
   accountId      String
   modelId        String
-  source         String
-  contactName    String
-  contactPhone   String
-  city           String?
-  purchaseMethod String?
+  source         String @db.LongText
+  contactName    String @db.LongText
+  contactPhone   String @db.LongText
+  city           String? @db.LongText
+  purchaseMethod String? @db.LongText
   budget         Int?
-  remark         String?
+  remark         String? @db.LongText
   status         String              @default("pending")
-  reviewRemark   String?
+  reviewRemark   String? @db.LongText
   reviewedAt     DateTime?
   reviewedById   String?
   createdAt      DateTime            @default(now())
@@ -1293,24 +1292,24 @@ model HostingOwnerCarApplication {
   id                String            @id @default(cuid())
   applicationNo     String            @unique
   accountId         String
-  ownerName         String
-  phone             String
+  ownerName         String @db.LongText
+  phone             String @db.LongText
   cityId            String
   storeId           String
-  licenseAssetId    String
+  licenseAssetId    String @db.LongText
   photoAssetIds     Json
   status            String            @default("pending")
-  reviewRemark      String?
+  reviewRemark      String? @db.LongText
   reviewedAt        DateTime?
   reviewedById      String?
   assetStatus       String            @default("pending")
   mediaStatus       String            @default("ready")
   mediaOperationKey String?           @unique
-  licenseUploadSessionId String?
-  photoUploadSessionId   String?
+  licenseUploadSessionId String? @db.LongText
+  photoUploadSessionId   String? @db.LongText
   vehicleId         String?
   bindingId         String?
-  contractNo        String?
+  contractNo        String? @db.LongText
   onboardedAt       DateTime?
   assetSnapshot     Json?
   createdAt         DateTime          @default(now())
@@ -1335,15 +1334,15 @@ model MediaPromotionJob {
   operationKey  String    @unique
   ownerType     String
   ownerId       String
-  actorId       String
-  requestHash   String?
+  actorId       String @db.LongText
+  requestHash   String? @db.LongText
   plan          Json
   status        String    @default("pending")
   attempts      Int       @default(0)
   nextAttemptAt DateTime  @default(now())
   leaseUntil    DateTime?
-  leaseToken    String?
-  lastError     String?
+  leaseToken    String? @db.LongText
+  lastError     String? @db.LongText
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -1357,18 +1356,18 @@ model HostingVehicleBinding {
   accountId           String
   vehicleId           String
   status              String    @default("active")
-  sourceType          String
-  plateNumber         String
-  location            String?
-  insuranceStatus     String?
+  sourceType          String @db.LongText
+  plateNumber         String @db.LongText
+  location            String? @db.LongText
+  insuranceStatus     String? @db.LongText
   nextMaintenanceAt   DateTime?
-  contractNo          String?
+  contractNo          String? @db.LongText
   contractStatus      String    @default("active")
   contractSignedAt    DateTime?
   contractStartDate   DateTime?
   contractEndDate     DateTime?
-  contractFileUrl     String?
-  signatureAssetUrl   String?
+  contractFileUrl     String? @db.LongText
+  signatureAssetUrl   String? @db.LongText
   revenueSharePercent Int?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -1382,16 +1381,16 @@ model HostingVehicleBinding {
 
 model CrowdfundingModel {
   id                     String                @id
-  name                   String
-  brand                  String
-  thumbnail              String
+  name                   String @db.LongText
+  brand                  String @db.LongText
+  thumbnail              String @db.LongText
   images                 Json
   purchasePrice          Int
   suggestedShares        Int
   suggestedPricePerShare Int
   estimatedMonthlyIncome Int
   estimatedAnnualReturn  Float
-  description            String
+  description            String @db.LongText
   specifications         Json
   isRecommended          Boolean               @default(false)
   sort                   Int                   @default(0)
@@ -1406,8 +1405,8 @@ model CrowdfundingProject {
   projectNo              String                     @unique
   modelId                String
   initiatorId            String
-  title                  String
-  description            String
+  title                  String @db.LongText
+  description            String @db.LongText
   images                 Json
   totalShares            Int
   pricePerShare          Int
@@ -1417,10 +1416,10 @@ model CrowdfundingProject {
   estimatedMonthlyIncome Int
   estimatedAnnualReturn  Float
   durationDays           Int
-  contactName            String
-  contactPhone           String
+  contactName            String @db.LongText
+  contactPhone           String @db.LongText
   status                 String                     @default("pending")
-  reviewRemark           String?
+  reviewRemark           String? @db.LongText
   reviewedAt             DateTime?
   reviewedById           String?
   startTime              DateTime?
@@ -1446,12 +1445,12 @@ model CrowdfundingSubscription {
   accountId             String
   shareCount            Int
   amount                Int
-  contactName           String
-  contactPhone          String
-  remark                String?
+  contactName           String @db.LongText
+  contactPhone          String @db.LongText
+  remark                String? @db.LongText
   riskDisclosureVersion String?
   riskConfirmedAt       DateTime?
-  riskConfirmText       String?
+  riskConfirmText       String? @db.LongText
   suitabilityAnswers    Json?
   createdAt             DateTime                   @default(now())
   updatedAt             DateTime                   @updatedAt
@@ -1477,10 +1476,10 @@ model CrowdfundingShareListing {
   referencePrice  Int
   totalAmount     Int
   status          String                     @default("listing")
-  paymentMethod   String?
+  paymentMethod   String? @db.LongText
   exitRuleVersion String?
   exitConfirmedAt DateTime?
-  exitConfirmText String?
+  exitConfirmText String? @db.LongText
   listedAt        DateTime                   @default(now())
   completedAt     DateTime?
   cancelledAt     DateTime?
@@ -1508,10 +1507,10 @@ model CrowdfundingIncomeRecord {
   amount                  Int
   withdrawnAmount         Int                       @default(0)
   pendingWithdrawalAmount Int                       @default(0)
-  type                    String
+  type                    String @db.LongText
   status                  String                    @default("available")
-  title                   String
-  description             String?
+  title                   String @db.LongText
+  description             String? @db.LongText
   createdAt               DateTime                  @default(now())
   updatedAt               DateTime                  @updatedAt
   account                 Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -1528,8 +1527,8 @@ model CrowdfundingIncomeWithdrawal {
   withdrawalNo String   @unique
   accountId    String
   amount       Int
-  method       String
-  accountInfo  String
+  method       String @db.LongText
+  accountInfo  String @db.LongText
   status       String   @default("pending")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -1553,14 +1552,14 @@ model VehicleLock {
   id          String    @id @default(cuid())
   vehicleId   String
   accountId   String
-  orderNo     String?
+  orderNo     String? @db.LongText
   startDate   DateTime
   endDate     DateTime
   expiresAt   DateTime
   releasedAt  DateTime?
   lockType    String    @default("customer_order")
-  reason      String?
-  createdById String?
+  reason      String? @db.LongText
+  createdById String? @db.LongText
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -1581,34 +1580,34 @@ model Order {
   returnStoreId             String
   pickupTime                DateTime
   returnTime                DateTime
-  status                    String
+  status                    String @db.LongText
   inventoryDecisionStatus   String                                @default("pending")
-  inventoryDecisionReason   String?
+  inventoryDecisionReason   String? @db.LongText
   inventoryDecisionAt       DateTime?
-  inventoryDecisionById     String?
+  inventoryDecisionById     String? @db.LongText
   paymentDeadline           DateTime?
   pricingVersion            Int                                   @default(1)
   totalAmount               Int
   actualAmount              Int
-  commissionPlanId          String?
+  commissionPlanId          String? @db.LongText
   commissionPlanVersion     Int?
   commissionFeeSnapshot     Json?
   commissionFrozenAt        DateTime?
   attributionSnapshot       Json?
-  insuranceType             String?
-  insurancePlanName         String?
+  insuranceType             String? @db.LongText
+  insurancePlanName         String? @db.LongText
   additionalServices        Json                                  @default("[]")
   serviceFee                Int                                   @default(0)
-  couponId                  String?
-  remarks                   String?
-  contactName               String
-  contactPhone              String
-  contactIdCard             String?
-  contactDriverLicense      String?
+  couponId                  String? @db.LongText
+  remarks                   String? @db.LongText
+  contactName               String @db.LongText
+  contactPhone              String @db.LongText
+  contactIdCard             String? @db.LongText
+  contactDriverLicense      String? @db.LongText
   customerHiddenAt          DateTime?
   archivedAt                DateTime?
-  archivedById              String?
-  archiveReason             String?
+  archivedById              String? @db.LongText
+  archiveReason             String? @db.LongText
   createdAt                 DateTime                              @default(now())
   updatedAt                 DateTime                              @updatedAt
   account                   Account                               @relation(fields: [accountId], references: [id], onDelete: Restrict)
@@ -1640,24 +1639,24 @@ model SalesTransactionOrder {
   buyerAccountId             String?
   ownerPartyId               String?
   salesPartyId               String?
-  resourceId                 String?
+  resourceId                 String? @db.LongText
   resourceSnapshot           Json
   feeSnapshot                Json
   attributionSnapshot        Json?
   supplierSettlementSnapshot Json?
   listingId                  String?
-  quoteId                    String?
+  quoteId                    String? @db.LongText
   vehicleId                  String?
-  brandModelProfileId        String?
-  consignmentMandateId       String?
-  saleMode                   String?
+  brandModelProfileId        String? @db.LongText
+  consignmentMandateId       String? @db.LongText
+  saleMode                   String? @db.LongText
   totalAmountCents           Int
   paidAmountCents            Int                              @default(0)
   refundedAmountCents        Int                              @default(0)
-  commissionPlanId           String?
+  commissionPlanId           String? @db.LongText
   commissionPlanVersion      Int?
   commissionFrozenAt         DateTime?
-  createdById                String
+  createdById                String @db.LongText
   createdAt                  DateTime                         @default(now())
   updatedAt                  DateTime                         @updatedAt
   financialEvents            SalesTransactionFinancialEvent[]
@@ -1713,12 +1712,12 @@ model SalesListing {
   id                   String                    @id @default(cuid())
   listingType          String
   status               String                    @default("draft")
-  title                String
-  brandModelProfileId  String?
+  title                String @db.LongText
+  brandModelProfileId  String? @db.LongText
   vehicleId            String?
   storeId              String?
-  sourceType           String?
-  consignmentMandateId String?
+  sourceType           String? @db.LongText
+  consignmentMandateId String? @db.LongText
   currentQuoteId       String?                   @unique
   publishedRevisionId  String?                   @unique
   pendingRevisionId    String?                   @unique
@@ -1727,7 +1726,7 @@ model SalesListing {
   revisions            SalesListingRevision[]    @relation("ListingRevisions")
   media                Json
   publicSnapshot       Json
-  createdById          String
+  createdById          String @db.LongText
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @updatedAt
   currentQuote         SalesListingQuote?        @relation("CurrentQuote", fields: [currentQuoteId], references: [id])
@@ -1743,13 +1742,13 @@ model SalesListingRevision {
   listingId      String
   version        Int
   status         String            @default("pending_review")
-  title          String
+  title          String @db.LongText
   media          Json
   publicSnapshot Json
   quoteId        String
-  createdById    String
-  reviewedById   String?
-  reviewReason   String?
+  createdById    String @db.LongText
+  reviewedById   String? @db.LongText
+  reviewReason   String? @db.LongText
   reviewedAt     DateTime?
   createdAt      DateTime          @default(now())
   listing        SalesListing      @relation("ListingRevisions", fields: [listingId], references: [id], onDelete: Restrict)
@@ -1771,7 +1770,7 @@ model SalesListingQuote {
   validUntil   DateTime?
   snapshot     Json
   status       String                 @default("draft")
-  createdById  String
+  createdById  String @db.LongText
   createdAt    DateTime               @default(now())
   listing      SalesListing           @relation("ListingQuotes", fields: [listingId], references: [id], onDelete: Restrict)
   currentFor   SalesListing?          @relation("CurrentQuote")
@@ -1785,7 +1784,7 @@ model ConsignmentMandate {
   status              String                          @default("submitted")
   ownerAccountId      String
   vehicleId           String?
-  storeId             String?
+  storeId             String? @db.LongText
   applicationId       String?                         @unique
   evaluation          Json
   authorization       Json
@@ -1803,11 +1802,11 @@ model ConsignmentSettlementRevision {
   id               String             @id @default(cuid())
   mandateId        String
   version          Int
-  status           String
+  status           String @db.LongText
   snapshot         Json
-  createdById      String
-  reviewedById     String?
-  paidRecordedById String?
+  createdById      String @db.LongText
+  reviewedById     String? @db.LongText
+  paidRecordedById String? @db.LongText
   createdAt        DateTime           @default(now())
   mandate          ConsignmentMandate @relation(fields: [mandateId], references: [id], onDelete: Cascade)
 
@@ -1828,7 +1827,7 @@ model SalesLead {
   id                  String                      @id @default(cuid())
   accountId           String
   listingId           String?
-  message             String?
+  message             String? @db.LongText
   status              String                      @default("new")
   createdAt           DateTime                    @default(now())
   updatedAt           DateTime                    @updatedAt
@@ -1839,7 +1838,7 @@ model SalesLead {
 
 model VehicleViewingAppointment {
   idempotencyKey String?
-  requestDigest  String?
+  requestDigest  String? @db.LongText
   slotId         String?
   slot           MallViewingSlot? @relation(fields: [slotId], references: [id], onDelete: Restrict)
   leadId         String?
@@ -1847,7 +1846,7 @@ model VehicleViewingAppointment {
   id             String           @id @default(cuid())
   accountId      String
   listingId      String
-  storeId        String?
+  storeId        String? @db.LongText
   startsAt       DateTime
   endsAt         DateTime
   contact        Json
@@ -1876,12 +1875,12 @@ model MallViewingSlot {
 model VehicleSaleApplication {
   id                 String              @id @default(cuid())
   accountId          String
-  vehicleId          String?
-  brandModelText     String?
+  vehicleId          String? @db.LongText
+  brandModelText     String? @db.LongText
   contact            Json
   vehicleInfo        Json
   imageAssetIds      Json                @default("[]")
-  storeId            String?
+  storeId            String? @db.LongText
   status             String              @default("submitted")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
@@ -1898,7 +1897,7 @@ model SalesTransactionFinancialEvent {
   reference   String
   amountCents Int
   evidence    Json
-  createdById String
+  createdById String @db.LongText
   createdAt   DateTime              @default(now())
   order       SalesTransactionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
@@ -1909,8 +1908,8 @@ model SalesTransactionFinancialEvent {
 model OrderStatusLog {
   id        String   @id @default(cuid())
   orderId   String
-  status    String
-  message   String?
+  status    String @db.LongText
+  message   String? @db.LongText
   createdAt DateTime @default(now())
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
 }
@@ -1940,10 +1939,10 @@ model OrderIncidentReport {
   orderId           String
   reportNo          String                                @unique
   reportType        String
-  description       String
+  description       String @db.LongText
   imageUrls         Json
-  contactPhone      String
-  address           String
+  contactPhone      String @db.LongText
+  address           String @db.LongText
   latitude          Float?
   longitude         Float?
   status            String                                @default("reported")
@@ -1967,7 +1966,7 @@ model OrderIncidentResolutionLedger {
   id                    String              @id @default(cuid())
   resolutionNo          String              @unique
   incidentId            String
-  reportNo              String
+  reportNo              String @db.LongText
   orderId               String
   orderNo               String
   accountId             String
@@ -1978,8 +1977,8 @@ model OrderIncidentResolutionLedger {
   compensationType      String              @default("none")
   compensationAmount    Int                 @default(0)
   deductGuaranteeAmount Int                 @default(0)
-  resolution            String
-  negotiationSummary    String?
+  resolution            String @db.LongText
+  negotiationSummary    String? @db.LongText
   attachments           Json
   status                String              @default("draft")
   settledAt             DateTime?
@@ -2004,10 +2003,10 @@ model Payment {
   id            String          @id @default(cuid())
   paymentNo     String          @unique
   orderId       String
-  orderNo       String
-  paymentMethod String
+  orderNo       String @db.LongText
+  paymentMethod String @db.LongText
   amount        Int
-  status        String
+  status        String @db.LongText
   paymentParams Json?
   paidAt        DateTime?
   createdAt     DateTime        @default(now())
@@ -2021,25 +2020,25 @@ model OrderIncidentExpenseReview {
   id                       String                               @id @default(cuid())
   expenseNo                String                               @unique
   incidentId               String
-  reportNo                 String
+  reportNo                 String @db.LongText
   orderId                  String
   orderNo                  String
   accountId                String
   operationRecordId        String?
   expenseType              String
   vendorName               String
-  invoiceNo                String?
+  invoiceNo                String? @db.LongText
   amount                   Int
   taxAmount                Int                                  @default(0)
   taxValidationStatus      String                               @default("unchecked")
-  taxValidationRemark      String?
+  taxValidationRemark      String? @db.LongText
   taxValidationAttachments Json                                 @default("[]")
   taxValidatedAt           DateTime?
-  taxValidatedById         String?
-  description              String?
+  taxValidatedById         String? @db.LongText
+  description              String? @db.LongText
   attachments              Json
   status                   String                               @default("pending")
-  reviewRemark             String?
+  reviewRemark             String? @db.LongText
   reviewedAt               DateTime?
   reviewedById             String?
   createdAt                DateTime                             @default(now())
@@ -2065,31 +2064,31 @@ model OrderIncidentVendorSettlementLedger {
   id                      String                     @id @default(cuid())
   settlementNo            String                     @unique
   expenseId               String                     @unique
-  expenseNo               String
+  expenseNo               String @db.LongText
   incidentId              String
-  reportNo                String
+  reportNo                String @db.LongText
   orderId                 String
   orderNo                 String
   accountId               String
   operationRecordId       String?
   expenseType             String
   vendorName              String
-  invoiceNo               String?
+  invoiceNo               String? @db.LongText
   payableAmount           Int
   taxAmount               Int                        @default(0)
-  payeeAccountName        String?
-  payeeAccountNo          String?
-  payeeBankName           String?
+  payeeAccountName        String? @db.LongText
+  payeeAccountNo          String? @db.LongText
+  payeeBankName           String? @db.LongText
   plannedPayAt            DateTime?
-  settlementRemark        String?
+  settlementRemark        String? @db.LongText
   attachments             Json
   paidAmount              Int?
-  paymentMethod           String?
-  paymentReferenceNo      String?
+  paymentMethod           String? @db.LongText
+  paymentReferenceNo      String? @db.LongText
   paymentProofAttachments Json                       @default("[]")
-  paymentRemark           String?
+  paymentRemark           String? @db.LongText
   paidAt                  DateTime?
-  paidById                String?
+  paidById                String? @db.LongText
   status                  String                     @default("pending")
   settledAt               DateTime?
   operatedAt              DateTime?
@@ -2117,13 +2116,13 @@ model WalletTransaction {
   id                   String                @id @default(cuid())
   accountId            String
   type                 String
-  source               String
+  source               String @db.LongText
   status               String                @default("success")
   amount               Int
   balanceAfter         Int
-  description          String
-  relatedType          String?
-  relatedId            String?
+  description          String @db.LongText
+  relatedType          String? @db.LongText
+  relatedId            String? @db.LongText
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   account              Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -2144,9 +2143,9 @@ model WalletFreezeLedger {
   remainingAmount Int
   deductedAmount  Int       @default(0)
   releasedAmount  Int       @default(0)
-  reason          String
-  releaseReason   String?
-  deductReason    String?
+  reason          String @db.LongText
+  releaseReason   String? @db.LongText
+  deductReason    String? @db.LongText
   relatedType     String?
   relatedId       String?
   operatedAt      DateTime?
@@ -2166,13 +2165,13 @@ model PaymentRefund {
   id                     String             @id @default(cuid())
   refundNo               String             @unique
   paymentId              String
-  paymentNo              String
+  paymentNo              String @db.LongText
   orderId                String
-  orderNo                String
+  orderNo                String @db.LongText
   accountId              String
   amount                 Int
   provider               String?
-  channelRefundNo        String?
+  channelRefundNo        String? @db.LongText
   channelStatus          String?
   submittedAt            DateTime?
   succeededAt            DateTime?
@@ -2181,9 +2180,9 @@ model PaymentRefund {
   refundFeeSnapshot      Json               @default("[]")
   commissionableAmount   Int?
   commissionReviewStatus String             @default("pending")
-  reason                 String
+  reason                 String @db.LongText
   status                 String             @default("pending")
-  reviewRemark           String?
+  reviewRemark           String? @db.LongText
   reviewedAt             DateTime?
   reviewedById           String?
   walletTransactionId    String?            @unique
@@ -2215,7 +2214,7 @@ model BusinessOnlinePayment {
   amount               Int
   status               String                 @default("pending")
   paymentParams        Json?
-  channelTransactionId String?
+  channelTransactionId String? @db.LongText
   paidAt               DateTime?
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
@@ -2236,15 +2235,15 @@ model BusinessOnlineRefund {
   accountId        String
   provider         String
   amount           Int
-  reason           String
+  reason           String @db.LongText
   idempotencyKey   String                @unique
   metadata         Json?
-  reviewedById     String?
+  reviewedById     String? @db.LongText
   reviewedAt       DateTime?
   status           String                @default("PENDING_REVIEW")
-  channelRefundNo  String?
-  failureCode      String?
-  failureMessage   String?
+  channelRefundNo  String? @db.LongText
+  failureCode      String? @db.LongText
+  failureMessage   String? @db.LongText
   submittedAt      DateTime?
   succeededAt      DateTime?
   notifyReceivedAt DateTime?
@@ -2270,8 +2269,8 @@ model OrderGuaranteeLedger {
   frozenAmount    Int
   deductedAmount  Int       @default(0)
   releasedAmount  Int       @default(0)
-  reason          String
-  operationRemark String?
+  reason          String @db.LongText
+  operationRemark String? @db.LongText
   operatedAt      DateTime?
   operatedById    String?
   createdAt       DateTime  @default(now())
@@ -2291,10 +2290,10 @@ model WalletWithdrawal {
   withdrawalNo String          @unique
   accountId    String
   amount       Int
-  accountType  String
-  accountInfo  String
+  accountType  String @db.LongText
+  accountInfo  String @db.LongText
   status       String          @default("pending")
-  reviewRemark String?
+  reviewRemark String? @db.LongText
   reviewedAt   DateTime?
   reviewedById String?
   createdAt    DateTime        @default(now())
@@ -2313,12 +2312,12 @@ model WalletTransfer {
   withdrawalId     String           @unique
   accountId        String
   provider         String           @default("wechat")
-  openId           String
+  openId           String @db.LongText
   amount           Int
   status           String           @default("PENDING_REVIEW")
-  channelBillNo    String?
-  packageInfo      String?
-  failureMessage   String?
+  channelBillNo    String? @db.LongText
+  packageInfo      String? @db.LongText
+  failureMessage   String? @db.LongText
   notifyReceivedAt DateTime?
   succeededAt      DateTime?
   createdAt        DateTime         @default(now())
@@ -2333,13 +2332,13 @@ model WalletTransfer {
 model TransferProof {
   id           String    @id @default(cuid())
   paymentId    String?
-  orderNo      String
+  orderNo      String @db.LongText
   assetIds     Json       @default("[]")
-  remark       String?
+  remark       String? @db.LongText
   reviewStatus String    @default("pending")
-  reviewRemark String?
+  reviewRemark String? @db.LongText
   reviewedAt   DateTime?
-  reviewedById String?
+  reviewedById String? @db.LongText
   createdAt    DateTime  @default(now())
   payment      Payment?  @relation(fields: [paymentId], references: [id], onDelete: SetNull)
 }
@@ -2359,12 +2358,12 @@ model FulfillmentTask {
   status                       String                           @default("pending")
   dueAt                        DateTime?
   assigneeId                   String?
-  createdById                  String?
+  createdById                  String? @db.LongText
   acceptedAt                   DateTime?
   startedAt                    DateTime?
   completedAt                  DateTime?
   cancelledAt                  DateTime?
-  lastNote                     String?
+  lastNote                     String? @db.LongText
   createdAt                    DateTime                         @default(now())
   updatedAt                    DateTime                         @updatedAt
   order                        Order?                           @relation(fields: [orderId], references: [id], onDelete: Restrict)
@@ -2385,14 +2384,14 @@ model FulfillmentTask {
 model FulfillmentTaskLog {
   id                String          @id @default(cuid())
   taskId            String
-  action            String
-  status            String?
-  note              String?
-  operatorId        String?
+  action            String @db.LongText
+  status            String? @db.LongText
+  note              String? @db.LongText
+  operatorId        String? @db.LongText
   operatorSource    String?
-  previousStatus    String?
-  nextStatus        String?
-  completionSummary String?
+  previousStatus    String? @db.LongText
+  nextStatus        String? @db.LongText
+  completionSummary String? @db.LongText
   attachmentCount   Int             @default(0)
   sensitiveOverride Boolean         @default(false)
   metadata          Json?
@@ -2409,7 +2408,7 @@ model FulfillmentTaskCompletionResult {
   taskType     String
   resultType   String          @default("normal")
   status       String          @default("completed")
-  summary      String?
+  summary      String? @db.LongText
   costCents    Int             @default(0)
   checklist    Json
   metrics      Json
@@ -2431,9 +2430,9 @@ model VehicleAcceptance {
   version          Int                          @default(1)
   status           String                       @default("draft")
   content          Json
-  contentHash      String?
-  createdById      String
-  updatedById      String
+  contentHash      String? @db.LongText
+  createdById      String @db.LongText
+  updatedById      String @db.LongText
   createdAt        DateTime                     @default(now())
   updatedAt        DateTime                     @updatedAt
   task             FulfillmentTask              @relation(fields: [taskId], references: [id], onDelete: Restrict)
@@ -2447,16 +2446,16 @@ model VehicleAcceptance {
 model CooperationPartner {
   id                  String                                @id @default(cuid())
   partnerNo           String                                @unique
-  name                String
-  entityType          String
-  entityName          String
-  contactName         String
-  contactPhone        String
+  name                String @db.LongText
+  entityType          String @db.LongText
+  entityName          String @db.LongText
+  contactName         String @db.LongText
+  contactPhone        String @db.LongText
   status              String                                @default("draft")
   version             Int                                   @default(1)
   remark              String                                @default("")
-  createdById         String
-  updatedById         String
+  createdById         String @db.LongText
+  updatedById         String @db.LongText
   createdAt           DateTime                              @default(now())
   updatedAt           DateTime                              @updatedAt
   storeScopeMode      String                                @default("selected_stores")
@@ -2484,8 +2483,8 @@ model CooperationPartnerAccountBinding {
   accountId   String             @unique
   partnerId   String
   status      String             @default("active")
-  createdById String
-  updatedById String
+  createdById String @db.LongText
+  updatedById String @db.LongText
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
   account     Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -2511,10 +2510,10 @@ model CooperationPartnerRole {
 model CooperationSettlementAccount {
   id                String                      @id @default(cuid())
   partnerId         String
-  accountType       String
-  accountName       String
-  accountNumber     String
-  bankName          String?
+  accountType       String @db.LongText
+  accountName       String @db.LongText
+  accountNumber     String @db.LongText
+  bankName          String? @db.LongText
   isDefault         Boolean                     @default(false)
   status            String                      @default("active")
   createdAt         DateTime                    @default(now())
@@ -2541,8 +2540,8 @@ model CooperationPartnerServiceQuote {
   submittedAt          DateTime?
   reviewedById         String?
   reviewedAt           DateTime?
-  reviewReason         String?
-  createdById          String
+  reviewReason         String? @db.LongText
+  createdById          String @db.LongText
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @updatedAt
   partner              CooperationPartner        @relation(fields: [partnerId], references: [id], onDelete: Restrict)
@@ -2560,7 +2559,7 @@ model CooperationServiceInquiry {
   inquiryNo       String                              @unique
   businessType    String
   serviceType     String
-  serviceName     String
+  serviceName     String @db.LongText
   storeScopeMode  String                              @default("selected_stores")
   storeIds        Json                                @default("[]")
   requirement     Json                                @default("{}")
@@ -2568,8 +2567,8 @@ model CooperationServiceInquiry {
   responseDueAt   DateTime?
   selectionSnapshot Json                              @default("{}")
   selectedAt      DateTime?
-  selectedById    String?
-  createdById     String
+  selectedById    String? @db.LongText
+  createdById     String @db.LongText
   createdAt       DateTime                            @default(now())
   updatedAt       DateTime                            @updatedAt
   responses       CooperationServiceInquiryResponse[]
@@ -2587,7 +2586,7 @@ model CooperationServiceInquiryResponse {
   pricingUnit String                @default("fixed")
   note        String                @default("")
   status      String                @default("invited")
-  submittedById String?
+  submittedById String? @db.LongText
   submittedAt DateTime?
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
@@ -2608,23 +2607,23 @@ model CooperationProcurementOrder {
   partnerId             String
   businessType          String
   serviceType           String
-  serviceName           String
+  serviceName           String @db.LongText
   storeIds              Json
   requirementSnapshot   Json
   quotedCents           Int
-  pricingUnit           String
+  pricingUnit           String @db.LongText
   quoteSnapshot         Json
   status                String                         @default("pending_fulfillment")
   workOrderId           String?                        @unique
   workOrder             ServiceWorkOrder?              @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
-  completionNote        String?
+  completionNote        String? @db.LongText
   evidenceAssetIds      Json                           @default("[]")
   completedAt           DateTime?
   acceptanceSnapshot    Json?
   acceptedAt            DateTime?
-  acceptedById          String?
-  createdById           String
-  updatedById           String
+  acceptedById          String? @db.LongText
+  createdById           String @db.LongText
+  updatedById           String @db.LongText
   createdAt             DateTime                       @default(now())
   updatedAt             DateTime                       @updatedAt
   inquiry               CooperationServiceInquiry     @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
@@ -2643,7 +2642,7 @@ model DistributionChannelCode {
   basisPoints Int
   status      String             @default("active")
   version     Int                @default(1)
-  createdById String
+  createdById String @db.LongText
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
   partner     CooperationPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
@@ -2678,10 +2677,10 @@ model VehicleOperatingAssignment {
   config        Json                @default("{}")
   startedAt     DateTime            @default(now())
   endedAt       DateTime?
-  createdById   String
-  endedById     String?
-  reason        String
-  endReason     String?
+  createdById   String @db.LongText
+  endedById     String? @db.LongText
+  reason        String @db.LongText
+  endReason     String? @db.LongText
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
   vehicle       Vehicle             @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
@@ -2695,10 +2694,10 @@ model CooperationSupplierProduct {
   id               String                 @id @default(cuid())
   partnerId        String
   code             String
-  name             String
+  name             String @db.LongText
   serviceType      String
   businessType     String
-  pricingUnit      String
+  pricingUnit      String @db.LongText
   adultCostCents   Int                    @default(0)
   childCostCents   Int                    @default(0)
   fixedCostCents   Int                    @default(0)
@@ -2764,9 +2763,9 @@ model TourFeeCatalogItem {
   tourId                String
   code                  String
   feeType               String
-  name                  String
-  description           String?
-  pricingUnit           String
+  name                  String @db.LongText
+  description           String? @db.LongText
+  pricingUnit           String @db.LongText
   priceCents            Int
   supplierProductId     String?
   excludeFromCommission Boolean                     @default(false)
@@ -2786,11 +2785,11 @@ model TourFeeCatalogItem {
 model ValueFee {
   id              String   @id @default(cuid())
   code            String   @unique
-  name            String
-  description     String?
+  name            String @db.LongText
+  description     String? @db.LongText
   businessLine    String
   feeType         String
-  pricingUnit     String
+  pricingUnit     String @db.LongText
   priceCents      Int
   scopeType       String   @default("platform")
   scope           Json     @default("{}")
@@ -2802,8 +2801,8 @@ model ValueFee {
   sourceId        String?
   version         Int      @default(1)
   status          String   @default("active")
-  createdById     String?
-  updatedById     String?
+  createdById     String? @db.LongText
+  updatedById     String? @db.LongText
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -2814,9 +2813,9 @@ model ValueFee {
 
 model ValueFeeMigrationIssue {
   id         String   @id
-  sourceType String
-  sourceId   String
-  reason     String
+  sourceType String @db.LongText
+  sourceId   String @db.LongText
+  reason     String @db.LongText
   payload    Json
   createdAt  DateTime @default(now())
 }
@@ -2835,11 +2834,11 @@ model CooperationBusinessRule {
   id            String                    @id @default(cuid())
   businessType  String
   version       Int
-  name          String
+  name          String @db.LongText
   config        Json
   status        String                    @default("draft")
-  createdById   String
-  approvedById  String?
+  createdById   String @db.LongText
+  approvedById  String? @db.LongText
   approvedAt    DateTime?
   createdAt     DateTime                  @default(now())
   serviceOrders CooperationServiceOrder[]
@@ -2861,9 +2860,9 @@ model CooperationServiceOrder {
   assigneeId            String?
   signer                Account?                        @relation("CooperationSigner", fields: [signerAccountId], references: [id], onDelete: Restrict)
   assignedStaff         Account?                        @relation("CooperationAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  authorizationRef      String?
+  authorizationRef      String? @db.LongText
   confirmedAt           DateTime?
-  confirmedById         String?
+  confirmedById         String? @db.LongText
   handoverAmountCents   Int?
   handoverChargedAt     DateTime?
   bill                  CooperationBill?
@@ -2874,12 +2873,12 @@ model CooperationServiceOrder {
   order                 Order?                          @relation(fields: [orderId], references: [id], onDelete: Restrict)
   vehicleId             String?
   vehicle               Vehicle?                        @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  settlementDirection   String?
-  vehicleName           String
-  licensePlate          String
-  vehicleType           String
-  contactName           String
-  contactPhone          String
+  settlementDirection   String? @db.LongText
+  vehicleName           String @db.LongText
+  licensePlate          String @db.LongText
+  vehicleType           String @db.LongText
+  contactName           String @db.LongText
+  contactPhone          String @db.LongText
   services              Json
   expectedStartAt       DateTime
   expectedEndAt         DateTime?
@@ -2890,8 +2889,8 @@ model CooperationServiceOrder {
   serviceCode           String?
   serviceCatalogVersion Int?
   workOrderId           String?
-  createdById           String
-  updatedById           String
+  createdById           String @db.LongText
+  updatedById           String @db.LongText
   createdAt             DateTime                        @default(now())
   updatedAt             DateTime                        @updatedAt
   partner               CooperationPartner              @relation(fields: [partnerId], references: [id], onDelete: Restrict)
@@ -2912,7 +2911,7 @@ model CooperationServiceOrder {
 model ServiceCatalogItem {
   id                  String                                @id @default(cuid())
   serviceCode         String                                @unique
-  name                String
+  name                String @db.LongText
   category            String                                @default("fulfillment")
   businessLines       Json                                  @default("[]")
   requiresExecutor    Boolean                               @default(true)
@@ -2933,7 +2932,7 @@ model ServicePackage {
   id              String   @id @default(cuid())
   packageNo       String   @unique
   serviceCode     String
-  name            String
+  name            String @db.LongText
   version         Int      @default(1)
   storeScopeMode  String   @default("all_stores")
   storeIds        Json     @default("[]")
@@ -2942,8 +2941,8 @@ model ServicePackage {
   standardMinutes Int?
   evidenceRules   Json     @default("{}")
   status          String   @default("active")
-  createdById     String
-  updatedById     String
+  createdById     String @db.LongText
+  updatedById     String @db.LongText
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -2973,7 +2972,7 @@ model CooperationPartnerServiceCapability {
 model CooperationParkingInterval {
   id             String                  @id
   serviceId      String                  @unique
-  licensePlate   String
+  licensePlate   String @db.LongText
   storeId        String
   enteredAt      DateTime
   exitedAt       DateTime?
@@ -2981,8 +2980,8 @@ model CooperationParkingInterval {
   exitRequestId  String?                 @unique
   entryTaskId    String                  @unique
   exitTaskId     String?                 @unique
-  enteredById    String
-  exitedById     String?
+  enteredById    String @db.LongText
+  exitedById     String? @db.LongText
   days           Int?
   amountCents    Int?
   dateDetails    Json?
@@ -3009,9 +3008,9 @@ model CooperationBill {
   reversedWaiverCents  Int                      @default(0)
   version              Int                      @default(1)
   disputed             Boolean                  @default(false)
-  disputeReason        String?
+  disputeReason        String? @db.LongText
   snapshot             Json
-  createdById          String
+  createdById          String @db.LongText
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
   service              CooperationServiceOrder  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
@@ -3024,19 +3023,19 @@ model CooperationBill {
 model CooperationBillRequest {
   id               String                   @id
   billId           String
-  kind             String
+  kind             String @db.LongText
   status           String                   @default("pending")
   amountCents      Int
-  reason           String
-  receiptReference String?
+  reason           String @db.LongText
+  receiptReference String? @db.LongText
   receivedAt       DateTime?
   sourceRequestId  String?
   sourceRequest    CooperationBillRequest?  @relation("BillAdjustments", fields: [sourceRequestId], references: [id], onDelete: Restrict)
   adjustments      CooperationBillRequest[] @relation("BillAdjustments")
   assetIds         Json
-  submittedById    String
-  reviewedById     String?
-  reviewNote       String?
+  submittedById    String @db.LongText
+  reviewedById     String? @db.LongText
+  reviewNote       String? @db.LongText
   reviewedAt       DateTime?
   createdAt        DateTime                 @default(now())
   bill             CooperationBill          @relation(fields: [billId], references: [id], onDelete: Restrict)
@@ -3050,8 +3049,8 @@ model VehicleAcceptanceRevision {
   acceptanceId String
   version      Int
   content      Json
-  contentHash  String
-  actorId      String
+  contentHash  String @db.LongText
+  actorId      String @db.LongText
   createdAt    DateTime          @default(now())
   acceptance   VehicleAcceptance @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
 
@@ -3062,9 +3061,9 @@ model VehicleAcceptanceSignature {
   id           String                  @id @default(cuid())
   acceptanceId String
   version      Int
-  contentHash  String
+  contentHash  String @db.LongText
   role         String
-  actorId      String
+  actorId      String @db.LongText
   strokes      Json
   mode         String                  @default("online")
   paperId      String?
@@ -3079,16 +3078,16 @@ model VehicleAcceptancePaper {
   id               String                       @id @default(cuid())
   acceptanceId     String
   version          Int
-  contentHash      String
+  contentHash      String @db.LongText
   roles            Json
   assetIds         Json
   signedAt         DateTime
-  originalLocation String
+  originalLocation String @db.LongText
   pageCount        Int
   status           String                       @default("pending")
-  submittedById    String
-  reviewedById     String?
-  reviewNote       String?
+  submittedById    String @db.LongText
+  reviewedById     String? @db.LongText
+  reviewNote       String? @db.LongText
   reviewedAt       DateTime?
   createdAt        DateTime                     @default(now())
   acceptance       VehicleAcceptance            @relation(fields: [acceptanceId], references: [id], onDelete: Restrict)
@@ -3100,16 +3099,16 @@ model VehicleAcceptancePaper {
 model FileAsset {
   id              String               @id @default(cuid())
   kind            String
-  url             String
-  path            String
-  filename        String
-  relativePath    String?
-  mimeType        String
+  url             String @db.LongText
+  path            String @db.LongText
+  filename        String @db.LongText
+  relativePath    String? @db.LongText
+  mimeType        String @db.LongText
   size            Int
-  uploadedBy      String?
+  uploadedBy      String? @db.LongText
   storageProvider String               @default("local")
   mirrorStatus    String               @default("not_configured")
-  objectKey       String?
+  objectKey       String? @db.LongText
   folderId        String?
   uploadSessionId String?
   createdAt       DateTime             @default(now())
@@ -3126,12 +3125,12 @@ model FileAsset {
 
 model MediaUploadSession {
   id            String      @id @default(cuid())
-  domain        String
-  purpose       String
-  visibility    String
+  domain        String @db.LongText
+  purpose       String @db.LongText
+  visibility    String @db.LongText
   createdBy     String
-  ownerType     String?
-  ownerId       String?
+  ownerType     String? @db.LongText
+  ownerId       String? @db.LongText
   status        String      @default("draft")
   expiresAt     DateTime
   boundAt       DateTime?
@@ -3154,10 +3153,10 @@ model MediaAssetFolder {
 model FileAssetReference {
   id        String    @id @default(cuid())
   assetId   String
-  ownerType String
+  ownerType String @db.VarChar(64)
   ownerId   String
-  field     String
-  purpose   String    @default("attachment")
+  field     String @db.VarChar(128)
+  purpose   String    @default("attachment") @db.VarChar(128)
   sort      Int       @default(0)
   visibility String   @default("public")
   createdAt DateTime  @default(now())
@@ -3171,7 +3170,7 @@ model FileAssetReference {
 model RentalRuleDocument {
   id          String   @id @default(cuid())
   productType String   @unique
-  version     String
+  version     String @db.LongText
   sections    Json
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -3180,12 +3179,12 @@ model RentalRuleDocument {
 model Contact {
   id                 String   @id @default(cuid())
   accountId          String
-  name               String
-  phone              String
-  idCard             String?
-  driverLicenseNo    String
-  driverLicenseFront String
-  driverLicenseBack  String
+  name               String @db.LongText
+  phone              String @db.LongText
+  idCard             String? @db.LongText
+  driverLicenseNo    String @db.LongText
+  driverLicenseFront String @db.LongText
+  driverLicenseBack  String @db.LongText
   isDefault          Boolean  @default(false)
   status             String   @default("active")
   createdAt          DateTime @default(now())
@@ -3198,13 +3197,13 @@ model Contact {
 model AccountAddress {
   id         String   @id @default(cuid())
   accountId  String
-  name       String
-  phone      String
-  province   String
-  city       String
-  district   String
-  detail     String
-  tag        String?
+  name       String @db.LongText
+  phone      String @db.LongText
+  province   String @db.LongText
+  city       String @db.LongText
+  district   String @db.LongText
+  detail     String @db.LongText
+  tag        String? @db.LongText
   isDefault  Boolean  @default(false)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -3216,29 +3215,29 @@ model AccountAddress {
 
 model Coupon {
   id                 String             @id
-  name               String
-  type               String
+  name               String @db.LongText
+  type               String @db.LongText
   couponKind         String             @default("amount_discount")
   unit               String             @default("amount")
   quantity           Int                @default(1)
   amount             Int
   minAmount          Int                @default(0)
-  scope              String
-  description        String?
-  stackRule          String?
-  specialLimit       String?
+  scope              String @db.LongText
+  description        String? @db.LongText
+  stackRule          String? @db.LongText
+  specialLimit       String? @db.LongText
   price              Int                @default(0)
   stock              Int                @default(0)
   limitPerUser       Int                @default(1)
   claimedCount       Int                @default(0)
   validFrom          DateTime?
   validTo            DateTime?
-  badge              String?
+  badge              String? @db.LongText
   isNew              Boolean            @default(false)
   isVip              Boolean            @default(false)
   isHot              Boolean            @default(false)
   categoryCode       String
-  categoryName       String
+  categoryName       String @db.LongText
   applicableProducts Json
   status             String             @default("active")
   createdAt          DateTime           @default(now())
@@ -3259,8 +3258,8 @@ model UserCoupon {
   reservedUnits  Int       @default(0)
   claimedAt      DateTime  @default(now())
   usedAt         DateTime?
-  orderId        String?
-  orderNo        String?
+  orderId        String? @db.LongText
+  orderNo        String? @db.LongText
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   account        Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -3273,14 +3272,14 @@ model UserCoupon {
 
 model ContentPage {
   key                String                  @id
-  title              String
+  title              String @db.LongText
   channel            String                  @default("miniprogram")
-  description        String?
+  description        String? @db.LongText
   status             String                  @default("draft")
   publishedVersionNo Int?
   publishedAt        DateTime?
-  createdById        String?
-  updatedById        String?
+  createdById        String? @db.LongText
+  updatedById        String? @db.LongText
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
   blocks             ContentPageBlock[]
@@ -3315,8 +3314,8 @@ model ContentPageVersion {
   status          String      @default("published")
   sourceVersionNo Int?
   snapshot        Json
-  remark          String?
-  createdById     String?
+  remark          String? @db.LongText
+  createdById     String? @db.LongText
   createdAt       DateTime    @default(now())
   page            ContentPage @relation(fields: [pageKey], references: [key], onDelete: Cascade, onUpdate: Cascade)
 
@@ -3327,10 +3326,10 @@ model ContentPageVersion {
 model ContentPagePublication {
   id            String      @id
   pageKey       String      @unique
-  versionId     String?
+  versionId     String? @db.LongText
   versionNo     Int?
   status        String      @default("published")
-  publishedById String?
+  publishedById String? @db.LongText
   publishedAt   DateTime    @default(now())
   metadata      Json?
   page          ContentPage @relation(fields: [pageKey], references: [key], onDelete: Cascade, onUpdate: Cascade)
@@ -3342,14 +3341,14 @@ model AgreementVersion {
   id          String    @id @default(cuid())
   type        String
   version     String
-  title       String
-  summary     String?
-  content     String
+  title       String @db.LongText
+  summary     String? @db.LongText
+  content     String @db.LongText
   status      String    @default("draft")
   effectiveAt DateTime?
   publishedAt DateTime?
-  createdById String?
-  updatedById String?
+  createdById String? @db.LongText
+  updatedById String? @db.LongText
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -3361,11 +3360,11 @@ model AgreementVersion {
 model NotificationTemplate {
   id        String                @id
   code      String                @unique
-  name      String
+  name      String @db.LongText
   type      String
   channel   String                @default("in_app")
-  title     String
-  content   String
+  title     String @db.LongText
+  content   String @db.LongText
   active    Boolean               @default(true)
   sort      Int                   @default(0)
   createdAt DateTime              @default(now())
@@ -3383,8 +3382,8 @@ model NotificationMessage {
   storeId            String?
   type               String
   channel            String                @default("in_app")
-  title              String
-  content            String
+  title              String @db.LongText
+  content            String @db.LongText
   status             String                @default("sent")
   readAt             DateTime?
   sentAt             DateTime?
@@ -3404,7 +3403,7 @@ model NotificationMessage {
 
 model HelpCategory {
   id        String        @id
-  name      String
+  name      String @db.LongText
   icon      String        @default("file-text")
   sort      Int           @default(0)
   active    Boolean       @default(true)
@@ -3418,8 +3417,8 @@ model HelpCategory {
 model HelpArticle {
   id          String       @id
   categoryId  String
-  title       String
-  summary     String
+  title       String @db.LongText
+  summary     String @db.LongText
   richContent Json @default("{\"schema\":\"daodaorv.rich-content\",\"version\":1,\"nodes\":[],\"assets\":[]}")
   views       Int          @default(0)
   helpful     Int          @default(0)
@@ -3437,15 +3436,15 @@ model HelpArticle {
 model CommunityPost {
   id             String                  @id
   authorId       String
-  type           String
+  type           String @db.LongText
   status         String                  @default("PUBLISHED")
-  title          String
+  title          String @db.LongText
   richContent Json @default("{\"schema\":\"daodaorv.rich-content\",\"version\":1,\"nodes\":[],\"assets\":[]}")
   images         Json
   mediaStatus    String                  @default("ready")
   mediaOperationKey String?              @unique
   tags           Json
-  location       String?
+  location       String? @db.LongText
   relatedProduct Json?
   viewCount      Int                     @default(0)
   likeCount      Int                     @default(0)
@@ -3463,7 +3462,7 @@ model CommunityPost {
 model CommunityTopic {
   id          String   @id @default(cuid())
   name        String   @unique
-  description String?
+  description String? @db.LongText
   sort        Int      @default(0)
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
@@ -3477,8 +3476,8 @@ model CommunityRecommendation {
   id        String    @id @default(cuid())
   slot      String
   postId    String
-  title     String?
-  reason    String?
+  title     String? @db.LongText
+  reason    String? @db.LongText
   sort      Int       @default(0)
   active    Boolean   @default(true)
   startsAt  DateTime?
@@ -3496,10 +3495,10 @@ model CommunityComment {
   postId       String
   authorId     String
   parentId     String?
-  content      String
+  content      String @db.LongText
   status       String             @default("PUBLISHED")
   likeCount    Int                @default(0)
-  reviewReason String?
+  reviewReason String? @db.LongText
   reviewedAt   DateTime?
   reviewedById String?
   createdAt    DateTime           @default(now())
@@ -3520,11 +3519,11 @@ model CommunityReport {
   reporterId    String
   targetType    String
   targetId      String
-  reason        String
-  description   String?
+  reason        String @db.LongText
+  description   String? @db.LongText
   status        String    @default("pending")
-  handledAction String?
-  handledRemark String?
+  handledAction String? @db.LongText
+  handledRemark String? @db.LongText
   handledAt     DateTime?
   handledById   String?
   createdAt     DateTime  @default(now())
@@ -3542,23 +3541,23 @@ model UserFeedbackTicket {
   accountId          String?
   source             String    @default("miniprogram")
   category           String
-  title              String
-  content            String
-  contactPhone       String?
+  title              String @db.LongText
+  content            String @db.LongText
+  contactPhone       String? @db.LongText
   images             Json      @default("[]")
   status             String    @default("pending")
   priority           String    @default("normal")
   assigneeId         String?
   tags               Json      @default("[]")
-  linkedOrderId      String?
-  linkedVehicleId    String?
-  linkedAftersaleId  String?
+  linkedOrderId      String? @db.LongText
+  linkedVehicleId    String? @db.LongText
+  linkedAftersaleId  String? @db.LongText
   firstResponseDueAt DateTime?
   firstRespondedAt   DateTime?
-  quickReplyId       String?
-  handledById        String?
+  quickReplyId       String? @db.LongText
+  handledById        String? @db.LongText
   handledAt          DateTime?
-  handleRemark       String?
+  handleRemark       String? @db.LongText
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -3595,7 +3594,7 @@ model ShareRecord {
   id              String         @id @default(cuid())
   accountId       String
   scene           String
-  method          String
+  method          String @db.LongText
   businessId      String
   shareTime       DateTime       @default(now())
   viewCount       Int            @default(0)
@@ -3610,9 +3609,9 @@ model ShareRecord {
 model ShareViewLog {
   id              String      @id @default(cuid())
   shareRecordId   String
-  viewerAccountId String?
-  scene           String
-  businessId      String
+  viewerAccountId String? @db.LongText
+  scene           String @db.LongText
+  businessId      String @db.LongText
   shareFromId     String
   viewTime        DateTime    @default(now())
   shareRecord     ShareRecord @relation(fields: [shareRecordId], references: [id], onDelete: Cascade)
@@ -3623,9 +3622,9 @@ model ShareViewLog {
 
 model ShareAchievementDefinition {
   id          String   @id
-  name        String
-  description String
-  icon        String
+  name        String @db.LongText
+  description String @db.LongText
+  icon        String @db.LongText
   target      Int
   sort        Int      @default(0)
   createdAt   DateTime @default(now())
@@ -3634,7 +3633,7 @@ model ShareAchievementDefinition {
 
 model InviteRewardRule {
   id              String    @id
-  name            String
+  name            String @db.LongText
   triggerEvent    String
   rewardType      String    @default("cash")
   rewardAmount    Int       @default(0)
@@ -3662,10 +3661,10 @@ model InviteRewardLedger {
   rewardStatus     String                 @default("pending")
   rewardSource     String                 @default("register")
   rewardType       String                 @default("cash")
-  ruleId           String?
-  couponId         String?
+  ruleId           String? @db.LongText
+  couponId         String? @db.LongText
   orderId          String?
-  orderNo          String?
+  orderNo          String? @db.LongText
   settledAt        DateTime?
   riskStatus       String                 @default("clear")
   recoveries       InviteRewardRecovery[]
@@ -3683,7 +3682,7 @@ model InviteRewardRecovery {
   rewardLedgerId           String
   orderType                String
   orderId                  String
-  orderNo                  String
+  orderNo                  String @db.LongText
   refundReference          String
   refundAmountCents        Int
   orderPaidAmountCents     Int
@@ -3692,9 +3691,9 @@ model InviteRewardRecovery {
   recoveredAmountCents     Int                @default(0)
   status                   String             @default("pending_recovery")
   walletTransactionId      String?            @unique
-  reason                   String
-  createdById              String?
-  reviewedById             String?
+  reason                   String @db.LongText
+  createdById              String? @db.LongText
+  reviewedById             String? @db.LongText
   recoveredAt              DateTime?
   createdAt                DateTime           @default(now())
   updatedAt                DateTime           @updatedAt
@@ -3715,16 +3714,16 @@ model CommissionPlan {
   status               String                @default("draft")
   effectiveFrom        DateTime?
   effectiveTo          DateTime?
-  basisType            String
+  basisType            String @db.LongText
   participants         Json
   applicableFeeTypes   Json                  @default("[]")
   excludedFeeTypes     Json                  @default("[]")
-  settlementTrigger    String
-  settlementCycle      String
-  refundAdjustmentRule String
+  settlementTrigger    String @db.LongText
+  settlementCycle      String @db.LongText
+  refundAdjustmentRule String @db.LongText
   snapshot             Json
-  createdById          String
-  approvedById         String?
+  createdById          String @db.LongText
+  approvedById         String? @db.LongText
   approvedAt           DateTime?
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
@@ -3739,7 +3738,7 @@ model CommissionPlanScope {
   planId       String
   resourceType String
   resourceId   String?
-  role         String?
+  role         String? @db.LongText
   plan         CommissionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
   createdAt    DateTime       @default(now())
 
@@ -3755,7 +3754,7 @@ model CommissionFeeRule {
   excludeFromCommission Boolean  @default(false)
   version               Int      @default(1)
   status                String   @default("active")
-  createdById           String
+  createdById           String @db.LongText
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -3766,7 +3765,7 @@ model CommissionFeeRule {
 model CommissionAllocation {
   id                  String                     @id @default(cuid())
   orderId             String
-  orderNo             String?
+  orderNo             String? @db.LongText
   planId              String
   planVersion         Int
   partyId             String
@@ -3801,10 +3800,10 @@ model CommissionSettlementBatch {
   periodTo             DateTime?
   totalCents           Int
   status               String                        @default("draft")
-  createdById          String
-  reviewedById         String?
+  createdById          String @db.LongText
+  reviewedById         String? @db.LongText
   reviewedAt           DateTime?
-  paymentReference     String?
+  paymentReference     String? @db.LongText
   settlementAccountId  String?
   paymentProofAssetIds Json                          @default("[]")
   paidAt               DateTime?
@@ -3820,13 +3819,13 @@ model CommissionAdjustment {
   id              String    @id @default(cuid())
   allocationId    String
   orderId         String
-  kind            String
+  kind            String @db.LongText
   amountCents     Int
-  reason          String
+  reason          String @db.LongText
   sourceReference String?
   status          String    @default("pending")
-  submittedById   String
-  reviewedById    String?
+  submittedById   String @db.LongText
+  reviewedById    String? @db.LongText
   reviewedAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -3839,21 +3838,21 @@ model CommissionAdjustment {
 model SupplierSettlement {
   id                   String                       @id @default(cuid())
   subjectId            String
-  subjectType          String
+  subjectType          String @db.LongText
   sourceType           String
   sourceId             String
-  sourceNo             String?
+  sourceNo             String? @db.LongText
   quotedCents          Int?
   approvedCents        Int
   paidCents            Int                          @default(0)
   status               String                       @default("pending")
   privateCostSnapshot  Json
   proofAssetIds        Json                         @default("[]")
-  createdById          String
-  reviewedById         String?
+  createdById          String @db.LongText
+  reviewedById         String? @db.LongText
   reviewedAt           DateTime?
   paidAt               DateTime?
-  paymentReference     String?
+  paymentReference     String? @db.LongText
   paymentProofAssetIds Json                         @default("[]")
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
@@ -3872,11 +3871,11 @@ model SupplierSettlementCredit {
   settlementId String
   reference    String
   amountCents  Int
-  reason       String
+  reason       String @db.LongText
   status       String             @default("pending")
-  createdById  String
-  reviewedById String?
-  reviewReason String?
+  createdById  String @db.LongText
+  reviewedById String? @db.LongText
+  reviewReason String? @db.LongText
   reviewedAt   DateTime?
   createdAt    DateTime           @default(now())
   settlement   SupplierSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
@@ -3892,11 +3891,11 @@ model SupplierSettlementRecovery {
   amountCents  Int
   receivedAt   DateTime
   proofAssetId String             @unique
-  remark       String
+  remark       String @db.LongText
   status       String             @default("pending")
-  createdById  String
-  reviewedById String?
-  reviewReason String?
+  createdById  String @db.LongText
+  reviewedById String? @db.LongText
+  reviewReason String? @db.LongText
   reviewedAt   DateTime?
   createdAt    DateTime           @default(now())
   settlement   SupplierSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
@@ -3911,10 +3910,10 @@ model SettlementBatch {
   batchType              String
   status                 String                        @default("draft")
   totalCents             Int                           @default(0)
-  createdById            String
-  reviewedById           String?
+  createdById            String @db.LongText
+  reviewedById           String? @db.LongText
   reviewedAt             DateTime?
-  paymentReference       String?
+  paymentReference       String? @db.LongText
   settlementAccountId    String?
   paymentProofAssetIds   Json                          @default("[]")
   paidAt                 DateTime?
@@ -3933,10 +3932,10 @@ model ServiceWorkOrder {
   serviceType              String
   serviceCode              String?
   vehicleId                String?
-  storeId                  String?
+  storeId                  String? @db.LongText
   sourceId                 String?
   sourceType               String?                   @default("manual")
-  sourceNo                 String?
+  sourceNo                 String? @db.LongText
   serviceCatalogVersion    Int?
   status                   String                    @default("published")
   publishedAmountCents     Int
@@ -3949,10 +3948,10 @@ model ServiceWorkOrder {
   commissionSnapshot       Json?
   acceptedAt               DateTime?
   completedAt              DateTime?
-  acceptedById             String?
+  acceptedById             String? @db.LongText
   evidence                 Json                      @default("[]")
   requirementSnapshot      Json
-  createdById              String
+  createdById              String @db.LongText
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   executorDirectory        ServiceExecutorDirectory? @relation(fields: [executorDirectoryId], references: [id], onDelete: SetNull)
@@ -3981,7 +3980,7 @@ model ServiceExecutorDirectory {
   partnerId   String?
   status      String                          @default("active")
   remark      String                          @default("")
-  createdById String
+  createdById String @db.LongText
   createdAt   DateTime                        @default(now())
   updatedAt   DateTime                        @updatedAt
   account     Account?                        @relation("ServiceExecutorAccount", fields: [accountId], references: [id], onDelete: SetNull)
@@ -4020,15 +4019,15 @@ model RatingReview {
   accountId      String
   orderId        String
   type           String
-  targetId       String
-  targetName     String
+  targetId       String @db.LongText
+  targetName     String @db.LongText
   rating         Int
-  content        String
+  content        String @db.LongText
   images         Json
   tags           Json
   status         String    @default("PUBLISHED")
   rewardPoints   Int       @default(0)
-  replyContent   String?
+  replyContent   String? @db.LongText
   replyCreatedAt DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -4057,7 +4056,7 @@ model StaticParkingPlan {
   packageFee           Int
   id                   String                     @id
   code                 String                     @unique
-  name                 String
+  name                 String @db.LongText
   benefits             Json
   active               Boolean                    @default(true)
   createdAt            DateTime                   @default(now())
@@ -4070,12 +4069,12 @@ model StaticParkingPlan {
 model StaticParkingApplication {
   storeId        String?
   store          Store?                 @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  ownerName      String?
-  contactPhone   String?
-  licensePlate   String?
-  vehicleName    String?
-  parkingType    String?
-  assigneeId     String?
+  ownerName      String? @db.LongText
+  contactPhone   String? @db.LongText
+  licensePlate   String? @db.LongText
+  vehicleName    String? @db.LongText
+  parkingType    String? @db.LongText
+  assigneeId     String? @db.LongText
   vehicle        StaticParkingVehicle?
   id             String                 @id
   applicationNo  String                 @unique
@@ -4085,7 +4084,7 @@ model StaticParkingApplication {
   totalFee       Int
   status         String                 @default("PENDING_REVIEW")
   paymentStatus  String                 @default("UNPAID")
-  contractNo     String?
+  contractNo     String? @db.LongText
   startAt        DateTime?
   endAt          DateTime?
   nextRenewalAt  DateTime?
@@ -4107,7 +4106,7 @@ model StaticParkingPayment {
   applicationId String
   amount        Int
   status        String                   @default("PENDING")
-  transactionNo String?
+  transactionNo String? @db.LongText
   createdAt     DateTime                 @default(now())
   application   StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
@@ -4115,9 +4114,9 @@ model StaticParkingPayment {
 model StaticParkingReview {
   id            String                   @id @default(cuid())
   applicationId String
-  reviewerId    String
-  decision      String
-  remark        String?
+  reviewerId    String @db.LongText
+  decision      String @db.LongText
+  remark        String? @db.LongText
   createdAt     DateTime                 @default(now())
   application   StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
@@ -4138,7 +4137,7 @@ model StaticParkingRefund {
   applicationId  String
   amount         Int
   status         String                   @default("PENDING")
-  reason         String?
+  reason         String? @db.LongText
   createdAt      DateTime                 @default(now())
   idempotencyKey String?                  @unique
   application    StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
@@ -4150,13 +4149,13 @@ model StaticParkingVehicle {
   id               String                   @id @default(cuid())
   applicationId    String                   @unique
   application      StaticParkingApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
-  licensePlate     String
-  vehicleName      String
+  licensePlate     String @db.LongText
+  vehicleName      String @db.LongText
   mileage          Int
   status           String                   @default("parked")
   checkedInAt      DateTime                 @default(now())
   checkedOutAt     DateTime?
-  inspectorId      String
+  inspectorId      String @db.LongText
   records          StaticParkingRecord[]
 
   @@index([libraryVehicleId])
@@ -4167,13 +4166,13 @@ model StaticParkingRecord {
   id          String                      @id @default(cuid())
   vehicleId   String
   vehicle     StaticParkingVehicle        @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  kind        String
-  category    String
-  description String
+  kind        String @db.LongText
+  category    String @db.LongText
+  description String @db.LongText
   occurredAt  DateTime
   media       Json
   status      String                      @default("completed")
-  authorId    String
+  authorId    String @db.LongText
   createdAt   DateTime                    @default(now())
   updates     StaticParkingRecordUpdate[]
 
@@ -4184,10 +4183,10 @@ model StaticParkingRecordUpdate {
   id          String              @id @default(cuid())
   recordId    String
   record      StaticParkingRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
-  status      String
-  description String
+  status      String @db.LongText
+  description String @db.LongText
   media       Json
-  authorId    String
+  authorId    String @db.LongText
   createdAt   DateTime            @default(now())
 
   @@index([recordId, createdAt])
@@ -4204,21 +4203,21 @@ model ElectronicContract {
   store         Store                     @relation(fields: [storeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   templateId    String
   version       Int
-  title         String
-  html          String
-  contentHash   String
+  title         String @db.LongText
+  html          String @db.LongText
+  contentHash   String @db.LongText
   signers       Json
   status        String                    @default("draft")
   environment   String                    @default("sandbox")
   applyNo       String?                   @unique
-  errorCode     String?
+  errorCode     String? @db.LongText
   archiveStatus String                    @default("pending")
-  archiveAssetId String?
-  archiveHash   String?
-  evidenceAssetId String?
-  evidenceHash  String?
+  archiveAssetId String? @db.LongText
+  archiveHash   String? @db.LongText
+  evidenceAssetId String? @db.LongText
+  evidenceHash  String? @db.LongText
   leaseUntil    DateTime?
-  createdBy     String
+  createdBy     String @db.LongText
   createdAt     DateTime                  @default(now())
   updatedAt     DateTime                  @updatedAt
   events        ElectronicContractEvent[]
@@ -4232,7 +4231,7 @@ model ElectronicContractEvent {
   id         String             @id @default(cuid())
   contractId String
   eventKey   String             @unique
-  kind       String
+  kind       String @db.LongText
   processed  Boolean            @default(false)
   createdAt  DateTime           @default(now())
   contract   ElectronicContract @relation(fields: [contractId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -4242,7 +4241,7 @@ model ElectronicContractEvent {
 
 model VehicleRentalPriceRule {
   id          String   @id @default(cuid())
-  name        String
+  name        String @db.LongText
   kind        String
   amountCents Int
   priority    Int      @default(0)
@@ -4250,13 +4249,18 @@ model VehicleRentalPriceRule {
   startDate   String
   endDate     String
   cityId      String?
-  vehicleIds  String[] @default([])
+  vehicleIds  Json @default("[]")
   active      Boolean  @default(true)
-  reason      String
-  createdById String
+  reason      String @db.LongText
+  createdById String @db.LongText
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([kind, active, startDate, endDate])
   @@index([cityId, active])
+}
+
+// 事务内锁定此行，替代 PostgreSQL transaction advisory lock。
+model RuntimeLock {
+  key String @id @db.VarChar(191)
 }

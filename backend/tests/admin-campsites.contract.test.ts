@@ -98,9 +98,9 @@ async function resetCampsiteFixture() {
 async function cleanupAdminCampsiteOperationArtifacts() {
   await prisma.adminAuditLog.deleteMany({ where: { module: 'campsite' } }).catch(() => undefined)
   await prisma
-    .$executeRawUnsafe(`DELETE FROM "CampsiteBookingRefund" WHERE "orderNo" = '${REFUND_BOOKING_ORDER_NO}'`)
+    .$executeRawUnsafe(`DELETE FROM \`CampsiteBookingRefund\` WHERE \`orderNo\` = '${REFUND_BOOKING_ORDER_NO}'`)
     .catch(() => undefined)
-  await prisma.$executeRawUnsafe(`DELETE FROM "CampsiteSiteCalendar" WHERE "siteTypeId" = '${SITE_TYPE_ID}'`).catch(() => undefined)
+  await prisma.$executeRawUnsafe(`DELETE FROM \`CampsiteSiteCalendar\` WHERE \`siteTypeId\` = '${SITE_TYPE_ID}'`).catch(() => undefined)
   await prisma.campsiteBookingPayment.deleteMany({ where: { orderNo: REFUND_BOOKING_ORDER_NO } }).catch(() => undefined)
   await prisma.campsiteBooking.deleteMany({ where: { orderNo: REFUND_BOOKING_ORDER_NO } }).catch(() => undefined)
 }

@@ -1,3 +1,4 @@
+import { acquireTransactionLock } from '../lib/transaction-lock.js'
 import { customAlphabet } from 'nanoid'
 import type {
   HostingOwnerCarApplication,
@@ -453,7 +454,7 @@ export async function createHostingOwnerCarApplication(
   }
 
   if (typeof tx.$queryRaw === 'function') {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${input.mediaOperationKey}))::text`
+    await acquireTransactionLock(tx, input.mediaOperationKey)
   }
 
   const existing = await tx.hostingOwnerCarApplication.findUnique({

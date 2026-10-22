@@ -487,6 +487,37 @@ afterAll(async () => {
 })
 
 describe('orders contract', () => {
+  it('caps daily insurance and service charges and keeps their order snapshots after rule changes', async () => {
+    const insurance = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-insurance-basic' } })
+    const service = await prisma.valueFee.findUniqueOrThrow({ where: { code: 'rental-service-gps-navigation' } })
+    try {
+      await prisma.valueFee.update({ where: { id: insurance.id }, data: { priceCents: 5000, maxDays: 1 } })
+      await prisma.valueFee.update({ where: { id: service.id }, data: { priceCents: 2000, maxDays: 1 } })
+      const response = await app.inject({ method: 'POST', url: '/api/v1/orders', headers: { authorization: `Bearer ${accessToken}` }, payload: {
+        vehicleId: 'vehicle_001', pickupStoreId: 'store_hz_001', returnStoreId: 'store_hz_001',
+        pickupTime: '2026-04-20 10:00:00', returnTime: '2026-04-22 10:00:00',
+        insuranceType: 'basic', additionalServices: [RENTAL_ADDITIONAL_SERVICE],
+        contactInfo: { name: '封顶测试', phone: '13800000000' }
+      } })
+      expect(response.statusCode).toBe(200)
+      const id = response.json().data.id as string
+      const stored = await prisma.order.findUniqueOrThrow({ where: { id } })
+      expect(stored.serviceFee).toBe(2000)
+      expect(stored.pricingSnapshot).toMatchObject({ valueFees: { insurance: { maxDays: 1, rentalDays: 2, billableDays: 1, amountCents: 5000 } } })
+      await prisma.valueFee.update({ where: { id: insurance.id }, data: { priceCents: 9900, maxDays: null } })
+      const detail = await app.inject({ method: 'GET', url: `/api/v1/orders/${id}`, headers: { authorization: `Bearer ${accessToken}` } })
+      expect(detail.statusCode).toBe(200)
+      expect(detail.json().data.insuranceFee).toBe(50)
+      expect(detail.json().data.additionalServices[0]).toMatchObject({ totalPrice: 20, maxDays: 1, billableDays: 1 })
+      const adminDetail = await app.inject({ method: 'GET', url: `/api/admin/v1/orders/${id}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(adminDetail.statusCode).toBe(200)
+      expect(adminDetail.json().data.insuranceFee).toBe(50)
+    } finally {
+      await prisma.valueFee.update({ where: { id: insurance.id }, data: { priceCents: insurance.priceCents, maxDays: insurance.maxDays } })
+      await prisma.valueFee.update({ where: { id: service.id }, data: { priceCents: service.priceCents, maxDays: service.maxDays } })
+    }
+  })
+
   it('rejects the removed flat contact input and requires contactInfo', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -1364,7 +1395,7 @@ describe('orders contract', () => {
 
     try {
       rowLockTransaction = prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${createdOrder.id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${createdOrder.id} FOR UPDATE`
         signalRowLocked()
         await rowLockRelease
       })

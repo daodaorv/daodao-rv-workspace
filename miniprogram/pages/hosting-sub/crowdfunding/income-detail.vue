@@ -284,11 +284,13 @@ const handleWithdraw = async () => {
     })
 
     // 调用提现API
+    const clientRequestId = `crowdfunding-withdraw-${projectId.value || 'all'}-${Date.now()}`
     const res = await withdrawCrowdfundingIncome({
       amount: availableIncome.value,
       method: 'wechat',
       account: '默认微信账户',
-      projectId: projectId.value || undefined
+      projectId: projectId.value || undefined,
+      clientRequestId
     })
 
     uni.hideLoading()

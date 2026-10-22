@@ -62,7 +62,7 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
     if (request.user.userType !== 'pc_admin') throw createHttpError(403, '无权管理品牌型号')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const deleted = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`BrandModelProfile\` WHERE \`id\` = ${id} FOR UPDATE`
       const profile = await tx.brandModelProfile.findUnique({ where: { id }, select: { id: true } })
       if (!profile) throw createHttpError(404, '品牌车型不存在')
       const [vehicleCount, listingCount, orderCount] = await Promise.all([
@@ -129,7 +129,7 @@ export async function registerAdminBrandModelRoutes(app: FastifyInstance) {
     }
     try {
       const result = await app.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT "id" FROM "BrandModelProfile" WHERE "id" = ${id} FOR UPDATE`
+        await tx.$queryRaw`SELECT \`id\` FROM \`BrandModelProfile\` WHERE \`id\` = ${id} FOR UPDATE`
         const current = await tx.brandModelProfile.findUniqueOrThrow({ where: { id }, select: { images: true } })
         const images = Array.isArray(current.images) ? current.images.filter((item): item is string => typeof item === 'string') : []
         const nextImages = buildBrandModelImages(images, uploaded.url, purpose)

@@ -27,9 +27,6 @@ function latestMtime(relativePath) {
 
 const sha = run('git', ['rev-parse', '--short', 'HEAD'])
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version
-const docker = run(process.execPath, ['scripts/docker-compose.mjs', 'ps'])
-const engine = readCommand('docker', ['info', '--format', '{{.ServerVersion}}'], root)
-if (!engine.ok) process.exitCode = 1
 const migration = migrationStatus(root)
 if (!migration.ok) process.exitCode = 1
 const config = readRuntimeConfig(root)
@@ -37,14 +34,12 @@ const config = readRuntimeConfig(root)
 console.log(`workspace: ${root}`)
 console.log(`git: ${sha}`)
 console.log(`version: ${version}`)
-console.log(engine.ok ? `Docker 引擎: ${engine.output}` : 'Docker 不可用，请检查 Docker Desktop 和 Linux 引擎。')
+console.log('运行方式: 本地 Node.js 后端 + 本地 MySQL')
 console.log(`backend source: ${latestMtime('backend/src')}`)
 console.log(`admin source: ${latestMtime('admin-console/src')}`)
 console.log('services:')
 console.log(await httpStatus('backend', config.readyUrl))
 console.log(await httpStatus('admin-console', config.adminUrl))
-console.log('database containers:')
-console.log(docker || '无返回')
 console.log('database migration:')
 console.log(migration.output)
 console.log('HBuilderX: 小程序和移动管理端的 H5、微信、支付宝产物由 HBuilderX 直接生成，不在本状态检查范围内。')

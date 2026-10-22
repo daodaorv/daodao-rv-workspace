@@ -82,7 +82,7 @@ export async function registerAddressRoutes(app: FastifyInstance) {
   app.post('/v1/addresses', { preHandler: [app.authenticate] }, async (request) => {
     const body = createAddressSchema.parse(request.body)
     const created = await app.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${request.user.sub} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${request.user.sub} FOR UPDATE`
       const count = await tx.accountAddress.count({ where: { accountId: request.user.sub } })
       const isDefault = count === 0 || body.isDefault === true
 
@@ -123,7 +123,7 @@ export async function registerAddressRoutes(app: FastifyInstance) {
     }
 
     const updateResult = await app.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${request.user.sub} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${request.user.sub} FOR UPDATE`
       const current = await tx.accountAddress.findFirst({
         where: { id, accountId: request.user.sub }
       })
@@ -181,7 +181,7 @@ export async function registerAddressRoutes(app: FastifyInstance) {
     }
 
     const deleteResult = await app.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${request.user.sub} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Account\` WHERE \`id\` = ${request.user.sub} FOR UPDATE`
       const current = await tx.accountAddress.findFirst({
         where: { id, accountId: request.user.sub }
       })

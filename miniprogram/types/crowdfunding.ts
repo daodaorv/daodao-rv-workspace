@@ -182,6 +182,7 @@ export interface ParticipateCrowdfundingParams {
   riskConfirmed: true
   riskConfirmText: string
   suitabilityAnswers: CrowdfundingSuitabilityAnswer[]
+  clientRequestId?: string
 }
 
 export interface CrowdfundingModelQuery {
@@ -284,6 +285,7 @@ export interface ListShareForSaleParams {
   exitRuleVersion: string
   exitConfirmed: true
   exitConfirmText: string
+  clientRequestId?: string
 }
 
 export interface CrowdfundingWithdrawParams {
@@ -291,4 +293,5 @@ export interface CrowdfundingWithdrawParams {
   method: string
   account: string
   projectId?: string
+  clientRequestId?: string
 }

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { success } from '../lib/response.js'
 import { buildPagination, createHttpError, ensureAdminActionPermission, ensurePcAdminUser } from './admin-helpers.js'
-import { assertValueFeeVersion, listValueFees, normalizeValueFeeCode, toValueFeePayload, valueFeeBaseSchema, valueFeeCreateSchema } from '../services/value-fee-service.js'
+import { assertValueFeeVersion, listValueFees, normalizeValueFeeCode, toValueFeePayload, validateValueFeeRules, valueFeeBaseSchema, valueFeeCreateSchema } from '../services/value-fee-service.js'
 
 const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -14,9 +14,8 @@ const listQuerySchema = z.object({
 })
 
 const updateSchema = valueFeeBaseSchema.extend({
-  version: z.number().int().positive(),
-  sort: z.number().int().min(0).max(100000).default(0)
-})
+  version: z.number().int().positive()
+}).superRefine(validateValueFeeRules)
 
 async function uniqueCode(app: FastifyInstance, requested: string | undefined, name: string, businessLine: string) {
   const base = normalizeValueFeeCode(requested, name, businessLine)
@@ -61,12 +60,17 @@ export async function registerAdminValueFeeRoutes(app: FastifyInstance) {
     await ensureAdminActionPermission(app, request, 'value-fees.update')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = updateSchema.parse(request.body)
-    const current = await app.prisma.valueFee.findUnique({ where: { id } })
-    if (!current) throw createHttpError(404, '增值费用不存在')
-    assertValueFeeVersion(current, body.version)
     const { version: _version, code: requestedCode, ...data } = body
-    const updated = await app.prisma.valueFee.update({ where: { id }, data: { ...data, scope: data.scope as never, ...(requestedCode ? { code: requestedCode } : {}), version: { increment: 1 }, updatedById: request.user.sub } })
-    await app.prisma.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.update', actorId: request.user.sub, targetType: 'value_fee', targetId: updated.id, before: current as never, after: updated as never } })
+    const updated = await app.prisma.$transaction(async tx => {
+      const current = await tx.valueFee.findUnique({ where: { id } })
+      if (!current) throw createHttpError(404, '增值费用不存在')
+      assertValueFeeVersion(current, body.version)
+      const result = await tx.valueFee.updateMany({ where: { id, version: body.version }, data: { ...data, scope: data.scope as never, ...(requestedCode ? { code: requestedCode } : {}), version: { increment: 1 }, updatedById: request.user.sub } })
+      if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+      const saved = await tx.valueFee.findUniqueOrThrow({ where: { id } })
+      await tx.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.update', actorId: request.user.sub, targetType: 'value_fee', targetId: id, before: current as never, after: saved as never } })
+      return saved
+    })
     return success(toValueFeePayload(updated))
   })
 
@@ -75,11 +79,50 @@ export async function registerAdminValueFeeRoutes(app: FastifyInstance) {
     await ensureAdminActionPermission(app, request, 'value-fees.disable')
     const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
     const body = z.object({ version: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).strict().parse(request.body)
-    const current = await app.prisma.valueFee.findUnique({ where: { id } })
-    if (!current) throw createHttpError(404, '增值费用不存在')
-    assertValueFeeVersion(current, body.version)
-    const updated = await app.prisma.valueFee.update({ where: { id }, data: { status: 'inactive', version: { increment: 1 }, updatedById: request.user.sub } })
-    await app.prisma.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.disable', actorId: request.user.sub, targetType: 'value_fee', targetId: updated.id, reason: body.reason, before: current as never, after: updated as never } })
+    const updated = await app.prisma.$transaction(async tx => {
+      const current = await tx.valueFee.findUnique({ where: { id } })
+      if (!current) throw createHttpError(404, '增值费用不存在')
+      assertValueFeeVersion(current, body.version)
+      const result = await tx.valueFee.updateMany({ where: { id, version: body.version }, data: { status: 'inactive', version: { increment: 1 }, updatedById: request.user.sub } })
+      if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+      const saved = await tx.valueFee.findUniqueOrThrow({ where: { id } })
+      await tx.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.disable', actorId: request.user.sub, targetType: 'value_fee', targetId: id, reason: body.reason, before: current as never, after: saved as never } })
+      return saved
+    })
     return success(toValueFeePayload(updated))
+  })
+
+  app.post('/v1/value-fees/:id/enable', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'value-fees.update')
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ version: z.number().int().positive(), reason: z.string().trim().min(1).max(500).optional() }).strict().parse(request.body)
+    const updated = await app.prisma.$transaction(async tx => {
+      const current = await tx.valueFee.findUnique({ where: { id } })
+      if (!current) throw createHttpError(404, '增值费用不存在')
+      assertValueFeeVersion(current, body.version)
+      const result = await tx.valueFee.updateMany({ where: { id, version: body.version }, data: { status: 'active', version: { increment: 1 }, updatedById: request.user.sub } })
+      if (result.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+      const saved = await tx.valueFee.findUniqueOrThrow({ where: { id } })
+      await tx.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.enable', actorId: request.user.sub, targetType: 'value_fee', targetId: id, reason: body.reason ?? '重新启用增值费用', before: current as never, after: saved as never } })
+      return saved
+    })
+    return success(toValueFeePayload(updated))
+  })
+
+  app.delete('/v1/value-fees/:id', { preHandler: [app.authenticate] }, async request => {
+    ensurePcAdminUser(request)
+    await ensureAdminActionPermission(app, request, 'value-fees.delete')
+    const { id } = z.object({ id: z.string().trim().min(1) }).parse(request.params)
+    const body = z.object({ version: z.number().int().positive() }).strict().parse(request.body)
+    await app.prisma.$transaction(async tx => {
+      const current = await tx.valueFee.findUnique({ where: { id } })
+      if (!current) throw createHttpError(404, '增值费用不存在')
+      assertValueFeeVersion(current, body.version)
+      const removed = await tx.valueFee.deleteMany({ where: { id, version: body.version } })
+      if (removed.count !== 1) throw createHttpError(409, '费用配置已更新，请刷新后重试')
+      await tx.adminAuditLog.create({ data: { module: 'value-fees', action: 'value-fees.delete', actorId: request.user.sub, targetType: 'value_fee', targetId: id, before: current as never } })
+    })
+    return success({ id, deleted: true })
   })
 }

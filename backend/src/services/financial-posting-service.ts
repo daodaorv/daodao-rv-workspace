@@ -127,54 +127,12 @@ export async function createFinancialPosting(
   input: FinancialPostingInput
 ) {
   const accounts = resolveGeneralLedgerAccounts(input)
-  const rows = await tx.$queryRawUnsafe<FinancialPostingRecord[]>(
-    `INSERT INTO "FinancialPostingLedger" (
-      "id", "postingNo", "postingType", "direction", "status", "amount",
-      "accountId", "orderId", "orderNo", "relatedType", "relatedId",
-      "channel", "channelTransactionNo", "idempotencyKey",
-      "debitAccountCode", "debitAccountName", "creditAccountCode", "creditAccountName",
-      "description",
-      "callbackPayload", "metadata", "postedAt", "createdAt", "updatedAt"
-    ) VALUES (
-      $1, $2, $3, $4, $5, $6,
-      $7, $8, $9, $10, $11,
-      $12, $13, $14,
-      $15, $16, $17, $18,
-      $19,
-      CAST($20 AS jsonb), CAST($21 AS jsonb), $22, NOW(), NOW()
-    ) ON CONFLICT ("idempotencyKey") DO NOTHING
-    RETURNING "id", "postingNo"`,
-    crypto.randomUUID(),
-    generatePostingNo(),
-    input.postingType,
-    input.direction,
-    input.status ?? 'posted',
-    input.amount,
-    input.accountId ?? null,
-    input.orderId ?? null,
-    input.orderNo ?? null,
-    input.relatedType,
-    input.relatedId,
-    input.channel ?? null,
-    input.channelTransactionNo ?? null,
-    input.idempotencyKey,
-    accounts.debitAccountCode,
-    accounts.debitAccountName,
-    accounts.creditAccountCode,
-    accounts.creditAccountName,
-    input.description,
-    toJsonParameter(input.callbackPayload),
-    toJsonParameter(input.metadata),
-    input.postedAt ?? new Date()
+  await tx.$executeRawUnsafe(
+    "INSERT INTO `FinancialPostingLedger` (\n      `id`, `postingNo`, `postingType`, `direction`, `status`, `amount`,\n      `accountId`, `orderId`, `orderNo`, `relatedType`, `relatedId`,\n      `channel`, `channelTransactionNo`, `idempotencyKey`,\n      `debitAccountCode`, `debitAccountName`, `creditAccountCode`, `creditAccountName`,\n      `description`,\n      `callbackPayload`, `metadata`, `postedAt`, `createdAt`, `updatedAt`\n    ) VALUES (\n      ?, ?, ?, ?, ?, ?,\n      ?, ?, ?, ?, ?,\n      ?, ?, ?,\n      ?, ?, ?, ?,\n      ?,\n      CAST(? AS JSON), CAST(? AS JSON), ?, NOW(3), NOW(3)\n    ) ON DUPLICATE KEY UPDATE `idempotencyKey` = `idempotencyKey`", crypto.randomUUID(), generatePostingNo(), input.postingType, input.direction, input.status ?? 'posted', input.amount, input.accountId ?? null, input.orderId ?? null, input.orderNo ?? null, input.relatedType, input.relatedId, input.channel ?? null, input.channelTransactionNo ?? null, input.idempotencyKey, accounts.debitAccountCode, accounts.debitAccountName, accounts.creditAccountCode, accounts.creditAccountName, input.description, toJsonParameter(input.callbackPayload), toJsonParameter(input.metadata), input.postedAt ?? new Date()
   )
 
-  if (rows[0]) {
-    return rows[0]
-  }
-
   const existingRows = await tx.$queryRawUnsafe<FinancialPostingRecord[]>(
-    'SELECT "id", "postingNo" FROM "FinancialPostingLedger" WHERE "idempotencyKey" = $1 LIMIT 1',
-    input.idempotencyKey
+    "SELECT `id`, `postingNo` FROM `FinancialPostingLedger` WHERE `idempotencyKey` = ? LIMIT 1", input.idempotencyKey
   )
   return existingRows[0] ?? null
 }
@@ -188,10 +146,7 @@ export async function findFinancialPostingByChannel(
   }
 ) {
   const rows = await tx.$queryRawUnsafe<Array<{ id: string }>>(
-    'SELECT "id" FROM "FinancialPostingLedger" WHERE "postingType" = $1 AND "channel" = $2 AND "channelTransactionNo" = $3 LIMIT 1',
-    input.postingType,
-    input.channel,
-    input.channelTransactionNo
+    "SELECT `id` FROM `FinancialPostingLedger` WHERE `postingType` = ? AND `channel` = ? AND `channelTransactionNo` = ? LIMIT 1", input.postingType, input.channel, input.channelTransactionNo
   )
   return rows[0] ?? null
 }

@@ -148,7 +148,7 @@ export async function applyCommissionRefundAdjustment(tx: Prisma.TransactionClie
   if (!Number.isSafeInteger(refundCents) || refundCents <= 0) return { created: 0 }
   if (!Number.isSafeInteger(commissionableRefundCents) || commissionableRefundCents < 0 || commissionableRefundCents > refundCents) throw new Error('退款可分润金额无效')
   // Serialize refund adjustments before reading remaining balances or idempotency records.
-  await tx.$queryRaw`SELECT "id" FROM "CommissionAllocation" WHERE "orderId" = ${orderId} ORDER BY "id" FOR UPDATE`
+  await tx.$queryRaw`SELECT \`id\` FROM \`CommissionAllocation\` WHERE \`orderId\` = ${orderId} ORDER BY \`id\` FOR UPDATE`
   const allocations = await tx.commissionAllocation.findMany({ where: { orderId, status: { in: ['pending_review', 'estimated', 'approved', 'settled', 'adjusted'] } } })
   let created = 0
   for (const allocation of allocations) {

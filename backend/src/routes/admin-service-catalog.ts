@@ -44,7 +44,7 @@ export async function registerAdminServiceCatalogRoutes(app: FastifyInstance) {
     const body = itemInput.partial().parse(request.body)
     const item = await app.prisma.$transaction(async tx => {
       // Serialize comparison and version bump, including identical concurrent requests.
-      await tx.$queryRaw`SELECT id FROM "ServiceCatalogItem" WHERE id = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM \`ServiceCatalogItem\` WHERE id = ${id} FOR UPDATE`
       const current = await tx.serviceCatalogItem.findUnique({ where: { id } })
       if (!current) throw createHttpError(404, '服务目录项不存在')
       if (body.serviceCode !== undefined && body.serviceCode !== current.serviceCode) throw createHttpError(409, '服务编码创建后不可修改')
@@ -58,7 +58,7 @@ export async function registerAdminServiceCatalogRoutes(app: FastifyInstance) {
     await platformOnly(app, request)
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
     const result = await app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM "ServiceCatalogItem" WHERE id = ${id} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM \`ServiceCatalogItem\` WHERE id = ${id} FOR UPDATE`
       const item = await tx.serviceCatalogItem.findUnique({ where: { id }, select: { id: true, serviceCode: true } })
       if (!item) throw createHttpError(404, '服务目录项不存在')
       const [capabilities, executorTypes, quotes] = await Promise.all([

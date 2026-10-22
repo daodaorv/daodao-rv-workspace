@@ -32,7 +32,7 @@ export async function saveFinanceProof(app: FastifyInstance, request: FastifyReq
     },
     database: {
       create: async input => app.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "CooperationBill" WHERE "id"=${billId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`CooperationBill\` WHERE \`id\`=${billId} FOR UPDATE`
       if (!await tx.cooperationBill.findUnique({where:{id:billId}})) throw createHttpError(404,'账单不存在')
       const kind=financeMediaKind(billId)
       if(await tx.fileAsset.count({where:{kind}})>=200) throw createHttpError(409,'本账单凭证已达200张，请联系管理员核查')

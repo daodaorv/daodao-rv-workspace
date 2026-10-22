@@ -355,7 +355,7 @@ async function runConcurrentArchiveStateRequests(
 
   try {
     rowLockTransaction = (runOriginalTransaction as any)(async (tx: any) => {
-      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`
+      await tx.$queryRaw`SELECT \`id\` FROM \`Order\` WHERE \`id\` = ${orderId} FOR UPDATE`
       signalRowLocked()
       await rowLockRelease
     })

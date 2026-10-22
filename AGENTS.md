@@ -2,6 +2,14 @@
 
 This workspace is an active four-end implementation repository, not a documentation-only repo.
 
+## 2026-10-21 当前本地开发入口
+
+- 本地开发使用 Windows MySQL 8.4 与宿主机 Node.js 后端，后端直接监听 3201、PC 管理端监听 5175；开发库为本地 MySQL `daodao_dev`。
+- `npm run dev:all` / `dev:refresh` / `dev:status` 不依赖 Docker。后端修改后通过本地热更新和相关验证验收，不再强制 `docker:up`。
+- 原 PostgreSQL 迁移归档至 `backend/prisma/postgresql-migrations`，原 Docker 文件及数据库卷保留作恢复参考。禁止用原 PostgreSQL Compose 启动当前 MySQL 后端。
+- 写入型自动测试继续仅使用按次创建并精确清理的 MySQL `daodao_test_run_*`；`dev:refresh` 现在仅只读检查迁移，不自动修改开发库。
+- 本节覆盖本文件下方及历史文档中旧 PostgreSQL/Docker 开发流程要求；生产发布仍须单独授权及数据库迁移设计。
+
 ## 专业 Agent 调用规则
 
 - 每一个新需求、缺陷修复、重构、配置变更和协作规范调整，开始前必须根据实际影响选择最适合的专业 Agent，并说明选择理由；纯格式或单行文字调整可记录为“无需专业 Agent”。

@@ -1,5 +1,5 @@
 const ISOLATED_DATABASE_PREFIX = 'daodao_test_run_'
-const ISOLATED_DATABASE_PATTERN = /^daodao_test_run_[a-z0-9][a-z0-9-]{2,63}$/
+const ISOLATED_DATABASE_PATTERN = /^daodao_test_run_[a-z0-9][a-z0-9-]{2,47}$/
 
 export function createIsolatedDatabaseName(runId) {
   const normalized = String(runId ?? '').trim().toLowerCase()
@@ -19,7 +19,7 @@ export function assertCooperationScriptTarget(databaseUrl, token) {
   let parsed
   try { parsed = new URL(databaseUrl) } catch { throw new Error('cooperation test requires a temporary database URL') }
   const name = decodeURIComponent(parsed.pathname.slice(1))
-  if (!['localhost', '127.0.0.1'].includes(parsed.hostname) || !ISOLATED_DATABASE_PATTERN.test(name)) {
+  if (parsed.protocol !== 'mysql:' || !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) || !ISOLATED_DATABASE_PATTERN.test(name)) {
     throw new Error('cooperation test requires a local temporary run database')
   }
   if (!token) throw new Error('cooperation test requires an isolated run token')
@@ -52,12 +52,15 @@ export function createCleanupGuard(databaseName) {
 }
 
 function quoteIdentifier(value) {
-  return `"${String(value).replaceAll('"', '""')}"`
+  return '`' + String(value).replaceAll('`', '``') + '`'
 }
 
 function getAdminDatabaseUrl(databaseUrl) {
   const parsed = new URL(databaseUrl)
-  parsed.pathname = '/postgres'
+  if (parsed.protocol !== 'mysql:' || !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
+    throw new Error('temporary databases require a local MySQL connection')
+  }
+  parsed.pathname = '/information_schema'
   return parsed.toString()
 }
 
@@ -73,11 +76,11 @@ export async function ensureTemporaryDatabase(databaseUrl, PrismaClient) {
 
   try {
     const existing = await client.$queryRawUnsafe(
-      'SELECT 1 AS exists FROM pg_database WHERE datname = $1',
+      'SELECT 1 AS found FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
       databaseName
     )
     if (existing.length !== 0) throw new Error(`temporary run database already exists: ${databaseName}`)
-    await client.$executeRawUnsafe(`CREATE DATABASE ${quoteIdentifier(databaseName)}`)
+    await client.$executeRawUnsafe(`CREATE DATABASE ${quoteIdentifier(databaseName)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
   } finally {
     await client.$disconnect()
   }
@@ -100,6 +103,10 @@ export async function dropTemporaryDatabase(databaseUrl, registeredDatabaseName,
 
   try {
     await client.$executeRawUnsafe(`DROP DATABASE ${quoteIdentifier(databaseName)}`)
+    const remaining = await client.$queryRawUnsafe(
+      'SELECT 1 AS found FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', databaseName
+    )
+    if (remaining.length !== 0) throw new Error('temporary database cleanup could not be verified')
   } finally {
     await client.$disconnect()
   }

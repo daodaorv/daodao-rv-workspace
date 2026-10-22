@@ -13,11 +13,11 @@ import {
 
 test('builds a fresh isolated database URL without reusing the preserved test database', () => {
   const result = buildTemporaryBackendTestEnvironment({
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public'
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev'
   }, 'run-abc123')
 
   assert.equal(result.databaseName, 'daodao_test_run_run-abc123')
-  assert.match(result.env.DATABASE_URL, /\/daodao_test_run_run-abc123\?schema=public$/)
+  assert.match(result.env.DATABASE_URL, /\/daodao_test_run_run-abc123$/)
   assert.equal(result.env.NODE_ENV, 'test')
   assert.equal(result.env.ALLOW_TEST_DATA_MUTATION, 'true')
   assert.match(result.env.ISOLATED_TEST_TOKEN, /^isolated-/)
@@ -26,7 +26,7 @@ test('builds a fresh isolated database URL without reusing the preserved test da
 test('rejects a non-local source URL for temporary test databases', () => {
   assert.throws(
     () => buildTemporaryBackendTestEnvironment({
-      DATABASE_URL: 'postgresql://user:secret@db.example.internal:5432/daodao_dev'
+      DATABASE_URL: 'mysql://user:secret@db.example.internal:3306/daodao_dev'
     }, 'run-abc123'),
     /local development database/
   )
@@ -34,26 +34,26 @@ test('rejects a non-local source URL for temporary test databases', () => {
 
 test('derives a uniquely named temporary test database from the development database URL', () => {
   assert.equal(
-    deriveTestDatabaseUrl('postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public', 'run-abc123'),
-    'postgresql://daodao:secret@127.0.0.1:5432/daodao_test_run_run-abc123?schema=public'
+    deriveTestDatabaseUrl('mysql://daodao:secret@127.0.0.1:3306/daodao_dev', 'run-abc123'),
+    'mysql://daodao:secret@127.0.0.1:3306/daodao_test_run_run-abc123'
   )
 })
 
 test('derives only from localhost and IPv6 loopback development databases', () => {
   assert.equal(
-    deriveTestDatabaseUrl('postgresql://daodao:secret@localhost:5432/custom_development?schema=public', 'run-abc123'),
-    'postgresql://daodao:secret@localhost:5432/custom_test_run_run-abc123?schema=public'
+    deriveTestDatabaseUrl('mysql://daodao:secret@localhost:3306/custom_development', 'run-abc123'),
+    'mysql://daodao:secret@localhost:3306/daodao_test_run_run-abc123'
   )
   assert.equal(
-    deriveTestDatabaseUrl('postgresql://daodao:secret@[::1]:5432/custom_dev?schema=public', 'run-abc123'),
-    'postgresql://daodao:secret@[::1]:5432/custom_test_run_run-abc123?schema=public'
+    deriveTestDatabaseUrl('mysql://daodao:secret@[::1]:3306/custom_dev', 'run-abc123'),
+    'mysql://daodao:secret@[::1]:3306/daodao_test_run_run-abc123'
   )
 })
 
 test('rejects deriving from a remote development database without leaking its URL', () => {
   assert.throws(
     () => buildBackendTestEnvironment({
-      DATABASE_URL: 'postgresql://prod_user:remote_secret@db.example.internal:5432/daodao_dev?schema=public'
+      DATABASE_URL: 'mysql://prod_user:remote_secret@db.example.internal:3306/daodao_dev'
     }),
     (error) => {
       assert.match(error.message, /TEST_DATABASE_URL/)
@@ -67,7 +67,7 @@ for (const databaseName of ['production', 'analytics']) {
   test(`rejects deriving from a local non-development database named ${databaseName}`, () => {
     assert.throws(
       () => buildBackendTestEnvironment({
-        DATABASE_URL: `postgresql://daodao:secret@127.0.0.1:5432/${databaseName}?schema=public`
+        DATABASE_URL: `mysql://daodao:secret@127.0.0.1:3306/${databaseName}`
       }),
       /TEST_DATABASE_URL/
     )
@@ -77,7 +77,7 @@ for (const databaseName of ['production', 'analytics']) {
 test('rejects a test-named DATABASE_URL unless it is supplied as TEST_DATABASE_URL', () => {
   assert.throws(
     () => buildBackendTestEnvironment({
-      DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/custom_test?schema=public'
+      DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/custom_test'
     }),
     /TEST_DATABASE_URL/
   )
@@ -85,38 +85,38 @@ test('rejects a test-named DATABASE_URL unless it is supplied as TEST_DATABASE_U
 
 test('builds the guarded backend test environment without mutating its input', () => {
   const input = {
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public',
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev',
     JWT_SECRET: 'test-secret'
   }
 
   const result = buildBackendTestEnvironment(input)
 
   assert.deepEqual(input, {
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public',
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev',
     JWT_SECRET: 'test-secret'
   })
   assert.equal(result.NODE_ENV, 'test')
   assert.equal(result.ALLOW_TEST_DATA_MUTATION, 'true')
-  assert.match(result.DATABASE_URL, /\/daodao_test_run_[a-z0-9-]+\?schema=public$/)
+  assert.match(result.DATABASE_URL, /\/daodao_test_run_[a-z0-9-]+$/)
 })
 
 test('prefers an explicitly supplied isolated TEST_DATABASE_URL', () => {
   const result = buildBackendTestEnvironment({
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public',
-    TEST_DATABASE_URL: 'postgresql://ci:secret@database.ci.internal:5432/ci_test_run_run-abc123?schema=public'
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev',
+    TEST_DATABASE_URL: 'mysql://ci:secret@database.ci.internal:3306/ci_test_run_run-abc123'
   })
 
   assert.equal(
     result.DATABASE_URL,
-    'postgresql://ci:secret@database.ci.internal:5432/ci_test_run_run-abc123?schema=public'
+    'mysql://ci:secret@database.ci.internal:3306/ci_test_run_run-abc123'
   )
 })
 
 test('rejects an explicitly supplied non-test TEST_DATABASE_URL', () => {
   assert.throws(
     () => buildBackendTestEnvironment({
-      DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public',
-      TEST_DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/production?schema=public'
+      DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev',
+      TEST_DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/production'
     }),
     /\*_test_run_\* database/
   )
@@ -124,7 +124,7 @@ test('rejects an explicitly supplied non-test TEST_DATABASE_URL', () => {
 
 test('plans migrate, guarded seed, and vitest in that order', () => {
   const env = buildBackendTestEnvironment({
-    DATABASE_URL: 'postgresql://daodao:secret@127.0.0.1:5432/daodao_dev?schema=public'
+    DATABASE_URL: 'mysql://daodao:secret@127.0.0.1:3306/daodao_dev'
   })
   const plan = buildBackendTestCommandPlan({
     root: '/workspace',
@@ -145,7 +145,7 @@ test('plans migrate, guarded seed, and vitest in that order', () => {
     'physical deletion'
   ])
   for (const step of plan) {
-    assert.match(step.env.DATABASE_URL, /\/daodao_test_run_[a-z0-9-]+\?schema=public$/)
+    assert.match(step.env.DATABASE_URL, /\/daodao_test_run_[a-z0-9-]+$/)
     assert.equal(step.env.ALLOW_TEST_DATA_MUTATION, 'true')
   }
 })
@@ -166,7 +166,7 @@ test('direct Vitest setup fails closed on database mutation safety', () => {
 
   assert.ok(testDatabaseForwardIndex >= 0, 'direct Vitest must require an explicit test database environment')
   assert.ok(guardIndex > testDatabaseForwardIndex, 'direct Vitest must check the guard after forwarding the explicit test database')
-  assert.equal(source.includes('daodao_test?schema=public'), false, 'direct Vitest must not carry a deleted database default')
+  assert.doesNotMatch(source, /DATABASE_URL\s*=\s*['"][^'"]*\/daodao_test(?:\?|['"])/, 'direct Vitest must not carry a deleted database default')
 })
 
 test('direct Vitest from the repository root rejects a development database before test hooks', () => {
@@ -175,7 +175,7 @@ test('direct Vitest from the repository root rejects a development database befo
   const env = {
     ...process.env,
     NODE_ENV: 'test',
-    DATABASE_URL: 'postgresql://daodao:daodao_dev_password@127.0.0.1:5432/daodao_dev?schema=public',
+    DATABASE_URL: 'mysql://daodao:daodao_dev_password@127.0.0.1:3306/daodao_dev',
     ALLOW_TEST_DATA_MUTATION: 'true'
   }
   delete env.TEST_DATABASE_URL

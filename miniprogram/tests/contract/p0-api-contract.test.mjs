@@ -221,7 +221,9 @@ async function createOrder(headers, offsetDays, remark, driverLicense = 'DL-MP-C
     quantity: 1,
     perDay: true,
     price: 20,
-    totalPrice: 40
+    totalPrice: 40,
+    maxDays: null,
+    billableDays: 2
   })
 
   return payload.data
@@ -391,7 +393,21 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         quantity: 1,
         perDay: true,
         price: 20,
-        totalPrice: 40
+        totalPrice: 40,
+        maxDays: null,
+        billableDays: 2,
+        feeSnapshot: {
+          feeId: 'fee_rental_service_gps_navigation',
+          code: 'rental-service-gps-navigation',
+          version: 1,
+          pricingUnit: 'per_day',
+          priceCents: 2000,
+          maxDays: null,
+          rentalDays: 2,
+          billableDays: 2,
+          quantity: 1,
+          amountCents: 4000
+        }
       })
 
       const createdOrder = await createOrder(headers, 5, 'miniprogram contract order')
@@ -425,7 +441,9 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         quantity: 1,
         perDay: true,
         price: 20,
-        totalPrice: 40
+        totalPrice: 40,
+        maxDays: null,
+        billableDays: 2
       })
 
       const statusesPayload = await requestJson('/v1/orders/statuses', {
@@ -485,6 +503,49 @@ test('miniprogram P0 real API contract stays aligned with backend', async (t) =>
         headers
       })
       assert.ok(restoredOrdersPayload.data.orders.some((item) => item.id === cancelableOrder.id))
+    })
+
+    await t.test('daily value fees expose exact capped-day quote snapshots below at and above the cap', async () => {
+      const listed = await requestJson('/admin/v1/value-fees?businessLine=rental&page=1&pageSize=50', { headers: adminHeaders })
+      const insurance = listed.data.items.find(item => item.code === 'rental-insurance-basic')
+      const service = listed.data.items.find(item => item.code === 'rental-service-gps-navigation')
+      assert.ok(insurance, 'seeded basic insurance must exist')
+      assert.ok(service, 'seeded GPS service must exist')
+      const writeFee = async (fee, changes) => {
+        const current = await requestJson(`/admin/v1/value-fees/${fee.id}`, { headers: adminHeaders })
+        const fields = ['code', 'name', 'description', 'businessLine', 'feeType', 'pricingUnit', 'priceCents', 'scopeType', 'scope', 'required', 'defaultSelected', 'sort', 'maxDays']
+        const body = Object.fromEntries(fields.map(key => [key, fee[key]]))
+        return requestJson(`/admin/v1/value-fees/${fee.id}`, {
+          method: 'PATCH', headers: adminHeaders,
+          body: JSON.stringify({ ...body, ...changes, version: current.data.version })
+        })
+      }
+      try {
+        await writeFee(insurance, { priceCents: 5000, maxDays: 5 })
+        const updatedService = await writeFee(service, { priceCents: 5000, maxDays: 5 })
+        for (const [days, billableDays, amount] of [[3, 3, 150], [5, 5, 250], [9, 5, 250]]) {
+          const quote = await requestJson('/v1/orders/calculate-price', {
+            method: 'POST', headers,
+            body: JSON.stringify({ vehicleId: 'vehicle_001', pickupTime: '2026-06-10 10:00:00',
+              returnTime: `2026-06-${10 + days} 10:00:00`, insuranceType: 'basic',
+              additionalServices: [RENTAL_ADDITIONAL_SERVICE] })
+          })
+          assert.equal(quote.data.insuranceFee, amount)
+          assert.equal(quote.data.serviceFee, amount)
+          assert.deepEqual(quote.data.additionalServices[0], {
+            id: 'gps_navigation', name: 'GPS导航', quantity: 1, perDay: true, price: 50,
+            totalPrice: amount, maxDays: 5, billableDays,
+            feeSnapshot: {
+              feeId: service.id, code: 'rental-service-gps-navigation', version: updatedService.data.version,
+              pricingUnit: 'per_day', priceCents: 5000, maxDays: 5,
+              rentalDays: days, billableDays, quantity: 1, amountCents: amount * 100
+            }
+          })
+        }
+      } finally {
+        await writeFee(insurance, {})
+        await writeFee(service, {})
+      }
     })
 
     await t.test('payments, transfer proof, and uploads keep the P0 transaction chain aligned', async () => {

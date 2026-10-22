@@ -369,10 +369,13 @@ export function calculateSpecialOfferPrice(
   offer: SpecialOfferProductRecord,
   insuranceType?: string,
   couponDiscountCents = 0,
-  insuranceFeePerDayCents?: number
+  insuranceFeePerDayCents?: number,
+  insuranceChargeAmountCents?: number
 ) {
   const normalizedInsuranceType = normalizeInsuranceType(insuranceType)
-  const insuranceFeeCents = (normalizedInsuranceType ? (insuranceFeePerDayCents ?? 0) : 0) * offer.rentalDays
+  const insuranceFeeCents = normalizedInsuranceType
+    ? (insuranceChargeAmountCents ?? (insuranceFeePerDayCents ?? 0) * offer.rentalDays)
+    : 0
   const serviceFeeCents = 0
   const originalAmountCents = offer.packagePriceCents + insuranceFeeCents + serviceFeeCents
   const discountCents = Math.min(Math.max(0, couponDiscountCents), originalAmountCents)
